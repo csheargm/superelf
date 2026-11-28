@@ -137,11 +137,16 @@ test('shutdown listens for the signals Windows can actually deliver', () => {
 // Windows (the drive letter behind a slash), so the fixture never found web/. Every path comes from fileURLToPath.
 test('no source turns import.meta.url into a path with URL.pathname (wrong on Windows)', () => {
   const bad = new RegExp(['import', 'meta', 'url\\)?', 'pathname'].join('\\.'));
-  const files = [];
-  for (const dir of ['lib', 'test', 'web', '.']) {
-    for (const f of fs.readdirSync(path.join(ROOT, dir))) if (/\.(mjs|js)$/.test(f)) files.push(path.join(dir, f));
+  // Every folder under lib/, test/, web/ and tools/ (lib/selfpub/, lib/publish/, …: R13 review), plus the repo root's own files.
+  // Known limit: a file URL kept in a variable and read later (u = new URL(…); u.pathname) is not caught.
+  const files = fs.readdirSync(ROOT).filter((f) => /\.(mjs|js)$/.test(f));
+  for (const dir of ['lib', 'test', 'web', 'tools']) {
+    for (const f of fs.readdirSync(path.join(ROOT, dir), { recursive: true })) {
+      if (/\.(mjs|js)$/.test(f) && !String(f).split(path.sep).includes('node_modules')) files.push(path.join(dir, f));
+    }
   }
   assert.ok(files.length > 100, 'CONTROL: the scan sees the sources');
+  assert.ok(files.includes(path.join('lib', 'selfpub', 'render.mjs')), 'CONTROL: the scan reaches subfolders');
   const hits = files.filter((f) => bad.test(fs.readFileSync(path.join(ROOT, f), 'utf8')));
   assert.deepEqual(hits, [], 'use fileURLToPath(new URL(…, import.meta.url)), not .pathname');
 });
