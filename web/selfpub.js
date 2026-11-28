@@ -61,6 +61,19 @@ const PASelfPub=(()=>{
     const claims=p.verify&&p.verify.claims?`<br><b id="spClaims">${esc(p.verify.claims.note)}</b>`:'';   // the reply named a file the change does not have
     return `<p id="spChecks">${esc(tests)}${shot?'<br>'+shot:''}${claims}<br>隐私检查通过 · Privacy scan clean</p>`;
   }
+  // 基于旧版本 · A change made on an older superelf (docs/adr/0050): the note and 更新 · Update, at the top of the sheet.
+  // oldShell (no web/shell-parts.json in it, or a part listed in code): Try it would show nothing new, so no Publish until updated.
+  const L=PASelfPubTry.t, OLD=PASelfPubTry.OLD, BEHIND=['有新版本：建议先更新这个改动','A newer version is out: update this change first'];
+  const UPD=['更新','Update'], UPDATING=['正在更新并重新检查…','Updating and checking again…'];
+  const staleHtml=(st)=>st&&(st.oldShell||st.behind)?`<p id="spStale" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b id="spStaleNote" style="flex:1 1 14em">${esc(L(st.oldShell?OLD:BEHIND))}</b><button type="button" data-sp="update" id="spUpdate" class="primary" style="min-height:44px;padding:8px 18px;border-radius:22px">${esc(L(UPD))}</button></p>`:'';
+  async function update(id,s){
+    const n=s.querySelector('#spStaleNote'), b=s.querySelector('#spUpdate'); if(b) b.disabled=true; if(n) n.textContent=L(UPDATING);
+    const seq=openSeq; let j; try{ const r=await post(id,'update'); j=await r.json(); }catch(e){ j={error:(e&&e.message)||''}; }
+    if(!s.isConnected||seq!==openSeq) return;   // the sheet moved on to another change meanwhile: say nothing there
+    if(j&&(j.updated||j.current)) return open(id);   // the sheet again: new checks, new shots, Try it on the new base
+    if(n) n.textContent=(j&&(j.text||j.error))||'更新失败 · Update failed';
+    if(b&&!(j&&j.conflicts)) b.disabled=false;   // a failed request may be tried again; a conflict needs a redo, not another tap
+  }
   let openSeq=0;
   async function open(id){
     const mine=++openSeq;
@@ -72,16 +85,18 @@ const PASelfPub=(()=>{
     const p=j.preview;
     if(p.hits.length) return PAPublish.sheet(PAPublish.hitsHtml(p.hits));
     const files=p.files.map(f=>`<li><code>${esc(f.path)}</code> (${f.bytes} B)${f.security?' <b>⚠ 安全相关 · security-relevant</b>':''}</li>`).join('')+p.deletes.map(d=>`<li><code>${esc(d)}</code> 删除 · deleted</li>`).join('');
-    const s=PAPublish.sheet(`<p id="spWhat"><b>发布这个 superelf 改动 · Publish this change to superelf</b></p><p id="spTitle">公开的 PR 标题 · Public PR title: <code>${esc(p.title||'')}</code></p>${checksHtml(p)}${PASelfPubTry.button()}`   // Try it on screen as the sheet opens, never below the shots
+    const old=!!(p.stale&&p.stale.oldShell);
+    const s=PAPublish.sheet(`<p id="spWhat"><b>发布这个 superelf 改动 · Publish this change to superelf</b></p>${staleHtml(p.stale)}<p id="spTitle">公开的 PR 标题 · Public PR title: <code>${esc(p.title||'')}</code></p>${checksHtml(p)}${PASelfPubTry.button()}`   // Try it on screen as the sheet opens, never below the shots
       // Files and the diff BEFORE the shots: two tall phone shots pushed the list below the fold, so the card looked like one file (owner 2026-11-26).
       +`<p><b>改动的文件（${p.files.length+p.deletes.length}） · Files changed (${p.files.length+p.deletes.length})</b></p><ul id="spFiles">${files}</ul>`
-      +(p.refused.length?`<p id="spRefused"><b>含不允许发布的文件 · Has files that are never published:</b> ${p.refused.map(x=>esc(x.file)).join(', ')}</p>`:'')
+      +(p.refused.length?`<p id="spRefused"><b>含不允许发布的文件 · Has files that are never published:</b> ${p.refused.map(x=>esc(x.file)+'（'+esc(x.why||'')+'）').join(', ')}</p>`:'')
       +`<details><summary>改动内容 · The diff</summary><pre id="spDiff" style="white-space:pre-wrap;word-break:break-all;font-size:11px">${esc(p.diff)}</pre></details>`
       +`<div id="spShots" style="display:flex;gap:8px"></div><p>会在 <code>${esc(p.repo||'')}</code> 开 PR；CI 通过后合并、发版，节点约 10 分钟内自动更新。 · Opens a PR on <code>${esc(p.repo||'')}</code>; on green CI it merges and releases, and the node updates itself within about 10 min.</p><p id="spSheetState" data-id="${esc(String(id))}"></p><button type="button" data-sp="discard" class="plain" style="min-height:44px">丢弃这个改动 · Discard this change</button>`,
-      p.ready&&!p.refused.length);
+      p.ready&&!p.refused.length&&!old);
     // The handler goes on NOW, before any await: a later preview reuses the same sheet, and a stale one must never publish it (GPT review).
     const close=s.onclick; s.onclick=(e)=>{ if(mine!==openSeq) return close(e); if(e.target.closest('[data-pub="go"]')){ s.onclick=close; go(id,p.hash,s); }
       else if(e.target.closest('[data-sp="try"]')) PASelfPubTry.open(id);   // 试用 · Try it (web/selfpub-try.js, docs/adr/0049)
+      else if(e.target.closest('[data-sp="update"]')) update(id,s);   // 更新 · Update (docs/adr/0050)
       else if(e.target.closest('[data-sp="discard"]')){ s.remove(); discard(id); } else close(e); };
     PASelfPubTry.armTip();
     const box=s.querySelector('#spShots');

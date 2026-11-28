@@ -35,3 +35,11 @@ export function selfpubFixture({ web = false } = {}) {
   };
   return { d, root: path.join(d, 'src'), bare, terms, work, doMerge };
 }
+
+// main moves on: a commit pushed to the fixture's bare remote, as a release would → the new main's sha.
+export function advanceMain(fx, files) {
+  tgit(fx.work, 'fetch', '-q', 'origin'); tgit(fx.work, 'checkout', '-q', '-B', 'main', 'origin/main');
+  for (const [rel, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(fx.work, rel)), { recursive: true }); fs.writeFileSync(path.join(fx.work, rel), text); }
+  tgit(fx.work, 'add', '-A'); tgit(fx.work, 'commit', '-qm', 'main moves'); tgit(fx.work, 'push', '-q', 'origin', 'main');
+  return tgit(fx.work, 'rev-parse', 'HEAD').trim();
+}
