@@ -8,10 +8,10 @@ const PASelfPubTry=(()=>{
   // The page is the agent's code and fills the screen: it could draw a fake sign-in. What is typed there could leave
   // (WebRTC, DNS prefetch: outside the CSP, docs/adr/0049), so the banner says not to (R13, GPT review).
   const BANNER=['预览 — 示例数据，服务器改动不显示；不要在这里输入密码','Preview — sample data; server changes not shown. Never type a password here'];
-  const CLOSE='关闭预览 · Close preview', PUB='发布 · Publish', INFO='详情 · Details';
+  const CLOSE='关闭预览 · Close preview', PUB='发布 · Publish', INFO='详情 · Details', TRY=['试用','Try it'];   // TRY: the one label, the chat's and the sheet's (web/selfpub.js, R3)
   const t=(p)=>(window.PALang?PALang.t(p):p.join(' · '));
   const isOwner=()=>typeof ROLE!=='undefined'&&ROLE==='owner';
-  const button=()=>isOwner()?'<button type="button" data-sp="try" id="spTry" class="plain" style="min-height:44px;padding:8px 18px;border-radius:22px;border:1px solid var(--accent,#0f6355);color:var(--accent,#0f6355);background:none">试用 · Try it</button>':'';
+  const button=()=>isOwner()?'<button type="button" data-sp="try" id="spTry" class="plain" style="min-height:44px;padding:8px 18px;border-radius:22px;border:1px solid var(--accent,#0f6355);color:var(--accent,#0f6355);background:none">'+esc(t(TRY))+'</button>':'';
   let closeMsg='', back=null, pending=null, now={};   // pending: { id, opts, done } while a link is being made; now: the open preview's opts
   // opts: { current() → still wanted, publish: offer 发布 · Publish, onPublish(), onDetails() }.
   // → true: shown (or already open); false: the owner moved on meanwhile; a string: why it could not open.
@@ -50,12 +50,13 @@ const PASelfPubTry=(()=>{
       +'<iframe id="spTryFrame" sandbox="allow-scripts" referrerpolicy="no-referrer" allow="" title="预览 · Preview" style="flex:1 1 auto;min-height:0;width:100%;border:0;display:block;background:#fff"></iframe>';
     v.querySelector('#spTryBanner').textContent=t(BANNER);
     now=opts;
-    const pub=v.querySelector('#spTryPub'); if(pub){ pub.textContent=PUB; pub.onclick=()=>now.onPublish&&now.onPublish(); }
+    const pub=v.querySelector('#spTryPub'); if(pub){ pub.textContent=PUB; pub.disabled=true; pub.onclick=()=>now.onPublish&&now.onPublish(); }   // enabled once the page has loaded: the server counts Try it only then (lib/selfpub/try.mjs)
     const info=v.querySelector('#spTryInfo'); info.textContent=INFO; info.onclick=()=>{ const o=now; close(); if(o.onDetails) o.onDetails(); };
     const x=v.querySelector('#spTryClose'); x.setAttribute('aria-label',CLOSE); x.title=CLOSE; x.onclick=close;
     v.onkeydown=(e)=>{ if(e.key==='Escape'){ e.stopPropagation(); close(); } };   // focus on the bar; inside the frame, the page asks (below)
     closeMsg=typeof j.closeMsg==='string'?j.closeMsg:'';
-    v.querySelector('#spTryFrame').src=j.url;   // set after the sandbox attribute: the page never loads unsandboxed
+    const fr=v.querySelector('#spTryFrame'); fr.onload=()=>{ if(pub) pub.disabled=false; };   // the wrapper and the page in it, both loaded
+    fr.src=j.url;   // set after the sandbox attribute: the page never loads unsandboxed
     document.body.appendChild(v);
     // A modal over everything: the page behind is inert, so a shell tip whose control is now covered leaves
     // (PATips counts an inert anchor as off screen) and focus cannot wander behind the preview.
@@ -76,5 +77,5 @@ const PASelfPubTry=(()=>{
   function close(){ const v=document.getElementById('spTryView'); if(!v) return; v.remove(); closeMsg='';
     for(const el of behind.splice(0)) el.inert=false;
     const b=back&&back.isConnected?back:document.getElementById('spTry'); back=null; if(b&&b.focus) b.focus({preventScroll:true}); }
-  return { button, open, close, t, BANNER };
+  return { button, open, close, t, BANNER, TRY };
 })();

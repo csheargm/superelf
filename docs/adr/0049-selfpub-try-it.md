@@ -94,11 +94,18 @@ works, then Publish." So:
 - the reply carries 试用 · Try it, never Publish; Publish appears in the preview's banner, and in Details once
   this tree was tried;
 - **server-side**: `POST /api/selfpub/<id>/publish` answers 409 `TRY_FIRST` (先试用这个改动，试过才能发布 ·
-  Try this change first: Publish comes after Try it) unless a Try it token was issued for this change, this
-  owner and its CURRENT `verifiedHash` (lib/selfpub/try.mjs `markTried` / `wasTried`, at most `MAX_TRIED`, in
-  memory). It is refused before anything is recorded or sent. A tree changed after Try it (a follow-up turn,
-  an Update) needs Try it again. The record outlives the 30-minute token: what counts is that these bytes
-  were opened;
+  Try this change first: Publish comes after Try it) unless the preview PAGE of this change, at its CURRENT
+  `verifiedHash`, reached this owner's browser (lib/selfpub/try.mjs: `handleTryPage` calls `markTried` when it
+  serves the page itself, not when the link is issued; `wasTried`, at most `MAX_TRIED`, in memory). The banner's
+  Publish is enabled once the frame has loaded. The check runs inside `startSelf` on the record read UNDER the
+  lane lock (the route passes it as `gate`), so an Update that finishes while Publish reads its body cannot slip an
+  untried tree through; a checkout on another branch answers SNAPSHOT_CHANGED first. It is refused before anything
+  is recorded or sent. A tree changed after Try it (a follow-up turn, an Update) needs Try it again. The record
+  outlives the 30-minute token: what counts is that these bytes were opened. A refused Publish offers Try it (or
+  Update) in the same sheet;
+- **old shell, server-side too**: a change built on the old shell (ADR 0050 `builtOnOldShell`) is refused by the try
+  route and by Publish with 409 `OLD_SHELL` (这个改动基于旧版本，更新后才能试用和发布 · Built on an older version:
+  Update it before Try it or Publish), not only hidden in the UI;
 - a change built on an older base (ADR 0050) gets the Update step first: old shell = Update only (Try it would
   show nothing new); behind = Update, with Try it beside it. A clean Update goes straight on into the preview;
 - a **server-only** change (nothing under web/, lib/selfpub/checkout.mjs `touchesWeb`) has nothing to try: the

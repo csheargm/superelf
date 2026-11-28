@@ -33,7 +33,7 @@ files such as lib/claude-token.mjs) matched "design tokens".
    the node) into its own `refs/selfpub/peek` (`--refmap=`, so origin/main, which the diffs use, never moves under
    a running turn; `--no-write-fetch-head`, so it never races the Update's fetch into `refs/selfpub/latest`); `oldShell` is a local
    test (no web/shell-parts.json, or a part added to the code list). Since ADR 0049 §5 (try first, then Publish)
-   a stale change's 试用 · Try it opens this Update step FIRST, not the preview. `oldShell` hides Try it and Publish
+   a stale change's 试用 · Try it opens this Update step FIRST, not the preview. `oldShell` hides Try it and Publish (and the server refuses both: 409 `OLD_SHELL`, ADR 0049 §5)
    and puts "这个改动基于旧版本，先更新 · Built on an older version — update it first" at the top of the step.
    `behind` alone keeps Try it beside Update (and Publish, once tried): GitHub refuses a real conflict at merge.
    A clean Update goes straight on into the preview on the new base.

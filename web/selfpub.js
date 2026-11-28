@@ -67,7 +67,7 @@ const PASelfPub=(()=>{
   // 基于旧版本 · A change made on an older superelf (docs/adr/0050): the note and 更新 · Update, at the top of the sheet,
   // BEFORE Try it. oldShell (no web/shell-parts.json in it, or a part listed in code): Try it would show nothing new,
   // so no Try it and no Publish until updated. Behind only: Try it (and then Publish) stays offered beside Update.
-  const L=PASelfPubTry.t, TRY=['试用','Try it'], OLD=['这个改动基于旧版本，先更新','Built on an older version — update it first'], BEHIND=['有新版本：建议先更新这个改动','A newer version is out: update this change first'];
+  const L=PASelfPubTry.t, TRY=PASelfPubTry.TRY, OLD=['这个改动基于旧版本，先更新','Built on an older version — update it first'], BEHIND=['有新版本：建议先更新这个改动','A newer version is out: update this change first'];
   const UPD=['更新','Update'], UPDATING=['正在更新并重新检查…','Updating and checking again…'];
   const staleHtml=(st)=>st&&(st.oldShell||st.behind)?`<p id="spStale" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b id="spStaleNote" style="flex:1 1 14em">${esc(L(st.oldShell?OLD:BEHIND))}</b><button type="button" data-sp="update" id="spUpdate" class="primary" style="min-height:44px;padding:8px 18px;border-radius:22px">${esc(L(UPD))}</button></p>`:'';
   const isOld=(p)=>!!(p.stale&&p.stale.oldShell);
@@ -107,13 +107,13 @@ const PASelfPub=(()=>{
   const sheetOf=(s)=>{ const l=s.querySelector('#spSheetState'); return l&&l.getAttribute('data-id'); };
   // 详情 · Details: what the change is — checks, files, the diff, the shots — and Discard; Publish once tried (or server-only).
   async function details(id,p,mine,err){
-    const files=p.files.map(f=>`<li><code>${esc(f.path)}</code> (${f.bytes} B)${f.security?' <b>⚠ 安全相关 · security-relevant</b>':''}</li>`).join('')+p.deletes.map(d=>`<li><code>${esc(d)}</code> 删除 · deleted</li>`).join('');
+    const files=p.files.map(f=>`<li><code data-pa-lang-skip>${esc(f.path)}</code> (${f.bytes} B)${f.security?' <b>⚠ 安全相关 · security-relevant</b>':''}</li>`).join('')+p.deletes.map(d=>`<li><code data-pa-lang-skip>${esc(d)}</code> 删除 · deleted</li>`).join('');
     const tryRow=!p.web?`<p id="spServerOnly"><b>${esc(p.serverOnly||'')}</b></p>`:isOld(p)?'':PASelfPubTry.button();   // Try it on screen as the sheet opens, never below the shots
-    const s=PAPublish.sheet(`<p id="spWhat"><b>这个 superelf 改动 · This change to superelf</b></p>${err?`<p id="spTryErr">${esc(err)}</p>`:''}${staleHtml(p.stale)}${tryRow}<p id="spTitle">公开的 PR 标题 · Public PR title: <code>${esc(p.title||'')}</code></p>${checksHtml(p)}`
+    const s=PAPublish.sheet(`<p id="spWhat"><b>这个 superelf 改动 · This change to superelf</b></p>${err?`<p id="spTryErr">${esc(err)}</p>`:''}${staleHtml(p.stale)}${tryRow}<p id="spTitle">公开的 PR 标题 · Public PR title: <code data-pa-lang-skip>${esc(p.title||'')}</code></p>${checksHtml(p)}`
       // Files and the diff BEFORE the shots: two tall phone shots pushed the list below the fold, so the card looked like one file (owner 2026-11-26).
       +`<p><b>改动的文件（${p.files.length+p.deletes.length}） · Files changed (${p.files.length+p.deletes.length})</b></p><ul id="spFiles">${files}</ul>`
-      +(p.refused.length?`<p id="spRefused"><b>含不允许发布的文件 · Has files that are never published:</b> ${p.refused.map(x=>esc(x.file)+'（'+esc(x.why||'')+'）').join(', ')}</p>`:'')
-      +`<details><summary>改动内容 · The diff</summary><pre id="spDiff" style="white-space:pre-wrap;word-break:break-all;font-size:11px">${esc(p.diff)}</pre></details>`
+      +(p.refused.length?`<p id="spRefused"><b>含不允许发布的文件 · Has files that are never published:</b> ${p.refused.map(x=>'<code data-pa-lang-skip>'+esc(x.file)+'</code>（'+esc(x.why||'')+'）').join(', ')}</p>`:'')
+      +`<details><summary>改动内容 · The diff</summary><pre id="spDiff" data-pa-lang-skip style="white-space:pre-wrap;word-break:break-all;font-size:11px">${esc(p.diff)}</pre></details>`
       +`<div id="spShots" style="display:flex;gap:8px"></div><p>会在 <code>${esc(p.repo||'')}</code> 开 PR；CI 通过后合并、发版，节点约 10 分钟内自动更新。 · Opens a PR on <code>${esc(p.repo||'')}</code>; on green CI it merges and releases, and the node updates itself within about 10 min.</p><p id="spSheetState" data-id="${esc(String(id))}"></p><button type="button" data-sp="discard" class="plain" style="min-height:44px">丢弃这个改动 · Discard this change</button>`,
       mayPublish(id,p));
     // The handler goes on NOW, before any await: a later preview reuses the same sheet, and a stale one must never publish it (GPT review).
@@ -134,11 +134,15 @@ const PASelfPub=(()=>{
     const r=await post(id,'publish',{hash}); const j=await r.json().catch(()=>({error:'回复无效 · Bad answer'}));
     if(j.code==='TOKEN_MISSING') return PAPublish.tokenNeeded(j);
     const l=s.querySelector('#spSheetState');
-    if(j.code==='TRY_FIRST'){ tried.delete(id); if(l) l.textContent=j.error||''; return; }   // e.g. the node restarted since Try it: nothing was recorded
+    if(j.code==='TRY_FIRST'||j.code==='OLD_SHELL'){ tried.delete(id); if(l) l.textContent=j.error||''; again(s,id,j.code); return; }   // e.g. the node restarted since Try it: nothing was recorded
     const st=j.status||{state:'failed',step:'',error:j.error||String(r.status)};
     if(l) l.innerHTML=stateLine(st);
     paint(id,st); if(!DONE.has(st.state)) watch(id);
   }
+  // The way on from a refused Publish, in the same sheet: Try it again (TRY_FIRST) or the Update step (OLD_SHELL); both start over.
+  function again(s,id,code){ if(!s.isConnected) return; const l=s.querySelector('#spSheetState'); if(!l) return;
+    l.insertAdjacentHTML('afterend',code==='TRY_FIRST'?PASelfPubTry.button():`<button type="button" data-sp="update" id="spUpdate" class="primary" style="min-height:44px;padding:8px 18px;border-radius:22px">${esc(L(UPD))}</button>`);
+    const close=s.onclick; s.onclick=(e)=>{ if(e.target.closest('[data-sp]')){ s.onclick=close; s.remove(); start(id); } else close(e); }; }
   // A stream's 'selfpub' event: open = a typed 发布 · publish (Try it, as the button does); else the button under the reply.
   function handle(bubble,ev){ if(ev&&ev.open) start(ev.id); else attach(bubble,ev); }
   return { attach, handle, start, stateLine, TIP };

@@ -25,7 +25,7 @@ import { hashPassword } from '../lib/auth.mjs';
 
 const SHOTS = process.env.PA_SHOTS || '';
 const TIP_GAP_MAX = 24;   // px: "beside" (PATips' GAP_PX is 8; a little slack for rounding)
-const SKIN = "addEventListener('DOMContentLoaded',()=>{ const d=document.createElement('div'); d.id='skinMark'; d.textContent='SKIN-PART-DRAWN'; d.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:5;padding:6px;background:#c2185b;color:#fff;text-align:center;font:600 13px system-ui'; document.body.appendChild(d); });\n";
+const SKIN = "addEventListener('DOMContentLoaded',()=>{ const d=document.createElement('div'); d.id='skinMark'; d.textContent='SKIN-PART-DRAWN'; d.title='皮肤 · Skin'; d.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:5;padding:6px;background:#c2185b;color:#fff;text-align:center;font:600 13px system-ui'; document.body.appendChild(d); });\n";
 // Writes go through perms().write, so a write the real CLI would deny fails here too.
 const FAKE = `#!/usr/bin/env node
 ${FAKE_PERMS_SRC}
@@ -170,6 +170,11 @@ async function detailsAndBack() {
   assert.deepEqual((await page.locator('#spFiles code').allTextContents()).sort(), ['web/index.html', 'web/shell-parts.json', 'web/skin.js']);
   assert.equal(await page.locator('#pubSheet [data-sp="discard"]').count(), 1);
   assert.equal(await page.locator('#pubSheet #pubGo').count(), 1, 'tried: Publish is in the details too');
+  // The diff and the file names are the change's own bytes, never cut to one language (GPT review 2026-11-28): the skin's
+  // "皮肤 · Skin" would otherwise end the shown diff at 皮肤.
+  const diff = await page.evaluate(async (id) => (await (await api(`/api/selfpub/${id}/preview`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json()).preview.diff, changeId);
+  assert.match(diff, /皮肤 · Skin/, 'CONTROL: the diff carries a house-style pair');
+  assert.equal(await page.locator('#spDiff').textContent(), diff, 'the diff the owner approves is the whole diff');
   await assertFits(page, 'details sheet @390', '#pubSheet,.pat-tip');
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'try-details-390.png') });
   await page.click('#pubSheet #spTry');
@@ -186,6 +191,26 @@ async function escapeInside(f) {
   await page.evaluate(() => window.postMessage({ type: 'pa-try-close' }, '*')); await page.waitForTimeout(300);
   assert.equal(await page.locator('#spTryView').count(), 1, 'a message from another window closes nothing');
   return g;
+}
+// A Publish the server refuses as not tried (a node restart since Try it): the sheet offers Try it, which opens the preview.
+async function refusedThenTry() {
+  await page.evaluate(() => { const f0 = window.fetch; window.__f0 = f0;
+    window.fetch = async (u, o) => (/\/api\/selfpub\/[a-z0-9]+\/publish$/.test(String(u)) ? new Response(JSON.stringify({ code: 'TRY_FIRST', error: '先试用这个改动，试过才能发布 · Try this change first: Publish comes after Try it' }), { status: 409, headers: { 'content-type': 'application/json' } }) : f0(u, o)); });
+  await page.locator('#spTryPub:enabled').waitFor({ timeout: 30000 });
+  await page.click('#spTryPub');
+  await page.locator('#pubSheet #spTry').waitFor({ timeout: 10000 });
+  assert.match(await page.locator('#pubSheet #spSheetState').textContent(), /先试用这个改动/);
+  for (const [w, h] of [[390, 844], [820, 1180], [1280, 800], [1920, 1080]]) {   // the way on is on screen, 44px, at every width
+    await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(300);
+    await assertFits(page, `refused Publish + Try it @${w}`, '#pubSheet,#spTry');
+    const b = await page.evaluate(() => { const r = document.querySelector('#pubSheet #spTry').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: r.height, vh: innerHeight }; });
+    assert.ok(b.top >= 0 && b.bottom <= b.vh && b.h >= 44, `Try it on screen, 44px @${w} (${JSON.stringify(b)})`);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `try-refused-${w}.png`) });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => { window.fetch = window.__f0; });
+  await page.click('#pubSheet #spTry');
+  return previewFrame();
 }
 async function openAgain() { await page.click('#pubSheet #spTry'); return previewFrame(); }
 async function probeWall(f) {
@@ -251,6 +276,7 @@ test('owner: 试用 · Try it under the reply (no Publish) → full-screen previ
   await lookInside(f);
   f = await detailsAndBack();
   f = await escapeInside(f);
+  f = await refusedThenTry();
   await probeWall(f);
   await visualCheck();
   await navigateAway(f);
