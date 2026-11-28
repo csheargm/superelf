@@ -17,10 +17,13 @@ ADR: docs/adr/0044-self-publish.md. Approved by the owner 2026-11-25.
 2. Server: role gate → lock → sync `/data/superelf-src/repo` to origin/main → branch `self/<date>-<id>`.
 3. Agent turn with `coreJailArgs`, cwd = checkout. Backstop on tool calls.
 4. Server runs the affected tests and the iPhone render. Reply: server template, then the model's summary.
-5. Under the reply: 发布 · Publish (phase 2). Preview shows files, diff, scan; security-relevant paths flagged.
-   试用 · Try it in that sheet opens the change's own shell full screen with sample data, walled off from
-   the owner's session (ADR 0049); server changes are not run.
-6. Tap → PR → required checks → merge → release → self-deploy → "已上线 vX · Live".
+5. Under the reply: ONE control, 试用 · Try it (ADR 0049 §5: try first, then Publish). It opens the change's
+   own shell full screen with sample data, walled off from the owner's session (ADR 0049); server changes are
+   not run. An older base gets the Update step first (ADR 0050). In the preview: 发布 · Publish, and 详情 ·
+   Details (files, diff, scan, before/after shots, Discard; security-relevant paths flagged). The server refuses
+   Publish until Try it opened the change's current tree; a server-only change (nothing in web/) says it cannot
+   be previewed and publishes from Details.
+6. Publish → PR → required checks → merge → release → self-deploy → "已上线 vX · Live".
 
 ## Phases (R2: one concern per session)
 

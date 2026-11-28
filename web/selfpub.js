@@ -1,11 +1,13 @@
-// PASelfPub — 发布 · Publish under a 改 superelf reply (docs/adr/0044). Owner only: the server sends the
-// 'selfpub' event only on the owner's composer turns and refuses everyone else (lib/selfpub/routes.mjs).
-// Flow: 发布 · Publish → the preview sheet (checks, iPhone before/after, files, the diff; nothing sent) →
-// the sheet's 发布 · Publish → PR → CI → merge → release → deploy, each step said on the line under the reply.
+// PASelfPub — 试用 · Try it, then 发布 · Publish, under a 改 superelf reply (docs/adr/0044, 0049 §5). Owner only: the
+// server sends the 'selfpub' event only on the owner's composer turns and refuses everyone else (lib/selfpub/routes.mjs).
+// Flow: 试用 · Try it → the change full screen (web/selfpub-try.js; a change built on an older base gets the
+// Update step first, docs/adr/0050) → the preview's 发布 · Publish → PR → CI → merge → release → deploy, each step
+// said on the line under the reply. 详情 · Details (in the preview) = the sheet: checks, files, the diff, shots,
+// Discard. A server-only change has nothing to try: its details sheet says so and offers Publish there.
 // The sheet, the scan list and the token steps are PAPublish's own (web/publish.js, R3).
 const PASelfPub=(()=>{
-  const POLL_MS=5000, TIP_KEY='tip:selfpub';
-  const TIP='新：superelf 可以改自己——先看预览，再点 发布 · New: superelf can change itself — check the preview, then tap Publish';
+  const POLL_MS=5000, TIP_KEY='tip:selfpub-tryfirst';   // a new key: an owner who saw the old Publish tip sees this one
+  const TIP='新：先试用，满意再在预览里发布 · New: try it first, then Publish from the preview';   // one line at 390: it fits between the reply's actions and the button
   const url=(id,a)=>'/api/selfpub/'+encodeURIComponent(id)+(a?'/'+a:'');
   const post=(id,a,body)=>api(url(id,a),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})});
   const DONE=new Set(['live','failed','blocked','waiting']);
@@ -26,17 +28,18 @@ const PASelfPub=(()=>{
   const rowOf=(id)=>document.querySelector('.sp-row[data-id="'+CSS.escape(id)+'"]');
   function paint(id,st,shown){ const r=rowOf(id); if(!r) return; const l=r.querySelector('.sp-state'); if(l) l.innerHTML=stateLine(st);
     const b=r.querySelector('.sp-go'); if(b&&st&&!(st.state==='failed'&&shown==='ready')) b.remove(); }   // once it is on its way, no second tap
-  // Under the reply: the button (ready) or the plain reason (not ready), and the progress line.
+  // Under the reply: 试用 · Try it (ready; one side per PALang: #log is never switched) or the plain reason (not ready), and the progress line.
+  // 12px above: room for the one-line tip between the reply's own buttons and this one (a tip never covers a control).
   function attach(bubble,ev){
     if(!ev||!ev.id||!bubble) return;
     const row=document.createElement('div'); row.className='sp-row'; row.dataset.id=ev.id;
-    row.style.cssText='margin:4px 0 10px;display:flex;flex-direction:column;gap:4px;align-items:flex-start';
-    row.innerHTML=(ev.ready?'<button type="button" class="sp-go primary" style="min-height:44px;padding:8px 18px;border-radius:22px">发布 · Publish</button>'
+    row.style.cssText='margin:12px 0 10px;display:flex;flex-direction:column;gap:4px;align-items:flex-start';
+    row.innerHTML=(ev.ready?'<button type="button" class="sp-go primary" style="min-height:44px;padding:8px 18px;border-radius:22px">'+esc(L(TRY))+'</button>'
       :'<span class="sp-why" style="font-size:13px;opacity:.7">未通过检查，不能发布。两种办法：说「改 superelf：修好它」（会接着这个改动改），或丢弃 · Checks did not pass: cannot publish. Two ways forward: say "change superelf: fix it" (it continues this change), or Discard</span><button type="button" class="sp-drop plain" style="min-height:44px">丢弃这个改动 · Discard this change</button>')+'<span class="sp-state" style="font-size:13px;opacity:.8"></span>';
     bubble.after(row);
     document.querySelectorAll('.sp-row').forEach((r)=>{ if(r!==row) refresh(r.dataset.id); });   // an earlier one may now be folded into this one
     const d=row.querySelector('.sp-drop'); if(d) d.onclick=()=>discard(ev.id);
-    const b=row.querySelector('.sp-go'); if(b){ b.id='spGo-'+ev.id; b.onclick=()=>open(ev.id); if(!_SEEN.has(TIP_KEY)) PATipsShell.tip(TIP_KEY,'#spGo-'+ev.id,TIP,{priority:true,dismissOnUse:true,when:()=>!document.getElementById('pubSheet')}); }   // beside the new control now; a tap uses it up; never over the sheet
+    const b=row.querySelector('.sp-go'); if(b){ b.id='spGo-'+ev.id; b.onclick=()=>start(ev.id); if(!_SEEN.has(TIP_KEY)) PATipsShell.tip(TIP_KEY,'#spGo-'+ev.id,TIP,{priority:true,dismissOnUse:true,when:()=>!document.getElementById('pubSheet')&&!document.getElementById('spTryView')}); }   // beside the new control now; a tap uses it up; never over the sheet or the preview
     refresh(ev.id);
   }
   async function refresh(id){
@@ -61,58 +64,82 @@ const PASelfPub=(()=>{
     const claims=p.verify&&p.verify.claims?`<br><b id="spClaims">${esc(p.verify.claims.note)}</b>`:'';   // the reply named a file the change does not have
     return `<p id="spChecks">${esc(tests)}${shot?'<br>'+shot:''}${claims}<br>隐私检查通过 · Privacy scan clean</p>`;
   }
-  // 基于旧版本 · A change made on an older superelf (docs/adr/0050): the note and 更新 · Update, at the top of the sheet.
-  // oldShell (no web/shell-parts.json in it, or a part listed in code): Try it would show nothing new, so no Publish until updated.
-  const L=PASelfPubTry.t, OLD=PASelfPubTry.OLD, BEHIND=['有新版本：建议先更新这个改动','A newer version is out: update this change first'];
+  // 基于旧版本 · A change made on an older superelf (docs/adr/0050): the note and 更新 · Update, at the top of the sheet,
+  // BEFORE Try it. oldShell (no web/shell-parts.json in it, or a part listed in code): Try it would show nothing new,
+  // so no Try it and no Publish until updated. Behind only: Try it (and then Publish) stays offered beside Update.
+  const L=PASelfPubTry.t, TRY=['试用','Try it'], OLD=['这个改动基于旧版本，先更新','Built on an older version — update it first'], BEHIND=['有新版本：建议先更新这个改动','A newer version is out: update this change first'];
   const UPD=['更新','Update'], UPDATING=['正在更新并重新检查…','Updating and checking again…'];
   const staleHtml=(st)=>st&&(st.oldShell||st.behind)?`<p id="spStale" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b id="spStaleNote" style="flex:1 1 14em">${esc(L(st.oldShell?OLD:BEHIND))}</b><button type="button" data-sp="update" id="spUpdate" class="primary" style="min-height:44px;padding:8px 18px;border-radius:22px">${esc(L(UPD))}</button></p>`:'';
+  const isOld=(p)=>!!(p.stale&&p.stale.oldShell);
   async function update(id,s){
     const n=s.querySelector('#spStaleNote'), b=s.querySelector('#spUpdate'); if(b) b.disabled=true; if(n) n.textContent=L(UPDATING);
     const seq=openSeq; let j; try{ const r=await post(id,'update'); j=await r.json(); }catch(e){ j={error:(e&&e.message)||''}; }
     if(!s.isConnected||seq!==openSeq) return;   // the sheet moved on to another change meanwhile: say nothing there
-    if(j&&(j.updated||j.current)) return open(id);   // the sheet again: new checks, new shots, Try it on the new base
+    if(j&&(j.updated||j.current)){ s.remove(); return start(id); }   // new checks, new shots: straight on to Try it on the new base
     if(n) n.textContent=(j&&(j.text||j.error))||'更新失败 · Update failed';
     if(b&&!(j&&j.conflicts)) b.disabled=false;   // a failed request may be tried again; a conflict needs a redo, not another tap
   }
   let openSeq=0;
-  async function open(id){
+  // id → the preview hash the owner opened Try it at. Publish is offered only for that hash; the server checks the
+  // same thing on its side (TRY_FIRST), so this is the UI's half, never the wall.
+  const tried=new Map();
+  const canPublish=(p)=>p.ready&&!p.refused.length&&!isOld(p);
+  const mayPublish=(id,p)=>canPublish(p)&&(!p.web||tried.get(id)===p.hash);
+  // 试用 · Try it under the reply (or a typed 发布 · publish): the preview straight away, unless something comes first.
+  async function start(id){
     const mine=++openSeq;
-    if(window.PATips&&window.PATips.current()) window.PATips.hide();   // never a tip over the sheet; it shows again later, not stored as seen
+    if(window.PATips&&window.PATips.current()) window.PATips.hide();   // never a tip over what opens; it shows again later, not stored as seen
     const r=await post(id,'preview'); const j=await r.json().catch(()=>({error:'回复无效 · Bad answer'}));
     if(mine!==openSeq) return;
     if(j.code==='TOKEN_MISSING') return PAPublish.tokenNeeded(j);
-    if(!j.preview) return PAPublish.sheet(`<p id="pubFail">${esc(j.error||'发布失败 · Publish failed')}</p>`);
+    if(!j.preview) return PAPublish.sheet(`<p id="pubFail">${esc(j.error||'无法打开 · Could not open')}</p>`);
     const p=j.preview;
     if(p.hits.length) return PAPublish.sheet(PAPublish.hitsHtml(p.hits));
+    if(p.stale&&(p.stale.oldShell||p.stale.behind)) return details(id,p,mine);   // the Update step first
+    if(!p.web) return details(id,p,mine);   // server-only: nothing to try; the sheet says so and offers Publish
+    return tryIt(id,p,mine);
+  }
+  async function tryIt(id,p,mine){
+    const r=await PASelfPubTry.open(id,{ current:()=>mine===openSeq, publish:canPublish(p), onPublish:()=>go(id,p.hash), onDetails:()=>details(id,p,mine) });
+    if(r===true){ tried.set(id,p.hash); const s=document.getElementById('pubSheet'); if(s&&canPublish(p)&&!s.querySelector('#pubGo')&&sheetOf(s)===String(id)) details(id,p,mine); }   // a details sheet under the preview gets its Publish now
+    else if(typeof r==='string'&&mine===openSeq) details(id,p,mine,r);   // could not open: the reason, on top of the details
+  }
+  const sheetOf=(s)=>{ const l=s.querySelector('#spSheetState'); return l&&l.getAttribute('data-id'); };
+  // 详情 · Details: what the change is — checks, files, the diff, the shots — and Discard; Publish once tried (or server-only).
+  async function details(id,p,mine,err){
     const files=p.files.map(f=>`<li><code>${esc(f.path)}</code> (${f.bytes} B)${f.security?' <b>⚠ 安全相关 · security-relevant</b>':''}</li>`).join('')+p.deletes.map(d=>`<li><code>${esc(d)}</code> 删除 · deleted</li>`).join('');
-    const old=!!(p.stale&&p.stale.oldShell);
-    const s=PAPublish.sheet(`<p id="spWhat"><b>发布这个 superelf 改动 · Publish this change to superelf</b></p>${staleHtml(p.stale)}<p id="spTitle">公开的 PR 标题 · Public PR title: <code>${esc(p.title||'')}</code></p>${checksHtml(p)}${PASelfPubTry.button()}`   // Try it on screen as the sheet opens, never below the shots
+    const tryRow=!p.web?`<p id="spServerOnly"><b>${esc(p.serverOnly||'')}</b></p>`:isOld(p)?'':PASelfPubTry.button();   // Try it on screen as the sheet opens, never below the shots
+    const s=PAPublish.sheet(`<p id="spWhat"><b>这个 superelf 改动 · This change to superelf</b></p>${err?`<p id="spTryErr">${esc(err)}</p>`:''}${staleHtml(p.stale)}${tryRow}<p id="spTitle">公开的 PR 标题 · Public PR title: <code>${esc(p.title||'')}</code></p>${checksHtml(p)}`
       // Files and the diff BEFORE the shots: two tall phone shots pushed the list below the fold, so the card looked like one file (owner 2026-11-26).
       +`<p><b>改动的文件（${p.files.length+p.deletes.length}） · Files changed (${p.files.length+p.deletes.length})</b></p><ul id="spFiles">${files}</ul>`
       +(p.refused.length?`<p id="spRefused"><b>含不允许发布的文件 · Has files that are never published:</b> ${p.refused.map(x=>esc(x.file)+'（'+esc(x.why||'')+'）').join(', ')}</p>`:'')
       +`<details><summary>改动内容 · The diff</summary><pre id="spDiff" style="white-space:pre-wrap;word-break:break-all;font-size:11px">${esc(p.diff)}</pre></details>`
       +`<div id="spShots" style="display:flex;gap:8px"></div><p>会在 <code>${esc(p.repo||'')}</code> 开 PR；CI 通过后合并、发版，节点约 10 分钟内自动更新。 · Opens a PR on <code>${esc(p.repo||'')}</code>; on green CI it merges and releases, and the node updates itself within about 10 min.</p><p id="spSheetState" data-id="${esc(String(id))}"></p><button type="button" data-sp="discard" class="plain" style="min-height:44px">丢弃这个改动 · Discard this change</button>`,
-      p.ready&&!p.refused.length&&!old);
+      mayPublish(id,p));
     // The handler goes on NOW, before any await: a later preview reuses the same sheet, and a stale one must never publish it (GPT review).
-    const close=s.onclick; s.onclick=(e)=>{ if(mine!==openSeq) return close(e); if(e.target.closest('[data-pub="go"]')){ s.onclick=close; go(id,p.hash,s); }
-      else if(e.target.closest('[data-sp="try"]')) PASelfPubTry.open(id);   // 试用 · Try it (web/selfpub-try.js, docs/adr/0049)
+    const close=s.onclick; s.onclick=(e)=>{ if(mine!==openSeq) return close(e); if(e.target.closest('[data-pub="go"]')){ s.onclick=close; go(id,p.hash); }
+      else if(e.target.closest('[data-sp="try"]')) tryIt(id,p,mine);   // 试用 · Try it (web/selfpub-try.js, docs/adr/0049)
       else if(e.target.closest('[data-sp="update"]')) update(id,s);   // 更新 · Update (docs/adr/0050)
       else if(e.target.closest('[data-sp="discard"]')){ s.remove(); discard(id); } else close(e); };
-    PASelfPubTry.armTip();
     const box=s.querySelector('#spShots');
     if(p.verify&&p.verify.render&&p.verify.render.same) return;   // pixel-identical shots prove nothing: the checks line says so, no pictures
     for(const n of [0,1]){ const u=await shotUrl(id,n); if(!u) continue; if(mine!==openSeq||!box.isConnected){ URL.revokeObjectURL(u); continue; } const f=document.createElement('figure'); f.style.cssText='margin:0;flex:1;min-width:0';
       f.innerHTML=`<img src="${u}" onload="URL.revokeObjectURL(this.src)" alt="" style="width:100%;border:1px solid currentColor;border-radius:8px"><figcaption style="font-size:11px;text-align:center">${n?'改后 · After':'改前 · Before'}</figcaption>`; box.appendChild(f); }
   }
-  async function go(id,hash,s){
-    s.querySelectorAll('#pubGo,[data-sp="discard"],[data-sp="try"]').forEach(b=>b.remove());   // on its way: nothing left to try or drop
+  // 发布 · Publish, from the preview's banner or the details sheet: the preview closes, the sheet says each step.
+  async function go(id,hash){
+    ++openSeq;   // a slower preview or Try answer still on its way opens nothing over this
+    PASelfPubTry.close();
+    const s=PAPublish.sheet(`<p id="spWhat"><b>发布这个 superelf 改动 · Publishing this change to superelf</b></p><p id="spSheetState" data-id="${esc(String(id))}">正在发送… · Sending…</p>`);
     const r=await post(id,'publish',{hash}); const j=await r.json().catch(()=>({error:'回复无效 · Bad answer'}));
     if(j.code==='TOKEN_MISSING') return PAPublish.tokenNeeded(j);
+    const l=s.querySelector('#spSheetState');
+    if(j.code==='TRY_FIRST'){ tried.delete(id); if(l) l.textContent=j.error||''; return; }   // e.g. the node restarted since Try it: nothing was recorded
     const st=j.status||{state:'failed',step:'',error:j.error||String(r.status)};
-    const l=s.querySelector('#spSheetState'); if(l) l.innerHTML=stateLine(st);
+    if(l) l.innerHTML=stateLine(st);
     paint(id,st); if(!DONE.has(st.state)) watch(id);
   }
-  // A stream's 'selfpub' event: open = a typed 发布 · publish (open the preview); else the button under the reply.
-  function handle(bubble,ev){ if(ev&&ev.open) open(ev.id); else attach(bubble,ev); }
-  return { attach, handle, open, stateLine, TIP };
+  // A stream's 'selfpub' event: open = a typed 发布 · publish (Try it, as the button does); else the button under the reply.
+  function handle(bubble,ev){ if(ev&&ev.open) start(ev.id); else attach(bubble,ev); }
+  return { attach, handle, start, stateLine, TIP };
 })();

@@ -1,6 +1,6 @@
 # ADR 0049 — 试用 · Try it: the owner previews an unpublished core change
 
-Status: accepted (2026-11-27)
+Status: accepted (2026-11-27); §4–5 revised 2026-11-28 (try first, then Publish)
 
 ## Context
 A core change (ADR 0044) is written by the main chat's agent in the checkout `<selfpub_root>/repo`, on
@@ -64,7 +64,8 @@ The copy's browser code really runs — in the OWNER's browser, next to the owne
 - **Session-bound.** The token remembers the owner session that asked; each request checks that session is
   still signed in and still the owner. Sign-out, a removed session or a role change ends the preview.
 - **Messages.** The shell's message listeners act only on the app frame `#fr` (checked by `e.source`); the
-  preview frame is not one, so a postMessage from it is ignored. The offline probe's answer must come from
+  preview frame is not one, so a postMessage from it is ignored — save the one close request on Escape (§4),
+  checked against the preview frame's own windows, which can only close the preview. The offline probe's answer must come from
   the probe frame itself (web/sw-client.js), and the tips `prefs` re-read only from the parent
   (web/tips.inline.html).
 - **Convenience, not the wall.** A trusted preamble (first in the page) gives the opaque page in-memory
@@ -72,11 +73,39 @@ The copy's browser code really runs — in the OWNER's browser, next to the owne
   and points `/api/…` fetches at the fake. The page can undo all of it; the CSP and the sandbox still hold.
 
 ### 4. The UI
-Publish sheet (web/selfpub.js) → 试用 · Try it (web/selfpub-try.js, a shell part), owner only, right under
-the checks so it is on screen as the sheet opens. A first-use tip sits beside it once. Try it opens a
-full-screen overlay: a banner 预览 — 示例数据，服务器改动不显示；不要在这里输入密码 · Preview — sample data;
-server changes not shown. Never type a password here (one side per PALang), a 44 px ✕ (and Escape), and the frame filling the rest. While it is open the
-page behind is inert (no shell tip over it, focus stays in). ✕ returns to the sheet.
+Under the reply (web/selfpub.js): ONE control, 试用 · Try it (one side per PALang), owner only, with a one-line
+first-use tip beside it. It opens the preview straight away (web/selfpub-try.js, a shell part): a full-screen
+overlay with a banner 预览 — 示例数据，服务器改动不显示；不要在这里输入密码 · Preview — sample data; server changes not
+shown. Never type a password here, a 44 px ✕ (and Escape), and in the banner 发布 · Publish and 详情 · Details;
+the frame fills the rest. While it is open the page behind is inert (no shell tip over it, focus stays in).
+Details closes the preview and opens the sheet: checks, files, the diff, the before/after shots, Discard, and
+试用 · Try it again. A second Try it for a preview already open, or a tap while its link is being made, never
+reloads it (one request; nightly review 2026-11-28).
+
+**Escape inside the frame.** A key pressed in the preview never reaches the overlay, so the trusted preamble
+posts `{type: TRY_CLOSE_MSG}` to the top window on Escape (unless a dialog of the page is open, which Escape
+closes first). The shell acts only on a message whose source is the preview frame's window or the page inside
+it (`frame.contentWindow[0]`: a cross-origin window's frames are readable), and all it does is close the
+preview. The message name is handed to the shell by the try route (`closeMsg`), one spelling (R3).
+
+### 5. Try first, then Publish (owner 2026-11-28)
+"There shouldn't be a Publish button at all in the first place. It should be Try it first, and if Try it
+works, then Publish." So:
+- the reply carries 试用 · Try it, never Publish; Publish appears in the preview's banner, and in Details once
+  this tree was tried;
+- **server-side**: `POST /api/selfpub/<id>/publish` answers 409 `TRY_FIRST` (先试用这个改动，试过才能发布 ·
+  Try this change first: Publish comes after Try it) unless a Try it token was issued for this change, this
+  owner and its CURRENT `verifiedHash` (lib/selfpub/try.mjs `markTried` / `wasTried`, at most `MAX_TRIED`, in
+  memory). It is refused before anything is recorded or sent. A tree changed after Try it (a follow-up turn,
+  an Update) needs Try it again. The record outlives the 30-minute token: what counts is that these bytes
+  were opened;
+- a change built on an older base (ADR 0050) gets the Update step first: old shell = Update only (Try it would
+  show nothing new); behind = Update, with Try it beside it. A clean Update goes straight on into the preview;
+- a **server-only** change (nothing under web/, lib/selfpub/checkout.mjs `touchesWeb`) has nothing to try: the
+  try route answers 409 `SERVER_ONLY` (这个改动只有服务器部分，无法预览 · server-only change, can't preview), the
+  preview answer carries the same line, and Details shows it with Publish, which the server allows;
+- no GitHub token: Try it shows the existing token steps (the preview answer needs the token first);
+- a typed 发布 / publish opens Try it, as the button does.
 
 ## Consequences
 - What the owner tries is what Publish would ship for the browser side; server changes (lib/, web.mjs) are
@@ -85,9 +114,13 @@ page behind is inert (no shell tip over it, focus stays in). ✕ returns to the 
   shown as member: the fake profile has no role), saves go to the fake and change nothing.
 - The token is in the frame's URL: the page's own code can read it, and it opens only this same preview.
 - Tested by test/shell-parts.test.mjs, test/selfpub-try.test.mjs (routes, CSP, fake API, tokens),
-  test/selfpub-render.test.mjs (a new part's band is in After; Before draws, from the legacy list too) and
-  test/selfpub-try-e2e.test.mjs (the owner's flow, the wall probed from inside the page, a member sees
-  nothing; 390/820/1280/1920), run in Chromium AND WebKit (`PA_E2E_ENGINE=webkit`).
+  test/selfpub-tryfirst.test.mjs (§5 on the real routes: TRY_FIRST, a changed tree, SERVER_ONLY, the Escape
+  message), test/selfpub-render.test.mjs (a new part's band is in After; Before draws, from the legacy list too),
+  test/selfpub-try-e2e.test.mjs (the owner's flow: Try it, not Publish, under the reply; the preview with
+  Publish + Details; no reload on a second tap; Escape inside the frame; the wall probed from inside the page;
+  a member sees nothing; 390/820/1280/1920), test/selfpub-chat-e2e.test.mjs (Try it → Publish in the preview →
+  PR on a fake GitHub) and test/selfpub-stale-e2e.test.mjs (the Update step first), run in Chromium AND WebKit
+  (`PA_E2E_ENGINE=webkit`).
 
 ## GPT review round 1 (2026-11-27) — adopted
 - Every answer under the token carries the page CSP (an SVG or an HTML file of web/ is a document too), and
@@ -100,7 +133,7 @@ page behind is inert (no shell tip over it, focus stays in). ✕ returns to the 
 - A parts-only change (web/shell-parts.json) now gets the render check.
 - The UI opens nothing when the sheet closed while the link was being made.
 - Rejected as out of scope here, kept as limits below: WebRTC / DNS-prefetch egress, Escape from inside the
-  frame. (Sender checks and the broken Before shot were fixed in round 2.)
+  frame. (Sender checks and the broken Before shot were fixed in round 2; Escape from inside the frame on 2026-11-28, §4.)
 
 ## R13 + GPT review round 2 (2026-11-27)
 Adopted: the frozen copy and the session binding above (GPT high, R13); the WebKit run, which found the
@@ -121,7 +154,7 @@ page from another site needs the token URL, whose holder can already fetch every
   the owner TYPES into the page. The page is the agent's code and fills the screen, so it can draw a fake
   sign-in or "GitHub token" prompt; the banner says never to type a password there. Never the owner's
   session or real data, which the page cannot read.
-- Escape inside the preview frame does not reach the overlay (the ✕ does). Behind a proxy that rewrites Host, the CSP host would not
-  match and the preview would not load (Caddy keeps Host).
+- Behind a proxy that rewrites Host, the CSP host would not match and the preview would not load (Caddy keeps Host).
+- Tries are remembered in memory: after a restart the owner opens Try it again before Publish (docs/TODO.md).
 - The snapshot check cannot see an edit undone byte for byte between the two hashes (no turn runs while a
   change waits, so only a follow-up racing the tap could).

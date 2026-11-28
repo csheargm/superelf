@@ -32,9 +32,11 @@ files such as lib/claude-token.mjs) matched "design tokens".
 3. **The sheet says so** (`preview.stale`): `behind` comes from a lock-free, asynchronous fetch (it never blocks
    the node) into its own `refs/selfpub/peek` (`--refmap=`, so origin/main, which the diffs use, never moves under
    a running turn; `--no-write-fetch-head`, so it never races the Update's fetch into `refs/selfpub/latest`); `oldShell` is a local
-   test (no web/shell-parts.json, or a part added to the code list). `oldShell` hides Publish and puts
-   "这个改动基于旧版本，先更新 · Built on an older version — update it first" at the top of the sheet and in the
-   Try it banner. `behind` alone keeps Publish: GitHub refuses a real conflict at merge.
+   test (no web/shell-parts.json, or a part added to the code list). Since ADR 0049 §5 (try first, then Publish)
+   a stale change's 试用 · Try it opens this Update step FIRST, not the preview. `oldShell` hides Try it and Publish
+   and puts "这个改动基于旧版本，先更新 · Built on an older version — update it first" at the top of the step.
+   `behind` alone keeps Try it beside Update (and Publish, once tried): GitHub refuses a real conflict at merge.
+   A clean Update goes straight on into the preview on the new base.
 4. **The agent is told** (CORE_PROMPT): new shell parts go in web/shell-parts.json plus a marker in
    web/index.html, never in lib/shellhtml.mjs; Try it and the iPhone check show only web/ changes.
 5. **The deny rules carry their reason**, shown beside each refused file. `web/theme-tokens.css` (design tokens)

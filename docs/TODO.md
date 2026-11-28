@@ -890,3 +890,11 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 ## Self-publish lane lock (found by GPT review of fix/selfpub-stale-base, 2026-11-28)
 - lib/selfpub/lock.mjs stale-lock reclaim: two processes can read the same stale lock and the second unlink removes the
   first one's new lock; a long synchronous git call can also block the heartbeat so a live holder looks expired. Older than ADR 0050.
+
+## 先试用，再发布 · Try first, then Publish (ADR 0049 §5, 2026-11-28) — known limits
+- First-use tips can show over the Publish sheet's scrim: the sheet (web/publish.js `sheet`) is modal in look but does
+  not make the page behind inert, so a pending tip anchored behind it (the home ⋯, an unused 试用 · Try it tip after
+  a keyboard or script tap) still counts as on screen. The Try it preview does inert the page. Seam: `sheet()` inerts
+  body children (as web/selfpub-try.js `show`) and its removal observer restores them; covers app Publish too.
+- The "tried" record (lib/selfpub/try.mjs) lives in memory: after a node restart the owner opens Try it once more
+  before Publish (the server answers 先试用 · Try this change first).
