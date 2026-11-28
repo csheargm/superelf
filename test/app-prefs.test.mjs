@@ -34,7 +34,7 @@ function page({ me, shellMutate, hold = () => false } = {}) {
   const on = [], held = [];
   const deliver = (m) => Promise.resolve(m.kind === 'app-settings' ? { ok: true, ...shell.appSettingsOf(SLUG) }
     : m.kind === 'set-app-settings' ? shell.saveAppSettings(SLUG, m.prefs, m.systemPrompt) : { ok: true })
-    .then((r) => on.slice().forEach((f) => f({ data: { pa: 'res', id: m.id, ...r } })));
+    .then((r) => on.slice().forEach((f) => f({ data: { pa: 'res', id: m.id, ...r }, source: parent })));   // from the shell: the frame's parent
   const parent = { postMessage: (m) => { if (!(m && m.pa === 'req')) return; if (hold(m)) held.push(m); else queueMicrotask(() => deliver(m)); } };
   const win = { addEventListener: (t, f) => { if (t === 'message') on.push(f); }, PANote: { palette: ENG_PALETTE, SAVE_TIMEOUT_MS: 20000 } };
   const release = () => { const all = held.splice(0); all.forEach(deliver); return all.length; };

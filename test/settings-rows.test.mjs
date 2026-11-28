@@ -34,7 +34,7 @@ function mkDom() {
   const posted = [], on = [];
   const win = { addEventListener: (t, f) => { if (t === 'message') on.push(f); }, parent: { postMessage: (m) => posted.push(m) } };
   const doc = { body: el('body'), createElement: el, addEventListener() {}, removeEventListener() {} };
-  return { made, posted, win, doc, find: (c) => made.find((n) => n.classList.contains(c)), reply: (m) => on.forEach((f) => f({ data: { pa: 'res', id: posted[posted.length - 1].id, ...m } })) };
+  return { made, posted, win, doc, find: (c) => made.find((n) => n.classList.contains(c)), reply: (m) => on.forEach((f) => f({ data: { pa: 'res', id: posted[posted.length - 1].id, ...m }, source: win.parent })) };
 }
 
 // A page the way web.mjs serves it: PANote (when the app mounts notes), then settings-ui, whose

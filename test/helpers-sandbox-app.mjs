@@ -102,7 +102,7 @@ export function boot(src, relay, extra = {}) {
     },
     window: { addEventListener: listen }, addEventListener: listen,
     // Only a request is answered, as the shell's broker answers only pa:'req' (PALeave's hello is not one).
-    parent: { postMessage: (m) => { if (m && m.pa === 'req') relay(m).then((r) => { const e = { data: { pa: 'res', id: m.id, ...r } }; for (const fn of onMessage) fn(e); }); } },
+    parent: { postMessage: (m) => { if (m && m.pa === 'req') relay(m).then((r) => { const e = { data: { pa: 'res', id: m.id, ...r }, source: ctx.parent }; for (const fn of onMessage) fn(e); }); } },   // from the parent, as the shell answers
     console: { log() {}, error() {}, warn() {} },
     // The sandbox's own answers (no allow-modals), so code that still calls one fails here as it does
     // on the phone, quietly, rather than with a ReferenceError the phone never shows.

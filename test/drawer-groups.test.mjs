@@ -44,7 +44,8 @@ async function drawer({ items = rows, stored = {}, component = true, summary = n
   // The store behaves as the shell's does: app-settings answers what is stored, an accepted write replaces it whole.
   let state = JSON.parse(JSON.stringify(stored));
   const reply = (id, r) => { const w = sent.find((m) => m.id === id && m.kind === 'set-app-settings'); if (w && r.ok) state = JSON.parse(JSON.stringify(w.prefs));
-    for (const fn of winOn.message || []) fn({ data: { pa: 'res', id, ...r } }); };
+    for (const fn of winOn.message || []) fn({ data: { pa: 'res', id, ...r }, source: shell }); };
+  const shell = { postMessage: (m) => post(m) };   // the frame's parent: replies come from it
   const post = (m) => { sent.push(m);
     if (m.kind === 'app-settings') queueMicrotask(() => reply(m.id, { ok: true, prefs: JSON.parse(JSON.stringify(state)), systemPrompt: { override: '' } }));
     if (ack && m.kind === 'set-app-settings') queueMicrotask(() => reply(m.id, { ok: true })); };
@@ -57,7 +58,7 @@ async function drawer({ items = rows, stored = {}, component = true, summary = n
   new Function('window', 'document', 'setTimeout', 'clearTimeout', script(TAGS_HTML, 'pdt-script'))(win, doc, () => 0, () => {});
   // eslint-disable-next-line no-new-func
   if (component) new Function('window', 'document', script(GROUPS_HTML, 'pdg-script'))(win, doc);
-  const { PAChat, window } = loadChatUi({ win, parent: { postMessage: post } });
+  const { PAChat, window } = loadChatUi({ win, parent: shell });
   if (summary) { loadRefs(window, doc); new Function('window', 'document', script(SUM_HTML, 'pds-script'))(window, doc); }   // eslint-disable-line no-new-func
   const d = PAChat.listDrawer({ title: 'Notes', items: async () => items(), onOpen: () => {}, onDelete: async () => {}, onPin: async () => {}, summary });
   // The shell's app-settings answer: the drawer asked on build; answer it the way the shell does (a 'res' message on the window).
@@ -223,7 +224,8 @@ test('prefs writes are ONE chain: a second write waits for the first answer and 
   const sent = [], winOn = {};
   const win = { PA_SUMMARY_NOW: NOW, PANote: { SEARCH_TXT: WHERE, search: async () => ({ ok: true, hits: [] }) }, PANoteText: { fetch: async () => ({ ok: true, pages: PAGES }) }, addEventListener: (t, fn) => (winOn[t] ||= []).push(fn) };
   new Function('window', 'document', script(GROUPS_HTML, 'pdg-script'))(win, { createElement: mkEl });   // eslint-disable-line no-new-func
-  const { PAChat } = loadChatUi({ win, parent: { postMessage: (m) => sent.push(m) } });
+  const shell = { postMessage: (m) => sent.push(m) };
+  const { PAChat } = loadChatUi({ win, parent: shell });
   const d = PAChat.listDrawer({ title: 'Notes', items: async () => rows(), onOpen: () => {}, onDelete: async () => {} });
   await d.refresh(); await tick(20);
   for (const fn of d.el.querySelector('.pac-lrows').on.click || []) fn({ target: { closest: (s) => (s === '.pac-lgroup' ? { dataset: { g: '2025-12' } } : null) }, stopImmediatePropagation() {} });
@@ -232,7 +234,7 @@ test('prefs writes are ONE chain: a second write waits for the first answer and 
   // The page's ONE chain (PAAppPrefs): the build reads, then the write re-reads; answer each ask as the shell would.
   for (let i = 0; i < 5 && !sent.some((m) => m.kind === 'set-app-settings'); i++) {
     for (const ask of sent.filter((m) => m.kind === 'app-settings' && !m.answered)) { ask.answered = true;
-      for (const fn of winOn.message || []) fn({ data: { pa: 'res', id: ask.id, ok: true, prefs: { hiddenTags: ['x'], noteSort: 'created' }, systemPrompt: { override: '' } } }); }
+      for (const fn of winOn.message || []) fn({ data: { pa: 'res', id: ask.id, ok: true, prefs: { hiddenTags: ['x'], noteSort: 'created' }, systemPrompt: { override: '' } }, source: shell }); }
     await tick(5);
   }
   assert.deepEqual(sent.filter((m) => m.kind === 'set-app-settings').map((m) => m.prefs), [{ hiddenTags: ['x'], noteSort: 'created', noteGroups: { '2025-12': 1 } }], 'merged into the object the read brought');

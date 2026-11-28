@@ -78,8 +78,8 @@ function mkDom() {
     find: (cls) => made.find((n) => n.classList.contains(cls)),
     key: (k) => (docKeys.keydown || []).slice().forEach((f) => f({ key: k })),
     // Deliver a broker reply for the LAST request posted, the way the shell does.
-    reply: (msg) => { const last = posted[posted.length - 1]; winMsg.forEach((f) => f({ data: { pa: 'res', id: last.id, ...msg } })); },
-    replyTo: (id, msg) => winMsg.forEach((f) => f({ data: { pa: 'res', id, ...msg } })),
+    reply: (msg) => { const last = posted[posted.length - 1]; winMsg.forEach((f) => f({ data: { pa: 'res', id: last.id, ...msg }, source: win.parent })); },
+    replyTo: (id, msg) => winMsg.forEach((f) => f({ data: { pa: 'res', id, ...msg }, source: win.parent })),
   };
 }
 

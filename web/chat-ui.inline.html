@@ -222,7 +222,7 @@
   // app's own numeric-id broker listening on the same window.
   let _cid=0; const _wait={};
   window.addEventListener('message',e=>{ const m=e.data;
-    if(m&&m.pa==='res'&&_wait[m.id]){ const keep=(m.ev&&!m.done); _wait[m.id](m); if(!keep) delete _wait[m.id]; } });
+    if(m&&m.pa==='res'&&e.source===parent&&_wait[m.id]){ const keep=(m.ev&&!m.done); _wait[m.id](m); if(!keep) delete _wait[m.id]; } });
   const req=(o)=> new Promise(res=>{ const id='pac'+(++_cid); _wait[id]=res; parent.postMessage(Object.assign({pa:'req',id},o),'*'); });
   // Composer model chooser — options pushed by the shell via {pa:'prefs', models}.
   let PAC_MODELS=[]; let PAC_CURMODEL=null; const PAC_MODEL_CBS=new Set();

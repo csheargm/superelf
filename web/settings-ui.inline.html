@@ -85,7 +85,7 @@
   // own broker numbers its requests, and a collision would hand one component another's reply.
   var _cid=0, _wait={};
   window.addEventListener('message',function(e){
-    var m=e.data; if(m&&m.pa==='res'&&_wait[m.id]){ var f=_wait[m.id]; delete _wait[m.id]; f(m); }
+    var m=e.data; if(m&&m.pa==='res'&&e.source===parent&&_wait[m.id]){ var f=_wait[m.id]; delete _wait[m.id]; f(m); }
   });
   function req(o){
     return new Promise(function(res){

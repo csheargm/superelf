@@ -190,7 +190,7 @@ test('the read-state tap asks the SHELL, synchronously, with the checked href', 
   assert.doesNotMatch(open[0], /\bawait\b|\.then\(/, 'no await: the tap\'s user activation must still hold when the shell opens');
   assert.match(ENGINE, /e\.pointerType==='touch'\?!fingerDraw:e\.pointerType==='mouse'&&tool==='select'/, 'a finger, or a mouse in Select — never the Pencil');
   assert.match(ENGINE, /linkTap=\(!txtEdit&&!penNear\(\)&&/, 'never while editing, never a palm beside the pen');
-  assert.match(ENGINE, /if\(m&&m\.pa==='res'&&m\.id===LINK_REQ&&m\.ok===false\) flash\(/, 'a shell refusal is shown, not swallowed (R5)');
+  assert.match(ENGINE, /if\(m&&m\.pa==='res'&&e\.source===parent&&m\.id===LINK_REQ&&m\.ok===false\) flash\(/, 'a shell refusal is shown, not swallowed (R5)');
 });
 
 test('the shell opens it before any await, noopener+noreferrer, and checks the scheme itself', () => {

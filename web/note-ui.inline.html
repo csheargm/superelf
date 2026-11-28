@@ -1793,7 +1793,7 @@
       if(m&&m.pa==='prefs'&&m.noteZoom&&typeof m.noteZoom==='object'){ const z0=zoomNow(); noteZooms=new Map(Object.entries(m.noteZoom));
         if(W&&!liveZoom&&zoomNow()!==z0) setupCanvases(); }   // prefs can land after the note rendered: re-fit now, not on some later layout
       if(m&&m.pa==='prefs'&&typeof m.noFlip==='boolean'){ noFlip=m.noFlip; if(noFlipCb) noFlipCb.checked=m.noFlip; }
-      if(m&&m.pa==='res'&&m.id===LINK_REQ&&m.ok===false) flash(m.text||m.error||LINK_TXT.failed); };   // the shell refused to open a link
+      if(m&&m.pa==='res'&&e.source===parent&&m.id===LINK_REQ&&m.ok===false) flash(m.text||m.error||LINK_TXT.failed); };   // the shell refused to open a link
     window.addEventListener('message',onPrefs);
     const prevBtn=q('.pan-prev'), nextBtn=q('.pan-next'), addBtn=q('.pan-add'), delBtn=q('.pan-delpage'), pageLbl=q('.pan-lbl');
     let bgCtx, inkCtx, flipCtx, dpr=1, W=0, H=0;   // W,H = CSS px; canvases are backed at *dpr

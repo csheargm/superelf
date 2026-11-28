@@ -146,7 +146,7 @@
   // Own id prefix: chat-ui, note-ui and an app's own relay all listen on this same window.
   let _pid=0; const _pwait={};
   window.addEventListener('message',e=>{ const m=e&&e.data;
-    if(m&&m.pa==='res'&&_pwait[m.id]){ const f=_pwait[m.id]; delete _pwait[m.id]; f(m); }
+    if(m&&m.pa==='res'&&e.source===parent&&_pwait[m.id]){ const f=_pwait[m.id]; delete _pwait[m.id]; f(m); }
     if(m&&m.pa==='prefs'&&Number(m.uploadMaxBytes)>0) PAP_PREFS_LIMIT=Number(m.uploadMaxBytes); });
   const papReq=(o)=> new Promise(res=>{ const id='pap'+(++_pid);
     // A shell that never answers must not leave the caller's spinner running forever: silence

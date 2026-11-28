@@ -44,7 +44,7 @@ var PAStore = PAStore || (function () {
   const waiting = {};
   addEventListener('message', (e) => {
     const m = e && e.data;
-    if (m && m.pa === 'res' && waiting[m.id]) { const done = waiting[m.id]; delete waiting[m.id]; done(m); }
+    if (m && m.pa === 'res' && e.source === parent && waiting[m.id]) { const done = waiting[m.id]; delete waiting[m.id]; done(m); }
   });
   const ask = (o) => new Promise((res) => {
     const id = 'pas' + (++seq);

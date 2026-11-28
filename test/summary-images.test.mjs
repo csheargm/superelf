@@ -87,7 +87,8 @@ async function drawer({ lanes = LANES, ask = async (m) => ({ ok: true, path: `up
   const win = { PA_SUMMARY_NOW: NOW, PANote: { SEARCH_TXT: WHERE, search: async () => ({ ok: true, hits: [] }), mdToHtml: (t) => '<p>' + t + '</p>' },
     PANoteText: { fetch: async () => ({ ok: true, pages: PAGES }) }, PAStore: { ask: async (m) => { calls.asks.push(m); return ask(m); } },
     addEventListener: (t, fn) => { if (t === 'message') listeners.push(fn); } };
-  const { PAChat, window, body } = loadChatUi({ win, parent: { postMessage: (m) => posted.push(m) } });
+  const shell = { postMessage: (m) => posted.push(m) };
+  const { PAChat, window, body } = loadChatUi({ win, parent: shell });
   for (const fn of listeners) fn({ data: { pa: 'prefs', models: lanes } });   // the shell's prefs: the served lanes with their vision flag
   loadRefs(window, { createElement: mkEl }); loadImages(window); loadFollowup(window, { createElement: mkEl });
   const src = SUM_HTML.slice(SUM_HTML.indexOf('>', SUM_HTML.indexOf('<script id="pds-script">')) + 1, SUM_HTML.indexOf('</script>', SUM_HTML.indexOf('<script id="pds-script">')));
@@ -96,7 +97,7 @@ async function drawer({ lanes = LANES, ask = async (m) => ({ ok: true, path: `up
   let api = null; const real = window.PADrawerSummary.attach; window.PADrawerSummary.attach = (c) => (api = real(c));
   const d = PAChat.listDrawer({ title: 'Notes', items: async () => rows(), onOpen: () => {}, onDelete: async () => {}, summary: { run: async (t) => { calls.run.push(t); return run(t); }, saveNote: async () => ({ ok: true }), onLink() {} } });
   await d.refresh(); await tick(5);
-  return { PAChat, window, body, calls, reply: (m) => { for (const fn of listeners) fn({ data: m }); }, api: () => api, line: () => api.el.children[0].children.find((k) => k.className === 'pds-line').textContent };
+  return { PAChat, window, body, calls, reply: (m) => { for (const fn of listeners) fn({ data: m, source: shell }); }, api: () => api, line: () => api.el.children[0].children.find((k) => k.className === 'pds-line').textContent };
 }
 
 test('the sheet: the line names the preferred agent lane and the page images; Send renders them through `note-page-image`, adds the trust-the-image sentence to the prompt and hands images + model to the host\'s run', async () => {

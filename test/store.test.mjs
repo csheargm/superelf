@@ -29,10 +29,11 @@ const failure = (code) => ({ ok: false, code, error: `${code} error`, text: `句
 // replies when it settles. Every 'message' listener hears every reply, as in a browser.
 function boot(answer = () => ({ ok: true })) {
   const listeners = [], sent = [];
-  const reply = (id, r) => { for (const fn of listeners) fn({ data: { pa: 'res', id, ...r } }); };
+  const shell = { postMessage: (m, origin) => { sent.push({ ...m, origin }); Promise.resolve(answer(m)).then((r) => reply(m.id, r)); } };
+  const reply = (id, r) => { for (const fn of listeners) fn({ data: { pa: 'res', id, ...r }, source: shell }); };   // from the parent, as the shell answers
   const ctx = vm.createContext({
     addEventListener: (type, fn) => { if (type === 'message') listeners.push(fn); },
-    parent: { postMessage: (m, origin) => { sent.push({ ...m, origin }); Promise.resolve(answer(m)).then((r) => reply(m.id, r)); } },
+    parent: shell,
   });
   vm.runInContext(HELPER, ctx);
   const saves = () => sent.filter((m) => m.kind === 'save-data');

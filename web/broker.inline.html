@@ -19,7 +19,7 @@ var PA = PA || (function () {
   const wait = Object.create(null);        // id → {res, onEvent}; prototype-free (ADR 0015)
   addEventListener('message', (e) => {
     const m = e.data;                      // the reply is the event's DATA, never the event
-    if (!m || m.pa !== 'res') return;
+    if (!m || m.pa !== 'res' || e.source !== parent) return;   // only the shell answers: another frame (a Try it preview, a sibling app) can guess an id
     const w = wait[m.id];
     if (!w) return;
     if (m.ev && w.onEvent) w.onEvent(m.ev);

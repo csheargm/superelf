@@ -271,7 +271,7 @@ function mountComponent(onPost, dom = {}) {
     PAChat: PACHAT,
     addEventListener: (t, f) => { if (t === 'message') listeners.push(f); },
     removeEventListener: () => {},
-    _emit: (data) => listeners.forEach((f) => f({ data })),
+    _emit: (data) => listeners.forEach((f) => f({ data, source: parent })),   // from the parent, as the shell answers
   };
   const parent = { postMessage: (m) => onPost(m, win) };
   class FakeFileReader {

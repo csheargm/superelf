@@ -43,7 +43,8 @@ async function drawer({ fetch = async () => ({ ok: true, pages: PAGES }), compon
   const fetched = [], searched = [], sent = [], timers = fakeTimers(), winOn = {};
   // The shell answers every request (the prefs read with an empty object, a write with ok:true), on a microtask
   // like helpers-stationery's shell stub: a prefs write waits for the read and the prior write (chat-ui's one chain).
-  const reply = (id, r) => { for (const fn of winOn.message || []) fn({ data: { pa: 'res', id, ...r } }); };
+  const shell = { postMessage: (m) => post(m) };   // the frame's parent: replies come from it
+  const reply = (id, r) => { for (const fn of winOn.message || []) fn({ data: { pa: 'res', id, ...r }, source: shell }); };
   const post = (m) => { sent.push(m); if (m.kind === 'app-settings') queueMicrotask(() => reply(m.id, { ok: true, prefs: {} })); if (m.kind === 'set-app-settings') queueMicrotask(() => reply(m.id, { ok: true })); };
   const win = { PANote: { SEARCH_TXT: WHERE, search: async (q) => { searched.push(q); return { ok: true, hits: [] }; } }, PANoteText: { fetch: async (o) => { fetched.push(o); return fetch(o); } },
     addEventListener: (t, fn) => (winOn[t] ||= []).push(fn) };
@@ -53,7 +54,7 @@ async function drawer({ fetch = async () => ({ ok: true, pages: PAGES }), compon
     // eslint-disable-next-line no-new-func
     new Function('window', 'document', 'setTimeout', 'clearTimeout', src)(win, { createElement: (t) => mkEl(t) }, timers.setTimeout, timers.clearTimeout);
   }
-  const { PAChat } = loadChatUi({ win, parent: { postMessage: post } });
+  const { PAChat } = loadChatUi({ win, parent: shell });
   const d = PAChat.listDrawer({ title: 'Notes', items: async () => items(), onOpen: () => {} });
   await d.refresh(); await tick(20);
   const el = (s) => d.el.querySelector(s);
