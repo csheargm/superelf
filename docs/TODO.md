@@ -886,3 +886,7 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
   Google consent is open overwrites the shared verifier, so that Google return fails (the visitor signs in
   again). Same fix as above: one verifier per method.
 - Language switch (GPT review, not fixed): a chat sent from a held (background) app frame takes its bilingual flag from the ACTIVE frame (web/index.html frameLang); carry the requesting frame's app identity through the relay. Placeholder `data-ph` on the note text layer ("点按输入 · Tap to type") is not switched. A profile `lang: ''` reset made on another device does not clear a device copy on this one.
+
+## Self-publish lane lock (found by GPT review of fix/selfpub-stale-base, 2026-11-28)
+- lib/selfpub/lock.mjs stale-lock reclaim: two processes can read the same stale lock and the second unlink removes the
+  first one's new lock; a long synchronous git call can also block the heartbeat so a live holder looks expired. Older than ADR 0050.

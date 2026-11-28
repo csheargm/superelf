@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { selfpubFixture, tgit } from './helpers-selfpub.mjs';
+import { selfpubFixture, advanceMain as advance } from './helpers-selfpub.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { skipIf } from './helpers-skip.mjs';
 import { ensureCheckout, startBranch, changedPaths, treeHash, git, deniedPath, deniedWhy, collectChange } from '../lib/selfpub/checkout.mjs';
@@ -15,20 +15,13 @@ import { getChange } from '../lib/selfpub/state.mjs';
 const POSIX_ONLY = skipIf(process.platform === 'win32', 'posix-only', 'the core lane runs on Linux/macOS nodes (docs/adr/0044)');
 
 const OWNER = { id: 'owner', role: 'owner' };
-// main moves on: a commit pushed to the bare remote, as a release would.
-function advance(fx, files) {
-  tgit(fx.work, 'fetch', '-q', 'origin'); tgit(fx.work, 'checkout', '-q', '-B', 'main', 'origin/main');
-  for (const [rel, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(fx.work, rel)), { recursive: true }); fs.writeFileSync(path.join(fx.work, rel), text); }
-  tgit(fx.work, 'add', '-A'); tgit(fx.work, 'commit', '-qm', 'main moves'); tgit(fx.work, 'push', '-q', 'origin', 'main');
-  return tgit(fx.work, 'rev-parse', 'HEAD').trim();
-}
 function openBranch(fx) {
   const dir = ensureCheckout({ root: fx.root, cloneUrl: fx.bare });
   startBranch(dir, 'abcd1234');
   return { dir, base: git(dir, ['rev-parse', 'origin/main']).trim() };
 }
 
-test('rebaseChange, clean: the edits move onto the new main, still uncommitted, nothing else changes', { skip: POSIX_ONLY }, () => {
+test('rebaseChange, clean: the edits move onto the new main, still uncommitted, nothing else changes', { skip: POSIX_ONLY }, async () => {
   const fx = selfpubFixture();
   try {
     const { dir, base } = openBranch(fx);
@@ -37,7 +30,7 @@ test('rebaseChange, clean: the edits move onto the new main, still uncommitted, 
     const to = advance(fx, { 'docs/later.md': 'a release\n' });
     assert.equal(latestMain(dir), to, 'the lock-free look sees the new main');
     assert.equal(git(dir, ['rev-parse', 'origin/main']).trim(), base, 'and leaves origin/main (what the diffs use) alone');
-    assert.equal(staleness(dir, { base }).behind, true);
+    assert.equal((await staleness(dir, { base })).behind, true, 'the sheet\'s look is async: it never blocks the node');
     const r = rebaseChange(dir, { base });
     assert.deepEqual(r, { ok: true, base: to, moved: true });
     assert.equal(git(dir, ['rev-parse', 'HEAD']).trim(), to, 'HEAD on the new base');
@@ -82,15 +75,16 @@ test('builtOnOldShell: no web/shell-parts.json, or a part added to the code list
 
 test('deniedPath: web/theme-tokens.css (design tokens) is publishable; secret-ish names still refused, with the reason', { skip: POSIX_ONLY }, () => {
   assert.equal(deniedPath('web/theme-tokens.css'), false, 'the live skins change was refused for its file name');
-  for (const p of ['lib/claude-token.mjs', 'web/token.js', 'web/sub/tokens.css', 'tokens.txt']) assert.match(deniedWhy(p), /token/, p);
+  for (const p of ['lib/claude-token.mjs', 'web/token.js', 'web/sub/tokens.css', 'tokens.txt', 'web/gh-token.css', 'web/x-token.css']) assert.match(deniedWhy(p), /token/, p);
   assert.match(deniedWhy('.github/workflows/ci.yml'), /CI/); assert.match(deniedWhy('package.json'), /CI/);
   const fx = selfpubFixture();
   try {
     const { dir } = openBranch(fx);
     fs.writeFileSync(path.join(dir, 'web', 'theme-tokens.css'), ':root{--a:#000}\n'); fs.writeFileSync(path.join(dir, 'web', 'gh-token.js'), 'x\n');
+    fs.writeFileSync(path.join(dir, 'web', 'x-token.css'), '/* ghp_' + 'a'.repeat(36) + ' */\n');   // a token-shaped secret in a stylesheet: refused by name
     const { files, refused } = collectChange(dir);
     assert.ok(files.some((f) => f.path === 'web/theme-tokens.css'));
-    assert.deepEqual(refused.map((r) => r.file), ['web/gh-token.js']); assert.match(refused[0].why, /可能是密钥 · .*may hold a secret/, 'said in plain words, both languages');
+    assert.deepEqual(refused.map((r) => r.file), ['web/gh-token.js', 'web/x-token.css']); assert.match(refused[0].why, /可能是密钥 · .*may hold a secret/, 'said in plain words, both languages');
   } finally { rmTemp(fx.d); }
 });
 

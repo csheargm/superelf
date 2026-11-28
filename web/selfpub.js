@@ -63,16 +63,16 @@ const PASelfPub=(()=>{
   }
   // 基于旧版本 · A change made on an older superelf (docs/adr/0050): the note and 更新 · Update, at the top of the sheet.
   // oldShell (no web/shell-parts.json in it, or a part listed in code): Try it would show nothing new, so no Publish until updated.
-  const L=(p)=>(window.PALang?PALang.t(p):p.join(' · '));
-  const OLD=PASelfPubTry.OLD, BEHIND=['有新版本：建议先更新这个改动','A newer version is out: update this change first'];
+  const L=PASelfPubTry.t, OLD=PASelfPubTry.OLD, BEHIND=['有新版本：建议先更新这个改动','A newer version is out: update this change first'];
   const UPD=['更新','Update'], UPDATING=['正在更新并重新检查…','Updating and checking again…'];
   const staleHtml=(st)=>st&&(st.oldShell||st.behind)?`<p id="spStale" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><b id="spStaleNote" style="flex:1 1 14em">${esc(L(st.oldShell?OLD:BEHIND))}</b><button type="button" data-sp="update" id="spUpdate" class="primary" style="min-height:44px;padding:8px 18px;border-radius:22px">${esc(L(UPD))}</button></p>`:'';
   async function update(id,s){
-    const n=s.querySelector('#spStaleNote'), b=s.querySelector('#spUpdate'); if(b) b.remove(); if(n) n.textContent=L(UPDATING);
+    const n=s.querySelector('#spStaleNote'), b=s.querySelector('#spUpdate'); if(b) b.disabled=true; if(n) n.textContent=L(UPDATING);
     const seq=openSeq; let j; try{ const r=await post(id,'update'); j=await r.json(); }catch(e){ j={error:(e&&e.message)||''}; }
     if(!s.isConnected||seq!==openSeq) return;   // the sheet moved on to another change meanwhile: say nothing there
     if(j&&(j.updated||j.current)) return open(id);   // the sheet again: new checks, new shots, Try it on the new base
     if(n) n.textContent=(j&&(j.text||j.error))||'更新失败 · Update failed';
+    if(b&&!(j&&j.conflicts)) b.disabled=false;   // a failed request may be tried again; a conflict needs a redo, not another tap
   }
   let openSeq=0;
   async function open(id){
@@ -95,8 +95,8 @@ const PASelfPub=(()=>{
       p.ready&&!p.refused.length&&!old);
     // The handler goes on NOW, before any await: a later preview reuses the same sheet, and a stale one must never publish it (GPT review).
     const close=s.onclick; s.onclick=(e)=>{ if(mine!==openSeq) return close(e); if(e.target.closest('[data-pub="go"]')){ s.onclick=close; go(id,p.hash,s); }
-      else if(e.target.closest('[data-sp="try"]')) PASelfPubTry.open(id);
-      else if(e.target.closest('[data-sp="update"]')) update(id,s);   // 试用 · Try it (web/selfpub-try.js, docs/adr/0049)
+      else if(e.target.closest('[data-sp="try"]')) PASelfPubTry.open(id);   // 试用 · Try it (web/selfpub-try.js, docs/adr/0049)
+      else if(e.target.closest('[data-sp="update"]')) update(id,s);   // 更新 · Update (docs/adr/0050)
       else if(e.target.closest('[data-sp="discard"]')){ s.remove(); discard(id); } else close(e); };
     PASelfPubTry.armTip();
     const box=s.querySelector('#spShots');

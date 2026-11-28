@@ -63,5 +63,5 @@ const PASelfPubTry=(()=>{
   function close(){ const v=document.getElementById('spTryView'); if(!v) return; v.remove();
     for(const el of behind.splice(0)) el.inert=false;
     const b=document.getElementById('spTry'); if(b) b.focus({preventScroll:true}); }
-  return { button, armTip, open, close, TIP, BANNER, OLD, TIP_KEY };
+  return { button, armTip, open, close, t, TIP, BANNER, OLD, TIP_KEY };
 })();

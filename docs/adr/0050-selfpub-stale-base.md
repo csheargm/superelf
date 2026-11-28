@@ -17,25 +17,36 @@ files such as lib/claude-token.mjs) matched "design tokens".
    under the lane's lock): the edits are committed to a local snapshot, rebased onto origin/main, and put back
    uncommitted on the new base. On a clean rebase the checks and the iPhone shots run again (same id; an open
    Try it ends because the record changed). On a conflict the rebase is aborted and the tree is restored byte
-   for byte on the old base; the sheet shows one bilingual line that offers a redo.
+   for byte on the old base; the sheet shows one bilingual line that offers a redo. A pending file that the new
+   main's .gitignore would hide counts as a conflict (it would drop out of checks and Publish). The snapshot sits in
+   `refs/selfpub/rescue/<id>` until the record has the new base; the record is written right after the rebase,
+   as `unverified`, before the minutes-long checks. A restart in between is repaired on the next Update or follow-up
+   from the record. An Update on a change that is current but unverified checks it again.
 2. **Follow-ups rebase first** (lane.mjs `continueChange`). A follow-up on a change that conflicts with main is
    **redone**: the agent gets the request, the owner's new words and the old diff against its own base (capped
    by `selfpub_redo_diff_kb`, default 48), and works on a fresh branch from origin/main. The old edits are kept
    in a snapshot commit on the old branch until the redo has produced a change. A failed redo, or one that
-   changes nothing, puts the old change back as it was.
-3. **The sheet says so** (`preview.stale`): `behind` comes from a lock-free fetch into `refs/selfpub/latest`
-   (`--refmap=`, so origin/main, which the diffs use, never moves under a running turn); `oldShell` is a local
+   changes nothing, puts the old change back as it was. The old branch is deleted only when the redo passed its
+   checks from the whole (uncapped) old diff. A follow-up with GitHub unreachable works on its own base, as before.
+   A follow-up whose turn undoes every edit puts the earlier change back.
+3. **The sheet says so** (`preview.stale`): `behind` comes from a lock-free, asynchronous fetch (it never blocks
+   the node) into its own `refs/selfpub/peek` (`--refmap=`, so origin/main, which the diffs use, never moves under
+   a running turn; `--no-write-fetch-head`, so it never races the Update's fetch into `refs/selfpub/latest`); `oldShell` is a local
    test (no web/shell-parts.json, or a part added to the code list). `oldShell` hides Publish and puts
    "这个改动基于旧版本，先更新 · Built on an older version — update it first" at the top of the sheet and in the
    Try it banner. `behind` alone keeps Publish: GitHub refuses a real conflict at merge.
 4. **The agent is told** (CORE_PROMPT): new shell parts go in web/shell-parts.json plus a marker in
    web/index.html, never in lib/shellhtml.mjs; Try it and the iPhone check show only web/ changes.
-5. **The deny rules carry their reason**, shown beside each refused file. A stylesheet directly under web/ may
-   have "token" in its name (design tokens; every browser gets the file anyway). Any other "token" name is
-   still refused.
+5. **The deny rules carry their reason**, shown beside each refused file. `web/theme-tokens.css` (design tokens)
+   is the one named exception to the "token" rule (`DESIGN_TOKEN_FILES`); any other "token" name, a stylesheet
+   included, is still refused.
 
 ## Consequences
-- Only git runs on the node for an update (hooks off, scrubbed env). No agent-written code runs (lane.mjs rule).
-- An update rewrites the change's bytes, so its hash, its checks and its shots are new. Publish accepts only those.
+- The rebase itself runs only git (hooks off, scrubbed env). The checks after it are the lane's usual ones
+  (ADR 0043/0044): the node's trusted tests for a data-only change, CI only for code, and the iPhone render, which
+  loads the changed web page in the same headless Chromium as the first check of every change. No agent-written
+  code runs in Node on the node.
+- The change's hash covers its base (origin/main), so checks made on an older base never match the tree on a newer
+  one: an update's hash, checks and shots are new, and Publish and Try it accept only those.
 - Known limit: `behind` is unknown (null) when GitHub cannot be reached. The sheet then shows the old-shell
   note only.
