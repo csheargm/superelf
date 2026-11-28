@@ -1,4 +1,18 @@
 {
+  "v5.40.0": {
+    "date": "2026-11-28",
+    "time": "2026-11-28T21:40:21.072Z",
+    "features": [
+      "合并：先试用，再发布 · Merge: Try it first, then Publish (server-checked)"
+    ],
+    "fixes": [
+      "合并：CI 浏览器测试与合并检查 · Merge: WebKit job file set, auto-merge waits on browser CI jobs",
+      "合并：语言切换保留用户数据 · Merge: language switch keeps names, titles and unsaved choices",
+      "合并：应用页只收外壳的回复 · Merge: app pages accept broker replies only from the shell",
+      "合并：自发布锁回收竞争 · Merge: stale-lock reclaim race (exactly one reclaimer wins)"
+    ],
+    "through": "2f226b7210ed80e17902bf1220e31f7bd5aed9a6"
+  },
   "v5.39.1": {
     "date": "2026-11-28",
     "time": "2026-11-28T19:36:27.784Z",
