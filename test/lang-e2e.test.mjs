@@ -3,6 +3,7 @@
 // the choice survives a reload and reaches a fresh device through the account; the Bible app stays bilingual;
 // the AI turn carries the language line. PA_E2E_ENGINE=webkit runs it in iPhone Safari's engine (390 wide).
 // No Playwright: FAILS unless PA_E2E_SKIP=1.
+// [webkit-ci] CI's macOS WebKit job runs this file (test/ci-webkit-select.test.mjs pins it).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
