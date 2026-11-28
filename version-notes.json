@@ -1,4 +1,13 @@
 {
+  "v5.39.1": {
+    "date": "2026-11-28",
+    "time": "2026-11-28T19:36:27.784Z",
+    "features": [],
+    "fixes": [
+      "合并：旧版本自改自动更新 · Merge: bring stale self-changes up to date"
+    ],
+    "through": "7fc9e461fd3af2dcee262daed8a5ca6b42eeba07"
+  },
   "v5.39.0": {
     "date": "2026-11-27",
     "time": "2026-11-28T05:50:39.136Z",
