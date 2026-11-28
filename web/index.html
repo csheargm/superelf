@@ -605,7 +605,7 @@ PADrawerSections.bind();   // the ☰ sections: closed but Chats, taps remembere
 // Chat search (popup within the drawer)
 function csRender(qv){ const f=(qv||'').toLowerCase().trim();
   const items=allConvos.filter(c=>!f || (c.title||'').toLowerCase().includes(f));
-  $('#csResults').innerHTML=items.map(c=>`<div class="convo" data-id="${esc(c.id)}"><div class="t">${esc(c.title||'New chat')}</div></div>`).join('')||`<div style="padding:16px;color:var(--muted)">${f?'No matches.':'No chats.'}</div>`;
+  $('#csResults').innerHTML=items.map(c=>`<div class="convo" data-id="${esc(c.id)}"><div class="t" data-pa-lang-skip>${esc(c.title||'New chat')}</div></div>`).join('')||`<div style="padding:16px;color:var(--muted)">${f?'No matches.':'No chats.'}</div>`;
 }
 $('#drawerSearch').onclick=()=>{ $('#chatSearch').classList.add('on'); $('#csInp').value=''; csRender(''); setTimeout(()=>$('#csInp').focus(),80); };
 $('#csClose').onclick=()=>$('#chatSearch').classList.remove('on');
@@ -808,7 +808,7 @@ async function ensureToken(){
   }
   $('#dot').classList.add('ok');
 }
-async function logout(){ try{ await api('/api/logout',{method:'POST'}); }catch{} try{ await swSignedOut(window.caches,(u)=>fetch(u,{method:'POST',credentials:'same-origin'})); }catch(err){ alert('未能清除已保存的应用页面 · Could not clear saved app pages — '+(err&&err.message||err)); } localStorage.removeItem('pa_session'); try{ localStorage.removeItem(SW_FAMILY_KEY); localStorage.removeItem(PALang.KEY); }catch{ /* blocked storage: nothing was kept */ } location.reload(); }   // PALang.KEY (web/lang.js) — the next account starts from its own choice
+async function logout(){ try{ await api('/api/logout',{method:'POST'}); }catch{} try{ await swSignedOut(window.caches,(u)=>fetch(u,{method:'POST',credentials:'same-origin'})); }catch(err){ alert('未能清除已保存的应用页面 · Could not clear saved app pages — '+(err&&err.message||err)); } localStorage.removeItem('pa_session'); try{ localStorage.removeItem(SW_FAMILY_KEY); localStorage.removeItem(PALang.KEY); localStorage.removeItem(PALangSwitch.UNSAVED); }catch{ /* blocked storage: nothing was kept */ } location.reload(); }   // PALang.KEY (web/lang.js) — the next account starts from its own choice
 
 /* ── New-feature key registry: maps feature-key → version added ── */
 // Update this when shipping new UI features; markNew() + PANewDot.mark() use these keys.

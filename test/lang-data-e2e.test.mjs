@@ -1,0 +1,155 @@
+// The language switch · 语言切换 never touches the person's data, and never loses a choice (nightly 2026-11-28),
+// in a real browser (R6) on a throwaway node: a 中文 display name stays in the English home greeting; a choice
+// the account refused survives a reload and reaches the account once a save works; <option> text added or
+// edited after load is never switched; a chat title is the person's and stays whole. No Playwright: FAILS unless PA_E2E_SKIP=1.
+// [webkit-ci] CI's macOS WebKit job runs this file (test/ci-webkit-select.test.mjs pins it).
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { skip, chromium } from './helpers-note-link.mjs';
+import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
+import { rmTemp } from './helpers-tmp.mjs';
+
+const NAME = '张三';
+const KID_TOKEN = 'test-kid-token-0123456789abcdefgh';
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true };
+let port, root, web, browser;
+
+before(async () => {
+  port = await freePort();
+  root = mkWebRoot({ port });
+  const cfgPath = path.join(root, 'config.json'), cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  cfg.users[0].name = NAME;   // the owner's display name is 中文
+  cfg.users.push({ id: 'kid', name: 'Kid', role: 'member', token: KID_TOKEN, workspace: 'workspace-kid' });   // a second account on the same browser
+  fs.mkdirSync(path.join(root, 'workspace-kid'), { recursive: true }); fs.writeFileSync(cfgPath, JSON.stringify(cfg));
+  web = startWeb(root); await waitReady(port);
+  if (skip) return;
+  browser = await chromium.launch();
+});
+after(async () => { if (browser) await browser.close(); if (web) await stopWeb(web); if (root) rmTemp(root); });
+
+const profile = async (body, tok = OWNER_TOKEN) => (await fetch(`http://127.0.0.1:${port}/api/profile`, { method: body ? 'PUT' : 'GET',
+  headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })).json();
+const login = async (tok) => (await (await fetch(`http://127.0.0.1:${port}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: tok }) })).json()).token;
+async function open(locale, opts = {}) {
+  const sess = await login(OWNER_TOKEN);
+  const c = await browser.newContext({ ...PHONE, locale, ...opts });
+  await c.addInitScript((t) => { try { if (!localStorage.getItem('pa_session')) localStorage.setItem('pa_session', t); } catch { /* sandboxed frame */ } }, sess);   // first load only: a test may switch the session later
+  const page = await c.newPage(); await page.goto(`http://127.0.0.1:${port}/`); await page.waitForSelector('#hStart .st');
+  return { c, page };
+}
+const lang = (page) => page.evaluate(() => document.documentElement.dataset.paLang);
+const hello = (page) => page.evaluate(() => document.querySelector('#hHello').innerText);
+
+test('a 中文 display name stays in the English home greeting (and in 中文)', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'en' });
+  const { c, page } = await open('en-US');
+  try {
+    await waitFor(async () => (await hello(page)).includes(NAME), 'the name in the English greeting');
+    assert.equal(await lang(page), 'en');
+    const nm = await page.evaluate(() => { const e = document.querySelector('#hHello .grad'), b = e.getBoundingClientRect();
+      return { shown: getComputedStyle(e).display !== 'none' && b.width > 0, inView: b.x >= 0 && b.x + b.width <= innerWidth && b.y >= 0 }; });
+    assert.ok(nm.shown && nm.inView, JSON.stringify(nm));
+    await page.evaluate(() => PALangSwitch.choose('zh'));
+    await waitFor(async () => (await hello(page)).includes(NAME), 'the name in the 中文 greeting');
+    await page.evaluate(() => PALangSwitch.choose('en'));
+    await waitFor(async () => (await hello(page)).includes(NAME), 'still there after flipping back');
+  } finally { await c.close(); }
+});
+
+test('a choice the account refused survives a reload, then reaches the account once a save works', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'zh' });
+  const { c, page } = await open('en-US', { serviceWorkers: 'block' });   // page.route sees every request (a service worker may hide some from it in WebKit)
+  try {
+    await waitFor(async () => (await lang(page)) === 'zh', 'the account says 中文');
+    await page.route('**/api/profile', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 503, body: '{}' }) : r.continue()));
+    await page.evaluate(() => PALangSwitch.choose('en'));
+    await waitFor(async () => /Saved on this device only/.test(await page.evaluate(() => document.getElementById('fsToast').textContent)), 'the toast');
+    await page.reload(); await page.waitForSelector('#hStart .st'); await page.waitForTimeout(500);
+    assert.equal(await lang(page), 'en', 'the device choice the toast promised is kept across a reload');
+    assert.equal((await profile()).lang, 'zh', 'CONTROL: the account still holds the old choice');
+    await page.unroute('**/api/profile');
+    await page.reload(); await page.waitForSelector('#hStart .st');
+    await waitFor(async () => (await profile()).lang === 'en', 'the retried save reaches the account');
+    assert.equal(await lang(page), 'en');
+    await waitFor(() => page.evaluate(() => localStorage.getItem(PALangSwitch.UNSAVED) === null), 'nothing left unsaved');
+  } finally { await c.close(); }
+  // Saved now: the account's choice wins again on a device that changes it later (iPad → iPhone).
+  await profile({ lang: 'zh' });
+  const again = await open('en-US');
+  try { await waitFor(async () => (await lang(again.page)) === 'zh', 'the account wins once nothing is unsaved'); }
+  finally { await again.c.close(); }
+});
+
+test('<option> text added or edited after load is never switched; other new text still is', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'en' });
+  const { c, page } = await open('en-US');
+  try {
+    const got = await page.evaluate(async () => {
+      const tick = () => new Promise((r) => setTimeout(r, 50));
+      const sel = document.createElement('select'); sel.append(new Option('甲 · Alpha', 'a')); document.body.append(sel); await tick();
+      sel.append(new Option('乙 · Beta', 'b'));
+      const g = document.createElement('optgroup'); g.append(new Option('丙 · Gamma', 'c')); sel.append(g); await tick();
+      sel.options[0].firstChild.data = '丁 · Delta'; await tick();
+      const d = document.createElement('div'); d.textContent = '戊 · Epsilon'; document.body.append(d); await tick();
+      const out = { opts: [...sel.options].map((o) => o.text), div: d.textContent }; sel.remove(); d.remove(); return out;
+    });
+    assert.deepEqual(got.opts, ['丁 · Delta', '乙 · Beta', '丙 · Gamma'], 'option text is the form\'s value, untouched');
+    assert.equal(got.div, 'Epsilon', 'CONTROL: the observer still switches new UI text');
+  } finally { await c.close(); }
+});
+
+const failPuts = (page, which) => { let n = 0;   // which(n): the n-th profile PUT (1-based) is refused
+  return page.route('**/api/profile', (r) => (r.request().method() === 'PUT' && which(++n) ? r.fulfill({ status: 503, body: '{}' }) : r.continue())); };
+
+test('taps en, zh, en with only the last save refused: the last tap survives a reload', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'zh' });
+  const { c, page } = await open('en-US', { serviceWorkers: 'block' });
+  try {
+    await waitFor(async () => (await lang(page)) === 'zh', 'the account says 中文');
+    await failPuts(page, (n) => n === 3);
+    await page.evaluate(() => { PALangSwitch.choose('en'); PALangSwitch.choose('zh'); PALangSwitch.choose('en'); });   // all three before the first save answers
+    await waitFor(async () => /Saved on this device only/.test(await page.evaluate(() => document.getElementById('fsToast').textContent)), 'the third save refused');
+    assert.equal((await profile()).lang, 'zh', 'CONTROL: the account took the second tap');
+    await page.unroute('**/api/profile');
+    await page.reload(); await page.waitForSelector('#hStart .st');
+    assert.equal(await lang(page), 'en', 'the first save must not clear the mark of the last tap');
+    await waitFor(async () => (await profile()).lang === 'en', 'the retried save reaches the account');
+  } finally { await c.close(); }
+});
+
+test('another account signed in on the same browser never gets the first one\'s unsaved choice', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'zh' }); await profile({ lang: 'zh' }, KID_TOKEN);
+  const { c, page } = await open('en-US', { serviceWorkers: 'block' });
+  try {
+    await waitFor(async () => (await lang(page)) === 'zh', 'the owner\'s account says 中文');
+    await failPuts(page, () => true);
+    await page.evaluate(() => PALangSwitch.choose('en'));
+    await waitFor(async () => /Saved on this device only/.test(await page.evaluate(() => document.getElementById('fsToast').textContent)), 'the toast');
+    await page.unroute('**/api/profile');
+    const kid = await login(KID_TOKEN);
+    await page.evaluate((t) => localStorage.setItem('pa_session', t), kid);   // no sign-out: the session simply changed (expired, another sign-in)
+    await page.reload(); await page.waitForSelector('#hStart .st');
+    await waitFor(async () => (await lang(page)) === 'zh', 'the second account\'s own 中文');
+    await page.waitForTimeout(500);
+    assert.equal((await profile(null, KID_TOKEN)).lang, 'zh', 'the owner\'s unsaved English was not saved onto the other account');
+  } finally { await c.close(); }
+});
+
+test('a chat title in the house style stays whole in English (Rename starts from that text)', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'en' });
+  const { c, page } = await open('en-US');
+  try {
+    const got = await page.evaluate(async () => {
+      const tick = () => new Promise((r) => setTimeout(r, 50));
+      const html = PAHomeLook.convosHtml([{ id: 'c1', title: '旅行 · Kyoto', updated: Date.now() }], '', true, esc, new Date());
+      const box = document.createElement('div'); box.innerHTML = html; document.body.append(box); await tick();
+      const t = box.querySelector('.convo .t').textContent; box.remove(); return t;
+    });
+    assert.equal(got, '旅行 · Kyoto', 'the person\'s title is data: never cut to one side');
+    const ctl = await page.evaluate(async () => { const d = document.createElement('div'); d.textContent = '旅行 · Kyoto'; document.body.append(d);
+      await new Promise((r) => setTimeout(r, 50)); const t = d.textContent; d.remove(); return t; });
+    assert.equal(ctl, 'Kyoto', 'CONTROL: the same text outside a title is switched');
+  } finally { await c.close(); }
+});
