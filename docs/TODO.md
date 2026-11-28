@@ -845,7 +845,7 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - The render check draws Home only, with a fake empty owner (lib/selfpub/render.mjs): a change visible only inside an app or with real data is not seen. Seam: render the changed app page too. (A copy that adds a shell part IS drawn since ADR 0049; the owner can also open the change with 试用 · Try it.)
 - Try it (ADR 0049): the fake profile has no role, so the preview's Settings says 成员 · member; app tiles open nothing (frame-src 'none'). Seam: a fuller fake owner in lib/selfpub/preview-page.mjs, checked against the render check's pixels.
 - Try it egress outside CSP (ADR 0049): WebRTC from another realm, DNS prefetch. Seam: Chrome's `webrtc 'block'` once shipped; a per-preview subdomain.
-- Stale-lock reclaim is check-then-unlink: two processes that both judge the same lock stale can race (creation itself is atomic: write-then-link). The node runs one server process; a rename-based reclaim is the fix if that changes. Also: the heartbeat interval is set at acquire time, so lowering selfpub_lock_max_ms below a held lock's beat interval could let it expire (lib/selfpub/lock.mjs).
+- Self-publish lock heartbeat: the interval is set at acquire time, so lowering selfpub_lock_max_ms below a held lock's beat interval could let it expire (lib/selfpub/lock.mjs).
 - API-key refusal on /api/selfpub follows apiKeyBlocked (accounts with a PIN). An owner with no PIN signs in by that key, so it cannot be refused without locking them out; set a PIN to close it.
 
 - Demo admin (ADR 0045), GPT review r3, not adopted: Delete my account removes a whole usage day file
@@ -888,8 +888,11 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - Language switch (GPT review, not fixed): a chat sent from a held (background) app frame takes its bilingual flag from the ACTIVE frame (web/index.html frameLang); carry the requesting frame's app identity through the relay. Placeholder `data-ph` on the note text layer ("点按输入 · Tap to type") is not switched. A profile `lang: ''` reset made on another device does not clear a device copy on this one.
 
 ## Self-publish lane lock (found by GPT review of fix/selfpub-stale-base, 2026-11-28)
-- lib/selfpub/lock.mjs stale-lock reclaim: two processes can read the same stale lock and the second unlink removes the
-  first one's new lock; a long synchronous git call can also block the heartbeat so a live holder looks expired. Older than ADR 0050.
+- lib/selfpub/lock.mjs: a long synchronous git call can block the heartbeat so a live holder in ANOTHER process looks
+  expired (its own process is covered by HELD). Older than ADR 0050.
+- lib/selfpub/lock.mjs removeLockIf: a reaper STOPPED (not crashed) for more than REAP_STALE_MS between its re-read and
+  its unlink is passed over by the next generation, and on waking unlinks the newer lock by path. Needs a lock the OS
+  releases on exit (flock / a held fd), which Node core does not offer without a native module (GPT review 2026-11-28).
 
 ## 先试用，再发布 · Try first, then Publish (ADR 0049 §5, 2026-11-28) — known limits
 - First-use tips can show over the Publish sheet's scrim: the sheet (web/publish.js `sheet`) is modal in look but does

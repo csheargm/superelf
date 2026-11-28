@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { acquireLock, lockVerdict, lockOptions, hostIdentity, DEFAULT_LOCK_MAX_MS, MIN_LOCK_MAX_MS } from '../lib/selfpub/lock.mjs';
+import { acquireLock, lockVerdict, lockOptions, hostIdentity, DEFAULT_LOCK_MAX_MS, MIN_LOCK_MAX_MS, REAP_STALE_MS } from '../lib/selfpub/lock.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 
 // A file:// URL, not a path: on Windows `import 'D:\\...'` is read as a URL with scheme d: (CI 2026-11-27).
@@ -121,4 +121,80 @@ test('max lock age is config read at use time, with a floor', () => {
   assert.equal(lockOptions({ selfpub_lock_max_ms: 3600000 }).maxAgeMs, 3600000);
   assert.equal(lockOptions({ selfpub_lock_max_ms: 1 }).maxAgeMs, MIN_LOCK_MAX_MS, 'a tiny value cannot let a slow git call lose its lock');
   assert.equal(lockOptions({ selfpub_lock_max_ms: 'x' }).maxAgeMs, DEFAULT_LOCK_MAX_MS);
+});
+
+// Children that each wait for the same instant, then try to take the lock and hold it (alive) until killed.
+// Each child pauses before it unlinks the lock (child i by i * PAUSE_MS): the scheduler pause between "judged
+// stale" and "unlinked" that the race needs, made certain instead of left to luck. No hook in lock.mjs: the
+// child wraps fs.rmSync, which lock.mjs looks up on the shared fs object at each call. The start is a barrier,
+// not a clock: every child says "ready" and spins until the go file exists, so a slow start under load can
+// never spread them out past the overlap (R13 review 2026-11-28).
+const PAUSE_MS = 40;
+const lines = (c) => { const q = [], waiting = []; let buf = '';
+  c.stdout.on('data', (b) => { buf += b; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); (waiting.shift() || ((x) => q.push(x)))(l); } });
+  return () => (q.length ? Promise.resolve(q.shift()) : new Promise((r, j) => { waiting.push(r); c.once('exit', (code) => j(new Error(`reclaimer exited ${code}`))); })); };
+async function reclaimers(d, count, maxAgeMs) {
+  const go = path.join(path.dirname(d), `${path.basename(d)}.go`);
+  const kids = Array.from({ length: count }, (_, i) => spawn(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs';
+    import { acquireLock } from ${JSON.stringify(LOCK_MODULE)};
+    const rm = fs.rmSync;
+    fs.rmSync = (p, o) => { if (String(p).endsWith('.lock')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${i * PAUSE_MS}); return rm(p, o); };
+    process.stdout.write('ready\\n');
+    while (!fs.existsSync(${JSON.stringify(go)})) {}
+    let out; try { acquireLock(${JSON.stringify(d)}, { maxAgeMs: ${maxAgeMs} }); out = 'won'; } catch (e) { out = e.code || String(e); }
+    process.stdout.write(out + '\\n'); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'pipe', 'inherit'] }));
+  const next = kids.map(lines);
+  try {
+    assert.deepEqual(await Promise.all(next.map((n) => n())), kids.map(() => 'ready'));
+    fs.writeFileSync(go, '');
+    return await Promise.all(next.map((n) => n()));
+  } finally { fs.rmSync(go, { force: true }); await Promise.all(kids.map(stop)); }
+}
+
+// GPT review 2026-11-28: reclaim was check-then-unlink, so a second process that judged the SAME stale lock
+// stale unlinked the first one's NEW lock and took it too: two publishes in one checkout at once.
+test('concurrent reclaimers of one stale lock: exactly one wins', async () => {
+  const ROUNDS = 3, KIDS = 4, maxAgeMs = 60000;
+  for (let round = 0; round < ROUNDS; round++) {
+    const d = tmp();
+    try {
+      writeRec(d, { pid: 4242, proc: 'other', owner: `stale-${round}`, host: 'other-host', at: Date.now() });
+      backdate(d, maxAgeMs * 2);
+      const said = await reclaimers(d, KIDS, maxAgeMs);
+      assert.equal(said.filter((s) => s === 'won').length, 1, `round ${round}: ${said.join(',')}`);
+      assert.ok(said.every((s) => s === 'won' || s === 'IN_FLIGHT'), said.join(','));
+    } finally { rmTemp(d); }
+  }
+});
+
+test('reap marker: one in progress defers, one left by a crashed reaper is passed over, none is left behind', () => {
+  const d = tmp();
+  const maxAgeMs = 60000;
+  const marker = path.join(d, '.lock.reap-gone-0');
+  try {
+    writeRec(d, { pid: 4242, proc: 'other', owner: 'gone', host: 'other-host', at: Date.now() });
+    backdate(d, maxAgeMs * 2);
+    fs.writeFileSync(marker, '');
+    assert.throws(() => acquireLock(d, { maxAgeMs }), { code: 'IN_FLIGHT' }, 'another process is reaping it right now');
+    const t = new Date(Date.now() - REAP_STALE_MS - 1000); fs.utimesSync(marker, t, t);
+    acquireLock(d, { maxAgeMs })();
+    assert.deepEqual(fs.readdirSync(d), [], 'lock, markers and temp files are all gone');
+  } finally { rmTemp(d); }
+});
+
+// R13 review 2026-11-28: a reaper that crashed after removing the lock but before its marker left the marker
+// for good (its lock id never comes back). The next holder sweeps old markers; a fresh one (a reaper at work) stays.
+test('a marker left by a reaper that crashed after its unlink is swept by the next holder', () => {
+  const d = tmp();
+  try {
+    const old = path.join(d, '.lock.reap-crashed-0'), fresh = path.join(d, '.lock.reap-busy-0');
+    fs.writeFileSync(old, ''); fs.writeFileSync(fresh, '');
+    const t = new Date(Date.now() - REAP_STALE_MS - 1000); fs.utimesSync(old, t, t);
+    const rel = acquireLock(d);
+    assert.ok(!fs.existsSync(old), 'the orphan marker is gone');
+    assert.ok(fs.existsSync(fresh), 'CONTROL: a marker a reaper may still hold is left alone');
+    rel(); fs.rmSync(fresh);
+    assert.deepEqual(fs.readdirSync(d), []);
+  } finally { rmTemp(d); }
 });
