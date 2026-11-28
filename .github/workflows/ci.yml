@@ -128,8 +128,9 @@ jobs:
       PA_E2E_ONLY: webkit
       PA_E2E_ENGINE: webkit   # the shared harness (test/helpers-note-link.mjs) launches WebKit too
       # Measured 2026-11-26 on the owner's Mac: the iPhone WebKit suites pass 17 (2 skip); 2026-11-27 the
-      # three suites with their own iPhone config add 8. A selection bug that finds none or a handful must fail.
-      MIN_TESTS: 22
+      # three suites with their own iPhone config add 8. 2026-11-28 with the Bible iPhone, home layout and
+      # language suites: 51 pass (3 [other-engine] skips). A selection bug that finds none or a handful must fail.
+      MIN_TESTS: 45
       CI_FORBID_SKIP: no-browser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -147,13 +148,15 @@ jobs:
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps webkit
           echo "PA_PLAYWRIGHT=$RUNNER_TEMP/pw/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
       # Only the iPhone suites: the files that launch WebKit themselves (`pw.webkit`), the files with
-      # their own iPhone config (`PA_E2E_ENGINE === 'webkit'`), plus the phone files on the shared
-      # harness (*phone*e2e*, run in WebKit by PA_E2E_ENGINE). Mixed files skip their Chromium half as
-      # "[other-engine]". Everything else runs in Chromium on ubuntu. test/ci-webkit-select.test.mjs pins it.
+      # their own iPhone config (`PA_E2E_ENGINE === 'webkit'`), the files that opt in with a `[webkit-ci]`
+      # comment (iPhone suites on the shared harness whose name has no "phone"), plus the phone files on
+      # the shared harness (*phone*e2e*, run in WebKit by PA_E2E_ENGINE). A suite that also needs Chromium
+      # (selfpub-try-e2e: its render check) stays out: this job installs WebKit only. Mixed files skip
+      # their Chromium half as "[other-engine]". Everything else runs in Chromium on ubuntu. test/ci-webkit-select.test.mjs pins it.
       - name: WebKit suites
         shell: bash
         run: |
-          files=$({ grep -lE "pw\.webkit|PA_E2E_ENGINE === 'webkit'" test/*.test.mjs; ls test/*phone*e2e*.test.mjs; } | sort -u)
+          files=$({ grep -lE "pw\.webkit|PA_E2E_ENGINE === 'webkit'|\[webkit-ci\]" test/*.test.mjs; ls test/*phone*e2e*.test.mjs; } | sort -u)
           echo "$files"
           node --test --test-concurrency=2 $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
       - name: Guard against a vacuous run (R14)

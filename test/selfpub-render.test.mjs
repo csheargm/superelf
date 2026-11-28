@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { skip, chromium } from './helpers-note-link.mjs';
 import { selfpubFixture, tgit } from './helpers-selfpub.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
@@ -13,7 +14,7 @@ import { makeRenderer, playwrightPath, PHONE, NOT_VISIBLE, PREVIEW_MARKERS } fro
 import { fillShellMarkers } from '../lib/shellhtml.mjs';
 import { writeVerLine } from './helpers-selfpub-verline.mjs';
 
-const REAL_WEB = new URL('../web/', import.meta.url).pathname;
+const REAL_WEB = fileURLToPath(new URL('../web/', import.meta.url));   // not URL.pathname: '/D:/…' on Windows
 
 function checkout(fx) {
   const dir = path.join(fx.d, 'co'); tgit(fx.d, 'clone', '-q', fx.bare, dir); return dir;

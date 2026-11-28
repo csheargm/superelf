@@ -10,6 +10,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { skip, chromium as engine } from './helpers-note-link.mjs';
@@ -30,7 +31,7 @@ before(async () => {
   dRoot = mkWebRoot({ port: dPort, extraConfig: { users: [], share_ingest_secret: SECRET, shares,
     demo: { enabled: true, behind_cloudflare: true, new_users_per_ip_per_day: 50, sessions_per_ip_per_day: 50,
       auth: { supabase_url: sb.url, supabase_anon_key: 'public-anon', required: true } } } });
-  fs.cpSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'workspace.example'), path.join(dRoot, 'workspace.example'), { recursive: true });
+  fs.cpSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'workspace.example'), path.join(dRoot, 'workspace.example'), { recursive: true });
   oRoot = mkWebRoot({ port: oPort, extraConfig: { share_ingest_secret: SECRET, shares } });
   fs.writeFileSync(path.join(oRoot, 'privacy-terms.txt'), 'Zebulonia\n');
   fs.writeFileSync(path.join(oRoot, 'workspace', 'identity-denylist.txt'), 'Quixotely\n');

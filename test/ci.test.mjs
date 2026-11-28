@@ -136,3 +136,18 @@ test('CI_FORBID_SKIP: a browser job that skips for a missing browser goes red (R
   assert.equal(r.ok, false); assert.match(r.reason, /unexpected skips/);
   assert.ok(Object.hasOwn(forbidTags(''), 'no-browser'));
 });
+
+// GPT review 2026-11-28: the node's automated merge (lib/publish/github.mjs REQUIRED_CHECKS) waited only on the
+// unit jobs, which skip every browser test, so a change that broke only the browser suites merged on green.
+// Every job a push or pull request runs must be one the merge waits on, and every name it waits on must exist.
+test('the automated merge waits on every CI job a push runs, by its exact name', async () => {
+  const { REQUIRED_CHECKS, requiredChecks } = await import('../lib/publish/github.mjs');
+  const jobs = [...WF.matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1].trim());
+  const os = (/^ {8}os: \[([^\]]+)\]/m.exec(WF) || [])[1].split(',').map((s) => s.trim());
+  const names = jobs.flatMap((n) => (n.includes('${{ matrix.os }}') ? os.map((o) => n.replace('${{ matrix.os }}', o)) : [n]));
+  const onPush = names.filter((n) => !/manual/.test(n));   // the macOS unit job runs only by hand (workflow_dispatch)
+  assert.ok(onPush.includes('e2e (chromium, ubuntu)') && onPush.includes('e2e (webkit iPhone, macos)'), `CONTROL: the browser jobs are read: ${onPush}`);
+  assert.deepEqual([...REQUIRED_CHECKS].sort(), onPush.sort());
+  assert.deepEqual(requiredChecks({ publish_required_checks: ['x'] }), ['x'], 'config overrides it');
+  assert.deepEqual(requiredChecks({ publish_required_checks: [] }), REQUIRED_CHECKS, 'an empty list never means "wait on nothing" (R14)');
+});

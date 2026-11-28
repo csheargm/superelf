@@ -5,6 +5,7 @@
 // fits (test/helpers-visual.mjs), the date line carries the year, the disclaimer is one language.
 // The harness engine (`chromium` export): Chromium at 390/820/1280/1920/2000; PA_E2E_ENGINE=webkit (iPhone Safari's
 // engine, CI's macOS job) at 390x844. PA_SHOTS=<dir> saves pictures.
+// [webkit-ci] CI's macOS WebKit job runs this file (test/ci-webkit-select.test.mjs pins it).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

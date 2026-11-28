@@ -30,7 +30,7 @@ export function startFakeGitHub({ token = FAKE_TOKEN, repo = 'csheargm/superelf'
     ['POST', /^\/pulls$/, (m, b) => { if (!st.refs.has(`refs/heads/${b.head}`)) return [422, { message: 'Validation Failed' }]; const n = st.pulls.length + 1; const pr = { number: n, ...b, headSha: st.refs.get(`refs/heads/${b.head}`), html_url: `https://github.com/${repo}/pull/${n}` }; st.pulls.push(pr); return [201, pr]; }],
     ['GET', /^\/commits\/([0-9a-f]+)\/check-runs$/, () => [200, st.checks === 'none' ? { total_count: 0, check_runs: [] }
       : st.checks === 'early-only' ? { total_count: 1, check_runs: [{ name: 'early', status: 'completed', conclusion: 'success' }] }
-      : { total_count: 2, check_runs: REQUIRED_CHECKS.map((name) => ({ name, status: st.checks === 'pending' ? 'in_progress' : 'completed', conclusion: st.checks === 'pending' ? null : st.checks })) }]],
+      : { total_count: REQUIRED_CHECKS.length, check_runs: REQUIRED_CHECKS.map((name) => ({ name, status: st.checks === 'pending' ? 'in_progress' : 'completed', conclusion: st.checks === 'pending' ? null : st.checks })) }]],
     ['PUT', /^\/pulls\/(\d+)\/merge$/, (m, b) => {
       const pr = st.pulls[Number(m[1]) - 1];
       if (!pr) return [404, { message: 'Not Found' }];
