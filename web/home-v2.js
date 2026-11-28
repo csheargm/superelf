@@ -87,7 +87,7 @@ const PAHome=(function(){
   function rerender(){ if(LAST) render(LAST); }
   function hello(g,esc){ const l=lang(), [gz,ge]=PAHomeLook.greeting(), [dz,de]=PAHomeLook.dateLine();
     if(g) return l==='en'?`<span class="grad">${T.guestHi[2]}</span>`:`${T.guestHi[0]}<span class="grad">${T.guestHi[1]}</span>${l==='both'?`<span class="en">${T.guestHi[2]}</span>`:''}`;
-    const nm=`<span class="grad">${esc(NAME||'')}</span>`;
+    const nm=`<span class="grad" data-pa-lang-skip>${esc(NAME||'')}</span>`;   // the person's name: data, never switched or hidden (PALang)
     if(l==='en') return `${esc(ge)}, ${nm}<span class="en">${esc(de)}</span>`;
     if(l==='zh') return `${esc(gz)}，${nm}<span class="en pa-keep">${esc(dz)}</span>`;
     return `${esc(gz)}，${nm}<span class="en">${esc(ge)} · ${esc(dz)} · ${esc(de)}</span>`; }

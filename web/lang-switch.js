@@ -3,13 +3,17 @@
    ("中文" in English, "English" in 中文); a tap switches to it, live, and the menu stays open re-labelled.
    PALang (web/lang.js) applies the choice; this file keeps it on the ACCOUNT (profile.lang, so the iPhone and the
    iPad match) and tells the rest of the shell: the home re-draws, the open app frame gets {pa:'prefs', lang} at once.
-   A refused account write keeps the choice on this device and says so (R5 b). Kept out of web/index.html
+   A refused account write keeps the choice on this device and says so (R5 b); the device also notes it as
+   UNSAVED, so a reload keeps it (over the account's older choice) and retries the save until one succeeds. Kept out of web/index.html
    (over the R4 budget). Its first-use tip points at the ⋯ button (ADR 0030, ADR 0048). */
 const PALangSwitch=(()=>{
   const TIP='tip:lang-switch';
   const TIP_TEXT='新：在右上角的 ⋯ 菜单里切换语言 · New: switch the language in the ⋯ menu';   // ⋯ mid-sentence: at the end it read as cut-off text
   const OTHER={zh:'English',en:'中文'};   // the row's label: the language a tap switches TO
   const TOAST_MS=3000;
+  const UNSAVED='pa_lang_unsaved';   // localStorage: a choice made here the account has not taken yet
+  function unsaved(){ try{ const v=localStorage.getItem(UNSAVED); return v==='zh'||v==='en'?v:''; }catch(_){ return ''; } }   // blocked storage: nothing pending, the account choice applies
+  function mark(l){ try{ if(l) localStorage.setItem(UNSAVED,l); else localStorage.removeItem(UNSAVED); }catch(_){ /* blocked storage: PALang.set kept nothing either; the toast says where it was kept */ } }
   let btn=null;
   function toast(msg){ const t=document.getElementById('fsToast'); if(!t) return; t.textContent=msg; t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),TOAST_MS); }
   function paint(){ if(!btn) return; const to=PALang.choice()==='zh'?'en':'zh';
@@ -20,10 +24,11 @@ const PALangSwitch=(()=>{
   async function put(l){
     try{ const r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({lang:l})});
       if(!r.ok) throw new Error('HTTP '+r.status);
-      if(ME&&typeof ME==='object') ME.lang=l; }
+      if(ME&&typeof ME==='object') ME.lang=l;
+      if(unsaved()===l) mark(''); }   // a later tap still unsaved stays marked
     catch(e){ toast('只保存在本设备 · Saved on this device only ('+((e&&e.message)||'offline')+')'); }   // visible, not swallowed (R5 b)
   }
-  function choose(l){ if(!PALang.set(l)) return; paint(); save(l); }
+  function choose(l){ if(!PALang.set(l)) return; mark(l); paint(); save(l); }   // marked BEFORE the save: a reload mid-save keeps it
   function mount(){
     btn=document.getElementById('langSw'); if(!btn||btn.dataset.bound) return; btn.dataset.bound='1';
     btn.onclick=()=>choose(PALang.choice()==='zh'?'en':'zh');
@@ -37,9 +42,12 @@ const PALangSwitch=(()=>{
   // An account with no choice yet (a loaded profile: it has a role) adopts a choice made on this device before
   // sign-in. Sign-out clears the device copy (web/index.html logout), so a shared browser never hands one
   // account's choice to the next.
+  // A choice this device could not save yet wins over the account's (older) one, and is saved again.
   function fromProfile(){ if(!ME||typeof ME!=='object') return paint();
-    if(ME.lang==='zh'||ME.lang==='en') PALang.set(ME.lang);
+    let u=unsaved(); if(u&&(u!==PALang.stored()||u===ME.lang)){ mark(''); u=''; }   // stale, or the account has it now
+    if(u) save(u);
+    else if(ME.lang==='zh'||ME.lang==='en') PALang.set(ME.lang);
     else if(ME.role&&PALang.stored()) save(PALang.stored());
     paint(); }
-  return {mount,fromProfile,choose};
+  return {mount,fromProfile,choose,UNSAVED};
 })();

@@ -13,7 +13,7 @@
        - text nodes and title / aria-label / placeholder / alt of the form "中文 · English" (the house style)
          are switched in place, and switched back on a flip; new nodes are switched as they arrive;
        - in the shell only (pairClass), a <span class="en"> after its 中文 sibling is the English half.
-       Never switched: inputs' values, textareas' text (their title/placeholder/aria-label are), contenteditable in any state, the note text layer, scripts, the chat logs (#log, .pac-log:
+       Never switched: inputs' values, textareas' and selects' text (options too, added or edited later; their title/placeholder/aria-label are), contenteditable in any state, the note text layer, scripts, the chat logs (#log, .pac-log:
        what people wrote and what the AI said) and anything inside [data-pa-lang-skip].
      Native alert / confirm / prompt messages are switched the same way (wrapped once, below).
      PALang.get() → 'zh' | 'en' | 'both'; choice() → 'zh' | 'en'; stored() → this device's saved choice or ''; set(l) → applied now, kept on this device;
@@ -64,6 +64,7 @@
   // (its data no longer equals ours) gives the node a new original.
   const orig=new WeakMap(), last=new WeakMap();
   const skipped=(el)=>{ try{ return !!(el&&el.closest&&el.closest(SKIP)); }catch(_){ return false; } };
+  const inForm=(el)=>{ try{ return !!(el&&el.closest&&el.closest(FORM)); }catch(_){ return false; } };   // an <option> added or edited later sits inside its <select>
   function own(o,key,cur){ let m=orig.get(o); if(!m){ m={}; orig.set(o,m); } let w=last.get(o); if(!w){ w={}; last.set(o,w); }
     if(!(key in m)||w[key]!==cur) m[key]=cur; return [m,w]; }
   function text(n){
@@ -78,16 +79,18 @@
   function pair(el){
     if(!pairs||!el.classList||!el.classList.contains(pairs)) return;
     let prev=el.previousSibling; while(prev&&prev.nodeType===3&&!prev.data.trim()) prev=prev.previousSibling;
+    if(prev&&skipped(prev.nodeType===1?prev:prev.parentElement)) prev=null;   // user data (a 中文 display name before the English date): never the hidden 中文 half
     if(prev&&prev.nodeType===3&&CJK.test(prev.data)){ const s=document.createElement('span'); s.className='pa-lz'; prev.replaceWith(s); s.append(prev); }
     else if(prev&&prev.nodeType===1&&!prev.classList.contains(pairs)&&CJK.test(prev.textContent)) prev.classList.add('pa-lz');
     const f=el.firstChild; if(f&&f.nodeType===3){ const [m,w]=own(f,'p',f.data), out=chosen==='en'&&!both?m.p.replace(/^\s*·\s*/,''):m.p; w.p=out; if(out!==f.data) f.data=out; }
   }
   function walk(root){
     if(!root) return;
-    if(root.nodeType===3){ if(!skipped(root.parentElement)) text(root); return; }
+    if(root.nodeType===3){ if(!skipped(root.parentElement)&&!inForm(root.parentElement)) text(root); return; }
     if(root.nodeType!==1&&root.nodeType!==9&&root.nodeType!==11) return;
     if(root.nodeType===1&&skipped(root)) return;
     if(root.nodeType===1&&root.matches(FORM)){ attrs(root); return; }
+    if(root.nodeType===1&&inForm(root.parentElement)) return;   // inside a form control (an <option>): the person's / the form's value, as on the first walk
     const tw=document.createTreeWalker(root,5,{acceptNode:(n)=>{ if(n.nodeType!==1) return 1; if(n.matches(SKIP)) return 2; if(n.matches(FORM)){ attrs(n); return 2; } return 1; }});   // SHOW_ELEMENT|SHOW_TEXT; REJECT a skipped subtree (a form control: its attributes only)
     if(root.nodeType===1){ attrs(root); pair(root); }
     for(let n=tw.nextNode();n;n=tw.nextNode()){ if(n.nodeType===3) text(n); else { attrs(n); pair(n); } }
