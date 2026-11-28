@@ -605,7 +605,7 @@ PADrawerSections.bind();   // the ☰ sections: closed but Chats, taps remembere
 // Chat search (popup within the drawer)
 function csRender(qv){ const f=(qv||'').toLowerCase().trim();
   const items=allConvos.filter(c=>!f || (c.title||'').toLowerCase().includes(f));
-  $('#csResults').innerHTML=items.map(c=>`<div class="convo" data-id="${esc(c.id)}"><div class="t">${esc(c.title||'New chat')}</div></div>`).join('')||`<div style="padding:16px;color:var(--muted)">${f?'No matches.':'No chats.'}</div>`;
+  $('#csResults').innerHTML=items.map(c=>`<div class="convo" data-id="${esc(c.id)}"><div class="t" data-pa-lang-skip>${esc(c.title||'New chat')}</div></div>`).join('')||`<div style="padding:16px;color:var(--muted)">${f?'No matches.':'No chats.'}</div>`;
 }
 $('#drawerSearch').onclick=()=>{ $('#chatSearch').classList.add('on'); $('#csInp').value=''; csRender(''); setTimeout(()=>$('#csInp').focus(),80); };
 $('#csClose').onclick=()=>$('#chatSearch').classList.remove('on');

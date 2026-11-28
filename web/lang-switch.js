@@ -11,24 +11,31 @@ const PALangSwitch=(()=>{
   const TIP_TEXT='新：在右上角的 ⋯ 菜单里切换语言 · New: switch the language in the ⋯ menu';   // ⋯ mid-sentence: at the end it read as cut-off text
   const OTHER={zh:'English',en:'中文'};   // the row's label: the language a tap switches TO
   const TOAST_MS=3000;
-  const UNSAVED='pa_lang_unsaved';   // localStorage: a choice made here the account has not taken yet
-  function unsaved(){ try{ const v=localStorage.getItem(UNSAVED); return v==='zh'||v==='en'?v:''; }catch(_){ return ''; } }   // blocked storage: nothing pending, the account choice applies
-  function mark(l){ try{ if(l) localStorage.setItem(UNSAVED,l); else localStorage.removeItem(UNSAVED); }catch(_){ /* blocked storage: PALang.set kept nothing either; the toast says where it was kept */ } }
+  // localStorage {u, l, n}: a choice made here by account u (UID) that its account has not taken yet. n names the
+  // tap, so only THAT tap's save clears it (en → zh → en: the first en save never clears the last one's mark);
+  // u keeps it from ever being saved onto another account signed in on this browser without a sign-out.
+  const UNSAVED='pa_lang_unsaved';
+  let taps=0;
+  const who=()=>String((typeof UID!=='undefined'&&UID)||'');   // web/index.html's signed-in account id
+  function unsaved(){ try{ const v=JSON.parse(localStorage.getItem(UNSAVED)||'null');
+    return v&&(v.l==='zh'||v.l==='en')&&typeof v.n==='string'&&typeof v.u==='string'?v:null; }
+    catch(_){ return null; /* blocked storage, or an older plain mark: nothing pending, the account choice applies (fromProfile clears it) */ } }
+  function mark(m){ try{ if(m) localStorage.setItem(UNSAVED,JSON.stringify(m)); else localStorage.removeItem(UNSAVED); }catch(_){ /* blocked storage: PALang.set kept nothing either; the toast says where it was kept */ } }
   let btn=null;
   function toast(msg){ const t=document.getElementById('fsToast'); if(!t) return; t.textContent=msg; t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),TOAST_MS); }
   function paint(){ if(!btn) return; const to=PALang.choice()==='zh'?'en':'zh';
     const l=btn.querySelector('.hm-l'); l.textContent=OTHER[PALang.choice()]; l.lang=to==='zh'?'zh-CN':'en'; }
   // Saves run one at a time, in tap order, so the account ends on the LAST tap (a slow first PUT can't win).
   let saving=Promise.resolve();
-  function save(l){ saving=saving.then(()=>put(l)); return saving; }
-  async function put(l){
+  function save(l,n){ saving=saving.then(()=>put(l,n)); return saving; }
+  async function put(l,n){
     try{ const r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({lang:l})});
       if(!r.ok) throw new Error('HTTP '+r.status);
       if(ME&&typeof ME==='object') ME.lang=l;
-      if(unsaved()===l) mark(''); }   // a later tap still unsaved stays marked
+      const m=unsaved(); if(m&&m.n===n) mark(null); }   // a later tap still unsaved stays marked
     catch(e){ toast('只保存在本设备 · Saved on this device only ('+((e&&e.message)||'offline')+')'); }   // visible, not swallowed (R5 b)
   }
-  function choose(l){ if(!PALang.set(l)) return; mark(l); paint(); save(l); }   // marked BEFORE the save: a reload mid-save keeps it
+  function choose(l){ if(!PALang.set(l)) return; const n=Date.now()+'-'+(++taps); mark({u:who(),l,n}); paint(); save(l,n); }   // marked BEFORE the save: a reload mid-save keeps it
   function mount(){
     btn=document.getElementById('langSw'); if(!btn||btn.dataset.bound) return; btn.dataset.bound='1';
     btn.onclick=()=>choose(PALang.choice()==='zh'?'en':'zh');
@@ -44,8 +51,8 @@ const PALangSwitch=(()=>{
   // account's choice to the next.
   // A choice this device could not save yet wins over the account's (older) one, and is saved again.
   function fromProfile(){ if(!ME||typeof ME!=='object') return paint();
-    let u=unsaved(); if(u&&(u!==PALang.stored()||u===ME.lang)){ mark(''); u=''; }   // stale, or the account has it now
-    if(u) save(u);
+    let u=unsaved(); if(!u||u.u!==who()||u.l!==PALang.stored()||u.l===ME.lang){ mark(null); u=null; }   // none, another account's, stale, or the account has it now
+    if(u) save(u.l,u.n);
     else if(ME.lang==='zh'||ME.lang==='en') PALang.set(ME.lang);
     else if(ME.role&&PALang.stored()) save(PALang.stored());
     paint(); }
