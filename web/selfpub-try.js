@@ -55,8 +55,8 @@ const PASelfPubTry=(()=>{
     const x=v.querySelector('#spTryClose'); x.setAttribute('aria-label',CLOSE); x.title=CLOSE; x.onclick=close;
     v.onkeydown=(e)=>{ if(e.key==='Escape'){ e.stopPropagation(); close(); } };   // focus on the bar; inside the frame, the page asks (below)
     closeMsg=typeof j.closeMsg==='string'?j.closeMsg:'';
-    const fr=v.querySelector('#spTryFrame'); fr.onload=()=>{ if(pub) pub.disabled=false; };   // the wrapper and the page in it, both loaded
-    fr.src=j.url;   // set after the sandbox attribute: the page never loads unsandboxed
+    const pv=v.querySelector('#spTryFrame'); pv.onload=()=>{ if(pub) pub.disabled=false; };   // the wrapper and the page in it, both loaded
+    pv.src=j.url;   // set after the sandbox attribute: the page never loads unsandboxed
     document.body.appendChild(v);
     // A modal over everything: the page behind is inert, so a shell tip whose control is now covered leaves
     // (PATips counts an inert anchor as off screen) and focus cannot wander behind the preview.
