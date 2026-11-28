@@ -1,7 +1,7 @@
 // The publish card tells the truth (owner 2026-11-26, R6): a throwaway node, a throwaway "public repo" with the real
 // web/, a FAKE `claude` that keeps the real CLI's permission model, the REAL render check (headless Chromium).
 //   1. the owner's version-line change (3 files) → Try it → Details: the card lists all 3 above the shots, and After shows the line;
-//   2. a reply that names a file the change does not have → said plainly, no Try it and no Publish;
+//   2. a reply that names a file the change does not have → said plainly (not "Checks failed"), Try it with the issue in its banner, no Publish;
 //   3. a change Home does not draw → "改动在截图里看不出 · Change not visible in screenshots", no pictures as proof.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -79,7 +79,6 @@ async function ask(q) {
 // 试用 · Try it opens the preview first (docs/adr/0049 §5); the card is its 详情 · Details.
 const openDetails = async () => { await page.click('.sp-row .sp-go'); await page.locator('#spTryView #spTryInfo').waitFor({ timeout: 30000 }); await page.click('#spTryInfo'); };
 const discardOpen = async () => { await page.click('#pubSheet [data-sp="discard"]'); await page.waitForFunction(() => !document.getElementById('pubSheet')); };
-const discardRow = async () => { await page.click('.sp-row .sp-drop'); await page.waitForFunction(() => /已丢弃/.test(document.querySelector('.sp-row').textContent)); };
 
 test('the version-line change: all 3 files listed ABOVE the shots, and After differs from Before', { skip, timeout: 300000 }, async () => {
   const reply = await ask('change superelf: add a version line on the home page');
@@ -98,12 +97,32 @@ test('the version-line change: all 3 files listed ABOVE the shots, and After dif
   await discardOpen();
 });
 
-test('a reply naming a file the change does not have: said plainly, no Publish', { skip, timeout: 300000 }, async () => {
+test('a reply naming a file the change does not have: said plainly, Try it still offered (also on reopen), no Publish', { skip, timeout: 300000 }, async () => {
   const reply = await ask('change superelf: claims more than it changed');
-  assert.match(reply, /^未通过检查/);
+  assert.match(reply, /^还不能发布 · Not ready to publish yet/, 'a claims mismatch is no failed check (2026-11-28)');
   assert.match(reply, /回复说改了 web\/settings\.js，但改动里没有，不能发布/);
-  assert.equal(await page.locator('.sp-row .sp-go').count(), 0, 'no Try it (and so no Publish)');
-  await discardRow();
+  // The turn's own row starts from ready:false; the server's GET re-derives it: trying is how the owner checks it.
+  const lastTry = () => page.waitForFunction(() => { const r = [...document.querySelectorAll('.sp-row')].pop(); return r && r.querySelector('.sp-go') && !r.querySelector('.sp-why'); }, null, { timeout: 30000 });
+  const go = () => page.locator('.sp-row').last().locator('.sp-go');
+  await lastTry();
+  assert.equal(await go().textContent(), '试用');
+  // Reopened from the stored message (selfpub { ready: false }): Try it again, derived from the change as it is now.
+  await page.evaluate(() => openConvo(convoId));
+  await lastTry();
+  await go().click();
+  await page.locator('#spTryView #spTryIssues').waitFor({ timeout: 30000 });
+  assert.match(await page.locator('#spTryIssues').textContent(), /回复说改了 web\/settings\.js/, 'the outstanding issue, one line, in the banner');
+  assert.equal(await page.locator('#spTryPub').count(), 0, 'no Publish: it is not ready');
+  if (SHOTS) for (const [w, h] of [[390, 844], [820, 1180], [1280, 800], [1920, 1080]]) {
+    await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(SHOTS, `selfpub-try-unverified-${w}.png`) });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click('#spTryClose');
+  await go().click(); await page.locator('#spTryView #spTryInfo').waitFor({ timeout: 30000 }); await page.click('#spTryInfo');
+  await page.locator('#pubSheet #spFiles').waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('#pubGo').count(), 0, 'no Publish in the details either');
+  await discardOpen();
 });
 
 test('a change Home does not draw: "Change not visible in screenshots", and no pictures shown as proof', { skip, timeout: 300000 }, async () => {

@@ -13,7 +13,7 @@ const PASelfPubTry=(()=>{
   const isOwner=()=>typeof ROLE!=='undefined'&&ROLE==='owner';
   const button=()=>isOwner()?'<button type="button" data-sp="try" id="spTry" class="plain" style="min-height:44px;padding:8px 18px;border-radius:22px;border:1px solid var(--accent,#0f6355);color:var(--accent,#0f6355);background:none">'+esc(t(TRY))+'</button>':'';
   let closeMsg='', back=null, pending=null, now={};   // pending: { id, opts, done } while a link is being made; now: the open preview's opts
-  // opts: { current() → still wanted, publish: offer 发布 · Publish, onPublish(), onDetails() }.
+  // opts: { current() → still wanted, publish: offer 发布 · Publish, onPublish(), onDetails(), issues: [one line each] }.
   // → true: shown (or already open); false: the owner moved on meanwhile; a string: why it could not open.
   function open(id,opts={}){
     id=String(id);
@@ -44,6 +44,7 @@ const PASelfPubTry=(()=>{
     v.innerHTML='<div id="spTryBar" style="flex:none;padding:calc(env(safe-area-inset-top,0px) + 2px) 4px 6px 12px;background:var(--accent,#0f6355);color:#fff;font-size:13px;line-height:1.3">'
       +'<div style="display:flex;align-items:center;gap:8px"><span id="spTryBanner" style="flex:1 1 auto;min-width:0;overflow-wrap:anywhere"></span>'
       +'<button type="button" id="spTryClose" style="flex:none;width:44px;height:44px;border:0;background:none;color:inherit;font-size:18px;padding:0;cursor:pointer">✕</button></div>'
+      +((opts.issues||[]).length?'<div id="spTryIssues" style="padding:2px 0 4px">'+opts.issues.map(l=>'<div class="sp-issue" style="overflow-wrap:anywhere">· '+esc(l)+'</div>').join('')+'</div>':'')   // what still stands before Publish, one line each (lib/selfpub/verify.mjs outstandingIssues)
       +'<div id="spTryActs" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">'
       +(opts.publish?`<button type="button" id="spTryPub" style="${BTN};border:0;background:#fff;color:var(--accent,#0f6355)"></button>`:'')
       +`<button type="button" id="spTryInfo" style="${BTN};border:0;background:none;color:inherit;font-weight:400;text-decoration:underline"></button></div></div>`
