@@ -2,12 +2,13 @@
 // change was made on v5.38.12 (parts listed in lib/shellhtml.mjs code), and Try it on v5.39.0 showed no new skin.
 // A throwaway node + "public repo" with the real web/, a FAKE `claude` with the real CLI's permission model, and
 // the REAL render check:
-//   A. old base (no web/shell-parts.json): the change lists its part in code → the sheet says "built on an older
-//      version — update it first" and offers no Publish; Try it's banner says it too and the part is not drawn;
-//      main moves (shell-parts.json arrives) → Update → conflict, the one bilingual line → "change superelf: redo"
-//      → redone on the current base → Try it draws the new part;
-//   B. current-shell change, main moves on again → the sheet says a newer version is out → Update (clean) → the
-//      sheet again without the note → Try it draws the part on the new base.
+// Try it under the reply opens the preview directly; an older base gets the Update step FIRST (docs/adr/0049 §5).
+//   A. old base (no web/shell-parts.json): the change lists its part in code → Try it shows the update step: "built
+//      on an older version — update it first", no Try it (it would show nothing new) and no Publish; main moves
+//      (shell-parts.json arrives) → Update → conflict, the one bilingual line → "change superelf: redo" → redone on
+//      the current base → Try it goes straight into the preview, which draws the new part;
+//   B. current-shell change, main moves on again → Try it shows the update step: a newer version is out, Try it
+//      still offered beside Update → Update (clean) → straight on into the preview on the new base.
 // Visual check at 390/820/1280/1920 (PA_SHOTS=<dir> keeps the screenshots).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -95,13 +96,11 @@ async function ask(text, nRows) {
   await page.waitForFunction((n) => document.querySelectorAll('.sp-row').length === n && !document.querySelector('#log .pa-think'), nRows, { timeout: 180000 });
   return page.locator('#log .msg').last().textContent();
 }
-async function openSheet() {
-  await page.evaluate(() => { const b = [...document.querySelectorAll('.sp-row .sp-go')].pop(); b.click(); });
-  await page.locator('#pubSheet #spTry').waitFor({ timeout: 30000 });
-}
+const tapTry = () => page.evaluate(() => { const b = [...document.querySelectorAll('.sp-row .sp-go')].pop(); b.click(); });
+async function updateStep() { await tapTry(); await page.locator('#pubSheet #spStale').waitFor({ timeout: 30000 }); }
 const inner = () => page.frames().find((f) => /\/selfpub-try\/[a-f0-9]{48}\/page\//.test(f.url()));
-async function tryIt() {
-  await click('#pubSheet #spTry'); await page.locator('#spTryView').waitFor();
+async function preview() {
+  await page.locator('#spTryView').waitFor({ timeout: 180000 });
   for (let i = 0; i < 100 && !inner(); i++) await page.waitForTimeout(100);
   const f = inner(); assert.ok(f, 'the preview loaded'); await f.waitForSelector('#box', { timeout: 30000 });
   await page.waitForTimeout(500);   // the part's DOMContentLoaded work
@@ -116,18 +115,15 @@ async function widths(label, sel, name) {
   await page.setViewportSize({ width: 390, height: 844 });
 }
 
-test('A: a change built on the old shell → note, no Publish, Try it says why → main moves → Update conflicts → redo → Try it draws the part', { skip, timeout: 400000 }, async () => {
+test('A: a change built on the old shell → Try it shows the update step (no Try, no Publish) → main moves → Update conflicts → redo → Try it draws the part', { skip, timeout: 400000 }, async () => {
   assert.match(await ask('change superelf: add a skin part', 1), /可以发布/);
-  await openSheet();
+  await updateStep();
   assert.equal(await page.locator('#spStaleNote').textContent(), '这个改动基于旧版本，先更新', 'the old-shell note (PALang: 中文 in the e2e locale)');
+  assert.equal(await page.locator('#spTryView').count(), 0, 'the update step first, not the preview');
   assert.equal(await page.locator('#pubGo').count(), 0, 'no Publish while it is built on the old shell');
+  assert.equal(await page.locator('#spTry').count(), 0, 'no Try it either: the old-way part would not be drawn');
   assert.equal(await page.locator('#spUpdate').count(), 1);
-  await widths('sheet with the old-version note', '#pubSheet,#spStale,.pat-tip', 'stale-sheet');
-  let f = await tryIt();
-  assert.equal(await page.locator('#spTryOld').textContent(), '这个改动基于旧版本，先更新', 'the banner says why nothing new shows');
-  assert.equal(await f.locator('#skinMark').count(), 0, 'the old-way part is indeed not drawn (the reported bug)');
-  await widths('Try it with the old-version note', '#spTryView,#spTryBar', 'stale-try');
-  await click('#spTryClose');
+  await widths('update step with the old-version note', '#pubSheet,#spStale,.pat-tip', 'stale-sheet');
 
   advance({ 'web/shell-parts.json': fs.readFileSync(path.join(REPO, 'web', 'shell-parts.json'), 'utf8'), 'lib/shellhtml.mjs': '// reads web/shell-parts.json\n' });   // the v5.39.0 moment
   await click('#spUpdate');
@@ -138,25 +134,25 @@ test('A: a change built on the old shell → note, no Publish, Try it says why �
 
   const reply = await ask('change superelf: 重做', 2);
   assert.match(reply, /已在新版本上重做/); assert.match(reply, /可以发布/);
-  await openSheet();
-  assert.equal(await page.locator('#spStale').count(), 0, 'redone on the current base: no note');
-  assert.equal(await page.locator('#pubGo').count(), 1, 'Publish is offered again');
-  f = await tryIt();
+  await tapTry();
+  const f = await preview();
+  assert.equal(await page.locator('#pubSheet').count(), 0, 'redone on the current base: no update step, straight into the preview');
   assert.equal(await f.locator('#skinMark').textContent(), 'SKIN-PART-DRAWN', 'Try it draws the new part');
-  assert.equal(await page.locator('#spTryOld').count(), 0);
-  await click('#spTryClose'); await click('#pubClose');
+  assert.equal(await page.locator('#spTryPub').count(), 1, 'Publish is offered, in the preview');
+  await click('#spTryClose');
 });
 
 test('B: main moves on again → "a newer version" note → Update (clean) → checked again, no note → Try it draws the part', { skip, timeout: 300000 }, async () => {
   advance({ 'docs/later.md': 'a later release\n' });
-  await openSheet();
+  await updateStep();
   assert.equal(await page.locator('#spStaleNote').textContent(), '有新版本：建议先更新这个改动');
-  assert.equal(await page.locator('#pubGo').count(), 1, 'behind only: Publish stays (GitHub refuses a real conflict)');
-  if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'behind-sheet-390.png') });
+  assert.equal(await page.locator('#spTry').count(), 1, 'behind only: Try it stays beside Update');
+  assert.equal(await page.locator('#pubGo').count(), 1, 'behind only, and this tree was tried in A: Publish stays (GitHub refuses a real conflict)');
+  await widths('update step, behind', '#pubSheet,#spStale,.pat-tip', 'behind-sheet');
   await click('#spUpdate');
-  await page.waitForFunction(() => document.querySelector('#pubSheet #spTry') && !document.getElementById('spStale'), null, { timeout: 180000 });
-  await page.waitForFunction(() => document.querySelectorAll('#spShots figure img').length === 2, null, { timeout: 30000 });   // the new shots
-  const f = await tryIt();
+  const f = await preview();   // updated: straight on into the preview, no second tap
+  assert.equal(await page.locator('#pubSheet').count(), 0, 'the update step is done');
+  assert.equal(await page.locator('#spTryPub').count(), 1);
   assert.equal(await f.locator('#skinMark').textContent(), 'SKIN-PART-DRAWN', 'the part on the new base');
   const st = JSON.parse(fs.readFileSync(path.join(fx.d, 'src', 'state.json'), 'utf8'));
   const ready = Object.values(st.changes).filter((c) => c.state === 'ready');

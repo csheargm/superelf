@@ -2,9 +2,10 @@
 // throwaway "public repo" (a local bare git with the real web/), a FAKE GitHub and a FAKE `claude` that keeps the
 // real CLI's permission model (test/helpers-fake-claude-perms.mjs). The render check is REAL (headless Chromium).
 // Flow: "make the home title a bit larger" → the main agent hands it over (marker) → the core lane edits the
-// checkout → server checks + iPhone render → "可以发布 · Ready to publish" + 发布 · Publish → preview (before/after)
-// → Publish → PR on the fake → CI → merge → release, said on the line. Then a second request in the same chat, a
-// typed "publish", a member refused plainly, and the main agent's write to served code denied.
+// checkout → server checks + iPhone render → "可以发布 · Ready to publish" + ONE control 试用 · Try it (no Publish
+// before it, owner 2026-11-28) → the preview → 详情 · Details (files, before/after) → the preview's 发布 · Publish
+// → PR on the fake → CI → merge → release, said on the line. Then a second request in the same chat, a typed
+// "publish" (opens Try it), a member refused plainly, and the main agent's write to served code denied.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -87,7 +88,7 @@ test('the main agent cannot write served code: its args deny it and the file is 
 });
 
 for (const [name, vp] of [['iPhone', { width: 390, height: 844 }], ['desktop', { width: 1280, height: 860 }]]) {
-  test(`${name}: home title request → ready + Publish → preview → PR → CI → merged and released; again; typed publish`, { skip, timeout: 420000 }, async () => {
+  test(`${name}: home title request → ready + Try it → preview → Publish → PR → CI → merged and released; again; typed publish`, { skip, timeout: 420000 }, async () => {
     gh.st.commits.set(tgit(fx.bare, 'rev-parse', 'main').trim(), { tree: { sha: 'basetree' }, parents: [] });   // the PR's parent: main as it is now
     const sent = gh.st.requests.length;
     const ctx = await browser.newContext({ viewport: vp }); const page = await ctx.newPage();
@@ -99,7 +100,9 @@ for (const [name, vp] of [['iPhone', { width: 390, height: 844 }], ['desktop', {
     // The turn's answer first (under a full parallel suite a render can take long): then the button, with the reply in any failure.
     await page.waitForFunction(() => document.querySelectorAll('#log .msg-actions').length >= 2 && !document.querySelector('#log .pa-think'), null, { timeout: 180000 });
     const go = page.locator('.sp-row .sp-go').last();
-    assert.equal(await go.count(), 1, `Publish under the reply; the reply was: ${await page.locator('#log .msg').last().textContent()}`);
+    assert.equal(await go.count(), 1, `Try it under the reply; the reply was: ${await page.locator('#log .msg').last().textContent()}`);
+    assert.equal((await go.textContent()).trim(), '试用', 'Try it, not Publish (PALang: 中文 in the e2e locale)');
+    assert.doesNotMatch(await page.locator('.sp-row').last().textContent(), /发布|Publish/);
     const reply = await page.locator('#log .msg').last().textContent();
     assert.match(reply, /可以发布.*测试 1\/1 通过/);
     assert.match(reply, /Rendered at iPhone width \(390\)/); assert.match(reply, /merges only on green CI/);
@@ -107,12 +110,19 @@ for (const [name, vp] of [['iPhone', { width: 390, height: 844 }], ['desktop', {
     assert.equal(gh.st.requests.length, sent, 'nothing reached GitHub before the tap');
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `selfpub-ready-${name}.png`) });
     await go.click();
+    await page.locator('#spTryView #spTryPub').waitFor({ timeout: 30000 });   // straight into the preview, Publish in its banner
+    assert.equal(gh.st.requests.length, sent, 'Try it sends nothing');
+    await page.click('#spTryInfo');
     await page.locator('#pubSheet #spFiles').waitFor({ timeout: 30000 });
     assert.match(await page.locator('#spFiles').textContent(), /web\/home-v2\.css/);
     await page.waitForFunction(() => document.querySelectorAll('#spShots img').length === 2, null, { timeout: 30000 });
     assert.match(await page.locator('#spChecks').textContent(), /测试 1\/1 通过.*iPhone 宽度（390）截图：改前 \/ 改后.*隐私检查通过/s);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `selfpub-preview-${name}.png`) });
-    await page.click('#pubSheet #pubGo');
+    await page.click('#pubSheet #spTry');
+    await page.locator('#spTryView #spTryPub').waitFor({ timeout: 30000 });
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `selfpub-try-${name}.png`) });
+    await page.click('#spTryPub');
+    assert.equal(await page.locator('#spTryView').count(), 0, 'Publish closes the preview; the sheet says each step');
     // Released, then waiting for deploy; or already Live: this test node runs the repo's real version, which is past the
     // fixture's v5.1.0, and a running version at or past the release counts as live (lib/selfpub/run.mjs versionAtLeast).
     await page.waitForFunction(() => /Released v\d+\.\d+\.\d+ — waiting for deploy|已上线 v\d+\.\d+\.\d+/.test((document.querySelector('.sp-row:last-of-type .sp-state') || document.querySelector('#spSheetState') || {}).textContent || '')
@@ -128,11 +138,12 @@ for (const [name, vp] of [['iPhone', { width: 390, height: 844 }], ['desktop', {
     await ask('make the home title more larger again');   // a follow-up builds on the open change; the earlier row says so
     await page.waitForFunction(() => document.querySelectorAll('.sp-row').length === 3 && /Folded into the newer change/.test(document.querySelectorAll('.sp-row')[1].textContent), null, { timeout: 90000 });
     assert.equal(await page.locator('.sp-row .sp-go').count(), 1, 'only the newest change can be published');
-    await ask('publish');   // typed: opens the same preview, sends nothing
-    await page.locator('#pubSheet #spFiles').waitFor({ timeout: 30000 });
-    assert.match(await page.locator('#log .msg').last().textContent(), /Opening the publish preview/);
+    await ask('publish');   // typed: opens Try it, as the button does; sends nothing
+    await page.locator('#spTryView #spTryPub').waitFor({ timeout: 30000 });
+    assert.match(await page.locator('#log .msg').last().textContent(), /Opening Try it/);
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `selfpub-typed-publish-${name}.png`) });
     const sw = await page.evaluate(() => document.documentElement.scrollWidth); assert.ok(sw <= vp.width, `no sideways scroll (${sw})`);
+    await page.click('#spTryInfo'); await page.locator('#pubSheet [data-sp="discard"]').waitFor({ timeout: 30000 });
     await page.click('#pubSheet [data-sp="discard"]');   // the owner says no: the checkout is clean for the next run
     await page.waitForFunction(() => /已丢弃/.test(document.querySelectorAll('.sp-row')[2].textContent), null, { timeout: 15000 });
     await ctx.close();

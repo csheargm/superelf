@@ -87,7 +87,7 @@ const PAPublish=(()=>{
   }
   new MutationObserver(()=>{ const m=$('#pubScrim'); if(m&&!$('#pubSheet')) m.remove(); }).observe(document.body,{childList:true});
   const hitsHtml=(hits)=>'<p><b>隐私检查未通过 · Privacy scan found something</b></p><ul>'
-    +hits.map(h=>`<li><code>${esc(h.file)}:${h.line}</code> ${esc(h.rule)}<br><small>${esc(h.text||'')}</small></li>`).join('')+'</ul>';
+    +hits.map(h=>`<li><code data-pa-lang-skip>${esc(h.file)}:${h.line}</code> ${esc(h.rule)}<br><small data-pa-lang-skip>${esc(h.text||'')}</small></li>`).join('')+'</ul>';
   function tokenNeeded(j){ sheet(`<p id="pubToken"><b>${esc(j.error)}</b></p><ol>${(j.steps||[]).map(s=>`<li>${esc(s)}</li>`).join('')}</ol>`); }
   function notice(st){
     const pr=st.pr?` <a href="${esc(st.pr)}" target="_blank" rel="noopener">PR</a>`:'';
@@ -118,7 +118,7 @@ const PAPublish=(()=>{
     if(!j.preview) return sheet(`<p id="pubFail">${esc(j.error||'发布失败 · Publish failed')}</p>`);
     const p=j.preview;
     if(p.hits.length) return sheet(hitsHtml(p.hits));
-    const s=sheet((p.copyOf?`<p id="pubCopy"><b>${esc(copyText(p.copyOf))}</b></p>`:'')+`<p id="pubWhat">${WHAT_TEXT}</p><p><b>将公开以下文件 · These files will be public</b></p><ul id="pubFiles">${p.files.map(f=>`<li><code>${esc(f.path)}</code> (${f.bytes} B)</li>`).join('')}</ul>`
+    const s=sheet((p.copyOf?`<p id="pubCopy"><b>${esc(copyText(p.copyOf))}</b></p>`:'')+`<p id="pubWhat">${WHAT_TEXT}</p><p><b>将公开以下文件 · These files will be public</b></p><ul id="pubFiles">${p.files.map(f=>`<li><code data-pa-lang-skip>${esc(f.path)}</code> (${f.bytes} B)</li>`).join('')}</ul>`
       +(p.refused.length?`<p>不发布 · Not published: ${p.refused.map(x=>esc(x.file)).join(', ')}</p>`:'')
       +`<p id="pubRepo">目标仓库 · Repository: <code>${esc(p.repo||'')}</code></p>`
       +'<p>隐私检查通过；CI 通过后自动合并并发版 · Privacy scan clean; merges and releases when CI is green.</p>',true);

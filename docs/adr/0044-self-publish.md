@@ -78,6 +78,8 @@ test run, no review and no way to ship the change.
   (中文 first). The preview shows the checks, the before/after shots, the files (security-relevant ones
   flagged), the diff, and 丢弃 · Discard. Progress is said on the line: PR opened — CI running → merging →
   released vX — waiting for deploy → 已上线 vX · Live.
+  Superseded 2026-11-28 by ADR 0049 §5: the control under the reply is 试用 · Try it, and Publish is in the
+  preview (the sheet above is its 详情 · Details).
 
 ## Consequences
 

@@ -1,7 +1,7 @@
 // The publish card tells the truth (owner 2026-11-26, R6): a throwaway node, a throwaway "public repo" with the real
 // web/, a FAKE `claude` that keeps the real CLI's permission model, the REAL render check (headless Chromium).
-//   1. the owner's version-line change (3 files) → the card lists all 3 above the shots, and After shows the line;
-//   2. a reply that names a file the change does not have → said plainly, no Publish;
+//   1. the owner's version-line change (3 files) → Try it → Details: the card lists all 3 above the shots, and After shows the line;
+//   2. a reply that names a file the change does not have → said plainly, no Try it and no Publish;
 //   3. a change Home does not draw → "改动在截图里看不出 · Change not visible in screenshots", no pictures as proof.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,6 +76,8 @@ async function ask(q) {
   await page.waitForFunction(() => document.querySelector('.sp-row') && !document.querySelector('#log .pa-think'), null, { timeout: 180000 });
   return page.locator('#log .msg').last().textContent();
 }
+// 试用 · Try it opens the preview first (docs/adr/0049 §5); the card is its 详情 · Details.
+const openDetails = async () => { await page.click('.sp-row .sp-go'); await page.locator('#spTryView #spTryInfo').waitFor({ timeout: 30000 }); await page.click('#spTryInfo'); };
 const discardOpen = async () => { await page.click('#pubSheet [data-sp="discard"]'); await page.waitForFunction(() => !document.getElementById('pubSheet')); };
 const discardRow = async () => { await page.click('.sp-row .sp-drop'); await page.waitForFunction(() => /已丢弃/.test(document.querySelector('.sp-row').textContent)); };
 
@@ -83,7 +85,7 @@ test('the version-line change: all 3 files listed ABOVE the shots, and After dif
   const reply = await ask('change superelf: add a version line on the home page');
   assert.match(reply, /可以发布/);
   assert.doesNotMatch(reply, /Change not visible/);
-  await page.click('.sp-row .sp-go');
+  await openDetails();
   await page.locator('#pubSheet #spFiles').waitFor({ timeout: 30000 });
   assert.deepEqual(await page.locator('#spFiles code').allTextContents(), VERLINE_FILES);
   assert.match(await page.locator('#pubSheet').textContent(), /改动的文件（3）/);
@@ -100,14 +102,14 @@ test('a reply naming a file the change does not have: said plainly, no Publish',
   const reply = await ask('change superelf: claims more than it changed');
   assert.match(reply, /^未通过检查/);
   assert.match(reply, /回复说改了 web\/settings\.js，但改动里没有，不能发布/);
-  assert.equal(await page.locator('.sp-row .sp-go').count(), 0, 'no Publish button');
+  assert.equal(await page.locator('.sp-row .sp-go').count(), 0, 'no Try it (and so no Publish)');
   await discardRow();
 });
 
 test('a change Home does not draw: "Change not visible in screenshots", and no pictures shown as proof', { skip, timeout: 300000 }, async () => {
   const reply = await ask('change superelf: invisible rule');
   assert.match(reply, /改动在截图里看不出/);
-  await page.click('.sp-row .sp-go');
+  await openDetails();
   await page.locator('#pubSheet #spFiles').waitFor({ timeout: 30000 });
   assert.match(await page.locator('#spChecks').textContent(), /改动在截图里看不出/);
   await page.waitForTimeout(1500);   // the shots would have loaded by now
