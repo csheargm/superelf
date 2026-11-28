@@ -86,7 +86,7 @@ function loadChatUi(broker) {
   assert.ok(head.includes('const reqChat=') && prefs.includes("m.pa==='prefs'"), 'reqChat and the prefs handler are findable');
   const listeners = [], posted = [];
   const window = { addEventListener: (t, fn) => { if (t === 'message') listeners.push(fn); }, PANewDot: { _loaded: true } };
-  const toPage = (data) => listeners.forEach((fn) => fn({ data }));
+  const toPage = (data) => listeners.forEach((fn) => fn({ data, source: parent }));   // from the parent, as the shell answers
   const parent = { postMessage: (m) => { posted.push(m); broker.route(m, toPage); } };
   // eslint-disable-next-line no-new-func
   const ui = new Function('window', 'parent', `${head}\n${prefs}\nreturn { reqChat, chip:()=>{ const c=PAC_MODELS.find(x=>x.id===PAC_CURMODEL)||PAC_MODELS[0]; return c?c.id:null; } };`)(window, parent);

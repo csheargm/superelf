@@ -200,7 +200,7 @@ export function loadComplete(shell) {
   assert.ok(head.includes('const reqChat=') && a > 0 && b > a, 'reqChat and PAChat.complete are both findable');
   const posted = []; let listener = null;
   const window = { addEventListener: (t, fn) => { if (t === 'message') listener = fn; } };
-  const parent = { postMessage: (m) => { posted.push(m); queueMicrotask(() => shell(m, (r) => listener({ data: { pa: 'res', id: m.id, ...r } }))); } };
+  const parent = { postMessage: (m) => { posted.push(m); queueMicrotask(() => shell(m, (r) => listener({ data: { pa: 'res', id: m.id, ...r }, source: parent }))); } };
   // eslint-disable-next-line no-new-func
   const api = new Function('window', 'parent', `${head}\nreturn {${CHAT_HTML.slice(a, b + 6)}};`)(window, parent);
   return { complete: api.complete, posted };

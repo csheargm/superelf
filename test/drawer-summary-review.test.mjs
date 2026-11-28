@@ -34,7 +34,7 @@ function chatWithShell(messages, reqs = []) {
   const parent = { postMessage: (m) => { if (!m || m.pa !== 'req') return; reqs.push(m.kind === 'chat' ? 'chat:' + m.system : m.kind);   // a turn is recorded with the system line it carried
     const r = m.kind === 'convo' ? { ok: true, data: { messages } } : m.kind === 'chat' ? { done: true, ev: { type: 'done', text: 'More' } }
       : m.kind === 'render-md' ? { ok: true, html: '<p>x</p>' } : { ok: true, convos: [] };
-    setTimeout(() => listeners.forEach((f) => f({ data: { pa: 'res', id: m.id, ...r } })), 0); } };
+    setTimeout(() => listeners.forEach((f) => f({ data: { pa: 'res', id: m.id, ...r }, source: parent })), 0); } };
   const { PAChat, window } = loadChatUi({ win: { addEventListener: (t, f) => { if (t === 'message') listeners.push(f); } }, parent });
   load(window);
   return PAChat;

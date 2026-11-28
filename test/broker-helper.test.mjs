@@ -24,12 +24,13 @@ const MARKER = '<!--PA_BROKER_UI-->';
 // `event(data)` is any message the page's window receives.
 function boot(src = HELPER) {
   const listeners = [], sent = [];
+  const shell = { postMessage: (m, origin) => sent.push({ ...m, origin }) };
   const ctx = vm.createContext({
     addEventListener: (type, fn) => { if (type === 'message') listeners.push(fn); },
-    parent: { postMessage: (m, origin) => sent.push({ ...m, origin }) },
+    parent: shell,
   });
   vm.runInContext(src, ctx);
-  const event = (data) => { for (const fn of listeners) fn({ data }); };
+  const event = (data, source = shell) => { for (const fn of listeners) fn({ data, source }); };   // the shell (the parent) unless named
   return { PA: ctx.PA, sent, event, reply: (id, r) => event({ pa: 'res', id, ...r }) };
 }
 const tick = () => new Promise((r) => setImmediate(r));
@@ -41,6 +42,17 @@ test('req posts {pa:req, id, kind, …data} to the parent and resolves with the 
   reply('other', { ok: true, text: 'not mine' });
   reply('pa1', { ok: false, code: 'not-found', error: 'not found', text: '未找到 · Not found' });
   assert.deepEqual(await p, { pa: 'res', id: 'pa1', ok: false, code: 'not-found', error: 'not found', text: '未找到 · Not found' });
+});
+
+// GPT review 2026-11-28: ids are a counter ('pa1', 'pa2', …), so any frame that can reach this window (a Try it
+// preview's agent-written page, a sibling app) could post a reply first: fake data, a fake chat answer.
+test('a reply from any window but the parent (the shell) is ignored, even with the right id', async () => {
+  const { PA, event, reply } = boot();
+  const p = PA.req('data', { path: 'a' });
+  event({ pa: 'res', id: 'pa1', ok: true, text: 'SPOOF' }, { postMessage() {} });   // another frame
+  event({ pa: 'res', id: 'pa1', ok: true, text: 'SPOOF' }, null);
+  reply('pa1', { ok: true, text: 'real' });
+  assert.equal((await p).text, 'real');
 });
 
 test('two requests in flight resolve each with its own reply, in any order; a reply with no waiter is ignored', async () => {
@@ -136,4 +148,16 @@ test('no app reads the reply off the message EVENT (the Matrix Conf bug), in any
   assert.match("const handler = m => { if (m.pa==='res'&&m.id===id) { res(m); } };", EVENT_AS_REPLY);
   assert.doesNotMatch("const handler = e => { const m = e.data; if (m && m.pa==='res' && m.id===id) { res(m); } };", EVENT_AS_REPLY);
   assert.doesNotMatch("window.addEventListener('message',e=>{ const m=e.data; if(m&&m.pa==='res'&&_wait[m.id]){ _wait[m.id](m); } });", EVENT_AS_REPLY);
+});
+
+// Every component the shell puts on app pages that waits for a shell reply checks who sent it (enumerated, not one
+// site: GPT review 2026-11-28). A heuristic scan with known limits: it reads the line that tests `pa` for 'res'.
+test('every shell-injected component accepts a reply only from its parent', () => {
+  const RES = /\.pa ?[!=]== ?'res'/;
+  const hits = [];
+  for (const f of fs.readdirSync(path.join(ROOT, 'web')).filter((n) => /\.(inline\.html|js)$/.test(n))) {
+    fs.readFileSync(path.join(ROOT, 'web', f), 'utf8').split('\n').forEach((l, i) => { if (RES.test(l)) hits.push({ f, i: i + 1, l }); });
+  }
+  assert.ok(hits.length >= 8, `CONTROL: the scan finds the reply listeners (${hits.length})`);
+  for (const h of hits) assert.match(h.l, /e\.source ?[!=]== ?parent/, `${h.f}:${h.i} checks e.source against parent`);
 });

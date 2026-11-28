@@ -26,7 +26,7 @@ function page(me, { width = 375, height = 812, refuseRead = false, tipsSrc = TIP
     if (m.kind === 'app-settings') reads.n++;
     if (m.kind === 'app-settings') r = refuseRead ? { ok: false, error: 'offline' } : { ok: true, ...shell.appSettingsOf(SLUG) };
     if (m.kind === 'set-app-settings') { writes.push(m); r = null; }
-    return Promise.resolve(r || shell.saveAppSettings(SLUG, m.prefs, m.systemPrompt)).then((x) => on.slice().forEach((f) => f({ data: { pa: 'res', id: m.id, ...x } })));
+    return Promise.resolve(r || shell.saveAppSettings(SLUG, m.prefs, m.systemPrompt)).then((x) => on.slice().forEach((f) => f({ data: { pa: 'res', id: m.id, ...x }, source: parent })));
   };
   const parent = { postMessage: (m) => { if (m && m.pa === 'req') queueMicrotask(() => deliver(m)); } };
   const dh = {}, wh = {};

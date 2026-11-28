@@ -32,7 +32,7 @@ export function loadPen(store, src = PEN_SRC) {
   const listeners = {}, timers = [];
   const win = { innerWidth: 1024, innerHeight: 768, PANote: { palette: ENG_PALETTE, SAVE_TIMEOUT_MS: 20000 }, addEventListener: (t, f) => { (listeners[t] ||= []).push(f); } };
   const doc = { createElement: (t) => fakeEl(t), body: fakeEl('body') };
-  const parent = { postMessage: (m) => { if (m && m.pa === 'req') Promise.resolve(store.answer(m)).then((r) => (listeners.message || []).forEach((f) => f({ data: { pa: 'res', id: m.id, ...r } }))); } };
+  const parent = { postMessage: (m) => { if (m && m.pa === 'req') Promise.resolve(store.answer(m)).then((r) => (listeners.message || []).forEach((f) => f({ data: { pa: 'res', id: m.id, ...r }, source: parent }))); } };
   // eslint-disable-next-line no-new-func
   // The served Bible has PAAppPrefs (chat-ui carries its marker) on the same window: the pen's one prefs chain.
   // eslint-disable-next-line no-new-func

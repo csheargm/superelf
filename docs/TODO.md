@@ -26,6 +26,12 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - R3: the weekday names ('日一二三四五六' / Sun..Sat) are spelled in web/chat-ui.inline.html listDay and web/index.html
   schedText; one shared helper when either is next touched. (lang-gaps review)
 
+## App reply listeners and the sender check (GPT review 2026-11-28)
+- The shell-injected components (web/broker.inline.html PA.req and the PAChat / PANote / PAStore / photo / print /
+  settings / app-prefs listeners) accept {pa:'res'} only from their parent. Apps that still carry a hand-written
+  listener (workspace*/apps/*, shared-apps/*: bible, notes, tasks, longevity, …) do not: another frame on the shell page
+  could answer their guessable ids first. Fix per app by moving it to PA.req (superelf.md "Use PA.req"), not by patching.
+
 ## Ink on other fonts · 换字体后的手写 (fix/ink-reflow GPT review r1, 2026-11-25)
 - A font-size preference change on an open chapter now re-measures (memo keyed by font) and an enclosure accepts a font ratio up to 0.6, but an e2e at +20% to +40% still leaves some ovals at today's placement on some widths (the row breaks differ beyond the +/-3% tries); the font-independent anchor (character under each corner of the box) is the real fix.
 - MIN_LINE_S (0.6) lets a wide iPad line's writing run past a phone column; the canvas width is the text's scrollWidth, so the overflow is clipped, not scrollable.

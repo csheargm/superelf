@@ -146,7 +146,7 @@ window.PAPrint = (function(){
     return new Promise((res)=>{
       const id='pr'+Date.now()+Math.random().toString(36).slice(2,7);
       const onMsg=(e)=>{ const d=e&&e.data;
-        if(!d||d.pa!=='res'||d.id!==id) return;
+        if(!d||d.pa!=='res'||d.id!==id||e.source!==parent) return;
         window.removeEventListener('message',onMsg); res(d); };
       window.addEventListener('message',onMsg);
       try{ parent.postMessage(Object.assign({pa:'req',id},msg),'*'); }

@@ -513,7 +513,7 @@ function runApp(appKey, relay, exports, { clampTimers = false, mutate = null, vi
     },
     parent: {
       postMessage: (m) => {   // only a request is answered, as the shell's broker answers only pa:'req'
-        if (m && m.pa === 'req') Promise.resolve(relay(m)).then((r) => { for (const f of onMessages) f({ data: { pa: 'res', id: m.id, ...r } }); });
+        if (m && m.pa === 'req') Promise.resolve(relay(m)).then((r) => { for (const f of onMessages) f({ data: { pa: 'res', id: m.id, ...r }, source: sandbox.parent }); });   // from the parent, as the shell answers
       },
     },
     // Bare `innerWidth` / `matchMedia` resolve through scopeProxy to globalThis otherwise, which is
