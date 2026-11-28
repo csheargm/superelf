@@ -126,24 +126,30 @@ test('max lock age is config read at use time, with a floor', () => {
 // Children that each wait for the same instant, then try to take the lock and hold it (alive) until killed.
 // Each child pauses before it unlinks the lock (child i by i * PAUSE_MS): the scheduler pause between "judged
 // stale" and "unlinked" that the race needs, made certain instead of left to luck. No hook in lock.mjs: the
-// child wraps fs.rmSync, which lock.mjs looks up on the shared fs object at each call.
+// child wraps fs.rmSync, which lock.mjs looks up on the shared fs object at each call. The start is a barrier,
+// not a clock: every child says "ready" and spins until the go file exists, so a slow start under load can
+// never spread them out past the overlap (R13 review 2026-11-28).
 const PAUSE_MS = 40;
+const lines = (c) => { const q = [], waiting = []; let buf = '';
+  c.stdout.on('data', (b) => { buf += b; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); (waiting.shift() || ((x) => q.push(x)))(l); } });
+  return () => (q.length ? Promise.resolve(q.shift()) : new Promise((r, j) => { waiting.push(r); c.once('exit', (code) => j(new Error(`reclaimer exited ${code}`))); })); };
 async function reclaimers(d, count, maxAgeMs) {
-  const at = Date.now() + 1500;   // past every child's start-up, so they all race at once
+  const go = path.join(path.dirname(d), `${path.basename(d)}.go`);
   const kids = Array.from({ length: count }, (_, i) => spawn(process.execPath, ['--input-type=module', '-e', `
     import fs from 'node:fs';
     import { acquireLock } from ${JSON.stringify(LOCK_MODULE)};
     const rm = fs.rmSync;
     fs.rmSync = (p, o) => { if (String(p).endsWith('.lock')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${i * PAUSE_MS}); return rm(p, o); };
-    while (Date.now() < ${at}) {}
+    process.stdout.write('ready\\n');
+    while (!fs.existsSync(${JSON.stringify(go)})) {}
     let out; try { acquireLock(${JSON.stringify(d)}, { maxAgeMs: ${maxAgeMs} }); out = 'won'; } catch (e) { out = e.code || String(e); }
     process.stdout.write(out + '\\n'); setInterval(() => {}, 1000);`], { stdio: ['ignore', 'pipe', 'inherit'] }));
-  const said = await Promise.all(kids.map((c) => new Promise((resolve, reject) => {
-    c.stdout.once('data', (b) => resolve(String(b).trim()));
-    c.once('exit', (code) => reject(new Error(`reclaimer exited ${code}`)));
-  })));
-  await Promise.all(kids.map(stop));
-  return said;
+  const next = kids.map(lines);
+  try {
+    assert.deepEqual(await Promise.all(next.map((n) => n())), kids.map(() => 'ready'));
+    fs.writeFileSync(go, '');
+    return await Promise.all(next.map((n) => n()));
+  } finally { fs.rmSync(go, { force: true }); await Promise.all(kids.map(stop)); }
 }
 
 // GPT review 2026-11-28: reclaim was check-then-unlink, so a second process that judged the SAME stale lock
@@ -174,5 +180,21 @@ test('reap marker: one in progress defers, one left by a crashed reaper is passe
     const t = new Date(Date.now() - REAP_STALE_MS - 1000); fs.utimesSync(marker, t, t);
     acquireLock(d, { maxAgeMs })();
     assert.deepEqual(fs.readdirSync(d), [], 'lock, markers and temp files are all gone');
+  } finally { rmTemp(d); }
+});
+
+// R13 review 2026-11-28: a reaper that crashed after removing the lock but before its marker left the marker
+// for good (its lock id never comes back). The next holder sweeps old markers; a fresh one (a reaper at work) stays.
+test('a marker left by a reaper that crashed after its unlink is swept by the next holder', () => {
+  const d = tmp();
+  try {
+    const old = path.join(d, '.lock.reap-crashed-0'), fresh = path.join(d, '.lock.reap-busy-0');
+    fs.writeFileSync(old, ''); fs.writeFileSync(fresh, '');
+    const t = new Date(Date.now() - REAP_STALE_MS - 1000); fs.utimesSync(old, t, t);
+    const rel = acquireLock(d);
+    assert.ok(!fs.existsSync(old), 'the orphan marker is gone');
+    assert.ok(fs.existsSync(fresh), 'CONTROL: a marker a reaper may still hold is left alone');
+    rel(); fs.rmSync(fresh);
+    assert.deepEqual(fs.readdirSync(d), []);
   } finally { rmTemp(d); }
 });

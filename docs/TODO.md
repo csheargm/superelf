@@ -890,6 +890,9 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 ## Self-publish lane lock (found by GPT review of fix/selfpub-stale-base, 2026-11-28)
 - lib/selfpub/lock.mjs: a long synchronous git call can block the heartbeat so a live holder in ANOTHER process looks
   expired (its own process is covered by HELD). Older than ADR 0050.
+- lib/selfpub/lock.mjs removeLockIf: a reaper STOPPED (not crashed) for more than REAP_STALE_MS between its re-read and
+  its unlink is passed over by the next generation, and on waking unlinks the newer lock by path. Needs a lock the OS
+  releases on exit (flock / a held fd), which Node core does not offer without a native module (GPT review 2026-11-28).
 
 ## 先试用，再发布 · Try first, then Publish (ADR 0049 §5, 2026-11-28) — known limits
 - First-use tips can show over the Publish sheet's scrim: the sheet (web/publish.js `sheet`) is modal in look but does
