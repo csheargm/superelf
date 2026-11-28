@@ -10,6 +10,8 @@ const PASelfPubTry=(()=>{
   // (WebRTC, DNS prefetch: outside the CSP, docs/adr/0049), so the banner says not to (R13, GPT review).
   const BANNER=['预览 — 示例数据，服务器改动不显示；不要在这里输入密码','Preview — sample data; server changes not shown. Never type a password here'];
   const CLOSE='关闭预览 · Close preview';
+  // A copy made before web/shell-parts.json (docs/adr/0050): its new parts are not drawn, so the banner says why.
+  const OLD=['这个改动基于旧版本，先更新','Built on an older version — update it first'];
   const t=(p)=>(window.PALang?PALang.t(p):p.join(' · '));
   const isOwner=()=>typeof ROLE!=='undefined'&&ROLE==='owner';
   const button=()=>isOwner()?'<button type="button" data-sp="try" id="spTry" class="plain" style="min-height:44px;padding:8px 18px;border-radius:22px;border:1px solid var(--accent,#0f6355);color:var(--accent,#0f6355);background:none">试用 · Try it</button>':'';
@@ -35,17 +37,18 @@ const PASelfPubTry=(()=>{
     catch(e){ if(still(b,id)) say('无法打开预览 · Could not open the preview: '+((e&&e.message)||'')); return; }
     if(!still(b,id)) return;   // the sheet closed or moved on while the link was made: open nothing, say nothing there
     if(!j||typeof j.url!=='string'||!j.url.startsWith('/selfpub-try/')) return say((j&&j.error)||'无法打开预览 · Could not open the preview');
-    show(j.url);
+    show(j.url,!!j.oldShell);
   }
-  function show(url){
+  function show(url,old){
     close();
     const v=document.createElement('div'); v.id='spTryView'; v.setAttribute('role','dialog'); v.setAttribute('aria-modal','true'); v.setAttribute('aria-label','预览 · Preview');
     v.style.cssText='position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;background:var(--bg,#fff)';
     v.innerHTML='<div id="spTryBar" style="flex:none;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 2px) 4px 2px 12px;background:var(--accent,#0f6355);color:#fff;font-size:13px;line-height:1.3">'
-      +'<span id="spTryBanner" style="flex:1 1 auto;min-width:0;overflow-wrap:anywhere"></span>'
+      +'<span style="flex:1 1 auto;min-width:0;overflow-wrap:anywhere"><span id="spTryBanner"></span>'+(old?'<b id="spTryOld" style="display:block;margin-top:2px;padding:2px 6px;border-radius:6px;background:#fff;color:#8a1c1c"></b>':'')+'</span>'
       +'<button type="button" id="spTryClose" style="flex:none;width:44px;height:44px;border:0;background:none;color:inherit;font-size:18px;padding:0;cursor:pointer">✕</button></div>'
       +'<iframe id="spTryFrame" sandbox="allow-scripts" referrerpolicy="no-referrer" allow="" title="预览 · Preview" style="flex:1 1 auto;min-height:0;width:100%;border:0;display:block;background:#fff"></iframe>';
     v.querySelector('#spTryBanner').textContent=t(BANNER);
+    if(old) v.querySelector('#spTryOld').textContent=t(OLD);
     const x=v.querySelector('#spTryClose'); x.setAttribute('aria-label',CLOSE); x.title=CLOSE; x.onclick=close;
     v.onkeydown=(e)=>{ if(e.key==='Escape'){ e.stopPropagation(); close(); } };
     v.querySelector('#spTryFrame').src=url;   // set after the sandbox attribute: the page never loads unsandboxed
@@ -60,5 +63,5 @@ const PASelfPubTry=(()=>{
   function close(){ const v=document.getElementById('spTryView'); if(!v) return; v.remove();
     for(const el of behind.splice(0)) el.inert=false;
     const b=document.getElementById('spTry'); if(b) b.focus({preventScroll:true}); }
-  return { button, armTip, open, close, TIP, BANNER, TIP_KEY };
+  return { button, armTip, open, close, TIP, BANNER, OLD, TIP_KEY };
 })();

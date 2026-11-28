@@ -35,7 +35,9 @@ ADR: docs/adr/0044-self-publish.md. Approved by the owner 2026-11-25.
 `selfpub_max_mb` (300), `selfpub_lock_max_ms` (30 min, floor 5 min: a lock that stopped heartbeating this
 long is reclaimed; lib/selfpub/lock.mjs), `selfpub_try_minutes` (30: how long a Try it preview link
 lives; lib/selfpub/try.mjs), `selfpub_try_snapshot_mb` (32: the cap on the frozen web/ copy a Try it tap makes;
-lib/selfpub/try-snapshot.mjs). The token stays `github_publish_token`.
+lib/selfpub/try-snapshot.mjs), `selfpub_redo_diff_kb` (48: how much of the old diff a redo on a newer
+version gives the agent; lib/selfpub/lane.mjs, ADR 0050), `selfpub_latest_ms` (15 s: the Publish sheet's look at GitHub's main;
+lib/selfpub/rebase.mjs). The token stays `github_publish_token`.
 
 ## Owner decisions (2026-11-25): see ADR 0044 "Owner decisions". Earlier open items, for the record:
 
