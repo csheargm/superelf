@@ -1,6 +1,6 @@
 # ADR 0046 — 夜间代码审查 · Nightly review: GPT reviews the day's commits
 
-Status: accepted, stage 1 built (2026-11-26). Stage 2 (auto-fix for other repos) is in docs/TODO.md.
+Status: accepted, stage 1 built (2026-11-26); the superelf fix runs in the background and publishes itself (amendment 2026-11-29). Stage 2 (auto-fix for other repos) is in docs/TODO.md.
 
 ## Context
 
@@ -65,3 +65,41 @@ more critical, and what's the action taken on it". The email is now built once (
 3. Plain words come from ONE extra read-only pass (the verify runner, `plainPrompt`/`parsePlain` in prompt.mjs,
    PLAIN_WORDS_RULE reused). Strict parse; any failure falls back to the technical claim and says so in the
    details: a finding is never dropped (R14).
+
+## Amendment 2026-11-29 — the fix runs in the background and publishes itself
+
+The owner: "The nightly GPT review information is on the main chat. This was not like this before. The nightly
+review should run in the background, preferably on the VM, and directly and automatically fix them." Until now §6
+saved the fix as an owner chat "夜间审查修复 <date> · Nightly review fixes" that waited for Try it + Publish; when
+its checks failed, the briefing said "open the chat and ask it to try again, or discard", and the open change
+blocked every other self-change. §6 is replaced by (lib/nightly-review/fix.mjs):
+
+1. **No chat.** The job (on the node, the VM, from its scheduler) runs the core lane with no conversation
+   (`convo: ''`). The record of what happened — each agent turn's headline, each publish, the change ids — is the
+   job's own briefing ("Fix attempts:" under 技术细节 · Technical details), shown in 简报 · Briefings and emailed.
+   Briefings were never in the chat list (web/index.html `#secBriefs` beside `#secChats`).
+2. **Published by the job.** A change that passes the server checks is published through the same `previewSelf`
+   hash, `startSelf` and `publishGate` the owner's tap uses: PR → required CI green → merge → release → the normal
+   self-deploy. The walls stay: the node never runs agent-written server code, publish = PR, merge only on green.
+   The ONE difference is the Try-first exemption (ADR 0049 amendment): the change record carries
+   `startedBy: "nightly-review"` (lib/selfpub/state.mjs `NIGHTLY_ORIGIN`), written only by fix.mjs on a record the
+   lane just made, and only when what it built on (the record it superseded) was the job's too.
+3. **Retries.** Checks failed (or no file changed, or the lane refused): redo with the failure report fed back
+   (`retryRequest`), up to `fix_retries` (default 2). Red CI: a follow-up turn on the same change, up to
+   `ci_retries` (default 1); the next publish replaces the red PR (same branch). `publish_wait_min` (default 30)
+   caps the wait for CI + merge + release; past it the briefing says "in CI" and the publish goes on in the process.
+   All three are `nightly_review` settings, read at every run (0–5 for the counts).
+4. **All tries failed** → the change is discarded (it never blocks the next self-change); a red PR stays open for
+   reference. Only then does the briefing name the owner ("did not work after N tries: <why>"), with no chat to open.
+5. **Not ours, not touched.** An owner's own open change on the checkout → "not started" (the job never builds on
+   it, so it is never published without Try it). A stray of the job's own (a crash) is discarded first.
+6. **Leftovers are cleaned by the next run.** A stored `fixId` whose change still waits (`ready`/`unverified`: a crash,
+   or the old tap flow, like the live 2026-11-29 change in "checks failed") is discarded, and the chat the old flow
+   saved it in moves to the conversation trash. That chat is found ONLY through the change record of the stored
+   fixId (its `convo` field) and removed only when one of its messages holds that change id; never by title.
+7. **Morning words.** "fixed and released vX.Y.Z" (live after the next deploy; the next night says "Live vX"),
+   "fix sent, waiting for GitHub CI", "could not be fixed automatically". Nothing asks to open a chat or tap Publish.
+
+Consequences: the owner no longer sees a nightly change before it merges; the guard is the server checks, the
+privacy scan and green CI, as for any PR, plus the next night's review of that merge. A restart while the job's
+publish waits on CI leaves that change "publishing" (docs/TODO.md).
