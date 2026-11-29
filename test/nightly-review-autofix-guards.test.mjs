@@ -1,6 +1,8 @@
 // 夜间自动修复的护栏 · Guards on the nightly auto-fix from the GPT review 2026-11-29 (docs/adr/0046 amendment):
 // no publish once the run deadline passed; a retry never cuts findings off the request; only the old flow's own
 // untouched chat is trashed; a fix that went red in CI after the briefing ended is said as "needs you" next night.
+// Round 2: an old-flow fix built on the owner's edits is never discarded; a finding the request had no room for is
+// never called fixed; a merged-but-unreleased fix needs you once; a CI follow-up that changes nothing is not re-sent.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmTemp } from './helpers-tmp.mjs';
@@ -9,7 +11,7 @@ import { runCoreChange } from '../lib/selfpub/lane.mjs';
 import { getChange, putChange, loadState, NIGHTLY_ORIGIN } from '../lib/selfpub/state.mjs';
 import { forgetTries } from '../lib/selfpub/try.mjs';
 import { runSelfpubFix, dropLeftoverFix, selfpubFixStatus } from '../lib/nightly-review/fix.mjs';
-import { retryRequest, fixRequest, FIX_REQUEST_MAX, RETRY_REPLY_MAX } from '../lib/nightly-review/prompt.mjs';
+import { retryRequest, fixRequest, fixPlan, FIX_REQUEST_MAX, RETRY_REPLY_MAX } from '../lib/nightly-review/prompt.mjs';
 import { renderEmail, H, DIVIDER } from '../lib/nightly-review/digest.mjs';
 import { POSIX_ONLY, OWNER, okRender, setup, agentOf, deps, opts, fresh } from './helpers-nightly-autofix.mjs';
 
@@ -79,4 +81,56 @@ test('red CI after the briefing ended: next night the leftover is discarded AND 
     const ok = renderEmail([{ name: 'superelf', status: 'skipped', commits: [], prevFix: 'Live v5.1.0', prevFixLive: true }], { date: '2026-11-29' });
     assert.doesNotMatch(ok.body.split(DIVIDER)[0], new RegExp(H.needs), 'control: a live earlier fix needs nothing');
   } finally { rmTemp(fx.d); }
+});
+
+test('an old-flow fix that was built on the owner\'s own open change is left, never discarded with their edits', { skip: POSIX_ONLY }, async () => {
+  const fx = setup();
+  try {
+    const own = await fresh(fx, '改 superelf：mine');
+    const legacy = await runCoreChange({ user: OWNER, origin: { fromApp: false }, message: 'Nightly review fixes 2026-11-28', convo: 'nightly', root: fx.root, cloneUrl: fx.bare, runAgent: agentOf(['nightly\n']).runAgent, render: okRender, cfg: {} });
+    assert.equal(getChange(fx.root, own.id).by, legacy.id, 'the old flow continued the owner change');
+    let trashed = false;
+    const text = dropLeftoverFix({ sroot: fx.root, cfg: {}, owner: OWNER, trashConvo: () => { trashed = true; return true; } }, legacy.id);
+    assert.match(text, /left as it is/); assert.match(text, /your own earlier edits/);
+    assert.equal(getChange(fx.root, legacy.id).state, 'ready', 'the owner\'s edits are kept'); assert.equal(trashed, false);
+  } finally { rmTemp(fx.d); }
+});
+
+test('the fix request holds whole findings only; one it had no room for is never called fixed', () => {
+  const big = (i, severity) => ({ file: `lib/f${i}.mjs`, line: 1, severity, claim: `claim ${i} ${'y'.repeat(380)}`, reason: 'z'.repeat(290) });
+  const findings = [...Array.from({ length: 6 }, (_, i) => big(i, 'medium')), big(6, 'high')];
+  const plan = fixPlan(findings, '2026-11-29');
+  assert.ok(plan.count >= 1 && plan.count < findings.length, String(plan.count));
+  assert.ok(plan.request.length <= FIX_REQUEST_MAX);
+  assert.ok(plan.request.includes(`claim ${plan.count - 1} `) && !plan.request.includes(`claim ${plan.count} `), 'whole items, none cut mid-way');
+  assert.equal(fixRequest(findings, '2026-11-29'), plan.request);
+  const confirmed = findings.map((f) => ({ ...f, reason: 'seen' }));
+  const out = renderEmail([{ name: 'superelf', status: 'reviewed', base: 'a'.repeat(40), tip: 'b'.repeat(40), commits: ['x'], cut: [], note: '', confirmed, rejected: [], unverified: [],
+    fix: 'Fixed: merged and released v5.41.0', fixState: 'released', fixVersion: 'v5.41.0', fixCount: plan.count }], { date: '2026-11-29' });
+  const top = out.body.split(DIVIDER)[0];
+  assert.match(top, new RegExp(H.needs), 'the left-out serious finding needs you');
+  assert.match(top, /claim 6 y+ → not fixed yet/); assert.match(top, /claim 0 y+ → fixed and released/);
+});
+
+test('merged but no release cut, after the briefing: said once as "needs you", then final', { skip: POSIX_ONLY }, async () => {
+  const fx = setup();
+  try {
+    const c = await fresh(fx, 'Nightly review fixes 2026-11-28', { convo: '', startedBy: NIGHTLY_ORIGIN });
+    putChange(fx.root, c.id, { state: 'merged', publish: { state: 'failed', step: 'release', code: 'NO_RELEASE', error: 'Merged, but no new release was cut', pr: 'https://github.com/csheargm/superelf/pull/8', at: 1 } });
+    const st = selfpubFixStatus(fx.root, c.id, 'v5.0.0');
+    assert.equal(st.final, true); assert.equal(st.publishFailed, true);
+    assert.match(st.text, /NO_RELEASE/); assert.match(st.text, /pull\/8/);
+  } finally { rmTemp(fx.d); }
+});
+
+test('a CI follow-up that changes nothing is not sent to CI again: failed, said why', { skip: POSIX_ONLY }, async () => {
+  const fx = setup(); const gh = await startFakeGitHub();
+  gh.st.checks = 'failure';
+  try {
+    const { d, published } = deps(fx, gh, agentOf(['same notes\n']).runAgent);
+    const out = await runSelfpubFix(opts({ ciRetries: 1 }), d);
+    assert.equal(out.state, 'failed', JSON.stringify(out));
+    assert.equal(published.length, 1, 'the identical tree is not published twice');
+    assert.match(out.text, /changed nothing/); assert.equal(out.discarded, true);
+  } finally { await gh.close(); rmTemp(fx.d); }
 });
