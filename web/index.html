@@ -1392,13 +1392,15 @@ $('#back').onclick=goHome;   // the button says Home, so it goes Home (it used t
 const SHELL_CONFIRM_LABELS={ approve:['Approve','批准'], deny:['Deny','拒绝'], 'remove-reminder':['Remove reminder','移除提醒'] };
 // The ONE confirm surface (R3): app-relayed confirms (shellConfirm) and
 // shell-initiated ones (Jobs run-now, reminder remove, node restart) share it.
-function askConfirm(text,okLabel){
+// onOk (optional) runs SYNCHRONOUSLY inside the OK tap, after the dialog closes: an API that needs a
+// live user gesture in THIS document (window.print on iOS) must be called there, not after a promise.
+function askConfirm(text,okLabel,onOk){
   return new Promise((res)=>{
     const d=$('#actConfirm'); let settled=false;
     const done=(v)=>{ if(settled) return; settled=true; if(d.open) d.close(); res(v); };
     $('#acText').textContent=text;
     $('#acOk').textContent=okLabel;
-    $('#acOk').onclick=()=>done(true);
+    $('#acOk').onclick=()=>{ done(true); if(onOk) onOk(); };
     $('#acCancel').onclick=()=>done(false);
     d.oncancel=()=>done(false);  // Esc
     d.onclose=()=>done(false);   // any other close path counts as refusal
@@ -1948,6 +1950,14 @@ const relayChats=new Map();
 // The schemes kind 'open-url' opens: a way OUT to a page or a mail app, never javascript:/data:/
 // file:. The same set as PANote's LINK_SCHEMES (web/note-ui.inline.html; test/note-link.test.mjs).
 const OPEN_URL_OK=/^(https?|mailto):$/;
+// kind 'print': WebKit forwards a tap's gesture for 1 s (UserGestureToken::maximumIntervalForUserGestureForwarding,
+// "One second matches Gecko"). Past it, or with transient activation gone, print() goes through the confirm sheet.
+// TODO(R4): index.html is over budget; split seam: the print branch + printTapFresh move to web/print-shell.js.
+const PRINT_GESTURE_MS=1000;
+function printTapFresh(tapAt){
+  const ua=navigator.userActivation;
+  return !!(ua&&ua.isActive)&&typeof tapAt==='number'&&Date.now()-tapAt>=0&&Date.now()-tapAt<=PRINT_GESTURE_MS;
+}
 window.addEventListener('message',async(e)=>{
   // Only an app's own page: the one in #fr, or one held while it leaves (web/app-frame.js, ADR 0018).
   const fr=appFrameOf(e.source); if(!fr) return;
@@ -2366,21 +2376,40 @@ window.addEventListener('message',async(e)=>{
         const pps=document.getElementById('prPageSize'); if(pps) pps.remove();   // a later Ctrl+P must not inherit this note's paper and zero margin
         root.innerHTML=''; };                               // release ~1MB per page
       root._paHold=setTimeout(teardown,HOLD_MS);
-      const t0=Date.now();
-      try{ window.print(); }
-      catch(err){ clearTimeout(root._paHold); teardown();
-        return reply({ok:false,code:'print-error',error:'无法打开打印对话框 · could not open the print dialog: '+((err&&err.message)||'')}); }
-      // Answered once the dialog has been HANDED OFF, which is all a platform that returns
-      // immediately can truthfully tell us. Waiting for afterprint here would leave the app's
-      // "Preparing to print…" hanging for the whole hold on exactly the device this bug came from.
-      reply({ok:true,pages:pages.length});
-      // Whether print() BLOCKED is the one honest signal for which platform this is, and it is
-      // MEASURED rather than sniffed. A blocking call only returns once the dialog is closed, so
-      // the surface has already done its job and can go now — that is desktop, and reclaiming it
-      // keeps a later Ctrl+P from printing this note instead of the app. A call that returned
-      // instantly left the dialog open behind it (iOS), and there the timer is the only safe
-      // reclaimer: every event-driven attempt fired while the dialog was still open.
-      if(Date.now()-t0>150){ clearTimeout(root._paHold); teardown(); }
+      // Returns the reply. Called either straight away or SYNCHRONOUSLY inside the tap on the sheet below.
+      const printNow=()=>{
+        const t0=Date.now();
+        try{ window.print(); }
+        catch(err){ clearTimeout(root._paHold); teardown();
+          return {ok:false,code:'print-error',error:'无法打开打印对话框 · could not open the print dialog: '+((err&&err.message)||'')}; }
+        // Whether print() BLOCKED is the one honest signal for which platform this is, and it is
+        // MEASURED rather than sniffed. A blocking call only returns once the dialog is closed, so
+        // the surface has already done its job and can go now — that is desktop, and reclaiming it
+        // keeps a later Ctrl+P from printing this note instead of the app. A call that returned
+        // instantly left the dialog open behind it (iOS), and there the timer is the only safe
+        // reclaimer: every event-driven attempt fired while the dialog was still open.
+        if(Date.now()-t0>150){ clearTimeout(root._paHold); teardown(); }
+        // Answered once the dialog has been HANDED OFF, which is all a platform that returns
+        // immediately can truthfully tell us. Waiting for afterprint here would leave the app's
+        // "Preparing to print…" hanging for the whole hold on exactly the device this bug came from.
+        return {ok:true,pages:pages.length};
+      };
+      // SCAR 2026-11-29 (iPhone): print() ran from THIS message handler, after the app rendered and
+      // PNG-encoded every page and the decode above — seconds after the tap on a phone, outside any
+      // gesture, in another document. iOS returns from print() at once whether or not a sheet
+      // showed, so the user got "Preparing to print" and then nothing, and we answered ok:true.
+      // So print() runs here only while the user's tap is still FRESH — measured, never sniffed:
+      // transient activation still on AND the tap (m.tapAt, from PAPrint) within WebKit's 1 s
+      // gesture-forwarding window. Otherwise the shell's ONE confirm surface asks, and its button
+      // calls print() inside that tap, in this top document. One tap where it is fast (desktop, iPad
+      // with a short note); one more tap only where the old path could silently do nothing.
+      if(printTapFresh(m.tapAt)) return reply(printNow());
+      let done=null;
+      const go=await askConfirm('页面已准备好，点“打印”打开打印窗口 · Pages are ready — tap Print to open the print window',
+        '打印 · Print',()=>{ done=printNow(); });
+      if(!go){ clearTimeout(root._paHold); teardown();
+        return reply({ok:false,code:'cancelled',error:'已取消打印 · Print cancelled'}); }
+      reply(done||{ok:false,code:'print-error',error:'无法打开打印对话框 · could not open the print dialog'});
     } else reply({ok:false,code:'bad-request',error:'unknown'});
   }catch(err){
     // Reaching here is a fault in THIS shell (a bug in the branch above), not a statement
