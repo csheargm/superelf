@@ -180,3 +180,20 @@ test('two tabs: the newest choice wins the account, and a refused re-save stays 
     assert.equal(await lang(a), 'zh');
   } finally { await c.close(); }
 });
+
+test('blocked storage: a saved choice is never followed by a save that clears the account language', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'zh' });
+  const { c, page } = await open('en-US', { serviceWorkers: 'block' });
+  try {
+    await waitFor(async () => (await lang(page)) === 'zh', 'the account says 中文');
+    const bodies = [];
+    await page.route('**/api/profile', (r) => { if (r.request().method() === 'PUT') bodies.push(r.request().postData()); return r.continue(); });
+    await page.evaluate(() => { const S = Storage.prototype, keys = new Set(['pa_lang', PALangSwitch.UNSAVED]);   // storage blocked for the language keys only (the session must still load)
+      for (const f of ['getItem', 'setItem', 'removeItem']) { const o = S[f]; S[f] = function (k, ...v) { if (keys.has(k)) throw new Error('blocked'); return o.call(this, k, ...v); }; } });
+    await page.evaluate(() => PALangSwitch.choose('en'));
+    await waitFor(async () => bodies.length >= 1, 'the en save sent');
+    await page.waitForTimeout(1000);   // a wrong follow-up save would have run by now
+    assert.deepEqual(bodies.map((b) => JSON.parse(b).lang), ['en'], 'only the one en save, never {lang:\'\'}');
+    assert.equal((await profile()).lang, 'en', 'the account keeps its language');
+  } finally { await c.close(); }
+});

@@ -35,7 +35,7 @@ const PALangSwitch=(()=>{
       if(ME&&typeof ME==='object') ME.lang=l;
       const m=unsaved(); if(m&&m.n===n) mark(null);   // a later tap still unsaved stays marked
       else if(m&&!mine.has(m.n)) save(m.l,m.n);   // another tab's newer choice, maybe saved before ours landed: save it again
-      else if(!m&&PALang.stored()!==l){ const k={u:who(),l:PALang.stored(),n:Date.now()+'-'+(++taps)}; mine.add(k.n); mark(k); save(k.l,k.n); } }   // another tab's newer choice was saved and cleared, then ours reverted it: pending again until re-saved
+      else if(!m){ const s=PALang.stored(); if(s&&s!==l){ const k={u:who(),l:s,n:Date.now()+'-'+(++taps)}; mine.add(k.n); mark(k); save(k.l,k.n); } } }   // another tab's newer choice was saved and cleared, then ours reverted it: pending again until re-saved. No stored choice (blocked storage reads ''): nothing newer, and '' would CLEAR the account's language
     catch(e){ toast('只保存在本设备 · Saved on this device only ('+((e&&e.message)||'offline')+')'); }   // visible, not swallowed (R5 b)
   }
   function choose(l){ if(!PALang.set(l)) return; const n=Date.now()+'-'+(++taps); mine.add(n); mark({u:who(),l,n}); paint(); save(l,n); }   // marked BEFORE the save: a reload mid-save keeps it
