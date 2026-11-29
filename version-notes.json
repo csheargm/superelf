@@ -1,4 +1,13 @@
 {
+  "v5.41.2": {
+    "date": "2026-11-29",
+    "time": "2026-11-29T23:54:20.696Z",
+    "features": [],
+    "fixes": [
+      "合并：iPhone 打印 · Merge: printing works on iPhone"
+    ],
+    "through": "8ad923f2d3540cdb26de22dff57442b5737a022e"
+  },
   "v5.41.1": {
     "date": "2026-11-29",
     "time": "2026-11-29T20:40:41.603Z",
