@@ -114,7 +114,7 @@ const PASelfPub=(()=>{
     return tryIt(id,p,mine);
   }
   async function tryIt(id,p,mine){
-    const r=await PASelfPubTry.open(id,{ current:()=>mine===openSeq, publish:canPublish(p), onPublish:()=>go(id,p.hash), onDetails:()=>details(id,p,mine), issues:p.ready?[]:(p.issues||[]) });
+    const r=await PASelfPubTry.open(id,{ tree:p.tree, current:()=>mine===openSeq, publish:canPublish(p), onPublish:()=>go(id,p.hash), onDetails:()=>details(id,p,mine), issues:p.ready?[]:(p.issues||[]) });
     if(r===true){ tried.set(id,p.hash); const s=document.getElementById('pubSheet'); if(s&&canPublish(p)&&!s.querySelector('#pubGo')&&sheetOf(s)===String(id)) details(id,p,mine); }   // a details sheet under the preview gets its Publish now
     else if(typeof r==='string'&&mine===openSeq) details(id,p,mine,r);   // could not open: the reason, on top of the details
   }
@@ -142,13 +142,15 @@ const PASelfPub=(()=>{
   }
   // 发布 · Publish, from the preview's banner or the details sheet: the preview closes, the sheet says each step.
   async function go(id,hash){
-    ++openSeq;   // a slower preview or Try answer still on its way opens nothing over this
+    const mine=++openSeq;   // a slower preview or Try answer still on its way opens nothing over this
     PASelfPubTry.close();
     const s=PAPublish.sheet(`<p id="spWhat"><b>发布这个 superelf 改动 · Publishing this change to superelf</b></p><p id="spSheetState" data-id="${esc(String(id))}">正在发送… · Sending…</p>`);
     const r=await post(id,'publish',{hash}); const j=await r.json().catch(()=>({error:'回复无效 · Bad answer'}));
-    if(j.code==='TOKEN_MISSING') return PAPublish.tokenNeeded(j);
-    const l=s.querySelector('#spSheetState');
-    if(j.code==='TRY_FIRST'||j.code==='OLD_SHELL'){ tried.delete(id); if(l) l.textContent=j.error||''; again(s,id,j.code); return; }   // e.g. the node restarted since Try it: nothing was recorded
+    // The sheet moved on to another change meanwhile (it is ONE #pubSheet): this answer goes on the row under the reply only (nightly 2026-11-29).
+    const here=mine===openSeq&&s.isConnected;
+    if(j.code==='TOKEN_MISSING') return here?PAPublish.tokenNeeded(j):undefined;
+    const l=here?s.querySelector('#spSheetState'):null;
+    if(j.code==='TRY_FIRST'||j.code==='OLD_SHELL'){ tried.delete(id); if(l){ l.textContent=j.error||''; again(s,id,j.code); } return; }   // e.g. the node restarted since Try it: nothing was recorded
     const st=j.status||{state:'failed',step:'',error:j.error||String(r.status)};
     if(l) l.innerHTML=stateLine(st);
     paint(id,st); if(!DONE.has(st.state)) watch(id);

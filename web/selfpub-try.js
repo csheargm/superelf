@@ -12,21 +12,22 @@ const PASelfPubTry=(()=>{
   const t=(p)=>(window.PALang?PALang.t(p):p.join(' · '));
   const isOwner=()=>typeof ROLE!=='undefined'&&ROLE==='owner';
   const button=()=>isOwner()?'<button type="button" data-sp="try" id="spTry" class="plain" style="min-height:44px;padding:8px 18px;border-radius:22px;border:1px solid var(--accent,#0f6355);color:var(--accent,#0f6355);background:none">'+esc(t(TRY))+'</button>':'';
-  let closeMsg='', back=null, pending=null, now={};   // pending: { id, opts, done } while a link is being made; now: the open preview's opts
-  // opts: { current() → still wanted, publish: offer 发布 · Publish, onPublish(), onDetails(), issues: [one line each] }.
+  let closeMsg='', back=null, pending=null, now={};   // pending: { id, tree, opts, done } while a link is being made; now: the open preview's opts
+  // opts: { tree: the verified tree, current() → still wanted, publish: offer 发布 · Publish, onPublish(), onDetails(), issues: [one line each] }.
   // → true: shown (or already open); false: the owner moved on meanwhile; a string: why it could not open.
   function open(id,opts={}){
     id=String(id);
     const v=document.getElementById('spTryView');
-    if(v&&v.dataset.id===id){ now=opts; v.querySelector('#spTryClose').focus({preventScroll:true}); return Promise.resolve(true); }   // already open: a second tap never reloads what the owner did in it (nightly 2026-11-28); its buttons act for the latest tap
-    if(pending&&pending.id===id){ pending.opts=opts; return pending.done; }   // a tap while the link is on its way: one request, the latest tap's options
+    const tree=String(opts.tree||'');   // the verified tree the link is for: an Update gives a new one with the same files (docs/adr/0050)
+    if(v&&v.dataset.id===id&&v.dataset.tree===tree){ now=opts; v.querySelector('#spTryClose').focus({preventScroll:true}); return Promise.resolve(true); }   // already open: a second tap never reloads what the owner did in it (nightly 2026-11-28); its buttons act for the latest tap
+    if(pending&&pending.id===id&&pending.tree===tree){ pending.opts=opts; return pending.done; }   // a tap while the link is on its way: one request, the latest tap's options; never a link for the tree before an Update (nightly 2026-11-29)
     if(window.PATips&&window.PATips.current()) window.PATips.hide();
-    const me={ id, opts }; pending=me;
+    const me={ id, tree, opts }; pending=me;
     me.done=fetchLink(id).then((j)=>{
       if(pending===me) pending=null;
       if(me.opts.current&&!me.opts.current()) return false;   // the owner moved on while the link was made: open nothing, say nothing (GPT review)
       if(typeof j==='string') return j;
-      show(id,j,me.opts); return true; });
+      show(id,tree,j,me.opts); return true; });
     return me.done;
   }
   async function fetchLink(id){
@@ -36,10 +37,10 @@ const PASelfPubTry=(()=>{
     return j&&typeof j.url==='string'&&j.url.startsWith('/selfpub-try/')?j:((j&&j.error)||'无法打开预览 · Could not open the preview');
   }
   const BTN='flex:none;min-height:44px;padding:6px 16px;border-radius:22px;font:inherit;font-weight:600;cursor:pointer';
-  function show(id,j,opts){
+  function show(id,tree,j,opts){
     close();
     back=document.activeElement;
-    const v=document.createElement('div'); v.id='spTryView'; v.dataset.id=String(id); v.setAttribute('role','dialog'); v.setAttribute('aria-modal','true'); v.setAttribute('aria-label','预览 · Preview');
+    const v=document.createElement('div'); v.id='spTryView'; v.dataset.id=String(id); v.dataset.tree=tree; v.setAttribute('role','dialog'); v.setAttribute('aria-modal','true'); v.setAttribute('aria-label','预览 · Preview');
     v.style.cssText='position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;background:var(--bg,#fff)';
     v.innerHTML='<div id="spTryBar" style="flex:none;padding:calc(env(safe-area-inset-top,0px) + 2px) 4px 6px 12px;background:var(--accent,#0f6355);color:#fff;font-size:13px;line-height:1.3">'
       +'<div style="display:flex;align-items:center;gap:8px"><span id="spTryBanner" style="flex:1 1 auto;min-width:0;overflow-wrap:anywhere"></span>'
