@@ -67,7 +67,8 @@ test('a live lock is respected: in this process and held by another running proc
 
 test('a held lock heartbeats: past max age, a live holder is never stolen', async () => {
   const d = tmp();
-  const maxAgeMs = 400;
+  // 1.5 s, not 0.4 s: a Windows runner can stall the holder's ~66 ms beat timer past 400 ms (CI 46206708788).
+  const maxAgeMs = 1500;
   let child;
   try {
     child = await holder(d, maxAgeMs);
