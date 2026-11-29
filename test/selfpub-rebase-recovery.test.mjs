@@ -9,7 +9,7 @@ import path from 'node:path';
 import { selfpubFixture, advanceMain as advance } from './helpers-selfpub.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { skipIf } from './helpers-skip.mjs';
-import { treeHash, git, changedPaths } from '../lib/selfpub/checkout.mjs';
+import { treeHash, git, changedPaths, snapshotCommit } from '../lib/selfpub/checkout.mjs';
 import { rebaseChange, rescueRef } from '../lib/selfpub/rebase.mjs';
 import { runCoreChange, updateChange, CURRENT_TEXT } from '../lib/selfpub/lane.mjs';
 import { getChange } from '../lib/selfpub/state.mjs';
@@ -115,5 +115,40 @@ test('a redo that fails its checks keeps the old branch (the one copy of the ori
     assert.ok(b.id); assert.equal(b.ready, false);
     assert.notEqual(git(dir, ['branch', '--list', a.branch]).trim(), '', 'the old branch is kept');
     assert.match(git(dir, ['show', `${a.branch}:web/home.css`]), /#222/, 'with the original edit in its snapshot');
+  } finally { rmTemp(fx.d); }
+});
+
+// Nightly review 2026-11-29: the two restart windows inside rebaseChange itself.
+const killedMidRebase = (dir, c, to) => {   // what a kill during the replay leaves: a rebase stopped on a conflict, HEAD detached
+  git(dir, ['update-ref', rescueRef(c), snapshotCommit(dir)]);
+  assert.throws(() => git(dir, ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'rebase', '-q', '--onto', to, c.base]));
+};
+
+test('a restart mid-rebase (HEAD detached, rebase stopped): Update reaches recovery, the tree goes back, the conflict is named', { skip: POSIX_ONLY }, async () => {
+  const fx = selfpubFixture();
+  try {
+    const a = await change(fx, writer('web/home.css', 'body{color:#222}\n')), dir = repo(fx), h = treeHash(dir);
+    const to = advance(fx, { 'web/home.css': 'body{color:#999}\n' });
+    git(dir, ['fetch', '-q', 'origin', `+refs/heads/main:refs/selfpub/latest`]);
+    killedMidRebase(dir, getChange(fx.root, a.id), to);
+    assert.equal(git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).trim(), 'HEAD', 'the stranded state the review found');
+    const r = await updateChange({ root: fx.root, id: a.id, user: OWNER, render: okRender });
+    assert.equal(r.updated, false); assert.deepEqual(r.conflicts, ['web/home.css']);
+    assert.equal(git(dir, ['rev-parse', '--abbrev-ref', 'HEAD']).trim(), a.branch, 'back on the branch');
+    assert.equal(treeHash(dir), h, 'every edit kept'); agrees(fx, a.id);
+    assert.ok(!fs.existsSync(path.join(dir, '.git', 'rebase-merge')), 'no rebase left half done');
+  } finally { rmTemp(fx.d); }
+});
+
+test('a restart after the snapshot commit but before its rescue ref: Update undoes the snapshot and updates', { skip: POSIX_ONLY }, async () => {
+  const fx = selfpubFixture();
+  try {
+    const a = await change(fx, writer('web/extra.css', 'p{}\n')), dir = repo(fx);
+    const to = advance(fx, { 'docs/later.md': 'x\n' });
+    snapshotCommit(dir);   // ...and the process dies here: HEAD on the snapshot, no rescue ref
+    assert.notEqual(head(dir), getChange(fx.root, a.id).base);
+    const r = await updateChange({ root: fx.root, id: a.id, user: OWNER, render: okRender });
+    assert.equal(r.updated, true); assert.equal(getChange(fx.root, a.id).base, to); agrees(fx, a.id);
+    assert.deepEqual(changedPaths(dir).map((c) => c.path), ['web/extra.css'], 'the edit kept, uncommitted');
   } finally { rmTemp(fx.d); }
 });
