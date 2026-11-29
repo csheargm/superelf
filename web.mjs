@@ -319,9 +319,9 @@ const JOBS = {
     ask: ({ args, prompt, user, timeoutMs }) => enqueue(() => runAgent(prompt, agentArgs(user, args, REVIEW_ORIGIN), wsDir(user), timeoutMs)),
     runLane: (a) => laneRunner({ cfg, wsDir, enqueue, runClaude, runCodex, claudeArgs: (user) => agentArgs(user, cfg.claude_args, REVIEW_ORIGIN) })(a) }),
   // Nightly review（夜间代码审查）— lib/nightly-review, docs/adr/0046. Owner only, off unless nightly_review is set.
-  // A superelf fix goes through the core lane as the owner's composer turn (ADR 0044): never published untapped.
-  ...nightlyJobs({ cfg, audit: (...a) => audit(...a), enqueue: (f) => enqueue(f), runClaude, saveConvo, newId, version: appVersion,
-    coreTurn: (owner, request, convoId) => coreChatTurn(coreTurnDeps(owner, { fromApp: false }, request, convoId, () => {})) }),
+  // A superelf fix goes through the core lane as the owner's composer turn (ADR 0044), marked as the job's (ADR 0049 amendment).
+  ...nightlyJobs({ cfg, root: ROOT, audit: (...a) => audit(...a), enqueue: (f) => enqueue(f), runClaude, trashConvo, version: appVersion,
+    coreTurn: (owner, request, convoId, startedBy) => coreChatTurn({ ...coreTurnDeps(owner, { fromApp: false }, request, convoId, () => {}), startedBy }) }),
 };
 
 // ── The job set for ONE user, resolved FRESH on every use ──────────────────────────────
@@ -479,6 +479,16 @@ function saveConvo(u, c) {
   const f = convoFile(u, c && c.id);
   if (!f) throw new Error(`saveConvo: refusing to write a conversation with an invalid id (${String(c && c.id).slice(0, 40)})`);
   writeFileAtomic(f, JSON.stringify(c));
+}
+// Delete = tombstone, don't obliterate (recoverable). A demo visitor's delete is real: a tombstone would keep counting
+// against their disk cap. only(convo): the caller's own check of what it removes (the nightly job: the chat holding its fix).
+function trashConvo(u, id, only = null) {
+  const f = convoFile(u, id);
+  if (!f || !fs.existsSync(f) || (only && !only(loadConvo(u, id)))) return false;
+  if (demoOn(cfg)) { fs.rmSync(f); return true; }
+  const trash = path.join(convosDir(u), '.trash');
+  fs.mkdirSync(trash, { recursive: true }); fs.renameSync(f, path.join(trash, `${Date.now()}-${path.basename(f)}`));
+  return true;
 }
 function listConvos(u) {
   const dir = convosDir(u);
@@ -2330,17 +2340,7 @@ const server = http.createServer(async (req, res) => {
       const c = loadConvo(user, p.slice('/api/convos/'.length));
       return c ? send(res, 200, 'application/json', JSON.stringify(c)) : send(res, 404, 'application/json', '{"error":"not found"}');
     }
-    if (req.method === 'DELETE' && p.startsWith('/api/convos/')) {
-      const f = convoFile(user, p.slice('/api/convos/'.length));
-      // A demo visitor's delete is real: a tombstone would keep counting against their disk cap.
-      if (f && fs.existsSync(f) && demoOn(cfg)) fs.rmSync(f);
-      else if (f && fs.existsSync(f)) { // tombstone, don't obliterate — recoverable
-        const trash = path.join(convosDir(user), '.trash');
-        fs.mkdirSync(trash, { recursive: true });
-        fs.renameSync(f, path.join(trash, `${Date.now()}-${path.basename(f)}`));
-      }
-      return send(res, 200, 'application/json', '{"ok":true}');
-    }
+    if (req.method === 'DELETE' && p.startsWith('/api/convos/')) { trashConvo(user, p.slice('/api/convos/'.length)); return send(res, 200, 'application/json', '{"ok":true}'); }
     if (req.method === 'PATCH' && p.startsWith('/api/convos/')) {
       const id = p.slice('/api/convos/'.length);
       const c = loadConvo(user, id);
