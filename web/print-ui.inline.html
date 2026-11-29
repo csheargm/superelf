@@ -161,6 +161,10 @@ window.PAPrint = (function(){
     // shows no UI, so the caller decides how to surface the outcome (PANote uses its own flash).
     note:async(api,opts)=>{
       opts=opts||{};
+      // When the tap was, sent with the pages: the shell prints at once only while that tap is
+      // still fresh, and otherwise asks for one more tap of its own (web/index.html, kind 'print').
+      // Read FIRST, before any await, so it is the tap's time and not the render's.
+      const tapAt=Date.now();
       let r;
       const paper=opts.paper==='letter'||opts.paper==='a4' ? opts.paper : defaultPaper(navigator.language);
       try{ r=await renderNote(api,opts.inkOnly,paper); }
@@ -170,7 +174,7 @@ window.PAPrint = (function(){
       if(r.warn.photo) notes.push(TXT.noPhoto);
       if(r.warn.lowRes) notes.push(TXT.lowRes);
       if(r.warn.lightInk) notes.push(TXT.lightInk);
-      const res=await ask({ kind:'print', title:opts.title||'', paper, pages:r.pages });
+      const res=await ask({ kind:'print', title:opts.title||'', paper, pages:r.pages, tapAt });
       // A shell that cannot print says so. Never report success because the call returned.
       if(!res||!res.ok) return {ok:false,error:(res&&res.error)||TXT.blocked,notes};
       return {ok:true,notes,pages:r.pages.length};

@@ -92,7 +92,7 @@ test('shell: Jobs · 任务 collapsible for every user; rows honest, Run now con
 });
 
 test('shell: ONE confirm surface — shellConfirm delegates to askConfirm; new sections use it too', () => {
-  assert.match(html, /function askConfirm\(text,okLabel\)/);
+  assert.match(html, /function askConfirm\(text,okLabel,onOk\)/);
   assert.match(html, /return askConfirm\(`应用请求\$\{zh\}，确认？ · App requests: \$\{en\}/, 'shellConfirm is now a thin wording wrapper (R3)');
   assert.equal((html.match(/d\.showModal\(\)/g) || []).length >= 1, true);
   assert.match(html, /askConfirm\('清除该密钥，确认？ · Clear this secret\?','清除 · Clear'\)/);
