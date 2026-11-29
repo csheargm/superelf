@@ -123,6 +123,7 @@ test('iPhone: a slow render no longer prints from a dead tap — the shell sheet
     assert.deepEqual(await calls(page), [], 'nothing printed from the stale tap');
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains('pa-printing')), false,
       'print CSS is off while the sheet waits (a Ctrl+P now prints the app, not an unconfirmed note)');
+    assert.equal(await page.evaluate(() => !!document.getElementById('prPageSize')), false, 'nor the note\'s paper rule');
     assert.match(await page.locator('#acOk').textContent(), /打印|Print/, 'the sheet\'s button prints');
     assert.deepEqual(await fitProblems(page, '#actConfirm'), [], 'the sheet fits at 390 with nothing cut');
     await shot(page, 'print-sheet-390');
@@ -164,8 +165,12 @@ test('two print requests while the sheet waits: the first answers cancelled, the
     const [p1, p2] = [await png(1), await png(3)];
     await frame.evaluate((p) => { window.__r1 = PA.req('print', { paper: 'letter', pages: [{ png: p }] }); }, p1);
     await page.waitForFunction(() => document.getElementById('actConfirm').open, null, { timeout: 30000 });
+    // GPT round 2: the first sheet dies the moment the newer job takes the surface, before that job's decode ends.
+    await page.evaluate(() => { window.__staleOk = document.getElementById('acOk').onclick; });   // the FIRST sheet's Print
     await frame.evaluate((p) => { window.__r2 = PA.req('print', { paper: 'letter', pages: [{ png: p }, { png: p }] }); }, p2);
     const r1 = await frame.evaluate(() => window.__r1);
+    await page.evaluate(() => window.__staleOk && window.__staleOk());
+    assert.deepEqual(await calls(page), [], 'a stale Print handler from the first sheet prints nothing');
     assert.equal(r1.code, 'cancelled', 'the superseded request answers instead of hanging');
     await page.waitForFunction(() => document.getElementById('actConfirm').open && document.querySelectorAll('#printRoot img').length === 2);
     const ok = await page.locator('#acOk').boundingBox();

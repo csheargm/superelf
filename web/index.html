@@ -2347,6 +2347,11 @@ window.addEventListener('message',async(e)=>{
       // One job owns the surface: a newer print request takes it over, and an older one that is still
       // decoding or waiting on its sheet then neither prints nor tears down the newer job's pages.
       const job=root._paJob=(root._paJob||0)+1;
+      // An older job's sheet still waiting is dead now: settle it, so its Print button can never print
+      // THESE pages. Its print CSS (or a handed-off job's, still in its hold) goes too until hand-off.
+      if(root._paAsking&&acPending) acPending(false);
+      root._paAsking=0;
+      document.documentElement.classList.remove('pa-printing');
       const superseded={ok:false,code:'cancelled',error:'已被新的打印取代 · replaced by a newer print'};
       root.innerHTML=pages.map(()=>'<div class="pr-sheet"><img alt=""></div>').join('');
       // Paper for the CSS page box. A hint: the dialog's own paper choice still wins, and the
@@ -2354,9 +2359,7 @@ window.addEventListener('message',async(e)=>{
       const PAPER_MM={letter:{w:'215.9mm',h:'279.4mm'},a4:{w:'210mm',h:'297mm'}};
       const pz=PAPER_MM[m.paper]||PAPER_MM.letter;
       root.style.setProperty('--pr-paper-h',pz.h);
-      let ps=document.getElementById('prPageSize');
-      if(!ps){ ps=document.createElement('style'); ps.id='prPageSize'; document.head.appendChild(ps); }
-      ps.textContent='@media print{@page{size:'+pz.w+' '+pz.h+';margin:0}}';
+      const pp=document.getElementById('prPageSize'); if(pp) pp.remove();   // set again at hand-off (printNow)
       const imgs=[...root.querySelectorAll('img')];
       // src via property, not innerHTML: a data: URL of a 300dpi page is ~1MB, and building that
       // into an attribute string costs a second copy of every page for no reason.
@@ -2388,6 +2391,10 @@ window.addEventListener('message',async(e)=>{
       // The print CSS and the hold start at HAND-OFF, not before the sheet: a Ctrl+P while the sheet
       // waits prints the app, and a slow tap on the sheet still gets the full hold.
       const printNow=()=>{
+        if(root._paJob!==job) return superseded;   // a newer job owns the surface: never print its pages from this tap
+        let ps=document.getElementById('prPageSize');
+        if(!ps){ ps=document.createElement('style'); ps.id='prPageSize'; document.head.appendChild(ps); }
+        ps.textContent='@media print{@page{size:'+pz.w+' '+pz.h+';margin:0}}';
         document.documentElement.classList.add('pa-printing');
         root._paHold=setTimeout(teardown,HOLD_MS);
         const t0=Date.now();
@@ -2417,8 +2424,10 @@ window.addEventListener('message',async(e)=>{
       // with a short note); one more tap only where the old path could silently do nothing.
       if(printTapFresh(m.tapAt)) return reply(printNow());
       let done=null;
+      root._paAsking=job;
       const go=await askConfirm('页面已准备好，点“打印”打开打印窗口 · Pages are ready — tap Print to open the print window',
         '打印 · Print',()=>{ done=printNow(); });
+      if(root._paAsking===job) root._paAsking=0;
       if(root._paJob!==job) return reply(superseded);
       if(!go){ teardown();
         return reply({ok:false,code:'cancelled',error:'已取消打印 · Print cancelled'}); }
