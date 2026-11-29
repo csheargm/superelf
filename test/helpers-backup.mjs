@@ -68,11 +68,21 @@ esac\n`, { mode: 0o755 });
   fs.mkdirSync(`${base}/gnupg`, { mode: 0o700 });
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GNUPGHOME: `${base}/gnupg`, SUPERELF_BACKUP_PLATFORM: linux ? 'Linux' : 'Darwin' };
   const run = (script, args = [], input, more = {}) => spawnSync('bash', [path.join(node, script), ...args], { env: { ...env, ...more }, encoding: 'utf8', input });
+  // Resolves { code, stderr }: a failed overlapping run must say why in the test output.
   const runAsync = (script) => new Promise((res) => {
     const c = spawn('bash', [path.join(node, script)], { env });
-    c.on('close', (code) => res(code));
+    let stderr = '';
+    c.stderr.on('data', (d) => { stderr += d; });
+    c.on('close', (code) => res({ code, stderr }));
   });
-  return { base, node, dir, backupDir, run, runAsync, setExtra, calls };
+  // Starts this node's gpg-agent, as on a node that has made a backup before. Two FIRST gpg runs on
+  // a fresh home each spawn an agent; under CI load one of them could not reach one within gpg's
+  // ~8 s and failed with exit 2 ("can't connect to the gpg-agent", CI flake v5.40.1).
+  const launchAgent = () => {
+    const r = spawnSync('gpgconf', ['--launch', 'gpg-agent'], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, `gpg-agent did not start: ${r.stderr}`);
+  };
+  return { base, node, dir, backupDir, run, runAsync, launchAgent, setExtra, calls };
 }
 export const archives = (dir) => fs.readdirSync(dir).filter((f) => ARCHIVE.test(f)).sort();
 export const restoredOk = (n, out) => {
