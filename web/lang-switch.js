@@ -4,7 +4,8 @@
    PALang (web/lang.js) applies the choice; this file keeps it on the ACCOUNT (profile.lang, so the iPhone and the
    iPad match) and tells the rest of the shell: the home re-draws, the open app frame gets {pa:'prefs', lang} at once.
    A refused account write keeps the choice on this device and says so (R5 b); the device also notes it as
-   UNSAVED, so a reload keeps it (over the account's older choice) and retries the save until one succeeds. Kept out of web/index.html
+   UNSAVED, so a reload keeps it (over the account's older choice) and retries the save until one succeeds. Two tabs:
+   the newest choice wins (a tab whose older save lands last saves the newer one again, kept UNSAVED till it does). Kept out of web/index.html
    (over the R4 budget). Its first-use tip points at the ⋯ button (ADR 0030, ADR 0048). */
 const PALangSwitch=(()=>{
   const TIP='tip:lang-switch';
@@ -15,7 +16,7 @@ const PALangSwitch=(()=>{
   // tap, so only THAT tap's save clears it (en → zh → en: the first en save never clears the last one's mark);
   // u keeps it from ever being saved onto another account signed in on this browser without a sign-out.
   const UNSAVED='pa_lang_unsaved';
-  let taps=0;
+  let taps=0; const mine=new Set();   // the tap ids made in THIS tab (another tab shares the mark through localStorage)
   const who=()=>String((typeof UID!=='undefined'&&UID)||'');   // web/index.html's signed-in account id
   function unsaved(){ try{ const v=JSON.parse(localStorage.getItem(UNSAVED)||'null');
     return v&&(v.l==='zh'||v.l==='en')&&typeof v.n==='string'&&typeof v.u==='string'?v:null; }
@@ -32,16 +33,20 @@ const PALangSwitch=(()=>{
     try{ const r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({lang:l})});
       if(!r.ok) throw new Error('HTTP '+r.status);
       if(ME&&typeof ME==='object') ME.lang=l;
-      const m=unsaved(); if(m&&m.n===n) mark(null); }   // a later tap still unsaved stays marked
+      const m=unsaved(); if(m&&m.n===n) mark(null);   // a later tap still unsaved stays marked
+      else if(m&&!mine.has(m.n)) save(m.l,m.n);   // another tab's newer choice, maybe saved before ours landed: save it again
+      else if(!m&&PALang.stored()!==l){ const k={u:who(),l:PALang.stored(),n:Date.now()+'-'+(++taps)}; mine.add(k.n); mark(k); save(k.l,k.n); } }   // another tab's newer choice was saved and cleared, then ours reverted it: pending again until re-saved
     catch(e){ toast('只保存在本设备 · Saved on this device only ('+((e&&e.message)||'offline')+')'); }   // visible, not swallowed (R5 b)
   }
-  function choose(l){ if(!PALang.set(l)) return; const n=Date.now()+'-'+(++taps); mark({u:who(),l,n}); paint(); save(l,n); }   // marked BEFORE the save: a reload mid-save keeps it
+  function choose(l){ if(!PALang.set(l)) return; const n=Date.now()+'-'+(++taps); mine.add(n); mark({u:who(),l,n}); paint(); save(l,n); }   // marked BEFORE the save: a reload mid-save keeps it
   function mount(){
     btn=document.getElementById('langSw'); if(!btn||btn.dataset.bound) return; btn.dataset.bound='1';
     btn.onclick=()=>choose(PALang.choice()==='zh'?'en':'zh');
     PALang.pairClass('en');   // the shell's <b>中文</b><span class="en">English</span> pairs follow the choice too
     PALang.on(()=>{ paint(); try{ PAHome.rerender(); }finally{ sendAppPrefs(false); } });
     paint();
+    // Another tab chose: this tab follows (the newest choice on this browser is the one shown, and re-saved above).
+    addEventListener('storage',(e)=>{ if(e.key===PALang.KEY&&e.newValue&&PALang.set(e.newValue)) paint(); });
     // After the whole shell script ran: PATipsShell (web/tips-store.js) is defined below this file.
     document.addEventListener('DOMContentLoaded',()=>PATipsShell.tip(TIP,'#hmore',TIP_TEXT));
   }

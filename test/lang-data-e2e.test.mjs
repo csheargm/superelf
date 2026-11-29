@@ -153,3 +153,30 @@ test('a chat title in the house style stays whole in English (Rename starts from
     assert.equal(ctl, 'Kyoto', 'CONTROL: the same text outside a title is switched');
   } finally { await c.close(); }
 });
+
+test('two tabs: the newest choice wins the account, and a refused re-save stays pending', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'zh' });
+  const { c, page: a } = await open('en-US', { serviceWorkers: 'block' });
+  try {
+    const b = await c.newPage(); await b.goto(`http://127.0.0.1:${port}/`); await b.waitForSelector('#hStart .st');   // same browser: shared storage
+    await waitFor(async () => (await lang(a)) === 'zh' && (await lang(b)) === 'zh', 'both tabs say 中文');
+    let release, n = 0; const held = new Promise((r) => { release = r; });
+    let landed; const done = new Promise((r) => { landed = r; });
+    await a.route('**/api/profile', async (r) => { if (r.request().method() !== 'PUT') return r.continue();
+      if (++n > 1) return r.fulfill({ status: 503, body: '{}' });   // tab A's re-save is refused
+      await held; await r.continue(); landed(); });   // tab A's (older) en save is slow
+    await a.evaluate(() => PALangSwitch.choose('en'));
+    await waitFor(async () => n === 1, 'tab A\'s save is in flight');
+    await b.evaluate(() => PALangSwitch.choose('zh'));   // the newer choice, made in tab B
+    await waitFor(async () => (await profile()).lang === 'zh' && await b.evaluate(() => localStorage.getItem(PALangSwitch.UNSAVED) === null), 'tab B\'s save done');
+    release(); await done;
+    await waitFor(async () => n >= 2, 'tab A re-saves the newer choice');
+    await waitFor(async () => /只保存在本设备|Saved on this device only/.test(await a.evaluate(() => document.getElementById('fsToast').textContent)), 'the re-save refused');   // tab A follows tab B into 中文
+    const m = await a.evaluate(() => JSON.parse(localStorage.getItem(PALangSwitch.UNSAVED) || 'null'));
+    assert.equal(m && m.l, 'zh', 'the newer choice stays pending after its re-save was refused');
+    await a.unroute('**/api/profile');
+    await a.reload(); await a.waitForSelector('#hStart .st');
+    await waitFor(async () => (await profile()).lang === 'zh', 'the newest choice reaches the account');
+    assert.equal(await lang(a), 'zh');
+  } finally { await c.close(); }
+});
