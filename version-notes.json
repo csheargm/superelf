@@ -1,4 +1,13 @@
 {
+  "v5.40.1": {
+    "date": "2026-11-28",
+    "time": "2026-11-29T00:30:08.887Z",
+    "features": [],
+    "fixes": [
+      "合并：未通过检查的改动也能试用 · Merge: Try it for flagged changes"
+    ],
+    "through": "16230dafaa2de2883866ef11e0318f3afa87bbb2"
+  },
   "v5.40.0": {
     "date": "2026-11-28",
     "time": "2026-11-28T21:40:21.072Z",
