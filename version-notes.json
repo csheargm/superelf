@@ -1,4 +1,13 @@
 {
+  "v5.41.1": {
+    "date": "2026-11-29",
+    "time": "2026-11-29T20:40:41.603Z",
+    "features": [],
+    "fixes": [
+      "合并：圣经搜索的迟到结果不再覆盖 · Merge: a late Bible search answer no longer overwrites the box"
+    ],
+    "through": "e0e22dd0fdf0c6c2059d20e08ca348151fd0022b"
+  },
   "v5.41.0": {
     "date": "2026-11-29",
     "time": "2026-11-29T20:04:23.011Z",
