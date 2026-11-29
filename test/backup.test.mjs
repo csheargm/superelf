@@ -67,8 +67,9 @@ test('restore asks for the passphrase when the Keychain one does not open the ba
 
 test('two backups at once (a manual run and the nightly one) still leave a complete, restorable file', { skip }, async () => {
   const n = makeNode();
-  const codes = await Promise.all([n.runAsync('backup.sh'), n.runAsync('backup.sh')]);
-  assert.deepEqual(codes, [0, 0]);
+  n.launchAgent();   // the overlap under test is the part files, not two agents spawned at once
+  const runs = await Promise.all([n.runAsync('backup.sh'), n.runAsync('backup.sh')]);
+  assert.deepEqual(runs.map((r) => r.code), [0, 0], runs.map((r) => r.stderr).join('\n'));
   assert.deepEqual(fs.readdirSync(n.dir).filter((f) => f.startsWith('.')), [], 'no part file left');
   const out = path.join(n.base, 'restored');
   assert.equal(n.run('restore.sh', [path.join(n.dir, archives(n.dir)[0]), out]).status, 0);

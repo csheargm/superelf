@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { skip, chromium as engine } from './helpers-note-link.mjs';
-import { startStubSupabase } from './helpers-demo-sb.mjs';
+import { startStubSupabase, demoSettled } from './helpers-demo-sb.mjs';
 import { SHARE_PAGE_LABELS } from '../lib/app-share-routes.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -118,7 +118,7 @@ test('a demo user shares (Copy only, said plainly); a privacy hit is refused; th
   const ctx = await browser.newContext(VIEW);
   await ctx.addInitScript((s) => { if (!sessionStorage.getItem('s')) { sessionStorage.setItem('s', '1'); localStorage.setItem('sb_session', s); } }, sbSession('maker', ADMIN));
   const page = await ctx.newPage();
-  await page.goto(`http://127.0.0.1:${dPort}/`); await ready(page);
+  await page.goto(`http://127.0.0.1:${dPort}/`); await demoSettled(page); await ready(page);
   await page.evaluate(() => openApp(UID, 'tasks', 'Tasks'));
   await page.waitForSelector('#fr');
   await shareTipThenTap(page);
