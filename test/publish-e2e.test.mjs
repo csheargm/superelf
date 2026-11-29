@@ -75,9 +75,12 @@ test('owner: ⋯ → Publish (with its one-time tip) → files sheet → Publish
   const { ctx, page } = await openMenu(port, OWNER_TOKEN);
   try {
     // One tip at a time (PATips): Change this app's first, closed by Escape; the next open shows Publish's beside its item.
-    // The ⋯ menu's language-row tip (web/lang-switch.js) may take the one slot first: close it, as a user would.
-    await page.locator('.pat-tip[data-tip="tip:app-edit"], .pat-tip[data-tip="tip:lang-switch"]').first().waitFor({ timeout: 5000 });
-    if (await page.locator('.pat-tip[data-tip="tip:lang-switch"]').count()) {
+    // A ⋯ tip — the language row's (web/lang-switch.js) or the ⋯ button's own (web/home-v2.js, when its tip loads
+    // after the test's first tap on ⋯) — may take the one slot first: close each, as a user would.
+    const OTHER_TIPS = ['tip:lang-switch', 'tip:home-more'].map((t) => `.pat-tip[data-tip="${t}"]`).join(', ');
+    for (let i = 0; i < 3; i++) {
+      await page.locator(`.pat-tip[data-tip="tip:app-edit"], ${OTHER_TIPS}`).first().waitFor({ timeout: 5000 });
+      if (!(await page.locator(OTHER_TIPS).count())) break;
       await page.evaluate(() => PATips.dismiss()); await page.evaluate(() => PATips.whenIdle()); await reopenMenu(page, port);
     }
     assert.match(await page.locator('.pat-tip[data-tip="tip:app-edit"]').innerText({ timeout: 5000 }), /^长按标题/);
