@@ -110,7 +110,10 @@ works, then Publish." So:
   (`NOT_READY`, `TRY_FIRST`); the banner lists what still stands, one line each (lib/selfpub/verify.mjs
   `outstandingIssues`). An old-shell change's row offers 更新 · Update. Only a real failure (tests that ran and
   failed, a broken render) is headlined 未通过检查 · Checks failed; a reply that names a file only to say it was NOT
-  changed ("没碰 `lib/shellhtml.mjs`") is no claim (lib/selfpub/lane.mjs `negatedMention`);
+  changed ("没碰 `lib/shellhtml.mjs`") is no claim (lib/selfpub/lane.mjs `negatedMention`) — only a negation bound to
+  that path counts (a not-verb right before it, "unchanged"/"没改" right after, or a list continuing it); 未读数 or
+  "no tests ran" elsewhere in the sentence excuses nothing. Try it is offered only for the tree its checks saw (the
+  try route refuses any other), and a git failure there leaves the status GET answering;
 - **old shell, server-side too**: a change built on the old shell (ADR 0050 `builtOnOldShell`) is refused by the try
   route and by Publish with 409 `OLD_SHELL` (这个改动基于旧版本，更新后才能试用和发布 · Built on an older version:
   Update it before Try it or Publish), not only hidden in the UI;

@@ -60,4 +60,6 @@ test('GPT review: the hint names the typed prefix that reaches the lane; a folde
   const js = fs.readFileSync(new URL('../web/selfpub.js', import.meta.url), 'utf8');
   assert.ok(js.includes(typed), 'the card says the same words');
   assert.match(js, /querySelectorAll\('\.sp-go,\.sp-drop,\.sp-why'\)/, 'a discarded or folded card loses the fix-it hint');
+  assert.match(js, /j\.updated\|\|j\.current\)\)\{ s\.remove\(\); refresh\(id\);/, 'after Update the row under the reply is re-derived: Try it, not Update (GPT review)');
+  assert.doesNotMatch(js, /Checks did not pass/, 'the row\'s reason is neutral: a claims-only or CI-pending change has no failed check (R13)');
 });

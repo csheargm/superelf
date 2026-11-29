@@ -25,6 +25,18 @@ test('claims: English and Chinese negations before or after the path excuse it; 
   assert.deepEqual(claimedNotChanged('Changed web/skin.js, web/settings.js too.', SKINS), ['web/settings.js'], 'a clause break ends an earlier negation');
 });
 
+test('claims: only a negation bound to the path excuses it; one elsewhere in the sentence does not (R13, GPT review)', () => {
+  const mustFlag = [['把未读数逻辑放进了 `lib/unread.mjs`', ['lib/unread.mjs']], ['修复了没有网络时 `web/net.js` 的报错', ['web/net.js']],
+    ['Fixed the not-loading bug in web/x.js', ['web/x.js']], ['There is no flicker now because web/flick.js debounces', ['web/flick.js']],
+    ['Not lib/shellhtml.mjs but web/shell-parts.json was edited', ['web/shell-parts.json']], ['`web/a.js` 没有再报错了', ['web/a.js']],
+    ['No tests were run and I edited web/settings.js', ['web/settings.js']], ['I changed web/settings.js\n未运行测试', ['web/settings.js']],
+    ['web/settings.js\nunchanged elsewhere', ['web/settings.js']]];
+  for (const [r, want] of mustFlag) assert.deepEqual(claimedNotChanged(r, []), want, r);
+  assert.deepEqual(claimedNotChanged('没碰 `lib/a.mjs`、`lib/b.mjs` 和 web.mjs。', []), [], 'a list continues its negation');
+  assert.deepEqual(claimedNotChanged("I didn't touch lib/a.mjs or lib/b.mjs, and edited web/c.js.", []), ['web/c.js'], 'the list ends at a plain mention');
+  assert.deepEqual(claimedNotChanged('Changed web/x.js, lib/a.mjs.', []), ['lib/a.mjs', 'web/x.js'], 'a list after a PLAIN mention is plain');
+});
+
 const v = (over) => ({ ready: false, tests: { ok: false, ci: true, pass: 0, tests: 0, failed: [], note: '' }, render: { ok: true, same: true, shots: [], note: '改动在截图里看不出 · Change not visible in screenshots' }, ...over });
 
 test('headline: CI-pending + a claims mismatch is "not ready yet", never "Checks failed"; real failures still say 未通过', () => {
@@ -45,4 +57,7 @@ test('outstandingIssues: one line each for the banner; none for a ready change',
   assert.deepEqual(outstandingIssues(v({ tests: { ok: false, failed: ['a', 'b'], note: '' }, render: { ok: true, shots: [], note: '' } })), ['测试未通过 · Tests failed: a; b']);
   assert.ok(outstandingIssues(v({ claims: { note: 'x\ny' } }))[0] === 'x', 'one line');
   assert.deepEqual(outstandingIssues(null), []);
+  const moved = { ok: true, same: false, changedDuring: true, shots: [], note: '检查期间文件被改动 · Files changed during the checks' };
+  assert.deepEqual(outstandingIssues(v({ tests: { ok: true, failed: [], note: '' }, render: moved })), [moved.note], 'files changed during the checks: the banner says why (R13)');
+  assert.deepEqual(outstandingIssues(v({ tests: { ok: true, failed: [], note: '' }, render: { ok: true, shots: [], note: '没有页面改动 · No page changed' } })), [], 'an info note is no issue');
 });

@@ -33,7 +33,8 @@ const PASelfPub=(()=>{
   // tryOffer): 试用 · Try it for a waiting change with a web/ side on the current shell, whatever its checks say
   // (trying is how the owner checks it; Publish stays gated), 更新 · Update for one on an old shell, else the reason.
   // 12px above: room for the one-line tip between the reply's own buttons and this one (a tip never covers a control).
-  const WHY='<span class="sp-why" style="font-size:13px;opacity:.7">未通过检查，不能发布。两种办法：说「改 superelf：修好它」（会接着这个改动改），或丢弃 · Checks did not pass: cannot publish. Two ways forward: say "change superelf: fix it" (it continues this change), or Discard</span><button type="button" class="sp-drop plain" style="min-height:44px">丢弃这个改动 · Discard this change</button>';
+  // Neutral words: this shows for a claims-only or CI-pending change too, not only a real failure (the reply's headline says which, R13).
+  const WHY='<span class="sp-why" style="font-size:13px;opacity:.7">还不能发布。两种办法：说「改 superelf：修好它」（会接着这个改动改），或丢弃 · Not ready to publish yet. Two ways forward: say "change superelf: fix it" (it continues this change), or Discard</span><button type="button" class="sp-drop plain" style="min-height:44px">丢弃这个改动 · Discard this change</button>';
   function controls(row,id,kind){
     if(row.dataset.kind===kind) return; row.dataset.kind=kind;
     row.querySelectorAll('.sp-go,.sp-drop,.sp-why').forEach(b=>b.remove());
@@ -88,7 +89,7 @@ const PASelfPub=(()=>{
     const n=s.querySelector('#spStaleNote'), b=s.querySelector('#spUpdate'); if(b) b.disabled=true; if(n) n.textContent=L(UPDATING);
     const seq=openSeq; let j; try{ const r=await post(id,'update'); j=await r.json(); }catch(e){ j={error:(e&&e.message)||''}; }
     if(!s.isConnected||seq!==openSeq) return;   // the sheet moved on to another change meanwhile: say nothing there
-    if(j&&(j.updated||j.current)){ s.remove(); return start(id); }   // new checks, new shots: straight on to Try it on the new base
+    if(j&&(j.updated||j.current)){ s.remove(); refresh(id); return start(id); }   // new checks, new shots: straight on to Try it on the new base; the row under the reply says Try it now, not Update (GPT review)
     if(n) n.textContent=(j&&(j.text||j.error))||'更新失败 · Update failed';
     if(b&&!(j&&j.conflicts)) b.disabled=false;   // a failed request may be tried again; a conflict needs a redo, not another tap
   }
