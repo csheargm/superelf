@@ -3,6 +3,7 @@
 // browser suite can prove the client called them. Used by demo-account-ui-e2e. TODO: demo-signin.test.mjs keeps its own copy; move it here in a test-only refactor (R8).
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { waitFor } from './helpers-web.mjs';
 
 export const KID = 'test-kid';
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -36,3 +37,15 @@ export async function startStubSupabase() {
   }
   return { srv, url, iss, jwt, calls, replies };
 }
+
+// The demo boot is settled: the page is the one its first node session reloaded to (lib/demo-boot.mjs
+// start() reloads when it gets a token the page did not boot with), and that page's own boot check is
+// done and kept the session the shell booted with (T), so no further reload is coming. A step taken
+// before this is wiped by the reload: the share e2e flake (CI v5.40.1, WebKit) called openApp, then
+// the reload put the shell back home and #fr stayed hidden for 30 s.
+// TODO: demo-account-ui, demo-admin and demo-profile-name wait for the reload with their own copy; move them here (R8).
+export const demoSettled = (page, timeoutMs = 20000) => waitFor(() => page.evaluate(async () => {
+  if (document.readyState !== 'complete' || performance.getEntriesByType('navigation')[0].type !== 'reload') return false;
+  await window.PADemoAuth.busy;
+  return typeof T === 'string' && !!T && T === localStorage.getItem('pa_session');
+}).catch(() => false /* mid-navigation: ask again */), 'the demo boot to settle', { timeoutMs });
