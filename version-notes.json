@@ -1,4 +1,15 @@
 {
+  "v5.40.3": {
+    "date": "2026-11-29",
+    "time": "2026-11-29T19:40:41.474Z",
+    "features": [],
+    "fixes": [
+      "合并：夜间审查修复（语言选择） · Merge: nightly fixes (language choice)",
+      "合并：夜间审查修复（试用链接与发布面板） · Merge: nightly fixes (Try it link, Publish sheet)",
+      "合并：夜间审查修复（更新恢复） · Merge: nightly fixes (update recovery)"
+    ],
+    "through": "a229f2e08d77ba5aea127102d3443c04a7d745b8"
+  },
   "v5.40.2": {
     "date": "2026-11-28",
     "time": "2026-11-29T02:41:33.689Z",
