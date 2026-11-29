@@ -87,6 +87,32 @@ test('the Bible reopens where you were reading; Search lists the history newest 
   } finally { await ctx.close(); }
 });
 
+// CI 2026-11-29 (run 46305806402): a search answer that came back AFTER the box was cleared overwrote the history
+// list with the old query's results. The slow answer is forced here, so the race is certain, not load-dependent.
+test('a slow search answer never replaces what the box shows after it was cleared, nor a newer search', { skip, timeout: 120000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* sandboxed frame */ } }, OWNER_TOKEN);
+  const page = await ctx.newPage();
+  try {
+    const f = await openBible(page); await go(f, 0, 2);
+    await page.route('**/api/bible-search?q=love*', async (r) => { await new Promise((res) => setTimeout(res, 1500)); await r.continue(); });
+    await f.evaluate(() => document.getElementById('search-btn').click());
+    const n = (await rows(f)).length; assert.ok(n >= 1, 'control: the history shows');
+    await f.fill('#search-inp', 'love'); await f.press('#search-inp', 'Enter');
+    await f.waitForFunction(() => !document.querySelector('#search-results .prh-row'));
+    await f.fill('#search-inp', '');
+    await f.waitForFunction((k) => document.querySelectorAll('#search-results .prh-row').length === k, n);
+    await f.waitForTimeout(2500);   // the slow "love" answer has arrived by now
+    assert.equal((await rows(f)).length, n, 'the history is still shown');
+    assert.equal(await f.evaluate(() => document.querySelectorAll('#search-results .sr-ref').length), 0, 'no stale results');
+    await f.fill('#search-inp', 'love'); await f.press('#search-inp', 'Enter');
+    await f.fill('#search-inp', 'faith'); await f.press('#search-inp', 'Enter');
+    await f.waitForFunction(() => document.querySelector('#search-results .sr-ref'));
+    await f.waitForTimeout(2500);
+    assert.match(await f.evaluate(() => document.getElementById('search-results').innerHTML), /<mark>faith<\/mark>/i, 'the newer search keeps the box');
+  } finally { await ctx.close(); }
+});
+
 test('a #b<book>c<chapter> hash still wins over the restored chapter', { skip, timeout: 60000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* sandboxed frame */ } }, OWNER_TOKEN);

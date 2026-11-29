@@ -652,7 +652,9 @@ function recordWhenRead(g,b,c){
   const onScroll=()=>{ if(Math.abs((sc.scrollTop||0)-y0)>RH_SCROLL_PX) go(); };
   const t=setTimeout(go,RH_DWELL_MS); sc.addEventListener('scroll',onScroll,{passive:true}); _rhStop=stop;
 }
-function searchIdle(){ const box=document.getElementById('search-results'); box.innerHTML=SEARCH_HINT; const l=document.createElement('div'); box.appendChild(l); RH.render(l); }
+// _searchSeq: the newest search or idle view owns the box; an older search's late answer is dropped (CI 2026-11-29).
+let _searchSeq=0;
+function searchIdle(){ _searchSeq++; const box=document.getElementById('search-results'); box.innerHTML=SEARCH_HINT; const l=document.createElement('div'); box.appendChild(l); RH.render(l); }
 function paSearch(q){ return new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:'bible-search',q},'*'); }); }
 function openSearch(focus){ document.getElementById('search-overlay').classList.add('on'); document.getElementById('search-inp').value=''; searchIdle(); if(focus) setTimeout(()=>document.getElementById('search-inp').focus(),100); }
 document.getElementById('search-btn').onclick=()=>openSearch(true);
@@ -674,8 +676,10 @@ async function runSearch(){
   const box=document.getElementById('search-results');
   // One Chinese character is a word (爱); one Latin letter is not (lib/bible.mjs searchBible, F2-04).
   if(!q||(q.length<2&&!/[一-鿿]/.test(q))){ box.innerHTML='<div style="padding:14px;color:var(--muted)">请至少输入 2 个字母 · Type at least 2 letters</div>'; return; }
+  const seq=++_searchSeq;
   box.innerHTML='<div style="padding:14px;color:var(--muted)">Searching…</div>';
   const r=await paSearch(q);
+  if(seq!==_searchSeq) return;   // cleared or searched again meanwhile: that view stays
   // A search that FAILED is not a search with no hits — "No results." for a 401/500/dropped
   // connection is the same lie one level up (V6 re-audit). Say which one it was.
   if(!(r&&r.ok)){ box.innerHTML='<div style="padding:14px;color:var(--muted)">搜索失败 · Search failed — '+esc((r&&r.error)||'try again 请重试')+'</div>'; return; }
