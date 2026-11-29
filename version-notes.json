@@ -1,4 +1,13 @@
 {
+  "v5.41.0": {
+    "date": "2026-11-29",
+    "time": "2026-11-29T20:04:23.011Z",
+    "features": [
+      "合并：夜间审查在后台自动修复 · Merge: nightly review fixes itself in the background"
+    ],
+    "fixes": [],
+    "through": "e8d0d60d2b0c5b130fa558bb5280d358eef6ed38"
+  },
   "v5.40.3": {
     "date": "2026-11-29",
     "time": "2026-11-29T19:40:41.474Z",
