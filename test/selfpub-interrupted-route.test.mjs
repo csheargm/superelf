@@ -13,7 +13,7 @@ import { runCoreChange } from '../lib/selfpub/lane.mjs';
 import { handleSelfpubRoute } from '../lib/selfpub/routes.mjs';
 import { getChange } from '../lib/selfpub/state.mjs';
 import { git, treeHash, snapshotCommit } from '../lib/selfpub/checkout.mjs';
-import { rescueRef } from '../lib/selfpub/rebase.mjs';
+import { rescueRef, rebaseChange } from '../lib/selfpub/rebase.mjs';
 import { forgetTries } from '../lib/selfpub/try.mjs';
 import { skipIf } from './helpers-skip.mjs';
 const POSIX_ONLY = skipIf(process.platform === 'win32', 'posix-only', 'the core lane runs on Linux/macOS nodes (docs/adr/0044)');
@@ -50,6 +50,18 @@ test('a restart mid-rebase: the sheet\'s preview puts the change back on its bra
     assert.equal(pv.code, 200, JSON.stringify(pv.body));
     assert.equal(pv.body.preview.stale.behind, true, 'the sheet offers Update');
     assert.equal(branchOf(dir), r.branch); assert.equal(treeHash(dir), h, 'every edit kept'); assert.ok(!rebasing(dir));
+  } finally { await gh.close(); rmTemp(fx.d); }
+});
+
+test('a restart after a clean rebase but before the record was saved: the preview puts it back, and offers Update', { skip: POSIX_ONLY }, async () => {
+  const fx = selfpubFixture({ web: true }); const gh = await startFakeGitHub();
+  try {
+    const r = await change(fx, agent('web/home.css', 'body{color:#222}\n')), dir = repo(fx), h = treeHash(dir);
+    advanceMain(fx, { 'docs/later.md': 'x\n' });
+    assert.equal(rebaseChange(dir, getChange(fx.root, r.id)).moved, true);   // ...and the process dies here: no record written
+    const pv = await routes(fx, gh)('POST', `/api/selfpub/${r.id}/preview`);
+    assert.equal(pv.code, 200, JSON.stringify(pv.body)); assert.equal(pv.body.preview.stale.behind, true);
+    assert.equal(treeHash(dir), h, 'the tree its checks saw'); assert.equal(git(dir, ['for-each-ref', rescueRef(r)]).trim(), '');
   } finally { await gh.close(); rmTemp(fx.d); }
 });
 

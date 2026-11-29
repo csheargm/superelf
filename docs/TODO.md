@@ -907,3 +907,12 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
   body children (as web/selfpub-try.js `show`) and its removal observer restores them; covers app Publish too.
 - The "tried" record (lib/selfpub/try.mjs) lives in memory: after a node restart the owner opens Try it once more
   before Publish (the server answers 先试用 · Try this change first).
+
+## Nightly fixes 2026-11-29 (GPT review of the v5.40.3 release) — known limits
+- web/lang-switch.js put(): the no-mark repair re-saves the shared `pa_lang` value, which is not per account. Two
+  accounts signed in at once in two tabs of ONE browser (no sign-out between, which would clear it): A's late save can
+  copy B's language onto A. Seam: record the account with the device choice (`pa_lang` owner) and repair only for it.
+- web/lang-switch.js storage listener: it applies through PALang.set, which writes the value it just read back; a third
+  write landing between the read and the write could be overwritten. Seam: an in-memory apply in web/lang.js.
+- web/selfpub.js `tried`: the sheet's Publish button is keyed by the preview hash, not the verified tree, so after an
+  Update that keeps the files it can show before Try it re-ran; the server still refuses it (TRY_FIRST).
