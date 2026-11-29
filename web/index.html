@@ -1394,16 +1394,21 @@ const SHELL_CONFIRM_LABELS={ approve:['Approve','批准'], deny:['Deny','拒绝'
 // shell-initiated ones (Jobs run-now, reminder remove, node restart) share it.
 // onOk (optional) runs SYNCHRONOUSLY inside the OK tap, after the dialog closes: an API that needs a
 // live user gesture in THIS document (window.print on iOS) must be called there, not after a promise.
+// A newer ask SUPERSEDES a pending one: the old promise settles false (never hangs, never inherits the
+// new text/onOk). The old close event fires after the new showModal, so onclose acts only once closed.
+let acPending=null;
 function askConfirm(text,okLabel,onOk){
+  if(acPending) acPending(false);
   return new Promise((res)=>{
     const d=$('#actConfirm'); let settled=false;
-    const done=(v)=>{ if(settled) return; settled=true; if(d.open) d.close(); res(v); };
+    const done=(v)=>{ if(settled) return; settled=true; if(acPending===done) acPending=null; if(d.open) d.close(); res(v); };
+    acPending=done;
     $('#acText').textContent=text;
     $('#acOk').textContent=okLabel;
     $('#acOk').onclick=()=>{ done(true); if(onOk) onOk(); };
     $('#acCancel').onclick=()=>done(false);
     d.oncancel=()=>done(false);  // Esc
-    d.onclose=()=>done(false);   // any other close path counts as refusal
+    d.onclose=()=>{ if(!d.open) done(false); };   // any other close path counts as refusal
     d.showModal();
   });
 }
@@ -2339,6 +2344,10 @@ window.addEventListener('message',async(e)=>{
       // A previous print's hold timer must not fire into THIS one — cleared before anything is
       // built, because the image decode below awaits and the timer could tear the new job down.
       if(root._paHold){ clearTimeout(root._paHold); root._paHold=0; }
+      // One job owns the surface: a newer print request takes it over, and an older one that is still
+      // decoding or waiting on its sheet then neither prints nor tears down the newer job's pages.
+      const job=root._paJob=(root._paJob||0)+1;
+      const superseded={ok:false,code:'cancelled',error:'已被新的打印取代 · replaced by a newer print'};
       root.innerHTML=pages.map(()=>'<div class="pr-sheet"><img alt=""></div>').join('');
       // Paper for the CSS page box. A hint: the dialog's own paper choice still wins, and the
       // sheet is centred in whatever it picks.
@@ -2355,7 +2364,7 @@ window.addEventListener('message',async(e)=>{
       // Print only once the pixels are decodable. Printing early yields blank sheets, which look
       // exactly like a note that failed to render.
       await Promise.all(imgs.map(im=>im.complete?Promise.resolve():new Promise(r=>{ im.onload=im.onerror=r; })));
-      document.documentElement.classList.add('pa-printing');
+      if(root._paJob!==job) return reply(superseded);
       // THE PRINT SURFACE OUTLIVES THE PRINT CALL, AND OUTLIVES afterprint.
       //
       // Two scars, both iPad, both the same mistake at a different distance:
@@ -2375,9 +2384,12 @@ window.addEventListener('message',async(e)=>{
         document.documentElement.classList.remove('pa-printing');
         const pps=document.getElementById('prPageSize'); if(pps) pps.remove();   // a later Ctrl+P must not inherit this note's paper and zero margin
         root.innerHTML=''; };                               // release ~1MB per page
-      root._paHold=setTimeout(teardown,HOLD_MS);
       // Returns the reply. Called either straight away or SYNCHRONOUSLY inside the tap on the sheet below.
+      // The print CSS and the hold start at HAND-OFF, not before the sheet: a Ctrl+P while the sheet
+      // waits prints the app, and a slow tap on the sheet still gets the full hold.
       const printNow=()=>{
+        document.documentElement.classList.add('pa-printing');
+        root._paHold=setTimeout(teardown,HOLD_MS);
         const t0=Date.now();
         try{ window.print(); }
         catch(err){ clearTimeout(root._paHold); teardown();
@@ -2407,7 +2419,8 @@ window.addEventListener('message',async(e)=>{
       let done=null;
       const go=await askConfirm('页面已准备好，点“打印”打开打印窗口 · Pages are ready — tap Print to open the print window',
         '打印 · Print',()=>{ done=printNow(); });
-      if(!go){ clearTimeout(root._paHold); teardown();
+      if(root._paJob!==job) return reply(superseded);
+      if(!go){ teardown();
         return reply({ok:false,code:'cancelled',error:'已取消打印 · Print cancelled'}); }
       reply(done||{ok:false,code:'print-error',error:'无法打开打印对话框 · could not open the print dialog'});
     } else reply({ok:false,code:'bad-request',error:'unknown'});

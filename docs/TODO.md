@@ -832,7 +832,7 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - App chat offer, shared app with the same slug as one of the owner's own apps (GPT review, fork-publish-honesty): the broker sends only the slug, so the server offers 改这个应用 and the shell then refuses the click (the frame belongs to another account). Fix: the relay should name the app's account, and the gate should require it to be the owner's own.
 
 - Journal print, paper changed in the dialog (GPT review, journal-print): the sheet box height comes from the locale-chosen paper (A4 box 291mm incl. top margin). If a user on an A4 locale picks Letter in the dialog and the browser does not scale the CSS layout, the sheet can clip at the foot or spill a blank sheet. Chrome scales to the chosen paper; iOS Safari unverified. Fix if seen: size the box from the smaller of Letter/A4, or a paper toggle beside 打印.
-- Journal print, GPT round 3 (cap reached): (a) inkExtent includes photo bounds, so a photo reaching the sheet foot shrinks the note ~3%; pad strokes only. (b) two overlapping print requests share one #printRoot; the second can replace the first's pages during image decode. Fix: a job token checked after the await.
+- Journal print, GPT round 3 (cap reached): (a) inkExtent includes photo bounds, so a photo reaching the sheet foot shrinks the note ~3%; pad strokes only. (b) FIXED 2026-11-29 (iPhone print, GPT round 1): a job token on #printRoot; the older request answers 'cancelled'.
 
 ## Browser Back (web/app-frame.js) — deferred GPT review edge cases
 - An app opened in the instant between Home's `history.back()` and its popstate replaces the entry being left; the ignored popstate then leaves that app open over the Home entry. Rare (needs a tap within one traversal).
@@ -923,3 +923,5 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - web/lang-switch.js put(): an older save whose ANSWER is lost after the server applied it (the newer tab's save already
   cleared the mark) leaves the older language on the account; the toast shows, but nothing is pending. Seam: keep the
   mark until a later GET /api/profile confirms the account holds this tab's newest choice.
+- Print broker input limits (GPT review, iPhone print round 1; predates that fix): kind 'print' sets each page's `png` as `img.src` unchecked and takes any page count/size. An app can already fetch from its own frame, so no new reach, but the shell should accept only `data:image/png` pages, cap pages and bytes before building #printRoot, and answer a failed decode as print-error instead of printing a blank sheet.
+- iPhone print fast path (GPT round 1, unproven either way): when the tap is still fresh (activation live, <=1 s) the shell calls print() from the message handler after the image decode await. If real iOS Safari still shows nothing there, drop the fast path and always use the 打印 · Print sheet on a print() that returns at once.

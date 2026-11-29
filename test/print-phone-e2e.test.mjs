@@ -121,6 +121,8 @@ test('iPhone: a slow render no longer prints from a dead tap — the shell sheet
     await pressPrint(page, frame);
     await page.waitForFunction(() => document.getElementById('actConfirm').open, null, { timeout: 30000 });
     assert.deepEqual(await calls(page), [], 'nothing printed from the stale tap');
+    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('pa-printing')), false,
+      'print CSS is off while the sheet waits (a Ctrl+P now prints the app, not an unconfirmed note)');
     assert.match(await page.locator('#acOk').textContent(), /打印|Print/, 'the sheet\'s button prints');
     assert.deepEqual(await fitProblems(page, '#actConfirm'), [], 'the sheet fits at 390 with nothing cut');
     await shot(page, 'print-sheet-390');
@@ -147,6 +149,33 @@ test('iPhone: Cancel on the sheet prints nothing, says so, and takes the print s
     assert.deepEqual(await calls(page), [], 'no print');
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains('pa-printing')), false, 'surface torn down');
     assert.match(await frame.evaluate(() => (document.querySelector('.pan-flash') || {}).textContent || ''), /取消|cancel/i, 'the user is told it was cancelled');
+  } finally { await ctx.close(); }
+});
+
+// GPT review round 1: a second print request while the sheet waits used to swap the pages behind the
+// pending prompt and leave the first request hanging forever. Now the newer job owns the surface and
+// the sheet; the older one answers 'cancelled' and never tears the newer job down.
+test('two print requests while the sheet waits: the first answers cancelled, the second prints its own page', { skip, timeout: 120000 }, async () => {
+  const { ctx, page, frame } = await openNote(IPHONE);
+  try {
+    const png = (n) => frame.evaluate((n) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 1600;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000'; g.fillRect(0, 0, 1200, 200 * n);
+      return c.toDataURL('image/png'); }, n);
+    const [p1, p2] = [await png(1), await png(3)];
+    await frame.evaluate((p) => { window.__r1 = PA.req('print', { paper: 'letter', pages: [{ png: p }] }); }, p1);
+    await page.waitForFunction(() => document.getElementById('actConfirm').open, null, { timeout: 30000 });
+    await frame.evaluate((p) => { window.__r2 = PA.req('print', { paper: 'letter', pages: [{ png: p }, { png: p }] }); }, p2);
+    const r1 = await frame.evaluate(() => window.__r1);
+    assert.equal(r1.code, 'cancelled', 'the superseded request answers instead of hanging');
+    await page.waitForFunction(() => document.getElementById('actConfirm').open && document.querySelectorAll('#printRoot img').length === 2);
+    const ok = await page.locator('#acOk').boundingBox();
+    await page.touchscreen.tap(ok.x + ok.width / 2, ok.y + ok.height / 2);
+    await page.waitForFunction(() => window.__printCalls.length === 1);
+    const r2 = await frame.evaluate(() => window.__r2);
+    assert.equal(r2.ok, true); assert.equal(r2.pages, 2);
+    const [c] = await calls(page);
+    assert.ok(c.trustedTap && c.printing, 'printed inside the tap with the surface up');
+    assert.equal(c.pages.length, 2, 'the newer job\'s pages, not the first one\'s');
   } finally { await ctx.close(); }
 });
 
