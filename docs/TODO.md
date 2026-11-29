@@ -916,3 +916,8 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
   write landing between the read and the write could be overwritten. Seam: an in-memory apply in web/lang.js.
 - web/selfpub.js `tried`: the sheet's Publish button is keyed by the preview hash, not the verified tree, so after an
   Update that keeps the files it can show before Try it re-ran; the server still refuses it (TRY_FIRST).
+- lib/selfpub/routes.mjs tryIt: a request with no tree (a page loaded before this release, left open across the deploy)
+  still gets a link for the current tree, as before; once old pages are gone, a missing tree can require a fresh preview.
+- web/lang-switch.js put(): an older save whose ANSWER is lost after the server applied it (the newer tab's save already
+  cleared the mark) leaves the older language on the account; the toast shows, but nothing is pending. Seam: keep the
+  mark until a later GET /api/profile confirms the account holds this tab's newest choice.
