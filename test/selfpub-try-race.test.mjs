@@ -3,7 +3,9 @@
 //   1. a Try it request made after an Update (a new verified tree) never reuses the link still on its way for the
 //      tree before it — the preview would show, and count as tried, the pre-update tree;
 //   2. a Publish answer that comes back after the owner opened another change never writes into that change's
-//      sheet, and never attaches a Try it / Update button there that acts for the first change.
+//      sheet, and never attaches a Try it / Update button there that acts for the first change;
+//   3. (GPT review) the Try it request names its tree, and a late token prompt never replaces an app Publish's
+//      result that re-filled the same sheet.
 // PAPublish.sheet is a stand-in with the real one's reuse of ONE #pubSheet (web/publish.js): that reuse is the bug.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +16,7 @@ const read = (f) => fs.readFileSync(new URL(`../web/${f}`, import.meta.url), 'ut
 const STUBS = `
   window.ROLE='owner'; window._SEEN=new Set(); window.PATipsShell={tip(){}};
   window.esc=(s)=>String(s).replace(/[&<>"']/g,(c)=>'&#'+c.charCodeAt(0)+';');
-  window.PAPublish={ tokenNeeded(){}, hitsHtml(){ return ''; },
+  window.tokenShown=0; window.PAPublish={ tokenNeeded(){ window.tokenShown++; }, hitsHtml(){ return ''; },
     sheet(html,withGo){ let s=document.getElementById('pubSheet'); if(!s){ s=document.createElement('div'); s.id='pubSheet'; document.body.appendChild(s); }
       s.innerHTML=html+'<button data-pub="close" id="pubClose">x</button>'+(withGo?'<button data-pub="go" id="pubGo">go</button>':'');
       s.onclick=(e)=>{ const b=e.target.closest('[data-pub]'); if(b&&b.dataset.pub==='close') s.remove(); }; return s; } };
@@ -84,3 +86,25 @@ for (const [name, reply] of [['refused (TRY_FIRST)', { code: 'TRY_FIRST', error:
     assert.ok(await page.locator('#pubSheet').innerHTML() === before, 'B\'s sheet unchanged');
   });
 }
+
+test('the Try it request names the verified tree it is for (the server refuses any other)', { skip, timeout: 60000 }, async () => {
+  await fresh();
+  await page.evaluate(() => { PASelfPub.start('aaaa1'); });
+  await waitHeld(1); await page.evaluate((p) => window.answer(0, { preview: p }), preview('aaaa1', { tree: 'tree-x' }));
+  await waitHeld(2);
+  assert.deepEqual(JSON.parse(await page.evaluate(() => window.held[1].body)), { tree: 'tree-x' });
+});
+
+test('a late token prompt for a self-publish never replaces an app Publish that re-filled the same sheet', { skip, timeout: 60000 }, async () => {
+  await fresh();
+  await page.evaluate(() => { PASelfPub.start('aaaa1'); });
+  await waitHeld(1); await page.evaluate((p) => window.answer(0, { preview: p }), preview('aaaa1', { web: false, serverOnly: 'server only' }));
+  await page.locator('#pubSheet #pubGo').waitFor({ timeout: 5000 });
+  await page.click('#pubSheet #pubGo');
+  await waitHeld(2);
+  await page.evaluate(() => PAPublish.sheet('<p id="pubDone">app published</p>'));   // an app Publish's poll: the same element, no openSeq
+  await page.evaluate(() => window.answer(1, { code: 'TOKEN_MISSING', error: 'token' }, 409));
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => window.tokenShown), 0, 'no token prompt over the app\'s result');
+  assert.equal(await page.locator('#pubSheet #pubDone').count(), 1);
+});

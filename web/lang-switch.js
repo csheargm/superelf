@@ -17,6 +17,7 @@ const PALangSwitch=(()=>{
   // u keeps it from ever being saved onto another account signed in on this browser without a sign-out.
   const UNSAVED='pa_lang_unsaved';
   let taps=0; const mine=new Set();   // the tap ids made in THIS tab (another tab shares the mark through localStorage)
+  const tapId=()=>Date.now()+'-'+(++taps)+'-'+Math.random().toString(36).slice(2,8);   // random part: two tabs' first taps in one millisecond never share an id (GPT review)
   const who=()=>String((typeof UID!=='undefined'&&UID)||'');   // web/index.html's signed-in account id
   function unsaved(){ try{ const v=JSON.parse(localStorage.getItem(UNSAVED)||'null');
     return v&&(v.l==='zh'||v.l==='en')&&typeof v.n==='string'&&typeof v.u==='string'?v:null; }
@@ -34,11 +35,11 @@ const PALangSwitch=(()=>{
       if(!r.ok) throw new Error('HTTP '+r.status);
       if(ME&&typeof ME==='object') ME.lang=l;
       const m=unsaved(); if(m&&m.n===n) mark(null);   // a later tap still unsaved stays marked
-      else if(m&&!mine.has(m.n)) save(m.l,m.n);   // another tab's newer choice, maybe saved before ours landed: save it again
-      else if(!m){ const s=PALang.stored(); if(s&&s!==l){ const k={u:who(),l:s,n:Date.now()+'-'+(++taps)}; mine.add(k.n); mark(k); save(k.l,k.n); } } }   // another tab's newer choice was saved and cleared, then ours reverted it: pending again until re-saved. No stored choice (blocked storage reads ''): nothing newer, and '' would CLEAR the account's language
+      else if(m&&!mine.has(m.n)){ if(m.u===who()) save(m.l,m.n); }   // another tab's newer choice, maybe saved before ours landed: save it again (never another account's, GPT review)
+      else if(!m){ const s=PALang.stored(); if(s&&s!==l){ const k={u:who(),l:s,n:tapId()}; mine.add(k.n); mark(k); save(k.l,k.n); } } }   // another tab's newer choice was saved and cleared, then ours reverted it: pending again until re-saved. No stored choice (blocked storage reads ''): nothing newer, and '' would CLEAR the account's language
     catch(e){ toast('只保存在本设备 · Saved on this device only ('+((e&&e.message)||'offline')+')'); }   // visible, not swallowed (R5 b)
   }
-  function choose(l){ if(!PALang.set(l)) return; const n=Date.now()+'-'+(++taps); mine.add(n); mark({u:who(),l,n}); paint(); save(l,n); }   // marked BEFORE the save: a reload mid-save keeps it
+  function choose(l){ if(!PALang.set(l)) return; const n=tapId(); mine.add(n); mark({u:who(),l,n}); paint(); save(l,n); }   // marked BEFORE the save: a reload mid-save keeps it
   function mount(){
     btn=document.getElementById('langSw'); if(!btn||btn.dataset.bound) return; btn.dataset.bound='1';
     btn.onclick=()=>choose(PALang.choice()==='zh'?'en':'zh');
@@ -46,7 +47,8 @@ const PALangSwitch=(()=>{
     PALang.on(()=>{ paint(); try{ PAHome.rerender(); }finally{ sendAppPrefs(false); } });
     paint();
     // Another tab chose: this tab follows (the newest choice on this browser is the one shown, and re-saved above).
-    addEventListener('storage',(e)=>{ if(e.key===PALang.KEY&&e.newValue&&PALang.set(e.newValue)) paint(); });
+    // Only if still the stored one: a late event carries an older choice, and applying it would write it back (GPT review).
+    addEventListener('storage',(e)=>{ if(e.key===PALang.KEY&&e.newValue&&e.newValue===PALang.stored()&&PALang.set(e.newValue)) paint(); });
     // After the whole shell script ran: PATipsShell (web/tips-store.js) is defined below this file.
     document.addEventListener('DOMContentLoaded',()=>PATipsShell.tip(TIP,'#hmore',TIP_TEXT));
   }

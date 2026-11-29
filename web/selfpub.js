@@ -147,7 +147,7 @@ const PASelfPub=(()=>{
     const s=PAPublish.sheet(`<p id="spWhat"><b>发布这个 superelf 改动 · Publishing this change to superelf</b></p><p id="spSheetState" data-id="${esc(String(id))}">正在发送… · Sending…</p>`);
     const r=await post(id,'publish',{hash}); const j=await r.json().catch(()=>({error:'回复无效 · Bad answer'}));
     // The sheet moved on to another change meanwhile (it is ONE #pubSheet): this answer goes on the row under the reply only (nightly 2026-11-29).
-    const here=mine===openSeq&&s.isConnected;
+    const here=mine===openSeq&&s.isConnected&&sheetOf(s)===String(id);   // and still THIS render: an app Publish may have re-filled the same element
     if(j.code==='TOKEN_MISSING') return here?PAPublish.tokenNeeded(j):undefined;
     const l=here?s.querySelector('#spSheetState'):null;
     if(j.code==='TRY_FIRST'||j.code==='OLD_SHELL'){ tried.delete(id); if(l){ l.textContent=j.error||''; again(s,id,j.code); } return; }   // e.g. the node restarted since Try it: nothing was recorded

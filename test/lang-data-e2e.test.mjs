@@ -197,3 +197,56 @@ test('blocked storage: a saved choice is never followed by a save that clears th
     assert.equal((await profile()).lang, 'en', 'the account keeps its language');
   } finally { await c.close(); }
 });
+
+// GPT review of the 2026-11-29 fixes: three more two-tab orders.
+test('a late storage event from another tab is applied only if it is still the stored choice, and never written back', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'zh' });
+  const { c, page } = await open('en-US', { serviceWorkers: 'block' });
+  try {
+    await waitFor(async () => (await lang(page)) === 'zh', 'the account says 中文');
+    const after = await page.evaluate(() => { localStorage.setItem(PALang.KEY, 'zh');   // this tab's newer choice is the stored one
+      dispatchEvent(new StorageEvent('storage', { key: PALang.KEY, oldValue: 'zh', newValue: 'en' }));   // another tab's older 'en', delivered late
+      return { stored: localStorage.getItem(PALang.KEY), shown: PALang.choice() }; });
+    assert.deepEqual(after, { stored: 'zh', shown: 'zh' });
+  } finally { await c.close(); }
+});
+
+test('a pending choice of ANOTHER account is never saved onto this one when our save lands', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'zh' });
+  const { c, page } = await open('en-US', { serviceWorkers: 'block' });
+  try {
+    await waitFor(async () => (await lang(page)) === 'zh', 'the account says 中文');
+    const bodies = []; let release; const held = new Promise((r) => { release = r; }); let landed; const done = new Promise((r) => { landed = r; });
+    await page.route('**/api/profile', async (r) => { if (r.request().method() !== 'PUT') return r.continue(); bodies.push(JSON.parse(r.request().postData()).lang);
+      if (bodies.length > 1) return r.continue(); await held; await r.continue(); landed(); });
+    await page.evaluate(() => PALangSwitch.choose('en'));
+    await waitFor(async () => bodies.length === 1, 'our save in flight');
+    await page.evaluate(() => localStorage.setItem(PALangSwitch.UNSAVED, JSON.stringify({ u: 'kid', l: 'zh', n: 'other-1' })));   // another account's mark
+    release(); await done;
+    await page.waitForTimeout(1000);
+    assert.deepEqual(bodies, ['en'], 'the other account\'s zh is never sent with this session');
+  } finally { await c.close(); }
+});
+
+test('two tabs tapping in the same millisecond: the older save never clears the newer tab\'s pending mark', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'zh' });
+  const { c, page: a } = await open('en-US', { serviceWorkers: 'block' });
+  try {
+    const b = await c.newPage(); await b.goto(`http://127.0.0.1:${port}/`); await b.waitForSelector('#hStart .st');
+    await waitFor(async () => (await lang(a)) === 'zh' && (await lang(b)) === 'zh', 'both tabs say 中文');
+    let release, na = 0; const held = new Promise((r) => { release = r; }); let landed; const done = new Promise((r) => { landed = r; });
+    await a.route('**/api/profile', async (r) => { if (r.request().method() !== 'PUT') return r.continue();
+      if (++na > 1) return r.fulfill({ status: 503, body: '{}' });
+      await held; await r.continue(); landed(); });
+    await b.route('**/api/profile', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: 503, body: '{}' }) : r.continue()));   // tab B's save is refused
+    for (const p of [a, b]) await p.evaluate(() => { Date.now = () => 1700000000000; });   // the same millisecond, each tab's first tap
+    await a.evaluate(() => PALangSwitch.choose('en'));
+    await waitFor(async () => na === 1, 'tab A\'s save in flight');
+    await b.evaluate(() => PALangSwitch.choose('zh'));
+    await waitFor(async () => /只保存在本设备|Saved on this device only/.test(await b.evaluate(() => document.getElementById('fsToast').textContent)), 'tab B\'s save refused');
+    release(); await done;
+    await a.waitForTimeout(500);
+    const m = await a.evaluate(() => JSON.parse(localStorage.getItem(PALangSwitch.UNSAVED) || 'null'));
+    assert.equal(m && m.l, 'zh', 'tab B\'s newer choice is still pending');
+  } finally { await c.close(); }
+});

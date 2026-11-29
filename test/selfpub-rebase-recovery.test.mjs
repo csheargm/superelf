@@ -10,7 +10,7 @@ import { selfpubFixture, advanceMain as advance } from './helpers-selfpub.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { skipIf } from './helpers-skip.mjs';
 import { treeHash, git, changedPaths, snapshotCommit } from '../lib/selfpub/checkout.mjs';
-import { rebaseChange, rescueRef } from '../lib/selfpub/rebase.mjs';
+import { rebaseChange, rescueRef, checkedOutBranch } from '../lib/selfpub/rebase.mjs';
 import { runCoreChange, updateChange, CURRENT_TEXT } from '../lib/selfpub/lane.mjs';
 import { getChange } from '../lib/selfpub/state.mjs';
 const POSIX_ONLY = skipIf(process.platform === 'win32', 'posix-only', 'the core lane runs on Linux/macOS nodes (docs/adr/0044)');
@@ -150,5 +150,14 @@ test('a restart after the snapshot commit but before its rescue ref: Update undo
     const r = await updateChange({ root: fx.root, id: a.id, user: OWNER, render: okRender });
     assert.equal(r.updated, true); assert.equal(getChange(fx.root, a.id).base, to); agrees(fx, a.id);
     assert.deepEqual(changedPaths(dir).map((c) => c.path), ['web/extra.css'], 'the edit kept, uncommitted');
+  } finally { rmTemp(fx.d); }
+});
+
+test('checkedOutBranch: an attached HEAD wins over a rebase folder left behind (never another branch named by it)', { skip: POSIX_ONLY }, async () => {
+  const fx = selfpubFixture();
+  try {
+    const a = await change(fx, writer('web/extra.css', 'p{}\n')), dir = repo(fx), r = path.join(dir, '.git', 'rebase-merge');
+    fs.mkdirSync(r); fs.writeFileSync(path.join(r, 'head-name'), 'refs/heads/self/other\n');   // a failed abort's leftover: HEAD is back on a branch
+    assert.equal(checkedOutBranch(dir), a.branch);
   } finally { rmTemp(fx.d); }
 });

@@ -23,16 +23,16 @@ const PASelfPubTry=(()=>{
     if(pending&&pending.id===id&&pending.tree===tree){ pending.opts=opts; return pending.done; }   // a tap while the link is on its way: one request, the latest tap's options; never a link for the tree before an Update (nightly 2026-11-29)
     if(window.PATips&&window.PATips.current()) window.PATips.hide();
     const me={ id, tree, opts }; pending=me;
-    me.done=fetchLink(id).then((j)=>{
+    me.done=fetchLink(id,tree).then((j)=>{
       if(pending===me) pending=null;
       if(me.opts.current&&!me.opts.current()) return false;   // the owner moved on while the link was made: open nothing, say nothing (GPT review)
       if(typeof j==='string') return j;
       show(id,tree,j,me.opts); return true; });
     return me.done;
   }
-  async function fetchLink(id){
+  async function fetchLink(id,tree){   // tree: the server refuses a link for any other (SNAPSHOT_CHANGED), never one under the wrong checks
     let j;
-    try{ const r=await api('/api/selfpub/'+encodeURIComponent(id)+'/try',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}); j=await r.json(); }
+    try{ const r=await api('/api/selfpub/'+encodeURIComponent(id)+'/try',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({tree})}); j=await r.json(); }
     catch(e){ return '无法打开预览 · Could not open the preview: '+((e&&e.message)||''); }
     return j&&typeof j.url==='string'&&j.url.startsWith('/selfpub-try/')?j:((j&&j.error)||'无法打开预览 · Could not open the preview');
   }
