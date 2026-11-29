@@ -117,6 +117,8 @@ async function widths(label, sel, name) {
 
 test('A: a change built on the old shell → Try it shows the update step (no Try, no Publish) → main moves → Update conflicts → redo → Try it draws the part', { skip, timeout: 400000 }, async () => {
   assert.match(await ask('change superelf: add a skin part', 1), /可以发布/);
+  // The row under the reply is derived from the change as it is now: an old shell offers 更新 · Update, not Try it.
+  await page.waitForFunction(() => document.querySelector('.sp-row .sp-go').textContent === '更新', null, { timeout: 30000 });
   await updateStep();
   assert.equal(await page.locator('#spStaleNote').textContent(), '这个改动基于旧版本，先更新', 'the old-shell note (PALang: 中文 in the e2e locale)');
   assert.equal(await page.locator('#spTryView').count(), 0, 'the update step first, not the preview');

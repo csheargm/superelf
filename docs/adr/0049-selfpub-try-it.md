@@ -103,6 +103,17 @@ works, then Publish." So:
   is recorded or sent. A tree changed after Try it (a follow-up turn, an Update) needs Try it again. The record
   outlives the 30-minute token: what counts is that these bytes were opened. A refused Publish offers Try it (or
   Update) in the same sheet;
+- **Try it whatever the checks say** (owner 2026-11-28, v5.40.0 skins redo): the row under the reply is derived from
+  the change AS IT IS NOW (`GET /api/selfpub/<id>` → `try`, lib/selfpub/routes.mjs `tryOffer`), not from the ready flag
+  stored with the message: any waiting change with a web/ side on the current shell offers Try it, even unverified
+  (CI pending, a claims mismatch, pixel-identical shots): trying is how the owner checks it. Publish stays gated
+  (`NOT_READY`, `TRY_FIRST`); the banner lists what still stands, one line each (lib/selfpub/verify.mjs
+  `outstandingIssues`). An old-shell change's row offers 更新 · Update. Only a real failure (tests that ran and
+  failed, a broken render) is headlined 未通过检查 · Checks failed; a reply that names a file only to say it was NOT
+  changed ("没碰 `lib/shellhtml.mjs`") is no claim (lib/selfpub/lane.mjs `negatedMention`) — only a negation bound to
+  that path counts (a not-verb right before it, "unchanged"/"没改" right after, or a list continuing it); 未读数 or
+  "no tests ran" elsewhere in the sentence excuses nothing. Try it is offered only for the tree its checks saw (the
+  try route refuses any other), and a git failure there leaves the status GET answering;
 - **old shell, server-side too**: a change built on the old shell (ADR 0050 `builtOnOldShell`) is refused by the try
   route and by Publish with 409 `OLD_SHELL` (这个改动基于旧版本，更新后才能试用和发布 · Built on an older version:
   Update it before Try it or Publish), not only hidden in the UI;

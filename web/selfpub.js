@@ -28,24 +28,38 @@ const PASelfPub=(()=>{
   const rowOf=(id)=>document.querySelector('.sp-row[data-id="'+CSS.escape(id)+'"]');
   function paint(id,st,shown){ const r=rowOf(id); if(!r) return; const l=r.querySelector('.sp-state'); if(l) l.innerHTML=stateLine(st);
     const b=r.querySelector('.sp-go'); if(b&&st&&!(st.state==='failed'&&shown==='ready')) b.remove(); }   // once it is on its way, no second tap
-  // Under the reply: 试用 · Try it (ready; one side per PALang: #log is never switched) or the plain reason (not ready), and the progress line.
+  // Under the reply: ONE control and the progress line. The stored message keeps only the turn's ready flag, so the
+  // row starts from it and refresh() re-derives it from the change as it is NOW (GET .try, lib/selfpub/routes.mjs
+  // tryOffer): 试用 · Try it for a waiting change with a web/ side on the current shell, whatever its checks say
+  // (trying is how the owner checks it; Publish stays gated), 更新 · Update for one on an old shell, else the reason.
   // 12px above: room for the one-line tip between the reply's own buttons and this one (a tip never covers a control).
+  // Neutral words: this shows for a claims-only or CI-pending change too, not only a real failure (the reply's headline says which, R13).
+  const WHY='<span class="sp-why" style="font-size:13px;opacity:.7">还不能发布。两种办法：说「改 superelf：修好它」（会接着这个改动改），或丢弃 · Not ready to publish yet. Two ways forward: say "change superelf: fix it" (it continues this change), or Discard</span><button type="button" class="sp-drop plain" style="min-height:44px">丢弃这个改动 · Discard this change</button>';
+  function controls(row,id,kind){
+    if(row.dataset.kind===kind) return; row.dataset.kind=kind;
+    row.querySelectorAll('.sp-go,.sp-drop,.sp-why').forEach(b=>b.remove());
+    const st=row.querySelector('.sp-state');
+    if(kind==='why'){ st.insertAdjacentHTML('beforebegin',WHY); row.querySelector('.sp-drop').onclick=()=>discard(id); return; }
+    st.insertAdjacentHTML('beforebegin','<button type="button" class="sp-go primary" style="min-height:44px;padding:8px 18px;border-radius:22px">'+esc(L(kind==='update'?UPD:TRY))+'</button>');
+    const b=row.querySelector('.sp-go'); b.id='spGo-'+id; b.onclick=()=>start(id);   // Update opens the sheet's update step first (start)
+    if(kind==='try'&&!_SEEN.has(TIP_KEY)) PATipsShell.tip(TIP_KEY,'#spGo-'+id,TIP,{priority:true,dismissOnUse:true,when:()=>!document.getElementById('pubSheet')&&!document.getElementById('spTryView')});   // beside the new control now; a tap uses it up; never over the sheet or the preview
+  }
   function attach(bubble,ev){
     if(!ev||!ev.id||!bubble) return;
     const row=document.createElement('div'); row.className='sp-row'; row.dataset.id=ev.id;
     row.style.cssText='margin:12px 0 10px;display:flex;flex-direction:column;gap:4px;align-items:flex-start';
-    row.innerHTML=(ev.ready?'<button type="button" class="sp-go primary" style="min-height:44px;padding:8px 18px;border-radius:22px">'+esc(L(TRY))+'</button>'
-      :'<span class="sp-why" style="font-size:13px;opacity:.7">未通过检查，不能发布。两种办法：说「改 superelf：修好它」（会接着这个改动改），或丢弃 · Checks did not pass: cannot publish. Two ways forward: say "change superelf: fix it" (it continues this change), or Discard</span><button type="button" class="sp-drop plain" style="min-height:44px">丢弃这个改动 · Discard this change</button>')+'<span class="sp-state" style="font-size:13px;opacity:.8"></span>';
+    row.innerHTML='<span class="sp-state" style="font-size:13px;opacity:.8"></span>';
     bubble.after(row);
+    controls(row,ev.id,ev.ready?'try':'why');
     document.querySelectorAll('.sp-row').forEach((r)=>{ if(r!==row) refresh(r.dataset.id); });   // an earlier one may now be folded into this one
-    const d=row.querySelector('.sp-drop'); if(d) d.onclick=()=>discard(ev.id);
-    const b=row.querySelector('.sp-go'); if(b){ b.id='spGo-'+ev.id; b.onclick=()=>start(ev.id); if(!_SEEN.has(TIP_KEY)) PATipsShell.tip(TIP_KEY,'#spGo-'+ev.id,TIP,{priority:true,dismissOnUse:true,when:()=>!document.getElementById('pubSheet')&&!document.getElementById('spTryView')}); }   // beside the new control now; a tap uses it up; never over the sheet or the preview
     refresh(ev.id);
   }
   async function refresh(id){
     let j; try{ const r=await api(url(id)); if(!r.ok) return; j=await r.json(); }catch{ return; /* offline: the line stays as it is */ }
     if(j&&j.status){ paint(id,j.status,j.state); if(!DONE.has(j.status.state)) watch(id); }
     else if(j&&GONE[j.state]) gone(id,GONE[j.state]);
+    else if(j&&j.try){ const r=rowOf(id); if(r) controls(r,id,j.try.oldShell?'update':'try'); }
+    else if(j&&j.state==='unverified'){ const r=rowOf(id); if(r) controls(r,id,'why'); }   // nothing to try (server-only) and not ready
   }
   const watching=new Set();
   async function watch(id){
@@ -75,7 +89,7 @@ const PASelfPub=(()=>{
     const n=s.querySelector('#spStaleNote'), b=s.querySelector('#spUpdate'); if(b) b.disabled=true; if(n) n.textContent=L(UPDATING);
     const seq=openSeq; let j; try{ const r=await post(id,'update'); j=await r.json(); }catch(e){ j={error:(e&&e.message)||''}; }
     if(!s.isConnected||seq!==openSeq) return;   // the sheet moved on to another change meanwhile: say nothing there
-    if(j&&(j.updated||j.current)){ s.remove(); return start(id); }   // new checks, new shots: straight on to Try it on the new base
+    if(j&&(j.updated||j.current)){ s.remove(); refresh(id); return start(id); }   // new checks, new shots: straight on to Try it on the new base; the row under the reply says Try it now, not Update (GPT review)
     if(n) n.textContent=(j&&(j.text||j.error))||'更新失败 · Update failed';
     if(b&&!(j&&j.conflicts)) b.disabled=false;   // a failed request may be tried again; a conflict needs a redo, not another tap
   }
@@ -100,7 +114,7 @@ const PASelfPub=(()=>{
     return tryIt(id,p,mine);
   }
   async function tryIt(id,p,mine){
-    const r=await PASelfPubTry.open(id,{ current:()=>mine===openSeq, publish:canPublish(p), onPublish:()=>go(id,p.hash), onDetails:()=>details(id,p,mine) });
+    const r=await PASelfPubTry.open(id,{ current:()=>mine===openSeq, publish:canPublish(p), onPublish:()=>go(id,p.hash), onDetails:()=>details(id,p,mine), issues:p.ready?[]:(p.issues||[]) });
     if(r===true){ tried.set(id,p.hash); const s=document.getElementById('pubSheet'); if(s&&canPublish(p)&&!s.querySelector('#pubGo')&&sheetOf(s)===String(id)) details(id,p,mine); }   // a details sheet under the preview gets its Publish now
     else if(typeof r==='string'&&mine===openSeq) details(id,p,mine,r);   // could not open: the reason, on top of the details
   }
