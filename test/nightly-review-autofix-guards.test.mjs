@@ -13,8 +13,11 @@ import { forgetTries } from '../lib/selfpub/try.mjs';
 import { runSelfpubFix, dropLeftoverFix, selfpubFixStatus } from '../lib/nightly-review/fix.mjs';
 import { retryRequest, fixRequest, fixPlan, FIX_REQUEST_MAX, RETRY_REPLY_MAX } from '../lib/nightly-review/prompt.mjs';
 import { renderEmail, H, DIVIDER } from '../lib/nightly-review/digest.mjs';
-import { POSIX_ONLY, OWNER, okRender, setup, agentOf, deps, opts, fresh } from './helpers-nightly-autofix.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { POSIX_ONLY, OWNER, NOTES, okRender, setup, agentOf, deps, opts, fresh } from './helpers-nightly-autofix.mjs';
 
+const OLD_TITLE = '夜间审查修复 2026-11-28 · Nightly review fixes';   // the old flow's title (lib/nightly-review/fix.mjs before 2026-11-29)
 beforeEach(() => forgetTries());
 
 test('a turn that comes back ready after the run deadline is never published: discarded, said why', { skip: POSIX_ONLY }, async () => {
@@ -54,13 +57,16 @@ test('cleanup trashes only the old flow\'s untouched two-message chat, never one
     const old = await mk('reused');
     let trashed = null;
     const owned = (id) => [{ role: 'me', text: 'Nightly review fixes' }, { role: 'md', selfpub: { id } }, { role: 'me', text: 'my own question' }, { role: 'md', text: 'answer' }];
-    const trashConvo = (u, cid, only) => { const ok = only({ id: cid, messages: owned(old.id) }); if (ok) trashed = cid; return ok; };
+    const trashConvo = (u, cid, only) => { const ok = only({ id: cid, title: OLD_TITLE, messages: owned(old.id) }); if (ok) trashed = cid; return ok; };
     const text = dropLeftoverFix({ sroot: fx.root, cfg: {}, owner: OWNER, trashConvo }, old.id);
     assert.match(text, /discarded$/, text); assert.equal(trashed, null, 'the owner\'s later messages keep the chat');
     assert.equal(getChange(fx.root, old.id).state, 'discarded');
     const old2 = await mk('untouched');
-    const only2 = (u, cid, only) => only({ id: cid, messages: owned(old2.id).slice(0, 2) });
+    const only2 = (u, cid, only) => only({ id: cid, title: OLD_TITLE, messages: owned(old2.id).slice(0, 2) });
     assert.match(dropLeftoverFix({ sroot: fx.root, cfg: {}, owner: OWNER, trashConvo: only2 }, old2.id), /discarded and its chat removed/, 'control: the untouched chat goes');
+    const old3 = await mk('renamed');
+    const renamed = (u, cid, only) => only({ id: cid, title: 'keep: the 11-28 fix', messages: owned(old3.id).slice(0, 2) });
+    assert.match(dropLeftoverFix({ sroot: fx.root, cfg: {}, owner: OWNER, trashConvo: renamed }, old3.id), /discarded$/, 'a chat the owner renamed stays');
   } finally { rmTemp(fx.d); }
 });
 
@@ -132,5 +138,23 @@ test('a CI follow-up that changes nothing is not sent to CI again: failed, said 
     assert.equal(out.state, 'failed', JSON.stringify(out));
     assert.equal(published.length, 1, 'the identical tree is not published twice');
     assert.match(out.text, /changed nothing/); assert.equal(out.discarded, true);
+  } finally { await gh.close(); rmTemp(fx.d); }
+});
+
+test('a fix that edits an existing test or CI is never published unattended: discarded, said why', { skip: POSIX_ONLY }, async () => {
+  const fx = setup(); const gh = await startFakeGitHub({ onMerge: (pr) => fx.doMerge(pr) });
+  try {
+    const runAgent = async ({ cwd }) => {   // fixes the notes AND loosens the test that guards them
+      fs.writeFileSync(path.join(cwd, NOTES), 'fine notes\n');
+      fs.writeFileSync(path.join(cwd, 'test/public-privacy.test.mjs'), "import { test } from 'node:test';\ntest('ok', () => {});\n");
+      return { reply: `I changed ${NOTES} and test/public-privacy.test.mjs.`, toolCalls: [{ name: 'Edit', input: { file_path: path.join(cwd, NOTES) } }, { name: 'Edit', input: { file_path: path.join(cwd, 'test/public-privacy.test.mjs') } }] };
+    };
+    const { d, published } = deps(fx, gh, runAgent);
+    const out = await runSelfpubFix(opts({ retries: 0 }), d);
+    assert.equal(out.state, 'failed', JSON.stringify(out));
+    assert.equal(published.length, 0); assert.equal(gh.st.pulls.length, 0);
+    assert.match(out.text, /existing tests or CI \(test\/public-privacy\.test\.mjs\)/); assert.equal(out.discarded, true);
+    const ok = await runSelfpubFix(opts(), deps(fx, gh, agentOf(['fine notes\n']).runAgent).d);
+    assert.equal(ok.state, 'released', 'control: a fix that adds no test edit is published');
   } finally { await gh.close(); rmTemp(fx.d); }
 });

@@ -131,7 +131,7 @@ test('a leftover fix of an earlier night: discarded, and only the chat that hold
     const old = await runCoreChange({ user: OWNER, origin: { fromApp: false }, message: 'Nightly review fixes 2026-11-28', convo: 'oldconvo', root: fx.root, cloneUrl: fx.bare, runAgent: agentOf(['BOOM\n']).runAgent, render: okRender, cfg: {} });
     assert.equal(getChange(fx.root, old.id).state, 'unverified');
     const asked = [];
-    const trashConvo = (u, id, only) => { asked.push(id); return only({ id, messages: [{ role: 'me' }, { role: 'md', selfpub: { id: old.id } }] }); };
+    const trashConvo = (u, id, only) => { asked.push(id); return only({ id, title: '夜间审查修复 2026-11-28 · Nightly review fixes', messages: [{ role: 'me' }, { role: 'md', selfpub: { id: old.id } }] }); };
     assert.equal(selfpubFixStatus(fx.root, old.id, 'v5.0.0').pending, true);
     const text = dropLeftoverFix({ sroot: fx.root, cfg: {}, owner: OWNER, trashConvo }, old.id);
     assert.match(text, /discarded and its chat removed/);
