@@ -319,9 +319,9 @@ const JOBS = {
     ask: ({ args, prompt, user, timeoutMs }) => enqueue(() => runAgent(prompt, agentArgs(user, args, REVIEW_ORIGIN), wsDir(user), timeoutMs)),
     runLane: (a) => laneRunner({ cfg, wsDir, enqueue, runClaude, runCodex, claudeArgs: (user) => agentArgs(user, cfg.claude_args, REVIEW_ORIGIN) })(a) }),
   // Nightly review（夜间代码审查）— lib/nightly-review, docs/adr/0046. Owner only, off unless nightly_review is set.
-  // A superelf fix goes through the core lane as the owner's composer turn (ADR 0044): never published untapped.
+  // A superelf fix goes through the core lane as the owner's composer turn (ADR 0044), marked as the job's (ADR 0049 amendment).
   ...nightlyJobs({ cfg, root: ROOT, audit: (...a) => audit(...a), enqueue: (f) => enqueue(f), runClaude, trashConvo, version: appVersion,
-    coreTurn: (owner, request, convoId) => coreChatTurn(coreTurnDeps(owner, { fromApp: false }, request, convoId, () => {})) }),
+    coreTurn: (owner, request, convoId, startedBy) => coreChatTurn({ ...coreTurnDeps(owner, { fromApp: false }, request, convoId, () => {}), startedBy }) }),
 };
 
 // ── The job set for ONE user, resolved FRESH on every use ──────────────────────────────

@@ -82,15 +82,16 @@ blocked every other self-change. §6 is replaced by (lib/nightly-review/fix.mjs)
    hash, `startSelf` and `publishGate` the owner's tap uses: PR → required CI green → merge → release → the normal
    self-deploy. The walls stay: the node never runs agent-written server code, publish = PR, merge only on green.
    The ONE difference is the Try-first exemption (ADR 0049 amendment): the change record carries
-   `startedBy: "nightly-review"` (lib/selfpub/state.mjs `NIGHTLY_ORIGIN`), written only by fix.mjs on a record the
-   lane just made, and only when what it built on (the record it superseded) was the job's too.
+   `startedBy: "nightly-review"` (lib/selfpub/state.mjs `NIGHTLY_ORIGIN`), written only by the lane under its lock on
+   the job's own turn; the lane never builds the job's turn and the owner's on each other (ADR 0049 amendment).
 3. **Retries.** Checks failed (or no file changed, or the lane refused): redo with the failure report fed back
    (`retryRequest`), up to `fix_retries` (default 2). Red CI: a follow-up turn on the same change, up to
    `ci_retries` (default 1); the next publish replaces the red PR (same branch). `publish_wait_min` (default 30)
    caps the wait for CI + merge + release; past it the briefing says "in CI" and the publish goes on in the process.
    All three are `nightly_review` settings, read at every run (0–5 for the counts).
-4. **All tries failed** → the change is discarded (it never blocks the next self-change); a red PR stays open for
-   reference. Only then does the briefing name the owner ("did not work after N tries: <why>"), with no chat to open.
+4. **All tries failed** → the job's newest change is discarded (it never blocks the next self-change), also when the
+   last try made no change (it put the earlier one back); a red PR stays open for reference. The briefing says
+   "discarded" only when something was. Only then does the briefing name the owner ("did not work after N tries: <why>"), with no chat to open.
 5. **Not ours, not touched.** An owner's own open change on the checkout → "not started" (the job never builds on
    it, so it is never published without Try it). A stray of the job's own (a crash) is discarded first.
 6. **Leftovers are cleaned by the next run.** A stored `fixId` whose change still waits (`ready`/`unverified`: a crash,
@@ -102,4 +103,7 @@ blocked every other self-change. §6 is replaced by (lib/nightly-review/fix.mjs)
 
 Consequences: the owner no longer sees a nightly change before it merges; the guard is the server checks, the
 privacy scan and green CI, as for any PR, plus the next night's review of that merge. A restart while the job's
-publish waits on CI leaves that change "publishing" (docs/TODO.md).
+publish waits on CI leaves that change "publishing" with nothing to finish it: startSelf holds the lane lock until the
+merge ends, so the next run, finding it "publishing" UNDER the lock, sets it aside (discarded, publish code
+INTERRUPTED, the PR left open on GitHub) and says so in the briefing; while a publish still holds the lock, the job
+does not start ("the earlier nightly fix is still being published"). The CI poll is not resumed (docs/TODO.md).

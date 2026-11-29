@@ -182,12 +182,14 @@ page from another site needs the token URL, whose holder can already fetch every
 Try first exists so the OWNER sees what they publish. The nightly review now fixes and publishes on its own (ADR
 0046 amendment 2026-11-29: no chat, no tap), so there is no owner to try it. `publishGate` (lib/selfpub/routes.mjs)
 skips TRY_FIRST for a change whose record carries `startedBy: "nightly-review"` and for nothing else:
-- the flag is written only by lib/nightly-review/fix.mjs, on the record the core lane just made for the job's turn,
-  and only when the record it superseded (if any) was the job's too; no route copies a request body into a change
-  record, so a browser cannot set it (test: a Publish body carrying `startedBy` still gets TRY_FIRST, and the record
-  stays unflagged);
-- a follow-up turn from any chat makes a new change id without the flag: once the owner touches it, it is theirs and
-  Try it first applies again;
+- the flag is written only by the core lane (lib/selfpub/lane.mjs), under its lock, on the record of a turn the job
+  ran (`startedBy` passed by lib/nightly-review/wire.mjs; any other value throws); no route copies a request body into
+  a change record, so a browser cannot set it (test: a Publish body carrying `startedBy` still gets TRY_FIRST, and the
+  record stays unflagged). fix.mjs only checks it. (R13 2026-11-29: flagging after the turn, in fix.mjs, could be
+  raced by an owner change made between two of the job's tries.)
+- the job's change and the owner's never build on each other, though both run as the owner: while the job holds its
+  change, an owner's 改 superelf is refused ("the nightly review is fixing superelf right now: try again in a few
+  minutes"); a job turn on an owner's open change is CHANGE_OPEN, never a follow-up;
 - the rest of the gate still applies to the job's change: the checkout on its branch (SNAPSHOT_CHANGED), today's
   shell (OLD_SHELL), the preview hash, NOT_READY, the privacy scan, green CI.
 Tested both ways in test/nightly-review-autofix.test.mjs and over HTTP in test/nightly-review-e2e.test.mjs.

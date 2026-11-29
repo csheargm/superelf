@@ -39,11 +39,13 @@ test('fix in CI, and a fix that failed every try: said plainly; only the failed 
   const ci = renderEmail([reviewed([f('high', 'x')], { fix: 'Fix sent to GitHub', fixState: 'in-ci' })], { date: 'd' });
   assert.equal(ci.subject, 'Nightly review: 1 found, fix in CI');
   assert.match(ci.body.split('\n')[0], /the fix for superelf is in GitHub CI/);
-  const bad = renderEmail([reviewed([f('medium', 'x')], { fix: 'Could not fix after 3 tries', fixState: 'failed', fixTries: 3, fixWhy: 'tests failed' })], { date: 'd' });
+  const bad = renderEmail([reviewed([f('medium', 'x')], { fix: 'Could not fix after 3 tries', fixState: 'failed', fixTries: 3, fixWhy: 'tests failed', fixDiscarded: true })], { date: 'd' });
   assert.equal(bad.subject, 'Nightly review: 1 needs you, 1 found, fix failed');
   assert.match(above(bad.body), /1\. The automatic fix for superelf did not work after 3 tries: tests failed\.\n {3}Action: Nothing is waiting for you: the change was discarded\./);
   assert.match(above(bad.body), /x → could not be fixed automatically\./);
   assert.doesNotMatch(bad.body, /open the chat|ask it to try again|tap 发布/i);
+  const none = renderEmail([reviewed([f('medium', 'x')], { fix: 'Could not fix after 1 try', fixState: 'failed', fixTries: 1, fixWhy: 'timeout', fixDiscarded: false })], { date: 'd' });
+  assert.match(above(none.body), /Action: Nothing is waiting for you: no change was kept\./, 'never "discarded" when nothing was');
 });
 
 test('earlier fix went live; all failed; mixed', () => {
@@ -103,6 +105,10 @@ test('not handed to a fix: action says they will not come back and how to fix th
   const out = renderEmail([reviewed([f('medium', 'x')], { fix: 'Fix in progress elsewhere', fixState: 'not-started' })], { date: 'd' });
   assert.match(above(out.body), /Action: These will not come back by themselves\. Publish or discard the open superelf change, then ask superelf to "fix last night's review findings"\./);
   assert.match(out.html, /will not come back by themselves/);
+  const busy = renderEmail([reviewed([f('medium', 'x')], { fix: 'not started: the earlier nightly fix abc is still being published', fixState: 'not-started', fixBusy: true })], { date: 'd' });
+  assert.match(above(busy.body), /were not fixed: the earlier automatic fix was still in GitHub CI\./);
+  assert.match(above(busy.body), /Action: These will not come back by themselves\. Once the earlier fix is live, ask superelf/);
+  assert.doesNotMatch(above(busy.body), /Publish or discard/);
 });
 
 test('findings left unverified by the verify limit get a short line', () => {

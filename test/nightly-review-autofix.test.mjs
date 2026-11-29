@@ -15,6 +15,7 @@ import { runCoreChange } from '../lib/selfpub/lane.mjs';
 import { handleSelfpubRoute, publishGate, selfpubOptions } from '../lib/selfpub/routes.mjs';
 import { getChange, putChange, loadState, NIGHTLY_ORIGIN } from '../lib/selfpub/state.mjs';
 import { forgetTries } from '../lib/selfpub/try.mjs';
+import { acquireLock } from '../lib/selfpub/lock.mjs';
 import { runSelfpubFix, publishNightly, dropLeftoverFix, selfpubFixStatus } from '../lib/nightly-review/fix.mjs';
 import { nightlySetting } from '../lib/nightly-review/config.mjs';
 import { skipIf } from './helpers-skip.mjs';
@@ -48,7 +49,7 @@ const seedBase = (fx, gh) => gh.st.commits.set(tgit(fx.bare, 'rev-parse', 'main'
 function deps(fx, gh, runAgent, extra = {}) {
   const cfg = cfgOf(fx, gh), audits = [], published = [];
   return { audits, published, d: { sroot: fx.root, cfg, audit: (ev, a) => audits.push({ ev, ...a }),
-    runTurn: (request) => { seedBase(fx, gh); return coreChatTurn({ user: OWNER, origin: { fromApp: false }, demo: false, request, convoId: '', cfg, runAgent, render: okRender, cloneUrl: fx.bare, line: () => {} }); },
+    runTurn: (request) => { seedBase(fx, gh); return coreChatTurn({ user: OWNER, origin: { fromApp: false }, demo: false, request, convoId: '', startedBy: NIGHTLY_ORIGIN, cfg, runAgent, render: okRender, cloneUrl: fx.bare, line: () => {} }); },
     publish: (id) => { published.push({ id, startedBy: getChange(fx.root, id).startedBy }); return publishNightly({ sroot: fx.root, options: selfpubOptions(cfg, fx.terms), ownerId: OWNER.id }, id); },
     ...extra } };
 }
@@ -136,6 +137,9 @@ test('the owner\'s own open change: the job does not start, never builds on it, 
     assert.equal(out.state, 'not-started'); assert.match(out.text, new RegExp(`your own superelf change ${own.id} is still open`));
     assert.equal(seen.length, 0); assert.equal(published.length, 0);
     assert.equal(getChange(fx.root, own.id).state, 'ready'); assert.equal(getChange(fx.root, own.id).startedBy, undefined);
+    await assert.rejects(runCoreChange({ user: OWNER, origin: { fromApp: false }, message: 'nightly', convo: '', startedBy: NIGHTLY_ORIGIN, root: fx.root, cloneUrl: fx.bare, runAgent, render: okRender, cfg: {} }),
+      (e) => e.code === 'CHANGE_OPEN', 'the lane never builds a job turn on an owner change');
+    assert.equal(getChange(fx.root, own.id).state, 'ready', 'left as it is');
   } finally { await gh.close(); rmTemp(fx.d); }
 });
 
@@ -177,4 +181,67 @@ test('a leftover fix of an earlier night: discarded, and only the chat that hold
     const notMine = (u, id, only) => only({ id, messages: [{ role: 'md', selfpub: { id: 'zzzz9999' } }] });
     assert.match(dropLeftoverFix({ sroot: fx.root, cfg: {}, owner: OWNER, trashConvo: notMine }, other.id), /discarded$/, 'a chat that does not hold the change stays');
   } finally { rmTemp(fx.d); }
+});
+
+const fresh = (fx, message = '改 superelf：x', extra = {}) => runCoreChange({ user: OWNER, origin: { fromApp: false }, message, convo: 'c1', root: fx.root, cloneUrl: fx.bare, runAgent: agentOf(['ok\n']).runAgent, render: okRender, cfg: {}, ...extra });
+
+test('a retry that makes no change (its agent failed) → the earlier try is still discarded; nothing leaks into the owner\'s next change', { skip: POSIX_ONLY }, async () => {
+  const fx = setup(); const gh = await startFakeGitHub();
+  try {
+    const first = agentOf(['BOOM\n']); let n = 0;
+    const runAgent = (a) => (++n === 1 ? first.runAgent(a) : Promise.reject(Object.assign(new Error('timeout'), { code: 'AGENT_FAILED' })));
+    const out = await runSelfpubFix(opts({ retries: 1 }), deps(fx, gh, runAgent).d);
+    assert.equal(out.state, 'failed'); assert.equal(n, 2);
+    assert.equal(out.discarded, true, JSON.stringify(out)); assert.match(out.text, /The change was discarded\./);
+    assert.ok(Object.values(loadState(fx.root).changes).every((c) => ['discarded', 'superseded'].includes(c.state)), 'nothing left pending');
+    const own = await fresh(fx);
+    assert.equal(own.ready, true);
+    assert.doesNotMatch(getChange(fx.root, own.id).request, /Nightly review/, 'the owner\'s change starts fresh, not on the failed nightly edits');
+  } finally { await gh.close(); rmTemp(fx.d); }
+});
+
+test('the owner asks for a change between the job\'s tries: refused while the job holds its change; neither builds on the other', { skip: POSIX_ONLY }, async () => {
+  const fx = setup(); const gh = await startFakeGitHub({ onMerge: (pr) => fx.doMerge(pr) });
+  try {
+    const { seen, runAgent } = agentOf(['BOOM\n', 'fine notes\n']);
+    const { d } = deps(fx, gh, runAgent);
+    const turn = d.runTurn; let ownErr = null;
+    d.runTurn = async (m) => { if (seen.length === 1) await fresh(fx, '改 superelf：mine').catch((e) => { ownErr = e; }); return turn(m); };
+    const out = await runSelfpubFix(opts(), d);
+    assert.equal(ownErr && ownErr.code, 'CHANGE_OPEN', 'the owner is told to wait');
+    assert.match(ownErr.message, /nightly review/i);
+    assert.equal(out.state, 'released', JSON.stringify(out));
+    const all = Object.values(loadState(fx.root).changes);
+    assert.ok(all.every((c) => c.startedBy === NIGHTLY_ORIGIN && c.convo === ''), 'no owner record was made or touched');
+  } finally { await gh.close(); rmTemp(fx.d); }
+});
+
+test('a fix cut off mid-CI by a restart: set aside (its PR left open), the lane free; a publish still running is waited for', { skip: POSIX_ONLY }, async () => {
+  const fx = setup(); const gh = await startFakeGitHub({ onMerge: (pr) => fx.doMerge(pr) });
+  const PR = 'https://github.com/csheargm/superelf/pull/9';
+  const stale = async (msg) => {
+    const c = await fresh(fx, msg, { convo: '', startedBy: NIGHTLY_ORIGIN });
+    putChange(fx.root, c.id, { state: 'publishing', publish: { state: 'checking', step: 'checks', pr: PR, at: 1 } });   // as startSelf left it when the node restarted
+    return c.id;
+  };
+  try {
+    const old = await stale('Nightly review fixes 2026-11-27');
+    const { seen, runAgent } = agentOf(['fine notes\n']);
+    const { d } = deps(fx, gh, runAgent);
+    const release = acquireLock(fx.root, {});   // startSelf holds the lane lock until the merge ends: still in flight
+    let out;
+    try {
+      out = await runSelfpubFix(opts(), d);
+      assert.equal(dropLeftoverFix({ sroot: fx.root, cfg: {}, owner: OWNER }, old), null, 'in flight: nothing done');
+    } finally { release(); }
+    assert.equal(out.state, 'not-started'); assert.equal(out.busy, true); assert.match(out.text, /still being published/); assert.equal(seen.length, 0);
+    assert.equal(getChange(fx.root, old).state, 'publishing');
+    assert.equal(selfpubFixStatus(fx.root, old, 'v5.0.0').stuck, true);
+    assert.match(dropLeftoverFix({ sroot: fx.root, cfg: {}, owner: OWNER }, old), /cut off by a node restart.*pull\/9/);
+    assert.equal(getChange(fx.root, old).state, 'discarded'); assert.equal(getChange(fx.root, old).publish.code, 'INTERRUPTED');
+    const old2 = await stale('Nightly review fixes 2026-11-28');   // no previous-fix record of it: the job's own start sets it aside
+    const out2 = await runSelfpubFix(opts(), d);
+    assert.equal(out2.state, 'released', JSON.stringify(out2));
+    assert.equal(getChange(fx.root, old2).state, 'discarded');
+  } finally { await gh.close(); rmTemp(fx.d); }
 });

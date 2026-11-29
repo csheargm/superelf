@@ -15,7 +15,7 @@ import { FAKE_PERMS_SRC } from './helpers-fake-claude-perms.mjs';
 import { selfpubFixture, tgit, advanceMain } from './helpers-selfpub.mjs';
 import { startFakeGitHub, FAKE_TOKEN } from './helpers-fake-github.mjs';
 import { runCoreChange } from '../lib/selfpub/lane.mjs';
-import { getChange, loadState, NIGHTLY_ORIGIN } from '../lib/selfpub/state.mjs';
+import { getChange, putChange, loadState, NIGHTLY_ORIGIN } from '../lib/selfpub/state.mjs';
 import { localDateStr } from '../lib/schedule.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { skipIf } from './helpers-skip.mjs';
@@ -152,4 +152,23 @@ test('an owner\'s own change is still Try it first over HTTP (a body cannot clai
   assert.equal(r.status, 409); assert.equal((await r.json()).code, 'TRY_FIRST');
   assert.equal(getChange(fx.root, own.id).startedBy, undefined);
   assert.equal(gh.st.pulls.length, 1, 'nothing more reached GitHub');
+});
+
+test('a fix cut off mid-CI by a node restart: the next Run now sets it aside (PR left open) and says so; the lane is free', { skip: POSIX_ONLY, timeout: 120000 }, async () => {
+  const open = Object.values(loadState(fx.root).changes).find((c) => c.state === 'ready');
+  if (open) assert.equal((await api(port, `/api/selfpub/${open.id}/discard`, { method: 'POST', body: '{}' })).status, 200);   // the previous test's owner change
+  const cut = await runCoreChange({ user: OWNER, origin: { fromApp: false }, message: 'Nightly review fixes 2026-11-30', convo: '', startedBy: NIGHTLY_ORIGIN, root: fx.root, cloneUrl: fx.bare,
+    runAgent: writeNotes('cut off\n'), render: async () => ({ ok: true, shots: ['x.png'] }), cfg: {} });
+  const PR = 'https://github.com/csheargm/superelf/pull/9';
+  putChange(fx.root, cut.id, { state: 'publishing', publish: { state: 'checking', step: 'checks', pr: PR, at: 1 } });   // what startSelf left when the node restarted
+  const sp = path.join(nrDir, 'state.json'), st = JSON.parse(fs.readFileSync(sp, 'utf8'));
+  st.repos.superelf.fixId = cut.id; fs.writeFileSync(sp, JSON.stringify(st));
+  const r = await run(); const j = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(j));
+  assert.match(j.body, new RegExp(`the fix from an earlier night \\(change ${cut.id}\\) was cut off by a node restart while GitHub CI ran; it was set aside so it blocks nothing\\. Its PR stays open on GitHub: ${PR.replace(/[./]/g, '\\$&')}`), j.body);
+  assert.equal(getChange(fx.root, cut.id).state, 'discarded'); assert.equal(getChange(fx.root, cut.id).publish.code, 'INTERRUPTED');
+  const own = await runCoreChange({ user: OWNER, origin: { fromApp: false }, message: '改 superelf：after', convo: 'c2', root: fx.root, cloneUrl: fx.bare,
+    runAgent: writeNotes('after\n'), render: async () => ({ ok: true, shots: ['x.png'] }), cfg: {} });
+  assert.equal(own.ready, true, 'the owner\'s next change starts fresh');
+  assert.doesNotMatch(getChange(fx.root, own.id).request, /Nightly review/);
 });
