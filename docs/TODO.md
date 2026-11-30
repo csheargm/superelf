@@ -26,6 +26,16 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - R3: the weekday names ('日一二三四五六' / Sun..Sat) are spelled in web/chat-ui.inline.html listDay and web/index.html
   schedText; one shared helper when either is next touched. (lang-gaps review)
 
+## Skins · 外观皮肤 (ADR 0051, 2026-11-30) — known limits
+- An app page paints Classic until the shell's first {pa:'prefs'} post on frame load (one flash on a non-Classic
+  skin); a server-side hint (the skin in the frame URL) would remove it.
+- Colours an app hard-codes (not --bg/--card/--text/--accent…) stay as they are under every skin.
+- The choice is per device (by design for now); an account-wide default would go in profile like lang (ADR 0048).
+- GPT round 3 (cap reached): the home Stop arrow is white on --danger, under 3:1 on Teen (#ff6b6b) and Pro dark
+  (#ff7b72), as in Classic dark; Teen's third tile's 14px English line is ~4.1:1 at its #db2777 end.
+- The status-bar theme-color metas stay as they are (iOS standalone viewport rule), so the phone's top bar does not
+  follow the skin.
+
 ## App reply listeners and the sender check (GPT review 2026-11-28)
 - The shell-injected components (web/broker.inline.html PA.req and the PAChat / PANote / PAStore / photo / print /
   settings / app-prefs listeners) accept {pa:'res'} only from their parent. Apps that still carry a hand-written

@@ -855,6 +855,8 @@ const PA_PREFS_SNIPPET = (zoomOk) => '<script>(function(){try{addEventListener("
   // EXCLUSIVE, never both: an app carrying html{font-size:calc(17px*var(--fs,1))} AND zoom
   // would scale twice — 1.5 becomes 2.25.
   + (zoomOk ? ' r.style.zoom=m.fontScale;' : ' r.style.setProperty("--fs",m.fontScale);')
+  // The skin (web/skins.js): web/theme-tokens.css on this page keys its palettes off <html data-skin>. From the shell only.
+  + ' if(e.source===parent&&typeof m.skin==="string"){ if(/^[a-z]{1,16}$/.test(m.skin)&&m.skin!=="classic") r.setAttribute("data-skin",m.skin); else r.removeAttribute("data-skin"); }'
   + '});}catch(_){/* opened outside the shell: no prefs arrive; the app renders at its own size */}})();<\/script>';
 // Built app pages are CACHED. The output is a pure function of the app file and the component
 // files, and those only change when something on disk does — but every request was paying to
