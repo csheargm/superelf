@@ -1,4 +1,13 @@
 {
+  "v5.44.0": {
+    "date": "2026-11-30",
+    "time": "2026-11-30T22:18:54.856Z",
+    "features": [
+      "合并：演示动态（谁、何时、何地、用了哪些应用） · Merge: demo activity timeline (who, when, where, which apps)"
+    ],
+    "fixes": [],
+    "through": "0500e34c6ecdca11f105db506000079cd8e3a96c"
+  },
   "v5.43.0": {
     "date": "2026-11-30",
     "time": "2026-11-30T22:05:11.235Z",
