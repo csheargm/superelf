@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { makeDemoUsers } from '../lib/demo.mjs';
 import { makeDemoUsage } from '../lib/demo-usage.mjs';
+import { makeDemoActivity, withActivity } from '../lib/demo-activity.mjs';
 import { WAITLIST_FILE } from '../lib/demo-waitlist.mjs';
 import { TEST_IP } from '../lib/demo-quota.mjs';
 import { makeDemoReport, reportSetting, REPORT_DEFAULTS, NOTICE_LIST_MAX, REPORT_STATE_FILE } from '../lib/demo-report.mjs';
@@ -31,19 +32,20 @@ const id = (n) => `sb-${String(n).padStart(16, '0')}`;
 
 function node({ report = { enabled: true }, failMail = false } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-report-'));
-  const cfg = { demo: { enabled: true, admin_emails: [OWNER], report } };
+  const cfg = { demo: { enabled: true, behind_cloudflare: true, admin_emails: [OWNER], report } };
   const audits = [], sent = [];
   const audit = (event, data) => audits.push({ event, ...data });
   const mail = { sendEmail: async (m) => { if (failMail) throw new Error('agentmail down'); sent.push(m); } };
-  const users = makeDemoUsers(root), usage = makeDemoUsage({ root, cfg, audit });
-  const rep = makeDemoReport({ cfg, root, users, usage, mail, audit });
+  const users = makeDemoUsers(root), raw = makeDemoUsage({ root, cfg, audit }), activity = makeDemoActivity({ root, cfg, audit });
+  const usage = withActivity(raw, activity);   // as lib/demo-routes.mjs: every counted action is also a timeline event
+  const rep = makeDemoReport({ cfg, root, users, usage: raw, activity, mail, audit });
   // What lib/demo-routes.mjs startSigned does for a signed-in visitor.
   const signIn = (n, { name, email, now, ip = '198.51.100.9' }) => {
     users.ensure(id(n), now, { test: ip === TEST_IP });
     users.profile(id(n), { email, name }, now);
     usage.visit({ salt: () => 'salt', ip, isNew: true, userId: id(n), now });
   };
-  return { root, cfg, audits, sent, users, usage, rep, signIn, mail };
+  return { root, cfg, audits, sent, users, usage, activity, rep, signIn, mail };
 }
 
 test('settings: off unless enabled; recipient = demo.report.email, else the first admin email; defaults', () => {
@@ -92,6 +94,7 @@ test('day rollover → the previous UTC day\'s report at the set time: people, s
     const slug = 'notes', ws = path.join(n.root, `workspace-${id(1)}`, 'apps', slug);
     fs.mkdirSync(ws, { recursive: true }); fs.writeFileSync(path.join(ws, 'index.html'), '<p>x');
     n.signIn(1, { name: 'Ruth Reader', email: 'ruth@example.org', now: D1 });
+    n.activity.add(id(1), 'signin', { now: D1, req: { headers: { 'cf-ipcountry': 'DE', 'cf-ipcity': 'Berlin', 'user-agent': 'iPhone Mobile Safari/1' } } });   // startSigned
     n.usage.track(id(1), { kind: 'open', app: slug, now: D1 + MIN });
     n.usage.track(id(1), { kind: 'ai', app: slug, now: D1 + 2 * MIN });
     n.usage.track(id(1), { kind: 'build', app: slug, now: D1 + 3 * MIN });
@@ -108,6 +111,8 @@ test('day rollover → the previous UTC day\'s report at the set time: people, s
     assert.match(m.text, /notes: 1 \/ 1 \/ 1 \/ 1 \/ 0/);
     assert.match(m.text, /Wa It <wait@example\.org>/);
     assert.ok(!m.text.includes('PRIVATE-NOTE'), 'no waiting-list note, no text');
+    // Each person's timeline: who, when, where, device, then each action with its time (UTC).
+    assert.match(m.text, /Ruth Reader <ruth@example\.org>, 09:00 UTC, Berlin, DE, phone Safari: 09:00 signed in; 09:01 opened notes; 09:02 AI turn notes; 09:03 built notes/);
     await n.rep.tick(D2_MORNING + 5 * MIN);
     assert.equal(n.sent.filter((x) => /Demo 2026-11-29/.test(x.subject)).length, 1, 'once per day');
     assert.equal(JSON.parse(fs.readFileSync(path.join(n.root, REPORT_STATE_FILE), 'utf8')).day, '2026-11-29');

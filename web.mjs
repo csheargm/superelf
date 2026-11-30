@@ -13,6 +13,7 @@ import { makeSigninGate, authConfig } from './lib/demo-auth.mjs';
 import { makeDemoRoutes } from './lib/demo-routes.mjs';
 import { makeDemoUsage } from './lib/demo-usage.mjs';
 import { makeDemoReport } from './lib/demo-report.mjs';
+import { makeDemoActivity } from './lib/demo-activity.mjs';
 import { handlePublishRoute } from './lib/publish/routes.mjs';
 import { handleOwnerShareRoute } from './lib/app-share-routes.mjs';
 import { handleSelfpubRoute, selfpubRoot } from './lib/selfpub/routes.mjs';
@@ -1783,8 +1784,9 @@ const demoUsers = makeDemoUsers(ROOT);
 const demoGate = makeSigninGate({ cfg, users: demoUsers });   // AI sign-in bindings; userFor reads them, so built before it is called
 if (demoOn(cfg) && cfg.users.length) throw new Error('demo mode: config.json must have no users ("users": []); a demo node never runs accounts, their jobs or reminders');
 const demoUsage = makeDemoUsage({ root: ROOT, cfg, audit });   // counts only (ADR 0045); also read by the demo report
-const demoReport = makeDemoReport({ cfg, root: ROOT, users: demoUsers, usage: demoUsage, mail: MAIL, audit });   // the owner's emails (lib/demo-report.mjs)
-const demoRoutes = makeDemoRoutes({ cfg, root: ROOT, send, readBody, BODY_LIMITS, users: demoUsers, gate: demoGate, usage: demoUsage,
+const demoActivity = makeDemoActivity({ root: ROOT, cfg, audit });   // the admin's timeline (ADR 0045); also in the demo report
+const demoReport = makeDemoReport({ cfg, root: ROOT, users: demoUsers, usage: demoUsage, activity: demoActivity, mail: MAIL, audit });   // the owner's emails (lib/demo-report.mjs)
+const demoRoutes = makeDemoRoutes({ cfg, root: ROOT, send, readBody, BODY_LIMITS, users: demoUsers, gate: demoGate, usage: demoUsage, activity: demoActivity,
   store: makeQuotaStore(path.join(ROOT, DEMO_QUOTA_FILE)), meter: makeDiskMeter(), provisionWorkspace, audit,
   userFor, loadConvoState, saveConvo, newId, streamOllama,
   resolveSystemPrompts, chatHead: CHAT_HEAD, appContract: APP_CONTRACT });
