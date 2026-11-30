@@ -1,4 +1,13 @@
 {
+  "v5.42.0": {
+    "date": "2026-11-30",
+    "time": "2026-11-30T21:59:52.267Z",
+    "features": [
+      "合并：演示活动日报与新用户通知 · Merge: demo daily activity report and new-member notice to the owner"
+    ],
+    "fixes": [],
+    "through": "983a3874818845f3dd0002848161b196e0ac1307"
+  },
   "v5.41.3": {
     "date": "2026-11-30",
     "time": "2026-11-30T18:07:42.488Z",
