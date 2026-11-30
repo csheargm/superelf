@@ -22,7 +22,8 @@ import { zh } from './helpers-lang.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PHONE = process.env.PA_E2E_ENGINE === 'webkit';
-const VIEW = PHONE ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 } : { viewport: { width: 1280, height: 800 } };
+const SIZE = /^(\d+)x(\d+)$/.exec(process.env.PA_E2E_VIEW || '');   // PA_E2E_VIEW=820x1180: another desktop-engine size for the screenshot pass
+const VIEW = PHONE ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 } : { viewport: SIZE ? { width: +SIZE[1], height: +SIZE[2] } : { width: 1280, height: 800 } };
 const SHOTS = process.env.PA_SHOTS || '';
 const ADMIN = 'owner@example.org', BLOCKED_IP = '203.0.113.77';
 let sb, ollama, web, root, port, browser;
@@ -42,7 +43,7 @@ before(async () => {
   web = startWeb(root); await waitReady(port);
   // Seed through the real routes: a member who chats in the notes app and opens it, and a capped network.
   const call = (p, o = {}) => fetch(`http://127.0.0.1:${port}${p}`, { ...o, headers: { 'content-type': 'application/json', 'cf-connecting-ip': o.ip || '198.51.100.5', ...(o.headers || {}) } });
-  const m = await (await call('/api/demo/start', { method: 'POST', headers: { [AUTH_HEADER]: sb.jwt({ sub: 'seed-member', email: 'ruth@example.org', user_metadata: { full_name: 'Ruth Seed' } }) } })).json();
+  const m = await (await call('/api/demo/start', { method: 'POST', headers: { 'cf-ipcountry': 'DE', 'cf-ipcity': 'Berlin', 'user-agent': 'Mozilla/5.0 (iPhone) Mobile Safari/604.1', [AUTH_HEADER]: sb.jwt({ sub: 'seed-member', email: 'ruth@example.org', user_metadata: { full_name: 'Ruth Seed' } }) } })).json();
   await (await call('/api/chat', { method: 'POST', headers: { authorization: `Bearer ${m.token}` }, body: JSON.stringify({ message: 'hello', app: 'notes' }) })).text();
   await (await call(`/app/${m.uid}/notes/`)).text();
   for (let i = 0; i < 4; i++) await call('/api/demo/start', { method: 'POST', ip: BLOCKED_IP });
@@ -64,7 +65,7 @@ async function signedIn(sub, email) {
   await page.waitForSelector('#hmore');
   return { ctx, page };
 }
-const shot = (page, name) => (SHOTS ? page.screenshot({ path: path.join(SHOTS, `${PHONE ? 'iphone' : 'desktop'}-${name}.png`) }) : null);
+const shot = (page, name) => (SHOTS ? page.screenshot({ path: path.join(SHOTS, `${PHONE ? 'iphone' : SIZE ? SIZE[1] : 'desktop'}-${name}.png`) }) : null);
 const tap = (page, sel) => (PHONE ? page.tap(sel) : page.click(sel));
 
 test('the admin opens ⋯ → Demo admin: people, apps, trend; Reset frees the blocked network', { skip, timeout: 90000 }, async () => {
@@ -83,20 +84,35 @@ test('the admin opens ⋯ → Demo admin: people, apps, trend; Reset frees the b
     .catch(async () => { throw new Error('the first-use tip beside the menu row did not show: ' + await page.evaluate(() => [...document.querySelectorAll('.pat-tip')].map((t) => t.dataset.tip + ':' + t.textContent).join(' / ') + ' tipsShell=' + !!window.PATipsShell)); });
   await shot(page, 'menu-tip');
   await tap(page, '#demoAdminItem');
+  // 动态 · Activity first: the member's visit with place, device and the timed app actions, and its one-time tip.
+  const visit = page.locator('#demoAdm .da-v', { hasText: 'ruth@example.org' });
+  await visit.waitFor();
+  const vt = await visit.textContent();
+  assert.match(vt, /Ruth Seed/); assert.match(vt, /Berlin/); assert.match(vt, new RegExp(zh(ADMIN_LABELS.dev.phone)));
+  assert.match(vt, new RegExp(zh(ADMIN_LABELS.k.open) + '.*notes')); assert.match(vt, new RegExp(zh(ADMIN_LABELS.k.ai) + '.*notes'));
+  assert.ok(!vt.includes('hello'), 'never what they wrote');
+  await page.locator('.pat-tip[data-tip="tip:demo-admin-activity"]').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(400);   // the tip's fade-in
+  await shot(page, 'activity');
+  await page.locator('.pat-tip[data-tip="tip:demo-admin-activity"] .pat-x').click();
+  await tap(page, '#demoAdm .da-t button:nth-child(2)');
   await page.locator('#demoAdm .da-c').first().waitFor();
   const blocked = page.locator('#demoAdm .da-c.bad');
   assert.equal(await blocked.count(), 1, 'one network at the cap');
   await shot(page, 'today');
   await tap(page, '#demoAdm .da-c.bad button');
   await page.waitForFunction(() => !document.querySelector('#demoAdm .da-c.bad'));
-  await tap(page, '#demoAdm .da-t button:nth-child(2)');
+  await tap(page, '#demoAdm .da-t button:nth-child(3)');
   await page.locator('#demoAdm .da-c', { hasText: 'ruth@example.org' }).waitFor();
+  const mine = page.locator('#demoAdm .da-c', { hasText: 'ruth@example.org' }).locator('details.da-act');
+  await mine.locator('summary').click();
+  assert.match(await mine.textContent(), /notes/);
   assert.match(await page.locator('#demoAdm .da-c', { hasText: 'ruth@example.org' }).textContent(), /Ruth Seed/);
   await shot(page, 'people');
-  await tap(page, '#demoAdm .da-t button:nth-child(3)');
+  await tap(page, '#demoAdm .da-t button:nth-child(4)');
   await page.locator('#demoAdm .da-c', { hasText: 'notes' }).first().waitFor();
   await shot(page, 'apps');
-  await tap(page, '#demoAdm .da-t button:nth-child(5)');
+  await tap(page, '#demoAdm .da-t button:nth-child(6)');
   await page.locator('#demoAdm svg rect').first().waitFor({ state: 'attached' });
   assert.equal(await page.locator('#demoAdm svg').count(), 4);
   await shot(page, 'trend');

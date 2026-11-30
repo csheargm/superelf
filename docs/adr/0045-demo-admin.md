@@ -36,3 +36,22 @@ The owner asked for a daily summary of the demo and a notice when someone new si
 - A member first seen through the owner's `x-superelf-test` check is stored with `test: true` and left out.
 - Privacy: the emails carry the names and sign-in emails the admin page already shows, now also through
   the mail provider (AgentMail) to the owner's inbox. No new kind of data is collected.
+
+## Amendment 2026-11-30: activity timeline · 动态
+The owner asked to see who signed in, when, from where, and what they did (which apps, when), to learn
+which apps are useful and improve them. The counts alone could not answer that.
+- Recorded, per event, in `<root>/demo-activity/YYYY-MM-DD.jsonl` (append-only, one JSON line): time,
+  random visitor id, kind (visit, signin, open, ai, build, edit, waitlist, share, delete), app slug; on a
+  visit or sign-in also an approximate place from Cloudflare's own headers (country; region and city only
+  when the zone adds visitor location headers) and a coarse device (phone / tablet / desktop + browser
+  family). Name and email come from `demo-users.json` at read time, never copied into the events.
+- Never recorded: message text, prompts, search queries, the IP address (still only a salted hash in the
+  quota file), the full user agent.
+- Purpose: product analytics only, read by the demo admin. Disclosure is the way ordinary online services
+  do it: the sign-in popover's existing privacy line now says what is recorded and why. No banner and no
+  new popup; a guest who never signs in is recorded the same way, by random id, with no name or email.
+- Bounded: `demo.activity.per_day` / `per_person_per_day` (read at use time), `usage_retention_days`.
+  The owner's test requests are excluded. Delete my account removes all of that person's events and
+  leaves one id-only `delete` row, so a vanished person is explained without keeping who they were.
+- Consequence: the demo holds an approximate location and device per visit for up to the retention
+  window. City needs the Cloudflare managed transform (docs/demo-node.md owner to-do).

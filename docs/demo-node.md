@@ -34,7 +34,8 @@ apps from `workspace.example` — nothing else.
 | `ai_calls_node_per_day` | 3000 | 429 for everyone: the hosted-model cost ceiling |
 | `admin_emails` | `[]` (no admin) | sign-in emails that see 演示管理 · Demo admin (below); compared ignoring case; never sent to the browser |
 | `admin_subs` | unset | optional: Supabase user ids the admin must also match (an immutable pin beside the email) |
-| `usage_retention_days` | 90 | days of usage rollups kept in `demo-usage/` (1–3650) |
+| `usage_retention_days` | 90 | days of usage rollups (`demo-usage/`) and activity events (`demo-activity/`) kept (1–3650) |
+| `activity.per_day` / `activity.per_person_per_day` | 5000 / 300 | activity events written per UTC day, node-wide and per person; past it, events are dropped (audited once a day as `demo-activity-capped`) |
 | `report` | unset (off) | the owner's activity emails (below, "Activity report"): `{ "enabled": true, "email", "time", "notice_min" }` |
 
 Models, Ask AI in demo apps and web search: see `docs/demo-models.md`.
@@ -93,15 +94,26 @@ removed on request.
 - Known limit: the form needs the demo shell, so a network over `new_users_per_ip_per_day` sees the
   quota message instead (docs/TODO.md).
 
-## Demo admin · 演示管理 (lib/demo-admin.mjs, lib/demo-usage.mjs, ADR 0045)
+## Demo admin · 演示管理 (lib/demo-admin.mjs, lib/demo-usage.mjs, lib/demo-activity.mjs, ADR 0045)
 
-- A visitor signed in by the email link (Supabase `amr` otp/magiclink, no phone claim) whose email is in `demo.admin_emails` gets ⋯ → 演示管理 · Demo admin: Today
+- A visitor signed in by the email link (Supabase `amr` otp/magiclink, no phone claim) whose email is in `demo.admin_emails` gets ⋯ → 演示管理 · Demo admin: 动态 · Activity
+  (each visit, newest first: who — name and email, or 访客 · Guest #id — when, roughly where, device, and the timed
+  list of what they did: signed in / visited, opened app X, AI turns in app X (count and time), built or changed app X,
+  joined the waiting list, shared app X, deleted their account; times in the viewer's own time zone), Today
   (visits, new visitors, networks by short hash, 清零 · Reset on a network at the cap), People (name,
   email, first/last visit, AI today vs cap, AI over 14 days, their apps), Apps (people, opens, AI,
-  builds, edits), Waiting list, 14-day trend. Anyone else gets 404 from `/api/demo/admin/*`.
+  builds, edits), Waiting list, 14-day trend. Each People card also opens that person's Activity.
+  Anyone else gets 404 from `/api/demo/admin/*`.
 - Recorded: per UTC day, per visitor and app: opens (once a minute, real apps only), AI turns (a chat or Ask AI request, not each model call inside a build), builds, edits; visits and new visitors
   per network short hash (8 hex of the salted hash). Never message text, prompts, searches or IPs.
   The owner's test requests (`x-superelf-test`) are not counted.
+- Activity (product analytics, to learn which apps are useful and improve them): one line per event in
+  `demo-activity/YYYY-MM-DD.jsonl` — time, visitor id, kind, app slug; on a visit or sign-in also place
+  (Cloudflare's `cf-ipcountry`, and `cf-region` / `cf-ipcity` when the zone adds them; read only behind
+  Cloudflare) and device (phone / tablet / desktop + browser family from the user agent). Never message
+  text, prompts, searches or the IP. Kept `usage_retention_days`, capped by `activity.*` (above). Delete my
+  account removes all of that visitor's events and leaves one row with only the random visitor id and
+  `delete`. The sign-in popover's privacy line says what is recorded and why; no banner, no extra popup.
 - A signed-in visitor's sign-in email and account name are kept in `demo-users.json` (the sign-in
   popover says so). Delete my account removes them and every usage row of that visitor.
 - Reset deletes only that network's `session:` and `new:` counters for today, audited as
@@ -113,7 +125,8 @@ Two emails to the owner, sent through the node's one email channel (AgentMail, l
 briefing). Counts and the names/emails already on the admin page only; never text, prompts, searches,
 IPs or a waiting-list note; the owner's `x-superelf-test` checks are left out.
 - **Daily · 日报:** the previous UTC day: signed-in members who came (name, email), new sign-ups, per app people /
-  opens / AI / builds / edits, new waiting-list entries (name, email), visits and new visitors. Sent once,
+  opens / AI / builds / edits, new waiting-list entries (name, email), visits and new visitors, and each visit's
+  timeline (who, start time UTC, place, device, then each action with its time; first 100 visits, then a count). Sent once,
   at or after `time` (UTC). A day with no activity sends nothing (audited `demo-report-skipped`).
 - **New member · 新用户:** a member's first sign-in (name, email). At most one email per `notice_min`
   minutes (default 10; 0 = off), listing everyone since the last one (first 20, then a count).
@@ -165,6 +178,10 @@ another project), `entrypoint.sh`, `config.demo.json` (seeded on first start), `
    if your user is not `ubuntu`, then
    `sudo cp ops/demo/superelf-demo-backup.{service,timer} /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now superelf-demo-backup.timer`.
    Test once: `sudo systemctl start superelf-demo-backup.service && journalctl -u superelf-demo-backup -n 20`.
+8. **City in Demo admin → Activity（城市位置）:** only the country reaches the demo today
+   (`cf-ipcountry`, checked 2026-11-30). For region and city: Cloudflare dashboard → superelf.app →
+   Rules → Transform Rules → Managed Transforms → turn on **Add visitor location headers**. No
+   restart or deploy: the next visit shows the city.
 
 ## Backup on Linux · Linux 备份
 
