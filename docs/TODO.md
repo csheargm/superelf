@@ -31,6 +31,8 @@ that found it in brackets. Pick from here; do not open a side session per item.
   skin); a server-side hint (the skin in the frame URL) would remove it.
 - Colours an app hard-codes (not --bg/--card/--text/--accent…) stay as they are under every skin.
 - The choice is per device (by design for now); an account-wide default would go in profile like lang (ADR 0048).
+- GPT round 3 (cap reached): the home Stop arrow is white on --danger, under 3:1 on Teen (#ff6b6b) and Pro dark
+  (#ff7b72), as in Classic dark; Teen's third tile's 14px English line is ~4.1:1 at its #db2777 end.
 - The status-bar theme-color metas stay as they are (iOS standalone viewport rule), so the phone's top bar does not
   follow the skin.
 
