@@ -35,6 +35,7 @@ apps from `workspace.example` — nothing else.
 | `admin_emails` | `[]` (no admin) | sign-in emails that see 演示管理 · Demo admin (below); compared ignoring case; never sent to the browser |
 | `admin_subs` | unset | optional: Supabase user ids the admin must also match (an immutable pin beside the email) |
 | `usage_retention_days` | 90 | days of usage rollups kept in `demo-usage/` (1–3650) |
+| `report` | unset (off) | the owner's activity emails (below, "Activity report"): `{ "enabled": true, "email", "time", "notice_min" }` |
 
 Models, Ask AI in demo apps and web search: see `docs/demo-models.md`.
 
@@ -105,6 +106,27 @@ removed on request.
   popover says so). Delete my account removes them and every usage row of that visitor.
 - Reset deletes only that network's `session:` and `new:` counters for today, audited as
   `demo-admin-reset`.
+
+### Activity report · 活动报告 (lib/demo-report.mjs, ADR 0045 amendment 2026-11-30)
+
+Two emails to the owner, sent through the node's one email channel (AgentMail, lib/notify.mjs, as every
+briefing). Counts and the names/emails already on the admin page only; never text, prompts, searches,
+IPs or a waiting-list note; the owner's `x-superelf-test` checks are left out.
+- **Daily · 日报:** the previous UTC day: signed-in members who came (name, email), new sign-ups, per app people /
+  opens / AI / builds / edits, new waiting-list entries (name, email), visits and new visitors. Sent once,
+  at or after `time` (UTC). A day with no activity sends nothing (audited `demo-report-skipped`).
+- **New member · 新用户:** a member's first sign-in (name, email). At most one email per `notice_min`
+  minutes (default 10; 0 = off), listing everyone since the last one (first 20, then a count).
+- A failed send is audited (`briefing-email-failed`): the daily report is tried again 30 minutes later,
+  until the next day's replaces it; the notice at the next window. State: `<root>/demo-report.json`.
+
+Turn it on (owner, in the demo's live `config.json`; settings are read every minute, no restart):
+1. `"demo": { "report": { "enabled": true } }`. Optional: `"email"` (default: the first
+   `admin_emails` entry), `"time"` `"HH:MM"` UTC (default `15:00` = 07:00 Pacific standard time),
+   `"notice_min"` (default 10). Keep `usage_retention_days` at 2 or more (1 drops yesterday before it is reported).
+2. `"agentmail_key"` (the same AgentMail key as the private node, or another) at the top level, then
+   restart the demo container once: the email channel is made at start. Without it the audit says
+   `demo-report-off` and nothing is sent.
 
 ## Files · 文件 (`ops/demo/`)
 
