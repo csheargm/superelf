@@ -1,4 +1,13 @@
 {
+  "v5.41.3": {
+    "date": "2026-11-30",
+    "time": "2026-11-30T18:07:42.488Z",
+    "features": [],
+    "fixes": [
+      "合并：夜间审查修复（圣经搜索提示、未完成的修复、跨标签语言） · Merge: nightly fixes (Bible search refusal, dropped fix in Needs you, cross-tab language)"
+    ],
+    "through": "866c913dbb057af4d3b16b61075f947c8fbcbde9"
+  },
   "v5.41.2": {
     "date": "2026-11-29",
     "time": "2026-11-29T23:54:20.696Z",
