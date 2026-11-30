@@ -103,7 +103,7 @@ test('day rollover → the previous UTC day\'s report at the set time: people, s
     await n.rep.tick(D2_MORNING);
     const m = n.sent.find((x) => /Demo 2026-11-29/.test(x.subject));
     assert.ok(m, 'the daily report went out');
-    assert.match(m.subject, /1 signed in, 1 new, 2 visits/);
+    assert.match(m.subject, /1 members active, 1 new, 2 visits/);
     assert.match(m.text, /Ruth Reader <ruth@example\.org>/);
     assert.match(m.text, /notes: 1 \/ 1 \/ 1 \/ 1 \/ 0/);
     assert.match(m.text, /Wa It <wait@example\.org>/);
@@ -174,4 +174,21 @@ test('real sign-in route: the member is in the day\'s rollup; the owner\'s test 
   const day = JSON.parse(fs.readFileSync(path.join(root, USAGE_DIR, `${utcDay(Date.now())}.json`), 'utf8'));
   assert.ok(Object.hasOwn(day.users, sbUserId('member-a')), 'who signed in today');
   assert.ok(!Object.hasOwn(day.users, sbUserId('tester')), 'the owner\'s check is not counted');
+});
+
+test('notices switched off then on again: no backlog of the sign-ups while they were off', async () => {
+  const n = node();
+  try {
+    await n.rep.tick(D1);
+    n.cfg.demo.report.notice_min = 0;
+    await n.rep.tick(D1 + MIN);
+    n.signIn(1, { name: 'While Off', email: 'off@example.org', now: D1 + 2 * MIN });
+    n.cfg.demo.report.notice_min = 10;   // read at the next tick, no restart
+    await n.rep.tick(D1 + 3 * MIN);
+    n.signIn(2, { name: 'After On', email: 'on@example.org', now: D1 + 4 * MIN });
+    await n.rep.tick(D1 + 5 * MIN);
+    assert.equal(n.sent.length, 1);
+    assert.match(n.sent[0].subject, /After On/);
+    assert.ok(!n.sent[0].text.includes('off@example.org'));
+  } finally { rmTemp(n.root); }
 });
