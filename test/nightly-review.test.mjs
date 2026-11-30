@@ -203,7 +203,10 @@ test('run: an earlier fix dropped after a node restart is listed under Needs you
     const cut = await night({ text: 'publish checking', final: false, stuck: true }, () => 'the fix from an earlier night (change cut12345) was cut off by a node restart while GitHub CI ran');
     assert.match(cut, /需要你 · Needs you[\s\S]*earlier automatic fix for superelf[\s\S]*cut off by a node restart/);
     assert.equal(readState(dir).repos.superelf.fixId, undefined, 'said once: no longer tracked');
-    const live = await night({ text: 'Live v5.1.0', final: true, live: true }, () => { throw new Error('a live fix is never dropped'); });
+    assert.doesNotMatch(cut, /the PR shows what failed/, 'no PR named: none is promised');
+    let dropped = 0;
+    const live = await night({ text: 'Live v5.1.0', final: true, live: true }, () => { dropped++; return 'dropped'; });
+    assert.equal(dropped, 0, 'a live fix is never dropped');
     assert.doesNotMatch(live, /需要你 · Needs you/, 'control: a live fix needs nothing');
   } finally { rmTemp(d); }
 });
