@@ -53,6 +53,9 @@ test('skins: white-on controls on the home take the skin\'s button colour, never
   const css = read('web/skin-home.css');
   assert.match(css, /#demoSignin\.h-signin\{ background:linear-gradient\(135deg,var\(--accent-fill\),color-mix\(in srgb,var\(--accent-fill\) 70%,#000\)\); color:var\(--on-accent\); \}/);
   assert.equal(/#send[^{]*\{[^}]*--hv-/.test(css), false, 'no --hv-* behind the send arrow');
+  for (const g of ['g1', 'g2', 'g3']) assert.match(css, new RegExp(`\\.st\\.${g}\\{ background:linear-gradient\\(135deg,color-mix\\(in srgb,var\\(--hv-\\w\\) 85%,#000\\)`), `${g} deepened`);
+  assert.match(css, /\.h-avatar\{ background:linear-gradient\(135deg,color-mix\(in srgb,var\(--hv-d\) 65%,#000\)/, 'the avatar initial reads');
+  assert.match(css, /#send:not\(\.stop\)/, 'the Stop state keeps its danger colour');
 });
 
 test('skins: a light skin pins color-scheme so a dark OS does not paint dark form controls on it', () => {

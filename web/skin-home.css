@@ -10,11 +10,12 @@
   box-shadow:inset 0 0 0 1px rgba(128,128,128,.4),inset -9px -9px 0 -2px var(--sw); }
 #skinRow .skin-b span{ color:var(--muted); font-size:11px; }
 
-:root[data-skin] .st.g1{ background:linear-gradient(135deg,var(--hv-a),color-mix(in srgb,var(--hv-a) 80%,#000)); }
-:root[data-skin] .st.g2{ background:linear-gradient(135deg,var(--hv-b),var(--hv-c)); }
-:root[data-skin] .st.g3{ background:linear-gradient(135deg,var(--hv-c),var(--hv-d)); }
+:root[data-skin] .st.g1{ background:linear-gradient(135deg,color-mix(in srgb,var(--hv-a) 85%,#000),color-mix(in srgb,var(--hv-a) 70%,#000)); }   /* deepened: white labels >= 4.5:1 */
+:root[data-skin] .st.g2{ background:linear-gradient(135deg,color-mix(in srgb,var(--hv-b) 85%,#000),color-mix(in srgb,var(--hv-c) 85%,#000)); }
+:root[data-skin] .st.g3{ background:linear-gradient(135deg,color-mix(in srgb,var(--hv-c) 85%,#000),color-mix(in srgb,var(--hv-d) 85%,#000)); }
 /* White-on controls: the skin's button colour (white on --accent-fill >= 4.5:1, test/skin.test.mjs), deepened; never the pale --hv-* stops. */
-:root[data-skin] .home-ask #send,:root[data-skin] #demoSignin.h-signin{ background:linear-gradient(135deg,var(--accent-fill),color-mix(in srgb,var(--accent-fill) 70%,#000)); color:var(--on-accent); }
+:root[data-skin] .home-ask #send:not(.stop),:root[data-skin] #demoSignin.h-signin{ background:linear-gradient(135deg,var(--accent-fill),color-mix(in srgb,var(--accent-fill) 70%,#000)); color:var(--on-accent); }
+:root[data-skin] .h-avatar{ background:linear-gradient(135deg,color-mix(in srgb,var(--hv-d) 65%,#000),color-mix(in srgb,var(--hv-c) 65%,#000)); }
 /* A light skin stays light under a dark OS (the user picked it): the icon tint goes back to its light value. */
 @media (prefers-color-scheme: dark){ :root[data-skin="kids"] .dk-ic,:root[data-skin="young"] .dk-ic{ color:var(--c); } }
 :root[data-skin="kids"] .st{ border-radius:30px; box-shadow:0 5px 0 rgba(0,0,0,.18); }
