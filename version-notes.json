@@ -1,4 +1,13 @@
 {
+  "v5.43.0": {
+    "date": "2026-11-30",
+    "time": "2026-11-30T22:05:11.235Z",
+    "features": [
+      "合并：外观皮肤（清透、童趣、少年、青春、商务） · Merge: skins (Classic, Kids, Teen, Young, Pro)"
+    ],
+    "fixes": [],
+    "through": "8fbc33865bb7ceb3bde2731ea843d0ce66d31944"
+  },
   "v5.42.0": {
     "date": "2026-11-30",
     "time": "2026-11-30T21:59:52.267Z",
