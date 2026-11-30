@@ -11,6 +11,8 @@ import { appPageCookie, clearAppPageCookie, appPageToken, appPageCookieToken, ap
 import { injectDemoBoot } from './lib/demo-boot.mjs';
 import { makeSigninGate, authConfig } from './lib/demo-auth.mjs';
 import { makeDemoRoutes } from './lib/demo-routes.mjs';
+import { makeDemoUsage } from './lib/demo-usage.mjs';
+import { makeDemoReport } from './lib/demo-report.mjs';
 import { handlePublishRoute } from './lib/publish/routes.mjs';
 import { handleOwnerShareRoute } from './lib/app-share-routes.mjs';
 import { handleSelfpubRoute, selfpubRoot } from './lib/selfpub/routes.mjs';
@@ -1778,7 +1780,9 @@ function startAssess(user, convo, mdMsg, message, fastModelId, app, system, orig
 const demoUsers = makeDemoUsers(ROOT);
 const demoGate = makeSigninGate({ cfg, users: demoUsers });   // AI sign-in bindings; userFor reads them, so built before it is called
 if (demoOn(cfg) && cfg.users.length) throw new Error('demo mode: config.json must have no users ("users": []); a demo node never runs accounts, their jobs or reminders');
-const demoRoutes = makeDemoRoutes({ cfg, root: ROOT, send, readBody, BODY_LIMITS, users: demoUsers, gate: demoGate,
+const demoUsage = makeDemoUsage({ root: ROOT, cfg, audit });   // counts only (ADR 0045); also read by the demo report
+const demoReport = makeDemoReport({ cfg, root: ROOT, users: demoUsers, usage: demoUsage, mail: MAIL, audit });   // the owner's emails (lib/demo-report.mjs)
+const demoRoutes = makeDemoRoutes({ cfg, root: ROOT, send, readBody, BODY_LIMITS, users: demoUsers, gate: demoGate, usage: demoUsage,
   store: makeQuotaStore(path.join(ROOT, DEMO_QUOTA_FILE)), meter: makeDiskMeter(), provisionWorkspace, audit,
   userFor, loadConvoState, saveConvo, newId, streamOllama,
   resolveSystemPrompts, chatHead: CHAT_HEAD, appContract: APP_CONTRACT });
@@ -3076,7 +3080,7 @@ const server = http.createServer(async (req, res) => {
 // read while nothing is due by time, and users tick concurrently.
 let tickRunning = false; // reentrancy guard: a >60s job must not overlap the next tick
 setInterval(async () => {
-  if (demoOn(cfg)) return;   // a demo node runs no accounts' jobs or reminders, even if turned on live
+  if (demoOn(cfg)) return void demoReport.tick();   // a demo node runs no accounts' jobs or reminders, only the owner's demo report (never rejects)
   if (tickRunning) return;
   tickRunning = true;
   try {
