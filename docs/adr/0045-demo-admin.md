@@ -52,6 +52,10 @@ which apps are useful and improve them. The counts alone could not answer that.
   new popup; a guest who never signs in is recorded the same way, by random id, with no name or email.
 - Bounded: `demo.activity.per_day` / `per_person_per_day` (read at use time), `usage_retention_days`.
   The owner's test requests are excluded. Delete my account removes all of that person's events and
-  leaves one id-only `delete` row, so a vanished person is explained without keeping who they were.
+  leaves one `delete` row under a NEW random id (never theirs: a later sign-in with the same account
+  would otherwise put their name back on it), so a vanished person is explained without keeping who.
+- Not undone by a delete: a daily report email already sent, and the encrypted nightly backups (kept as
+  long as the backup rotation keeps them; they already held the email before this change). Yesterday's
+  events are kept at least until the daily report has read them, even with `usage_retention_days: 1`.
 - Consequence: the demo holds an approximate location and device per visit for up to the retention
   window. City needs the Cloudflare managed transform (docs/demo-node.md owner to-do).

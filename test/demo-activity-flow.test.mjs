@@ -3,7 +3,7 @@
 // desktop; the owner's own check (x-superelf-test) also visits. The admin's Activity answer shows the
 // member's visit with sign-in time, place, device and the timed actions, the guest as a guest, and not
 // the owner's check. Nothing written holds chat text or an IP. Delete my account removes the member's
-// events and leaves one id-only 'deleted' row.
+// events and leaves one 'deleted' row under a new random id (a later sign-in cannot name it).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -71,16 +71,18 @@ test('a member signs in on a phone in a city, opens an app and chats: the admin 
   assert.ok(!raw.includes('secret words') && !raw.includes('ANSWER') && !raw.includes('198.51.100'), 'no chat text, no IP');
 });
 
-test('Delete my account removes the member\'s events and leaves one id-only row', async () => {
+test('Delete my account removes the member\'s events and leaves one row that names nobody', async () => {
   const member = sb.jwt({ sub: 'member-del', email: 'del@example.org', user_metadata: { full_name: 'Del Me' } });
   const m = await (await call('/api/demo/start', { method: 'POST', sbToken: member, ip: '198.51.100.30', h: { 'cf-ipcountry': 'FR' } })).json();
   await (await call(`/app/${m.uid}/notes/`, { ip: '198.51.100.30' })).text();
   assert.ok(rawLog().includes(m.uid));
   assert.equal((await call(DEMO_DELETE_PATH, { method: 'POST', token: m.token, ip: '198.51.100.30' })).status, 200);
-  const rows = rawLog().split('\n').filter((l) => l.includes(m.uid)).map((l) => JSON.parse(l));
-  assert.deepEqual(rows.map((r) => Object.keys(r).sort()), [['id', 'k', 't']]);
-  assert.equal(rows[0].k, 'delete');
-  const v = (await timeline()).find((x) => x.id === m.uid);
-  assert.equal(v.email, '', 'no email after the delete');
+  assert.ok(!rawLog().includes(m.uid), 'every event of theirs is gone');
+  const dels = rawLog().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.k === 'delete');
+  assert.equal(dels.length, 1); assert.deepEqual(Object.keys(dels[0]).sort(), ['id', 'k', 't']);
+  // The same account signs in again: the old 'delete' row still names nobody.
+  await (await call('/api/demo/start', { method: 'POST', sbToken: member, ip: '198.51.100.30' })).json();
+  const v = (await timeline()).find((x) => x.id === dels[0].id);
+  assert.equal(v.email, ''); assert.equal(v.name, '');
   assert.deepEqual(v.events.map((e) => e.k), ['delete']);
 });

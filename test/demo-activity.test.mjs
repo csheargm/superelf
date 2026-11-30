@@ -84,7 +84,7 @@ test('a torn line is skipped, old days are pruned, a failure is audited and neve
   rmTemp(root);
 });
 
-test('withActivity tees every counted action and Delete leaves one id-only row', () => {
+test('withActivity tees every counted action and Delete leaves one row under a new id', () => {
   const { root, act } = setup();
   const seen = [];
   const usage = withActivity({ track: (id, o) => seen.push(['track', id, o.kind]), dropUser: (id) => seen.push(['drop', id]), days: () => [] }, act);
@@ -94,7 +94,9 @@ test('withActivity tees every counted action and Delete leaves one id-only row',
   usage.dropUser(A);
   assert.deepEqual(seen, [['track', A, 'open'], ['track', B, 'ai'], ['drop', A]]);
   const rows = allRows(root);
-  assert.deepEqual(rows.filter((r) => r.id === A).map((r) => r.k), ['delete']);
+  assert.deepEqual(rows.filter((r) => r.id === A), [], 'nothing under their id');
+  const del = rows.filter((r) => r.k === 'delete');
+  assert.equal(del.length, 1); assert.match(del[0].id, /^sb-[0-9a-f]{16}$/); assert.notEqual(del[0].id, A);
   assert.ok(rows.some((r) => r.id === B && r.k === 'ai'));
   usage.dropUser('sb-ffffffffffffffff');   // never on the timeline: no row
   assert.ok(!allRows(root).some((r) => r.id === 'sb-ffffffffffffffff'));
@@ -117,4 +119,20 @@ test('visitsOf: a sign-in or a long pause starts a visit; repeats merge; newest 
   assert.equal(vs[1].events[1].t2, NOW + 2000);
   assert.equal(vs[0].place, null, 'a visit split by a pause has no place of its own');
   assert.equal(vs[2].signed, false); assert.equal(vs[2].email, '');
+});
+
+test('retention 1 still keeps yesterday for the daily report; a test member is left out; a cut visit never merges', () => {
+  const { root, act } = setup({ demo: { behind_cloudflare: true, usage_retention_days: 1 } });
+  act.add(A, 'ai', { now: NOW - 86_400_000 });
+  act.add(A, 'ai', { now: NOW });
+  assert.equal(act.dayVisits(utcDay(NOW - 86_400_000)).length, 1, 'yesterday is still there');
+  rmTemp(root);
+  const rows = [{ t: NOW, id: A, k: 'signin' }, { t: NOW + 1, id: B, k: 'visit' }];
+  assert.deepEqual(visitsOf(rows, { all: () => [{ id: A, test: true }] }).map((v) => v.id), [B]);
+  const many = [{ t: NOW, id: B, k: 'visit' }];
+  for (let i = 1; i < 300; i++) many.push({ t: NOW + i, id: B, k: i % 2 ? 'ai' : 'open', app: 'x' });
+  many.push({ t: NOW + 400, id: B, k: 'open', app: 'x' });
+  const v = visitsOf(many, null)[0];
+  assert.equal(v.events.length, 200);
+  assert.ok(v.events.every((e) => e.n === 1), 'nothing past the cut merged into an earlier row');
 });

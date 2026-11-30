@@ -112,8 +112,8 @@ removed on request.
   (Cloudflare's `cf-ipcountry`, and `cf-region` / `cf-ipcity` when the zone adds them; read only behind
   Cloudflare) and device (phone / tablet / desktop + browser family from the user agent). Never message
   text, prompts, searches or the IP. Kept `usage_retention_days`, capped by `activity.*` (above). Delete my
-  account removes all of that visitor's events and leaves one row with only the random visitor id and
-  `delete`. The sign-in popover's privacy line says what is recorded and why; no banner, no extra popup.
+  account removes all of that visitor's events and leaves one `delete` row under a new random id (it names
+  nobody, even after the same account signs in again). The sign-in popover's privacy line says what is recorded and why; no banner, no extra popup.
 - A signed-in visitor's sign-in email and account name are kept in `demo-users.json` (the sign-in
   popover says so). Delete my account removes them and every usage row of that visitor.
 - Reset deletes only that network's `session:` and `new:` counters for today, audited as
