@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { rmTemp } from './helpers-tmp.mjs';
-import { ACTIVITY_DIR, VISIT_GAP_MS, makeDemoActivity, placeOf, deviceOf, visitsOf, withActivity } from '../lib/demo-activity.mjs';
+import { ACTIVITY_DIR, READ_ROWS_MAX, VISIT_GAP_MS, makeDemoActivity, placeOf, deviceOf, visitsOf, withActivity } from '../lib/demo-activity.mjs';
 import { TEST_IP } from '../lib/demo-quota.mjs';
 import { utcDay } from '../lib/demo-usage.mjs';
 
@@ -148,5 +148,10 @@ test('Delete also removes a torn line that names the person; a big day reads wit
   const line = (i) => `{"t":${NOW + i},"id":"${B}","k":"ai"}`;
   fs.writeFileSync(f, Array.from({ length: 150000 }, (_, i) => line(i)).join('\n') + '\n');
   assert.equal(act.visits({ days: 1, now: NOW + 1 }).length, 1);
+  // Older days past READ_ROWS_MAX are not read at all (a memory bound).
+  fs.writeFileSync(path.join(dir, `${utcDay(NOW - 86_400_000)}.jsonl`), `{"t":${NOW - 86_400_000},"id":"${A}","k":"visit"}\n`);
+  const few = Array.from({ length: READ_ROWS_MAX }, (_, i) => line(i)).join('\n') + '\n';
+  fs.writeFileSync(f, few);
+  assert.ok(!act.visits({ days: 2, now: NOW + 1 }).some((v) => v.id === A), 'yesterday not read once today fills the bound');
   rmTemp(root);
 });

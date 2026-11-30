@@ -35,7 +35,7 @@ apps from `workspace.example` — nothing else.
 | `admin_emails` | `[]` (no admin) | sign-in emails that see 演示管理 · Demo admin (below); compared ignoring case; never sent to the browser |
 | `admin_subs` | unset | optional: Supabase user ids the admin must also match (an immutable pin beside the email) |
 | `usage_retention_days` | 90 | days of usage rollups (`demo-usage/`) and activity events (`demo-activity/`) kept (1–3650) |
-| `activity.per_day` / `activity.per_person_per_day` | 5000 / 300 | activity events written per UTC day, node-wide and per person; past it, events are dropped (audited once a day as `demo-activity-capped`) |
+| `activity.per_day` / `activity.per_person_per_day` | 5000 / 300 | activity events written per UTC day, node-wide and per person (0–100000); past it, events are dropped (audited once a day as `demo-activity-capped`). The admin page reads at most 100000 events, newest days first |
 | `report` | unset (off) | the owner's activity emails (below, "Activity report"): `{ "enabled": true, "email", "time", "notice_min" }` |
 
 Models, Ask AI in demo apps and web search: see `docs/demo-models.md`.
