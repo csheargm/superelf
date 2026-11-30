@@ -250,3 +250,33 @@ test('two tabs tapping in the same millisecond: the older save never clears the 
     assert.equal(m && m.l, 'zh', 'tab B\'s newer choice is still pending');
   } finally { await c.close(); }
 });
+
+// Nightly review 2026-11-30: tab A re-saves tab B's newer choice; B's own save clears the mark, then the server ends on
+// A's OLDER save and A's re-save is refused. The newest choice must be pending again, not lost.
+test('a refused cross-tab re-save after the other tab cleared its mark leaves the newest choice pending', { skip, timeout: 90000 }, async () => {
+  await profile({ lang: 'zh' });
+  const { c, page: a } = await open('en-US', { serviceWorkers: 'block' });
+  try {
+    const b = await c.newPage(); await b.goto(`http://127.0.0.1:${port}/`); await b.waitForSelector('#hStart .st');
+    await waitFor(async () => (await lang(a)) === 'zh' && (await lang(b)) === 'zh', 'both tabs say 中文');
+    let relA, relB, na = 0; const heldA = new Promise((r) => { relA = r; }), heldB = new Promise((r) => { relB = r; });
+    const markOf = (p) => p.evaluate(() => JSON.parse(localStorage.getItem(PALangSwitch.UNSAVED) || 'null'));
+    await a.route('**/api/profile', async (r) => { if (r.request().method() !== 'PUT') return r.continue();
+      if (++na === 1) { await heldA; return r.continue(); }   // tab A's older en: reaches the server last
+      relB(); await waitFor(async () => (await markOf(b)) === null, 'tab B cleared its mark');
+      return r.fulfill({ status: 503, body: '{}' }); });   // tab A's re-save of zh is refused
+    await b.route('**/api/profile', async (r) => { if (r.request().method() !== 'PUT') return r.continue();
+      const resp = await r.fetch(); await heldB; return r.fulfill({ response: resp }); });   // applied at once, answered late
+    await a.evaluate(() => PALangSwitch.choose('en'));
+    await waitFor(async () => na === 1, 'tab A\'s save in flight');
+    await b.evaluate(() => PALangSwitch.choose('zh'));
+    await waitFor(async () => (await profile()).lang === 'zh', 'tab B\'s zh applied');
+    relA();
+    await waitFor(async () => /只保存在本设备|Saved on this device only/.test(await a.evaluate(() => document.getElementById('fsToast').textContent)), 'tab A\'s re-save refused');
+    const m = await markOf(a), acct = (await profile()).lang;   // a pending mark may already be re-saved by the other tab
+    assert.ok((m && m.l === 'zh') || acct === 'zh', `the newest choice is pending again or saved (mark ${JSON.stringify(m)}, account ${acct})`);
+    await a.unroute('**/api/profile');
+    await a.reload(); await a.waitForSelector('#hStart .st');
+    await waitFor(async () => (await profile()).lang === 'zh', 'the newest choice reaches the account');
+  } finally { await c.close(); }
+});

@@ -37,7 +37,8 @@ const PALangSwitch=(()=>{
       const m=unsaved(); if(m&&m.n===n) mark(null);   // a later tap still unsaved stays marked
       else if(m&&!mine.has(m.n)){ if(m.u===who()) save(m.l,m.n); }   // another tab's newer choice, maybe saved before ours landed: save it again (never another account's, GPT review)
       else if(!m){ const s=PALang.stored(); if(s&&s!==l){ const k={u:who(),l:s,n:tapId()}; mine.add(k.n); mark(k); save(k.l,k.n); } } }   // another tab's newer choice was saved and cleared, then ours reverted it: pending again until re-saved. No stored choice (blocked storage reads ''): nothing newer, and '' would CLEAR the account's language
-    catch(e){ toast('只保存在本设备 · Saved on this device only ('+((e&&e.message)||'offline')+')'); }   // visible, not swallowed (R5 b)
+    catch(e){ if(typeof n==='string'&&!unsaved()&&PALang.stored()===l) mark({u:who(),l,n});   // the newest choice failed with its mark already cleared (another tab's success meanwhile): pending again (nightly 2026-11-30)
+      toast('只保存在本设备 · Saved on this device only ('+((e&&e.message)||'offline')+')'); }   // visible, not swallowed (R5 b)
   }
   function choose(l){ if(!PALang.set(l)) return; const n=tapId(); mine.add(n); mark({u:who(),l,n}); paint(); save(l,n); }   // marked BEFORE the save: a reload mid-save keeps it
   function mount(){

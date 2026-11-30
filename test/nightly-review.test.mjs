@@ -186,3 +186,24 @@ test('run: the plain-words pass rewrites the finding for the owner; the technica
     assert.match(out.html, /Some people see the wrong total\./);
   } finally { rmTemp(d); }
 });
+
+// Nightly review 2026-11-30: a fix the next run drops (cut off by a restart, so never live) is a Needs-you item;
+// before, only a publishFailed flag put it there, and a restart-cut fix carried none.
+test('run: an earlier fix dropped after a node restart is listed under Needs you; a live one is not', async () => {
+  const d = tmp();
+  try {
+    const se = remote(d, 'se'), dir = path.join(d, 'nr');
+    const cfg = cfgFor(dir, [{ name: 'superelf', url: se.bare, fix: 'selfpub' }]);
+    const night = async (status, drop) => {
+      const st = { repos: { superelf: { lastSha: se.head(), fixId: 'cut12345' } } };
+      fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(st));
+      const x = deps(cfg).d; x.fixStatus = () => status; x.dropFix = drop;
+      return (await runNightlyReview(x)).body.split('技术细节 · Technical details')[0];
+    };
+    const cut = await night({ text: 'publish checking', final: false, stuck: true }, () => 'the fix from an earlier night (change cut12345) was cut off by a node restart while GitHub CI ran');
+    assert.match(cut, /需要你 · Needs you[\s\S]*earlier automatic fix for superelf[\s\S]*cut off by a node restart/);
+    assert.equal(readState(dir).repos.superelf.fixId, undefined, 'said once: no longer tracked');
+    const live = await night({ text: 'Live v5.1.0', final: true, live: true }, () => { throw new Error('a live fix is never dropped'); });
+    assert.doesNotMatch(live, /需要你 · Needs you/, 'control: a live fix needs nothing');
+  } finally { rmTemp(d); }
+});
