@@ -943,3 +943,6 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
   or a failed state write between them sends that email once more. (c) The AgentMail client is made at start, as on every
   node: adding the key needs one restart. (d) With `usage_retention_days: 1` the first write of a new day prunes yesterday
   before the report reads it; keep it at 2 or more while `demo.report` is on (said in docs/demo-node.md).
+  (e) GPT round 3 (cap reached): the 2-minute send backstop frees the tick but does not cancel the AgentMail request; a
+  stalled request that completes later can duplicate a retried email (or reach a recipient changed meanwhile). Fix: an
+  AbortSignal through lib/agentmail.mjs (inbox lookup + send), checked right before the POST.
