@@ -675,7 +675,8 @@ async function runSearch(){
   const q=document.getElementById('search-inp').value.trim();
   const box=document.getElementById('search-results');
   // One Chinese character is a word (爱); one Latin letter is not (lib/bible.mjs searchBible, F2-04).
-  if(!q||(q.length<2&&!/[一-鿿]/.test(q))){ box.innerHTML='<div style="padding:14px;color:var(--muted)">请至少输入 2 个字母 · Type at least 2 letters</div>'; return; }
+  // A refused query owns the box too: the search before it must not overwrite this message when it answers late (nightly 2026-11-30).
+  if(!q||(q.length<2&&!/[一-鿿]/.test(q))){ _searchSeq++; box.innerHTML='<div style="padding:14px;color:var(--muted)">请至少输入 2 个字母 · Type at least 2 letters</div>'; return; }
   const seq=++_searchSeq;
   box.innerHTML='<div style="padding:14px;color:var(--muted)">Searching…</div>';
   const r=await paSearch(q);
