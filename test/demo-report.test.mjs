@@ -192,3 +192,45 @@ test('notices switched off then on again: no backlog of the sign-ups while they 
     assert.ok(!n.sent[0].text.includes('off@example.org'));
   } finally { rmTemp(n.root); }
 });
+
+test('an email with underscores arrives intact; a damaged rollup is never a quiet day; off clears the cursor across restarts', async () => {
+  const n = node();
+  try {
+    await n.rep.tick(D1);
+    n.signIn(1, { name: 'Ann_Lee', email: 'demo_team_east@example.org', now: D1 + MIN });
+    await n.rep.tick(D1 + 2 * MIN);
+    assert.match(n.sent[0].subject, /Ann_Lee <demo_team_east@example\.org>/);
+    // Damaged rollup for yesterday: no "skipped", no report marked sent; audited and tried again later.
+    fs.writeFileSync(path.join(n.root, 'demo-usage', '2026-11-29.json'), '{not json');
+    await n.rep.tick(D2_MORNING);
+    assert.ok(!n.audits.some((a) => a.event === 'demo-report-skipped'));
+    assert.ok(n.audits.some((a) => a.event === 'demo-report-failed' && /2026-11-29/.test(a.error)));
+    const st = () => JSON.parse(fs.readFileSync(path.join(n.root, REPORT_STATE_FILE), 'utf8'));
+    assert.equal(st().day, undefined);
+    // Notices off: the cursor goes, so a NEW process switched on later starts from then (no replay).
+    n.cfg.demo.report.notice_min = 0;
+    await n.rep.tick(D2_MORNING + MIN);
+    assert.equal(st().through, undefined);
+    n.signIn(2, { name: 'While Off', email: 'off@example.org', now: D2_MORNING + 2 * MIN });
+    n.cfg.demo.report.notice_min = 10;
+    const restarted = makeDemoReport({ cfg: n.cfg, root: n.root, users: n.users, usage: n.usage, mail: n.mail, audit: () => {} });
+    const before = n.sent.length;
+    await restarted.tick(D2_MORNING + 3 * MIN); await restarted.tick(D2_MORNING + 20 * MIN);
+    assert.ok(!n.sent.slice(before).some((m) => m.text.includes('off@example.org')));
+  } finally { rmTemp(n.root); }
+});
+
+test('a stalled mail request counts as failed after the deadline; the tick is not held', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const n = node();
+  try {
+    n.mail.sendEmail = () => new Promise(() => {});   // never answers
+    n.signIn(1, { name: 'A', email: 'a@example.org', now: D1 });
+    const p = n.rep.tick(D2_MORNING);
+    await new Promise((r) => setImmediate(r));
+    t.mock.timers.tick(2 * MIN + 1);
+    await p;
+    assert.ok(n.audits.some((a) => a.event === 'briefing-email-failed' && /timed out/.test(a.error)));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(n.root, REPORT_STATE_FILE), 'utf8')).day, undefined);
+  } finally { rmTemp(n.root); }
+});
