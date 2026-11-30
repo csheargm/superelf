@@ -49,6 +49,12 @@ test('skins: every palette reads — text, muted text, accent text and white-on-
   }
 });
 
+test('skins: white-on controls on the home take the skin\'s button colour, never a pale --hv-* stop (GPT review)', () => {
+  const css = read('web/skin-home.css');
+  assert.match(css, /#demoSignin\.h-signin\{ background:linear-gradient\(135deg,var\(--accent-fill\),color-mix\(in srgb,var\(--accent-fill\) 70%,#000\)\); color:var\(--on-accent\); \}/);
+  assert.equal(/#send[^{]*\{[^}]*--hv-/.test(css), false, 'no --hv-* behind the send arrow');
+});
+
 test('skins: a light skin pins color-scheme so a dark OS does not paint dark form controls on it', () => {
   const css = read('web/theme-tokens.css');
   for (const id of ['kids', 'young']) assert.match(block(css, `:root[data-skin="${id}"]`), /color-scheme:light;/, id);

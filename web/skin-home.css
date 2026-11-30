@@ -10,10 +10,11 @@
   box-shadow:inset 0 0 0 1px rgba(128,128,128,.4),inset -9px -9px 0 -2px var(--sw); }
 #skinRow .skin-b span{ color:var(--muted); font-size:11px; }
 
-:root[data-skin] .st.g1{ background:linear-gradient(135deg,var(--hv-a),color-mix(in srgb,var(--hv-a) 80%,#fff)); }
+:root[data-skin] .st.g1{ background:linear-gradient(135deg,var(--hv-a),color-mix(in srgb,var(--hv-a) 80%,#000)); }
 :root[data-skin] .st.g2{ background:linear-gradient(135deg,var(--hv-b),var(--hv-c)); }
 :root[data-skin] .st.g3{ background:linear-gradient(135deg,var(--hv-c),var(--hv-d)); }
-:root[data-skin] .home-ask #send,:root[data-skin] #demoSignin.h-signin{ background:linear-gradient(135deg,var(--hv-a),var(--hv-b)); }
+/* White-on controls: the skin's button colour (white on --accent-fill >= 4.5:1, test/skin.test.mjs), deepened; never the pale --hv-* stops. */
+:root[data-skin] .home-ask #send,:root[data-skin] #demoSignin.h-signin{ background:linear-gradient(135deg,var(--accent-fill),color-mix(in srgb,var(--accent-fill) 70%,#000)); color:var(--on-accent); }
 /* A light skin stays light under a dark OS (the user picked it): the icon tint goes back to its light value. */
 @media (prefers-color-scheme: dark){ :root[data-skin="kids"] .dk-ic,:root[data-skin="young"] .dk-ic{ color:var(--c); } }
 :root[data-skin="kids"] .st{ border-radius:30px; box-shadow:0 5px 0 rgba(0,0,0,.18); }
@@ -21,14 +22,12 @@
 :root[data-skin="teen"] .st.g1{ background:linear-gradient(135deg,#0f766e,#0e7490); }   /* white labels need deep tiles; the neon --hv-* stay for text and glow */
 :root[data-skin="teen"] .st.g2{ background:linear-gradient(135deg,#4338ca,#7e22ce); }
 :root[data-skin="teen"] .st.g3{ background:linear-gradient(135deg,#a21caf,#db2777); }
-:root[data-skin="teen"] .home-ask #send{ background:linear-gradient(135deg,#a21caf,#db2777); }
 :root[data-skin="teen"] .st{ box-shadow:0 0 18px -2px color-mix(in srgb,var(--hv-d) 55%,transparent); }
 :root[data-skin="teen"] .dk-ic{ color:color-mix(in srgb,var(--c) 55%,#fff); }
 :root[data-skin="pro"] .home-hello{ font-weight:700; letter-spacing:-.02em; }
 :root[data-skin="pro"] .home-hello .grad{ background:none; color:var(--accent); }
 :root[data-skin="pro"] .st{ border-radius:8px; box-shadow:none; }
 :root[data-skin="pro"] .st.g1{ background:#1f3a5f; } :root[data-skin="pro"] .st.g2{ background:#2f5a94; } :root[data-skin="pro"] .st.g3{ background:#4a5568; }   /* flat, deep in both OS modes */
-:root[data-skin="pro"] .home-ask #send{ background:var(--accent-fill); }
 :root[data-skin="pro"] .st::after{ display:none; }
 :root[data-skin="pro"] .dk-ic{ border-radius:8px; }
 :root[data-skin="pro"] .home-ask{ border-radius:10px; }
