@@ -9,6 +9,9 @@ that found it in brackets. Pick from here; do not open a side session per item.
   up to `activity.per_person_per_day`. Same for the usage counts. Fix needs the demo to carry a viewer on /app/.
 - lib/demo-usage.mjs dropUser returns before clearing its one-minute open memory when `demo-usage/` is absent, so
   right after a delete + fresh sign-in the usage count may skip one open the timeline records.
+- With `usage_retention_days: 1` a visit after UTC midnight prunes yesterday's usage rollup before the morning report:
+  the email then lists yesterday's timeline but zero counts (the timeline keeps 2 days; the rollup does not).
+- People → Activity filters the newest 300 visits node-wide; a quiet member's older visits show only in the report.
 
 ## One language setting · 界面语言 (ADR 0048, 2026-11-26) — known limits
 - Switched automatically: "中文 · English" text nodes and title/aria-label/placeholder/alt everywhere (shell + every

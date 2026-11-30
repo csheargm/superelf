@@ -136,3 +136,17 @@ test('retention 1 still keeps yesterday for the daily report; a test member is l
   assert.equal(v.events.length, 200);
   assert.ok(v.events.every((e) => e.n === 1), 'nothing past the cut merged into an earlier row');
 });
+
+test('Delete also removes a torn line that names the person; a big day reads without a stack overflow', () => {
+  const { root, act } = setup();
+  const dir = path.join(root, ACTIVITY_DIR); fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, `${utcDay(NOW)}.jsonl`);
+  fs.writeFileSync(f, `{"t":${NOW},"id":"${B}","k":"visit"}\n{"t":${NOW},"id":"${A}","k":"signin","place":{"city":"Ber`);
+  assert.equal(act.dropUser(A), 1);
+  assert.ok(!fs.readFileSync(f, 'utf8').includes(A));
+  assert.ok(fs.readFileSync(f, 'utf8').includes(B), 'others stay');
+  const line = (i) => `{"t":${NOW + i},"id":"${B}","k":"ai"}`;
+  fs.writeFileSync(f, Array.from({ length: 150000 }, (_, i) => line(i)).join('\n') + '\n');
+  assert.equal(act.visits({ days: 1, now: NOW + 1 }).length, 1);
+  rmTemp(root);
+});
