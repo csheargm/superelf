@@ -38,6 +38,8 @@
 .pat-x{flex:none;box-sizing:border-box;width:44px;height:44px;margin:-8px -10px -8px 0;border:none;background:none;color:var(--muted,#6b7370);font-size:16px;padding:0;cursor:pointer;font-family:inherit}
 @media(prefers-color-scheme:dark){.pat-tip{background:var(--card,#1c2321);color:var(--ink,#e8ecea);box-shadow:0 4px 14px rgba(0,0,0,.5)}}
 @media(prefers-reduced-motion:reduce){.pat-tip{transition:none}}
+/* A skin (web/skins.js) sets its own --card/--text whatever the OS mode: the tip follows the skin, not the OS. */
+:root[data-skin] .pat-tip{background:var(--card);color:var(--text)}
 </style>
 <script id="pat-script">
 (function(){

@@ -327,6 +327,7 @@ dialog a{ display:inline-block; padding:6px 4px; }        /* the small links wer
 }
 /* PA_SHELL_LOOK_CSS */
 /* PA_HOME_V2_CSS */
+/* PA_SKIN_HOME_CSS */
 </style>
 </head>
 <body>
@@ -437,8 +438,9 @@ dialog a{ display:inline-block; padding:6px 4px; }        /* the small links wer
 /* PA_DRAWER_SECTIONS_JS */
 /* PA_HOME_V2_JS */
 /* PA_LANG_SWITCH_JS */
+/* PA_SKINS_JS */
 const $=(s)=>document.querySelector(s);
-PAIcons.hydrate(); PAHomeLook.bindAa(); PAHome.bind(); PALangSwitch.mount();
+PAIcons.hydrate(); PAHomeLook.bindAa(); PAHome.bind(); PALangSwitch.mount(); PASkin.mount();
 let T=localStorage.getItem('pa_session')||'';
 let API_BASE='';   // '' = this page's origin; the home node's name while the public one is away (web/offline-origin.js PAOrigin). TODO(R4 seam): with api() into web/api.js
 const api=(p,opt={})=>fetch(API_BASE+p,{...opt,headers:{...(opt.headers||{}),authorization:'Bearer '+T}});
@@ -974,7 +976,7 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
 // app-side handlers are idempotent; newFeatureKeys ride the second push only, so the blue dots are
 // announced once.
 function sendAppPrefs(withModels=true){ const fw=$('#fr').contentWindow; if(!(fw&&$('#fr').src!=='about:blank')) return;
-  const m={pa:'prefs',fontScale:FS_STEPS[fsIdx],fingerDraw:localStorage.getItem('pa_fingerdraw')==='1',fingerDrawSet:localStorage.getItem('pa_fingerdraw')!==null,noteZoom:noteZoomsOf(frameSlug()),readSize:Number(localStorage.getItem('pa_notereadsize'))||0,seamless:localStorage.getItem('pa_seamless')==='1',printInk:localStorage.getItem('pa_printink')!=='0',noFlip:localStorage.getItem('pa_noflip')==='1',openAi:(appPrefsMap()[frameSlug()]||{}).openAi===true,uploadMaxBytes:RELAY_LIMITS.upload,chatMaxBytes:RELAY_LIMITS.chat,ownBar:frameOwnBar(),lang:typeof frameLang==='function'?frameLang():undefined,fsTitles:[fsTitle(-1),fsTitle(1)]};
+  const m={pa:'prefs',fontScale:FS_STEPS[fsIdx],fingerDraw:localStorage.getItem('pa_fingerdraw')==='1',fingerDrawSet:localStorage.getItem('pa_fingerdraw')!==null,noteZoom:noteZoomsOf(frameSlug()),readSize:Number(localStorage.getItem('pa_notereadsize'))||0,seamless:localStorage.getItem('pa_seamless')==='1',printInk:localStorage.getItem('pa_printink')!=='0',noFlip:localStorage.getItem('pa_noflip')==='1',openAi:(appPrefsMap()[frameSlug()]||{}).openAi===true,uploadMaxBytes:RELAY_LIMITS.upload,chatMaxBytes:RELAY_LIMITS.chat,ownBar:frameOwnBar(),lang:typeof frameLang==='function'?frameLang():undefined,skin:typeof PASkin!=='undefined'?PASkin.current():undefined,fsTitles:[fsTitle(-1),fsTitle(1)]};
   if(withModels) Object.assign(m,{models:CHAT_MODELS,wantModel:appModel(frameSlug()),newFeatureKeys:Object.keys(window._PA_NEW_KEYS||{}).filter(k=>!_SEEN.has(k))});
   fw.postMessage(m,'*'); }
 // Per-note pinch zoom, per device: pa_notezoom = {"<slug>\n<note id>": z}, the newest NOTE_ZOOM_MAX kept.

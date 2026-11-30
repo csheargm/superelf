@@ -31,3 +31,56 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
   --shadow:0 0 0 .5px rgba(255,255,255,.07),0 8px 24px rgba(0,0,0,.5);
   --shadow-lift:0 0 0 .5px rgba(255,255,255,.1),0 14px 32px rgba(0,0,0,.6);
 } }
+/* Skins（外观皮肤）— chosen in Settings (web/skins.js puts data-skin on the shell's <html>; web.mjs PA_PREFS_SNIPPET puts
+   it on each app page's). A skin only re-values the tokens above (plus the home's --hv-* set, web/home-v2.css), so
+   every page that names them follows, with no per-app fork. Classic = no attribute = the palette above.
+   A light skin stays light under a dark OS (the user picked it), so it pins color-scheme; only Pro has a dark twin.
+   Contrast (measured, test/skin.test.mjs): --text/--bg >= 12:1, --muted/--bg >= 4.5:1, white on --accent-fill >= 4.5:1. */
+:root[data-skin="kids"]{   /* 童趣 Kids: warm cream, candy pink, big round corners, rounded type */
+  color-scheme:light;
+  --bg:#fff6e0; --card:#ffffff; --text:#2b1b3d; --muted:#6b5a7d; --line:#ffd9a0;
+  --accent:#c2255c; --accent-fill:#c2255c; --on-accent:#ffffff; --accent-soft:rgba(194,37,92,.12);
+  --danger:#c92a2a; --ok:#2b8a3e; --warn:#a85a00; --panel:rgba(255,250,236,.97);
+  --shadow:0 3px 0 rgba(255,184,77,.55),0 8px 20px rgba(194,37,92,.1);
+  --shadow-lift:0 5px 0 rgba(255,184,77,.7),0 14px 28px rgba(194,37,92,.16);
+  --r-card:28px; --r-ctl:18px;
+  --hv-a:#e8590c; --hv-b:#c2255c; --hv-c:#7048e8; --hv-d:#d6336c;
+  --font-ui:ui-rounded,"SF Pro Rounded","Nunito","Arial Rounded MT Bold","PingFang SC","Hiragino Sans GB","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;
+}
+:root[data-skin="teen"]{   /* 少年 Teen: dark violet with a neon pink glow */
+  color-scheme:dark;
+  --bg:#12081f; --card:#1f1033; --text:#f6eeff; --muted:#b9a6d6; --line:#3a2160;
+  --accent:#ff7ad9; --accent-fill:#a21caf; --on-accent:#ffffff; --accent-soft:rgba(255,122,217,.18);
+  --danger:#ff6b6b; --ok:#4ade80; --warn:#fbbf24; --panel:rgba(31,16,51,.97);
+  --shadow:0 0 0 1px rgba(255,122,217,.18),0 8px 24px rgba(0,0,0,.5);
+  --shadow-lift:0 0 0 1px rgba(255,122,217,.45),0 0 22px rgba(192,38,211,.4),0 14px 32px rgba(0,0,0,.6);
+  --r-card:22px; --r-ctl:14px;
+  --hv-a:#5eead4; --hv-b:#818cf8; --hv-c:#c084fc; --hv-d:#ff7ad9;
+}
+:root[data-skin="young"]{   /* 青春 Young: fresh mint and teal, light and airy */
+  color-scheme:light;
+  --bg:#eefaf6; --card:#ffffff; --text:#10231f; --muted:#4f6b64; --line:#cfe9e1;
+  --accent:#00796b; --accent-fill:#00796b; --on-accent:#ffffff; --accent-soft:rgba(0,121,107,.12);
+  --danger:#c62f2f; --ok:#1f8a4c; --warn:#a85a00; --panel:rgba(244,252,249,.97);
+  --shadow:0 1px 1px rgba(0,60,50,.05),0 8px 24px rgba(0,121,107,.1);
+  --shadow-lift:0 2px 4px rgba(0,60,50,.06),0 14px 32px rgba(0,121,107,.18);
+  --r-card:18px; --r-ctl:14px;
+  --hv-a:#00796b; --hv-b:#0891b2; --hv-c:#4f46e5; --hv-d:#e11d73;
+}
+:root[data-skin="pro"]{   /* 商务 Pro: cool grey, navy accent, tight corners, almost no shadow */
+  --bg:#eceff3; --card:#ffffff; --text:#1a202c; --muted:#566074; --line:#cfd5de;
+  --accent:#1f3a5f; --accent-fill:#1f3a5f; --on-accent:#ffffff; --accent-soft:rgba(31,58,95,.1);
+  --danger:#b42323; --ok:#1f7a45; --warn:#9a5a00; --panel:rgba(246,248,250,.98);
+  --shadow:0 0 0 1px rgba(26,32,44,.06),0 2px 6px rgba(26,32,44,.06);
+  --shadow-lift:0 0 0 1px rgba(26,32,44,.1),0 6px 16px rgba(26,32,44,.12);
+  --r-card:8px; --r-ctl:6px;
+  --hv-a:#1f3a5f; --hv-b:#2f5a94; --hv-c:#4a5568; --hv-d:#5a6b82;
+}
+@media (prefers-color-scheme: dark){ :root[data-skin="pro"]{
+  --bg:#0e1116; --card:#171b22; --text:#e8ebf0; --muted:#9aa3b2; --line:#2a303b;
+  --accent:#8fb4e8; --accent-fill:#2f5a94; --on-accent:#ffffff; --accent-soft:rgba(143,180,232,.16);
+  --danger:#ff7b72; --ok:#56d08a; --warn:#f0b43c; --panel:rgba(23,27,34,.98);
+  --shadow:0 0 0 .5px rgba(255,255,255,.08),0 2px 8px rgba(0,0,0,.5);
+  --shadow-lift:0 0 0 .5px rgba(255,255,255,.12),0 8px 20px rgba(0,0,0,.6);
+  --hv-a:#8fb4e8; --hv-b:#6f9bd8; --hv-c:#9aa3b2; --hv-d:#b4c2d6;
+} }
