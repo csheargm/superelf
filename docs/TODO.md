@@ -918,7 +918,9 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
   write landing between the read and the write could be overwritten. Seam: an in-memory apply in web/lang.js.
 - web/lang-switch.js put() catch (nightly 2026-11-30): "no mark left → mark the refused choice" is a read then a write
   of localStorage; a third tab's tap landing between them can be overwritten by the older mark (same class as above).
-  Seam: one compare-and-set helper for the UNSAVED mark (re-read after the write, restore the newer one).
+  Seam: one helper that holds a Web Lock (navigator.locks) around every read-and-write of the UNSAVED mark.
+- lib/nightly-review/job.mjs previousFix (GPT 2026-11-30): a drop that loses the race ("left: it changed meanwhile",
+  the owner published it) is still listed under Needs you and no longer tracked. Seam: re-read fixStatus after a lost drop.
 - web/selfpub.js `tried`: the sheet's Publish button is keyed by the preview hash, not the verified tree, so after an
   Update that keeps the files it can show before Try it re-ran; the server still refuses it (TRY_FIRST).
 - lib/selfpub/routes.mjs tryIt: a request with no tree (a page loaded before this release, left open across the deploy)

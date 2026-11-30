@@ -72,8 +72,8 @@ for (const app of ['bible (template)', 'bible (live)']) {
 }
 
 // Nightly review 2026-11-30: a refused query ("a") after a slow search must keep its message; the slow
-// search's late answer used to replace it. Live copy only (shared-apps is byte-identical, test/bible-verse-order).
-test('bible (live): a refused query is not overwritten by the slower search before it', async () => {
+// search's late answer used to replace it. Both copies (shared-apps is byte-identical to live, test/bible-verse-order).
+for (const app of ['bible (template)', 'bible (live)']) test(`${app}: a refused query is not overwritten by the slower search before it`, async () => {
   const h = await startHarness('bible');
   let release; const held = new Promise((r) => { release = r; });
   const relay = Object.assign(async (m) => {
@@ -81,7 +81,7 @@ test('bible (live): a refused query is not overwritten by the slower search befo
     await held;
     return { ok: true, id: m.id, results: bibleSearchWire(DATA, m.q) };
   }, { faults: h.relay.faults });
-  const A = runApp('bible (live)', relay, EXPORTS, { clampTimers: true, globals: { PATips: tipsStub() } });
+  const A = runApp(app, relay, EXPORTS, { clampTimers: true, globals: { PATips: tipsStub() } });
   try {
     await until(() => A._booted(), 'boot');
     await settle();
