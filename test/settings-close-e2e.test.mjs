@@ -110,11 +110,12 @@ test('shelf Roll back / Remove are type="button": they never submit Settings\' d
 test('a slow Save: one PUT only, an edit typed meanwhile keeps Settings open and dirty; a discarded password draft is gone on reopen', { skip, timeout: 60000 }, async () => {
   const { ctx, page } = await openSettings(SIZES[0]);
   page.on('dialog', (d) => d.accept());
+  // A first-use tip closed by a tap (the skin row's, ADR 0051) writes tipsSeen in its own PUT: not the form's, not counted.
   // Slow the PUT in the page itself (a Playwright route did not see this fetch in WebKit).
   await page.evaluate(() => {
     const f = window.fetch; window.__puts = 0; window.__slow = true;
     window.fetch = async (u, o) => {
-      if (o && o.method === 'PUT' && String(u).includes('/api/profile')) { window.__puts++; if (window.__slow) await new Promise((r) => setTimeout(r, 800)); }
+      if (o && o.method === 'PUT' && String(u).includes('/api/profile') && !/"tipsSeen"/.test(String(o.body || ''))) { window.__puts++; if (window.__slow) await new Promise((r) => setTimeout(r, 800)); }
       return f(u, o);
     };
   });

@@ -36,7 +36,10 @@ async function openBible(page) {
 }
 const where = (f) => f.evaluate(() => [+document.getElementById('book-sel').value, document.getElementById('ch-label').value]);
 // F2-09: a chapter records once READ (scrolled, or open RH_DWELL_MS) — `read` scrolls it, as a reader would.
-const read = async (f) => { await f.evaluate(() => { const v = document.getElementById('verses'); v.scrollTop += 200; }); await f.waitForTimeout(150); await f.evaluate(() => RH.idle()); };
+// Under CI load 150 ms was not always enough for the scroll to record (CI 2026-11-30: reopened at Genesis 1): wait until
+// the chapter heads the history, then for its write.
+const read = async (f) => { await f.evaluate(() => { const v = document.getElementById('verses'); v.scrollTop += 200; });
+  await f.waitForFunction(() => { const e = RH.entries()[0]; return !!e && e.b === bookIdx && e.c === chapter; }); await f.evaluate(() => RH.idle()); };
 const go = async (f, b, c) => { await f.evaluate(([b, c]) => { bookIdx = b; chapter = c; document.getElementById('book-sel').value = b; return load(); }, [b, c]); await read(f); };
 const rows = (f) => f.evaluate(() => [...document.querySelectorAll('#search-results .prh-row')].map((r) => r.querySelector('.prh-name').textContent + ' | ' + r.querySelector('.prh-when').textContent));
 
