@@ -921,6 +921,12 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
   Seam: one helper that holds a Web Lock (navigator.locks) around every read-and-write of the UNSAVED mark.
 - lib/nightly-review/job.mjs previousFix (GPT 2026-11-30): a drop that loses the race ("left: it changed meanwhile",
   the owner published it) is still listed under Needs you and no longer tracked. Seam: re-read fixStatus after a lost drop.
+- web/lang-switch.js put() catch (GPT round 3, 2026-11-30, cap reached): tab A's refused save of the SAME choice another
+  tab already saved re-marks it; if a third device changes the account before A reloads, A's reload restores the
+  older choice. Seam: a tap generation on the account (profile.langAt) so a mark older than the account's is dropped.
+- lib/nightly-review/digest.mjs Needs-you (GPT round 3): a dropped fix left as the owner's ("holds your own earlier
+  edits") gets the generic "ask superelf to fix" action beside "publish or discard it". Seam: dropLeftoverFix returns
+  { text, kind } and the action is picked by kind.
 - web/selfpub.js `tried`: the sheet's Publish button is keyed by the preview hash, not the verified tree, so after an
   Update that keeps the files it can show before Try it re-ran; the server still refuses it (TRY_FIRST).
 - lib/selfpub/routes.mjs tryIt: a request with no tree (a page loaded before this release, left open across the deploy)
