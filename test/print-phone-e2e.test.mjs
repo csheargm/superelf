@@ -97,9 +97,22 @@ async function pressPrint(page, frame) {
   const direct = await frame.evaluate(() => { const b = document.querySelector('.pan-hprint'); return !!b.getBoundingClientRect().width && getComputedStyle(b).display !== 'none'; });
   if (direct) return tapIn(page, frame, '.pan-hprint');
   // A Journal on a phone may still hold its note list over the page; the first tap only puts it away (as for a user).
-  for (let i = 0; i < 3 && !(await frame.evaluate(() => !!document.querySelector('.pan-ovf.on'))); i++) {
-    await tapIn(page, frame, '.pan-hmore'); await page.waitForTimeout(400); }
-  await frame.waitForSelector('.pan-ovf.on [data-ovf=print]');
+  // A touch reader's bar also slides away when idle (web/app-bar.inline.html, IDLE_MS): then the user taps the
+  // handle first. The old fixed 400 ms loop raced that slide and lost on CI's slower macOS WebKit runner.
+  const state = () => frame.evaluate(() => {
+    const vis = (e) => { const r = e && e.getBoundingClientRect(); return !!(r && r.width && r.height && r.top >= 0 && r.bottom <= innerHeight); };
+    return { row: vis(document.querySelector('.pan-ovf.on [data-ovf=print]')), open: !!document.querySelector('.pan-ovf.on'),
+      more: vis(document.querySelector('.pan-hmore')), handle: vis(document.querySelector('.paab-handle.on')),
+      drawer: !!document.querySelector('.pac-drawerhost.on') };
+  });
+  let st = await state();
+  for (let i = 0; i < 10 && !st.row; i++) {
+    if (st.handle && !st.more) await tapIn(page, frame, '.paab-handle.on');
+    else if (!st.open && st.more) await tapIn(page, frame, '.pan-hmore');
+    await page.waitForTimeout(300);
+    st = await state();
+  }
+  assert.ok(st.row, 'the ⋯ menu shows 打印 · Print: ' + JSON.stringify(st));
   await tapIn(page, frame, '.pan-ovf.on [data-ovf=print]');
 }
 const slowRender = (frame) => frame.evaluate((ms) => { const o = HTMLCanvasElement.prototype.toDataURL;
