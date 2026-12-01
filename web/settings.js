@@ -457,7 +457,8 @@ const VER_PRESS_MS=500, VER_PRESS_SLOP=10;
     if(!el) return;
     Object.assign(el.style,{userSelect:'none',webkitUserSelect:'none',webkitTouchCallout:'none',cursor:'pointer'});
     let _lt=null,_pt='mouse',_x=0,_y=0;
-    const start=(e)=>{ _pt=e.pointerType||'mouse'; if(_pt==='mouse'&&clickOpens) return; _x=e.clientX; _y=e.clientY; clearTimeout(_lt); _lt=setTimeout(()=>{ _lt=null; showVerNotes(); },VER_PRESS_MS); };
+    const start=(e)=>{ if(e.button>0) return; _pt=e.pointerType||'mouse'; if(_pt==='mouse'&&clickOpens) return;   // primary button / touch / pen only (nightly 2026-12-01)
+    _x=e.clientX; _y=e.clientY; clearTimeout(_lt); _lt=setTimeout(()=>{ _lt=null; showVerNotes(); },VER_PRESS_MS); };
     const cancel=()=>{ clearTimeout(_lt); _lt=null; };
     el.addEventListener('pointerdown',start);
     el.addEventListener('pointerup',cancel);

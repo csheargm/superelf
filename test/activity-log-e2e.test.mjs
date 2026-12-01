@@ -103,6 +103,22 @@ test('Activity log: only what matters, plain sentences, local time; app change â
   await ctx.close();
 });
 
+// Nightly 2026-12-01: the dialog awaited the usage request, so a stalled /api/admin/usage kept the
+// Activity log from opening at all. Now the rows show at once and My usage fills in beside them.
+test('a stalled usage request does not hold the Activity log: rows show, My usage fills in when it comes', { skip, timeout: 60000 }, async () => {
+  const { ctx, page } = await signIn();
+  let release;
+  const held = new Promise((ok) => { release = ok; });
+  await page.route('**/api/admin/usage', async (route) => { await held; await route.continue(); });
+  await openLog(page);   // waits for #activityLog[open] .act-body: it opens while usage is still pending
+  assert.equal(await page.locator('#activityLog .usage-box').count(), 0, 'usage still pending');
+  assert.equal(await page.locator('#activityLog .usage-slot').count(), 1);
+  release();
+  await page.waitForSelector('#activityLog .usage-box');
+  assert.equal(await page.locator('#activityLog .usage-slot').count(), 0, 'the slot became the usage block');
+  await ctx.close();
+});
+
 test('signed out: the activity view is refused', async () => {
   const r = await fetch(`http://127.0.0.1:${port}/api/admin/activity`);
   assert.ok(r.status === 401 || r.status === 403, String(r.status));

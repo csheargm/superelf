@@ -181,6 +181,24 @@ test('real sign-in route: the member is in the day\'s rollup; the owner\'s test 
   assert.ok(!Object.hasOwn(day.users, sbUserId('tester')), 'the owner\'s check is not counted');
 });
 
+// Nightly 2026-12-01: the cursor was the last notice's timestamp only, so a sign-up saved after that
+// notice but with the SAME millisecond was skipped for good. The cursor now carries the ids at that time.
+test('a sign-up sharing the last noticed one\'s timestamp is still noticed, and nobody twice', async () => {
+  const n = node();
+  try {
+    await n.rep.tick(D1);
+    n.signIn(1, { name: 'Ruth Reader', email: 'ruth@example.org', now: D1 + MIN });
+    await n.rep.tick(D1 + 2 * MIN);
+    assert.equal(n.sent.length, 1);
+    n.signIn(2, { name: 'Same Ms', email: 'same@example.org', now: D1 + MIN });   // saved late, same created ms
+    await n.rep.tick(D1 + 13 * MIN);
+    assert.equal(n.sent.length, 2);
+    assert.match(n.sent[1].subject, /New demo sign-in: Same Ms <same@example\.org>/);
+    await n.rep.tick(D1 + 30 * MIN);
+    assert.equal(n.sent.length, 2, 'neither is noticed again');
+  } finally { rmTemp(n.root); }
+});
+
 test('notices switched off then on again: no backlog of the sign-ups while they were off', async () => {
   const n = node();
   try {

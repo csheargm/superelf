@@ -120,3 +120,19 @@ test('usageDataPath: the usage folder in any letter case, nothing else', () => {
   assert.equal(usageDataPath(ws, path.join(ws, 'data', 'usage', 'x.json')), false);
   assert.equal(usageDataPath(ws, path.join(ws, 'usage-notes.json')), false);
 });
+
+// Nightly 2026-12-01: one null app row made summarizeUsage throw, so the whole usage view failed.
+test('summary: a null app row is skipped and its day reported damaged; writes start that row over', (t) => {
+  const today = LOCAL_CLOCK.back(NOW, 0), y = LOCAL_CLOCK.back(NOW, 1);
+  const days = [{ day: y, home: { visits: 1, seconds: 60, chat: 0 }, apps: { bible: null, notes: { open: 1, seconds: 120, chat: 1 } } },
+    { day: today, home: { visits: 1, seconds: 60, chat: 0 }, apps: { bible: { open: 1, seconds: 60, chat: 0 } } }];
+  const s = summarizeUsage(days);
+  assert.deepEqual(s.damaged, [y]);
+  assert.deepEqual(s.days.map((d) => d.minutes), [3, 2], 'the good rows still count');
+  assert.deepEqual(s.top.map((a) => a.slug), ['notes', 'bible']);
+  const ws = mkWs(); t.after(() => rmTemp(ws));
+  fs.mkdirSync(path.join(ws, USAGE_DIR), { recursive: true });
+  fs.writeFileSync(path.join(ws, USAGE_DIR, `${localDay(NOW)}.json`), JSON.stringify({ home: { visits: 0, seconds: 0, chat: 0 }, apps: { bible: null } }));
+  makeOwnerUsage({ ws }).open('bible', NOW);
+  assert.deepEqual(read(ws, localDay(NOW)).apps.bible, { open: 1, seconds: 0, chat: 0 });
+});

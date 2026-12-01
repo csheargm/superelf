@@ -9,6 +9,8 @@ const PAUsage=(()=>{
   const FLUSH_MS=5*60*1000;      // a long stay is reported every 5 min, so a crashed tab loses little (= lib/owner-usage.mjs USAGE_FLUSH_SECONDS)
   const TICK_MS=30*1000, LATE_MS=TICK_MS+15*1000;   // a tick later than LATE_MS: the device slept, and the gap is not use
   const MIN_SECONDS=1;
+  // Elapsed time from the monotonic clock: a system clock set back (or forward) cannot drop or invent a stay.
+  const mono=()=>typeof performance!=='undefined'&&performance&&typeof performance.now==='function'?performance.now():Date.now();
   let cur=null, since=0, last=0, timer=0;   // cur: the slug in front ('' = home); null = not counting (signed out, not the owner, a family member's app)
   const on=()=>typeof ROLE!=='undefined'&&ROLE==='owner'&&!!T&&!window.PADemoAuth;
   // Only the owner's own apps and the family shelf ('shared') are counted; a member's app is not (docs/adr/0052).
@@ -21,27 +23,27 @@ const PAUsage=(()=>{
   // Counts up to now, or, after a sleep (no tick for LATE_MS), only up to one tick past the last tick seen awake.
   function flush(){
     if(cur===null||!since) return;
-    const now=Date.now(), end=now-last>LATE_MS?Math.max(since,last+TICK_MS):now;
+    const now=mono(), end=now-last>LATE_MS?Math.max(since,last+TICK_MS):now;
     const s=Math.round((end-since)/1000); since=now; last=now;
     if(s>=MIN_SECONDS) post({k:'time',app:cur,s});
   }
-  function tick(){ const now=Date.now(); if(now-last>LATE_MS||(since&&now-since>=FLUSH_MS)) flush(); last=now; }
+  function tick(){ const now=mono(); if(now-last>LATE_MS||(since&&now-since>=FLUSH_MS)) flush(); last=now; }
   function at(slug){
     if(!on()) return;
-    flush(); cur=slug===null?null:String(slug||''); last=Date.now();
+    flush(); cur=slug===null?null:String(slug||''); last=mono();
     since=cur!==null&&document.visibilityState==='visible'?last:0;
     if(since) post({k:'open',app:cur});
   }
   function start(){
     if(!on()||timer) return;
-    last=Date.now(); timer=setInterval(tick,TICK_MS);
+    last=mono(); timer=setInterval(tick,TICK_MS);
     const slug=typeof frameSlug==='function'&&frameSlug()||'';
     if(cur===null) at(slug?countedSlug(frameUid(),slug):'');
   }
   document.addEventListener('visibilitychange',()=>{
     if(cur===null) return;
     if(document.visibilityState==='hidden'){ flush(); since=0; return; }
-    since=last=Date.now(); post({k:'open',app:cur});
+    since=last=mono(); post({k:'open',app:cur});
   });
   window.addEventListener('pagehide',()=>{ flush(); since=0; });
   return {start,at,flush,countedSlug,TICK_MS};
@@ -57,9 +59,13 @@ function usageBars(days){
     `<div style="flex:1;text-align:center;font-size:11px;color:var(--muted)"><div style="font-size:11px;color:var(--text)">${d.minutes}</div>`
     +`<div style="height:${Math.round(36*d.minutes/max)}px;min-height:2px;background:var(--accent);border-radius:3px"></div>${esc(d.day.slice(5).replace('-','/'))}</div>`).join('')+'</div>';
 }
+const USAGE_LOAD_MS=10*1000;   // a stalled usage request gives up after this and says so (the Activity log never waits on it)
 async function usageViewHtml(){
-  let u=null;
-  try{ const r=await api('/api/admin/usage'); if(!r.ok) throw new Error('HTTP '+r.status); u=await r.json(); }catch{ u=null; }   // shown as USAGE_LABELS.unreadable below (R5)
+  let u=null, timer=0;
+  const late=new Promise((_,no)=>{ timer=setTimeout(()=>no(new Error('timed out')),USAGE_LOAD_MS); });
+  try{ u=await Promise.race([(async()=>{ const r=await api('/api/admin/usage'); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })(),late]); }
+  catch{ u=null; }   // shown as USAGE_LABELS.unreadable below (R5)
+  finally{ clearTimeout(timer); }
   const L=USAGE_LABELS, line=(k,v)=>`<div style="font-size:13px"><b>${k}</b>：${esc(v)}</div>`;
   const body=!u?`<p style="color:var(--danger)">${L.unreadable}</p>`:!u.top.length&&!u.month.chat&&!u.days.some((d)=>d.visits)?`<p style="color:var(--muted)">${L.none}</p>`
     :usageBars(u.days)+line(L.week,usageSpan(u.week))+line(L.month,usageSpan(u.month))
