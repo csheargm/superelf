@@ -442,8 +442,10 @@ function markNew(el,key){ if(!el||_SEEN.has(key)) return; el.classList.add('pa-n
 function markNewSel(sel,key){ markNew($(sel),key); }
 
 // Version line → release-notes sheet: ONE handler for every line that shows the version, the Settings
-// footer #ver-lbl and the Home footer #hVer (web/home-ver.js). Mouse: plain click opens. Touch/pen: a
-// VER_PRESS_MS long-press opens; a quick tap does nothing; moving past VER_PRESS_SLOP (a scroll) cancels.
+// footer #ver-lbl and the Home footer #hVer (web/home-ver.js). Touch/pen: a VER_PRESS_MS long-press
+// opens; a quick tap does nothing; moving past VER_PRESS_SLOP (a scroll) cancels. Mouse: a plain click opens
+// in Settings (clickOpens); on Home a mouse long-press too, since a click at the page foot is how a pointer
+// dismisses a menu (CI v5.45.3: that click opened the sheet over the next app tap).
 // _pt gates the synthetic click that follows a touch long-press so it can't reopen (or instantly close)
 // the sheet. No iOS callout or text selection on the press.
 // TODO(R4 seam): this version-sheet block (verBlock … showVerNotes) → web/ver-notes.js when this file is split.
@@ -451,21 +453,22 @@ const VER_PRESS_MS=500, VER_PRESS_SLOP=10;
 (()=>{
   const vl=$('#ver-lbl'); if(!vl) return;
   verTimeApply(vl);   // the release time, local (web/version-time.js)
-  function bindVerPress(el){
+  function bindVerPress(el,clickOpens){
     if(!el) return;
     Object.assign(el.style,{userSelect:'none',webkitUserSelect:'none',webkitTouchCallout:'none',cursor:'pointer'});
     let _lt=null,_pt='mouse',_x=0,_y=0;
-    const start=(e)=>{ _pt=e.pointerType||'mouse'; if(_pt==='mouse') return; _x=e.clientX; _y=e.clientY; clearTimeout(_lt); _lt=setTimeout(()=>{ _lt=null; showVerNotes(); },VER_PRESS_MS); };
+    const start=(e)=>{ _pt=e.pointerType||'mouse'; if(_pt==='mouse'&&clickOpens) return; _x=e.clientX; _y=e.clientY; clearTimeout(_lt); _lt=setTimeout(()=>{ _lt=null; showVerNotes(); },VER_PRESS_MS); };
     const cancel=()=>{ clearTimeout(_lt); _lt=null; };
     el.addEventListener('pointerdown',start);
     el.addEventListener('pointerup',cancel);
     el.addEventListener('pointercancel',cancel);
+    el.addEventListener('pointerleave',cancel);
     el.addEventListener('pointermove',(e)=>{ if(_lt&&Math.hypot(e.clientX-_x,e.clientY-_y)>VER_PRESS_SLOP) cancel(); });
     el.addEventListener('contextmenu',(e)=>e.preventDefault());
     el.addEventListener('selectstart',(e)=>e.preventDefault());
-    el.addEventListener('click',()=>{ if(_pt!=='mouse') return; showVerNotes(); });
+    el.addEventListener('click',()=>{ if(_pt!=='mouse'||!clickOpens) return; showVerNotes(); });
   }
-  bindVerPress(vl); bindVerPress($('#hVer'));
+  bindVerPress(vl,true); bindVerPress($('#hVer'),false);
   // A NESTED native <dialog> + showModal(): the top layer stacks it above the
   // open profile dialog with a viewport-sized backdrop — no z-index games, and
   // Esc ('cancel' event) plus backdrop click (click target === the dialog) are

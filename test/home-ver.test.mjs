@@ -172,7 +172,7 @@ test('USER FLOW demo guest on an iPhone: the footer shows without scrolling, no 
 
 // Owner 2026-11-30: a long-press on the Home version line opens the SAME release-notes sheet as the Settings
 // version line — one handler (web/settings.js bindVerPress), so a tap, a scroll and a long-press act alike.
-test('USER FLOW owner iPhone: long-press the Home version line opens Release Notes; a tap or a scroll does not; mouse click does', { skip, timeout: 60000 }, async () => {
+test('USER FLOW owner iPhone: long-press the Home version line opens Release Notes; a tap, a scroll or a mouse click does not; a mouse long-press does', { skip, timeout: 60000 }, async () => {
   const { c, page, errs } = await owner({ width: 390, height: 844 }, 'light');
   try {
     await page.waitForSelector('#hVer', { state: 'visible' });
@@ -190,13 +190,15 @@ test('USER FLOW owner iPhone: long-press the Home version line opens Release Not
     const first = await page.evaluate(() => document.querySelector('#_ver_sheet [style*="font-weight:700"]').textContent);
     assert.ok(first.startsWith(`v${VERSION}`) && first.includes('当前'), `the running version, marked current: ${first}`);
     await page.keyboard.press('Escape'); await page.waitForSelector('#_ver_sheet', { state: 'detached' });
-    await page.click('#hVer'); await page.waitForSelector('#_ver_sheet');   // mouse: a plain click opens, like Settings
+    await page.click('#hVer'); await page.waitForTimeout(300);   // mouse: a plain click at the page foot dismisses menus, so it opens nothing
+    assert.equal(await page.locator('#_ver_sheet').count(), 0, 'a mouse click does not open the sheet');
+    await page.click('#hVer', { delay: 800 }); await page.waitForSelector('#_ver_sheet');   // a mouse long-press does
     assert.deepEqual(errs, []);
   } finally { await c.close(); }
 });
 test('one press handler for both version lines, with no iOS callout (R3: no copied gesture code)', () => {
   const s = read('web/settings.js');
-  assert.match(s, /bindVerPress\(vl\); bindVerPress\(\$\('#hVer'\)\);/);
+  assert.match(s, /bindVerPress\(vl,true\); bindVerPress\(\$\('#hVer'\),false\);/);
   assert.match(s, /webkitTouchCallout:'none'/);
   assert.doesNotMatch(read('web/home-ver.js'), /pointerdown|showVerNotes/, 'home-ver.js reuses, never copies');
 });
