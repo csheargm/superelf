@@ -86,6 +86,8 @@ sudo fallocate -l "$(stat -c %s "$IMG")" "$IMG"
 sudo chown root:root "$DATA" && sudo chmod 755 "$DATA"
 sudo install -d -o root -g root -m 700 "$DATA/.tmp"
 sudo install -d -o 10001 -g 10001 -m 700 "$DATA/superelf"
+# The admin peer socket's folder (lib/demo-admin-peer.mjs): only this demo and superelf-private mount it.
+sudo install -d -o 10001 -g 10001 -m 700 /var/lib/superelf-admin-peer
 
 if [[ -z "$RESTORE" ]] && sudo test -e "$DATA/.restoring"; then
   die "a restore did not finish: empty $DATA/superelf (docs/demo-node.md) and run --restore again"

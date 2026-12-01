@@ -1,0 +1,94 @@
+// The demo admin peer link's gates (lib/demo-admin-peer.mjs, lib/demo-admin-remote.mjs, ADR 0045 amendment).
+// The browser flow is test/demo-admin-node-e2e.test.mjs; these pin the edges it does not reach.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ADMIN_PATHS } from '../lib/demo.mjs';
+import { PEER_HEADER, PEER_TOKEN_MIN, peerTokenOk, peerCaller, servePeer } from '../lib/demo-admin-peer.mjs';
+import { REMOTE_MESSAGES, callPeer, makeRemoteAdmin, peerConfig } from '../lib/demo-admin-remote.mjs';
+
+const TOKEN = 'k'.repeat(PEER_TOKEN_MIN);
+
+test('peer token: at least PEER_TOKEN_MIN chars, exact match only, nothing on a missing config', () => {
+  assert.equal(peerTokenOk(TOKEN, TOKEN), true);
+  assert.equal(peerTokenOk(TOKEN, TOKEN + 'x'), false);
+  assert.equal(peerTokenOk(TOKEN, ''), false);
+  assert.equal(peerTokenOk('short', 'short'), false);
+  assert.equal(peerTokenOk(undefined, undefined), false);
+  assert.equal(peerCaller({ demo: { admin_peer_token: TOKEN } }, { headers: { [PEER_HEADER]: TOKEN } }), 'owner-node');
+  assert.equal(peerCaller({}, { headers: { [PEER_HEADER]: TOKEN } }), '');
+});
+
+test('demo_admin config: token long enough and an absolute socket, else off', () => {
+  assert.deepEqual(peerConfig({ demo_admin: { token: TOKEN, socket: '/run/admin-peer/demo.sock' } }), { token: TOKEN, socket: '/run/admin-peer/demo.sock' });
+  for (const c of [{}, { demo_admin: 'x' }, { demo_admin: { token: 'short', socket: '/s' } }, { demo_admin: { token: TOKEN, socket: 'rel.sock' } }]) assert.equal(peerConfig(c), null);
+});
+
+function harness(call, user = { id: 'owner', role: 'owner' }) {
+  const out = [], audits = [];
+  const cfg = { demo_admin: { token: TOKEN, socket: '/s' } };
+  const send = (res, code, type, body) => { res.code = code; res.body = body; };
+  const r = makeRemoteAdmin({ cfg, userFor: () => user, send, readBody: async (req) => req.body, audit: (k, v) => audits.push([k, v]), call: async (x) => { out.push(x); return call(x); } });
+  const run = async (method, url, body) => { const res = {}; const p = new URL(url, 'http://x').pathname; const done = await r({ method, url, body }, res, p); return { done, ...res }; };
+  return { run, out, audits, cfg };
+}
+
+test('remote admin: owner only, forwards GETs with a clean days, validates Reset, maps down and refused', async () => {
+  const h = harness(async () => ({ status: 200, text: '{"ok":true}' }));
+  assert.equal((await h.run('GET', '/api/other')).done, false, 'not its path');
+  assert.equal((await h.run('GET', ADMIN_PATHS.me)).code, 200);
+  assert.equal((await h.run('POST', ADMIN_PATHS.takedown, { id: 'x' })).code, 404, 'no Take down');
+  assert.equal((await h.run('POST', ADMIN_PATHS.summary)).code, 404, 'wrong method');
+  await h.run('GET', `${ADMIN_PATHS.summary}?days=999&x=1`);
+  await h.run('GET', `${ADMIN_PATHS.activity}?days=14`);
+  assert.deepEqual(h.out.map((x) => x.path), [ADMIN_PATHS.summary, `${ADMIN_PATHS.activity}?days=14`]);
+  assert.equal((await h.run('POST', ADMIN_PATHS.reset, { net: '../x' })).code, 400);
+  const ok = await h.run('POST', ADMIN_PATHS.reset, { net: 'a'.repeat(64), extra: 1 });
+  assert.equal(ok.code, 200);
+  assert.equal(h.out.at(-1).body, JSON.stringify({ net: 'a'.repeat(64) }), 'only the network goes to the demo');
+  assert.deepEqual(h.audits.at(-1), ['demo-admin-reset', { by: 'owner', via: 'peer', net: 'aaaaaaaa' }]);
+  const member = harness(async () => ({ status: 200, text: '{}' }), { id: 'kid', role: 'member' });
+  assert.equal((await member.run('GET', ADMIN_PATHS.me)).code, 404);
+  assert.equal(member.out.length, 0, 'a member never reaches the demo');
+  const down = harness(async () => { throw Object.assign(new Error('connect ENOENT'), { code: 'ENOENT' }); });
+  const d = await down.run('GET', ADMIN_PATHS.summary);
+  assert.equal(d.code, 502); assert.equal(JSON.parse(d.body).error, REMOTE_MESSAGES.down);
+  const refused = harness(async () => ({ status: 404, text: 'not found' }));
+  const f = await refused.run('GET', ADMIN_PATHS.summary);
+  assert.equal(f.code, 502); assert.equal(JSON.parse(f.body).error, REMOTE_MESSAGES.refused);
+  h.cfg.demo_admin = undefined;
+  assert.equal((await h.run('GET', ADMIN_PATHS.me)).code, 404, 'config removed: off at once');
+});
+
+test('the peer socket: 0600, only the peer handler, a wrong token 404, an oversized answer refused', async () => {
+  const dir = fs.mkdtempSync('/tmp/sepeer-'), sock = path.join(dir, 'demo.sock');
+  const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': type }); res.end(body); };
+  const big = 'x'.repeat(9 * 1024 * 1024);
+  const peer = async (req, res, p) => {
+    if (p === '/big') { send(res, 200, 'text/plain', big); return true; }
+    if (p !== ADMIN_PATHS.summary) return false;
+    if (!peerCaller({ demo: { admin_peer_token: TOKEN } }, req)) { send(res, 404, 'text/plain', 'not found'); return true; }
+    send(res, 200, 'application/json', '{"ok":true}'); return true;
+  };
+  const srv = servePeer({ sock, peer, send, audit: () => {} });
+  try {
+    await new Promise((r) => srv.once('listening', r));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(fs.statSync(sock).mode & 0o777, 0o600);
+    assert.equal((await callPeer({ socket: sock, token: TOKEN, method: 'GET', path: ADMIN_PATHS.summary })).status, 200);
+    assert.equal((await callPeer({ socket: sock, token: 'y'.repeat(40), method: 'GET', path: ADMIN_PATHS.summary })).status, 404);
+    assert.equal((await callPeer({ socket: sock, token: TOKEN, method: 'GET', path: '/api/apps' })).status, 404);
+    await assert.rejects(callPeer({ socket: sock, token: TOKEN, method: 'GET', path: '/big' }));
+    await assert.rejects(callPeer({ socket: path.join(dir, 'none.sock'), token: TOKEN, method: 'GET', path: '/' }));
+  } finally { await new Promise((r) => srv.close(r)); fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the demo compose gives the peer socket a host folder, never a port or a network', () => {
+  const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+  const c = read('ops/demo/docker-compose.yml').replace(/^\s*#.*$/gm, '');
+  assert.match(c, /SUPERELF_ADMIN_PEER_SOCK: \/run\/admin-peer\/demo\.sock/);
+  assert.match(c, /^\s+- \/var\/lib\/superelf-admin-peer:\/run\/admin-peer/m);
+  assert.doesNotMatch(c, /^\s+ports:/m);
+  assert.match(read('ops/demo/rebuild-demo.sh'), /install -d -o 10001 -g 10001 -m 700 \/var\/lib\/superelf-admin-peer/);
+});

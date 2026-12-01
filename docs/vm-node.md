@@ -279,6 +279,31 @@ deploy, and it changes the checkout by itself:
 - **New apps（新应用）** the agent creates are untracked: no deploy touches them, and they exist only
   on this node until you copy them to your development machine and commit them there.
 
+## Demo admin on the private node · 私有节点上的演示管理
+
+When the private node and the public demo run on the same VM (ops/private + ops/demo), the owner's ⋯ menu
+on the private node has 演示管理 · Demo admin: the demo's admin page, read over a Unix socket in
+`/var/lib/superelf-admin-peer` (both rebuild scripts make it; no network, no port; ADR 0045 amendment).
+Set it up once, on the VM, after both nodes were rebuilt. This writes one fresh random token into both
+`config.json` files and prints nothing; both nodes read it live, no restart:
+
+```bash
+sudo python3 - <<'PY'
+import json, os, secrets
+home = os.path.expanduser('~' + os.environ['SUDO_USER'])
+t = secrets.token_hex(32)
+def put(f, change):
+    st = os.stat(f); c = json.load(open(f)); change(c); tmp = f + '.tmp'
+    with open(tmp, 'w') as o: o.write(json.dumps(c, indent=2) + '\n')
+    os.chown(tmp, st.st_uid, st.st_gid); os.chmod(tmp, st.st_mode & 0o777); os.replace(tmp, f)
+put(f'{home}/sandbox/superelf-demo/ops/demo/data/superelf/config.json', lambda c: c.setdefault('demo', {}).update(admin_peer_token=t))
+put(f'{home}/sandbox/superelf-private/ops/private/data/superelf/config.json', lambda c: c.update(demo_admin={'token': t, 'socket': '/run/admin-peer/demo.sock'}))
+PY
+```
+
+Run it again to rotate the token. To turn it off, remove `demo_admin` from the private node's
+`config.json` (the row disappears) or `admin_peer_token` from the demo's (the page says the demo refused).
+
 ## Credentials hygiene · 凭据卫生
 
 - **Sign in to Claude and Codex inside the VM only（只在虚拟机内登录）.** Never copy `~/.claude`,

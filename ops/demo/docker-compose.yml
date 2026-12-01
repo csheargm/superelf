@@ -21,8 +21,12 @@ services:
       OLLAMA_API_KEY: ${OLLAMA_API_KEY:?set OLLAMA_API_KEY in .env}
       SUPERELF_DEMO: "1"   # demo mode whatever config.json says (lib/demo-quota.mjs demoOn)
       DEMO_DISK_MAX_GB: ${DEMO_DISK_MAX_GB:-20}   # entrypoint.sh: /data larger than this is not the capped disk
+      # 演示管理 on the owner's private node (lib/demo-admin-peer.mjs, ADR 0045): the admin routes on a Unix
+      # socket in a host folder only this container and superelf-private mount. No network, no port.
+      SUPERELF_ADMIN_PEER_SOCK: /run/admin-peer/demo.sock
     volumes:
       - ${DEMO_DATA_DIR:-./data}:/data
+      - /var/lib/superelf-admin-peer:/run/admin-peer   # fixed host path, same in superelf-private; rebuild-demo.sh makes it (10001, 0700)
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]

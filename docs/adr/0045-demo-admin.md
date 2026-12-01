@@ -13,6 +13,7 @@ The demo stored no email, no per-app activity and no history (quota counters res
 - Gate on the demo itself: a verified Supabase token whose email is in `demo.admin_emails` (config,
   read at use time). Anyone else gets 404.
 - Not on the private node: reading demo data from there needs a new cross-host channel and secrets.
+  (Superseded 2026-11-30 below: both nodes now share one VM, so the channel is host-local.)
 
 ## Consequences
 - The demo now holds emails; Delete my account removes them and the visitor's usage rows.
@@ -59,3 +60,24 @@ which apps are useful and improve them. The counts alone could not answer that.
   events are kept at least until the daily report has read them, even with `usage_retention_days: 1`.
 - Consequence: the demo holds an approximate location and device per visit for up to the retention
   window. City needs the Cloudflare managed transform (docs/demo-node.md owner to-do).
+
+## Amendment 2026-11-30: on the owner's private node · 私有节点上的演示管理
+The owner asked to see the demo admin from their own node, where they are already the admin, instead
+of a second account on a second page. Both nodes now run on the same VM, which removes the reason above.
+- ONE component: lib/demo-admin-ui.mjs builds the same page twice, `ADMIN_UI` (the demo's Supabase gate,
+  unchanged) and `NODE_ADMIN_UI` (the private shell's own session: the row shows only when `ROLE` is owner
+  and `/api/demo/admin/me` answers 200). No copy of the page.
+- Data path: the demo serves its admin routes on a Unix socket (`SUPERELF_ADMIN_PEER_SOCK`) in a host folder,
+  `/var/lib/superelf-admin-peer` (uid 10001, 0700), that only the two containers mount. No Docker network, no
+  published port, nothing through Cloudflare: the data stays on the VM. A socket, not a shared network, so
+  the public demo can never open a connection to the private node (the link is one-way by construction).
+  The public port never answers the peer token: only the socket's own server calls that handler.
+- Auth: a random token, `demo.admin_peer_token` on the demo and `demo_admin.token` (+ `socket`) on the private
+  node, at least 32 chars, compared in constant time over SHA-256 digests, both read at use time. On the
+  private node only an owner session passes; members, guests and no session get 404. No or a bad
+  `demo_admin`: 404 everywhere, the row never shows (fail closed). Removing it takes effect on the next reload.
+- Read-only except 清零 · Reset (audited on the demo as `demo-admin-reset` by `owner-node`, and on the
+  private node with the owner's id). 下架 · Take down stays on the demo's own page.
+- A down demo, or a token it refuses, shows a bilingual line in the page instead of an empty one.
+- The demo's own admin page is unchanged.
+
