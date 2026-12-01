@@ -23,6 +23,7 @@ import { handleTryPage } from './lib/selfpub/try.mjs';
 import { coreChatTurn, coreDeps, coreRequestOf, endCore, markerRequest, ownerComposer, refuseCore, typedPublish, MAIN_CHAT_RULE } from './lib/selfpub/chat.mjs';
 import { handleAlertsRoute } from './lib/node-alerts.mjs';
 import { handleActivityRoute, refuseStaleUndo, newestEditVersion } from './lib/activity-view.mjs';
+import { makeUsageRoutes, usageDataPath, ownerAppExists } from './lib/usage-routes.mjs';
 import { langOf, appIsBilingual, replyLanguageRule, turnLang } from './lib/ui-lang.mjs';
 import { loadConfig, configPath, fastLaneGuard, GUARD_DEFAULT_SURFACE, agentCapabilities, appContract, OVERRIDABLE_PROMPT_MAX } from './lib/config.mjs';
 import { runClaude, APPEND_SYSTEM_PROMPT_MAX } from './lib/runner.mjs';
@@ -594,6 +595,7 @@ function userForToken(given, req) {
   return null;
 }
 const audit = limitAudit(makeAudit(cfg.auditFile), () => demoOn(cfg)); // the ONE shared audit-entry shape (lib/auth.mjs, R3); capped per kind on a demo node
+const usageRoutes = makeUsageRoutes({ audit, isApp: (u, slug) => ownerAppExists(appsDir(u), SHARED, slug), demo: () => demoOn(cfg) });   // 使用记录 (docs/adr/0052). TODO(R4): over budget; this and the other route factories move to a routes table file
 // A Docker node has no git pull: bring unedited built-in apps up to the image's copies (lib/builtin-app-update.mjs).
 // TODO(R4 seam): start-up steps like this belong in a lib/boot.mjs, not web.mjs.
 try { if (!demoOn(cfg)) updateBuiltinApps({ root: ROOT, ownerWorkspaces: cfg.users.filter((u) => u.role === 'owner').map((u) => u.workspace), memberWorkspaces: cfg.users.filter((u) => u.role !== 'owner').map((u) => u.workspace), sharedDir: SHARED, audit }); }
@@ -2012,6 +2014,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/family-apps') { const shelf = new Set(demoOn(cfg) ? [] : listShared(SHARED).map((a) => a.name));
       return send(res, 200, 'application/json', JSON.stringify(listFamilyApps().filter((a) => a.uid !== user.id && !shelf.has(a.slug)))); }
     if (handleActivityRoute(req, res, p, url, { user, cfg, send, demo: demoOn(cfg), wsDir })) return;   // Settings → Activity log (lib/activity-view.mjs)
+    if (await usageRoutes.handle(req, res, p, { user, send, readBody })) return;   // the owner's usage counter (lib/usage-routes.mjs)
     if (await handleAlertsRoute(req, res, p, { user, cfg, readBody: (r) => readBody(r, BODY_LIMITS.control), send, audit, demo: demoOn(cfg) })) return;   // owner alerts + host actions (docs/adr/0041)
     if (await handlePublishRoute(req, res, p, { user, cfg, root: ROOT, slugOk, ownAppDir, readBody: (r) => readBody(r, BODY_LIMITS.control), send, audit, demo: demoOn(cfg) })) return;   // owner-only Publish (docs/adr/0039)
     if (await handleOwnerShareRoute(req, res, p, { user, cfg, root: ROOT, ownAppDir, readBody: (r) => readBody(r, BODY_LIMITS.control), send, audit, mail: MAIL, demo: demoOn(cfg) })) return;   // 分享 · Share by link → the demo (lib/app-share-routes.mjs)
@@ -2173,6 +2176,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p.startsWith('/api/data/')) {
       const f = safeJoin(wsDir(user), p.slice('/api/data/'.length));
       if (!f) return send(res, 400, 'text/plain', 'bad path');
+      if (usageDataPath(wsDir(user), f)) return send(res, 403, 'text/plain', 'not app data');   // the owner's usage counter: read only through /api/admin/usage
       if (url.search === `?${DATA_ABSENT_QUERY}` && !fs.existsSync(f)) return send(res, 204, 'text/plain', '');   // an expected-maybe-absent read (lib/appdata.mjs)
       return sendFile(res, f); // inert content types + nosniff via dataContentType
     }
@@ -3045,7 +3049,7 @@ const server = http.createServer(async (req, res) => {
     // damaged conversation file, see below) used to become an unhandled
     // rejection and the request simply HUNG: no status, no body, no timeout.
     // The same invisible-failure shape as the defect it was added to report.
-    if (req.method === 'POST' && p === '/api/chat') { await chat(req, res, user, await readBody(req, BODY_LIMITS.chat)); return; }
+    if (req.method === 'POST' && p === '/api/chat') { const b = await readBody(req, BODY_LIMITS.chat); usageRoutes.countChat(user, b); await chat(req, res, user, b); return; }
     if (req.method === 'POST' && p === '/api/chat/stop') { const b = (await readBody(req, BODY_LIMITS.control)) || {};   // the composer's Stop · 停止 (F4-3)
       return send(res, 200, 'application/json', JSON.stringify({ ok: true, stopped: typeof b.convoId === 'string' && turnStops.stop(user.id, b.convoId) })); }
     // /api/ask is APP-ONLY: its one caller is the shell broker's 'ask' kind. So it is confined

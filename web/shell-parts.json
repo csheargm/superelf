@@ -22,6 +22,7 @@
   {"marker":"/* PA_ACTIVITY_JS */","file":"activity-log.js","why":"Settings → Activity log dialog (F5-10)"},
   {"marker":"/* PA_OWNER_ALERTS_JS */","file":"owner-alerts.js","why":"PAOwnerAlerts: the owner's ☰ attention dot + Needs attention card (docs/adr/0041)"},
   {"marker":"/* PA_POPOVER_JS */","file":"popover.js","why":"the shared ⋯-popover close: outside / frame tap / Escape / anchor gone (R3)"},
+  {"marker":"/* PA_USAGE_JS */","file":"usage.js","why":"PAUsage + the usage view: the owner's usage counter (counts only), before app-frame which calls it"},
   {"marker":"/* PA_APP_FRAME_JS */","file":"app-frame.js"},
   {"marker":"/* PA_UPDATE_JS */","file":"update.js"},
   {"marker":"/* PA_PUBLISH_JS */","file":"publish.js","why":"PAPublish: the owner's ⋯ → Publish (docs/adr/0039)"},

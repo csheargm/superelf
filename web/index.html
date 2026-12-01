@@ -1087,6 +1087,7 @@ window.addEventListener('message',(e)=>{
   if(m.d===0) fsReset(); else fsStep(m.d);
 });
 
+/* PA_USAGE_JS */   /* TODO(R4 seam): grows this over-budget file by one line; part markers move into a parts-only include */
 /* PA_APP_FRAME_JS */
 function openApp(uid,slug,title){ if(uid===UID) promoteApp(slug); if(typeof closeAllPops==='function') closeAllPops(); if(typeof PAAppEdit!=='undefined'){ PAAppEdit.close(); PAAppEdit.syncBar(uid); } appFrameLeave(); $('#ftitle').textContent=title||slug; refreshChatModels(); PASW.frameLoad(uid,slug); if(typeof appHistoryOpened==='function') appHistoryOpened(uid,slug,title); $('#frame').classList.remove('ownbar'); $('#frame').classList.add('peek'); $('#frame').style.display='flex'; closeDrawer(); shellBehindApp(true); }
 /* ══ SHELL_BEHIND_APP_BEGIN — cut out and run by runShell() in test/helpers-shell-dom.mjs, for every suite that calls it ══ */
@@ -2820,6 +2821,7 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   if(refreshing) $('#reload').classList.add('spin');
   await ensureToken();
   PAOwnerAlerts.refresh();   // owner only: the ☰ attention dot (web/owner-alerts.js)
+  PAUsage.start();   // owner only: the usage counter (web/usage.js, docs/adr/0052)
   PAOffline.boot();   // the queued count on the state line, the warm cap from the node's config (web/offline-client.js)
   PASync.drain();     // what was queued while away goes to the node now (web/offline-sync.js); then on online/visible/poll/tap
   if(window.PADemoAdmin) PADemoAdmin.refresh();   // owner only: ⋯ → 演示管理 · Demo admin on the private node (lib/demo-admin-ui.mjs)
