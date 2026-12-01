@@ -59,6 +59,9 @@ for (const [name, text, why] of [
   ['an existing test commented out by added lines', `${G[0]}\n${G[1]}\n/*\n${G[2]}\n*/\n`, /lines were added between existing lines \(at line 3\); add new tests at the end/],
   ['an existing test wrapped in if (0)', `${G[0]}\n${G[1]}\nif (0) {\n${G[2]}\n}\n`, /lines were added between existing lines/],
   ['assert reassigned in an added line', `${GUARD}import assert from 'node:assert/strict';\nassert.equal = () => {};\n`, /an added line has a reassigned or mocked assert/],
+  ['a process.exit split over two added lines', `${GUARD}process\n  .exit(0);\n`, /an added line has process\.exit/],
+  ['a test.skip split over two added lines', `${GUARD}test.skip\n('later', () => {});\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
+  ['an appended line that continues the last existing statement', `${GUARD}\n// a comment first\n(() => {})();\n`, /the first appended line \(line 6\) could continue the last existing statement/],
   ['a .skip reassigned in an added line', `${GUARD}test.skip = test;\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
 ]) {
   test(`a fix with ${name} in a test on main is refused: not published, said why`, { skip: POSIX_ONLY }, async () => {
@@ -120,6 +123,7 @@ test('the guard fails closed: odd file names, a dropped final newline, a string 
     assert.match(checkProblems(fx.root, [{ path: CONT, kind: 'write' }])[0], /cont\.test\.mjs: lines were added between existing lines/);
     fs.rmSync(path.join(dir, GUARDED));
     assert.match(checkProblems(fx.root, [{ path: GUARDED, kind: 'write' }])[0], /public-privacy\.test\.mjs: could not be checked/);
+    assert.match(checkProblems(path.join(fx.d, 'no-such-root'))[0], /^the guard could not read the change \(/, 'a git error is a refusal, not a throw');
     assert.deepEqual(checkProblems(fx.root, [{ path: 'test/new-ok.test.mjs', kind: 'write' }, { path: 'web/.well-known/x.txt', kind: 'write' }]), [], 'control: plain new names pass');
   } finally { rmTemp(fx.d); }
 });
