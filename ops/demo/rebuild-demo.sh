@@ -93,6 +93,7 @@ fi
 # The image stamps the commit it holds (REVISION); unknown or conflicting → stop here (revision.sh).
 . ./disk-hygiene.sh; superelf_disk_guard rebuild-demo || exit 1
 . ./revision.sh; superelf_revision "$(cd ../.. && pwd)" || die "cannot tell which commit is being built"
+. ./admin-peer.sh; superelf_admin_peer_volume rebuild-demo || exit 1   # the peer socket's tmpfs volume (compose: external)
 compose build
 if [[ -n "$RESTORE" ]]; then
   emptydir() { local b; b=$(sudo ls -A "$1" | wc -c) || die "cannot list $1"; [[ "${b// /}" == 0 ]]; }   # bytes: a newline-only name still counts

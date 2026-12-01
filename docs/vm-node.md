@@ -279,6 +279,36 @@ deploy, and it changes the checkout by itself:
 - **New apps（新应用）** the agent creates are untracked: no deploy touches them, and they exist only
   on this node until you copy them to your development machine and commit them there.
 
+## Demo admin on the private node · 私有节点上的演示管理
+
+When the private node and the public demo run on the same VM (ops/private + ops/demo), the owner's ⋯ menu
+on the private node has 演示管理 · Demo admin: the demo's admin page, read over a Unix socket in
+the 1 MB tmpfs Docker volume `superelf-admin-peer` (both rebuild scripts make it with ops/demo/admin-peer.sh;
+the private node mounts it read-only; no network, no port; ADR 0045 amendment).
+Set it up once, on the VM, after both nodes were rebuilt (and the private volume unlocked). This writes one
+fresh random token into both `config.json` files and prints nothing; both nodes read it live, no restart:
+
+```bash
+put() {   # $1 container, $2 demo|private; the token comes on stdin, never in argv or the output
+  sudo docker exec -i "$1" node -e '
+const fs = require("fs"), f = "/data/superelf/config.json", t = fs.readFileSync(0, "utf8").trim();
+const c = JSON.parse(fs.readFileSync(f, "utf8")), mode = fs.statSync(f).mode & 0o777;
+if (process.argv[1] === "demo") (c.demo = c.demo || {}).admin_peer_token = t;
+else c.demo_admin = { token: t, socket: "/run/admin-peer/demo.sock" };
+const tmp = `${f}.peer-${process.pid}`;
+fs.writeFileSync(tmp, JSON.stringify(c, null, 2) + "\n", { flag: "wx", mode }); fs.renameSync(tmp, f);' "$2"
+}
+t=$(openssl rand -hex 32)
+printf '%s' "$t" | put superelf-demo-superelf-1 demo && printf '%s' "$t" | put superelf-private-superelf-1 private
+unset t
+```
+
+The edit runs inside each container as its own user (uid 10001), never as root on the host: the demo's data
+folder is writable by the public demo's process, so a root edit there could be steered by a planted file.
+
+Run it again to rotate the token. To turn it off, remove `demo_admin` from the private node's
+`config.json` (the row disappears) or `admin_peer_token` from the demo's (the page says the demo refused).
+
 ## Credentials hygiene · 凭据卫生
 
 - **Sign in to Claude and Codex inside the VM only（只在虚拟机内登录）.** Never copy `~/.claude`,

@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { demoOn, limitAudit, makeDiskMeter, makeQuotaStore, DEMO_QUOTA_FILE } from './lib/demo-quota.mjs';
 import { makeDemoUsers } from './lib/demo.mjs';
 import { appPageCookie, clearAppPageCookie, appPageToken, appPageCookieToken, appIsShared, canViewAppPage, shellRedirect, APP_SIGNOUT_PATH } from './lib/app-page-access.mjs';
-import { injectDemoBoot } from './lib/demo-boot.mjs';
+import { injectDemoBoot, injectNodeAdmin } from './lib/demo-boot.mjs';
+import { makeRemoteAdmin } from './lib/demo-admin-remote.mjs';
+import { PEER_SOCKET_ENV, servePeer } from './lib/demo-admin-peer.mjs';
 import { makeSigninGate, authConfig } from './lib/demo-auth.mjs';
 import { makeDemoRoutes } from './lib/demo-routes.mjs';
 import { makeDemoUsage } from './lib/demo-usage.mjs';
@@ -1046,6 +1048,7 @@ async function reloadConfig({ keepAccounts = false } = {}) {
   if (keepAccounts) for (const k of ACCOUNT_KEYS) delete fresh[k];
   Object.assign(cfg, fresh);
   if (!('demo' in fresh)) delete cfg.demo;   // Object.assign keeps a removed key: demo and its limits must go with it
+  if (!('demo_admin' in fresh)) delete cfg.demo_admin;   // removing it hides 演示管理 at once (fail closed)
   cfg.sessions = sessions;
 }
 
@@ -1790,6 +1793,8 @@ const demoRoutes = makeDemoRoutes({ cfg, root: ROOT, send, readBody, BODY_LIMITS
   store: makeQuotaStore(path.join(ROOT, DEMO_QUOTA_FILE)), meter: makeDiskMeter(), provisionWorkspace, audit,
   userFor, loadConvoState, saveConvo, newId, streamOllama,
   resolveSystemPrompts, chatHead: CHAT_HEAD, appContract: APP_CONTRACT });
+// 演示管理 on the owner's private node: the demo's admin data over the host-local peer socket (lib/demo-admin-remote.mjs).
+const remoteAdmin = makeRemoteAdmin({ cfg, userFor, apiKeyBlocked, send, readBody, audit });
 const server = http.createServer(async (req, res) => {
   // send() and sendHtml() are called from ~120 places that have no `req` in scope; carrying the two
   // headers they need on `res` avoids changing every one of those signatures.
@@ -1805,10 +1810,11 @@ const server = http.createServer(async (req, res) => {
   if (cors) { for (const [k, v] of Object.entries(cors)) res.setHeader(k, v); if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', null); }
   try {
     if (demoOn(cfg) && await demoRoutes(req, res, p)) return;   // demo mode: allow-list first, fail closed (lib/demo.mjs)
+    if (!demoOn(cfg) && await remoteAdmin(req, res, p)) return;   // owner only, 404 to anyone else (ADR 0045 amendment)
     if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
       const html = fillShellMarkers(readShell(ROOT), { version: appVersion(), vtime: appVTime(), vdate: buildId.date(),   // release time, else the commit date (lib/version-time.mjs)
         notes: embedInTemplateLiteral(appNotesJson(ROOT, undefined, buildId.head())) });
-      return sendHtml(res, demoOn(cfg) ? injectDemoBoot(html, cfg) : html);
+      return sendHtml(res, demoOn(cfg) ? injectDemoBoot(html, cfg) : injectNodeAdmin(html));   // the node's row shows only for its owner with demo_admin set
     }
     // The service worker (offline-first, lib/offline.mjs): unauthenticated like the shell, scope /, revalidated like HTML.
     // TODO(R4 seam): this and /api/offline-config below belong with the shell routes in lib/version-routes.mjs.
@@ -3190,4 +3196,6 @@ server.once('listening', () => {
   else consumeSetupCode(ROOT);   // set up already (e.g. by setup.mjs): no code may linger
 });
 server.listen(PORT, BIND_HOST);
+// The demo's peer socket for the owner's private node (lib/demo-admin-peer.mjs): set only by ops/demo/docker-compose.yml.
+if (demoOn(cfg) && process.env[PEER_SOCKET_ENV]) servePeer({ sock: process.env[PEER_SOCKET_ENV], peer: demoRoutes.peer, send, audit });
 

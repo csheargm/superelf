@@ -34,6 +34,7 @@ apps from `workspace.example` — nothing else.
 | `ai_calls_node_per_day` | 3000 | 429 for everyone: the hosted-model cost ceiling |
 | `admin_emails` | `[]` (no admin) | sign-in emails that see 演示管理 · Demo admin (below); compared ignoring case; never sent to the browser |
 | `admin_subs` | unset | optional: Supabase user ids the admin must also match (an immutable pin beside the email) |
+| `admin_peer_token` | unset (off) | the owner's private node reads this admin page over the host-local peer socket (below); 32+ random chars, the same value as the private node's `demo_admin.token`. Set only in the live `config.json` |
 | `usage_retention_days` | 90 | days of usage rollups (`demo-usage/`) and activity events (`demo-activity/`) kept (1–3650) |
 | `activity.per_day` / `activity.per_person_per_day` | 5000 / 300 | activity events written per UTC day, node-wide and per person (0–100000); past it, events are dropped (audited once a day as `demo-activity-capped`). The admin page reads at most 100000 events, newest days first |
 | `report` | unset (off) | the owner's activity emails (below, "Activity report"): `{ "enabled": true, "email", "time", "notice_min" }` |
@@ -118,6 +119,10 @@ removed on request.
   popover says so). Delete my account removes them and every usage row of that visitor.
 - Reset deletes only that network's `session:` and `new:` counters for today, audited as
   `demo-admin-reset`.
+- The same page on the owner's private node (ADR 0045 amendment, lib/demo-admin-peer.mjs): the container
+  serves the admin routes on `/run/admin-peer/demo.sock` (the 1 MB tmpfs volume `superelf-admin-peer`,
+  made by `rebuild-demo.sh` via `admin-peer.sh`), never on the public port, for the `admin_peer_token` only; read-only except Reset
+  (audited `by: owner-node`). Set up: docs/vm-node.md "Demo admin on the private node".
 
 ### Activity report · 活动报告 (lib/demo-report.mjs, ADR 0045 amendment 2026-11-30)
 
