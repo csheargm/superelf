@@ -35,17 +35,18 @@ test('fix released: the answer says fixed with the version; nothing needs you, n
   assert.match(out.body.split(DIVIDER)[1], /Fix attempts:\n- 1\. 未通过检查 · Checks failed \[change aaaa1111\]\n- 2\. 可以发布 · Ready to publish \[change bbbb2222\]\n- 2\. publish: deploying v5\.41\.0/);
 });
 
-test('fix in CI, and a fix that failed every try: said plainly; only the failed one needs you, with no chat to open', () => {
+test('fix in CI, and a fix that failed every try: said plainly; the failed one is handed to the dev session, not to you', () => {
   const ci = renderEmail([reviewed([f('high', 'x')], { fix: 'Fix sent to GitHub', fixState: 'in-ci' })], { date: 'd' });
   assert.equal(ci.subject, 'Nightly review: 1 found, fix in CI');
   assert.match(ci.body.split('\n')[0], /the fix for superelf is in GitHub CI/);
   const bad = renderEmail([reviewed([f('medium', 'x')], { fix: 'Could not fix after 3 tries', fixState: 'failed', fixTries: 3, fixWhy: 'tests failed', fixDiscarded: true })], { date: 'd' });
-  assert.equal(bad.subject, 'Nightly review: 1 needs you, 1 found, fix failed');
-  assert.match(above(bad.body), /1\. The automatic fix for superelf did not work after 3 tries: tests failed\.\n {3}Action: Nothing is waiting for you: the change was discarded\./);
+  assert.equal(bad.subject, 'Nightly review: 1 found, fix failed');
+  assert.match(above(bad.body), /- The automatic fix for superelf did not work after 3 tries: tests failed\. The change was discarded\. 自动修复未完成，已转交开发会话/);
+  assert.doesNotMatch(above(bad.body), new RegExp(H.needs));
   assert.match(above(bad.body), /x → could not be fixed automatically\./);
   assert.doesNotMatch(bad.body, /open the chat|ask it to try again|tap 发布/i);
   const none = renderEmail([reviewed([f('medium', 'x')], { fix: 'Could not fix after 1 try', fixState: 'failed', fixTries: 1, fixWhy: 'timeout', fixDiscarded: false })], { date: 'd' });
-  assert.match(above(none.body), /Action: Nothing is waiting for you: no change was kept\./, 'never "discarded" when nothing was');
+  assert.match(above(none.body), /did not work after 1 try: timeout\. 自动修复未完成/, 'never "discarded" when nothing was');
 });
 
 test('earlier fix went live; all failed; mixed', () => {
