@@ -102,6 +102,28 @@ test('CI, package.json and a deleted (or renamed) test are refused by the guard 
   } finally { rmTemp(fx.d); }
 });
 
+test('the guard fails closed: odd file names, a dropped final newline, a string continued by \\, an unreadable file', { skip: POSIX_ONLY }, async () => {
+  const { checkProblems } = await import('../lib/nightly-review/check-guard.mjs');
+  const { repoDir } = await import('../lib/selfpub/checkout.mjs');
+  const CONT = 'test/cont.test.mjs', cont = "import { test } from 'node:test';\nconst s = 'a\\\nb';\ntest('t', () => {});\n";
+  const fx = setup(); advanceMain(fx, { [CONT]: cont });
+  try {
+    const { runCoreChange } = await import('../lib/selfpub/lane.mjs');
+    await runCoreChange({ user: { id: 'owner', role: 'owner' }, origin: { fromApp: false }, message: 'x', convo: '', root: fx.root, cloneUrl: fx.bare,
+      runAgent: agentWriting([{}]), render: async () => ({ ok: true, shots: [] }), cfg: {} });
+    const dir = repoDir(fx.root), w = (rel, text) => fs.writeFileSync(path.join(dir, rel), text);
+    const odd = 'test/a --test-name-pattern=x phone-e2e.test.mjs';
+    assert.deepEqual(checkProblems(fx.root, [{ path: odd, kind: 'write' }]), [`${JSON.stringify(odd)}: a file name with spaces or special characters`]);
+    w(GUARDED, GUARD.slice(0, -1));
+    assert.deepEqual(checkProblems(fx.root, [{ path: GUARDED, kind: 'write' }]), [`${GUARDED}: an existing test line was changed or removed`]);
+    w(CONT, cont.replace("'a\\\n", "'a\\\nimport x from './x.mjs';\n"));
+    assert.match(checkProblems(fx.root, [{ path: CONT, kind: 'write' }])[0], /cont\.test\.mjs: lines were added between existing lines/);
+    fs.rmSync(path.join(dir, GUARDED));
+    assert.match(checkProblems(fx.root, [{ path: GUARDED, kind: 'write' }])[0], /public-privacy\.test\.mjs: could not be checked/);
+    assert.deepEqual(checkProblems(fx.root, [{ path: 'test/new-ok.test.mjs', kind: 'write' }, { path: 'web/.well-known/x.txt', kind: 'write' }]), [], 'control: plain new names pass');
+  } finally { rmTemp(fx.d); }
+});
+
 test('a refused test edit is fed back: the next try that only adds lines is published', { skip: POSIX_ONLY }, async () => {
   const { out, published } = await run([{ [GUARDED]: `${GUARD}test.only('x', () => {});\n` }, { [GUARDED]: ADDED }], { retries: 1 });
   assert.equal(out.state, 'released', JSON.stringify(out));
