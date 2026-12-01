@@ -174,6 +174,8 @@ test('a wrong token is refused with words; the demo down says so; no demo_admin 
   const card = page.locator('#demoAdm .da-c.bad');
   await card.waitFor();
   assert.equal((await card.textContent()).trim(), zh(REMOTE_MESSAGES.down));
+  await page.click('#demoAdm .da-t button:nth-child(3)');
+  assert.equal((await page.locator('#demoAdm .da-c.bad').textContent()).trim(), zh(REMOTE_MESSAGES.down), 'the reason stays on another tab');
   await shot(page, 'demo-down');
   await ctx.close();
   setDemoAdmin(null);

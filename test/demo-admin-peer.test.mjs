@@ -75,6 +75,8 @@ test('the peer socket: 0600, only the peer handler, a wrong token 404, an oversi
   const big = 'x'.repeat(256 * 1024);
   const peer = async (req, res, p) => {
     if (p === '/big') { send(res, 200, 'text/plain', big); return true; }
+    if (p === '/trickle') { res.writeHead(200); const iv = setInterval(() => res.write('.'), 50); res.on('close', () => clearInterval(iv)); return true; }
+    if (p === '/hangup') { req.socket.destroy(); return true; }
     if (p !== ADMIN_PATHS.summary) return false;
     if (!peerCaller({ demo: { enabled: true, admin_peer_token: TOKEN } }, req)) { send(res, 404, 'text/plain', 'not found'); return true; }
     send(res, 200, 'application/json', '{"ok":true}'); return true;
@@ -89,6 +91,10 @@ test('the peer socket: 0600, only the peer handler, a wrong token 404, an oversi
     assert.equal((await callPeer({ socket: sock, token: TOKEN, method: 'GET', path: '/api/apps' })).status, 404);
     await assert.rejects(callPeer({ socket: sock, token: TOKEN, method: 'GET', path: '/big', max: 64 * 1024 }));
     await assert.rejects(callPeer({ socket: path.join(dir, 'none.sock'), token: TOKEN, method: 'GET', path: '/' }));
+    const t0 = Date.now();   // a trickle that never ends: the wall-clock deadline, not the idle timer, ends it
+    await assert.rejects(callPeer({ socket: sock, token: TOKEN, method: 'GET', path: '/trickle', timeout: 300 }), /deadline/);
+    assert.ok(Date.now() - t0 < 2000);
+    await assert.rejects(callPeer({ socket: sock, token: TOKEN, method: 'GET', path: '/hangup' }), /closed without an answer|socket hang up/);
   } finally { await new Promise((r) => srv.close(r)); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -103,7 +109,7 @@ test('the demo compose gives the peer socket a 1 MB tmpfs volume, never a port o
   assert.ok(r.indexOf('. ./admin-peer.sh; superelf_admin_peer_volume rebuild-demo || exit 1') > 0 && r.indexOf('\ncompose up') > r.indexOf('superelf_admin_peer_volume'));
   const h = read('ops/demo/admin-peer.sh');
   assert.match(h, /^SUPERELF_ADMIN_PEER_VOLUME=superelf-admin-peer$/m);
-  assert.match(h, /^SUPERELF_ADMIN_PEER_OPTS=size=1m,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec$/m);
+  assert.match(h, /^SUPERELF_ADMIN_PEER_OPTS=size=1m,nr_inodes=64,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec$/m);
 });
 
 test('admin-peer.sh: creates the tmpfs volume once, refuses one made differently (docker stubbed)', () => {
@@ -116,8 +122,8 @@ exit 0
   const run = () => spawnSync('bash', ['-c', `. "${new URL('../ops/demo/admin-peer.sh', import.meta.url).pathname}"; superelf_admin_peer_volume t`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8' });
   try {
     assert.equal(run().status, 0);
-    assert.match(fs.readFileSync(log, 'utf8'), /volume create --driver local --opt type=tmpfs --opt device=tmpfs --opt o=size=1m,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec superelf-admin-peer/);
-    fs.writeFileSync(path.join(dir, 'exists'), 'local tmpfs size=1m,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec\n');
+    assert.match(fs.readFileSync(log, 'utf8'), /volume create --driver local --opt type=tmpfs --opt device=tmpfs --opt o=size=1m,nr_inodes=64,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec superelf-admin-peer/);
+    fs.writeFileSync(path.join(dir, 'exists'), 'local tmpfs size=1m,nr_inodes=64,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec\n');
     fs.writeFileSync(log, ''); assert.equal(run().status, 0); assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /create/);
     fs.writeFileSync(path.join(dir, 'exists'), 'local  \n');
     const bad = run(); assert.equal(bad.status, 1); assert.match(bad.stderr, /not the 1 MB tmpfs/);

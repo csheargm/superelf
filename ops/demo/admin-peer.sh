@@ -2,10 +2,10 @@
 # The demo admin peer link's shared folder · 演示管理对接目录 (lib/demo-admin-peer.mjs, ADR 0045 amendment).
 # Sourced by rebuild-demo.sh and rebuild-private.sh before `compose up`: both compose files mount this
 # external Docker volume, the demo read-write (it listens on demo.sock), the private node read-only.
-# A 1 MB tmpfs, not a host folder: a compromised public demo writing there can never fill the host disk
+# A 1 MB tmpfs of at most 64 files, not a host folder: a compromised public demo writing there can never fill the host disk
 # the private node shares. Docker mounts it again on every container start, so it survives a reboot.
 SUPERELF_ADMIN_PEER_VOLUME=superelf-admin-peer
-SUPERELF_ADMIN_PEER_OPTS=size=1m,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec
+SUPERELF_ADMIN_PEER_OPTS=size=1m,nr_inodes=64,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec
 superelf_admin_peer_volume() {   # $1 the caller's name for messages; needs docker (run under sudo)
   local v=$SUPERELF_ADMIN_PEER_VOLUME opts
   if docker volume inspect "$v" >/dev/null 2>&1; then
