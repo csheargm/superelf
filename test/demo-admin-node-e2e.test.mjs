@@ -39,7 +39,9 @@ function setDemoAdmin(v) {   // the node reads config.json live (lib/config-watc
   if (v) c.demo_admin = v; else delete c.demo_admin;
   fs.writeFileSync(nodeCfgPath(), JSON.stringify(c, null, 2));
 }
-const nodeApi = (p, token = OWNER_TOKEN, o = {}) => fetch(`http://127.0.0.1:${nodePort}${p}`, { ...o, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(o.headers || {}) } });
+let ownerSession = '', memberSession = '';   // password sign-ins: an API key on a PIN account is refused (lib/demo-admin-remote.mjs)
+const login = async (username, password) => (await (await fetch(`http://127.0.0.1:${nodePort}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username, password }) })).json()).token;
+const nodeApi = (p, token = ownerSession, o = {}) => fetch(`http://127.0.0.1:${nodePort}${p}`, { ...o, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...(o.headers || {}) } });
 const until = (p, want, what) => waitFor(async () => (await nodeApi(p)).status === want, what, { timeoutMs: 8000 });
 
 before(async () => {
@@ -71,6 +73,8 @@ before(async () => {
     { id: 'kid', username: 'kid', name: 'Kid', role: 'member', token: MEMBER_TOKEN, workspace: 'workspace-kid', passHash: hashPassword('kid-pass-12345') }],
     demo_admin: { token: TOKEN, socket: sock } } });
   node = startWeb(nodeRoot); await waitReady(nodePort);
+  ownerSession = await login('mom', 'owner-pass-123'); memberSession = await login('kid', 'kid-pass-12345');
+  assert.ok(ownerSession && memberSession, 'both signed in');
   if (!skip) browser = await chromium.launch();
 });
 after(async () => {
@@ -136,9 +140,11 @@ test('the owner opens ⋯ → Demo admin on their own node: the demo member in A
   await ctx.close();
 });
 
-test('a member gets 404 from every Demo admin path and no menu row', { skip, timeout: 60000 }, async () => {
-  for (const p of [ADMIN_PATHS.me, ADMIN_PATHS.summary, ADMIN_PATHS.activity, ADMIN_PATHS.shares]) assert.equal((await nodeApi(p, MEMBER_TOKEN)).status, 404, p);
-  assert.equal((await nodeApi(ADMIN_PATHS.reset, MEMBER_TOKEN, { method: 'POST', body: JSON.stringify({ net: 'a'.repeat(64) }) })).status, 404);
+test('a member, an API key and no session get 404 from every Demo admin path; a member has no menu row', { skip, timeout: 60000 }, async () => {
+  for (const p of [ADMIN_PATHS.me, ADMIN_PATHS.summary, ADMIN_PATHS.activity, ADMIN_PATHS.shares]) assert.equal((await nodeApi(p, memberSession)).status, 404, p);
+  assert.equal((await nodeApi(ADMIN_PATHS.reset, memberSession, { method: 'POST', body: JSON.stringify({ net: 'a'.repeat(64) }) })).status, 404);
+  assert.equal((await nodeApi(ADMIN_PATHS.me, MEMBER_TOKEN)).status, 404, 'member API key');
+  assert.equal((await nodeApi(ADMIN_PATHS.summary, OWNER_TOKEN)).status, 404, 'the owner\'s API key on a password account is not a sign-in');
   assert.equal((await fetch(`http://127.0.0.1:${nodePort}${ADMIN_PATHS.summary}`)).status, 404, 'no session');
   const { ctx, page } = await signIn('kid', 'kid-pass-12345');
   await page.click('#hmore'); await page.locator('#reload').waitFor({ state: 'visible' });

@@ -16,20 +16,24 @@ test('peer token: at least PEER_TOKEN_MIN chars, exact match only, nothing on a 
   assert.equal(peerTokenOk(TOKEN, ''), false);
   assert.equal(peerTokenOk('short', 'short'), false);
   assert.equal(peerTokenOk(undefined, undefined), false);
-  assert.equal(peerCaller({ demo: { admin_peer_token: TOKEN } }, { headers: { [PEER_HEADER]: TOKEN } }), 'owner-node');
-  assert.equal(peerCaller({}, { headers: { [PEER_HEADER]: TOKEN } }), '');
+  const on = { demo: { enabled: true, admin_peer_token: TOKEN } }, req = { headers: { [PEER_HEADER]: TOKEN } };
+  assert.equal(peerCaller(on, req), 'owner-node');
+  assert.equal(peerCaller({ demo: { enabled: true } }, req), '');
+  assert.equal(peerCaller({ demo: { enabled: false, admin_peer_token: TOKEN } }, req), '', 'not a demo node');
+  assert.equal(peerCaller({ ...on, users: [{ id: 'restored' }] }, req), '', 'a demo holding accounts serves nothing, like its public routes');
 });
 
 test('demo_admin config: token long enough and an absolute socket, else off', () => {
   assert.deepEqual(peerConfig({ demo_admin: { token: TOKEN, socket: '/run/admin-peer/demo.sock' } }), { token: TOKEN, socket: '/run/admin-peer/demo.sock' });
-  for (const c of [{}, { demo_admin: 'x' }, { demo_admin: { token: 'short', socket: '/s' } }, { demo_admin: { token: TOKEN, socket: 'rel.sock' } }]) assert.equal(peerConfig(c), null);
+  for (const c of [{}, { demo_admin: 'x' }, { demo_admin: { token: 'short', socket: '/s' } }, { demo_admin: { token: TOKEN, socket: 'rel.sock' } },
+    { demo_admin: { token: TOKEN + '\n', socket: '/s' } }, { demo_admin: { token: TOKEN + ' x', socket: '/s' } }]) assert.equal(peerConfig(c), null);
 });
 
-function harness(call, user = { id: 'owner', role: 'owner' }) {
+function harness(call, user = { id: 'owner', role: 'owner' }, apiKeyBlocked = () => false) {
   const out = [], audits = [];
   const cfg = { demo_admin: { token: TOKEN, socket: '/s' } };
   const send = (res, code, type, body) => { res.code = code; res.body = body; };
-  const r = makeRemoteAdmin({ cfg, userFor: () => user, send, readBody: async (req) => req.body, audit: (k, v) => audits.push([k, v]), call: async (x) => { out.push(x); return call(x); } });
+  const r = makeRemoteAdmin({ cfg, userFor: () => user, apiKeyBlocked, send, readBody: async (req) => req.body, audit: (k, v) => audits.push([k, v]), call: async (x) => { out.push(x); return call(x); } });
   const run = async (method, url, body) => { const res = {}; const p = new URL(url, 'http://x').pathname; const done = await r({ method, url, body }, res, p); return { done, ...res }; };
   return { run, out, audits, cfg };
 }
@@ -51,6 +55,9 @@ test('remote admin: owner only, forwards GETs with a clean days, validates Reset
   const member = harness(async () => ({ status: 200, text: '{}' }), { id: 'kid', role: 'member' });
   assert.equal((await member.run('GET', ADMIN_PATHS.me)).code, 404);
   assert.equal(member.out.length, 0, 'a member never reaches the demo');
+  const key = harness(async () => ({ status: 200, text: '{}' }), undefined, () => true);
+  assert.equal((await key.run('GET', ADMIN_PATHS.summary)).code, 404, 'an API key on a password account');
+  assert.equal(key.out.length, 0);
   const down = harness(async () => { throw Object.assign(new Error('connect ENOENT'), { code: 'ENOENT' }); });
   const d = await down.run('GET', ADMIN_PATHS.summary);
   assert.equal(d.code, 502); assert.equal(JSON.parse(d.body).error, REMOTE_MESSAGES.down);
@@ -64,11 +71,11 @@ test('remote admin: owner only, forwards GETs with a clean days, validates Reset
 test('the peer socket: 0600, only the peer handler, a wrong token 404, an oversized answer refused', async () => {
   const dir = fs.mkdtempSync('/tmp/sepeer-'), sock = path.join(dir, 'demo.sock');
   const send = (res, code, type, body) => { res.writeHead(code, { 'content-type': type }); res.end(body); };
-  const big = 'x'.repeat(9 * 1024 * 1024);
+  const big = 'x'.repeat(256 * 1024);
   const peer = async (req, res, p) => {
     if (p === '/big') { send(res, 200, 'text/plain', big); return true; }
     if (p !== ADMIN_PATHS.summary) return false;
-    if (!peerCaller({ demo: { admin_peer_token: TOKEN } }, req)) { send(res, 404, 'text/plain', 'not found'); return true; }
+    if (!peerCaller({ demo: { enabled: true, admin_peer_token: TOKEN } }, req)) { send(res, 404, 'text/plain', 'not found'); return true; }
     send(res, 200, 'application/json', '{"ok":true}'); return true;
   };
   const srv = servePeer({ sock, peer, send, audit: () => {} });
@@ -79,7 +86,7 @@ test('the peer socket: 0600, only the peer handler, a wrong token 404, an oversi
     assert.equal((await callPeer({ socket: sock, token: TOKEN, method: 'GET', path: ADMIN_PATHS.summary })).status, 200);
     assert.equal((await callPeer({ socket: sock, token: 'y'.repeat(40), method: 'GET', path: ADMIN_PATHS.summary })).status, 404);
     assert.equal((await callPeer({ socket: sock, token: TOKEN, method: 'GET', path: '/api/apps' })).status, 404);
-    await assert.rejects(callPeer({ socket: sock, token: TOKEN, method: 'GET', path: '/big' }));
+    await assert.rejects(callPeer({ socket: sock, token: TOKEN, method: 'GET', path: '/big', max: 64 * 1024 }));
     await assert.rejects(callPeer({ socket: path.join(dir, 'none.sock'), token: TOKEN, method: 'GET', path: '/' }));
   } finally { await new Promise((r) => srv.close(r)); fs.rmSync(dir, { recursive: true, force: true }); }
 });

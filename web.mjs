@@ -1794,7 +1794,7 @@ const demoRoutes = makeDemoRoutes({ cfg, root: ROOT, send, readBody, BODY_LIMITS
   userFor, loadConvoState, saveConvo, newId, streamOllama,
   resolveSystemPrompts, chatHead: CHAT_HEAD, appContract: APP_CONTRACT });
 // 演示管理 on the owner's private node: the demo's admin data over the host-local peer socket (lib/demo-admin-remote.mjs).
-const remoteAdmin = makeRemoteAdmin({ cfg, userFor, send, readBody, audit });
+const remoteAdmin = makeRemoteAdmin({ cfg, userFor, apiKeyBlocked, send, readBody, audit });
 const server = http.createServer(async (req, res) => {
   // send() and sendHtml() are called from ~120 places that have no `req` in scope; carrying the two
   // headers they need on `res` avoids changing every one of those signatures.
