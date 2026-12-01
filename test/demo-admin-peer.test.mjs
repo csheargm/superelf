@@ -6,13 +6,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { skipIf } from './helpers-skip.mjs';
 import { ADMIN_PATHS } from '../lib/demo.mjs';
 import { PEER_HEADER, PEER_TOKEN_MIN, peerTokenOk, peerCaller, servePeer } from '../lib/demo-admin-peer.mjs';
 import { REMOTE_MESSAGES, callPeer, makeRemoteAdmin, peerConfig } from '../lib/demo-admin-remote.mjs';
 
 const TOKEN = 'k'.repeat(PEER_TOKEN_MIN);
 // The peer link is a Unix socket on the Linux VM (and macOS for development); Windows nodes never run it.
-const posixOnly = { skip: process.platform === 'win32' && 'Unix sockets and bash: the peer link runs on the Linux VM only' };
+const posixOnly = { skip: skipIf(process.platform === 'win32', 'posix-only', 'Unix sockets and bash: the peer link runs on the Linux VM only') };
 
 test('peer token: at least PEER_TOKEN_MIN chars, exact match only, nothing on a missing config', () => {
   assert.equal(peerTokenOk(TOKEN, TOKEN), true);

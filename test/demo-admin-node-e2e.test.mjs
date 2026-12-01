@@ -23,9 +23,10 @@ import { ADMIN_LABELS } from '../lib/demo-admin-ui.mjs';
 import { PEER_HEADER, PEER_SOCKET_ENV } from '../lib/demo-admin-peer.mjs';
 import { REMOTE_MESSAGES } from '../lib/demo-admin-remote.mjs';
 import { zh } from './helpers-lang.mjs';
+import { skipIf } from './helpers-skip.mjs';
 
 // The peer link is a Unix socket on the Linux VM; Windows nodes never run it (CI's Windows job skips the file).
-const WIN = process.platform === 'win32' && 'Unix sockets: the peer link runs on the Linux VM only';
+const WIN = skipIf(process.platform === 'win32', 'posix-only', 'Unix sockets: the peer link runs on the Linux VM only');
 const skip = WIN || noBrowser;
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SIZE = /^(\d+)x(\d+)$/.exec(process.env.PA_E2E_VIEW || '') || [null, '390', '844'];
