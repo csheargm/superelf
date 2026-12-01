@@ -116,6 +116,7 @@ let appHistPopsToIgnore=0;      // Back steps the shell took itself (appHistoryL
 // `pushed` lives in the entry itself (it survives an update reload): only an entry the shell pushed is
 // stepped back off; a link's entry is cleared in place, so Home never leaves the site.
 function appHistoryOpened(uid,slug,title){
+  if(typeof PAUsage!=='undefined') PAUsage.at(PAUsage.countedSlug(uid,slug));   // absent in the extracted-block tests. 使用记录: this app is in front now; a member's app stops the count (web/usage.js)
   const prev=history.state&&history.state[APP_HIST_KEY];
   const pushed=prev?!!prev.pushed:!appHistReplaceNext;
   const replace=appHistReplaceNext||!!prev;
@@ -124,6 +125,7 @@ function appHistoryOpened(uid,slug,title){
   try{ if(replace) history.replaceState(st,''); else history.pushState(st,''); }catch(_){ /* no history API (sandboxed test page): Back then leaves the shell, as before */ }
 }
 function appHistoryLeft(){
+  if(typeof PAUsage!=='undefined') PAUsage.at('');   // 使用记录: home is in front now
   const a=history.state&&history.state[APP_HIST_KEY]; if(!a) return;
   if(!a.pushed){ try{ history.replaceState(null,''); }catch(_){ /* no history API: nothing to step off */ } return; }   // a link's app: stay on the site
   appHistPopsToIgnore++; history.back();

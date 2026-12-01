@@ -36,6 +36,8 @@ import { flagValues } from './helpers-agent-lane.mjs';
 import { agentCapabilities, appContract } from '../lib/config.mjs';
 import { APP_ORIGIN_HEADER, APP_ORIGIN_VALUE } from '../lib/agent-origin.mjs';
 import { cmdSafe } from '../lib/wincmd.mjs';
+import { USAGE_DIR } from '../lib/owner-usage.mjs';
+import { localDay } from '../lib/day-rollup.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONTRACT = appContract(ROOT);
@@ -251,4 +253,16 @@ test('a conversation turn whose CLI session is gone is retried fresh, once', asy
   assert.equal((await second.done()).text, 'ANSWERED', 'the fresh retry answered');
   assert.deepEqual(spawns(t).map((s) => s.argv.includes('--resume')), [false, true, false], 'seed, resume, fresh retry');
   assert.ok(spawns(t)[2].stdin.startsWith('[Resuming conversation'), 'the fresh retry carries the history block');
+});
+
+// 使用记录 (docs/adr/0052, R13 B2): the owner's usage counter counts turns the owner typed, not a component's
+// oneShot call. CONTROL (R14): the same turn without oneShot counts one.
+test('usage counter: a oneShot call is not an owner chat turn; the same turn without it is', async () => {
+  const f = path.join(root, 'workspace', USAGE_DIR, `${localDay(Date.now())}.json`);
+  const chats = () => { if (!fs.existsSync(f)) return 0; const v = JSON.parse(fs.readFileSync(f, 'utf8')); return v.home.chat + Object.values(v.apps).reduce((a, x) => a + x.chat, 0); };
+  const start = chats();
+  await (await open({ message: `usage ${tag('usage-one')}`, oneShot: true })).done();
+  assert.equal(chats(), start, 'oneShot: not counted');
+  await (await open({ message: `usage ${tag('usage-turn')}` })).done();
+  assert.equal(chats(), start + 1, 'CONTROL: a conversation turn counts once');
 });

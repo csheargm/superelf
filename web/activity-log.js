@@ -60,6 +60,7 @@ async function activityAct(d,b){
 }
 async function showActivityLog(note){
   let rows=null; const names={};
+  const usage=usageViewHtml();   // 我的使用 · My usage on top (web/usage.js), fetched beside the rows
   try{ const r=await api('/api/admin/activity'); if(!r.ok) throw new Error('HTTP '+r.status); rows=await r.json(); }catch{ rows=null; }   // shown as ACTIVITY_UNREADABLE below (R5)
   try{ (await (await api('/api/admin/users')).json()).forEach((u)=>{ names[u.id]=u.name; }); }catch{ /* names are a nicety: rows still show the account id (R5: deliberate) */ }
   const n=(id)=>names[id]||id||'?';
@@ -68,7 +69,7 @@ async function showActivityLog(note){
   const tip=rows&&rows.some((r)=>r.canDiff)&&!_SEEN.has(ACTIVITY_TIP_KEY);
   const list=!rows?`<p style="color:var(--danger)">${ACTIVITY_UNREADABLE}</p>`:!rows.length?`<p class="act-empty" style="color:var(--muted)">${ACTIVITY_EMPTY}</p>`
     :'<div class="act-rows" style="max-height:60vh;overflow-y:auto">'+activityGroups(rows,n).map((g)=>activityRowHtml(g,n)).join('')+'</div>';
-  d.innerHTML=`<b>${ACTIVITY_TITLE}</b>${typeof note==='string'?`<p class="act-note" style="font-size:13px">${esc(note)}</p>`:''}<div class="act-body">${list}</div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="plain" id="activityClose">${ACTIVITY_CLOSE}</button></div>`;
+  d.innerHTML=`${await usage}<b>${ACTIVITY_TITLE}</b>${typeof note==='string'?`<p class="act-note" style="font-size:13px">${esc(note)}</p>`:''}<div class="act-body">${list}</div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="plain" id="activityClose">${ACTIVITY_CLOSE}</button></div>`;
   d.querySelector('#activityClose').onclick=()=>d.close();
   d.querySelector('.act-body').onclick=(e)=>{ const b=e.target.closest('button[data-k]'); if(b) activityAct(d,b); };
   if(!d.open) d.showModal();

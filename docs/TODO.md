@@ -966,3 +966,9 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
   (e) GPT round 3 (cap reached): the 2-minute send backstop frees the tick but does not cancel the AgentMail request; a
   stalled request that completes later can duplicate a retried email (or reach a recipient changed meanwhile). Fix: an
   AbortSignal through lib/agentmail.mjs (inbox lookup + send), checked right before the POST.
+- Owner usage counter (docs/adr/0052, R13 + GPT review 2026-11-30), left for later: (a) idle cutoff: a device left
+  on screen (a kitchen iPad) counts all day; input inside an app's iframe never reaches the shell, so it needs the
+  broker to forward a throttled "active" ping. (b) Two devices in front at once both count (a day is capped at 24 h);
+  replaying a report adds it again (needs the owner's session); fix: per-device interval ids, merged on the server.
+  (c) A stay across midnight lands on the new day (at most one 5-minute flush); split at local midnight on the client.
+  (d) The activity log waits for the usage fetch (they run together); draw the rows first, fill usage after.
