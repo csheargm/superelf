@@ -42,6 +42,23 @@ superelf（管家）is a **self-hosted personal / family AI agent**. Its value i
 3. **Above all: it ACTS on the user's behalf.** The agent's job is to do things,
    not to be another screen the user has to look at.
 
+#### 目标与分数 · Purpose, score, use cases, walls
+
+- **Purpose（目标）** — superelf exists to improve the owner's (and family's) health and
+  longevity: body, mind, spirit. The Bible is a source of answers. Making apps and
+  self-evolving are mechanisms, not goals.
+- **Score（分数）** — *Body*: sleep, steps, resting heart rate (Apple Health) and labs.
+  *Spirit*: Bible days per week. *Burden*: minutes in superelf per day (lower is better,
+  counted by the usage counter, docs/adr/0052) and chores the agent completed.
+- **Use cases（用例）** — (1) understand a Bible passage by voice + visuals; (2) a daily
+  health routine; (3) routine chores taken over by the agent.
+- **Walls for self-evolution（自我进化的边界, the future "Grow")** — never change approvals,
+  auth, the app jail, guard limits, or its own code; at most one proposal a week, shown
+  only in Pending Approvals; a proposal must reduce screen time or burden, never add
+  messages or reading; changes that go unused get retired.
+- **Next（下一步）** — two weeks of use only (no new features) while the usage counter
+  collects data.
+
 ### Guiding principles
 
 - **P1 — Minimalism（极简）.** Few controls, few words, to the point, effective.
