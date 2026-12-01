@@ -9,7 +9,7 @@ import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, api, OWNER_TOKEN } f
 import { rmTemp } from './helpers-tmp.mjs';
 import { USAGE_DIR } from '../lib/owner-usage.mjs';
 import { USAGE_REPORTS_PER_MIN, USAGE_BODY_MAX } from '../lib/usage-routes.mjs';
-import { localDay } from '../lib/day-rollup.mjs';
+import { localDay, LOCAL_CLOCK } from '../lib/day-rollup.mjs';
 
 const MEMBER_TOKEN = 'test-member-token-0123456789abcdef';
 let port, root, web;
@@ -41,6 +41,19 @@ test('owner: reports count, the summary reads back (200)', async () => {
   assert.equal(s.days.length, 30);
   assert.equal(s.top[0].slug, 'hello');
   assert.equal(s.week.minutes, 2);
+});
+
+// Nightly 2026-12-01: one null app row in a usage file made GET /api/admin/usage fail (500).
+test('owner: a usage file with a null app row still reads (200), that day listed as damaged', async () => {
+  const y = LOCAL_CLOCK.back(Date.now(), 1), f = path.join(ws(), USAGE_DIR, `${y}.json`);
+  fs.writeFileSync(f, JSON.stringify({ home: { visits: 1, seconds: 60, chat: 0 }, apps: { hello: null } }));
+  try {
+    const r = await api(port, '/api/admin/usage');
+    assert.equal(r.status, 200);
+    const s = await r.json();
+    assert.deepEqual(s.damaged, [y]);
+    assert.equal(s.days.find((d) => d.day === y).minutes, 1, 'the good part of the day still counts');
+  } finally { fs.rmSync(f, { force: true }); }
 });
 
 test('member: 403 on report and read, nothing counted in their workspace', async () => {

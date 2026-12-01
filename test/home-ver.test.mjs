@@ -190,6 +190,10 @@ test('USER FLOW owner iPhone: long-press the Home version line opens Release Not
     const first = await page.evaluate(() => document.querySelector('#_ver_sheet [style*="font-weight:700"]').textContent);
     assert.ok(first.startsWith(`v${VERSION}`) && first.includes('当前'), `the running version, marked current: ${first}`);
     await page.keyboard.press('Escape'); await page.waitForSelector('#_ver_sheet', { state: 'detached' });
+    for (const button of ['right', 'middle']) {   // nightly 2026-12-01: only the primary button presses
+      await page.click('#hVer', { button, delay: 800 }); await page.waitForTimeout(100);
+      assert.equal(await page.locator('#_ver_sheet').count(), 0, `a ${button}-button hold does not open the sheet`);
+    }
     await page.click('#hVer'); await page.waitForTimeout(300);   // mouse: a plain click at the page foot dismisses menus, so it opens nothing
     assert.equal(await page.locator('#_ver_sheet').count(), 0, 'a mouse click does not open the sheet');
     await page.click('#hVer', { delay: 800 }); await page.waitForSelector('#_ver_sheet');   // a mouse long-press does

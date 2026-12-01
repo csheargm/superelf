@@ -11,19 +11,20 @@ const SRC = fs.readFileSync(new URL('../web/usage.js', import.meta.url), 'utf8')
 const HOUR_MS = 3_600_000;
 
 function load() {
-  const posts = [], listeners = {};
-  let now = Date.UTC(2026, 10, 30, 12), tick = null;
+  const posts = [], listeners = {}, timers = [];
+  let now = Date.UTC(2026, 10, 30, 12), skew = 0, tick = null;   // now: the monotonic clock; skew: the wall clock set off it
   const ctx = {
     ROLE: 'owner', T: 'tok', UID: 'owner', API_BASE: '', window: { addEventListener: () => {} },
     document: { visibilityState: 'visible', addEventListener: (k, f) => { listeners[k] = f; } },
-    Date: { now: () => now }, setInterval: (f) => { tick = f; return 1; },
+    Date: { now: () => now + skew }, performance: { now: () => now }, setInterval: (f) => { tick = f; return 1; },
+    setTimeout: (f) => { timers.push(f); return timers.length; }, clearTimeout: () => {}, esc: (x) => String(x),
     fetch: (_u, o) => { posts.push(JSON.parse(o.body)); return Promise.resolve(); },
     frameSlug: () => '', frameUid: () => '',
   };
   vm.createContext(ctx); vm.runInContext(SRC, ctx);
   const P = ctx.PAUsage;
   const run = (ms) => { for (let t = 0; t < ms; t += P.TICK_MS) { now += P.TICK_MS; tick(); } };
-  return { P, posts, run, sleep: (ms) => { now += ms; }, tick: () => tick(), time: () => posts.filter((b) => b.k === 'time') };
+  return { P, ctx, posts, timers, run, sleep: (ms) => { now += ms; }, clockBack: (ms) => { skew -= ms; }, tick: () => tick(), time: () => posts.filter((b) => b.k === 'time') };
 }
 
 test('a long stay is reported once per flush period, the same period the server caps', () => {
@@ -68,4 +69,27 @@ test("a family member's app is not counted; the owner's and the shelf's are", ()
   const before = c.posts.length;
   c.run(USAGE_FLUSH_SECONDS * 1000 * 2);
   assert.equal(c.posts.length - before, 0, 'no reports while in a member app');
+});
+
+// Nightly 2026-12-01: elapsed time came from Date.now(), so setting the system clock back made the
+// stay negative and it was dropped. It now comes from the monotonic clock (performance.now()).
+test('a system clock set back does not drop the stay', () => {
+  const c = load();
+  c.P.start(); c.P.at('hello');
+  c.run(120_000);
+  c.clockBack(HOUR_MS);
+  c.run(60_000);
+  c.P.at('');
+  assert.deepEqual(c.time(), [{ k: 'time', app: 'hello', s: 180 }]);
+});
+
+// Nightly 2026-12-01: a stalled usage request held the Activity log closed. The usage block now gives up
+// after USAGE_LOAD_MS and says so (web/activity-log.js no longer waits on it at all).
+test('a stalled usage request ends as "could not load usage", it never hangs', async () => {
+  const c = load();
+  c.ctx.api = () => new Promise(() => {});   // never answers
+  const p = c.ctx.usageViewHtml();
+  assert.equal(c.timers.length, 1, 'a deadline is set');
+  c.timers[0]();
+  assert.match(await p, /无法加载使用记录 · Could not load usage/);
 });

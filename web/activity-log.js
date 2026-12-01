@@ -58,9 +58,10 @@ async function activityAct(d,b){
   d.querySelector('.act-body').innerHTML=`<pre class="act-diff" style="max-height:60vh;overflow:auto;font-size:12px;white-space:pre-wrap">${esc(t||'')}</pre><button class="plain" id="activityBack">${ACTIVITY_BTN.back}</button>`;
   d.querySelector('#activityBack').onclick=()=>showActivityLog();
 }
+let _activityShown=0;   // each opening's usage block fills only its own slot, never a later opening's
 async function showActivityLog(note){
   let rows=null; const names={};
-  const usage=usageViewHtml();   // 我的使用 · My usage on top (web/usage.js), fetched beside the rows
+  const usage=usageViewHtml(), mark=String(++_activityShown);   // 我的使用 · My usage on top (web/usage.js), fetched beside the rows; never waited on
   try{ const r=await api('/api/admin/activity'); if(!r.ok) throw new Error('HTTP '+r.status); rows=await r.json(); }catch{ rows=null; }   // shown as ACTIVITY_UNREADABLE below (R5)
   try{ (await (await api('/api/admin/users')).json()).forEach((u)=>{ names[u.id]=u.name; }); }catch{ /* names are a nicety: rows still show the account id (R5: deliberate) */ }
   const n=(id)=>names[id]||id||'?';
@@ -69,9 +70,10 @@ async function showActivityLog(note){
   const tip=rows&&rows.some((r)=>r.canDiff)&&!_SEEN.has(ACTIVITY_TIP_KEY);
   const list=!rows?`<p style="color:var(--danger)">${ACTIVITY_UNREADABLE}</p>`:!rows.length?`<p class="act-empty" style="color:var(--muted)">${ACTIVITY_EMPTY}</p>`
     :'<div class="act-rows" style="max-height:60vh;overflow-y:auto">'+activityGroups(rows,n).map((g)=>activityRowHtml(g,n)).join('')+'</div>';
-  d.innerHTML=`${await usage}<b>${ACTIVITY_TITLE}</b>${typeof note==='string'?`<p class="act-note" style="font-size:13px">${esc(note)}</p>`:''}<div class="act-body">${list}</div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="plain" id="activityClose">${ACTIVITY_CLOSE}</button></div>`;
+  d.innerHTML=`<div class="usage-slot" data-m="${mark}"></div><b>${ACTIVITY_TITLE}</b>${typeof note==='string'?`<p class="act-note" style="font-size:13px">${esc(note)}</p>`:''}<div class="act-body">${list}</div><div style="display:flex;justify-content:flex-end;margin-top:10px"><button class="plain" id="activityClose">${ACTIVITY_CLOSE}</button></div>`;
   d.querySelector('#activityClose').onclick=()=>d.close();
   d.querySelector('.act-body').onclick=(e)=>{ const b=e.target.closest('button[data-k]'); if(b) activityAct(d,b); };
   if(!d.open) d.showModal();
+  usage.then((h)=>{ const slot=d.querySelector(`.usage-slot[data-m="${mark}"]`); if(slot) slot.outerHTML=h; });   // fills in when it comes (it never rejects: web/usage.js)
   if(tip) PATipsShell.tip(ACTIVITY_TIP_KEY,()=>d.querySelector('.act-rows button[data-k]'),ACTIVITY_TIP);   // the ONE tip mechanism, inside the dialog
 }
