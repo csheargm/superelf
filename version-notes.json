@@ -1,4 +1,13 @@
 {
+  "v5.45.3": {
+    "date": "2026-11-30",
+    "time": "2026-12-01T03:40:45.341Z",
+    "features": [],
+    "fixes": [
+      "合并：主页版本行长按打开版本记录（与设置相同） · Merge: Long-press the Home version line opens Release Notes, like Settings"
+    ],
+    "through": "98f0853f0fcedb2d4ded0057a75fa8a725fd81be"
+  },
   "v5.45.2": {
     "date": "2026-11-30",
     "time": "2026-12-01T01:02:33.310Z",
