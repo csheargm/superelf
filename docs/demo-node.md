@@ -120,8 +120,8 @@ removed on request.
 - Reset deletes only that network's `session:` and `new:` counters for today, audited as
   `demo-admin-reset`.
 - The same page on the owner's private node (ADR 0045 amendment, lib/demo-admin-peer.mjs): the container
-  serves the admin routes on `/run/admin-peer/demo.sock` (host `/var/lib/superelf-admin-peer`, made by
-  `rebuild-demo.sh`), never on the public port, for the `admin_peer_token` only; read-only except Reset
+  serves the admin routes on `/run/admin-peer/demo.sock` (the 1 MB tmpfs volume `superelf-admin-peer`,
+  made by `rebuild-demo.sh` via `admin-peer.sh`), never on the public port, for the `admin_peer_token` only; read-only except Reset
   (audited `by: owner-node`). Set up: docs/vm-node.md "Demo admin on the private node".
 
 ### Activity report · 活动报告 (lib/demo-report.mjs, ADR 0045 amendment 2026-11-30)

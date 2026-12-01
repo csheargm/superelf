@@ -86,8 +86,6 @@ sudo fallocate -l "$(stat -c %s "$IMG")" "$IMG"
 sudo chown root:root "$DATA" && sudo chmod 755 "$DATA"
 sudo install -d -o root -g root -m 700 "$DATA/.tmp"
 sudo install -d -o 10001 -g 10001 -m 700 "$DATA/superelf"
-# The admin peer socket's folder (lib/demo-admin-peer.mjs): only this demo and superelf-private mount it.
-sudo install -d -o 10001 -g 10001 -m 700 /var/lib/superelf-admin-peer
 
 if [[ -z "$RESTORE" ]] && sudo test -e "$DATA/.restoring"; then
   die "a restore did not finish: empty $DATA/superelf (docs/demo-node.md) and run --restore again"
@@ -95,6 +93,7 @@ fi
 # The image stamps the commit it holds (REVISION); unknown or conflicting → stop here (revision.sh).
 . ./disk-hygiene.sh; superelf_disk_guard rebuild-demo || exit 1
 . ./revision.sh; superelf_revision "$(cd ../.. && pwd)" || die "cannot tell which commit is being built"
+. ./admin-peer.sh; superelf_admin_peer_volume rebuild-demo || exit 1   # the peer socket's tmpfs volume (compose: external)
 compose build
 if [[ -n "$RESTORE" ]]; then
   emptydir() { local b; b=$(sudo ls -A "$1" | wc -c) || die "cannot list $1"; [[ "${b// /}" == 0 ]]; }   # bytes: a newline-only name still counts

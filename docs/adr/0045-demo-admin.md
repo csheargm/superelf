@@ -67,8 +67,9 @@ of a second account on a second page. Both nodes now run on the same VM, which r
 - ONE component: lib/demo-admin-ui.mjs builds the same page twice, `ADMIN_UI` (the demo's Supabase gate,
   unchanged) and `NODE_ADMIN_UI` (the private shell's own session: the row shows only when `ROLE` is owner
   and `/api/demo/admin/me` answers 200). No copy of the page.
-- Data path: the demo serves its admin routes on a Unix socket (`SUPERELF_ADMIN_PEER_SOCK`) in a host folder,
-  `/var/lib/superelf-admin-peer` (uid 10001, 0700), that only the two containers mount. No Docker network, no
+- Data path: the demo serves its admin routes on a Unix socket (`SUPERELF_ADMIN_PEER_SOCK`) in a 1 MB tmpfs
+  Docker volume, `superelf-admin-peer` (uid 10001, 0700; ops/demo/admin-peer.sh), that only the two containers
+  mount, the private node read-only. A tmpfs, not a host folder, so a compromised demo cannot fill the host disk. No Docker network, no
   published port, nothing through Cloudflare: the data stays on the VM. A socket, not a shared network, so
   the public demo can never open a connection to the private node (the link is one-way by construction).
   The public port never answers the peer token: only the socket's own server calls that handler.

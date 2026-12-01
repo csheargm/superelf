@@ -283,7 +283,8 @@ deploy, and it changes the checkout by itself:
 
 When the private node and the public demo run on the same VM (ops/private + ops/demo), the owner's ⋯ menu
 on the private node has 演示管理 · Demo admin: the demo's admin page, read over a Unix socket in
-`/var/lib/superelf-admin-peer` (both rebuild scripts make it; no network, no port; ADR 0045 amendment).
+the 1 MB tmpfs Docker volume `superelf-admin-peer` (both rebuild scripts make it with ops/demo/admin-peer.sh;
+the private node mounts it read-only; no network, no port; ADR 0045 amendment).
 Set it up once, on the VM, after both nodes were rebuilt (and the private volume unlocked). This writes one
 fresh random token into both `config.json` files and prints nothing; both nodes read it live, no restart:
 

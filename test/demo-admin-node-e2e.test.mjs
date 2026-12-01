@@ -156,7 +156,7 @@ test('a member, an API key and no session get 404 from every Demo admin path; a 
 test('the demo public port never takes the peer token; Take down is not offered on the node', async () => {
   const r = await fetch(`http://127.0.0.1:${demoPort}${ADMIN_PATHS.summary}`, { headers: { [PEER_HEADER]: TOKEN, 'cf-connecting-ip': '198.51.100.9' } });
   assert.equal(r.status, 404);
-  assert.equal((await nodeApi(ADMIN_PATHS.takedown, OWNER_TOKEN, { method: 'POST', body: '{"id":"x"}' })).status, 404);
+  assert.equal((await nodeApi(ADMIN_PATHS.takedown, ownerSession, { method: 'POST', body: '{"id":"x"}' })).status, 404, 'the signed-in owner: no Take down from the node');
   const s = await nodeApi(`${ADMIN_PATHS.summary}?days=3`);
   assert.equal(s.status, 200); assert.equal((await s.json()).days, 3);
 });

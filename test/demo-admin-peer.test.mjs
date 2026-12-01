@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { ADMIN_PATHS } from '../lib/demo.mjs';
 import { PEER_HEADER, PEER_TOKEN_MIN, peerTokenOk, peerCaller, servePeer } from '../lib/demo-admin-peer.mjs';
 import { REMOTE_MESSAGES, callPeer, makeRemoteAdmin, peerConfig } from '../lib/demo-admin-remote.mjs';
@@ -91,11 +92,34 @@ test('the peer socket: 0600, only the peer handler, a wrong token 404, an oversi
   } finally { await new Promise((r) => srv.close(r)); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('the demo compose gives the peer socket a host folder, never a port or a network', () => {
+test('the demo compose gives the peer socket a 1 MB tmpfs volume, never a port or a network', () => {
   const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
   const c = read('ops/demo/docker-compose.yml').replace(/^\s*#.*$/gm, '');
   assert.match(c, /SUPERELF_ADMIN_PEER_SOCK: \/run\/admin-peer\/demo\.sock/);
-  assert.match(c, /^\s+- \/var\/lib\/superelf-admin-peer:\/run\/admin-peer/m);
+  assert.match(c, /^\s+- admin-peer:\/run\/admin-peer(\s|$)/m);
+  assert.match(c, /^volumes:\n  admin-peer: \{ name: superelf-admin-peer, external: true \}$/m);
   assert.doesNotMatch(c, /^\s+ports:/m);
-  assert.match(read('ops/demo/rebuild-demo.sh'), /install -d -o 10001 -g 10001 -m 700 \/var\/lib\/superelf-admin-peer/);
+  const r = read('ops/demo/rebuild-demo.sh');
+  assert.ok(r.indexOf('. ./admin-peer.sh; superelf_admin_peer_volume rebuild-demo || exit 1') > 0 && r.indexOf('\ncompose up') > r.indexOf('superelf_admin_peer_volume'));
+  const h = read('ops/demo/admin-peer.sh');
+  assert.match(h, /^SUPERELF_ADMIN_PEER_VOLUME=superelf-admin-peer$/m);
+  assert.match(h, /^SUPERELF_ADMIN_PEER_OPTS=size=1m,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec$/m);
+});
+
+test('admin-peer.sh: creates the tmpfs volume once, refuses one made differently (docker stubbed)', () => {
+  const dir = fs.mkdtempSync('/tmp/sepeer-'), log = path.join(dir, 'log');
+  fs.writeFileSync(path.join(dir, 'docker'), `#!/bin/bash
+echo "$*" >> "${log}"
+if [[ "$1 $2" == "volume inspect" ]]; then [[ -f "${dir}/exists" ]] || exit 1; [[ "$3" == -f ]] && cat "${dir}/exists"; exit 0; fi
+exit 0
+`, { mode: 0o755 });
+  const run = () => spawnSync('bash', ['-c', `. "${new URL('../ops/demo/admin-peer.sh', import.meta.url).pathname}"; superelf_admin_peer_volume t`], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8' });
+  try {
+    assert.equal(run().status, 0);
+    assert.match(fs.readFileSync(log, 'utf8'), /volume create --driver local --opt type=tmpfs --opt device=tmpfs --opt o=size=1m,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec superelf-admin-peer/);
+    fs.writeFileSync(path.join(dir, 'exists'), 'local tmpfs size=1m,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec\n');
+    fs.writeFileSync(log, ''); assert.equal(run().status, 0); assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /create/);
+    fs.writeFileSync(path.join(dir, 'exists'), 'local  \n');
+    const bad = run(); assert.equal(bad.status, 1); assert.match(bad.stderr, /not the 1 MB tmpfs/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
