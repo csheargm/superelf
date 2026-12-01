@@ -169,3 +169,34 @@ test('USER FLOW demo guest on an iPhone: the footer shows without scrolling, no 
     assert.deepEqual(errs, []);
   } finally { await c.close(); }
 });
+
+// Owner 2026-11-30: a long-press on the Home version line opens the SAME release-notes sheet as the Settings
+// version line — one handler (web/settings.js bindVerPress), so a tap, a scroll and a long-press act alike.
+test('USER FLOW owner iPhone: long-press the Home version line opens Release Notes; a tap or a scroll does not; mouse click does', { skip, timeout: 60000 }, async () => {
+  const { c, page, errs } = await owner({ width: 390, height: 844 }, 'light');
+  try {
+    await page.waitForSelector('#hVer', { state: 'visible' });
+    const press = (ms, moveTo) => page.evaluate(async ([ms, moveTo]) => {
+      const el = document.querySelector('#hVer'), r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const fire = (t, dx = 0) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerType: 'touch', clientX: x + dx, clientY: y }));
+      fire('pointerdown'); if (moveTo) fire('pointermove', moveTo);
+      await new Promise((ok) => setTimeout(ok, ms)); fire('pointerup'); el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      return !!document.querySelector('#_ver_sheet');
+    }, [ms, moveTo]);
+    assert.equal(await page.evaluate(() => { const s = getComputedStyle(document.querySelector('#hVer')); return s.userSelect || s.webkitUserSelect; }), 'none', 'no text selection on the press');
+    assert.equal(await press(150), false, 'a quick tap does nothing');
+    assert.equal(await press(800, 30), false, 'a finger that moves (a scroll) cancels');
+    assert.equal(await press(800), true, 'a long-press opens the sheet');
+    const first = await page.evaluate(() => document.querySelector('#_ver_sheet [style*="font-weight:700"]').textContent);
+    assert.ok(first.startsWith(`v${VERSION}`) && first.includes('当前'), `the running version, marked current: ${first}`);
+    await page.keyboard.press('Escape'); await page.waitForSelector('#_ver_sheet', { state: 'detached' });
+    await page.click('#hVer'); await page.waitForSelector('#_ver_sheet');   // mouse: a plain click opens, like Settings
+    assert.deepEqual(errs, []);
+  } finally { await c.close(); }
+});
+test('one press handler for both version lines, with no iOS callout (R3: no copied gesture code)', () => {
+  const s = read('web/settings.js');
+  assert.match(s, /bindVerPress\(vl\); bindVerPress\(\$\('#hVer'\)\);/);
+  assert.match(s, /webkitTouchCallout:'none'/);
+  assert.doesNotMatch(read('web/home-ver.js'), /pointerdown|showVerNotes/, 'home-ver.js reuses, never copies');
+});

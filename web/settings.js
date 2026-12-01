@@ -430,9 +430,6 @@ function verSheetHtml(vers,notes,cur){
   return recent+(earlier?'<button id="_ver_more" class="plain" style="width:100%;margin:2px 0 14px">更早版本 · Show earlier</button><div id="_ver_earlier" style="display:none">'+earlier+'</div>':'');
 }
 
-// Version label → release-notes sheet. Mouse: plain click opens. Touch/pen:
-// 600ms long-press opens; a quick tap does nothing. _pt gates the synthetic
-// click that follows a touch long-press so it can't reopen (or instantly
 // ── New-feature blue dot system ──
 // Shell: markNew(el, key) — adds a blue dot cleared on first tap, persisted in localStorage.
 // Apps: use broker kinds 'get-new-features' (returns unseen keys[]) and 'seen-feature' (marks key seen).
@@ -444,19 +441,31 @@ function _saveSeen(){ try{localStorage.setItem('pa_new_seen',JSON.stringify([...
 function markNew(el,key){ if(!el||_SEEN.has(key)) return; el.classList.add('pa-new'); el.addEventListener('click',()=>{ el.classList.remove('pa-new'); _SEEN.add(key); _saveSeen(); },{once:true,capture:true}); }
 function markNewSel(sel,key){ markNew($(sel),key); }
 
-// close) the sheet.
+// Version line → release-notes sheet: ONE handler for every line that shows the version, the Settings
+// footer #ver-lbl and the Home footer #hVer (web/home-ver.js). Mouse: plain click opens. Touch/pen: a
+// VER_PRESS_MS long-press opens; a quick tap does nothing; moving past VER_PRESS_SLOP (a scroll) cancels.
+// _pt gates the synthetic click that follows a touch long-press so it can't reopen (or instantly close)
+// the sheet. No iOS callout or text selection on the press.
+// TODO(R4 seam): this version-sheet block (verBlock … showVerNotes) → web/ver-notes.js when this file is split.
+const VER_PRESS_MS=500, VER_PRESS_SLOP=10;
 (()=>{
   const vl=$('#ver-lbl'); if(!vl) return;
   verTimeApply(vl);   // the release time, local (web/version-time.js)
-  let _lt=null,_pt='mouse',_x=0,_y=0;
-  const start=(e)=>{ _pt=e.pointerType||'mouse'; if(_pt==='mouse') return; _x=e.clientX; _y=e.clientY; clearTimeout(_lt); _lt=setTimeout(()=>{ _lt=null; showVerNotes(); },600); };
-  const cancel=()=>{ clearTimeout(_lt); _lt=null; };
-  vl.addEventListener('pointerdown',start);
-  vl.addEventListener('pointerup',cancel);
-  vl.addEventListener('pointercancel',cancel);
-  vl.addEventListener('pointermove',(e)=>{ if(_lt&&Math.hypot(e.clientX-_x,e.clientY-_y)>10) cancel(); });
-  vl.addEventListener('contextmenu',(e)=>e.preventDefault());
-  vl.addEventListener('click',()=>{ if(_pt!=='mouse') return; showVerNotes(); });
+  function bindVerPress(el){
+    if(!el) return;
+    Object.assign(el.style,{userSelect:'none',webkitUserSelect:'none',webkitTouchCallout:'none',cursor:'pointer'});
+    let _lt=null,_pt='mouse',_x=0,_y=0;
+    const start=(e)=>{ _pt=e.pointerType||'mouse'; if(_pt==='mouse') return; _x=e.clientX; _y=e.clientY; clearTimeout(_lt); _lt=setTimeout(()=>{ _lt=null; showVerNotes(); },VER_PRESS_MS); };
+    const cancel=()=>{ clearTimeout(_lt); _lt=null; };
+    el.addEventListener('pointerdown',start);
+    el.addEventListener('pointerup',cancel);
+    el.addEventListener('pointercancel',cancel);
+    el.addEventListener('pointermove',(e)=>{ if(_lt&&Math.hypot(e.clientX-_x,e.clientY-_y)>VER_PRESS_SLOP) cancel(); });
+    el.addEventListener('contextmenu',(e)=>e.preventDefault());
+    el.addEventListener('selectstart',(e)=>e.preventDefault());
+    el.addEventListener('click',()=>{ if(_pt!=='mouse') return; showVerNotes(); });
+  }
+  bindVerPress(vl); bindVerPress($('#hVer'));
   // A NESTED native <dialog> + showModal(): the top layer stacks it above the
   // open profile dialog with a viewport-sized backdrop — no z-index games, and
   // Esc ('cancel' event) plus backdrop click (click target === the dialog) are
