@@ -114,11 +114,12 @@ The guard of 2026-11-29 refused any fix that touched a test file already on main
 needs a regression test, usually beside the old ones) was discarded, and the briefing put that under 需要你 · Needs you
 while saying "Nothing is waiting for you". Now (lib/nightly-review/check-guard.mjs):
 
-1. **Tests may be added, never weakened.** Allowed: new files under test/, and new lines in a `*.test.mjs` already on
-   main (its diff against origin/main has only `+` lines). Refused: any removed or changed line of such a file, its
+1. **Tests may be added, never weakened.** Allowed: new files under test/, and new lines at the END of a `*.test.mjs`
+   already on main (plus single-line imports in its import block), checked line by line against origin/main, not by
+   git diff. Lines put between existing ones are refused: they can wrap or cut off a test (`/* */`, `if (0) {`). Refused: any removed or changed line of such a file, its
    delete or rename, a change to a test helper or fixture already on main, anything under `.github/` (CI, MIN_TESTS),
    `package.json`/`package-lock.json` (the test script), and an added line in a test on main carrying a
-   skip/only/todo marker or `process.exit`. Line-based, with known limits; the PR still needs green CI and the next
+   skip/only/todo marker, `process.exit` or a reassigned/mocked `assert`. Line-based, with known limits; the PR still needs green CI and the next
    night's review. A refusal is fed back as a retry (within `fix_retries`) so the agent can redo it as added lines.
 2. **A failed fix goes to the dev session.** It is said under 发现的问题 · What was found as "自动修复未完成，已转交开发会话 ·
    Auto-fix didn't finish; handed to the dev session." and is never a Needs-you item (nor is a serious finding whose

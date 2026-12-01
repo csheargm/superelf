@@ -40,6 +40,7 @@ async function run(perTurn, o = {}, before = () => {}) {
   } finally { await gh.close(); rmTemp(fx.d); }
 }
 
+const G = GUARD.trimEnd().split('\n');   // its 3 lines: two imports, one test
 const ADDED = `${GUARD}test('notes stay fine', () => { if (!fs.readFileSync('web/notes.md', 'utf8').includes('fine')) throw new Error('notes'); });\n`;
 
 test('added-only lines in an existing test file, and a new test file: published', { skip: POSIX_ONLY }, async () => {
@@ -49,12 +50,16 @@ test('added-only lines in an existing test file, and a new test file: published'
 });
 
 for (const [name, text, why] of [
-  ['an existing test line changed', GUARD.replace("throw new Error('boom in ' + f)", 'void f'), /public-privacy\.test\.mjs: 1 existing test line was changed or removed/],
-  ['an existing test line removed', GUARD.split('\n').slice(0, 2).join('\n') + '\n', /existing test lines? (was|were) changed or removed/],
+  ['an existing test line changed', GUARD.replace("throw new Error('boom in ' + f)", 'void f'), /public-privacy\.test\.mjs: an existing test line was changed or removed/],
+  ['an existing test line removed', GUARD.split('\n').slice(0, 2).join('\n') + '\n', /an existing test line was changed or removed/],
   ['a .skip added', `${GUARD}test.skip('later', () => {});\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
   ['a .only added', `${GUARD}test.only('this one', () => {});\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
   ['a skip option added', `${GUARD}test('n', {\n  skip: true,\n}, () => {});\n`, /an added line has a skip\/only\/todo option/],
   ['a process.exit added', `${GUARD}process.exit(0);\n`, /an added line has process\.exit/],
+  ['an existing test commented out by added lines', `${G[0]}\n${G[1]}\n/*\n${G[2]}\n*/\n`, /lines were added between existing lines \(at line 3\); add new tests at the end/],
+  ['an existing test wrapped in if (0)', `${G[0]}\n${G[1]}\nif (0) {\n${G[2]}\n}\n`, /lines were added between existing lines/],
+  ['assert reassigned in an added line', `${GUARD}import assert from 'node:assert/strict';\nassert.equal = () => {};\n`, /an added line has a reassigned or mocked assert/],
+  ['a .skip reassigned in an added line', `${GUARD}test.skip = test;\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
 ]) {
   test(`a fix with ${name} in a test on main is refused: not published, said why`, { skip: POSIX_ONLY }, async () => {
     const { out, published, pulls } = await run([{ [GUARDED]: text }]);
@@ -64,6 +69,20 @@ for (const [name, text, why] of [
     assert.match(out.text, /Tests may only be added/); assert.equal(out.discarded, true);
   });
 }
+
+test('a single-line import put in the import block, and an appended test that ends like the old last line: published', { skip: POSIX_ONLY }, async () => {
+  const text = `${G[0]}\nimport assert from 'node:assert/strict';\n${G[1]}\n${G[2]}\ntest('a', () => assert.ok(true));\n${G[2]}\n`;
+  const { out, published } = await run([{ [GUARDED]: text }]);
+  assert.equal(out.state, 'released', JSON.stringify(out));
+  assert.equal(published.length, 1);
+});
+
+test('an import line put after a backtick (it could be text inside a template literal): refused', { skip: POSIX_ONLY }, async () => {
+  const TPL = 'test/tpl.test.mjs', main = "import { test } from 'node:test';\nconst want = `a\nb`;\ntest('t', () => {});\n";
+  const r = await run([{ [TPL]: main.replace('`a\n', "`a\nimport x from './x.mjs';\n") }], {}, (fx) => advanceMain(fx, { [TPL]: main }));
+  assert.equal(r.out.state, 'failed', JSON.stringify(r.out));
+  assert.match(r.out.text, /tpl\.test\.mjs: lines were added between existing lines \(at line 3\)/);
+});
 
 test('a test helper already on main, changed: refused', { skip: POSIX_ONLY }, async () => {
   const helper = await run([{ [HELPER]: 'export const x = 1;\nexport const y = 2;\n' }], {}, (fx) => advanceMain(fx, { [HELPER]: 'export const x = 1;\n' }));
