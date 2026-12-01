@@ -47,7 +47,10 @@ superelf（管家）is a **self-hosted personal / family AI agent**. Its value i
 - **Purpose（目标）** — superelf exists to improve the owner's (and family's) health and
   longevity: body, mind, spirit. The Bible is a source of answers. Making apps and
   self-evolving are mechanisms, not goals.
-- **Score（分数）** — *Body*: sleep, steps, resting heart rate (Apple Health) and labs.
+- **Score（分数）** — *Body*: keeping to the health plan (did today's routine happen?).
+  superelf does not compete on health-data analysis: a web app has no HealthKit access,
+  and the ChatGPT iOS app already reads Apple Health and MyChart. superelf's edge is
+  follow-through over weeks, linking faith and health, and taking chores off the owner.
   *Spirit*: Bible days per week. *Burden*: minutes in superelf per day (lower is better,
   counted by the usage counter, docs/adr/0052) and chores the agent completed.
 - **Use cases（用例）** — (1) understand a Bible passage by voice + visuals; (2) a daily
