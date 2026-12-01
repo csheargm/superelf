@@ -1,4 +1,13 @@
 {
+  "v5.45.4": {
+    "date": "2026-11-30",
+    "time": "2026-12-01T04:00:36.225Z",
+    "features": [],
+    "fixes": [
+      "合并：主页版本行鼠标单击不再打开版本记录 · Merge: A mouse click on the Home version line no longer opens Release Notes"
+    ],
+    "through": "cf55d353c622692cc5e6c65e03efe50d78b7db40"
+  },
   "v5.45.3": {
     "date": "2026-11-30",
     "time": "2026-12-01T03:40:45.341Z",
