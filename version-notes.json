@@ -1,4 +1,13 @@
 {
+  "v5.45.1": {
+    "date": "2026-11-30",
+    "time": "2026-12-01T00:40:58.388Z",
+    "features": [],
+    "fixes": [
+      "合并：演示管理 CI 修正（启动不再产生 4xx、启动顺序、Windows 跳过套接字测试） · Merge: Demo admin CI fixes (no 4xx at boot, boot order, Windows skips socket tests)"
+    ],
+    "through": "caaa47aed114c3977365801e3a8ecb4a637495b9"
+  },
   "v5.45.0": {
     "date": "2026-11-30",
     "time": "2026-12-01T00:21:12.079Z",
