@@ -1,4 +1,13 @@
 {
+  "v5.45.0": {
+    "date": "2026-11-30",
+    "time": "2026-12-01T00:21:12.079Z",
+    "features": [
+      "合并：私有节点上的演示管理（同一 VM 内的对接套接字） · Merge: Demo admin on the owner's private node (host-local peer socket)"
+    ],
+    "fixes": [],
+    "through": "50167c95d38c0c0b84e1fdbcaa4ddf24c89eb42e"
+  },
   "v5.44.1": {
     "date": "2026-11-30",
     "time": "2026-11-30T22:43:11.886Z",
