@@ -37,11 +37,13 @@ async function signIn(user, pass) {
 // Switching away from the browser, as the page sees it: visibilityState 'hidden' + the event.
 const switchAway = (page) => page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
 const openHello = async (page) => { await page.waitForFunction(() => typeof UID === 'string' && UID); await page.evaluate(() => openApp(UID, 'hello', 'Hello')); await page.waitForSelector('#frame[style*="flex"]'); };
-const helloOf = async () => { const s = await (await api(port, '/api/admin/usage')).json(); return s.top.find((a) => a.slug === 'hello'); };
+// Read as the signed-in owner (a session): the config token is a Shortcut key, refused once the account has a password.
+const helloOf = async (page) => { const s = await page.evaluate(async () => (await api('/api/admin/usage')).json()); return s.top.find((a) => a.slug === 'hello'); };
 
 test('open an app, switch away: the counter goes up and My usage shows it', { skip, timeout: 60000 }, async () => {
-  const before0 = await helloOf();
-  assert.equal(before0, undefined, 'nothing counted yet');
+  assert.equal(fs.existsSync(path.join(root, 'workspace', USAGE_DIR)), false, 'nothing counted yet');
+  const keyRead = await api(port, '/api/admin/usage');
+  assert.equal(keyRead.status, 403, 'a Shortcut key on a password account cannot read usage (GPT review)');
   const { ctx, page } = await signIn('mom', 'owner-pass-123');
   await openHello(page);
   await page.waitForTimeout(STAY_MS);
@@ -50,7 +52,7 @@ test('open an app, switch away: the counter goes up and My usage shows it', { sk
     const v = JSON.parse(fs.readFileSync(path.join(root, 'workspace', USAGE_DIR, d), 'utf8')); return v.apps.hello && v.apps.hello.seconds >= 2 ? v : null; }, 'the seconds in hello');
   assert.equal(day.apps.hello.open, 1);
   assert.ok(day.home.visits >= 1, 'the home page was counted at boot');
-  assert.equal((await helloOf()).open, 1);
+  assert.equal((await helloOf(page)).open, 1);
   // Owner surface: Settings → Activity log carries My usage on top, 中文 first, with the privacy line.
   await page.evaluate(() => goHome());
   await page.click('#hmore'); await page.click('#settings');

@@ -59,7 +59,7 @@ test('no-content invariant: a usage file holds only known keys, app names and nu
   const ws = mkWs(); t.after(() => rmTemp(ws));
   const routes = makeUsageRoutes({ audit: () => {}, isApp: (_u, s) => s === 'bible', demo: () => false });
   const owner = { id: 'o', role: 'owner', workspace: ws };
-  routes.countChat(owner, { message: 'my secret prayer about John 3:16', app: 'bible' });
+  routes.countChat(owner, { message: 'my secret prayer about John 3:16', app: 'bible' });   // extra fields are never read
   routes.countChat(owner, { message: 'what is on https://example.com/private?q=x', app: 'not-an-app' });
   const u = makeOwnerUsage({ ws }); u.open('bible'); u.time('bible', 12); u.open(''); u.time('', 3);
   for (const f of fs.readdirSync(path.join(ws, USAGE_DIR))) {
@@ -80,12 +80,24 @@ test('chat turns: owner only, never on the demo, an unknown app counts as home',
   const ws = mkWs(); t.after(() => rmTemp(ws));
   let demo = false;
   const routes = makeUsageRoutes({ audit: () => {}, isApp: (_u, s) => s === 'bible', demo: () => demo });
-  routes.countChat({ id: 'kid', role: 'member', workspace: ws }, { message: 'hi' });
-  routes.countChat({ id: 'o', role: 'owner', workspace: ws }, { message: '   ' });
-  assert.equal(fs.existsSync(path.join(ws, USAGE_DIR)), false, 'a member and an empty message count nothing');
-  routes.countChat({ id: 'o', role: 'owner', workspace: ws }, { message: 'hi', app: 'nope' });
-  demo = true; routes.countChat({ id: 'o', role: 'owner', workspace: ws }, { message: 'hi' });
+  routes.countChat({ id: 'kid', role: 'member', workspace: ws }, { app: '' });
+  assert.equal(fs.existsSync(path.join(ws, USAGE_DIR)), false, 'a member counts nothing');
+  routes.countChat({ id: 'o', role: 'owner', workspace: ws }, { app: 'nope' });
+  demo = true; routes.countChat({ id: 'o', role: 'owner', workspace: ws }, { app: '' });
   assert.deepEqual(read(ws, localDay(Date.now())).home.chat, 1);
+});
+
+test('chat turns (R13 B2): a oneShot component call is not a turn; an edit-panel turn counts for its app', (t) => {
+  const ws = mkWs(); t.after(() => rmTemp(ws));
+  const routes = makeUsageRoutes({ audit: () => {}, isApp: (_u, s) => s === 'bible', demo: () => false });
+  const owner = { id: 'o', role: 'owner', workspace: ws };
+  routes.countChat(owner, { app: 'bible', oneShot: true });
+  routes.countChat(owner, { app: '', oneShot: true });
+  assert.equal(fs.existsSync(path.join(ws, USAGE_DIR)), false, 'oneShot calls count nothing');
+  routes.countChat(owner, { app: 'bible', oneShot: false });   // web.mjs passes edit.slug as app for an edit turn
+  const day = read(ws, localDay(Date.now()));
+  assert.equal(day.apps.bible.chat, 1);
+  assert.equal(day.home.chat, 0, 'not home');
 });
 
 test('summary: minutes per day, 7 and 30 day spans, top apps by minutes', () => {
