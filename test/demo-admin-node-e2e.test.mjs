@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
-import { skip, chromium } from './helpers-note-link.mjs';
+import { skip as noBrowser, chromium } from './helpers-note-link.mjs';
 import { startStubSupabase, listen } from './helpers-demo-sb.mjs';
 import { hashPassword } from '../lib/auth.mjs';
 import { AUTH_HEADER } from '../lib/demo-auth.mjs';
@@ -24,6 +24,9 @@ import { PEER_HEADER, PEER_SOCKET_ENV } from '../lib/demo-admin-peer.mjs';
 import { REMOTE_MESSAGES } from '../lib/demo-admin-remote.mjs';
 import { zh } from './helpers-lang.mjs';
 
+// The peer link is a Unix socket on the Linux VM; Windows nodes never run it (CI's Windows job skips the file).
+const WIN = process.platform === 'win32' && 'Unix sockets: the peer link runs on the Linux VM only';
+const skip = WIN || noBrowser;
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SIZE = /^(\d+)x(\d+)$/.exec(process.env.PA_E2E_VIEW || '') || [null, '390', '844'];
 const VIEW = { viewport: { width: +SIZE[1], height: +SIZE[2] } };
@@ -45,6 +48,7 @@ const nodeApi = (p, token = ownerSession, o = {}) => fetch(`http://127.0.0.1:${n
 const until = (p, want, what) => waitFor(async () => (await nodeApi(p)).status === want, what, { timeoutMs: 8000 });
 
 before(async () => {
+  if (WIN) return;
   sb = await startStubSupabase();
   ollama = await listen(http.createServer((req, res) => { req.resume(); req.on('end', () => {
     res.writeHead(200, { 'content-type': 'application/x-ndjson' });
@@ -153,7 +157,7 @@ test('a member, an API key and no session get 404 from every Demo admin path; a 
   await ctx.close();
 });
 
-test('the demo public port never takes the peer token; Take down is not offered on the node', async () => {
+test('the demo public port never takes the peer token; Take down is not offered on the node', { skip: WIN }, async () => {
   const r = await fetch(`http://127.0.0.1:${demoPort}${ADMIN_PATHS.summary}`, { headers: { [PEER_HEADER]: TOKEN, 'cf-connecting-ip': '198.51.100.9' } });
   assert.equal(r.status, 404);
   assert.equal((await nodeApi(ADMIN_PATHS.takedown, ownerSession, { method: 'POST', body: '{"id":"x"}' })).status, 404, 'the signed-in owner: no Take down from the node');
@@ -179,11 +183,12 @@ test('a wrong token is refused with words; the demo down says so; no demo_admin 
   await shot(page, 'demo-down');
   await ctx.close();
   setDemoAdmin(null);
-  await until(ADMIN_PATHS.me, 404, 'the node forgets demo_admin');
+  await until(ADMIN_PATHS.summary, 404, 'the node forgets demo_admin');
+  assert.equal((await (await nodeApi(ADMIN_PATHS.me)).json()).on, false, 'the owner is told "off": the row stays hidden');
   setDemoAdmin({ token: TOKEN, socket: sock });
-  await until(ADMIN_PATHS.me, 200, 'back on');
+  await until(ADMIN_PATHS.summary, 200, 'back on');
   setDemoAdmin({ token: 'short', socket: sock });
-  await until(ADMIN_PATHS.me, 404, 'a token under the minimum is no config');
+  await until(ADMIN_PATHS.summary, 404, 'a token under the minimum is no config');
   setDemoAdmin({ token: TOKEN, socket: sock });
   await until(ADMIN_PATHS.summary, 200, 'back on');
 });
