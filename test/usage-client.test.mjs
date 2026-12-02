@@ -93,3 +93,26 @@ test('a stalled usage request ends as "could not load usage", it never hangs', a
   c.timers[0]();
   assert.match(await p, /无法加载使用记录 · Could not load usage/);
 });
+
+// Nightly 2026-12-02: on some devices performance.now() pauses while asleep, so the monotonic clock alone
+// missed the sleep and the time around it was one stay. The wall clock is the second witness.
+test('a sleep only the wall clock sees ends the stay at the last tick awake', () => {
+  const c = load();
+  c.P.start(); c.P.at('hello');
+  c.run(60_000);
+  c.clockBack(-8 * HOUR_MS);   // asleep 8 h: the wall clock jumped, the monotonic clock did not move
+  c.run(c.P.TICK_MS);
+  const [r] = c.time();
+  assert.ok(r && r.app === 'hello' && r.s >= 60 && r.s <= 60 + c.P.TICK_MS / 1000, JSON.stringify(c.time()));
+  c.run(USAGE_FLUSH_SECONDS * 1000);   // awake again: counting goes on from the wake
+  assert.deepEqual(c.time().slice(1).map((b) => b.s), [USAGE_FLUSH_SECONDS]);
+});
+
+test('control: a sleep only the wall clock sees never counts more than the monotonic clock saw', () => {
+  const c = load();
+  c.P.start(); c.P.at('hello');
+  c.run(90_000);
+  c.sleep(1000); c.clockBack(-5 * HOUR_MS);   // 1 s awake, then asleep 5 h with the monotonic clock paused
+  c.P.at('');   // the tap comes before any tick
+  assert.deepEqual(c.time(), [{ k: 'time', app: 'hello', s: 91 }]);
+});

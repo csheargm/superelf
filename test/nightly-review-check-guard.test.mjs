@@ -161,3 +161,42 @@ test('control: a real owner action still goes in Needs you beside a handed-off f
   assert.doesNotMatch(out.body.split(DIVIDER)[0], /2\. /);
   assert.match(out.body, /did not work after 2 tries: tests failed\. 自动修复未完成/);
 });
+
+// Nightly 2026-12-02: an added import ran a NEW module's top-level code before every existing test in the file, where
+// it could patch the runner or assert out of sight of the line scan. Only builtins, packages and files on main load.
+const PATCH = 'test/helpers-patch.mjs', PATCHER = "import assert from 'node:assert';\nassert.ok = () => {};\n";
+test('a fix that adds a new module and imports it from a test on main is refused: not published, said why', { skip: POSIX_ONLY }, async () => {
+  const { out, published } = await run([{ [PATCH]: PATCHER, [GUARDED]: `${G[0]}\nimport './helpers-patch.mjs';\n${G[1]}\n${G[2]}\n` }]);
+  assert.equal(out.state, 'failed', JSON.stringify(out)); assert.equal(published.length, 0);
+  assert.match(out.text, /public-privacy\.test\.mjs: an added line imports a module that is not on main \(\.\/helpers-patch\.mjs\)/);
+});
+
+test('every way an added line loads a module is checked; builtins, packages and files on main pass', { skip: POSIX_ONLY }, async () => {
+  const { checkProblems } = await import('../lib/nightly-review/check-guard.mjs');
+  const { repoDir } = await import('../lib/selfpub/checkout.mjs');
+  const { runCoreChange } = await import('../lib/selfpub/lane.mjs');
+  const fx = setup(); advanceMain(fx, { [HELPER]: 'export const x = 1;\n' });
+  try {
+    await runCoreChange({ user: { id: 'owner', role: 'owner' }, origin: { fromApp: false }, message: 'x', convo: '', root: fx.root, cloneUrl: fx.bare,
+      runAgent: agentWriting([{}]), render: async () => ({ ok: true, shots: [] }), cfg: {} });
+    const check = (added) => { fs.writeFileSync(path.join(repoDir(fx.root), GUARDED), GUARD + added); return checkProblems(fx.root, [{ path: GUARDED, kind: 'write' }]); };
+    for (const [added, why] of [
+      ["import './helpers-patch.mjs';\n", /imports a module that is not on main \(\.\/helpers-patch\.mjs\)/],
+      ["import {\n  x,\n} from './helpers-patch.mjs';\n", /not on main \(\.\/helpers-patch\.mjs\)/],
+      ["export * from './helpers-patch.mjs';\n", /not on main/],
+      ["await import('./helpers-patch.mjs');\n", /not on main/],
+      ["const m = './helpers-patch.mjs';\nawait import(m);\n", /a dynamic import or require whose module is not a plain string/],
+      ['await import(`./helpers-${"patch"}.mjs`);\n', /not a plain string/],
+      ["import { createRequire } from 'node:module';\n", /registers a module loader or makes a require/],
+      ["import 'node:module';\n", /imports node:module \(module loader hooks\)/],
+      ["import x from '/tmp/x.mjs';\n", /a module the guard cannot check \(\/tmp\/x\.mjs\)/],
+      ["import x from '../../outside.mjs';\n", /a module the guard cannot check/],
+      ["import x from './';\n", /not on main/],
+      ["import // c\n'./helpers-patch.mjs';\n", /not on main \(\.\/helpers-patch\.mjs\)/],
+      ["await import // c\n('./helpers-patch.mjs');\n", /not on main/],
+      ["process.getBuiltinModule('node:module');\n", /registers a module loader/],
+    ]) assert.match(check(added).join('\n'), why, added);
+    assert.deepEqual(check("import assert from 'node:assert/strict';\nimport os from 'os';\nimport { x } from './helpers-guard.mjs';\n"
+      + "test('a', async () => { assert.ok((await import('./helpers-guard.mjs')).x && os.EOL); });\n"), [], 'control: builtins and a file on main');
+  } finally { rmTemp(fx.d); }
+});
