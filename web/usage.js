@@ -11,6 +11,10 @@ const PAUsage=(()=>{
   const MIN_SECONDS=1;
   // Elapsed time from the monotonic clock: a system clock set back (or forward) cannot drop or invent a stay.
   const mono=()=>typeof performance!=='undefined'&&performance&&typeof performance.now==='function'?performance.now():Date.now();
+  // The wall clock is a second witness: performance.now() can pause while the device sleeps, Date.now() does not.
+  let lastW=0;
+  const mark=()=>{ lastW=Date.now(); return last=mono(); };
+  const late=(now)=>now-last>LATE_MS||Date.now()-lastW>LATE_MS;
   let cur=null, since=0, last=0, timer=0;   // cur: the slug in front ('' = home); null = not counting (signed out, not the owner, a family member's app)
   const on=()=>typeof ROLE!=='undefined'&&ROLE==='owner'&&!!T&&!window.PADemoAuth;
   // Only the owner's own apps and the family shelf ('shared') are counted; a member's app is not (docs/adr/0052).
@@ -23,27 +27,27 @@ const PAUsage=(()=>{
   // Counts up to now, or, after a sleep (no tick for LATE_MS), only up to one tick past the last tick seen awake.
   function flush(){
     if(cur===null||!since) return;
-    const now=mono(), end=now-last>LATE_MS?Math.max(since,last+TICK_MS):now;
-    const s=Math.round((end-since)/1000); since=now; last=now;
+    const now=mono(), end=late(now)?Math.max(since,last+TICK_MS):now;
+    const s=Math.round((end-since)/1000); mark(); since=last;
     if(s>=MIN_SECONDS) post({k:'time',app:cur,s});
   }
-  function tick(){ const now=mono(); if(now-last>LATE_MS||(since&&now-since>=FLUSH_MS)) flush(); last=now; }
+  function tick(){ const now=mono(); if(late(now)||(since&&now-since>=FLUSH_MS)) flush(); mark(); }
   function at(slug){
     if(!on()) return;
-    flush(); cur=slug===null?null:String(slug||''); last=mono();
+    flush(); cur=slug===null?null:String(slug||''); mark();
     since=cur!==null&&document.visibilityState==='visible'?last:0;
     if(since) post({k:'open',app:cur});
   }
   function start(){
     if(!on()||timer) return;
-    last=mono(); timer=setInterval(tick,TICK_MS);
+    mark(); timer=setInterval(tick,TICK_MS);
     const slug=typeof frameSlug==='function'&&frameSlug()||'';
     if(cur===null) at(slug?countedSlug(frameUid(),slug):'');
   }
   document.addEventListener('visibilitychange',()=>{
     if(cur===null) return;
     if(document.visibilityState==='hidden'){ flush(); since=0; return; }
-    since=last=mono(); post({k:'open',app:cur});
+    since=mark(); post({k:'open',app:cur});
   });
   window.addEventListener('pagehide',()=>{ flush(); since=0; });
   return {start,at,flush,countedSlug,TICK_MS};
