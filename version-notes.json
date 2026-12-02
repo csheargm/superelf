@@ -1,4 +1,13 @@
 {
+  "v5.46.4": {
+    "date": "2026-12-02",
+    "time": "2026-12-02T18:39:23.598Z",
+    "features": [],
+    "fixes": [
+      "合并：夜间审查摘要如实反映严重程度 · Merge: nightly summary tells severity truthfully"
+    ],
+    "through": "7180253e953457307da8afffb97ad7178139311f"
+  },
   "v5.46.3": {
     "date": "2026-12-02",
     "time": "2026-12-02T16:21:17.545Z",
