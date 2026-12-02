@@ -1,4 +1,13 @@
 {
+  "v5.46.2": {
+    "date": "2026-12-01",
+    "time": "2026-12-02T00:22:36.780Z",
+    "features": [],
+    "fixes": [
+      "合并：夜间自动修复可新增测试 · Merge: nightly auto-fix may add tests"
+    ],
+    "through": "c6746b2dca2504239c5071db7865f261eb06afb0"
+  },
   "v5.46.1": {
     "date": "2026-12-01",
     "time": "2026-12-01T23:47:47.121Z",
