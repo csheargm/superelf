@@ -61,6 +61,9 @@ for (const [name, text, why] of [
   ['assert reassigned in an added line', `${GUARD}import assert from 'node:assert/strict';\nassert.equal = () => {};\n`, /an added line has a reassigned or mocked assert/],
   ['a process.exit split over two added lines', `${GUARD}process\n  .exit(0);\n`, /an added line has process\.exit/],
   ['a test.skip split over two added lines', `${GUARD}test.skip\n('later', () => {});\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
+  ['a marker split by a comment', `${GUARD}process /* why */ .exit(0);\n`, /an added line has process\.exit/],
+  ['a { skip } shorthand option', `${GUARD}const skip = true;\ntest('later', { skip }, () => {});\n`, /an added line has a skip\/only\/todo option/],
+  ['a replacement character (the file is compared as UTF-8)', `${GUARD}// \uFFFD\n`, /it is not plain UTF-8 text/],
   ['an appended line that continues the last existing statement', `${GUARD}\n// a comment first\n(() => {})();\n`, /the first appended line \(line 6\) could continue the last existing statement/],
   ['a .skip reassigned in an added line', `${GUARD}test.skip = test;\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
 ]) {
