@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderEmail, digestView, DIVIDER, TOP_MAX, H } from '../lib/nightly-review/digest.mjs';
-import { parsePlain, plainPrompt } from '../lib/nightly-review/prompt.mjs';
+import { parsePlain, plainPrompt, parseFindings } from '../lib/nightly-review/prompt.mjs';
 import { projects1126, CONFIRMED_1126 } from './fixtures/nightly-review-1126.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -131,4 +131,24 @@ test('all findings unverified: "review incomplete", never "no problems" or "all 
   assert.equal(out.subject, 'Nightly review: superelf review incomplete');
   assert.match(out.body.split('\n')[0], /review incomplete for superelf: 2 findings could not be verified/);
   assert.doesNotMatch(out.body.split('\n')[0], /no problems|All clear/i);
+});
+
+// Briefing 2026-12-02: a verified [high] finding was rated "low" by the plain-words pass, so the summary said "none
+// serious" and "And 1 minor (low risk)". The plain pass may raise severity, never lower it; no plain sentence keeps it too.
+test('a high finding is never called minor nor "none serious", with or without a plain sentence', () => {
+  const conf = [f('high', 'guard weakens tests', 'lib/nightly-review/check-guard.mjs'), f('medium', 'resend'), f('medium', 'sleep gap')];
+  const failed = { fix: 'Could not fix after 4 tries', fixState: 'failed', fixTries: 4, fixWhy: 'the CI follow-up changed nothing', fixDiscarded: true };
+  const downgraded = { items: conf.map((x, i) => ({ impact: `plain ${i}`, severity: i === 0 ? 'low' : x.severity, rank: i + 1 })) };
+  for (const plain of [downgraded, { error: 'expected 3 items' }, null]) {
+    const out = renderEmail([reviewed(conf, failed)], { date: '2026-12-02', plain });
+    for (const t of [out.body, out.html]) {
+      assert.doesNotMatch(t, /none serious/); assert.doesNotMatch(t, /minor \(low risk\)/);
+    }
+    assert.match(out.body.split('\n')[0], /found 3 problems in superelf \(1 serious\)/);
+    assert.equal(digestView([reviewed(conf, failed)], { date: 'd', plain }).found[0].severity, 'high');
+  }
+  const raised = { items: [{ impact: 'p', severity: 'high', rank: 1 }] };
+  assert.equal(digestView([reviewed([f('low', 'x')])], { date: 'd', plain: raised }).found[0].severity, 'high', 'raising is allowed');
+  assert.equal(parsePlain('[{"n":1,"impact":"a","severity":"Critical","rank":1}]', 1)[0].severity, 'high');
+  assert.equal(parseFindings('[{"file":"a","severity":"critical","claim":"c"}]')[0].severity, 'high', 'critical is never cut to medium');
 });
