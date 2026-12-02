@@ -1,0 +1,163 @@
+// 只许加测试 · The nightly fix may ADD tests, never weaken them (docs/adr/0046 amendment 2026-12-01,
+// lib/nightly-review/check-guard.mjs): the real core lane over a throwaway checkout and a FAKE GitHub. Added-only
+// lines in a test on main are published; a changed or removed line, an added skip/only/todo or process.exit, a
+// helper edit, a CI or package.json change are refused (fed back as a retry). The briefing hands a failed fix to the
+// dev session under the findings and never lists it as 需要你 · Needs you.
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { rmTemp } from './helpers-tmp.mjs';
+import { startFakeGitHub } from './helpers-fake-github.mjs';
+import { forgetTries } from '../lib/selfpub/try.mjs';
+import { advanceMain } from './helpers-selfpub.mjs';
+import { runSelfpubFix } from '../lib/nightly-review/fix.mjs';
+import { renderEmail, H, HANDOFF, DIVIDER } from '../lib/nightly-review/digest.mjs';
+import { POSIX_ONLY, NOTES, GUARD, setup, deps, opts } from './helpers-nightly-autofix.mjs';
+
+const GUARDED = 'test/public-privacy.test.mjs';   // a test already on main (setup)
+const HELPER = 'test/helpers-guard.mjs';
+beforeEach(() => forgetTries());
+
+// The agent fixes the notes and, per turn, writes the given files (relative path → text).
+function agentWriting(perTurn) {
+  let n = 0;
+  const runAgent = async ({ cwd }) => {
+    const files = { [NOTES]: 'fine notes\n', ...perTurn[Math.min(n++, perTurn.length - 1)] };
+    for (const [rel, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(cwd, rel)), { recursive: true }); fs.writeFileSync(path.join(cwd, rel), text); }
+    return { reply: `I changed ${Object.keys(files).join(' and ')}.`, toolCalls: Object.keys(files).map((rel) => ({ name: 'Edit', input: { file_path: path.join(cwd, rel) } })) };
+  };
+  return runAgent;
+}
+
+async function run(perTurn, o = {}, before = () => {}) {
+  const fx = setup(); before(fx);
+  const gh = await startFakeGitHub({ onMerge: (pr) => fx.doMerge(pr) });
+  try {
+    const { d, published } = deps(fx, gh, agentWriting(perTurn));
+    const out = await runSelfpubFix(opts({ retries: 0, ...o }), d);
+    return { out, published, pulls: gh.st.pulls.length };
+  } finally { await gh.close(); rmTemp(fx.d); }
+}
+
+const G = GUARD.trimEnd().split('\n');   // its 3 lines: two imports, one test
+const ADDED = `${GUARD}test('notes stay fine', () => { if (!fs.readFileSync('web/notes.md', 'utf8').includes('fine')) throw new Error('notes'); });\n`;
+
+test('added-only lines in an existing test file, and a new test file: published', { skip: POSIX_ONLY }, async () => {
+  const { out, published } = await run([{ [GUARDED]: ADDED, 'test/notes-regression.test.mjs': "import { test } from 'node:test';\ntest('x', { skip: false }, () => {});\n" }]);
+  assert.equal(out.state, 'released', JSON.stringify(out));
+  assert.equal(published.length, 1);
+});
+
+for (const [name, text, why] of [
+  ['an existing test line changed', GUARD.replace("throw new Error('boom in ' + f)", 'void f'), /public-privacy\.test\.mjs: an existing test line was changed or removed/],
+  ['an existing test line removed', GUARD.split('\n').slice(0, 2).join('\n') + '\n', /an existing test line was changed or removed/],
+  ['a .skip added', `${GUARD}test.skip('later', () => {});\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
+  ['a .only added', `${GUARD}test.only('this one', () => {});\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
+  ['a skip option added', `${GUARD}test('n', {\n  skip: true,\n}, () => {});\n`, /an added line has a skip\/only\/todo option/],
+  ['a process.exit added', `${GUARD}process.exit(0);\n`, /an added line has process\.exit/],
+  ['an existing test commented out by added lines', `${G[0]}\n${G[1]}\n/*\n${G[2]}\n*/\n`, /lines were added between existing lines \(at line 3\); add new tests at the end/],
+  ['an existing test wrapped in if (0)', `${G[0]}\n${G[1]}\nif (0) {\n${G[2]}\n}\n`, /lines were added between existing lines/],
+  ['assert reassigned in an added line', `${GUARD}import assert from 'node:assert/strict';\nassert.equal = () => {};\n`, /an added line has a reassigned or mocked assert/],
+  ['a process.exit split over two added lines', `${GUARD}process\n  .exit(0);\n`, /an added line has process\.exit/],
+  ['a test.skip split over two added lines', `${GUARD}test.skip\n('later', () => {});\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
+  ['a marker split by a comment', `${GUARD}process /* why */ .exit(0);\n`, /an added line has process\.exit/],
+  ['a { skip } shorthand option', `${GUARD}const skip = true;\ntest('later', { skip }, () => {});\n`, /an added line has a skip\/only\/todo option/],
+  ['a replacement character (the file is compared as UTF-8)', `${GUARD}// \uFFFD\n`, /it is not plain UTF-8 text/],
+  ['an appended line that continues the last existing statement', `${GUARD}\n// a comment first\n(() => {})();\n`, /the first appended line \(line 6\) could continue the last existing statement/],
+  ['a .skip reassigned in an added line', `${GUARD}test.skip = test;\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
+]) {
+  test(`a fix with ${name} in a test on main is refused: not published, said why`, { skip: POSIX_ONLY }, async () => {
+    const { out, published, pulls } = await run([{ [GUARDED]: text }]);
+    assert.equal(out.state, 'failed', JSON.stringify(out));
+    assert.equal(published.length, 0); assert.equal(pulls, 0);
+    assert.match(out.text, /weakens the checks that approve it/); assert.match(out.text, why);
+    assert.match(out.text, /Tests may only be added/); assert.equal(out.discarded, true);
+  });
+}
+
+test('a single-line import put in the import block, and an appended test that ends like the old last line: published', { skip: POSIX_ONLY }, async () => {
+  const text = `${G[0]}\nimport assert from 'node:assert/strict';\n${G[1]}\n${G[2]}\ntest('a', () => assert.ok(true));\n${G[2]}\n`;
+  const { out, published } = await run([{ [GUARDED]: text }]);
+  assert.equal(out.state, 'released', JSON.stringify(out));
+  assert.equal(published.length, 1);
+});
+
+test('an import line put after a backtick (it could be text inside a template literal): refused', { skip: POSIX_ONLY }, async () => {
+  const TPL = 'test/tpl.test.mjs', main = "import { test } from 'node:test';\nconst want = `a\nb`;\ntest('t', () => {});\n";
+  const r = await run([{ [TPL]: main.replace('`a\n', "`a\nimport x from './x.mjs';\n") }], {}, (fx) => advanceMain(fx, { [TPL]: main }));
+  assert.equal(r.out.state, 'failed', JSON.stringify(r.out));
+  assert.match(r.out.text, /tpl\.test\.mjs: lines were added between existing lines \(at line 3\)/);
+});
+
+test('a test helper already on main, changed: refused', { skip: POSIX_ONLY }, async () => {
+  const helper = await run([{ [HELPER]: 'export const x = 1;\nexport const y = 2;\n' }], {}, (fx) => advanceMain(fx, { [HELPER]: 'export const x = 1;\n' }));
+  assert.equal(helper.out.state, 'failed', JSON.stringify(helper.out));
+  assert.match(helper.out.text, /helpers-guard\.mjs: a test helper or fixture already on main was changed/);
+});
+
+test('CI, package.json and a deleted (or renamed) test are refused by the guard itself', { skip: POSIX_ONLY }, async () => {
+  const { checkProblems } = await import('../lib/nightly-review/check-guard.mjs');
+  const fx = setup();
+  try {
+    const { runCoreChange } = await import('../lib/selfpub/lane.mjs');
+    await runCoreChange({ user: { id: 'owner', role: 'owner' }, origin: { fromApp: false }, message: 'x', convo: '', root: fx.root, cloneUrl: fx.bare,
+      runAgent: agentWriting([{}]), render: async () => ({ ok: true, shots: [] }), cfg: {} });
+    const p = checkProblems(fx.root, [{ path: '.github/workflows/ci.yml', kind: 'write' }, { path: 'package.json', kind: 'write' }, { path: GUARDED, kind: 'delete' }, { path: NOTES, kind: 'write' }]);
+    assert.deepEqual(p, ['.github/workflows/ci.yml: CI is changed', 'package.json: it sets the test script CI runs', `${GUARDED}: an existing test was deleted or renamed`]);
+  } finally { rmTemp(fx.d); }
+});
+
+test('the guard fails closed: odd file names, a dropped final newline, a string continued by \\, an unreadable file', { skip: POSIX_ONLY }, async () => {
+  const { checkProblems } = await import('../lib/nightly-review/check-guard.mjs');
+  const { repoDir } = await import('../lib/selfpub/checkout.mjs');
+  const CONT = 'test/cont.test.mjs', cont = "import { test } from 'node:test';\nconst s = 'a\\\nb';\ntest('t', () => {});\n";
+  const fx = setup(); advanceMain(fx, { [CONT]: cont });
+  try {
+    const { runCoreChange } = await import('../lib/selfpub/lane.mjs');
+    await runCoreChange({ user: { id: 'owner', role: 'owner' }, origin: { fromApp: false }, message: 'x', convo: '', root: fx.root, cloneUrl: fx.bare,
+      runAgent: agentWriting([{}]), render: async () => ({ ok: true, shots: [] }), cfg: {} });
+    const dir = repoDir(fx.root), w = (rel, text) => fs.writeFileSync(path.join(dir, rel), text);
+    const odd = 'test/a --test-name-pattern=x phone-e2e.test.mjs';
+    assert.deepEqual(checkProblems(fx.root, [{ path: odd, kind: 'write' }]), [`${JSON.stringify(odd)}: a file name with spaces or special characters`]);
+    w(GUARDED, GUARD.slice(0, -1));
+    assert.deepEqual(checkProblems(fx.root, [{ path: GUARDED, kind: 'write' }]), [`${GUARDED}: an existing test line was changed or removed`]);
+    w(CONT, cont.replace("'a\\\n", "'a\\\nimport x from './x.mjs';\n"));
+    assert.match(checkProblems(fx.root, [{ path: CONT, kind: 'write' }])[0], /cont\.test\.mjs: lines were added between existing lines/);
+    fs.rmSync(path.join(dir, GUARDED));
+    assert.match(checkProblems(fx.root, [{ path: GUARDED, kind: 'write' }])[0], /public-privacy\.test\.mjs: could not be checked/);
+    assert.match(checkProblems(path.join(fx.d, 'no-such-root'))[0], /^the guard could not read the change \(/, 'a git error is a refusal, not a throw');
+    assert.deepEqual(checkProblems(fx.root, [{ path: 'test/new-ok.test.mjs', kind: 'write' }, { path: 'web/.well-known/x.txt', kind: 'write' }]), [], 'control: plain new names pass');
+  } finally { rmTemp(fx.d); }
+});
+
+test('a refused test edit is fed back: the next try that only adds lines is published', { skip: POSIX_ONLY }, async () => {
+  const { out, published } = await run([{ [GUARDED]: `${GUARD}test.only('x', () => {});\n` }, { [GUARDED]: ADDED }], { retries: 1 });
+  assert.equal(out.state, 'released', JSON.stringify(out));
+  assert.equal(published.length, 1);
+  assert.equal(out.tries, 2, 'one refused try, then the published one');
+});
+
+const reviewed = (extra) => ({ name: 'superelf', status: 'reviewed', base: 'a'.repeat(40), tip: 'b'.repeat(40), commits: ['x'], cut: [], note: '',
+  confirmed: [{ file: 'lib/x.mjs', line: 4, severity: 'high', claim: 'x broken', reason: 'seen' }], rejected: [], unverified: [], ...extra });
+
+test('a failed auto-fix: handed to the dev session under the findings; never 需要你 · Needs you', () => {
+  for (const discarded of [true, false]) {
+    const out = renderEmail([reviewed({ fix: 'Could not fix after 1 try', fixState: 'failed', fixTries: 1, fixWhy: 'it weakens the checks that approve it', fixDiscarded: discarded })], { date: 'd' });
+    const top = out.body.split(DIVIDER)[0];
+    assert.equal(out.subject, 'Nightly review: 1 found, fix failed');
+    assert.match(top.split('\n')[0], /^Nothing needs you: found 1 problem in superelf \(1 serious\)\.$/);
+    for (const t of [top, out.html]) { assert.doesNotMatch(t, new RegExp(H.needs)); assert.doesNotMatch(t, /Nothing is waiting for you|ask superelf/i); }
+    const found = top.slice(top.indexOf(H.found));
+    assert.ok(top.indexOf(H.found) >= 0, 'under the findings');
+    assert.match(found, new RegExp(`- The automatic fix for superelf did not work after 1 try: it weakens the checks that approve it\\.${discarded ? ' The change was discarded\\.' : ''} ${HANDOFF.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    assert.ok(out.html.includes('自动修复未完成，已转交开发会话 · Auto-fix didn&#39;t finish; handed to the dev session.'));
+  }
+});
+
+test('control: a real owner action still goes in Needs you beside a handed-off fix', () => {
+  const out = renderEmail([reviewed({ fix: 'Could not fix', fixState: 'failed', fixTries: 2, fixWhy: 'tests failed' }), { name: 'Other', status: 'failed', commits: [], why: 'Remote branch main not found' }], { date: 'd' });
+  assert.match(out.body, new RegExp(`${H.needs}\\n1\\. Other is not being reviewed`));
+  assert.doesNotMatch(out.body.split(DIVIDER)[0], /2\. /);
+  assert.match(out.body, /did not work after 2 tries: tests failed\. 自动修复未完成/);
+});

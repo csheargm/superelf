@@ -153,7 +153,7 @@ test('a fix that edits an existing test or CI is never published unattended: dis
     const out = await runSelfpubFix(opts({ retries: 0 }), d);
     assert.equal(out.state, 'failed', JSON.stringify(out));
     assert.equal(published.length, 0); assert.equal(gh.st.pulls.length, 0);
-    assert.match(out.text, /existing tests or CI \(test\/public-privacy\.test\.mjs\)/); assert.equal(out.discarded, true);
+    assert.match(out.text, /weakens the checks that approve it \(test\/public-privacy\.test\.mjs: an existing test line was changed or removed\)/); assert.equal(out.discarded, true);
     const ok = await runSelfpubFix(opts(), deps(fx, gh, agentOf(['fine notes\n']).runAgent).d);
     assert.equal(ok.state, 'released', 'control: a fix that adds no test edit is published');
   } finally { await gh.close(); rmTemp(fx.d); }
