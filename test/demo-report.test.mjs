@@ -257,3 +257,20 @@ test('a stalled mail request counts as failed after the deadline; the tick is no
     assert.equal(JSON.parse(fs.readFileSync(path.join(n.root, REPORT_STATE_FILE), 'utf8')).day, undefined);
   } finally { rmTemp(n.root); }
 });
+
+// Nightly 2026-12-02: a cursor saved before throughIds existed is a time only. That code had noticed everyone
+// created up to and at that time, so the upgrade must not resend their notice; a later sign-up still gets one.
+test('an old time-only cursor: the sign-up at that time is not noticed again; a later one is', async () => {
+  const n = node();
+  try {
+    n.signIn(1, { name: 'Already Told', email: 'told@example.org', now: D1 + MIN });
+    fs.writeFileSync(path.join(n.root, REPORT_STATE_FILE), JSON.stringify({ through: D1 + MIN }));   // the old shape
+    await n.rep.tick(D1 + 5 * MIN);
+    assert.equal(n.sent.length, 0, 'already noticed by the old code');
+    n.signIn(2, { name: 'New One', email: 'new@example.org', now: D1 + 6 * MIN });
+    await n.rep.tick(D1 + 7 * MIN);
+    assert.equal(n.sent.length, 1, 'control: a sign-up after the cursor is still noticed');
+    assert.match(n.sent[0].subject, /New One/);
+    assert.ok(!n.sent[0].text.includes('told@example.org'));
+  } finally { rmTemp(n.root); }
+});
