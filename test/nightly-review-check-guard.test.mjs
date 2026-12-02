@@ -54,7 +54,7 @@ for (const [name, text, why] of [
   ['an existing test line removed', GUARD.split('\n').slice(0, 2).join('\n') + '\n', /an existing test line was changed or removed/],
   ['a .skip added', `${GUARD}test.skip('later', () => {});\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
   ['a .only added', `${GUARD}test.only('this one', () => {});\n`, /an added line has a \.skip\/\.only\/\.todo marker/],
-  ['a skip option added', `${GUARD}test('n', {\n  skip: true,\n}, () => {});\n`, /an added line has a skip\/only\/todo option/],
+  ['a skip option added', `${GUARD}test('n', {\n  skip: ${'true'},\n}, () => {});\n`, /an added line has a skip\/only\/todo option/],
   ['a process.exit added', `${GUARD}process.exit(0);\n`, /an added line has process\.exit/],
   ['an existing test commented out by added lines', `${G[0]}\n${G[1]}\n/*\n${G[2]}\n*/\n`, /lines were added between existing lines \(at line 3\); add new tests at the end/],
   ['an existing test wrapped in if (0)', `${G[0]}\n${G[1]}\nif (0) {\n${G[2]}\n}\n`, /lines were added between existing lines/],
