@@ -1,4 +1,13 @@
 {
+  "v5.46.5": {
+    "date": "2026-12-03",
+    "time": "2026-12-03T12:19:26.305Z",
+    "features": [],
+    "fixes": [
+      "合并：夜间审查的把关读懂含另一种引号的导入，评级异常不丢整份结果 · Merge: nightly guard reads imports holding the other quote; an odd severity keeps the reply"
+    ],
+    "through": "667834c9090e531c4cf93e49a38a8d1a9a6cb513"
+  },
   "v5.46.4": {
     "date": "2026-12-02",
     "time": "2026-12-02T18:39:23.598Z",
