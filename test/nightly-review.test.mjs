@@ -210,3 +210,19 @@ test('run: an earlier fix dropped after a node restart is listed under Needs you
     assert.doesNotMatch(live, /需要你 · Needs you/, 'control: a live fix needs nothing');
   } finally { rmTemp(d); }
 });
+
+// Nightly 2026-12-03: String() of a parsed JSON object can throw ({"toString": 1}); one odd severity, file or
+// evidence threw away every finding in the reply.
+import { parsePlain } from '../lib/nightly-review/prompt.mjs';
+test('an oddly formed severity, file or evidence never throws away the whole reply', () => {
+  const odd = { toString: 1, valueOf: null };
+  const out = parseFindings(JSON.stringify([
+    { file: 'a.mjs', line: 1, severity: odd, claim: 'x leaks', evidence: odd },
+    { file: odd, line: 2, severity: ' HIGH ', claim: 'y is wrong', evidence: 'e' },
+    { file: 'c.mjs', severity: ['high'], claim: 'z is wrong' },
+  ]));
+  assert.deepEqual(out.map((f) => [f.file, f.severity, f.evidence]), [['a.mjs', 'medium', ''], ['?', 'high', 'e'], ['c.mjs', 'medium', '']]);
+  assert.throws(() => parseFindings(JSON.stringify([{ file: 'a.mjs', claim: odd }])), /finding 1 has no claim/, 'control: a claim that is not text is still no claim');
+  assert.deepEqual(parsePlain(JSON.stringify([{ n: 1, impact: 'People see a wrong total.', severity: odd, rank: 1 }]), 1),
+    [{ impact: 'People see a wrong total.', severity: null, rank: 1 }]);
+});

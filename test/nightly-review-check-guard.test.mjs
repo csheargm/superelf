@@ -200,3 +200,28 @@ test('every way an added line loads a module is checked; builtins, packages and 
       + "test('a', async () => { assert.ok((await import('./helpers-guard.mjs')).x && os.EOL); });\n"), [], 'control: builtins and a file on main');
   } finally { rmTemp(fx.d); }
 });
+
+// Nightly 2026-12-03: a specifier holding the OTHER quote character (`'./x.mjs?"'` loads ./x.mjs) matched no pattern,
+// so the import was skipped without a word and a module not on main could load.
+test('an import whose specifier holds the other quote character is checked, not skipped', { skip: POSIX_ONLY }, async () => {
+  const { checkProblems } = await import('../lib/nightly-review/check-guard.mjs');
+  const { repoDir } = await import('../lib/selfpub/checkout.mjs');
+  const { runCoreChange } = await import('../lib/selfpub/lane.mjs');
+  const fx = setup(); advanceMain(fx, { [HELPER]: 'export const x = 1;\n' });
+  try {
+    await runCoreChange({ user: { id: 'owner', role: 'owner' }, origin: { fromApp: false }, message: 'x', convo: '', root: fx.root, cloneUrl: fx.bare,
+      runAgent: agentWriting([{}]), render: async () => ({ ok: true, shots: [] }), cfg: {} });
+    const check = (added) => { fs.writeFileSync(path.join(repoDir(fx.root), GUARDED), GUARD + added); return checkProblems(fx.root, [{ path: GUARDED, kind: 'write' }]); };
+    for (const added of [
+      "import './helpers-patch.mjs?\"';\n",
+      "import \"./helpers-patch.mjs#'\";\n",
+      "import { x } from './helpers-patch.mjs?a=\"';\n",
+      "export * from \"./helpers-patch.mjs?'\";\n",
+      "import './helpers-guard.mjs?\"';\n",
+      // a match opening inside a string must not run across a real import and fold back onto a file on main
+      "const a = \"from './a\"; import \"./helpers-patch.mjs\"; const y = \"/../../helpers-guard.mjs'\";\n",
+      "const a = 'from \"./a'; import './helpers-patch.mjs'; const y = '/../../helpers-guard.mjs\"';\n",
+    ]) assert.match(check(added).join('\n'), /imports a module the guard cannot check \(/, added);
+    assert.deepEqual(check("import { x } from './helpers-guard.mjs';\nconst said = 'a \"quoted\" word';\n"), [], 'control: a file on main, and a string with the other quote');
+  } finally { rmTemp(fx.d); }
+});
