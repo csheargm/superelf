@@ -218,10 +218,57 @@ test('an import whose specifier holds the other quote character is checked, not 
       "import { x } from './helpers-patch.mjs?a=\"';\n",
       "export * from \"./helpers-patch.mjs?'\";\n",
       "import './helpers-guard.mjs?\"';\n",
-      // a match opening inside a string must not run across a real import and fold back onto a file on main
+    ]) assert.match(check(added).join('\n'), /imports a module the guard cannot check \(/, added);
+    for (const added of [   // a match opening inside a string must not run across a real import and fold back onto a file on main
       "const a = \"from './a\"; import \"./helpers-patch.mjs\"; const y = \"/../../helpers-guard.mjs'\";\n",
       "const a = 'from \"./a'; import './helpers-patch.mjs'; const y = '/../../helpers-guard.mjs\"';\n",
-    ]) assert.match(check(added).join('\n'), /imports a module the guard cannot check \(/, added);
+      "const r = /x/; const a = \"from './a\"; import \"./helpers-patch.mjs\"; const y = \"/../../helpers-guard.mjs'\";\n",
+    ]) assert.match(check(added).join('\n'), /imports a module (?:the guard cannot check|that is not on main) \(/, added);
     assert.deepEqual(check("import { x } from './helpers-guard.mjs';\nconst said = 'a \"quoted\" word';\n"), [], 'control: a file on main, and a string with the other quote');
+  } finally { rmTemp(fx.d); }
+});
+
+// Nightly 2026-12-04: a test name or message that merely reads like an import ("rejects a bad import", "reads from
+// 'the store'") was refused, so the nightly fix could not add an honest test. Strings outside a specifier place are
+// no longer scanned; every real import beside them still is, and a text that cannot be split exactly is scanned raw.
+test('import-like words inside ordinary strings pass; a real import beside them is still refused', { skip: POSIX_ONLY }, async () => {
+  const { checkProblems } = await import('../lib/nightly-review/check-guard.mjs');
+  const { repoDir } = await import('../lib/selfpub/checkout.mjs');
+  const { runCoreChange } = await import('../lib/selfpub/lane.mjs');
+  const fx = setup(); advanceMain(fx, { [HELPER]: 'export const x = 1;\n' });
+  try {
+    await runCoreChange({ user: { id: 'owner', role: 'owner' }, origin: { fromApp: false }, message: 'x', convo: '', root: fx.root, cloneUrl: fx.bare,
+      runAgent: agentWriting([{}]), render: async () => ({ ok: true, shots: [] }), cfg: {} });
+    const check = (added) => { fs.writeFileSync(path.join(repoDir(fx.root), GUARDED), GUARD + added); return checkProblems(fx.root, [{ path: GUARDED, kind: 'write' }]); };
+    const NAME = "test('rejects a bad import', () => { if (!'x') throw new Error(\"no import\"); });\n";
+    for (const added of [
+      NAME,
+      "const said = \"it reads from 'the store' today\";\n",
+      "const why = 'an added line imports a module that is not on main';   // from 'the guard'\n",
+      "const a = 'require(\"./helpers-patch.mjs\")';\n/* import './helpers-patch.mjs'; */\n",
+      "const s = 'a\\'b import'; const t = 'c';\n",
+      `import { x } from './helpers-guard.mjs';\n${NAME}`,
+    ]) assert.deepEqual(check(added), [], added);
+    for (const [added, why] of [
+      [`${NAME}import './helpers-patch.mjs';\n`, /not on main \(\.\/helpers-patch\.mjs\)/],
+      ["const a = 'import'; import './helpers-patch.mjs';\n", /not on main \(\.\/helpers-patch\.mjs\)/],
+      ["const a = 'x\\\\'; import './helpers-patch.mjs'; const b = 'y';\n", /not on main/],
+      [`${NAME}await import(/* c */ './helpers-patch.mjs');\n`, /not on main/],
+      [`${NAME}const m = 'x'; await import(m);\n`, /not a plain string/],
+      [`${NAME}const q = process['getBuiltinModule'];\n`, /registers a module loader/],
+      // not split exactly (a regex, a template, an escaped name, an odd line break): scanned raw, so still refused
+      ["const r = /'/; import './helpers-patch.mjs'; const z = /'/;\n", /imports a module/],
+      ["const t = `'`; import './helpers-patch.mjs'; const u = `'`;\n", /imports a module/],
+      ["// c\u2028import './helpers-patch.mjs';\n", /not on main/],
+      ["const n = 1 / 2; test('rejects a bad import', () => { f('x'); });\n", /a module the guard cannot check/],
+      ["const s = 'a';\r\nimport './helpers-patch.mjs';\r\n", /not on main/],
+      // a specifier continued over a line still loads; code made from text hides an import from the scan
+      ["import './helpers-\\\npatch.mjs';\n", /the specifier does not end on its line/],
+      ["import { x } from './helpers-\\\npatch.mjs';\n", /the specifier does not end on its line/],
+      ["export * from \"./helpers-\\\npatch.mjs\";\n", /the specifier does not end on its line/],
+      ["eval(\"import('./helpers-patch.mjs')\");\n", /an added line has eval or Function/],
+      ["await (0, eval)('import(\"./helpers-patch.mjs\")');\n", /an added line has eval or Function/],
+      ["await new Function('return import(\"./helpers-patch.mjs\")')();\n", /an added line has eval or Function/],
+    ]) assert.match(check(added).join('\n'), why, added);
   } finally { rmTemp(fx.d); }
 });
