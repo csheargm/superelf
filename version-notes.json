@@ -1,4 +1,13 @@
 {
+  "v5.46.8": {
+    "date": "2026-12-04",
+    "time": "2026-12-04T23:45:42.289Z",
+    "features": [],
+    "fixes": [
+      "合并：自我修改的声明检查只认真正说改了的文件，不再拦夜间自动修复 · Merge: the self-change claims check counts only real claims of changed files, no longer blocking the nightly auto-fix"
+    ],
+    "through": "d2e96be2762c25a751a9a973502c7ca6f568b9fe"
+  },
   "v5.46.7": {
     "date": "2026-12-04",
     "time": "2026-12-04T12:40:22.432Z",
