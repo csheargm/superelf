@@ -1,4 +1,13 @@
 {
+  "v5.46.6": {
+    "date": "2026-12-04",
+    "time": "2026-12-04T12:20:50.690Z",
+    "features": [],
+    "fixes": [
+      "合并：夜间审查的把关不再把字符串里像导入的字当作导入 · Merge: nightly guard no longer takes import-like words in strings for imports"
+    ],
+    "through": "6ddec34a0e644494dd853f1c28b8cae4bf77fe73"
+  },
   "v5.46.5": {
     "date": "2026-12-03",
     "time": "2026-12-03T12:19:26.305Z",
