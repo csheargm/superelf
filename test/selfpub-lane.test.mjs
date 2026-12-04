@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { coreJailArgs, SKIP_PERMISSIONS } from '../lib/agent-origin.mjs';
-import { coreLaneAllowed, lanePathProblems, claimedNotChanged, claimsNote } from '../lib/selfpub/lane.mjs';
+import { coreLaneAllowed, lanePathProblems } from '../lib/selfpub/lane.mjs';
+import { claimedNotChanged, claimsNote } from '../lib/selfpub/claims.mjs';
 import { skipIf } from './helpers-skip.mjs';
 
 const REPO = '/data/superelf-src/repo';
