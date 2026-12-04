@@ -41,6 +41,13 @@ async function openLink(ver) {
 async function settled(page) {
   await waitFor(() => page.evaluate(() => document.readyState === 'complete' && performance.getEntriesByType('navigation')[0].type === 'reload').catch(() => false), 'the boot reload');
 }
+// A stored value read after sign-in: the boot's one reload can land mid-read ("Execution context was destroyed",
+// CI 2026-12-04), so the read is retried until a page answers. The reload does not change storage.
+async function stored(page, key, where = 'localStorage') {
+  let v;
+  await waitFor(() => page.evaluate(([w, k]) => [window[w].getItem(k)], [where, key]).then((r) => { v = r[0]; return true; }, () => false), `reading ${key}`);
+  return v;
+}
 const shot = (page, name) => (SHOTS ? page.screenshot({ path: path.join(SHOTS, name) }) : null);
 const noteText = (page) => page.locator('#demoAuthNote').textContent();
 
@@ -73,7 +80,7 @@ test('a good link signs in: the header drops Sign in and shows the account', { s
   await page.locator('#hAvatar').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#demoSignin').count(), 0, 'no Sign in once signed in');
   assert.equal(await page.locator('#demoAuth').count(), 0, 'no notice on success');
-  assert.equal(await page.evaluate(() => sessionStorage.getItem('sb_link_note')), null, 'no stale note kept after success');
+  assert.equal(await stored(page, 'sb_link_note', 'sessionStorage'), null, 'no stale note kept after success');
   await shot(page, 'signed-in.png');
   delete sb.replies['/auth/v1/token?grant_type=pkce'];
   await ctx.close();
@@ -127,8 +134,8 @@ test('Google keeps the email link usable: each flow has its own verifier; the bo
   await page.goto(`http://127.0.0.1:${port}/?code=abc`);
   await page.locator('#hAvatar').waitFor({ state: 'visible' });
   assert.deepEqual(tried, [kept[1], 'email-ver'], 'the second verifier is tried after the first is refused');
-  assert.equal(await page.evaluate(() => localStorage.getItem('sb_pkce')), kept[1], 'the other flow\'s verifier stays for its own link');
-  assert.equal(await page.evaluate(() => localStorage.getItem('sb_pkce_g')), null, 'the verifier used is cleared');
+  assert.equal(await stored(page, 'sb_pkce'), kept[1], 'the other flow\'s verifier stays for its own link');
+  assert.equal(await stored(page, 'sb_pkce_g'), null, 'the verifier used is cleared');
   // GPT r1: the Google verifier's success clears IT (the index once picked the email key).
   await ctx.close();
   const c2 = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -139,6 +146,6 @@ test('Google keeps the email link usable: each flow has its own verifier; the bo
       body: JSON.stringify(v === 'email-ver' ? { access_token: sb.jwt({ sub: 'g-ok' }), refresh_token: 'r', expires_at: Math.floor(Date.now() / 1000) + 3600 } : { error_code: 'bad_code_verifier' }) }); });
   await p2.goto(`http://127.0.0.1:${port}/?code=abc`);
   await p2.locator('#hAvatar').waitFor({ state: 'visible' });
-  assert.deepEqual(await p2.evaluate(() => [localStorage.getItem('sb_pkce'), localStorage.getItem('sb_pkce_g')]), ['keep-me', null], 'Google\'s success clears its own verifier, never the email one');
+  assert.deepEqual([await stored(p2, 'sb_pkce'), await stored(p2, 'sb_pkce_g')], ['keep-me', null], 'Google\'s success clears its own verifier, never the email one');
   await c2.close();
 });
