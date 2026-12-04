@@ -3,7 +3,7 @@
 // mention is no claim; only real failures say 未通过; the outstanding issues the Try it banner shows, one line each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { claimedNotChanged } from '../lib/selfpub/lane.mjs';
+import { claimedNotChanged } from '../lib/selfpub/claims.mjs';
 import { verifyHeadline, outstandingIssues, checksFailed, CI_PENDING } from '../lib/selfpub/verify.mjs';
 
 const ch = (...p) => p.map((x) => ({ path: x, kind: 'write' }));
