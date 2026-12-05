@@ -1,0 +1,75 @@
+// Nightly review 2026-12-05 (range 2f93764..46377a9): its three confirmed findings, one regression each.
+//   1. check-guard: text run by node:vm could hold an import the scan never read (strings are emptied before it).
+//   2. claims: a partial path outside a fixed list of top folders ("nightly-review/x.mjs") was not read as a mention.
+//   3. claims: one verb for a list of paths ("a and b were updated") bound only the path next to it.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { rmTemp } from './helpers-tmp.mjs';
+import { advanceMain } from './helpers-selfpub.mjs';
+import { POSIX_ONLY, NOTES, setup, fresh } from './helpers-nightly-autofix.mjs';
+import { checkProblems } from '../lib/nightly-review/check-guard.mjs';
+import { claimedNotChanged, CHANGED_FILES_HEADER } from '../lib/selfpub/claims.mjs';
+
+const VM_TEST = 'test/uses-vm.test.mjs';   // on main, with node:vm already imported under two names
+const MAIN = "import { test } from 'node:test';\nimport vm from 'node:vm';\nimport * as v from 'node:vm';\ntest('ok', () => { vm.isContext({}); v.isContext({}); });\n";
+
+// The real core lane makes the change (a throwaway checkout); the guard then reads that checkout.
+async function guardOn(added) {
+  const fx = setup(); advanceMain(fx, { [VM_TEST]: MAIN });
+  try {
+    const runAgent = async ({ cwd }) => {
+      fs.writeFileSync(path.join(cwd, NOTES), 'fine notes\n'); fs.writeFileSync(path.join(cwd, VM_TEST), MAIN + added);
+      return { reply: `I changed ${NOTES} and ${VM_TEST}.`, toolCalls: [NOTES, VM_TEST].map((rel) => ({ name: 'Edit', input: { file_path: path.join(cwd, rel) } })) };
+    };
+    await fresh(fx, '改 superelf：x', { runAgent });
+    return checkProblems(fx.root);
+  } finally { rmTemp(fx.d); }
+}
+
+const EVIL = "import('./evil.mjs')";
+for (const [name, added] of [
+  ['vm.runInThisContext', `test('n', () => { vm.runInThisContext("${EVIL}"); });\n`],
+  ['new vm.Script', `test('n', () => { new vm.Script("${EVIL}").runInThisContext(); });\n`],
+  ['compileFunction on another name for node:vm', `test('n', () => { v.compileFunction("${EVIL}")(); });\n`],
+  ['runInNewContext on another name', `test('n', () => { v.runInNewContext("${EVIL}", {}); });\n`],
+  ['SourceTextModule on another name', `test('n', () => { new v.SourceTextModule("${EVIL}"); });\n`],
+  ['Script taken out of the module first', `const { Script: S } = v;\ntest('n', () => { new S("${EVIL}"); });\n`],
+  ['a new node:vm import', `import w from 'node:vm';\ntest('n', () => { w.isContext({}); });\n`],
+]) {
+  test(`check-guard: text run as code by ${name} in a test on main is refused`, { skip: POSIX_ONLY }, async () => {
+    const p = await guardOn(added);
+    assert.equal(p.length, 1, JSON.stringify(p));
+    assert.match(p[0], /uses-vm\.test\.mjs: an added line has a node:vm call \(code made from text\)/);
+  });
+}
+
+test('check-guard control: a plain added test, its name reading like an import, is still allowed', { skip: POSIX_ONLY }, async () => {
+  assert.deepEqual(await guardOn("test('reads from \"./evil.mjs\" as text', () => {});\n"), []);
+});
+
+const ch = (...p) => p.map((x) => ({ path: x, kind: 'write' }));
+const CHANGE = ch('lib/nightly-review/check-guard.mjs', 'test/a.test.mjs');
+const LIST = `\n\n${CHANGED_FILES_HEADER}\n- lib/nightly-review/check-guard.mjs\n- test/a.test.mjs\n`;
+
+test('claims: a partial path under any folder is read as a mention and checked against the change', () => {
+  assert.deepEqual(claimedNotChanged('Updated nightly-review/prompt.mjs.', CHANGE), ['nightly-review/prompt.mjs']);
+  assert.deepEqual(claimedNotChanged(`Updated nightly-review/prompt.mjs.${LIST}`, CHANGE), ['nightly-review/prompt.mjs'], 'with the list too');
+  assert.deepEqual(claimedNotChanged('Changed .github/workflows/ci.yml and scripts/run.sh.', CHANGE), ['.github/workflows/ci.yml', 'scripts/run.sh']);
+  assert.deepEqual(claimedNotChanged(`${CHANGED_FILES_HEADER}\n- selfpub/claims.mjs\n`, CHANGE), ['selfpub/claims.mjs'], 'in the list');
+  assert.deepEqual(claimedNotChanged('Updated nightly-review/check-guard.mjs and ./test/a.test.mjs.', CHANGE), [], 'a partial path that IS in the change; "./" is the repo root');
+  assert.deepEqual(claimedNotChanged('See https://example.com/docs/guide.html and and/or 1/2.5.', CHANGE), [], 'a URL, a slash between words and a number are no paths');
+});
+
+test('claims: one verb for a list of paths binds every path in the list', () => {
+  for (const reply of [
+    'lib/x.mjs and test/a.test.mjs were updated.',
+    'lib/x.mjs, lib/nightly-review/check-guard.mjs, and test/a.test.mjs were updated.',
+    '`lib/x.mjs`, `test/a.test.mjs` have been changed.',
+    'lib/x.mjs 和 test/a.test.mjs 都改了。',
+    `In this round I updated lib/nightly-review/check-guard.mjs, test/a.test.mjs, lib/nightly-review/check-guard.mjs, test/a.test.mjs and lib/x.mjs.`,
+  ]) assert.deepEqual(claimedNotChanged(reply + LIST, CHANGE), ['lib/x.mjs'], reply);
+  assert.deepEqual(claimedNotChanged(`I read lib/x.mjs. test/a.test.mjs was updated.${LIST}`, CHANGE), [], 'control: another sentence is no list');
+  assert.deepEqual(claimedNotChanged(`lib/x.mjs calls the helper that test/a.test.mjs was updated for.${LIST}`, CHANGE), [], 'control: words between the paths are no list');
+});
