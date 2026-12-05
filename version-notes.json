@@ -1,4 +1,13 @@
 {
+  "v5.46.9": {
+    "date": "2026-12-05",
+    "time": "2026-12-05T12:24:31.584Z",
+    "features": [],
+    "fixes": [
+      "合并：夜间检查拒绝 node:vm 等把文字当代码运行的写法，声明检查认任何目录下的路径和整串文件 · Merge: the nightly guard refuses node:vm and other text-run-as-code, the claims check reads paths under any folder and whole path lists"
+    ],
+    "through": "57d60c19c736f7527a7763af5bf48558b9298924"
+  },
   "v5.46.8": {
     "date": "2026-12-04",
     "time": "2026-12-04T23:45:42.289Z",
