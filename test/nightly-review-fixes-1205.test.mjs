@@ -59,6 +59,7 @@ test('check-guard: a test on main that holds another name for a code runner gets
 
 test('check-guard: Function reached through .constructor, and node:inspector, are refused (reviewer)', { skip: POSIX_ONLY }, async () => {
   for (const added of [`test('n', () => { (() => {}).constructor("return ${EVIL}")(); });\n`, `test('n', () => { (() => {})['constructor']("return ${EVIL}")(); });\n`,
+    `const { constructor: C } = () => {};\ntest('n', () => { C("return ${EVIL}")(); });\n`,
     "import inspector from 'node:inspector';\ntest('n', () => { new inspector.Session(); });\n"]) {
     const p = await guardOn(added, PLAIN);
     assert.equal(p.length, 1, JSON.stringify(p)); assert.match(p[0], /a \.constructor or inspector call/);
@@ -90,6 +91,8 @@ test('claims: one verb for a list of paths binds every path in the list', () => 
     `In this round I updated lib/nightly-review/check-guard.mjs, test/a.test.mjs, lib/nightly-review/check-guard.mjs, test/a.test.mjs and lib/x.mjs.`,
   ]) assert.deepEqual(claimedNotChanged(reply + LIST, CHANGE), ['lib/x.mjs'], reply);
   assert.deepEqual(claimedNotChanged(`**lib/x.mjs**, **test/a.test.mjs** were updated.${LIST}`, CHANGE), ['lib/x.mjs'], 'markdown bold');
+  assert.deepEqual(claimedNotChanged(`I reviewed the patch: \`lib/x.mjs\` and \`test/a.test.mjs\` were updated.${LIST}`, CHANGE), ['lib/x.mjs'], 'a context verb cut off by a colon excuses nothing');
+  assert.deepEqual(claimedNotChanged(`Following the plan, lib/x.mjs and test/a.test.mjs were updated.${LIST}`, CHANGE), ['lib/x.mjs'], 'nor one cut off by a comma');
   assert.deepEqual(claimedNotChanged(`I read lib/x.mjs. test/a.test.mjs was updated.${LIST}`, CHANGE), [], 'control: another sentence is no list');
   for (const reply of ['I read lib/x.mjs, and test/a.test.mjs was updated.', 'Following lib/x.mjs, test/a.test.mjs was added.', 'Per docs/adr/0046.md, test/a.test.mjs was updated.',
     '参考 lib/x.mjs，test/a.test.mjs 也改了。', 'I ran test/b.test.mjs and test/a.test.mjs was fixed.', 'Updated test/a.test.mjs\n```\nlib/x.mjs\n```']) {
