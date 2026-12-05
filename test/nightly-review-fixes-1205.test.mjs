@@ -64,6 +64,7 @@ test('check-guard: Function reached through .constructor, and node:inspector, ar
     const p = await guardOn(added, PLAIN);
     assert.equal(p.length, 1, JSON.stringify(p)); assert.match(p[0], /a \.constructor or inspector call/);
   }
+  assert.deepEqual(await guardOn("test('Script tags are escaped', () => {});\n", PLAIN), [], 'control: the word Script in a test name is prose');
   assert.deepEqual(await guardOn("class A { constructor() { this.a = 1; } }\ntest('n', () => { new A(); });\n", PLAIN), [], 'control: a class constructor is plain code');
 });
 
@@ -87,6 +88,8 @@ test('claims: one verb for a list of paths binds every path in the list', () => 
     'lib/x.mjs and test/a.test.mjs were updated.',
     'lib/x.mjs, lib/nightly-review/check-guard.mjs, and test/a.test.mjs were updated.',
     '`lib/x.mjs`, `test/a.test.mjs` have been changed.',
+    'Both `lib/x.mjs` and `test/a.test.mjs` have now been updated.',
+    'lib/x.mjs and test/a.test.mjs were both updated.',
     'lib/x.mjs 和 test/a.test.mjs 都改了。',
     `In this round I updated lib/nightly-review/check-guard.mjs, test/a.test.mjs, lib/nightly-review/check-guard.mjs, test/a.test.mjs and lib/x.mjs.`,
   ]) assert.deepEqual(claimedNotChanged(reply + LIST, CHANGE), ['lib/x.mjs'], reply);
