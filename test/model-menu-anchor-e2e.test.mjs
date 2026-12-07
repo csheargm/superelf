@@ -31,18 +31,21 @@ before(async () => {
 });
 after(async () => { if (browser) await browser.close(); if (web) await stopWeb(web); if (root) rmTemp(root); });
 
+// Sign in, then (after the boot's own /api/models read, which would replace the list) open the chat view with `list`.
+async function openChatWithModels(page, list) {
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.waitForSelector('#login[open]');
+  await page.fill('#luser', 'owner'); await page.fill('#lpin', 'owner-pass-123'); await page.click('#loginBtn');
+  await page.waitForFunction(() => !document.querySelector('#login[open]'));
+  await page.waitForFunction(() => document.querySelector('#dot.ok') && document.body.classList.contains('home-on'));
+  await page.evaluate(async (l) => { await chatModelsFresh; hideEmptyState(); CHAT_MODELS = l; syncShellModel(); }, list);
+}
+
 for (const vp of VIEWPORTS) {
   test(`${vp.width}px: the composer's model menu opens above its chip, inside the window`, { skip, timeout: 60000 }, async () => {
     const ctx = await browser.newContext({ viewport: vp }); const page = await ctx.newPage();
     try {
-      await page.goto(`http://127.0.0.1:${port}/`);
-      await page.waitForSelector('#login[open]');
-      await page.fill('#luser', 'owner'); await page.fill('#lpin', 'owner-pass-123'); await page.click('#loginBtn');
-      await page.waitForFunction(() => !document.querySelector('#login[open]'));
-      await page.waitForFunction(() => document.querySelector('#dot.ok') && document.body.classList.contains('home-on'));
-      // After the boot's own /api/models read (it would replace the list), open the chat view, where the chip shows.
-      await page.evaluate(async (list) => { await chatModelsFresh; hideEmptyState();
-        CHAT_MODELS = list; syncShellModel(); }, MODELS);
+      await openChatWithModels(page, MODELS);
       await page.click('#shellModel'); await page.locator('.pac-mmenu').waitFor();
       const CHIP_MENU_EDGE = await page.evaluate(() => CHIP_MENU_EDGE);   // web/popover.js, read from the page (R3)
       const { b, m, w, h } = await page.evaluate(() => {
@@ -60,3 +63,27 @@ for (const vp of VIEWPORTS) {
     } finally { await ctx.close(); }
   });
 }
+
+// 矮窗口、长列表：菜单留在窗口内并可滚动，最后一项点得到 · A short window with a long list (nightly 2026-12-07):
+// the menu ran past the window with no scroll, so the bottom lanes could not be picked. Invariant (placeMenu): the
+// menu lies inside the window, scrolls, and its LAST item can be scrolled into the window and picked.
+const SHORT_VIEWPORT = { width: 390, height: 320 };   // a phone in landscape is about this short
+const LONG_LIST_COUNT = 24;   // far more rows than SHORT_VIEWPORT holds at the 44px row height
+test('a model list taller than the window scrolls, and its last lane can be picked', { skip, timeout: 60000 }, async () => {
+  const ctx = await browser.newContext({ viewport: SHORT_VIEWPORT }); const page = await ctx.newPage();
+  try {
+    await openChatWithModels(page, Array.from({ length: LONG_LIST_COUNT }, (_, i) => ({ id: 'lane' + i, label: 'Lane ' + i, group: 'Fast' })));
+    await page.click('#shellModel'); await page.locator('.pac-mmenu').waitFor();
+    const lastId = 'lane' + (LONG_LIST_COUNT - 1);
+    const box = await page.evaluate(() => { const e = document.querySelector('.pac-mmenu'), q = e.getBoundingClientRect();
+      return { top: q.top, bottom: q.bottom, h: innerHeight, scrolls: e.scrollHeight > e.clientHeight }; });
+    assert.ok(box.top >= 0 && box.bottom <= box.h, `inside the window (top ${box.top}, bottom ${box.bottom}, window ${box.h})`);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'model-menu-short.png') });
+    assert.ok(box.scrolls, 'the menu scrolls');
+    const last = await page.evaluate((id) => { const b = document.querySelector(`.pac-mi[data-m="${id}"]`); b.scrollIntoView({ block: 'nearest' });
+      const q = b.getBoundingClientRect(); return { top: q.top, bottom: q.bottom, h: innerHeight }; }, lastId);
+    assert.ok(last.top >= 0 && last.bottom <= last.h, `the last lane scrolls into the window (top ${last.top}, bottom ${last.bottom})`);
+    await page.click(`.pac-mi[data-m="${lastId}"]`);
+    assert.equal(await page.evaluate(() => SHELL_CURMODEL), lastId, 'the last lane is picked');
+  } finally { await ctx.close(); }
+});

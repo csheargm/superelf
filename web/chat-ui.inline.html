@@ -202,7 +202,7 @@
 .pac-vchip{font:inherit;font-size:12px;border:1px solid var(--line,#e6e6e6);border-radius:12px;padding:2px 9px;background:var(--card,#fff);color:var(--muted,#888);cursor:pointer}
 .pac-vchip.on{color:var(--accent,#0a7a5a);border-color:var(--accent,#0a7a5a);font-weight:600}
 .pac-vchip.pend{cursor:default;border-style:dashed}
-.pac-mmenu{position:absolute;left:12px;bottom:var(--pac-pill);background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);border-radius:12px;box-shadow:0 6px 22px rgba(0,0,0,.28);padding:5px;z-index:9;min-width:180px}
+.pac-mmenu{position:absolute;left:12px;bottom:var(--pac-pill);max-height:calc(100% - var(--pac-pill) - 20px);overflow-y:auto;background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);border-radius:12px;box-shadow:0 6px 22px rgba(0,0,0,.28);padding:5px;z-index:9;min-width:180px}   /* max-height: a list taller than the chat scrolls inside it (20px = 8px clear of the top, the shell menus' MENU_EDGE, plus its own 12px of padding and border) instead of running off the top, out of reach */
 .pac-mg{font-size:10px;color:var(--muted,#888);padding:6px 10px 2px;text-transform:uppercase;letter-spacing:.05em}
 .pac-confirm:disabled{opacity:.45!important;cursor:default!important}   /* a spent 改 · Apply chip (retireConfirms); !important: the chip's inline style */
 /* A finger (pointer:coarse): the chat / notes list reads at 13px meta and 14px previews (phone audit #16). The
