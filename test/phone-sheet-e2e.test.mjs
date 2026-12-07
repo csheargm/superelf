@@ -145,6 +145,7 @@ test('iPhone: no empty grey strip above the page once the bar hides; no "Tap to 
   const ph = await frame.evaluate(() => getComputedStyle(document.querySelector('.pan-textlayer'), '::before').content);
   assert.ok(ph === 'none' || ph === 'normal' || ph === '', `no placeholder in Draw mode (${ph})`);
   const top0 = await frame.evaluate(() => document.querySelector('.pan-pageInner').getBoundingClientRect().top);
+  await frame.evaluate(() => PAAutoHideHost.set(true));   // the Journal's bar hides only when this device ticked 自动隐藏顶栏 (default off)
   await frame.evaluate(() => { PAAppBar.hold(false); PAAppBar.hide(); });
   await frame.waitForFunction(() => document.querySelector('.pan-top').getAttribute('data-paab-hidden') === '1'); await page.waitForTimeout(400);
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').getBoundingClientRect().top), top0, 'the text stays put (owner 2026-11-23)');
@@ -170,6 +171,7 @@ test('iPad 820: the strip, popovers, list menus and page offset are what they we
   await frame.locator('.pan-inkbtn').click();
   // The page sits under the bar, and stays there when the bar hides (iPad: unchanged).
   const top0 = await frame.evaluate(() => document.querySelector('.pan-pageInner').getBoundingClientRect().top);
+  await frame.evaluate(() => PAAutoHideHost.set(true));   // the Journal's bar hides only when this device ticked 自动隐藏顶栏 (default off)
   await frame.evaluate(() => { PAAppBar.hold(false); PAAppBar.hide(); });
   await frame.waitForFunction(() => document.querySelector('.pan-top').getAttribute('data-paab-hidden') === '1');
   await page.waitForTimeout(400);
