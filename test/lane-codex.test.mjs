@@ -96,6 +96,8 @@ test('runCodexLane: a failed run drops the block hash, so the next resumed turn 
   const runCodex = async (o) => { seen.push(o); return fail ? { ok: false, text: 'boom', sessionId: 'half' } : { ok: true, text: 'A', sessionId: 'half' }; };
   await runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, runCodex, enqueue });
   assert.equal(convo.codexCtxHash, null);
+  await runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, enqueue, runCodex: async () => ({ ok: true, text: 'partial', sessionId: 'half', code: null, signal: 'SIGTERM' }) });
+  assert.equal(convo.codexCtxHash, null, 'a killed run that left a file is not a clean run');
   fail = false;
   await runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, runCodex, enqueue });
   assert.equal(seen.at(-1).resumeId, 'half');
