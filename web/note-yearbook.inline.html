@@ -23,8 +23,8 @@
 .payb-date{position:absolute;top:6px;left:12px;z-index:5;font-size:12px;line-height:1;color:var(--muted,#6b7370);
   pointer-events:none;font-variant-numeric:tabular-nums;display:none}
 .payb-date.on{display:block}
-.payb-row{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;user-select:none;font-size:16px}
-.payb-row input{width:20px;height:20px;margin:0;accent-color:var(--accent,#0a7a5a)}
+.payb-row{min-height:44px;user-select:none;font-size:16px}   /* the shared menu row (.pan-photoopt) gives the grid, padding and left edge */
+.payb-row input{width:19px;height:19px;margin:0;accent-color:var(--accent,#0a7a5a)}   /* 19px: the icon column's width (.pan-i) */
 </style>
 <script id="payb-script">
 (function(){
@@ -73,16 +73,17 @@
     const el=pad.el, stagePage=el.querySelector('.pan-pageInner'), pop=el.querySelector('.pan-paperpop');
     const date=document.createElement('div'); date.className='payb-date'; date.setAttribute('aria-live','polite');
     if(stagePage) stagePage.appendChild(date);
-    // The toggle: first in the page's ⋯ menu (Page settings), a 44px row.
-    const row=document.createElement('label'); row.className='pan-poprow payb-row';
+    // The toggle: first in the page's ⋯ menu (Page settings), a 44px row. The SAME menu row as Transcript
+    // (.pan-photoopt: checkbox in the icon column, label in the text column), so the two line up (owner iPad v5.48.1).
+    const row=document.createElement('label'); row.className='pan-photoopt payb-row';
     const cb=document.createElement('input'); cb.type='checkbox'; cb.className='payb-cb';
-    const sp=document.createElement('span'); sp.textContent=TXT.label;
+    const sp=document.createElement('span'); sp.className='pan-optlbl'; sp.textContent=TXT.label;
     row.append(cb,sp); if(pop) pop.insertBefore(row,pop.firstChild);
     cb.addEventListener('change',()=>{ on=cb.checked;
       try{ parent.postMessage({pa:'req',id:'panbookpref',kind:'pref',[PREF_KEY]:on},'*'); }
       catch(_){ /* no shell (page opened on its own): the toggle still works for this session */ }
       sync(); });
-    if(window.PATips) window.PATips.register({id:'journal-year-book',anchor:()=>row,text:TXT.tip,
+    if(window.PATips) window.PATips.register({id:'journal-year-book',anchor:()=>row,text:TXT.tip,near:true,
       when:()=>!!(pop&&pop.classList.contains('on'))});
     window.addEventListener('message',(e)=>{ const m=e.data;
       if(!(m&&m.pa==='prefs')) return;
