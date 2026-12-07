@@ -1,4 +1,13 @@
 {
+  "v5.48.4": {
+    "date": "2026-12-07",
+    "time": "2026-12-07T23:46:59.254Z",
+    "features": [],
+    "fixes": [
+      "合并：连续翻页提示放在该行旁边，不遮挡下一行 · Merge: Continuous book tip beside its row, never over the next row"
+    ],
+    "through": "58062848ea01541c04e0290688aeaa7a558e0d11"
+  },
   "v5.48.3": {
     "date": "2026-12-07",
     "time": "2026-12-07T23:40:48.526Z",
