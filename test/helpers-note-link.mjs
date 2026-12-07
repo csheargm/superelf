@@ -61,6 +61,8 @@ export async function setup({ slugs = ['notes'], from = path.join('shared-apps',
   web = startWeb(root); await waitReady(port);
   browser = await chromium.launch();
 }
+// This root's Journal data folder, for a suite that seeds notes on disk before the app opens (note-yearbook-e2e).
+export const notesDir = (slug = 'notes') => path.join(root, 'workspace', 'data', slug);
 export async function teardown() { if (browser) await browser.close(); if (web) await stopWeb(web); }
 
 // Every page's pageHtml in every note the Journal wrote to THIS root's disk.

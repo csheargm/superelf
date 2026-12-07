@@ -1,0 +1,129 @@
+<!-- PAYearBook — 连续翻页 · Continuous book: the Journal read as ONE book per calendar year (owner spec 2026-12-07).
+     Carried by note-ui (its PA_NOTE_YEARBOOK_UI marker), registered in web.mjs PA_COMPONENTS, so every PANote
+     host has it; only a host that calls attach() uses it (the Journal).
+     THE BOOK. A year's notes in date order (created, oldest first), each note's pages in order. Flipping
+     LEFT / next past a note's last page opens the next note at its first page; RIGHT / prev before its first
+     page opens the previous note at its last page. The first note of the year is the start: nothing before
+     it (earlier years stay in the notes list). Past the last written page of THIS year comes a blank page
+     dated today, which the host keeps unsaved until it is written on (the Journal's blank page is promoted on
+     its first save, so no empty page is ever stored); past a blank page there is nothing more.
+     Period summaries (entry.summary) are AI write-ups, not journal pages: they are not in the book.
+     SPEED. Only the open note is rendered (PANote's own page machinery); nothing is read for the rest of the
+     year. NO read-ahead of the neighbour notes (GPT review r1): a copy read before the flip could be older than
+     a save made on another device meanwhile, and the next edit would write that older copy over it. A flip
+     reads the note when it opens (docs/TODO.md: a safe read-ahead needs a freshness check).
+     PER DEVICE, default OFF: the shell's pref store, the same round trip as swipe-to-flip (pa_yearbook).
+       PAYearBook.attach({pad, entries, curId, created, open, blank, now?}) → {on(), end(), sync(), ready(), empty(nb)}
+         entries() the host's index; curId() the open note id or null (a blank page); created() that page's time
+         open(id) / blank() the host's own note switch
+       empty(nb): true while a blank book page holds no ink, text or picture (the host does not save it then)
+       PAYearBook.step(entries, curId, dir, now) / end(entries, now) / dateLine(t): pure, for tests.
+     Driven by test/note-yearbook.test.mjs (pure order) and test/note-yearbook-e2e.test.mjs (real shell). -->
+<style id="payb-style">
+.payb-date{position:absolute;top:6px;left:12px;z-index:5;font-size:12px;line-height:1;color:var(--muted,#6b7370);
+  pointer-events:none;font-variant-numeric:tabular-nums;display:none}
+.payb-date.on{display:block}
+.payb-row{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;user-select:none;font-size:16px}
+.payb-row input{width:20px;height:20px;margin:0;accent-color:var(--accent,#0a7a5a)}
+</style>
+<script id="payb-script">
+(function(){
+  if(window.PAYearBook) return;
+  const TXT={
+    label:'连续翻页 · Continuous book',
+    tip:'新功能：打开后，一年的笔记连成一本书，向左翻到下一天 · New: turn on to read the year as one book; flip left for the next day',
+  };
+  const PREF_KEY='yearBook';
+  // How long a boot waits for the shell's prefs before opening as if OFF. Guessed: the shell posts prefs on the
+  // frame's load event, measured well under 100 ms on a local node; 1.5 s covers a slow iPad without a long blank.
+  const PREFS_WAIT_MS=1500;
+  const WEEK_ZH=['周日','周一','周二','周三','周四','周五','周六'], WEEK_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const two=n=>String(n).padStart(2,'0');
+  const timeOf=e=>Number(e&&e.created);
+  const yearOf=t=>new Date(Number(t)).getFullYear();
+  const inBook=e=>!!e&&!e.summary&&Number.isFinite(timeOf(e));
+  // One year's book: its notes oldest first; a tie (same ms) is broken by id so the order never wobbles.
+  function bookOf(entries,year){
+    return (entries||[]).filter(e=>inBook(e)&&yearOf(timeOf(e))===year)
+      .sort((a,b)=>(timeOf(a)-timeOf(b))||String(a.id).localeCompare(String(b.id)));
+  }
+  // The page after (dir 1) or before (dir -1) the open note's edge: {id,page} (page -1 = its last), {blank:true}, or null.
+  function step(entries,curId,dir,now){
+    const thisYear=yearOf(now);
+    if(curId==null){                                   // the blank page dated today: the very end of this year's book
+      if(dir>0) return null;
+      const b=bookOf(entries,thisYear); return b.length?{id:b[b.length-1].id,page:-1}:null;
+    }
+    const e=(entries||[]).find(x=>x&&x.id===curId); if(!inBook(e)) return null;
+    const y=yearOf(timeOf(e)), b=bookOf(entries,y), j=b.findIndex(x=>x.id===curId)+dir;
+    if(j>=0&&j<b.length) return {id:b[j].id,page:dir>0?0:-1};
+    return (dir>0&&y===thisYear)?{blank:true}:null;    // past this year's last page: today's blank page; never into another year
+  }
+  // Where the book opens: this year's last written page, or today's blank page in a year with nothing yet.
+  function end(entries,now){ const b=bookOf(entries,yearOf(now)); return b.length?{id:b[b.length-1].id,page:-1}:{blank:true}; }
+  // A notebook with no ink, no picture and no typed text on any page (a template or paper colour alone is not writing).
+  function isEmpty(nb){ return !(nb&&Array.isArray(nb.pages)&&nb.pages.some(p=>p&&(((p.strokes||[]).length)||((p.images||[]).length)||
+    String(p.pageHtml||'').replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').trim()))); }
+  function dateLine(t){ const d=new Date(Number(t)); if(isNaN(d)) return '';
+    return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())+' '+WEEK_ZH[d.getDay()]+' · '+WEEK_EN[d.getDay()]; }
+
+  function attach(c){
+    const pad=c.pad, now=()=>(c.now?c.now():Date.now());
+    let on=false, busy=false, gotPrefs, readyP=new Promise(r=>{ gotPrefs=r; setTimeout(r,PREFS_WAIT_MS); });
+    const el=pad.el, stagePage=el.querySelector('.pan-pageInner'), pop=el.querySelector('.pan-paperpop');
+    const date=document.createElement('div'); date.className='payb-date'; date.setAttribute('aria-live','polite');
+    if(stagePage) stagePage.appendChild(date);
+    // The toggle: first in the page's ⋯ menu (Page settings), a 44px row.
+    const row=document.createElement('label'); row.className='pan-poprow payb-row';
+    const cb=document.createElement('input'); cb.type='checkbox'; cb.className='payb-cb';
+    const sp=document.createElement('span'); sp.textContent=TXT.label;
+    row.append(cb,sp); if(pop) pop.insertBefore(row,pop.firstChild);
+    cb.addEventListener('change',()=>{ on=cb.checked;
+      try{ parent.postMessage({pa:'req',id:'panbookpref',kind:'pref',[PREF_KEY]:on},'*'); }
+      catch(_){ /* no shell (page opened on its own): the toggle still works for this session */ }
+      sync(); });
+    if(window.PATips) window.PATips.register({id:'journal-year-book',anchor:()=>row,text:TXT.tip,
+      when:()=>!!(pop&&pop.classList.contains('on'))});
+    window.addEventListener('message',(e)=>{ const m=e.data;
+      if(!(m&&m.pa==='prefs')) return;
+      if(typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on){ on=m[PREF_KEY]; cb.checked=on; sync(); }
+      gotPrefs(); });
+    const edge={
+      can:(dir)=>on&&!!step(c.entries(),c.curId(),dir,now()),
+      go:async(dir)=>{
+        if(!on||busy) return; const t=step(c.entries(),c.curId(),dir,now()); if(!t) return;
+        busy=true;
+        try{
+          // The outgoing page must be on disk first: a switch after a failed save would leave its ink only in
+          // a notebook the switch replaces (GPT review r1). The pad's save pill already names the failure.
+          const from=c.curId(), r=await pad.flush(); if(!(r&&r.ok)) return;
+          // The list opened another note, or the book was turned off, meanwhile (GPT review r2). A blank page that this
+          // very save promoted is the same page under its new id: the flip goes on from there (r3).
+          const at=c.curId(); if(!on||(at!==from&&from!=null)) return;
+          const t2=step(c.entries(),at,dir,now()); if(t2) await goTo(t2);   // looked up again: never a target the save ruled out (r3)
+        }
+        finally{ busy=false; }
+      },
+    };
+    async function goTo(t){
+      if(t.blank) await c.blank();
+      else { await c.open(t.id); if(t.page<0&&c.curId()===t.id) pad.goPage(-1); }   // another open (the list) won meanwhile: leave its page alone
+      sync();
+    }
+    function sync(){
+      date.textContent=on?dateLine(c.created()):''; date.classList.toggle('on',on&&!!date.textContent);
+      if(pad.navChanged) pad.navChanged();
+    }
+    return {
+      edge,
+      on:()=>on,
+      ready:()=>readyP,
+      end:()=>end(c.entries(),now()),
+      goTo,
+      sync,
+      empty:(nb)=>on&&c.curId()==null&&isEmpty(nb),
+    };
+  }
+  window.PAYearBook={attach,step,end,dateLine,bookOf,isEmpty,TXT,PREF_KEY};
+})();
+</script>
