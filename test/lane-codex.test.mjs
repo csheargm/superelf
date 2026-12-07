@@ -62,3 +62,26 @@ test('the reply-language line leads every Codex prompt (no system channel), fres
   assert.equal(calls[1].prompt, `${REPLY_IN.zh}\n\nyo`);
   assert.equal(withLangRule('', 'plain'), 'plain', 'no line: the prompt unchanged (CONTROL)');
 });
+
+// The workspace block (lib/codex-context.mjs) leads a fresh session's prompt and a changed block; a resumed
+// session that already holds the same block is not sent it again (it would grow every turn).
+test('runCodexLane: the workspace block goes to a fresh session, not again to a resumed one, again after a change', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'lane-ctx-'));
+  fs.writeFileSync(path.join(ws, 'profile.json'), '{"zip":"94043"}');
+  const calls = [];
+  const runCodex = async (o) => { calls.push(o); return { ok: true, text: 'A', sessionId: 's1' }; };
+  const convo = { codexSessionId: null };
+  const turn = () => runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, runCodex, enqueue });
+  await turn(); await turn();
+  fs.writeFileSync(path.join(ws, 'profile.json'), '{"zip":"10001"}');
+  await turn();
+  assert.ok(calls[0].prompt.includes('94043'), 'fresh: the block');
+  assert.equal(calls[1].prompt, 'q', 'resumed, same block: the question alone');
+  assert.ok(calls[2].prompt.includes('10001'), 'changed block: sent again');
+  const dead = { codexSessionId: 'gone', codexCtxHash: convo.codexCtxHash };
+  const seen = [];
+  await runCodexLane({ convo: dead, prompt: 'q', cwd: ws, timeoutMs: 5, enqueue, runCodex: async (o) => { seen.push(o); return o.resumeId ? { ok: false, text: 'gone' } : { ok: true, text: 'B', sessionId: 's2' }; } });
+  assert.equal(seen[0].prompt, 'q');
+  assert.ok(seen[1].prompt.includes('10001'), 'session gone → fresh, with the block again');
+});

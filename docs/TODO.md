@@ -973,3 +973,5 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
   (c) A stay across midnight lands on the new day (at most one 5-minute flush); split at local midnight on the client.
   (d) The activity log waits for the usage fetch (they run together); draw the rows first, fill usage after.
 - claims check (lib/selfpub/claims.mjs): "I updated test/a.test.mjs and ran scripts/check.sh" blocks, because a change verb earlier in the clause outranks the nearer context verb (the documented safe side). Now that any folder is read as a path this fires more often; consider letting the nearest verb win. (GPT review round 3, 2026-12-05, not fixed: round cap.)
+
+- Codex runs outside the chat lane (lib/assess.mjs Verify panel, lib/model-review-agent.mjs) still use Codex file tools in the owner workspace (owner-only prompts). Consider promptOnly there too (2026-12-06 review).

@@ -36,6 +36,16 @@ test('promptOnly: no user config, shell tools off, no project-doc loader; R14 co
   await runCodex({ prompt: 'p', cwd: '/w', spawnFn: fakeSpawn(off) });
   const a = on[0].args.join(' ');
   for (const f of ['--ignore-user-config', '--disable shell_tool', '--disable unified_exec', '--disable view_image', '-c project_doc_max_bytes=0']) assert.ok(a.includes(f), f);
+  for (const f of PROMPT_ONLY_ARGS) assert.ok(on[0].args.includes(f), f);
   assert.ok(on[0].args.indexOf('--ignore-user-config') < on[0].args.indexOf('resume'), 'exec options go before resume');
-  for (const f of PROMPT_ONLY_ARGS) if (f.startsWith('--ignore')) assert.ok(!off[0].args.includes(f), 'the nightly review keeps its own config');
+  for (const f of ['--ignore-user-config', 'shell_tool', 'unified_exec', 'view_image', 'project_doc_max_bytes=0']) assert.ok(!off[0].args.includes(f), `${f}: the nightly review keeps its own config and tools`);
+});
+
+// Every direct runCodex call in web.mjs runs prompt-only: a member can reach /api/summary-followup, and a
+// Codex run with its file tools reads outside the workspace (independent review, 2026-12-06).
+test('scan: each runCodex({ call in web.mjs passes promptOnly: true', () => {
+  const src = fs.readFileSync(new URL('../web.mjs', import.meta.url), 'utf8');
+  const calls = src.split('\n').filter((l) => l.includes('runCodex({'));
+  assert.ok(calls.length >= 1, 'R14: the scan found the call');
+  for (const l of calls) assert.ok(l.includes('promptOnly: true'), l.trim().slice(0, 120));
 });
