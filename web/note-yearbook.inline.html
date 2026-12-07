@@ -83,7 +83,7 @@
       try{ parent.postMessage({pa:'req',id:'panbookpref',kind:'pref',[PREF_KEY]:on},'*'); }
       catch(_){ /* no shell (page opened on its own): the toggle still works for this session */ }
       sync(); });
-    if(window.PATips) window.PATips.register({id:'journal-year-book',anchor:()=>row,text:TXT.tip,near:true,
+    if(window.PATips) window.PATips.register({id:'journal-year-book',anchor:()=>row,text:TXT.tip,
       when:()=>!!(pop&&pop.classList.contains('on'))});
     window.addEventListener('message',(e)=>{ const m=e.data;
       if(!(m&&m.pa==='prefs')) return;
