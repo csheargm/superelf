@@ -82,7 +82,7 @@ h2{ font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--
 .pac-model,.pac-vfy{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:3px 10px;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.12)}
 .pac-model:active,.pac-vfy:active{filter:brightness(.96)}
 .pac-vfy.on{color:var(--accent);border-color:var(--accent);font-weight:600}
-.pac-mmenu{position:fixed;left:12px;bottom:calc(var(--pill-clear,104px) + 8px);background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 22px rgba(0,0,0,.28);padding:5px;z-index:50;min-width:180px}
+.pac-mmenu{position:fixed;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 22px rgba(0,0,0,.28);padding:5px;z-index:50;min-width:180px}
 .pac-mg{font-size:10px;color:var(--muted);padding:6px 10px 2px;text-transform:uppercase;letter-spacing:.05em}
 .pac-mi{display:block;width:100%;text-align:left;font:inherit;font-size:14px;padding:8px 10px;border:none;background:none;color:var(--text);cursor:pointer;border-radius:7px}
 .pac-mi.on{background:color-mix(in srgb,var(--accent) 15%,transparent);font-weight:600}
@@ -2769,7 +2769,7 @@ $('#shellModel').onclick=()=>{
   let html=''; for(const g of Object.keys(groups)){ if(g) html+='<div class="pac-mg">'+g+'</div>'; for(const x of groups[g]) html+='<button class="pac-mi'+(x.id===(SHELL_CURMODEL||(CHAT_MODELS[0]&&CHAT_MODELS[0].id))?' on':'')+'" data-m="'+x.id+'">'+x.label+'</button>'; }
   menu.innerHTML=html;
   menu.onclick=(ev)=>{ const b=ev.target.closest('[data-m]'); if(!b) return; SHELL_CURMODEL=b.dataset.m; renderShellModelBtn(); menu.remove(); };
-  document.body.appendChild(menu);
+  document.body.appendChild(menu); placeMenu(menu,$('#shellModel'),{align:'left',above:true,edge:CHIP_MENU_EDGE}); addEventListener('resize',()=>menu.remove(),{once:true});   // at its chip, not the window's left edge (web/popover.js); a resize moves the chip, so it closes
   setTimeout(()=>{ const off=(ev)=>{ if(!menu.contains(ev.target)&&ev.target!==$('#shellModel')){ menu.remove(); document.removeEventListener('click',off); } }; document.addEventListener('click',off); },0);
 };
 function renderShellVfy(){ const btn=$('#shellVfy'); btn.textContent=(shellVerifyOn?'☑':'☐')+' 校验 · Verify'; btn.classList.toggle('on',shellVerifyOn); }
