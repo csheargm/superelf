@@ -47,6 +47,7 @@ async function open(slug, viewport, ready = () => document.readyState === 'compl
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes(`/app/owner/${slug}/`)) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, `${slug} frame loaded`);
   await frame.waitForFunction(ready);
+  await frame.waitForFunction(() => !window.PAAutoHideHost || PAAutoHideHost.get());   // the Journal hides only once the shell's pa_autohidebar has arrived
   return { ctx, page, frame };
 }
 const box = (loc) => loc.evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, cx: r.left + r.width / 2 }; });

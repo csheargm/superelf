@@ -647,9 +647,10 @@ const askData={
   },
 };
 
-// ── ⚙ Settings, in PANote's own top bar (the only header here), as the Bible attaches it. system(): a string,
-// a function cannot cross postMessage. Guarded: the journal boots without the component.
-if(window.PASettings&&PASettings.available) PASettings.attach({host:pad.el.querySelector('.pan-top'), appPrompt:askData.system()});
+// ── ⚙ Settings, at the top of the page's ⋯ menu (Page settings): the top bar has no room left on an iPhone
+// (the title shrank to 42px with a ⚙ there). system(): a string, a function cannot cross postMessage.
+// Guarded: the journal boots without the component.
+if(window.PASettings&&PASettings.available) PASettings.attach({host:pad.el.querySelector('.pan-paperpop'), appPrompt:askData.system()});
 
 // ── Ask AI · 问一问 ───────────────────────────────────────────────────────────────────────
 // A chat BESIDE the page, not over it: the whole point is to read the note and the answer at
