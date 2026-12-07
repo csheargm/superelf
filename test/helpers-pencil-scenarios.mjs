@@ -100,7 +100,7 @@ function palmScrollThenPen(pad) {
   return { beforePen, afterPen };
 }
 export const reproPalmScroll = (o = {}) => {
-  const pad = runPad(o);
+  const pad = runPad({ classifier: false, ...o });   // the classifier now refuses a palm-sized scroll outright (note-swipe-classifier); this pins the guards behind it
   const r = palmScrollThenPen(pad);
   assert.ok(r.beforePen > 200, `precondition: the palm drag really became a scroll (scrollTop ${r.beforePen})`);
   assert.equal(r.afterPen, r.beforePen, `scrollTop moved ${r.beforePen} → ${r.afterPen} with the pen down`);

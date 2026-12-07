@@ -101,7 +101,7 @@ const marginNeverFlips = (o = {}) => {
 };
 // A palm in the margin before the nib: its scroll stops when the nib lands (the B fix, shared code).
 const marginPalmBeforeNib = (o = {}) => {
-  const pad = runPad(o);
+  const pad = runPad({ classifier: false, ...o });   // a palm-sized scroll is refused by the classifier first; this pins the guard behind it
   pad.stage.scrollTop = 200;
   pad.down(pad.stage, { id: 11, pt: 'touch', x: 20, y: 700, w: 90, h: 110 });
   pad.at(40); pad.move(pad.stage, { id: 11, pt: 'touch', x: 22, y: 676, w: 90, h: 110 });

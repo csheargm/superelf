@@ -106,7 +106,8 @@
           // The list opened another note, or the book was turned off, meanwhile (GPT review r2). A blank page that this
           // very save promoted is the same page under its new id: the flip goes on from there (r3).
           const at=c.curId(); if(!on||(at!==from&&from!=null)) return;
-          const t2=step(c.entries(),at,dir,now()); if(t2) await goTo(t2);   // looked up again: never a target the save ruled out (r3)
+          const t2=step(c.entries(),at,dir,now()); if(!t2) return false;   // looked up again: never a target the save ruled out (r3)
+          await goTo(t2); return true;                       // true: the pad animates this turn (and only this one)
         }
         finally{ busy=false; }
       },

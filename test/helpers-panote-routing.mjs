@@ -59,7 +59,7 @@ function constants() {
   const flipMs = ENGINE.match(/\bFLIP_MS\s*=\s*(\d+)/);
   assert.ok(flipMs, 'the engine still declares FLIP_MS');
   // eslint-disable-next-line no-new-func
-  const c = new Function(`${line('FLIP_THRESH')}\n${line('PEN_GRACE_MS')}\n${line('FLIP_PEN_RECENT_MS')}\nreturn {FLIP_THRESH,FLICK_MS,PEN_GRACE_MS,FLIP_PEN_RECENT_MS,FLIP_HOLD_MS,FLIP_ARM_PX,FLIP_MIN_SPEED,FLIP_MIN_RATIO,PALM_CONTACT_PX};`)();
+  const c = new Function(`${line('FLIP_THRESH')}\n${line('PEN_GRACE_MS')}\n${line('FLIP_PEN_RECENT_MS')}\n${line('FLIP_FRAME_MS')}\nreturn {FLIP_THRESH,FLICK_MS,PEN_GRACE_MS,FLIP_PEN_RECENT_MS,FLIP_HOLD_MS,FLIP_ARM_PX,FLIP_MIN_SPEED,FLIP_MIN_RATIO,PALM_CONTACT_PX,FLIP_FRAME_MS};`)();
   return { ...c, FLIP_MS: Number(flipMs[1]), NO_FLIP_DEFAULT: noFlip[1] === 'true' };
 }
 export const C = constants();
@@ -116,13 +116,14 @@ export function dispatch(target, ev) {
 }
 
 const LEGACY_GATE = [
-  ['if(flipTouch&&flipTouch.id!==e.pointerId){', 'if(false){'],
-  ["if(e.pointerType==='touch'&&flipTouch&&flipTouch.id!==e.pointerId) dropFlip", 'if(false) dropFlip'],
+  ['&&touchesDown.size<=1', ''],
+  ["if(flipTouch&&flipTouch.id!==e.pointerId) dropFlip('flip-second-touch',e);", ''],
   ['const bigContact=e=>', 'const bigContact=e=>false&&'],
   ["if(ax<FLIP_MIN_RATIO*ay) return 'diagonal';", ''],
-  ["if(ax/Math.max(ms,1)<FLIP_MIN_SPEED) return 'slow';", ''],
+  ["if(ax/(Math.max(moveMs,0)+FLIP_FRAME_MS)<FLIP_MIN_SPEED) return 'slow';", ''],
+  ["if(v==='scroll'&&flipTouch.big){", 'if(false){'],
   ['&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS)', ''],
-  ["if(flipTouch) dropFlip('flip-dropped-pen-move',e);", ''],
+  ["if(flipTouch&&(flipTouch.canFlip||flipTouch.started)) dropFlip('flip-dropped-pen-move',e);", ''],
 ];
 // ── One pad, running the real routing ────────────────────────────────────────────────────────
 // `mutate` / `mutateLog` (mutation testing only) rewrite the app's OWN routing / recorder source to
@@ -183,7 +184,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
     tool, fingerDraw, txtEdit, drawing: false, sel: [],
     host, ink, gutterL, gutterR, textLayer,
     FLIP_THRESH: C.FLIP_THRESH, FLICK_MS: C.FLICK_MS, PEN_GRACE_MS: C.PEN_GRACE_MS, FLIP_MS: C.FLIP_MS,
-    FLIP_PEN_RECENT_MS: C.FLIP_PEN_RECENT_MS, FLIP_HOLD_MS: C.FLIP_HOLD_MS, FLIP_ARM_PX: C.FLIP_ARM_PX, FLIP_MIN_SPEED: C.FLIP_MIN_SPEED, FLIP_MIN_RATIO: C.FLIP_MIN_RATIO, PALM_CONTACT_PX: C.PALM_CONTACT_PX,
+    FLIP_PEN_RECENT_MS: C.FLIP_PEN_RECENT_MS, FLIP_HOLD_MS: C.FLIP_HOLD_MS, FLIP_ARM_PX: C.FLIP_ARM_PX, FLIP_MIN_SPEED: C.FLIP_MIN_SPEED, FLIP_MIN_RATIO: C.FLIP_MIN_RATIO, PALM_CONTACT_PX: C.PALM_CONTACT_PX, FLIP_FRAME_MS: C.FLIP_FRAME_MS,
     noFlip,
     // Constructible (the glue stamps the log file name with `new Date()`), on the same fake clock.
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } },
