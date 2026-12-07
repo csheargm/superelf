@@ -2331,7 +2331,7 @@ const server = http.createServer(async (req, res) => {
       const fuOrigin = { fromApp: true }, fuMs = writerLaneMs(cfg.summary_followup_item_timeout_ms);   // a share of the item deadline, so a hung lane leaves time to fall back
       // F4-2: a member without Agent tools gets the plain (Ollama) writer steps only; the chain skips absent agents.
       const agents = !agentAllowed(user) ? {} : { claude: (q) => enqueue(() => runAgent(q, agentArgs(user, writerClaudeBase(cfg, memberArgsOf(user, fuOrigin)), fuOrigin), wsDir(user), fuMs)),
-        codex: (q, model) => enqueue(() => runCodex({ prompt: q, cwd: wsDir(user), model: model || undefined, timeoutMs: fuMs })) };
+        codex: (q, model) => enqueue(() => runCodex({ prompt: q, cwd: wsDir(user), model: model || undefined, timeoutMs: fuMs, promptOnly: true })) };   // a member's writer too: Codex reads no file (lib/codex.mjs)
       const fuDeps = followupDeps({ cfg, runResearch, streamOllama, agents });
       const r = await buildFollowup(b.text, fuDeps);
       if (r.partial) audit('summary-followup-partial', { who: user.id, items: r.items.filter((i) => !i.ok).length });   // a named failure in the block, logged too (R5)

@@ -20,7 +20,7 @@ test('runCodexLane: resumes the conversation\'s Codex session, retries fresh whe
   const r = await runCodexLane({ convo, prompt: 'hi', images: ['/i.png'], cwd: '/w', model: 'gpt-test', timeoutMs: 5, runCodex, enqueue, onStatus: (t) => status.push(t) });
   assert.deepEqual(r, { ok: true, text: 'A', sessionId: 'new' });
   assert.deepEqual(calls.map((c) => c.resumeId), ['old', null]);
-  assert.deepEqual(calls[0], { prompt: 'hi', images: ['/i.png'], cwd: '/w', model: 'gpt-test', resumeId: 'old', timeoutMs: 5 });
+  assert.deepEqual(calls[0], { prompt: 'hi', images: ['/i.png'], cwd: '/w', model: 'gpt-test', resumeId: 'old', timeoutMs: 5, promptOnly: true });
   assert.equal(convo.codexSessionId, 'new');
   assert.deepEqual(status, [CODEX_WORKING_STATUS]);
 });
@@ -61,4 +61,45 @@ test('the reply-language line leads every Codex prompt (no system channel), fres
   await codexFallback({ chatModels: LANES, claudeError: 'x', convo: {}, prompt: 'yo', cwd: '/w', timeoutMs: 5, runCodex, enqueue, langRule: REPLY_IN.zh });
   assert.equal(calls[1].prompt, `${REPLY_IN.zh}\n\nyo`);
   assert.equal(withLangRule('', 'plain'), 'plain', 'no line: the prompt unchanged (CONTROL)');
+});
+
+// The workspace block (lib/codex-context.mjs) leads a fresh session's prompt and a changed block; a resumed
+// session that already holds the same block is not sent it again (it would grow every turn).
+test('runCodexLane: the workspace block goes to a fresh session, not again to a resumed one, again after a change', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'lane-ctx-'));
+  fs.writeFileSync(path.join(ws, 'profile.json'), '{"zip":"94043"}');
+  const calls = [];
+  const runCodex = async (o) => { calls.push(o); return { ok: true, text: 'A', sessionId: 's1' }; };
+  const convo = { codexSessionId: null };
+  const turn = () => runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, runCodex, enqueue });
+  await turn(); await turn();
+  fs.writeFileSync(path.join(ws, 'profile.json'), '{"zip":"10001"}');
+  await turn();
+  assert.ok(calls[0].prompt.includes('94043'), 'fresh: the block');
+  assert.equal(calls[1].prompt, 'q', 'resumed, same block: the question alone');
+  assert.ok(calls[2].prompt.includes('10001'), 'changed block: sent again');
+  const dead = { codexSessionId: 'gone', codexCtxHash: convo.codexCtxHash };
+  const seen = [];
+  await runCodexLane({ convo: dead, prompt: 'q', cwd: ws, timeoutMs: 5, enqueue, runCodex: async (o) => { seen.push(o); return o.resumeId ? { ok: false, text: 'gone' } : { ok: true, text: 'B', sessionId: 's2' }; } });
+  assert.equal(seen[0].prompt, 'q');
+  assert.ok(seen[1].prompt.includes('10001'), 'session gone → fresh, with the block again');
+});
+
+test('runCodexLane: a failed run drops the block hash, so the next resumed turn gets the block again', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'lane-ctx-'));
+  fs.writeFileSync(path.join(ws, 'profile.json'), '{"zip":"94043"}');
+  const convo = { codexSessionId: null };
+  const seen = [];
+  let fail = true;
+  const runCodex = async (o) => { seen.push(o); return fail ? { ok: false, text: 'boom', sessionId: 'half' } : { ok: true, text: 'A', sessionId: 'half' }; };
+  await runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, runCodex, enqueue });
+  assert.equal(convo.codexCtxHash, null);
+  await runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, enqueue, runCodex: async () => ({ ok: true, text: 'partial', sessionId: 'half', code: null, signal: 'SIGTERM' }) });
+  assert.equal(convo.codexCtxHash, null, 'a killed run that left a file is not a clean run');
+  fail = false;
+  await runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, runCodex, enqueue });
+  assert.equal(seen.at(-1).resumeId, 'half');
+  assert.ok(seen.at(-1).prompt.includes('94043'), 'resumed a session that never answered: the block again');
 });

@@ -123,6 +123,7 @@ test('Run now: leftover cleaned, the fix retried and published by the job itself
   const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(calls.length, 2);
   assert.ok(calls.every((c) => c.argv.includes('read-only') && c.cwd.startsWith(fs.realpathSync(nrDir))));
+  assert.ok(calls.every((c) => c.argv.includes('--ignore-user-config') && c.argv.includes('shell_tool')), 'the untrusted diff\'s reviewer runs prompt-only (lib/codex.mjs)');
   assert.ok(calls.every((c) => c.secret === null && c.home), 'codex runs with a scrubbed env: the node\'s other variables never reach it, HOME (its sign-in) does');
   assert.equal(tgit(hgBare, 'for-each-ref').trim(), hgRefs, 'the findings-only remote is unchanged');
   // The job's change: flagged server-side, in no conversation, published (one PR, merged, released).
