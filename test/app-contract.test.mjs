@@ -95,7 +95,7 @@ const PENDING = {
   family: ['a', 'b', 'd'],
   longevity: ['b', 'd'],
   'math-algebra': ['b', 'd'],
-  notes: ['b', 'd'],                  // (a) met: Ask AI is PAChat.panel in the rail, PAChat.fullscreen on a phone
+  notes: ['d'],                       // (b) met 2026-12-07: the ⚙ PASettings in the pad's top bar. (a) met: Ask AI is PAChat.panel in the rail, PAChat.fullscreen on a phone
   'productivity-hub': ['a', 'b', 'd'],
   'rental-hunt': ['b', 'd'],
   research: ['b', 'd'],

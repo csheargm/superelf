@@ -60,6 +60,8 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--
 <!--PA_APP_BAR_UI-->
 <!-- PASplit — the side rail the Ask-AI chat sits in, beside the page instead of over it. -->
 <!--PA_SPLIT_UI-->
+<!-- PASettings — the ⚙ dialog in the pad's top bar (its device row: 自动隐藏顶栏 · Auto-hide top bar). -->
+<!--PA_SETTINGS_UI-->
 
 <script>
 // ── Broker ── (sandboxed apps have an opaque origin with no network; all IO goes through the
@@ -373,6 +375,9 @@ const UPLOAD_KEY='uploads';             // notice key for the photo store (not a
 // swallowed by PANote's load catch, leaving a blank pad with no explanation. With `let` the
 // closures below simply see `undefined` until the assignment completes and guard for it.
 let pad;
+// 连续翻页 · Continuous book (PAYearBook, web/note-yearbook.inline.html) and 自动隐藏顶栏 · Auto-hide top bar:
+// both THIS device's choice, from the shell's prefs, both default off. Declared before the pad: its edge hook reads book.
+let book=null, autoHideBar=false;
 // ── READ one note: its ONE file (design: whole-file, atomic) ───────────────────────────────
 // Returns the LOAD OUTCOME. There is exactly one path a note can live at, so there is nothing to
 // decide here and nothing to remember for later: no layout map, no index, no guess. That is the
@@ -380,7 +385,7 @@ let pad;
 // empty map and wrote the tombstone to the wrong path).
 async function loadNote(id){
   const ep=entryPath(id);
-  const r=await DATA.read(ep);
+  const r=await ((book&&book.take(id))||DATA.read(ep));   // the book's read-ahead of a neighbour note, else a read now
   if(r.status===DATA.ST.failed){ paNotice(NOT_LOADED+' — '+r.error+WRITES_BLOCKED,'',ep); return r; }
   paNoticeOk(ep);
   if(r.status===DATA.ST.loaded){
@@ -405,6 +410,7 @@ async function writeNote(id,nb){
 }
 pad=PANote.fullscreen({
   pages:true,
+  edge:{can:(d)=>!!book&&book.edge.can(d), go:(d)=>book?book.edge.go(d):undefined},   // book mode: past a note's edge, the next / previous day
   // The safe opening tool is DIFFERENT on the two kinds of device, because the accident is
   // different:
   //   · MOUSE — a click in pen mode commits a dot immediately (startStroke draws a single point
@@ -480,7 +486,13 @@ pad=PANote.fullscreen({
 if(window.PAAppBar) PAAppBar.attach({bar:()=>pad.el.querySelector('.pan-top'),
   homeSlot:()=>pad.el.querySelector('.pan-top'), sizeBefore:()=>pad.el.querySelector('.pan-top .pan-hask'),
   narrowSizeSlot:()=>pad.el.querySelector('.pan-paperpop'),
+  autoHide:()=>autoHideBar,
   keepOpen:()=>pad.popsOpen()||!!document.querySelector('.pac-drawerhost.on,dialog[open]')});   // PANote's own popover check (R3)
+// Auto-hide top bar, per device: ticked in ⚙ Settings (PASettingsRows' device row reads this host).
+window.PAAutoHideHost={get:()=>autoHideBar,set:(v)=>{ autoHideBar=!!v;
+  try{ parent.postMessage({pa:'req',id:'autohidepref',kind:'pref',autoHideBar},'*'); }catch(_){ /* no shell: this session only */ }
+  if(!autoHideBar&&window.PAAppBar) PAAppBar.show(); }};
+window.addEventListener('message',(e)=>{ const m=e.data; if(m&&m.pa==='prefs'&&typeof m.autoHideBar==='boolean'){ autoHideBar=m.autoHideBar; if(!autoHideBar&&window.PAAppBar) PAAppBar.show(); } });
 // TODO(R4 seam): this PAAppBar wiring + the drawer host block → notes/host-chrome.js when this file is split.
 // The file a note's failure reports are keyed to — the ONE file it lives in. Keyed per path so a
 // success on one note can never retire another's report.
@@ -583,7 +595,10 @@ const drawer=PAChat.listDrawer({
     ai:!!e.chat, pin:!!e.pin })),
 });
 // Refresh the drawer after any change (no-op while closed); re-mark the open row.
-function syncDrawer(){ if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); }
+function syncDrawer(){ if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line + neighbour read-ahead follow every note switch
+if(window.PAYearBook) book=PAYearBook.attach({pad, entries:()=>S.entries, curId:()=>curId,
+  created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
+  open:(id)=>openEntry(id), blank:()=>newEntry(), read:(id)=>DATA.read(entryPath(id))});
 
 // ── The chat↔note binding ─────────────────────────────────────────────────────────────────
 // WITHOUT THIS THE CHAT FORGETS. PAChat only holds a conversation id for the life of the page;
@@ -628,6 +643,10 @@ const askData={
     if(changed) scheduleIndex();
   },
 };
+
+// ── ⚙ Settings, in PANote's own top bar (the only header here), as the Bible attaches it. system(): a string,
+// a function cannot cross postMessage. Guarded: the journal boots without the component.
+if(window.PASettings&&PASettings.available) PASettings.attach({host:pad.el.querySelector('.pan-top'), appPrompt:askData.system()});
 
 // ── Ask AI · 问一问 ───────────────────────────────────────────────────────────────────────
 // A chat BESIDE the page, not over it: the whole point is to read the note and the answer at
@@ -837,9 +856,14 @@ async function boot(){
   // blank, which is the one case where a blank page is the right thing to show.
   // visibleEntries() sorts by `updated`, so [0] is the note last WRITTEN — which is where you
   // left off, whatever order the drawer happens to be showing.
-  const last=visibleEntries()[0];
+  // 连续翻页 · Continuous book ON (this device): open at the END of this year's book, its last written page
+  // (or today's blank page); OFF: the most recently edited note, as always.
+  if(book) await book.ready();
+  const at=book&&book.on()?book.end():null;
+  const last=at?(at.blank?null:entryById(at.id)):visibleEntries()[0];
   curId=last?last.id:null;                                         // set BEFORE open(): load() reads curId
   await pad.open();                                                // show the surface + load
+  if(at&&last) pad.goPage(-1);
   if(last) pad.setTitle(displayTitle(last));
   else { blankAt=Date.now(); pad.setTitle(blankTitle()); }
   syncDrawer(); syncAsk();   // the rail opens with the note's conversation only when PANote.prefs().openAi says so

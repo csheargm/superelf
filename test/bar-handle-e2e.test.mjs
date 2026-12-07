@@ -37,7 +37,8 @@ after(async () => { if (browser) await browser.close(); if (web) await stopWeb(w
 
 async function open(slug, viewport, ready = () => document.readyState === 'complete') {
   const ctx = await browser.newContext({ viewport });
-  await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
+  // pa_autohidebar: these suites test the bar's hiding, which the Journal does only when this device ticked 自动隐藏顶栏 (default off).
+  await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); localStorage.setItem('pa_autohidebar', '1'); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
   const page = await ctx.newPage();
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'));
