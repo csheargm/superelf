@@ -20,7 +20,7 @@ test('runCodexLane: resumes the conversation\'s Codex session, retries fresh whe
   const r = await runCodexLane({ convo, prompt: 'hi', images: ['/i.png'], cwd: '/w', model: 'gpt-test', timeoutMs: 5, runCodex, enqueue, onStatus: (t) => status.push(t) });
   assert.deepEqual(r, { ok: true, text: 'A', sessionId: 'new' });
   assert.deepEqual(calls.map((c) => c.resumeId), ['old', null]);
-  assert.deepEqual(calls[0], { prompt: 'hi', images: ['/i.png'], cwd: '/w', model: 'gpt-test', resumeId: 'old', timeoutMs: 5 });
+  assert.deepEqual(calls[0], { prompt: 'hi', images: ['/i.png'], cwd: '/w', model: 'gpt-test', resumeId: 'old', timeoutMs: 5, promptOnly: true });
   assert.equal(convo.codexSessionId, 'new');
   assert.deepEqual(status, [CODEX_WORKING_STATUS]);
 });
