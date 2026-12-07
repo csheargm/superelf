@@ -85,3 +85,19 @@ test('runCodexLane: the workspace block goes to a fresh session, not again to a 
   assert.equal(seen[0].prompt, 'q');
   assert.ok(seen[1].prompt.includes('10001'), 'session gone → fresh, with the block again');
 });
+
+test('runCodexLane: a failed run drops the block hash, so the next resumed turn gets the block again', async () => {
+  const fs = await import('node:fs'); const os = await import('node:os'); const path = await import('node:path');
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'lane-ctx-'));
+  fs.writeFileSync(path.join(ws, 'profile.json'), '{"zip":"94043"}');
+  const convo = { codexSessionId: null };
+  const seen = [];
+  let fail = true;
+  const runCodex = async (o) => { seen.push(o); return fail ? { ok: false, text: 'boom', sessionId: 'half' } : { ok: true, text: 'A', sessionId: 'half' }; };
+  await runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, runCodex, enqueue });
+  assert.equal(convo.codexCtxHash, null);
+  fail = false;
+  await runCodexLane({ convo, prompt: 'q', cwd: ws, timeoutMs: 5, runCodex, enqueue });
+  assert.equal(seen.at(-1).resumeId, 'half');
+  assert.ok(seen.at(-1).prompt.includes('94043'), 'resumed a session that never answered: the block again');
+});
