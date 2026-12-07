@@ -144,3 +144,26 @@ test('a palm-sized contact does not scroll the page either', () => {
   for (const y of [676, 640, 600]) { finger.at(16); finger.move(finger.ink, T(finger, 11, 560, y)); }
   assert.ok(finger.stage.scrollTop > 200);
 });
+
+test('jitter while resting does not start the movement clock: rest past FLIP_HOLD_MS then slide = no flip', () => {
+  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  pad.at(5000);
+  pad.down(pad.ink, T(pad, 7, 600));
+  pad.at(10); pad.move(pad.ink, T(pad, 7, 600 - (C.FLIP_STILL_PX - 1)));   // jitter
+  pad.at(C.FLIP_HOLD_MS + 50);
+  for (const x of [560, 480, 380]) { pad.at(10); pad.move(pad.ink, T(pad, 7, x)); }
+  pad.up(pad.ink, T(pad, 7, 380));
+  assert.equal(flipped(pad, from), false);
+});
+
+test('a contact reported palm-sized at RELEASE never commits a turn', () => {
+  const big = C.PALM_CONTACT_PX + 30;
+  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  pad.at(5000);
+  pad.down(pad.ink, T(pad, 7, 600));
+  for (const x of [560, 480, 300]) { pad.at(10); pad.move(pad.ink, T(pad, 7, x)); }
+  pad.up(pad.ink, T(pad, 7, 300, 400, { w: big, h: big }));
+  assert.deepEqual(pad.calls.end, [false]);
+  pad.at(C.FLIP_MS + 50);                                         // the snap-back settles
+  assert.equal(pad.S.cur, from);
+});

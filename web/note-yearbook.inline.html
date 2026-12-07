@@ -107,7 +107,8 @@
           // very save promoted is the same page under its new id: the flip goes on from there (r3).
           const at=c.curId(); if(!on||(at!==from&&from!=null)) return;
           const t2=step(c.entries(),at,dir,now()); if(!t2) return false;   // looked up again: never a target the save ruled out (r3)
-          await goTo(t2); return true;                       // true: the pad animates this turn (and only this one)
+          await goTo(t2);
+          return t2.blank?c.curId()==null:c.curId()===t2.id;   // true only if THIS turn is what opened (a list open may win): the pad animates it
         }
         finally{ busy=false; }
       },

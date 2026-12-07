@@ -59,7 +59,7 @@ function constants() {
   const flipMs = ENGINE.match(/\bFLIP_MS\s*=\s*(\d+)/);
   assert.ok(flipMs, 'the engine still declares FLIP_MS');
   // eslint-disable-next-line no-new-func
-  const c = new Function(`${line('FLIP_THRESH')}\n${line('PEN_GRACE_MS')}\n${line('FLIP_PEN_RECENT_MS')}\n${line('FLIP_FRAME_MS')}\nreturn {FLIP_THRESH,FLICK_MS,PEN_GRACE_MS,FLIP_PEN_RECENT_MS,FLIP_HOLD_MS,FLIP_ARM_PX,FLIP_MIN_SPEED,FLIP_MIN_RATIO,PALM_CONTACT_PX,FLIP_FRAME_MS};`)();
+  const c = new Function(`${line('FLIP_THRESH')}\n${line('PEN_GRACE_MS')}\n${line('FLIP_PEN_RECENT_MS')}\n${line('FLIP_FRAME_MS')}\nreturn {FLIP_THRESH,FLICK_MS,PEN_GRACE_MS,FLIP_PEN_RECENT_MS,FLIP_HOLD_MS,FLIP_ARM_PX,FLIP_MIN_SPEED,FLIP_MIN_RATIO,PALM_CONTACT_PX,FLIP_FRAME_MS,FLIP_STILL_PX};`)();
   return { ...c, FLIP_MS: Number(flipMs[1]), NO_FLIP_DEFAULT: noFlip[1] === 'true' };
 }
 export const C = constants();
@@ -184,7 +184,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
     tool, fingerDraw, txtEdit, drawing: false, sel: [],
     host, ink, gutterL, gutterR, textLayer,
     FLIP_THRESH: C.FLIP_THRESH, FLICK_MS: C.FLICK_MS, PEN_GRACE_MS: C.PEN_GRACE_MS, FLIP_MS: C.FLIP_MS,
-    FLIP_PEN_RECENT_MS: C.FLIP_PEN_RECENT_MS, FLIP_HOLD_MS: C.FLIP_HOLD_MS, FLIP_ARM_PX: C.FLIP_ARM_PX, FLIP_MIN_SPEED: C.FLIP_MIN_SPEED, FLIP_MIN_RATIO: C.FLIP_MIN_RATIO, PALM_CONTACT_PX: C.PALM_CONTACT_PX, FLIP_FRAME_MS: C.FLIP_FRAME_MS,
+    FLIP_PEN_RECENT_MS: C.FLIP_PEN_RECENT_MS, FLIP_HOLD_MS: C.FLIP_HOLD_MS, FLIP_ARM_PX: C.FLIP_ARM_PX, FLIP_MIN_SPEED: C.FLIP_MIN_SPEED, FLIP_MIN_RATIO: C.FLIP_MIN_RATIO, PALM_CONTACT_PX: C.PALM_CONTACT_PX, FLIP_FRAME_MS: C.FLIP_FRAME_MS, FLIP_STILL_PX: C.FLIP_STILL_PX,
     noFlip,
     // Constructible (the glue stamps the log file name with `new Date()`), on the same fake clock.
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } },

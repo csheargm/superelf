@@ -485,7 +485,8 @@
   //   PALM_CONTACT_PX — PointerEvent width/height above this = a palm, not a fingertip (iOS reports ~2× the
   //     touch radius; a fingertip is well under, a palm well over). 0/1 = not reported, ignored.
   //   FLIP_FRAME_MS — one touch-sample interval (60 Hz), added to the move time: the travel before the first move event.
-  const FLIP_FRAME_MS=16;
+  //   FLIP_STILL_PX — travel under this is jitter of a resting contact, not yet a move (guessed).
+  const FLIP_FRAME_MS=16, FLIP_STILL_PX=4;
   const FLIP_PEN_RECENT_MS=1000, FLIP_HOLD_MS=350, FLIP_ARM_PX=20, FLIP_MIN_SPEED=0.25, FLIP_MIN_RATIO=1.5, PALM_CONTACT_PX=60;
   const MARKER_MULT=2.4;                           // marker = a thicker, fully-opaque pen
   const HILITE_W=22, HILITE_ALPHA=0.30;            // highlighter = wide + translucent (single path → no self-overlap darkening)
@@ -3537,9 +3538,10 @@
         stage.scrollTop=Math.max(0,stage.scrollTop+dy); scrollTouch.y=e.clientY; pdec('scroll',e); return; }
       if(!flipTouch||e.pointerId!==flipTouch.id){ pdec('touch-unarmed',e); return; }
       if(penId!==null){ penTookOver(); return; }                // guard 2: the pen arrived after this gesture was armed — it was a palm all along
-      if(bigContact(e)){ if(flipTouch.started){ dropFlip('flip-palm-size',e); return; } flipTouch.canFlip=false; flipTouch.big=true; }   // the contact grew into a palm
-      if(!flipTouch.t1) flipTouch.t1=Date.now();               // the first move: speed is measured from here
+      if(bigContact(e)){ if(flipTouch.started||flipTouch.edge){ dropFlip('flip-palm-size',e); return; } flipTouch.canFlip=false; flipTouch.big=true; }   // the contact grew into a palm
       const dx=e.clientX-flipTouch.x0, dy=e.clientY-flipTouch.y0;
+      if(!flipTouch.t1&&Math.abs(dx)+Math.abs(dy)>=FLIP_STILL_PX) flipTouch.t1=Date.now();   // the real first move (jitter is still "resting")
+      if(!flipTouch.t1){ pdec('arming',e); return; }
       if(flipTouch.edge){ e.preventDefault(); return; }        // a pending cross-note turn: decided at release
       if(!flipTouch.started){
         const v=swipeVerdict(dx,dy,flipTouch.t1-flipTouch.t0,Date.now()-flipTouch.t1);
@@ -3564,7 +3566,7 @@
       if(penId!==null){ penTookOver(); return; }                // guard 2 at release: a pen on the surface means this contact was a palm, so snap back rather than settle
       const t=flipTouch; flipTouch=null; if(!t.started&&!t.edge) return;  // an edge TAP (no drag) never flips
       const dx=e.clientX-t.x0, dt=Date.now()-t.t0, prog=(-t.dir*dx)/(W*pageK());   // a screen distance, measured against the screen width
-      const commit=e.type==='pointerup' && (prog>FLIP_THRESH || (dt<FLICK_MS && prog>0.12));   // settle vs snap back
+      const commit=e.type==='pointerup' && !bigContact(e) && (prog>FLIP_THRESH || (dt<FLICK_MS && prog>0.12));   // settle vs snap back
       if(t.edge){ if(commit) edgeGo(t.dir); return; }
       endFlipDrag(commit); }
     // The pen's whole footprint in the finger-flip logic, installed ONCE on the pad in the capture
