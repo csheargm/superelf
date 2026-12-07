@@ -3533,7 +3533,8 @@
       flipTouch={id:e.pointerId,x0:e.clientX,y0:e.clientY,t0:Date.now(),t1:0,dir:dir||0,started:false,canFlip,big:bigContact(e)}; return true; }
     function fingerFlipMove(e){
       if(scrollTouch&&e.pointerId===scrollTouch.id){            // ongoing vertical scroll: drive stage.scrollTop ourselves
-        if(penId!==null){ scrollTouch=null; pdec('scroll-refused-pen',e); return; }   // the pen owns the surface CONTINUOUSLY (as guard 2 does for flips)
+        if(penId!==null){ scrollTouch=null; pdec('scroll-refused-pen',e); return; }
+        if(bigContact(e)){ scrollTouch=null; pdec('palm-no-scroll',e); return; }   // grew into a palm mid-scroll   // the pen owns the surface CONTINUOUSLY (as guard 2 does for flips)
         const dy=scrollTouch.y-e.clientY;
         stage.scrollTop=Math.max(0,stage.scrollTop+dy); scrollTouch.y=e.clientY; pdec('scroll',e); return; }
       if(!flipTouch||e.pointerId!==flipTouch.id){ pdec('touch-unarmed',e); return; }
@@ -3946,7 +3947,7 @@
     function snapshotOutgoing(){ return showOutgoing(captureOutgoing()); }
     function showOutgoing(shot){
       flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);
-      flipCtx.drawImage(shot.img,0,0,flip.width,flip.height);
+      flipCtx.drawImage(shot.img,0,0);                         // natural size: a taller/shorter incoming note must not stretch the outgoing ink
       let flipText=null;
       if(shot.html){ flipText=document.createElement('div'); flipText.className='pan-fliptext';
         flipText.innerHTML=shot.html; stage.appendChild(flipText); }

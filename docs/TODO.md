@@ -993,3 +993,5 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - claims check (lib/selfpub/claims.mjs): "I updated test/a.test.mjs and ran scripts/check.sh" blocks, because a change verb earlier in the clause outranks the nearer context verb (the documented safe side). Now that any folder is read as a path this fires more often; consider letting the nearest verb win. (GPT review round 3, 2026-12-05, not fixed: round cap.)
 
 - Codex runs outside the chat lane and the nightly review (lib/assess.mjs Verify panel, lib/model-review-agent.mjs) still use Codex file tools in the owner workspace (owner-only prompts). Consider promptOnly there too (2026-12-06 review).
+
+- Notes, Continuous book (GPT review r3, 2026-12-07, not fixed): if opening the next day's note FAILS, reload has already set the target id and NB becomes a blank notebook, so the book's `go` reports success and the pad animates a turn onto a blank page. Rare (read failure); fix by having reload report failure and `go` return false on it.
