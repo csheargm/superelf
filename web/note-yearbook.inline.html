@@ -97,8 +97,10 @@
           // The outgoing page must be on disk first: a switch after a failed save would leave its ink only in
           // a notebook the switch replaces (GPT review r1). The pad's save pill already names the failure.
           const from=c.curId(), r=await pad.flush(); if(!(r&&r.ok)) return;
-          if(!on||c.curId()!==from) return;              // the list opened another note, or the book was turned off, meanwhile (GPT review r2)
-          await goTo(step(c.entries(),from,dir,now())||t);
+          // The list opened another note, or the book was turned off, meanwhile (GPT review r2). A blank page that this
+          // very save promoted is the same page under its new id: the flip goes on from there (r3).
+          const at=c.curId(); if(!on||(at!==from&&from!=null)) return;
+          const t2=step(c.entries(),at,dir,now()); if(t2) await goTo(t2);   // looked up again: never a target the save ruled out (r3)
         }
         finally{ busy=false; }
       },

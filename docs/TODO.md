@@ -16,6 +16,9 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - PRE-EXISTING, every Journal note switch (list open too, GPT review r2): PANote reload() flushes, then replaces the
   notebook even if that flush failed. A book flip now refuses after a failed save, but text typed during the slow
   save itself can still be lost if the second flush fails. Seam: reload() aborts before applyScope on a failed flush.
+- Race (GPT review r3, cap reached): a list open pressed while a book flip waits on the same outgoing save can be
+  overtaken by the flip (the flip's note opens instead). No data is lost (both switches flush first). Seam: one
+  navigation token shared by openEntry and PAYearBook, taken when a switch starts.
 - note-yearbook-e2e skips on Jan 1-2 (no earlier days in the year to seed); the auto-hide test could run then. Seam: split it out.
 
 ## Demo activity timeline · 演示动态 (ADR 0045, 2026-11-30) — known limits
