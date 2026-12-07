@@ -1,4 +1,13 @@
 {
+  "v5.48.1": {
+    "date": "2026-12-07",
+    "time": "2026-12-07T22:04:03.310Z",
+    "features": [],
+    "fixes": [
+      "合并：修好 CI（模板日记的设置移入菜单，顶栏测试等待设备设置）· Merge: CI fix (template Journal settings in the menu; bar tests wait for the device pref)"
+    ],
+    "through": "2075730a5918e8b80cb8d17f787ff6e9e923ed1f"
+  },
   "v5.48.0": {
     "date": "2026-12-07",
     "time": "2026-12-07T21:40:41.181Z",
