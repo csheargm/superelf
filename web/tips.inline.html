@@ -14,7 +14,7 @@
          they work: a refused account write still keeps the tip closed for this session (memory at least);
        - never over its control's bar, nor over another control (measured: below, above, then the least-covering
          spot); an anchor inside an [inert] or [hidden] layer is not on screen;
-       - placed below the anchor, else above it, clamped inside the viewport; never on top of a small anchor;
+       - placed below the anchor, else above it, else beside it (narrowed), clamped inside the viewport; never on top of a small anchor;
        - a short fade only, none under prefers-reduced-motion; colours from the page's tokens (dark mode).
        PATips.register({id, anchor, text, when?, priority?}) anchor = element | selector | () => element; when() → bool
          priority:true  goes ahead of every non-priority tip (owner 2026-11-13: "Home moved" must not wait
@@ -24,9 +24,6 @@
                         a mouse never shows it (phone audit #3).
        dismissOnUse:true  the first press or key anywhere on the page also dismisses it for good (F2-07:
                         the app-bar tip explains a bar that then moves; it must not outstay the first tap).
-       near:true        right below (else above) its anchor even over the controls next to it: for a row in a menu
-                        list, whose tip would otherwise slide past the next rows and seem to explain one of them
-                        (owner iPad v5.48.1, Continuous book). The tip goes at the first press, so the cover is brief.
        PATips.check()   re-look now (a feature that just opened a sheet or dialog calls it)
        PATips.reset()   forget tipsSeen on the account (Settings: Show tips again · 重新显示提示)
        PATips.seen() / PATips.current() / PATips.whenIdle() — for tests and hosts.
@@ -57,6 +54,8 @@
   // [data-tip-clear]: any other block a page wants left readable (the home greeting).
   const HEAD_SEL='h1,header,[role=banner],nav,[data-tip-clear]';
   const regs=[];                              // [{id, anchor, text, when}] in registration order
+  // A tip beside its anchor is narrowed to the room there, but never below this (guessed: ~10 CJK characters a line).
+  const SIDE_MIN_W_PX=180;
   const MAX_W_PX=320;                         // tip width cap, also bounded by the viewport
   // The control's whole BAR: a tip clears it, so it never covers the bar's other controls or a wrapped second row (F3-06).
   const BAR_MAX_FRAC=1/3;   // a "bar" taller than this share of the viewport is a sheet: its controls are anchors on their own
@@ -157,7 +156,7 @@
   // way (browser bug 2026-11-12: the tip sat a drawer-width too far right, squeezed to a sliver). So the tip
   // lives on <html> (outside that selector), has an explicit width, and any remaining offset of its containing
   // block is read back from a probe position and subtracted.
-  function place(tip,el,near){
+  function place(tip,el){
     // W: the layout viewport WITHOUT a desktop scrollbar (innerWidth counts it: a right-edge tip ran under it).
     const W=(document.documentElement&&document.documentElement.clientWidth)||window.innerWidth||0, H=window.innerHeight||0, w=Math.max(0,Math.min(MAX_W_PX,W-2*EDGE_PX));
     tip.style.width=w+'px'; tip.style.maxWidth=w+'px'; tip.style.left=EDGE_PX+'px'; tip.style.top=EDGE_PX+'px';
@@ -173,15 +172,31 @@
     if(!tops.length) tops.push(H-v.bottom>v.top?H-EDGE_PX-h:EDGE_PX);
     // An anchor in the right third (the home ⋯) aligns the tip's RIGHT edge with it, so the box grows inward, not off the page.
     const RIGHT_THIRD=2/3, lefts=(a.left+a.right)/2>W*RIGHT_THIRD?[clampL(a.right-w),clampL(a.left)]:[clampL(a.left),clampL(a.right-w)];
-    const ctrls=near?[]:controls(tip,el);   // near: only its own anchor is avoided (see register's near:true)
+    const ctrls=controls(tip,el);
     let best=null;
     // Then, if every spot beside the bar covers something, the nearest free band in the viewport (SCAN_PX steps).
     const band=[]; for(let y=EDGE_PX;y+h<=H-EDGE_PX;y+=SCAN_PX) band.push(y);
     band.sort((p,q)=>Math.abs(p-v.bottom)-Math.abs(q-v.bottom));
     // Its own (small) anchor outweighs any other control: a crowded phone home put the tip on the pill (CI 2026-11-27).
     const own=a.height<H?CTRL_MAX+1:0;
-    outer: for(const t of [...tops,...band]) for(const l of lefts){ const T=clampT(t), box={left:l,top:T,right:l+w,bottom:T+h}, n=covers(ctrls,box)+(hit(a,box)?own:0);
-      if(!best||n<best.n) best={t:T,l,n}; if(n===0) break outer; }
+    const scan=(ts)=>{ for(const t of ts) for(const l of lefts){ const T=clampT(t), box={left:l,top:T,right:l+w,bottom:T+h}, n=covers(ctrls,box)+(hit(a,box)?own:0);
+      if(!best||n<best.n) best={t:T,l,n}; if(n===0) return; } };
+    scan(tops);
+    // Below and above both cover a control (a row in a menu list: the next row is right under it): BESIDE the anchor,
+    // level with it, in the room left of (else right of) it, narrowed to that room. Else the nearest free band.
+    // Owner iPad v5.48.1: the Continuous book tip slid to under the Transcript row and seemed to explain it.
+    if(best.n>0){
+      const leftRoom=a.left-GAP_PX-EDGE_PX, rightRoom=W-EDGE_PX-a.right-GAP_PX;
+      const sides=[[leftRoom,ww=>a.left-GAP_PX-ww],[rightRoom,()=>a.right+GAP_PX]];
+      if((a.left+a.right)/2<=W/2) sides.reverse();
+      for(const [room,at] of sides){ if(room<SIDE_MIN_W_PX) continue;
+        const ww=Math.min(w,room); tip.style.width=ww+'px'; tip.style.maxWidth=ww+'px';
+        const hh=tip.getBoundingClientRect().height||0, T=Math.max(EDGE_PX,Math.min(a.top,H-EDGE_PX-hh)), l=at(ww);
+        const box={left:l,top:T,right:l+ww,bottom:T+hh};
+        if(covers(ctrls,box)===0&&!hit(a,box)){ best={t:T,l,n:0}; break; }
+        tip.style.width=w+'px'; tip.style.maxWidth=w+'px'; }
+    }
+    if(best.n>0) scan(band);
     tip.style.top=Math.round(best.t-dy)+'px'; tip.style.left=Math.round(best.l-dx)+'px';
   }
   // The visible controls a tip must not cover (its own anchor included). Bounded: the scan stops at CTRL_MAX.
@@ -207,7 +222,7 @@
     const txt=document.createElement('span'); txt.textContent=t.text;
     const x=document.createElement('button'); x.className='pat-x'; x.type='button'; x.textContent='✕'; x.setAttribute('aria-label',CLOSE);
     tip.appendChild(txt); tip.appendChild(x); hostOf(el).appendChild(tip);
-    place(tip,el,t.near); cur={t,el,tip,ro:observe(el)}; cur.mo=layerWatch(); shown=true; unwatch();
+    place(tip,el); cur={t,el,tip,ro:observe(el)}; cur.mo=layerWatch(); shown=true; unwatch();
     tip.addEventListener('click',e=>{ if(e&&e.stopPropagation) e.stopPropagation(); dismiss(); });
     x.addEventListener('pointerdown',()=>dismiss());   // a host's capture click handler (a pop-up menu's outside-close) may swallow the click
     later(()=>tip.classList.add('on'));
@@ -226,7 +241,7 @@
   function register(o){
     if(!o||typeof o.id!=='string'||!o.id||typeof o.text!=='string'||!o.text||!o.anchor) throw new Error('PATips.register: id, text and anchor required');
     if(!regs.some(r=>r.id===o.id)){
-      const t={id:o.id,anchor:o.anchor,text:o.text,when:typeof o.when==='function'?o.when:null,priority:o.priority===true,pen:o.pen===true,dismissOnUse:o.dismissOnUse===true,near:o.near===true};
+      const t={id:o.id,anchor:o.anchor,text:o.text,when:typeof o.when==='function'?o.when:null,priority:o.priority===true,pen:o.pen===true,dismissOnUse:o.dismissOnUse===true};
       const at=t.priority?regs.findIndex(r=>!r.priority):-1;   // after earlier priority tips, before the rest
       if(at<0) regs.push(t); else regs.splice(at,0,t);
     }
@@ -258,7 +273,7 @@
   function follow(){
     if(!cur) return;
     if(!onScreen(cur.el)){ const {tip}=cur; drop(); shown=false; if(tip.parentNode) tip.parentNode.removeChild(tip); return; }
-    place(cur.tip,cur.el,cur.t.near);
+    place(cur.tip,cur.el);
   }
   let pending=false;
   const onScroll=()=>{ if(pending) return; pending=true; later(()=>{ pending=false; follow(); }); };

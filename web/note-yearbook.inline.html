@@ -88,7 +88,7 @@
     // that checkbox's own change event, so the pad's flag and the shell's stored pref follow it (one path, R3).
     function allowSwipe(){ const nf=el.querySelector('.pan-noflipcb'); if(!nf||!nf.checked) return;
       nf.checked=false; nf.dispatchEvent(new Event('change')); }
-    if(window.PATips) window.PATips.register({id:'journal-year-book',anchor:()=>row,text:TXT.tip,near:true,
+    if(window.PATips) window.PATips.register({id:'journal-year-book',anchor:()=>row,text:TXT.tip,
       when:()=>!!(pop&&pop.classList.contains('on'))});
     window.addEventListener('message',(e)=>{ const m=e.data;
       if(!(m&&m.pa==='prefs')) return;
