@@ -94,3 +94,12 @@ test('the deny check covers every path segment and the secret-shaped names', () 
     assert.equal(codexContextDenied(f), true, f);
   for (const f of ['profile.json', 'CLAUDE.md', 'AGENTS.md', 'memory/MEMORY.md']) assert.equal(codexContextDenied(f), false, f);
 });
+
+test('a FIFO under an allowed name is refused without hanging the server', { skip: process.platform === 'win32' }, async () => {
+  const { ws } = mkWs();
+  const { execFileSync } = await import('node:child_process');
+  execFileSync('mkfifo', [path.join(ws, 'profile.json')]);
+  const r = codexWorkspaceContext(ws);
+  assert.equal(r.missing.find((m) => m.file === 'profile.json').why, 'refused (not a file)');
+  assert.deepEqual(r.included, ['CLAUDE.md', 'memory/MEMORY.md']);
+});

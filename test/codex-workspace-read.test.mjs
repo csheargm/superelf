@@ -55,6 +55,6 @@ test('a GPT chat turn answers from the owner\'s profile.json and never sees conf
   assert.ok(!done.text.includes(OWNER_TOKEN), 'no token');
   const s = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).at(-1);
   assert.equal(s.argv[s.argv.indexOf('--sandbox') + 1], 'read-only');
-  for (const f of ['--ignore-user-config', 'shell_tool', 'unified_exec']) assert.ok(s.argv.includes(f), f);
+  for (const f of ['--ignore-user-config', 'shell_tool', 'unified_exec', 'view_image']) assert.ok(s.argv.includes(f), f);
   assert.equal(fs.realpathSync(s.cwd), fs.realpathSync(path.join(root, 'workspace')));
 });

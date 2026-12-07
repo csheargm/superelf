@@ -35,7 +35,7 @@ test('promptOnly: no user config, shell tools off, no project-doc loader; R14 co
   await runCodex({ prompt: 'p', cwd: '/w', promptOnly: true, resumeId: 'abc', spawnFn: fakeSpawn(on) });
   await runCodex({ prompt: 'p', cwd: '/w', spawnFn: fakeSpawn(off) });
   const a = on[0].args.join(' ');
-  for (const f of ['--ignore-user-config', '--disable shell_tool', '--disable unified_exec', '-c project_doc_max_bytes=0']) assert.ok(a.includes(f), f);
+  for (const f of ['--ignore-user-config', '--disable shell_tool', '--disable unified_exec', '--disable view_image', '-c project_doc_max_bytes=0']) assert.ok(a.includes(f), f);
   assert.ok(on[0].args.indexOf('--ignore-user-config') < on[0].args.indexOf('resume'), 'exec options go before resume');
   for (const f of PROMPT_ONLY_ARGS) if (f.startsWith('--ignore')) assert.ok(!off[0].args.includes(f), 'the nightly review keeps its own config');
 });
