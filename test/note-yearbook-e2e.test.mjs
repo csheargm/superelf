@@ -58,6 +58,17 @@ test('toggle ON in the ⋯ menu (tip once), opens at the end, flips across a day
   assert.match(tip, /^新功能/, 'the tip is 中文 first');
   const row = await frame.evaluate(() => { const r = document.querySelector('.payb-row').getBoundingClientRect(); return { h: r.height, fs: parseFloat(getComputedStyle(document.querySelector('.payb-row')).fontSize) }; });
   assert.ok(row.h >= 44 && row.fs >= 16, `the row is a 44px tap with 16px text (${row.h}px, ${row.fs}px)`);
+  // Owner iPad v5.48.1: the row sat centered and its tip landed under the Transcript row. It must line up with
+  // Transcript (same left edge, same icon column) and its tip must touch the row itself.
+  const lay = await frame.evaluate(() => {
+    const R = (s) => document.querySelector(s).getBoundingClientRect();
+    const row = R('.payb-row'), tr = R('.pan-pgtext'), cb = R('.payb-cb'), ic = document.querySelector('.pan-pgtext .pan-i').getBoundingClientRect(), tip = R('.pat-tip');
+    // gap: below/above the row, or beside it while level with it (the larger axis gap; 0..12 px = touching the row)
+    const level = tip.top < row.bottom && row.top < tip.bottom;
+    return { rowL: row.left, trL: tr.left, cbL: cb.left, icL: ic.left, gap: level ? Math.max(tip.left - row.right, row.left - tip.right) : Math.max(tip.top - row.bottom, row.top - tip.bottom) };
+  });
+  assert.ok(Math.abs(lay.rowL - lay.trL) <= 2 && Math.abs(lay.cbL - lay.icL) <= 2, `the row left-aligns with Transcript (${JSON.stringify(lay)})`);
+  assert.ok(lay.gap >= 0 && lay.gap <= 12, `the tip sits next to the Continuous book row (${JSON.stringify(lay)})`);
   await frame.locator('.pat-x').click();
   await openMenu(frame);   // the ✕ press was outside the menu, which closes it
   await frame.locator('.payb-row').click();

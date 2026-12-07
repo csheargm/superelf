@@ -24,6 +24,9 @@
                         a mouse never shows it (phone audit #3).
        dismissOnUse:true  the first press or key anywhere on the page also dismisses it for good (F2-07:
                         the app-bar tip explains a bar that then moves; it must not outstay the first tap).
+       near:true        right below (else above) its anchor even over the controls next to it: for a row in a menu
+                        list, whose tip would otherwise slide past the next rows and seem to explain one of them
+                        (owner iPad v5.48.1, Continuous book). The tip goes at the first press, so the cover is brief.
        PATips.check()   re-look now (a feature that just opened a sheet or dialog calls it)
        PATips.reset()   forget tipsSeen on the account (Settings: Show tips again · 重新显示提示)
        PATips.seen() / PATips.current() / PATips.whenIdle() — for tests and hosts.
@@ -154,7 +157,7 @@
   // way (browser bug 2026-11-12: the tip sat a drawer-width too far right, squeezed to a sliver). So the tip
   // lives on <html> (outside that selector), has an explicit width, and any remaining offset of its containing
   // block is read back from a probe position and subtracted.
-  function place(tip,el){
+  function place(tip,el,near){
     // W: the layout viewport WITHOUT a desktop scrollbar (innerWidth counts it: a right-edge tip ran under it).
     const W=(document.documentElement&&document.documentElement.clientWidth)||window.innerWidth||0, H=window.innerHeight||0, w=Math.max(0,Math.min(MAX_W_PX,W-2*EDGE_PX));
     tip.style.width=w+'px'; tip.style.maxWidth=w+'px'; tip.style.left=EDGE_PX+'px'; tip.style.top=EDGE_PX+'px';
@@ -170,7 +173,7 @@
     if(!tops.length) tops.push(H-v.bottom>v.top?H-EDGE_PX-h:EDGE_PX);
     // An anchor in the right third (the home ⋯) aligns the tip's RIGHT edge with it, so the box grows inward, not off the page.
     const RIGHT_THIRD=2/3, lefts=(a.left+a.right)/2>W*RIGHT_THIRD?[clampL(a.right-w),clampL(a.left)]:[clampL(a.left),clampL(a.right-w)];
-    const ctrls=controls(tip,el);
+    const ctrls=near?[]:controls(tip,el);   // near: only its own anchor is avoided (see register's near:true)
     let best=null;
     // Then, if every spot beside the bar covers something, the nearest free band in the viewport (SCAN_PX steps).
     const band=[]; for(let y=EDGE_PX;y+h<=H-EDGE_PX;y+=SCAN_PX) band.push(y);
@@ -204,7 +207,7 @@
     const txt=document.createElement('span'); txt.textContent=t.text;
     const x=document.createElement('button'); x.className='pat-x'; x.type='button'; x.textContent='✕'; x.setAttribute('aria-label',CLOSE);
     tip.appendChild(txt); tip.appendChild(x); hostOf(el).appendChild(tip);
-    place(tip,el); cur={t,el,tip,ro:observe(el)}; cur.mo=layerWatch(); shown=true; unwatch();
+    place(tip,el,t.near); cur={t,el,tip,ro:observe(el)}; cur.mo=layerWatch(); shown=true; unwatch();
     tip.addEventListener('click',e=>{ if(e&&e.stopPropagation) e.stopPropagation(); dismiss(); });
     x.addEventListener('pointerdown',()=>dismiss());   // a host's capture click handler (a pop-up menu's outside-close) may swallow the click
     later(()=>tip.classList.add('on'));
@@ -223,7 +226,7 @@
   function register(o){
     if(!o||typeof o.id!=='string'||!o.id||typeof o.text!=='string'||!o.text||!o.anchor) throw new Error('PATips.register: id, text and anchor required');
     if(!regs.some(r=>r.id===o.id)){
-      const t={id:o.id,anchor:o.anchor,text:o.text,when:typeof o.when==='function'?o.when:null,priority:o.priority===true,pen:o.pen===true,dismissOnUse:o.dismissOnUse===true};
+      const t={id:o.id,anchor:o.anchor,text:o.text,when:typeof o.when==='function'?o.when:null,priority:o.priority===true,pen:o.pen===true,dismissOnUse:o.dismissOnUse===true,near:o.near===true};
       const at=t.priority?regs.findIndex(r=>!r.priority):-1;   // after earlier priority tips, before the rest
       if(at<0) regs.push(t); else regs.splice(at,0,t);
     }
@@ -255,7 +258,7 @@
   function follow(){
     if(!cur) return;
     if(!onScreen(cur.el)){ const {tip}=cur; drop(); shown=false; if(tip.parentNode) tip.parentNode.removeChild(tip); return; }
-    place(cur.tip,cur.el);
+    place(cur.tip,cur.el,cur.t.near);
   }
   let pending=false;
   const onScroll=()=>{ if(pending) return; pending=true; later(()=>{ pending=false; follow(); }); };
