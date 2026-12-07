@@ -1,4 +1,13 @@
 {
+  "v5.47.1": {
+    "date": "2026-12-06",
+    "time": "2026-12-07T04:51:59.312Z",
+    "features": [],
+    "fixes": [
+      "合并：模型菜单贴着模型按钮打开，不再挤到浏览器最左边 · Merge: the model menu opens at its chip, not at the browser's far left"
+    ],
+    "through": "09328c07cc8e2059dd4c3ffe93636da816fb9a3b"
+  },
   "v5.47.0": {
     "date": "2026-12-06",
     "time": "2026-12-06T09:26:24.983Z",
