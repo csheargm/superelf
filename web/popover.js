@@ -70,21 +70,29 @@ function armMenuPop(anchor){
   addEventListener('keydown',menuKey,true); addEventListener('blur',menuBlur);
   if(_menuAnchor) _menuWatch=setInterval(()=>{ if(_menuAnchor&&anchorGone(_menuAnchor)) closeMenuPop(); },MENU_WATCH_MS);
 }
-// placeMenu: the ONE anchoring for every ⋯ menu (owner 2026-11-25: "the menu is too far away from the 3 dots").
-// It opens MENU_GAP below its ⋯ with its right edge on the ⋯'s right edge, clamped MENU_EDGE inside the
-// window; one that would run off the bottom opens ABOVE its ⋯ instead. A position:absolute menu (#hmenu,
-// inside the home header) gets the same window spot, measured from its offset parent.
-const MENU_GAP=6, MENU_EDGE=8;
-function placeMenu(m,a){
-  m.style.maxWidth=(innerWidth-2*MENU_EDGE)+'px';   // measured at its natural width (up to the window), then anchored so its left edge stays inside
+// placeMenu: the ONE anchoring for every anchored menu (owner 2026-11-25: "the menu is too far away from the 3 dots").
+// Default (a ⋯ menu): it opens MENU_GAP below its ⋯ with its right edge on the ⋯'s right edge, clamped MENU_EDGE
+// inside the window; one that would run off the bottom opens ABOVE its ⋯ instead. opt {align:'left', above:true,
+// edge}: a composer chip's menu (the shell model chooser, owner 2026-12-06: "the menu all the way left") opens ABOVE
+// its chip with its LEFT edge on the chip's, clamped `edge` inside the window, and below only when there is no room
+// above. A position:absolute menu (#hmenu, inside the home header) gets the same window spot, measured from its
+// offset parent.
+const MENU_GAP=6, MENU_EDGE=8, CHIP_MENU_EDGE=16;   // CHIP_MENU_EDGE: a composer chip's menu keeps the phone's 16px side gutter
+function placeMenu(m,a,opt){
+  opt=opt||m._paOpt||{}; const edge=opt.edge||MENU_EDGE;
+  m.style.maxWidth=(innerWidth-2*edge)+'px';   // measured at its natural width (up to the window), then anchored so its left edge stays inside
   m.style.left='0'; m.style.right='auto';   // a re-place (a line that arrived later) measures unconstrained: at the old spot shrink-to-fit capped it at the room left of its ⋯, so a wider menu ran past the left edge (menu-anchor-e2e, 390)
   const r=a.getBoundingClientRect(), q=m.getBoundingClientRect();
-  const right=Math.min(innerWidth-MENU_EDGE,Math.max(r.right,q.width+MENU_EDGE));
-  let top=r.bottom+MENU_GAP; if(top+q.height>innerHeight-MENU_EDGE) top=Math.max(MENU_EDGE,r.top-MENU_GAP-q.height);
+  const below=r.bottom+MENU_GAP, above=r.top-MENU_GAP-q.height;
+  let top;
+  if(opt.above) top=above>=edge?above:Math.min(below,Math.max(edge,innerHeight-edge-q.height));
+  else{ top=below; if(top+q.height>innerHeight-edge) top=Math.max(edge,above); }
   const op=getComputedStyle(m).position==='fixed'?null:m.offsetParent;
-  const o=op?op.getBoundingClientRect():{top:0,right:innerWidth};
-  m.style.left='auto'; m.style.top=(top-o.top)+'px'; m.style.right=(o.right-right)+'px';
-  m._paAnchor=a;   // web/publish.js showState places it again when a later line widens it   // web/publish.js showState places it again when its line arrives
+  const o=op?op.getBoundingClientRect():{top:0,left:0,right:innerWidth};
+  m.style.top=(top-o.top)+'px';
+  if(opt.align==='left'){ const left=Math.max(edge,Math.min(r.left,innerWidth-edge-q.width)); m.style.left=(left-o.left)+'px'; }
+  else{ const right=Math.min(innerWidth-edge,Math.max(r.right,q.width+edge)); m.style.left='auto'; m.style.right=(o.right-right)+'px'; }
+  m._paAnchor=a; m._paOpt=opt;   // web/publish.js showState places it again when a later line widens it
   // Any later change of its size (an Undo row, a Publish state line, a share line) places it again: one rule for every late line.
   if(!m._paRO&&typeof ResizeObserver==='function'){ m._paRO=new ResizeObserver(()=>{ if(m.isConnected&&!m.hidden&&m._paAnchor&&m._paAnchor.isConnected) placeMenu(m,m._paAnchor); }); m._paRO.observe(m); }
 }
