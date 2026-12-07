@@ -59,7 +59,7 @@ function constants() {
   const flipMs = ENGINE.match(/\bFLIP_MS\s*=\s*(\d+)/);
   assert.ok(flipMs, 'the engine still declares FLIP_MS');
   // eslint-disable-next-line no-new-func
-  const c = new Function(`${line('FLIP_THRESH')}\n${line('PEN_GRACE_MS')}\nreturn {FLIP_THRESH,FLICK_MS,PEN_GRACE_MS};`)();
+  const c = new Function(`${line('FLIP_THRESH')}\n${line('PEN_GRACE_MS')}\n${line('FLIP_PEN_RECENT_MS')}\n${line('FLIP_FRAME_MS')}\nreturn {FLIP_THRESH,FLICK_MS,PEN_GRACE_MS,FLIP_PEN_RECENT_MS,FLIP_HOLD_MS,FLIP_ARM_PX,FLIP_MIN_SPEED,FLIP_MIN_RATIO,PALM_CONTACT_PX,FLIP_FRAME_MS,FLIP_STILL_PX};`)();
   return { ...c, FLIP_MS: Number(flipMs[1]), NO_FLIP_DEFAULT: noFlip[1] === 'true' };
 }
 export const C = constants();
@@ -115,6 +115,16 @@ export function dispatch(target, ev) {
   return ev;
 }
 
+const LEGACY_GATE = [
+  ['&&touchesDown.size<=1', ''],
+  ["if(flipTouch&&flipTouch.id!==e.pointerId) dropFlip('flip-second-touch',e);", ''],
+  ['const bigContact=e=>', 'const bigContact=e=>false&&'],
+  ["if(ax<FLIP_MIN_RATIO*ay) return 'diagonal';", ''],
+  ["if(ax/(Math.max(moveMs,0)+FLIP_FRAME_MS)<FLIP_MIN_SPEED) return 'slow';", ''],
+  ["if(v==='scroll'&&flipTouch.big){", 'if(false){'],
+  ['&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS)', ''],
+  ["if(flipTouch&&(flipTouch.canFlip||flipTouch.started)) dropFlip('flip-dropped-pen-move',e);", ''],
+];
 // ── One pad, running the real routing ────────────────────────────────────────────────────────
 // `mutate` / `mutateLog` (mutation testing only) rewrite the app's OWN routing / recorder source to
 // re-introduce the defect a guard removes, and must actually match something — a mutation that
@@ -122,10 +132,18 @@ export function dispatch(target, ev) {
 // noFlip defaults to the SHIPPED value (C.NO_FLIP_DEFAULT), so a test that says nothing exercises
 // the posture a real user has. Tests ABOUT the flip machinery opt in with { noFlip: false }.
 export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null, tool = 'pen', fingerDraw = false, txtEdit = null, cur = 1,
-  noFlip = C.NO_FLIP_DEFAULT, realFlip = false, saveLog = null, hasFocus = null, mutateFlip = (s) => s } = {}) {
+  noFlip = C.NO_FLIP_DEFAULT, realFlip = false, classifier = true, saveLog = null, hasFocus = null, mutateFlip = (s) => s } = {}) {
   let src = routingSource();
   assert.ok(/function fingerFlipStart\(e,dir\)\{/.test(src), 'the extraction found the real fingerFlipStart');
   assert.ok(/function onDown\(e\)\{/.test(src), 'the extraction found the real pointer handlers');
+  // classifier:false switches the swipe classifier (2026-12-07) back to the old 20 px / 350 ms gate, so suites
+  // about what happens AFTER a hand did start a flip (the settle layers) still have a flip to test. The
+  // classifier itself is pinned by test/note-swipe-classifier.test.mjs.
+  if (!classifier) {
+    const before = src;
+    for (const [a, b] of LEGACY_GATE) { assert.ok(src.includes(a), `legacy gate: ${a.slice(0, 40)}`); src = src.replace(a, b); }
+    assert.notEqual(src, before);
+  }
   if (mutate) { const before = src; src = mutate(src); assert.notEqual(src, before, 'the mutation matched nothing — it would prove nothing'); }
   let log = logSource();
   assert.ok(/window\.PAPencilLog\.attach\(/.test(log), 'the extraction found the real recorder glue');
@@ -166,6 +184,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
     tool, fingerDraw, txtEdit, drawing: false, sel: [],
     host, ink, gutterL, gutterR, textLayer,
     FLIP_THRESH: C.FLIP_THRESH, FLICK_MS: C.FLICK_MS, PEN_GRACE_MS: C.PEN_GRACE_MS, FLIP_MS: C.FLIP_MS,
+    FLIP_PEN_RECENT_MS: C.FLIP_PEN_RECENT_MS, FLIP_HOLD_MS: C.FLIP_HOLD_MS, FLIP_ARM_PX: C.FLIP_ARM_PX, FLIP_MIN_SPEED: C.FLIP_MIN_SPEED, FLIP_MIN_RATIO: C.FLIP_MIN_RATIO, PALM_CONTACT_PX: C.PALM_CONTACT_PX, FLIP_FRAME_MS: C.FLIP_FRAME_MS, FLIP_STILL_PX: C.FLIP_STILL_PX,
     noFlip,
     // Constructible (the glue stamps the log file name with `new Date()`), on the same fake clock.
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } },
@@ -231,7 +250,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
   // The recorder component runs first, exactly as the page does: it defines window.PAPencilLog.
   // eslint-disable-next-line no-new-func
   new Function('__scope', `with(__scope){${rec}\n}`)(scopeProxy({ window: win, document: doc, performance: S.performance, navigator: S.navigator }));
-  const code = `${log}\n${src}\n${realFlip ? mutateFlip(flipSource()) : ''}\nreturn { plog, globalsOff, syncGuard, flipTo };`;
+  const code = `${log}\n${src}\n${realFlip ? mutateFlip(flipSource()) : ''}\nreturn { plog, globalsOff, syncGuard, flipTo, swipeVerdict };`;
   // eslint-disable-next-line no-new-func
   const inner = new Function('__scope', `with(__scope){${code}\n}`)(scopeProxy(S));
 
@@ -278,7 +297,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
     // A tool change as the app makes it: enterTextMode/exitTextMode set txtEdit, then call the
     // routing's own syncGuard (pinned against the source by test/note-stage-guard.test.mjs).
     useTool: (t) => { S.tool = t; S.txtEdit = t === 'text' ? { el: textLayer } : null; inner.syncGuard(); },
-    pencilLog: () => inner.plog.log(), globalsOff: inner.globalsOff, flipTo: inner.flipTo,   // flipTo: realFlip only
+    pencilLog: () => inner.plog.log(), globalsOff: inner.globalsOff, flipTo: inner.flipTo, swipeVerdict: inner.swipeVerdict,   // flipTo: realFlip only
     now: () => clock,
     at: advance,
     down: (el, o) => dispatch(el, ev('pointerdown', o)),

@@ -71,8 +71,14 @@ test('toggle ON in the ⋯ menu (tip once), opens at the end, flips across a day
   assert.ok(lay.gap >= 0 && lay.gap <= 12, `the tip sits next to the Continuous book row (${JSON.stringify(lay)})`);
   await frame.locator('.pat-x').click();
   await openMenu(frame);   // the ✕ press was outside the menu, which closes it
+  // Precondition for the swipe link: "Disable swipe to flip page" ticked, and stored by the shell.
+  await frame.evaluate(() => { const nf = document.querySelector('.pan-noflipcb'); nf.checked = true; nf.dispatchEvent(new Event('change')); });
+  await waitFor(async () => (await shellPref(p, 'pa_noflip')) === '1', 'precondition: Disable swipe stored ticked');
   await frame.locator('.payb-row').click();
   await waitFor(async () => (await shellPref(p, 'pa_yearbook')) === '1', 'the shell stored the device pref');
+  // Owner 2026-12-07: a book is read by swiping, so ON unticks "Disable swipe to flip page", and the shell stores it.
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-noflipcb').checked), false, 'book ON unticks Disable swipe');
+  await waitFor(async () => (await shellPref(p, 'pa_noflip')) === '0', 'the shell stored swipe-to-flip ON');
   await closeMenu(frame);
   await frame.evaluate(() => PAAppPrefs.whenIdle()); await ctx.close();
 
@@ -87,7 +93,14 @@ test('toggle ON in the ⋯ menu (tip once), opens at the end, flips across a day
   assert.equal(await isOn(frame), true); await closeMenu(frame);
 
   // Back across the day boundary lands on Jan 1's LAST page, then its first; forward again returns.
+  // The cross-date move ANIMATES like an in-note flip: the outgoing overlay is up and the page slides (owner 2026-12-07).
+  await frame.evaluate(() => { window.__turn = []; const pi = document.querySelector('.pan-pageInner'), fl = document.querySelector('.pan-flip');
+    // Read after the synchronous turn set-up: the overlay is up and sliding off, the page carries the transition.
+    new MutationObserver(() => { if (fl.style.display === 'block' && /translateX\((?!0)/.test(fl.style.transform) && /transform/.test(pi.style.transition)) window.__turn.push(fl.style.transform); })
+      .observe(fl, { attributes: true, attributeFilter: ['style'] }); });
   await prev(frame, 'JAN-ONE-B');
+  assert.ok(await frame.evaluate(() => window.__turn.length > 0), 'the cross-date move ran the page-turn slide');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-flip').style.display), 'none', 'and it settled');
   assert.match(await dateLine(frame), new RegExp(`^${Y}-01-01 `));
   await prev(frame, 'JAN-ONE-A');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-prev').disabled), true, 'Jan 1\'s first page is the start of the book');
