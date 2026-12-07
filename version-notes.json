@@ -1,4 +1,13 @@
 {
+  "v5.48.0": {
+    "date": "2026-12-07",
+    "time": "2026-12-07T21:40:41.181Z",
+    "features": [
+      "合并：日记连续翻页（一年一本书）与自动隐藏顶栏设置 · Merge: Journal continuous book (one book per year) and an auto-hide top bar setting"
+    ],
+    "fixes": [],
+    "through": "78b83af1070a0289156eff27236e2ca225102323"
+  },
   "v5.47.4": {
     "date": "2026-12-07",
     "time": "2026-12-07T12:17:59.593Z",
