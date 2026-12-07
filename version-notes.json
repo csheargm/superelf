@@ -1,4 +1,13 @@
 {
+  "v5.48.3": {
+    "date": "2026-12-07",
+    "time": "2026-12-07T23:40:48.526Z",
+    "features": [],
+    "fixes": [
+      "合并：手掌搁在页面上不再翻页；连续翻页跨日也有翻页动画 · Merge: a resting palm no longer flips the page; Continuous book turns animate across days"
+    ],
+    "through": "52fec9e7e3526adc8b37ef13a1d5a921845dc32d"
+  },
   "v5.48.2": {
     "date": "2026-12-07",
     "time": "2026-12-07T23:20:13.148Z",
