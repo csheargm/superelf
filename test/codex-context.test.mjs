@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { skipIf } from './helpers-skip.mjs';
 import { codexWorkspaceContext, codexContextDenied, CODEX_NO_SHELL_READS, CODEX_FILE_CAP, CODEX_TOTAL_CAP } from '../lib/codex-context.mjs';
 
 function mkWs() {
@@ -80,7 +81,7 @@ test('the total cap leaves later files out by name', () => {
   assert.equal(r.missing.find((m) => m.file === 'AGENTS.md').why, `over the ${CODEX_TOTAL_CAP / 1024} KB total cap`);
 });
 
-test('unreadable file (no permission) is named; no workspace gives an empty block', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+test('unreadable file (no permission) is named; no workspace gives an empty block', { skip: skipIf(process.platform === 'win32' || process.getuid?.() === 0, 'posix-only', 'needs a POSIX mode the (non-root) user cannot read') }, () => {
   const { ws } = mkWs();
   const p = path.join(ws, 'profile.json');
   fs.writeFileSync(p, 'FAKE_SECRET_p'); fs.chmodSync(p, 0o000);
@@ -95,7 +96,7 @@ test('the deny check covers every path segment and the secret-shaped names', () 
   for (const f of ['profile.json', 'CLAUDE.md', 'AGENTS.md', 'memory/MEMORY.md']) assert.equal(codexContextDenied(f), false, f);
 });
 
-test('a FIFO under an allowed name is refused without hanging the server', { skip: process.platform === 'win32' }, async () => {
+test('a FIFO under an allowed name is refused without hanging the server', { skip: skipIf(process.platform === 'win32', 'posix-only', 'mkfifo is POSIX') }, async () => {
   const { ws } = mkWs();
   const { execFileSync } = await import('node:child_process');
   execFileSync('mkfifo', [path.join(ws, 'profile.json')]);
