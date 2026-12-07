@@ -94,6 +94,8 @@ test('toggle ON in the ⋯ menu (tip once), opens at the end, flips across a day
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), true, 'nothing past the blank page');
   await p.waitForTimeout(1500);
   assert.equal(index().length, before, 'the blank page is NOT saved without ink');
+  await frame.locator('.pan-add').click(); await p.waitForTimeout(1500);   // an added page alone is not writing (GPT review r1)
+  assert.equal(index().length, before, 'Add page on the blank page does not save it');
 
   // One Pencil stroke: now it is a note, created today.
   await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());   // a mouse device opens in Select
@@ -104,6 +106,7 @@ test('toggle ON in the ⋯ menu (tip once), opens at the end, flips across a day
   const made = index().find((e) => !NOTES.some((n) => n.id === e.id));
   assert.equal(new Date(made.created).toDateString(), today.toDateString(), 'the new note is dated today');
   // Back one: Jan 2. Forward: the inked page (now a real note), and past it another blank page for today.
+  await frame.locator('.pan-prev').click(); await p.waitForTimeout(450);   // the inked note's first page (the stroke went on the added page 2)
   await prev(frame, 'JAN-TWO');
   await frame.locator('.pan-next').click();
   await p.waitForTimeout(500);
@@ -114,7 +117,8 @@ test('toggle ON in the ⋯ menu (tip once), opens at the end, flips across a day
   await openMenu(frame); await frame.locator('.payb-row').click(); await closeMenu(frame);
   await waitFor(async () => (await shellPref(p, 'pa_yearbook')) === '0', 'OFF stored');
   assert.equal(await dateLine(frame), '');
-  assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), true);
+  await frame.locator('.pan-next').click(); await p.waitForTimeout(450);   // to the note's own last page (page 2 of 2)
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), true, 'OFF: a note\'s last page is the end again');
   await ctx.close();
 });
 

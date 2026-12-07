@@ -10,6 +10,7 @@
          narrowSizeSlot  on a phone (<=600px) A-/A+ move to the top of this existing menu instead
          scroller   scrolling it UP shows the bar (Bible's #verses); scrolling forward hides it
          keepOpen   () => true while a menu/sheet/pane from the bar is open: never hide then
+         tip        the first-use tip's text instead of TIP (a host whose bar does not hide by itself)
          autoHide   () => false: the bar never hides by itself (it stays shown); absent = hides as below
      GESTURES (owner 2026-11-13, ADR 0035 + 0036): a finger swipe up / forward scroll hides at once; a finger pull down (also an overscroll
      pull at the top) or the top handle shows it; shown, it hides itself after IDLE_MS with no action.
@@ -163,7 +164,7 @@
     const sc=el(c.scroller);
     if(sc){ overlay(bar,sc); S.lastY=sc.scrollTop; sc.addEventListener('scroll',()=>onScroll(sc),{passive:true}); }
     bindPull();
-    if(window.PATips) window.PATips.register({id:'app-own-bar',anchor:()=>home,text:TIP,priority:true,dismissOnUse:true});   // F2-07: gone at the first tap   // first-use tip (ADR 0030); first: Home moved
+    if(window.PATips) window.PATips.register({id:'app-own-bar',anchor:()=>home,text:c.tip||TIP,priority:true,dismissOnUse:true});   // F2-07: gone at the first tap   // first-use tip (ADR 0030); first: Home moved
     setHidden(false);   // shown on open, on the idle clock
     post('ready');
   }

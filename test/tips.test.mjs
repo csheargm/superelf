@@ -325,7 +325,7 @@ test('priority: a priority tip shows ahead of older unseen tips, even one alread
 });
 
 test('priority: the app bar registers its Home tip with priority', () => {
-  assert.ok(read('web/app-bar.inline.html').includes("PATips.register({id:'app-own-bar',anchor:()=>home,text:TIP,priority:true,dismissOnUse:true})"));
+  assert.ok(read('web/app-bar.inline.html').includes("PATips.register({id:'app-own-bar',anchor:()=>home,text:c.tip||TIP,priority:true,dismissOnUse:true})"));
 });
 
 // R3 review 2026-11-13: a priority tip registering AFTER an ordinary tip was shown and dismissed this open

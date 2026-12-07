@@ -3,6 +3,18 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Journal continuous book · 连续翻页 (owner spec 2026-12-07) — deferred
+- Read-ahead of the neighbour notes was removed (GPT review r1, data safety): a copy read before the flip can be older
+  than a save made on another device, and the next edit would write it back. A day-boundary flip waits one read.
+  Seam: a freshness check (file mtime/etag in the data reply) before PAYearBook reuses a read.
+- A finger swipe at a note boundary switches at the first ~20 px of horizontal move; reversing the drag cannot undo
+  it (within a note the drag settles on release). Seam: a live two-note drag needs the neighbour's first page rendered.
+- A blank page left open past midnight and inked the next day is dated when it was opened (blankAt), so it lands on
+  the earlier day (also across New Year). Seam: stamp blankAt at the first ink when the book is on.
+- PAYearBook.isEmpty strips tags, so a blank book page holding only text-free markup (an empty checklist, a rule) is
+  not saved until it gets ink, a picture or a word.
+- note-yearbook-e2e skips on Jan 1-2 (no earlier days in the year to seed); the auto-hide test could run then. Seam: split it out.
+
 ## Demo activity timeline · 演示动态 (ADR 0045, 2026-11-30) — known limits
 - An app page on the demo is public (no app cookie there), so its `open` is counted for the app's owner whoever
   loads it: a crafted request (or a link preview) can add opens under a member id, at most once a minute per app,

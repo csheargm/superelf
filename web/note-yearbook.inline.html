@@ -8,17 +8,19 @@
      dated today, which the host keeps unsaved until it is written on (the Journal's blank page is promoted on
      its first save, so no empty page is ever stored); past a blank page there is nothing more.
      Period summaries (entry.summary) are AI write-ups, not journal pages: they are not in the book.
-     SPEED. Only the open note is rendered (PANote's own page machinery); the two neighbour notes' files are
-     read ahead (take(id) hands the read to the host's load) so a day-boundary flip does not wait on the
-     network. Nothing is read for the rest of the year.
+     SPEED. Only the open note is rendered (PANote's own page machinery); nothing is read for the rest of the
+     year. NO read-ahead of the neighbour notes (GPT review r1): a copy read before the flip could be older than
+     a save made on another device meanwhile, and the next edit would write that older copy over it. A flip
+     reads the note when it opens (docs/TODO.md: a safe read-ahead needs a freshness check).
      PER DEVICE, default OFF: the shell's pref store, the same round trip as swipe-to-flip (pa_yearbook).
-       PAYearBook.attach({pad, entries, curId, created, open, blank, read, now?}) → {on(), end(), take(id), sync(), ready()}
+       PAYearBook.attach({pad, entries, curId, created, open, blank, now?}) → {on(), end(), sync(), ready(), empty(nb)}
          entries() the host's index; curId() the open note id or null (a blank page); created() that page's time
-         open(id) / blank() the host's own note switch; read(id) a promise of that note's file read
+         open(id) / blank() the host's own note switch
+       empty(nb): true while a blank book page holds no ink, text or picture (the host does not save it then)
        PAYearBook.step(entries, curId, dir, now) / end(entries, now) / dateLine(t): pure, for tests.
      Driven by test/note-yearbook.test.mjs (pure order) and test/note-yearbook-e2e.test.mjs (real shell). -->
 <style id="payb-style">
-.payb-date{position:absolute;top:6px;right:12px;z-index:5;font-size:12px;line-height:1;color:var(--muted,#6b7370);
+.payb-date{position:absolute;top:6px;left:12px;z-index:5;font-size:12px;line-height:1;color:var(--muted,#6b7370);
   pointer-events:none;font-variant-numeric:tabular-nums;display:none}
 .payb-date.on{display:block}
 .payb-row{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;user-select:none;font-size:16px}
@@ -35,8 +37,6 @@
   // How long a boot waits for the shell's prefs before opening as if OFF. Guessed: the shell posts prefs on the
   // frame's load event, measured well under 100 ms on a local node; 1.5 s covers a slow iPad without a long blank.
   const PREFS_WAIT_MS=1500;
-  // A read-ahead older than this is dropped, not used: the note may have changed on another device since. Guessed.
-  const PREFETCH_TTL_MS=60000;
   const WEEK_ZH=['周日','周一','周二','周三','周四','周五','周六'], WEEK_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const two=n=>String(n).padStart(2,'0');
   const timeOf=e=>Number(e&&e.created);
@@ -61,13 +61,15 @@
   }
   // Where the book opens: this year's last written page, or today's blank page in a year with nothing yet.
   function end(entries,now){ const b=bookOf(entries,yearOf(now)); return b.length?{id:b[b.length-1].id,page:-1}:{blank:true}; }
+  // A notebook with no ink, no picture and no typed text on any page (a template or paper colour alone is not writing).
+  function isEmpty(nb){ return !(nb&&Array.isArray(nb.pages)&&nb.pages.some(p=>p&&(((p.strokes||[]).length)||((p.images||[]).length)||
+    String(p.pageHtml||'').replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').trim()))); }
   function dateLine(t){ const d=new Date(Number(t)); if(isNaN(d)) return '';
     return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())+' '+WEEK_ZH[d.getDay()]+' · '+WEEK_EN[d.getDay()]; }
 
   function attach(c){
     const pad=c.pad, now=()=>(c.now?c.now():Date.now());
     let on=false, busy=false, gotPrefs, readyP=new Promise(r=>{ gotPrefs=r; setTimeout(r,PREFS_WAIT_MS); });
-    const cache=new Map();                             // id -> {p, at}: the neighbours' file reads, taken once
     const el=pad.el, stagePage=el.querySelector('.pan-pageInner'), pop=el.querySelector('.pan-paperpop');
     const date=document.createElement('div'); date.className='payb-date'; date.setAttribute('aria-live','polite');
     if(stagePage) stagePage.appendChild(date);
@@ -91,23 +93,23 @@
       go:async(dir)=>{
         if(!on||busy) return; const t=step(c.entries(),c.curId(),dir,now()); if(!t) return;
         busy=true;
-        try{ await goTo(t); }
+        try{
+          // The outgoing page must be on disk first: a switch after a failed save would leave its ink only in
+          // a notebook the switch replaces (GPT review r1). The pad's save pill already names the failure.
+          const r=await pad.flush(); if(!(r&&r.ok)) return;
+          await goTo(t);
+        }
         finally{ busy=false; }
       },
     };
     async function goTo(t){
       if(t.blank) await c.blank();
-      else { await c.open(t.id); if(t.page<0) pad.goPage(-1); }
+      else { await c.open(t.id); if(t.page<0&&c.curId()===t.id) pad.goPage(-1); }   // another open (the list) won meanwhile: leave its page alone
       sync();
-    }
-    function prefetch(){
-      for(const d of [-1,1]){ const t=step(c.entries(),c.curId(),d,now());
-        if(t&&t.id&&!cache.has(t.id)) cache.set(t.id,{p:Promise.resolve(c.read(t.id)),at:Date.now()}); }
     }
     function sync(){
       date.textContent=on?dateLine(c.created()):''; date.classList.toggle('on',on&&!!date.textContent);
       if(pad.navChanged) pad.navChanged();
-      if(on) prefetch(); else cache.clear();
     }
     return {
       edge,
@@ -116,10 +118,9 @@
       end:()=>end(c.entries(),now()),
       goTo,
       sync,
-      // The read-ahead for this note, once; null when there is none (or it is stale): the host reads as usual.
-      take:(id)=>{ const h=cache.get(id); cache.delete(id); return h&&Date.now()-h.at<PREFETCH_TTL_MS?h.p:null; },
+      empty:(nb)=>on&&c.curId()==null&&isEmpty(nb),
     };
   }
-  window.PAYearBook={attach,step,end,dateLine,bookOf,TXT,PREF_KEY};
+  window.PAYearBook={attach,step,end,dateLine,bookOf,isEmpty,TXT,PREF_KEY};
 })();
 </script>

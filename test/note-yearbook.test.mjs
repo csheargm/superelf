@@ -74,3 +74,12 @@ test('the date line is the page\'s local date, 中文 weekday first', () => {
   assert.equal(YB.dateLine(at(2026, 12, 7)), '2026-12-07 周一 · Mon');
   assert.equal(YB.dateLine(NaN), '');
 });
+
+test('an empty blank page is one with no ink, picture or typed text; a template or paper colour alone is still empty', () => {
+  const pg = (o) => ({ strokes: [], images: [], pageHtml: '', ...o });
+  assert.equal(YB.isEmpty({ pages: [pg({ template: 'lined', bg: '#fff8e0' })] }), true);
+  assert.equal(YB.isEmpty({ pages: [pg(), pg({ pageHtml: '<div>&nbsp;<br></div>' })] }), true, 'an added blank page is still empty');
+  assert.equal(YB.isEmpty({ pages: [pg({ strokes: [{}] })] }), false);
+  assert.equal(YB.isEmpty({ pages: [pg(), pg({ images: [{}] })] }), false);
+  assert.equal(YB.isEmpty({ pages: [pg({ pageHtml: '<div>hi</div>' })] }), false);
+});

@@ -402,7 +402,7 @@ let book=null, autoHideBar=false;
 // empty map and wrote the tombstone to the wrong path).
 async function loadNote(id){
   const ep=entryPath(id);
-  const r=await ((book&&book.take(id))||DATA.read(ep));   // the book's read-ahead of a neighbour note, else a read now
+  const r=await DATA.read(ep);
   if(r.status===DATA.ST.failed){ paNotice(NOT_LOADED+' — '+r.error+WRITES_BLOCKED,'',ep); return r; }
   paNoticeOk(ep);
   if(r.status===DATA.ST.loaded){
@@ -467,6 +467,8 @@ pad=PANote.fullscreen({
     if(curId){ const why=DATA.blockedReason(entryPath(curId));
       if(why){ paNotice(NOT_LOADED+' — '+why+WRITES_BLOCKED,'',contentPath(curId)); return {ok:false,error:why}; } }
     else if(DATA.blockedReason(IDX_PATH)) return {ok:false,error:DATA.blockedReason(IDX_PATH)};
+    // Continuous book: today's blank page is stored only once written on, never for a paper change or an added page alone.
+    if(book&&book.empty(nb)) return {ok:true};
     const e=curId?entryById(curId):promoteNote(nb);   // first save of a blank page promotes it to a real entry
     if(!e) return {ok:false,error:'无条目 · no entry'};
     const r=await writeNote(e.id,nb);
@@ -510,7 +512,8 @@ if(window.PAAppBar) PAAppBar.attach({bar:()=>pad.el.querySelector('.pan-top'),
   homeSlot:()=>pad.el.querySelector('.pan-top'), sizeBefore:()=>pad.el.querySelector('.pan-top .pan-hask'),
   narrowSizeSlot:()=>pad.el.querySelector('.pan-paperpop'),
   autoHide:()=>autoHideBar,
-  keepOpen:()=>pad.popsOpen()||!!document.querySelector('.pac-drawerhost.on,dialog[open]')});   // PANote's own popover check (R3)
+  tip:'主页和字号在这里 · Home and text size live here',   // the default tip promises a bar that hides: here it stays unless ticked in ⚙
+  keepOpen:()=>pad.popsOpen()||!!document.querySelector('.pac-drawerhost.on,dialog[open],.pag-ov.on')});   // PANote's own popover check (R3)
 // Auto-hide top bar, per device: ticked in ⚙ Settings (PASettingsRows' device row reads this host).
 window.PAAutoHideHost={get:()=>autoHideBar,set:(v)=>{ autoHideBar=!!v;
   try{ parent.postMessage({pa:'req',id:'autohidepref',kind:'pref',autoHideBar},'*'); }catch(_){ /* no shell: this session only */ }
@@ -618,10 +621,10 @@ const drawer=PAChat.listDrawer({
     ai:!!e.chat, pin:!!e.pin })),
 });
 // Refresh the drawer after any change (no-op while closed); re-mark the open row.
-function syncDrawer(){ if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line + neighbour read-ahead follow every note switch
+function syncDrawer(){ if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line and prev / next follow every note switch
 if(window.PAYearBook) book=PAYearBook.attach({pad, entries:()=>S.entries, curId:()=>curId,
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
-  open:(id)=>openEntry(id), blank:()=>newEntry(), read:(id)=>DATA.read(entryPath(id))});
+  open:(id)=>openEntry(id), blank:()=>newEntry()});
 
 // ── The chat↔note binding ─────────────────────────────────────────────────────────────────
 // WITHOUT THIS THE CHAT FORGETS. PAChat only holds a conversation id for the life of the page;

@@ -63,11 +63,12 @@
     const rows=ROWS.filter(r=>r.when()), reset=RESET.when(), devs=DEVICE_ROWS.filter(d=>{ const h=d.host(); return !!(h&&typeof h.get==='function'&&typeof h.set==='function'); });
     if(!rows.length&&!reset&&!devs.length) return null;
     const sec=el('div','pag-sec');
+    const devBoxes=[];
     devs.forEach(d=>{ const h=d.host(), lab=el('label','pag-chk pag-dev'), cb=el('input');
       cb.type='checkbox'; cb.className='pag-dev-'+d.id; cb.checked=!!h.get();
       lab.appendChild(cb); lab.appendChild(el('span','',d.label));
       sec.appendChild(lab); sec.appendChild(el('div','pag-hint',d.hint));
-      cb.addEventListener('change',()=>h.set(cb.checked));
+      cb.addEventListener('change',()=>h.set(cb.checked)); devBoxes.push({h,cb});
       if(d.tip&&window.PATips) window.PATips.register({id:'settings-'+d.id,anchor:()=>lab,text:d.tip}); });
     const boxes=rows.map(r=>{
       const lab=el('label','pag-chk'), cb=el('input');
@@ -85,7 +86,8 @@
     });
     if(reset) sec.appendChild(resetLink(jTa));
     bd.appendChild(sec);
-    function sync(){ const p=parse(jTa.value); if(p) boxes.forEach(b=>{ b.cb.checked=p[b.r.key]===true; }); if(window.PATips) window.PATips.check(); }
+    function sync(){ devBoxes.forEach(b=>{ b.cb.checked=!!b.h.get(); });   // the shell's prefs can land after the dialog was built
+      const p=parse(jTa.value); if(p) boxes.forEach(b=>{ b.cb.checked=p[b.r.key]===true; }); if(window.PATips) window.PATips.check(); }
     jTa.addEventListener('input',sync);
     return {sync};
   }
