@@ -26,7 +26,7 @@ export const ONLY = {
 
 const pen = (o) => ({ ...NIB, x: 300, y: 400, ...o });
 const lateStarts = (pad) => decisions(pad, 'pointermove', 'pen').filter((d) => d.includes('late-start')).length;
-const flipPad = (o = {}) => { const pad = runPad({ noFlip: false, realFlip: true, cur: 1, ...o }); pad.at(5000); return pad; };
+const flipPad = (o = {}) => { const pad = runPad({ noFlip: false, realFlip: true, cur: 1, classifier: false, ...o }); pad.at(5000); return pad; };
 const commitSwipe = (pad) => swipe(pad, pad.ink, { id: 7, from: 600, to: 200 });   // prog 0.5 → commits
 const snapSwipe = (pad) => swipe(pad, pad.ink, { id: 7, from: 600, to: 570 });     // prog 0.04 → snaps back
 const flipState = (pad) => ({ cur: pad.S.cur, flipping: pad.S.flipping, overlay: pad.flip.style.display,

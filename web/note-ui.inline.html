@@ -475,6 +475,16 @@
   // never leaves the glass, while a person who actually wants the next page lifts the whole hand
   // first — which costs far longer than this. See the three guards beside fingerFlipStart.
   const PEN_GRACE_MS=700;
+  // THE SWIPE CLASSIFIER（翻页手势判定）— owner iPad 2026-12-07: a resting pinky/palm still turned the page with
+  // swipe-to-flip on. A touch flips only if it is a deliberate swipe. All GUESSED (no iPad trace yet; every
+  // refusal is logged by pdec with the contact size, so the Pencil log can measure them later):
+  //   FLIP_PEN_RECENT_MS — any pen sign (down, move OR hover) this recently = the hand is writing; 1 s covers
+  //     lifting the nib between words. FLIP_HOLD_MS — still this long before moving = a resting hand that slid.
+  //   FLIP_ARM_PX — travel before deciding (palm drift rarely reaches it). FLIP_MIN_SPEED — px/ms at the
+  //     decision; a quick swipe runs ~1 px/ms, a palm slide far slower. FLIP_MIN_RATIO — |dx| ≥ ratio·|dy|.
+  //   PALM_CONTACT_PX — PointerEvent width/height above this = a palm, not a fingertip (iOS reports ~2× the
+  //     touch radius; a fingertip is well under, a palm well over). 0/1 = not reported, ignored.
+  const FLIP_PEN_RECENT_MS=1000, FLIP_HOLD_MS=350, FLIP_ARM_PX=20, FLIP_MIN_SPEED=0.25, FLIP_MIN_RATIO=1.5, PALM_CONTACT_PX=60;
   const MARKER_MULT=2.4;                           // marker = a thicker, fully-opaque pen
   const HILITE_W=22, HILITE_ALPHA=0.30;            // highlighter = wide + translucent (single path → no self-overlap darkening)
   const HL_TEXT_ALPHA=0.4;                          // T-mode text highlight (marker over words) background opacity
@@ -3394,13 +3404,13 @@
     //   3. penNear() adds PEN_GRACE_MS after the last pen contact ENDED — when the nib lifts
     //      mid-sentence the palm is still resting and penId is null again, so its next slide
     //      would otherwise arm a flip with no pen anywhere in sight.
-    // NOT ADOPTED — PointerEvent width/height contact geometry as a fourth signal. It is a real
-    // idea (a palm's contact box dwarfs a fingertip's) but it could not be MEASURED on the target
-    // device here, and iOS Safari's numbers for touch are not the raw radii. Shipping a threshold
-    // nobody has read would reject genuine swipes, so it stays out (R14).
+    // 4. THE SWIPE CLASSIFIER (2026-12-07, owner iPad: the three guards still let a resting pinky
+    //    turn the page) — swipeVerdict + contact size + pen-recent + second touch, below. Its
+    //    thresholds (FLIP_* / PALM_CONTACT_PX) are guessed, not measured; pdec logs each refusal.
     let flipTouch=null;   // {id,x0,y0,t0,dir,started} while a finger swipe tracks. dir 0 = decide on first horizontal move (whole-page swipe, drawing tools); ±1 = fixed by an edge gutter (T tool).
     let scrollTouch=null; // {id,y} while a vertical finger drag drives stage.scrollTop manually (touchmove.preventDefault blocks native scroll)
     let penUpAt=0;        // when the last pen contact ENDED (guard 3). 0 = no pen has touched this pad yet.
+    let penSeenAt=0;      // the last pen sign of ANY kind — down, move, hover (the classifier's FLIP_PEN_RECENT_MS)
     let panOn=false;      // mirrors .pan-canpan (set ONLY by syncPan) so the Pencil recorder reads it without touching the DOM
     // STROKE OWNERSHIP（笔画归属）. The pointer that started the live stroke is the only one that may
     // extend or end it. With finger drawing ON, a palm's lift used to call endStroke() while the
@@ -3427,10 +3437,26 @@
       // …including a scroll that palm ALREADY started before the nib landed: it used to keep driving
       // stage.scrollTop under the pen, because only flipTouch was dropped here.
       if(scrollTouch){ scrollTouch=null; pdec('scroll-dropped-pen'); }
+      dropFlip('flip-dropped-pen');
+    }
+    // Drop the finger flip, snapping a live drag back at once (a pen or a second touch proved it was no swipe).
+    function dropFlip(why,e){
       if(!flipTouch) return;
-      pdec('flip-dropped-pen');
+      pdec(why,e);
       const started=flipTouch.started; flipTouch=null;
       if(started) endFlipDrag(false,true);                    // IMMEDIATE — see endFlipDrag
+    }
+    const bigContact=e=>Math.max(+e.width||0,+e.height||0)>PALM_CONTACT_PX;
+    // The classifier, pure so it is unit-tested on synthetic sequences: what an armed touch that has
+    // moved (dx,dy) after `ms` since it landed is. 'arming' | 'rested' | 'scroll' | 'slow' | 'diagonal' | 'flip'.
+    function swipeVerdict(dx,dy,ms){
+      const ax=Math.abs(dx), ay=Math.abs(dy);
+      if(ax+ay<FLIP_ARM_PX) return 'arming';
+      if(ms>FLIP_HOLD_MS) return 'rested';
+      if(ay>ax) return 'scroll';
+      if(ax<FLIP_MIN_RATIO*ay) return 'diagonal';
+      if(ax/Math.max(ms,1)<FLIP_MIN_SPEED) return 'slow';
+      return 'flip';
     }
     // ── A NIB THAT LANDS WHILE A PAGE-TURN SETTLES（翻页收尾时落笔）── seen on the owner's iPad with
     // swipe-to-flip ON: a resting hand began a finger flip, iPadOS cancelled the hand, and the flip
@@ -3494,7 +3520,9 @@
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
       if(flipping||penNear()) return false;                     // mid-flip / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
-      const canFlip=!noFlip&&PAGES;
+      if(flipTouch&&flipTouch.id!==e.pointerId){ dropFlip('flip-second-touch',e); return false; }   // two contacts = a hand or a pinch, never a swipe
+      const canFlip=!noFlip&&PAGES&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
+      if(!canFlip&&!noFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
         if(!canFlip) return false;
         const target=cur+dir; if((target<0||target>=NB.pages.length)&&!edgeCan(dir)) return false; }
@@ -3506,12 +3534,15 @@
         stage.scrollTop=Math.max(0,stage.scrollTop+dy); scrollTouch.y=e.clientY; pdec('scroll',e); return; }
       if(!flipTouch||e.pointerId!==flipTouch.id){ pdec('touch-unarmed',e); return; }
       if(penId!==null){ penTookOver(); return; }                // guard 2: the pen arrived after this gesture was armed — it was a palm all along
+      if(bigContact(e)){ if(flipTouch.started) dropFlip('flip-palm-size',e); else{ flipTouch.canFlip=false;} }   // the contact grew into a palm: it may still scroll, never flip
       const dx=e.clientX-flipTouch.x0, dy=e.clientY-flipTouch.y0;
       if(!flipTouch.started){
-        if(Math.abs(dx)+Math.abs(dy)<20){ pdec('arming',e); return; }   // palm drift rarely reaches 20px; real swipes always do
-        if(Date.now()-flipTouch.t0>350){ flipTouch=null; pdec('palm-rested',e); return; }  // contact rested >350ms before moving = palm, not swipe
-        if(Math.abs(dy)>Math.abs(dx)){ scrollTouch={id:flipTouch.id,y:e.clientY}; flipTouch=null; pdec('to-scroll',e); return; }   // vertical → scroll the page, not a flip
-        if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off — release it rather than flipping
+        const v=swipeVerdict(dx,dy,Date.now()-flipTouch.t0);
+        if(v==='arming'){ pdec('arming',e); return; }
+        if(v==='rested'){ flipTouch=null; pdec('palm-rested',e); return; }
+        if(v==='scroll'){ scrollTouch={id:flipTouch.id,y:e.clientY}; flipTouch=null; pdec('to-scroll',e); return; }   // vertical → scroll the page, not a flip
+        if(v!=='flip'){ flipTouch=null; pdec('flip-refused-'+v,e); return; }   // slow slide or diagonal = a hand, not a swipe
+        if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
         const target=cur+dir; if(target<0||target>=NB.pages.length){ flipTouch=null; if(edgeCan(dir)) edgeGo(dir); return; }   // no page that way → release, or the host's next note (book mode)
         flipTouch.dir=dir; flipTouch.started=true;
@@ -3531,11 +3562,16 @@
     // identically — and so it runs BEFORE the per-surface handlers that would otherwise arm a
     // gesture on the same tick. It only cancels a flip and stamps a timestamp: the Apple-Pencil
     // draw path below is not touched by it (standing instruction — do not change Pencil drawing).
-    host.addEventListener('pointerdown',e=>{ if(e.pointerType==='pen') penTookOver(); },{capture:true});
+    host.addEventListener('pointerdown',e=>{ if(e.pointerType==='pen'){ penSeenAt=Date.now(); penTookOver(); } },{capture:true});
+    // A second contact while a finger flip tracks = a hand or a pinch, never a swipe (every surface: capture).
+    host.addEventListener('pointerdown',e=>{ if(e.pointerType==='touch'&&flipTouch&&flipTouch.id!==e.pointerId) dropFlip('flip-second-touch',e); },{capture:true});
+    // A pen MOVING or HOVERING mid-gesture also proves the touch is the writing hand (Scribble may eat the
+    // pen's pointerdown, so its moves/hover are the only sign we get).
+    host.addEventListener('pointermove',e=>{ if(e.pointerType==='pen'){ penSeenAt=Date.now(); if(flipTouch) dropFlip('flip-dropped-pen-move',e); } },{capture:true});
     host.addEventListener('pointerdown',e=>{ if(e.pointerType==='pen') penLandsInFlip(e); },{capture:true});   // after guard 1: a live flip is dropped first
     // Guard 3's clock. pointercancel counts as an end: the contact is gone either way, and a
     // cancel is exactly what the OS sends when it decides the Pencil gesture became something else.
-    const onPenLift=e=>{ if(e.pointerType==='pen'){ penUpAt=Date.now(); syncPan(); syncPanAfterGrace(); } };
+    const onPenLift=e=>{ if(e.pointerType==='pen'){ penUpAt=penSeenAt=Date.now(); syncPan(); syncPanAfterGrace(); } };
     host.addEventListener('pointerup',onPenLift,{capture:true});
     host.addEventListener('pointercancel',onPenLift,{capture:true});
     // ── PHONE MODE: TWO FINGERS PAN AND PINCH（两指滚动与缩放）── web/note-phone.inline.html tracks the
@@ -3864,17 +3900,34 @@
     // may open its neighbour note (opts.edge = {can(dir), go(dir)}). No opts.edge = no change at all.
     // TODO(R4 seam): with the flip code below, this moves out when note-ui is split.
     const edgeCan=(dir)=>{ try{ return !!(PAGES&&opts.edge&&opts.edge.can(dir)); }catch(_){ return false; /* a broken host check must not trap the reader: buttons stay as without a book */ } };
-    const edgeGo=(dir)=>{ Promise.resolve().then(()=>opts.edge.go(dir)).catch(e=>flash(String((e&&e.message)||e))); };
+    // CROSS-NOTE TURN（跨日翻页）: past a note's edge the host opens ANOTHER note (Continuous book), and that
+    // reload re-sizes the flip canvas (clearing it), so the outgoing page is captured off-screen FIRST and
+    // shown only once the new note is on the page; then the SAME slide as an in-note flip runs (turnSlide).
+    // Nothing moved (host refused, save failed) → the capture is dropped and nothing animates.
+    const edgeGo=(dir)=>{
+      if(flipping) return;
+      const nb0=NB, cur0=cur, shot=captureOutgoing();
+      Promise.resolve().then(()=>opts.edge.go(dir))
+        .then(()=>{ if((NB!==nb0||cur!==cur0)&&!flipping){ flipping=true; turnSlide(dir,showOutgoing(shot)); } })
+        .catch(e=>flash(String((e&&e.message)||e))); };
     let flipping=false;
     // Snapshot the outgoing page (paper+ink bitmap + a static clone of its rich text) into the
     // flip layer, covering the page at translateX(0). Shared by the button flip (flipTo) and the
     // live finger drag (beginFlipDrag) so both animate identically. Returns the text clone or null.
-    function snapshotOutgoing(){
+    // captureOutgoing() copies the page now; showOutgoing(shot) puts a copy on the overlay. Split so a
+    // cross-note turn (edgeGo) can capture BEFORE the reload and show AFTER it.
+    function captureOutgoing(){
+      const img=document.createElement('canvas'); img.width=bg.width; img.height=bg.height;
+      const c=img.getContext('2d'); c.drawImage(bg,0,0); c.drawImage(ink,0,0);
+      return {img, html:textLayer.childNodes.length?textLayer.innerHTML:''};
+    }
+    function snapshotOutgoing(){ return showOutgoing(captureOutgoing()); }
+    function showOutgoing(shot){
       flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);
-      flipCtx.drawImage(bg,0,0); flipCtx.drawImage(ink,0,0);
+      flipCtx.drawImage(shot.img,0,0,flip.width,flip.height);
       let flipText=null;
-      if(textLayer.childNodes.length){ flipText=document.createElement('div'); flipText.className='pan-fliptext';
-        flipText.innerHTML=textLayer.innerHTML; stage.appendChild(flipText); }
+      if(shot.html){ flipText=document.createElement('div'); flipText.className='pan-fliptext';
+        flipText.innerHTML=shot.html; stage.appendChild(flipText); }
       flip.style.display='block'; flip.style.transition='none'; flip.style.transform='translateX(0)';
       if(flipText) flipText.style.transition='none';
       return flipText;
@@ -3900,6 +3953,12 @@
       flipping=true;
       const flipText=snapshotOutgoing();
       cur=target; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo();   // new page renders; drop other pages' undo stacks to free memory
+      turnSlide(dir,flipText);
+      return true;
+    }
+    // The page-turn slide: the incoming page (already rendered) slides in from `dir`'s side while the
+    // outgoing snapshot slides off, then THE SETTLE. ONE implementation for flipTo and edgeGo (R3).
+    function turnSlide(dir,flipText){
       pageInner.style.transition='none'; pageInner.style.transform='translateX('+(dir*100)+'%)';
       void stage.offsetWidth;                                   // force reflow so the next frame animates
       const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
@@ -3907,7 +3966,6 @@
       pageInner.style.transform='translateX(0)'; flip.style.transform='translateX('+(-dir*100)+'%)';
       if(flipText) flipText.style.transform='translateX('+(-dir*100)+'%)';
       scheduleSettle(()=>{ flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove(); flipping=false; setupCanvases(); });
-      return true;
     }
     // ── Live finger-drag flip (Issue 1/2) — the page follows the finger, then settles or snaps
     //    back. Reuses the same snapshot infra as flipTo, driven by updateFlipDrag(progress). ──

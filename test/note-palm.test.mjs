@@ -37,7 +37,7 @@ test('the harness can see a flip at all — a plain finger swipe with no pen tur
 test('the extraction really carries the three palm guards (not a stale copy)', () => {
   const src = routingSource();
   assert.match(src, /function penTookOver\(\)\{/, 'guard 1: a pen pointerdown cancels an armed flip');
-  assert.match(src, /host\.addEventListener\('pointerdown',e=>\{ if\(e\.pointerType==='pen'\) penTookOver\(\); \},\{capture:true\}\)/, 'guard 1 is installed in the capture phase on the pad');
+  assert.ok(src.includes(GUARD1), 'guard 1 is installed in the capture phase on the pad');
   assert.equal((src.match(/if\(penId!==null\)\{ penTookOver\(\); return; \}/g) || []).length, 2, 'guard 2 re-checks penId in BOTH fingerFlipMove and fingerFlipEnd');
   assert.match(src, /const penNear=\(\)=>penId!==null\|\|\(penUpAt>0&&Date\.now\(\)-penUpAt<PEN_GRACE_MS\)/, 'guard 3: the pen-recency window');
   assert.ok(C.PEN_GRACE_MS > 0 && C.PEN_GRACE_MS <= 2000, `PEN_GRACE_MS is a defensible window, got ${C.PEN_GRACE_MS}`);
@@ -100,7 +100,7 @@ test('(b) the grace window EXPIRES — a swipe after it still flips (the guard i
   const before = pad.S.cur;
   pad.down(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   pad.up(pad.ink, { id: 2, pt: 'pen', x: 340, y: 300 });
-  pad.at(C.PEN_GRACE_MS + 50);
+  pad.at(Math.max(C.PEN_GRACE_MS, C.FLIP_PEN_RECENT_MS) + 50);   // both windows: the grace AND the classifier's pen-recent
   swipe(pad, pad.ink, { id: 9 });
   assert.equal(pad.calls.begin.length, 1, 'past the window a real swipe flips again');
   assert.equal(pad.S.cur, before + 1);
@@ -243,7 +243,7 @@ test('(e) the Pencil draw path is unchanged — down/move/up still stroke normal
 // Each case re-introduces the defect in the APP'S OWN SOURCE and asserts the exact observation
 // that goes wrong. A guard with no mutation here would be a guard nothing proves is load-bearing.
 
-const GUARD1 = "host.addEventListener('pointerdown',e=>{ if(e.pointerType==='pen') penTookOver(); },{capture:true});";
+const GUARD1 = "host.addEventListener('pointerdown',e=>{ if(e.pointerType==='pen'){ penSeenAt=Date.now(); penTookOver(); } },{capture:true});";
 const GUARD2 = 'if(penId!==null){ penTookOver(); return; }';
 // Anchored to the guard's own line: `penNear()` also appears in the comment above it, and a
 // mutation that only edited prose would leave the code untouched while still "matching".
@@ -264,7 +264,7 @@ test('MUTATION guard 1 — without the pen-down hook, the pen no longer snaps th
 test('MUTATION guard 2 — with guard 1 also gone, the palm slide flips: the re-check is what catches it', () => {
   // Guard 2 is redundant with guard 1 in the ordinary order of events, so it is proved the only
   // way a redundant guard can be: disable guard 1 and show guard 2 alone closes case (a).
-  const both = runPad({ noFlip: false, cur: 1, mutate: (s) => s.replace(GUARD1, '').split(GUARD2).join('') });
+  const both = runPad({ noFlip: false, cur: 1, classifier: false, mutate: (s) => s.replace(GUARD1, '').split(GUARD2).join('') });
   both.down(both.ink, { id: 1, pt: 'touch', x: 620, y: 700 });
   both.down(both.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   for (const x of [600, 560, 500, 420]) both.move(both.ink, { id: 1, pt: 'touch', x, y: 700 });
@@ -287,7 +287,7 @@ test('MUTATION guard 3 — reverted to the bare penId check, the resting palm fl
   // route and weakening it changes nothing. The ink path is double-guarded; the gutter path is
   // not — its handlers call the flip logic directly — so this is the one place the guard is
   // load-bearing, and the only place its removal is observable.
-  const pad = runPad({ noFlip: false, tool: 'text', txtEdit: { el: 1 }, cur: 1,
+  const pad = runPad({ noFlip: false, tool: 'text', txtEdit: { el: 1 }, cur: 1, classifier: false,   // the classifier's pen-recent window would also catch it
     mutate: (s) => s.replace(GUARD3, '||penId!==null) return false;') });
   pad.down(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   pad.up(pad.ink, { id: 2, pt: 'pen', x: 340, y: 300 });
@@ -332,7 +332,7 @@ test('swipe-to-flip is OFF by default, and a stored preference still wins both w
   // The flag gates FLIPPING, not the gesture. It used to be `if(noFlip) return false;` at the top
   // of fingerFlipStart, which also disarmed vertical scrolling — scrollTouch is only created once
   // the gesture is armed. It is now carried as `canFlip` and refused in the horizontal branch.
-  assert.match(src, /const canFlip=!noFlip&&PAGES;/, 'noFlip decides whether a flip is possible');
+  assert.match(src, /const canFlip=!noFlip&&PAGES&&/, 'noFlip decides whether a flip is possible');
   assert.match(src, /if\(!flipTouch\.canFlip\)\{ flipTouch=null; return; \}/, 'and refuses only the horizontal branch');
   assert.ok(!/if\(noFlip\) return false;/.test(src), 'never by bailing before the gesture arms — that took scrolling with it');
 });

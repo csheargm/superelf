@@ -82,7 +82,12 @@
     cb.addEventListener('change',()=>{ on=cb.checked;
       try{ parent.postMessage({pa:'req',id:'panbookpref',kind:'pref',[PREF_KEY]:on},'*'); }
       catch(_){ /* no shell (page opened on its own): the toggle still works for this session */ }
+      if(on) allowSwipe();
       sync(); });
+    // Owner 2026-12-07: a book is read by swiping, so turning it ON unticks "Disable swipe to flip page". Through
+    // that checkbox's own change event, so the pad's flag and the shell's stored pref follow it (one path, R3).
+    function allowSwipe(){ const nf=el.querySelector('.pan-noflipcb'); if(!nf||!nf.checked) return;
+      nf.checked=false; nf.dispatchEvent(new Event('change')); }
     if(window.PATips) window.PATips.register({id:'journal-year-book',anchor:()=>row,text:TXT.tip,near:true,
       when:()=>!!(pop&&pop.classList.contains('on'))});
     window.addEventListener('message',(e)=>{ const m=e.data;

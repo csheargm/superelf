@@ -64,7 +64,7 @@ const handTouch = (pad, type, list, at) => pad.touch(at, type, {
 // A resting hand starts a finger flip, iPadOS cancels it, and the nib lands inside the settle.
 export function deviceReplay(o = {}) {
   const { css = STYLE, ...opts } = o;
-  const pad = runPad({ noFlip: false, realFlip: true, cur: 1, ...opts });
+  const pad = runPad({ noFlip: false, realFlip: true, cur: 1, classifier: false, ...opts });
   pad.at(5000);                                                        // no pen near: the hand's flip can arm
   pad.down(pad.ink, { ...HAND_A, x: 520, y: 760 });                    // d:gesture-armed (both)
   pad.down(pad.ink, { ...HAND_B, x: 600, y: 800 });
