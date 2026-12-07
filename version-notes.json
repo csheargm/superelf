@@ -1,4 +1,13 @@
 {
+  "v5.48.2": {
+    "date": "2026-12-07",
+    "time": "2026-12-07T23:20:13.148Z",
+    "features": [],
+    "fixes": [
+      "合并：连续翻页行左对齐，提示贴着该行 · Merge: Continuous book row left-aligned, tip at the row"
+    ],
+    "through": "a1e9816ac981bc8205a722dc64ca9182156311cc"
+  },
   "v5.48.1": {
     "date": "2026-12-07",
     "time": "2026-12-07T22:04:03.310Z",
