@@ -69,6 +69,8 @@
       lab.appendChild(cb); lab.appendChild(el('span','',d.label));
       sec.appendChild(lab); sec.appendChild(el('div','pag-hint',d.hint));
       cb.addEventListener('change',()=>h.set(cb.checked)); devBoxes.push({h,cb});
+      // The shell's prefs can also land while the dialog is open: the box follows (after the host's own listener).
+      window.addEventListener('message',e=>{ const m=e.data; if(m&&m.pa==='prefs') setTimeout(()=>{ cb.checked=!!h.get(); },0); });
       if(d.tip&&window.PATips) window.PATips.register({id:'settings-'+d.id,anchor:()=>lab,text:d.tip}); });
     const boxes=rows.map(r=>{
       const lab=el('label','pag-chk'), cb=el('input');

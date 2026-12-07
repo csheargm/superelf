@@ -96,8 +96,9 @@
         try{
           // The outgoing page must be on disk first: a switch after a failed save would leave its ink only in
           // a notebook the switch replaces (GPT review r1). The pad's save pill already names the failure.
-          const r=await pad.flush(); if(!(r&&r.ok)) return;
-          await goTo(t);
+          const from=c.curId(), r=await pad.flush(); if(!(r&&r.ok)) return;
+          if(!on||c.curId()!==from) return;              // the list opened another note, or the book was turned off, meanwhile (GPT review r2)
+          await goTo(step(c.entries(),from,dir,now())||t);
         }
         finally{ busy=false; }
       },

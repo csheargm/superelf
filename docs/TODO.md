@@ -13,6 +13,9 @@ that found it in brackets. Pick from here; do not open a side session per item.
   the earlier day (also across New Year). Seam: stamp blankAt at the first ink when the book is on.
 - PAYearBook.isEmpty strips tags, so a blank book page holding only text-free markup (an empty checklist, a rule) is
   not saved until it gets ink, a picture or a word.
+- PRE-EXISTING, every Journal note switch (list open too, GPT review r2): PANote reload() flushes, then replaces the
+  notebook even if that flush failed. A book flip now refuses after a failed save, but text typed during the slow
+  save itself can still be lost if the second flush fails. Seam: reload() aborts before applyScope on a failed flush.
 - note-yearbook-e2e skips on Jan 1-2 (no earlier days in the year to seed); the auto-hide test could run then. Seam: split it out.
 
 ## Demo activity timeline · 演示动态 (ADR 0045, 2026-11-30) — known limits
