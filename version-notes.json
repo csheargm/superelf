@@ -1,4 +1,13 @@
 {
+  "v5.47.4": {
+    "date": "2026-12-07",
+    "time": "2026-12-07T12:17:59.593Z",
+    "features": [],
+    "fixes": [
+      "合并：模型菜单过长时可滚动，底部选项点得到 · Merge: a long model menu scrolls, so the bottom choices can be picked"
+    ],
+    "through": "5e98f4bf0f868cef633dd9d303d3aca51bd41fa7"
+  },
   "v5.47.3": {
     "date": "2026-12-06",
     "time": "2026-12-07T05:30:02.317Z",
