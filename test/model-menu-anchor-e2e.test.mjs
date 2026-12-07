@@ -67,7 +67,7 @@ for (const vp of VIEWPORTS) {
 // 矮窗口、长列表：菜单留在窗口内并可滚动，最后一项点得到 · A short window with a long list (nightly 2026-12-07):
 // the menu ran past the window with no scroll, so the bottom lanes could not be picked. Invariant (placeMenu): the
 // menu lies inside the window, scrolls, and its LAST item can be scrolled into the window and picked.
-const SHORT_VIEWPORT = { width: 390, height: 320 };   // a phone in landscape with the keyboard up is about this short
+const SHORT_VIEWPORT = { width: 390, height: 320 };   // a phone in landscape is about this short
 const LONG_LIST_COUNT = 24;   // far more rows than SHORT_VIEWPORT holds at the 44px row height
 test('a model list taller than the window scrolls, and its last lane can be picked', { skip, timeout: 60000 }, async () => {
   const ctx = await browser.newContext({ viewport: SHORT_VIEWPORT }); const page = await ctx.newPage();

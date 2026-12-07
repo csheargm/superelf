@@ -84,7 +84,7 @@ function placeMenu(m,a,opt){
   m.style.left='0'; m.style.right='auto';   // a re-place (a line that arrived later) measures unconstrained: at the old spot shrink-to-fit capped it at the room left of its ⋯, so a wider menu ran past the left edge (menu-anchor-e2e, 390)
   const st=m.scrollTop; m.style.maxHeight=''; m.style.overflowY='';   // measured at its natural height first, like its width; st: a re-place keeps where the user scrolled to
   const r=a.getBoundingClientRect(); let q=m.getBoundingClientRect();
-  // 比窗口高的菜单在窗口内滚动 · A menu taller than the window (a long model list, a short landscape phone) is capped to the room between the two edges and scrolls; without the cap its bottom rows ran off the screen and could not be reached.
+  // 比窗口高的菜单在窗口内滚动 · A menu taller than the window (a long model list, a short landscape window) is capped to the room between the two edges and scrolls; without the cap its bottom rows ran off the screen and could not be reached.
   const room=innerHeight-2*edge; if(q.height>room){ m.style.maxHeight=room+'px'; m.style.overflowY='auto'; m.scrollTop=st; q=m.getBoundingClientRect(); }
   const below=r.bottom+MENU_GAP, above=r.top-MENU_GAP-q.height;
   let top;

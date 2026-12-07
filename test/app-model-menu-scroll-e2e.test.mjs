@@ -11,7 +11,7 @@ import { skip, chromium } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN, shellAppFrame } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 
-const SHORT_VIEWPORT = { width: 390, height: 420 };   // a phone with the keyboard up leaves about this much
+const SHORT_VIEWPORT = { width: 390, height: 420 };   // a short landscape window
 const LONG_LIST_COUNT = 24;   // far more rows than SHORT_VIEWPORT holds
 const MODELS = Array.from({ length: LONG_LIST_COUNT }, (_, i) => ({ id: 'lane' + i, label: 'Lane ' + i, group: 'Fast' }));
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -39,7 +39,8 @@ test('an app chat model list taller than the chat scrolls; first and last lanes 
     const app = page.frameLocator('#fr'); await app.locator('.pac-inp').waitFor();
     const fr = await shellAppFrame(page);
     // The shell's own prefs message, with a long list (the real path the lanes arrive by).
-    await page.evaluate((list) => document.getElementById('fr').contentWindow.postMessage({ pa: 'prefs', models: list }, '*'), MODELS);
+    await page.evaluate(async (list) => { await chatModelsFresh;   // after the shell's own list push, which would replace this one
+      document.getElementById('fr').contentWindow.postMessage({ pa: 'prefs', models: list }, '*'); }, MODELS);
     await app.locator('.pac-model').click(); await app.locator('.pac-mmenu').waitFor();
     const box = await fr.evaluate(() => { const e = document.querySelector('.pac-mmenu'), q = e.getBoundingClientRect();
       return { top: q.top, bottom: q.bottom, h: innerHeight, scrolls: e.scrollHeight > e.clientHeight, rows: e.querySelectorAll('.pac-mi').length }; });
