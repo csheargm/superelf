@@ -81,8 +81,10 @@ const MENU_GAP=6, MENU_EDGE=8, CHIP_MENU_EDGE=16;   // CHIP_MENU_EDGE: a compose
 function placeMenu(m,a,opt){
   opt=opt||m._paOpt||{}; const edge=opt.edge||MENU_EDGE;
   m.style.maxWidth=(innerWidth-2*edge)+'px';   // measured at its natural width (up to the window), then anchored so its left edge stays inside
+  m.style.maxHeight=''; m.style.overflowY='';   // measured at its natural height first
   m.style.left='0'; m.style.right='auto';   // a re-place (a line that arrived later) measures unconstrained: at the old spot shrink-to-fit capped it at the room left of its ⋯, so a wider menu ran past the left edge (menu-anchor-e2e, 390)
-  const r=a.getBoundingClientRect(), q=m.getBoundingClientRect();
+  const r=a.getBoundingClientRect(); let q=m.getBoundingClientRect();
+  if(q.height>innerHeight-2*edge){ m.style.maxHeight=(innerHeight-2*edge)+'px'; m.style.overflowY='auto'; q=m.getBoundingClientRect(); }   // 菜单高过窗口时可滚动 · a menu taller than the window scrolls instead of running off the bottom
   const below=r.bottom+MENU_GAP, above=r.top-MENU_GAP-q.height;
   let top;
   if(opt.above) top=above>=edge?above:Math.min(below,Math.max(edge,innerHeight-edge-q.height));
