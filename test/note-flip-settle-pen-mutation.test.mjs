@@ -36,7 +36,7 @@ const G = {
   contact: cut('if(penContact&&penContact.id===e.pointerId&&!penContact.ok) return false;'),
   afterFlipRefusal: (s) => cut('      if(lateStart(e)) return;')(s).replace("      if(flipping){ pdec('refused-flipping',e); return; }        // pen/mouse",
     "      if(lateStart(e)) return;\n      if(flipping){ pdec('refused-flipping',e); return; }        // pen/mouse"),
-  onDownRefusal: cut("function onDown(e){\n      if(flipping){ pdec('refused-flipping',e); return; }", 'function onDown(e){'),
+  onDownRefusal: cut("function onDown(e){\n      if(flipping||edgeBusy){ pdec('refused-flipping',e); return; }", 'function onDown(e){'),
 };
 
 // ═══ the layers ══════════════════════════════════════════════════════════════════════════════

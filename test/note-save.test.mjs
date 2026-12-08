@@ -476,7 +476,7 @@ test('every surface transition awaits the flush', () => {
     [/markDirty:\(\)=>guard\.touch\(\)/, 'an app whose load returned more than the file holds can mark the pad dirty'],
     [/async function flipTo\(target\)\{[\s\S]{0,400}?await flushSave\(\);/, 'flipTo awaits the outgoing page write'],
     [/async function addPage\(\)\{\s*\n\s*await flushSave\(\);/, 'addPage lands the outgoing page first'],
-    [/async function setTool\(t\)\{[\s\S]{0,200}?await flushSave\(\);/, 'a tool change (incl. leaving the T tool) awaits'],
+    [/async function setTool\(t\)\{[\s\S]{0,500}?await flushSave\(\);/, 'a tool change (incl. leaving the T tool) awaits'],
     [/const hide=\(\)=>\{ ov\.classList\.remove\('on'\); return api\.flush\(\); \}/, 'fullscreen hide() RETURNS the flush'],
     [/onClose:async\(\)=>\{ await hide\(\);/, 'the ✕ awaits the flush before the app is told'],
     [/window\.addEventListener\('pagehide',onPageHide\)/, 'pagehide runs the durable flush, not the old timer-gated one'],
