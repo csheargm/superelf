@@ -503,6 +503,7 @@
   const MARKER_MULT=2.4;                           // marker = a thicker, fully-opaque pen
   const HILITE_W=22, HILITE_ALPHA=0.30;            // highlighter = wide + translucent (single path → no self-overlap darkening)
   const HL_TEXT_ALPHA=0.4;                          // T-mode text highlight (marker over words) background opacity
+  const TAP_LH_NORMAL=1.6, TAP_MAX_PAD=200;       // tap-to-line: CSS default line-height (matches .pan-textlayer); a pad cap far past any page (guessed, a backstop)
   const TXT_PX=18, HANDLE=14;                       // page text font (CSS px, matches .pan-textlayer); image resize-handle hit radius
   // Paragraph styles, in the order Apple Notes lists them. [tag, label, preview css].
   // The tag IS the storage: a Title is an <h1> in the note's HTML, so a note keeps its structure
@@ -1507,6 +1508,7 @@
   const READ_TXT={btn:'阅读视图 · Read view',title:'阅读视图 · Read view',inkHidden:'手写已隐藏，没有删除 · Ink hidden, not deleted',
     empty:'这一页没有打字的文字 · No typed text on this page',smaller:'字小一点 · Smaller text',bigger:'字大一点 · Larger text',close:'关闭阅读视图 · Close Read view',
     tip:'阅读视图：文字按手机宽度重排，手写暂时隐藏。A−/A+ 只改这台设备 · Read view: text fits the phone, ink is hidden for now. A−/A+ change this device only'};
+  const TIP_TAP_LINE='文字模式下点按页面空白处，光标会跳到那一行 · In Text, tap an empty spot to start typing on that line';   // TODO(R4 seam): first-use tip text (ADR 0030)
   const TIP_OPEN_MODE='打字的页面以文字打开，手写的页面以手写或选择打开 · A note opens in Text when its page is typed, in Draw or Select when it is ink';   // TODO(R4 seam): first-use tip text (ADR 0030)
   function Note(host, opts){
     const PAGES=!!opts.pages;
@@ -1522,6 +1524,7 @@
     let stPick=null;                                         // the picker, once the popover exists
     host.classList.add('pan'); if(FLOAT) host.classList.add('pan-float');
     // TODO(R4 seam): first-use tip (ADR 0030) — the opening-tool rule (note-features.md J); text in PANote.TIP_OPEN_MODE.
+    if(window.PATips) window.PATips.register({id:'note-tap-line',anchor:()=>host.querySelector('.panf-mode')||host.querySelector('.pan-mtext'),text:TIP_TAP_LINE,when:()=>tool==='text'});   // the float pad's ONE mode button, else the Text tab
     if(window.PATips) window.PATips.register({id:'note-open-mode',anchor:()=>host.querySelector('.pan-mtext'),text:TIP_OPEN_MODE});
     // Bottom bar layout: in multi-page mode the tool bar sits above the page bar; the color
     // panel and (below) the tool bar derive their bottom offset from this so they stack cleanly.
@@ -2489,6 +2492,7 @@
     // tools; the canvas is pointer-events:none in this one — see .pan-ink). Selecting the T tool
     // flips it editable (.pan-txted): put the cursor and type;
     // text flows down and wraps at the page width. The page's HTML persists as page.pageHtml.
+    const tapPads=new Set();                                   // pad lines THIS feature added and nobody has typed into yet (tap-to-line, below)
     let txtEdit=null;                                          // {el:region} while the T tool is active (region editable); null otherwise
     const PH='点按输入 · Tap to type';    // placeholder for the empty page (shown only in the T tool)
     // Caret helper — place the cursor at the end of the region's content.
@@ -2630,6 +2634,7 @@
     // back to a pointer-events:none display surface; the canvas above it takes input again.
     function exitTextMode(){
       if(!txtEdit) return;
+      trimTapPads();                                           // a tap-to-line pad nobody typed into is not saved
       clearTimeout(textTimer); commitPageHtml();
       host.classList.remove('pan-editing');                    // disarm the edge gutters (pen/finger fall through to the ink surface again)
       textLayer.removeEventListener('input',onTextInput); textLayer.removeEventListener('paste',onPaste);
@@ -3025,6 +3030,41 @@
     const isNoteLink=a=>!!(a&&window.PASummaryRefs&&window.PASummaryRefs.parseLink(a.getAttribute('href')));
     textLayer.addEventListener('click',e=>{ const l=txtEdit&&linkIn(e.target); const a=l&&((e.metaKey||e.ctrlKey)||isNoteLink(l))?l:null;
       if(a){ e.preventDefault(); openLink(a.getAttribute('href')); } });
+    // ── Tap-to-line（点按空白处到那一行）── owner iPad 2026-12-08, like Notability: in the T tool a tap
+    // on the EMPTY page below the text puts the caret on the ruled line under the tap (blank lines are
+    // padded in), instead of pressing Return line by line. A tap on text keeps the native caret.
+    // Pads the user leaves without typing are trimmed when the region loses focus, so a stray tap
+    // never saves empty lines. TODO(R4 seam): tap-to-line → note-ui/text-caret part when this file is split.
+    function tapLineH(){ const cs=getComputedStyle(textLayer), lh=parseFloat(cs.lineHeight);
+      return lh>0?lh:(parseFloat(cs.fontSize)||TXT_PX)*TAP_LH_NORMAL; }
+    function textBottom(r,k){                                  // the bottom of the typed content, in the layer's own px from its top
+      const rg=document.createRange(); rg.selectNodeContents(textLayer);
+      const rs=rg.getClientRects(), last=rs.length?rs[rs.length-1]:null;
+      if(last&&last.height>0) return (last.bottom-r.top)/k+textLayer.scrollTop;
+      return parseFloat(getComputedStyle(textLayer).paddingTop)||0; }   // empty page: the first line starts at the top padding
+    function tapToLine(e){
+      if(!txtEdit||e.target!==textLayer||e.detail>1) return;   // on text / a double tap: the browser's own caret and word select
+      const s=window.getSelection&&window.getSelection(); if(s&&s.rangeCount&&!s.isCollapsed) return;   // a drag selection is kept
+      const r=textLayer.getBoundingClientRect(), k=(textLayer.offsetHeight&&r.height/textLayer.offsetHeight)||1;   // a zoomed page: screen px → layer px
+      const y=(e.clientY-r.top)/k+textLayer.scrollTop, lh=tapLineH();
+      const n=Math.floor((y-textBottom(r,k))/lh)+1;            // the line slot under the tap, counted below the last line
+      if(n<1) return;
+      let pad=null;
+      for(let i=0;i<Math.min(n,TAP_MAX_PAD);i++){ pad=document.createElement('div'); pad.appendChild(document.createElement('br')); textLayer.appendChild(pad); tapPads.add(pad); }
+      try{ textLayer.focus({preventScroll:true}); const rg=document.createRange(); rg.setStart(pad,0); rg.collapse(true);
+        s.removeAllRanges(); s.addRange(rg); }catch(_){ /* selection unavailable: the lines exist and the region stays editable */ }
+    }
+    // Trailing pads still empty when the user leaves are removed (and the trimmed page committed).
+    function trimTapPads(){
+      let cut=false;
+      while(textLayer.lastChild&&tapPads.has(textLayer.lastChild)&&!textLayer.lastChild.textContent&&!textLayer.lastChild.querySelector('img,table')){
+        textLayer.removeChild(textLayer.lastChild); cut=true; }
+      tapPads.clear(); if(cut&&txtEdit) commitPageHtml();
+    }
+    textLayer.addEventListener('click',tapToLine);
+    textLayer.addEventListener('focusout',e=>{ const to=e.relatedTarget;
+      if(to&&to.closest&&to.closest('.pan-fmt')) return;      // a formatting button: the user is still on that line
+      trimTapPads(); });
     // Capture phase, so the selection is recorded BEFORE focus leaves the region.
     fmtBar.addEventListener('pointerdown',()=>{ selFrozen=false; saveSel(); selFrozen=true; },true);
     // Back in the text: the user's own caret is authoritative again.
@@ -4858,7 +4898,7 @@
     ink:Object.freeze({drawStroke,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
-    TIP_OPEN_MODE,                          // TODO(R4 seam): first-use tip text, pinned by test/tips.test.mjs
+    TIP_OPEN_MODE, TIP_TAP_LINE,            // TODO(R4 seam): first-use tip text, pinned by test/tips.test.mjs
     prefs:()=>Object.assign({},PREFS),
     search:searchNotes, SEARCH_TXT,
     // ── The ONE default note title (R3) ── An unnamed note names itself by its CREATION TIME,
