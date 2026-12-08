@@ -1,4 +1,13 @@
 {
+  "v5.48.7": {
+    "date": "2026-12-07",
+    "time": "2026-12-08T03:12:38.930Z",
+    "features": [],
+    "fixes": [
+      "合并：iPad 手指滑动重新翻页 · Merge: finger swipe flips again on iPad"
+    ],
+    "through": "3b39c4c4e9e464e83634590e854eefbf11912583"
+  },
   "v5.48.6": {
     "date": "2026-12-07",
     "time": "2026-12-08T00:42:40.850Z",
