@@ -39,3 +39,10 @@ test('days come through the book\'s edge and the host\'s read-ahead, not a copy 
   assert.match(SRC, /S\.edgeGo\(d\)/);
   assert.match(read('workspace/apps/notes/index.html'), /nb:e\?\(AHEAD\.get\(t\.id\)\|\|null\):null/);
 });
+test('a day that cannot open is said (R5), and a pen on a picture is handed on to the live page', () => {
+  assert.match(SRC, /function openDay\(d\)\{ return crossDay\(d\)\.catch\(e=>\{ S\.flash\(/);
+  assert.doesNotMatch(SRC.replace(/function openDay[^\n]*/, '').replace(/async function crossDay/, ''), /[^.\w]crossDay\(/, 'every caller goes through openDay');
+  assert.match(SRC, /under\.dispatchEvent\(new PointerEvent\('pointerdown',e\)\)/);
+  assert.match(UI, /edgeGo:\(d\)=>opts\.edge\.go\(d\), flash \}/);
+});
+

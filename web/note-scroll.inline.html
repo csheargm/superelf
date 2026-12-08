@@ -39,6 +39,7 @@
   const SEP_FONT_PX=12;     // the separator label's on-screen size; divided by the page zoom so it stays 12 px
   const IDLE_MS=120;        // guessed: the live page follows the view once scrolling pauses this long, so a fling is not re-laid out every frame
   const PAINT_AHEAD=1.5;    // screens above and below the view whose pictures are painted; the rest wait (lazy). Chosen, not measured
+  const PAPER_BLANK='#fff';  // a day not read yet: plain white paper, the pad's default paper colour
   const MAX_CANVAS_PX=16e6; // a picture's backing store cap by area (iPad Safari blanks bigger canvases); the same order as note-ui's
   // "Wed Dec 9": the owner's example. English short form; the line is narrow, and the number reads in any language.
   function dayLabel(ms){ const d=new Date(Number(ms)); if(isNaN(d)) return '';
@@ -50,7 +51,7 @@
     const pad=c.pad, S=pad.scroll, root=pad.el.querySelector('.pan')||pad.el;
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
     if(!S||!stage||!live) throw new Error('PANoteScroll.attach: not a PANote pad with scroll hooks');
-    let on=false, col=null, L=null, idleT=0, crossing=false, anchor=null, pointerDown=0, dayKey=null, selfMove=false;
+    let on=false, col=null, L=null, idleT=0, crossing=false, anchor=null, pointerDown=0, dayKey=null, selfMove=false, pinAt=null;
     const pfCache=new WeakMap();   // a neighbour's printFor, per read-ahead copy
     // The switch: in the page's ⋯ menu like the book's, hidden on the Journal; ⚙ shows it (PANoteDevice.noteScroll).
     const row=document.createElement('label'); row.className='pan-photoopt pans-row';
@@ -79,6 +80,8 @@
     const colTop=()=>L?Math.round(L.I.clear/L.I.k):0;
     function layout(){
       if(!on) return;
+      // Where the view is inside the live page, in page px, so a resize (a docked list, a rotation: a new zoom) keeps the place.
+      const was=L&&{k:L.I.k,at:stage.scrollTop/L.I.k-colTop()-L.blocks.find(b=>b.kind==='live').y};
       L=plan(); const {I}=L;
       if(!col){ col=document.createElement('div'); col.className='pans-col'; stage.appendChild(col);
         col.addEventListener('pointerdown',onPictureDown); }
@@ -98,37 +101,48 @@
       live.style.top=(colTop()+L.blocks.find(b=>b.kind==='live').y)+'px';
       // Another day opened NOT by scrolling (the list, boot, a flip of the book): its live page comes to the top of the view.
       const key=c.created()+':'+I.cur;
-      if(anchor) applyAnchor(); else if(key!==dayKey&&!selfMove) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y)*I.k-I.clear;
+      const liveY=colTop()+L.blocks.find(b=>b.kind==='live').y;
+      if(anchor) applyAnchor(); else if(key!==dayKey&&!selfMove) stage.scrollTop=liveY*I.k-I.clear;
+      else if(was&&was.k!==I.k&&key===dayKey) stage.scrollTop=(liveY+was.at)*I.k;
       dayKey=key;
       paintNear();
     }
     // Pictures within PAINT_AHEAD screens of the view are painted once per layout; the rest stay blank paper (lazy).
     function paintNear(){
       if(!col||!L) return; const k=L.I.k, v0=stage.scrollTop/k-colTop(), vh=stage.clientHeight/k, pad0=vh*PAINT_AHEAD;
-      for(const cv of col.querySelectorAll('canvas.pans-pg')){ const b=cv._b;
+      for(const cv of col.querySelectorAll('canvas.pans-pg')){ const b=cv._b, far=b.y+b.h<v0-2*pad0||b.y>v0+vh+2*pad0;
+        if(far&&cv._painted){ cv.width=0; cv.height=0; cv._painted=false; continue; }   // far away: its pixels go back (iPad Safari caps canvas memory in total)
         if(cv._painted||b.y+b.h<v0-pad0||b.y>v0+vh+pad0) continue;
         cv._painted=true; paint(cv,b); } }
     function paint(cv,b){
+      // At most 2x, the live page's own rule (note-ui setupCanvases), so a 3x phone does not pay 2.25x the memory.
       const I=L.I; let dpr=Math.min(window.devicePixelRatio||1,2)*I.k; const area=I.W*b.h*dpr*dpr;
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(b.h*dpr);
       const ctx=cv.getContext('2d');
       if(b.kind==='page') pad.printPage(b.i,ctx,dpr,b.h,null,null);
       else if(b.pf) b.pf.printPage(b.i,ctx,dpr,b.h,null,null);
-      else { ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); }   // the next day not read yet (or today's blank page): plain paper
+      else { ctx.fillStyle=PAPER_BLANK; ctx.fillRect(0,0,cv.width,cv.height); }   // the next day not read yet (or today's blank page): plain paper
     }
 
     // ── Which page is live: the one under the middle of the view, once scrolling pauses ──
     function onScroll(){ paintNear(); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
     function follow(){
       if(!on||!L||crossing||pointerDown>0||L.I.readOnly) return;
-      const k=L.I.k, mid=(stage.scrollTop+stage.clientHeight/2)/k-colTop();
+      if(pinAt!==null&&Math.abs(stage.scrollTop-pinAt)<1) return;   // a page pressed on stays live until the view moves
+      pinAt=null;
+      const k=L.I.k, mid=(stage.scrollTop+stage.clientHeight/2)/k-colTop(), lb=L.blocks.find(x=>x.kind==='live');
+      // Typing: the caret scrolls the view, and that must not switch the page under the keyboard while any of it is on screen.
+      const typing=!!root.querySelector('.pan-textlayer.pan-txted'), v0=stage.scrollTop/k-colTop(), v1=v0+stage.clientHeight/k;
+      if(typing&&lb.y<v1&&lb.y+lb.h>v0) return;
       const b=L.blocks.find(x=>mid>=x.y&&mid<x.y+x.h)||(mid<0?L.blocks[0]:L.blocks[L.blocks.length-1]);
       // The neighbour copy arrived since the last layout: draw it now.
       if((!L.prev&&c.near(-1))||(!L.next&&c.near(1))||L.blocks.some(x=>(x.kind==='prev'||x.kind==='next')&&!x.pf&&(c.near(x.kind==='prev'?-1:1)||{}).nb)){ layout(); }
       if(b.kind==='page'){ live1(b.i); }
-      else if(b.kind==='prev'||b.kind==='next') crossDay(b.kind==='prev'?-1:1);
+      else if(b.kind==='prev'||b.kind==='next') openDay(b.kind==='prev'?-1:1);
     }
+    // A day that could not open is SAID (R5): the pad's own flash, and the view stays where it is.
+    function openDay(d){ return crossDay(d).catch(e=>{ S.flash(String((e&&e.message)||e)); return false; }); }
     // Make page i live where it already is in the column: the view does not move.
     function live1(i){ selfMove=true; try{ pad.goPage(i); } finally{ selfMove=false; } }
     // The boundary between today and the neighbour stays where it is on screen while the neighbour opens.
@@ -137,28 +151,34 @@
     async function crossDay(d){
       if(crossing||!S.edgeCan(d)) return false;
       crossing=true; anchor={d,off:(colTop()+boundaryY(d))*L.I.k-stage.scrollTop};
-      try{ const moved=await S.edgeGo(d); if(moved!==false) layout(); if(c.changed) c.changed(); }
+      try{ const moved=await S.edgeGo(d); layout(); if(moved===true&&c.changed) c.changed(); }   // true only when THIS move opened the day (the book's own answer)
       catch(e){ throw new Error('上下滚动：打开另一天失败 · Scroll view: could not open the next day: '+((e&&e.message)||e)); }
       finally{ anchor=null; crossing=false; }
       return true;
     }
-    // A tap or a pen on a picture makes that page live first, so the next stroke lands on it.
-    function onPictureDown(e){ const cv=e.target&&e.target.closest&&e.target.closest('canvas.pans-pg'); if(!cv) return;
-      const b=cv._b; if(b.kind==='page'){ live1(b.i); } else crossDay(b.kind==='prev'?-1:1); }
+    // A pen or mouse on a picture makes that page live, then hands the SAME press to the live page now under it, so
+    // the stroke starts there (the tips' hand-on, web/tips.inline.html). A finger only scrolls; it switches nothing.
+    function onPictureDown(e){ const cv=e.target&&e.target.closest&&e.target.closest('canvas.pans-pg'); if(!cv||e.pointerType==='touch') return;
+      const b=cv._b; if(b.kind!=='page'){ openDay(b.kind==='prev'?-1:1); return; }
+      e.preventDefault(); e.stopPropagation(); live1(b.i); pinAt=stage.scrollTop;
+      const under=document.elementFromPoint(e.clientX,e.clientY);
+      if(under&&under!==cv&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
     // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.
     async function goTo(i){
       if(!L) return false; const I=L.I;
-      if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await crossDay(d); if(ok) goTo(d<0?L.I.cur:0); return ok; }
+      if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d); if(ok) goTo(d<0?L.I.cur:0); return ok; }
       const b=L.blocks.find(x=>(x.kind==='page'||x.kind==='live')&&x.i===i); if(!b) return false;
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; live1(i); return true;
     }
-    const down=()=>{ pointerDown++; }, up=()=>{ pointerDown=Math.max(0,pointerDown-1); if(!pointerDown){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
+    // A press handed on (onPictureDown) is not a second finger: only trusted presses count.
+    const down=(e)=>{ if(e.isTrusted) pointerDown++; }, up=()=>{ pointerDown=Math.max(0,pointerDown-1); if(!pointerDown){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
 
     function set(v){
       v=!!v; if(v===on) return; cb.checked=v;
       const k=(L&&L.I.k)||1, inPage=on&&L?stage.scrollTop/k-colTop()-L.blocks.find(b=>b.kind==='live').y:stage.scrollTop/k;
       on=v; root.classList.toggle('pans-on',on);
-      if(on){ stage.addEventListener('scroll',onScroll,{passive:true});
+      if(on){ dayKey=c.created()+':'+S.info().cur;   // switching on is not a new day: the reader keeps their place
+        stage.addEventListener('scroll',onScroll,{passive:true});
         stage.addEventListener('pointerdown',down,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true);
         S.set({layout,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }

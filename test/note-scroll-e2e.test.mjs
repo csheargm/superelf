@@ -61,7 +61,7 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   assert.ok(await frame.evaluate(() => { const t = document.querySelector('.pat-tip').getBoundingClientRect(), r = document.querySelector('.pag-dev-noteScroll').closest('label').getBoundingClientRect();
     return Math.abs((t.top + t.bottom) / 2 - (r.top + r.bottom) / 2) < 200 && t.left >= 0 && t.right <= innerWidth; }), 'the tip sits beside the switch, on screen');
   await frame.locator('.pat-x').click();
-  await frame.locator('.pag-dev-noteScroll').click();   // the ⚙ switch itself
+  await frame.locator('.pag-dev-noteScroll').check();   // the ⚙ switch itself (check(): clicks until it is ticked)
   await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_notescroll'))) === '1', 'the shell stored the device pref');
   await ctx.close();
 
@@ -101,6 +101,22 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   assert.equal(onDiskNote('d1note').pages[0].strokes.length, 0, 'page 1 untouched');
   assert.equal(onDiskNote('d2note').pages.every((pg) => !pg.strokes.length), true, 'day two untouched');
 
+  // A pen (here a mouse: a trusted press) on the PICTURE of page 1 makes it live and the same stroke lands there.
+  await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
+    st.scrollTop += li.top - (sr.top + sr.height * 0.35); });   // page 2 (live) from 35% of the view down; page 1's picture above it
+  await p.waitForTimeout(400);
+  const box = await p.locator('#fr').boundingBox();
+  const at = await frame.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect(), pi = document.querySelector('canvas.pans-pg[data-kind=page][data-i="0"]').getBoundingClientRect();
+    return { x: pi.left + 80, y: sr.top + sr.height * 0.15 }; });
+  await p.mouse.move(box.x + at.x, box.y + at.y); await p.mouse.down();
+  for (const dx of [30, 60, 90]) await p.mouse.move(box.x + at.x + dx, box.y + at.y, { steps: 3 });
+  await p.mouse.up();
+  assert.equal(await counter(frame), '1 / 2', 'the pressed picture became the live page');
+  await waitFor(() => { const n = onDiskNote('d1note'); return n && n.pages[0].strokes.length === 1; }, 'that first stroke saved to page 1', { timeoutMs: 10000 });
+  assert.equal(onDiskNote('d1note').pages[1].strokes.length, 1, 'page 2 keeps its one stroke');
+  await scrollToBlock(frame, 'canvas.pans-pg[data-kind=page][data-i="1"]');
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '2 / 2', null, { timeout: 10000 });
+
   // Type on the same page, then reload: the text is on disk and on the page.
   await textMode(frame);
   await frame.evaluate(() => { const tl = document.querySelector('.pan-textlayer'); tl.focus(); const r = document.createRange(); r.selectNodeContents(tl); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); });
@@ -112,6 +128,7 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
   frame = await openJournal(p);
   await frame.waitForFunction(() => !!document.querySelector('.pans-col'));
+  await waitFor(async () => (await frame.evaluate(() => !!document.querySelector('canvas.pans-pg[data-kind=prev]'))), 'day one is above again', { timeoutMs: 10000 });
   await scrollToBlock(frame, 'canvas.pans-pg[data-kind=prev]');
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('SCROLL-TYPED'), null, { timeout: 15000 });
 

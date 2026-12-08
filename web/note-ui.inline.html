@@ -4933,7 +4933,7 @@
       scroll:{ set:(v)=>{ settleFlipNow(); scrollView=v||null; setupCanvases(); syncToolsTop(); },
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
-        edgeCan, edgeGo:(d)=>opts.edge.go(d) },
+        edgeCan, edgeGo:(d)=>opts.edge.go(d), flash },
       redraw:redrawPage,
       reveal:(at)=>reveal?reveal.show(at):Promise.resolve(false),   // a search hit: {page,boxes,terms} after reload (phase 3)
       transcript:()=>textPanel?textPanel.open():(flash(NO_TEXT_PANEL),Promise.resolve(false)),   // the Transcript panel, as the page-settings row opens it
