@@ -1,4 +1,13 @@
 {
+  "v5.51.0": {
+    "date": "2026-12-08",
+    "time": "2026-12-08T19:29:21.620Z",
+    "features": [
+      "合并：点按空白处到那一行、一个浮动面板（收起为圆点）、笔按钮与各工具颜色粗细、按日期打印需再点一次、文字模式双击照片可选中 / Merge: tap an empty spot to type on that line; one floating panel with a grip; Pen button and per-tool colour and size; date-range print asks for one more tap when stale; double tap a photo in Text mode selects it"
+    ],
+    "fixes": [],
+    "through": "ae0a5cbbc8488240cfa4184c0c291a5e13273ff6"
+  },
   "v5.50.1": {
     "date": "2026-12-08",
     "time": "2026-12-08T12:26:37.041Z",
