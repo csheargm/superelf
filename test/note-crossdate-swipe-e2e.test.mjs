@@ -37,15 +37,15 @@ const dragTo = (f, dir, frac) => f.evaluate(({ dir, frac }) => {
   const fl = document.querySelector('.pan-flip');
   return { overlay: fl.style.display, flip: fl.style.transform };
 }, { dir, frac });
-// Release, then sample the page's COMPUTED transform every frame for 600 ms: a running transition shows
+// Release, then sample the page's COMPUTED transform every frame for `ms`: a running transition shows
 // several distinct in-between matrices; a jump shows one or two.
-const releaseAndWatch = (f) => f.evaluate(() => new Promise((res) => {
+const releaseAndWatch = (f, ms = 600) => f.evaluate((ms) => new Promise((res) => {
   const d = window.__drag, pi = document.querySelector('.pan-pageInner'), seen = new Set(), t0 = performance.now();
   d.c.dispatchEvent(d.ev('pointerup', d.x));
   const tick = () => { seen.add(getComputedStyle(pi).transform);
-    if (performance.now() - t0 < 600) requestAnimationFrame(tick); else res([...seen]); };
+    if (performance.now() - t0 < ms) requestAnimationFrame(tick); else res([...seen]); };
   requestAnimationFrame(tick);
-}));
+}), ms);
 const between = (ms) => ms.filter((m) => { const x = /^matrix\(([^)]+)\)$/.exec(m); if (!x) return false;
   const tx = Math.abs(parseFloat(x[1].split(',')[4])); return tx > 1; });
 
@@ -55,7 +55,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');                                    // the book opens at its end
   await frame.waitForFunction(() => document.querySelector('.pan-noflipcb') && !document.querySelector('.pan-noflipcb').checked);
-  await p.waitForTimeout(800);                                    // the neighbour (Jan 1) is read ahead
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });   // the neighbour (Jan 1) IS read ahead: this test is the instant turn
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());   // a mouse device opens on Select: an iPad opens on the pen
 
   // Back across the date: mid-drag the outgoing page is already moving with the finger.
@@ -100,5 +100,31 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   await new Promise((x) => setTimeout(x, 1500));                  // past the autosave debounce on the new day
   assert.equal(ink('jan2note'), 1, 'the stroke was saved on the day it was drawn on');
   assert.equal(ink('jan1note'), 0, 'nothing crossed into the incoming day');
+  await ctx.close();
+});
+
+// The other half of the claim (nightly review 2026-12-08: the test above always waited for the read-ahead, so the
+// turn to a day NOT yet read was never run). Jan 1's file is held back, the swipe starts at once, and the test
+// first proves the day really is unread; the page must still follow the finger, slide, and land on Jan 1.
+const HOLD_MS = 1500;   // longer than the drag, far under the 10 s landing wait
+test('a cross-date swipe to a day that was NOT read ahead still follows the finger, slides and lands', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await ctx.route(/entry-jan1note/, async (r) => { await new Promise((x) => setTimeout(x, HOLD_MS)); await r.continue().catch(() => { /* the context closed first */ }); });
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); localStorage.setItem('pa_noflip', '0'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.waitForFunction(() => document.querySelector('.pan-noflipcb') && !document.querySelector('.pan-noflipcb').checked);
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  // Renew the claim, so the held-back read is in flight NOW whatever the page load took, then drag in the same breath.
+  await frame.evaluate(() => { AHEAD.clear(); readAhead(); });
+  const mid = await dragTo(frame, -1, 0.5);
+  assert.equal(await frame.evaluate(() => AHEAD.has('jan1note') && AHEAD.get('jan1note') === null), true, 'control: Jan 1 is claimed but NOT read yet');
+  assert.equal(mid.overlay, 'block', 'mid-drag: the outgoing page is on the turn overlay');
+  assert.match(mid.flip, /translateX\((?!0%?\))/, `mid-drag: it has moved with the finger (${mid.flip})`);
+  const back = await releaseAndWatch(frame, HOLD_MS + 1500);   // the slide can only finish once the held-back day has arrived
+  assert.ok(between(back).length >= 3, `after release the page slides without the read-ahead (${JSON.stringify(back)})`);
+  await has(frame, 'JAN-ONE-B');
+  await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').style.visibility), '', 'the page is shown again');
   await ctx.close();
 });

@@ -48,16 +48,18 @@ async function confirmShell(page) {
   if (await page.evaluate(() => window.__printed === 0)) await page.locator('#acOk').click();
   await page.waitForFunction(() => window.__printed > 0 && document.documentElement.classList.contains('pa-printing'), null, { timeout: 10000 });
 }
-// Per printed sheet: its dominant mark colour and the colour of its paper (a corner pixel).
-const sheets = (page) => page.evaluate(() => [...document.querySelectorAll('#printRoot img')].map((im) => {
+// Per printed sheet: its dominant mark colour ('none' when it has no mark at all: a blank sheet used to tie at 0 and
+// read as red) and the colour of its paper (a corner pixel). blank=true reads a white sheet instead, as the control.
+const sheets = (page, blank) => page.evaluate((blank) => (blank ? [{ naturalWidth: 400, naturalHeight: 520 }] : [...document.querySelectorAll('#printRoot img')]).map((im) => {
   const c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight;
-  const g = c.getContext('2d'); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data;
+  const g = c.getContext('2d'); if (blank) { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } else g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data;
   const n = { r: 0, g: 0, b: 0 };
   for (let o = 0; o < d.length; o += 4 * 13) { const [r, gg, b] = [d[o], d[o + 1], d[o + 2]];
     if (r > 150 && gg < 80 && b < 80) n.r++; else if (b > 150 && r < 80 && gg < 80) n.b++; else if (gg > 120 && r < 80 && b < 80) n.g++; }
   const k = Math.round(c.width * 0.98) * 4 + Math.round(c.height * 0.5) * c.width * 4;
-  return { mark: Object.entries(n).sort((a, b) => b[1] - a[1])[0][0], paper: [d[k], d[k + 1], d[k + 2]] };
-}));
+  const top = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  return { mark: top[1] > 0 ? top[0] : 'none', paper: [d[k], d[k + 1], d[k + 2]] };
+}), !!blank);
 
 test('⋯ → Print: today prints every page of today\'s notes, oldest first, on white; the old note is left out', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1280, height: 850 } }); const p = await ctx.newPage();
@@ -71,6 +73,7 @@ test('⋯ → Print: today prints every page of today\'s notes, oldest first, on
   await frame.locator('.paprr-go').click();
   await confirmShell(p);
   const out = await sheets(p);
+  assert.deepEqual((await sheets(p, true)).map((s) => s.mark), ['none'], 'control: a sheet with no ink is not counted as any note\'s');
   assert.deepEqual(out.map((s) => s.mark), ['r', 'r', 'b'], `every page of both of today's notes, the earlier note first (${JSON.stringify(out)})`);
   for (const s of out) assert.ok(s.paper.every((v) => v > 245), `print ink only: white paper, not the note's tint (${s.paper})`);
   assert.equal(await frame.evaluate(() => document.querySelector('dialog.paprr').open), false, 'the sheet closes once the print is handed off');

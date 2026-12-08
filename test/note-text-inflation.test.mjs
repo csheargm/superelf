@@ -55,7 +55,7 @@ test('the font size the rule pins is the one the layer declares', () => {
   const r = rule('.pan-textlayer');
   assert.match(r, /font-size:18px/, 'a declared size');
   assert.match(r, /line-height:1\.6/, 'and a declared leading');
-  assert.match(E, /textLayer\.style\.fontSize=Math\.max\(12,Math\.round\(gap\*0\.6\)\)/,
+  assert.match(E, /el\.style\.fontSize=Math\.max\(12,Math\.round\(gap\*0\.6\)\)/,
     'the ruled override is derived from the rule gap');
   assert.match(E, /const gap=ruleGap\(\)/, 'which comes from the page width, not the screen');
 });
