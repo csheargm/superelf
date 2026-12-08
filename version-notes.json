@@ -1,4 +1,13 @@
 {
+  "v5.49.0": {
+    "date": "2026-12-07",
+    "time": "2026-12-08T06:40:14.882Z",
+    "features": [
+      "合并：日记全屏页面、跨日滑动跟手、加载中显示 Opening / Merge: Journal full-screen page, cross-date swipe, in-flight load"
+    ],
+    "fixes": [],
+    "through": "01a5254214e360b75e4ab477fce23ab0b481c400"
+  },
   "v5.48.7": {
     "date": "2026-12-07",
     "time": "2026-12-08T03:12:38.930Z",
