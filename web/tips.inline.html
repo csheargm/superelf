@@ -14,7 +14,7 @@
          they work: a refused account write still keeps the tip closed for this session (memory at least);
        - never over its control's bar, nor over another control (measured: below, above, then the least-covering
          spot); an anchor inside an [inert] or [hidden] layer is not on screen;
-       - placed below the anchor, else above it, else beside it (narrowed), clamped inside the viewport; never on top of a small anchor;
+       - placed below the anchor, else above it (beside:true: else beside it, narrowed), clamped inside the viewport; never on top of a small anchor;
        - a short fade only, none under prefers-reduced-motion; colours from the page's tokens (dark mode).
        PATips.register({id, anchor, text, when?, priority?}) anchor = element | selector | () => element; when() → bool
          priority:true  goes ahead of every non-priority tip (owner 2026-11-13: "Home moved" must not wait
@@ -24,6 +24,9 @@
                         a mouse never shows it (phone audit #3).
        dismissOnUse:true  the first press or key anywhere on the page also dismisses it for good (F2-07:
                         the app-bar tip explains a bar that then moves; it must not outstay the first tap).
+       beside:true      when below and above both cover a control, try level with the anchor, left else right of it,
+                        before the far band scan: for a row in a menu list, whose tip would otherwise land under
+                        the next row (owner iPad v5.48.1, Continuous book). Opt-in: other tips keep their spots.
        PATips.check()   re-look now (a feature that just opened a sheet or dialog calls it)
        PATips.reset()   forget tipsSeen on the account (Settings: Show tips again · 重新显示提示)
        PATips.seen() / PATips.current() / PATips.whenIdle() — for tests and hosts.
@@ -156,7 +159,7 @@
   // way (browser bug 2026-11-12: the tip sat a drawer-width too far right, squeezed to a sliver). So the tip
   // lives on <html> (outside that selector), has an explicit width, and any remaining offset of its containing
   // block is read back from a probe position and subtracted.
-  function place(tip,el){
+  function place(tip,el,beside){
     // W: the layout viewport WITHOUT a desktop scrollbar (innerWidth counts it: a right-edge tip ran under it).
     const W=(document.documentElement&&document.documentElement.clientWidth)||window.innerWidth||0, H=window.innerHeight||0, w=Math.max(0,Math.min(MAX_W_PX,W-2*EDGE_PX));
     tip.style.width=w+'px'; tip.style.maxWidth=w+'px'; tip.style.left=EDGE_PX+'px'; tip.style.top=EDGE_PX+'px';
@@ -182,10 +185,10 @@
     const scan=(ts)=>{ for(const t of ts) for(const l of lefts){ const T=clampT(t), box={left:l,top:T,right:l+w,bottom:T+h}, n=covers(ctrls,box)+(hit(a,box)?own:0);
       if(!best||n<best.n) best={t:T,l,n}; if(n===0) return; } };
     scan(tops);
-    // Below and above both cover a control (a row in a menu list: the next row is right under it): BESIDE the anchor,
+    // beside:true, and below and above both cover a control (a row in a menu list: the next row is right under it): BESIDE the anchor,
     // level with it, in the room left of (else right of) it, narrowed to that room. Else the nearest free band.
     // Owner iPad v5.48.1: the Continuous book tip slid to under the Transcript row and seemed to explain it.
-    if(best.n>0){
+    if(beside&&best.n>0){
       const leftRoom=a.left-GAP_PX-EDGE_PX, rightRoom=W-EDGE_PX-a.right-GAP_PX;
       const sides=[[leftRoom,ww=>a.left-GAP_PX-ww],[rightRoom,()=>a.right+GAP_PX]];
       if((a.left+a.right)/2<=W/2) sides.reverse();
@@ -222,7 +225,7 @@
     const txt=document.createElement('span'); txt.textContent=t.text;
     const x=document.createElement('button'); x.className='pat-x'; x.type='button'; x.textContent='✕'; x.setAttribute('aria-label',CLOSE);
     tip.appendChild(txt); tip.appendChild(x); hostOf(el).appendChild(tip);
-    place(tip,el); cur={t,el,tip,ro:observe(el)}; cur.mo=layerWatch(); shown=true; unwatch();
+    place(tip,el,t.beside); cur={t,el,tip,ro:observe(el)}; cur.mo=layerWatch(); shown=true; unwatch();
     tip.addEventListener('click',e=>{ if(e&&e.stopPropagation) e.stopPropagation(); dismiss(); });
     x.addEventListener('pointerdown',()=>dismiss());   // a host's capture click handler (a pop-up menu's outside-close) may swallow the click
     later(()=>tip.classList.add('on'));
@@ -241,7 +244,7 @@
   function register(o){
     if(!o||typeof o.id!=='string'||!o.id||typeof o.text!=='string'||!o.text||!o.anchor) throw new Error('PATips.register: id, text and anchor required');
     if(!regs.some(r=>r.id===o.id)){
-      const t={id:o.id,anchor:o.anchor,text:o.text,when:typeof o.when==='function'?o.when:null,priority:o.priority===true,pen:o.pen===true,dismissOnUse:o.dismissOnUse===true};
+      const t={id:o.id,anchor:o.anchor,text:o.text,when:typeof o.when==='function'?o.when:null,priority:o.priority===true,pen:o.pen===true,dismissOnUse:o.dismissOnUse===true,beside:o.beside===true};
       const at=t.priority?regs.findIndex(r=>!r.priority):-1;   // after earlier priority tips, before the rest
       if(at<0) regs.push(t); else regs.splice(at,0,t);
     }
@@ -273,7 +276,7 @@
   function follow(){
     if(!cur) return;
     if(!onScreen(cur.el)){ const {tip}=cur; drop(); shown=false; if(tip.parentNode) tip.parentNode.removeChild(tip); return; }
-    place(cur.tip,cur.el);
+    place(cur.tip,cur.el,cur.t.beside);
   }
   let pending=false;
   const onScroll=()=>{ if(pending) return; pending=true; later(()=>{ pending=false; follow(); }); };
