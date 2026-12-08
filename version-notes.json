@@ -1,4 +1,13 @@
 {
+  "v5.50.1": {
+    "date": "2026-12-08",
+    "time": "2026-12-08T12:26:37.041Z",
+    "features": [],
+    "fixes": [
+      "合并：按日期打印的取消、未保存新笔记、他日笔记行距；两个测试不再空过 / Merge: date-range print cancel, pending first save, own ruled metrics; two tests no longer pass empty"
+    ],
+    "through": "b386e3373ee2c05782e6eb710187e1562afa92d9"
+  },
   "v5.50.0": {
     "date": "2026-12-08",
     "time": "2026-12-08T08:14:54.513Z",
