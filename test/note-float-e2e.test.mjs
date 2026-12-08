@@ -16,9 +16,10 @@ after(teardown);
 
 // The visible controls of the bar, left to right then top to bottom (a phone wraps the Text row), by a stable name.
 const barRow = (f) => f.evaluate(() => {
-  const name = (b) => b.classList.contains('panf-mode') ? 'mode' : b.classList.contains('panf-more') ? 'more' : b.classList.contains('pan-inkbtn') ? 'colour'
+  const name = (b) => b.classList.contains('panf-grip') ? 'grip' : b.classList.contains('panf-mode') ? 'mode' : b.classList.contains('panf-more') ? 'more' : b.classList.contains('pan-inkbtn') ? 'colour'
     : b.dataset.tool || b.dataset.cmd || (b.classList.contains('pan-flink') ? 'link' : b.classList.contains('pan-fstyle') ? 'style'
-      : b.classList.contains('pan-undo') || b.classList.contains('pan-fmtundo') ? 'undo' : b.classList.contains('pan-redo') || b.classList.contains('pan-fmtredo') ? 'redo' : b.className);
+      : b.classList.contains('pan-undo') || b.classList.contains('pan-fmtundo') ? 'undo' : b.classList.contains('pan-redo') || b.classList.contains('pan-fmtredo') ? 'redo'
+      : ['prev', 'next', 'add', 'delpage'].find((k) => b.classList.contains('pan-' + k)) || b.className);
   const all = [...document.querySelectorAll('.panf button, .panf select, .panf input')].filter((b) => b.getClientRects().length && getComputedStyle(b).display !== 'none');
   const r = all.map((b) => ({ n: name(b), r: b.getBoundingClientRect() })).sort((a, b) => (Math.round(a.r.top / 20) - Math.round(b.r.top / 20)) || (a.r.left - b.r.left));
   return { names: r.map((x) => x.n), small: r.filter((x) => x.r.width < 44 || x.r.height < 44).map((x) => x.n),
@@ -37,7 +38,9 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     assert.ok(t.bottom <= 1 && t.inert, `the title bar is hidden at open (${JSON.stringify(t)})`);
     assert.equal(await pageTop(frame), 0, 'no band: the page starts at the top');
     let row = await barRow(frame);
-    assert.deepEqual(row.names, ['mode', 'colour', 'highlighter', 'erase', 'select', 'undo', 'redo', 'more'], 'Draw, in the owner\'s order');
+    const PG = ['prev', 'next', 'add', 'delpage'];   // the merged page controls (desktop; a phone has them in ⋯)
+    assert.deepEqual(row.names, viewport.width < 600 ? ['grip', 'mode', 'pen', 'highlighter', 'erase', 'colour', 'undo', 'more']
+      : ['grip', 'mode', 'pen', 'highlighter', 'erase', 'select', 'colour', 'undo', 'redo', ...PG, 'more'], 'Draw, in the owner\'s order (2026-12-08)');
     assert.deepEqual(row.small, [], '44 px targets'); assert.deepEqual(row.out, [], 'inside the viewport');
     assert.ok(await frame.evaluate(() => !!document.querySelector('.panf-mode svg')), 'the mode button shows the pen in Draw');
 
@@ -52,17 +55,24 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     await frame.waitForFunction(() => document.querySelector('.panf').dataset.mode === 'text');
     row = await barRow(frame);
     // A phone keeps the Text row to one row: S and link wait in ⋯ → 更多格式 (note-float-followups-e2e pins that).
-    assert.deepEqual(row.names, viewport.width < 600 ? ['mode', 'bold', 'italic', 'underline', 'style', 'undo', 'redo', 'more']
-      : ['mode', 'bold', 'italic', 'underline', 'strikeThrough', 'link', 'style', 'undo', 'redo', 'more'], 'Text, in the owner\'s order');
+    assert.deepEqual(row.names, viewport.width < 600 ? ['grip', 'mode', 'bold', 'italic', 'underline', 'style', 'undo', 'more']
+      : ['grip', 'mode', 'bold', 'italic', 'underline', 'strikeThrough', 'link', 'style', 'undo', 'redo', ...PG, 'more'], 'Text, in the owner\'s order');
     assert.deepEqual(row.small, []); assert.deepEqual(row.out, []);
     assert.equal(await frame.evaluate(() => document.querySelector('.panf-mode').textContent), 'T', 'the mode button shows T in Text');
     await frame.locator('.panf-mode').click();
     await frame.waitForFunction(() => document.querySelector('.panf').dataset.mode === 'draw');
 
-    await menuPick(frame, 'mini');
-    row = await barRow(frame); assert.deepEqual(row.names, ['mode'], 'minimised: one button');
-    await frame.locator('.panf-mode').click(); await p.waitForTimeout(200);
-    assert.equal((await barRow(frame)).names.length, 8, 'its tap opens the bar again');
+    const full = (await barRow(frame)).names.length;
+    await frame.locator('.panf-grip').click(); await p.waitForTimeout(200);
+    row = await barRow(frame); assert.deepEqual(row.names, ['grip'], 'the grip tucks the panel into one dot');
+    assert.deepEqual(row.small, []); assert.deepEqual(row.out, []);
+    await frame.locator('.panf-more').count().then((n) => assert.ok(n === 1));
+    await frame.locator('.panf-grip').click(); await p.waitForTimeout(200);
+    assert.equal((await barRow(frame)).names.length, full, 'a tap on the dot opens the panel again');
+    await frame.locator('.panf-more').click();
+    assert.equal(await frame.locator('.panf-menu [data-panf=mini]').count(), 0, '⋯ has no separate minimise row any more');
+    assert.equal(await frame.evaluate(() => [...document.querySelectorAll('.pan-pages')].filter((e) => !e.closest('.panf') && e.getClientRects().length).length), 0, 'ONE panel: no separate page bar');
+    if (viewport.width < 600) for (const k of ['select', 'redo', 'prev', 'next', 'add', 'delpage']) assert.equal(await frame.locator(`.panf-menu [data-panf=${k}]`).count(), 1, `390: ${k} is in ⋯`);
     await ctx.close();
   });
 }
@@ -95,8 +105,8 @@ test('pen popover = colour + size; ⚙ holds the switches; Continuous book ON un
   assert.ok(tip.gap <= 16, `beside the toolbar (gap ${tip.gap})`);
   await frame.locator('.pat-x').click();
 
-  await frame.locator('.panf .pan-tool[data-tool=select]').click(); await frame.locator('.panf .pan-inkbtn').click();   // from Select: back to the pen
-  assert.equal(await frame.evaluate(() => document.querySelector('.panf .pan-tool.on').dataset.tool), 'pen', 'the colour button is the pen');
+  await frame.locator('.panf .pan-tool[data-tool=pen]').click();   // the Pen button (owner 2026-12-08) picks the pen
+  assert.equal(await frame.evaluate(() => document.querySelector('.panf .pan-tool.on').dataset.tool), 'pen', 'the Pen button is lit');
   await frame.locator('.panf .pan-inkbtn').click();
   await frame.waitForFunction(() => document.querySelector('.pan-inkpop').classList.contains('on'));
   const vis = await frame.evaluate(() => [...document.querySelectorAll('.pan-inkpop .pan-fingerrow, .pan-inkpop .pan-inkrow, .pan-inkpop .pan-nofliprow, .pan-inkpop .pan-sendlog')].filter((e) => e.getClientRects().length).length);

@@ -72,7 +72,7 @@ test('mutation: with the old HTML_DROP its text is dropped; with only the old HT
 // test/stationery-proto-keys.test.mjs. Comments are stripped first (codeOnly), so prose is not code.
 const NOTE_UI = codeOnly(ENGINE);
 const TABLES = ['ICON', 'ICON_FILL', 'INKS', 'VALID_TOOL', 'VALID_TPL', 'RULED_TPL', 'MARGIN_TPL', 'STATIONERY_SRC', 'HTML_TAGS',
-  'HTML_DROP', 'STYLE_OK', 'LINK_PAIR', 'LOAD_NOT_FOUND', 'pages', 'imgCache', 'byKind', 'undoStacks', 'redoStacks'];
+  'HTML_DROP', 'STYLE_OK', 'LINK_PAIR', 'LOAD_NOT_FOUND', 'pages', 'toolInk', 'imgCache', 'byKind', 'undoStacks', 'redoStacks'];
 test('invariant: no plain-object table is indexed with [ ] or tested with `in`, anywhere in note-ui', () => {
   assert.deepEqual(plainIndexed(NOTE_UI), []);
 });

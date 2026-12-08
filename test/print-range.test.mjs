@@ -43,7 +43,7 @@ test('inRange: only notes created in the range, oldest first; none is an empty l
 
 test('wiring: one job through PAPrint.notes, numbered across notes; the pad prints another note; the Journal and its ⋯', () => {
   assert.match(PRINT, /stampPageNumber\(ctx,c,\(num\?num\.at:0\)\+out\.length\+1,num\?num\.total:plan\.length\)/, 'sheets numbered across the whole job');
-  assert.match(PRINT, /window\.PAPrint\.notes\(apis,\{inkOnly:c\.inkOnly\(\)/, 'the sheet honours print ink only');
+  assert.match(PRINT, /window\.PAPrint\.notes\(apis,\{tapAt,inkOnly:c\.inkOnly\(\)/, 'the sheet honours print ink only');
   assert.match(PRINT, /PATips\.register\(\{id:'print-range-sheet'/, 'a one-time tip beside the sheet');
   assert.match(PRINT, /TXT=\{title:'打印日期范围 · Print a date range'/, '中文 first');
   const ui = read('web', 'note-ui.inline.html');
@@ -64,6 +64,6 @@ test('v5.49.0 follow-ups pinned by source: colour pick is a choice; pen through 
   const tips = read('web', 'tips.inline.html');
   assert.match(tips, /tip\.addEventListener\('pointerdown',e=>\{ if\(e\.pointerType!=='pen'\|\|x\.contains\(e\.target\)\) return;/, '(b) only a pen passes through, never on the ✕');
   assert.match(tips, /under\.dispatchEvent\(new PointerEvent\('pointerdown',e\)\)/, '(b) the stroke starts under the tip');
-  assert.match(read('web', 'note-float.inline.html'), /@media\(max-width:600px\)\{\.panf\[data-mode=text\]:not\(\.panf-all\)>\.pan-fmt>\[data-cmd=strikeThrough\],\.panf\[data-mode=text\]:not\(\.panf-all\)>\.pan-fmt>\.pan-flink\{display:none!important\}\}/, '(c)');
+  assert.match(read('web', 'note-float.inline.html'), /@media\(max-width:600px\)\{\.panf\[data-mode=text\]:not\(\.panf-all\)>\.pan-fmt>\[data-cmd=strikeThrough\],\.panf\[data-mode=text\]:not\(\.panf-all\)>\.pan-fmt>\.pan-flink,[^}]*\{display:none!important\}\}/, '(c)');
   assert.doesNotMatch(read('web', 'note-yearbook.inline.html'), /journal-year-book/, '(d) the dead Page-settings tip is gone');
 });
