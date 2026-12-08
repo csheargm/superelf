@@ -269,22 +269,26 @@ window.PAPrintRange=(function(){
     const set=(r)=>{ from.value=r.from; to.value=r.to; say(''); };
     set(quick('today',Date.now())); dlg._busy=false; go.disabled=false;
     for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>set(quick(b.dataset.q,Date.now()));
-    q('.paprr-cancel').onclick=()=>dlg.close();
+    let stop=false;                                           // Cancel pressed while a print is being prepared
+    q('.paprr-cancel').onclick=()=>{ if(dlg._busy) stop=true; dlg.close(); };
     go.onclick=async()=>{
-      const list=inRange(c.entries(),from.value,to.value);
-      if(!list){ say(TXT.bad); return; }
-      if(!list.length){ say(TXT.none); return; }
-      dlg._busy=true; go.disabled=true; say(TXT.busy,true);
+      if(!inRange([],from.value,to.value)){ say(TXT.bad); return; }
+      stop=false; dlg._busy=true; go.disabled=true; say(TXT.busy,true);
       try{
-        if(c.flush) await c.flush();                          // the open note's last strokes are on the server first
+        if(c.flush) await c.flush();                          // the open note's last strokes (and a first save) are on the server first
+        if(stop) return;
+        const list=inRange(c.entries(),from.value,to.value);  // read AFTER the flush: a note whose first save was pending is listed now
+        if(!list||!list.length){ say(list?TXT.none:TXT.bad); return; }
         const apis=[]; let n=0;
-        for(const e of list){ const r=await c.load(e);
+        for(const e of list){ const r=await c.load(e); if(stop) return;
           if(!r||!r.ok){ say(TXT.unread+((r&&r.error)?' — '+r.error:'')); return; }
           const api=r.nb&&c.printFor(r.nb); if(!api) continue;   // a deleted or empty note has no pages
           n+=(api.printInfo().pages||[]).length; if(n>MAX_PAGES){ say(TXT.tooMany); return; }
           apis.push(api); }
         if(!apis.length){ say(TXT.none); return; }
+        if(stop) return;
         const res=await window.PAPrint.notes(apis,{inkOnly:c.inkOnly(),title:from.value===to.value?from.value:from.value+' – '+to.value});
+        if(stop) return;
         if(!res.ok){ say(res.error||TXT.none); return; }
         dlg.close(); if(c.done) c.done(res);
       }catch(err){ say(String((err&&err.message)||err)); }
