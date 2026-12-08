@@ -1025,3 +1025,6 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 await and survive `pull(true)` with the outgoing note's page index. Gate `fingerFlipStart` with a `switching` flag set
 for the whole reload (try/finally). Pre-existing race, rare; deferred under the 3-round cap. Also r6 asked to drop the
 60 s IME stale timeout; kept on purpose (owner asked for a timeout; the guard needs focus as well).
+## Journal scroll view (ADR 0054), 2026-12-08
+- PANote reload: `if(last) cur=NB.pages.length-1` runs even when a newer open (the list) won the race; a slow backward day open can then put the newer note on its last page. Pre-existing (book flips too); gate it on the reload still being the latest (pullSeq).
+- The scroll view's pictures are rebuilt on every layout; keep canvases across layouts if iPad memory or speed shows it.
