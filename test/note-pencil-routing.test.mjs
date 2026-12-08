@@ -50,9 +50,7 @@ test('A CONTROL fingerDraw OFF: a plain Pencil stroke is unchanged — capture, 
 });
 
 // ═══ B. a palm scroll begun before the nib ═══════════════════════════════════════════════════
-for (const noFlip of [C.NO_FLIP_DEFAULT, false]) {
-  test(`B REPRO (noFlip=${noFlip}): a palm scroll started before the nib does not scroll the page under the Pencil`, () => Sc.reproPalmScroll({ noFlip }));
-}
+test('B REPRO: a palm scroll started before the nib does not scroll the page under the Pencil', () => Sc.reproPalmScroll({}));
 test('B CONTROL: a palm that lands AFTER the nib cannot start a scroll; a plain finger scroll still scrolls', () => {
   const late = runPad();
   late.S.stage.scrollTop = 200;
@@ -79,7 +77,7 @@ test('C REPRO: the page is hidden mid-stroke (no lift ever delivered) — on ret
 test('C CONTROL (already true before the fix): hidden mid palm-flip, the Pencil still draws on its own page on return', () => {
   // The nib's own pointerdown cancels the stale flip through penTookOver → endFlipDrag(false,true),
   // so the hide handler deliberately does NOT touch flip state.
-  const pad = runPad({ noFlip: false, cur: 1 });
+  const pad = runPad({ cur: 1 });
   pad.down(pad.ink, { id: 1, pt: 'touch', x: 620, y: 700 });
   for (const x of [590, 520]) pad.move(pad.ink, { id: 1, pt: 'touch', x, y: 700 });
   assert.equal(pad.S.flipping, true, 'precondition: the palm started a flip drag');
@@ -112,9 +110,8 @@ test('C: the document-level listeners are torn down with the pad (destroy runs g
 // note-palm's stub models endFlipDrag; this runs the engine's own (realFlip) on the fake clock,
 // so its `immediate` branch — the actual fix from b174a71 — is what is under test.
 test('D: through the REAL endFlipDrag, the nib that cancels a palm-flip inks on the SAME pointerdown, right page', () => Sc.reproRealFlipCancel());
-test('D: with the shipped default (swipe-to-flip off) the palm slide cannot start a flip at all', () => {
+test('D: swipe-to-flip always on (2026-12-08): a palm slide then the nib still inks on the same down, same page', () => {
   const r = Sc.palmThenNib(runPad({ realFlip: true }));
-  assert.equal(r.flipStarted, false);
   assert.equal(r.inkedOnSameDown, true);
   assert.equal(r.finalCur, 1);
 });

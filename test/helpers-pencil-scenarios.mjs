@@ -211,7 +211,7 @@ export function palmThenNib(pad) {
   return { ...r, strokePage: pad.S.strokePage, extend: inkBy(pad, PEN.id), finalCur: pad.S.cur };
 }
 export const reproRealFlipCancel = (o = {}) => {
-  const r = palmThenNib(runPad({ noFlip: false, realFlip: true, ...o }));
+  const r = palmThenNib(runPad({ realFlip: true, ...o }));
   assert.equal(r.flipStarted, true, 'precondition: the palm really started a flip');
   assert.equal(r.inkedOnSameDown, true, 'the nib inks on the SAME pointerdown');
   assert.equal(r.flippingAfterNib, false);

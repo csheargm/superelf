@@ -71,7 +71,7 @@
 .pan-float.pan-topshow .pan-top{transform:none;box-shadow:0 3px 14px rgba(0,0,0,.14)}   /* no shadow while hidden: it would show as a band */
 .pan-float .pan-top .pan-hmode{display:none}
 /* The pen popover holds colour and size only: the set-once switches are in ⚙ Settings, the log in ⋯. */
-.pan-float .pan-inkpop .pan-fingerrow,.pan-float .pan-inkpop .pan-inkrow,.pan-float .pan-inkpop .pan-nofliprow,
+.pan-float .pan-inkpop .pan-fingerrow,.pan-float .pan-inkpop .pan-inkrow,
 .pan-float .pan-inkpop .pan-sendlog,.pan-float .pan-paperpop .payb-row{display:none!important}
 @media(prefers-reduced-motion:reduce){.pan-float .pan-top{transition:none}}
 </style>
@@ -211,7 +211,7 @@
     const cbHost=(sel)=>({get:()=>{ const b=q(sel); return !!(b&&b.checked); },
       set:(v)=>{ const b=q(sel); if(!b||b.checked===!!v) return; b.checked=!!v; b.dispatchEvent(new Event('change',{bubbles:true})); },
       get label(){ const b=q(sel), l=b&&b.closest('label'); return l?l.textContent.trim():''; }});
-    return {yearBook:cbHost('.payb-cb'),fingerDraw:cbHost('.pan-fingercb'),printInk:cbHost('.pan-inkcb'),noFlip:cbHost('.pan-noflipcb')};
+    return {yearBook:cbHost('.payb-cb'),fingerDraw:cbHost('.pan-fingercb'),printInk:cbHost('.pan-inkcb')};
   }
 
   function attach(c){

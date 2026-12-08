@@ -9,7 +9,7 @@ const T = (pad, id, x, y = 400, o = {}) => ({ id, pt: 'touch', x, y, ...o });
 const flipped = (pad, from) => pad.calls.begin.length > 0 && pad.S.cur !== from;
 
 test('the pure verdict: arming, rested, scroll, diagonal, slow, flip', () => {
-  const { swipeVerdict: v } = runPad({ noFlip: false });
+  const { swipeVerdict: v } = runPad();
   assert.equal(v(C.FLIP_ARM_PX - 5, 0, 0, 10), 'arming');
   assert.equal(v(-60, 0, C.FLIP_HOLD_MS + 1, 10), 'rested');
   assert.equal(v(10, 40, 0, 50), 'scroll');
@@ -20,7 +20,7 @@ test('the pure verdict: arming, rested, scroll, diagonal, slow, flip', () => {
 });
 
 test('a short pause, then a quick swipe, still turns the page', () => {
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   pad.at(5000);
   pad.down(pad.ink, T(pad, 7, 600));
   pad.at(150);                                                    // under FLIP_HOLD_MS
@@ -30,7 +30,7 @@ test('a short pause, then a quick swipe, still turns the page', () => {
 });
 
 test('the SECOND finger of a two-finger contact never arms a flip of its own', () => {
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   pad.at(5000);
   pad.down(pad.ink, T(pad, 7, 300, 700));                         // the pinky
   pad.at(400);                                                    // (not a double-tap)
@@ -45,7 +45,7 @@ test('the SECOND finger of a two-finger contact never arms a flip of its own', (
 
 test('past the note edge (Continuous book) the turn is decided at RELEASE: a pen or short drag calls it off', () => {
   const run = (act) => {
-    const pad = runPad({ noFlip: false, cur: 2 }); const goes = [];
+    const pad = runPad({ cur: 2 }); const goes = [];
     pad.S.edgeCan = () => true; pad.S.edgeGo = (d) => goes.push(d);
     pad.at(5000);
     pad.down(pad.ink, T(pad, 7, 600));
@@ -59,7 +59,7 @@ test('past the note edge (Continuous book) the turn is decided at RELEASE: a pen
 });
 
 test('a genuine quick finger swipe still turns the page (the feature survives)', () => {
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   pad.at(5000);
   pad.down(pad.ink, T(pad, 7, 600));
   for (const x of [560, 480, 380, 260]) { pad.at(16); pad.move(pad.ink, T(pad, 7, x)); }
@@ -68,7 +68,7 @@ test('a genuine quick finger swipe still turns the page (the feature survives)',
 });
 
 test('resting pinky, then the pen: no flip, before or after the nib', () => {
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   pad.down(pad.ink, T(pad, 1, 620, 700));
   pad.at(C.FLIP_HOLD_MS + 100);                                   // the hand rests while the nib comes down
   for (const x of [600, 570, 520]) { pad.at(16); pad.move(pad.ink, T(pad, 1, x, 700)); }
@@ -78,7 +78,7 @@ test('resting pinky, then the pen: no flip, before or after the nib', () => {
 });
 
 test('a slow palm slide (under FLIP_MIN_SPEED) is refused', () => {
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   pad.down(pad.ink, T(pad, 1, 600));
   const step = 10, ms = Math.ceil(step / (C.FLIP_MIN_SPEED / 2));  // half the minimum speed
   for (let x = 600 - step; x >= 400; x -= step) { pad.at(ms); pad.move(pad.ink, T(pad, 1, x)); }
@@ -88,10 +88,10 @@ test('a slow palm slide (under FLIP_MIN_SPEED) is refused', () => {
 
 test('a large-contact touch (palm-sized width/height) never flips, even fast', () => {
   const big = C.PALM_CONTACT_PX + 30;
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   swipe(pad, pad.ink, { id: 7 });                                 // control: a fingertip flips
   assert.ok(flipped(pad, from));
-  const palm = runPad({ noFlip: false }); const f2 = palm.S.cur;
+  const palm = runPad(); const f2 = palm.S.cur;
   palm.down(palm.ink, T(palm, 7, 600, 400, { w: big, h: big }));
   for (const x of [500, 400, 300]) palm.move(palm.ink, T(palm, 7, x, 400, { w: big, h: big }));
   palm.up(palm.ink, T(palm, 7, 300, 400, { w: big, h: big }));
@@ -99,7 +99,7 @@ test('a large-contact touch (palm-sized width/height) never flips, even fast', (
 });
 
 test('a touch soon after a pen HOVER is the writing hand; after FLIP_PEN_RECENT_MS it may flip', () => {
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   pad.move(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300, buttons: 0, pressure: 0 });   // hover only: Scribble ate no down
   pad.at(C.FLIP_PEN_RECENT_MS - 200);
   swipe(pad, pad.ink, { id: 7 });
@@ -111,7 +111,7 @@ test('a touch soon after a pen HOVER is the writing hand; after FLIP_PEN_RECENT_
 
 test('a second touch or a pen move mid-gesture cancels a live flip and snaps back', () => {
   for (const intrude of ['touch', 'pen']) {
-    const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+    const pad = runPad(); const from = pad.S.cur;
     pad.at(5000);
     pad.down(pad.ink, T(pad, 7, 600));
     for (const x of [560, 500]) pad.move(pad.ink, T(pad, 7, x));
@@ -125,7 +125,7 @@ test('a second touch or a pen move mid-gesture cancels a live flip and snaps bac
 });
 
 test('a diagonal drag is neither a flip nor a scroll', () => {
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   pad.down(pad.ink, T(pad, 7, 600, 400));
   pad.move(pad.ink, T(pad, 7, 570, 430));
   pad.move(pad.ink, T(pad, 7, 500, 480));
@@ -135,18 +135,18 @@ test('a diagonal drag is neither a flip nor a scroll', () => {
 
 test('a palm-sized contact does not scroll the page either', () => {
   const big = C.PALM_CONTACT_PX + 30;
-  const pad = runPad({ noFlip: false }); pad.stage.scrollTop = 200;
+  const pad = runPad(); pad.stage.scrollTop = 200;
   pad.down(pad.ink, T(pad, 11, 560, 700, { w: big, h: big }));
   for (const y of [676, 640, 600]) { pad.at(16); pad.move(pad.ink, T(pad, 11, 560, y, { w: big, h: big })); }
   assert.equal(pad.stage.scrollTop, 200);
-  const finger = runPad({ noFlip: false }); finger.stage.scrollTop = 200;   // control: a fingertip scrolls
+  const finger = runPad(); finger.stage.scrollTop = 200;   // control: a fingertip scrolls
   finger.down(finger.ink, T(finger, 11, 560, 700));
   for (const y of [676, 640, 600]) { finger.at(16); finger.move(finger.ink, T(finger, 11, 560, y)); }
   assert.ok(finger.stage.scrollTop > 200);
 });
 
 test('jitter while resting does not start the movement clock: rest past FLIP_HOLD_MS then slide = no flip', () => {
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   pad.at(5000);
   pad.down(pad.ink, T(pad, 7, 600));
   pad.at(10); pad.move(pad.ink, T(pad, 7, 600 - (C.FLIP_STILL_PX - 1)));   // jitter
@@ -158,7 +158,7 @@ test('jitter while resting does not start the movement clock: rest past FLIP_HOL
 
 test('a contact reported palm-sized at RELEASE never commits a turn', () => {
   const big = C.PALM_CONTACT_PX + 30;
-  const pad = runPad({ noFlip: false }); const from = pad.S.cur;
+  const pad = runPad(); const from = pad.S.cur;
   pad.at(5000);
   pad.down(pad.ink, T(pad, 7, 600));
   for (const x of [560, 480, 300]) { pad.at(10); pad.move(pad.ink, T(pad, 7, x)); }
@@ -176,7 +176,7 @@ const REAL_SWIPES = {
   shallowStart: [[0, 0, 0, 63], [33, 18, -14, 63], [38, 48, -25, 63], [57, 91, -33, 63], [74, 178, -43, 63], [99, 273, -56, 63], [108, 299, -63, 63]],
 };
 const replay = (seq, { cur = 2, x0 = 200, y0 = 700 } = {}) => {
-  const pad = runPad({ noFlip: false, cur }); const from = pad.S.cur;
+  const pad = runPad({ cur }); const from = pad.S.cur;
   pad.at(5000); let t = 0;
   seq.forEach(([ms, dx, dy, w], i) => {
     pad.at(ms - t); t = ms; const ev = T(pad, 7, x0 + dx, y0 + dy, { w, h: w });

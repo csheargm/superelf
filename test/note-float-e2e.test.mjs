@@ -3,7 +3,7 @@
 // Pins: the page opens bare (title bar hidden, no band); the title bar shown from ⋯ OVERLAYS the page (the page
 // does not move); the Draw and Text rows in the owner's order with 44 px targets; minimise / expand; a drag stays in
 // the viewport and is remembered per device; the pen popover is colour + size only; ⚙ holds the set-once
-// switches (Continuous book ON still unticks Disable swipe); the one-time tip, 中文 first, beside the toolbar.
+// switches (no "Disable swipe" switch any more); the one-time tip, 中文 first, beside the toolbar.
 // PA_E2E_ENGINE=webkit runs it in iPad Safari's engine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -93,7 +93,7 @@ test('a drag stays inside the viewport and is remembered on this device', { skip
   await ctx.close();
 });
 
-test('pen popover = colour + size; ⚙ holds the switches; Continuous book ON unticks Disable swipe; the tip', { skip, timeout: 120000 }, async () => {
+test('pen popover = colour + size; ⚙ holds the switches (no Disable swipe); the tip', { skip, timeout: 120000 }, async () => {
   let ctx = await newContext(); let p = await ctx.newPage(); let frame = await openJournal(p);
   await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id).filter((id) => id !== 'note-float-bar') }));   // the one under test may show
   await ctx.close(); ctx = await newContext(); p = await ctx.newPage(); frame = await openJournal(p);
@@ -109,18 +109,16 @@ test('pen popover = colour + size; ⚙ holds the switches; Continuous book ON un
   assert.equal(await frame.evaluate(() => document.querySelector('.panf .pan-tool.on').dataset.tool), 'pen', 'the Pen button is lit');
   await frame.locator('.panf .pan-inkbtn').click();
   await frame.waitForFunction(() => document.querySelector('.pan-inkpop').classList.contains('on'));
-  const vis = await frame.evaluate(() => [...document.querySelectorAll('.pan-inkpop .pan-fingerrow, .pan-inkpop .pan-inkrow, .pan-inkpop .pan-nofliprow, .pan-inkpop .pan-sendlog')].filter((e) => e.getClientRects().length).length);
+  const vis = await frame.evaluate(() => [...document.querySelectorAll('.pan-inkpop .pan-fingerrow, .pan-inkpop .pan-inkrow, .pan-inkpop .pan-sendlog')].filter((e) => e.getClientRects().length).length);
   assert.equal(vis, 0, 'the pen popover has no switches and no log');
   assert.ok(await frame.evaluate(() => !!document.querySelector('.pan-inkpop .pan-sizerange').getClientRects().length), 'and has the size');
   await p.keyboard.press('Escape');
 
   await menuPick(frame, 'top'); await frame.locator('.pag-gear').click();
   const rows = await frame.evaluate(() => [...document.querySelectorAll('.pag-ov.on .pag-dev input')].map((c) => c.className.replace('pag-dev-', '')));
-  assert.deepEqual(rows, ['yearBook', 'fingerDraw', 'printInk', 'noFlip', 'autoHideBar'], '⚙: the set-once switches, in order');
-  if (!(await frame.locator('.pag-dev-noFlip').isChecked())) await frame.locator('.pag-dev-noFlip').click();
+  assert.deepEqual(rows, ['yearBook', 'fingerDraw', 'printInk', 'autoHideBar'], '⚙: the set-once switches, in order');
+  assert.equal(await frame.evaluate(() => document.querySelectorAll('.pan-noflipcb, .pag-dev-noFlip').length), 0, 'the Disable swipe switch is gone');
   await frame.locator('.pag-dev-yearBook').click();
-  assert.equal(await frame.locator('.pag-dev-noFlip').isChecked(), false, 'Continuous book ON unticks Disable swipe, in ⚙ too');
-  assert.equal(await frame.evaluate(() => document.querySelector('.pan-noflipcb').checked), false);
-  await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_yearbook'))) === '1' && (await p.evaluate(() => localStorage.getItem('pa_noflip'))) === '0', 'the shell stored both');
+  await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_yearbook'))) === '1', 'the shell stored Continuous book');
   await ctx.close();
 });

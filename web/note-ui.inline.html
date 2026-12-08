@@ -1605,10 +1605,6 @@
           '<input type="checkbox" class="pan-inkcb" checked style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
           '<span style="font-size:13px">仅打印墨迹（白纸） · Print ink only, white paper</span>'+
         '</label>'+
-        '<label class="pan-poprow pan-nofliprow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
-          '<input type="checkbox" class="pan-noflipcb" checked style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
-          '<span style="font-size:13px">禁用滑动翻页 · Disable swipe to flip page</span>'+
-        '</label>'+
         /* Diagnostics, beside the other device-level Pencil settings rather than a toolbar button:
            the owner taps it right after the Pencil misbehaves (see the Pencil recorder). Shown only
            when the host wired opts.saveLog — a host with nowhere to put the file shows nothing. */
@@ -1806,15 +1802,8 @@
     const inkCb=q('.pan-inkcb');
     if(inkCb) inkCb.addEventListener('change',()=>{ printInk=inkCb.checked;
       try{ parent.postMessage({pa:'req',id:'paninkpref',kind:'pref',printInk},'*'); }catch(_){ /* no shell (standalone/harness): the toggle still works for this session */ } });
-    // DEFAULT ON — swipe-to-flip is off unless someone asks for it. A hand resting on the page to
-    // write is the normal posture, and a palm that slips past the guards costs a turned page and,
-    // until it was fixed, a Pencil that stopped drawing. Finger page-turns are a convenience; not
-    // losing your place mid-sentence is not. The stored preference still wins both ways, so
-    // anyone who turns it back on keeps it on.
-    let noFlip=true;
-    const noFlipCb=q('.pan-noflipcb');
-    if(noFlipCb) noFlipCb.addEventListener('change',()=>{ noFlip=noFlipCb.checked;
-      try{ parent.postMessage({pa:'req',id:'pannoflippref',kind:'pref',noFlip},'*'); }catch(_){ /* no shell: toggle still works this session */ } });
+    // Swipe-to-flip is always on (owner iPad 2026-12-08: a resting pinky no longer flips, so the old
+    // "Disable swipe to flip page" switch and its stored pref are gone; an old stored value is ignored).
     // View mode. Same device-level round-trip as fingerDraw/printInk: a note is a note, but how
     // much paper you see below it is a property of how you like to work, not of the document.
     // Forced off while the picker is withdrawn — including for anyone whose device already has
@@ -1831,7 +1820,6 @@
         fingerDraw=m.fingerDraw||fingerDefaulted; showFinger(); syncPan(); }
       if(m&&m.pa==='prefs'&&m.noteZoom&&typeof m.noteZoom==='object'){ const z0=zoomNow(); noteZooms=new Map(Object.entries(m.noteZoom));
         if(W&&!liveZoom&&zoomNow()!==z0) setupCanvases(); }   // prefs can land after the note rendered: re-fit now, not on some later layout
-      if(m&&m.pa==='prefs'&&typeof m.noFlip==='boolean'){ noFlip=m.noFlip; if(noFlipCb) noFlipCb.checked=m.noFlip; }
       if(m&&m.pa==='res'&&e.source===parent&&m.id===LINK_REQ&&m.ok===false) flash(m.text||m.error||LINK_TXT.failed); };   // the shell refused to open a link
     window.addEventListener('message',onPrefs);
     const prevBtn=q('.pan-prev'), nextBtn=q('.pan-next'), addBtn=q('.pan-add'), delBtn=q('.pan-delpage'), pageLbl=q('.pan-lbl');
@@ -3446,7 +3434,7 @@
     // The Pencil recorder（笔迹记录）: what iPadOS delivered, plus the routing decision each event got
     // (pdec — the routing's one logging call per branch). snap writes the state INTO the entry.
     const plog=window.PAPencilLog?window.PAPencilLog.attach({host,stage,ink,textLayer,listen:listenG,
-      snap:o=>{ o.tool=tool; o.pen=penId; o.dr=drawing; o.fl=flipping; o.sc=scrollTouch?scrollTouch.id:null; o.fd=fingerDraw; o.nf=noFlip; o.cp=panOn?1:0; }}):null;
+      snap:o=>{ o.tool=tool; o.pen=penId; o.dr=drawing; o.fl=flipping; o.sc=scrollTouch?scrollTouch.id:null; o.fd=fingerDraw; o.cp=panOn?1:0; }}):null;
     const pdec=plog?plog.dec:()=>{};
     // The search-hit reveal（命中定位）: go to the hit's page and mark the matched lines
     // (web/note-reveal.inline.html, carried by the PA_NOTE_REVEAL_UI marker below). The component
@@ -3600,8 +3588,8 @@
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
       if(flipping||penNear()) return false;                     // mid-flip / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
-      const canFlip=!noFlip&&PAGES&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
-      if(!canFlip&&!noFlip&&PAGES) pdec('flip-refused-palm',e);
+      const canFlip=PAGES&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
+      if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
         if(!canFlip) return false;
         const target=cur+dir; if((target<0||target>=NB.pages.length)&&!edgeCan(dir)) return false; }
