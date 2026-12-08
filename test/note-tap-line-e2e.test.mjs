@@ -113,3 +113,14 @@ test('first-use tip: shows once in Text mode, 中文 first, beside the mode butt
   assert.ok(await frame.evaluate(() => PATips.seen().includes('note-tap-line')), 'seen after one dismissal');
   await ctx.close();
 });
+
+test('a pad that gets an input but no text is never saved (Bold on the new line, then the app closes)', { skip }, async () => {
+  const ctx = await newContext(); const page = await ctx.newPage();
+  const frame = await openJournal(page);
+  await openNote(page, frame, 'tapleave');
+  const at = await below(page, frame, 3); await page.mouse.click(at.x, at.y);
+  await frame.evaluate(() => document.querySelector('.pan-textlayer').dispatchEvent(new Event('input', { bubbles: true })));   // an input with no text (e.g. a style toggle)
+  await page.waitForTimeout(900);                                    // the debounced commit has run
+  assert.equal(pageOf('tapleave').pageHtml, '<div>Line 1</div>', 'the untouched pads were not written');
+  await ctx.close();
+});

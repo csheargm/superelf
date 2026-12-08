@@ -1873,8 +1873,8 @@
     // setTool('pen') whenever the current tool is erase/select/text, and setTool is ASYNC — it
     // awaits a flush before assigning, so that in-flight 'pen' landed AFTER the opening tool
     // was seeded and quietly undid it. Starting on the pen means the flip never fires.
-    let NB=freshNotebook(opts&&opts.template), cur=0, tool='pen', color=COLORS[0], penSize=SIZE_DEF;
-    const toolInk=Object.assign(Object.create(null),{highlighter:{color:HL_COLOR,size:HILITE_W},erase:{size:ERASE_DEF}});   // no prototype: indexed by tool name (ADR 0015)   // the pen's own pair stays in color/penSize (marker shares it)   // color/size seeded from the single sources
+    let NB=freshNotebook(opts&&opts.template), cur=0, tool='pen', color=COLORS[0], penSize=SIZE_DEF;   // color/size seeded from the single sources
+    const toolInk=Object.assign(Object.create(null),{highlighter:{color:HL_COLOR,size:HILITE_W},erase:{size:ERASE_DEF}});   // no prototype (ADR 0015); the pen's own pair stays in color/penSize (marker shares it)
     const page=()=>NB.pages[cur];
 
     // ── Canvas setup (crisp on retina; y is normalised by WIDTH so nothing stretches
@@ -2515,7 +2515,7 @@
     function commitPageHtml(){
       clearTimeout(textTimer);                     // an early commit (a flush) retires the pending debounced one
       if(!txtEdit) return;
-      const html=sanitizeHtml(textLayer.innerHTML);
+      const html=sanitizeHtml(htmlWithoutPads());               // untouched tap-to-line pads are never saved, even mid-session
       const was=page().pageHtml||'';
       if(html===was) return;
       // A user edit that genuinely shortens the page's text (backspace, select-all-delete) is the
@@ -3063,9 +3063,12 @@
         s.removeAllRanges(); s.addRange(rg); }catch(_){ /* selection unavailable: the lines exist and the region stays editable */ }
     }
     // Trailing pads still empty when the user leaves are removed (and the trimmed page committed).
+    const emptyPad=n=>tapPads.has(n)&&!n.textContent&&!n.querySelector('img,table');
+    function htmlWithoutPads(){ let n=0; for(let c=textLayer.lastChild;c&&emptyPad(c);c=c.previousSibling) n++;
+      if(!n) return textLayer.innerHTML; const cl=textLayer.cloneNode(true); while(n--) cl.removeChild(cl.lastChild); return cl.innerHTML; }
     function trimTapPads(){
       let cut=false;
-      while(textLayer.lastChild&&tapPads.has(textLayer.lastChild)&&!textLayer.lastChild.textContent&&!textLayer.lastChild.querySelector('img,table')){
+      while(textLayer.lastChild&&emptyPad(textLayer.lastChild)){
         textLayer.removeChild(textLayer.lastChild); cut=true; }
       tapPads.clear(); if(cut&&txtEdit) commitPageHtml();
     }
@@ -3943,7 +3946,8 @@
     const noTextAt=e=>e.target===textLayer||!((e.target&&e.target.textContent)||'').trim();
     const isDoubleTap=e=>{ const now=Date.now(), tx=nX(e), ty=nY(e);
       const dbl=now-lastTap.t<DBL_TAP_MS&&Math.hypot(tx-lastTap.x,ty-lastTap.y)*W<DBL_TAP_PX; lastTap={t:now,x:tx,y:ty}; return dbl; };
-    textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse'||!noTextAt(e)) return;   // a mouse sends dblclick below
+    textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse'||!noTextAt(e)) return;
+      if(e.pointerType==='touch'&&penNear()){ pdec('palm-pen-near',e); return; }   // a palm while the Pencil is near, as on the ink path   // a mouse sends dblclick below
       if(isDoubleTap(e)&&selectImageAt(e)) pdec('dbltap-image-text',e); });
     textLayer.addEventListener('dblclick',e=>{ if(txtEdit&&noTextAt(e)) selectImageAt(e); });
     // Edge gutters (pointer-events:auto only while the T tool is active): a FINGER edge-swipe
