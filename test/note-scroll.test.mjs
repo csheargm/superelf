@@ -31,8 +31,9 @@ test('mounted like the other note parts: note-ui carries the marker, web.mjs reg
   assert.ok(WEB.indexOf("file: 'note-scroll.inline.html'") > WEB.indexOf("file: 'note-float.inline.html'"));
 });
 test('in scroll view note-ui neither starts a finger flip nor runs the slide', () => {
-  assert.match(UI, /function fingerFlipStart\(e,dir\)\{\n\s+if\(scrollView\) return false;/);
-  assert.match(UI, /async function flipTo\(target\)\{\n\s+if\(scrollView\)\{ commitPageHtml\(\); await flushSave\(\); return scrollView\.goTo\(target\); \}/);
+  assert.match(UI, /const canFlip=!scrollView&&PAGES&&/, 'a finger is still armed, but only to scroll');
+  assert.match(UI, /async function flipTo\(target\)\{\n\s+if\(scrollView\)\{ commitPageHtml\(\); await flushSave\(\); return scrollView\?scrollView\.goTo\(target\):false; \}/);
+  assert.match(UI, /if\(NB!==nb0\|\|page\(\)\.id!==want\)\{ flash\(/, 'delete removes only the page its first tap armed');
 });
 test('days come through the book\'s edge and the host\'s read-ahead, not a copy of either', () => {
   assert.doesNotMatch(SRC, /paLoad|DATA\.read|pad\.flush\(/, 'no read or save of its own');

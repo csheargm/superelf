@@ -3670,9 +3670,8 @@
     // disarming the vertical one. penNear()/flipping still gate both: a palm must not scroll the
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
-      if(scrollView) return false;                              // scroll view: a finger scrolls the column, never flips
       if(flipping||imeOpen()||penNear()) return false;      // mid-flip / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
-      const canFlip=PAGES&&e.isPrimary!==false&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
+      const canFlip=!scrollView&&PAGES&&e.isPrimary!==false&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
         if(!canFlip) return false;
@@ -4152,7 +4151,7 @@
     function scheduleSettle(fn){ settleFn=fn; settleT=setTimeout(settleFlipNow,FLIP_MS+40); }
     function settleFlipNow(){ const fn=settleFn; if(!fn) return false; settleFn=null; clearTimeout(settleT); fn(); return true; }
     async function flipTo(target){
-      if(scrollView){ commitPageHtml(); await flushSave(); return scrollView.goTo(target); }   // scroll view: the page written down, then ‹ › scroll there, no slide
+      if(scrollView){ commitPageHtml(); await flushSave(); return scrollView?scrollView.goTo(target):false; }   // scroll view: the page written down, then ‹ › scroll there, no slide
       if(PAGES&&!flipping&&(target<0||target>=NB.pages.length)){ const d=target<0?-1:1; if(edgeCan(d)){ edgeGo(d); return true; } }
       if(!PAGES||flipping||target<0||target>=NB.pages.length||target===cur) return false;
       if(drawing) endStroke();                                  // commit any live stroke to the OUTGOING page first
@@ -4292,9 +4291,12 @@
       }
       return flushSave();                                       // the new page is on disk before anything else can happen
     }
-    async function delPage(){
+    async function delPage(armed){
       if(NB.pages.length<=1){ flash('最后一页 · Last page'); return; }
+      const nb0=NB, want=armed||page().id;
       await flushSave();
+      // The page CONFIRMED is the one deleted: the scroll view can make another page live between the taps or during the save.
+      if(NB!==nb0||page().id!==want){ flash('页面已变，未删除 · The page changed; nothing deleted'); return; }
       const delId=page().id; delete undoStacks[delId]; delete redoStacks[delId];
       NB.pages.splice(cur,1); NB.updated=Date.now();
       guard.allowShrink(); guard.touch();
@@ -4703,18 +4705,19 @@
     addBtn.addEventListener('click',async()=>{ await addPage(); });
     if(PAGES&&delBtn){
       let delConfirmTimer=0;
+      let delArmed=null;   // the page the first tap armed (its id), so the second tap cannot delete another
       delBtn.addEventListener('click',async()=>{
         if(NB.pages.length<=1){ flash('最后一页 · Last page'); return; }
         if(!delBtn.classList.contains('pan-delconfirm')){
           // First tap: arm the confirmation
-          delBtn.classList.add('pan-delconfirm'); delBtn.title='再点一次确认删除 · Tap again to delete';
+          delArmed=page().id; delBtn.classList.add('pan-delconfirm'); delBtn.title='再点一次确认删除 · Tap again to delete';
           flash('再点一次删除此页 · Tap ✕ again to delete this page');
           clearTimeout(delConfirmTimer);
           delConfirmTimer=setTimeout(()=>{ delBtn.classList.remove('pan-delconfirm'); delBtn.title='Delete page'; }, 3000);
         } else {
           // Second tap: actually delete
           clearTimeout(delConfirmTimer); delBtn.classList.remove('pan-delconfirm'); delBtn.title='Delete page';
-          await delPage();
+          await delPage(delArmed);
         }
       });
     }

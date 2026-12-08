@@ -138,6 +138,7 @@
       const b=L.blocks.find(x=>mid>=x.y&&mid<x.y+x.h)||(mid<0?L.blocks[0]:L.blocks[L.blocks.length-1]);
       // The neighbour copy arrived since the last layout: draw it now.
       if((!L.prev&&c.near(-1))||(!L.next&&c.near(1))||L.blocks.some(x=>(x.kind==='prev'||x.kind==='next')&&!x.pf&&(c.near(x.kind==='prev'?-1:1)||{}).nb)){ layout(); }
+      if(lb!==L.blocks.find(x=>x.kind==='live')){ idleT=setTimeout(follow,IDLE_MS); return; }   // the layout changed under us (a neighbour arrived): decide again on the new one
       if(b.kind==='page'){ live1(b.i); }
       else if(b.kind==='prev'||b.kind==='next') openDay(b.kind==='prev'?-1:1);
     }
@@ -150,15 +151,17 @@
     function applyAnchor(){ const k=L.I.k, y=(colTop()+boundaryY(-anchor.d))*k; stage.scrollTop=y-anchor.off; }
     async function crossDay(d){
       if(crossing||!S.edgeCan(d)) return false;
-      crossing=true; anchor={d,off:(colTop()+boundaryY(d))*L.I.k-stage.scrollTop};
-      try{ const moved=await S.edgeGo(d); layout(); if(moved===true&&c.changed) c.changed(); }   // true only when THIS move opened the day (the book's own answer)
+      crossing=true; anchor={d,off:(colTop()+boundaryY(d))*L.I.k-stage.scrollTop}; let moved;
+      stage.style.pointerEvents='none';   // no press while the outgoing day saves and the next one loads: ink then could land on the wrong day
+      try{ moved=await S.edgeGo(d); layout(); if(moved===true&&c.changed) c.changed(); }   // true only when THIS move opened the day (the book's own answer)
       catch(e){ throw new Error('上下滚动：打开另一天失败 · Scroll view: could not open the next day: '+((e&&e.message)||e)); }
-      finally{ anchor=null; crossing=false; }
-      return true;
+      finally{ anchor=null; crossing=false; stage.style.pointerEvents=''; }
+      return moved===true;
     }
     // A pen or mouse on a picture makes that page live, then hands the SAME press to the live page now under it, so
     // the stroke starts there (the tips' hand-on, web/tips.inline.html). A finger only scrolls; it switches nothing.
     function onPictureDown(e){ const cv=e.target&&e.target.closest&&e.target.closest('canvas.pans-pg'); if(!cv||e.pointerType==='touch') return;
+      if(crossing) return;
       const b=cv._b; if(b.kind!=='page'){ openDay(b.kind==='prev'?-1:1); return; }
       e.preventDefault(); e.stopPropagation(); live1(b.i); pinAt=stage.scrollTop;
       const under=document.elementFromPoint(e.clientX,e.clientY);
@@ -166,7 +169,7 @@
     // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.
     async function goTo(i){
       if(!L) return false; const I=L.I;
-      if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d); if(ok) goTo(d<0?L.I.cur:0); return ok; }
+      if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d); if(ok&&L) goTo(d<0?L.I.cur:0); return ok; }
       const b=L.blocks.find(x=>(x.kind==='page'||x.kind==='live')&&x.i===i); if(!b) return false;
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; live1(i); return true;
     }
