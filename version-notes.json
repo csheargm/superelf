@@ -1,4 +1,13 @@
 {
+  "v5.48.6": {
+    "date": "2026-12-07",
+    "time": "2026-12-08T00:42:40.850Z",
+    "features": [],
+    "fixes": [
+      "合并：作者应用测试读取每个框，不再偶发失败 · Merge: author-app e2e reads every frame (CI flake)"
+    ],
+    "through": "1c9313b9c292d3c09b6d52db73f72eaea5d78ded"
+  },
   "v5.48.5": {
     "date": "2026-12-07",
     "time": "2026-12-08T00:23:57.332Z",
