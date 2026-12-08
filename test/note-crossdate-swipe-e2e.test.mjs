@@ -56,6 +56,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   await has(frame, 'JAN-TWO');                                    // the book opens at its end
   await frame.waitForFunction(() => document.querySelector('.pan-noflipcb') && !document.querySelector('.pan-noflipcb').checked);
   await p.waitForTimeout(800);                                    // the neighbour (Jan 1) is read ahead
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());   // a mouse device opens on Select: an iPad opens on the pen
 
   // Back across the date: mid-drag the outgoing page is already moving with the finger.
   const mid = await dragTo(frame, -1, 0.5);
@@ -69,6 +70,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
 
   // Forward again, past Jan 1's last page: the same.
   await p.waitForTimeout(400);
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());   // each day opens on the device's boot tool (Select with a mouse)
   const mid2 = await dragTo(frame, 1, 0.5);
   assert.equal(mid2.overlay, 'block');
   const fwd = await releaseAndWatch(frame);

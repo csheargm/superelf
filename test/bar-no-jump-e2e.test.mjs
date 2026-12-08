@@ -95,7 +95,8 @@ for (const [name, vp] of Object.entries(VIEWPORTS)) {
       const m = await hideShow(page, frame, '.pan-top', '.pan-pageInner');
       still(m, 'journal page');
       const barBottom = await frame.evaluate(() => document.querySelector('.pan-top').getBoundingClientRect().bottom);
-      assert.ok(m.back - (await page.evaluate(() => document.querySelector('#fr').getBoundingClientRect().top)) >= barBottom - TOL, 'the page top is not under the shown bar');
+      // The Journal's title bar OVERLAYS a bare page (ADR 0053): the page starts at the top and the shown bar covers it.
+      assert.ok(Math.abs(m.back - (await page.evaluate(() => document.querySelector('#fr').getBoundingClientRect().top))) <= TOL && barBottom > 0, 'the page starts at the top, under the shown overlay bar');
       console.log(`# measure journal ${name} ${JSON.stringify(m)}`);
     } finally { await ctx.close(); }
   });

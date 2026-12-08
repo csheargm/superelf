@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
-import { skip, setup, teardown, newContext, openJournal, flashText, port } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, showTopBar, flashText, port } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { zh } from './helpers-lang.mjs';
 
@@ -40,6 +40,7 @@ async function photoPng(page) {   // a real 400x520 photo-like PNG, drawn by the
 }
 // On a phone the header's ⋯ opens a short menu (Page settings · Photo · Print) in place of the hidden buttons.
 async function viaHeader(frame, ovf, direct) {
+  await showTopBar(frame);   // the Journal's title bar is an overlay, hidden at open (ADR 0053)
   if (await frame.locator(direct).first().isVisible()) return frame.locator(direct).first().click();
   await frame.locator('.pan-hmore, .pan-paperbtn').first().click();
   if (await frame.evaluate(() => !!document.querySelector('.pan-ovf.on'))) await frame.locator(`.pan-ovf [data-ovf="${ovf}"]`).click();
@@ -65,8 +66,11 @@ async function openWithoutOtherTips(page) {
   for (let i = 0; i < 10; i++) {
     const frame = await openJournal(page);
     await page.waitForTimeout(800);
+    const seen0 = await frame.evaluate(() => (PATips.seen() || []).length);
+    await showTopBar(frame); await page.waitForTimeout(800);   // the title bar is hidden at open (ADR 0053): show it, so ITS tip claims an open here and not after the photo
     const cur = await frame.evaluate(() => window.PATips && PATips.current());
-    if (!cur || cur === 'note-photo-stationery') return frame;
+    const spent = await frame.evaluate((n) => (PATips.seen() || []).length > n, seen0);   // a tip shown and closed by the show press still used this open
+    if (!spent && (!cur || cur === 'note-photo-stationery')) return frame;
     await frame.evaluate(() => { PATips.dismiss(); return PATips.whenIdle(); });
     await page.waitForTimeout(300);
   }

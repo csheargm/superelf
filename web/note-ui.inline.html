@@ -4297,7 +4297,7 @@
       const open=[...host.querySelectorAll(POPS_OPEN)];
       if(!open.length) return;
       if(open.some(p=>p.contains(e.target))) return;             // interacting inside the panel
-      if(e.target.closest&&e.target.closest('.pan-inkbtn,.pan-paperbtn,.pan-hmore,.pan-hphoto,.pan-fhl,.pan-fstyle,.pan-ftable,.pan-toolmore,.pan-photo,.pac-lb,[data-pan-toggler]')) return;   // togglers ([data-pan-toggler]: a host's own, PANoteFloat's ⋯) manage themselves; .pac-lb = PAChat's lightbox over a popover (信纸 draft zoom): closing it keeps the popover
+      if(e.target.closest&&e.target.closest('.pan-inkbtn,.pan-paperbtn,.pan-hmore,.pan-hphoto,.pan-fhl,.pan-fstyle,.pan-ftable,.pan-toolmore,[data-pan-toggler],.pan-photo,.pac-lb')) return;   // togglers ([data-pan-toggler]: a host's own, PANoteFloat's ⋯) manage themselves; .pac-lb = PAChat's lightbox over a popover (信纸 draft zoom): closing it keeps the popover
       open.forEach(p=>p.classList.remove('on')); syncPopBtns();
       e.preventDefault(); e.stopPropagation(); };
     document.addEventListener('pointerdown',onPopOutside,true);
@@ -4675,6 +4675,8 @@
 
     return {
       popsOpen,   // "a popover from this pad is open" — the ONE POPS_OPEN check, for a host's own guards (PAAppBar keepOpen, R3)
+      // Open one of the pad's own popovers from a host's control (PANoteFloat's ⋯): the SAME toggle and placement as its own button.
+      openPop:(k,anchor)=>{ const pop={paper:paperPop,ink:inkPop,photo:photoPop}[k]; if(pop) togglePop(pop,anchor||paperBtn); },
       // Re-fit + re-pull persistence and repaint — used by fullscreen open() when the overlay
       // becomes visible or the app points it at a different scope. Flushes the outgoing scope first.
       // Scope switch. `applyScope` is the app's "now point load()/save() at the new entry/verse"
@@ -4948,5 +4950,6 @@
 <!--PA_PENCIL_LOG_UI-->
 <!--PA_NOTE_REVEAL_UI-->
 <!--PA_NOTE_YEARBOOK_UI-->
+<!--PA_NOTE_FLOAT_UI-->
 <!--PA_NOTE_PHONE_UI-->
 <!--PA_NOTE_TEXT_UI-->

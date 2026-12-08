@@ -995,3 +995,9 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - Codex runs outside the chat lane and the nightly review (lib/assess.mjs Verify panel, lib/model-review-agent.mjs) still use Codex file tools in the owner workspace (owner-only prompts). Consider promptOnly there too (2026-12-06 review).
 
 - Notes, Continuous book (GPT review r3, 2026-12-07, not fixed): if opening the next day's note FAILS, reload has already set the target id and NB becomes a blank notebook, so the book's `go` reports success and the pad animates a turn onto a blank page. Rare (read failure); fix by having reload report failure and `go` return false on it.
+
+## 2026-12-07 Journal floating toolbar (ADR 0053) follow-ups
+- phone-sheet-e2e: the Journal phone-strip tests (strip ⋯ tip, strip layout, bottom sheets, iPad strip) were retired; the floating toolbar replaced that strip. The strip code in note-ui still serves the Bible; give it its own e2e there.
+- At 390 px the Text toolbar wraps onto two rows; consider moving link / Aa into ⋯ on phones.
+- The old journal-year-book tip in Page settings is dead (the switch moved to ⚙); remove the registration.
+- shared-apps/notes is a stale shelf copy and does not carry `float:true`.

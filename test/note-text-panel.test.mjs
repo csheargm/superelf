@@ -101,7 +101,7 @@ test('pins: the panel paints ABOVE the pad header (its ✕ must be tappable) and
   const z = (src, cls) => Number((src.match(new RegExp(`\\.${cls}\\{[^}]*z-index:(\\d+)`)) || [])[1]);
   assert.ok(z(TEXT, 'pan-tr') > z(ENGINE, 'pan-top'), `pan-tr ${z(TEXT, 'pan-tr')} must be above pan-top ${z(ENGINE, 'pan-top')}`);
   assert.ok(z(TEXT, 'pan-tr') < z(ENGINE, 'pan-fs'), 'and below the fullscreen layer');
-  assert.match(E, /reload:async\(applyScope\)=>\{[^\n]*\n\s*if\(textPanel\) textPanel\.close\(\);/, 'reload() closes the transcript of the outgoing note');
+  assert.match(E, /reload:async\(applyScope(?:,ro)?\)=>\{[^\n]*\n\s*if\(textPanel\) textPanel\.close\(\);/, 'reload() closes the transcript of the outgoing note');
 });
 
 test('pins: PANote\'s page-settings row opens it, the marker and registration follow note-ui, the panel is selectable, both hosts pass opts.doc', () => {

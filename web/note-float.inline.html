@@ -1,0 +1,248 @@
+<!-- PANoteFloat — 浮动工具栏 · the Journal's floating toolbar (owner 2026-12-07). Carried by note-ui (its
+     PA_NOTE_FLOAT_UI marker), registered in web.mjs PA_COMPONENTS; only a host that calls attach() uses it, with a
+     pad made by PANote.fullscreen({float:true}) (the Journal).
+     THE PAGE IS BARE. The full title bar is hidden; shown (⋯ → 显示顶栏 · Show top bar) it slides down OVER the
+     page and moves nothing (note-ui's barClearance is 0 for a float pad, so hiding it leaves no band).
+     ONE TOOLBAR, TWO MODES. The mode button toggles Draw / Text (its icon is the current mode: pen / T).
+       Draw: mode · pen colour · highlighter · eraser · select · undo · redo · ⋯
+       Text: mode · B · I · U · S · link · Aa · undo · redo · ⋯
+     NOTHING IS COPIED (R3): the pad's own tool row (.pan-tools) and format row (.pan-fmt) are MOVED in here and
+     restyled; every button keeps its one handler. The ⋯ menu's rows press the pad's own (hidden) controls.
+     It can be dragged (mode button or the bar's edge), minimised to one button (⋯ → 收起工具栏), and its spot and
+     size are remembered per device (the shell's pref store, pa_floatbar). It stays inside the viewport and the
+     safe areas, and every target is at least 44 px.
+       PANoteFloat.attach({pad}) → {el, mode(), topShown(), showTop(on), minimise(on), place()}
+       PANoteFloat.parsePos(s) / PANoteFloat.POS_RE: the stored spot, pure, for tests.
+     Driven by test/note-float.test.mjs (pure) and test/note-float-e2e.test.mjs (real shell, both engines). -->
+<style id="panf-style">
+.panf{position:absolute;z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:0;padding:4px;box-sizing:border-box;
+  background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);border-radius:16px;box-shadow:0 3px 14px rgba(0,0,0,.18);
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;max-width:calc(100% - 16px)}
+.panf-btn{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;padding:0;border:none;
+  border-radius:12px;background:none;color:var(--text,#1c1e1d);font:inherit;font-size:17px;font-weight:700;cursor:pointer;flex:none;
+  -webkit-tap-highlight-color:transparent}
+.panf-btn .pan-i{width:22px;height:22px}
+.panf-mode{color:var(--accent,#0f6355);cursor:grab}
+.panf.panf-drag{cursor:grabbing;opacity:.92}
+/* The pad's own rows, hosted: static, no frame of their own, 44 px targets, separators and grips gone. */
+.panf>.pan-tools.pan-bar,.panf>.pan-fmt{position:static!important;transform:none!important;left:auto!important;top:auto!important;
+  right:auto!important;bottom:auto!important;box-shadow:none!important;border:none!important;background:none!important;padding:0!important;
+  max-width:none!important;overflow:visible!important;display:contents!important}
+.panf .pan-grip,.panf .pan-sep{display:none!important}
+.panf .pan-tbtn,.panf .pan-fmtbtn{min-width:44px!important;min-height:44px!important;width:auto;height:auto}
+/* Draw: only these, in this order (the rest of the row is in ⋯). */
+.panf>.pan-tools>*{display:none!important}
+.panf[data-mode=draw]>.pan-tools>.pan-inkbtn,.panf[data-mode=draw]>.pan-tools>[data-tool=highlighter],
+.panf[data-mode=draw]>.pan-tools>[data-tool=erase],.panf[data-mode=draw]>.pan-tools>[data-tool=select],
+.panf[data-mode=draw]>.pan-tools>.pan-undo,.panf[data-mode=draw]>.pan-tools>.pan-redo{display:inline-flex!important}
+.panf .pan-inkbtn{order:2}.panf [data-tool=highlighter]{order:3}.panf [data-tool=erase]{order:4}.panf [data-tool=select]{order:5}
+.panf .pan-undo{order:20}.panf .pan-redo{order:21}
+.panf-mode{order:1}.panf-more{order:30}
+/* The colour button IS the pen: lit while an inking tool is on. */
+.panf .pan-inkbtn.panf-lit{background:color-mix(in srgb,var(--accent,#0f6355) 14%,transparent)}
+/* Text: B I U S link Aa, undo, redo; ⋯ → 更多格式 shows the rest of the format row in place. */
+.panf>.pan-fmt>*{display:none!important}
+.panf[data-mode=text]>.pan-fmt>[data-cmd=bold],.panf[data-mode=text]>.pan-fmt>[data-cmd=italic],.panf[data-mode=text]>.pan-fmt>[data-cmd=underline],
+.panf[data-mode=text]>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]>.pan-fmt>.pan-flink,.panf[data-mode=text]>.pan-fmt>.pan-fstyle,
+.panf[data-mode=text]>.pan-fmt>.pan-fmtundo,.panf[data-mode=text]>.pan-fmt>.pan-fmtredo,
+.panf[data-mode=text].panf-all>.pan-fmt>*:not(.pan-grip):not(.pan-sep){display:inline-flex!important}
+.panf .pan-fmt>*{order:8}
+.panf .pan-fmt>[data-cmd=bold]{order:2}.panf .pan-fmt>[data-cmd=italic]{order:3}.panf .pan-fmt>[data-cmd=underline]{order:4}
+.panf .pan-fmt>[data-cmd=strikeThrough]{order:5}.panf .pan-fmt>.pan-flink{order:6}.panf .pan-fmt>.pan-fstyle{order:7}
+.panf .pan-fmt>.pan-fmtundo{order:20}.panf .pan-fmt>.pan-fmtredo{order:21}
+/* Minimised: one button. */
+.panf.panf-min{padding:2px;border-radius:50%}
+.panf.panf-min>*:not(.panf-mode){display:none!important}
+/* The ⋯ menu (the pad's own menu look, .pan-ovf) */
+.panf-menu{z-index:13;max-height:calc(100% - 16px);overflow-y:auto}
+/* THE TITLE BAR OVERLAYS (a float pad): hidden until asked for, then over the page. The Draw / Text tabs live
+   in the toolbar now. */
+.pan-float .pan-top{transform:translateY(-101%);transition:transform .18s ease}
+.pan-float.pan-topshow .pan-top{transform:none;box-shadow:0 3px 14px rgba(0,0,0,.14)}   /* no shadow while hidden: it would show as a band */
+.pan-float .pan-top .pan-hmode{display:none}
+/* The pen popover holds colour and size only: the set-once switches are in ⚙ Settings, the log in ⋯. */
+.pan-float .pan-inkpop .pan-fingerrow,.pan-float .pan-inkpop .pan-inkrow,.pan-float .pan-inkpop .pan-nofliprow,
+.pan-float .pan-inkpop .pan-sendlog,.pan-float .pan-paperpop .payb-row{display:none!important}
+@media(prefers-reduced-motion:reduce){.pan-float .pan-top{transition:none}}
+</style>
+<script id="panf-script">
+(function(){
+  if(window.PANoteFloat) return;
+  const TXT={draw:'手写 · Draw',text:'文字 · Text',more:'更多 · More',mini:'收起工具栏 · Minimise toolbar',
+    showTop:'显示顶栏 · Show top bar',hideTop:'隐藏顶栏 · Hide top bar',moreFmt:'更多格式 · More formatting',lessFmt:'收起格式 · Fewer formatting',
+    pen:'钢笔 · Pen',marker:'马克笔 · Marker',
+    tip:'工具栏可拖动，⋯ 里有更多操作和顶栏 · Drag the toolbar anywhere; ⋯ holds more actions and the top bar'};
+  const PREF_KEY='floatBar';
+  // The stored spot: "x,y,m" — x and y in thousandths of the free room (so a rotation keeps it in proportion), m = 1 minimised.
+  const POS_RE=/^(\d{1,4}),(\d{1,4}),([01])$/, POS_MAX=1000;
+  const EDGE_PX=8;          // gap kept from the viewport / safe-area edge (the pad's own popover clamp is 8 px too)
+  const DRAG_PX=8;          // a press that moves less is a tap (guessed: a finger's jitter on a tap is a few px)
+  const POP_MIN_PX=120;     // a popover beside the bar is never squeezed below this (guessed: about three menu rows)
+  const INKS={pen:1,marker:1,highlighter:1};
+  function parsePos(s){ const m=POS_RE.exec(String(s||'')); if(!m) return null;
+    const c=v=>Math.max(0,Math.min(POS_MAX,+v)); return {x:c(m[1]),y:c(m[2]),min:m[3]==='1'}; }
+  function formatPos(p,min){ return Math.round(p.x)+','+Math.round(p.y)+','+(min?1:0); }
+
+  // ── The title bar: an overlay, hidden by default. PAAppBar's own hide (自动隐藏顶栏 ticked) and its handle /
+  //    pull show are followed; a note that could not be read brings ☰ back (the Opening… curtain does not). ──
+  function overlayTop(host,top){
+    let shown=false;
+    function showTop(on){ shown=!!on; host.classList.toggle('pan-topshow',shown); top.inert=!shown;
+      if(shown&&window.PAAppBar&&PAAppBar.state().hidden) PAAppBar.show(); }
+    new MutationObserver(()=>{ const h=top.getAttribute('data-paab-hidden'); if(h==='1'&&shown) showTop(false); else if(h==='0'&&!shown) showTop(true); })
+      .observe(top,{attributes:true,attributeFilter:['data-paab-hidden']});
+    const lock=host.querySelector('.pan-lock');
+    if(lock) new MutationObserver(()=>{ if(lock.classList.contains('on')&&!lock.classList.contains('opening')) showTop(true); })
+      .observe(lock,{attributes:true,attributeFilter:['class']});
+    showTop(false);
+    return {showTop,shown:()=>shown};
+  }
+
+  // ── Where the bar sits: inside the host, the viewport, the safe areas and above the keyboard ──
+  function placer(host,el){
+    let probe=null;
+    function insets(){ if(!probe){ probe=document.createElement('div'); probe.setAttribute('aria-hidden','true');
+        probe.style.cssText='position:fixed;inset:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+        document.body.appendChild(probe); }
+      const s=getComputedStyle(probe); return {t:parseFloat(s.paddingTop)||0,r:parseFloat(s.paddingRight)||0,b:parseFloat(s.paddingBottom)||0,l:parseFloat(s.paddingLeft)||0}; }
+    // The free room for the bar's top-left corner, in host px.
+    function room(){ const hr=host.getBoundingClientRect(), i=insets(), vv=window.visualViewport;
+      const vb=vv?Math.min(hr.bottom,vv.offsetTop+vv.height):hr.bottom;
+      const x0=Math.max(EDGE_PX,i.l+EDGE_PX-hr.left), y0=Math.max(EDGE_PX,i.t+EDGE_PX-hr.top);
+      const x1=Math.min(hr.width-EDGE_PX,window.innerWidth-i.r-EDGE_PX-hr.left), y1=Math.min(vb-hr.top-EDGE_PX,window.innerHeight-i.b-EDGE_PX-hr.top);
+      return {x0,y0,w:Math.max(0,x1-x0-el.offsetWidth),h:Math.max(0,y1-y0-el.offsetHeight)}; }
+    // Default: centred, just above the page-number bar (the old tool row's spot).
+    function defaultPos(){ const pg=host.querySelector('.pan-pages'), ph=pg&&pg.offsetParent?pg.offsetHeight+EDGE_PX:0, r=room();
+      return {x:POS_MAX/2,y:r.h?Math.max(0,Math.round(POS_MAX*(r.h-ph)/r.h)):POS_MAX}; }
+    let pos=null;
+    function place(){ el.style.maxWidth=Math.max(0,host.clientWidth-2*EDGE_PX)+'px';
+      const p=pos||defaultPos(), r=room();
+      el.style.left=Math.round(r.x0+r.w*p.x/POS_MAX)+'px'; el.style.top=Math.round(r.y0+r.h*p.y/POS_MAX)+'px'; }
+    // The bar's top-left at client (cx, cy): the spot, as fractions of the room.
+    function moveTo(cx,cy){ const hr=host.getBoundingClientRect(), r=room();
+      pos={x:r.w?Math.max(0,Math.min(POS_MAX,POS_MAX*(cx-hr.left-r.x0)/r.w)):POS_MAX/2,
+        y:r.h?Math.max(0,Math.min(POS_MAX,POS_MAX*(cy-hr.top-r.y0)/r.h)):POS_MAX}; place(); }
+    if(window.ResizeObserver){ const ro=new ResizeObserver(()=>place()); ro.observe(el); ro.observe(host); }
+    window.addEventListener('resize',place);
+    if(window.visualViewport) window.visualViewport.addEventListener('resize',place);
+    return {place,moveTo,get:()=>pos||defaultPos(),set:(p)=>{ pos=p; place(); }};
+  }
+
+  // ── Drag by the mode button or the bar's own edge; a press that moves less than DRAG_PX is a tap ──
+  function draggable(el,handle,pl,onMoved){
+    let drag=null, suppress=false;
+    el.addEventListener('pointerdown',(e)=>{
+      if(e.button>0) return;
+      const onMode=handle.contains(e.target); if(e.target!==el&&!onMode) return;
+      const r=el.getBoundingClientRect(); drag={id:e.pointerId,x:e.clientX,y:e.clientY,dx:e.clientX-r.left,dy:e.clientY-r.top,moved:false};
+      if(onMode) e.preventDefault();          // the mode button must not take the text caret's focus
+    });
+    el.addEventListener('pointermove',(e)=>{
+      if(!drag||e.pointerId!==drag.id) return;
+      if(!drag.moved){ if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<DRAG_PX) return;
+        drag.moved=true; el.classList.add('panf-drag'); try{ el.setPointerCapture(e.pointerId); }catch(_){ /* moves still arrive while over the bar */ } }
+      pl.moveTo(e.clientX-drag.dx,e.clientY-drag.dy); e.preventDefault();
+    });
+    const end=(e)=>{ if(!drag||e.pointerId!==drag.id) return; const moved=drag.moved; drag=null; el.classList.remove('panf-drag');
+      if(moved){ suppress=true; onMoved(); setTimeout(()=>{ suppress=false; },0); } };   // the click this release makes is not a tap
+    el.addEventListener('pointerup',end); el.addEventListener('pointercancel',end);
+    return {suppressed:()=>{ const s=suppress; suppress=false; return s; }};
+  }
+
+  // A popover opened from the bar opens BESIDE the bar, wherever it was dragged (a phone shows it as the bottom sheet).
+  function nearBar(host,el,pop){ if(!pop||!pop.classList.contains('on')) return;
+    const hr=host.getBoundingClientRect(), br=el.getBoundingClientRect(), w=pop.offsetWidth;
+    pop.style.left=Math.max(EDGE_PX,Math.min(br.left-hr.left+br.width/2-w/2,hr.width-w-EDGE_PX))+'px'; pop.style.transform='none';
+    if(br.top-hr.top>hr.height/2){ pop.style.top='auto'; pop.style.bottom=(hr.bottom-br.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,br.top-hr.top-2*EDGE_PX)+'px'; }
+    else { pop.style.bottom='auto'; pop.style.top=(br.bottom-hr.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,hr.bottom-br.bottom-2*EDGE_PX)+'px'; } }
+
+  // ── ⋯ rows: each presses the pad's own control (R3), labelled from it (its bilingual title first) ──
+  function menuRows(x){
+    const {q,ico,pad,st}=x;
+    const press=(sel)=>()=>{ const b=q(sel); if(b) b.click(); };
+    const label=(sel)=>()=>{ const b=q(sel); return (b&&(b.title||(b.querySelector('.pan-optlbl')||{}).textContent||b.getAttribute('aria-label')))||''; };
+    const shown=(sel)=>()=>{ const b=q(sel); return !!b&&getComputedStyle(b).display!=='none'; };
+    return {
+      draw:[
+        {k:'pen',txt:()=>TXT.pen,icon:()=>ico('pen'),run:press('.pan-tool[data-tool=pen]'),when:()=>!!q('.pan-tool[data-tool=pen]')},
+        {k:'marker',txt:()=>TXT.marker,icon:()=>ico('marker'),run:press('.pan-tool[data-tool=marker]'),when:()=>!!q('.pan-tool[data-tool=marker]')},
+        {k:'read',txt:label('.pan-top .pan-readbtn'),icon:()=>ico('read'),run:press('.pan-top .pan-readbtn'),when:shown('.pan-top .pan-readbtn')},
+      ],
+      text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); }}],
+      both:[
+        {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
+        {k:'transcript',txt:label('.pan-pgtext'),icon:()=>ico('list'),run:press('.pan-pgtext'),when:()=>!!q('.pan-pgtext')},
+        {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
+        {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:press('.pan-hprint'),when:()=>!!q('.pan-hprint')},
+        {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},
+        {k:'mini',txt:()=>TXT.mini,icon:()=>ico('grip'),run:()=>x.minimise(true)},
+        {k:'top',txt:()=>x.top.shown()?TXT.hideTop:TXT.showTop,icon:()=>ico('menu'),run:()=>x.top.showTop(!x.top.shown())},
+      ]};
+  }
+  function buildMenu(menu,rows,onPick){ menu.textContent='';
+    for(const r of rows){ if(r.when&&!r.when()) continue;
+      const b=document.createElement('button'); b.type='button'; b.dataset.panf=r.k; b.setAttribute('role','menuitem');
+      b.innerHTML=r.icon(); const s=document.createElement('span'); s.textContent=r.txt(); b.appendChild(s);
+      b.addEventListener('click',()=>{ onPick(); r.run(); });
+      menu.appendChild(b); } }
+
+  // ⚙ Settings holds the set-once switches the pen popover and Page settings no longer show (PASettingsRows'
+  // device rows read these hosts). Each drives the pad's own checkbox, so its one handler runs (R3).
+  function deviceHosts(q){
+    const cbHost=(sel)=>({get:()=>{ const b=q(sel); return !!(b&&b.checked); },
+      set:(v)=>{ const b=q(sel); if(!b||b.checked===!!v) return; b.checked=!!v; b.dispatchEvent(new Event('change',{bubbles:true})); },
+      get label(){ const b=q(sel), l=b&&b.closest('label'); return l?l.textContent.trim():''; }});
+    return {yearBook:cbHost('.payb-cb'),fingerDraw:cbHost('.pan-fingercb'),printInk:cbHost('.pan-inkcb'),noFlip:cbHost('.pan-noflipcb')};
+  }
+
+  function attach(c){
+    const pad=c.pad, host=pad.el.querySelector('.pan')||pad.el, q=s=>host.querySelector(s);   // .pan: the pad root (it carries .pan-float / .pan-editing)
+    const ico=(k)=>window.PANote.palette.ico(k);
+    const tools=q('.pan-tools'), fmt=q('.pan-fmt'), topBar=q('.pan-top');
+    if(!tools||!fmt||!topBar) throw new Error('PANoteFloat.attach: not a float pad (no tool row, format row or title bar)');
+    const el=document.createElement('div'); el.className='panf'; el.setAttribute('role','toolbar'); el.setAttribute('aria-label',TXT.more);
+    const btn=(cls,label,html)=>{ const b=document.createElement('button'); b.type='button'; b.className='panf-btn '+cls;
+      b.title=label; b.setAttribute('aria-label',label); b.innerHTML=html; return b; };
+    const modeBtn=btn('panf-mode',TXT.draw,''), moreBtn=btn('panf-more',TXT.more,ico('more'));
+    moreBtn.setAttribute('data-pan-toggler',''); moreBtn.setAttribute('aria-haspopup','menu');
+    el.append(modeBtn,tools,fmt,moreBtn); host.appendChild(el);
+    const menu=document.createElement('div'); menu.className='pan-pop pan-ovf pa-sheet panf-menu'; menu.setAttribute('role','menu'); host.appendChild(menu);
+    const st={min:false,all:false}, top=overlayTop(host,topBar), pl=placer(host,el);
+    const mode=()=>host.classList.contains('pan-editing')?'text':'draw';
+    const curTool=()=>{ const b=tools.querySelector('.pan-tool.on'); return b?b.dataset.tool:''; };
+    const save=()=>{ try{ parent.postMessage({pa:'req',id:'floatbarpref',kind:'pref',[PREF_KEY]:formatPos(pl.get(),st.min)},'*'); }
+      catch(_){ /* no shell (page opened on its own): the spot lasts this session only */ } };
+    function sync(){ const m=mode(); el.dataset.mode=m; el.classList.toggle('panf-min',st.min); el.classList.toggle('panf-all',st.all&&m==='text');
+      modeBtn.innerHTML=m==='text'?'<span aria-hidden="true">T</span>':ico('pen');
+      const lbl=m==='text'?TXT.text:TXT.draw; modeBtn.title=lbl; modeBtn.setAttribute('aria-label',lbl);
+      const ink=tools.querySelector('.pan-inkbtn'); if(ink) ink.classList.toggle('panf-lit',!!INKS[curTool()]); }
+    const minimise=(on)=>{ st.min=!!on; sync(); pl.place(); save(); };
+    const near=(pop)=>nearBar(host,el,pop);
+    window.addEventListener('message',(e)=>{ const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
+      const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; sync(); pl.set({x:p.x,y:p.y}); } });
+    const dr=draggable(el,modeBtn,pl,save);
+    // The colour button is the pen: from the eraser / select it goes back to the pen first (a second tap = colours).
+    el.addEventListener('click',(e)=>{ if(dr.suppressed()){ e.stopPropagation(); e.preventDefault(); return; }
+      const ink=e.target.closest&&e.target.closest('.pan-inkbtn');
+      if(ink&&!INKS[curTool()]){ e.stopPropagation(); e.preventDefault(); const pen=tools.querySelector('[data-tool=pen]'); if(pen) pen.click(); } },true);
+    const inkBtn=tools.querySelector('.pan-inkbtn'); if(inkBtn) inkBtn.addEventListener('click',()=>near(q('.pan-inkpop')));
+    for(const s of ['.pan-fstyle','.pan-ftable','.pan-fhl']){ const b=fmt.querySelector(s); if(b) b.addEventListener('click',()=>{ for(const p of ['.pan-stylepop','.pan-tablepop','.pan-hlpop']) near(q(p)); }); }
+    modeBtn.addEventListener('click',()=>{ if(st.min){ minimise(false); return; } const t=q('.pan-mtext'); if(t) t.click(); });   // minimised: its one button opens it again
+    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn});
+    const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
+    moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
+    moreBtn.addEventListener('click',()=>{ const open=!menu.classList.contains('on');
+      for(const p of host.querySelectorAll('.pan-pop.on')) p.classList.remove('on');
+      if(open){ buildMenu(menu,[...rows[mode()],...rows.both],closeMenu); menu.classList.add('on'); near(menu); }
+      moreBtn.setAttribute('aria-expanded',String(open)); });
+    const mo=new MutationObserver(sync);   // mode and tool changes (.pan-editing, .pan-tool.on): the bar follows
+    mo.observe(host,{attributes:true,attributeFilter:['class']});
+    for(const b of tools.querySelectorAll('.pan-tool')) mo.observe(b,{attributes:true,attributeFilter:['class']});
+    sync(); requestAnimationFrame(pl.place);
+    if(window.PATips) window.PATips.register({id:'note-float-bar',anchor:()=>modeBtn,text:TXT.tip,beside:true});
+    window.PANoteDevice=deviceHosts(q);
+    return {el,mode,topShown:top.shown,showTop:top.showTop,minimise,place:pl.place};
+  }
+  window.PANoteFloat={attach,parsePos,formatPos,POS_RE,POS_MAX,TXT,PREF_KEY};
+})();
+</script>

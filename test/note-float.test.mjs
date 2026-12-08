@@ -1,0 +1,52 @@
+// PANoteFloat — 浮动工具栏 · the Journal's floating toolbar: the stored spot (pure, over the REAL component in a vm)
+// and the wiring every copy needs. The toolbar itself, the overlay title bar and ⚙ in a real browser:
+// test/note-float-e2e.test.mjs (Chromium and WebKit).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { ROOT } from './helpers-app.mjs';
+
+const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+const SRC = read('web', 'note-float.inline.html');
+const JS = /<script[^>]*>([\s\S]*?)<\/script>/.exec(SRC)[1];
+const win = {}; vm.runInNewContext(JS, { window: win, Math, String, Number, Error, setTimeout });
+const F = win.PANoteFloat;
+
+test('the stored spot: "x,y,min" in thousandths, clamped; anything else is no spot', () => {
+  assert.deepEqual({ ...F.parsePos('500,1000,0') }, { x: 500, y: 1000, min: false });
+  assert.deepEqual({ ...F.parsePos('0,0,1') }, { x: 0, y: 0, min: true });
+  assert.equal(F.parsePos('9999,10,0').x, F.POS_MAX, 'past the room is clamped to its edge');
+  for (const bad of ['', null, '1,2', '1,2,3', 'a,b,0', '-1,2,0', '1,2,0;x', '12345,1,0']) assert.equal(F.parsePos(bad), null, String(bad));
+  assert.equal(F.formatPos({ x: 499.6, y: 0.2 }, true), '500,0,1');
+  assert.deepEqual({ ...F.parsePos(F.formatPos({ x: 250, y: 750 }, false)) }, { x: 250, y: 750, min: false }, 'round trip');
+});
+
+test('the shell stores only what the component can read back (one shape, both ends)', () => {
+  const shell = read('web', 'index.html');
+  const m = /m\.floatBar==='string'&&(\/[^/]+\/)\.test\(m\.floatBar\)/.exec(shell);
+  assert.ok(m, 'the shell validates floatBar before storing it');
+  const shellRe = new Function(`return ${m[1]}`)();
+  for (const s of ['500,1000,0', '0,0,1', '1000,999,1', 'x', '1,2', '1,2,2', '12345,1,0']) assert.equal(shellRe.test(s), F.POS_RE.test(s), s);
+  assert.match(shell, /floatBar:localStorage\.getItem\('pa_floatbar'\)/, 'and sends it back with the prefs');
+});
+
+test('wiring: registered, carried by note-ui, and the Journal (both copies) asks for it', () => {
+  assert.match(read('web.mjs'), /marker: '<!--PA_NOTE_FLOAT_UI-->', file: 'note-float\.inline\.html'/);
+  assert.match(read('web', 'note-ui.inline.html'), /<!--PA_NOTE_FLOAT_UI-->/);
+  for (const copy of ['workspace', 'workspace.example']) {
+    const j = read(copy, 'apps', 'notes', 'index.html');
+    assert.match(j, /float:true,/, `${copy}: the pad is a float pad`);
+    assert.match(j, /PANoteFloat\.attach\(\{pad\}\)/, `${copy}: and attaches the toolbar`);
+  }
+});
+
+test('the toolbar order is the owner\'s (Draw and Text), pinned from the CSS that decides it', () => {
+  const order = (sel) => { const m = new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{order:(\\d+)\\}`).exec(SRC); return m ? +m[1] : NaN; };
+  const draw = ['.panf-mode', '.panf .pan-inkbtn', '.panf [data-tool=highlighter]', '.panf [data-tool=erase]', '.panf [data-tool=select]', '.panf .pan-redo', '.panf-more'].map(order);
+  assert.ok(draw.every((v, i) => i === 0 || v > draw[i - 1]), `Draw: mode, colour, highlighter, eraser, select, (undo), redo, ⋯ (${draw})`);
+  const text = ['.panf-mode', '.panf .pan-fmt>[data-cmd=bold]', '.panf .pan-fmt>[data-cmd=italic]', '.panf .pan-fmt>[data-cmd=underline]',
+    '.panf .pan-fmt>[data-cmd=strikeThrough]', '.panf .pan-fmt>.pan-flink', '.panf .pan-fmt>.pan-fstyle', '.panf .pan-fmt>.pan-fmtundo', '.panf .pan-fmt>.pan-fmtredo', '.panf-more'].map(order);
+  assert.ok(text.every((v, i) => i === 0 || v > text[i - 1]), `Text: mode, B, I, U, S, link, Aa, undo, redo, ⋯ (${text})`);
+});
