@@ -66,7 +66,7 @@ export function latePalmScrollStops(o = {}) {
   const pad = runPad(o);
   pad.S.stage.scrollTop = 200;
   pad.down(pad.ink, { id: 11, pt: 'touch', x: 560, y: 700 });
-  for (const y of [676, 650]) { pad.at(16); pad.move(pad.ink, { id: 11, pt: 'touch', x: 560, y }); }
+  for (const y of [666, 640]) { pad.at(16); pad.move(pad.ink, { id: 11, pt: 'touch', x: 560, y }); }
   const before = pad.S.stage.scrollTop;
   assert.ok(before > 200, 'precondition: the palm is scrolling');
   movesOn(pad, pad.ink, {}, 2);
