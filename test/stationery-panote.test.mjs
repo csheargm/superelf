@@ -166,7 +166,7 @@ test('typed text is padded into the design\'s safe area, scaled to the page widt
 test('MUTATION: without the note-ui hook, typed text starts at the page edge again', () => {
   const S = withDesigns(loadStationery()), nb = NB({ template: 'plain', stationery: { id: 'gold-frame', source: 'bundled' } });
   assert.equal(applyTextMetricsWith({ nb, stn: S }).paddingTop, '50px');
-  assert.equal(applyTextMetricsWith({ nb, stn: S, mutate: (s) => s.replace('if(STN) STN.inset(textLayer,NB.stationery,W);', '') }).paddingTop, '');
+  assert.equal(applyTextMetricsWith({ nb, stn: S, mutate: (s) => s.replace('if(STN) STN.inset(el,NB.stationery,W);', '') }).paddingTop, '');
 });
 test('a design that loads LATER (My templates) re-pads the text: the picker\'s changed hook re-runs the metrics', () => {
   assert.match(ENGINE, /changed:\(\)=>\{ if\(bgCtx\)\{ drawPaper\(\); applyTextMetrics\(\); \} \}/);

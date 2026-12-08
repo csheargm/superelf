@@ -2064,17 +2064,22 @@
       // being applied inside the page's own coordinate system.
       // Clearing the bar is the STAGE's job (see barClearance) — it moves the whole page, ink and
       // text together, which is the only way the two can agree about where the top of the page is.
+      applyMetricsTo(textLayer);
+    }
+    // The text metrics of the note in NB, on any text element: the live layer, or print's measuring element, so a
+    // note printed from the date-range sheet is laid out on ITS OWN rule gap, not the open note's.
+    function applyMetricsTo(el){
       if(RULED_TPL[NB.template]){ const gap=ruleGap();
-        textLayer.style.lineHeight=gap+'px'; textLayer.style.fontSize=Math.max(12,Math.round(gap*0.6))+'px';
+        el.style.lineHeight=gap+'px'; el.style.fontSize=Math.max(12,Math.round(gap*0.6))+'px';
         // A line box of exactly `gap` CENTERS its glyphs in the row, which leaves the text
         // floating between the rules instead of sitting on one. Line boxes still end at a
         // rule, so shifting every line down by the same amount lands the baselines on them:
         // centred baseline is ~gap/2+0.3F from the box top, wanted is ~gap-0.2F, and with
         // F=0.6*gap that difference is 0.2*gap. Uniform, so line 1 stays on rule 1.
         const baselineDrop=Math.round(gap*RULE_BASELINE_DROP);
-        textLayer.style.paddingTop=Math.round(firstRuleY()-gap)+baselineDrop+'px'; textLayer.style.paddingLeft=marginPx()+'px';
-      } else { textLayer.style.lineHeight=''; textLayer.style.fontSize=''; textLayer.style.paddingTop=''; textLayer.style.paddingLeft=''; }
-      if(STN) STN.inset(textLayer,NB.stationery,W);            // TODO(R4) seam: typed text inside the design's safe area (PAStationery owns the numbers)
+        el.style.paddingTop=Math.round(firstRuleY()-gap)+baselineDrop+'px'; el.style.paddingLeft=marginPx()+'px';
+      } else { el.style.lineHeight=''; el.style.fontSize=''; el.style.paddingTop=''; el.style.paddingLeft=''; }
+      if(STN) STN.inset(el,NB.stationery,W);            // TODO(R4) seam: typed text inside the design's safe area (PAStationery owns the numbers)
     }
     function syncPaperPickers(){                              // reflect the notebook's template + bg on the pickers
       host.querySelectorAll('.pan-view').forEach(b=>b.classList.toggle('on',(b.dataset.view==='seamless')===seamless));
@@ -2207,7 +2212,7 @@
         'visibility:hidden;pointer-events:none;overflow:visible;z-index:-1';
       // The metrics applyTextMetrics puts on the live layer for a ruled template — same rule gap,
       // same first-line offset — or ruled pages would print with different line spacing.
-      for(const k of ['lineHeight','fontSize','paddingTop','paddingLeft']) measureEl.style[k]=textLayer.style[k]||'';
+      applyMetricsTo(measureEl);                  // from NB (the note being printed), not copied from the open note's layer
       return measureEl;
     }
     const TRANSPARENT=/^rgba\(0, *0, *0, *0\)$|^transparent$/;
@@ -4733,7 +4738,7 @@
       // Print ANOTHER note (the Journal's date-range print): the same three renderers, pointed at `raw` instead of the
       // open note. NB is swapped only inside each SYNCHRONOUS call and put back in `finally`, so no user input can land
       // between (JS runs one task at a time) and the open note is never touched. printPrime reads NB before its first
-      // await. Known limit: typed text is measured with the OPEN note's ruled-line metrics (docs/TODO.md).
+      // await. Typed text is measured with the printed note's own metrics (applyMetricsTo reads NB).
       printFor:(raw)=>{ const nb=sanitize(raw); if(!nb) return null;
         const on=(fn)=>(...a)=>{ const keep=NB; NB=nb; try{ return fn(...a); } finally{ NB=keep; } };
         return {printInfo:on(printInfo),printPrime:on(printPrime),printPage:on(printPage)}; },

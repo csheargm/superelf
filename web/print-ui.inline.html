@@ -159,15 +159,16 @@ window.PAPrint = (function(){
   const warnNotes=(w)=>[w.photo&&TXT.noPhoto,w.lowRes&&TXT.lowRes,w.lightInk&&TXT.lightInk].filter(Boolean);
   // Print SEVERAL notes as one job, in the order given (the Journal's date range): every page of every note, one sheet
   // each, numbered across the whole job. Each note keeps its own fit (one note's long page must not shrink another's).
+  // opts.cancelled(): asked between notes and before the hand-off; once the shell has the pages the job is its own.
   async function notes(list,opts){
-    opts=opts||{}; const tapAt=Date.now();
+    opts=opts||{}; const tapAt=Date.now(), off=()=>!!(opts.cancelled&&opts.cancelled());
     const paper=opts.paper==='letter'||opts.paper==='a4' ? opts.paper : defaultPaper(navigator.language);
     const pages=[], warn={photo:false,lowRes:false,lightInk:false};
     try{ const total=list.reduce((n,api)=>n+((api.printInfo().pages||[]).length),0);
-      for(const api of list){ const r=await renderNote(api,opts.inkOnly,paper,{at:pages.length,total});
+      for(const api of list){ if(off()) break; const r=await renderNote(api,opts.inkOnly,paper,{at:pages.length,total});
         pages.push(...r.pages); for(const k in warn) warn[k]=warn[k]||r.warn[k]; } }
     catch(err){ return {ok:false,error:String((err&&err.message)||err)}; }
-    if(!pages.length) return {ok:false,error:TXT.nothing};
+    if(off()) return {ok:false,cancelled:true}; if(!pages.length) return {ok:false,error:TXT.nothing};
     const res=await ask({ kind:'print', title:opts.title||'', paper, pages, tapAt });
     if(!res||!res.ok) return {ok:false,error:(res&&res.error)||TXT.blocked,notes:warnNotes(warn)};
     return {ok:true,notes:warnNotes(warn),pages:pages.length};
@@ -246,7 +247,7 @@ window.PAPrintRange=(function(){
     return (entries||[]).filter(e=>{ const t=Number(e&&e.created); return t>=r.start&&t<r.end; })
       .sort((x,y)=>Number(x.created)-Number(y.created)); }
 
-  let dlg=null;
+  let dlg=null, job=0;   // job: the print being prepared; Cancel or a reopen retires it and it stops at its next step
   function build(){
     dlg=document.createElement('dialog'); dlg.className='paprr'; dlg.setAttribute('aria-label',TXT.title);
     dlg.innerHTML='<h3></h3><div class="paprr-quick"><button type="button" data-q="today"></button><button type="button" data-q="week"></button>'+
@@ -267,28 +268,28 @@ window.PAPrintRange=(function(){
     const q=s=>dlg.querySelector(s), msg=q('.paprr-msg'), from=q('.paprr-from'), to=q('.paprr-to'), go=q('.paprr-go');
     const say=(t,info)=>{ msg.textContent=t||''; msg.classList.toggle('info',!!info); };
     const set=(r)=>{ from.value=r.from; to.value=r.to; say(''); };
-    set(quick('today',Date.now())); dlg._busy=false; go.disabled=false;
+    set(quick('today',Date.now())); job++; dlg._busy=false; go.disabled=false;
     for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>set(quick(b.dataset.q,Date.now()));
-    q('.paprr-cancel').onclick=()=>dlg.close();
-    go.onclick=async()=>{
-      const list=inRange(c.entries(),from.value,to.value);
-      if(!list){ say(TXT.bad); return; }
-      if(!list.length){ say(TXT.none); return; }
+    q('.paprr-cancel').onclick=()=>{ job++; dlg._busy=false; go.disabled=false; dlg.close(); };
+    go.onclick=async()=>{ if(!bounds(from.value,to.value)){ say(TXT.bad); return; }
+      const me=++job, gone=()=>me!==job;
       dlg._busy=true; go.disabled=true; say(TXT.busy,true);
       try{
-        if(c.flush) await c.flush();                          // the open note's last strokes are on the server first
+        if(c.flush) await c.flush(); if(gone()) return;       // the open note's last strokes are on the server first
+        const list=inRange(c.entries(),from.value,to.value);  // read AFTER the flush: a new note is listed by its first save
+        if(!list||!list.length){ say(list?TXT.none:TXT.bad); return; }
         const apis=[]; let n=0;
-        for(const e of list){ const r=await c.load(e);
+        for(const e of list){ const r=await c.load(e); if(gone()) return;
           if(!r||!r.ok){ say(TXT.unread+((r&&r.error)?' — '+r.error:'')); return; }
           const api=r.nb&&c.printFor(r.nb); if(!api) continue;   // a deleted or empty note has no pages
           n+=(api.printInfo().pages||[]).length; if(n>MAX_PAGES){ say(TXT.tooMany); return; }
           apis.push(api); }
         if(!apis.length){ say(TXT.none); return; }
-        const res=await window.PAPrint.notes(apis,{inkOnly:c.inkOnly(),title:from.value===to.value?from.value:from.value+' – '+to.value});
-        if(!res.ok){ say(res.error||TXT.none); return; }
+        const res=await window.PAPrint.notes(apis,{inkOnly:c.inkOnly(),cancelled:gone,title:from.value===to.value?from.value:from.value+' – '+to.value});
+        if(gone()) return; if(!res.ok){ say(res.error||TXT.none); return; }
         dlg.close(); if(c.done) c.done(res);
-      }catch(err){ say(String((err&&err.message)||err)); }
-      finally{ dlg._busy=false; go.disabled=false; }
+      }catch(err){ if(!gone()) say(String((err&&err.message)||err)); }   // a cancelled job's error is dropped on purpose: its sheet is closed
+      finally{ if(!gone()){ dlg._busy=false; go.disabled=false; } }
     };
     dlg.showModal();
     if(window.PATips) setTimeout(()=>window.PATips.check(),0);

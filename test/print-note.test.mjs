@@ -170,8 +170,9 @@ test('the measuring copy cannot disturb the page being edited', () => {
   assert.match(fn[0], /visibility:hidden/, 'hidden but LAID OUT');
   assert.doesNotMatch(fn[0], /display:none/, 'display:none has no boxes to measure');
   assert.match(fn[0], /width:'\+W\+'px/, 'at page width, so it wraps exactly as the page does');
-  assert.match(fn[0], /for\(const k of \['lineHeight','fontSize','paddingTop','paddingLeft'\]\)/,
-    "and carries the live layer's ruled-template metrics, or ruled pages print at the wrong spacing");
+  assert.match(fn[0], /applyMetricsTo\(measureEl\)/,
+    "and carries the ruled-template metrics of the note being PRINTED (the same function as the live layer), or ruled pages print at the wrong spacing");
+  assert.doesNotMatch(fn[0], /textLayer\.style/, 'never copied from the open note: a date-range print renders other notes');
 });
 
 test('list markers are drawn, because ::marker has no Range to transcribe', () => {
