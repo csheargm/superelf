@@ -1,4 +1,13 @@
 {
+  "v5.52.0": {
+    "date": "2026-12-08",
+    "time": "2026-12-08T23:32:10.909Z",
+    "features": [
+      "合并：键盘不再盖住正在打字的那一行（手写本文字模式），模式开关有自己的图标，去掉“禁止滑动翻页”开关 / Merge: the keyboard no longer covers the line being typed (Journal Text mode); the mode switch gets its own glyph; the Disable-swipe-to-flip switch is gone"
+    ],
+    "fixes": [],
+    "through": "2638c73fbc3680e3ed1928a0ddc78d86a7cff5f2"
+  },
   "v5.51.0": {
     "date": "2026-12-08",
     "time": "2026-12-08T19:29:21.620Z",
