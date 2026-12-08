@@ -161,7 +161,10 @@ window.PAPrint = (function(){
   // each, numbered across the whole job. Each note keeps its own fit (one note's long page must not shrink another's).
   // opts.cancelled(): asked between notes and before the hand-off; once the shell has the pages the job is its own.
   async function notes(list,opts){
-    opts=opts||{}; const tapAt=Date.now(), off=()=>!!(opts.cancelled&&opts.cancelled());
+    // tapAt: the caller's TAP time, read before its own awaits (the range sheet flushes and loads notes first). Stamping it
+    // here, after those awaits, made a stale tap look fresh, so the shell called print() outside the gesture and iOS
+    // ignored it: "Print → nothing happens" (owner iPad 2026-12-08).
+    opts=opts||{}; const tapAt=typeof opts.tapAt==='number'?opts.tapAt:Date.now(), off=()=>!!(opts.cancelled&&opts.cancelled());
     const paper=opts.paper==='letter'||opts.paper==='a4' ? opts.paper : defaultPaper(navigator.language);
     const pages=[], warn={photo:false,lowRes:false,lightInk:false};
     try{ const total=list.reduce((n,api)=>n+((api.printInfo().pages||[]).length),0);
@@ -271,7 +274,8 @@ window.PAPrintRange=(function(){
     set(quick('today',Date.now())); job++; dlg._busy=false; go.disabled=false;
     for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>set(quick(b.dataset.q,Date.now()));
     q('.paprr-cancel').onclick=()=>{ job++; dlg._busy=false; go.disabled=false; dlg.close(); };
-    go.onclick=async()=>{ if(!bounds(from.value,to.value)){ say(TXT.bad); return; }
+    go.onclick=async()=>{ const tapAt=Date.now();             // the tap's own time, before any await (see PAPrint.notes)
+      if(!bounds(from.value,to.value)){ say(TXT.bad); return; }
       const me=++job, gone=()=>me!==job;
       dlg._busy=true; go.disabled=true; say(TXT.busy,true);
       try{
@@ -285,7 +289,7 @@ window.PAPrintRange=(function(){
           n+=(api.printInfo().pages||[]).length; if(n>MAX_PAGES){ say(TXT.tooMany); return; }
           apis.push(api); }
         if(!apis.length){ say(TXT.none); return; }
-        const res=await window.PAPrint.notes(apis,{inkOnly:c.inkOnly(),cancelled:gone,title:from.value===to.value?from.value:from.value+' – '+to.value});
+        const res=await window.PAPrint.notes(apis,{tapAt,inkOnly:c.inkOnly(),cancelled:gone,title:from.value===to.value?from.value:from.value+' – '+to.value});
         if(gone()) return; if(!res.ok){ say(res.error||TXT.none); return; }
         dlg.close(); if(c.done) c.done(res);
       }catch(err){ if(!gone()) say(String((err&&err.message)||err)); }   // a cancelled job's error is dropped on purpose: its sheet is closed

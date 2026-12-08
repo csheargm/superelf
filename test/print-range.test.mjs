@@ -43,7 +43,7 @@ test('inRange: only notes created in the range, oldest first; none is an empty l
 
 test('wiring: one job through PAPrint.notes, numbered across notes; the pad prints another note; the Journal and its ⋯', () => {
   assert.match(PRINT, /stampPageNumber\(ctx,c,\(num\?num\.at:0\)\+out\.length\+1,num\?num\.total:plan\.length\)/, 'sheets numbered across the whole job');
-  assert.match(PRINT, /window\.PAPrint\.notes\(apis,\{inkOnly:c\.inkOnly\(\)/, 'the sheet honours print ink only');
+  assert.match(PRINT, /window\.PAPrint\.notes\(apis,\{tapAt,inkOnly:c\.inkOnly\(\)/, 'the sheet honours print ink only');
   assert.match(PRINT, /PATips\.register\(\{id:'print-range-sheet'/, 'a one-time tip beside the sheet');
   assert.match(PRINT, /TXT=\{title:'打印日期范围 · Print a date range'/, '中文 first');
   const ui = read('web', 'note-ui.inline.html');
