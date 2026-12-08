@@ -51,7 +51,9 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     await frame.locator('.panf-mode').click();
     await frame.waitForFunction(() => document.querySelector('.panf').dataset.mode === 'text');
     row = await barRow(frame);
-    assert.deepEqual(row.names, ['mode', 'bold', 'italic', 'underline', 'strikeThrough', 'link', 'style', 'undo', 'redo', 'more'], 'Text, in the owner\'s order');
+    // A phone keeps the Text row to one row: S and link wait in ⋯ → 更多格式 (note-float-followups-e2e pins that).
+    assert.deepEqual(row.names, viewport.width < 600 ? ['mode', 'bold', 'italic', 'underline', 'style', 'undo', 'redo', 'more']
+      : ['mode', 'bold', 'italic', 'underline', 'strikeThrough', 'link', 'style', 'undo', 'redo', 'more'], 'Text, in the owner\'s order');
     assert.deepEqual(row.small, []); assert.deepEqual(row.out, []);
     assert.equal(await frame.evaluate(() => document.querySelector('.panf-mode').textContent), 'T', 'the mode button shows T in Text');
     await frame.locator('.panf-mode').click();
