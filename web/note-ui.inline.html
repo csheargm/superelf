@@ -3158,7 +3158,8 @@
     //    drag the corner handle to resize a single image, or Delete/eraser to remove. (Text is
     //    the full-page region now, not a selectable object — the T tool edits it in place.) ──
     let sel=[], marquee=null, moveDrag=null, resizeDrag=null;   // sel = [{kind,i}]; coords normalised by width
-    let lastTap={t:0,x:0,y:0};   // double-tap detection (touch only)
+    let lastTap={t:0,x:0,y:0};   // double-tap detection (touch, and any pointer on the Text page)
+    const DBL_TAP_MS=350, DBL_TAP_PX=24;   // the values the touch path always used (guessed; never re-measured)
     const SEL_TAP_PX=4;          // a marquee this small (canvas px) is a tap, not a box
     const nX=e=>{ const r=ink.getBoundingClientRect(); return (e.clientX-r.left)/(W*pageK(r)); };
     const nY=e=>{ const r=ink.getBoundingClientRect(); return (e.clientY-r.top)/(W*pageK(r)); };
@@ -3741,14 +3742,7 @@
         if(fingerDraw ? penId!==null : penNear()){ pdec('palm-pen-near',e); return; }
         if(fingerDraw){ e.preventDefault(); pdec('finger-draw',e); inkStart(e); return; }  // finger draw mode: draw instead of flip
         // Double-tap on an image → switch to select tool and select it (works in any drawing tool).
-        { const now=Date.now(), tx=nX(e), ty=nY(e);
-          if(now-lastTap.t<350 && Math.hypot(tx-lastTap.x,ty-lastTap.y)*W<24){
-            const hit=imageAt(tx,ty);
-            if(hit>=0){ lastTap={t:0,x:0,y:0}; e.preventDefault();
-              if(tool==='text') exitTextMode();
-              tool='select'; toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool==='select')); closePops();
-              sel=[{kind:'image',i:hit}]; redrawPage(); pdec('dbltap-image',e); return; } }
-          lastTap={t:now,x:tx,y:ty}; }
+        if(isDoubleTap(e)&&selectImageAt(e)){ pdec('dbltap-image',e); return; }
         // A finger never draws (only pen/mouse do), so a finger swipe ANYWHERE on the page flips it —
         // direction is decided on the first horizontal move (like the scripture app); a vertical drag
         // or a tap does nothing. Capture is deferred to fingerFlipMove once the drag proves horizontal.
@@ -3935,15 +3929,23 @@
     ink.addEventListener('pointercancel',onUp);
     ink.addEventListener('contextmenu',e=>e.preventDefault());
     // Double-click (mouse/trackpad) on an image → select it.
-    ink.addEventListener('dblclick',(e)=>{
-      const tx=nX(e), ty=nY(e);
-      const hit=imageAt(tx,ty);
-      if(hit<0) return;
-      e.preventDefault();
+    // ONE path for "double tap / double click a photo → Select with that photo selected" (ink, touch, and Text mode).
+    function selectImageAt(e){
+      const hit=imageAt(nX(e),nY(e)); if(hit<0) return false;
+      e.preventDefault(); lastTap={t:0,x:0,y:0};
       if(tool==='text') exitTextMode();
       tool='select'; toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool==='select')); closePops();
-      sel=[{kind:'image',i:hit}]; redrawPage();
-    });
+      sel=[{kind:'image',i:hit}]; redrawPage(); return true;
+    }
+    ink.addEventListener('dblclick',selectImageAt);
+    // Text mode: the editable page covers the ink, so it watches for the same double tap (owner iPad 2026-12-08).
+    // Only where no text is under the tap: a double tap on a word still selects the word.
+    const noTextAt=e=>e.target===textLayer||!((e.target&&e.target.textContent)||'').trim();
+    const isDoubleTap=e=>{ const now=Date.now(), tx=nX(e), ty=nY(e);
+      const dbl=now-lastTap.t<DBL_TAP_MS&&Math.hypot(tx-lastTap.x,ty-lastTap.y)*W<DBL_TAP_PX; lastTap={t:now,x:tx,y:ty}; return dbl; };
+    textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse'||!noTextAt(e)) return;   // a mouse sends dblclick below
+      if(isDoubleTap(e)&&selectImageAt(e)) pdec('dbltap-image-text',e); });
+    textLayer.addEventListener('dblclick',e=>{ if(txtEdit&&noTextAt(e)) selectImageAt(e); });
     // Edge gutters (pointer-events:auto only while the T tool is active): a FINGER edge-swipe
     // flips the page even though the full-page contenteditable would otherwise swallow the touch.
     // Finger only — a non-touch pointer is ignored (the Pencil draw path is never routed here).
