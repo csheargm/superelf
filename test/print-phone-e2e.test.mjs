@@ -108,6 +108,10 @@ async function pressPrint(page, frame) {
   }
   assert.ok(st.row, 'the ⋯ menu shows 打印 · Print: ' + JSON.stringify(st));
   await tapIn(page, frame, '.panf-menu.on [data-panf=print]');
+  // The Journal's ⋯ → Print opens the date-range sheet (From / To = today, the note's day): its Print is the tap that prints.
+  await frame.waitForFunction(() => { const d = document.querySelector('dialog.paprr'); return d && d.open; }, null, { timeout: 5000 });
+  for (let i = 0; i < 4 && await frame.locator('.pat-tip button').count(); i++) await frame.locator('.pat-tip button').first().click();   // the sheet's one-time tip
+  await tapIn(page, frame, 'dialog.paprr .paprr-go');
 }
 const slowRender = (frame) => frame.evaluate((ms) => { const o = HTMLCanvasElement.prototype.toDataURL;
   HTMLCanvasElement.prototype.toDataURL = function (...a) { const s = performance.now(); while (performance.now() - s < ms); return o.apply(this, a); }; }, SLOW_PAGE_MS);
@@ -156,7 +160,9 @@ test('iPhone: Cancel on the sheet prints nothing, says so, and takes the print s
     await frame.waitForFunction(() => !document.querySelector('.pan-hprint').disabled);
     assert.deepEqual(await calls(page), [], 'no print');
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains('pa-printing')), false, 'surface torn down');
-    assert.match(await frame.evaluate(() => (document.querySelector('.pan-flash') || {}).textContent || ''), /取消|cancel/i, 'the user is told it was cancelled');
+    // The date-range sheet stays open with the reason, so the user can print again or close it.
+    await frame.waitForFunction(() => /取消|cancel/i.test((document.querySelector('.paprr-msg') || {}).textContent || ''), null, { timeout: 5000 });
+    assert.ok(await frame.evaluate(() => document.querySelector('dialog.paprr').open), 'the user is told it was cancelled, in the sheet');
   } finally { await ctx.close(); }
 });
 

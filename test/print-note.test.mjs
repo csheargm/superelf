@@ -387,7 +387,8 @@ test('every page carries its number, a lone page included', () => {
   // 4.2mm from both edges at 300dpi.
   // Numbered by SHEET, not by page: a tall page now prints as several sheets, and "2 / 3" has to
   // describe the stack in the reader's hand rather than an internal page count they cannot see.
-  assert.match(P, /\n      stampPageNumber\(ctx,c,out\.length\+1,plan\.length\);/,
+  // A date-range job (PAPrint.notes) numbers across its notes: num = {at, total}; a lone note is num-less, as before.
+  assert.match(P, /\n      stampPageNumber\(ctx,c,\(num\?num\.at:0\)\+out\.length\+1,num\?num\.total:plan\.length\);/,
     'stamped unconditionally, once per emitted sheet');
   assert.ok(!/plan\.length>1\)\s*stampPageNumber/.test(P), 'not gated on sheet count');
   const fn = /function stampPageNumber\([\s\S]*?\n  \}/.exec(P);

@@ -5,13 +5,13 @@
      page and moves nothing (note-ui's barClearance is 0 for a float pad, so hiding it leaves no band).
      ONE TOOLBAR, TWO MODES. The mode button toggles Draw / Text (its icon is the current mode: pen / T).
        Draw: mode · pen colour · highlighter · eraser · select · undo · redo · ⋯
-       Text: mode · B · I · U · S · link · Aa · undo · redo · ⋯
+       Text: mode · B · I · U · S · link · Aa · undo · redo · ⋯ (a phone: S and link in ⋯ → 更多格式, so it is one row)
      NOTHING IS COPIED (R3): the pad's own tool row (.pan-tools) and format row (.pan-fmt) are MOVED in here and
      restyled; every button keeps its one handler. The ⋯ menu's rows press the pad's own (hidden) controls.
      It can be dragged (mode button or the bar's edge), minimised to one button (⋯ → 收起工具栏), and its spot and
      size are remembered per device (the shell's pref store, pa_floatbar). It stays inside the viewport and the
      safe areas, and every target is at least 44 px.
-       PANoteFloat.attach({pad}) → {el, mode(), topShown(), showTop(on), minimise(on), place()}
+       PANoteFloat.attach({pad, onPrint?}) → {el, mode(), topShown(), showTop(on), minimise(on), place()}
        PANoteFloat.parsePos(s) / PANoteFloat.POS_RE: the stored spot, pure, for tests.
      Driven by test/note-float.test.mjs (pure) and test/note-float-e2e.test.mjs (real shell, both engines). -->
 <style id="panf-style">
@@ -50,6 +50,8 @@
 .panf .pan-fmt>[data-cmd=bold]{order:2}.panf .pan-fmt>[data-cmd=italic]{order:3}.panf .pan-fmt>[data-cmd=underline]{order:4}
 .panf .pan-fmt>[data-cmd=strikeThrough]{order:5}.panf .pan-fmt>.pan-flink{order:6}.panf .pan-fmt>.pan-fstyle{order:7}
 .panf .pan-fmt>.pan-fmtundo{order:20}.panf .pan-fmt>.pan-fmtredo{order:21}
+/* A phone: ten 44 px buttons cannot fit 390 px, so S and link wait in ⋯ → 更多格式 and the Text row stays ONE row. */
+@media(max-width:600px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink{display:none!important}}
 /* Minimised: one button. */
 .panf.panf-min{padding:2px;border-radius:50%}
 .panf.panf-min>*:not(.panf-mode){display:none!important}
@@ -173,7 +175,7 @@
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
         {k:'transcript',txt:label('.pan-pgtext'),icon:()=>ico('list'),run:press('.pan-pgtext'),when:()=>!!q('.pan-pgtext')},
         {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
-        {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:press('.pan-hprint'),when:()=>!!q('.pan-hprint')},
+        {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},
         {k:'mini',txt:()=>TXT.mini,icon:()=>ico('grip'),run:()=>x.minimise(true)},
         {k:'top',txt:()=>x.top.shown()?TXT.hideTop:TXT.showTop,icon:()=>ico('menu'),run:()=>x.top.showTop(!x.top.shown())},
@@ -228,7 +230,7 @@
     const inkBtn=tools.querySelector('.pan-inkbtn'); if(inkBtn) inkBtn.addEventListener('click',()=>near(q('.pan-inkpop')));
     for(const s of ['.pan-fstyle','.pan-ftable','.pan-fhl']){ const b=fmt.querySelector(s); if(b) b.addEventListener('click',()=>{ for(const p of ['.pan-stylepop','.pan-tablepop','.pan-hlpop']) near(q(p)); }); }
     modeBtn.addEventListener('click',()=>{ if(st.min){ minimise(false); return; } const t=q('.pan-mtext'); if(t) t.click(); });   // minimised: its one button opens it again
-    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn});
+    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null});
     const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     moreBtn.addEventListener('click',()=>{ const open=!menu.classList.contains('on');

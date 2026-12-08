@@ -38,7 +38,7 @@ test('wiring: registered, carried by note-ui, and the Journal (both copies) asks
   for (const copy of ['workspace', 'workspace.example']) {
     const j = read(copy, 'apps', 'notes', 'index.html');
     assert.match(j, /float:true,/, `${copy}: the pad is a float pad`);
-    assert.match(j, /PANoteFloat\.attach\(\{pad\}\)/, `${copy}: and attaches the toolbar`);
+    assert.match(j, /PANoteFloat\.attach\(\{pad,onPrint:openPrintRange\|\|undefined\}\)/, `${copy}: and attaches the toolbar (⋯ → Print = the date range)`);
   }
 });
 

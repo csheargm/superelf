@@ -4371,9 +4371,12 @@
       if(t==='text'&&e.pointerType==='touch'&&penNear()) return;  // don't enter text mode from palm while pen is near
       if(t==='erase'&&sel.length){ deleteSel(); return; }        // eraser also removes the current selection
       await setTool(t); }));
-    host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.addEventListener('click',()=>setColor(b.dataset.color)));
-    q('.pan-more').addEventListener('input',e=>setColor(e.target.value));   // full color picker — updates live
-    q('.pan-sizerange')?.addEventListener('input',e=>setSize(+e.target.value));
+    // A colour or size picked by the user is a PEN CHOICE (it moves Select / Eraser / Text to the pen): userPicked, so a
+    // note still opening does not put its starting tool back over it (v5.49.0 follow-up a). Not inside setColor/setSize:
+    // the pad seeds both at mount, and that is not a choice.
+    host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.addEventListener('click',()=>{ userPicked=true; setColor(b.dataset.color); }));
+    q('.pan-more').addEventListener('input',e=>{ userPicked=true; setColor(e.target.value); });   // full color picker — updates live
+    q('.pan-sizerange')?.addEventListener('input',e=>{ userPicked=true; setSize(+e.target.value); });
     // Paper: template + background colour are notebook properties (NEW 1). Changing the template
     // re-lays the rule spacing, so the text metrics are recomputed (NEW 2).
     // Notebook-level metadata: it lives in the index, not in any page, so it dirties the index
@@ -4727,6 +4730,14 @@
       reveal:(at)=>reveal?reveal.show(at):Promise.resolve(false),   // a search hit: {page,boxes,terms} after reload (phase 3)
       transcript:()=>textPanel?textPanel.open():Promise.resolve(false),   // the Transcript panel, as the page-settings row opens it
       printInfo, printPrime, printPage,          // ── Print · 打印 — defined with the renderers above
+      // Print ANOTHER note (the Journal's date-range print): the same three renderers, pointed at `raw` instead of the
+      // open note. NB is swapped only inside each SYNCHRONOUS call and put back in `finally`, so no user input can land
+      // between (JS runs one task at a time) and the open note is never touched. printPrime reads NB before its first
+      // await. Known limit: typed text is measured with the OPEN note's ruled-line metrics (docs/TODO.md).
+      printFor:(raw)=>{ const nb=sanitize(raw); if(!nb) return null;
+        const on=(fn)=>(...a)=>{ const keep=NB; NB=nb; try{ return fn(...a); } finally{ NB=keep; } };
+        return {printInfo:on(printInfo),printPrime:on(printPrime),printPage:on(printPage)}; },
+      printInkOnly:()=>printInk,                 // the ⚙ "print ink only, white paper" switch, for a host's own print
       flush:flushSave,
       // For an app whose load() returned something that is NOT what is on disk. Without this the
       // extra strokes sit in memory marked clean and the next flush short-circuits.

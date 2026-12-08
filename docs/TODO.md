@@ -998,8 +998,6 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 
 ## 2026-12-07 Journal floating toolbar (ADR 0053) follow-ups
 - phone-sheet-e2e: the Journal phone-strip tests (strip ⋯ tip, strip layout, bottom sheets, iPad strip) were retired; the floating toolbar replaced that strip. The strip code in note-ui still serves the Bible; give it its own e2e there.
-- At 390 px the Text toolbar wraps onto two rows; consider moving link / Aa into ⋯ on phones.
-- The old journal-year-book tip in Page settings is dead (the switch moved to ⚙); remove the registration.
 - shared-apps/notes is a stale shelf copy and does not carry `float:true`.
 
 ## Journal floating toolbar / cross-date turn (review of fix/notloaded-swipe, 2026-12-07)
@@ -1011,3 +1009,10 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - `window.PANoteDevice` global from note-float `attach()` assumes one pad per page.
 - R4 split seams: web/note-ui.inline.html (cross-note turn + float branches -> own file); workspace/apps/notes/index.html (read-ahead -> own module).
 - WebKit-only fails, pre-existing on origin/main: demo-limit-screen-e2e (refused first visit x2), demo-signin-link-e2e (Google verifier); journal-print-e2e uses page.pdf (Chromium only).
+
+## 2026-12-08 Journal print by date range + v5.49.0 follow-ups
+- Date-range print, typed text: another note's typed text is laid out with the OPEN note's ruled-line metrics (PANote printFor reuses the live text measurer). A range mixing ruled and plain notes can print typed lines a little off their rules. Fix if seen: apply that note's template metrics to the measurer inside printFor.
+- Date-range print holds every note of the range in memory before rendering (page numbers need the total). Backstop: PAPrintRange.MAX_PAGES = 200 sheets (guessed, not measured on an iPad); a longer range is refused with a message, not printed in part.
+- The range counts a note by its `created` day (the Journal's own date line), weeks Monday to Sunday.
+- R4: workspace/apps/notes/index.html (both copies) grew by the print-range wiring (12 lines) while over budget; split seam: the read-ahead + print wiring into notes/print.js with the drawer rows.
+- At 390 px the Text toolbar keeps B I U Aa undo redo; S and link are in ⋯ → 更多格式 (two had to go: nine 44 px buttons do not fit 374 px).

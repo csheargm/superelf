@@ -26,7 +26,7 @@
                         the app-bar tip explains a bar that then moves; it must not outstay the first tap).
        beside:true      when below and above both cover a control, try level with the anchor, left else right of it,
                         before the far band scan: for a row in a menu list, whose tip would otherwise land under
-                        the next row (owner iPad v5.48.1, Continuous book). Opt-in: other tips keep their spots.
+                        the next row (owner iPad v5.48.1, Continuous book). Opt-in: the floating toolbar uses it.
        PATips.check()   re-look now (a feature that just opened a sheet or dialog calls it)
        PATips.reset()   forget tipsSeen on the account (Settings: Show tips again · 重新显示提示)
        PATips.seen() / PATips.current() / PATips.whenIdle() — for tests and hosts.
@@ -228,6 +228,13 @@
     place(tip,el,t.beside); cur={t,el,tip,ro:observe(el)}; cur.mo=layerWatch(); shown=true; unwatch();
     tip.addEventListener('click',e=>{ if(e&&e.stopPropagation) e.stopPropagation(); dismiss(); });
     x.addEventListener('pointerdown',()=>dismiss());   // a host's capture click handler (a pop-up menu's outside-close) may swallow the click
+    // A PEN landing on the tip is writing, not tapping (v5.49.0 follow-up b: the toolbar tip sits over the page and ate the
+    // first stroke). The tip goes, and the same pointerdown is handed to what lies under it, so the stroke starts there.
+    // TODO(R4 seam): this file is over budget; split placement (place/controls/covers) into its own component.
+    tip.addEventListener('pointerdown',e=>{ if(e.pointerType!=='pen'||x.contains(e.target)) return;
+      e.preventDefault(); e.stopPropagation(); dismiss();
+      const under=typeof document.elementFromPoint==='function'?document.elementFromPoint(e.clientX,e.clientY):null;
+      if(under&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); });
     later(()=>tip.classList.add('on'));
   }
   function dismiss(){
