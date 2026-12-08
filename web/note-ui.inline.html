@@ -3077,7 +3077,7 @@
     const KB_BAR_REACH=80;   // a toolbar whose bottom is this close to the keyboard sits on it (its own gap is 8 px; measured 676-730 over a 738 edge)
     const KB_BAR_AIR=8;   // the floating toolbar's own gap over the keyboard (note-float placer; measured 730 vs 738)
     const KB_GAP=12;   // px kept between the caret line and the keyboard top (guessed: one finger's sliver of air)
-    let kbSpacer=null, kbBase=null;   // kbBase: the stage's scroll before the first lift, restored when the keyboard goes
+    let kbSpacer=null, kbLift=0;   // kbLift: how far THIS code scrolled the stage up; only that is undone when the keyboard goes (the user's own scroll stays)
     function caretRect(){ const sel=document.getSelection(); if(!sel||!sel.rangeCount) return null;
       const rg=sel.getRangeAt(0), rs=rg.getClientRects(); const r=rs.length?rs[rs.length-1]:rg.getBoundingClientRect();
       if(r&&(r.height||r.top)) return r;
@@ -3087,7 +3087,7 @@
       const ins=window.PAKeyboard?PAKeyboard.inset():0;
       if(!kbSpacer){ kbSpacer=document.createElement('div'); kbSpacer.className='pan-kbspace'; kbSpacer.setAttribute('aria-hidden','true');
         kbSpacer.style.cssText='position:absolute;left:0;width:1px;height:0;pointer-events:none;visibility:hidden'; stage.appendChild(kbSpacer); }
-      if(!ins||!txtEdit){ kbSpacer.style.height='0px'; if(kbBase!==null){ stage.scrollTop=kbBase; kbBase=null; } return; }   // keyboard gone: the page goes back where the user had it
+      if(!ins||!txtEdit){ kbSpacer.style.height='0px'; kbSpacer.style.top='0px'; if(kbLift){ stage.scrollTop-=kbLift; kbLift=0; } return; }   // keyboard gone: undo only our lift
       const sel=document.getSelection(); if(!sel||!sel.rangeCount||!textLayer.contains(sel.anchorNode)) return;
       const r=caretRect(); if(!r) return;
       let edge=window.innerHeight-ins;
@@ -3099,8 +3099,7 @@
       // Room below the page for the whole covered band (keyboard + toolbar + gap), or a last-line caret cannot rise far enough.
       kbSpacer.style.height='0px'; kbSpacer.style.top=stage.scrollHeight+'px'; kbSpacer.style.height=Math.ceil(window.innerHeight-limit)+'px';
       if(r.bottom<=limit) return;
-      if(kbBase===null) kbBase=stage.scrollTop;
-      stage.scrollTop+=Math.ceil(r.bottom-limit); }
+      const before=stage.scrollTop; stage.scrollTop+=Math.ceil(r.bottom-limit); kbLift+=stage.scrollTop-before; }
     const onKeyboard=()=>{ requestAnimationFrame(revealCaret); };
     window.addEventListener('pa-keyboard',onKeyboard);
     const onSelChange=()=>{ if(txtEdit){ saveSel(); syncFmtState(); if(window.PAKeyboard&&PAKeyboard.inset()) onKeyboard(); } };
