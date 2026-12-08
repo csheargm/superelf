@@ -42,7 +42,10 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     assert.deepEqual(row.names, viewport.width < 600 ? ['grip', 'mode', 'pen', 'highlighter', 'erase', 'colour', 'undo', 'more']
       : ['grip', 'mode', 'pen', 'highlighter', 'erase', 'select', 'colour', 'undo', 'redo', ...PG, 'more'], 'Draw, in the owner\'s order (2026-12-08)');
     assert.deepEqual(row.small, [], '44 px targets'); assert.deepEqual(row.out, [], 'inside the viewport');
-    assert.ok(await frame.evaluate(() => !!document.querySelector('.panf-mode svg')), 'the mode button shows the pen in Draw');
+    const mb = await frame.evaluate(() => { const b = document.querySelector('.panf-mode'), pen = document.querySelector('.panf [data-tool=pen]');
+      return { swap: !!b.querySelector('svg.panf-swap'), same: b.innerHTML === pen.innerHTML, label: b.getAttribute('aria-label') }; });
+    assert.ok(mb.swap && !mb.same, 'the mode switch has its own pen ⇄ T glyph, not the Pen button\'s icon');
+    assert.match(mb.label, /切换到文字|Switch to Text/, 'in Draw its label names the mode a tap switches to: Text');
 
     await menuPick(frame, 'top');
     t = await topBar(frame);
@@ -58,7 +61,8 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     assert.deepEqual(row.names, viewport.width < 600 ? ['grip', 'mode', 'bold', 'italic', 'underline', 'style', 'undo', 'more']
       : ['grip', 'mode', 'bold', 'italic', 'underline', 'strikeThrough', 'link', 'style', 'undo', 'redo', ...PG, 'more'], 'Text, in the owner\'s order');
     assert.deepEqual(row.small, []); assert.deepEqual(row.out, []);
-    assert.equal(await frame.evaluate(() => document.querySelector('.panf-mode').textContent), 'T', 'the mode button shows T in Text');
+    assert.match(await frame.evaluate(() => document.querySelector('.panf-mode').getAttribute('aria-label')), /切换到手写|Switch to Draw/, 'in Text it names Draw');
+    assert.equal(await frame.evaluate(() => document.querySelector('.panf-mode').dataset.on), 'text');
     await frame.locator('.panf-mode').click();
     await frame.waitForFunction(() => document.querySelector('.panf').dataset.mode === 'draw');
 
