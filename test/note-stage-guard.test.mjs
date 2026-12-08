@@ -104,14 +104,14 @@ const marginPalmBeforeNib = (o = {}) => {
   const pad = runPad({ classifier: false, ...o });   // a palm-sized scroll is refused by the classifier first; this pins the guard behind it
   pad.stage.scrollTop = 200;
   pad.down(pad.stage, { id: 11, pt: 'touch', x: 20, y: 700, w: 90, h: 110 });
-  pad.at(40); pad.move(pad.stage, { id: 11, pt: 'touch', x: 22, y: 676, w: 90, h: 110 });
-  pad.at(16); pad.move(pad.stage, { id: 11, pt: 'touch', x: 23, y: 670, w: 90, h: 110 });
+  pad.at(40); pad.move(pad.stage, { id: 11, pt: 'touch', x: 22, y: 666, w: 90, h: 110 });
+  pad.at(16); pad.move(pad.stage, { id: 11, pt: 'touch', x: 23, y: 660, w: 90, h: 110 });
   const beforePen = pad.stage.scrollTop;
   assert.ok(beforePen > 200, `precondition: the margin drag really scrolled (${beforePen})`);
   pad.at(60); pad.down(pad.ink, { ...PEN, x: 300, y: 400 });
   for (let i = 1; i <= 5; i++) {
     pad.at(16); pad.move(pad.ink, { ...PEN, x: 300 + 10 * i, y: 400 });
-    pad.move(pad.stage, { id: 11, pt: 'touch', x: 23, y: 670 - 8 * i, w: 90, h: 110 });
+    pad.move(pad.stage, { id: 11, pt: 'touch', x: 23, y: 660 - 8 * i, w: 90, h: 110 });
   }
   assert.equal(pad.stage.scrollTop, beforePen, 'the margin palm does not scroll the page under the Pencil');
   pad.down(pad.stage, { id: 12, pt: 'touch', x: 20, y: 500 });                  // a second palm lands while the pen is down

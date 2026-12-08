@@ -13,7 +13,7 @@ test('the pure verdict: arming, rested, scroll, diagonal, slow, flip', () => {
   assert.equal(v(C.FLIP_ARM_PX - 5, 0, 0, 10), 'arming');
   assert.equal(v(-60, 0, C.FLIP_HOLD_MS + 1, 10), 'rested');
   assert.equal(v(10, 40, 0, 50), 'scroll');
-  assert.equal(v(-40, 30, 0, 50), 'diagonal');
+  assert.equal(v(-40, 35, 0, 50), 'diagonal');
   assert.equal(v(-40, 0, 0, Math.ceil(40 / C.FLIP_MIN_SPEED)), 'slow');
   assert.equal(v(-80, 5, 0, 60), 'flip');
   assert.equal(v(-40, 0, 150, 20), 'flip', 'a short pause before a quick move is not "slow" (speed is over the move)');
@@ -127,7 +127,7 @@ test('a second touch or a pen move mid-gesture cancels a live flip and snaps bac
 test('a diagonal drag is neither a flip nor a scroll', () => {
   const pad = runPad({ noFlip: false }); const from = pad.S.cur;
   pad.down(pad.ink, T(pad, 7, 600, 400));
-  pad.move(pad.ink, T(pad, 7, 570, 425));
+  pad.move(pad.ink, T(pad, 7, 570, 430));
   pad.move(pad.ink, T(pad, 7, 500, 480));
   pad.up(pad.ink, T(pad, 7, 500, 480));
   assert.equal(flipped(pad, from), false);
@@ -166,4 +166,37 @@ test('a contact reported palm-sized at RELEASE never commits a turn', () => {
   assert.deepEqual(pad.calls.end, [false]);
   pad.at(C.FLIP_MS + 50);                                         // the snap-back settles
   assert.equal(pad.S.cur, from);
+});
+
+// REAL iPad SEQUENCES (owner Pencil log 2026-12-07, v5.48.6: 26 fast swipes, none flipped). Numbers only:
+// [ms since down, dx, dy, width] per sample from the pointerdown.
+const REAL_SWIPES = {
+  diagonalStart: [[0, 0, 0, 63], [40, 22, -16, 63], [45, 143, -64, 63], [52, 217, -73, 63], [69, 298, -74, 83], [77, 333, -74, 83], [86, 335, -74, 83]],
+  growsTo83: [[0, 0, 0, 63], [42, 17, 0, 63], [47, 79, -8, 63], [56, 142, -18, 63], [81, 252, -32, 63], [98, 339, -35, 83], [123, 450, -35, 83], [140, 501, -33, 83]],
+  shallowStart: [[0, 0, 0, 63], [33, 18, -14, 63], [38, 48, -25, 63], [57, 91, -33, 63], [74, 178, -43, 63], [99, 273, -56, 63], [108, 299, -63, 63]],
+};
+const replay = (seq, { cur = 2, x0 = 200, y0 = 700 } = {}) => {
+  const pad = runPad({ noFlip: false, cur }); const from = pad.S.cur;
+  pad.at(5000); let t = 0;
+  seq.forEach(([ms, dx, dy, w], i) => {
+    pad.at(ms - t); t = ms; const ev = T(pad, 7, x0 + dx, y0 + dy, { w, h: w });
+    if (i === 0) pad.down(pad.ink, ev); else pad.move(pad.ink, ev);
+    if (i === seq.length - 1) pad.up(pad.ink, ev);
+  });
+  return flipped(pad, from);
+};
+
+for (const [name, seq] of Object.entries(REAL_SWIPES)) {
+  test(`a real iPad fingertip swipe (${name}) turns the page`, () => {
+    assert.ok(seq.every(([, , , w]) => w <= C.PALM_CONTACT_PX), 'a measured fingertip is under the palm size');
+    assert.ok(replay(seq));
+  });
+}
+
+test('a resting pinky (fingertip-sized) that then slides is still refused', () => {
+  // Rests 600 ms (past FLIP_HOLD_MS) with jitter, then slides at a palm's pace: never a turn.
+  const seq = [[0, 0, 0, 63], [200, 1, 1, 63], [600, 2, 1, 63], [650, 30, 4, 63], [700, 70, 8, 63], [760, 130, 10, 63]];
+  assert.equal(replay(seq), false);
+  const palm = [[0, 0, 0, 104], [30, 40, -5, 104], [60, 140, -10, 104], [90, 260, -14, 104]];
+  assert.equal(replay(palm), false, 'a palm-sized contact (over PALM_CONTACT_PX) never flips, even fast');
 });

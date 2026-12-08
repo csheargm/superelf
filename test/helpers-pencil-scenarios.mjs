@@ -84,15 +84,15 @@ export const controlFingerStroke = (o = {}) => {
 function palmScrollThenPen(pad) {
   pad.S.stage.scrollTop = 200;
   pad.down(pad.ink, { id: 11, pt: 'touch', x: 560, y: 700, w: 90, h: 110 });
-  pad.at(40); pad.move(pad.ink, { id: 11, pt: 'touch', x: 562, y: 676, w: 90, h: 110 });   // 24px vertical → scroll
-  pad.at(16); pad.move(pad.ink, { id: 11, pt: 'touch', x: 563, y: 670, w: 90, h: 110 });
+  pad.at(40); pad.move(pad.ink, { id: 11, pt: 'touch', x: 562, y: 666, w: 90, h: 110 });   // 34px vertical (past FLIP_ARM_PX) → scroll
+  pad.at(16); pad.move(pad.ink, { id: 11, pt: 'touch', x: 563, y: 660, w: 90, h: 110 });
   const beforePen = pad.S.stage.scrollTop;
   pad.at(60);
   pad.down(pad.ink, { ...PEN, x: 300, y: 400 });
   for (let i = 1; i <= 5; i++) {                                        // write while the palm drifts 8px/frame
     pad.at(16);
     pad.move(pad.ink, { ...PEN, x: 300 + 10 * i, y: 400 });
-    pad.move(pad.ink, { id: 11, pt: 'touch', x: 563, y: 670 - 8 * i, w: 90, h: 110 });
+    pad.move(pad.ink, { id: 11, pt: 'touch', x: 563, y: 660 - 8 * i, w: 90, h: 110 });
   }
   const afterPen = pad.S.stage.scrollTop;
   pad.up(pad.ink, { ...PEN, x: 350, y: 400 });

@@ -31,6 +31,9 @@ export const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..'
 export const ENGINE = fs.readFileSync(path.join(ROOT, 'web', 'note-ui.inline.html'), 'utf8');
 export const RECORDER = fs.readFileSync(path.join(ROOT, 'web', 'pencil-log.inline.html'), 'utf8');
 
+// A fingertip's PointerEvent width/height on the owner's iPad (Pencil log 2026-12-07, measured: 63 at rest,
+// 83 mid-swipe). The fake touches report it by default, so a palm threshold below a real fingertip fails here.
+export const IPAD_TIP = 63;
 const between = (src, a, b) => {
   const from = src.indexOf(a), to = src.indexOf(b, from);
   assert.ok(from > 0 && to > from, `the engine still carries one contiguous block ${a.slice(0, 40)}…`);
@@ -266,7 +269,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
     const e = {
       type, pointerId: o.id, pointerType: o.pt, clientX: o.x, clientY: o.y, isPrimary: o.primary ?? true,
       pressure: o.pressure ?? (up ? 0 : (o.pt === 'pen' ? 0.4 : 0.5)),
-      width: o.w ?? (o.pt === 'touch' ? 20 : 1), height: o.h ?? (o.pt === 'touch' ? 20 : 1),
+      width: o.w ?? (o.pt === 'touch' ? IPAD_TIP : 1), height: o.h ?? (o.pt === 'touch' ? IPAD_TIP : 1),
       buttons: o.buttons ?? (up ? 0 : 1),
       defaultPrevented: false, currentTarget: null, target: null, _n: ++seq, _stopped: false, _stopCalls: 0,
       preventDefault() { if (!e._passive) e.defaultPrevented = true; },

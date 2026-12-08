@@ -476,7 +476,7 @@
   // first — which costs far longer than this. See the three guards beside fingerFlipStart.
   const PEN_GRACE_MS=700;
   // THE SWIPE CLASSIFIER（翻页手势判定）— owner iPad 2026-12-07: a resting pinky/palm still turned the page with
-  // swipe-to-flip on. A touch flips only if it is a deliberate swipe. All GUESSED (no iPad trace yet; every
+  // swipe-to-flip on. A touch flips only if it is a deliberate swipe. GUESSED unless marked MEASURED below (every
   // refusal is logged by pdec with the contact size, so the Pencil log can measure them later):
   //   FLIP_PEN_RECENT_MS — any pen sign (down, move OR hover) this recently = the hand is writing; 1 s covers
   //     lifting the nib between words. FLIP_HOLD_MS — still this long before moving = a resting hand that slid.
@@ -487,7 +487,13 @@
   //   FLIP_FRAME_MS — one touch-sample interval (60 Hz), added to the move time: the travel before the first move event.
   //   FLIP_STILL_PX — travel under this is jitter of a resting contact, not yet a move (guessed).
   const FLIP_FRAME_MS=16, FLIP_STILL_PX=4;
-  const FLIP_PEN_RECENT_MS=1000, FLIP_HOLD_MS=350, FLIP_ARM_PX=20, FLIP_MIN_SPEED=0.25, FLIP_MIN_RATIO=1.5, PALM_CONTACT_PX=60;
+  // MEASURED 2026-12-07, owner iPad Pencil log (26 fast one-finger swipes, v5.48.6, none flipped):
+  //   a fingertip reports width=height=63 at rest (touch radius 31) and 83 mid-swipe, so the guessed 60
+  //   refused EVERY swipe at pointerdown → PALM_CONTACT_PX=100 (above 83, the largest fingertip seen).
+  //   The first move sample (25-45 ms in) is often 10-22 px x with 9-16 px y (ratio 1.1-1.4): the old
+  //   20 px arm decided on it and refused 7 swipes as 'diagonal'. Arm at 30 px, ratio 1.2: every logged
+  //   swipe passes (whole-swipe ratio 3-14). Speed/hold/pen-recency are still guessed (no pen in this log).
+  const FLIP_PEN_RECENT_MS=1000, FLIP_HOLD_MS=350, FLIP_ARM_PX=30, FLIP_MIN_SPEED=0.25, FLIP_MIN_RATIO=1.2, PALM_CONTACT_PX=100;
   const MARKER_MULT=2.4;                           // marker = a thicker, fully-opaque pen
   const HILITE_W=22, HILITE_ALPHA=0.30;            // highlighter = wide + translucent (single path → no self-overlap darkening)
   const HL_TEXT_ALPHA=0.4;                          // T-mode text highlight (marker over words) background opacity
@@ -3409,7 +3415,7 @@
     //      would otherwise arm a flip with no pen anywhere in sight.
     // 4. THE SWIPE CLASSIFIER (2026-12-07, owner iPad: the three guards still let a resting pinky
     //    turn the page) — swipeVerdict + contact size + pen-recent + second touch, below. Its
-    //    thresholds (FLIP_* / PALM_CONTACT_PX) are guessed, not measured; pdec logs each refusal.
+    //    thresholds (FLIP_* / PALM_CONTACT_PX): see the MEASURED note beside them; pdec logs each refusal.
     let flipTouch=null;   // {id,x0,y0,t0,dir,started} while a finger swipe tracks. dir 0 = decide on first horizontal move (whole-page swipe, drawing tools); ±1 = fixed by an edge gutter (T tool).
     let scrollTouch=null; // {id,y} while a vertical finger drag drives stage.scrollTop manually (touchmove.preventDefault blocks native scroll)
     let penUpAt=0;        // when the last pen contact ENDED (guard 3). 0 = no pen has touched this pad yet.
