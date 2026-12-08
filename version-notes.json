@@ -1,4 +1,13 @@
 {
+  "v5.48.5": {
+    "date": "2026-12-07",
+    "time": "2026-12-08T00:23:57.332Z",
+    "features": [],
+    "fixes": [
+      "合并：旁置提示改为可选，只用于连续翻页 · Merge: beside tip placement opt-in, Continuous book only"
+    ],
+    "through": "b6a86f3535a7484b86898fd77a3e3de28b475547"
+  },
   "v5.48.4": {
     "date": "2026-12-07",
     "time": "2026-12-07T23:46:59.254Z",
