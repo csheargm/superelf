@@ -69,6 +69,8 @@
 
   function attach(c){
     const pad=c.pad, now=()=>(c.now?c.now():Date.now());
+    // c.also(): another view that walks the days too (PANoteScroll's scroll view): the edges open while it is on, the date line does not show.
+    const isOn=()=>on||!!(c.also&&c.also());
     let on=false, busy=false, gotPrefs, readyP=new Promise(r=>{ gotPrefs=r; setTimeout(r,PREFS_WAIT_MS); });
     const el=pad.el, stagePage=el.querySelector('.pan-pageInner'), pop=el.querySelector('.pan-paperpop');
     const date=document.createElement('div'); date.className='payb-date'; date.setAttribute('aria-live','polite');
@@ -91,9 +93,9 @@
       if(typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on){ on=m[PREF_KEY]; cb.checked=on; sync(); }
       gotPrefs(); });
     const edge={
-      can:(dir)=>on&&!!step(c.entries(),c.curId(),dir,now()),
+      can:(dir)=>isOn()&&!!step(c.entries(),c.curId(),dir,now()),
       go:async(dir)=>{
-        if(!on||busy) return; const t=step(c.entries(),c.curId(),dir,now()); if(!t) return;
+        if(!isOn()||busy) return; const t=step(c.entries(),c.curId(),dir,now()); if(!t) return;
         busy=true;
         try{
           // The outgoing page must be on disk first: a switch after a failed save would leave its ink only in
@@ -101,7 +103,7 @@
           const from=c.curId(), r=await pad.flush(); if(!(r&&r.ok)) return;
           // The list opened another note, or the book was turned off, meanwhile (GPT review r2). A blank page that this
           // very save promoted is the same page under its new id: the flip goes on from there (r3).
-          const at=c.curId(); if(!on||(at!==from&&from!=null)) return;
+          const at=c.curId(); if(!isOn()||(at!==from&&from!=null)) return;
           const t2=step(c.entries(),at,dir,now()); if(!t2) return false;   // looked up again: never a target the save ruled out (r3)
           await goTo(t2);
           return t2.blank?c.curId()==null:c.curId()===t2.id;   // true only if THIS turn is what opened (a list open may win): the pad animates it
@@ -121,12 +123,12 @@
     }
     return {
       edge,
-      on:()=>on,
+      on:isOn,
       ready:()=>readyP,
       end:()=>end(c.entries(),now()),
       goTo,
       sync,
-      empty:(nb)=>on&&c.curId()==null&&isEmpty(nb),
+      empty:(nb)=>isOn()&&c.curId()==null&&isEmpty(nb),
     };
   }
   window.PAYearBook={attach,step,end,dateLine,bookOf,isEmpty,TXT,PREF_KEY};

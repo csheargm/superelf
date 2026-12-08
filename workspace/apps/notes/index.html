@@ -394,7 +394,7 @@ const UPLOAD_KEY='uploads';             // notice key for the photo store (not a
 let pad;
 // 连续翻页 · Continuous book (PAYearBook, web/note-yearbook.inline.html) and 自动隐藏顶栏 · Auto-hide top bar:
 // both THIS device's choice, from the shell's prefs, both default off. Declared before the pad: its edge hook reads book.
-let book=null, autoHideBar=false;
+let book=null, autoHideBar=false, scroller=null;
 // ── READ one note: its ONE file (design: whole-file, atomic) ───────────────────────────────
 // Returns the LOAD OUTCOME. There is exactly one path a note can live at, so there is nothing to
 // decide here and nothing to remember for later: no layout map, no index, no guess. That is the
@@ -643,7 +643,15 @@ const drawer=PAChat.listDrawer({
 function syncDrawer(){ if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line and prev / next follow every note switch
 if(window.PAYearBook) book=PAYearBook.attach({pad, entries:()=>S.entries, curId:()=>curId,
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
-  open:(id,page)=>openEntry(id,null,{page}), blank:()=>newEntry(), changed:()=>readAhead()});
+  open:(id,page)=>openEntry(id,null,{page}), blank:()=>newEntry(), changed:()=>readAhead(), also:()=>!!(scroller&&scroller.on())});
+// 上下滚动 · Scroll view (PANoteScroll, web/note-scroll.inline.html, ADR 0054): walks the same days as the book, so it
+// reads the SAME neighbour copies (AHEAD, display only) and opens a day through the book's edge.
+// TODO(R4 seam): this file is over budget; the book + scroll wiring (and readAhead) can move to one notes/days part.
+if(window.PANoteScroll&&book) scroller=PANoteScroll.attach({pad,
+  near:(d)=>{ const t=PAYearBook.step(S.entries,curId,d,Date.now()); if(!t) return null;
+    const e=!t.blank&&entryById(t.id); return {created:e?e.created:Date.now(),nb:e?(AHEAD.get(t.id)||null):null}; },
+  created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
+  changed:()=>readAhead()});
 
 // ── The chat↔note binding ─────────────────────────────────────────────────────────────────
 // WITHOUT THIS THE CHAT FORGETS. PAChat only holds a conversation id for the life of the page;

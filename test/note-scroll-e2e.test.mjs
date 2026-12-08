@@ -1,0 +1,125 @@
+// 上下滚动 · Scroll view (ADR 0054), in a REAL browser: the owner's Journal (workspace/apps/notes) on a throwaway root
+// (helpers-note-link: never the live node), two days seeded this year, two pages each. The flow a user takes:
+// switch it on in ⚙, scroll across a page and a day boundary (separators and dates), write on page 2 while scrolled
+// (it saves to page 2), type, reload (it persists), switch back to flipping. PA_E2E_ENGINE=webkit runs it in Safari's engine.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { skip, setup, teardown, newContext, openJournal, drawMode, textMode, notesDir, showTopBar } from './helpers-note-link.mjs';
+import { waitFor } from './helpers-web.mjs';
+
+const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
+const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
+const page = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>` });
+const NOTES = [
+  { id: 'd1note', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [page('a1', 'DAY-ONE-A'), page('a2', 'DAY-ONE-B')] },
+  { id: 'd2note', created: at(Y, 1, 2, 8), updated: at(Y, 1, 2, 9), pages: [page('b1', 'DAY-TWO-A'), page('b2', 'DAY-TWO-B')] },
+];
+function seed() {
+  const d = notesDir(); fs.mkdirSync(d, { recursive: true });
+  for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
+}
+const onDiskNote = (id) => { try { return JSON.parse(fs.readFileSync(path.join(notesDir(), `entry-${id}.json`), 'utf8')); } catch { return null; /* mid-write: the next poll reads it */ } };
+const label = (ms) => new Date(ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '');
+
+before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+after(teardown);
+
+const liveText = (f) => f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
+const seps = (f) => f.evaluate(() => [...document.querySelectorAll('.pans-sep span')].map((s) => s.textContent));
+const counter = (f) => f.evaluate(() => document.querySelector('.pan-lbl').textContent);
+// Scroll the column so the given block (a picture's data-kind/i, or the live page) sits under the middle of the view.
+async function scrollToBlock(f, sel) {
+  await f.evaluate((s) => { const st = document.querySelector('.pan-stage'), el = s === 'live' ? document.querySelector('.pan-pageInner') : document.querySelector(s);
+    const r = el.getBoundingClientRect(), sr = st.getBoundingClientRect(); st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, sel);
+}
+const penStroke = (f, pid) => f.evaluate((id) => { const c = document.querySelector('.pan-ink'), st = document.querySelector('.pan-stage').getBoundingClientRect(), r = c.getBoundingClientRect();
+  const y = st.top + st.height / 2;   // the middle of the VIEW: on the live page, wherever the column is scrolled
+  const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: id, isPrimary: true, clientX: x, clientY: y, pressure: 0.6 });
+  c.dispatchEvent(ev('pointerdown', r.left + 60)); for (const dx of [90, 130, 170]) c.dispatchEvent(ev('pointermove', r.left + dx)); c.dispatchEvent(ev('pointerup', r.left + 170)); }, pid);
+
+test('scroll view: on in ⚙, pages and days in one column, ink and text land on the page in view, back to flipping', { skip: skip || tooEarly, timeout: 240000 }, async () => {
+  let ctx = await newContext(); let p = await ctx.newPage(); let frame = await openJournal(p);
+  assert.equal(await frame.evaluate(() => document.querySelector('.pans-cb').checked), false, 'OFF by default (flip view)');
+  assert.ok(await frame.evaluate(() => !!(window.PASettingsRows && PASettingsRows.DEVICE_ROWS.some((r) => r.id === 'noteScroll'))), 'the ⚙ row exists');
+  // The ⚙ row and its one-time tip (中文 first), beside the row. An app page shows ONE tip per open, so each open's
+  // tip is dismissed, as a user would, until the switch's own tip comes up with the ⚙ dialog.
+  let tip = '';
+  for (let i = 0; i < 10; i++) {
+    await frame.waitForTimeout(400);
+    if (await frame.evaluate(() => !!document.querySelector('.pat-tip'))) { await frame.locator('.pat-x').click(); await frame.evaluate(() => PATips.whenIdle()); }
+    await showTopBar(frame); await frame.locator('.pag-gear').click();
+    await frame.waitForSelector('.pat-tip', { timeout: 3000 }).catch(() => {});
+    tip = await frame.evaluate(() => document.querySelector('.pat-tip')?.textContent || '');
+    if (tip.includes('上下滚动')) break;
+    if (tip) { await frame.locator('.pat-x').click(); await frame.evaluate(() => PATips.whenIdle()); }   // another feature's tip: dismissed, so the next open shows the next one
+    await p.close(); p = await ctx.newPage(); frame = await openJournal(p);
+  }
+  assert.match(tip, /^新功能：打开后，各页和各天连成一列，上下滚动/, 'the tip, 中文 first');
+  assert.ok(await frame.evaluate(() => { const t = document.querySelector('.pat-tip').getBoundingClientRect(), r = document.querySelector('.pag-dev-noteScroll').closest('label').getBoundingClientRect();
+    return Math.abs((t.top + t.bottom) / 2 - (r.top + r.bottom) / 2) < 200 && t.left >= 0 && t.right <= innerWidth; }), 'the tip sits beside the switch, on screen');
+  await frame.locator('.pat-x').click();
+  await frame.locator('.pag-dev-noteScroll').click();   // the ⚙ switch itself
+  await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_notescroll'))) === '1', 'the shell stored the device pref');
+  await ctx.close();
+
+  // A new open with the switch on: the book's end (day two's last page), its pages and day one above it, in one column.
+  ctx = await newContext(); p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
+  frame = await openJournal(p);
+  await frame.waitForFunction(() => document.querySelector('.pans-col') && document.querySelector('.pan').classList.contains('pans-on'));
+  assert.match(await liveText(frame), /DAY-TWO-B/, 'opens on the last written page');
+  await waitFor(async () => (await frame.evaluate(() => !!document.querySelector('canvas.pans-pg[data-kind=prev]'))), 'the previous day is in the column (read ahead)', { timeoutMs: 10000 });
+  await frame.evaluate(() => PANoteScroll && document.querySelector('.pan-stage').dispatchEvent(new Event('scroll')));
+  let s = await seps(frame);
+  assert.ok(s.includes(label(NOTES[1].created)), `day two's top line carries its date (${s})`);
+  assert.ok(s.includes('2 / 2'), 'the page line carries "2 / 2"');
+  // No gap: each block starts where the one above ends.
+  assert.ok(await frame.evaluate(() => { const els = [...document.querySelectorAll('canvas.pans-pg'), document.querySelector('.pan-pageInner')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+    return els.every((r, i) => i === 0 || Math.abs(r.top - els[i - 1].bottom) < 1.5); }), 'pages join with no gap');
+  assert.equal(await frame.evaluate(() => getComputedStyle(document.querySelector('.pan-flip')).display), 'none', 'no flip layer');
+
+  // Across the page boundary: page 1 of day two becomes the live page, the counter follows.
+  await scrollToBlock(frame, 'canvas.pans-pg[data-kind=page][data-i="0"]');
+  await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-TWO-A'), null, { timeout: 10000 });
+  assert.equal(await counter(frame), '1 / 2', 'the page counter follows the page in view');
+  // Across the day boundary: day one opens (its last page), and day two is now the picture below it.
+  await scrollToBlock(frame, 'canvas.pans-pg[data-kind=prev]');
+  await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-ONE-B'), null, { timeout: 15000 });
+  await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 10000 });
+  s = await seps(frame);
+  assert.ok(s.includes(label(NOTES[0].created)) && s.includes(label(NOTES[1].created)), `both dates on their lines (${s})`);
+  assert.ok(await frame.evaluate(() => !!document.querySelector('canvas.pans-pg[data-kind=next]')), 'day two is below');
+
+  // Ink on page 2 of day one, written while scrolled (day one's page 2 is the one in view).
+  await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
+  assert.equal(await counter(frame), '2 / 2');
+  await penStroke(frame, 51);
+  await waitFor(() => { const n = onDiskNote('d1note'); return n && n.pages[1].strokes.length === 1; }, 'the stroke saved to day one page 2', { timeoutMs: 10000 });
+  assert.equal(onDiskNote('d1note').pages[0].strokes.length, 0, 'page 1 untouched');
+  assert.equal(onDiskNote('d2note').pages.every((pg) => !pg.strokes.length), true, 'day two untouched');
+
+  // Type on the same page, then reload: the text is on disk and on the page.
+  await textMode(frame);
+  await frame.evaluate(() => { const tl = document.querySelector('.pan-textlayer'); tl.focus(); const r = document.createRange(); r.selectNodeContents(tl); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); });
+  await p.keyboard.type(' SCROLL-TYPED');
+  await drawMode(frame);
+  await waitFor(() => { const n = onDiskNote('d1note'); return n && /SCROLL-TYPED/.test(n.pages[1].pageHtml); }, 'the typed text saved to page 2', { timeoutMs: 10000 });
+  await ctx.close();
+  ctx = await newContext(); p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
+  frame = await openJournal(p);
+  await frame.waitForFunction(() => !!document.querySelector('.pans-col'));
+  await scrollToBlock(frame, 'canvas.pans-pg[data-kind=prev]');
+  await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('SCROLL-TYPED'), null, { timeout: 15000 });
+
+  // Back to flipping: the column is gone and ‹ › flip with the slide again.
+  await frame.evaluate(() => PANoteDevice.noteScroll.set(false));
+  await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_notescroll'))) === '0', 'OFF stored');
+  assert.equal(await frame.evaluate(() => !!document.querySelector('.pans-col')), false, 'no column in flip view');
+  await frame.locator('.pan-prev').click();
+  await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-ONE-A'), null, { timeout: 10000 });
+  await ctx.close();
+});

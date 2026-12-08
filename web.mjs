@@ -845,6 +845,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_FLOAT_UI-->', file: 'note-float.inline.html' },
   // PAKeyboard, how much of the app frame the iOS keyboard covers (the shell measures, the frame cannot): note-ui carries its marker. Appended last.
   { marker: '<!--PA_KEYBOARD_UI-->', file: 'keyboard-inset.inline.html' },
+  // PANoteScroll, the Journal's 上下滚动 · Scroll view (ADR 0054): note-ui carries its marker; only a host that attaches uses it. Appended last.
+  { marker: '<!--PA_NOTE_SCROLL_UI-->', file: 'note-scroll.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,
