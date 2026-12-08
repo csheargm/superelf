@@ -2888,6 +2888,19 @@ const LOG_COMPOSER_GAP_PX=8;   // space between the last message and the compose
     const t=document.activeElement?.tagName; if(t!=='INPUT'&&t!=='TEXTAREA') window.scrollTo(0,0); };
   window.visualViewport?.addEventListener('resize', ()=>setTimeout(snap,60));
   document.addEventListener('focusout', ()=>setTimeout(snap,60));
+  // TODO(R4 seam): the keyboard/viewport IIFE -> web/shell-keyboard.js when index.html is split.
+  // Tell each app frame how much of it the keyboard covers (PAKeyboard, web/keyboard-inset.inline.html).
+  // Watched in the iOS Simulator: only THIS visual viewport shrinks; the frame's own never does, and this
+  // page cannot scroll, so iOS leaves a low caret in a frame under the keyboard. The frame lifts it itself.
+  // Document coordinates on both sides: when the tapped line would be covered, iOS scrolls THIS page (watched: innerHeight 921,
+  // scrollY 157, frame rect -157..921) and vv.offsetTop then no longer lines up with the frame's rect.
+  const sendKb=()=>{ const vv=window.visualViewport; if(!vv) return; const open=keyboardOpen(), bottom=(vv.pageTop??vv.offsetTop)+vv.height;
+    for(const f of document.querySelectorAll('iframe')){ const w=f.contentWindow; if(!w) continue;
+      const inset=open?Math.max(0,Math.round(f.getBoundingClientRect().bottom+(window.scrollY||0)-bottom)):0;
+      try{ w.postMessage({pa:'kb',inset},'*'); }catch(_){ /* a frame mid-navigation: the next viewport event resends */ } } };
+  window.visualViewport?.addEventListener('resize', sendKb);
+  window.visualViewport?.addEventListener('scroll', sendKb);
+  window.addEventListener('scroll', sendKb, {passive:true});   // iOS's own reveal scrolls this page after the viewport resize
 })();
 // Server injects release-notes JSON at the marker (template-literal-escaped).
 // Must be a window property — a top-level const is NOT reachable as window._VER_NOTES.

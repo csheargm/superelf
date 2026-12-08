@@ -1,0 +1,52 @@
+// 键盘不再盖住光标 · The keyboard no longer covers the line being typed (Journal, Text mode), in a REAL browser.
+// Cause, watched in the iOS 27.2 Simulator (iPad Pro 11", 2026-12-08): keyboard up, only the SHELL's visualViewport
+// shrinks (1078 -> 738); the app frame's own stays full height and the shell cannot scroll, so iOS leaves a low
+// caret under the keyboard. The shell now posts {pa:'kb',inset}; PANote scrolls its stage so the caret line clears
+// the keyboard and the floating toolbar riding on it, and scrolls back when the keyboard goes.
+// A desktop browser has no software keyboard, so this test plays the shell's message (the same postMessage the
+// shell sends, from the shell window). What only the Simulator proves: that iOS sends the viewport events at all,
+// and the real keyboard height (docs: memory note "iOS keyboard covers iframe input", screenshots in the PR).
+// PA_E2E_ENGINE=webkit runs it in iPad Safari's engine.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { skip, setup, teardown, newContext, openJournal, textMode } from './helpers-note-link.mjs';
+import { waitFor } from './helpers-web.mjs';
+
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+after(teardown);
+
+const KB = 340;   // the iPad Pro 11" software keyboard over the frame, measured in the Simulator
+const kb = (p, inset) => p.evaluate((n) => document.querySelector('#fr').contentWindow.postMessage({ pa: 'kb', inset: n }, '*'), inset);
+// The caret, put on the lowest line of a full page that still shows above the frame's bottom edge.
+const caretLow = (f) => f.evaluate(() => {
+  const tl = document.querySelector('.pan-textlayer');
+  tl.innerHTML = Array.from({ length: 40 }, (_, i) => `<div>Line ${i + 1} of a full page</div>`).join('');
+  const lines = [...tl.children].filter((d) => d.getBoundingClientRect().bottom < innerHeight - 20);
+  const t = lines[lines.length - 1].firstChild, rg = document.createRange();
+  rg.setStart(t, 3); rg.collapse(true); tl.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+  return Math.round(rg.getClientRects()[0].bottom);
+});
+const where = (f) => f.evaluate(() => {
+  const r = getSelection().getRangeAt(0).getClientRects()[0], bar = document.querySelector('.panf'), b = bar && bar.getBoundingClientRect();
+  return { caret: Math.round(r.bottom), bar: b ? Math.round(b.top) : null, barBottom: b ? Math.round(b.bottom) : null,
+    scroll: document.querySelector('.pan-stage').scrollTop, ih: innerHeight };
+});
+
+test('iPad portrait: a low caret is lifted above the keyboard and the toolbar, and put back after', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 834, height: 1078 } }); const p = await ctx.newPage();
+  const frame = await openJournal(p); await textMode(frame);
+  const low = await caretLow(frame);
+  const ih = await frame.evaluate(() => innerHeight);
+  // CONTROL (R14): the case is real — without the lift this caret line would sit under the keyboard.
+  assert.ok(low > ih - KB, `the caret starts where the keyboard will cover it (${low} > ${ih - KB})`);
+  const base = (await where(frame)).scroll;
+  await kb(p, KB);
+  const up = await waitFor(async () => { const w = await where(frame); return w.caret <= w.ih - KB && w.scroll > base ? w : null; },
+    'the caret line is lifted above the keyboard');
+  assert.ok(up.barBottom === null || up.barBottom <= up.ih - KB, `the toolbar sits above the keyboard (${JSON.stringify(up)})`);
+  assert.ok(up.bar === null || up.caret <= up.bar, `the caret line clears the toolbar (${JSON.stringify(up)})`);
+  await kb(p, 0);
+  await waitFor(async () => (await where(frame)).scroll === base, 'the page goes back where it was when the keyboard closes');
+  await ctx.close();
+});
