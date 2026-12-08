@@ -49,7 +49,7 @@ const STUBS = `
   let txtEdit=false, sel=[], marquee=null, moveDrag=null, resizeDrag=null, _sizeWarned='';
   let drawing=false, curTool='pen', curPts=[], drawnUpto=0, rafId=0, tool='pen', color='#111111';
   const W=816, H=1056, inkCtx=null, committedCtx=null, undoBtn={}, redoBtn={}, Image=env.Image;
-  const pointAt=(e)=>({x:e.x,y:e.y,p:0.5}), baseFor=()=>3, requestAnimationFrame=()=>0, cancelAnimationFrame=()=>{};
+  const pointAt=(e)=>({x:e.x,y:e.y,p:0.5}), baseFor=()=>3, colorFor=()=>color, requestAnimationFrame=()=>0, cancelAnimationFrame=()=>{};
   const drawStroke=()=>{}, segTo=()=>{}, redrawPage=()=>{}, rebuildCommitted=()=>{}, renderTextLayer=()=>{}, drawOverlay=()=>{};
   const commitPageHtml=()=>{}, exitTextMode=()=>{}, renderLock=()=>{}, renderSave=()=>{}, updatePageLabel=()=>{}, flash=()=>{};
   // A written page carries pageHtml:'', which sanitize() parses on the way back in. These pages hold no

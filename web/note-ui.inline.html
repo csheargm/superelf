@@ -1874,7 +1874,7 @@
     // awaits a flush before assigning, so that in-flight 'pen' landed AFTER the opening tool
     // was seeded and quietly undid it. Starting on the pen means the flip never fires.
     let NB=freshNotebook(opts&&opts.template), cur=0, tool='pen', color=COLORS[0], penSize=SIZE_DEF;
-    const toolInk={highlighter:{color:HL_COLOR,size:HILITE_W},erase:{size:ERASE_DEF}};   // the pen's own pair stays in color/penSize (marker shares it)   // color/size seeded from the single sources
+    const toolInk=Object.assign(Object.create(null),{highlighter:{color:HL_COLOR,size:HILITE_W},erase:{size:ERASE_DEF}});   // no prototype: indexed by tool name (ADR 0015)   // the pen's own pair stays in color/penSize (marker shares it)   // color/size seeded from the single sources
     const page=()=>NB.pages[cur];
 
     // ── Canvas setup (crisp on retina; y is normalised by WIDTH so nothing stretches
@@ -4411,6 +4411,7 @@
     // its own flush internally and the guard keeps the write tracked, so not awaiting here can
     // delay a write but never drop one.
     // The colour + size popover and the dot follow the tool in use: pen (and marker), highlighter, eraser (size only).
+    // TODO(R4 seam): toolInk + syncInkUi + setColor/setSize → a note-ui/ink-tools part when this file is split.
     const inkKey=()=> tool==='highlighter'?'highlighter':tool==='erase'?'erase':'pen';
     function syncInkUi(){ const k=inkKey(), c=k==='erase'?null:colorFor(k==='pen'?'pen':k);
       const v=k==='pen'?penSize:toolInk[k].size, lo=k==='pen'?SIZE_MIN:k==='erase'?ERASE_MIN:HL_MIN, hi=k==='pen'?SIZE_MAX:k==='erase'?ERASE_MAX:HL_MAX;
