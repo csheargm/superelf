@@ -93,9 +93,9 @@ const marginScrolls = (o = {}) => {
   }
 };
 const marginNeverFlips = (o = {}) => {
-  const ink = runPad({ noFlip: false, ...o }); swipe(ink, ink.ink);
+  const ink = runPad({ ...o }); swipe(ink, ink.ink);
   assert.equal(ink.calls.begin.length, 1, 'control: with flipping ON a swipe on the ink still flips (unchanged)');
-  const pad = runPad({ noFlip: false, ...o }); swipe(pad, pad.stage);
+  const pad = runPad({ ...o }); swipe(pad, pad.stage);
   assert.equal(pad.calls.begin.length, 0, 'a horizontal swipe in the margin never turns the page');
   assert.equal(pad.S.cur, 1);
 };
@@ -153,7 +153,7 @@ const routedOnce = (o = {}) => {
     assert.deepEqual(decisions(pad, 'pointermove').map((e) => e.d), ['to-scroll', 'scroll', 'scroll', 'scroll'], `${k}: one decision per move, not two`);
   }
   for (const g of ['gutterL', 'gutterR']) {                                     // gutters are live in the T tool only
-    const pad = runPad({ tool: 'text', txtEdit: {}, noFlip: false, ...o });
+    const pad = runPad({ tool: 'text', txtEdit: {}, ...o });
     swipe(pad, pad[g], g === 'gutterL' ? { from: 200, to: 600 } : {});
     assert.equal(pad.calls.update.length, 4, `${g}: the flip follows each of the 4 moves once`);
   }
@@ -242,7 +242,7 @@ const G = {
   toggle: 'function syncGuard(){ stage.classList.toggle(GUARDED_CLS,!txtEdit); host.classList.toggle(BAR_GUARD_CLS,!txtEdit); }',
   marginDown: "stage.addEventListener('pointerdown',e=>{ if(!marginTouch(e)||!stage.classList.contains(GUARDED_CLS)) return;",
   ownRoute: 'const marginTouch=e=>e.pointerType===\'touch\'&&!ownRoute(e.target);',
-  noFlip: 'flipTouch.canFlip=false; ',
+  canFlipOff: 'flipTouch.canFlip=false; ',
   log: "if(e.type==='touchstart'&&t!==ink) pdec('guard-prevent',e);",
 };
 test('MUTATION selector exclusion removed — a control in the writing area loses its tap', () => red(controlsNotPrevented, cut(G.exempt)));
@@ -259,7 +259,7 @@ test('MUTATION margin scroll not wired — a margin drag scrolls nothing', () =>
 test('MUTATION own-route exclusion removed — an ink swipe is re-armed by the stage and stops flipping', () => {
   red(marginNeverFlips, cut(G.ownRoute, "const marginTouch=e=>e.pointerType==='touch';"));
 });
-test('MUTATION canFlip not cleared — a margin swipe turns the page', () => red(marginNeverFlips, cut(G.noFlip)));
+test('MUTATION canFlip not cleared — a margin swipe turns the page', () => red(marginNeverFlips, cut(G.canFlipOff)));
 test('MUTATION recorder decision removed — the log cannot say the guard acted', () => red(recorderLogs, cut(G.log, '')));
 const W = {
   up: "stage.addEventListener('pointerup',e=>{ if(marginTouch(e)) fingerFlipEnd(e); });",

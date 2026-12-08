@@ -33,13 +33,12 @@
       when:()=>window.PAVerseOrderHost===true,
       tip:'新功能：经文默认中文在前，可在此改为英文在前 · New: verses show 中文 first; tick to put English first' },
   ];
-  // DEVICE rows: a tick-box that is NOT in the JSON box. It is THIS device's setting (the shell's pref store,
-  // like swipe-to-flip), applied at once with no Save. Shown when the page names its host: host() = {get(), set(on)}.
+  // DEVICE rows: a tick-box that is NOT in the JSON box. It is THIS device's setting (the shell's pref store), applied at once with no Save. Shown when the page names its host: host() = {get(), set(on)}.
   // The Journal's set-once switches (owner 2026-12-07, one job per place): the host (PANoteFloat) drives the pad's own
   // checkbox and names the row from it (label), so the wording lives in one place (R3).
   const padRow=(id,tip)=>({ id, get tip(){ return typeof tip==='function'?tip():tip; }, host:()=>{ const h=window.PANoteDevice&&window.PANoteDevice[id]; return h&&h.label?h:null; } });
   const DEVICE_ROWS=[
-    padRow('yearBook',()=>window.PAYearBook&&window.PAYearBook.TXT.tip), padRow('fingerDraw'), padRow('printInk'), padRow('noFlip'),
+    padRow('yearBook',()=>window.PAYearBook&&window.PAYearBook.TXT.tip), padRow('fingerDraw'), padRow('printInk'),
     { id:'autoHideBar', label:'自动隐藏顶栏 · Auto-hide top bar',
       hint:'勾选后顶栏显示几秒后自动隐藏；不勾选则留着，直到在工具栏 ⋯ 中隐藏（仅本设备） · On: a shown top bar hides itself after a few seconds; off: it stays until you hide it from the toolbar ⋯ (this device only)',
       host:()=>window.PAAutoHideHost,

@@ -45,7 +45,7 @@ function prefsApi() {
 test('PANote.prefs().openAi is false until the shell pushes true, and only a boolean openAi moves it', () => {
   const api = prefsApi();
   assert.equal(api.prefs().openAi, false, 'default');
-  api.push({ pa: 'prefs', printInk: true, noFlip: true });
+  api.push({ pa: 'prefs', printInk: true, fingerDraw: false });
   assert.equal(api.prefs().openAi, false, 'a push without the key changes nothing');
   api.push({ pa: 'prefs', openAi: 'yes' });
   assert.equal(api.prefs().openAi, false, 'a non-boolean is ignored');

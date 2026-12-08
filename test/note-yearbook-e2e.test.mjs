@@ -49,14 +49,8 @@ test('book OFF by default: the Journal opens as before, and a note\'s last page 
 // here the switch is driven through the same host the ⚙ row uses (PANoteDevice.yearBook).
 test('toggle ON (this device), opens at the end, flips across a day boundary, blank today page saved only after ink', { skip: skip || tooEarly, timeout: 180000 }, async () => {
   let ctx = await newContext(); let p = await ctx.newPage(); let frame = await openJournal(p);
-  // Precondition for the swipe link: "Disable swipe to flip page" ticked, and stored by the shell.
-  await frame.evaluate(() => PANoteDevice.noFlip.set(true));
-  await waitFor(async () => (await shellPref(p, 'pa_noflip')) === '1', 'precondition: Disable swipe stored ticked');
   await frame.evaluate(() => PANoteDevice.yearBook.set(true));
   await waitFor(async () => (await shellPref(p, 'pa_yearbook')) === '1', 'the shell stored the device pref');
-  // Owner 2026-12-07: a book is read by swiping, so ON unticks "Disable swipe to flip page", and the shell stores it.
-  assert.equal(await frame.evaluate(() => PANoteDevice.noFlip.get()), false, 'book ON unticks Disable swipe');
-  await waitFor(async () => (await shellPref(p, 'pa_noflip')) === '0', 'the shell stored swipe-to-flip ON');
   await ctx.close();
 
   // A new open: ON, at the end of this year's book (Jan 2's note), with its date line.
@@ -81,9 +75,8 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-prev').disabled), true, 'Jan 1\'s first page is the start of the book');
   await next(frame, 'JAN-ONE-B'); await next(frame, 'JAN-TWO');
 
-  // A finger swipe LEFT (swipe-to-flip on) past Jan 2's last page: today's blank page.
+  // A finger swipe LEFT (swipe-to-flip is always on) past Jan 2's last page: today's blank page.
   const before = index().length;
-  await frame.evaluate(() => window.postMessage({ pa: 'prefs', noFlip: false }, '*'));
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());   // a finger swipe flips from an inking tool (a mouse device boots on Select)
   await frame.evaluate(() => { const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height / 2;
     const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 31, isPrimary: true, clientX: x, clientY: y });

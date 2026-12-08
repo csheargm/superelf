@@ -16,6 +16,7 @@
 // source, with the assertion that must go red pinned in the same test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { ENGINE, C, routingSource, runPad, swipe } from './helpers-panote-routing.mjs';
 
 // TODO(R4): this file is over the 300-line budget. Split seam: everything from
@@ -26,7 +27,7 @@ import { ENGINE, C, routingSource, runPad, swipe } from './helpers-panote-routin
 // ═══ 0. THE HARNESS MUST BE ABLE TO FAIL (R14) ═══════════════════════════════════════════════
 
 test('the harness can see a flip at all — a plain finger swipe with no pen turns the page', () => {
-  const pad = runPad({ noFlip: false });
+  const pad = runPad();
   const before = pad.S.cur;
   swipe(pad, pad.ink);
   assert.equal(pad.calls.begin.length, 1, 'the swipe started a flip drag');
@@ -46,7 +47,7 @@ test('the extraction really carries the three palm guards (not a stale copy)', (
 // ═══ (a) PALM DOWN → PEN DOWN → PALM SLIDES ══════════════════════════════════════════════════
 
 test('(a) palm lands first, then the pen, then the palm slides — no flip, no drag', () => {
-  const pad = runPad({ noFlip: false });
+  const pad = runPad();
   const before = pad.S.cur;
   pad.down(pad.ink, { id: 1, pt: 'touch', x: 620, y: 700 });      // the pinky settles on the page
   pad.at(60);
@@ -61,7 +62,7 @@ test('(a) palm lands first, then the pen, then the palm slides — no flip, no d
 });
 
 test('(a) the palm sliding does not draw either — the finger is not a pen', () => {
-  const pad = runPad({ noFlip: false });
+  const pad = runPad();
   pad.down(pad.ink, { id: 1, pt: 'touch', x: 620, y: 700 });
   pad.down(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   assert.equal(pad.calls.startStroke, 1, 'exactly one stroke started, by the pen');
@@ -72,7 +73,7 @@ test('(a) the palm sliding does not draw either — the finger is not a pen', ()
 // ═══ (b) PEN LIFTS, PALM STILL RESTING ═══════════════════════════════════════════════════════
 
 test('(b) a touch gesture starting inside PEN_GRACE_MS of the pen lifting never arms a flip', () => {
-  const pad = runPad({ noFlip: false });
+  const pad = runPad();
   const before = pad.S.cur;
   pad.down(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   pad.at(300);
@@ -85,7 +86,7 @@ test('(b) a touch gesture starting inside PEN_GRACE_MS of the pen lifting never 
 });
 
 test('(b) a pointercancel on the pen starts the same grace window — the contact ended either way', () => {
-  const pad = runPad({ noFlip: false });
+  const pad = runPad();
   const before = pad.S.cur;
   pad.down(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   pad.cancel(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
@@ -96,7 +97,7 @@ test('(b) a pointercancel on the pen starts the same grace window — the contac
 });
 
 test('(b) the grace window EXPIRES — a swipe after it still flips (the guard is not a mute button)', () => {
-  const pad = runPad({ noFlip: false });
+  const pad = runPad();
   const before = pad.S.cur;
   pad.down(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   pad.up(pad.ink, { id: 2, pt: 'pen', x: 340, y: 300 });
@@ -109,25 +110,25 @@ test('(b) the grace window EXPIRES — a swipe after it still flips (the guard i
 // ═══ (c) THE FEATURE MUST SURVIVE — A GENUINE FINGER SWIPE, BOTH MODES ═══════════════════════
 
 test('(c) draw mode: a finger swipe anywhere on the page flips it, forwards and back', () => {
-  const pad = runPad({ noFlip: false, cur: 1 });
+  const pad = runPad({ cur: 1 });
   swipe(pad, pad.ink, { id: 3, from: 600, to: 150 });                // swipe left → next
   assert.equal(pad.S.cur, 2);
   assert.deepEqual(pad.calls.end, [true]);
-  const back = runPad({ noFlip: false, cur: 1 });
+  const back = runPad({ cur: 1 });
   swipe(back, back.ink, { id: 4, from: 150, to: 600 });               // swipe right → prev
   assert.equal(back.S.cur, 0);
   assert.deepEqual(back.calls.end, [true]);
 });
 
 test('(c) text mode: the same swipe on the editable page layer flips it', () => {
-  const pad = runPad({ noFlip: false, tool: 'text', txtEdit: { el: 1 }, cur: 1 });
+  const pad = runPad({ tool: 'text', txtEdit: { el: 1 }, cur: 1 });
   swipe(pad, pad.textLayer, { id: 5, from: 600, to: 150 });
   assert.equal(pad.calls.begin.length, 1, 'the text layer still reaches the one flip implementation');
   assert.equal(pad.S.cur, 2);
 });
 
 test('(c) text mode: the edge gutter swipe (T tool) still flips, and is palm-guarded too', () => {
-  const ok = runPad({ noFlip: false, tool: 'text', txtEdit: { el: 1 }, cur: 1 });
+  const ok = runPad({ tool: 'text', txtEdit: { el: 1 }, cur: 1 });
   ok.down(ok.gutterR, { id: 6, pt: 'touch', x: 780, y: 400 });
   for (const x of [740, 660, 500]) ok.move(ok.gutterR, { id: 6, pt: 'touch', x, y: 400 });
   ok.up(ok.gutterR, { id: 6, pt: 'touch', x: 500, y: 400 });
@@ -144,7 +145,7 @@ test('(c) text mode: the edge gutter swipe (T tool) still flips, and is palm-gua
 });
 
 test('(c) a vertical drag and a tap are still not flips (unchanged behaviour)', () => {
-  const v = runPad({ noFlip: false });
+  const v = runPad();
   v.down(v.ink, { id: 3, pt: 'touch', x: 400, y: 200 });
   for (const y of [280, 400, 600]) v.move(v.ink, { id: 3, pt: 'touch', x: 404, y });
   v.up(v.ink, { id: 3, pt: 'touch', x: 404, y: 600 });
@@ -169,7 +170,7 @@ test('(d2) THE REPORTED SYMPTOM: the nib that cancels a palm-flip draws on that 
   //
   // penTookOver runs in the CAPTURE phase on the pad, before onDown runs on the ink surface, so a
   // synchronous cancel means the very same event can go on to draw.
-  const pad = runPad({ noFlip: false, cur: 1 });
+  const pad = runPad({ cur: 1 });
   pad.down(pad.ink, { id: 1, pt: 'touch', x: 620, y: 700 });
   for (const x of [590, 520]) pad.move(pad.ink, { id: 1, pt: 'touch', x, y: 700 });
   assert.equal(pad.calls.begin.length, 1, 'the palm really did start a flip');
@@ -189,7 +190,7 @@ test('(d2) THE REPORTED SYMPTOM: the nib that cancels a palm-flip draws on that 
 });
 
 test('(d) a pen landing mid-drag snaps the page back immediately — before any further finger event', () => {
-  const pad = runPad({ noFlip: false, cur: 1 });
+  const pad = runPad({ cur: 1 });
   pad.down(pad.ink, { id: 1, pt: 'touch', x: 620, y: 700 });
   for (const x of [590, 520]) pad.move(pad.ink, { id: 1, pt: 'touch', x, y: 700 });
   assert.equal(pad.calls.begin.length, 1, 'the palm slide had already begun dragging');
@@ -250,7 +251,7 @@ const GUARD2 = 'if(penId!==null){ penTookOver(); return; }';
 const GUARD3 = '||penNear()) return false;';
 
 test('MUTATION guard 1 — without the pen-down hook, the pen no longer snaps the drag back on arrival', () => {
-  const pad = runPad({ noFlip: false, cur: 1, mutate: (s) => s.replace(GUARD1, '') });
+  const pad = runPad({ cur: 1, mutate: (s) => s.replace(GUARD1, '') });
   pad.down(pad.ink, { id: 1, pt: 'touch', x: 620, y: 700 });
   for (const x of [590, 520]) pad.move(pad.ink, { id: 1, pt: 'touch', x, y: 700 });
   assert.equal(pad.calls.begin.length, 1);
@@ -264,7 +265,7 @@ test('MUTATION guard 1 — without the pen-down hook, the pen no longer snaps th
 test('MUTATION guard 2 — with guard 1 also gone, the palm slide flips: the re-check is what catches it', () => {
   // Guard 2 is redundant with guard 1 in the ordinary order of events, so it is proved the only
   // way a redundant guard can be: disable guard 1 and show guard 2 alone closes case (a).
-  const both = runPad({ noFlip: false, cur: 1, classifier: false, mutate: (s) => s.replace(GUARD1, '').split(GUARD2).join('') });
+  const both = runPad({ cur: 1, classifier: false, mutate: (s) => s.replace(GUARD1, '').split(GUARD2).join('') });
   both.down(both.ink, { id: 1, pt: 'touch', x: 620, y: 700 });
   both.down(both.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   for (const x of [600, 560, 500, 420]) both.move(both.ink, { id: 1, pt: 'touch', x, y: 700 });
@@ -287,7 +288,7 @@ test('MUTATION guard 3 — reverted to the bare penId check, the resting palm fl
   // route and weakening it changes nothing. The ink path is double-guarded; the gutter path is
   // not — its handlers call the flip logic directly — so this is the one place the guard is
   // load-bearing, and the only place its removal is observable.
-  const pad = runPad({ noFlip: false, tool: 'text', txtEdit: { el: 1 }, cur: 1, classifier: false,   // the classifier's pen-recent window would also catch it
+  const pad = runPad({ tool: 'text', txtEdit: { el: 1 }, cur: 1, classifier: false,   // the classifier's pen-recent window would also catch it
     mutate: (s) => s.replace(GUARD3, '||penId!==null) return false;') });
   pad.down(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   pad.up(pad.ink, { id: 2, pt: 'pen', x: 340, y: 300 });
@@ -300,7 +301,7 @@ test('MUTATION guard 3 — reverted to the bare penId check, the resting palm fl
 
 test('guard 3 is what stops it — the same gutter swipe is refused unmutated', () => {
   // The control. Without it the mutation test above proves only that a swipe can turn a page.
-  const pad = runPad({ noFlip: false, tool: 'text', txtEdit: { el: 1 }, cur: 1 });
+  const pad = runPad({ tool: 'text', txtEdit: { el: 1 }, cur: 1 });
   pad.down(pad.ink, { id: 2, pt: 'pen', x: 300, y: 300 });
   pad.up(pad.ink, { id: 2, pt: 'pen', x: 340, y: 300 });
   pad.at(Math.floor(C.PEN_GRACE_MS / 2));
@@ -319,42 +320,28 @@ test('MUTATION the capture phase is load-bearing — a bubble-phase hook is too 
 
 // ── The default posture ───────────────────────────────────────────────────────
 
-test('swipe-to-flip is OFF by default, and a stored preference still wins both ways', () => {
-  // A hand resting on the page to write is the normal posture. A palm that slips past the guards
-  // costs a turned page — and, until penTookOver was made synchronous, a Pencil that stopped
-  // drawing. Finger page-turns are a convenience; not losing your place mid-sentence is not.
-  const src = ENGINE;
-  assert.match(src, /let noFlip=true;/, 'the flag starts disabled');
-  assert.match(src, /class="pan-noflipcb" checked/, 'and the checkbox agrees, or the UI lies about the state');
-  // The preference round-trip must still override in BOTH directions, or turning it back on
-  // would not stick.
-  assert.match(src, /typeof m\.noFlip==='boolean'\){ noFlip=m\.noFlip;/, 'a stored pref wins');
-  // The flag gates FLIPPING, not the gesture. It used to be `if(noFlip) return false;` at the top
-  // of fingerFlipStart, which also disarmed vertical scrolling — scrollTouch is only created once
-  // the gesture is armed. It is now carried as `canFlip` and refused in the horizontal branch.
-  assert.match(src, /const canFlip=!noFlip&&PAGES&&/, 'noFlip decides whether a flip is possible');
-  assert.match(src, /if\(!flipTouch\.canFlip\)\{ flipTouch=null; return; \}/, 'and refuses only the horizontal branch');
-  assert.ok(!/if\(noFlip\) return false;/.test(src), 'never by bailing before the gesture arms — that took scrolling with it');
+test('swipe-to-flip has no off switch any more: no checkbox, no stored pref, the flip gated only by the guards', () => {
+  // Owner iPad 2026-12-08: a resting pinky no longer flips, so "Disable swipe to flip page" was removed; an old
+  // stored value is ignored (the shell no longer reads or sends pa_noflip).
+  for (const f of ['note-ui.inline.html', 'index.html', 'note-yearbook.inline.html', 'note-float.inline.html', 'settings-rows.inline.html', 'pencil-log.inline.html'])
+    assert.ok(!/noflipcb|pa_noflip|noFlip[:=]|m\.noFlip|allowSwipe/.test(fs.readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8')), `${f}: no Disable-swipe code`);
+  assert.match(ENGINE, /const canFlip=PAGES&&touchesDown\.size<=1&&!bigContact\(e\)/, 'a flip is refused only by the page count and the palm/pen guards');
+  assert.match(ENGINE, /if\(!flipTouch\.canFlip\)\{ flipTouch=null; return; \}/, 'and refused only in the horizontal branch');
 });
 
-test('with the default in force, a finger swipe does NOT turn the page', () => {
-  // NO override: runPad seeds noFlip from the engine's own declaration, so this exercises the
-  // posture that actually ships. (A bulk edit briefly gave this one `noFlip: false`, which made it
-  // assert the opposite of its name and still pass — worth naming, since that is how a test ends
-  // up guarding nothing.)
+test('with the shipped code, a finger swipe turns the page', () => {
   const pad = runPad();
   const before = pad.S.cur;
   swipe(pad, pad.ink);
-  assert.equal(pad.calls.begin.length, 0, 'no flip was armed');
-  assert.equal(pad.S.cur, before, 'and the page did not move');
+  assert.ok(pad.calls.begin.length > 0, 'a flip was armed');
+  assert.notEqual(pad.S.cur, before, 'and the page moved');
 });
 
 // ── Scrolling must not be parasitic on flipping ───────────────────────────────
 
 test('REGRESSION: a vertical finger drag scrolls the page with the SHIPPED default', () => {
   // Reported from an iPhone in landscape: in drawing mode the page will not scroll to the bottom,
-  // while text mode scrolls fine (the text layer scrolls natively). No override here — this runs
-  // with noFlip at its shipped value, which is the whole point.
+  // while text mode scrolls fine (the text layer scrolls natively). No override here: the shipped posture.
   const pad = runPad();
   pad.S.stage.scrollTop = 0;
   pad.down(pad.ink, { id: 5, pt: 'touch', x: 300, y: 600 });

@@ -1605,10 +1605,6 @@
           '<input type="checkbox" class="pan-inkcb" checked style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
           '<span style="font-size:13px">仅打印墨迹（白纸） · Print ink only, white paper</span>'+
         '</label>'+
-        '<label class="pan-poprow pan-nofliprow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
-          '<input type="checkbox" class="pan-noflipcb" checked style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
-          '<span style="font-size:13px">禁用滑动翻页 · Disable swipe to flip page</span>'+
-        '</label>'+
         /* Diagnostics, beside the other device-level Pencil settings rather than a toolbar button:
            the owner taps it right after the Pencil misbehaves (see the Pencil recorder). Shown only
            when the host wired opts.saveLog — a host with nowhere to put the file shows nothing. */
@@ -1806,15 +1802,8 @@
     const inkCb=q('.pan-inkcb');
     if(inkCb) inkCb.addEventListener('change',()=>{ printInk=inkCb.checked;
       try{ parent.postMessage({pa:'req',id:'paninkpref',kind:'pref',printInk},'*'); }catch(_){ /* no shell (standalone/harness): the toggle still works for this session */ } });
-    // DEFAULT ON — swipe-to-flip is off unless someone asks for it. A hand resting on the page to
-    // write is the normal posture, and a palm that slips past the guards costs a turned page and,
-    // until it was fixed, a Pencil that stopped drawing. Finger page-turns are a convenience; not
-    // losing your place mid-sentence is not. The stored preference still wins both ways, so
-    // anyone who turns it back on keeps it on.
-    let noFlip=true;
-    const noFlipCb=q('.pan-noflipcb');
-    if(noFlipCb) noFlipCb.addEventListener('change',()=>{ noFlip=noFlipCb.checked;
-      try{ parent.postMessage({pa:'req',id:'pannoflippref',kind:'pref',noFlip},'*'); }catch(_){ /* no shell: toggle still works this session */ } });
+    // Swipe-to-flip is always on (owner iPad 2026-12-08: a resting pinky no longer flips, so the old
+    // "Disable swipe to flip page" switch and its stored pref are gone; an old stored value is ignored).
     // View mode. Same device-level round-trip as fingerDraw/printInk: a note is a note, but how
     // much paper you see below it is a property of how you like to work, not of the document.
     // Forced off while the picker is withdrawn — including for anyone whose device already has
@@ -1831,7 +1820,6 @@
         fingerDraw=m.fingerDraw||fingerDefaulted; showFinger(); syncPan(); }
       if(m&&m.pa==='prefs'&&m.noteZoom&&typeof m.noteZoom==='object'){ const z0=zoomNow(); noteZooms=new Map(Object.entries(m.noteZoom));
         if(W&&!liveZoom&&zoomNow()!==z0) setupCanvases(); }   // prefs can land after the note rendered: re-fit now, not on some later layout
-      if(m&&m.pa==='prefs'&&typeof m.noFlip==='boolean'){ noFlip=m.noFlip; if(noFlipCb) noFlipCb.checked=m.noFlip; }
       if(m&&m.pa==='res'&&e.source===parent&&m.id===LINK_REQ&&m.ok===false) flash(m.text||m.error||LINK_TXT.failed); };   // the shell refused to open a link
     window.addEventListener('message',onPrefs);
     const prevBtn=q('.pan-prev'), nextBtn=q('.pan-next'), addBtn=q('.pan-add'), delBtn=q('.pan-delpage'), pageLbl=q('.pan-lbl');
@@ -3081,7 +3069,40 @@
     // Back in the text: the user's own caret is authoritative again.
     textLayer.addEventListener('pointerdown',()=>{ selFrozen=false; });
     textLayer.addEventListener('keydown',()=>{ selFrozen=false; });
-    const onSelChange=()=>{ if(txtEdit){ saveSel(); syncFmtState(); } };
+    // ── Keep the caret above the iOS keyboard (PAKeyboard: the shell tells this frame how much the keyboard covers) ──
+    // Watched in the iOS Simulator (2026-12-08): iOS cannot reveal a caret inside this frame (the shell does not
+    // scroll and this frame's visualViewport never shrinks), so the STAGE scrolls it up itself: ink and text move
+    // together. A spacer below the page gives the stage the room when the caret is on the page's last lines.
+    // TODO(R4 seam): keyboard reveal → note-ui/keyboard part when this file is split.
+    const KB_BAR_REACH=80;   // a toolbar whose bottom is this close to the keyboard sits on it (its own gap is 8 px; measured 676-730 over a 738 edge)
+    const KB_BAR_AIR=8;   // the floating toolbar's own gap over the keyboard (note-float placer; measured 730 vs 738)
+    const KB_GAP=12;   // px kept between the caret line and the keyboard top (guessed: one finger's sliver of air)
+    let kbSpacer=null, kbLift=0;   // kbLift: how far THIS code scrolled the stage up; only that is undone when the keyboard goes (the user's own scroll stays)
+    function caretRect(){ const sel=document.getSelection(); if(!sel||!sel.rangeCount) return null;
+      const rg=sel.getRangeAt(0), rs=rg.getClientRects(); const r=rs.length?rs[rs.length-1]:rg.getBoundingClientRect();
+      if(r&&(r.height||r.top)) return r;
+      const n=rg.endContainer, el=n&&(n.nodeType===1?n:n.parentElement);   // an empty line has no text rect: its block's
+      return el&&el.getBoundingClientRect?el.getBoundingClientRect():null; }
+    function revealCaret(){
+      const ins=window.PAKeyboard?PAKeyboard.inset():0;
+      if(!kbSpacer){ kbSpacer=document.createElement('div'); kbSpacer.className='pan-kbspace'; kbSpacer.setAttribute('aria-hidden','true');
+        kbSpacer.style.cssText='position:absolute;left:0;width:1px;height:0;pointer-events:none;visibility:hidden'; stage.appendChild(kbSpacer); }
+      if(!ins||!txtEdit){ kbSpacer.style.height='0px'; kbSpacer.style.top='0px'; if(kbLift){ stage.scrollTop-=kbLift; kbLift=0; } return; }   // keyboard gone: undo only our lift
+      const sel=document.getSelection(); if(!sel||!sel.rangeCount||!textLayer.contains(sel.anchorNode)) return;
+      const r=caretRect(); if(!r) return;
+      let edge=window.innerHeight-ins;
+      // The floating toolbar (PANoteFloat) rides on the keyboard's top edge: the caret LINE must clear it too, wherever the caret sits along it.
+      const fl=host.querySelector('.panf'), fr=fl&&fl.offsetParent?fl.getBoundingClientRect():null;
+      // It may not have moved yet (its placer runs on the same signal): count where it WILL ride, its height over the edge.
+      if(fr&&fr.bottom>=edge-KB_BAR_REACH) edge=Math.min(fr.top,edge-KB_BAR_AIR-fr.height);
+      const limit=edge-KB_GAP;
+      // Room below the page for the whole covered band (keyboard + toolbar + gap), or a last-line caret cannot rise far enough.
+      kbSpacer.style.height='0px'; kbSpacer.style.top=stage.scrollHeight+'px'; kbSpacer.style.height=Math.ceil(window.innerHeight-limit)+'px';
+      if(r.bottom<=limit) return;
+      const before=stage.scrollTop; stage.scrollTop+=Math.ceil(r.bottom-limit); kbLift+=stage.scrollTop-before; }
+    const onKeyboard=()=>{ requestAnimationFrame(revealCaret); };
+    window.addEventListener('pa-keyboard',onKeyboard);
+    const onSelChange=()=>{ if(txtEdit){ saveSel(); syncFmtState(); if(window.PAKeyboard&&PAKeyboard.inset()) onKeyboard(); } };
     document.addEventListener('selectionchange',onSelChange);
 
     // ── Drawing pipeline (pen + marker + highlighter; mouse or pen) ──
@@ -3446,7 +3467,7 @@
     // The Pencil recorder（笔迹记录）: what iPadOS delivered, plus the routing decision each event got
     // (pdec — the routing's one logging call per branch). snap writes the state INTO the entry.
     const plog=window.PAPencilLog?window.PAPencilLog.attach({host,stage,ink,textLayer,listen:listenG,
-      snap:o=>{ o.tool=tool; o.pen=penId; o.dr=drawing; o.fl=flipping; o.sc=scrollTouch?scrollTouch.id:null; o.fd=fingerDraw; o.nf=noFlip; o.cp=panOn?1:0; }}):null;
+      snap:o=>{ o.tool=tool; o.pen=penId; o.dr=drawing; o.fl=flipping; o.sc=scrollTouch?scrollTouch.id:null; o.fd=fingerDraw; o.cp=panOn?1:0; }}):null;
     const pdec=plog?plog.dec:()=>{};
     // The search-hit reveal（命中定位）: go to the hit's page and mark the matched lines
     // (web/note-reveal.inline.html, carried by the PA_NOTE_REVEAL_UI marker below). The component
@@ -3600,8 +3621,8 @@
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
       if(flipping||penNear()) return false;                     // mid-flip / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
-      const canFlip=!noFlip&&PAGES&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
-      if(!canFlip&&!noFlip&&PAGES) pdec('flip-refused-palm',e);
+      const canFlip=PAGES&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
+      if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
         if(!canFlip) return false;
         const target=cur+dir; if((target<0||target>=NB.pages.length)&&!edgeCan(dir)) return false; }
@@ -4829,7 +4850,7 @@
         window.removeEventListener('message',onPrefs); window.removeEventListener('resize',onResize);
         document.removeEventListener('visibilitychange',onHide); window.removeEventListener('pagehide',onPageHide);
         window.removeEventListener('beforeunload',onBeforeUnload);
-        document.removeEventListener('keydown',onKey); document.removeEventListener('keydown',onShortcut); document.removeEventListener('selectionchange',onSelChange);
+        document.removeEventListener('keydown',onKey); document.removeEventListener('keydown',onShortcut); document.removeEventListener('selectionchange',onSelChange); window.removeEventListener('pa-keyboard',onKeyboard);
         globalsOff.forEach(off=>off());                          // the Pencil recorder's and the pen backstop's window/document listeners
         if(window.visualViewport){ window.visualViewport.removeEventListener('resize',onVV); window.visualViewport.removeEventListener('scroll',onVV); }
         return done.finally(()=>guard.stop()); },                // retries stop only once the last write has settled
@@ -5038,5 +5059,6 @@
 <!--PA_NOTE_REVEAL_UI-->
 <!--PA_NOTE_YEARBOOK_UI-->
 <!--PA_NOTE_FLOAT_UI-->
+<!--PA_KEYBOARD_UI-->
 <!--PA_NOTE_PHONE_UI-->
 <!--PA_NOTE_TEXT_UI-->

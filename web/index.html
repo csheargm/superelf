@@ -976,7 +976,7 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
 // app-side handlers are idempotent; newFeatureKeys ride the second push only, so the blue dots are
 // announced once.
 function sendAppPrefs(withModels=true){ const fw=$('#fr').contentWindow; if(!(fw&&$('#fr').src!=='about:blank')) return;
-  const m={pa:'prefs',fontScale:FS_STEPS[fsIdx],fingerDraw:localStorage.getItem('pa_fingerdraw')==='1',fingerDrawSet:localStorage.getItem('pa_fingerdraw')!==null,noteZoom:noteZoomsOf(frameSlug()),readSize:Number(localStorage.getItem('pa_notereadsize'))||0,seamless:localStorage.getItem('pa_seamless')==='1',printInk:localStorage.getItem('pa_printink')!=='0',noFlip:localStorage.getItem('pa_noflip')==='1',yearBook:localStorage.getItem('pa_yearbook')==='1',autoHideBar:localStorage.getItem('pa_autohidebar')==='1',floatBar:localStorage.getItem('pa_floatbar')||'',openAi:(appPrefsMap()[frameSlug()]||{}).openAi===true,uploadMaxBytes:RELAY_LIMITS.upload,chatMaxBytes:RELAY_LIMITS.chat,ownBar:frameOwnBar(),lang:typeof frameLang==='function'?frameLang():undefined,skin:typeof PASkin!=='undefined'?PASkin.current():undefined,fsTitles:[fsTitle(-1),fsTitle(1)]};
+  const m={pa:'prefs',fontScale:FS_STEPS[fsIdx],fingerDraw:localStorage.getItem('pa_fingerdraw')==='1',fingerDrawSet:localStorage.getItem('pa_fingerdraw')!==null,noteZoom:noteZoomsOf(frameSlug()),readSize:Number(localStorage.getItem('pa_notereadsize'))||0,seamless:localStorage.getItem('pa_seamless')==='1',printInk:localStorage.getItem('pa_printink')!=='0',yearBook:localStorage.getItem('pa_yearbook')==='1',autoHideBar:localStorage.getItem('pa_autohidebar')==='1',floatBar:localStorage.getItem('pa_floatbar')||'',openAi:(appPrefsMap()[frameSlug()]||{}).openAi===true,uploadMaxBytes:RELAY_LIMITS.upload,chatMaxBytes:RELAY_LIMITS.chat,ownBar:frameOwnBar(),lang:typeof frameLang==='function'?frameLang():undefined,skin:typeof PASkin!=='undefined'?PASkin.current():undefined,fsTitles:[fsTitle(-1),fsTitle(1)]};
   if(withModels) Object.assign(m,{models:CHAT_MODELS,wantModel:appModel(frameSlug()),newFeatureKeys:Object.keys(window._PA_NEW_KEYS||{}).filter(k=>!_SEEN.has(k))});
   fw.postMessage(m,'*'); }
 // Per-note pinch zoom, per device: pa_notezoom = {"<slug>\n<note id>": z}, the newest NOTE_ZOOM_MAX kept.
@@ -2017,7 +2017,6 @@ window.addEventListener('message',async(e)=>{
       // Seamless vs single-page writing surface. Defaults OFF, so !=='1' is the right read here —
       // the opposite of printInk above, and getting the polarity wrong silently inverts a default.
       if(typeof m.seamless==='boolean') localStorage.setItem('pa_seamless', m.seamless?'1':'0');
-      if(typeof m.noFlip==='boolean') localStorage.setItem('pa_noflip', m.noFlip?'1':'0');
       // The Journal's 连续翻页 · Continuous book and 自动隐藏顶栏 · Auto-hide top bar: both default OFF, so ==='1' reads them.
       if(typeof m.yearBook==='boolean') localStorage.setItem('pa_yearbook', m.yearBook?'1':'0');
       if(typeof m.autoHideBar==='boolean') localStorage.setItem('pa_autohidebar', m.autoHideBar?'1':'0');
@@ -2889,6 +2888,19 @@ const LOG_COMPOSER_GAP_PX=8;   // space between the last message and the compose
     const t=document.activeElement?.tagName; if(t!=='INPUT'&&t!=='TEXTAREA') window.scrollTo(0,0); };
   window.visualViewport?.addEventListener('resize', ()=>setTimeout(snap,60));
   document.addEventListener('focusout', ()=>setTimeout(snap,60));
+  // TODO(R4 seam): the keyboard/viewport IIFE -> web/shell-keyboard.js when index.html is split.
+  // Tell each app frame how much of it the keyboard covers (PAKeyboard, web/keyboard-inset.inline.html).
+  // Watched in the iOS Simulator: only THIS visual viewport shrinks; the frame's own never does, and this
+  // page cannot scroll, so iOS leaves a low caret in a frame under the keyboard. The frame lifts it itself.
+  // Document coordinates on both sides: when the tapped line would be covered, iOS scrolls THIS page (watched: innerHeight 921,
+  // scrollY 157, frame rect -157..921) and vv.offsetTop then no longer lines up with the frame's rect.
+  const sendKb=()=>{ const vv=window.visualViewport; if(!vv) return; const open=keyboardOpen(), bottom=(vv.pageTop??vv.offsetTop)+vv.height;
+    for(const f of document.querySelectorAll('iframe')){ const w=f.contentWindow; if(!w) continue;
+      const inset=open?Math.max(0,Math.round(f.getBoundingClientRect().bottom+(window.scrollY||0)-bottom)):0;
+      try{ w.postMessage({pa:'kb',inset},'*'); }catch(_){ /* a frame mid-navigation: the next viewport event resends */ } } };
+  window.visualViewport?.addEventListener('resize', sendKb);
+  window.visualViewport?.addEventListener('scroll', sendKb);
+  window.addEventListener('scroll', sendKb, {passive:true});   // iOS's own reveal scrolls this page after the viewport resize
 })();
 // Server injects release-notes JSON at the marker (template-literal-escaped).
 // Must be a window property — a top-level const is NOT reachable as window._VER_NOTES.

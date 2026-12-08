@@ -172,13 +172,13 @@ test('a routing decision is recorded for each branch an event can take', () => {
   p = runPad(); p.at(5000);                                      // finger scroll, then a palm scroll the nib interrupts
   p.down(p.ink, { id: 5, pt: 'touch', x: 300, y: 600 }); for (const y of [590, 560, 500]) p.move(p.ink, { id: 5, pt: 'touch', x: 300, y });
   p.down(p.ink, { ...PEN, x: 1, y: 1 }); take(p);
-  p = runPad({ noFlip: false });                                 // a flip, a pen landing mid-flip, a pen inside the settle
+  p = runPad();                                 // a flip, a pen landing mid-flip, a pen inside the settle
   p.down(p.ink, { id: 1, pt: 'touch', x: 620, y: 700 }); for (const x of [590, 520]) p.move(p.ink, { id: 1, pt: 'touch', x, y: 700 });
   p.down(p.ink, { ...PEN, x: 1, y: 1 }); p.up(p.ink, { ...PEN, x: 1, y: 1 }); p.up(p.ink, { id: 1, pt: 'touch', x: 520, y: 700 }); p.at(C.FLIP_PEN_RECENT_MS);
   p.down(p.ink, { id: 6, pt: 'touch', x: 600, y: 400 }); for (const x of [500, 300, 150]) p.move(p.ink, { id: 6, pt: 'touch', x, y: 400 });
   p.up(p.ink, { id: 6, pt: 'touch', x: 150, y: 400 }); p.down(p.ink, { id: 8, pt: 'mouse', x: 1, y: 1 });   // a mouse is refused inside the settle,
   p.down(p.ink, { ...PEN, x: 1, y: 1 }); take(p);                                                              // a nib settles it at once
-  p = runPad({ noFlip: false, realFlip: true }); swipe(p, p.ink); p.down(p.flip, { ...PEN, x: 1, y: 1 }); take(p);   // a nib the overlay caught
+  p = runPad({ realFlip: true }); swipe(p, p.ink); p.down(p.flip, { ...PEN, x: 1, y: 1 }); take(p);   // a nib the overlay caught
   p = runPad(); p.move(p.ink, { ...PEN, x: 1, y: 1 }); take(p);                                                // a nib on the glass whose down was lost
   p = runPad({ fingerDraw: true });                              // finger drawing and a non-owner touch
   p.down(p.ink, { id: 9, pt: 'touch', x: 1, y: 1 }); p.move(p.ink, { id: 9, pt: 'touch', x: 9, y: 9 }); p.move(p.ink, { id: 8, pt: 'touch', x: 9, y: 9 });

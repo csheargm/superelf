@@ -51,10 +51,9 @@ const between = (ms) => ms.filter((m) => { const x = /^matrix\(([^)]+)\)$/.exec(
 
 test('a cross-date swipe follows the finger and slides like an in-note flip, both ways', { skip: skip || tooEarly, timeout: 180000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
-  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); localStorage.setItem('pa_noflip', '0'); } catch { /* app frame: no storage */ } });
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');                                    // the book opens at its end
-  await frame.waitForFunction(() => document.querySelector('.pan-noflipcb') && !document.querySelector('.pan-noflipcb').checked);
   await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });   // the neighbour (Jan 1) IS read ahead: this test is the instant turn
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());   // a mouse device opens on Select: an iPad opens on the pen
 
@@ -110,10 +109,9 @@ const HOLD_MS = 1500;   // longer than the drag, far under the 10 s landing wait
 test('a cross-date swipe to a day that was NOT read ahead still follows the finger, slides and lands', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await ctx.route(/entry-jan1note/, async (r) => { await new Promise((x) => setTimeout(x, HOLD_MS)); await r.continue().catch(() => { /* the context closed first */ }); });
-  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); localStorage.setItem('pa_noflip', '0'); } catch { /* app frame: no storage */ } });
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');
-  await frame.waitForFunction(() => document.querySelector('.pan-noflipcb') && !document.querySelector('.pan-noflipcb').checked);
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   // The page load's own read-ahead settles first (it would otherwise fill the renewed claim early); then renew the
   // claim, so a held-back read is in flight NOW, and drag in the same breath.

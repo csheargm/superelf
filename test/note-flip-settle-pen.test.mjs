@@ -91,7 +91,7 @@ test('(d) a finger scroll still scrolls', () => {
   assert.ok(pad.S.stage.scrollTop > 0);
 });
 test('(d) a finger flip with swipe-to-flip ON and no pen completes normally', () => {
-  const pad = runPad({ noFlip: false, realFlip: true, cur: 1 });
+  const pad = runPad({ realFlip: true, cur: 1 });
   pad.at(5000);
   swipe(pad, pad.ink, { id: 7, from: 600, to: 200 });
   assert.equal(pad.S.flipping, true, 'the settle animates');

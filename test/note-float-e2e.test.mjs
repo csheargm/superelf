@@ -3,7 +3,7 @@
 // Pins: the page opens bare (title bar hidden, no band); the title bar shown from ⋯ OVERLAYS the page (the page
 // does not move); the Draw and Text rows in the owner's order with 44 px targets; minimise / expand; a drag stays in
 // the viewport and is remembered per device; the pen popover is colour + size only; ⚙ holds the set-once
-// switches (Continuous book ON still unticks Disable swipe); the one-time tip, 中文 first, beside the toolbar.
+// switches (no "Disable swipe" switch any more); the one-time tip, 中文 first, beside the toolbar.
 // PA_E2E_ENGINE=webkit runs it in iPad Safari's engine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,7 +42,10 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     assert.deepEqual(row.names, viewport.width < 600 ? ['grip', 'mode', 'pen', 'highlighter', 'erase', 'colour', 'undo', 'more']
       : ['grip', 'mode', 'pen', 'highlighter', 'erase', 'select', 'colour', 'undo', 'redo', ...PG, 'more'], 'Draw, in the owner\'s order (2026-12-08)');
     assert.deepEqual(row.small, [], '44 px targets'); assert.deepEqual(row.out, [], 'inside the viewport');
-    assert.ok(await frame.evaluate(() => !!document.querySelector('.panf-mode svg')), 'the mode button shows the pen in Draw');
+    const mb = await frame.evaluate(() => { const b = document.querySelector('.panf-mode'), pen = document.querySelector('.panf [data-tool=pen]');
+      return { swap: !!b.querySelector('svg.panf-swap'), same: b.innerHTML === pen.innerHTML, label: b.getAttribute('aria-label') }; });
+    assert.ok(mb.swap && !mb.same, 'the mode switch has its own pen ⇄ T glyph, not the Pen button\'s icon');
+    assert.match(mb.label, /切换到文字|Switch to Text/, 'in Draw its label names the mode a tap switches to: Text');
 
     await menuPick(frame, 'top');
     t = await topBar(frame);
@@ -58,7 +61,8 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     assert.deepEqual(row.names, viewport.width < 600 ? ['grip', 'mode', 'bold', 'italic', 'underline', 'style', 'undo', 'more']
       : ['grip', 'mode', 'bold', 'italic', 'underline', 'strikeThrough', 'link', 'style', 'undo', 'redo', ...PG, 'more'], 'Text, in the owner\'s order');
     assert.deepEqual(row.small, []); assert.deepEqual(row.out, []);
-    assert.equal(await frame.evaluate(() => document.querySelector('.panf-mode').textContent), 'T', 'the mode button shows T in Text');
+    assert.match(await frame.evaluate(() => document.querySelector('.panf-mode').getAttribute('aria-label')), /切换到手写|Switch to Draw/, 'in Text it names Draw');
+    assert.equal(await frame.evaluate(() => document.querySelector('.panf-mode').dataset.on), 'text');
     await frame.locator('.panf-mode').click();
     await frame.waitForFunction(() => document.querySelector('.panf').dataset.mode === 'draw');
 
@@ -93,7 +97,7 @@ test('a drag stays inside the viewport and is remembered on this device', { skip
   await ctx.close();
 });
 
-test('pen popover = colour + size; ⚙ holds the switches; Continuous book ON unticks Disable swipe; the tip', { skip, timeout: 120000 }, async () => {
+test('pen popover = colour + size; ⚙ holds the switches (no Disable swipe); the tip', { skip, timeout: 120000 }, async () => {
   let ctx = await newContext(); let p = await ctx.newPage(); let frame = await openJournal(p);
   await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id).filter((id) => id !== 'note-float-bar') }));   // the one under test may show
   await ctx.close(); ctx = await newContext(); p = await ctx.newPage(); frame = await openJournal(p);
@@ -109,18 +113,16 @@ test('pen popover = colour + size; ⚙ holds the switches; Continuous book ON un
   assert.equal(await frame.evaluate(() => document.querySelector('.panf .pan-tool.on').dataset.tool), 'pen', 'the Pen button is lit');
   await frame.locator('.panf .pan-inkbtn').click();
   await frame.waitForFunction(() => document.querySelector('.pan-inkpop').classList.contains('on'));
-  const vis = await frame.evaluate(() => [...document.querySelectorAll('.pan-inkpop .pan-fingerrow, .pan-inkpop .pan-inkrow, .pan-inkpop .pan-nofliprow, .pan-inkpop .pan-sendlog')].filter((e) => e.getClientRects().length).length);
+  const vis = await frame.evaluate(() => [...document.querySelectorAll('.pan-inkpop .pan-fingerrow, .pan-inkpop .pan-inkrow, .pan-inkpop .pan-sendlog')].filter((e) => e.getClientRects().length).length);
   assert.equal(vis, 0, 'the pen popover has no switches and no log');
   assert.ok(await frame.evaluate(() => !!document.querySelector('.pan-inkpop .pan-sizerange').getClientRects().length), 'and has the size');
   await p.keyboard.press('Escape');
 
   await menuPick(frame, 'top'); await frame.locator('.pag-gear').click();
   const rows = await frame.evaluate(() => [...document.querySelectorAll('.pag-ov.on .pag-dev input')].map((c) => c.className.replace('pag-dev-', '')));
-  assert.deepEqual(rows, ['yearBook', 'fingerDraw', 'printInk', 'noFlip', 'autoHideBar'], '⚙: the set-once switches, in order');
-  if (!(await frame.locator('.pag-dev-noFlip').isChecked())) await frame.locator('.pag-dev-noFlip').click();
+  assert.deepEqual(rows, ['yearBook', 'fingerDraw', 'printInk', 'autoHideBar'], '⚙: the set-once switches, in order');
+  assert.equal(await frame.evaluate(() => document.querySelectorAll('.pan-noflipcb, .pag-dev-noFlip').length), 0, 'the Disable swipe switch is gone');
   await frame.locator('.pag-dev-yearBook').click();
-  assert.equal(await frame.locator('.pag-dev-noFlip').isChecked(), false, 'Continuous book ON unticks Disable swipe, in ⚙ too');
-  assert.equal(await frame.evaluate(() => document.querySelector('.pan-noflipcb').checked), false);
-  await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_yearbook'))) === '1' && (await p.evaluate(() => localStorage.getItem('pa_noflip'))) === '0', 'the shell stored both');
+  await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_yearbook'))) === '1', 'the shell stored Continuous book');
   await ctx.close();
 });

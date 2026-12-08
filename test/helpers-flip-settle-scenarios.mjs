@@ -26,7 +26,7 @@ export const ONLY = {
 
 const pen = (o) => ({ ...NIB, x: 300, y: 400, ...o });
 const lateStarts = (pad) => decisions(pad, 'pointermove', 'pen').filter((d) => d.includes('late-start')).length;
-const flipPad = (o = {}) => { const pad = runPad({ noFlip: false, realFlip: true, cur: 1, classifier: false, ...o }); pad.at(5000); return pad; };
+const flipPad = (o = {}) => { const pad = runPad({ realFlip: true, cur: 1, classifier: false, ...o }); pad.at(5000); return pad; };
 const commitSwipe = (pad) => swipe(pad, pad.ink, { id: 7, from: 600, to: 200 });   // prog 0.5 → commits
 const snapSwipe = (pad) => swipe(pad, pad.ink, { id: 7, from: 600, to: 570 });     // prog 0.04 → snaps back
 const flipState = (pad) => ({ cur: pad.S.cur, flipping: pad.S.flipping, overlay: pad.flip.style.display,
@@ -248,15 +248,15 @@ export function lateEraser(o = {}) {
 
 // ═══ (d) everyday writing unchanged ══════════════════════════════════════════════════════════
 export function everydayStrokesAndTaps(o = {}) {
-  for (const noFlip of [true, false]) {
-    const pad = runPad({ noFlip, ...o });
+  {
+    const pad = runPad({ ...o });
     for (let s = 0; s < 5; s++) {
       pad.at(200); pad.down(pad.ink, pen({ x: 100 }));
       movesOn(pad, pad.ink, { y: 100 + 20 * s }, 10);
       pad.up(pad.ink, pen());
       pad.at(60); pad.down(pad.ink, pen({ x: 50 })); pad.up(pad.ink, pen({ x: 50 }));
     }
-    assert.deepEqual([pad.calls.startStroke, pad.calls.committed, pad.calls.lostStrokes, inkBy(pad, NIB.id)], [10, 10, 0, 50], `noFlip ${noFlip}`);
+    assert.deepEqual([pad.calls.startStroke, pad.calls.committed, pad.calls.lostStrokes, inkBy(pad, NIB.id)], [10, 10, 0, 50]);
     assert.equal(lateStarts(pad), 0, 'no late start in ordinary writing');
   }
 }

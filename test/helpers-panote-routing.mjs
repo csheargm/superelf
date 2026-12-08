@@ -54,16 +54,12 @@ function constants() {
     return m[0];
   };
   // FLIP_MS is declared mid-line (`const SCHEMA=2, MAX_UNDO=60, FLIP_MS=280, TAU=...`), so the
-  // whole-line matcher above cannot see it. noFlip is declared OUTSIDE the routing block, so the
-  // scope must be seeded with the engine's own default or a behavioural test would exercise a
-  // value the test chose rather than the one that ships.
-  const noFlip = ENGINE.match(/\blet noFlip\s*=\s*(true|false)\s*;/);
-  assert.ok(noFlip, 'the engine still declares a noFlip default');
+  // whole-line matcher above cannot see it. (Swipe-to-flip has no off switch since 2026-12-08: no noFlip to seed.)
   const flipMs = ENGINE.match(/\bFLIP_MS\s*=\s*(\d+)/);
   assert.ok(flipMs, 'the engine still declares FLIP_MS');
   // eslint-disable-next-line no-new-func
   const c = new Function(`${line('FLIP_THRESH')}\n${line('PEN_GRACE_MS')}\n${line('FLIP_PEN_RECENT_MS')}\n${line('FLIP_FRAME_MS')}\nreturn {FLIP_THRESH,FLICK_MS,PEN_GRACE_MS,FLIP_PEN_RECENT_MS,FLIP_HOLD_MS,FLIP_ARM_PX,FLIP_MIN_SPEED,FLIP_MIN_RATIO,PALM_CONTACT_PX,FLIP_FRAME_MS,FLIP_STILL_PX};`)();
-  return { ...c, FLIP_MS: Number(flipMs[1]), NO_FLIP_DEFAULT: noFlip[1] === 'true' };
+  return { ...c, FLIP_MS: Number(flipMs[1]) };
 }
 export const C = constants();
 
@@ -132,10 +128,8 @@ const LEGACY_GATE = [
 // `mutate` / `mutateLog` (mutation testing only) rewrite the app's OWN routing / recorder source to
 // re-introduce the defect a guard removes, and must actually match something — a mutation that
 // changed nothing would "prove" a guard is load-bearing while testing the unmutated code.
-// noFlip defaults to the SHIPPED value (C.NO_FLIP_DEFAULT), so a test that says nothing exercises
-// the posture a real user has. Tests ABOUT the flip machinery opt in with { noFlip: false }.
 export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null, tool = 'pen', fingerDraw = false, txtEdit = null, cur = 1,
-  noFlip = C.NO_FLIP_DEFAULT, realFlip = false, classifier = true, saveLog = null, hasFocus = null, mutateFlip = (s) => s } = {}) {
+  realFlip = false, classifier = true, saveLog = null, hasFocus = null, mutateFlip = (s) => s } = {}) {
   let src = routingSource();
   assert.ok(/function fingerFlipStart\(e,dir\)\{/.test(src), 'the extraction found the real fingerFlipStart');
   assert.ok(/function onDown\(e\)\{/.test(src), 'the extraction found the real pointer handlers');
@@ -188,7 +182,6 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
     host, ink, gutterL, gutterR, textLayer,
     FLIP_THRESH: C.FLIP_THRESH, FLICK_MS: C.FLICK_MS, PEN_GRACE_MS: C.PEN_GRACE_MS, FLIP_MS: C.FLIP_MS,
     FLIP_PEN_RECENT_MS: C.FLIP_PEN_RECENT_MS, FLIP_HOLD_MS: C.FLIP_HOLD_MS, FLIP_ARM_PX: C.FLIP_ARM_PX, FLIP_MIN_SPEED: C.FLIP_MIN_SPEED, FLIP_MIN_RATIO: C.FLIP_MIN_RATIO, PALM_CONTACT_PX: C.PALM_CONTACT_PX, FLIP_FRAME_MS: C.FLIP_FRAME_MS, FLIP_STILL_PX: C.FLIP_STILL_PX,
-    noFlip,
     // Constructible (the glue stamps the log file name with `new Date()`), on the same fake clock.
     Date: class extends Date { constructor(...a) { super(...(a.length ? a : [clock])); } static now() { return clock; } },
     performance: { now: () => clock },
