@@ -55,6 +55,10 @@ const sheetInk = (p) => p.evaluate(() => [...document.querySelectorAll('#printRo
 
 test('Cancel while the print is being prepared stops the job; the next Print still works', { skip, timeout: 120000 }, async () => {
   const { ctx, p, frame } = await open();
+  // The renderer's own stop: a job cancelled while its pages are being drawn hands nothing to the shell.
+  assert.deepEqual(await frame.evaluate(() => PAPrint.notes([pad], { cancelled: () => true })), { ok: false, cancelled: true }, 'PAPrint.notes stops when asked');
+  assert.equal(await frame.evaluate(async () => { let n = 0; const r = await PAPrint.notes([pad, pad], { cancelled: () => n++ > 0 }); return r.cancelled === true; }), true, 'also between two notes');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#printRoot img').length), 0, 'and nothing reached the shell');
   await openSheet(frame);
   // Print and Cancel in the same task: Cancel arrives while the job is waiting on its first step.
   await frame.evaluate(() => { document.querySelector('.paprr-go').click(); document.querySelector('.paprr-cancel').click(); });
@@ -70,6 +74,7 @@ test('Cancel while the print is being prepared stops the job; the next Print sti
   const out = await sheetInk(p);
   assert.equal(out.length, 1, 'the next job prints today\'s one page');
   assert.ok(out[0] > 0, 'with its ink');
+  assert.equal(await p.evaluate(() => window.__printed), 1, 'one print in all: the cancelled job did not arrive late either');
   await ctx.close();
 });
 
@@ -78,7 +83,8 @@ test('a new note whose first save is still pending is in the printout', { skip, 
   // A user who has just written has the app's frame focused. Without this the sheet's showModal() is the frame's first
   // focus, the list re-reads its index from disk at that instant (PAChat wake refresh) and the test would be about
   // that re-read, not about the print (docs/TODO.md 2026-12-08, "wake refresh").
-  await frame.evaluate(() => window.focus()); await p.waitForTimeout(500);
+  const reread = p.waitForResponse((r) => /journal\.json/.test(r.url()), { timeout: 3000 }).catch(() => null);   // null: the frame was focused already, no re-read
+  await frame.evaluate(() => window.focus()); await reread; await p.waitForTimeout(300);
   await frame.evaluate(() => newEntry());                                   // a blank page: listed only once it is first saved
   await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'));
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());

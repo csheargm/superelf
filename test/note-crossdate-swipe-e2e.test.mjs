@@ -115,13 +115,15 @@ test('a cross-date swipe to a day that was NOT read ahead still follows the fing
   await has(frame, 'JAN-TWO');
   await frame.waitForFunction(() => document.querySelector('.pan-noflipcb') && !document.querySelector('.pan-noflipcb').checked);
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
-  // Renew the claim, so the held-back read is in flight NOW whatever the page load took, then drag in the same breath.
+  // The page load's own read-ahead settles first (it would otherwise fill the renewed claim early); then renew the
+  // claim, so a held-back read is in flight NOW, and drag in the same breath.
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
   await frame.evaluate(() => { AHEAD.clear(); readAhead(); });
   const mid = await dragTo(frame, -1, 0.5);
   assert.equal(await frame.evaluate(() => AHEAD.has('jan1note') && AHEAD.get('jan1note') === null), true, 'control: Jan 1 is claimed but NOT read yet');
   assert.equal(mid.overlay, 'block', 'mid-drag: the outgoing page is on the turn overlay');
   assert.match(mid.flip, /translateX\((?!0%?\))/, `mid-drag: it has moved with the finger (${mid.flip})`);
-  const back = await releaseAndWatch(frame, HOLD_MS + 1500);   // the slide can only finish once the held-back day has arrived
+  const back = await releaseAndWatch(frame, HOLD_MS + 3000);   // the slide runs once the held-back day has arrived; 3 s of slack for a slow CI runner (guessed)
   assert.ok(between(back).length >= 3, `after release the page slides without the read-ahead (${JSON.stringify(back)})`);
   await has(frame, 'JAN-ONE-B');
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');

@@ -271,7 +271,7 @@ window.PAPrintRange=(function(){
     set(quick('today',Date.now())); job++; dlg._busy=false; go.disabled=false;
     for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>set(quick(b.dataset.q,Date.now()));
     q('.paprr-cancel').onclick=()=>{ job++; dlg._busy=false; go.disabled=false; dlg.close(); };
-    go.onclick=async()=>{
+    go.onclick=async()=>{ if(!bounds(from.value,to.value)){ say(TXT.bad); return; }
       const me=++job, gone=()=>me!==job;
       dlg._busy=true; go.disabled=true; say(TXT.busy,true);
       try{
