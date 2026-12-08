@@ -4,11 +4,14 @@
      THE PAGE IS BARE. The full title bar is hidden; shown (⋯ → 显示顶栏 · Show top bar) it slides down OVER the
      page and moves nothing (note-ui's barClearance is 0 for a float pad, so hiding it leaves no band).
      ONE TOOLBAR, TWO MODES. The mode button toggles Draw / Text (its icon is the current mode: pen / T).
-       Draw: mode · pen colour · highlighter · eraser · select · undo · redo · ⋯
-       Text: mode · B · I · U · S · link · Aa · undo · redo · ⋯ (a phone: S and link in ⋯ → 更多格式, so it is one row)
+       Draw: grip · mode · pen · highlighter · eraser · select · colour · undo · redo · pages · ⋯ (owner 2026-12-08)
+       Text: grip · mode · B · I · U · S · link · Aa · undo · redo · pages · ⋯
+       A phone (≤600 px) keeps ONE row: select, redo, S, link and the page controls wait in ⋯.
+     ONE PANEL: the pad's page bar (‹ n/m › + trash) is MOVED in too; the grip (⠿) minimises the panel to a dot,
+     and a tap on the dot brings it back (ADR 0053).
      NOTHING IS COPIED (R3): the pad's own tool row (.pan-tools) and format row (.pan-fmt) are MOVED in here and
      restyled; every button keeps its one handler. The ⋯ menu's rows press the pad's own (hidden) controls.
-     It can be dragged (mode button or the bar's edge), minimised to one button (⋯ → 收起工具栏), and its spot and
+     It can be dragged (grip, mode button or the bar's edge), minimised to a dot (tap the grip), and its spot and
      size are remembered per device (the shell's pref store, pa_floatbar). It stays inside the viewport and the
      safe areas, and every target is at least 44 px.
        PANoteFloat.attach({pad, onPrint?}) → {el, mode(), topShown(), showTop(on), minimise(on), place()}
@@ -25,21 +28,24 @@
 .panf-mode{color:var(--accent,#0f6355);cursor:grab}
 .panf.panf-drag{cursor:grabbing;opacity:.92}
 /* The pad's own rows, hosted: static, no frame of their own, 44 px targets, separators and grips gone. */
-.panf>.pan-tools.pan-bar,.panf>.pan-fmt{position:static!important;transform:none!important;left:auto!important;top:auto!important;
+.panf>.pan-tools.pan-bar,.panf>.pan-fmt,.panf>.pan-pages.pan-bar{position:static!important;transform:none!important;left:auto!important;top:auto!important;
   right:auto!important;bottom:auto!important;box-shadow:none!important;border:none!important;background:none!important;padding:0!important;
   max-width:none!important;overflow:visible!important;display:contents!important}
 .panf .pan-grip,.panf .pan-sep{display:none!important}
 .panf .pan-tbtn,.panf .pan-fmtbtn{min-width:44px!important;min-height:44px!important;width:auto;height:auto}
+.panf>.pan-pages>.pan-lbl{order:26;min-width:44px;min-height:44px;display:inline-flex!important;align-items:center;justify-content:center}
+.panf>.pan-pages>.pan-prev{order:25}.panf>.pan-pages>.pan-next{order:27}.panf>.pan-pages>.pan-add{order:28}.panf>.pan-pages>.pan-delpage{order:29}
+.panf-grip{order:0}
+.panf-btn.panf-grip{color:var(--muted,#888);cursor:grab}
 /* Draw: only these, in this order (the rest of the row is in ⋯). */
 .panf>.pan-tools>*{display:none!important}
-.panf[data-mode=draw]>.pan-tools>.pan-inkbtn,.panf[data-mode=draw]>.pan-tools>[data-tool=highlighter],
+.panf[data-mode=draw]>.pan-tools>.pan-inkbtn,.panf[data-mode=draw]>.pan-tools>[data-tool=pen],.panf[data-mode=draw]>.pan-tools>[data-tool=highlighter],
 .panf[data-mode=draw]>.pan-tools>[data-tool=erase],.panf[data-mode=draw]>.pan-tools>[data-tool=select],
 .panf[data-mode=draw]>.pan-tools>.pan-undo,.panf[data-mode=draw]>.pan-tools>.pan-redo{display:inline-flex!important}
-.panf .pan-inkbtn{order:2}.panf [data-tool=highlighter]{order:3}.panf [data-tool=erase]{order:4}.panf [data-tool=select]{order:5}
+.panf [data-tool=pen]{order:2}.panf [data-tool=highlighter]{order:3}.panf [data-tool=erase]{order:4}.panf [data-tool=select]{order:5}.panf .pan-inkbtn{order:6}
 .panf .pan-undo{order:20}.panf .pan-redo{order:21}
 .panf-mode{order:1}.panf-more{order:30}
-/* The colour button IS the pen: lit while an inking tool is on. */
-.panf .pan-inkbtn.panf-lit{background:color-mix(in srgb,var(--accent,#0f6355) 14%,transparent)}
+/* The colour dot shows the active tool's colour (or the eraser's size); the lit tool button says which tool is on. */
 /* Text: B I U S link Aa, undo, redo; ⋯ → 更多格式 shows the rest of the format row in place. */
 .panf>.pan-fmt>*{display:none!important}
 .panf[data-mode=text]>.pan-fmt>[data-cmd=bold],.panf[data-mode=text]>.pan-fmt>[data-cmd=italic],.panf[data-mode=text]>.pan-fmt>[data-cmd=underline],
@@ -51,10 +57,12 @@
 .panf .pan-fmt>[data-cmd=strikeThrough]{order:5}.panf .pan-fmt>.pan-flink{order:6}.panf .pan-fmt>.pan-fstyle{order:7}
 .panf .pan-fmt>.pan-fmtundo{order:20}.panf .pan-fmt>.pan-fmtredo{order:21}
 /* A phone: ten 44 px buttons cannot fit 390 px, so S and link wait in ⋯ → 更多格式 and the Text row stays ONE row. */
-@media(max-width:600px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink{display:none!important}}
-/* Minimised: one button. */
+@media(max-width:600px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
+  .panf[data-mode=draw]>.pan-tools>[data-tool=select],.panf[data-mode=draw]>.pan-tools>.pan-redo,.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fmtredo,.panf>.pan-pages>*,.panf>.pan-pages>.pan-lbl{display:none!important}}
+/* Minimised: one dot (the grip). */
 .panf.panf-min{padding:2px;border-radius:50%}
-.panf.panf-min>*:not(.panf-mode){display:none!important}
+.panf.panf-min>*:not(.panf-grip){display:none!important}
+.panf.panf-min>.panf-grip{color:var(--accent,#0f6355)}
 /* The ⋯ menu (the pad's own menu look, .pan-ovf) */
 .panf-menu{z-index:13;max-height:calc(100% - 16px);overflow-y:auto}
 /* THE TITLE BAR OVERLAYS (a float pad): hidden until asked for, then over the page. The Draw / Text tabs live
@@ -70,7 +78,8 @@
 <script id="panf-script">
 (function(){
   if(window.PANoteFloat) return;
-  const TXT={draw:'手写 · Draw',text:'文字 · Text',more:'更多 · More',mini:'收起工具栏 · Minimise toolbar',
+  const TXT={draw:'手写 · Draw',text:'文字 · Text',more:'更多 · More',grip:'收起或拖动工具栏 · Tuck away or drag the toolbar',open:'展开工具栏 · Open the toolbar',
+    select:'选择 · Select',redo:'重做 · Redo',prev:'上一页 · Previous page',next:'下一页 · Next page',add:'加一页 · Add page',del:'删除此页 · Delete page',
     showTop:'显示顶栏 · Show top bar',hideTop:'隐藏顶栏 · Hide top bar',moreFmt:'更多格式 · More formatting',lessFmt:'收起格式 · Fewer formatting',
     pen:'钢笔 · Pen',marker:'马克笔 · Marker',
     tip:'工具栏可拖动，⋯ 里有更多操作和顶栏 · Drag the toolbar anywhere; ⋯ holds more actions and the top bar'};
@@ -79,8 +88,8 @@
   const POS_RE=/^(\d{1,4}),(\d{1,4}),([01])$/, POS_MAX=1000;
   const EDGE_PX=8;          // gap kept from the viewport / safe-area edge (the pad's own popover clamp is 8 px too)
   const DRAG_PX=8;          // a press that moves less is a tap (guessed: a finger's jitter on a tap is a few px)
+  const NARROW_MQ='(max-width:600px)';   // the same width the CSS @media uses for the one-row phone bar
   const POP_MIN_PX=120;     // a popover beside the bar is never squeezed below this (guessed: about three menu rows)
-  const INKS={pen:1,marker:1,highlighter:1};
   function parsePos(s){ const m=POS_RE.exec(String(s||'')); if(!m) return null;
     const c=v=>Math.max(0,Math.min(POS_MAX,+v)); return {x:c(m[1]),y:c(m[2]),min:m[3]==='1'}; }
   function formatPos(p,min){ return Math.round(p.x)+','+Math.round(p.y)+','+(min?1:0); }
@@ -137,7 +146,7 @@
       if(e.button>0) return;
       const onMode=handle.contains(e.target); if(e.target!==el&&!onMode) return;
       const r=el.getBoundingClientRect(); drag={id:e.pointerId,x:e.clientX,y:e.clientY,dx:e.clientX-r.left,dy:e.clientY-r.top,moved:false};
-      if(onMode) e.preventDefault();          // the mode button must not take the text caret's focus
+      if(onMode) e.preventDefault();          // (handle = the grip and the mode button)          // the mode button must not take the text caret's focus
     });
     el.addEventListener('pointermove',(e)=>{
       if(!drag||e.pointerId!==drag.id) return;
@@ -164,20 +173,28 @@
     const press=(sel)=>()=>{ const b=q(sel); if(b) b.click(); };
     const label=(sel)=>()=>{ const b=q(sel); return (b&&(b.title||(b.querySelector('.pan-optlbl')||{}).textContent||b.getAttribute('aria-label')))||''; };
     const shown=(sel)=>()=>{ const b=q(sel); return !!b&&getComputedStyle(b).display!=='none'; };
+    const narrow=()=>window.matchMedia(NARROW_MQ).matches, pagesNarrow=()=>narrow()&&!!x.pages;
+    const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
     return {
       draw:[
-        {k:'pen',txt:()=>TXT.pen,icon:()=>ico('pen'),run:press('.pan-tool[data-tool=pen]'),when:()=>!!q('.pan-tool[data-tool=pen]')},
         {k:'marker',txt:()=>TXT.marker,icon:()=>ico('marker'),run:press('.pan-tool[data-tool=marker]'),when:()=>!!q('.pan-tool[data-tool=marker]')},
+        {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
+        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow},
         {k:'read',txt:label('.pan-top .pan-readbtn'),icon:()=>ico('read'),run:press('.pan-top .pan-readbtn'),when:shown('.pan-top .pan-readbtn')},
       ],
-      text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); }}],
+      text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); }},
+        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow}],
       both:[
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
         {k:'transcript',txt:label('.pan-pgtext'),icon:()=>ico('list'),run:press('.pan-pgtext'),when:()=>!!q('.pan-pgtext')},
         {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
         {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},
-        {k:'mini',txt:()=>TXT.mini,icon:()=>ico('grip'),run:()=>x.minimise(true)},
+        // A phone: the page controls, labelled with where you are (n / m).
+        {k:'prev',txt:()=>TXT.prev+' ('+pgLbl()+')',icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesNarrow},
+        {k:'next',txt:()=>TXT.next,icon:()=>ico('next'),run:press('.pan-next'),when:pagesNarrow},
+        {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:pagesNarrow},
+        {k:'delpage',txt:()=>TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow},
         {k:'top',txt:()=>x.top.shown()?TXT.hideTop:TXT.showTop,icon:()=>ico('menu'),run:()=>x.top.showTop(!x.top.shown())},
       ]};
   }
@@ -205,32 +222,31 @@
     const el=document.createElement('div'); el.className='panf'; el.setAttribute('role','toolbar'); el.setAttribute('aria-label',TXT.more);
     const btn=(cls,label,html)=>{ const b=document.createElement('button'); b.type='button'; b.className='panf-btn '+cls;
       b.title=label; b.setAttribute('aria-label',label); b.innerHTML=html; return b; };
-    const modeBtn=btn('panf-mode',TXT.draw,''), moreBtn=btn('panf-more',TXT.more,ico('more'));
+    const modeBtn=btn('panf-mode',TXT.draw,''), moreBtn=btn('panf-more',TXT.more,ico('more')), gripBtn=btn('panf-grip',TXT.grip,ico('grip'));
     moreBtn.setAttribute('data-pan-toggler',''); moreBtn.setAttribute('aria-haspopup','menu');
-    el.append(modeBtn,tools,fmt,moreBtn); host.appendChild(el);
+    const pagesBar=q('.pan-pages'), pages=pagesBar&&pagesBar.style.display!=='none'?pagesBar:null;   // a single-page pad has no page bar
+    el.append(gripBtn,modeBtn,tools,fmt); if(pages) el.append(pages); el.append(moreBtn); host.appendChild(el);
     const menu=document.createElement('div'); menu.className='pan-pop pan-ovf pa-sheet panf-menu'; menu.setAttribute('role','menu'); host.appendChild(menu);
     const st={min:false,all:false}, top=overlayTop(host,topBar), pl=placer(host,el);
     const mode=()=>host.classList.contains('pan-editing')?'text':'draw';
-    const curTool=()=>{ const b=tools.querySelector('.pan-tool.on'); return b?b.dataset.tool:''; };
     const save=()=>{ try{ parent.postMessage({pa:'req',id:'floatbarpref',kind:'pref',[PREF_KEY]:formatPos(pl.get(),st.min)},'*'); }
       catch(_){ /* no shell (page opened on its own): the spot lasts this session only */ } };
     function sync(){ const m=mode(); el.dataset.mode=m; el.classList.toggle('panf-min',st.min); el.classList.toggle('panf-all',st.all&&m==='text');
       modeBtn.innerHTML=m==='text'?'<span aria-hidden="true">T</span>':ico('pen');
       const lbl=m==='text'?TXT.text:TXT.draw; modeBtn.title=lbl; modeBtn.setAttribute('aria-label',lbl);
-      const ink=tools.querySelector('.pan-inkbtn'); if(ink) ink.classList.toggle('panf-lit',!!INKS[curTool()]); }
+      const gl=st.min?TXT.open:TXT.grip; gripBtn.title=gl; gripBtn.setAttribute('aria-label',gl); }
     const minimise=(on)=>{ st.min=!!on; sync(); pl.place(); save(); };
     const near=(pop)=>nearBar(host,el,pop);
     window.addEventListener('message',(e)=>{ const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
       const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; sync(); pl.set({x:p.x,y:p.y}); } });
-    const dr=draggable(el,modeBtn,pl,save);
-    // The colour button is the pen: from the eraser / select it goes back to the pen first (a second tap = colours).
-    el.addEventListener('click',(e)=>{ if(dr.suppressed()){ e.stopPropagation(); e.preventDefault(); return; }
-      const ink=e.target.closest&&e.target.closest('.pan-inkbtn');
-      if(ink&&!INKS[curTool()]){ e.stopPropagation(); e.preventDefault(); const pen=tools.querySelector('[data-tool=pen]'); if(pen) pen.click(); } },true);
+    const dr=draggable(el,{contains:(t)=>modeBtn.contains(t)||gripBtn.contains(t)},pl,save);
+    el.addEventListener('click',(e)=>{ if(dr.suppressed()){ e.stopPropagation(); e.preventDefault(); return; } },true);   // a drag's release is not a tap
     const inkBtn=tools.querySelector('.pan-inkbtn'); if(inkBtn) inkBtn.addEventListener('click',()=>near(q('.pan-inkpop')));
     for(const s of ['.pan-fstyle','.pan-ftable','.pan-fhl']){ const b=fmt.querySelector(s); if(b) b.addEventListener('click',()=>{ for(const p of ['.pan-stylepop','.pan-tablepop','.pan-hlpop']) near(q(p)); }); }
-    modeBtn.addEventListener('click',()=>{ if(st.min){ minimise(false); return; } const t=q('.pan-mtext'); if(t) t.click(); });   // minimised: its one button opens it again
-    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null});
+    modeBtn.addEventListener('click',()=>{ const t=q('.pan-mtext'); if(t) t.click(); });
+    gripBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
+    gripBtn.addEventListener('click',()=>minimise(!st.min));          // the grip tucks the panel into a dot; the dot opens it again
+    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null,pages});
     const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     moreBtn.addEventListener('click',()=>{ const open=!menu.classList.contains('on');

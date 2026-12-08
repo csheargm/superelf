@@ -257,6 +257,8 @@
 .pan-tplgrp{font-size:11px;color:var(--muted,#6b7370);min-width:58px}
 .pan-lbl{font-size:13px;color:var(--muted,#6b7370);min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
 /* The current-ink dot on the toolbar; opens the color+size popover. */
+.pan-inkpop[data-tool=erase] .pan-swgrid,.pan-inkpop[data-tool=erase] .pan-colrow{display:none}   /* the eraser has a size, no colour */
+.pan-inkdot.pan-dot-erase{background:transparent!important;border:2px solid currentColor;box-shadow:none}
 .pan-inkdot{width:18px;height:18px;border-radius:50%;border:2px solid #fff;
   box-shadow:0 0 0 1px var(--line,#e6e6e6);background:#141414}
 /* Color+size panel: expands upward from the bottom tool bar (sits just above it), collapsible
@@ -469,6 +471,10 @@
     '#0c2d6b','#1e40af','#2f6fed','#3b82f6','#60a5fa','#a3c9fb',
     '#4c1d95','#6d28d9','#8b5cf6','#a78bfa','#c4b5fd','#e2d9fd'];
   const SIZE_MIN=1, SIZE_MAX=12, SIZE_DEF=2;       // pen base width range (px @ display width); slider-controlled
+  // Each tool keeps its OWN colour and size (owner iPad 2026-12-08). Highlighter: the old fixed width is its default, range guessed
+  // around it; eraser: the old fixed 18 px hit radius is its default, range guessed (a fine nib to a palm). Yellow = a highlighter's usual ink.
+  const HL_MIN=8, HL_MAX=40, HL_COLOR='#facc15', ERASE_MIN=6, ERASE_MAX=60, ERASE_DEF=18;
+  const SIZE_TXT=Object.freeze({pen:'笔粗细 · Pen size',highlighter:'荧光笔粗细 · Highlighter size',erase:'橡皮大小 · Eraser size'});
   const SCHEMA=2, MAX_UNDO=60, FLIP_MS=280, TAU=Math.PI*2;
   // Finger-swipe page-flip (touch only — the Pencil draw path is never involved): a finger swipe
   // ANYWHERE on the drawing surface flips (direction decided on the first horizontal move, like the
@@ -1581,7 +1587,7 @@
         '<div class="pan-swgrid">'+
           swatchesHtml('color')+
         '</div>'+
-        '<div class="pan-poprow"><span class="pan-customlbl">Custom</span>'+
+        '<div class="pan-poprow pan-colrow"><span class="pan-customlbl">Custom</span>'+
           '<input type="color" class="pan-more" value="'+COLORS[0]+'" title="Custom colour"></div>'+
         '<div class="pan-sizewrap">'+
           '<div class="pan-sizehdr"><span class="pan-sizelbl">Pen size</span><span class="pan-sizeval">Size: '+SIZE_DEF+'</span></div>'+
@@ -1867,7 +1873,8 @@
     // setTool('pen') whenever the current tool is erase/select/text, and setTool is ASYNC — it
     // awaits a flush before assigning, so that in-flight 'pen' landed AFTER the opening tool
     // was seeded and quietly undid it. Starting on the pen means the flip never fires.
-    let NB=freshNotebook(opts&&opts.template), cur=0, tool='pen', color=COLORS[0], penSize=SIZE_DEF;   // color/size seeded from the single sources
+    let NB=freshNotebook(opts&&opts.template), cur=0, tool='pen', color=COLORS[0], penSize=SIZE_DEF;
+    const toolInk={highlighter:{color:HL_COLOR,size:HILITE_W},erase:{size:ERASE_DEF}};   // the pen's own pair stays in color/penSize (marker shares it)   // color/size seeded from the single sources
     const page=()=>NB.pages[cur];
 
     // ── Canvas setup (crisp on retina; y is normalised by WIDTH so nothing stretches
@@ -2090,7 +2097,8 @@
       if(stPick) stPick.sync();
       host.querySelectorAll('.pan-bgsw').forEach(b=>b.classList.toggle('on',b.dataset.bg===paperColor()));
     }
-    const baseFor=t=> t==='marker'?penSize*MARKER_MULT : t==='highlighter'?HILITE_W : penSize;
+    const baseFor=t=> t==='marker'?penSize*MARKER_MULT : t==='highlighter'?toolInk.highlighter.size : penSize;
+    const colorFor=t=> t==='highlighter'?toolInk.highlighter.color:color;
     const denorm=pt=>({x:pt[0]*W,y:pt[1]*W,p:pt[2]});          // stored [x,y,p] is normalised by width → CSS px
     // How far down the page its content actually reaches, in normalised units (y is stored
     // divided by WIDTH, like x). A page written on a narrow iPad has a larger normalised
@@ -3089,7 +3097,7 @@
     function startStroke(e){
       drawing=true; curTool=tool; curPts=[pointAt(e)]; drawnUpto=0;
       if(curTool==='highlighter') redrawPage();                 // live highlighter renders behind ink via redrawPage
-      else drawStroke(inkCtx,curPts,color,baseFor(curTool),curTool);   // immediate dot so a tap is visible before any move
+      else drawStroke(inkCtx,curPts,colorFor(curTool),baseFor(curTool),curTool);   // immediate dot so a tap is visible before any move
     }
     function extendStroke(e){
       // getCoalescedEvents replays every sample iOS batched since the last move — without
@@ -3107,7 +3115,7 @@
         const pg=page();
         drawImages(pg);
         for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
-        if(curPts.length) drawStroke(inkCtx,curPts,color,baseFor('highlighter'),'highlighter',HILITE_ALPHA);
+        if(curPts.length) drawStroke(inkCtx,curPts,colorFor('highlighter'),baseFor('highlighter'),'highlighter',HILITE_ALPHA);
         for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t);
         drawOverlay();
         return;
@@ -3125,7 +3133,7 @@
       if(curPts.length){
         pushUndo();
         const base=baseFor(curTool);
-        const s={c:color,w:round4(base/W),p:curPts.map(pt=>[round4(pt.x/W),round4(pt.y/W),round2(pt.p)])};
+        const s={c:colorFor(curTool),w:round4(base/W),p:curPts.map(pt=>[round4(pt.x/W),round4(pt.y/W),round2(pt.p)])};
         if(curTool!=='pen') s.t=curTool;                        // pen stays v1-shaped (lean + back-compat)
         if(curTool==='highlighter') s.a=HILITE_ALPHA;
         page().strokes.push(s);
@@ -3140,7 +3148,7 @@
     function eraseAt(e){
       const r=ink.getBoundingClientRect(), k=pageK(r);
       const nx=(e.clientX-r.left)/(W*k), ny=(e.clientY-r.top)/(W*k);   // y is normalised by WIDTH too — see the stroke model
-      const hit=(18/W)**2; const st=page().strokes;
+      const hit=(toolInk.erase.size/W)**2; const st=page().strokes;
       for(let i=st.length-1;i>=0;i--){
         for(const pt of st[i].p){ const dx=pt[0]-nx, dy=pt[1]-ny; if(dx*dx+dy*dy<hit){ pushUndo(); st.splice(i,1); guard.allowShrink(); rebuildCommitted(); redrawPage(); touchPage(); scheduleSave(); return; } }
       }
@@ -4365,7 +4373,7 @@
       if(INKS[t]) lastDraw=t;              // where the Draw tab returns you to — inking tools only
       syncMode();                          // the tabs follow the TOOL, never a second copy of it
       toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
-      redrawPage();
+      syncInkUi(); redrawPage();
       if(t==='text') enterTextMode();                          // T → whole page becomes an editable word-processor surface
     }
     // A NOTE OPENED: put the pad on the tool its opening page calls for. Synchronous on purpose —
@@ -4400,17 +4408,29 @@
     // setColor/setSize are synchronous UI helpers; the setTool('pen') they trigger still awaits
     // its own flush internally and the guard keeps the write tracked, so not awaiting here can
     // delay a write but never drop one.
-    function setColor(c){ color=c;
-      if(tool==='erase'||tool==='select'||tool==='text') setTool('pen');
+    // The colour + size popover and the dot follow the tool in use: pen (and marker), highlighter, eraser (size only).
+    const inkKey=()=> tool==='highlighter'?'highlighter':tool==='erase'?'erase':'pen';
+    function syncInkUi(){ const k=inkKey(), c=k==='erase'?null:colorFor(k==='pen'?'pen':k);
+      const v=k==='pen'?penSize:toolInk[k].size, lo=k==='pen'?SIZE_MIN:k==='erase'?ERASE_MIN:HL_MIN, hi=k==='pen'?SIZE_MAX:k==='erase'?ERASE_MAX:HL_MAX;
+      inkPop.dataset.tool=k;
       host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.classList.toggle('on',b.dataset.color===c));   // ink swatches only (not the bg swatches)
-      inkDot.style.background=c;
-      closePops();
-    }
-    function setSize(v){ penSize=v;
-      const rng=q('.pan-sizerange'), val=q('.pan-sizeval');
-      if(rng&&+rng.value!==v) rng.value=v;
+      const rng=q('.pan-sizerange'), val=q('.pan-sizeval'), lbl=q('.pan-sizelbl');
+      if(rng){ rng.min=lo; rng.max=hi; rng.step=k==='pen'?0.5:1; if(+rng.value!==v) rng.value=v; }
       if(val) val.textContent='Size: '+(Number.isInteger(v)?v:v.toFixed(1));
+      if(lbl) lbl.textContent=window.PALang?PALang.t(SIZE_TXT[k]):SIZE_TXT[k];
+      inkDot.classList.toggle('pan-dot-erase',k==='erase');
+      inkDot.style.background=c||'';
+      const d=k==='erase'?Math.round(8+14*(v-ERASE_MIN)/(ERASE_MAX-ERASE_MIN)):'';   // 8–22 px: the eraser's size, drawn as a ring
+      inkDot.style.width=d?d+'px':''; inkDot.style.height=d?d+'px':''; }
+    function setColor(c){
+      if(tool==='highlighter') toolInk.highlighter.color=c; else color=c;
       if(tool==='erase'||tool==='select'||tool==='text') setTool('pen');
+      syncInkUi(); closePops();
+    }
+    function setSize(v){
+      if(tool==='highlighter'||tool==='erase') toolInk[tool].size=v; else penSize=v;
+      if(tool==='select'||tool==='text') setTool('pen');
+      syncInkUi();
     }
     toolBtns.forEach(b=>b.addEventListener('click',async(e)=>{ const t=b.dataset.tool; userPicked=true;
       if(t==='text'&&e.pointerType==='touch'&&penNear()) return;  // don't enter text mode from palm while pen is near

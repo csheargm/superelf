@@ -31,3 +31,20 @@ bar, so hiding the bar also hid the tools. Settings were spread over three place
 - The Bible's PANote is unchanged (no `float`).
 - A locked (unreadable) note brings the title bar back by itself, so ☰ stays reachable.
 - Tests: test/note-float.test.mjs (pure + wiring), test/note-float-e2e.test.mjs (Chromium and WebKit).
+
+## Amendment 2026-12-08: one panel, a Pen button, per-tool ink
+
+Owner on the iPad: two floating panels (tools and pages) were one too many, and once the highlighter was
+picked there was no way back to the pen.
+
+- ONE panel. The pad's page bar (‹ n/m ›, +, trash) is moved into the floating toolbar, like the tool and
+  format rows (nothing copied, every button keeps its handler). A grip (⠿) sits first: a tap tucks the whole
+  panel into one dot, a tap on the dot brings it back, and the grip also drags. ⋯ → "Minimise toolbar" is gone.
+- Draw order: grip, mode, Pen, Highlighter, Eraser, Select, colour dot, Undo, Redo, pages, ⋯. The lit tool
+  button says which tool is on. Pinned by test/note-float.test.mjs.
+- A phone (≤600 px) keeps one row of 44 px targets: Select, Redo and the page controls move into ⋯
+  (the page row carries "n / m").
+- Each tool keeps its own colour and size for the open pad: pen (marker shares it), highlighter (yellow,
+  the old fixed width as its default), eraser (size only; the old 18 px hit radius as its default). The
+  colour dot shows the active tool's colour, or a ring sized to the eraser; its popover follows the tool.
+  Not persisted across opens yet (in memory per pad).
