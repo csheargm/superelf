@@ -1,4 +1,13 @@
 {
+  "v5.50.0": {
+    "date": "2026-12-08",
+    "time": "2026-12-08T08:14:54.513Z",
+    "features": [
+      "日记按日期范围打印 / print Journal by date range; floating-toolbar follow-ups"
+    ],
+    "fixes": [],
+    "through": "3f1ade8fd41c02359ecba02ac9c7429f86928189"
+  },
   "v5.49.0": {
     "date": "2026-12-07",
     "time": "2026-12-08T06:40:14.882Z",
