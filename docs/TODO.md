@@ -1001,3 +1001,13 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - At 390 px the Text toolbar wraps onto two rows; consider moving link / Aa into ⋯ on phones.
 - The old journal-year-book tip in Page settings is dead (the switch moved to ⚙); remove the registration.
 - shared-apps/notes is a stale shelf copy and does not carry `float:true`.
+
+## Journal floating toolbar / cross-date turn (review of fix/notloaded-swipe, 2026-12-07)
+- Drawer open during a pending cross-date swipe consumes the shared `edgeTurn` slide (runEdgeTurn checks only "note changed", not which navigation won); losing reloads still run page/editor updates. Cosmetic, rare race.
+- Floating ⋯ menu can open behind the iPad keyboard: `nearBar` uses host height, not visualViewport; no visualViewport `scroll` re-place (web/note-float.inline.html).
+- ⋯ menu a11y: Escape/outside tap leave `aria-expanded="true"`; no focus move into the menu or arrow keys; Minimise leaves focus nowhere.
+- Floating toolbar `maxWidth` ignores left/right safe-area insets (iPhone landscape); subtract `i.l+i.r`.
+- `pa:'prefs'` listeners in note-float / settings-rows do not check `e.source===parent`.
+- `window.PANoteDevice` global from note-float `attach()` assumes one pad per page.
+- R4 split seams: web/note-ui.inline.html (cross-note turn + float branches -> own file); workspace/apps/notes/index.html (read-ahead -> own module).
+- WebKit-only fails, pre-existing on origin/main: demo-limit-screen-e2e (refused first visit x2), demo-signin-link-e2e (Google verifier); journal-print-e2e uses page.pdf (Chromium only).

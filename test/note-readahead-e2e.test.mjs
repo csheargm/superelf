@@ -69,6 +69,11 @@ test('a slow cross-date load says Opening…, never Not loaded; a read-ahead sho
     el.dispatchEvent(ev('pointerdown', 0)); for (const dx of [30, 70]) el.dispatchEvent(ev('pointermove', dx)); el.dispatchEvent(ev('pointerup', 70));
     return !!el.closest('.pan-lock'); });
   assert.ok(hit, 'the pen lands on the Opening… curtain, not on the stale page');
+  // The floating toolbar's mode button sits above the curtain: Text mode must be refused on the stale copy
+  // (typing there would be dropped without a word when the server copy arrives; GPT r1 P1 #2).
+  await frame.evaluate(() => { const b = document.querySelector('.pan-mtext'); if (b) b.click(); });
+  await new Promise((x) => setTimeout(x, 300));
+  assert.notEqual(await frame.evaluate(() => document.querySelector('.pan-textlayer').contentEditable), 'true', 'no Text mode on a read-only copy');
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('JAN-ONE-NEWER'), null, { timeout: 15000 });
   await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 5000 });
   await new Promise((x) => setTimeout(x, 2000));   // past the autosave debounce

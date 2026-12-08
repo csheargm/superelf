@@ -85,5 +85,20 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');
   assert.match(await frame.evaluate(() => document.querySelector('.pan-textlayer').textContent), /JAN-TWO/, 'a short drag stays on the day');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').style.visibility), '');
+
+  // A pen stroke still on the glass when the page button turns to the previous day belongs to the OUTGOING
+  // day (GPT r1 P1 #1: it used to be added to the incoming note).
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await frame.evaluate(() => { const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height / 3, x = r.left + r.width / 2;
+    const ev = (t, dx) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 9, isPrimary: true, clientX: x + dx, clientY: y, pressure: 0.6 });
+    window.__pen = { c, ev }; c.dispatchEvent(ev('pointerdown', 0)); for (const dx of [20, 40, 60]) c.dispatchEvent(ev('pointermove', dx)); });
+  await frame.evaluate(() => document.querySelector('.pan-prev').click());
+  await frame.evaluate(() => { const d = window.__pen; d.c.dispatchEvent(d.ev('pointermove', 80)); d.c.dispatchEvent(d.ev('pointerup', 80)); });
+  await has(frame, 'JAN-ONE-B');
+  const ink = (id) => JSON.parse(fs.readFileSync(path.join(notesDir(), `entry-${id}.json`), 'utf8')).pages.reduce((n, pg) => n + (pg.strokes || []).length, 0);
+  for (let i = 0; i < 50 && ink('jan2note') < 1; i++) await new Promise((x) => setTimeout(x, 100));
+  await new Promise((x) => setTimeout(x, 1500));                  // past the autosave debounce on the new day
+  assert.equal(ink('jan2note'), 1, 'the stroke was saved on the day it was drawn on');
+  assert.equal(ink('jan1note'), 0, 'nothing crossed into the incoming day');
   await ctx.close();
 });

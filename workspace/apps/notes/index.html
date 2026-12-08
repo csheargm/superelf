@@ -832,6 +832,7 @@ function readAhead(){
       .then(m=>{ const out=m&&PA_LOAD.fromBroker(m);
         // Any miss (timeout, failure, absence) just means no instant flip: the open's own read decides and reports.
         if(out&&out.status===PA_ST.loaded&&AHEAD.has(id)) AHEAD.set(id,migrateEntry(out.data)||null); else AHEAD.delete(id); })
+      .catch(()=>{ AHEAD.delete(id); /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
       .finally(()=>clearTimeout(t));
   }
 }
