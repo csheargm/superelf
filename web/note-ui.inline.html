@@ -442,6 +442,12 @@
 .pan-lockbtn{border:none;border-radius:10px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;
   background:var(--accent,#0f6355);color:#fff}
 .pan-lockbtn:disabled{opacity:.5;cursor:default}
+/* OPENING（正在打开）: a load still in flight is not a fault. The curtain is see-through (a read-ahead copy of the
+   note stays visible under it, read-only), says only "Opening…", and offers no Retry until PENDING_STALL_MS. */
+.pan-lock.opening{background:transparent;justify-content:flex-start;padding-top:14px}
+.pan-lock.opening .pan-lockmsg{font-size:16px;font-weight:600;padding:6px 14px;border-radius:999px;
+  background:var(--card,#fff);box-shadow:0 1px 6px rgba(0,0,0,.15)}
+.pan-lock.opening .pan-lockwhy,.pan-lock.opening .pan-lockbtn{display:none}
 /* Full-screen host for PANote.fullscreen(): fixed, full-height overlay. */
 .pan-fs{position:fixed;inset:0;z-index:50;background:var(--card,#fff);display:none;
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -1059,6 +1065,7 @@
   const LOAD_TXT={
     locked:'无法打开 · Could not open — not saving until it loads 载入成功前不会保存',
     pending:'尚未载入 · Not loaded yet — not saving 暂不保存',
+    opening:'正在打开… · Opening…',
     unreadable:'无法打开 · Could not open — the file could not be read 文件无法解析',
     retry:'重试 · Retry',
     safe:'服务器上的笔记未被改动 · Your note on the server has NOT been changed',
@@ -3933,12 +3940,17 @@
     const edgeGo=(dir)=>{
       if(flipping||edgeBusy) return;
       edgeBusy=true;
-      const nb0=NB, cur0=cur, shot=captureOutgoing();
+      const nb0=NB, cur0=cur; edgeTurn={dir,nb0,cur0,shot:captureOutgoing()};
       Promise.resolve().then(()=>opts.edge.go(dir))
-        // moved===true: the host itself made THIS turn (a list open that won meanwhile is not animated)
-        .then(moved=>{ if(moved===true&&(NB!==nb0||cur!==cur0)&&!flipping){ flipping=true; turnSlide(dir,showOutgoing(shot)); } })
+        // moved===true: the host itself made THIS turn (a list open that won meanwhile is not animated).
+        // A read-ahead copy already ran the slide when it appeared (runEdgeTurn from reload); else it runs now.
+        .then(moved=>{ if(moved===true) runEdgeTurn(); })
         .catch(e=>flash(String((e&&e.message)||e)))
-        .finally(()=>{ edgeBusy=false; }); };
+        .finally(()=>{ edgeTurn=null; edgeBusy=false; }); };
+    // The pending cross-note slide, run ONCE: when the new note first shows (its read-ahead copy, or the loaded note).
+    let edgeTurn=null, previewing=false;
+    function runEdgeTurn(){ const t=edgeTurn; if(!t||flipping||(NB===t.nb0&&cur===t.cur0)) return;
+      edgeTurn=null; flipping=true; turnSlide(t.dir,showOutgoing(t.shot)); }
     let flipping=false;
     // Snapshot the outgoing page (paper+ink bitmap + a static clone of its rich text) into the
     // flip layer, covering the page at translateX(0). Shared by the button flip (flipTo) and the
@@ -4091,17 +4103,28 @@
     // which is the same lie the incident was made of.
     let lockShowT=0;
     const PENDING_SHOW_MS=600;
-    function showLock(msg,why){ if(txtEdit) exitTextMode(); lockMsg.textContent=msg; lockWhy.textContent=why; lockEl.classList.add('on'); }
-    function hideLock(){ if(!lockEl.classList.contains('on')) return;
+    // Owner iPad 2026-12-07 (v5.48.7): a 2.8 MB note takes well over 600 ms to arrive, so EVERY cross-date
+    // swipe flashed "Not loaded yet … Retry" while the load was simply in flight. An in-flight load now says
+    // "Opening…" only; the alarm and its Retry appear once the load has stalled this long. 8 s: guessed,
+    // well past a measured slow open and below the reader's 20 s LOAD_TIMEOUT_MS (which then reports failed).
+    const PENDING_STALL_MS=8000;
+    let lockStallT=0;
+    function showLock(msg,why,opening){ if(txtEdit) exitTextMode(); lockMsg.textContent=msg; lockWhy.textContent=why;
+      lockEl.classList.toggle('opening',!!opening); lockEl.setAttribute('role',opening?'status':'alert'); lockEl.classList.add('on'); }
+    function hideLock(){ lockEl.classList.remove('opening'); if(!lockEl.classList.contains('on')) return;
       lockEl.classList.remove('on'); if(tool==='text'&&!txtEdit) enterTextMode(); }
+    function showOpening(){ showLock(LOAD_TXT.opening,'',true); }
     function renderLock(s){
       if(!lockEl) return;
-      clearTimeout(lockShowT); lockShowT=0;
+      clearTimeout(lockShowT); lockShowT=0; clearTimeout(lockStallT); lockStallT=0;
       if(s.locked&&s.lockCode!=='not_loaded'){
         showLock(LOAD_TXT.locked,(s.lockError?s.lockError+' · ':'')+LOAD_TXT.safe+(s.unsaved?' · '+SAVE_TXT.leave:''));
         return;
       }
-      if(s.locked){ lockShowT=setTimeout(()=>showLock(LOAD_TXT.pending,LOAD_TXT.safe),PENDING_SHOW_MS); return; }
+      if(s.locked){
+        if(previewing) showOpening(); else lockShowT=setTimeout(showOpening,PENDING_SHOW_MS);
+        lockStallT=setTimeout(()=>showLock(LOAD_TXT.pending,LOAD_TXT.safe),PENDING_STALL_MS);
+        return; }
       hideLock();
     }
     const guard=makeSaveGuard({
@@ -4628,12 +4651,23 @@
       //   * apps switched their scope variable BEFORE calling reload, so this flush wrote the
       //     OUTGOING notebook under the INCOMING key and destroyed the destination's handwriting.
       // Returns the flush outcome so the app can tell the user the outgoing note did not land.
-      reload:async(applyScope)=>{ if(tool==='text') exitTextMode(); userPicked=false;   // reset at the START: a tool tapped during the switch wins
+      // ro.preview: a READ-AHEAD copy of the incoming note (the Journal's neighbour prefetch), shown at once so a
+      // flip is instant. DISPLAY ONLY: the guard stays locked and the see-through "Opening…" curtain takes every
+      // pointer, so nothing can be drawn on or saved from it; pull(true) then REPLACES it with what the server
+      // holds now, so a copy made stale by another device is never the one written back. ro.page<0: land on
+      // the last page (a backward turn).
+      reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); userPicked=false;   // reset at the START: a tool tapped during the switch wins
         if(textPanel) textPanel.close();                        // the OLD note's transcript must not stay painted over the new one
         const r=await flushSave();                              // still the OLD scope here
         guard.reset();                                          // a failure becomes a sticky carried-over notice
         if(applyScope) await applyScope();                      // …only now does the app repoint its closures
-        const wasId=NB.id; await pull(true); setupCanvases(); syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo();
+        const wasId=NB.id, pv=ro&&ro.preview?sanitize(ro.preview):null, last=!!(ro&&ro.page<0);
+        if(pv){ previewing=true; NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
+          setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn(); }
+        try{ await pull(true); } finally{ previewing=false; }
+        if(last) cur=NB.pages.length-1;
+        if(!flipping) setupCanvases();                          // else a read-ahead slide is running: its settle re-sizes (a resize now would blank its flip canvas)
+        syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo();
         // A DIFFERENT notebook id = another note opened: choose its tool. The same id = a refresh, and
         // the tool the user chose stays. TODO(R4 seam): the open-tool rules could move to their own file.
         const rule=NB.id!==wasId&&!userPicked;   // a new note with no tap during the switch: the content picks

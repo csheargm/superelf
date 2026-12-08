@@ -4,9 +4,9 @@ Problems found while doing an asked-for task, not needed for that task. One line
 that found it in brackets. Pick from here; do not open a side session per item.
 
 ## Journal continuous book · 连续翻页 (owner spec 2026-12-07) — deferred
-- Read-ahead of the neighbour notes was removed (GPT review r1, data safety): a copy read before the flip can be older
-  than a save made on another device, and the next edit would write it back. A day-boundary flip waits one read.
-  Seam: a freshness check (file mtime/etag in the data reply) before PAYearBook reuses a read.
+- Read-ahead is DISPLAY-only (v5.48.8): the copy is shown read-only and replaced by the real read before ink or save.
+  A pen stroke during that read is not taken (the "Opening…" curtain holds the pointer); an mtime/etag in the data
+  reply would let a fresh copy unlock at once instead of re-reading.
 - A finger swipe at a note boundary switches at the first ~20 px of horizontal move; reversing the drag cannot undo
   it (within a note the drag settles on release). Seam: a live two-note drag needs the neighbour's first page rendered.
 - A blank page left open past midnight and inked the next day is dated when it was opened (blankAt), so it lands on

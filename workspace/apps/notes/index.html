@@ -624,7 +624,7 @@ const drawer=PAChat.listDrawer({
 function syncDrawer(){ if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line and prev / next follow every note switch
 if(window.PAYearBook) book=PAYearBook.attach({pad, entries:()=>S.entries, curId:()=>curId,
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
-  open:(id)=>openEntry(id), blank:()=>newEntry()});
+  open:(id,page)=>openEntry(id,null,{page}), blank:()=>newEntry()});
 
 // ── The chat↔note binding ─────────────────────────────────────────────────────────────────
 // WITHOUT THIS THE CHAT FORGETS. PAChat only holds a conversation id for the life of the page;
@@ -809,19 +809,41 @@ const PREV_UNSAVED='上一条未保存 · Previous note not saved — reopen it 
 // as it was) the very next successful save erased it — the note that did not land is exactly the
 // one the user is no longer looking at (V6 c).
 const outgoingPath=()=>contentPath(curId);
+// READ-AHEAD（预读）of the Continuous book's neighbour days (owner 2026-12-07: a 2.8 MB note made every
+// cross-date swipe wait). DISPLAY ONLY: the copy is handed to pad.reload as `preview`, shown read-only under
+// the "Opening…" curtain, and REPLACED by the real read before the guard unlocks, so a copy made stale by
+// another device is never saved back (the GPT r1 risk in note-yearbook). It skips makeReader on purpose: a
+// read-ahead must neither block nor vouch for a path; the open's own read does both.
+const AHEAD=new Map();                            // id -> raw note data; only the two neighbours are kept
+const AHEAD_TIMEOUT_MS=LOAD_TIMEOUT_MS;           // the same fail-closed deadline as a real read (R19)
+function readAhead(){
+  if(!(book&&book.on()&&window.PAYearBook)) { AHEAD.clear(); return; }
+  const ids=[-1,1].map(d=>PAYearBook.step(S.entries,curId,d,Date.now())).filter(t=>t&&!t.blank).map(t=>t.id);
+  for(const k of [...AHEAD.keys()]) if(!ids.includes(k)) AHEAD.delete(k);
+  for(const id of ids){
+    if(AHEAD.has(id)) continue;
+    AHEAD.set(id,null);                           // claimed: one read per neighbour
+    let t; Promise.race([paLoad(entryPath(id)),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
+      .then(m=>{ const out=m&&PA_LOAD.fromBroker(m);
+        // Any miss (timeout, failure, absence) just means no instant flip: the open's own read decides and reports.
+        if(out&&out.status===PA_ST.loaded&&AHEAD.has(id)) AHEAD.set(id,migrateEntry(out.data)||null); else AHEAD.delete(id); })
+      .finally(()=>clearTimeout(t));
+  }
+}
 async function openEntry(id,at,o){               // o.keepRail: the rail stays as it is (a summary's save or link), neither the note's chat nor a collapse
-  const from=outgoingPath();
-  const r=await pad.reload(()=>{ curId=id; });
+  const from=outgoingPath(), preview=AHEAD.get(id)||null;
+  const r=await pad.reload(()=>{ curId=id; },{preview,page:o&&o.page});
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);       // sticky: an unlanded note is a data-loss report
   pad.setTitle(displayTitle(entryById(id)));
   if(at&&pad.reveal) pad.reveal(at);              // a search hit: its page and the matched lines (PANote owns the overlay)
   syncDrawer(); if(!(o&&o.keepRail)) syncAsk();
+  readAhead();
 }
 async function newEntry(){
   const from=outgoingPath();
   const r=await pad.reload(()=>{ curId=null; });   // blank page — promoted on first save
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);
-  blankAt=Date.now(); pad.setTitle(blankTitle()); syncDrawer(); syncAsk();
+  blankAt=Date.now(); pad.setTitle(blankTitle()); syncDrawer(); syncAsk(); readAhead();
 }
 async function deleteById(id){
   const e=entryById(id); if(!e) return;
@@ -934,7 +956,7 @@ async function boot(){
   if(at&&last) pad.goPage(-1);
   if(last) pad.setTitle(displayTitle(last));
   else { blankAt=Date.now(); pad.setTitle(blankTitle()); }
-  syncDrawer(); syncAsk();   // the rail opens with the note's conversation only when PANote.prefs().openAi says so
+  syncDrawer(); syncAsk(); readAhead();   // the rail opens with the note's conversation only when PANote.prefs().openAi says so
   // Land with the list OPEN and that note marked, so the journal opens on "here is everything
   // you have written, and here is where you were" rather than on a single page with no context.
   // Only when there is something to show: an empty drawer over an empty pad is two empty things.
