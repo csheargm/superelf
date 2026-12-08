@@ -442,6 +442,12 @@
 .pan-lockbtn{border:none;border-radius:10px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;
   background:var(--accent,#0f6355);color:#fff}
 .pan-lockbtn:disabled{opacity:.5;cursor:default}
+/* OPENING（正在打开）: a load still in flight is not a fault. The curtain is see-through (a read-ahead copy of the
+   note stays visible under it, read-only), says only "Opening…", and offers no Retry until PENDING_STALL_MS. */
+.pan-lock.opening{background:transparent;justify-content:flex-start;padding-top:14px}
+.pan-lock.opening .pan-lockmsg{font-size:16px;font-weight:600;padding:6px 14px;border-radius:999px;
+  background:var(--card,#fff);box-shadow:0 1px 6px rgba(0,0,0,.15)}
+.pan-lock.opening .pan-lockwhy,.pan-lock.opening .pan-lockbtn{display:none}
 /* Full-screen host for PANote.fullscreen(): fixed, full-height overlay. */
 .pan-fs{position:fixed;inset:0;z-index:50;background:var(--card,#fff);display:none;
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -1059,6 +1065,7 @@
   const LOAD_TXT={
     locked:'无法打开 · Could not open — not saving until it loads 载入成功前不会保存',
     pending:'尚未载入 · Not loaded yet — not saving 暂不保存',
+    opening:'正在打开… · Opening…',
     unreadable:'无法打开 · Could not open — the file could not be read 文件无法解析',
     retry:'重试 · Retry',
     safe:'服务器上的笔记未被改动 · Your note on the server has NOT been changed',
@@ -1504,12 +1511,16 @@
   function Note(host, opts){
     const PAGES=!!opts.pages;
     const hasTop=!!(opts.onHistory||opts.onClose||opts.title);
+    // FLOATING TOOLBAR (opts.float, the Journal; owner 2026-12-07): the page is bare, the title bar OVERLAYS it
+    // when shown (no clearance, so hiding it leaves no band), and the tool / format rows are hosted by
+    // PANoteFloat (web/note-float.inline.html) instead of docking into the title bar.
+    const FLOAT=!!(opts.float&&hasTop);
     const imgHooks=!!(opts.uploadImage&&opts.imageUrl);      // photo button only if BOTH IO hooks exist (graceful)
     // Stationery · 信纸: only for a host that opted in (opts.stationery) AND inlined the component.
     // TODO(R4): the picker/paint hooks below are the seam; everything else lives in PAStationery.
     const STN=(opts.stationery&&window.PAStationery)||null;
     let stPick=null;                                         // the picker, once the popover exists
-    host.classList.add('pan');
+    host.classList.add('pan'); if(FLOAT) host.classList.add('pan-float');
     // TODO(R4 seam): first-use tip (ADR 0030) — the opening-tool rule (note-features.md J); text in PANote.TIP_OPEN_MODE.
     if(window.PATips) window.PATips.register({id:'note-open-mode',anchor:()=>host.querySelector('.pan-mtext'),text:TIP_OPEN_MODE});
     // Bottom bar layout: in multi-page mode the tool bar sits above the page bar; the color
@@ -1581,11 +1592,11 @@
         /* Print setting. Lives beside finger-draw because it is the same KIND of thing: a device
            preference the shell stores and broadcasts, not part of any note. Default ON — a printer
            laying a full-bleed paper tint over every sheet is almost never what someone wants. */
-        '<label class="pan-poprow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
+        '<label class="pan-poprow pan-inkrow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
           '<input type="checkbox" class="pan-inkcb" checked style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
           '<span style="font-size:13px">仅打印墨迹（白纸） · Print ink only, white paper</span>'+
         '</label>'+
-        '<label class="pan-poprow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
+        '<label class="pan-poprow pan-nofliprow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
           '<input type="checkbox" class="pan-noflipcb" checked style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
           '<span style="font-size:13px">禁用滑动翻页 · Disable swipe to flip page</span>'+
         '</label>'+
@@ -2005,6 +2016,7 @@
     // The PAGE's clearance ignores a hidden bar (owner 2026-11-23: the page jumped up on every hide and back
     // on every show): the bar slides over the page, the page stays. Only the floating tools follow it.
     function barClearance(){
+      if(FLOAT) return 0;                                        // the title bar overlays a bare page: no band when it hides
       return topBar ? topBar.offsetHeight
         : (parseFloat(getComputedStyle(host).getPropertyValue('--pan-dockrow'))||0);
     }
@@ -2743,7 +2755,7 @@
     // clear of any top bar. This only runs when the bar is NOT top-docked (fmtDock) and NOT manually
     // dragged (fmtMoved) — either of those owns the position; showFmt re-arms the top dock afresh.
     let fmtMoved=false;
-    function positionFmt(){ if(!txtEdit||fmtMoved||fmtDock.docked()) return; const vv=window.visualViewport, bw=fmtBar.offsetWidth, bh=fmtBar.offsetHeight;
+    function positionFmt(){ if(FLOAT||!txtEdit||fmtMoved||fmtDock.docked()) return; const vv=window.visualViewport, bw=fmtBar.offsetWidth, bh=fmtBar.offsetHeight;
       const kb=vv&&(window.innerHeight-vv.height)>120;         // keyboard occupies a big slice of the layout viewport
       if(kb){ fmtBar.style.left=Math.max(4,vv.offsetLeft+(vv.width-bw)/2)+'px'; fmtBar.style.top=(vv.offsetTop+vv.height-bh-2)+'px'; return; }
       const er=txtEdit.el.getBoundingClientRect(), topBarBottom=topBar?topBar.getBoundingClientRect().bottom:0;
@@ -3549,7 +3561,6 @@
       const dx=e.clientX-flipTouch.x0, dy=e.clientY-flipTouch.y0;
       if(!flipTouch.t1&&Math.abs(dx)+Math.abs(dy)>=FLIP_STILL_PX) flipTouch.t1=Date.now();   // the real first move (jitter is still "resting")
       if(!flipTouch.t1){ pdec('arming',e); return; }
-      if(flipTouch.edge){ e.preventDefault(); return; }        // a pending cross-note turn: decided at release
       if(!flipTouch.started){
         const v=swipeVerdict(dx,dy,flipTouch.t1-flipTouch.t0,Date.now()-flipTouch.t1);
         if(v==='arming'){ pdec('arming',e); return; }
@@ -3561,11 +3572,14 @@
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
         // No page that way → release; or (book mode) the host's next note, decided at RELEASE like an in-note
         // flip, so a second touch / the pen / a short drag can still call it off.
-        const target=cur+dir; if(target<0||target>=NB.pages.length){ if(edgeCan(dir)){ flipTouch.dir=dir; flipTouch.edge=true; pdec('edge-pending',e); } else flipTouch=null; return; }
-        flipTouch.dir=dir; flipTouch.started=true;
+        // Owner iPad 2026-12-07: a cross-date swipe used to WAIT for release (edge-pending) and the page never
+        // followed the finger, so it read as "no animation". It is now the same live drag as an in-note flip.
+        const target=cur+dir, edge=target<0||target>=NB.pages.length;
+        if(edge&&!edgeCan(dir)){ flipTouch=null; return; }
+        flipTouch.dir=dir; flipTouch.started=true; flipTouch.edge=edge;
         try{ const s=getSelection&&getSelection(); if(s&&s.removeAllRanges) s.removeAllRanges(); }catch(_){ /* drop any partial text selection when a flip begins over the editable page */ }
         try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still fire while the finger is over the surface */ }
-        pdec('flip-begin',e); beginFlipDrag(dir); }
+        pdec(edge?'edge-begin':'flip-begin',e); if(edge) beginEdgeDrag(dir); else beginFlipDrag(dir); }
       e.preventDefault(); updateFlipDrag((-flipTouch.dir*dx)/W); }   // page follows the finger live
     function fingerFlipEnd(e){
       if(scrollTouch&&e.pointerId===scrollTouch.id){ scrollTouch=null; return; }
@@ -3574,7 +3588,6 @@
       const t=flipTouch; flipTouch=null; if(!t.started&&!t.edge) return;  // an edge TAP (no drag) never flips
       const dx=e.clientX-t.x0, dt=Date.now()-t.t0, prog=(-t.dir*dx)/(W*pageK());   // a screen distance, measured against the screen width
       const commit=e.type==='pointerup' && !bigContact(e) && (prog>FLIP_THRESH || (dt<FLICK_MS && prog>0.12));   // settle vs snap back
-      if(t.edge){ if(commit) edgeGo(t.dir); return; }
       endFlipDrag(commit); }
     // The pen's whole footprint in the finger-flip logic, installed ONCE on the pad in the capture
     // phase so a nib landing on the ink canvas, on an edge gutter or on the text region is treated
@@ -3644,7 +3657,7 @@
     if(readView) listenG(window,'message',e=>{ const m=e.data; if(e.source===parent&&m&&m.pa==='prefs'&&Number.isFinite(m.readSize)) readView.setSize(m.readSize); });
     if(window.PATips&&readView) window.PATips.register({id:'note-read-view',anchor:()=>(q('.pan-top')&&window.matchMedia(OVF_MQ).matches?paperBtn:q('.pan-readbtn')),text:READ_TXT.tip,when:phoneOn});
     function onDown(e){
-      if(flipping){ pdec('refused-flipping',e); return; }
+      if(flipping||edgeBusy){ pdec('refused-flipping',e); return; }   // edgeBusy: a cross-note turn is saving/loading; a stroke now would land on the NEXT note (GPT r1 P1)
       // (No closePops here: with a popover open, the outside tap is swallowed by onPopOutside
       //  in the capture phase and never reaches this handler — closing can't draw a dot.)
       // Clear any stray selection the OS may have started on the surface before this stroke —
@@ -3930,15 +3943,33 @@
     // shown only once the new note is on the page; then the SAME slide as an in-note flip runs (turnSlide).
     // Nothing moved (host refused, save failed) → the capture is dropped and nothing animates.
     let edgeBusy=false;   // one cross-note turn at a time: a second press while the host loads is ignored
-    const edgeGo=(dir)=>{
-      if(flipping||edgeBusy) return;
+    // held: a finger drag released past the threshold ({shot, flipText, p}): its overlay stays where the finger
+    // left it and the slide goes on from there once the next day is on the page (runEdgeTurn).
+    const edgeGo=(dir,held)=>{
+      if((flipping&&!held)||edgeBusy){ if(held) dropHeld({held}); return; }
       edgeBusy=true;
-      const nb0=NB, cur0=cur, shot=captureOutgoing();
+      endStroke();          // a stroke still on the glass belongs to the OUTGOING page: commit it there before the save, never to the next note
+      const nb0=NB, cur0=cur; edgeTurn={dir,nb0,cur0,shot:held?held.shot:captureOutgoing(),held:held||null};
       Promise.resolve().then(()=>opts.edge.go(dir))
-        // moved===true: the host itself made THIS turn (a list open that won meanwhile is not animated)
-        .then(moved=>{ if(moved===true&&(NB!==nb0||cur!==cur0)&&!flipping){ flipping=true; turnSlide(dir,showOutgoing(shot)); } })
+        // moved===true: the host itself made THIS turn (a list open that won meanwhile is not animated).
+        // A read-ahead copy already ran the slide when it appeared (runEdgeTurn from reload); else it runs now.
+        .then(moved=>{ if(moved===true) runEdgeTurn(); })
         .catch(e=>flash(String((e&&e.message)||e)))
-        .finally(()=>{ edgeBusy=false; }); };
+        .finally(()=>{ const t=edgeTurn; edgeTurn=null; edgeBusy=false; if(t&&t.held) dropHeld(t); }); };   // never moved: the held page slides back
+    // The pending cross-note slide, run ONCE: when the new note first shows (its read-ahead copy, or the loaded note).
+    let edgeTurn=null, previewing=false;
+    function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
+      edgeTurn=null; flipping=true; pageInner.style.visibility='';
+      if(!t.held){ turnSlide(t.dir,showOutgoing(t.shot)); return; }
+      paintShot(t.shot);                                        // the reload re-sized (cleared) the flip canvas: repaint, transform kept
+      turnSlide(t.dir,t.held.flipText,t.held.p); }
+    // A held drag whose turn did not happen (host refused, save failed, a list open won): back where it started.
+    function dropHeld(t){ const h=t.held, ft=h.flipText, same=NB===t.nb0&&cur===t.cur0;
+      const done=()=>{ flip.style.display='none'; if(ft) ft.remove(); pageInner.style.visibility=''; pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
+      if(!same){ done(); setupCanvases(); return; }             // another note is open now: no slide back over it
+      flipping=true; const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
+      flip.style.transition=ease; flip.style.transform='translateX(0)'; if(ft){ ft.style.transition=ease; ft.style.transform='translateX(0)'; }
+      scheduleSettle(()=>{ done(); setupCanvases(); }); }
     let flipping=false;
     // Snapshot the outgoing page (paper+ink bitmap + a static clone of its rich text) into the
     // flip layer, covering the page at translateX(0). Shared by the button flip (flipTo) and the
@@ -3951,9 +3982,10 @@
       return {img, html:textLayer.childNodes.length?textLayer.innerHTML:''};
     }
     function snapshotOutgoing(){ return showOutgoing(captureOutgoing()); }
+    function paintShot(shot){ flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);
+      flipCtx.drawImage(shot.img,0,0); }                       // natural size: a taller/shorter incoming note must not stretch the outgoing ink
     function showOutgoing(shot){
-      flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);
-      flipCtx.drawImage(shot.img,0,0);                         // natural size: a taller/shorter incoming note must not stretch the outgoing ink
+      paintShot(shot);
       let flipText=null;
       if(shot.html){ flipText=document.createElement('div'); flipText.className='pan-fliptext';
         flipText.innerHTML=shot.html; stage.appendChild(flipText); }
@@ -3987,8 +4019,9 @@
     }
     // The page-turn slide: the incoming page (already rendered) slides in from `dir`'s side while the
     // outgoing snapshot slides off, then THE SETTLE. ONE implementation for flipTo and edgeGo (R3).
-    function turnSlide(dir,flipText){
-      pageInner.style.transition='none'; pageInner.style.transform='translateX('+(dir*100)+'%)';
+    // p0: where a held finger drag left the two layers (0 = a button press, nothing moved yet).
+    function turnSlide(dir,flipText,p0){
+      pageInner.style.transition='none'; pageInner.style.transform='translateX('+(dir*100*(1-(p0||0)))+'%)';
       void stage.offsetWidth;                                   // force reflow so the next frame animates
       const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
       pageInner.style.transition=ease; flip.style.transition=ease; if(flipText) flipText.style.transition=ease;
@@ -4014,8 +4047,18 @@
       pageInner.style.transition='none';
       flipDrag={dir,from,flipText}; updateFlipDrag(0);
     }
+    // The cross-date twin of beginFlipDrag: the SAME overlay follows the finger, but the next day is not on the
+    // page yet, so the page under it is hidden (blank paper ground) until the host opens that day (edgeGo held).
+    function beginEdgeDrag(dir){
+      if(drawing) endStroke();
+      commitPageHtml(); clearSelection(); redrawPage();          // the host's edge.go flushes (awaited) before it switches
+      flipping=true;
+      const shot=captureOutgoing(), flipText=showOutgoing(shot);
+      pageInner.style.transition='none'; pageInner.style.visibility='hidden';
+      flipDrag={dir,from:cur,flipText,edge:shot}; updateFlipDrag(0);
+    }
     function updateFlipDrag(progress){
-      if(!flipDrag) return; const p=Math.max(0,Math.min(1,progress)), dir=flipDrag.dir;
+      if(!flipDrag) return; const p=Math.max(0,Math.min(1,progress)), dir=flipDrag.dir; flipDrag.p=p;
       pageInner.style.transform='translateX('+(dir*100*(1-p))+'%)';   // incoming slides in from the side
       flip.style.transform='translateX('+(-dir*100*p)+'%)';           // outgoing slides off
       if(flipDrag.flipText) flipDrag.flipText.style.transform='translateX('+(-dir*100*p)+'%)';
@@ -4029,7 +4072,11 @@
     // touches again. That is the reported "pencil periodically cannot draw". Restoring the state
     // synchronously is the fix; the transition still runs, it just no longer owns the state.
     function endFlipDrag(commit,immediate){
-      if(!flipDrag) return; const {dir,from,flipText}=flipDrag; flipDrag=null;
+      if(!flipDrag) return; const {dir,from,flipText,edge,p}=flipDrag; flipDrag=null;
+      // `flipping` stays set while the host opens the next day: no pen lands on the hidden page, and the reload leaves the
+      // flip canvas alone (runEdgeTurn repaints it either way).
+      if(edge&&commit&&!immediate){ edgeGo(dir,{shot:edge,flipText,p:p||0}); return; }
+      pageInner.style.visibility='';
       if(immediate){
         flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove();
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); }
@@ -4091,17 +4138,28 @@
     // which is the same lie the incident was made of.
     let lockShowT=0;
     const PENDING_SHOW_MS=600;
-    function showLock(msg,why){ if(txtEdit) exitTextMode(); lockMsg.textContent=msg; lockWhy.textContent=why; lockEl.classList.add('on'); }
-    function hideLock(){ if(!lockEl.classList.contains('on')) return;
+    // Owner iPad 2026-12-07 (v5.48.7): a 2.8 MB note takes well over 600 ms to arrive, so EVERY cross-date
+    // swipe flashed "Not loaded yet … Retry" while the load was simply in flight. An in-flight load now says
+    // "Opening…" only; the alarm and its Retry appear once the load has stalled this long. 8 s: guessed,
+    // well past a measured slow open and below the reader's 20 s LOAD_TIMEOUT_MS (which then reports failed).
+    const PENDING_STALL_MS=8000;
+    let lockStallT=0;
+    function showLock(msg,why,opening){ if(txtEdit) exitTextMode(); lockMsg.textContent=msg; lockWhy.textContent=why;
+      lockEl.classList.toggle('opening',!!opening); lockEl.setAttribute('role',opening?'status':'alert'); lockEl.classList.add('on'); }
+    function hideLock(){ lockEl.classList.remove('opening'); if(!lockEl.classList.contains('on')) return;
       lockEl.classList.remove('on'); if(tool==='text'&&!txtEdit) enterTextMode(); }
+    function showOpening(){ showLock(LOAD_TXT.opening,'',true); }
     function renderLock(s){
       if(!lockEl) return;
-      clearTimeout(lockShowT); lockShowT=0;
+      clearTimeout(lockShowT); lockShowT=0; clearTimeout(lockStallT); lockStallT=0;
       if(s.locked&&s.lockCode!=='not_loaded'){
         showLock(LOAD_TXT.locked,(s.lockError?s.lockError+' · ':'')+LOAD_TXT.safe+(s.unsaved?' · '+SAVE_TXT.leave:''));
         return;
       }
-      if(s.locked){ lockShowT=setTimeout(()=>showLock(LOAD_TXT.pending,LOAD_TXT.safe),PENDING_SHOW_MS); return; }
+      if(s.locked){
+        if(previewing) showOpening(); else lockShowT=setTimeout(showOpening,PENDING_SHOW_MS);
+        lockStallT=setTimeout(()=>showLock(LOAD_TXT.pending,LOAD_TXT.safe),PENDING_STALL_MS);
+        return; }
       hideLock();
     }
     const guard=makeSaveGuard({
@@ -4240,7 +4298,7 @@
       const open=[...host.querySelectorAll(POPS_OPEN)];
       if(!open.length) return;
       if(open.some(p=>p.contains(e.target))) return;             // interacting inside the panel
-      if(e.target.closest&&e.target.closest('.pan-inkbtn,.pan-paperbtn,.pan-hmore,.pan-hphoto,.pan-fhl,.pan-fstyle,.pan-ftable,.pan-toolmore,.pan-photo,.pac-lb')) return;   // togglers manage themselves; .pac-lb = PAChat's lightbox over a popover (信纸 draft zoom): closing it keeps the popover
+      if(e.target.closest&&e.target.closest('.pan-inkbtn,.pan-paperbtn,.pan-hmore,.pan-hphoto,.pan-fhl,.pan-fstyle,.pan-ftable,.pan-toolmore,[data-pan-toggler],.pan-photo,.pac-lb')) return;   // togglers ([data-pan-toggler]: a host's own, PANoteFloat's ⋯) manage themselves; .pac-lb = PAChat's lightbox over a popover (信纸 draft zoom): closing it keeps the popover
       open.forEach(p=>p.classList.remove('on')); syncPopBtns();
       e.preventDefault(); e.stopPropagation(); };
     document.addEventListener('pointerdown',onPopOutside,true);
@@ -4254,6 +4312,9 @@
     // AWAITS the write on every tool change — exitTextMode() commits the typed page first, so
     // leaving the T tool is exactly when a page of text is most at risk (Issue 3).
     async function setTool(t){
+      // A locked guard means the page is a read-only copy (read-ahead or not yet loaded): typing there would be
+      // thrown away silently when the server copy replaces it, so text mode is refused with a message (R5).
+      if(t==='text'&&guard.state().locked){ flash(LOAD_TXT.pending); return; }
       if(t!==tool){ if(tool==='text') exitTextMode(); if(t!=='select') clearSelection(); await flushSave(); }
       tool=t; closePops();
       if(INKS[t]) lastDraw=t;              // where the Draw tab returns you to — inking tools only
@@ -4371,7 +4432,7 @@
     const DOCK_BAND_MOUNT=56;                                       // px band below the top edge that docks when there is no title bar
     function makeDock(barEl, floatBack){
       let docked=false;
-      const dock=()=>{ if(!barEl||docked) return;
+      const dock=()=>{ if(!barEl||docked||FLOAT) return;   // FLOAT: PANoteFloat hosts the rows
         barEl.style.left=barEl.style.right=barEl.style.top=barEl.style.bottom=barEl.style.transform='';   // shed inline styles (right included — see makeMovable) → CSS docked layout owns it
         if(topBar){ topBar.insertBefore(barEl, topBar.querySelector('.pan-hprint')||topBar.querySelector('.pan-hx')||null); barEl.classList.add('pan-docked'); }
         else barEl.classList.add('pan-docktop');
@@ -4618,6 +4679,8 @@
 
     return {
       popsOpen,   // "a popover from this pad is open" — the ONE POPS_OPEN check, for a host's own guards (PAAppBar keepOpen, R3)
+      // Open one of the pad's own popovers from a host's control (PANoteFloat's ⋯): the SAME toggle and placement as its own button.
+      openPop:(k,anchor)=>{ const pop={paper:paperPop,ink:inkPop,photo:photoPop}[k]; if(pop) togglePop(pop,anchor||paperBtn); },
       // Re-fit + re-pull persistence and repaint — used by fullscreen open() when the overlay
       // becomes visible or the app points it at a different scope. Flushes the outgoing scope first.
       // Scope switch. `applyScope` is the app's "now point load()/save() at the new entry/verse"
@@ -4628,12 +4691,23 @@
       //   * apps switched their scope variable BEFORE calling reload, so this flush wrote the
       //     OUTGOING notebook under the INCOMING key and destroyed the destination's handwriting.
       // Returns the flush outcome so the app can tell the user the outgoing note did not land.
-      reload:async(applyScope)=>{ if(tool==='text') exitTextMode(); userPicked=false;   // reset at the START: a tool tapped during the switch wins
+      // ro.preview: a READ-AHEAD copy of the incoming note (the Journal's neighbour prefetch), shown at once so a
+      // flip is instant. DISPLAY ONLY: the guard stays locked and the see-through "Opening…" curtain takes every
+      // pointer, so nothing can be drawn on or saved from it; pull(true) then REPLACES it with what the server
+      // holds now, so a copy made stale by another device is never the one written back. ro.page<0: land on
+      // the last page (a backward turn).
+      reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); userPicked=false;   // reset at the START: a tool tapped during the switch wins
         if(textPanel) textPanel.close();                        // the OLD note's transcript must not stay painted over the new one
         const r=await flushSave();                              // still the OLD scope here
         guard.reset();                                          // a failure becomes a sticky carried-over notice
         if(applyScope) await applyScope();                      // …only now does the app repoint its closures
-        const wasId=NB.id; await pull(true); setupCanvases(); syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo();
+        const wasId=NB.id, pv=ro&&ro.preview?sanitize(ro.preview):null, last=!!(ro&&ro.page<0);
+        if(pv){ previewing=true; NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
+          setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn(); }
+        try{ await pull(true); } finally{ previewing=false; }
+        if(last) cur=NB.pages.length-1;
+        if(!flipping) setupCanvases();                          // else a read-ahead slide is running: its settle re-sizes (a resize now would blank its flip canvas)
+        syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo();
         // A DIFFERENT notebook id = another note opened: choose its tool. The same id = a refresh, and
         // the tool the user chose stays. TODO(R4 seam): the open-tool rules could move to their own file.
         const rule=NB.id!==wasId&&!userPicked;   // a new note with no tap during the switch: the content picks
@@ -4643,8 +4717,10 @@
       resize:()=>{ setupCanvases(); syncToolsTop(); },
       // Jump to page i of the open note at once, no animation (i<0 = its last page): the book's way in from
       // the next note back. navChanged(): the host's edge answer changed, so re-enable prev / next.
-      goPage:(i)=>{ settleFlipNow(); const n=NB.pages.length, t=i<0?n-1:Math.max(0,Math.min(i,n-1));
-        if(t!==cur){ if(drawing) endStroke(); commitPageHtml(); cur=t; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); }
+      // Already there (the book's backward turn lands on the last page itself): leave a running slide alone —
+      // settling it here cut every read-ahead backward turn short (owner iPad 2026-12-07).
+      goPage:(i)=>{ const n=NB.pages.length, t=i<0?n-1:Math.max(0,Math.min(i,n-1));
+        if(t!==cur){ settleFlipNow(); if(drawing) endStroke(); commitPageHtml(); cur=t; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); }
         updatePageLabel(); return cur; },
       navChanged:()=>updatePageLabel(),
       redraw:redrawPage,
@@ -4878,5 +4954,6 @@
 <!--PA_PENCIL_LOG_UI-->
 <!--PA_NOTE_REVEAL_UI-->
 <!--PA_NOTE_YEARBOOK_UI-->
+<!--PA_NOTE_FLOAT_UI-->
 <!--PA_NOTE_PHONE_UI-->
 <!--PA_NOTE_TEXT_UI-->

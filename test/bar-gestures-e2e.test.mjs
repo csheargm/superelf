@@ -105,7 +105,9 @@ for (const slug of ['bible', 'notes']) {
       }, BAR[slug]);
       await frame.evaluate(() => PAAppBar.show()); await frame.waitForTimeout(300);
       const shown = await top();
-      assert.ok(shown > 30, `control: shown, the page sits below the bar (${shown}px)`);
+      // Bible: the text sits below the bar. Journal: a bare page under an overlay bar (ADR 0053) starts at the top.
+      if (slug === 'notes') assert.ok(shown <= 1, `control: the Journal page starts at the top (${shown}px)`);
+      else assert.ok(shown > 30, `control: shown, the page sits below the bar (${shown}px)`);
       await frame.evaluate(() => PAAppBar.hide()); await frame.waitForTimeout(400);
       assert.equal(await top(), shown, 'hidden: the text did not move (owner 2026-11-23)');
       const hit = await frame.evaluate((s) => { const e = document.elementFromPoint(innerWidth / 4, 2); return !!(e && e.closest(s)); }, BAR[slug]);

@@ -466,7 +466,7 @@ test('TOTAL outage: nothing lands — this documents the honest limit', async (t
 
 test('every surface transition awaits the flush', () => {
   const must = [
-    [/reload:async\(applyScope\)=>\{[\s\S]{0,300}?const r=await flushSave\(\);[\s\S]{0,120}?guard\.reset\(\);[\s\S]{0,140}?if\(applyScope\) await applyScope\(\);[\s\S]{0,140}?await pull\(true\)/,
+    [/reload:async\(applyScope(?:,ro)?\)=>\{[\s\S]{0,300}?const r=await flushSave\(\);[\s\S]{0,120}?guard\.reset\(\);[\s\S]{0,140}?if\(applyScope\) await applyScope\(\);[\s\S]{0,600}?await pull\(true\)/,
       'reload(): flush the OLD scope → reset → let the app repoint its closures → pull. The order is structural, not a comment.'],
     [/open:async\(applyScope\)=>\{ show\(\); return api\.reload\(applyScope\); \}/, 'fullscreen open() hands applyScope through'],
     [/NB\.pages\.push\(np\); NB\.updated=Date\.now\(\);\s*\n\s*guard\.touch\(\);/,
@@ -537,7 +537,7 @@ test('both apps return save outcomes and check them', () => {
     // absence rather than trusted, because a second store of the user's work is exactly the thing
     // that came back twice already.
     assert.ok(!/saveDraft|draftPath|noteDraftRead|draftSlots/.test(src), `${rel}: no draft path is wired any more`);
-    assert.match(src, /pad\.reload\(\(\)=>\{ curId=id; \}\)/, `${rel}: curId is repointed INSIDE reload's callback, after the outgoing entry is flushed`);
+    assert.match(src, /pad\.reload\(\(\)=>\{ curId=id; \}[,)]/, `${rel}: curId is repointed INSIDE reload's callback, after the outgoing entry is flushed`);
     assert.ok(!/curId=id;[\s\S]{0,120}await pad\.reload\(\)/.test(src), `${rel}: the switch-then-reload order that writes the old note under the new id is gone`);
     assert.match(src, /const idx=await writeIndexNow\(\);\s*\n\s*if\(!idx\.ok\)/, `${rel}: delete dereferences first and verifies`);
     assert.ok(!/try\{ await paSave\(entryPath\(e\.id\), JSON\.stringify\(nb\)\); \}catch\(_\)/.test(src), `${rel}: the dead try/catch around paSave is gone`);

@@ -137,13 +137,22 @@ export const linking = (frame) => frame.evaluate(() => document.querySelector('.
 export const lit = (frame, sel) => frame.evaluate((s) => document.querySelector(s).classList.contains('on'), sel);
 // The Text mode button is a toggle, and a mostly-text note now OPENS in Text (openToolFor, d6af038):
 // press it only when the page is not already editing, or the press would leave Text mode.
+// A float pad (the Journal, ADR 0053) switches Draw / Text with the floating toolbar's ONE mode button; others with their tabs.
+const modeSel = async (frame, tab) => ((await frame.evaluate(() => !!document.querySelector('.panf-mode'))) ? '.panf-mode' : tab);
+// The Journal's title bar is an overlay, hidden at open (ADR 0053): show it the way a user does, ⋯ → 显示顶栏.
+export async function showTopBar(frame) {
+  if (!(await frame.evaluate(() => !!document.querySelector('.panf-more')))) return;
+  if (await frame.evaluate(() => document.querySelector('.pan').classList.contains('pan-topshow'))) return;
+  await frame.locator('.panf-more').click(); await frame.locator('.panf-menu [data-panf=top]').click();
+  await frame.waitForFunction(() => document.querySelector('.pan-top').getBoundingClientRect().top >= 0);
+}
 export async function textMode(frame) {
-  if (!(await frame.evaluate(() => !!document.querySelector('.pan-textlayer.pan-txted')))) await frame.locator('.pan-mtext').click();
+  if (!(await frame.evaluate(() => !!document.querySelector('.pan-textlayer.pan-txted')))) await frame.locator(await modeSel(frame, '.pan-mtext')).click();
   await frame.waitForSelector('.pan-textlayer.pan-txted');
 }
 // Draw mode, the way a user gets there from a note that opened in Text: one press of Draw.
 export async function drawMode(frame) {
-  if (await frame.evaluate(() => !!document.querySelector('.pan-textlayer.pan-txted'))) await frame.locator('.pan-mdraw').click();
+  if (await frame.evaluate(() => !!document.querySelector('.pan-textlayer.pan-txted'))) await frame.locator(await modeSel(frame, '.pan-mdraw')).click();
   await frame.waitForFunction(() => !document.querySelector('.pan-textlayer.pan-txted'));
 }
 export async function selectWord(page, frame, word) { const p = await wordAt(page, frame, word); await page.mouse.dblclick(p.x, p.y); }

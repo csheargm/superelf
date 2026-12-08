@@ -4,9 +4,9 @@ Problems found while doing an asked-for task, not needed for that task. One line
 that found it in brackets. Pick from here; do not open a side session per item.
 
 ## Journal continuous book · 连续翻页 (owner spec 2026-12-07) — deferred
-- Read-ahead of the neighbour notes was removed (GPT review r1, data safety): a copy read before the flip can be older
-  than a save made on another device, and the next edit would write it back. A day-boundary flip waits one read.
-  Seam: a freshness check (file mtime/etag in the data reply) before PAYearBook reuses a read.
+- Read-ahead is DISPLAY-only (v5.48.8): the copy is shown read-only and replaced by the real read before ink or save.
+  A pen stroke during that read is not taken (the "Opening…" curtain holds the pointer); an mtime/etag in the data
+  reply would let a fresh copy unlock at once instead of re-reading.
 - A finger swipe at a note boundary switches at the first ~20 px of horizontal move; reversing the drag cannot undo
   it (within a note the drag settles on release). Seam: a live two-note drag needs the neighbour's first page rendered.
 - A blank page left open past midnight and inked the next day is dated when it was opened (blankAt), so it lands on
@@ -995,3 +995,19 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - Codex runs outside the chat lane and the nightly review (lib/assess.mjs Verify panel, lib/model-review-agent.mjs) still use Codex file tools in the owner workspace (owner-only prompts). Consider promptOnly there too (2026-12-06 review).
 
 - Notes, Continuous book (GPT review r3, 2026-12-07, not fixed): if opening the next day's note FAILS, reload has already set the target id and NB becomes a blank notebook, so the book's `go` reports success and the pad animates a turn onto a blank page. Rare (read failure); fix by having reload report failure and `go` return false on it.
+
+## 2026-12-07 Journal floating toolbar (ADR 0053) follow-ups
+- phone-sheet-e2e: the Journal phone-strip tests (strip ⋯ tip, strip layout, bottom sheets, iPad strip) were retired; the floating toolbar replaced that strip. The strip code in note-ui still serves the Bible; give it its own e2e there.
+- At 390 px the Text toolbar wraps onto two rows; consider moving link / Aa into ⋯ on phones.
+- The old journal-year-book tip in Page settings is dead (the switch moved to ⚙); remove the registration.
+- shared-apps/notes is a stale shelf copy and does not carry `float:true`.
+
+## Journal floating toolbar / cross-date turn (review of fix/notloaded-swipe, 2026-12-07)
+- Drawer open during a pending cross-date swipe consumes the shared `edgeTurn` slide (runEdgeTurn checks only "note changed", not which navigation won); losing reloads still run page/editor updates. Cosmetic, rare race.
+- Floating ⋯ menu can open behind the iPad keyboard: `nearBar` uses host height, not visualViewport; no visualViewport `scroll` re-place (web/note-float.inline.html).
+- ⋯ menu a11y: Escape/outside tap leave `aria-expanded="true"`; no focus move into the menu or arrow keys; Minimise leaves focus nowhere.
+- Floating toolbar `maxWidth` ignores left/right safe-area insets (iPhone landscape); subtract `i.l+i.r`.
+- `pa:'prefs'` listeners in note-float / settings-rows do not check `e.source===parent`.
+- `window.PANoteDevice` global from note-float `attach()` assumes one pad per page.
+- R4 split seams: web/note-ui.inline.html (cross-note turn + float branches -> own file); workspace/apps/notes/index.html (read-ahead -> own module).
+- WebKit-only fails, pre-existing on origin/main: demo-limit-screen-e2e (refused first visit x2), demo-signin-link-e2e (Google verifier); journal-print-e2e uses page.pdf (Chromium only).

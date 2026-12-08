@@ -126,7 +126,10 @@ test('Journal: own bar; a pen stroke inks and leaves the bar as it was; the hand
     const pen = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force: 0.5 });
     const x0 = box.x + box.width / 2, y0 = box.y + box.height / 2;
     const inkOf = () => frame.evaluate(() => [...document.querySelectorAll('.pan-fs canvas')].map((c) => c.width ? c.toDataURL().length : 0).join(','));
-    await frame.locator('.pan-top .pan-mdraw').click(); await page.waitForTimeout(200);   // Draw mode: the pen inks
+    await page.waitForTimeout(800);   // the opening note sets its boot tool: pick the pen after it
+    await frame.evaluate(() => document.querySelector('.panf [data-tool=pen]').click()); await page.waitForTimeout(200);
+    assert.equal(await frame.evaluate(() => document.querySelector('.pan-tool.on').dataset.tool), 'pen', 'the pen is the tool');   // the floating toolbar's pen (ADR 0053): the pen inks
+    await frame.evaluate(() => window.PATips && PATips.current() && PATips.dismiss()); await page.waitForTimeout(200);   // the floating toolbar's first-use tip (ADR 0053) takes the first press: close it first
     const before = await inkOf();
     await pen('mousePressed', x0, y0);
     for (let i = 1; i <= 8; i++) await pen('mouseMoved', x0 + i * 12, y0 + i * 4);

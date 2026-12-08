@@ -72,7 +72,9 @@ async function notesFrame(page) {
     const fr = await (await page.$('#fr')).contentFrame();
     if (fr && await fr.$('.pan-top .pan-hask').catch(() => null)) {
       // Hold the app bar shown: its idle hide (IDLE_MS) took the header off screen mid-check on a slow CI runner.
-      await page.waitForTimeout(SETTLE_MS); await noTips(fr); await fr.evaluate(() => { if (window.PAAppBar && PAAppBar.state().mounted) PAAppBar.hold(true); }); return fr; }
+      await page.waitForTimeout(SETTLE_MS); await noTips(fr); await fr.evaluate(() => { if (window.PAAppBar && PAAppBar.state().mounted) PAAppBar.hold(true); });
+      // The title bar is an overlay, hidden at open (ADR 0053): shown the way a user does, ⋯ → 显示顶栏.
+      await fr.click('.panf-more'); await fr.click('.panf-menu [data-panf=top]'); await page.waitForTimeout(400); await noTips(fr); return fr; }
   }
   throw new Error('the Journal never showed its header');
 }
@@ -125,20 +127,20 @@ for (const [dev, viewport] of Object.entries(DEVICES)) {
         assert.deepEqual(rows, ['read', 'paper', 'photo', 'print'], 'the phone ⋯ menu holds Read view, then what the header folded away');
         // A phone's menus open as the bottom sheet (journal-iphone step 3): it covers the page bar by design, and a tap
         // outside it closes it, so the page bar under an open sheet is not what a finger reaches (as the page is not).
-        judge(`${dev} notes ⋯ menu`, await checkSurface(fr, { skip: '.pan-pages' }), bad);
+        judge(`${dev} notes ⋯ menu`, await checkSurface(fr, { skip: '.pan-pages,.panf' }), bad);   // the open sheet sits over the floating toolbar (ADR 0053)
         await fr.click('.pan-ovf [data-ovf=paper]'); await page.waitForTimeout(400);
       }
       for (const [what, sel] of [['page settings', '.pan-paperpop'], ['ink', '.pan-inkpop']]) {
-        if (what === 'ink') { await fr.evaluate(() => document.querySelectorAll('.pan-pop.on').forEach((p) => p.classList.remove('on'))); await fr.click('.pan-mdraw'); await page.waitForTimeout(400);
-          // A phone's strip keeps pen · eraser · undo · redo; colour/size is a row of its ⋯ sheet (journal-iphone step 3).
-          if (phone) { await fr.click('.pan-toolmore'); await page.waitForTimeout(300); await fr.click('.pan-toolsheet [data-k=ink]'); } else await fr.click('.pan-inkbtn');
-          await page.waitForTimeout(400); }
+        if (what === 'ink') { await fr.evaluate(() => document.querySelectorAll('.pan-pop.on').forEach((p) => p.classList.remove('on')));
+          // The floating toolbar (ADR 0053): its colour button is the pen; from another tool the first tap picks the pen.
+          await fr.evaluate(() => document.querySelector('.panf [data-tool=pen]').click()); await page.waitForTimeout(300);
+          await fr.click('.panf .pan-inkbtn'); await page.waitForTimeout(400); }
         const r = await fr.evaluate((s) => { const p = document.querySelector(s); const pr = p.getBoundingClientRect();
           return { on: p.classList.contains('on'), top: pr.top, bottom: pr.bottom, head: document.querySelector('.pan-top').getBoundingClientRect().bottom, H: innerHeight }; }, sel);
         assert.ok(r.on, `${what} opened`);
         if (r.top < r.head) bad.push(`${dev} ${what}: popover top ${Math.round(r.top)} under the header (${Math.round(r.head)}) — audit #6 #7`);
         if (r.bottom > r.H) bad.push(`${dev} ${what}: popover runs off the bottom`);
-        judge(`${dev} notes ${what}`, await checkSurface(fr, { skip: phone ? '.pan-stage,.pan-pages' : '.pan-stage' }), bad);   // the page under an open popover is not what a finger reaches
+        judge(`${dev} notes ${what}`, await checkSurface(fr, { skip: phone ? '.pan-stage,.pan-pages,.panf' : '.pan-stage,.panf' }), bad);   // the page (and the floating toolbar, ADR 0053) under an open popover is not what a finger reaches
       }
       await fr.evaluate(() => document.querySelectorAll('.pan-pop.on').forEach((p) => p.classList.remove('on')));
       // ☰ notes list: 44px rows and actions, 13px meta, 14px previews (#16).

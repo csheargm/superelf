@@ -9,13 +9,13 @@
      its first save, so no empty page is ever stored); past a blank page there is nothing more.
      Period summaries (entry.summary) are AI write-ups, not journal pages: they are not in the book.
      SPEED. Only the open note is rendered (PANote's own page machinery); nothing is read for the rest of the
-     year. NO read-ahead of the neighbour notes (GPT review r1): a copy read before the flip could be older than
-     a save made on another device meanwhile, and the next edit would write that older copy over it. A flip
-     reads the note when it opens (docs/TODO.md: a safe read-ahead needs a freshness check).
+     year but the two neighbours: the host reads them ahead (Journal readAhead) for DISPLAY only. A copy read before
+     the flip could be older than a save made on another device (GPT review r1), so PANote shows it read-only and
+     replaces it with the note's real read before any ink or save is allowed (pad.reload ro.preview).
      PER DEVICE, default OFF: the shell's pref store, the same round trip as swipe-to-flip (pa_yearbook).
        PAYearBook.attach({pad, entries, curId, created, open, blank, now?}) → {on(), end(), sync(), ready(), empty(nb)}
          entries() the host's index; curId() the open note id or null (a blank page); created() that page's time
-         open(id) / blank() the host's own note switch
+         open(id, page) / blank() the host's own note switch
        empty(nb): true while a blank book page holds no ink, text or picture (the host does not save it then)
        PAYearBook.step(entries, curId, dir, now) / end(entries, now) / dateLine(t): pure, for tests.
      Driven by test/note-yearbook.test.mjs (pure order) and test/note-yearbook-e2e.test.mjs (real shell). -->
@@ -115,7 +115,7 @@
     };
     async function goTo(t){
       if(t.blank) await c.blank();
-      else { await c.open(t.id); if(t.page<0&&c.curId()===t.id) pad.goPage(-1); }   // another open (the list) won meanwhile: leave its page alone
+      else { await c.open(t.id,t.page); if(t.page<0&&c.curId()===t.id) pad.goPage(-1); }   // another open (the list) won meanwhile: leave its page alone
       sync();
     }
     function sync(){

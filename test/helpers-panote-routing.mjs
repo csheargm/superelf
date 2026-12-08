@@ -216,7 +216,11 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
   if (!realFlip) {
     S.beginFlipDrag = (dir) => { calls.begin.push({ dir, at: calls.end.length }); S.flipping = true; S._from = S.cur; S.cur += dir; };
     S.updateFlipDrag = (p) => { calls.update.push(p); };
+    // A cross-date drag (Continuous book): the same live drag, no page of this note under it; a committed
+    // release hands the turn to edgeGo (the host opens the next day), as web/note-ui.inline.html's endFlipDrag does.
+    S.beginEdgeDrag = (dir) => { calls.begin.push({ dir, at: calls.end.length, edge: true }); S.flipping = true; S._edge = dir; };
     S.endFlipDrag = (commit, immediate) => {
+      if (S._edge) { const d = S._edge; S._edge = 0; calls.end.push(!!commit); S.flipping = false; if (commit && !immediate) S.edgeGo(d); return; }
       calls.end.push(!!commit);
       S._settle = { at: immediate ? clock : clock + C.FLIP_MS + 40, commit };
       settle();

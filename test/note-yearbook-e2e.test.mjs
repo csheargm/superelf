@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, drawMode, notesDir, port } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, drawMode, showTopBar, notesDir, port } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
@@ -32,15 +32,12 @@ const pageText = (f) => f.evaluate(() => document.querySelector('.pan-textlayer'
 const dateLine = (f) => f.evaluate(() => { const d = document.querySelector('.payb-date'); return d && d.classList.contains('on') ? d.textContent : ''; });
 const isOn = (f) => f.evaluate(() => document.querySelector('.payb-cb').checked);
 const shellPref = (p, k) => p.evaluate((key) => localStorage.getItem(key), k);
-async function openMenu(frame) { if (!(await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.contains('on')))) await frame.locator('.pan-hmore').click(); }
-async function closeMenu(frame) { if (await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.contains('on'))) await frame.locator('.pan-hmore').click(); }
 async function next(frame, want) { await frame.locator('.pan-next').click(); await frame.waitForFunction((w) => document.querySelector('.pan-textlayer').textContent.includes(w), want, { timeout: 10000 }); await frame.page().waitForTimeout(450); }   // the flip animation settles (FLIP_MS + 40): a press mid-flip is ignored, as for a user
 async function prev(frame, want) { await frame.locator('.pan-prev').click(); await frame.waitForFunction((w) => document.querySelector('.pan-textlayer').textContent.includes(w), want, { timeout: 10000 }); await frame.page().waitForTimeout(450); }   // the flip animation settles (FLIP_MS + 40): a press mid-flip is ignored, as for a user
-// Every tip but `keep` marked seen on the account, so the one under test is the one this open may show.
-const onlyTip = (frame, keep) => frame.evaluate((k) => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id).filter((id) => id !== k) }), keep);
 
 test('book OFF by default: the Journal opens as before, and a note\'s last page is the end', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage(); const frame = await openJournal(p);
+  await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.trim(), null, { timeout: 10000 }).catch(() => {});   // the note may still be reading ("Opening…")
   assert.match(await pageText(frame), /LAST-YEAR/, 'OFF: opens the most recently edited note');
   assert.equal(await isOn(frame), false, 'the toggle is off by default');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), true, 'OFF: one-page note, next is disabled');
@@ -48,49 +45,27 @@ test('book OFF by default: the Journal opens as before, and a note\'s last page 
   await ctx.close();
 });
 
-test('toggle ON in the ⋯ menu (tip once), opens at the end, flips across a day boundary, blank today page saved only after ink', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+// The switch lives in ⚙ Settings now (ADR 0053): its row and the Continuous-book tip there are pinned by note-float-e2e;
+// here the switch is driven through the same host the ⚙ row uses (PANoteDevice.yearBook).
+test('toggle ON (this device), opens at the end, flips across a day boundary, blank today page saved only after ink', { skip: skip || tooEarly, timeout: 180000 }, async () => {
   let ctx = await newContext(); let p = await ctx.newPage(); let frame = await openJournal(p);
-  await onlyTip(frame, 'journal-year-book'); await ctx.close();
-  ctx = await newContext(); p = await ctx.newPage(); frame = await openJournal(p);
-  await openMenu(frame);
-  await frame.waitForFunction(() => window.PATips.current() === 'journal-year-book', null, { timeout: 8000 });
-  const tip = await frame.evaluate(() => document.querySelector('.pat-tip').textContent);
-  assert.match(tip, /^新功能/, 'the tip is 中文 first');
-  const row = await frame.evaluate(() => { const r = document.querySelector('.payb-row').getBoundingClientRect(); return { h: r.height, fs: parseFloat(getComputedStyle(document.querySelector('.payb-row')).fontSize) }; });
-  assert.ok(row.h >= 44 && row.fs >= 16, `the row is a 44px tap with 16px text (${row.h}px, ${row.fs}px)`);
-  // Owner iPad v5.48.1: the row sat centered and its tip landed under the Transcript row. It must line up with
-  // Transcript (same left edge, same icon column) and its tip must touch the row itself.
-  const lay = await frame.evaluate(() => {
-    const R = (s) => document.querySelector(s).getBoundingClientRect();
-    const row = R('.payb-row'), tr = R('.pan-pgtext'), cb = R('.payb-cb'), ic = document.querySelector('.pan-pgtext .pan-i').getBoundingClientRect(), tip = R('.pat-tip');
-    // gap: below/above the row, or beside it while level with it (the larger axis gap; 0..12 px = touching the row)
-    const level = tip.top < row.bottom && row.top < tip.bottom;
-    return { rowL: row.left, trL: tr.left, cbL: cb.left, icL: ic.left, gap: level ? Math.max(tip.left - row.right, row.left - tip.right) : Math.max(tip.top - row.bottom, row.top - tip.bottom) };
-  });
-  assert.ok(Math.abs(lay.rowL - lay.trL) <= 2 && Math.abs(lay.cbL - lay.icL) <= 2, `the row left-aligns with Transcript (${JSON.stringify(lay)})`);
-  assert.ok(lay.gap >= 0 && lay.gap <= 12, `the tip sits next to the Continuous book row (${JSON.stringify(lay)})`);
-  await frame.locator('.pat-x').click();
-  await openMenu(frame);   // the ✕ press was outside the menu, which closes it
   // Precondition for the swipe link: "Disable swipe to flip page" ticked, and stored by the shell.
-  await frame.evaluate(() => { const nf = document.querySelector('.pan-noflipcb'); nf.checked = true; nf.dispatchEvent(new Event('change')); });
+  await frame.evaluate(() => PANoteDevice.noFlip.set(true));
   await waitFor(async () => (await shellPref(p, 'pa_noflip')) === '1', 'precondition: Disable swipe stored ticked');
-  await frame.locator('.payb-row').click();
+  await frame.evaluate(() => PANoteDevice.yearBook.set(true));
   await waitFor(async () => (await shellPref(p, 'pa_yearbook')) === '1', 'the shell stored the device pref');
   // Owner 2026-12-07: a book is read by swiping, so ON unticks "Disable swipe to flip page", and the shell stores it.
-  assert.equal(await frame.evaluate(() => document.querySelector('.pan-noflipcb').checked), false, 'book ON unticks Disable swipe');
+  assert.equal(await frame.evaluate(() => PANoteDevice.noFlip.get()), false, 'book ON unticks Disable swipe');
   await waitFor(async () => (await shellPref(p, 'pa_noflip')) === '0', 'the shell stored swipe-to-flip ON');
-  await closeMenu(frame);
-  await frame.evaluate(() => PAAppPrefs.whenIdle()); await ctx.close();
+  await ctx.close();
 
-  // A new open: ON, at the end of this year's book (Jan 2's note), with its date line; the tip does not come back.
+  // A new open: ON, at the end of this year's book (Jan 2's note), with its date line.
   ctx = await newContext(); p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   frame = await openJournal(p);
   assert.match(await pageText(frame), /JAN-TWO/, 'ON: opens on the last written page of this year');
   assert.match(await dateLine(frame), new RegExp(`^${Y}-01-02 `), 'the date line names the page\'s day');
-  await openMenu(frame); await p.waitForTimeout(600);
-  assert.notEqual(await frame.evaluate(() => window.PATips.current()), 'journal-year-book', 'the tip is shown once');
-  assert.equal(await isOn(frame), true); await closeMenu(frame);
+  assert.equal(await isOn(frame), true);
 
   // Back across the day boundary lands on Jan 1's LAST page, then its first; forward again returns.
   // The cross-date move ANIMATES like an in-note flip: the outgoing overlay is up and the page slides (owner 2026-12-07).
@@ -109,6 +84,7 @@ test('toggle ON in the ⋯ menu (tip once), opens at the end, flips across a day
   // A finger swipe LEFT (swipe-to-flip on) past Jan 2's last page: today's blank page.
   const before = index().length;
   await frame.evaluate(() => window.postMessage({ pa: 'prefs', noFlip: false }, '*'));
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());   // a finger swipe flips from an inking tool (a mouse device boots on Select)
   await frame.evaluate(() => { const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height / 2;
     const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 31, isPrimary: true, clientX: x, clientY: y });
     c.dispatchEvent(ev('pointerdown', r.left + r.width * 0.8)); for (const f of [0.7, 0.55, 0.4]) c.dispatchEvent(ev('pointermove', r.left + r.width * f)); c.dispatchEvent(ev('pointerup', r.left + r.width * 0.3)); });
@@ -138,7 +114,7 @@ test('toggle ON in the ⋯ menu (tip once), opens at the end, flips across a day
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), false, 'past today\'s page: another blank page');
 
   // Toggle OFF: as before, no date line, a one-page note's next is disabled again.
-  await openMenu(frame); await frame.locator('.payb-row').click(); await closeMenu(frame);
+  await frame.evaluate(() => PANoteDevice.yearBook.set(false));   // the host the ⚙ row drives
   await waitFor(async () => (await shellPref(p, 'pa_yearbook')) === '0', 'OFF stored');
   assert.equal(await dateLine(frame), '');
   await frame.locator('.pan-next').click(); await p.waitForTimeout(450);   // to the note's own last page (page 2 of 2)
@@ -153,7 +129,7 @@ test('自动隐藏顶栏 · Auto-hide top bar: off by default (the bar stays), t
   await frame.evaluate(() => PAAppBar.hide());
   assert.equal(await frame.evaluate(() => PAAppBar.state().hidden), false, 'OFF: an idle / swipe hide leaves the bar shown');
   await frame.evaluate(() => document.querySelectorAll('.pat-tip').forEach((t) => t.remove()));
-  await frame.locator('.pag-gear').click();
+  await showTopBar(frame); await frame.locator('.pag-gear').click();
   const cb = frame.locator('.pag-dev-autoHideBar');
   assert.equal(await cb.isChecked(), false, 'the checkbox is off by default');
   await cb.click();

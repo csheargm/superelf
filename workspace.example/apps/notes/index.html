@@ -410,6 +410,8 @@ async function writeNote(id,nb){
 }
 pad=PANote.fullscreen({
   pages:true,
+  float:true,                            // a bare page: the floating toolbar (PANoteFloat) and an overlay title bar
+  toolByContent:false,                   // …which opens in Draw (owner 2026-12-07: "Default mode Draw"), whatever the page holds
   edge:{can:(d)=>!!book&&book.edge.can(d), go:(d)=>book?book.edge.go(d):undefined},   // book mode: past a note's edge, the next / previous day
   // The safe opening tool is DIFFERENT on the two kinds of device, because the accident is
   // different:
@@ -497,6 +499,9 @@ window.PAAutoHideHost={get:()=>autoHideBar,set:(v)=>{ autoHideBar=!!v;
   if(!autoHideBar&&window.PAAppBar) PAAppBar.show(); }};
 window.addEventListener('message',(e)=>{ const m=e.data; if(m&&m.pa==='prefs'&&typeof m.autoHideBar==='boolean'){ autoHideBar=m.autoHideBar; if(!autoHideBar&&window.PAAppBar) PAAppBar.show(); } });
 // TODO(R4 seam): this PAAppBar wiring + the drawer host block → notes/host-chrome.js when this file is split.
+// The floating toolbar (web/note-float.inline.html): Draw / Text tools, ⋯ for the rest and for the title bar.
+// R5: a pad without it is still usable (its tool rows stay where note-ui puts them), but it is named.
+if(window.PANoteFloat) PANoteFloat.attach({pad}); else paNotice('浮动工具栏未载入 · Floating toolbar missing','','panf');
 // The file a note's failure reports are keyed to — the ONE file it lives in. Keyed per path so a
 // success on one note can never retire another's report.
 const contentPath=id=>id?entryPath(id):'blank-page';
