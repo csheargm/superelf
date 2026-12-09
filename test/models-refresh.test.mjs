@@ -114,6 +114,7 @@ function shellFlow(src = SHELL, net = { mode: 'up' }, timer = setTimeout) {
     // openApp loads the frame through PASW (web/sw-client.js). The src route, as a browser online takes it; the
     // srcdoc route is test/offline-sw-client.test.mjs's.
     PASW: { frameLoad: (u, slug) => { dom.fr.src = `/app/${u}/${slug}/`; } },
+    PALastApp: { remember: () => {} },   // open last app on launch: test/last-app.test.mjs runs it
     FS_STEPS: [1], fsIdx: 0, localStorage: { getItem: () => null }, RELAY_LIMITS: { upload: 1, chat: 1 }, _SEEN: new Set(), window: {},
   };
   // eslint-disable-next-line no-new-func

@@ -716,6 +716,7 @@ window._PA_NEW_KEYS={
   'agent-address':'v2.7.0',          // Agent email · 管家邮箱 read-only address in the owner profile
   'jobs-section':'v2.9.0',           // Jobs · 任务 status + Run now · 立即运行 in the profile
   'node-settings':'v2.9.0',          // Node settings · 节点设置 owner config surface in the profile
+  'last-app':'v5.1.0',               // Open last app on launch · 启动时打开上次的应用 in Settings
 };
 
 /* ── Global font scale for apps ── */
@@ -944,7 +945,7 @@ window.addEventListener('message',(e)=>{
 });
 
 /* PA_APP_FRAME_JS */
-function openApp(uid,slug,title){ if(uid===UID) promoteApp(slug); appFrameLeave(); $('#ftitle').textContent=title||slug; refreshChatModels(); PASW.frameLoad(uid,slug); $('#frame').classList.remove('ownbar'); $('#frame').classList.add('peek'); $('#frame').style.display='flex'; closeDrawer(); shellBehindApp(true); }
+function openApp(uid,slug,title){ if(uid===UID) promoteApp(slug); PALastApp.remember(uid,slug,title); appFrameLeave(); $('#ftitle').textContent=title||slug; refreshChatModels(); PASW.frameLoad(uid,slug); $('#frame').classList.remove('ownbar'); $('#frame').classList.add('peek'); $('#frame').style.display='flex'; closeDrawer(); shellBehindApp(true); }
 /* ══ SHELL_BEHIND_APP_BEGIN — cut out and run by runShell() in test/helpers-shell-dom.mjs, for every suite that calls it ══ */
 // TODO(R4): this file is far over the 300-line budget. Split seam: the app-frame section (bar peek,
 // openApp, this block) moves into web/app-frame.js, the inlined shell part that already holds
@@ -2154,6 +2155,8 @@ window.addEventListener('message',async(e)=>{
       // prose cannot be told apart from any other refusal by the caller, which is the whole point
       // of the one-mapper rule — and this branch had been quietly breaking it since print landed.
       if(!pages.length) return reply({ok:false,code:'no-content',error:'nothing to print · 没有可打印的内容'});
+      // iPhone/iPad: a PDF to the Share sheet (Print, Files, AirDrop), web/print-share.js. null = not here: print below.
+      const shared=await printShare(pages,m.title); if(shared) return reply(shared);
       let root=$('#printRoot');
       if(!root){ root=document.createElement('div'); root.id='printRoot'; document.body.appendChild(root); }
       root.innerHTML=pages.map(()=>'<div class="pr-sheet"><img alt=""></div>').join('');
@@ -2546,6 +2549,8 @@ $('#reload').onclick=()=>{ try{ sessionStorage.setItem('pa_refreshing','1'); }ca
 /* PA_MERGE_JS */
 /* PA_ORIGIN_JS */
 /* PA_SYNC_JS */
+/* PA_LAST_APP_JS */
+/* PA_PRINT_SHARE_JS */
 (async()=>{
   PASW.start();   // the offline bundle: registration + the build hand-off run beside the loaders (web/sw-client.js)
   let refreshing=false; try{ refreshing=sessionStorage.getItem('pa_refreshing')==='1'; }catch{}
@@ -2562,6 +2567,7 @@ $('#reload').onclick=()=>{ try{ sessionStorage.setItem('pa_refreshing','1'); }ca
   if(!convoId) showEmptyState();
   if(refreshing){ try{ sessionStorage.removeItem('pa_refreshing'); }catch{} $('#reload').classList.remove('spin'); }
   reopenAfterUpdate();   // the app that was open when PAUpdate reloaded the page (web/update.js)
+  if(!frameSlug()) PALastApp.restore();   // Settings: open last app on launch, per device (web/last-app.js); Home if gone or silent
   PASW.prefetch(UID);    // background: the app pages and the Bible corpus into the bundle (web/sw-client.js)
   // Apply new-feature dots on shell elements after login
   markNewSel('#settings','ver-changelog');
@@ -2571,6 +2577,7 @@ $('#reload').onclick=()=>{ try{ sessionStorage.setItem('pa_refreshing','1'); }ca
   markNewSel('#agentMailWrap>summary','agent-address'); // Agent email · 管家邮箱 in the owner's profile dialog
   markNewSel('#jobsWrap>summary','jobs-section');       // Jobs · 任务 in the profile dialog
   markNewSel('#nodeCfgWrap>summary','node-settings');   // Node settings · 节点设置 in the owner's profile dialog
+  markNewSel('#pLastAppWrap','last-app');               // Open last app on launch · 启动时打开上次的应用 in the profile dialog
 })();
 
 if (navigator.standalone) document.documentElement.classList.add('standalone');
