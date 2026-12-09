@@ -975,10 +975,7 @@ async function boot(){
   if(last) pad.setTitle(displayTitle(last));
   else { blankAt=Date.now(); pad.setTitle(blankTitle()); }
   syncDrawer(); syncAsk(); readAhead();   // the rail opens with the note's conversation only when PANote.prefs().openAi says so
-  // Land with the list OPEN and that note marked, so the journal opens on "here is everything
-  // you have written, and here is where you were" rather than on a single page with no context.
-  // Only when there is something to show: an empty drawer over an empty pad is two empty things.
-  if(last) drawer.open();
+  // The journal opens on the page, full screen; the list stays behind ☰ (owner 2026-12-08).
   // After the note is on screen: a design it names that is one of MY templates paints once these
   // arrive (PAStationery redraws the page). A failure is NAMED, keyed to the index it is about.
   if(STN_STORE) STN_STORE.loadMine().catch(e=>({ok:false,error:(e&&e.message)||String(e)})).then(m=>{ if(m.ok) paNoticeOk(STN_STORE.INDEX);

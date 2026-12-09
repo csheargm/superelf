@@ -7,19 +7,22 @@
      low line stayed under the keyboard. The shell measures the overlap and posts {pa:'kb',inset};
      this keeps it and fires a window 'pa-keyboard' event. No keyboard / not in the shell: inset 0.
      API: PAKeyboard.inset() -> px of this frame's bottom hidden by the keyboard (0 when none).
+          PAKeyboard.cover() -> px hidden by ANY system UI there, the minimized keyboard's small bar
+          included (measured 68 px in the Simulator, below the shell's 150 px 'keyboard open' gate).
      Unit: test/keyboard-inset.test.mjs. -->
 <script>
 var PAKeyboard = PAKeyboard || (function(){
   const MAX_INSET=4000;   // fail-closed cap: no screen is this tall; a bogus number must not shove the page away
-  let inset=0;
+  let inset=0, cover=0;
   addEventListener('message',(e)=>{
     const m=e&&e.data; if(!m||m.pa!=='kb'||e.source!==parent) return;   // only the shell speaks for the keyboard
-    const v=Number(m.inset), next=Number.isFinite(v)&&v>0?Math.min(MAX_INSET,Math.round(v)):0;
+    const px=(x)=>{ const v=Number(x); return Number.isFinite(v)&&v>0?Math.min(MAX_INSET,Math.round(v)):0; };
+    const next=px(m.inset); cover=Math.max(next,px(m.cover));
     if(next===inset) return;
     inset=next;
     try{ dispatchEvent(new CustomEvent('pa-keyboard',{detail:{inset}})); }
     catch(_){ /* a page without CustomEvent: readers still see the new inset at their next use */ }
   });
-  return {inset:()=>inset};
+  return {inset:()=>inset,cover:()=>cover};
 })();
 </script>

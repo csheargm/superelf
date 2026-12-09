@@ -2896,8 +2896,8 @@ const LOG_COMPOSER_GAP_PX=8;   // space between the last message and the compose
   // scrollY 157, frame rect -157..921) and vv.offsetTop then no longer lines up with the frame's rect.
   const sendKb=()=>{ const vv=window.visualViewport; if(!vv) return; const open=keyboardOpen(), bottom=(vv.pageTop??vv.offsetTop)+vv.height;
     for(const f of document.querySelectorAll('iframe')){ const w=f.contentWindow; if(!w) continue;
-      const inset=open?Math.max(0,Math.round(f.getBoundingClientRect().bottom+(window.scrollY||0)-bottom)):0;
-      try{ w.postMessage({pa:'kb',inset},'*'); }catch(_){ /* a frame mid-navigation: the next viewport event resends */ } } };
+      const cover=Math.max(0,Math.round(f.getBoundingClientRect().bottom+(window.scrollY||0)-bottom)), inset=open?cover:0;
+      try{ w.postMessage({pa:'kb',inset,cover},'*'); }catch(_){ /* a frame mid-navigation: the next viewport event resends */ } } };
   window.visualViewport?.addEventListener('resize', sendKb);
   window.visualViewport?.addEventListener('scroll', sendKb);
   window.addEventListener('scroll', sendKb, {passive:true});   // iOS's own reveal scrolls this page after the viewport resize

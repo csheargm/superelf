@@ -164,11 +164,11 @@ test('iPhone: a saved zoom that arrives after the note rendered applies straight
   const frame = await openJournal(page, { touch: true });
   await open(page, frame, 'phoneB');
   const z0 = (await state(frame)).zoom;
-  await frame.evaluate(() => window.postMessage({ pa: 'prefs', noteZoom: { phoneB: 2 } }, '*'));
+  await page.evaluate(() => document.querySelector('#fr').contentWindow.postMessage({ pa: 'prefs', noteZoom: { phoneB: 2 } }, '*'));   // from the shell: the listener accepts only its parent
   await page.waitForTimeout(300);
   const z1 = (await state(frame)).zoom;
   assert.ok(Math.abs(z1 / z0 - 2) < 0.01, `the late zoom applies without another layout (${z0} → ${z1})`);
-  await frame.evaluate(() => window.postMessage({ pa: 'prefs', noteZoom: {} }, '*'));
+  await page.evaluate(() => document.querySelector('#fr').contentWindow.postMessage({ pa: 'prefs', noteZoom: {} }, '*'));
   await page.waitForTimeout(300);
   assert.ok(Math.abs((await state(frame)).zoom - z0) < 1e-3, 'and a cleared one goes back to fit');
   await ctx.close();

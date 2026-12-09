@@ -6,7 +6,7 @@
 // A desktop browser has no software keyboard, so this test plays the shell's message (the same postMessage the
 // shell sends, from the shell window). What only the Simulator proves: that iOS sends the viewport events at all,
 // and the real keyboard height (docs: memory note "iOS keyboard covers iframe input", screenshots in the PR).
-// PA_E2E_ENGINE=webkit runs it in iPad Safari's engine.
+// PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. [webkit-ci]
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -28,7 +28,7 @@ const caretLow = (f) => f.evaluate(() => {
   return Math.round(rg.getClientRects()[0].bottom);
 });
 const where = (f) => f.evaluate(() => {
-  const r = getSelection().getRangeAt(0).getClientRects()[0], bar = document.querySelector('.panf'), b = bar && bar.getBoundingClientRect();
+  const rg = getSelection().getRangeAt(0), r = rg.getClientRects()[0] || rg.getBoundingClientRect(), bar = document.querySelector('.panf'), b = bar && bar.getBoundingClientRect();
   return { caret: Math.round(r.bottom), bar: b ? Math.round(b.top) : null, barBottom: b ? Math.round(b.bottom) : null,
     scroll: document.querySelector('.pan-stage').scrollTop, ih: innerHeight };
 });
@@ -48,5 +48,48 @@ test('iPad portrait: a low caret is lifted above the keyboard and the toolbar, a
   assert.ok(up.bar === null || up.caret <= up.bar, `the caret line clears the toolbar (${JSON.stringify(up)})`);
   await kb(p, 0);
   await waitFor(async () => (await where(frame)).scroll === base, 'the page goes back where it was when the keyboard closes');
+  await ctx.close();
+});
+
+test('a page that scrolls only a little: closing the keyboard returns to the same scroll, not past it', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 834, height: 1078 } }); const p = await ctx.newPage();
+  const frame = await openJournal(p); await textMode(frame);
+  // Just enough text for the page to scroll a little; the user has scrolled to its end; the caret on the last line.
+  const base = await frame.evaluate(() => {
+    const tl = document.querySelector('.pan-textlayer'), st = document.querySelector('.pan-stage');
+    let n = 0; tl.innerHTML = '';
+    while (st.scrollHeight <= st.clientHeight + 60 && n < 200) { tl.insertAdjacentHTML('beforeend', `<div>Line ${++n}</div>`); }
+    st.scrollTop = st.scrollHeight;
+    const last = tl.lastElementChild.firstChild, rg = document.createRange(); rg.setStart(last, 2); rg.collapse(true);
+    tl.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+    return st.scrollTop;
+  });
+  assert.ok(base > 0, `CONTROL (R14): the page is scrolled (${base}), so a clamp could show`);
+  await kb(p, KB);
+  await waitFor(async () => (await where(frame)).scroll > base, 'lifted');
+  await kb(p, 0);
+  await waitFor(async () => (await where(frame)).scroll === base, `back to exactly ${base}`);
+  await ctx.close();
+});
+
+// 打字时屏幕不跳 · Typing does not move the page (owner 2026-12-08: "the screen jumps while typing"). Calm zone, as in
+// mac-remote-desktop viewer-typing.js: no scroll while the caret line is visible above the toolbar and keyboard.
+const typeWatch = async (p, f, n) => { const seen = [];
+  for (let i = 0; i < n; i++) { await p.keyboard.type('x'); await f.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    seen.push(await f.evaluate(() => document.querySelector('.pan-stage').scrollTop)); }
+  return seen; };
+
+test('[webkit-ci] keyboard up, typing 20 characters on a visible line: scrollTop never changes', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 834, height: 1078 } }); const p = await ctx.newPage();
+  const frame = await openJournal(p); await textMode(frame);
+  await caretLow(frame);
+  await kb(p, KB);
+  await waitFor(async () => { const w = await where(frame); return w.caret <= w.ih - KB ? w : null; }, 'the caret line is lifted first');
+  await frame.evaluate(() => new Promise((r) => setTimeout(r, 300)));
+  const start = (await where(frame)).scroll;
+  assert.ok(start > 0, `CONTROL (R14): the page is lifted (${start}), the case where a spacer reset could clamp it`);
+  const seen = await typeWatch(p, frame, 20);
+  assert.deepEqual([...new Set(seen)], [start], `no jump while typing (${seen.join(',')})`);
+  const w = await where(frame); assert.ok(w.caret <= w.ih - KB, 'and the caret is still visible');
   await ctx.close();
 });

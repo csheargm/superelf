@@ -63,6 +63,7 @@
 .panf.panf-min{padding:2px;border-radius:50%}
 .panf.panf-min>*:not(.panf-grip){display:none!important}
 .panf.panf-min>.panf-grip{color:var(--accent,#0f6355)}
+.panf.panf-instant,.panf.panf-instant *{transition:none!important;animation:none!important}
 /* The ⋯ menu (the pad's own menu look, .pan-ovf) */
 .panf-menu{z-index:13;max-height:calc(100% - 16px);overflow-y:auto}
 /* THE TITLE BAR OVERLAYS (a float pad): hidden until asked for, then over the page. The Draw / Text tabs live
@@ -81,7 +82,7 @@
   const TXT={draw:'手写 · Draw',text:'文字 · Text',toText:'切换到文字 · Switch to Text',toDraw:'切换到手写 · Switch to Draw',more:'更多 · More',grip:'收起或拖动工具栏 · Tuck away or drag the toolbar',open:'展开工具栏 · Open the toolbar',
     select:'选择 · Select',redo:'重做 · Redo',prev:'上一页 · Previous page',next:'下一页 · Next page',add:'加一页 · Add page',del:'删除此页 · Delete page',
     showTop:'显示顶栏 · Show top bar',hideTop:'隐藏顶栏 · Hide top bar',moreFmt:'更多格式 · More formatting',lessFmt:'收起格式 · Fewer formatting',
-    pen:'钢笔 · Pen',marker:'马克笔 · Marker',
+    pen:'钢笔 · Pen',transcript:'转写 · Transcript',settings:'设置 · Settings',home:'主页 · Home',
     tip:'工具栏可拖动，⋯ 里有更多操作和顶栏 · Drag the toolbar anywhere; ⋯ holds more actions and the top bar'};
   const PREF_KEY='floatBar';
   // The stored spot: "x,y,m" — x and y in thousandths of the free room (so a rotation keeps it in proportion), m = 1 minimised.
@@ -170,46 +171,57 @@
   }
 
   // A popover opened from the bar opens BESIDE the bar, wherever it was dragged (a phone shows it as the bottom sheet).
-  function nearBar(host,el,pop){ if(!pop||!pop.classList.contains('on')) return;
+  // With `at` (the button that opened it) it is right-aligned to that button instead of centred on the bar (owner 2026-12-08: ⋯).
+  function nearBar(host,el,pop,at){ if(!pop||!pop.classList.contains('on')) return;
     const hr=host.getBoundingClientRect(), br=el.getBoundingClientRect(), w=pop.offsetWidth;
-    pop.style.left=Math.max(EDGE_PX,Math.min(br.left-hr.left+br.width/2-w/2,hr.width-w-EDGE_PX))+'px'; pop.style.transform='none';
-    if(br.top-hr.top>hr.height/2){ pop.style.top='auto'; pop.style.bottom=(hr.bottom-br.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,br.top-hr.top-2*EDGE_PX)+'px'; }
-    else { pop.style.bottom='auto'; pop.style.top=(br.bottom-hr.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,hr.bottom-br.bottom-2*EDGE_PX)+'px'; } }
+    // The room ends at the keyboard's top, not the host's bottom (PAKeyboard): a bar lifted onto the keyboard must not open DOWN under it.
+    const kb=window.PAKeyboard?PAKeyboard.inset():0, vb=Math.min(hr.bottom,window.innerHeight-kb);
+    const ar=at&&at.getBoundingClientRect(), want=ar?ar.right-hr.left-w:br.left-hr.left+br.width/2-w/2;
+    pop.style.left=Math.max(EDGE_PX,Math.min(want,hr.width-w-EDGE_PX))+'px'; pop.style.transform='none';
+    // Open toward the side with MORE uncovered room, and never taller than that room (no floor past it: GPT re-review v5.52).
+    const up=br.top-hr.top, down=vb-br.bottom;
+    if(up>down){ pop.style.top='auto'; pop.style.bottom=(hr.bottom-br.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,br.top-hr.top-2*EDGE_PX)+'px'; }
+    else { pop.style.bottom='auto'; pop.style.top=(br.bottom-hr.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(0,down-2*EDGE_PX)+'px'; }
+    if(ar){ const pr=pop.getBoundingClientRect(), off=ar.right-pr.right;   // measured, not assumed: margins or a scaled host shift it (Simulator: 50 px short). Last: the height cap above can change the width
+      if(Math.abs(off)>=1) pop.style.left=Math.max(EDGE_PX,Math.min(parseFloat(pop.style.left)+off,Math.max(hr.width,window.innerWidth-hr.left)-pr.width-EDGE_PX))+'px'; } }   // the bar may sit past the host's edge
 
   // ── ⋯ rows: each presses the pad's own control (R3), labelled from it (its bilingual title first) ──
   function menuRows(x){
     const {q,ico,pad,st}=x;
     const press=(sel)=>()=>{ const b=q(sel); if(b) b.click(); };
     const label=(sel)=>()=>{ const b=q(sel); return (b&&(b.title||(b.querySelector('.pan-optlbl')||{}).textContent||b.getAttribute('aria-label')))||''; };
+    const off=(sel)=>()=>{ const b=q(sel); return !!(b&&b.disabled); };   // a moved control keeps its pad twin's disabled state
     const shown=(sel)=>()=>{ const b=q(sel); return !!b&&getComputedStyle(b).display!=='none'; };
     const narrow=()=>window.matchMedia(NARROW_MQ).matches, pagesNarrow=()=>narrow()&&!!x.pages;
     const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
     return {
       draw:[
-        {k:'marker',txt:()=>TXT.marker,icon:()=>ico('marker'),run:press('.pan-tool[data-tool=marker]'),when:()=>!!q('.pan-tool[data-tool=marker]')},
         {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
-        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow},
+        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow,off:off('.pan-redo')},
         {k:'read',txt:label('.pan-top .pan-readbtn'),icon:()=>ico('read'),run:press('.pan-top .pan-readbtn'),when:shown('.pan-top .pan-readbtn')},
       ],
       text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); }},
-        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow}],
+        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow,off:off('.pan-fmtredo')}],
       both:[
+        {k:'home',txt:()=>TXT.home,icon:()=>ico('prev'),run:press('.paab-home'),when:()=>!!q('.paab-home')},
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
-        {k:'transcript',txt:label('.pan-pgtext'),icon:()=>ico('list'),run:press('.pan-pgtext'),when:()=>!!q('.pan-pgtext')},
+        {k:'transcript',txt:()=>TXT.transcript,icon:()=>ico('list'),run:()=>pad.transcript(),when:()=>typeof pad.transcript==='function'},
+        {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:press('.pag-gear'),when:()=>!!q('.pag-gear')},
         {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
         {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},
         // A phone: the page controls, labelled with where you are (n / m).
-        {k:'prev',txt:()=>TXT.prev+' ('+pgLbl()+')',icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesNarrow},
-        {k:'next',txt:()=>TXT.next,icon:()=>ico('next'),run:press('.pan-next'),when:pagesNarrow},
-        {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:pagesNarrow},
-        {k:'delpage',txt:()=>TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow},
+        {k:'prev',txt:()=>TXT.prev+' ('+pgLbl()+')',icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesNarrow,off:off('.pan-prev')},
+        {k:'next',txt:()=>TXT.next,icon:()=>ico('next'),run:press('.pan-next'),when:pagesNarrow,off:off('.pan-next')},
+        {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:pagesNarrow,off:off('.pan-add')},
+        {k:'delpage',txt:()=>TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow,off:off('.pan-delpage')},
         {k:'top',txt:()=>x.top.shown()?TXT.hideTop:TXT.showTop,icon:()=>ico('menu'),run:()=>x.top.showTop(!x.top.shown())},
       ]};
   }
   function buildMenu(menu,rows,onPick){ menu.textContent='';
     for(const r of rows){ if(r.when&&!r.when()) continue;
       const b=document.createElement('button'); b.type='button'; b.dataset.panf=r.k; b.setAttribute('role','menuitem');
+      if(r.off&&r.off()) b.disabled=true;
       b.innerHTML=r.icon(); const s=document.createElement('span'); s.textContent=r.txt(); b.appendChild(s);
       b.addEventListener('click',()=>{ onPick(); r.run(); });
       menu.appendChild(b); } }
@@ -244,9 +256,15 @@
       modeBtn.innerHTML=modeIcon(m); modeBtn.dataset.on=m;
       const lbl=m==='text'?TXT.toDraw:TXT.toText; modeBtn.title=lbl; modeBtn.setAttribute('aria-label',lbl);   // names the mode a tap switches TO
       const gl=st.min?TXT.open:TXT.grip; gripBtn.title=gl; gripBtn.setAttribute('aria-label',gl); }
-    const minimise=(on)=>{ st.min=!!on; sync(); pl.place(); save(); };
-    const near=(pop)=>nearBar(host,el,pop);
-    window.addEventListener('message',(e)=>{ const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
+    // Open / tuck with NO motion (owner 2026-12-08): every transition inside is off for the frame the size changes.
+    // At the dot's spot the full bar has no room and wraps to two rows, then the placer moves it over the next frames
+    // (WebKit: 3 different frames). Measured from the left edge it has its true size; two places settle it in ONE frame.
+    const minimise=(on)=>{ el.classList.add('panf-instant'); st.min=!!on; if(!st.min){ el.style.left='0px'; el.style.top='0px'; }
+      sync(); pl.place(); pl.place(); save();
+      requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.remove('panf-instant'))); };
+    const near=(pop,at)=>nearBar(host,el,pop,at);
+    window.addEventListener('message',(e)=>{ if(e.source!==parent) return;   // only the shell sets the bar's spot
+      const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
       const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; sync(); pl.set({x:p.x,y:p.y}); } });
     const dr=draggable(el,{contains:(t)=>modeBtn.contains(t)||gripBtn.contains(t)},pl,save);
     el.addEventListener('click',(e)=>{ if(dr.suppressed()){ e.stopPropagation(); e.preventDefault(); return; } },true);   // a drag's release is not a tap
@@ -260,7 +278,7 @@
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     moreBtn.addEventListener('click',()=>{ const open=!menu.classList.contains('on');
       for(const p of host.querySelectorAll('.pan-pop.on')) p.classList.remove('on');
-      if(open){ buildMenu(menu,[...rows[mode()],...rows.both],closeMenu); menu.classList.add('on'); near(menu); }
+      if(open){ buildMenu(menu,[...rows[mode()],...rows.both],closeMenu); menu.classList.add('on'); near(menu,moreBtn); requestAnimationFrame(()=>near(menu,moreBtn)); }   // again after layout settles (WebKit: the rows' width lands a frame late)
       moreBtn.setAttribute('aria-expanded',String(open)); });
     const mo=new MutationObserver(sync);   // mode and tool changes (.pan-editing, .pan-tool.on): the bar follows
     mo.observe(host,{attributes:true,attributeFilter:['class']});

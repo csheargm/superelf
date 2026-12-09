@@ -14,7 +14,7 @@ import { skip, setup, teardown, newContext, openJournal, port, textMode, drawMod
 
 const serverRoot = () => { const pid = execSync(`lsof -nP -iTCP:${port} -sTCP:LISTEN -Fp | head -1`).toString().trim().slice(1);
   return execSync(`lsof -a -p ${pid} -d cwd -Fn | tail -1`).toString().trim().slice(1); };
-const IDS = ['tapmouse', 'taptouch', 'tapleave', 'taptext'];
+const IDS = ['tapmouse', 'taptouch', 'tapleave', 'taptext', 'tapsoft'];   // tapsoft: the soft-break test saves its break; it must not leak into tapleave
 
 function seed(root) {
   const d = path.join(root, 'workspace', 'data', 'notes'); fs.mkdirSync(d, { recursive: true });
@@ -79,6 +79,22 @@ test('tap then leave without typing: no stray empty lines in the page or on disk
   assert.equal((await layer(frame)).html, '<div>Line 1</div>', 'exit Text trims the pad');
   await page.waitForTimeout(800);                                    // any debounced save has run
   assert.equal(pageOf('tapleave').pageHtml, '<div>Line 1</div>', 'nothing extra saved');
+  await ctx.close();
+});
+
+test('a soft break typed into a padded line is a real edit: kept on blur, not trimmed (GPT review v5.52)', { skip }, async () => {
+  const ctx = await newContext(); const page = await ctx.newPage();
+  const frame = await openJournal(page);
+  await openNote(page, frame, 'tapsoft');
+  const at = await below(page, frame, 3); await page.mouse.click(at.x, at.y);
+  const padded = (await layer(frame)).html;
+  await page.keyboard.press('Shift+Enter');
+  const typed = (await layer(frame)).html, brs = (h) => (h.match(/<br>/g) || []).length;
+  assert.ok(brs(typed) > brs(padded), `CONTROL (R14): Shift+Enter added a break (${padded} -> ${typed})`);
+  await frame.evaluate(() => document.activeElement.blur());
+  const after = (await layer(frame)).html;
+  // Chromium types it as <br><br> in a pad, WebKit as a new <div><br></div>: either way nothing typed is trimmed away.
+  assert.ok(brs(after) >= brs(typed), `the pad holding the soft break survives the blur trim (${typed} -> ${after})`);
   await ctx.close();
 });
 

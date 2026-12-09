@@ -101,7 +101,7 @@ const IPAD_IH = 1078, IPAD_KB_UP = 738;
 test('keyboard up: a frame reaching the bottom is told the covered height', () => {
   const fr = frameAt(IPAD_IH);
   runHandler(shipped(), { innerHeight: IPAD_IH, vvHeight: IPAD_KB_UP, activeTag: 'IFRAME', frames: [fr] });
-  assert.deepEqual(fr.got.map((g) => g.m), [{ pa: 'kb', inset: IPAD_IH - IPAD_KB_UP }]);
+  assert.deepEqual(fr.got.map((g) => g.m), [{ pa: 'kb', inset: IPAD_IH - IPAD_KB_UP, cover: IPAD_IH - IPAD_KB_UP }]);
 });
 test('a panned visual viewport counts: the inset is measured to its bottom, not to the layout bottom', () => {
   const fr = frameAt(IPAD_IH);
@@ -112,7 +112,7 @@ test('keyboard down, or only a toolbar change: the frame is told 0, so a lift is
   for (const vvHeight of [IPAD_IH, IPAD_IH - 60]) {
     const fr = frameAt(IPAD_IH);
     runHandler(shipped(), { innerHeight: IPAD_IH, vvHeight, activeTag: 'IFRAME', frames: [fr] });
-    assert.deepEqual(fr.got.map((g) => g.m), [{ pa: 'kb', inset: 0 }], `vv ${vvHeight}`);
+    assert.deepEqual(fr.got.map((g) => g.m), [{ pa: 'kb', inset: 0, cover: IPAD_IH - vvHeight }], `vv ${vvHeight}`);   // the band is still told (the minimized bar), as cover
   }
 });
 test('a frame that ends above the keyboard is told 0, never a negative inset', () => {
