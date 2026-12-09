@@ -2572,6 +2572,7 @@
     }
     function onPaste(e){
       if(!txtEdit) return;
+      if(flipping||flipDrag){ e.preventDefault(); return; }    // mid-swipe the layer shows the incoming page: no paste lands there (GPT review v5.52)
       if(e[PASTE_OWNED]) return;                               // already handled: EXACTLY one run per event
       const cd=e.clipboardData||window.clipboardData;
       if(!cd) return;                                          // no clipboard access: let the browser paste natively
@@ -2592,7 +2593,7 @@
     // conversion is the fallback — a converter that is slow, throws or returns nothing must never
     // eat the paste, and the degrade is said out loud (R5).
     async function pasteVia(conv,txt,fallback){
-      const el=txtEdit&&txtEdit.el;
+      const el=txtEdit&&txtEdit.el, pg0=cur;
       const sel=window.getSelection&&window.getSelection();
       const range=(sel&&sel.rangeCount&&el&&el.contains(sel.getRangeAt(0).commonAncestorContainer))?sel.getRangeAt(0).cloneRange():null;
       let html='';
@@ -2601,6 +2602,8 @@
       catch(_){ html=''; }                                     // a converter fault falls through to the engine's own conversion
       if(range&&el){ try{ const s=window.getSelection(); s.removeAllRanges(); s.addRange(range); }
         catch(_){ /* the range detached while rendering: the caret stays where it is — the text still lands */ } }
+      // The page changed (or a swipe began) while converting: dropping it says so, never lands it on another page (R5).
+      if(cur!==pg0||flipping||flipDrag||!txtEdit){ flash('页面已切换，未粘贴 · Page changed, paste not applied'); return; }
       insertPaste(html?sanitizeHtml(html):fallback);
       if(!html) flash('已用内置格式粘贴 · Pasted with the built-in formatter');
     }
@@ -3074,7 +3077,6 @@
     // A swipe puts the INCOMING page into this layer at once; a key or IME result typed while the finger still holds
     // the page would land on that page (saved there by the debounce) or vanish when it snaps back (GPT review v5.52).
     // So no edit lands while a flip is in flight, and a swipe never starts while an IME composition is open.
-    let composing=false;
     textLayer.addEventListener('compositionstart',()=>{ composing=true; });
     textLayer.addEventListener('compositionend',()=>{ composing=false; });
     textLayer.addEventListener('beforeinput',(e)=>{ if(flipping||flipDrag) e.preventDefault(); });
@@ -3516,6 +3518,7 @@
     // 4. THE SWIPE CLASSIFIER (2026-12-07, owner iPad: the three guards still let a resting pinky
     //    turn the page) — swipeVerdict + contact size + pen-recent + second touch, below. Its
     //    thresholds (FLIP_* / PALM_CONTACT_PX): see the MEASURED note beside them; pdec logs each refusal.
+    let composing=false;  // an IME word is open in the text layer (set by its composition events): no swipe starts then
     let flipTouch=null;   // {id,x0,y0,t0,dir,started} while a finger swipe tracks. dir 0 = decide on first horizontal move (whole-page swipe, drawing tools); ±1 = fixed by an edge gutter (T tool).
     let scrollTouch=null; // {id,y} while a vertical finger drag drives stage.scrollTop manually (touchmove.preventDefault blocks native scroll)
     let penUpAt=0;        // when the last pen contact ENDED (guard 3). 0 = no pen has touched this pad yet.
@@ -3630,7 +3633,7 @@
     // disarming the vertical one. penNear()/flipping still gate both: a palm must not scroll the
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
-      if(flipping||composing||penNear()) return false;          // mid-flip / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
+      if(flipping||composing||penNear()) return false;      // mid-flip / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
       const canFlip=PAGES&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
@@ -3977,16 +3980,22 @@
     const noTextAt=e=>e.target===textLayer||!((e.target&&e.target.textContent)||'').trim();
     // A first contact counts only once it has LIFTED as a tap (no move past DBL_TAP_PX, not cancelled) with no other
     // finger down: two fingers starting a pinch, or a scroll then a touch, are not a double tap (GPT review v5.52).
+    // The ink path's detector (drawing tools): a second pointerdown close in time and place.
+    const isDoubleTap=e=>{ const now=Date.now(), tx=nX(e), ty=nY(e);
+      const dbl=now-lastTap.t<DBL_TAP_MS&&Math.hypot(tx-lastTap.x,ty-lastTap.y)*W<DBL_TAP_PX; lastTap={t:now,x:tx,y:ty}; return dbl; };
     let txDown=new Map(), txTap=null;   // txDown: contacts on the Text page now; txTap: the last completed tap {t,x,y}
     const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)*W<DBL_TAP_PX;
-    textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse'||!noTextAt(e)) return;
+    // Every contact is counted (one on a word too), so a second finger anywhere cancels; the photo is chosen only when
+    // the SECOND tap has lifted as a tap, so a swipe or pinch starting there never exits Text mode (GPT re-review v5.52).
+    textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse') return;
       if(e.pointerType==='touch'&&penNear()){ pdec('palm-pen-near',e); return; }   // a palm while the Pencil is near, as on the ink path   // a mouse sends dblclick below
-      const pt={t:Date.now(),x:nX(e),y:nY(e)}, alone=txDown.size===0; txDown.set(e.pointerId,{...pt,moved:false});
-      if(!alone){ txTap=null; for(const d of txDown.values()) d.moved=true; return; }   // a second finger: nothing here is a tap
-      if(txTap&&pt.t-txTap.t<DBL_TAP_MS&&near(pt,txTap)){ txTap=null; if(selectImageAt(e)) pdec('dbltap-image-text',e); } });
+      const alone=txDown.size===0; txDown.set(e.pointerId,{t:Date.now(),x:nX(e),y:nY(e),moved:!noTextAt(e)});
+      if(!alone){ txTap=null; for(const d of txDown.values()) d.moved=true; } });
     textLayer.addEventListener('pointermove',e=>{ const d=txDown.get(e.pointerId); if(d&&!near(d,{x:nX(e),y:nY(e)})) d.moved=true; });
     textLayer.addEventListener('pointerup',e=>{ const d=txDown.get(e.pointerId); if(!d) return; txDown.delete(e.pointerId);
-      txTap=d.moved||txDown.size?null:{t:d.t,x:d.x,y:d.y}; });
+      const tap=!d.moved&&!txDown.size;
+      if(tap&&txTap&&d.t-txTap.t<DBL_TAP_MS&&near(d,txTap)){ txTap=null; if(selectImageAt(e)) pdec('dbltap-image-text',e); return; }
+      txTap=tap?{t:d.t,x:d.x,y:d.y}:null; });
     textLayer.addEventListener('pointercancel',e=>{ txDown.delete(e.pointerId); txTap=null; });
     textLayer.addEventListener('dblclick',e=>{ if(txtEdit&&noTextAt(e)) selectImageAt(e); });
     // Edge gutters (pointer-events:auto only while the T tool is active): a FINGER edge-swipe

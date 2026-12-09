@@ -173,10 +173,12 @@
   function nearBar(host,el,pop){ if(!pop||!pop.classList.contains('on')) return;
     const hr=host.getBoundingClientRect(), br=el.getBoundingClientRect(), w=pop.offsetWidth;
     // The room ends at the keyboard's top, not the host's bottom (PAKeyboard): a bar lifted onto the keyboard must not open DOWN under it.
-    const kb=window.PAKeyboard?PAKeyboard.inset():0, vb=Math.min(hr.bottom,window.innerHeight-kb), vh=vb-hr.top;
+    const kb=window.PAKeyboard?PAKeyboard.inset():0, vb=Math.min(hr.bottom,window.innerHeight-kb);
     pop.style.left=Math.max(EDGE_PX,Math.min(br.left-hr.left+br.width/2-w/2,hr.width-w-EDGE_PX))+'px'; pop.style.transform='none';
-    if(br.top-hr.top>vh/2){ pop.style.top='auto'; pop.style.bottom=(hr.bottom-br.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,br.top-hr.top-2*EDGE_PX)+'px'; }
-    else { pop.style.bottom='auto'; pop.style.top=(br.bottom-hr.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,vb-br.bottom-2*EDGE_PX)+'px'; } }
+    // Open toward the side with MORE uncovered room, and never taller than that room (no floor past it: GPT re-review v5.52).
+    const up=br.top-hr.top, down=vb-br.bottom;
+    if(up>down){ pop.style.top='auto'; pop.style.bottom=(hr.bottom-br.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,br.top-hr.top-2*EDGE_PX)+'px'; }
+    else { pop.style.bottom='auto'; pop.style.top=(br.bottom-hr.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(0,down-2*EDGE_PX)+'px'; } }
 
   // ── ⋯ rows: each presses the pad's own control (R3), labelled from it (its bilingual title first) ──
   function menuRows(x){

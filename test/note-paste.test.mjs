@@ -114,7 +114,7 @@ function mountPaste({ converter = null, dom = makeDom(), mutate = (s) => s } = {
   const api = new Function('env', `
     const {looksLikeMarkdown,sanitizeHtml,mdToHtml,plainToHtml,document,window,insertHtmlAtCaret,
            commitPageHtml,flash,textLayer,opts} = env;
-    let txtEdit = env.txtEdit, textTimer = 0;
+    let txtEdit = env.txtEdit, textTimer = 0, flipping = false, flipDrag = null, cur = 0;   // the swipe state onPaste checks (not mid-swipe here)
 ${src}
     return {onPaste,onDocPaste};`)(env);
   // enterTextMode() also binds the region's own listener; mirrored here so the harness has BOTH

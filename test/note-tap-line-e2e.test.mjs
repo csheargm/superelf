@@ -87,11 +87,13 @@ test('a soft break typed into a padded line is a real edit: kept on blur, not tr
   const frame = await openJournal(page);
   await openNote(page, frame, 'tapleave');
   const at = await below(page, frame, 3); await page.mouse.click(at.x, at.y);
+  const padded = (await layer(frame)).html;
   await page.keyboard.press('Shift+Enter');
-  const before = (await layer(frame)).html;
-  assert.notEqual(before, '<div>Line 1</div>', 'CONTROL (R14): the soft break went into the page');
+  const typed = (await layer(frame)).html, brs = (h) => (h.match(/<br>/g) || []).length;
+  assert.ok(brs(typed) > brs(padded), `CONTROL (R14): Shift+Enter added a break (${padded} -> ${typed})`);
   await frame.evaluate(() => document.activeElement.blur());
-  assert.notEqual((await layer(frame)).html, '<div>Line 1</div>', 'the edited pad survives the blur trim');
+  const after = (await layer(frame)).html;
+  assert.ok(after.includes('<br><br>'), `the pad holding the soft break survives the blur trim (${after})`);
   await ctx.close();
 });
 

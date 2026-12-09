@@ -40,11 +40,14 @@ test('a key typed while a Text-mode swipe is held lands on neither page; both pa
   });
   assert.ok(started, 'CONTROL (R14): the drag really started a flip, so the incoming page is in the layer');
   await p.keyboard.type('Z');
+  await frame.evaluate(() => { const dt = new DataTransfer(); dt.setData('text/plain', 'PASTED');   // a paste mid-swipe too
+    document.querySelector('.pan-textlayer').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
   await p.waitForTimeout(600);                                  // longer than the 200 ms text debounce
   await frame.evaluate(() => { const d = window.__drag; d.tl.dispatchEvent(d.ev('pointerup', d.x)); });   // short drag: snaps back
   await p.waitForTimeout(800);
   const [one, two] = saved();
-  assert.ok(!two.includes('Z'), `the key did not land on the page being dragged in (${two})`);
+  assert.ok(!two.includes('Z') && !two.includes('PASTED'), `neither the key nor the paste landed on the page being dragged in (${two})`);
+  assert.ok(!one.includes('PASTED'), 'nor on the original page');
   assert.ok(one.includes('PAGE-ONE') && two.includes('PAGE-TWO'), 'both pages keep their own text');
   const shown = await frame.evaluate(() => document.querySelector('.pan-textlayer').textContent);
   assert.ok(shown.includes('PAGE-ONE') && !shown.includes('PAGE-TWO'), 'after the snap-back the original page is shown');
