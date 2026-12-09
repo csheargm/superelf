@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT } from './helpers-app.mjs';
-import { drawMode } from './helpers-note-link.mjs';
+import { drawMode, showTopBar } from './helpers-note-link.mjs';
 import { missingReason, resolveSkip } from './helpers-e2e-gate.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
 
@@ -36,7 +36,7 @@ before(async () => {
   if (skip) return;
   port = await freePort(); root = mkWebRoot({ port });
   const app = path.join(root, 'workspace', 'apps', 'notes'); fs.mkdirSync(app, { recursive: true });
-  for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'shared-apps', 'notes', f), path.join(app, f));
+  for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'workspace', 'apps', 'notes', f), path.join(app, f));
   seed(); web = startWeb(root); await waitReady(port);
   browser = await webkit.launch();
 });
@@ -122,7 +122,7 @@ test('WebKit iPad landscape: two pages side by side, both writable, curl by the 
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display !== 'none' && !document.querySelector('.pnsp-pill.on'));
 
     // The ⋯ switch turns it off (one page) and on again.
-    await frame.locator('.pan-hmore').click();
+    await showTopBar(frame); await frame.locator('.pan-hmore').click();   // the owner Journal hides its title bar at open (ADR 0053)
     await frame.locator('.pnsp-cb').click();
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display === 'none');
     await frame.locator('.pnsp-cb').click();
@@ -186,4 +186,30 @@ test('WebKit iPad landscape: a double-tap on a photo selects it and does not zoo
     assert.equal(await frame.evaluate(() => !!document.querySelector('.pnsp-pill.on')), false, 'no zoom to one page');
     assert.equal((await rect(frame, '.pnsp-pic')).shown, true, 'still two pages');
   } finally { await ctx.close(); seed(); }
+});
+
+// Owner iPad 2026-12-09 (live v5.57.1): a FINGER swipe in the Journal slid flat and showed one page, because the
+// owner's own Journal copy (workspace/apps/notes) never passed opts.book. This runs that copy at iPad 11-inch
+// landscape and swipes with a finger: two pages show, and the curl leaf is turning while the finger is still down.
+test('WebKit iPad landscape: a finger swipe on the owner Journal copy curls mid-swipe over a two-page spread', { skip, timeout: 90000 }, async () => {
+  const { ctx, frame } = await open(LAND);
+  try {
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: 5000 });
+    await frame.evaluate(() => pad.goPage(0));
+    const live = await rect(frame, '.pan-ink'), pic = await rect(frame, '.pnsp-pic');
+    assert.ok(live.shown && pic.shown && pic.x > live.r, `two pages side by side ${JSON.stringify({ live, pic })}`);
+    const mid = await frame.evaluate(() => new Promise((res) => {
+      const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height / 2, x0 = r.left + r.width * 0.8;
+      const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 61, isPrimary: true, clientX: x, clientY: y });
+      c.dispatchEvent(ev('pointerdown', x0)); let i = 0;
+      const step = () => { i++; c.dispatchEvent(ev('pointermove', x0 - i * 30));
+        if (i < 6) { setTimeout(step, 16); return; }
+        setTimeout(() => { const l = document.querySelector('.pnsp-leaf'); const t = l ? l.style.transform + '|' + getComputedStyle(l).transform : '';
+          c.dispatchEvent(ev('pointerup', x0 - i * 30)); res(t); }, 60); };
+      setTimeout(step, 16);
+    }));
+    assert.match(mid, /rotateY|matrix3d/, `the leaf curls while the finger is down (${mid})`);
+    await frame.waitForFunction(() => document.querySelectorAll('.pnsp-leaf').length === 0, null, { timeout: 3000 });
+    assert.equal(await lbl(frame), '3 / 4', 'the swipe turned the spread');
+  } finally { await ctx.close(); }
 });

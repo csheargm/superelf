@@ -131,8 +131,9 @@
       const x0=Math.max(EDGE_PX,i.l+EDGE_PX-hr.left), y0=Math.max(EDGE_PX,i.t+EDGE_PX-hr.top);
       const x1=Math.min(hr.width-EDGE_PX,window.innerWidth-i.r-EDGE_PX-hr.left), y1=Math.min(vb-hr.top-EDGE_PX,window.innerHeight-i.b-EDGE_PX-hr.top);
       return {x0,y0,w:Math.max(0,x1-x0-el.offsetWidth),h:Math.max(0,y1-y0-el.offsetHeight)}; }
-    // Default: centred, just above the page-number bar (the old tool row's spot).
-    function defaultPos(){ const pg=host.querySelector('.pan-pages'), ph=pg&&pg.offsetParent?pg.offsetHeight+EDGE_PX:0, r=room();
+    // Default: centred, just above the page-number bar or the book's year count (web/note-book), whichever is taller.
+    function defaultPos(){ const pg=host.querySelector('.pan-pages'), yc=host.querySelector('.pnb-count'), r=room();
+      const ph=Math.max(pg&&pg.offsetParent?pg.offsetHeight+EDGE_PX:0, yc&&yc.offsetParent?yc.offsetHeight+2*EDGE_PX:0);
       return {x:POS_MAX/2,y:r.h?Math.max(0,Math.round(POS_MAX*(r.h-ph)/r.h)):POS_MAX}; }
     let pos=null;
     function place(){ el.style.maxWidth=Math.max(0,host.clientWidth-2*EDGE_PX)+'px';
