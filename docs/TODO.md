@@ -1016,3 +1016,6 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - The range counts a note by its `created` day (the Journal's own date line), weeks Monday to Sunday.
 - R4: workspace/apps/notes/index.html (both copies) grew by the print-range wiring (12 lines) while over budget; split seam: the read-ahead + print wiring into notes/print.js with the drawer rows.
 - At 390 px the Text toolbar keeps B I U Aa undo redo; S and link are in ⋯ → 更多格式 (two had to go: nine 44 px buttons do not fit 374 px).
+- Text-mode photo double tap: the two-finger guard (note-ui txDown/txTap) has no e2e test yet; synthetic PointerEvents at the photo centre miss imageAt() in the harness, so a test passed vacuously and was dropped (R14). Needs a CDP multi-touch test that first proves a one-finger double tap hits. [GPT review v5.52]
+- Print fast path (web/index.html printTapFresh): iOS print() returns at once whether or not the sheet showed, so a fresh tap answers ok:true with no proof; there is no page-side signal. Revisit if WebKit adds one. [GPT review v5.52]
+- Keyboard lift: larger test gaps from the GPT review (hardware keyboard, Pencil Scribble, split view) need a real iPad. [GPT review v5.52]

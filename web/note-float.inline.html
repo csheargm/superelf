@@ -172,15 +172,18 @@
   // A popover opened from the bar opens BESIDE the bar, wherever it was dragged (a phone shows it as the bottom sheet).
   function nearBar(host,el,pop){ if(!pop||!pop.classList.contains('on')) return;
     const hr=host.getBoundingClientRect(), br=el.getBoundingClientRect(), w=pop.offsetWidth;
+    // The room ends at the keyboard's top, not the host's bottom (PAKeyboard): a bar lifted onto the keyboard must not open DOWN under it.
+    const kb=window.PAKeyboard?PAKeyboard.inset():0, vb=Math.min(hr.bottom,window.innerHeight-kb), vh=vb-hr.top;
     pop.style.left=Math.max(EDGE_PX,Math.min(br.left-hr.left+br.width/2-w/2,hr.width-w-EDGE_PX))+'px'; pop.style.transform='none';
-    if(br.top-hr.top>hr.height/2){ pop.style.top='auto'; pop.style.bottom=(hr.bottom-br.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,br.top-hr.top-2*EDGE_PX)+'px'; }
-    else { pop.style.bottom='auto'; pop.style.top=(br.bottom-hr.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,hr.bottom-br.bottom-2*EDGE_PX)+'px'; } }
+    if(br.top-hr.top>vh/2){ pop.style.top='auto'; pop.style.bottom=(hr.bottom-br.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,br.top-hr.top-2*EDGE_PX)+'px'; }
+    else { pop.style.bottom='auto'; pop.style.top=(br.bottom-hr.top+EDGE_PX)+'px'; pop.style.maxHeight=Math.max(POP_MIN_PX,vb-br.bottom-2*EDGE_PX)+'px'; } }
 
   // ── ⋯ rows: each presses the pad's own control (R3), labelled from it (its bilingual title first) ──
   function menuRows(x){
     const {q,ico,pad,st}=x;
     const press=(sel)=>()=>{ const b=q(sel); if(b) b.click(); };
     const label=(sel)=>()=>{ const b=q(sel); return (b&&(b.title||(b.querySelector('.pan-optlbl')||{}).textContent||b.getAttribute('aria-label')))||''; };
+    const off=(sel)=>()=>{ const b=q(sel); return !!(b&&b.disabled); };   // a moved control keeps its pad twin's disabled state
     const shown=(sel)=>()=>{ const b=q(sel); return !!b&&getComputedStyle(b).display!=='none'; };
     const narrow=()=>window.matchMedia(NARROW_MQ).matches, pagesNarrow=()=>narrow()&&!!x.pages;
     const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
@@ -188,11 +191,11 @@
       draw:[
         {k:'marker',txt:()=>TXT.marker,icon:()=>ico('marker'),run:press('.pan-tool[data-tool=marker]'),when:()=>!!q('.pan-tool[data-tool=marker]')},
         {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
-        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow},
+        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow,off:off('.pan-redo')},
         {k:'read',txt:label('.pan-top .pan-readbtn'),icon:()=>ico('read'),run:press('.pan-top .pan-readbtn'),when:shown('.pan-top .pan-readbtn')},
       ],
       text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); }},
-        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow}],
+        {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow,off:off('.pan-fmtredo')}],
       both:[
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
         {k:'transcript',txt:label('.pan-pgtext'),icon:()=>ico('list'),run:press('.pan-pgtext'),when:()=>!!q('.pan-pgtext')},
@@ -200,16 +203,17 @@
         {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},
         // A phone: the page controls, labelled with where you are (n / m).
-        {k:'prev',txt:()=>TXT.prev+' ('+pgLbl()+')',icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesNarrow},
-        {k:'next',txt:()=>TXT.next,icon:()=>ico('next'),run:press('.pan-next'),when:pagesNarrow},
-        {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:pagesNarrow},
-        {k:'delpage',txt:()=>TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow},
+        {k:'prev',txt:()=>TXT.prev+' ('+pgLbl()+')',icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesNarrow,off:off('.pan-prev')},
+        {k:'next',txt:()=>TXT.next,icon:()=>ico('next'),run:press('.pan-next'),when:pagesNarrow,off:off('.pan-next')},
+        {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:pagesNarrow,off:off('.pan-add')},
+        {k:'delpage',txt:()=>TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow,off:off('.pan-delpage')},
         {k:'top',txt:()=>x.top.shown()?TXT.hideTop:TXT.showTop,icon:()=>ico('menu'),run:()=>x.top.showTop(!x.top.shown())},
       ]};
   }
   function buildMenu(menu,rows,onPick){ menu.textContent='';
     for(const r of rows){ if(r.when&&!r.when()) continue;
       const b=document.createElement('button'); b.type='button'; b.dataset.panf=r.k; b.setAttribute('role','menuitem');
+      if(r.off&&r.off()) b.disabled=true;
       b.innerHTML=r.icon(); const s=document.createElement('span'); s.textContent=r.txt(); b.appendChild(s);
       b.addEventListener('click',()=>{ onPick(); r.run(); });
       menu.appendChild(b); } }
@@ -246,7 +250,8 @@
       const gl=st.min?TXT.open:TXT.grip; gripBtn.title=gl; gripBtn.setAttribute('aria-label',gl); }
     const minimise=(on)=>{ st.min=!!on; sync(); pl.place(); save(); };
     const near=(pop)=>nearBar(host,el,pop);
-    window.addEventListener('message',(e)=>{ const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
+    window.addEventListener('message',(e)=>{ if(e.source!==parent) return;   // only the shell sets the bar's spot
+      const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
       const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; sync(); pl.set({x:p.x,y:p.y}); } });
     const dr=draggable(el,{contains:(t)=>modeBtn.contains(t)||gripBtn.contains(t)},pl,save);
     el.addEventListener('click',(e)=>{ if(dr.suppressed()){ e.stopPropagation(); e.preventDefault(); return; } },true);   // a drag's release is not a tap

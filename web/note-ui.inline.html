@@ -1813,7 +1813,8 @@
     function setSeamless(on){ if(SEAMLESS_WITHDRAWN) return; seamless=!!on; syncPaperPickers(); onResize();
       try{ parent.postMessage({pa:'req',id:'panviewpref',kind:'pref',seamless},'*'); }catch(_){ /* no shell (standalone/harness): the choice still applies this session */ } }
     host.querySelectorAll('.pan-view').forEach(b=>b.addEventListener('click',()=>setSeamless(b.dataset.view==='seamless')));
-    const onPrefs=(e)=>{ const m=e.data;
+    const onPrefs=(e)=>{ if(e.source!==parent) return;   // only the shell (or this window when opened on its own) sets preferences
+      const m=e.data;
       if(m&&m.pa==='prefs'&&!SEAMLESS_WITHDRAWN&&typeof m.seamless==='boolean'&&m.seamless!==seamless){ seamless=m.seamless; syncPaperPickers(); onResize(); }
       if(m&&m.pa==='prefs'&&typeof m.printInk==='boolean'){ printInk=m.printInk; if(inkCb) inkCb.checked=m.printInk; }
       if(m&&m.pa==='prefs'&&typeof m.fingerDraw==='boolean'){ fingerDefaulted=m.fingerDrawSet===false&&!m.fingerDraw&&!penSeen&&phoneOn();
@@ -3051,7 +3052,8 @@
         s.removeAllRanges(); s.addRange(rg); }catch(_){ /* selection unavailable: the lines exist and the region stays editable */ }
     }
     // Trailing pads still empty when the user leaves are removed (and the trimmed page committed).
-    const emptyPad=n=>tapPads.has(n)&&!n.textContent&&!n.querySelector('img,table');
+    // Untouched = still exactly the one <br> it was made with: a soft break (Shift+Return) typed into it is a real edit and stays.
+    const emptyPad=n=>tapPads.has(n)&&n.childNodes.length===1&&n.firstChild.nodeName==='BR';
     function htmlWithoutPads(){ let n=0; for(let c=textLayer.lastChild;c&&emptyPad(c);c=c.previousSibling) n++;
       if(!n) return textLayer.innerHTML; const cl=textLayer.cloneNode(true); while(n--) cl.removeChild(cl.lastChild); return cl.innerHTML; }
     function trimTapPads(){
@@ -3069,6 +3071,13 @@
     // Back in the text: the user's own caret is authoritative again.
     textLayer.addEventListener('pointerdown',()=>{ selFrozen=false; });
     textLayer.addEventListener('keydown',()=>{ selFrozen=false; });
+    // A swipe puts the INCOMING page into this layer at once; a key or IME result typed while the finger still holds
+    // the page would land on that page (saved there by the debounce) or vanish when it snaps back (GPT review v5.52).
+    // So no edit lands while a flip is in flight, and a swipe never starts while an IME composition is open.
+    let composing=false;
+    textLayer.addEventListener('compositionstart',()=>{ composing=true; });
+    textLayer.addEventListener('compositionend',()=>{ composing=false; });
+    textLayer.addEventListener('beforeinput',(e)=>{ if(flipping||flipDrag) e.preventDefault(); });
     // ── Keep the caret above the iOS keyboard (PAKeyboard: the shell tells this frame how much the keyboard covers) ──
     // Watched in the iOS Simulator (2026-12-08): iOS cannot reveal a caret inside this frame (the shell does not
     // scroll and this frame's visualViewport never shrinks), so the STAGE scrolls it up itself: ink and text move
@@ -3087,7 +3096,8 @@
       const ins=window.PAKeyboard?PAKeyboard.inset():0;
       if(!kbSpacer){ kbSpacer=document.createElement('div'); kbSpacer.className='pan-kbspace'; kbSpacer.setAttribute('aria-hidden','true');
         kbSpacer.style.cssText='position:absolute;left:0;width:1px;height:0;pointer-events:none;visibility:hidden'; stage.appendChild(kbSpacer); }
-      if(!ins||!txtEdit){ kbSpacer.style.height='0px'; kbSpacer.style.top='0px'; if(kbLift){ stage.scrollTop-=kbLift; kbLift=0; } return; }   // keyboard gone: undo only our lift
+      // Keyboard gone: undo only our lift, BEFORE the spacer goes (removing it first clamps the scroll, then the lift is taken off twice).
+      if(!ins||!txtEdit){ if(kbLift){ stage.scrollTop-=kbLift; kbLift=0; } kbSpacer.style.height='0px'; kbSpacer.style.top='0px'; return; }
       const sel=document.getSelection(); if(!sel||!sel.rangeCount||!textLayer.contains(sel.anchorNode)) return;
       const r=caretRect(); if(!r) return;
       let edge=window.innerHeight-ins;
@@ -3620,7 +3630,7 @@
     // disarming the vertical one. penNear()/flipping still gate both: a palm must not scroll the
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
-      if(flipping||penNear()) return false;                     // mid-flip / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
+      if(flipping||composing||penNear()) return false;          // mid-flip / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
       const canFlip=PAGES&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
@@ -3965,11 +3975,19 @@
     // Text mode: the editable page covers the ink, so it watches for the same double tap (owner iPad 2026-12-08).
     // Only where no text is under the tap: a double tap on a word still selects the word.
     const noTextAt=e=>e.target===textLayer||!((e.target&&e.target.textContent)||'').trim();
-    const isDoubleTap=e=>{ const now=Date.now(), tx=nX(e), ty=nY(e);
-      const dbl=now-lastTap.t<DBL_TAP_MS&&Math.hypot(tx-lastTap.x,ty-lastTap.y)*W<DBL_TAP_PX; lastTap={t:now,x:tx,y:ty}; return dbl; };
+    // A first contact counts only once it has LIFTED as a tap (no move past DBL_TAP_PX, not cancelled) with no other
+    // finger down: two fingers starting a pinch, or a scroll then a touch, are not a double tap (GPT review v5.52).
+    let txDown=new Map(), txTap=null;   // txDown: contacts on the Text page now; txTap: the last completed tap {t,x,y}
+    const near=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)*W<DBL_TAP_PX;
     textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse'||!noTextAt(e)) return;
       if(e.pointerType==='touch'&&penNear()){ pdec('palm-pen-near',e); return; }   // a palm while the Pencil is near, as on the ink path   // a mouse sends dblclick below
-      if(isDoubleTap(e)&&selectImageAt(e)) pdec('dbltap-image-text',e); });
+      const pt={t:Date.now(),x:nX(e),y:nY(e)}, alone=txDown.size===0; txDown.set(e.pointerId,{...pt,moved:false});
+      if(!alone){ txTap=null; for(const d of txDown.values()) d.moved=true; return; }   // a second finger: nothing here is a tap
+      if(txTap&&pt.t-txTap.t<DBL_TAP_MS&&near(pt,txTap)){ txTap=null; if(selectImageAt(e)) pdec('dbltap-image-text',e); } });
+    textLayer.addEventListener('pointermove',e=>{ const d=txDown.get(e.pointerId); if(d&&!near(d,{x:nX(e),y:nY(e)})) d.moved=true; });
+    textLayer.addEventListener('pointerup',e=>{ const d=txDown.get(e.pointerId); if(!d) return; txDown.delete(e.pointerId);
+      txTap=d.moved||txDown.size?null:{t:d.t,x:d.x,y:d.y}; });
+    textLayer.addEventListener('pointercancel',e=>{ txDown.delete(e.pointerId); txTap=null; });
     textLayer.addEventListener('dblclick',e=>{ if(txtEdit&&noTextAt(e)) selectImageAt(e); });
     // Edge gutters (pointer-events:auto only while the T tool is active): a FINGER edge-swipe
     // flips the page even though the full-page contenteditable would otherwise swallow the touch.

@@ -6,7 +6,7 @@
 // A desktop browser has no software keyboard, so this test plays the shell's message (the same postMessage the
 // shell sends, from the shell window). What only the Simulator proves: that iOS sends the viewport events at all,
 // and the real keyboard height (docs: memory note "iOS keyboard covers iframe input", screenshots in the PR).
-// PA_E2E_ENGINE=webkit runs it in iPad Safari's engine.
+// PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. [webkit-ci]
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -48,5 +48,26 @@ test('iPad portrait: a low caret is lifted above the keyboard and the toolbar, a
   assert.ok(up.bar === null || up.caret <= up.bar, `the caret line clears the toolbar (${JSON.stringify(up)})`);
   await kb(p, 0);
   await waitFor(async () => (await where(frame)).scroll === base, 'the page goes back where it was when the keyboard closes');
+  await ctx.close();
+});
+
+test('a page that scrolls only a little: closing the keyboard returns to the same scroll, not past it', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 834, height: 1078 } }); const p = await ctx.newPage();
+  const frame = await openJournal(p); await textMode(frame);
+  // Just enough text for the page to scroll a little; the user has scrolled to its end; the caret on the last line.
+  const base = await frame.evaluate(() => {
+    const tl = document.querySelector('.pan-textlayer'), st = document.querySelector('.pan-stage');
+    let n = 0; tl.innerHTML = '';
+    while (st.scrollHeight <= st.clientHeight + 60 && n < 200) { tl.insertAdjacentHTML('beforeend', `<div>Line ${++n}</div>`); }
+    st.scrollTop = st.scrollHeight;
+    const last = tl.lastElementChild.firstChild, rg = document.createRange(); rg.setStart(last, 2); rg.collapse(true);
+    tl.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(rg);
+    return st.scrollTop;
+  });
+  assert.ok(base > 0, `CONTROL (R14): the page is scrolled (${base}), so a clamp could show`);
+  await kb(p, KB);
+  await waitFor(async () => (await where(frame)).scroll > base, 'lifted');
+  await kb(p, 0);
+  await waitFor(async () => (await where(frame)).scroll === base, `back to exactly ${base}`);
   await ctx.close();
 });
