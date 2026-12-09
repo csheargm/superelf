@@ -4190,6 +4190,7 @@
       try{ NB=nb; drawPaper(c,H); }                            // the neighbour's own paper, template and stationery (sync: NB is back before any other code runs)
       finally{ NB=was; }
       for(const im of pg.images) if(!ensureImage(im.path).ready) ready=false;
+      if(nb.stationery) ready=false;                              // stationery may still be decoding (drawn as plain paper): never cache it as final (GPT r2)
       drawImages(pg,c);
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(c,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
       for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(c,s.p.map(denorm),s.c,s.w*W,s.t);
@@ -4204,7 +4205,8 @@
     function warmPeek(raw){ try{ peekShotFor(raw,1); peekShotFor(raw,-1); }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
     function showPeek(dir){
       let raw=null; try{ raw=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; }catch(_){ raw=null; /* a broken host hook: paper fallback, never a trapped drag */ }
-      const shot=raw&&peekShotFor(raw,dir); if(!shot) return;
+      let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }
+      if(!shot) return;
       const el=document.createElement('div'); el.className='pan-peek';
       const cv=document.createElement('canvas'); cv.width=shot.img.width; cv.height=shot.img.height; cv.getContext('2d').drawImage(shot.img,0,0);
       el.appendChild(cv);
@@ -4219,8 +4221,8 @@
       commitPageHtml(); clearSelection(); redrawPage();          // the host's edge.go flushes (awaited) before it switches
       flipping=true;
       const shot=captureOutgoing(), flipText=showOutgoing(shot);
-      pageInner.style.transition='none'; pageInner.classList.add('pan-edgeblank'); showPeek(dir);
-      flipDrag={dir,from:cur,flipText,edge:shot}; updateFlipDrag(0);
+      pageInner.style.transition='none'; pageInner.classList.add('pan-edgeblank');
+      flipDrag={dir,from:cur,flipText,edge:shot}; showPeek(dir); updateFlipDrag(0);   // flipDrag FIRST: whatever the peek does, release still ends the drag
     }
     function updateFlipDrag(progress){
       if(!flipDrag) return; const p=Math.max(0,Math.min(1,progress)), dir=flipDrag.dir; flipDrag.p=p;
@@ -4241,8 +4243,7 @@
       // `flipping` stays set while the host opens the next day: no pen lands on the hidden page, and the reload leaves the
       // flip canvas alone (runEdgeTurn repaints it either way).
       if(edge&&commit&&!immediate){ edgeGo(dir,{shot:edge,flipText,p:p||0}); return; }
-      hidePeek();
-      if(immediate){
+      if(immediate){ hidePeek();
         flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove();
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); }
         pageInner.style.transform='translateX(0)';
@@ -4254,7 +4255,7 @@
       pageInner.style.transform='translateX('+(commit?0:dir*100)+'%)';   // commit → incoming to 0; snap-back → incoming off-screen
       flip.style.transform='translateX('+(commit?-dir*100:0)+'%)';       // commit → outgoing off; snap-back → outgoing covers again
       if(flipText) flipText.style.transform=flip.style.transform;
-      scheduleSettle(()=>{ flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove();
+      scheduleSettle(()=>{ flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove(); hidePeek();   // a cross-day snap-back keeps its peek until the slide is over (GPT r2)
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); pageInner.style.transform='translateX(0)'; }   // restore the original page
         flipping=false; setupCanvases(); });
     }

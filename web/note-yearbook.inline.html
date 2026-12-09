@@ -85,7 +85,8 @@
       sync(); });
     // No tip here: the switch's row in Page settings is hidden on the Journal (ADR 0053); its tip (TXT.tip) shows beside
     // the ⚙ Settings row instead (web/settings-rows.inline.html).
-    window.addEventListener('message',(e)=>{ const m=e.data;
+    window.addEventListener('message',(e)=>{ if(e.source!==parent) return;   // only the shell (or this window opened on its own) sets the book (GPT r2)
+      const m=e.data;
       if(!(m&&m.pa==='prefs')) return;
       if(typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on){ on=m[PREF_KEY]; cb.checked=on; sync(); }
       gotPrefs(); });

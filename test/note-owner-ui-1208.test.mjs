@@ -79,3 +79,9 @@ test('GPT r1: an IME word opened after finger-down still stops the flip from beg
   const i = ui.indexOf("if(composing){ flipTouch=null; pdec('flip-refused-ime',e); return; }"), b = ui.indexOf('if(edge) beginEdgeDrag(dir); else beginFlipDrag(dir);');
   assert.ok(i > 0 && b > i && ui.slice(i, b).split('\n').length < 14, 'the check sits inside fingerFlipMove, just before the flip begins');
 });
+test('GPT r2: a read-ahead answer fills or drops its slot only if it is still the read in flight', () => {
+  assert.match(app, /const tok=\{\}, mine=\(\)=>AHEAD_REQ\.get\(id\)===tok; AHEAD_REQ\.set\(id,tok\);/);
+  assert.match(app, /\.then\(m=>\{ if\(!mine\(\)\) return;/, 'a late answer changes nothing');
+  assert.match(app, /\.catch\(\(\)=>\{ if\(mine\(\)\)\{ AHEAD_REQ\.delete\(id\); AHEAD\.delete\(id\); \}/, 'a late failure drops nothing');
+  assert.match(app, /AHEAD\.clear\(\); AHEAD_REQ\.clear\(\);/, 'turning the book off forgets the reads in flight');
+});

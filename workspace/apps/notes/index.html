@@ -835,18 +835,20 @@ const outgoingPath=()=>contentPath(curId);
 // read-ahead must neither block nor vouch for a path; the open's own read does both.
 const AHEAD=new Map();                            // id -> raw note data; only the two neighbours are kept
 const AHEAD_TIMEOUT_MS=LOAD_TIMEOUT_MS;           // the same fail-closed deadline as a real read (R19)
+const AHEAD_REQ=new Map();                        // id -> the token of the read in flight: only THAT read may fill or drop its slot (GPT r2)
 function readAhead(){
-  if(!(book&&book.on()&&window.PAYearBook)) { AHEAD.clear(); return; }
+  if(!(book&&book.on()&&window.PAYearBook)) { AHEAD.clear(); AHEAD_REQ.clear(); return; }
   const ids=[-1,1].map(d=>PAYearBook.step(S.entries,curId,d,Date.now())).filter(t=>t&&!t.blank).map(t=>t.id);
-  for(const k of [...AHEAD.keys()]) if(!ids.includes(k)) AHEAD.delete(k);
+  for(const k of [...AHEAD.keys()]) if(!ids.includes(k)){ AHEAD.delete(k); AHEAD_REQ.delete(k); }
   for(const id of ids){
     if(AHEAD.has(id)) continue;
     AHEAD.set(id,null);                           // claimed: one read per neighbour
+    const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
     let t; Promise.race([paLoad(entryPath(id)),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
-      .then(m=>{ const out=m&&PA_LOAD.fromBroker(m);
+      .then(m=>{ if(!mine()) return; AHEAD_REQ.delete(id); const out=m&&PA_LOAD.fromBroker(m);
         // Any miss (timeout, failure, absence) just means no instant flip: the open's own read decides and reports.
         if(out&&out.status===PA_ST.loaded&&AHEAD.has(id)){ const d=migrateEntry(out.data)||null; AHEAD.set(id,d); if(d&&pad.warmPeek) pad.warmPeek(d); } else AHEAD.delete(id); })
-      .catch(()=>{ AHEAD.delete(id); /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
+      .catch(()=>{ if(mine()){ AHEAD_REQ.delete(id); AHEAD.delete(id); } /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
       .finally(()=>clearTimeout(t));
   }
 }

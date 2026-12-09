@@ -195,3 +195,53 @@ test('turning the book on after a day is open reads its neighbour ahead at once'
   await frame.waitForFunction(() => AHEAD.size > 0 && [...AHEAD.values()].some(Boolean), null, { timeout: 10000 });
   await ctx.close();
 });
+
+// GPT r2 (2026-12-08): a read-ahead copy whose page cannot be drawn (a stroke with a null point) threw inside the
+// drag before the drag was recorded, so release never ended it and the Journal stayed stuck mid-flip.
+test('[webkit-ci] a neighbour copy that cannot be drawn falls back to paper, and the drag still ends', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => { AHEAD.set('jan1note', { pages: [{ id: 'bad', strokes: [{ t: 'pen', c: '#000', w: 0.01, p: [null, null] }], images: [], pageHtml: '' }] }); });
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.1);                                   // a short drag: it snaps back
+  const mid = await frame.evaluate(() => ({ blank: document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank'), peek: !!document.querySelector('.pan-peek') }));
+  assert.deepEqual(mid, { blank: true, peek: false }, 'paper fallback, no broken peek');
+  await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
+  await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none' && !document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank'), null, { timeout: 5000 });
+  await has(frame, 'JAN-TWO');                                    // back on the day it started from, and usable
+  await ctx.close();
+});
+
+// GPT r2: a cross-day drag that falls short snaps back; the neighbour page must stay on the exposed strip until
+// the slide is over, not switch to the current day mid-slide.
+test('[webkit-ci] a short cross-day drag snaps back with the neighbour page still showing until it settles', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.1);
+  const atRelease = await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); return !!document.querySelector('.pan-peek'); });
+  assert.equal(atRelease, true, 'the peek stays while the page slides back');
+  await frame.waitForFunction(() => !document.querySelector('.pan-peek') && document.querySelector('.pan-flip').style.display === 'none', null, { timeout: 5000 });
+  await has(frame, 'JAN-TWO');
+  await ctx.close();
+});
+
+// GPT r2: the book's preference listens to the shell only; a message from anyone else changes nothing.
+test('a prefs message from a sender that is not the shell cannot turn the book on', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await frame.waitForFunction(() => typeof AHEAD === 'object');
+  await frame.evaluate(() => window.postMessage({ pa: 'prefs', yearBook: true }, '*'));   // the app frame posting to itself
+  await p.waitForTimeout(500);
+  assert.equal(await frame.evaluate(() => book.on()), false);
+  await p.evaluate(() => document.querySelector('#fr').contentWindow.postMessage({ pa: 'prefs', yearBook: true }, '*'));   // CONTROL: the shell can
+  await frame.waitForFunction(() => book.on(), null, { timeout: 5000 });
+  await ctx.close();
+});
