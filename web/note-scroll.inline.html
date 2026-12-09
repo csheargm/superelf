@@ -81,8 +81,9 @@
     const colTop=()=>L?Math.round(L.I.clear/L.I.k):0;
     function layout(){
       if(!on) return;
-      // Where the view is inside the live page, in page px, so a resize (a docked list, a rotation: a new zoom) keeps the place.
-      const was=L&&{k:L.I.k,at:stage.scrollTop/L.I.k-colTop()-L.blocks.find(b=>b.kind==='live').y};
+      // Where the view is, in column px, with the old blocks: a new zoom (a docked list, a rotation, a phone's fit per page) or a
+      // neighbour copy that arrived with another height keeps the reader on the same page at the same place (GPT post-release).
+      const was=L&&{day:L.day,cur:L.I.cur,top:stage.scrollTop/L.I.k-colTop(),blocks:L.blocks};
       L=plan(); const {I}=L;
       if(!col){ col=document.createElement('div'); col.className='pans-col'; stage.appendChild(col);
         col.addEventListener('pointerdown',onPictureDown); }
@@ -103,8 +104,10 @@
       // Another day opened NOT by scrolling (the list, boot, a flip of the book): its live page comes to the top of the view.
       const key=c.created()+':'+I.cur;
       const liveY=colTop()+L.blocks.find(b=>b.kind==='live').y;
+      L.day=c.created();
+      const ob=was&&was.day===L.day&&was.blocks.find(b=>b.kind==='live'?was.cur===I.cur:b.kind==='page'&&b.i===I.cur);
       if(anchor) applyAnchor(); else if(key!==dayKey&&!selfMove) stage.scrollTop=liveY*I.k-I.clear;
-      else if(was&&was.k!==I.k&&key===dayKey) stage.scrollTop=(liveY+was.at)*I.k;
+      else if(ob) stage.scrollTop=(liveY+was.top-ob.y)*I.k;   // the same page, the same place in it
       dayKey=key;
       paintNear();
     }
@@ -154,7 +157,8 @@
       if(crossing||!S.edgeCan(d)) return false;
       crossing=true; anchor={d,off:(colTop()+boundaryY(d))*L.I.k-stage.scrollTop}; let moved;
       stage.style.pointerEvents='none'; root.classList.add('pans-busy');   // no press while the outgoing day saves and the next one loads: ink then could land on the wrong day
-      try{ moved=await S.edgeGo(d); layout(); if(moved===true&&c.changed) c.changed(); }   // true only when THIS move opened the day (the book's own answer)
+      // Refused (a failed save): no anchor, so the view stays put instead of jumping to the note's other end.
+      try{ moved=await S.edgeGo(d); if(moved!==true) anchor=null; layout(); if(moved===true&&c.changed) c.changed(); }   // true only when THIS move opened the day (the book's own answer)
       catch(e){ throw new Error('上下滚动：打开另一天失败 · Scroll view: could not open the next day: '+((e&&e.message)||e)); }
       finally{ anchor=null; crossing=false; stage.style.pointerEvents=''; root.classList.remove('pans-busy'); }
       return moved===true;
