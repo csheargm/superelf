@@ -34,9 +34,9 @@ test('the SECOND finger of a two-finger contact never arms a flip of its own', (
   pad.at(5000);
   pad.down(pad.ink, T(pad, 7, 300, 700));                         // the pinky
   pad.at(400);                                                    // (not a double-tap)
-  pad.down(pad.ink, T(pad, 8, 600));                              // a second contact
-  for (const x of [560, 480, 380]) { pad.at(10); pad.move(pad.ink, T(pad, 8, x)); }
-  pad.up(pad.ink, T(pad, 8, 380));
+  pad.down(pad.ink, T(pad, 8, 600, 400, { primary: false }));    // a second contact (the browser marks it not primary)
+  for (const x of [560, 480, 380]) { pad.at(10); pad.move(pad.ink, T(pad, 8, x, 400, { primary: false })); }
+  pad.up(pad.ink, T(pad, 8, 380, 400, { primary: false }));
   assert.equal(flipped(pad, from), false);
   pad.up(pad.ink, T(pad, 7, 300, 700));
   pad.at(400); swipe(pad, pad.ink, { id: 9 });                    // all fingers up: a swipe works again
