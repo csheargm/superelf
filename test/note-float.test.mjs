@@ -56,7 +56,7 @@ test('⋯ 今天 · Today: right under Home, only when the host passes onToday; 
   assert.equal(F.TXT.today, '今天 · Today');
   assert.ok(SRC.indexOf("{k:'today'") > SRC.indexOf("{k:'home'") && SRC.indexOf("{k:'today'") < SRC.indexOf("{k:'paper'"), 'the row after Home, before the rest');
   assert.match(SRC, /\{k:'today',[^\n]*when:\(\)=>!!x\.onToday\}/);
-  for (const copy of ['workspace', 'workspace.example']) assert.match(read(copy, 'apps', 'notes', 'index.html'), /onToday:\(\)=>\{ if\(book\) book\.goTo\(PAYearBook\.latest\(S\.entries\)\)/, 'reuses book.goTo → openEntry, no copy of the open path');
+  for (const copy of ['workspace', 'workspace.example']) assert.match(read(copy, 'apps', 'notes', 'index.html'), /onToday:\(\)=>\{ if\(book\) book\.today\(\)\.catch\([^\n]*\}\}\); else paNotice\('浮动工具栏未载入/, 'book.today (flush, then the open path); the missing-toolbar notice still runs');
 });
 
 test('the Today row carries its one-time tip, 中文 first, beside the row while ⋯ is open', () => {

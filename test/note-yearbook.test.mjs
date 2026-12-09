@@ -94,3 +94,17 @@ test('今天 · Today opens the newest written note on its last page, any year; 
   assert.deepEqual({ ...YB.latest([]) }, { blank: true });
   assert.deepEqual({ ...YB.latest([E('sum', at(2026, 6, 1), { summary: '2026-05' })]) }, { blank: true });
 });
+
+test('book.today: a failed save stops it; the target is read after the save (a just-promoted page counts)', async () => {
+  const el = { querySelector: () => null, appendChild() {}, append() {} };
+  const mk = (ok) => { const opened = []; let entries = [E('a', at(2026, 12, 5))];
+    const pad = { el, flush: async () => { entries = [...entries, E('b', at(2026, 12, 8))]; return { ok }; }, goPage() {} };
+    return { opened, pad, c: { pad, entries: () => entries, curId: () => null, created: () => 0, open: async (id, page) => { opened.push([id, page]); }, blank: async () => opened.push(['blank']) } }; };
+  const doc = { createElement: () => ({ classList: { add() {}, toggle() {} }, setAttribute() {}, append() {}, appendChild() {}, addEventListener() {}, style: {} }) };
+  const run = async (ok) => { const m = mk(ok); const w = {}; vm.runInNewContext(JS, { window: Object.assign(w, { addEventListener() {} }), document: doc, parent: {}, Date, Promise, setTimeout, Map, String, Number });
+    let b; try { b = w.PAYearBook.attach(m.c); } catch { return null; /* DOM stub too thin: reported below */ } await b.today(); return m.opened; };
+  const ok = await run(true), bad = await run(false);
+  assert.ok(ok, 'attach ran on the stub DOM');
+  assert.deepEqual(ok.map((x) => [...x]), [['b', -1]], 'opens the note the save just added');
+  assert.deepEqual(bad, [], 'a failed save opens nothing');
+});
