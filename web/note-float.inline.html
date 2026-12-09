@@ -263,6 +263,9 @@
       sync(); pl.place(); pl.place(); save();
       requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.remove('panf-instant'))); };
     const near=(pop,at)=>nearBar(host,el,pop,at);
+    // The keyboard moves the bar (placer's pa-keyboard); an open ⋯ menu or popover follows it a frame later (GPT review r1).
+    const reNear=()=>{ near(menu,moreBtn); for(const p of host.querySelectorAll('.pan-pop.on')) if(p!==menu) near(p); };
+    window.addEventListener('pa-keyboard',()=>requestAnimationFrame(reNear));
     window.addEventListener('message',(e)=>{ if(e.source!==parent) return;   // only the shell sets the bar's spot
       const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
       const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; sync(); pl.set({x:p.x,y:p.y}); } });

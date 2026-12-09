@@ -15,10 +15,11 @@ test('the ⋯ menu has its own Settings row that presses the app\'s ⚙, and a T
   assert.match(ui, /transcript:\(\)=>textPanel\?textPanel\.open\(\)/, 'CONTROL: the pad still exposes transcript()');
 });
 
-test('page settings has no Transcript row', () => {
+test('page settings has a Transcript row only on a pad with no float toolbar (the Bible pad; GPT review r1)', () => {
   const pop = ui.slice(ui.indexOf("'<div class=\"pan-pop pan-paperpop\">'"), ui.indexOf("'<div class=\"pan-customlbl\">模板 · Template</div>'"));
   assert.ok(pop.length > 0, 'CONTROL: found the page-settings markup');
-  assert.doesNotMatch(pop, /pan-pgtext/);
+  assert.match(pop, /\(FLOAT\?'':'<button class="pan-photoopt pan-pgtext" data-pg="text">/, 'the float pad (Journal) has none; others keep it');
+  assert.match(ui, /else if\(a==='text'\)\{ if\(textPanel\) textPanel\.open\(\); else flash\(NO_TEXT_PANEL\); \}/, 'and the row opens the panel');
 });
 
 test('no Marker tool in the row or the menu; saved marker strokes still draw thicker', () => {
@@ -68,4 +69,13 @@ test('revealCaret: a calm zone, and a spacer in use is never zeroed (that clampe
   assert.match(fn, /if\(r\.bottom<=limit\) return;/);
   assert.match(fn, /KB_CALM_PX/);
   assert.doesNotMatch(fn, /kbSpacer\.style\.height='0px'; kbSpacer\.style\.top=stage\.scrollHeight/);
+});
+
+// GPT review r1 of v5.53.0 (2026-12-08): two input guards, pinned where they must sit.
+test('GPT r1: a Text-mode photo double-tap ignores taps on the keyboard band', () => {
+  assert.match(ui, /textLayer\.addEventListener\('pointerdown',e=>\{ if\(!txtEdit\|\|e\.pointerType==='mouse'\) return;\n\s+if\(inSystemBand\(e\.clientY\)\) return;/);
+});
+test('GPT r1: an IME word opened after finger-down still stops the flip from beginning', () => {
+  const i = ui.indexOf("if(composing){ flipTouch=null; pdec('flip-refused-ime',e); return; }"), b = ui.indexOf('if(edge) beginEdgeDrag(dir); else beginFlipDrag(dir);');
+  assert.ok(i > 0 && b > i && ui.slice(i, b).split('\n').length < 14, 'the check sits inside fingerFlipMove, just before the flip begins');
 });

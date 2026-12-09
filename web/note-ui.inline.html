@@ -1625,7 +1625,9 @@
            you could copy handwriting, flip the page, and find nowhere to put it. */
 
         '<button class="pan-photoopt pan-pgpaste" data-pg="paste" style="display:none">'+ico('paste')+'<span class="pan-optlbl">粘贴 · Paste</span></button>'+
-        /* The Transcript is opened from the ⋯ menu (pad.transcript()), not from page settings (owner 2026-12-08). */
+        /* TRANSCRIPT（转录）: a float pad (the Journal) opens it from its ⋯ menu (pad.transcript(), owner 2026-12-08);
+           a pad with no float toolbar (the Bible pad) keeps this row, its only way in (GPT review r1 2026-12-08). */
+        (FLOAT?'':'<button class="pan-photoopt pan-pgtext" data-pg="text">'+ico('list')+'<span class="pan-optlbl">'+SEARCH_TXT.transcript+'</span></button>')+
         '<div class="pan-pgsep"></div>'+
         /* VIEW sits above Template because it is the coarser choice: it decides how much paper
            there is, and the template only decides what is printed on it. */
@@ -3345,6 +3347,7 @@
     host.querySelectorAll('[data-pg]').forEach(b=>b.addEventListener('click',()=>{
       const a=b.dataset.pg; closePops();
       if(a==='paste') pasteAny();
+      else if(a==='text'){ if(textPanel) textPanel.open(); else flash(NO_TEXT_PANEL); }
     }));
     host.querySelectorAll('[data-sel]').forEach(b=>b.addEventListener('click',()=>{
       const a=b.dataset.sel; closePops();
@@ -3677,6 +3680,7 @@
         if(v==='scroll'){ scrollTouch={id:flipTouch.id,y:e.clientY}; flipTouch=null; pdec('to-scroll',e); return; }   // vertical → scroll the page, not a flip
         if(v!=='flip'){ flipTouch=null; pdec('flip-refused-'+v,e); return; }   // slow slide or diagonal = a hand, not a swipe
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
+        if(composing){ flipTouch=null; pdec('flip-refused-ime',e); return; }   // an IME word opened after finger-down: the flip would replace the page under it (GPT review r1)
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
         // No page that way → release; or (book mode) the host's next note, decided at RELEASE like an in-note
         // flip, so a second touch / the pen / a short drag can still call it off.
@@ -4005,6 +4009,7 @@
     // Every contact is counted (one on a word too), so a second finger anywhere cancels; the photo is chosen only when
     // the SECOND tap has lifted as a tap, so a swipe or pinch starting there never exits Text mode (GPT re-review v5.52).
     textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse') return;
+      if(inSystemBand(e.clientY)) return;   // a tap on the keyboard band is the keyboard's, never half of a photo double-tap (GPT review r1)
       if(e.pointerType==='touch'&&penNear()){ pdec('palm-pen-near',e); return; }   // a palm while the Pencil is near, as on the ink path   // a mouse sends dblclick below
       const alone=txDown.size===0; txDown.set(e.pointerId,{t:Date.now(),x:nX(e),y:nY(e),moved:!noTextAt(e)});
       if(!alone){ txTap=null; for(const d of txDown.values()) d.moved=true; } });
