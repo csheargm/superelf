@@ -17,10 +17,10 @@ var PAKeyboard = PAKeyboard || (function(){
   addEventListener('message',(e)=>{
     const m=e&&e.data; if(!m||m.pa!=='kb'||e.source!==parent) return;   // only the shell speaks for the keyboard
     const px=(x)=>{ const v=Number(x); return Number.isFinite(v)&&v>0?Math.min(MAX_INSET,Math.round(v)):0; };
-    const next=px(m.inset); cover=Math.max(next,px(m.cover));
-    if(next===inset) return;
-    inset=next;
-    try{ dispatchEvent(new CustomEvent('pa-keyboard',{detail:{inset}})); }
+    const next=px(m.inset), band=Math.max(next,px(m.cover));
+    if(next===inset&&band===cover) return;   // the minimized bar changes cover alone: readers that place by cover() must hear it
+    inset=next; cover=band;
+    try{ dispatchEvent(new CustomEvent('pa-keyboard',{detail:{inset,cover}})); }
     catch(_){ /* a page without CustomEvent: readers still see the new inset at their next use */ }
   });
   return {inset:()=>inset,cover:()=>cover};

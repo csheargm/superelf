@@ -93,3 +93,22 @@ test('[webkit-ci] keyboard up, typing 20 characters on a visible line: scrollTop
   const w = await where(frame); assert.ok(w.caret <= w.ih - KB, 'and the caret is still visible');
   await ctx.close();
 });
+
+// 收起的键盘小条不压住工具栏 · The minimized keyboard's small bar (inset 0, cover 68: measured in the Simulator) must not
+// sit on the floating toolbar, or its grip cannot be reached (nightly review 2026-12-09).
+test('[webkit-ci] minimized keyboard bar: a toolbar parked at the bottom moves above the covered band', { skip, timeout: 120000 }, async () => {
+  const BAR = 68;
+  const ctx = await newContext({ viewport: { width: 834, height: 1078 } }); const p = await ctx.newPage();
+  const frame = await openJournal(p);
+  const toFrame = (m) => p.evaluate((d) => document.querySelector('#fr').contentWindow.postMessage(d, '*'), m);
+  const bar = () => frame.evaluate(() => { const b = document.querySelector('.panf'); return b && b.offsetParent ? { bottom: Math.round(b.getBoundingClientRect().bottom), ih: innerHeight } : null; });
+  await toFrame({ pa: 'prefs', floatBar: '500,1000,0' });   // parked at the very bottom of its room
+  const low = await waitFor(async () => { const b = await bar(); return b && b.bottom > b.ih - BAR ? b : null; },
+    'CONTROL (R14): the toolbar starts inside the band the small bar will cover');
+  await toFrame({ pa: 'kb', inset: 0, cover: BAR });
+  const up = await waitFor(async () => { const b = await bar(); return b && b.bottom <= b.ih - BAR ? b : null; }, 'the toolbar clears the small bar');
+  assert.ok(up.bottom < low.bottom);
+  await toFrame({ pa: 'kb', inset: 0, cover: 0 });
+  await waitFor(async () => { const b = await bar(); return b && b.bottom === low.bottom; }, 'and returns when the small bar goes');
+  await ctx.close();
+});

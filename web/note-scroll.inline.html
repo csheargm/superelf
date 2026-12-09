@@ -65,8 +65,8 @@
     cb.addEventListener('change',()=>{ set(cb.checked);
       try{ parent.postMessage({pa:'req',id:'panscrollpref',kind:'pref',[PREF_KEY]:on},'*'); }
       catch(_){ /* no shell (page opened on its own): the switch still works for this session */ } });
-    window.addEventListener('message',(e)=>{ const m=e.data;
-      if(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on){ cb.checked=m[PREF_KEY]; set(m[PREF_KEY]); } });
+    window.addEventListener('message',(e)=>{ const m=e.data;   // only the shell speaks for the device prefs
+      if(e.source===parent&&m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on){ cb.checked=m[PREF_KEY]; set(m[PREF_KEY]); } });
 
     // ── Layout: every block's top and height in page px, from the column's top ──
     function plan(){

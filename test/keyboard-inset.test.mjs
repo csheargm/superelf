@@ -71,3 +71,17 @@ test('cover(): the minimized keyboard bar band is reported even when the keyboar
   post({ pa: 'kb', inset: 0, cover: 'x' });
   assert.equal(kb.cover(), 0, 'a bogus value is 0');
 });
+
+test('the minimized keyboard bar (cover alone, inset 0) is announced, so the floating toolbar moves off it (nightly 2026-12-09)', () => {
+  const { kb, post, events } = boot();
+  post({ pa: 'kb', inset: 0, cover: 68 });
+  assert.equal(kb.inset(), 0); assert.equal(kb.cover(), 68);
+  assert.equal(events.length, 1, 'a cover change with the same inset still fires pa-keyboard');
+  post({ pa: 'kb', inset: 0, cover: 68 });
+  assert.equal(events.length, 1, 'the same pair again: no second event');
+  post({ pa: 'kb', inset: 0, cover: 0 });
+  assert.equal(events.length, 2, 'the bar going away is announced too'); assert.equal(kb.cover(), 0);
+  const float = fs.readFileSync(path.join(ROOT, 'web', 'note-float.inline.html'), 'utf8');
+  assert.doesNotMatch(float, /PAKeyboard\.inset\(\)/, 'the toolbar and its popovers place by cover(), never by inset() alone');
+  assert.equal((float.match(/PAKeyboard\.cover\(\)/g) || []).length, 2, 'room() and nearBar()');
+});

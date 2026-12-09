@@ -2606,7 +2606,7 @@
     // conversion is the fallback — a converter that is slow, throws or returns nothing must never
     // eat the paste, and the degrade is said out loud (R5).
     async function pasteVia(conv,txt,fallback){
-      const el=txtEdit&&txtEdit.el, pg0=cur;
+      const el=txtEdit&&txtEdit.el, pg0=cur, nb0=NB;
       const sel=window.getSelection&&window.getSelection();
       const range=(sel&&sel.rangeCount&&el&&el.contains(sel.getRangeAt(0).commonAncestorContainer))?sel.getRangeAt(0).cloneRange():null;
       let html='';
@@ -2615,8 +2615,8 @@
       catch(_){ html=''; }                                     // a converter fault falls through to the engine's own conversion
       if(range&&el){ try{ const s=window.getSelection(); s.removeAllRanges(); s.addRange(range); }
         catch(_){ /* the range detached while rendering: the caret stays where it is — the text still lands */ } }
-      // The page changed (or a swipe began) while converting: dropping it says so, never lands it on another page (R5).
-      if(cur!==pg0||flipping||flipDrag||!txtEdit){ flash('页面已切换，未粘贴 · Page changed, paste not applied'); return; }
+      // The page or the whole note changed (or a swipe began) while converting: dropping it says so, never lands it on another page or note (R5).
+      if(NB!==nb0||cur!==pg0||flipping||flipDrag||!txtEdit){ flash('页面已切换，未粘贴 · Page changed, paste not applied'); return; }
       insertPaste(html?sanitizeHtml(html):fallback);
       if(!html) flash('已用内置格式粘贴 · Pasted with the built-in formatter');
     }
@@ -4011,7 +4011,7 @@
       const hit=imageAt(nX(e),nY(e)); if(hit<0) return false;
       e.preventDefault(); lastTap={t:0,x:0,y:0};
       if(tool==='text') exitTextMode();
-      tool='select'; toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool==='select')); closePops();
+      tool='select'; syncMode(); toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool==='select')); closePops();
       sel=[{kind:'image',i:hit}]; redrawPage(); return true;
     }
     ink.addEventListener('dblclick',selectImageAt);
