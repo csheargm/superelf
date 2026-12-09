@@ -1,4 +1,13 @@
 {
+  "v5.57.1": {
+    "date": "2026-12-09",
+    "time": "2026-12-09T20:54:33.908Z",
+    "features": [],
+    "fixes": [
+      "合并: v5.57.0 发布后 GPT 审查修复 / Merge post-release GPT review fixes for v5.57.0"
+    ],
+    "through": "9778911a7b27badb563a8889138c2474cae18f78"
+  },
   "v5.57.0": {
     "date": "2026-12-09",
     "time": "2026-12-09T20:21:45.313Z",
