@@ -3,6 +3,11 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Journal Today row + one date per day (GPT review r3, 2026-12-08) — known limits
+- A list open started while Today's save is in flight can, in a rare order, lose to Today (the same pattern as a page turn, edge.go). Fix both together: a navigation token taken at request time.
+- Scroll view: two notes created on the same day each get a date label on their first page (pre-existing; one label per calendar day would need the day grouping in plan()).
+- Scroll view: a horizontal pan on a zoomed page leaves the date / page-number labels at the last layout offsets until the next layout (pre-existing for the right label; the left date uses the same mechanism).
+
 ## Journal continuous book · 连续翻页 (owner spec 2026-12-07) — deferred
 - Read-ahead is DISPLAY-only (v5.48.8): the copy is shown read-only and replaced by the real read before ink or save.
   A pen stroke during that read is not taken (the "Opening…" curtain holds the pointer); an mtime/etag in the data
