@@ -1046,3 +1046,6 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - iPhone print: the Share path (web/print-share.js) runs before the shell assigns the print job id (web/index.html), so an older PDF job may replace a newer job's Ready prompt; `navigator.share` may use an activation from an unrelated tap. Not verified.
 - Settings (r2): reopening Settings while a Save PUT is pending shows the old Open-last-app value, then the Save stores the new one; the box and the setting disagree until reopened. Rare; web/settings.js.
 - Bible 📖 (r2): a reference with one reversed part and one good part ("John 3:18-16,20") inserts only the good part without saying so (parseRefs drops the reversed part).
+- Last app (r3): an App Edit reload (PASW.frameLoad without remember()) within the first 15 s after a launch restore can still be sent Home by the watchdog. Pre-existing; not changed by the r2 fix.
+- Bible 📖 (r3): while a new chapter loads, VERSES may still hold the previous chapter, so an explicit reference to the new chapter in that window can quote the old text. Fetch by reference when the loaded chapter is not settled.
+- Bible 📖 (r3): from Draw mode the insert waits on a save while switching to Text; a sheet cancelled during that wait still inserts (web/note-ui.inline.html insertHtml). Pass alive() into insertHtml.
