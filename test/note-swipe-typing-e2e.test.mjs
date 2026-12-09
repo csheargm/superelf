@@ -42,9 +42,12 @@ test('a key typed while a Text-mode swipe is held lands on neither page; both pa
   await p.keyboard.type('Z');
   await frame.evaluate(() => { const dt = new DataTransfer(); dt.setData('text/plain', 'PASTED');   // a paste mid-swipe too
     document.querySelector('.pan-textlayer').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); });
-  await p.waitForTimeout(600);                                  // longer than the 200 ms text debounce
+  await p.waitForTimeout(600);                                  // proof of ABSENCE: longer than the 200 ms text debounce, so a leaked edit would have saved
   await frame.evaluate(() => { const d = window.__drag; d.tl.dispatchEvent(d.ev('pointerup', d.x)); });   // short drag: snaps back
-  await p.waitForTimeout(800);
+  // The snap-back slide has settled (the outgoing layer is hidden again), however slow the machine; not a fixed 800 ms,
+  // which a loaded CI WebKit outran (9ae45be8). A timeout falls through to the asserts below (R14).
+  await frame.waitForFunction(() => getComputedStyle(document.querySelector('.pan-flip')).display === 'none', null, { timeout: 10000 })
+    .catch(() => { /* reported by the asserts that follow */ });
   const [one, two] = saved();
   assert.ok(!two.includes('Z') && !two.includes('PASTED'), `neither the key nor the paste landed on the page being dragged in (${two})`);
   assert.ok(!one.includes('PASTED'), 'nor on the original page');
