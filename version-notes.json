@@ -1,4 +1,13 @@
 {
+  "v5.56.2": {
+    "date": "2026-12-09",
+    "time": "2026-12-09T12:18:00.706Z",
+    "features": [],
+    "fixes": [
+      "合并：夜间审查五项修正（键盘小条不压工具栏、粘贴不串日记、打印标题、照片选中、滚动偏好） · Merge: five nightly-review fixes (keyboard bar, paste, print title, photo select, scroll pref)"
+    ],
+    "through": "77d820e6abba0f3b9131b24ac3d58f072915758d"
+  },
   "v5.56.1": {
     "date": "2026-12-08",
     "time": "2026-12-09T07:35:00.383Z",
