@@ -148,7 +148,9 @@
         k.append(im,s); k.addEventListener('click',async()=>{ if(pop) pop.classList.remove('on');
           if(r.id===B.current().id) await c.flipTo(r.p); else await B.open(r.id,r.p); refresh(); });
         bmsEl.appendChild(k); } }
-    const more=q('.pan-hmore'); if(more) more.addEventListener('click',()=>{ syncTurn(); listMarks(); });
+    // Page settings opens from the header ⋯ OR, on a phone, from the ⋯ menu's Page settings row (the header's capture
+    // handler stops the ⋯'s own listener there): capture on the host sees both, before either handler runs.
+    c.host.addEventListener('click',(e)=>{ if(e.target.closest&&e.target.closest('.pan-hmore,[data-ovf="paper"]')){ syncTurn(); listMarks(); } },true);
 
     function refresh(){
       const nb=c.nb(); if(!nb||!nb.pages) return;
@@ -158,6 +160,9 @@
       rib.style.top=Math.max(0,sr.top-hr.top,top?top.getBoundingClientRect().bottom-hr.top:0)+'px';
       yb=book(); count.textContent=label(yb.pos,yb); count.setAttribute('aria-label',TXT.jump+' '+count.textContent);
     }
+    // The header bar wraps to a second row on a phone and can change height after a refresh (fonts, the
+    // float toolbar): re-place the ribbon whenever it or the host resizes, so the header never covers it.
+    if(window.ResizeObserver){ const ro=new ResizeObserver(()=>refresh()); ro.observe(c.host); const tp=q('.pan-top'); if(tp) ro.observe(tp); }
     if(window.PATips){ window.PATips.register({id:'note-book-ribbon',anchor:()=>rib,text:TXT.tipRib});
       window.PATips.register({id:'note-book-count',anchor:()=>count,text:TXT.tipCount}); }
     syncTurn(); refresh();

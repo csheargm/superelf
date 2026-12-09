@@ -66,7 +66,8 @@ async function open(opts) {
   await frame.waitForFunction(() => !!document.querySelector('.pac-drawerhost.on'), null, { timeout: 3000 }).catch(() => { /* this screen opens without the list */ });
   if (await frame.evaluate(() => !!document.querySelector('.pac-drawerhost.on'))) {
     const b = await page.locator('#fr').boundingBox();
-    await page.touchscreen.tap(b.x + b.width - 20, b.y + b.height / 2);   // empty paper beside the list
+    await frame.evaluate(() => window.PANotesBoot);   // the list docks at the end of boot: look only after it
+    await page.touchscreen.tap(b.x + b.width - 60, b.y + b.height / 2);   // empty paper beside the list, clear of the edge-swipe strip
     await frame.waitForFunction(() => !document.querySelector('.pac-drawerhost.on'));
   }
   await page.waitForTimeout(300);
@@ -76,8 +77,13 @@ async function open(opts) {
 const count = (frame) => frame.evaluate(() => document.querySelector('.pnb-count').textContent);
 const box = (frame, sel) => frame.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, h: r.height, fs: parseFloat(getComputedStyle(document.querySelector(s)).fontSize), vw: innerWidth, vh: innerHeight }; }, sel);
 // Start a button turn and read the overlay's pose one frame in.
-const turnPose = (frame, n) => frame.evaluate((k) => new Promise((res) => { pad.goPage(k);
+// A button turn (‹ ›): pad.goPage is the instant jump (the scrubber, the year book), not a turn.
+const turnPose = (frame, n) => frame.evaluate((k) => new Promise((res) => { const at = parseInt(document.querySelector('.pan-lbl').textContent, 10) - 1;
+  document.querySelector(k > at ? '.pan-next' : '.pan-prev').click();
   requestAnimationFrame(() => res({ flip: document.querySelector('.pan-flip').style.transform, inner: document.querySelector('.pan-pageInner').style.transform })); }), n);
+// Page settings: the header ⋯ opens it, or on a phone the ⋯ menu's Page settings row does.
+const openPageSettings = async (frame) => { await frame.locator('.pan-hmore').click();
+  if (await frame.locator('.pan-ovf [data-ovf="paper"]').isVisible()) await frame.locator('.pan-ovf [data-ovf="paper"]').click(); };
 const settle = (page) => page.waitForTimeout(450);
 
 test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the ⋯ bookmarks', { skip, timeout: 180000 }, async () => {
@@ -116,20 +122,20 @@ test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the �
       await frame.waitForFunction(() => curId === 'a'); await settle(page);
       assert.equal(await count(frame), `2 / 5 · ${YEAR}`, 'the scrubber opened note a at its page 2');
 
-      await frame.locator('.pan-hmore').click();
+      await openPageSettings(frame);
       assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnb-bm').length), 1, 'the ⋯ lists the bookmark');
       if (SHOT) await page.screenshot({ path: path.join(SHOT, `book-${name}-menu.png`) });
       await frame.locator('.pnb-bm').click();
       await frame.waitForFunction(() => curId === 'b'); await settle(page);
       assert.equal(await count(frame), `4 / 5 · ${YEAR}`, 'the bookmark row jumped back to b page 1');
 
-      await frame.locator('.pan-hmore').click();
+      await openPageSettings(frame);
       await frame.locator('.pnb-turn button[data-t="slide"]').click();
       await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
       const slide = await turnPose(frame, 1);
       assert.match(slide.flip, /translateX\(/, `${name}: Slide slides (${slide.flip})`);
       await settle(page);
-      await frame.locator('.pan-hmore').click(); await frame.locator('.pnb-turn button[data-t="curl"]').click();
+      await openPageSettings(frame); await frame.locator('.pnb-turn button[data-t="curl"]').click();
       await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
     } finally { await ctx.close(); }
   }

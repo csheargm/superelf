@@ -46,7 +46,7 @@ test('ticked in Settings: relaunch opens the last app; Home still goes Home', { 
   await ctx.addInitScript((tok) => { try { localStorage.setItem('pa_session', tok); } catch { /* app frame: no storage */ } }, OWNER_TOKEN);
   let page = await launch(ctx); await settled(page);
   assert.equal(await appOpen(page), '', 'off by default: launch is Home');
-  await page.tap('#settings');
+  await page.tap('#hmore'); await page.tap('#settings');   // Settings lives in the home's ⋯ menu
   await page.waitForFunction(() => document.querySelector('#cfg').open);
   const row = await page.locator('#pLastAppWrap').boundingBox();
   assert.ok(row && row.height >= 44 && row.x >= 0 && row.x + row.width <= 390, '44 px row inside a 390 px screen');

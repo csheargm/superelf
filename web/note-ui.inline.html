@@ -4992,7 +4992,6 @@
       loadState:()=>({status:loadOut.status,error:loadOut.error,code:loadOut.code,locked:guard.state().locked}),
       retryLoad,                                              // re-run the SAME load (the curtain's button; an app can offer its own)
       addPage,                                               // add a fresh blank page and flip to it (mirrors the ＋ button)
-      goPage:(i)=>flipTo(i),                                 // turn to page i of this note (the book's scrubber and bookmarks)
       // App HTML at the caret (else at the end of the page), in the text tool, sanitised like a paste and
       // committed at once. Resolves true when the page changed (the Bible's 📖, ADR 0055).
       insertHtml:async(html)=>{ if(tool!=='text'){ userPicked=true; await setTool('text'); }

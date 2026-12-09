@@ -95,7 +95,7 @@ test('iPhone, gesture kept: the note goes to the Share sheet as a PDF, no print 
 test('iPhone, gesture spent: one "Ready" tap shares inside the tap', { skip, timeout: 60000 }, async () => {
   const { ctx, page, frame } = await shareOnce('gesture');
   await page.waitForFunction(() => document.querySelector('#actConfirm').open, null, { timeout: 20000 });
-  assert.match(await page.textContent('#acOk'), /Ready · 已准备好/);
+  assert.match(await page.textContent('#acOk'), /Ready|已准备好/);   // PALang shows one language of the label
   const box = await page.locator('#acOk').boundingBox();
   assert.ok(box && box.height >= 32 && box.x >= 0 && box.x + box.width <= 390, 'the Ready button sits on a 390 px screen');
   await page.tap('#acOk');
