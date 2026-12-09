@@ -32,7 +32,7 @@ editor per page, a rewrite of the engine (web/note-ui.inline.html, already 5000 
 ## Consequences
 
 - A pen-down on a picture makes that page live and the same press starts the stroke there; the page stays live
-  until the view moves. A finger only scrolls. Presses are refused while a day is opening.
+  until the view moves. A finger on a picture only scrolls (with Allow finger drawing on, a finger inks the live page as in flip view). Presses are refused while a day is opening.
 - Delete page deletes the page its first tap armed, or nothing if another page became live meanwhile.
 - A picture shows typed text and photos as print does; a photo still decoding shows as print's placeholder until
   the next layout.

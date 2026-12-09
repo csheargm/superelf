@@ -141,11 +141,17 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   await scrollToBlock(frame, 'canvas.pans-pg[data-kind=prev]');
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('SCROLL-TYPED'), null, { timeout: 15000 });
 
+  await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 10000 });   // the day's real read replaced its read-ahead copy
+  // Add page in scroll view: the new page joins the column and is the live one.
+  await frame.evaluate(() => document.querySelector('.pan-add').click());
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '3 / 3', null, { timeout: 10000 });
+  const s3 = await seps(frame); assert.ok(s3.includes('3 / 3'), 'its line reads "3 / 3": ' + s3);
+
   // Back to flipping: the column is gone and ‹ › flip with the slide again.
   await frame.evaluate(() => PANoteDevice.noteScroll.set(false));
   await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_notescroll'))) === '0', 'OFF stored');
   assert.equal(await frame.evaluate(() => !!document.querySelector('.pans-col')), false, 'no column in flip view');
-  await frame.locator('.pan-prev').click();
-  await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-ONE-A'), null, { timeout: 10000 });
+  await frame.locator('.pan-prev').click();   // from the added page 3 back to page 2
+  await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-ONE-B'), null, { timeout: 10000 });
   await ctx.close();
 });

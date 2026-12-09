@@ -4302,6 +4302,7 @@
       guard.allowShrink(); guard.touch();
       cur=Math.min(cur,NB.pages.length-1);
       clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
+      if(scrollView) setupCanvases();                          // scroll view: the column loses that page's picture too
       return flushSave();
     }
 
@@ -4933,7 +4934,8 @@
         updatePageLabel(); return cur; },
       navChanged:()=>updatePageLabel(),
       // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
-      scroll:{ set:(v)=>{ settleFlipNow(); scrollView=v||null; setupCanvases(); syncToolsTop(); },
+      scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null;   // a swipe armed in the other mode does not carry over
+        setupCanvases(); syncToolsTop(); },
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
         edgeCan, edgeGo:(d)=>opts.edge.go(d), flash },

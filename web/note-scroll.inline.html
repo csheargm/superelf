@@ -24,6 +24,7 @@
 .pans-sep span{position:absolute;top:3px;line-height:1;color:var(--muted,#6b7370);font-variant-numeric:tabular-nums}
 .pans-sep.day span{font-weight:600}
 .pans-on .pan-flip{display:none}
+.pans-busy .pans-pg{pointer-events:none}   /* a day is opening: pictures take no press either */
 .pans-row{min-height:44px;user-select:none;font-size:16px}
 .pans-row input{width:19px;height:19px;margin:0;accent-color:var(--accent,#0a7a5a)}
 </style>
@@ -152,10 +153,10 @@
     async function crossDay(d){
       if(crossing||!S.edgeCan(d)) return false;
       crossing=true; anchor={d,off:(colTop()+boundaryY(d))*L.I.k-stage.scrollTop}; let moved;
-      stage.style.pointerEvents='none';   // no press while the outgoing day saves and the next one loads: ink then could land on the wrong day
+      stage.style.pointerEvents='none'; root.classList.add('pans-busy');   // no press while the outgoing day saves and the next one loads: ink then could land on the wrong day
       try{ moved=await S.edgeGo(d); layout(); if(moved===true&&c.changed) c.changed(); }   // true only when THIS move opened the day (the book's own answer)
       catch(e){ throw new Error('上下滚动：打开另一天失败 · Scroll view: could not open the next day: '+((e&&e.message)||e)); }
-      finally{ anchor=null; crossing=false; stage.style.pointerEvents=''; }
+      finally{ anchor=null; crossing=false; stage.style.pointerEvents=''; root.classList.remove('pans-busy'); }
       return moved===true;
     }
     // A pen or mouse on a picture makes that page live, then hands the SAME press to the live page now under it, so
@@ -168,7 +169,7 @@
       if(under&&under!==cv&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
     // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.
     async function goTo(i){
-      if(!L) return false; const I=L.I;
+      if(!L) return false; layout(); const I=L.I;   // fresh: Add page grew the note just before this
       if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d); if(ok&&L) goTo(d<0?L.I.cur:0); return ok; }
       const b=L.blocks.find(x=>(x.kind==='page'||x.kind==='live')&&x.i===i); if(!b) return false;
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; live1(i); return true;
