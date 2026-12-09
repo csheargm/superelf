@@ -13,8 +13,10 @@ import { skip, setup, teardown, newContext, openJournal, notesDir } from './help
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
 const page = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>` });
+// A thick black bar across the middle of Jan 1's LAST page: the pixel the peek test looks for.
+const INK = { t: 'pen', c: '#000000', w: 0.03, p: [[0.2, 0.5, 0.5], [0.5, 0.5, 0.5], [0.8, 0.5, 0.5]] };
 const NOTES = [
-  { id: 'jan1note', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [page('p1', 'JAN-ONE-A'), page('p2', 'JAN-ONE-B')] },
+  { id: 'jan1note', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [page('p1', 'JAN-ONE-A'), { ...page('p2', 'JAN-ONE-B'), strokes: [INK] }] },
   { id: 'jan2note', created: at(Y, 1, 2, 8), updated: at(Y, 1, 2, 9), pages: [page('p3', 'JAN-TWO')] },
 ];
 function seed() {
@@ -98,7 +100,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   for (let i = 0; i < 50 && ink('jan2note') < 1; i++) await new Promise((x) => setTimeout(x, 100));
   await new Promise((x) => setTimeout(x, 1500));                  // past the autosave debounce on the new day
   assert.equal(ink('jan2note'), 1, 'the stroke was saved on the day it was drawn on');
-  assert.equal(ink('jan1note'), 0, 'nothing crossed into the incoming day');
+  assert.equal(ink('jan1note'), 1, 'nothing crossed into the incoming day (only its seeded stroke)');
   await ctx.close();
 });
 
@@ -150,5 +152,46 @@ test('[webkit-ci] a cross-day drag in dark mode shows a paper page, never a dark
   assert.ok(seen.hit, 'the incoming layer is what the eye sees at the finger side');
   assert.ok(lum(seen.bg) > 180, `the incoming layer is light paper, got ${seen.bg}`);
   assert.match(seen.label, /Opening/, 'the blank page says it is opening');
+  await ctx.close();
+});
+
+// 跨日真页预览 · Owner iPad 2026-12-08: the incoming page of a cross-day drag is the REAL neighbour page, as an
+// in-note drag shows, not a blank. With Jan 1 read ahead, a backward drag from Jan 2 must show Jan 1's LAST page
+// under the finger: its text in the DOM and its ink in the drawn pixels, before release.
+test('[webkit-ci] a cross-day drag shows the read-ahead neighbour page (text and ink) under the finger', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.4);
+  const seen = await frame.evaluate(() => { const pk = document.querySelector('.pan-pageInner .pan-peek'); if (!pk) return null;
+    const cv = pk.querySelector('canvas'), x = cv.getContext('2d'), k = cv.width / cv.getBoundingClientRect().width;
+    const w = cv.getBoundingClientRect().width, px = x.getImageData(Math.round(w * 0.5 * k), Math.round(w * 0.5 * k), 1, 1).data;
+    return { text: pk.textContent, ink: [px[0], px[1], px[2], px[3]], shown: getComputedStyle(pk).visibility,
+      label: getComputedStyle(document.querySelector('.pan-pageInner'), '::after').content }; });
+  assert.ok(seen, 'the incoming layer holds a peek of the neighbour day');
+  assert.equal(seen.shown, 'visible');
+  assert.match(seen.text, /JAN-ONE-B/, 'the neighbour LAST page text (going back)');
+  assert.ok(seen.ink[3] === 255 && seen.ink[0] < 80, `the neighbour ink is drawn, got ${seen.ink}`);
+  assert.ok(seen.label === 'none' || seen.label === 'normal', 'no "Opening" over a real page');
+  await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
+  await has(frame, 'JAN-ONE-B');
+  await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none' && !document.querySelector('.pan-peek'));
+  await ctx.close();
+});
+
+// Owner Simulator check 2026-12-08: the book turned on AFTER the day opened read nothing ahead, so the first
+// cross-day drag had no neighbour to show. Turning the book on must read both neighbours at once.
+test('turning the book on after a day is open reads its neighbour ahead at once', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await frame.waitForFunction(() => typeof AHEAD === 'object');
+  assert.equal(await frame.evaluate(() => AHEAD.size), 0, 'book off: nothing read ahead');
+  await frame.evaluate(() => { const cb = [...document.querySelectorAll('input[type=checkbox]')].find((c) => /Continuous|连续/.test(c.closest('label')?.textContent || ''));
+    cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); });
+  await frame.waitForFunction(() => AHEAD.size > 0 && [...AHEAD.values()].some(Boolean), null, { timeout: 10000 });
   await ctx.close();
 });
