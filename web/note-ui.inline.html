@@ -3543,11 +3543,12 @@
     // SWIPE GUARDS SELF-CLEAR (翻页守卫自动复位). Owner iPad, v5.53.0: after typing, swipes stopped until the Journal was
     // reopened. `composing` was cleared only by compositionend and the finger count only by pointerup, and iOS can skip
     // either. So both also reset on blur, note open, keyboard down, a lone (primary) new touch, and COMPOSE_STALE_MS.
-    // Guessed, not measured: a pinyin word sits idle for seconds, never this long with no update event.
-    const COMPOSE_STALE_MS=20000;
+    // An open word also needs the layer to hold focus (no focus = no word; keyboard-down alone never clears it, GPT r5).
+    // Guessed, not measured: a pinyin word sits idle for seconds; a minute with no update is a lost compositionend.
+    const COMPOSE_STALE_MS=60000;
     let composeAt=0;
-    function clearSwipeGuards(){ composing=false; touchesDown.clear(); }
-    const imeOpen=()=>composing&&Date.now()-composeAt<COMPOSE_STALE_MS;
+    function clearSwipeGuards(){ if(document.activeElement!==textLayer) composing=false; touchesDown.clear(); }
+    const imeOpen=()=>composing&&document.activeElement===textLayer&&Date.now()-composeAt<COMPOSE_STALE_MS;
     let composing=false;  // an IME word is open in the text layer (set by its composition events): no swipe starts then
     let flipTouch=null;   // {id,x0,y0,t0,dir,started} while a finger swipe tracks. dir 0 = decide on first horizontal move (whole-page swipe, drawing tools); ±1 = fixed by an edge gutter (T tool).
     let scrollTouch=null; // {id,y} while a vertical finger drag drives stage.scrollTop manually (touchmove.preventDefault blocks native scroll)
@@ -3664,7 +3665,7 @@
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
       if(flipping||imeOpen()||penNear()) return false;      // mid-flip / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
-      const canFlip=PAGES&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
+      const canFlip=PAGES&&e.isPrimary!==false&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
         if(!canFlip) return false;
@@ -4890,8 +4891,8 @@
       // holds now, so a copy made stale by another device is never the one written back. ro.page<0: land on
       // the last page (a backward turn).
       warmPeek,                                                 // the host hands each read-ahead copy here so a cross-day drag paints at once
-      reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); clearSwipeGuards(); userPicked=false;   // reset at the START: a tool tapped during the switch wins
-        if(textPanel) textPanel.close();                        // the OLD note's transcript must not stay painted over the new one
+      reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); dropFlip('flip-reload'); clearSwipeGuards(); userPicked=false;   // reset at the START: a tool tapped during the switch wins
+        if(textPanel) textPanel.close();   // the OLD note's transcript must not stay painted over the new one
         const r=await flushSave();                              // still the OLD scope here
         guard.reset();                                          // a failure becomes a sticky carried-over notice
         if(applyScope) await applyScope();                      // …only now does the app repoint its closures
