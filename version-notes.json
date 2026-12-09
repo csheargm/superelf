@@ -1,4 +1,15 @@
 {
+  "v5.53.0": {
+    "date": "2026-12-08",
+    "features": [
+      "日记 ⋯ 菜单：贴着 ⋯ 打开，新增“主页”和“设置”行，“转写”移入菜单；去掉记号笔；打开日记直接进入页面 / Journal ⋯ menu opens at the ⋯ button, with Home and Settings rows and Transcript moved in; the Marker tool is gone; the Journal opens on the page"
+    ],
+    "fixes": [
+      "打字时屏幕不再跳动；从圆点展开工具栏没有动画；最小化键盘栏的按钮不再把光标移到页面上 / The page no longer jumps while typing; the toolbar opens from the dot with no motion; a tap on the minimized keyboard bar no longer moves the caret on the page"
+    ],
+    "time": "2026-12-09T01:55:29.363Z",
+    "through": "fd2bb381819e0e8707168b7cbce6c0cefaef8c6d"
+  },
   "v5.52.0": {
     "date": "2026-12-08",
     "time": "2026-12-08T23:32:10.909Z",
