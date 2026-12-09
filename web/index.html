@@ -1231,13 +1231,15 @@ $('#newSession').onclick=newConvo;
 const SHELL_CONFIRM_LABELS={ approve:['Approve','批准'], deny:['Deny','拒绝'], 'remove-reminder':['Remove reminder','移除提醒'] };
 // The ONE confirm surface (R3): app-relayed confirms (shellConfirm) and
 // shell-initiated ones (Jobs run-now, reminder remove, node restart) share it.
-function askConfirm(text,okLabel){
+// onOk, when given, runs INSIDE the OK tap itself, before the promise settles: a Web API that
+// needs the user's gesture (print on iPhone) must be called there, not after an await.
+function askConfirm(text,okLabel,onOk){
   return new Promise((res)=>{
     const d=$('#actConfirm'); let settled=false;
     const done=(v)=>{ if(settled) return; settled=true; if(d.open) d.close(); res(v); };
     $('#acText').textContent=text;
     $('#acOk').textContent=okLabel;
-    $('#acOk').onclick=()=>done(true);
+    $('#acOk').onclick=()=>{ if(onOk) onOk(); done(true); };
     $('#acCancel').onclick=()=>done(false);
     d.oncancel=()=>done(false);  // Esc
     d.onclose=()=>done(false);   // any other close path counts as refusal
@@ -1774,6 +1776,19 @@ const relayChats=new Map();
 // The schemes kind 'open-url' opens: a way OUT to a page or a mail app, never javascript:/data:/
 // file:. The same set as PANote's LINK_SCHEMES (web/note-ui.inline.html; test/note-link.test.mjs).
 const OPEN_URL_OK=/^(https?|mailto):$/;
+// Did a print dialog really open? The only honest signal is `beforeprint`: iOS returns from
+// window.print() at once whether or not a dialog follows. On iPhone (owner 2026-12-09) no dialog
+// came. Likely causes, not yet confirmed on a device: the call arrives after the page render and
+// two message hops, long after the tap, or a home-screen web app cannot print. Observing only: nothing here may tear the print surface down (see the hold below).
+// TODO(R4): web/index.html is over budget; the print broker (this, the kind:'print' branch and the
+// #printRoot CSS) is the seam to split into web/print-shell.inline.html.
+const PRINT_SHOWN_MS=3000;   // guessed: a dialog that opens fires beforeprint well inside this; not measured on a device
+function printShown(ms){
+  return new Promise((res)=>{ let t=0;
+    const on=()=>{ clearTimeout(t); window.removeEventListener('beforeprint',on); res(true); };
+    window.addEventListener('beforeprint',on);
+    t=setTimeout(()=>{ window.removeEventListener('beforeprint',on); res(false); },ms); });
+}
 window.addEventListener('message',async(e)=>{
   // Only an app's own page: the one in #fr, or one held while it leaves (web/app-frame.js, ADR 0018).
   const fr=appFrameOf(e.source); if(!fr) return;
@@ -2170,10 +2185,21 @@ window.addEventListener('message',async(e)=>{
         document.documentElement.classList.remove('pa-printing');
         root.innerHTML=''; };                               // release ~1MB per page
       root._paHold=setTimeout(teardown,HOLD_MS);
-      const t0=Date.now();
+      const t0=Date.now(), shown=printShown(PRINT_SHOWN_MS);   // listening BEFORE the call: desktop fires it inside print()
       try{ window.print(); }
       catch(err){ clearTimeout(root._paHold); teardown();
         return reply({ok:false,code:'print-error',error:'could not open the print dialog · 无法打开打印对话框: '+((err&&err.message)||'')}); }
+      // No dialog from the brokered call (iPhone): ask for ONE tap in shell chrome and print inside
+      // that tap, where the gesture is fresh. Still nothing after that means this screen cannot
+      // print at all, and the app is told so — never a silent success.
+      const blocked=Date.now()-t0>150;                       // measured on the FIRST call only: a retry below waits on a person
+      if(!blocked&&!await shown){
+        let again=Promise.resolve(false);
+        const go=await askConfirm('Your note is ready to print · 笔记已准备好打印','Print · 打印',
+          ()=>{ again=printShown(PRINT_SHOWN_MS); try{ window.print(); }catch(_){ /* no dialog: `again` stays false and is reported below */ } });
+        if(!go){ clearTimeout(root._paHold); teardown(); return reply({ok:false,code:'cancelled',error:'print cancelled · 已取消打印'}); }
+        if(!await again){ clearTimeout(root._paHold); teardown(); return reply({ok:false,code:'print-unavailable',error:'This screen could not open printing. Open the page in Safari and print there · 此处无法打开打印，请在 Safari 中打开后打印'}); }
+      }
       // Answered once the dialog has been HANDED OFF, which is all a platform that returns
       // immediately can truthfully tell us. Waiting for afterprint here would leave the app's
       // "Preparing to print…" hanging for the whole hold on exactly the device this bug came from.
@@ -2184,7 +2210,7 @@ window.addEventListener('message',async(e)=>{
       // keeps a later Ctrl+P from printing this note instead of the app. A call that returned
       // instantly left the dialog open behind it (iOS), and there the timer is the only safe
       // reclaimer: every event-driven attempt fired while the dialog was still open.
-      if(Date.now()-t0>150){ clearTimeout(root._paHold); teardown(); }
+      if(blocked){ clearTimeout(root._paHold); teardown(); }
     } else reply({ok:false,code:'bad-request',error:'unknown'});
   }catch(err){
     // Reaching here is a fault in THIS shell (a bug in the branch above), not a statement

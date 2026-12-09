@@ -270,7 +270,8 @@ test('nothing event-driven may reclaim the print surface', () => {
   // only returns once the dialog is closed, so the surface has already been used — that is
   // desktop, and cleaning up there stops a later Ctrl+P printing this note instead of the app.
   // Measured, not sniffed: no user-agent test may creep in here.
-  assert.match(br[0], /if\(Date\.now\(\)-t0>\d+\)\{ clearTimeout\(root\._paHold\); teardown\(\); \}/,
+  assert.match(br[0], /const blocked=Date\.now\(\)-t0>\d+;/, 'blocking is measured on the first call');
+  assert.match(br[0], /if\(blocked\)\{ clearTimeout\(root\._paHold\); teardown\(\); \}/,
     'a blocking print() reclaims the surface immediately');
   assert.ok(!/navigator\.(userAgent|platform)/.test(br[0]), 'platform is inferred from behaviour, never sniffed');
 
@@ -282,6 +283,7 @@ test('nothing event-driven may reclaim the print surface', () => {
     const l = lines[i];
     if (l.includes('catch(err)')) inCatch = true;
     if (inCatch) { if (l.includes('reply({ok:false')) inCatch = false; continue; }
+    if (l.includes('reply({ok:false')) continue;   // a FAILED print (no dialog, cancelled) has nothing left to print
     if (l.includes('reply({ok:true')) break;
     assert.ok(!/\bteardown\(\)/.test(l), `nothing tears down before the reply — found: ${l.trim()}`);
   }
@@ -488,4 +490,14 @@ test('a page taller than a sheet is fitted, not cropped', () => {
   assert.ok(fn, 'fitContent must be findable');
   assert.match(fn[0], /const k=contentH>pageH \? pageH\/contentH : 1;/, 'shrink to fit, never crop');
   assert.match(fn[0], /dx:\(w\*\(1-k\)\)\/2/, 'and stay centred while it does');
+});
+
+test('a print with no dialog is never reported as success (iPhone, 2026-12-09)', () => {
+  // iOS returns from print() at once whether or not a dialog follows. The shell must SEE a dialog
+  // (beforeprint) or ask for one tap and print inside it; nothing at all is reported, not faked.
+  const br = /\} else if\(m\.kind==='print'\)\{[\s\S]*?\n    \} else reply/.exec(S)[0];
+  assert.match(br, /shown=printShown\(PRINT_SHOWN_MS\);[^\n]*\n\s*try\{ window\.print\(\); \}/, 'listening starts before the call');
+  assert.match(br, /askConfirm\([^]*?\(\)=>\{ again=printShown\(PRINT_SHOWN_MS\); try\{ window\.print\(\); \}/, 'the retry prints inside the tap');
+  assert.match(br, /code:'print-unavailable'/, 'and a screen that still cannot print says so');
+  assert.match(S, /\$\('#acOk'\)\.onclick=\(\)=>\{ if\(onOk\) onOk\(\); done\(true\); \};/, 'onOk runs synchronously in the OK tap');
 });
