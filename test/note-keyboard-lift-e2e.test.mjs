@@ -28,7 +28,7 @@ const caretLow = (f) => f.evaluate(() => {
   return Math.round(rg.getClientRects()[0].bottom);
 });
 const where = (f) => f.evaluate(() => {
-  const r = getSelection().getRangeAt(0).getClientRects()[0], bar = document.querySelector('.panf'), b = bar && bar.getBoundingClientRect();
+  const rg = getSelection().getRangeAt(0), r = rg.getClientRects()[0] || rg.getBoundingClientRect(), bar = document.querySelector('.panf'), b = bar && bar.getBoundingClientRect();
   return { caret: Math.round(r.bottom), bar: b ? Math.round(b.top) : null, barBottom: b ? Math.round(b.bottom) : null,
     scroll: document.querySelector('.pan-stage').scrollTop, ih: innerHeight };
 });
