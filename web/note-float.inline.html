@@ -82,7 +82,7 @@
   const TXT={draw:'手写 · Draw',text:'文字 · Text',toText:'切换到文字 · Switch to Text',toDraw:'切换到手写 · Switch to Draw',more:'更多 · More',grip:'收起或拖动工具栏 · Tuck away or drag the toolbar',open:'展开工具栏 · Open the toolbar',
     select:'选择 · Select',redo:'重做 · Redo',prev:'上一页 · Previous page',next:'下一页 · Next page',add:'加一页 · Add page',del:'删除此页 · Delete page',
     showTop:'显示顶栏 · Show top bar',hideTop:'隐藏顶栏 · Hide top bar',moreFmt:'更多格式 · More formatting',lessFmt:'收起格式 · Fewer formatting',
-    pen:'钢笔 · Pen',transcript:'转写 · Transcript',settings:'设置 · Settings',home:'主页 · Home',today:'今天 · Today',
+    pen:'钢笔 · Pen',transcript:'转写 · Transcript',settings:'设置 · Settings',home:'主页 · Home',today:'今天 · Today',todayTip:'新功能：点“今天”回到最新一页 · New: tap Today to jump back to your latest page',
     tip:'工具栏可拖动，⋯ 里有更多操作和顶栏 · Drag the toolbar anywhere; ⋯ holds more actions and the top bar'};
   const PREF_KEY='floatBar';
   // The stored spot: "x,y,m" — x and y in thousandths of the free room (so a rotation keeps it in proportion), m = 1 minimised.
@@ -282,13 +282,15 @@
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     moreBtn.addEventListener('click',()=>{ const open=!menu.classList.contains('on');
       for(const p of host.querySelectorAll('.pan-pop.on')) p.classList.remove('on');
-      if(open){ buildMenu(menu,[...rows[mode()],...rows.both],closeMenu); menu.classList.add('on'); near(menu,moreBtn); requestAnimationFrame(()=>near(menu,moreBtn)); }   // again after layout settles (WebKit: the rows' width lands a frame late)
+      if(open){ buildMenu(menu,[...rows[mode()],...rows.both],closeMenu); menu.classList.add('on'); near(menu,moreBtn); requestAnimationFrame(()=>{ near(menu,moreBtn); if(window.PATips) window.PATips.check(); }); }   // check: the Today row's tip, once the row is placed   // again after layout settles (WebKit: the rows' width lands a frame late)
       moreBtn.setAttribute('aria-expanded',String(open)); });
     const mo=new MutationObserver(sync);   // mode and tool changes (.pan-editing, .pan-tool.on): the bar follows
     mo.observe(host,{attributes:true,attributeFilter:['class']});
     for(const b of tools.querySelectorAll('.pan-tool')) mo.observe(b,{attributes:true,attributeFilter:['class']});
     sync(); requestAnimationFrame(pl.place);
     if(window.PATips) window.PATips.register({id:'note-float-bar',anchor:()=>modeBtn,text:TXT.tip,beside:true});
+    // The Today row's first-use tip, beside the row while the ⋯ menu is open (a host without onToday has no row: no tip).
+    if(window.PATips&&typeof c.onToday==='function') window.PATips.register({id:'note-today',anchor:()=>menu.classList.contains('on')?menu.querySelector('[data-panf=today]'):null,text:TXT.todayTip,beside:true});
     window.PANoteDevice=deviceHosts(q);
     return {el,mode,topShown:top.shown,showTop:top.showTop,minimise,place:pl.place};
   }

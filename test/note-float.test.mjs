@@ -58,3 +58,8 @@ test('⋯ 今天 · Today: right under Home, only when the host passes onToday; 
   assert.match(SRC, /\{k:'today',[^\n]*when:\(\)=>!!x\.onToday\}/);
   for (const copy of ['workspace', 'workspace.example']) assert.match(read(copy, 'apps', 'notes', 'index.html'), /onToday:\(\)=>\{ if\(book\) book\.goTo\(PAYearBook\.latest\(S\.entries\)\)/, 'reuses book.goTo → openEntry, no copy of the open path');
 });
+
+test('the Today row carries its one-time tip, 中文 first, beside the row while ⋯ is open', () => {
+  assert.match(F.TXT.todayTip, /^新功能：[^·]+ · New: /);
+  assert.match(SRC, /register\(\{id:'note-today',anchor:\(\)=>menu\.classList\.contains\('on'\)\?menu\.querySelector\('\[data-panf=today\]'\):null,text:TXT\.todayTip,beside:true\}\)/);
+});
