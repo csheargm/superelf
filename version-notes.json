@@ -1,4 +1,13 @@
 {
+  "v5.54.0": {
+    "date": "2026-12-08",
+    "time": "2026-12-09T03:14:51.986Z",
+    "features": [
+      "合并：跨日翻页显示真实邻页、打字后翻页不再失灵、Windows CI 改为手动 / Merge: cross-day drag shows the real neighbour page, swipes keep working after typing, Windows CI manual only"
+    ],
+    "fixes": [],
+    "through": "b4dc308d87c996393775b0afb6e1648c87151970"
+  },
   "v5.53.0": {
     "date": "2026-12-08",
     "features": [
