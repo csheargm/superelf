@@ -1,4 +1,13 @@
 {
+  "v5.57.0": {
+    "date": "2026-12-09",
+    "time": "2026-12-09T20:21:45.313Z",
+    "features": [
+      "合并：手账像书一样（卷页、页数、书签、横屏双页）、圣经笔记与浮动窗口、iPhone 打印、打开上次的应用 · Merge: Journal book features, Bible note windows, iPhone print, open last app"
+    ],
+    "fixes": [],
+    "through": "c8a9237228f44b0b814646aa188b5ccb9fc5a2f8"
+  },
   "v5.56.2": {
     "date": "2026-12-09",
     "time": "2026-12-09T12:18:00.706Z",
