@@ -49,3 +49,6 @@ test('a day that cannot open is said (R5), and a pen on a picture is handed on t
 test('a malformed point on any page cannot stop the column being measured', () => {
   assert.match(UI, /for\(const pt of s\.p\|\|\[\]\) if\(pt&&pt\[1\]>m\) m=pt\[1\];/);
 });
+test('a malformed point cannot stop a page picture being painted', () => {
+  assert.equal((UI.match(/drawStroke\(ctx,s\.p\.filter\(Boolean\)\.map\(denorm\)/g) || []).length, 2);
+});

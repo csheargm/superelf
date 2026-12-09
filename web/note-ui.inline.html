@@ -2193,8 +2193,9 @@
       drawText(ctx,pg.pageHtml);                                // first: on screen the text layer sits BENEATH the ink canvas (ADR 0021); inside fit, so it slices with the rest
       drawImages(pg,ctx);
       // Same back-to-front order as rebuildCommitted: highlighter sits BEHIND pen and marker.
-      for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(ctx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(ctx,s.p.map(denorm),s.c,s.w*W,s.t);
+      // filter(Boolean): a malformed point must not stop a picture (the scroll view paints pages that are not open).
+      for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(ctx,s.p.filter(Boolean).map(denorm),s.c,s.w*W,s.t,s.a);
+      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(ctx,s.p.filter(Boolean).map(denorm),s.c,s.w*W,s.t);
       ctx.restore();
       return true; }
 
