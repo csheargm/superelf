@@ -52,3 +52,9 @@ test('a malformed point on any page cannot stop the column being measured', () =
 test('a malformed point cannot stop a page picture being painted', () => {
   assert.equal((UI.match(/drawStroke\(ctx,s\.p\.filter\(Boolean\)\.map\(denorm\)/g) || []).length, 2);
 });
+
+test('a refused day switch keeps the view where it is (GPT post-release v5.55.0)', () => {
+  const src = fs.readFileSync(new URL('../web/note-scroll.inline.html', import.meta.url), 'utf8');
+  assert.match(src, /moved=await S\.edgeGo\(d\); if\(moved!==true\) anchor=null; layout\(\);/, 'no anchor (no jump to the other end) unless the day really opened');
+  assert.match(src, /else if\(ob\) stage\.scrollTop=\(liveY\+was\.top-ob\.y\)\*I\.k;/, 'same day: the same page keeps its place across a zoom or a neighbour height change');
+});
