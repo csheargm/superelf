@@ -1,4 +1,13 @@
 {
+  "v5.56.0": {
+    "date": "2026-12-08",
+    "time": "2026-12-09T06:19:53.010Z",
+    "features": [
+      "合并：日记日期完整显示、⋯ 里加“今天”、滚动视图每天一个日期 · Merge: Journal full date, Today row, one date per day"
+    ],
+    "fixes": [],
+    "through": "0e6449d1f1c9a89a4f82a3d79b0aeef4ec76969a"
+  },
   "v5.55.1": {
     "date": "2026-12-08",
     "time": "2026-12-09T04:52:54.841Z",
