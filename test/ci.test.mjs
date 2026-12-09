@@ -110,7 +110,7 @@ test('guard as a command: exit 0 on a clean run, exit 1 on an untagged skip or a
   } finally { rmTemp(dir); }
 });
 
-test('workflow: least privilege, pinned actions, a floor, macOS only by hand', () => {
+test('workflow: least privilege, pinned actions, a floor, macOS and Windows only by hand', () => {
   assert.match(WF, /^permissions:\n {2}contents: read$/m, 'the token can read the repo and nothing else');
   const uses = [...WF.matchAll(/uses:\s*(\S+)(.*)$/gm)];
   assert.ok(uses.length >= 2, 'CONTROL: the workflow uses actions');
@@ -120,10 +120,14 @@ test('workflow: least privilege, pinned actions, a floor, macOS only by hand', (
   }
   assert.match(WF, /^ {2}MIN_TESTS: \d{3,}$/m, 'a test-count floor is set');
   assert.match(WF, /ci-guard\.mjs/, 'and the guard runs');
-  assert.match(WF, /^ {8}os: \[ubuntu-latest, windows-latest\]$/m, 'ubuntu and Windows on every trigger');
+  assert.match(WF, /^ {8}os: \[ubuntu-latest\]$/m, 'ubuntu on every trigger');
   assert.ok(!/MAX_SKIPPED|max_skipped/.test(WF), 'no hand-raised skip ceiling: the guard checks skip tags');
   const mac = WF.slice(WF.indexOf('test-macos:'));
   assert.match(mac, /if: github\.event_name == 'workflow_dispatch'/, 'macOS runs only when started by hand');
+  const win = WF.slice(WF.indexOf('test-windows:'), WF.indexOf('test-windows:') + 400);
+  assert.match(win, /if: github\.event_name == 'workflow_dispatch'/, 'Windows runs only when started by hand (owner 2026-12-08)');
+  assert.match(win, /runs-on: windows-latest/);
+  assert.match(win, /steps: \*steps/, 'the same steps, so the guard still judges its skips for win32');
   assert.ok(!/upload-artifact/.test(WF), 'nothing is uploaded');
   assert.match(WF, /timeout-minutes: \d+/);
   assert.match(WF, /cancel-in-progress: true/);

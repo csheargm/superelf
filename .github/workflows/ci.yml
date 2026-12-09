@@ -34,7 +34,7 @@ concurrency:
 env:
   # R14: a run that tested nothing is a failure, not a green tick. The floor is on PASSED tests (a
   # skip is not a pass): a stable lower bound, not an exact count. 2026-11-25: ~4,180 pass on macOS
-  # without Playwright, ~3,900 expected on Windows; a glob or path bug that runs a fraction must fail.
+  # without Playwright, ~3,900 expected on Windows (now a manual job); a glob or path bug that runs a fraction must fail.
   MIN_TESTS: 3500
 
 jobs:
@@ -49,7 +49,8 @@ jobs:
         # against test/helpers-skip.mjs (which tags this OS may skip), so a new Playwright test
         # ("[no-browser]") or POSIX-only test on Windows ("[posix-only]") passes with no edit here,
         # and an untagged or unexpected skip fails (R14).
-        os: [ubuntu-latest, windows-latest]
+        # Windows runs by hand only (owner 2026-12-08), like macOS: see test-windows below.
+        os: [ubuntu-latest]
     env:
       PA_E2E_SKIP: '1'   # no Playwright on CI: e2e tests skip on purpose, as "[no-browser] ..."
     steps: &steps
@@ -74,6 +75,18 @@ jobs:
     name: test (macos-latest, manual)
     if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      PA_E2E_SKIP: '1'
+    steps: *steps
+
+  # Owner 2026-12-08: Windows by hand only, the macOS pattern. The skip guard is per platform
+  # (.github/ci-guard.mjs judges with process.platform), so its "[posix-only]" skips stay allowed here
+  # and are still refused on the push jobs.
+  test-windows:
+    name: test (windows-latest, manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
     timeout-minutes: 20
     env:
       PA_E2E_SKIP: '1'
