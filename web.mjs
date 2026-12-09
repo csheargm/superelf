@@ -763,6 +763,8 @@ const PA_COMPONENTS = [
   // PAInkFrame, the verse ink's handwriting frame and stroke geometry: its marker is at the top of ink-anchor.inline.html,
   // so it is inlined just above PAInkAnchor's script (appended last: the loop runs in order, so it finds the marker once ink-anchor is in the page).
   { marker: '<!--PA_INK_FRAME_UI-->', file: 'ink-frame.inline.html' },
+  // PANoteBook, the Journal as a book (curl turn, year page count, bookmarks): note-ui carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_BOOK_UI-->', file: 'note-book.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,
