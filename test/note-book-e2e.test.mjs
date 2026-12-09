@@ -1,0 +1,154 @@
+// The Journal as a book, in a REAL WebKit (R6: Safari's engine, not Chromium) · 日记本的书本感（WebKit 实测）
+// [webkit-ci]: runs in the macOS WebKit job (it launches WebKit itself, which the job selection does not otherwise see).
+// Real web.mjs on a throwaway root (never the live node, never live data), the shipped Journal, phone + iPad:
+//   1. "4 / 5 · 2026" counts every page written in the year across notes, inside the screen, 16 px, 44 px tall;
+//   2. the ribbon bookmarks the page; the bookmark lands in the note file AND the index row;
+//   3. a turn curls (the outgoing page swings, the incoming one lies still); Slide and reduced motion slide;
+//   4. the scrubber jumps to another note's page; the ⋯ Bookmarks row jumps back.
+// Needs Playwright with WebKit: PA_PLAYWRIGHT=/path/to/node_modules/playwright/index.mjs. Without it the
+// file FAILS (R14), unless PA_E2E_SKIP=1, which turns it into a visible skip.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { ROOT } from './helpers-app.mjs';
+import { missingReason, resolveSkip } from './helpers-e2e-gate.mjs';
+import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
+
+async function loadWebkit() {
+  const spec = process.env.PA_PLAYWRIGHT;
+  if (spec) return (await import(pathToFileURL(spec).href)).webkit;
+  try { return (await import('playwright')).webkit; } catch { return null; /* reported by missingReason() */ }
+}
+const webkit = await loadWebkit();
+const skip = resolveSkip(await missingReason(webkit));
+const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+const IPAD = { viewport: { width: 820, height: 1180 }, hasTouch: true, deviceScaleFactor: 2 };
+const SHOT = process.env.BOOK_SHOT || '';   // optional folder for screenshots to look at
+const YEAR = new Date().getFullYear();
+let port, root, web, browser;
+const dataDir = () => path.join(root, 'workspace', 'data', 'notes');
+const pg = (id, i) => ({ id: `${id}${i}`, created: 1, updated: 1, strokes: [], pageHtml: `<div>${id} page ${i + 1}</div>`, images: [] });
+
+function seed() {
+  const d = dataDir(); fs.mkdirSync(d, { recursive: true });
+  const notes = { a: [new Date(YEAR, 0, 3).getTime(), 3, 1], b: [new Date(YEAR, 1, 1).getTime(), 2, 2] };   // [created, pages, updated]
+  const entries = [];
+  for (const [id, [created, n, upd]] of Object.entries(notes)) {
+    fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created, updated: upd, template: 'plain', pages: [...Array(n)].map((_, i) => pg(id, i)) }));
+    entries.push({ id, title: id, created, updated: Date.now() - (id === 'a' ? 1e6 : 0), preview: '', pc: n });
+  }
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries }));
+}
+before(async () => {
+  if (skip) return;
+  port = await freePort(); root = mkWebRoot({ port });
+  const app = path.join(root, 'workspace', 'apps', 'notes'); fs.mkdirSync(app, { recursive: true });
+  for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'shared-apps', 'notes', f), path.join(app, f));
+  seed(); web = startWeb(root); await waitReady(port);
+  browser = await webkit.launch();
+});
+after(async () => { if (browser) await browser.close(); if (web) await stopWeb(web); });
+
+async function open(opts) {
+  const ctx = await browser.newContext(opts);
+  await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
+  const page = await ctx.newPage();
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'));
+  await page.evaluate(() => openApp('owner', 'notes', 'Journal'));
+  let frame = null;
+  for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/app/owner/notes/')) || null; if (!frame) await page.waitForTimeout(50); }
+  assert.ok(frame, 'the Journal frame loaded');
+  await frame.waitForFunction(() => window.PANoteBook && document.querySelector('.pnb-count') && !document.querySelector('.pan-lock.on'));
+  await frame.evaluate(() => { if (window.PATips) PATips.dismiss(); if (window.PAAppBar && PAAppBar.state().mounted) PAAppBar.hold(true); });
+  // A Journal with notes opens with its list beside the page; one tap on the backdrop puts it away, as a user does.
+  await frame.waitForFunction(() => !!document.querySelector('.pac-drawerhost.on'), null, { timeout: 3000 }).catch(() => { /* this screen opens without the list */ });
+  if (await frame.evaluate(() => !!document.querySelector('.pac-drawerhost.on'))) {
+    const b = await page.locator('#fr').boundingBox();
+    await frame.evaluate(() => window.PANotesBoot);   // the list docks at the end of boot: look only after it
+    await page.touchscreen.tap(b.x + b.width - 60, b.y + b.height / 2);   // empty paper beside the list, clear of the edge-swipe strip
+    await frame.waitForFunction(() => !document.querySelector('.pac-drawerhost.on'));
+  }
+  await page.waitForTimeout(300);
+  await frame.evaluate(async () => { if (window.PATips) { await PATips.whenIdle(); if (PATips.current()) PATips.dismiss(); } });   // a first-use tip on top of the page
+  return { ctx, page, frame };
+}
+const count = (frame) => frame.evaluate(() => document.querySelector('.pnb-count').textContent);
+const box = (frame, sel) => frame.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.left, y: r.top, r: r.right, b: r.bottom, h: r.height, fs: parseFloat(getComputedStyle(document.querySelector(s)).fontSize), vw: innerWidth, vh: innerHeight }; }, sel);
+// Start a button turn and read the overlay's pose one frame in.
+// A button turn (‹ ›): pad.goPage is the instant jump (the scrubber, the year book), not a turn.
+const turnPose = (frame, n) => frame.evaluate((k) => new Promise((res) => { const at = parseInt(document.querySelector('.pan-lbl').textContent, 10) - 1;
+  document.querySelector(k > at ? '.pan-next' : '.pan-prev').click();
+  requestAnimationFrame(() => res({ flip: document.querySelector('.pan-flip').style.transform, inner: document.querySelector('.pan-pageInner').style.transform })); }), n);
+// Page settings: the header ⋯ opens it, or on a phone the ⋯ menu's Page settings row does.
+const openPageSettings = async (frame) => { await frame.locator('.pan-hmore').click();
+  if (await frame.locator('.pan-ovf [data-ovf="paper"]').isVisible()) await frame.locator('.pan-ovf [data-ovf="paper"]').click(); };
+const settle = (page) => page.waitForTimeout(450);
+
+test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the ⋯ bookmarks', { skip, timeout: 180000 }, async () => {
+  for (const [name, opts] of [['phone', PHONE], ['ipad', IPAD]]) {
+    const { ctx, page, frame } = await open(opts);
+    try {
+      assert.equal(await frame.evaluate(() => curId), 'b', 'the note written last opens');
+      assert.equal(await count(frame), `4 / 5 · ${YEAR}`, `${name}: a's 3 pages, then b's first`);
+      for (const sel of ['.pnb-count', '.pnb-rib']) {
+        const b = await box(frame, sel);
+        assert.ok(b.x >= 0 && b.r <= b.vw && b.y >= 0 && b.b <= b.vh, `${name}: ${sel} inside the screen ${JSON.stringify(b)}`);
+        assert.ok(b.h >= 44, `${name}: ${sel} is a 44 px target`);
+      }
+      assert.ok((await box(frame, '.pnb-count')).fs >= 16, 'count text is 16 px');
+      if (SHOT) await page.screenshot({ path: path.join(SHOT, `book-${name}.png`) });
+
+      if (name === 'phone') {   // the bookmark round trip once; the disk is shared by both runs
+        await frame.locator('.pnb-rib').click();
+        assert.ok(await frame.evaluate(() => document.querySelector('.pnb-rib').classList.contains('on')));
+        await waitFor(() => { try { const nb = JSON.parse(fs.readFileSync(path.join(dataDir(), 'entry-b.json'), 'utf8')); return !!(nb.pages[0].bm && nb.pages[0].bm.th.startsWith('data:image/jpeg')); } catch { return false; } }, 'the bookmark is in the note file', { timeoutMs: 10000 });
+        await waitFor(() => { try { return JSON.parse(fs.readFileSync(path.join(dataDir(), 'journal.json'), 'utf8')).entries.find((e) => e.id === 'b').bms.length === 1; } catch { return false; } }, 'the index row lists it', { timeoutMs: 10000 });
+      }
+
+      const curl = await turnPose(frame, 1);
+      assert.match(curl.flip, /rotateY\(/, `${name}: the outgoing page curls (${curl.flip})`);
+      assert.match(curl.inner, /^translateX\(0(px)?\)$/, 'the incoming page lies still underneath');
+      await settle(page);
+      assert.equal(await count(frame), `5 / 5 · ${YEAR}`);
+      if (SHOT) { await frame.evaluate(() => { pad.goPage(0); }); await page.waitForTimeout(120); await page.screenshot({ path: path.join(SHOT, `book-${name}-curl.png`) }); await settle(page); await frame.evaluate(() => pad.goPage(1)); await settle(page); }
+
+      await frame.locator('.pnb-count').click();
+      assert.ok(await frame.evaluate(() => document.querySelector('.pnb-sheet').classList.contains('on')), 'the scrubber opens');
+      assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnb-tick').length), 1, 'the bookmark is a tick');
+      if (SHOT) await page.screenshot({ path: path.join(SHOT, `book-${name}-scrub.png`) });
+      await frame.evaluate(() => { const r = document.querySelector('.pnb-range'); r.value = '2'; r.dispatchEvent(new Event('change')); });
+      await frame.waitForFunction(() => curId === 'a'); await settle(page);
+      assert.equal(await count(frame), `2 / 5 · ${YEAR}`, 'the scrubber opened note a at its page 2');
+
+      await openPageSettings(frame);
+      assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnb-bm').length), 1, 'the ⋯ lists the bookmark');
+      if (SHOT) await page.screenshot({ path: path.join(SHOT, `book-${name}-menu.png`) });
+      await frame.locator('.pnb-bm').click();
+      await frame.waitForFunction(() => curId === 'b'); await settle(page);
+      assert.equal(await count(frame), `4 / 5 · ${YEAR}`, 'the bookmark row jumped back to b page 1');
+
+      await openPageSettings(frame);
+      await frame.locator('.pnb-turn button[data-t="slide"]').click();
+      await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
+      const slide = await turnPose(frame, 1);
+      assert.match(slide.flip, /translateX\(/, `${name}: Slide slides (${slide.flip})`);
+      await settle(page);
+      await openPageSettings(frame); await frame.locator('.pnb-turn button[data-t="curl"]').click();
+      await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
+    } finally { await ctx.close(); }
+  }
+});
+
+test('WebKit: reduced motion never curls', { skip, timeout: 60000 }, async () => {
+  const { ctx, page, frame } = await open({ ...PHONE, reducedMotion: 'reduce' });
+  try {
+    const cur = await frame.evaluate(() => [...document.querySelectorAll('.pan-lbl')][0].textContent);
+    const target = cur.startsWith('1') ? 1 : 0;
+    const p = await turnPose(frame, target);
+    assert.match(p.flip, /translateX\(/); assert.doesNotMatch(p.flip, /rotateY/);
+    await settle(page);
+  } finally { await ctx.close(); }
+});

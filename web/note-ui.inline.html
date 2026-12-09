@@ -105,6 +105,7 @@
 .pan-top{position:absolute;top:0;left:0;right:0;z-index:12;display:flex;align-items:center;gap:8px;
   padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px;
   background:var(--card,#fff);border-bottom:1px solid var(--line,#e6e6e6)}
+.pan-hbtn.pan-happ{font-size:20px;min-width:44px;min-height:44px;justify-content:center}   /* an app tool (the Bible's 📖): a finger target */
 .pan-hbtn{display:flex;align-items:center;gap:4px;color:var(--accent,#0f6355);font-size:13px;font-weight:600;
   background:color-mix(in srgb,var(--accent,#0f6355) 12%,transparent);border:none;border-radius:8px;padding:6px 10px;cursor:pointer}
 .pan-htitle{flex:1;text-align:center;font-size:14px;font-weight:600;color:var(--text,#111);
@@ -804,9 +805,15 @@
   const LINK_MAX=2048;
   const LINK_BAD_CHAR=/[\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]/;
   const LINK_EMAIL=/^[^\s@:/?#]+@[^\s@:/?#]+\.[^\s@:/?#]+$/;
+  // An APP's own place links (the Bible's `#bible=…`, ADR 0055), registered by that app through
+  // PANote.registerLink({test, open}): kept as written by the sanitizer, opened by the app, never
+  // sent to the shell as a URL. A page that registers none keeps none (such a link unwraps to its words).
+  const OWN_LINKS=[];
+  const ownLink=s=>OWN_LINKS.find(h=>{ try{ return !!h.test(s); }catch(_){ return false; } })||null;   // a test() that throws is a "no": the link is refused, never guessed at
   function safeLinkHref(raw){
     const s=String(raw==null?'':raw).trim();
     if(!s||s.length>LINK_MAX||LINK_BAD_CHAR.test(s)) return null;
+    if(ownLink(s)) return s;
     // A NOTE link (`?note=<id>&page=<p>`, web/summary-refs.inline.html, ADR 0025) names a note of this app,
     // never a way out of it: kept as written, opened by openLink through the host (PASummaryRefs.open).
     // TODO(R4 seam): the link block (safeLinkHref / linkInText / openLink) → its own inline file.
@@ -998,13 +1005,15 @@
     if(typeof p.pageHtml==='string') return sanitizeHtml(p.pageHtml);
     return textsToPageHtml(p.texts);
   }
+  const bookMark=bm=>(typeof window!=='undefined'&&window.PANoteBook)?window.PANoteBook.cleanMark(bm):null;   // no component: no bookmark (plain pad)
   function sanitize(o){
     if(!o||!Array.isArray(o.pages)) return null;
     const pages=o.pages.filter(p=>p&&typeof p==='object').map(p=>({
       id:p.id||genId(), created:p.created||Date.now(), updated:p.updated||Date.now(),
       strokes:Array.isArray(p.strokes)?p.strokes.filter(s=>s&&Array.isArray(s.p)):[],
       pageHtml:pageTextHtml(p),
-      images:Array.isArray(p.images)?p.images.filter(im=>im&&typeof im==='object'&&typeof im.path==='string'):[] }));
+      images:Array.isArray(p.images)?p.images.filter(im=>im&&typeof im==='object'&&typeof im.path==='string'):[],
+      ...(bookMark(p.bm)?{bm:bookMark(p.bm)}:{}) }));   // a bookmark (web/note-book) rides with its page
     if(!pages.length) return null;
     const out={v:o.v||SCHEMA,id:o.id||genId(),created:o.created||Date.now(),updated:o.updated||Date.now(),template:validTemplate(o),bgColor:validBg(o),pages};
     const st=validStationery(o); if(st) out.stationery=st;      // REQUIRED here, or a reload drops the choice
@@ -1735,6 +1744,15 @@
       '</div>';
     const q=s=>host.querySelector(s);
     const topBar=q('.pan-top'), htitle=q('.pan-htitle');
+    // App tools in the title row, before ⋯ (opts.tools = [{id, icon, label, onClick}]; the Bible's 📖, ADR 0055).
+    // Built with createElement, so an app's label can never inject markup.
+    // TODO(R4 seam): note-ui is over budget; the title-row builders → their own web/note-top.inline.html.
+    if(topBar&&Array.isArray(opts.tools)) opts.tools.forEach(t=>{ if(!t||typeof t.onClick!=='function') return;
+      const b=document.createElement('button'); b.type='button'; b.className='pan-hbtn pan-happ';
+      b.textContent=t.icon||'•'; b.title=t.label||''; b.setAttribute('aria-label',t.label||'');
+      if(t.id) b.dataset.tool=t.id;
+      b.addEventListener('click',e=>{ e.stopPropagation(); t.onClick(); });
+      topBar.insertBefore(b,q('.pan-hmore')); });
     // ── Mode tabs · 模式切换 ────────────────────────────────────────────────────────────────
     // Draw and Text are TABS over the two control rows, not two more buttons beside them. Only
     // one row is ever on screen and the resting state is NEITHER — the header alone. Elements are
@@ -1819,6 +1837,9 @@
     // SCROLL VIEW（上下滚动, web/note-scroll.inline.html, ADR 0054): set by PANoteScroll through pad.scroll; null = flip view.
     // TODO(R4 seam): these hooks are the whole surface; the column, separators and day loading live in note-scroll.
     let scrollView=null;
+    // TWO-PAGE SPREAD（横屏双页, web/note-spread.inline.html）: PANoteSpread's layout hooks, set for a book host; null = none.
+    // It is active only while spreadView.active(r) says so (landscape, wide enough, not zoomed to one page, not scroll view).
+    let spreadView=null;
     function setSeamless(on){ if(SEAMLESS_WITHDRAWN) return; seamless=!!on; syncPaperPickers(); onResize();
       try{ parent.postMessage({pa:'req',id:'panviewpref',kind:'pref',seamless},'*'); }catch(_){ /* no shell (standalone/harness): the choice still applies this session */ } }
     host.querySelectorAll('.pan-view').forEach(b=>b.addEventListener('click',()=>setSeamless(b.dataset.view==='seamless')));
@@ -1874,6 +1895,7 @@
     let NB=freshNotebook(opts&&opts.template), cur=0, tool='pen', color=COLORS[0], penSize=SIZE_DEF;   // color/size seeded from the single sources
     const toolInk=Object.assign(Object.create(null),{highlighter:{color:HL_COLOR,size:HILITE_W},erase:{size:ERASE_DEF}});   // no prototype (ADR 0015); the pen's own pair stays in color/penSize (marker shares it)
     const page=()=>NB.pages[cur];
+    let book=null;   // PANoteBook, attached with the other components below (null = plain pad)
 
     // ── Canvas setup (crisp on retina; y is normalised by WIDTH so nothing stretches
     //    when the viewport aspect changes) ──
@@ -1897,7 +1919,8 @@
       // landscape iPad that meant a narrow page stranded between two wide grey margins — the
       // screen-waste report again, in the other orientation. A document viewer fills the width and
       // scrolls; that is what Notability does and what was asked for.
-      const kFit=kFitOf(r.width), k=kFit*zoomNow();   // zoomNow() is 1 off a phone
+      const spr=!scrollView&&spreadView&&spreadView.active(r);   // two pages side by side: both axes fit, no phone zoom
+      const kFit=spr?spreadView.k(r):kFitOf(r.width), k=spr?kFit:kFit*zoomNow();   // zoomNow() is 1 off a phone
       viewW=r.width/kFit;                                      // the fit width: a pinch never re-wraps the text
       const tail=seamless?Math.max(PAGE_TAIL_PX,Math.round(r.height/k)):PAGE_TAIL_PX;
       const want=Math.ceil(pageExtent(page())*W)+tail;
@@ -1916,7 +1939,7 @@
       // This does NOT make a page more than one sheet: print counts sheets from the CONTENT
       // extent (sheetsOf), not from the page height, so extra empty paper costs no extra paper.
       const screenH=Math.ceil(r.height/k);
-      H=scrollView ? Math.max(PAGE_H,want)                   // scroll view: the page is its paper, so the next page joins right under it
+      H=(scrollView||spr) ? Math.max(PAGE_H,want)                   // scroll view: the page is its paper, so the next page joins right under it
         : seamless
         ? PAGE_H*Math.max(2,Math.min(SEAMLESS_MAX_SHEETS,Math.ceil(want/PAGE_H)))
         : Math.max(PAGE_H,screenH,want);
@@ -1936,7 +1959,7 @@
       // since a portrait page on a landscape screen has to leave side margins somewhere.
       // Centred. The offset is divided by k because `left` on a zoomed element is itself scaled —
       // measured, not assumed: asking for 314px at k=0.8 lands at 251.
-      const left=Math.max(0,Math.round(((r.width-PAGE_W*k)/2)/k));
+      const left=spr?spreadView.left(r,k,cur):Math.max(0,Math.round(((r.width-PAGE_W*k)/2)/k));
       for(const el of [pageInner,flip]){
         el.style.width=W+'px'; el.style.height=H+'px';
         el.style.zoom=k; el.style.left=left+'px'; el.style.right='auto'; el.style.bottom='auto'; }
@@ -1963,6 +1986,7 @@
       if(txtEdit) positionFmt();                               // keep the formatting bar tracking the page after a resize
       syncPan();                                               // page may now be wider than the view; allow the finger to reach it
       if(scrollView) scrollView.layout();                      // the stacked pages around the live one follow its new size
+      if(spreadView) spreadView.layout(!!spr);                 // the partner page's picture beside the live one (or none)
     }
 
     // ── Paper + stroke rendering ──
@@ -3029,6 +3053,7 @@
       if(x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom) return a;
       return null; }
     function openLink(raw){ if(window.PASummaryRefs&&window.PASummaryRefs.open(raw)) return;   // a note link opens that note through the host (summary hooks onLink)
+      const own=ownLink(String(raw||'').trim()); if(own) return void own.open(String(raw).trim());   // the app's own place link (ADR 0055)
       const href=safeLinkHref(raw);
       if(!href) return flash(LINK_TXT.bad);
       if(window.parent===window) return flash(LINK_TXT.noShell);
@@ -3515,6 +3540,15 @@
     // owns the overlay; this glue only lends it the page and the flip.
     // TODO(R4 seam): grows this over-budget file by two lines; the seam is the component-glue block (plog, reveal).
     const reveal=window.PANoteReveal?window.PANoteReveal.attach({host,stage,pageInner,textLayer,flipTo,listen:listenG}):null;
+    // The book（书本感）: curl turn, year page count, bookmarks (web/note-book.inline.html) — only for a host passing opts.book.
+    // TODO(R4 seam): grows this over-budget file; the seam is the component-glue block (plog, reveal, book) and the flip code.
+    book=(PAGES&&opts.book&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
+      changed:()=>{ touchPage(); scheduleSave(); },book:opts.book}):null;
+    // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
+    spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(),flipTo,
+      info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
+      extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); },
+      tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),photoAt:(e)=>imageAt(nX(e),nY(e))>=0}):null;
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
     const NO_TEXT_PANEL='此页面没有转写 · Transcript is not on this page';   // the component was not inlined (a page without the marker)
@@ -3700,6 +3734,7 @@
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
         if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }   // an IME word opened after finger-down: the flip would replace the page under it (GPT review r1)
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
+        if(spreadView&&spreadView.on()){ flipTouch=null; e.preventDefault(); pdec('spread-swipe',e); flipTo(spreadView.stepTarget(dir)); return; }   // two pages: a swipe turns the whole spread (by two)
         // No page that way → release; or (book mode) the host's next note, decided at RELEASE like an in-note
         // flip, so a second touch / the pen / a short drag can still call it off.
         // Owner iPad 2026-12-07: a cross-date swipe used to WAIT for release (edge-pending) and the page never
@@ -4081,6 +4116,8 @@
     function updatePageLabel(){
       pageLbl.textContent=(cur+1)+' / '+NB.pages.length;
       prevBtn.disabled=cur===0&&!edgeCan(-1); nextBtn.disabled=cur===NB.pages.length-1&&!edgeCan(1);
+      if(book) book.refresh();
+      if(spreadView) spreadView.sync();                         // another page live: the spread re-lays out if its side or pair moved
     }
     // BOOK EDGE (PAYearBook, web/note-yearbook.inline.html): past this note's first / last page the HOST
     // may open its neighbour note (opts.edge = {can(dir), go(dir)}). No opts.edge = no change at all.
@@ -4149,10 +4186,21 @@
     // cleared with it, so the end never runs twice.
     // TODO(R4): grows this over-budget file; the split seam is the flip code (snapshotOutgoing → endFlipDrag).
     let settleT=0, settleFn=null;
+    // ONE pose for every turn (button, drag, settle): p 0 = outgoing page covers, 1 = incoming in place.
+    // Slide moves both pages sideways; Curl (web/note-book) swings the outgoing page over the spine.
+    function pose(dir,p,ft){
+      if(book&&book.curl()){ book.pose(dir,p,ft); return; }
+      pageInner.style.transform='translateX('+(dir*100*(1-p))+'%)';
+      flip.style.transformOrigin=''; flip.style.filter=''; flip.style.transform='translateX('+(-dir*100*p)+'%)';
+      if(ft){ ft.style.transformOrigin=''; ft.style.transform=flip.style.transform; }
+    }
+    const flipEase=()=>book?book.ease(FLIP_MS):'transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
     function scheduleSettle(fn){ settleFn=fn; settleT=setTimeout(settleFlipNow,FLIP_MS+40); }
     function settleFlipNow(){ const fn=settleFn; if(!fn) return false; settleFn=null; clearTimeout(settleT); fn(); return true; }
     async function flipTo(target){
       if(scrollView){ commitPageHtml(); await flushSave(); return scrollView?scrollView.goTo(target):false; }   // scroll view: the page written down, then ‹ › scroll there, no slide
+      if(spreadView&&spreadView.on()&&PAGES&&!flipping&&target>=0&&target<NB.pages.length&&target!==cur){   // two pages: the spread turns (curl) or just moves the live side
+        if(drawing) endStroke(); commitPageHtml(); await flushSave(); return spreadView.turn(target); }
       if(PAGES&&!flipping&&(target<0||target>=NB.pages.length)){ const d=target<0?-1:1; if(edgeCan(d)){ edgeGo(d); return true; } }
       if(!PAGES||flipping||target<0||target>=NB.pages.length||target===cur) return false;
       if(drawing) endStroke();                                  // commit any live stroke to the OUTGOING page first
@@ -4170,12 +4218,11 @@
     // outgoing snapshot slides off, then THE SETTLE. ONE implementation for flipTo and edgeGo (R3).
     // p0: where a held finger drag left the two layers (0 = a button press, nothing moved yet).
     function turnSlide(dir,flipText,p0){
-      pageInner.style.transition='none'; pageInner.style.transform='translateX('+(dir*100*(1-(p0||0)))+'%)';
+      pageInner.style.transition='none'; pose(dir,p0||0,flipText);   // where a held drag left it (0 = a button press)
       void stage.offsetWidth;                                   // force reflow so the next frame animates
-      const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
+      const ease=flipEase();
       pageInner.style.transition=ease; flip.style.transition=ease; if(flipText) flipText.style.transition=ease;
-      pageInner.style.transform='translateX(0)'; flip.style.transform='translateX('+(-dir*100)+'%)';
-      if(flipText) flipText.style.transform='translateX('+(-dir*100)+'%)';
+      pose(dir,1,flipText);
       scheduleSettle(()=>{ flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove(); flipping=false; setupCanvases(); });
     }
     // ── Live finger-drag flip (Issue 1/2) — the page follows the finger, then settles or snaps
@@ -4246,9 +4293,7 @@
     }
     function updateFlipDrag(progress){
       if(!flipDrag) return; const p=Math.max(0,Math.min(1,progress)), dir=flipDrag.dir; flipDrag.p=p;
-      pageInner.style.transform='translateX('+(dir*100*(1-p))+'%)';   // incoming slides in from the side
-      flip.style.transform='translateX('+(-dir*100*p)+'%)';           // outgoing slides off
-      if(flipDrag.flipText) flipDrag.flipText.style.transform='translateX('+(-dir*100*p)+'%)';
+      pose(dir,p,flipDrag.flipText);   // the page follows the finger (Slide or Curl, web/note-book)
     }
     // `immediate` is for ONE caller: a pen that has taken the surface back. The animated path
     // clears `flipping` and restores `cur` in a setTimeout FLIP_MS+40 (=320ms) later, and for that
@@ -4270,11 +4315,9 @@
         flipping=false; setupCanvases();
         return;
       }
-      const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
+      const ease=flipEase();
       pageInner.style.transition=ease; flip.style.transition=ease; if(flipText) flipText.style.transition=ease;
-      pageInner.style.transform='translateX('+(commit?0:dir*100)+'%)';   // commit → incoming to 0; snap-back → incoming off-screen
-      flip.style.transform='translateX('+(commit?-dir*100:0)+'%)';       // commit → outgoing off; snap-back → outgoing covers again
-      if(flipText) flipText.style.transform=flip.style.transform;
+      pose(dir,commit?1:0,flipText);                            // commit → incoming in place; snap-back → outgoing covers again
       scheduleSettle(()=>{ flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove(); hidePeek();   // a cross-day snap-back keeps its peek until the slide is over (GPT r2)
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); pageInner.style.transform='translateX(0)'; }   // restore the original page
         flipping=false; setupCanvases(); });
@@ -4702,8 +4745,9 @@
       if(window.PATips) window.PATips.register({id:'note-tool-more',anchor:()=>toolMore,text:window.PANotePhone.SHEET_TXT.tip,when:phoneOn}); }
     undoBtn.addEventListener('click',undo);
     redoBtn.addEventListener('click',redo);
-    prevBtn.addEventListener('click',async()=>{ await flipTo(cur-1); });
-    nextBtn.addEventListener('click',async()=>{ await flipTo(cur+1); });
+    const stepOf=d=>(spreadView&&spreadView.on())?spreadView.stepTarget(d):cur+d;   // two pages: ‹ › move by the spread
+    prevBtn.addEventListener('click',async()=>{ await flipTo(stepOf(-1)); });
+    nextBtn.addEventListener('click',async()=>{ await flipTo(stepOf(1)); });
     addBtn.addEventListener('click',async()=>{ await addPage(); });
     if(PAGES&&delBtn){
       let delConfirmTimer=0;
@@ -4963,6 +5007,13 @@
       loadState:()=>({status:loadOut.status,error:loadOut.error,code:loadOut.code,locked:guard.state().locked}),
       retryLoad,                                              // re-run the SAME load (the curtain's button; an app can offer its own)
       addPage,                                               // add a fresh blank page and flip to it (mirrors the ＋ button)
+      // App HTML at the caret (else at the end of the page), in the text tool, sanitised like a paste and
+      // committed at once. Resolves true when the page changed (the Bible's 📖, ADR 0055).
+      insertHtml:async(html)=>{ if(tool!=='text'){ userPicked=true; await setTool('text'); }
+        // No caret in the page (the app's own sheet had the focus): the end of the page, never its start.
+        const sl=window.getSelection&&window.getSelection();
+        if(!(sl&&sl.rangeCount&&textLayer.contains(sl.getRangeAt(0).commonAncestorContainer))){ try{ textLayer.focus(); }catch(_){ /* focus is best-effort: caretToEnd still places the range */ } caretToEnd(textLayer); }
+        const ok=insertHtmlAtCaret(sanitizeHtml(html)); if(ok){ clearTimeout(textTimer); commitPageHtml(); } return ok; },
       setTitle:(t)=>{ if(htitle) htitle.textContent=t||''; },
       // Returns the flush promise so a caller can await durability BEFORE the pad is gone.
       destroy:()=>{ commitPageHtml(); const done=flushDurable(); clearTimeout(lockShowT); clearTimeout(textTimer);
@@ -5067,6 +5118,7 @@
     ink:Object.freeze({drawStroke,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
+    registerLink:(h)=>{ if(h&&typeof h.test==='function'&&typeof h.open==='function'&&!OWN_LINKS.includes(h)) OWN_LINKS.push(h); },   // ADR 0055
     TIP_OPEN_MODE, TIP_TAP_LINE,            // TODO(R4 seam): first-use tip text, pinned by test/tips.test.mjs
     prefs:()=>Object.assign({},PREFS),
     search:searchNotes, SEARCH_TXT,
@@ -5184,3 +5236,5 @@
 <!--PA_NOTE_SCROLL_UI-->
 <!--PA_NOTE_PHONE_UI-->
 <!--PA_NOTE_TEXT_UI-->
+<!--PA_NOTE_BOOK_UI-->
+<!--PA_NOTE_SPREAD_UI-->

@@ -109,7 +109,7 @@ test('pins: PANote\'s page-settings row opens it, the marker and registration fo
   assert.ok(sheet.length > 0 && /\(FLOAT\?'':'<button class="pan-photoopt pan-pgtext"/.test(sheet), 'the Transcript row shows only on a pad with no float ⋯ menu (the Bible pad); the Journal opens it through pad.transcript()');
   assert.match(E, /const textPanel=window\.PANoteText\?window\.PANoteText\.attach\(\{host,doc:\(\)=>\(typeof opts\.doc==='function'\?opts\.doc\(\):null\)\}\):null;/, 'PANote lends it the host and the host\'s doc()');
   assert.match(E, /transcript:\(\)=>textPanel\?textPanel\.open\(\):\(flash\(NO_TEXT_PANEL\),Promise\.resolve\(false\)\),/, 'and exposes it on the pad API');
-  assert.ok(ENGINE.trimEnd().endsWith('<!--PA_NOTE_TEXT_UI-->'), 'the marker ends note-ui');
+  assert.ok(ENGINE.trimEnd().endsWith('<!--PA_NOTE_TEXT_UI-->\n<!--PA_NOTE_BOOK_UI-->\n<!--PA_NOTE_SPREAD_UI-->'), 'the marker ends note-ui, before only the book and spread markers appended since');
   const comps = WEB.slice(WEB.indexOf('const PA_COMPONENTS = ['), WEB.indexOf('];', WEB.indexOf('const PA_COMPONENTS = [')));
   assert.ok(comps.indexOf("file: 'note-text.inline.html'") > comps.indexOf("file: 'note-ui.inline.html'"), 'registered after note-ui');
   assert.match(E, /closest\('\.pan-txted,\.pan-linkpop,\.pan-tr'\)/, 'the selectstart guard lets the panel be selected (copy is the owner\'s act)');

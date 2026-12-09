@@ -149,7 +149,8 @@ test('a tool tapped while the note is still loading wins over the content rule (
   const ENG = fs.readFileSync(new URL('../web/note-ui.inline.html', import.meta.url), 'utf8');
   assert.match(ENG, /let userPicked=false;/, 'one flag');
   assert.match(ENG, /const t=b\.dataset\.tool; userPicked=true;/, 'a toolbar tap sets it');
-  assert.equal((ENG.match(/userPicked=true; (?:if\(!inking\) )?await setTool\(/g) || []).length, 2, 'both mode tabs set it');
+  assert.equal((ENG.match(/userPicked=true; (?:if\(!inking\) )?await setTool\(/g) || []).length, 3, 'both mode tabs set it, and so does pad.insertHtml (an app insert, the Bible 📖, picks Text)');
+  assert.match(ENG, /insertHtml:async\(html\)=>\{ if\(tool!=='text'\)\{ userPicked=true; await setTool\('text'\); \}/, 'the third is the app insert');
   assert.match(ENG, /if\(!userPicked\)\{ if\(tool==='text'\) exitTextMode\(\); const nf=applyOpenTool\(\);/, 'boot gates the rule on the flag, not on tool===OPEN_TOOL');
   assert.ok(!/if\(tool===OPEN_TOOL\)\{ if\(tool==='text'\) exitTextMode/.test(ENG), 'CONTROL: the old equality gate is gone');
   assert.ok(ENG.indexOf('userPicked=false;   // reset at the START') < ENG.indexOf('const r=await flushSave();'), 'the flag resets before the save and the load, so a tap at any point wins');

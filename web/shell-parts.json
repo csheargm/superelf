@@ -36,5 +36,7 @@
   {"marker":"/* PA_OFFLINE_JS */","file":"offline-client.js","why":"PAOffline, after PASW: it borrows PASW's per-device memory (offline-first §2)"},
   {"marker":"/* PA_MERGE_JS */","file":"offline-merge.js","why":"rule A, pure (offline-first §4); lib/offline-merge.mjs runs the same file in Node"},
   {"marker":"/* PA_ORIGIN_JS */","file":"offline-origin.js","why":"PAOrigin, after PAOffline: the home-node fallback (offline-first §6); PASync asks it"},
-  {"marker":"/* PA_SYNC_JS */","file":"offline-sync.js","why":"PASync, after PAOffline and the merge: the drain of the queue (offline-first §3)"}
+  {"marker":"/* PA_SYNC_JS */","file":"offline-sync.js","why":"PASync, after PAOffline and the merge: the drain of the queue (offline-first §3)"},
+  {"marker":"/* PA_LAST_APP_JS */","file":"last-app.js","why":"PALastApp, after PASW (it reads the remembered app list): open last app on launch"},
+  {"marker":"/* PA_PRINT_SHARE_JS */","file":"print-share.js","why":"printShare: kind:'print' on a touch device = a PDF to the Share sheet"}
 ]
