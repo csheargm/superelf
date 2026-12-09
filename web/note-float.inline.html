@@ -82,7 +82,7 @@
   const TXT={draw:'手写 · Draw',text:'文字 · Text',toText:'切换到文字 · Switch to Text',toDraw:'切换到手写 · Switch to Draw',more:'更多 · More',grip:'收起或拖动工具栏 · Tuck away or drag the toolbar',open:'展开工具栏 · Open the toolbar',
     select:'选择 · Select',redo:'重做 · Redo',prev:'上一页 · Previous page',next:'下一页 · Next page',add:'加一页 · Add page',del:'删除此页 · Delete page',
     showTop:'显示顶栏 · Show top bar',hideTop:'隐藏顶栏 · Hide top bar',moreFmt:'更多格式 · More formatting',lessFmt:'收起格式 · Fewer formatting',
-    pen:'钢笔 · Pen',transcript:'转写 · Transcript',settings:'设置 · Settings',home:'主页 · Home',
+    pen:'钢笔 · Pen',transcript:'转写 · Transcript',settings:'设置 · Settings',home:'主页 · Home',today:'今天 · Today',
     tip:'工具栏可拖动，⋯ 里有更多操作和顶栏 · Drag the toolbar anywhere; ⋯ holds more actions and the top bar'};
   const PREF_KEY='floatBar';
   // The stored spot: "x,y,m" — x and y in thousandths of the free room (so a rotation keeps it in proportion), m = 1 minimised.
@@ -204,6 +204,7 @@
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow,off:off('.pan-fmtredo')}],
       both:[
         {k:'home',txt:()=>TXT.home,icon:()=>ico('prev'),run:press('.paab-home'),when:()=>!!q('.paab-home')},
+        {k:'today',txt:()=>TXT.today,icon:()=>ico('next'),run:()=>x.onToday(),when:()=>!!x.onToday},   // the host's own open path (the Journal: its newest note)
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
         {k:'transcript',txt:()=>TXT.transcript,icon:()=>ico('list'),run:()=>pad.transcript(),when:()=>typeof pad.transcript==='function'},
         {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:press('.pag-gear'),when:()=>!!q('.pag-gear')},
@@ -276,7 +277,7 @@
     modeBtn.addEventListener('click',()=>{ const t=q('.pan-mtext'); if(t) t.click(); });
     gripBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     gripBtn.addEventListener('click',()=>minimise(!st.min));          // the grip tucks the panel into a dot; the dot opens it again
-    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null,pages});
+    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages});
     const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     moreBtn.addEventListener('click',()=>{ const open=!menu.classList.contains('on');

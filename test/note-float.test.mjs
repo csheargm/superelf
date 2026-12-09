@@ -38,7 +38,7 @@ test('wiring: registered, carried by note-ui, and the Journal (both copies) asks
   for (const copy of ['workspace', 'workspace.example']) {
     const j = read(copy, 'apps', 'notes', 'index.html');
     assert.match(j, /float:true,/, `${copy}: the pad is a float pad`);
-    assert.match(j, /PANoteFloat\.attach\(\{pad,onPrint:openPrintRange\|\|undefined\}\)/, `${copy}: and attaches the toolbar (⋯ → Print = the date range)`);
+    assert.match(j, /PANoteFloat\.attach\(\{pad,onPrint:openPrintRange\|\|undefined,onToday:/, `${copy}: and attaches the toolbar (⋯ → Print = the date range)`);
   }
 });
 
@@ -50,4 +50,11 @@ test('the toolbar order is the owner\'s (Draw and Text), pinned from the CSS tha
   const text = ['.panf-mode', '.panf .pan-fmt>[data-cmd=bold]', '.panf .pan-fmt>[data-cmd=italic]', '.panf .pan-fmt>[data-cmd=underline]',
     '.panf .pan-fmt>[data-cmd=strikeThrough]', '.panf .pan-fmt>.pan-flink', '.panf .pan-fmt>.pan-fstyle', '.panf .pan-fmt>.pan-fmtundo', '.panf .pan-fmt>.pan-fmtredo', '.panf-more'].map(order);
   assert.ok(text.every((v, i) => i === 0 || v > text[i - 1]), `Text: mode, B, I, U, S, link, Aa, undo, redo, ⋯ (${text})`);
+});
+
+test('⋯ 今天 · Today: right under Home, only when the host passes onToday; the Journal routes it through the book\'s open path', () => {
+  assert.equal(F.TXT.today, '今天 · Today');
+  assert.ok(SRC.indexOf("{k:'today'") > SRC.indexOf("{k:'home'") && SRC.indexOf("{k:'today'") < SRC.indexOf("{k:'paper'"), 'the row after Home, before the rest');
+  assert.match(SRC, /\{k:'today',[^\n]*when:\(\)=>!!x\.onToday\}/);
+  for (const copy of ['workspace', 'workspace.example']) assert.match(read(copy, 'apps', 'notes', 'index.html'), /onToday:\(\)=>\{ if\(book\) book\.goTo\(PAYearBook\.latest\(S\.entries\)\)/, 'reuses book.goTo → openEntry, no copy of the open path');
 });

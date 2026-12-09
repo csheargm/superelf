@@ -87,3 +87,10 @@ test('an empty blank page is one with no ink, picture or typed text; a template 
   assert.equal(YB.isEmpty({ pages: [pg(), pg({ images: [{}] })] }), false);
   assert.equal(YB.isEmpty({ pages: [pg({ pageHtml: '<div>hi</div>' })] }), false);
 });
+
+test('今天 · Today opens the newest written note on its last page, any year; no notes: today\'s blank page', () => {
+  assert.deepEqual({ ...YB.latest(ENTRIES) }, { id: 'dec5b', page: -1 }, 'newest by written time; the summary is skipped');
+  assert.deepEqual({ ...YB.latest([E('old', at(2025, 12, 31, 22))]) }, { id: 'old', page: -1 }, 'a past year still opens');
+  assert.deepEqual({ ...YB.latest([]) }, { blank: true });
+  assert.deepEqual({ ...YB.latest([E('sum', at(2026, 6, 1), { summary: '2026-05' })]) }, { blank: true });
+});

@@ -510,7 +510,7 @@ async function readForPrint(e){ const r=await DATA.read(entryPath(e.id));
 const openPrintRange=window.PAPrintRange&&(()=>PAPrintRange.open({entries:()=>S.entries, load:readForPrint,
   printFor:(nb)=>pad.printFor(nb), inkOnly:()=>pad.printInkOnly(), flush:flushAll,
   done:(res)=>{ if(res.notes&&res.notes.length) padFlash(res.notes[0]); }}));
-if(window.PANoteFloat) PANoteFloat.attach({pad,onPrint:openPrintRange||undefined}); else paNotice('浮动工具栏未载入 · Floating toolbar missing','','panf');
+if(window.PANoteFloat) PANoteFloat.attach({pad,onPrint:openPrintRange||undefined,onToday:()=>{ if(book) book.goTo(PAYearBook.latest(S.entries)).catch(e=>paNotice('未能打开今天 · Could not open Today — '+(e&&e.message||e),'','today')); }});   // book.goTo: the same open path as a page turn (openEntry) else paNotice('浮动工具栏未载入 · Floating toolbar missing','','panf');
 // Auto-hide changed meaning in v5.49.0 (ADR 0053). Told ONCE, and only to a device that has it ticked.
 if(window.PATips) PATips.register({id:'journal-autohide-meaning',anchor:()=>document.querySelector('.panf-more'),when:()=>autoHideBar,
   text:'自动隐藏顶栏现在是：显示出来的顶栏几秒后自己隐藏 · Auto-hide now means: a shown top bar hides itself after a few seconds'});
