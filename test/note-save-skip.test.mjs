@@ -337,3 +337,21 @@ test('MUTATION with a literal byte compare, the skip never fires at all', async 
     pad.guard.stop();
   });
 });
+
+// GPT review 2026-12-09: a bookmark-only change (the Journal ribbon, web/note-book) fingerprinted
+// as "nothing to send", so setting or clearing a bookmark on an already-saved note was dropped.
+test('a bookmark set or cleared on a saved note is WRITTEN, not skipped', async () => {
+  await withHarness(async (h) => {
+    const pad = mountPad(h);
+    pad.draw(1);
+    await pad.guard.flush();
+    assert.equal(pad.saves(), 1);
+    pad.st.nb.pages[0].bm = { at: 1765300000000, th: '' }; pad.guard.touch();
+    assert.deepEqual(await pad.guard.flush(), { ok: true }, 'the ribbon tap is a real write');
+    assert.equal(pad.saves(), 2);
+    delete pad.st.nb.pages[0].bm; pad.guard.touch();
+    assert.deepEqual(await pad.guard.flush(), { ok: true }, 'clearing it is a real write too');
+    assert.equal(pad.saves(), 3);
+    pad.guard.stop();
+  });
+});

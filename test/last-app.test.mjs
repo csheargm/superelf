@@ -79,6 +79,20 @@ test('wiring: openApp remembers, boot restores after the update reopen, Settings
   assert.match(boot, /^reopenAfterUpdate\(\);[^\n]*\n\s*openFromLink\(\);[^\n]*\n\s*if\(!frameSlug\(\)\) PALastApp\.restore\(\);/);
   assert.match(SHELL, /id="pLastApp"[^>]*> 启动时打开上次的应用 · Open last app on launch/);
   assert.match(SHELL, /\$\('#pLastApp'\)\.checked=PALastApp\.isOn\(\);/);
-  assert.match(SHELL, /if\(!PALastApp\.setOn\(\$\('#pLastApp'\)\.checked\)\)\{ alert\(/);
+  // The value read BEFORE the PUT is the one kept, not a box ticked while Save was pending (GPT review 2026-12-09).
+  assert.match(SHELL, /const lastOn=\$\('#pLastApp'\)\.checked;[^\n]*\n\s*_cfgSaving=true;/);
+  assert.match(SHELL, /if\(!PALastApp\.setOn\(lastOn\)\)\{ alert\(/);
   assert.match(SHELL, /markNewSel\('#pLastAppWrap','last-app'\);/, 'the one-time new-feature dot on the row');
+});
+
+// GPT review 2026-12-09: the user goes Home and reopens the same app before the watchdog fires. Every open
+// passes remember(), so the watchdog sees a later open and leaves that app alone.
+test('the watchdog leaves an app the user reopened by hand before it fired', () => {
+  const { la, log } = harness({ speaks: false });
+  la.setOn(true); la.remember('u1', 'notes', 'Journal');
+  assert.equal(la.restore(), true);
+  la.remember('u1', 'notes', 'Journal');          // Home, then the user opens Journal again (openApp → remember)
+  log.timers[0].fn();
+  assert.equal(log.home, 0, 'the manually reopened app is not closed');
+  assert.equal(la.last().s, 'notes', 'and it is still remembered');
 });

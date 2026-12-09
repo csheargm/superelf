@@ -21,7 +21,8 @@ function makeLastApp(d){
   const isOn=()=>read(LAST_APP_ON_KEY)==='1';
   // → false when the device refused to store it, so Settings can say so (R5).
   function setOn(v){ return v?write(LAST_APP_ON_KEY,'1'):(write(LAST_APP_ON_KEY,null)&&write(LAST_APP_KEY,null)); }
-  function remember(u,s,t){ if(isOn()&&u&&s) write(LAST_APP_KEY,JSON.stringify({u,s,t:t||s})); }
+  let opens=0;   // app opens seen this session (restore's watchdog tells its own open from a later one)
+  function remember(u,s,t){ opens++; if(isOn()&&u&&s) write(LAST_APP_KEY,JSON.stringify({u,s,t:t||s})); }
   function last(){ let a=null; try{ a=JSON.parse(read(LAST_APP_KEY)||'null'); }catch(_){ a=null; /* a damaged entry is no entry */ } return a&&a.u&&a.s?a:null; }
   // At launch, once the app list is loaded. → true when an app was opened.
   function restore(){
@@ -30,7 +31,10 @@ function makeLastApp(d){
     const list=d.apps()||[];
     if(!list.some(x=>x&&x.uid===a.u&&x.name===a.s)){ write(LAST_APP_KEY,null); return false; }   // gone: Home stays
     try{ d.open(a.u,a.s,a.t); }catch(_){ write(LAST_APP_KEY,null); d.home(); return false; }   // could not even start: Home
-    d.setTimeout(()=>{ if(!d.spoke(a.s)){ write(LAST_APP_KEY,null); d.home(); } },LAST_APP_SPEAK_MS);
+    // Every open passes remember(), so a later open (the user reopened it by hand) moves `opens` on: that frame is
+    // not ours to close. Counted, not compared by frame: a srcdoc load swaps the iframe itself (GPT review r2).
+    const mine=opens;
+    d.setTimeout(()=>{ if(opens===mine&&!d.spoke(a.s)){ write(LAST_APP_KEY,null); d.home(); } },LAST_APP_SPEAK_MS);
     return true;
   }
   return {isOn,setOn,remember,restore,last};
