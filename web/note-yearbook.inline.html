@@ -17,11 +17,11 @@
          entries() the host's index; curId() the open note id or null (a blank page); created() that page's time
          open(id, page) / blank() the host's own note switch
        empty(nb): true while a blank book page holds no ink, text or picture (the host does not save it then)
-       PAYearBook.step(entries, curId, dir, now) / end(entries, now) / dateLine(t): pure, for tests.
+       PAYearBook.step(entries, curId, dir, now) / end(entries, now) / latest(entries) / dateLine(t): pure, for tests.
      Driven by test/note-yearbook.test.mjs (pure order) and test/note-yearbook-e2e.test.mjs (real shell). -->
 <style id="payb-style">
 .payb-date{position:absolute;top:6px;left:12px;z-index:5;font-size:12px;line-height:1;color:var(--muted,#6b7370);
-  pointer-events:none;font-variant-numeric:tabular-nums;display:none}
+  pointer-events:none;font-variant-numeric:tabular-nums;white-space:nowrap;display:none}
 .payb-date.on{display:block}
 .payb-row{min-height:44px;user-select:none;font-size:16px}   /* the shared menu row (.pan-photoopt) gives the grid, padding and left edge */
 .payb-row input{width:19px;height:19px;margin:0;accent-color:var(--accent,#0a7a5a)}   /* 19px: the icon column's width (.pan-i) */
@@ -59,13 +59,20 @@
     if(j>=0&&j<b.length) return {id:b[j].id,page:dir>0?0:-1};
     return (dir>0&&y===thisYear)?{blank:true}:null;    // past this year's last page: today's blank page; never into another year
   }
+  // 今天 · Today (the ⋯ row): the newest written note, any year, on its last page. On a day with a note that is today's;
+  // with none, the note last written. No notes at all: today's blank page.
+  function latest(entries){ const b=(entries||[]).filter(inBook).sort((a,b)=>(timeOf(a)-timeOf(b))||String(a.id).localeCompare(String(b.id)));
+    return b.length?{id:b[b.length-1].id,page:-1}:{blank:true}; }
   // Where the book opens: this year's last written page, or today's blank page in a year with nothing yet.
   function end(entries,now){ const b=bookOf(entries,yearOf(now)); return b.length?{id:b[b.length-1].id,page:-1}:{blank:true}; }
   // A notebook with no ink, no picture and no typed text on any page (a template or paper colour alone is not writing).
   function isEmpty(nb){ return !(nb&&Array.isArray(nb.pages)&&nb.pages.some(p=>p&&(((p.strokes||[]).length)||((p.images||[]).length)||
     String(p.pageHtml||'').replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').trim()))); }
+  // Each language side is whole, with the date ("周二 2026-12-08 · Tue · 2026-12-08"): PALang (web/lang.js) shows ONE
+  // side, and the old "2026-12-08 周二 · Mon" split into "Mon" alone on an English device (owner report 2026-12-08).
   function dateLine(t){ const d=new Date(Number(t)); if(isNaN(d)) return '';
-    return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())+' '+WEEK_ZH[d.getDay()]+' · '+WEEK_EN[d.getDay()]; }
+    const ymd=d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());
+    return WEEK_ZH[d.getDay()]+' '+ymd+' · '+WEEK_EN[d.getDay()]+' · '+ymd; }
 
   function attach(c){
     const pad=c.pad, now=()=>(c.now?c.now():Date.now());
@@ -127,10 +134,17 @@
       ready:()=>readyP,
       end:()=>end(c.entries(),now()),
       goTo,
+      // 今天 · Today (the ⋯ row): like a page turn, the outgoing page must be on disk first (a failed save stops it; the
+      // pad's save pill names the failure), and the target is read AFTER that save, which may have promoted a blank page.
+      today:async()=>{ if(busy) return; busy=true;
+        try{ const from=c.curId(), r=await pad.flush(); if(!(r&&r.ok)) return;
+          if(c.curId()!==from&&from!=null) return;   // the list opened another note meanwhile: it wins (a promoted blank page goes on, as a page turn)
+          await goTo(latest(c.entries())); }
+        finally{ busy=false; } },
       sync,
       empty:(nb)=>isOn()&&c.curId()==null&&isEmpty(nb),
     };
   }
-  window.PAYearBook={attach,step,end,dateLine,bookOf,isEmpty,TXT,PREF_KEY};
+  window.PAYearBook={attach,step,end,latest,dateLine,bookOf,isEmpty,TXT,PREF_KEY};
 })();
 </script>

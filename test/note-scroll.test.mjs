@@ -11,8 +11,8 @@ const script = SRC.match(/<script id="pans-script">([\s\S]*?)<\/script>/)[1];
 const win = {}; vm.runInNewContext(script, { window: win, Date });
 const S = win.PANoteScroll;
 
-test('day label reads like the owner\'s example, "Wed Dec 9"', () => {
-  assert.equal(S.dayLabel(new Date(2026, 11, 9, 10).getTime()), 'Wed Dec 9');
+test('day label is the full date, "Wed · 2026-12-09"', () => {
+  assert.equal(S.dayLabel(new Date(2026, 11, 9, 10).getTime()), 'Wed · 2026-12-09');
   assert.equal(S.dayLabel(NaN), '');
 });
 test('a page is at least one sheet, else its ink plus the tail (the live page\'s own rule)', () => {
@@ -57,4 +57,11 @@ test('a refused day switch keeps the view where it is (GPT post-release v5.55.0)
   const src = fs.readFileSync(new URL('../web/note-scroll.inline.html', import.meta.url), 'utf8');
   assert.match(src, /moved=await S\.edgeGo\(d\); if\(moved!==true\) anchor=null; layout\(\);/, 'no anchor (no jump to the other end) unless the day really opened');
   assert.match(src, /else if\(ob\) stage\.scrollTop=\(liveY\+was\.top-ob\.y\)\*I\.k;/, 'same day: the same page keeps its place across a zoom or a neighbour height change');
+});
+
+test('one date per day: the date at the left of a day\'s first page, the page number at the right of every page', () => {
+  const src = read('web/note-scroll.inline.html');
+  assert.match(src, /t\.textContent=\(b\.i\+1\)\+' \/ '\+b\.n;/, 'the right label is always n / m');
+  assert.match(src, /if\(dayTop\)\{ const d=document\.createElement\('span'\); d\.className='pans-date'/);
+  assert.match(src, /\.pans-on \.payb-date\.on\{display:none\}/, 'the live page\'s date line hides in scroll view');
 });

@@ -22,13 +22,15 @@ function seed() {
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
 const onDiskNote = (id) => { try { return JSON.parse(fs.readFileSync(path.join(notesDir(), `entry-${id}.json`), 'utf8')); } catch { return null; /* mid-write: the next poll reads it */ } };
-const label = (ms) => new Date(ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '');
+const two = (n) => String(n).padStart(2, '0');
+const label = (ms) => { const d = new Date(ms); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' · ' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); };
 
 before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const liveText = (f) => f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
 const seps = (f) => f.evaluate(() => [...document.querySelectorAll('.pans-sep span')].map((s) => s.textContent));
+const dates = (f) => f.evaluate(() => [...document.querySelectorAll('.pans-sep .pans-date')].map((s) => ({ t: s.textContent, left: s.getBoundingClientRect().left < innerWidth / 2 })));
 const counter = (f) => f.evaluate(() => document.querySelector('.pan-lbl').textContent);
 // Scroll the column so the given block (a picture's data-kind/i, or the live page) sits under the middle of the view.
 async function scrollToBlock(f, sel) {
@@ -75,6 +77,9 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   await frame.evaluate(() => PANoteScroll && document.querySelector('.pan-stage').dispatchEvent(new Event('scroll')));
   let s = await seps(frame);
   assert.ok(s.includes(label(NOTES[1].created)), `day two's top line carries its date (${s})`);
+  { const d = await dates(frame); assert.ok(d.length && d.every((x) => x.left), `each date sits at the left (${JSON.stringify(d)})`);
+    assert.ok(!s.some((x) => /\d+ \/ \d+/.test(x) && /·/.test(x)), 'the right side is the page number only');
+    assert.equal(await frame.evaluate(() => { const e = document.querySelector('.payb-date'); return !!e && getComputedStyle(e).display !== 'none'; }), false, 'no second date on the live page'); }
   assert.ok(s.includes('2 / 2'), 'the page line carries "2 / 2"');
   // No gap: each block starts where the one above ends.
   assert.ok(await frame.evaluate(() => { const els = [...document.querySelectorAll('canvas.pans-pg'), document.querySelector('.pan-pageInner')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);

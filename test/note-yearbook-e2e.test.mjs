@@ -58,7 +58,7 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   frame = await openJournal(p);
   assert.match(await pageText(frame), /JAN-TWO/, 'ON: opens on the last written page of this year');
-  assert.match(await dateLine(frame), new RegExp(`^${Y}-01-02 `), 'the date line names the page\'s day');
+  assert.match(await dateLine(frame), new RegExp(`^周. ${Y}-01-02$`), 'the date line names the page\'s day');
   assert.equal(await isOn(frame), true);
 
   // Back across the day boundary lands on Jan 1's LAST page, then its first; forward again returns.
@@ -70,7 +70,7 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
   await prev(frame, 'JAN-ONE-B');
   assert.ok(await frame.evaluate(() => window.__turn.length > 0), 'the cross-date move ran the page-turn slide');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-flip').style.display), 'none', 'and it settled');
-  assert.match(await dateLine(frame), new RegExp(`^${Y}-01-01 `));
+  assert.match(await dateLine(frame), new RegExp(`^周. ${Y}-01-01$`));
   await prev(frame, 'JAN-ONE-A');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-prev').disabled), true, 'Jan 1\'s first page is the start of the book');
   await next(frame, 'JAN-ONE-B'); await next(frame, 'JAN-TWO');
@@ -83,7 +83,7 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
     c.dispatchEvent(ev('pointerdown', r.left + r.width * 0.8)); for (const f of [0.7, 0.55, 0.4]) c.dispatchEvent(ev('pointermove', r.left + r.width * f)); c.dispatchEvent(ev('pointerup', r.left + r.width * 0.3)); });
   await frame.waitForFunction(() => !document.querySelector('.pan-textlayer').textContent.trim(), null, { timeout: 10000 });
   const today = new Date(); const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  assert.match(await dateLine(frame), new RegExp(`^${ymd} `), 'the blank page is dated today');
+  assert.match(await dateLine(frame), new RegExp(`^周. ${ymd}$`), 'the blank page is dated today');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), true, 'nothing past the blank page');
   await p.waitForTimeout(1500);
   assert.equal(index().length, before, 'the blank page is NOT saved without ink');
@@ -103,7 +103,7 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
   await prev(frame, 'JAN-TWO');
   await frame.locator('.pan-next').click();
   await p.waitForTimeout(500);
-  assert.match(await dateLine(frame), new RegExp(`^${ymd} `));
+  assert.match(await dateLine(frame), new RegExp(`^周. ${ymd}$`));
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), false, 'past today\'s page: another blank page');
 
   // Toggle OFF: as before, no date line, a one-page note's next is disabled again.

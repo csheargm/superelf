@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { ROOT } from './helpers-app.mjs';
+import { zh, en } from './helpers-lang.mjs';
 
 const SRC = fs.readFileSync(path.join(ROOT, 'web', 'note-yearbook.inline.html'), 'utf8');
 const JS = /<script[^>]*>([\s\S]*?)<\/script>/.exec(SRC)[1];
@@ -70,8 +71,11 @@ test('a summary or an unknown note is not a book page: no step from it', () => {
   assert.equal(YB.step(ENTRIES, 'gone', 1, NOW), null);
 });
 
-test('the date line is the page\'s local date, 中文 weekday first', () => {
-  assert.equal(YB.dateLine(at(2026, 12, 7)), '2026-12-07 周一 · Mon');
+test('the date line is the page\'s local date, each language side whole', () => {
+  assert.equal(YB.dateLine(at(2026, 12, 7)), '周一 2026-12-07 · Mon · 2026-12-07');
+  // Through the REAL language switch (web/lang.js): each device sees the full date, never the weekday alone.
+  assert.equal(en(YB.dateLine(at(2026, 12, 8))), 'Tue · 2026-12-08');
+  assert.equal(zh(YB.dateLine(at(2026, 12, 8))), '周二 2026-12-08');
   assert.equal(YB.dateLine(NaN), '');
 });
 
@@ -82,4 +86,26 @@ test('an empty blank page is one with no ink, picture or typed text; a template 
   assert.equal(YB.isEmpty({ pages: [pg({ strokes: [{}] })] }), false);
   assert.equal(YB.isEmpty({ pages: [pg(), pg({ images: [{}] })] }), false);
   assert.equal(YB.isEmpty({ pages: [pg({ pageHtml: '<div>hi</div>' })] }), false);
+});
+
+test('今天 · Today opens the newest written note on its last page, any year; no notes: today\'s blank page', () => {
+  assert.deepEqual({ ...YB.latest(ENTRIES) }, { id: 'dec5b', page: -1 }, 'newest by written time; the summary is skipped');
+  assert.deepEqual({ ...YB.latest([E('old', at(2025, 12, 31, 22))]) }, { id: 'old', page: -1 }, 'a past year still opens');
+  assert.deepEqual({ ...YB.latest([]) }, { blank: true });
+  assert.deepEqual({ ...YB.latest([E('sum', at(2026, 6, 1), { summary: '2026-05' })]) }, { blank: true });
+});
+
+test('book.today: a failed save stops it; the target is read after the save (a just-promoted page counts)', async () => {
+  const el = { querySelector: () => null, appendChild() {}, append() {} };
+  const mk = (ok) => { const opened = []; let entries = [E('a', at(2026, 12, 5))];
+    const pad = { el, flush: async () => { entries = [...entries, E('b', at(2026, 12, 8))]; return { ok }; }, goPage() {} };
+    return { opened, pad, c: { pad, entries: () => entries, curId: () => null, created: () => 0, open: async (id, page) => { opened.push([id, page]); }, blank: async () => opened.push(['blank']) } }; };
+  const doc = { createElement: () => ({ classList: { add() {}, toggle() {} }, setAttribute() {}, append() {}, appendChild() {}, addEventListener() {}, style: {} }) };
+  const run = async (ok) => { const m = mk(ok); const w = {}; vm.runInNewContext(JS, { window: Object.assign(w, { addEventListener() {} }), document: doc, parent: {}, Date, Promise, setTimeout, Map, String, Number });
+    let b; try { b = w.PAYearBook.attach(m.c); } catch { return null; /* DOM stub too thin: reported below */ } await b.today(); return m.opened; };
+  const ok = await run(true), bad = await run(false);
+  assert.ok(ok, 'attach ran on the stub DOM');
+  assert.deepEqual(ok.map((x) => [...x]), [['b', -1]], 'opens the note the save just added');
+  assert.deepEqual(bad, [], 'a failed save opens nothing');
+  assert.match(SRC, /if\(c\.curId\(\)!==from&&from!=null\) return;/, 'a list open during the save wins');
 });
