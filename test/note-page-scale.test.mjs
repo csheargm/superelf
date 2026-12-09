@@ -101,7 +101,7 @@ test('the page fills the screen, and stays crisp by rendering at device resoluti
   // Fit the WIDTH in both views. Fitting both axes kept the whole sheet visible but stranded a
   // narrow page between two wide margins in landscape — the screen-waste report in the other
   // orientation. A document viewer fills the width and scrolls.
-  assert.match(E, /const kFit=kFitOf\(r\.width\), k=kFit\*zoomNow\(\);/, 'width, always (times the phone pinch zoom, 1 elsewhere)');
+  assert.match(E, /const kFit=spr\?spreadView\.k\(r\):kFitOf\(r\.width\), k=spr\?kFit:kFit\*zoomNow\(\);/, 'width, always (times the phone pinch zoom, 1 elsewhere)');
 });
 
 test('the canvas budget is a data-loss guard, not tuning', () => {
@@ -117,7 +117,7 @@ test('centring divides by the scale, because `left` is scaled too', () => {
   // Measured in a browser, not reasoned: on a zoomed element `left` is interpreted in the
   // element's own space, so asking for 314px at k=0.8 lands at 251. The page would sit
   // progressively further left the more it was shrunk.
-  assert.match(E, /const left=Math\.max\(0,Math\.round\(\(\(r\.width-PAGE_W\*k\)\/2\)\/k\)\);/,
+  assert.match(E, /const left=spr\?spreadView\.left\(r,k,cur\):Math\.max\(0,Math\.round\(\(\(r\.width-PAGE_W\*k\)\/2\)\/k\)\);/,
     'the offset is divided by k');
 });
 

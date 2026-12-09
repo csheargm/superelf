@@ -41,3 +41,13 @@ test('the WebKit job runs the iPhone suites on the shared harness and every file
   assert.ok(optIn.length >= 2, 'CONTROL: the opt-in marker is in use');
   for (const f of optIn) assert.ok(picked.includes(f), `${f} (marked ${marker}) runs in the WebKit job`);
 });
+
+// Owner build 2026-12-09: four suites that launch WebKit through `(await import(...)).webkit` were in no job (the
+// Chromium job skips them as [other-engine]). Every file that takes `.webkit` from Playwright is selected.
+test('the WebKit job selects every file that launches WebKit itself', () => {
+  const picked = pickedByJob();
+  const own = fs.readdirSync(path.join(REPO, 'test')).filter((f) => f.endsWith('-e2e.test.mjs'))
+    .filter((f) => /\)\)?\.webkit\b|\.webkit;/.test(fs.readFileSync(path.join(REPO, 'test', f), 'utf8'))).map((f) => `test/${f}`);
+  assert.ok(own.includes('test/note-spread-e2e.test.mjs'), 'CONTROL: the spread suite launches WebKit itself');
+  for (const f of own) assert.ok(picked.includes(f), `${f} runs in the WebKit job`);
+});

@@ -1,4 +1,5 @@
 // Printing a Journal note on an iPhone = a PDF to the Share sheet · iPhone 打印 = 分享 PDF (web/print-share.js)
+// [webkit-ci]: runs in the macOS WebKit job (it launches WebKit itself, which the job selection does not otherwise see).
 //
 // Real web.mjs on a throwaway root, the shipped Journal, WebKit with an iPhone profile (R6). The Share
 // sheet cannot be shown headless, so navigator.share/canShare are replaced by a model of iOS:

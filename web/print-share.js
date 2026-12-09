@@ -8,7 +8,7 @@
 // PDF from the pages the app ALREADY rendered (web/print-ui.inline.html renderNote, the pad's own
 // printPage: no second renderer, R3) and hands it to navigator.share.
 // share() needs a fresh user tap. The render and two message hops usually spend it, so a refused
-// share (NotAllowedError) asks for ONE tap, "Ready · 已准备好", and shares inside that tap.
+// share (NotAllowedError) asks for ONE tap, "已准备好 · Ready", and shares inside that tap.
 // printShare → a reply for the app, or null: "not here, use the print path" (desktop, no share with
 // files, or a share that failed for a reason other than the person cancelling).
 const PRINT_SHARE_PT_W=595.28;   // A4 width in PDF points; the height follows each page's own aspect (no crop, no band)
@@ -52,7 +52,7 @@ async function printShareJpegs(pages){
   }
   return out;
 }
-const PRINT_SHARE_CANCELLED={ok:false,code:'cancelled',error:'print cancelled · 已取消打印'};
+const PRINT_SHARE_CANCELLED={ok:false,code:'cancelled',error:'已取消打印 · print cancelled'};
 async function printShare(pages,title){
   // A touch screen that can share files: iPhone, iPad (and Android). Desktop keeps the print dialog.
   if(!(navigator.maxTouchPoints>0)||typeof navigator.canShare!=='function'||typeof navigator.share!=='function') return null;
@@ -72,7 +72,7 @@ async function printShare(pages,title){
   // The tap that started this was spent on the render: ask for one more and share inside it.
   let p=Promise.reject(Object.assign(new Error('no share'),{name:'NotAllowedError'}));
   p.catch(()=>{ /* replaced or settled below; never an unhandled rejection */ });
-  const go=await askConfirm('Your note is ready to print or save · 笔记已准备好，可打印或保存','Ready · 已准备好',
+  const go=await askConfirm('笔记已准备好，可打印或保存 · Your note is ready to print or save','已准备好 · Ready',
     ()=>{ try{ p=navigator.share(data); }catch(err){ p=Promise.reject(err); } });
   if(!go) return PRINT_SHARE_CANCELLED;
   r=await settle(p);

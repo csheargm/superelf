@@ -62,7 +62,8 @@ test('served: web.mjs registers bible-passage last; every Bible copy carries its
   const web = read('web.mjs');
   const list = web.slice(web.indexOf('const PA_COMPONENTS = ['), web.indexOf('\n];', web.indexOf('const PA_COMPONENTS = [')));
   const files = [...list.matchAll(/file: '([^']+)'/g)].map((m) => m[1]);
-  assert.equal(files.at(-1), 'bible-passage.inline.html');
+  assert.equal(files[files.indexOf('bible-passage.inline.html') + 1], 'note-spread.inline.html', 'only PANoteSpread, appended later, follows');
+  assert.equal(files.at(-1), 'note-spread.inline.html');
   for (const f of [['workspace', 'apps', 'bible', 'index.html'], ['workspace.example', 'apps', 'bible', 'index.html'], ['shared-apps', 'bible', 'index.html']]) {
     let s; try { s = read(...f); } catch { continue; }   // workspace/ may be absent on a fresh clone
     assert.ok(s.includes('<!--PA_BIBLE_PASSAGE_UI-->'), `${f.join('/')}: marker`);

@@ -1,4 +1,4 @@
-// Open last app on launch · 启动时打开上次的应用 (web/last-app.js). makeLastApp is cut from the shell as
+// 启动时打开上次的应用 · Open last app on launch (web/last-app.js). makeLastApp is cut from the shell as
 // served and run against fakes; then the wiring is pinned in the composed shell.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -77,7 +77,7 @@ test('wiring: openApp remembers, boot restores after the update reopen, Settings
   assert.match(SHELL, /function openApp\(uid,slug,title\)\{[^\n]*PALastApp\.remember\(uid,slug,title\);/);
   const boot = SHELL.slice(SHELL.indexOf('reopenAfterUpdate();   //'));
   assert.match(boot, /^reopenAfterUpdate\(\);[^\n]*\n\s*openFromLink\(\);[^\n]*\n\s*if\(!frameSlug\(\)\) PALastApp\.restore\(\);/);
-  assert.match(SHELL, /id="pLastApp"[^>]*> Open last app on launch · 启动时打开上次的应用/);
+  assert.match(SHELL, /id="pLastApp"[^>]*> 启动时打开上次的应用 · Open last app on launch/);
   assert.match(SHELL, /\$\('#pLastApp'\)\.checked=PALastApp\.isOn\(\);/);
   assert.match(SHELL, /if\(!PALastApp\.setOn\(\$\('#pLastApp'\)\.checked\)\)\{ alert\(/);
   assert.match(SHELL, /markNewSel\('#pLastAppWrap','last-app'\);/, 'the one-time new-feature dot on the row');

@@ -77,7 +77,7 @@ test('note-ui wires it: the routing asks the tracker first, and k carries the zo
   assert.match(NU, /if\(phoneGest&&phoneGest\.down\(e\)\)\{ e\.preventDefault\(\); return; \}/);
   assert.match(NU, /if\(phoneGest&&phoneGest\.move\(e\)\) return;/);
   assert.match(NU, /if\(gestUp\) return;/);
-  assert.match(NU, /k=kFit\*zoomNow\(\)/);
+  assert.match(NU, /k=spr\?kFit:kFit\*zoomNow\(\)/);
   assert.match(NU, /if\(!phoneOn\(\)\|\|!window\.PANotePhone\) return 1;/, 'off a phone the zoom is always 1');
   const WEB = fs.readFileSync(new URL('../web.mjs', import.meta.url), 'utf8');
   assert.match(WEB, /\{ marker: '<!--PA_NOTE_PHONE_UI-->', file: 'note-phone\.inline\.html' \}/);

@@ -25,7 +25,7 @@ test('the scale fits two pages across AND one sheet down; the pages sit centred 
   assert.ok(Math.abs(g.xs[0] - (1210 - (g.xs[1] + g.pw))) < 1, 'centred');
 });
 test('the switch and tip are bilingual; the pref is read at use time, default on', () => {
-  assert.equal(S.TXT.label, 'Two pages in landscape · 横屏双页');
+  assert.equal(S.TXT.label, '横屏双页 · Two pages in landscape');
   assert.match(S.TXT.tip, /[一-鿿].* · [A-Z]/);
   assert.match(SRC, /v!==false/, 'missing pref = on');
   assert.match(SRC, /PATips\.register\(\{id:'note-spread'/);
@@ -37,4 +37,11 @@ test('wired like the other note parts: marker, registration, and the note-ui hoo
   assert.match(UI, /const spr=!scrollView&&spreadView&&spreadView\.active\(r\)/, 'the scroll view wins over the spread');
   assert.match(UI, /return spreadView\.turn\(target\)/, 'flipTo hands a spread turn over');
   assert.match(UI, /flipTo\(spreadView\.stepTarget\(dir\)\)/, 'a swipe moves by the spread');
+});
+test('one turn at a time: a turn while one runs is refused; the picture ignores presses mid-turn; a photo double-tap is never a zoom', () => {
+  assert.match(SRC, /async function turn\(target\)\{\n\s*if\(turning\) return false;/, 'a second turn during the curl is refused');
+  assert.match(SRC, /turning=true;\n\s*try\{ return await curlTo\(target,I,s0,s1\); \} finally\{ turning=false; \}/, 'the flag clears even if the curl throws');
+  assert.match(SRC, /cv\.addEventListener\('pointerdown',\(e\)=>\{ if\(turning\)\{ e\.preventDefault\(\); e\.stopPropagation\(\); t=null; return; \}/, 'the picture is inert mid-turn');
+  assert.match(SRC, /!\(pageAt\(e\.clientX\)===c\.info\(\)\.cur&&c\.photoAt&&c\.photoAt\(e\)\)/, 'the zoom double-tap skips a photo on the live page');
+  assert.match(UI, /photoAt:\(e\)=>imageAt\(nX\(e\),nY\(e\)\)>=0/, 'note-ui lends its photo hit test');
 });

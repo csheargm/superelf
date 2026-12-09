@@ -23,7 +23,7 @@ const line = (re) => { const m = re.exec(ENGINE); assert.ok(m, `the engine still
 function schemaModule(mutate) {
   let src = [line(/const VALID_TPL=[^;\n]*;/), line(/const PAPER_BGS=[^\n]*/), line(/const PAPER_WHITE=[^\n]*/),
     line(/const SAFE_COLOR=[^\n]*/), between(ENGINE, '  const validTemplate=o=>', '\n\n'),
-    between(ENGINE, '  function sanitize(o){', '\n  }\n')].join('\n');
+    line(/const bookMark=[^\n]*/), between(ENGINE, '  function sanitize(o){', '\n  }\n')].join('\n');
   if (mutate) { const b = src; src = mutate(src); assert.notEqual(src, b, 'the mutation matched nothing'); }
   // eslint-disable-next-line no-new-func
   return new Function(`const SCHEMA=2, genId=()=>'g';

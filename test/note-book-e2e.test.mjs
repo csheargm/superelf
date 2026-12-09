@@ -1,4 +1,5 @@
 // The Journal as a book, in a REAL WebKit (R6: Safari's engine, not Chromium) · 日记本的书本感（WebKit 实测）
+// [webkit-ci]: runs in the macOS WebKit job (it launches WebKit itself, which the job selection does not otherwise see).
 // Real web.mjs on a throwaway root (never the live node, never live data), the shipped Journal, phone + iPad:
 //   1. "4 / 5 · 2026" counts every page written in the year across notes, inside the screen, 16 px, 44 px tall;
 //   2. the ribbon bookmarks the page; the bookmark lands in the note file AND the index row;

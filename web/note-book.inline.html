@@ -8,7 +8,7 @@
        PANoteBook.yearBook(entries,cur) / locate(list,n) — pure, pinned by test/note-book.test.mjs
      Storage: a bookmark is page.bm={at,th} INSIDE the note (the existing store and sync carry it);
      the index row copies {p,at,th} so the scrubber and the ⋯ list need no note loads.
-     Turn style (Curl · 卷页 / Slide · 平移) is an app pref (PAAppPrefs key pageTurn), Curl by default;
+     Turn style (卷页 · Curl / 平移 · Slide) is an app pref (PAAppPrefs key pageTurn), Curl by default;
      prefers-reduced-motion always gets the plain slide. -->
 <style id="pnb-style">
 .pnb-rib{position:absolute;right:6px;width:44px;height:44px;z-index:6;border:none;background:none;padding:0;cursor:pointer;
@@ -40,10 +40,10 @@
 <script id="pnb-script">
 (function(){
   if(window.PANoteBook) return;
-  const TXT={ bm:'Bookmark this page · 书签', marks:'Bookmarks · 书签', none:'No bookmarks yet · 还没有书签',
-    turn:'Page turn · 翻页', curl:'Curl · 卷页', slide:'Slide · 平移', jump:'Go to page · 跳到页', close:'Close · 关闭',
-    tipRib:'Tap the ribbon to bookmark this page · 轻点丝带为本页加书签',
-    tipCount:'Tap the page count to jump anywhere in the year · 轻点页码可跳到本年任意一页' };
+  const TXT={ bm:'书签 · Bookmark this page', marks:'书签 · Bookmarks', none:'还没有书签 · No bookmarks yet',
+    turn:'翻页 · Page turn', curl:'卷页 · Curl', slide:'平移 · Slide', jump:'跳到页 · Go to page', close:'关闭 · Close',
+    tipRib:'轻点丝带为本页加书签 · Tap the ribbon to bookmark this page',
+    tipCount:'轻点页码可跳到本年任意一页 · Tap the page count to jump anywhere in the year' };
   const PERSPECTIVE_PX=1800;     // guessed: deep enough that the lifted edge never overshoots the stage on a 390 px phone
   const SHADE=0.3;               // guessed: how dark the turning page gets at its steepest, so it reads as bent paper
   const THUMB_W=48, THUMB_H=64;  // px of the bookmark thumbnail; ~2 KB as JPEG, so the index row stays small

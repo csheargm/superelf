@@ -8,10 +8,10 @@
      ZOOM: a finger double-tap (not while typing) or a two-finger pinch out shows ONE page at full width for fine
      writing; a pinch in, a double-tap again or the "Two pages" pill returns to the spread.
      TURN: ‹ › and a swipe move by the spread (two pages); with Curl the right page turns over onto the left.
-     PREF: PAAppPrefs key `spread` (default on), the ⋯ row "Two pages in landscape · 横屏双页"; read at use time.
+     PREF: PAAppPrefs key `spread` (default on), the ⋯ row "横屏双页 · Two pages in landscape"; read at use time.
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), stepTarget(dir), turn(target)}
          c = {host, stage, pageInner, printPage, relayout(), flipTo, info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
-              extent(i), goPage(i), tail, sheet, curl()}
+              extent(i), goPage(i), tail, sheet, curl(), photoAt(e)→bool}
        PANoteSpread.geom / fitK / pairOf / stepOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:var(--card,#fff);box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
@@ -29,7 +29,7 @@
 <script id="pnsp-script">
 (function(){
   if(window.PANoteSpread) return;
-  const TXT={ label:'Two pages in landscape · 横屏双页', back:'‹ 双页 · Two pages',
+  const TXT={ label:'横屏双页 · Two pages in landscape', back:'‹ 双页 · Two pages',
     tip:'横屏时两页并排；双击或两指张开放大一页书写 · Landscape shows two pages; double-tap or pinch out to write on one at full size' };
   const PREF_KEY='spread';
   const GAP_PX=12;            // screen px between the two pages (the spine); chosen, not measured
@@ -54,6 +54,7 @@
   function attach(c){
     const stage=c.stage, host=c.host;
     let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1;
+    let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
     const prefs=()=>window.PAAppPrefs||null;
     // setupCanvases redraws, the redraw relabels, the label syncs here: one relayout at a time, or it recurses.
     let busy=false; const relayout=()=>{ if(busy) return; busy=true; try{ c.relayout(); } finally{ busy=false; } };
@@ -93,12 +94,13 @@
     // ── The picture: a press makes its page live where it is ──
     function wirePicture(cv){
       let t=null;
-      cv.addEventListener('pointerdown',(e)=>{ if(picI<0) return;
+      cv.addEventListener('pointerdown',(e)=>{ if(turning){ e.preventDefault(); e.stopPropagation(); t=null; return; }   // mid-turn the picture is the page going away
+        if(picI<0) return;
         if(e.pointerType==='touch'){ t={id:e.pointerId,x:e.clientX,y:e.clientY,at:Date.now()}; return; }
         e.preventDefault(); e.stopPropagation(); c.goPage(picI);   // live in place (sync re-lays out), then the SAME press starts there
         const under=document.elementFromPoint(e.clientX,e.clientY);
         if(under&&under!==cv&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); });
-      cv.addEventListener('pointerup',(e)=>{ if(!t||t.id!==e.pointerId) return; const dx=e.clientX-t.x, dy=e.clientY-t.y, dt=Date.now()-t.at; t=null;
+      cv.addEventListener('pointerup',(e)=>{ if(!t||t.id!==e.pointerId) return; if(turning){ t=null; return; } const dx=e.clientX-t.x, dy=e.clientY-t.y, dt=Date.now()-t.at; t=null;
         if(Math.abs(dx)>=SWIPE_PX&&Math.abs(dx)>2*Math.abs(dy)&&dt<SWIPE_MS){ c.flipTo(stepOf(c.info().cur,dx<0?1:-1)); return; }
         if(Math.hypot(dx,dy)<TAP_PX&&dt<TAP_MS&&picI>=0) c.goPage(picI); });
       cv.addEventListener('pointercancel',()=>{ t=null; });
@@ -124,15 +126,21 @@
       if(e.type!=='pointerup'||!down||touches.size) { if(!touches.size) down=null; return; }
       const d=down; down=null; const now=Date.now();
       if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>=TAP_PX||now-d.at>=TAP_MS){ tap=null; return; }
-      if(tap&&now-tap.at<DBL_MS&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<DBL_PX&&!c.info().typing){
+      // A double-tap on a photo of the live page is PANote's (select the photo), never a zoom.
+      if(tap&&now-tap.at<DBL_MS&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<DBL_PX&&!c.info().typing&&!(pageAt(e.clientX)===c.info().cur&&c.photoAt&&c.photoAt(e))){
         tap=null; if(focused) unfocus(); else focus(pageAt(e.clientX)); return; }
       tap={x:e.clientX,y:e.clientY,at:now}; };
     window.addEventListener('pointerup',lift,true); window.addEventListener('pointercancel',lift,true);
 
     // ── The turn: same pair = the live side moves; another pair = the leaf turns over the spine ──
     async function turn(target){
+      if(turning) return false;                                // a second tap during the curl: ignored, never a second leaf
       const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target);
       if(s0===s1||!c.curl()||reduced()||!lastOn){ c.goPage(target); return true; }
+      turning=true;
+      try{ return await curlTo(target,I,s0,s1); } finally{ turning=false; }
+    }
+    async function curlTo(target,I,s0,s1){
       const dir=s1>s0?1:-1, r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), top=I.top*I.k;
       const outSide=dir>0?1:0, outI=s0+outSide, inI=dir>0?s1:s1+1, stayI=dir>0?s0:s0+1;
       const box=(el,side,i)=>Object.assign(el.style,{left:g.xs[side]+'px',top:top+'px',width:g.pw+'px',height:(hOf(Math.max(0,Math.min(i,I.n-1)))*I.k)+'px'});
@@ -164,7 +172,7 @@
     if(window.PATips) window.PATips.register({id:'note-spread',anchor:()=>(lastOn&&pic&&pic.style.display!=='none')?pic:null,
       when:()=>lastOn,text:TXT.tip});
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
-    return {on:()=>lastOn,active,k,left,layout,sync,turn,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus};
+    return {on:()=>lastOn,active,k,left,layout,sync,turn,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
   }
   window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,TXT,PREF_KEY,MIN_PAGE_PX};
 })();

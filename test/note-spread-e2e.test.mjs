@@ -1,4 +1,5 @@
 // The Journal's 横屏双页 · Two pages in landscape in a REAL WebKit (R6), real web.mjs on a throwaway root, never live data.
+// [webkit-ci]: runs in the macOS WebKit job (it launches WebKit itself, which the job selection does not otherwise see).
 // Needs PA_PLAYWRIGHT (WebKit); without it the file FAILS (R14) unless PA_E2E_SKIP=1.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -136,4 +137,53 @@ test('WebKit iPad portrait: one page, no spread', { skip, timeout: 60000 }, asyn
     const p = await rect(frame, '.pnsp-pic');
     assert.ok(!p || !p.shown, 'no partner picture in portrait');
   } finally { await ctx.close(); }
+});
+
+// Owner build review 2026-12-09: two › taps during one curl ran two curls (two leaves, a page skipped), and a tap on
+// the other page's picture mid-turn made a page live under the leaf. One turn at a time; the picture waits it out.
+test('WebKit iPad landscape: a second › during the curl is ignored, and a tap on the picture mid-turn does nothing', { skip, timeout: 90000 }, async () => {
+  const created = new Date(YEAR, 0, 3).getTime();   // six pages: a second turn WOULD have a spread to reach
+  fs.writeFileSync(path.join(dataDir(), 'entry-a.json'), JSON.stringify({ v: 2, id: 'a', created, updated: 1, template: 'plain', pages: [...Array(6)].map((_, i) => pg('a', i)) }));
+  const { ctx, page, frame } = await open(LAND);
+  try {
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: 5000 });
+    await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(100);
+    const seen = await frame.evaluate(() => new Promise((res) => { const nx = document.querySelector('.pan-next'); let most = 0;
+      const t0 = Date.now(), iv = setInterval(() => { most = Math.max(most, document.querySelectorAll('.pnsp-leaf').length);
+        if (Date.now() - t0 > 700) { clearInterval(iv); res({ most, lbl: document.querySelector('.pan-lbl').textContent }); } }, 10);
+      nx.click(); setTimeout(() => nx.click(), 60); setTimeout(() => nx.click(), 140); }));
+    assert.equal(seen.most, 1, 'never more than one leaf');
+    assert.equal(seen.lbl, '3 / 6', 'one spread forward, not two');
+    assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnsp-leaf,.pnsp-under').length), 0, 'the turn cleaned up');
+
+    // Back to the first spread, then tap the picture while the leaf turns: the live page stays the one the turn chose.
+    await frame.evaluate(() => document.querySelector('.pan-prev').click());
+    await page.waitForTimeout(150);
+    const pic = await rect(frame, '.pnsp-pic');
+    if (pic && pic.shown) { const [px, py] = await at(page, frame, pic.x + pic.w / 2, pic.y + 200); await page.touchscreen.tap(px, py); }
+    await page.waitForTimeout(600);
+    assert.equal(await lbl(frame), '1 / 6', 'the mid-turn tap on page 2\'s picture did not make it live');
+  } finally { await ctx.close(); seed(); }
+});
+
+// A finger double-tap on a PHOTO of the live page selects the photo (PANote's rule), never zooms the spread.
+test('WebKit iPad landscape: a double-tap on a photo selects it and does not zoom to one page', { skip, timeout: 90000 }, async () => {
+  const d = dataDir(), created = new Date(YEAR, 0, 3).getTime();
+  const IMG = { path: 'missing.jpg', x: 0.2, y: 0.5, w: 0.4, h: 0.3 };
+  const pages = [...Array(4)].map((_, i) => pg('a', i)); pages[0].images = [IMG];
+  fs.writeFileSync(path.join(d, 'entry-a.json'), JSON.stringify({ v: 2, id: 'a', created, updated: 1, template: 'plain', pages }));
+  const { ctx, page, frame } = await open(LAND);
+  try {
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: 5000 });
+    await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(100);
+    await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
+    const ink = await rect(frame, '.pan-ink');
+    const [tx, ty] = await at(page, frame, ink.x + (IMG.x + IMG.w / 2) * ink.w, ink.y + (IMG.y + IMG.h / 2) * ink.w);
+    await page.touchscreen.tap(tx, ty); await page.waitForTimeout(80); await page.touchscreen.tap(tx, ty);
+    await frame.waitForFunction(() => (document.querySelector('.pan-tool.on') || {}).dataset?.tool === 'select', null, { timeout: 3000 }).catch(() => { /* asserted below (R14) */ });
+    await page.waitForTimeout(150);
+    assert.equal(await frame.evaluate(() => (document.querySelector('.pan-tool.on') || {}).dataset?.tool), 'select', 'the photo double-tap picked Select');
+    assert.equal(await frame.evaluate(() => !!document.querySelector('.pnsp-pill.on')), false, 'no zoom to one page');
+    assert.equal((await rect(frame, '.pnsp-pic')).shown, true, 'still two pages');
+  } finally { await ctx.close(); seed(); }
 });

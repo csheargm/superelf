@@ -1,4 +1,5 @@
-// Open last app on launch · 启动时打开上次的应用 (web/last-app.js), the whole user flow in WebKit at 390 px:
+// 启动时打开上次的应用 · Open last app on launch (web/last-app.js), the whole user flow in WebKit at 390 px:
+// [webkit-ci]: runs in the macOS WebKit job (it launches WebKit itself, which the job selection does not otherwise see).
 // tick it in ⚙ Settings, Save, open the Journal, relaunch → the Journal is open. Then the guards:
 // off → Home; a remembered app that is gone → Home. Real web.mjs on a throwaway root (R6).
 // Without Playwright's WebKit the file FAILS, unless PA_E2E_SKIP=1 (see test/helpers-e2e-gate.mjs).

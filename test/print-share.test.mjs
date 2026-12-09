@@ -33,6 +33,6 @@ test('wiring: the print branch tries the Share sheet first, and falls back to pr
   assert.ok(br.indexOf('const shared=await printShare(pages,m.title); if(shared) return reply(shared);') < br.indexOf('try{ window.print(); }'));
   assert.match(BLOCK, /navigator\.maxTouchPoints>0/, 'desktop (no touch) keeps the print dialog');
   assert.ok(!/navigator\.(userAgent|platform)/.test(BLOCK), 'inferred from capability, never sniffed');
-  assert.match(BLOCK, /askConfirm\([^\n]*'Ready · 已准备好',\n\s*\(\)=>\{ try\{ p=navigator\.share\(data\); \}/, 'the retry shares inside the tap');
+  assert.match(BLOCK, /askConfirm\([^\n]*'已准备好 · Ready',\n\s*\(\)=>\{ try\{ p=navigator\.share\(data\); \}/, 'the retry shares inside the tap');
   assert.match(BLOCK, /err\.name==='AbortError'\?PRINT_SHARE_CANCELLED/, 'closing the sheet is a cancel, not a failure');
 });
