@@ -1,4 +1,13 @@
 {
+  "v5.54.1": {
+    "date": "2026-12-08",
+    "time": "2026-12-09T03:35:22.075Z",
+    "features": [],
+    "fixes": [
+      "合并：GPT 复核修正与测试修正（输入法守卫需焦点、第二根手指不翻页、换日记时取消拖动） / Merge: GPT review fixes and a test pin (IME guard needs focus, a second finger never flips, a note switch drops a live drag)"
+    ],
+    "through": "7925b1e83a31278f702e0ec181e50098a8f6038b"
+  },
   "v5.54.0": {
     "date": "2026-12-08",
     "time": "2026-12-09T03:14:51.986Z",
