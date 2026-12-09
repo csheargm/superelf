@@ -126,7 +126,7 @@
       const s=getComputedStyle(probe); return {t:parseFloat(s.paddingTop)||0,r:parseFloat(s.paddingRight)||0,b:parseFloat(s.paddingBottom)||0,l:parseFloat(s.paddingLeft)||0}; }
     // The free room for the bar's top-left corner, in host px.
     function room(){ const hr=host.getBoundingClientRect(), i=insets(), vv=window.visualViewport;
-      const kb=window.PAKeyboard?PAKeyboard.inset():0;   // the keyboard over this frame, which its own visualViewport never shows (iOS)
+      const kb=window.PAKeyboard?Math.max(PAKeyboard.inset(),PAKeyboard.cover?PAKeyboard.cover():0):0;   // the keyboard (or its minimized bar) over this frame, which its own visualViewport never shows (iOS)
       const vb=Math.min(vv?Math.min(hr.bottom,vv.offsetTop+vv.height):hr.bottom,window.innerHeight-kb);
       const x0=Math.max(EDGE_PX,i.l+EDGE_PX-hr.left), y0=Math.max(EDGE_PX,i.t+EDGE_PX-hr.top);
       const x1=Math.min(hr.width-EDGE_PX,window.innerWidth-i.r-EDGE_PX-hr.left), y1=Math.min(vb-hr.top-EDGE_PX,window.innerHeight-i.b-EDGE_PX-hr.top);
