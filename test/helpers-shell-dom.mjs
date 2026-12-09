@@ -113,7 +113,7 @@ export function runShell(src = SHELL) {
 
 // openApp and goHome as shipped, with the app-frame block they leave through (web/app-frame.js) and
 // frameSlug, run against this stub. Supplied: the model-list refresh, the drawer, the conversation,
-// the transcript and the shelf (no-ops: test/models-refresh.test.mjs and others run them), the
+// the transcript, the shelf and PALastApp.remember (no-ops: test/models-refresh.test.mjs and others run them), the
 // shell window's message listeners (`messages`), and a clock the caller steps (`clock`).
 export function runShellNav(src = SHELL, clock = fakeClock()) {
   const s = runShell(src);
@@ -138,10 +138,11 @@ export function runShellNav(src = SHELL, clock = fakeClock()) {
     loadSrc: (f, u) => run.appFrameLoadSrc(f, u), loadDoc: (f, h) => run.appFrameLoadDoc(f, h),
     probeFrame: () => ({ remove() {} }), onMessage: () => () => {}, storage: null, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout });
   const names = ['$', 'window', 'setTimeout', 'clearTimeout', 'shellBehindApp', 'UID', 'promoteApp', 'closeDrawer', 'barHide',
-    'setConvo', 'loadApps', 'loadConvos', 'showEmptyState', 'refreshChatModels', 'PASW'];
+    'setConvo', 'loadApps', 'loadConvos', 'showEmptyState', 'refreshChatModels', 'PASW', 'PALastApp'];
   let run = null;
   // eslint-disable-next-line no-new-func
   run = new Function(...names, `${frameSlug[0]}\n${block}\n${open[0]}\n${home}\nreturn { openApp, goHome, held: appFramesHeld, appFrameLoadSrc, appFrameLoadDoc };`)(
-    s.$, window, clock.setTimeout, clock.clearTimeout, s.shellBehindApp, 'u1', noop, noop, noop, noop, noop, noop, noop, noop, PASW);
+    s.$, window, clock.setTimeout, clock.clearTimeout, s.shellBehindApp, 'u1', noop, noop, noop, noop, noop, noop, noop, noop, PASW,
+    { remember: noop });   // open last app on launch: run for real in test/last-app.test.mjs and test/last-app-e2e.test.mjs
   return { ...s, ...run, clock, messages, PASW };
 }

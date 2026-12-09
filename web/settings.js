@@ -4,6 +4,7 @@ async function loadProfile(){
   try{ ME=await (await api('/api/profile')).json(); }catch{ ME={}; }
   $('#pName').value=ME.name||''; $('#pAbout').value=ME.about||''; $('#pPrefs').value=ME.prefs||'';   // empty until the user writes one: no prefilled style
   $('#pAutoUpdate').checked=!!ME.autoUpdateApps;
+  $('#pLastApp').checked=PALastApp.isOn();   // per device, not on the account (web/last-app.js)
   $('#pAge').textContent = (ME.age!=null?`年龄 ${ME.age} · Age ${ME.age} · `:'')+roleLine(ME.role||'member');
   $('#pBriefEmail').value=ME.briefingEmail||'';
   $('#pRetainDays').value=ME.briefingRetainDays||30;
@@ -527,6 +528,8 @@ $('#pSave').onclick=async(e)=>{
   let g; try{ g=await relayJson(api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),'data'); }
   finally{ _cfgSaving=false; cfgSync(); }
   if(!g.ok){ alert(g.text); return; }
+  // TODO(R4 seam): settings.js is over budget; the profile Save/load pair is the seam to split out.
+  if(!PALastApp.setOn($('#pLastApp').checked)){ alert('This device could not keep "Open last app" (private browsing?) · 本设备无法保存“打开上次的应用”'); return; }
   if(ME.name!==body.name){ ME.name=body.name; }
   if(JSON.stringify(cfgFields())!==sent){ _cfgSnap=sent; cfgSync(); return; }   // edited during the save: stay open, still dirty
   $('#pPin').value='';
