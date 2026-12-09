@@ -34,3 +34,27 @@ test('the Journal opens on the page: boot never opens the list', () => {
   assert.ok(boot.includes('await pad.open()'), 'CONTROL: the boot body was read');
   assert.doesNotMatch(boot, /drawer\.open\(\)/);
 });
+
+// Second round (owner 2026-12-08, after the test build).
+const shell = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+
+test('the ⋯ menu opens right-aligned to the ⋯ button, not centred on the bar', () => {
+  assert.match(fl, /near\(menu,moreBtn\)/);
+  assert.match(fl, /want=ar\?ar\.right-hr\.left-w:/);
+});
+
+test('a tap in the system UI band (the minimized keyboard bar) never places the caret', () => {
+  const fn = ui.slice(ui.indexOf('function tapToLine(e){'), ui.indexOf('function tapToLine(e){') + 400);
+  assert.match(fn, /if\(inSystemBand\(e\.clientY\)\) return;/);
+  assert.match(ui, /inSystemBand=\(y\)=>\{ const c=window\.PAKeyboard\?PAKeyboard\.cover\(\):0;/);
+  assert.match(shell, /postMessage\(\{pa:'kb',inset,cover\}/, 'the shell reports the band even below the open gate');
+});
+
+test('opening the panel from the dot has no motion', () => {
+  assert.match(fl, /\.panf\.panf-instant \*\{transition:none!important/);
+  assert.match(fl, /const minimise=\(on\)=>\{ el\.classList\.add\('panf-instant'\)/);
+});
+
+test('the ⋯ menu has a Home row that presses the app bar\'s own ← Home', () => {
+  assert.match(fl, /\{k:'home',[^\n]*run:press\('\.paab-home'\)/);
+});

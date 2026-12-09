@@ -58,3 +58,16 @@ test('wired: PANote carries the marker and web.mjs inlines the component for it'
   assert.match(web, /marker: '<!--PA_KEYBOARD_UI-->', file: 'keyboard-inset\.inline\.html'/);
   assert.ok(note.includes("addEventListener('pa-keyboard'"), 'PANote listens for the inset');
 });
+
+test('cover(): the minimized keyboard bar band is reported even when the keyboard counts as closed (inset 0)', () => {
+  const { kb, post } = boot();
+  post({ pa: 'kb', inset: 0, cover: 68 });
+  assert.equal(kb.inset(), 0);
+  assert.equal(kb.cover(), 68);
+  post({ pa: 'kb', inset: 300, cover: 300 });
+  assert.equal(kb.cover(), 300);
+  post({ pa: 'kb', inset: 0, cover: 0 });
+  assert.equal(kb.cover(), 0, 'no stale band after the bar goes away');
+  post({ pa: 'kb', inset: 0, cover: 'x' });
+  assert.equal(kb.cover(), 0, 'a bogus value is 0');
+});

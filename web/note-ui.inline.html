@@ -3041,8 +3041,14 @@
       const rs=rg.getClientRects(), last=rs.length?rs[rs.length-1]:null;
       if(last&&last.height>0) return (last.bottom-r.top)/k+textLayer.scrollTop;
       return parseFloat(getComputedStyle(textLayer).paddingTop)||0; }   // empty page: the first line starts at the top padding
+    // A tap in the band iPadOS covers with its own UI (the minimized keyboard's A / B I U / mic bar, PAKeyboard.cover)
+    // belongs to that UI. iOS can pass it through to the page once the bar's session went stale (watched in the
+    // Simulator: the second keyboard session's "A" padded lines and moved the caret). Such a tap is not ours.
+    const inSystemBand=(y)=>{ const c=window.PAKeyboard?PAKeyboard.cover():0; return c>0&&y>=window.innerHeight-c; };
+    textLayer.addEventListener('touchstart',e=>{ const t=e.touches&&e.touches[0]; if(t&&inSystemBand(t.clientY)&&e.cancelable) e.preventDefault(); },{passive:false});   // no native caret move either
     function tapToLine(e){
       if(!txtEdit||e.target!==textLayer||e.detail>1) return;   // on text / a double tap: the browser's own caret and word select
+      if(inSystemBand(e.clientY)) return;
       const s=window.getSelection&&window.getSelection(); if(s&&s.rangeCount&&!s.isCollapsed) return;   // a drag selection is kept
       const r=textLayer.getBoundingClientRect(), k=(textLayer.offsetHeight&&r.height/textLayer.offsetHeight)||1;   // a zoomed page: screen px → layer px
       const y=(e.clientY-r.top)/k+textLayer.scrollTop, lh=tapLineH();
