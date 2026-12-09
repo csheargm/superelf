@@ -87,6 +87,6 @@ test('the page settings sheet carries no device readout: it lives in the ⚙ set
   assert.equal(G.PAGE_W, 816);
   const sheet = /<div class="pan-pop pan-paperpop">'\+([\s\S]*?)'<div class="pan-customlbl">模板 · Template/.exec(ENGINE);
   assert.ok(sheet, 'the page settings sheet must be findable');
-  assert.match(sheet[1], /pan-pgtext/, 'CONTROL: the Transcript row is in the sheet');
+  assert.match(sheet[1], /pan-pgpaste/, 'CONTROL: the Paste row is in the sheet');
   assert.doesNotMatch(ENGINE, /pan-devro|DEV_READOUT|scale k=/, 'no readout slot, builder or text left in the engine');
 });

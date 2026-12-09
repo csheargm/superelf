@@ -606,7 +606,8 @@
   // `inks` marks the tools that actually PUT INK ON THE PAGE. Eraser and Select live in the same
   // row and are not drawing: the Draw tab uses this to decide what "draw" means, so the flag is a
   // property of the tool rather than a second list somewhere else (R3).
-  const TOOLS=[['pen','pen','Pen',1],['marker','marker','Marker',1],['highlighter','highlighter','Highlighter',1],
+  // No Marker tool (owner 2026-12-08): strokes saved as 'marker' still draw at MARKER_MULT (baseFor).
+  const TOOLS=[['pen','pen','Pen',1],['highlighter','highlighter','Highlighter',1],
                ['erase','erase','Eraser'],['select','select','Select'],['text','T','Text']];
   // The colour swatch grid's buttons: ONE markup for the pad's ink and highlight popovers AND the
   // Bible's verse-ink pen sheet (web/ink-pen.inline.html), through PALETTE below (R3). `attr` names
@@ -1619,9 +1620,7 @@
            you could copy handwriting, flip the page, and find nowhere to put it. */
 
         '<button class="pan-photoopt pan-pgpaste" data-pg="paste" style="display:none">'+ico('paste')+'<span class="pan-optlbl">粘贴 · Paste</span></button>'+
-        /* The page's TRANSCRIPT (what the node recognised of its ink and pictures) — read-only, opened by
-           PANoteText (web/note-text.inline.html); a property of the PAGE, so it lives with the paper. */
-        '<button class="pan-photoopt pan-pgtext" data-pg="text">'+ico('list')+'<span class="pan-optlbl">'+SEARCH_TXT.transcript+'</span></button>'+
+        /* The Transcript is opened from the ⋯ menu (pad.transcript()), not from page settings (owner 2026-12-08). */
         '<div class="pan-pgsep"></div>'+
         /* VIEW sits above Template because it is the coarser choice: it decides how much paper
            there is, and the template only decides what is printed on it. */
@@ -3327,7 +3326,6 @@
     host.querySelectorAll('[data-pg]').forEach(b=>b.addEventListener('click',()=>{
       const a=b.dataset.pg; closePops();
       if(a==='paste') pasteAny();
-      else if(a==='text'){ if(textPanel) textPanel.open(); else flash(NO_TEXT_PANEL); }   // TODO(R4 seam): the component-glue block (plog, reveal, textPanel)
     }));
     host.querySelectorAll('[data-sel]').forEach(b=>b.addEventListener('click',()=>{
       const a=b.dataset.sel; closePops();
@@ -4848,7 +4846,7 @@
       navChanged:()=>updatePageLabel(),
       redraw:redrawPage,
       reveal:(at)=>reveal?reveal.show(at):Promise.resolve(false),   // a search hit: {page,boxes,terms} after reload (phase 3)
-      transcript:()=>textPanel?textPanel.open():Promise.resolve(false),   // the Transcript panel, as the page-settings row opens it
+      transcript:()=>textPanel?textPanel.open():(flash(NO_TEXT_PANEL),Promise.resolve(false)),   // the Transcript panel, as the page-settings row opens it
       printInfo, printPrime, printPage,          // ── Print · 打印 — defined with the renderers above
       // Print ANOTHER note (the Journal's date-range print): the same three renderers, pointed at `raw` instead of the
       // open note. NB is swapped only inside each SYNCHRONOUS call and put back in `finally`, so no user input can land

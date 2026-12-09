@@ -48,7 +48,7 @@ test('the tool row still holds every OTHER tool', () => {
   const tools = /const TOOLS=\[([\s\S]*?)\];/.exec(E);
   assert.ok(tools, 'TOOLS must be findable');
   const ids = [...tools[1].matchAll(/\['([a-z]+)',/g)].map((m) => m[1]);
-  assert.deepEqual(ids, ['pen', 'marker', 'highlighter', 'erase', 'select', 'text']);
+  assert.deepEqual(ids, ['pen', 'highlighter', 'erase', 'select', 'text']);
   // …and TOOLS itself is untouched, so VALID_TOOL still accepts 'text' from opts.tool.
   assert.match(E, /const VALID_TOOL=[^;\n]*Object\.fromEntries\(TOOLS\.map/, 'tool validation still derives from TOOLS');
 });
@@ -142,7 +142,7 @@ test('Draw means DRAW — it lands on an inking tool, never on Select or the Era
     ${/const INKS=[^;]*;/.exec(E)[0]}
     ${/const FIRST_INK=[^;]*;/.exec(E)[0]}
     return { INKS, FIRST_INK, TOOLS };`)();
-  assert.deepEqual(Object.keys(inks.INKS), ['pen', 'marker', 'highlighter'], 'only these put ink down');
+  assert.deepEqual(Object.keys(inks.INKS), ['pen', 'highlighter'], 'only these put ink down (no Marker tool since 2026-12-08)');
   assert.equal(inks.FIRST_INK, 'pen', 'and the pen is where Draw starts');
   // Derived from the tool table, not kept as a second list that can drift from it.
   assert.match(E, /const INKS=[^;\n]*Object\.fromEntries\(TOOLS\.filter/, 'the inking set comes from TOOLS');

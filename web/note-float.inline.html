@@ -81,7 +81,7 @@
   const TXT={draw:'手写 · Draw',text:'文字 · Text',toText:'切换到文字 · Switch to Text',toDraw:'切换到手写 · Switch to Draw',more:'更多 · More',grip:'收起或拖动工具栏 · Tuck away or drag the toolbar',open:'展开工具栏 · Open the toolbar',
     select:'选择 · Select',redo:'重做 · Redo',prev:'上一页 · Previous page',next:'下一页 · Next page',add:'加一页 · Add page',del:'删除此页 · Delete page',
     showTop:'显示顶栏 · Show top bar',hideTop:'隐藏顶栏 · Hide top bar',moreFmt:'更多格式 · More formatting',lessFmt:'收起格式 · Fewer formatting',
-    pen:'钢笔 · Pen',marker:'马克笔 · Marker',
+    pen:'钢笔 · Pen',transcript:'转写 · Transcript',settings:'设置 · Settings',
     tip:'工具栏可拖动，⋯ 里有更多操作和顶栏 · Drag the toolbar anywhere; ⋯ holds more actions and the top bar'};
   const PREF_KEY='floatBar';
   // The stored spot: "x,y,m" — x and y in thousandths of the free room (so a rotation keeps it in proportion), m = 1 minimised.
@@ -191,7 +191,6 @@
     const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
     return {
       draw:[
-        {k:'marker',txt:()=>TXT.marker,icon:()=>ico('marker'),run:press('.pan-tool[data-tool=marker]'),when:()=>!!q('.pan-tool[data-tool=marker]')},
         {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow,off:off('.pan-redo')},
         {k:'read',txt:label('.pan-top .pan-readbtn'),icon:()=>ico('read'),run:press('.pan-top .pan-readbtn'),when:shown('.pan-top .pan-readbtn')},
@@ -200,7 +199,8 @@
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow,off:off('.pan-fmtredo')}],
       both:[
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
-        {k:'transcript',txt:label('.pan-pgtext'),icon:()=>ico('list'),run:press('.pan-pgtext'),when:()=>!!q('.pan-pgtext')},
+        {k:'transcript',txt:()=>TXT.transcript,icon:()=>ico('list'),run:()=>pad.transcript(),when:()=>typeof pad.transcript==='function'},
+        {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:press('.pag-gear'),when:()=>!!q('.pag-gear')},
         {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
         {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},

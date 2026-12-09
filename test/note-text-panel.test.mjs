@@ -106,10 +106,9 @@ test('pins: the panel paints ABOVE the pad header (its ✕ must be tappable) and
 
 test('pins: PANote\'s page-settings row opens it, the marker and registration follow note-ui, the panel is selectable, both hosts pass opts.doc', () => {
   const sheet = E.slice(E.indexOf("'<div class=\"pan-pop pan-paperpop\">'"), E.indexOf("'<div class=\"pan-customlbl\">模板 · Template</div>'"));
-  assert.match(sheet, /<button class="pan-photoopt pan-pgtext" data-pg="text">.*SEARCH_TXT\.transcript/, 'one row in the page-settings sheet, before Template');
-  assert.match(E, /else if\(a==='text'\)\{ if\(textPanel\) textPanel\.open\(\); else flash\(NO_TEXT_PANEL\); \}/, 'the data-pg dispatcher opens it (or says the component is missing)');
+  assert.ok(sheet.length > 0 && !/pan-pgtext/.test(sheet), 'no Transcript row in page settings (owner 2026-12-08): the ⋯ menu opens it through pad.transcript()');
   assert.match(E, /const textPanel=window\.PANoteText\?window\.PANoteText\.attach\(\{host,doc:\(\)=>\(typeof opts\.doc==='function'\?opts\.doc\(\):null\)\}\):null;/, 'PANote lends it the host and the host\'s doc()');
-  assert.match(E, /transcript:\(\)=>textPanel\?textPanel\.open\(\):Promise\.resolve\(false\),/, 'and exposes it on the pad API');
+  assert.match(E, /transcript:\(\)=>textPanel\?textPanel\.open\(\):\(flash\(NO_TEXT_PANEL\),Promise\.resolve\(false\)\),/, 'and exposes it on the pad API');
   assert.ok(ENGINE.trimEnd().endsWith('<!--PA_NOTE_TEXT_UI-->'), 'the marker ends note-ui');
   const comps = WEB.slice(WEB.indexOf('const PA_COMPONENTS = ['), WEB.indexOf('];', WEB.indexOf('const PA_COMPONENTS = [')));
   assert.ok(comps.indexOf("file: 'note-text.inline.html'") > comps.indexOf("file: 'note-ui.inline.html'"), 'registered after note-ui');

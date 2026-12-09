@@ -114,8 +114,8 @@ test('the tool row renders its icons through the table, letters through the lett
   assert.match(E, /\(ICON\[t\[1\]\]\?ico\(t\[1\]\):t\[1\]\)/, 'the row picks per entry');
   const tools = /const TOOLS=\[([\s\S]*?)\];/.exec(E)[1];
   const glyphs = [...tools.matchAll(/\['[a-z]+','([^']+)'/g)].map((m) => m[1]);
-  assert.deepEqual(glyphs, ['pen', 'marker', 'highlighter', 'erase', 'select', 'T']);
-  for (const g of glyphs.slice(0, 5)) assert.ok(ICON[g], `${g} resolves to an icon`);
+  assert.deepEqual(glyphs, ['pen', 'highlighter', 'erase', 'select', 'T']);
+  for (const g of glyphs.slice(0, 4)) assert.ok(ICON[g], `${g} resolves to an icon`);
 });
 
 test('no emoji or fallback-box glyph is left in the pad chrome', () => {
