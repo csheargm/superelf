@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { ROOT } from './helpers-app.mjs';
+import { zh, en } from './helpers-lang.mjs';
 
 const SRC = fs.readFileSync(path.join(ROOT, 'web', 'note-yearbook.inline.html'), 'utf8');
 const JS = /<script[^>]*>([\s\S]*?)<\/script>/.exec(SRC)[1];
@@ -70,8 +71,11 @@ test('a summary or an unknown note is not a book page: no step from it', () => {
   assert.equal(YB.step(ENTRIES, 'gone', 1, NOW), null);
 });
 
-test('the date line is the page\'s local date, 中文 weekday first', () => {
-  assert.equal(YB.dateLine(at(2026, 12, 7)), '2026-12-07 周一 · Mon');
+test('the date line is the page\'s local date, each language side whole', () => {
+  assert.equal(YB.dateLine(at(2026, 12, 7)), '周一 2026-12-07 · Mon · 2026-12-07');
+  // Through the REAL language switch (web/lang.js): each device sees the full date, never the weekday alone.
+  assert.equal(en(YB.dateLine(at(2026, 12, 8))), 'Tue · 2026-12-08');
+  assert.equal(zh(YB.dateLine(at(2026, 12, 8))), '周二 2026-12-08');
   assert.equal(YB.dateLine(NaN), '');
 });
 

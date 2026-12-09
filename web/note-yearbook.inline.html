@@ -21,7 +21,7 @@
      Driven by test/note-yearbook.test.mjs (pure order) and test/note-yearbook-e2e.test.mjs (real shell). -->
 <style id="payb-style">
 .payb-date{position:absolute;top:6px;left:12px;z-index:5;font-size:12px;line-height:1;color:var(--muted,#6b7370);
-  pointer-events:none;font-variant-numeric:tabular-nums;display:none}
+  pointer-events:none;font-variant-numeric:tabular-nums;white-space:nowrap;display:none}
 .payb-date.on{display:block}
 .payb-row{min-height:44px;user-select:none;font-size:16px}   /* the shared menu row (.pan-photoopt) gives the grid, padding and left edge */
 .payb-row input{width:19px;height:19px;margin:0;accent-color:var(--accent,#0a7a5a)}   /* 19px: the icon column's width (.pan-i) */
@@ -64,8 +64,11 @@
   // A notebook with no ink, no picture and no typed text on any page (a template or paper colour alone is not writing).
   function isEmpty(nb){ return !(nb&&Array.isArray(nb.pages)&&nb.pages.some(p=>p&&(((p.strokes||[]).length)||((p.images||[]).length)||
     String(p.pageHtml||'').replace(/<[^>]*>/g,'').replace(/&nbsp;/g,' ').trim()))); }
+  // Each language side is whole, with the date ("周二 2026-12-08 · Tue · 2026-12-08"): PALang (web/lang.js) shows ONE
+  // side, and the old "2026-12-08 周二 · Mon" split into "Mon" alone on an English device (owner report 2026-12-08).
   function dateLine(t){ const d=new Date(Number(t)); if(isNaN(d)) return '';
-    return d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate())+' '+WEEK_ZH[d.getDay()]+' · '+WEEK_EN[d.getDay()]; }
+    const ymd=d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());
+    return WEEK_ZH[d.getDay()]+' '+ymd+' · '+WEEK_EN[d.getDay()]+' · '+ymd; }
 
   function attach(c){
     const pad=c.pad, now=()=>(c.now?c.now():Date.now());

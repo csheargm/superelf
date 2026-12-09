@@ -22,7 +22,8 @@ function seed() {
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
 const onDiskNote = (id) => { try { return JSON.parse(fs.readFileSync(path.join(notesDir(), `entry-${id}.json`), 'utf8')); } catch { return null; /* mid-write: the next poll reads it */ } };
-const label = (ms) => new Date(ms).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '');
+const two = (n) => String(n).padStart(2, '0');
+const label = (ms) => { const d = new Date(ms); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' · ' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); };
 
 before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);

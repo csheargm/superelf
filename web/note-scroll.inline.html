@@ -42,9 +42,11 @@
   const PAINT_AHEAD=1.5;    // screens above and below the view whose pictures are painted; the rest wait (lazy). Chosen, not measured
   const PAPER_BLANK='#fff';  // a day not read yet: plain white paper, the pad's default paper colour
   const MAX_CANVAS_PX=16e6; // a picture's backing store cap by area (iPad Safari blanks bigger canvases); the same order as note-ui's
-  // "Wed Dec 9": the owner's example. English short form; the line is narrow, and the number reads in any language.
+  // "Wed · 2026-12-09": the owner's format (2026-12-08), the same as the page's date line (PAYearBook.dateLine, English side).
+  // No 中文 in it, so PALang leaves it whole on every device.
+  const WEEK_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], two=n=>String(n).padStart(2,'0');
   function dayLabel(ms){ const d=new Date(Number(ms)); if(isNaN(d)) return '';
-    return d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'}).replace(',',''); }
+    return WEEK_EN[d.getDay()]+' · '+d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate()); }
   // A page's height in the column, in page px: the same floor and tail as the live page (note-ui setupCanvases).
   function heightOf(extent,info){ return Math.max(info.sheet,Math.ceil((extent||0)*info.W)+info.tail); }
 

@@ -11,8 +11,8 @@ const script = SRC.match(/<script id="pans-script">([\s\S]*?)<\/script>/)[1];
 const win = {}; vm.runInNewContext(script, { window: win, Date });
 const S = win.PANoteScroll;
 
-test('day label reads like the owner\'s example, "Wed Dec 9"', () => {
-  assert.equal(S.dayLabel(new Date(2026, 11, 9, 10).getTime()), 'Wed Dec 9');
+test('day label is the full date, "Wed · 2026-12-09"', () => {
+  assert.equal(S.dayLabel(new Date(2026, 11, 9, 10).getTime()), 'Wed · 2026-12-09');
   assert.equal(S.dayLabel(NaN), '');
 });
 test('a page is at least one sheet, else its ink plus the tail (the live page\'s own rule)', () => {
