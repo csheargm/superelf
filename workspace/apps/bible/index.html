@@ -147,6 +147,7 @@ body{display:flex;flex-direction:column}
 <!--PA_INK_ANCHOR_UI-->
 <!--PA_INK_PEN_UI-->
 <!--PA_READING_HISTORY_UI-->
+<!--PA_BIBLE_PASSAGE_UI-->
 <!--PA_APP_BAR_UI-->
 <script>
 // ── Broker ──
@@ -1373,6 +1374,9 @@ function legacyMerged(nb,k){
 // same scope and their independent debounces would lose each other's handwriting.
 const NOTE_OPTS={
   onAskImage:(im)=>askAboutImage(im),   // Ask AI in a selected picture's ⋯ menu
+  // 📖 in the note's title row: the passage being read, or a typed range, into the note (ADR 0055).
+  tools:window.PABiblePassage?[{id:'bible-passage',icon:'📖',label:PABiblePassage.TXT.btn,
+    onClick:()=>PABiblePassage.openSheet({ref:readingRef(),onInsert:insertPassage})}]:[],
   pages:true,   // multi-page verse notes with page number/navigation
   // A verse note is a TEXT note that may also be drawn on, not a sketch pad: open in the text
   // tool on plain paper. Ruled was PANote's default and made every typed note look like a legal
@@ -1472,6 +1476,44 @@ const NOTE_OPTS={
   saveLog:(path,text)=>DATA.write(path,text),
 };
 
+// ── 📖 Bible text into the note (ADR 0055; the sheet, the link and the HTML: web/bible-passage.inline.html) ──
+// TODO(R4 seam): this host is far over budget; the passage insert + its link go to a bible/passage part when it splits.
+function firstVisibleVerse(){ const w=document.getElementById('verses'), top=w.getBoundingClientRect().top;
+  for(const d of w.querySelectorAll('.verse')) if(d.getBoundingClientRect().bottom>top+1) return +d.dataset.n;
+  return 0; }
+// What 📖 offers first: the selected verses, else the first verse on screen. Any range can be typed over it.
+function readingRef(){ const ns=selV.size?[...selV].sort((a,b)=>a-b):[firstVisibleVerse()].filter(n=>n>0);
+  if(!ns.length) return ''; const a=ns[0], z=ns[ns.length-1];
+  return `${BOOKS[bookIdx][0]} ${chapter}:${a}${z>a?'-'+z:''}`; }
+// The ONE reference parser (parseRefs, the one the AI replies' links use) reads what was typed (R3).
+async function insertPassage(text){ const T=PABiblePassage.TXT;
+  const r=parseRefs(text)[0]; if(!r) return {ok:false,error:T.bad};
+  let vs=VERSES;
+  if(r.book!==bookIdx||r.chapter!==chapter){ const g=await paBible(r.book+1,r.chapter);
+    if(!(g&&g.ok&&g.data&&Array.isArray(g.data.verses))) return {ok:false,error:(g&&g.error)||T.bad}; vs=g.data.verses; }
+  const want=r.verses.length?new Set(r.verses):null, pick=vs.filter(v=>!want||want.has(v.n));
+  if(!pick.length) return {ok:false,error:T.bad};
+  const a=pick[0].n, z=pick[pick.length-1].n, span=`${r.chapter}:${a}${z>a?'-'+z:''}`, [en,zh]=BOOKS[r.book];
+  const html=PABiblePassage.html({href:PABiblePassage.link(r.book,r.chapter,a,z),
+    label:englishFirst?`${en} ${span} · ${zh} ${span}`:`${zh} ${span} · ${en} ${span}`,
+    lines:pick.map(v=>{ const [first,second]=versePair(v); return {n:v.n,first,second}; })});
+  if(!(drawPad&&drawPad.insertHtml)) return {ok:false,error:T.failed};
+  return (await drawPad.insertHtml(html))?{ok:true}:{ok:false,error:T.failed};
+}
+// A #bible= link in a note opens its place in the reader. A phone's full-screen note covers the text, so
+// it steps aside first (hide() flushes); in the rail the note stays open beside the passage.
+async function openPassageLink(href){ const p=PABiblePassage.parse(href); if(!p||!BOOKS[p.bi]) return;
+  if(!rail&&drawPad&&drawPad.isOpen&&drawPad.isOpen()) await drawPad.hide();
+  if((p.bi!==bookIdx||p.ch!==chapter)&&await goChapter(p.bi,p.ch)===false) return;   // superseded by a newer jump
+  const at=n=>document.querySelector(`#verses .verse[data-n="${n}"]`);
+  if(at(p.v1)) at(p.v1).scrollIntoView({block:'center'});
+  for(let n=p.v1;n<=p.v2;n++) PABiblePassage.flash(at(n));
+}
+if(window.PABiblePassage&&window.PANote&&PANote.registerLink){
+  PANote.registerLink({test:s=>!!PABiblePassage.parse(s),open:openPassageLink});
+  if(window.PATips) PATips.register({id:'bible-passage',anchor:()=>document.querySelector('.pan-happ[data-tool="bible-passage"]'),text:PABiblePassage.TXT.tip});
+}
+
 // ── The host follows the SCREEN, not the boot ────────────────────────────────────────────────
 // Exactly one pad, hosted by whichever surface this screen can show.
 //
@@ -1519,10 +1561,20 @@ function mountHost(wide){
   } else {
     drawPad=PANote.fullscreen(NOTE_OPTS);
   }
+  attachScroll();
+}
+// 上下滚动 · Scroll view (PANoteScroll, ADR 0054), the Journal's own: a note's pages as one column. A verse
+// note has no days, so near() is always null. One scroller per pad: detached before the pad goes (ADR 0055).
+let scroller=null;
+function attachScroll(){
+  if(!(window.PANoteScroll&&drawPad&&drawPad.scroll)) return;
+  try{ scroller=PANoteScroll.attach({pad:drawPad,near:()=>null,created:()=>0}); }
+  catch(e){ scroller=null; annNotice('上下滚动不可用 · Scroll view unavailable — '+((e&&e.message)||e),'',GEN_PATH); }   // R5: said, and the pad still flips
 }
 // The PAD comes down FIRST, always: when the rail is the host the pad lives INSIDE it, so
 // destroying the rail first would take the pad's DOM away before its last write had settled.
 async function unmountHost(){
+  if(scroller){ scroller.detach(); scroller=null; }
   if(drawPad){
     await drawPad.flush();                         // durability BEFORE anything else moves
     await drawPad.destroy();                       // …and unbind: a second live pad IS the scar

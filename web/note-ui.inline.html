@@ -105,6 +105,7 @@
 .pan-top{position:absolute;top:0;left:0;right:0;z-index:12;display:flex;align-items:center;gap:8px;
   padding:calc(env(safe-area-inset-top,0px) + 8px) 10px 8px;
   background:var(--card,#fff);border-bottom:1px solid var(--line,#e6e6e6)}
+.pan-hbtn.pan-happ{font-size:20px;min-width:44px;min-height:44px;justify-content:center}   /* an app tool (the Bible's 📖): a finger target */
 .pan-hbtn{display:flex;align-items:center;gap:4px;color:var(--accent,#0f6355);font-size:13px;font-weight:600;
   background:color-mix(in srgb,var(--accent,#0f6355) 12%,transparent);border:none;border-radius:8px;padding:6px 10px;cursor:pointer}
 .pan-htitle{flex:1;text-align:center;font-size:14px;font-weight:600;color:var(--text,#111);
@@ -804,9 +805,15 @@
   const LINK_MAX=2048;
   const LINK_BAD_CHAR=/[\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200f\u2028-\u202f\u205f-\u206f\u3000\ufeff]/;
   const LINK_EMAIL=/^[^\s@:/?#]+@[^\s@:/?#]+\.[^\s@:/?#]+$/;
+  // An APP's own place links (the Bible's `#bible=…`, ADR 0055), registered by that app through
+  // PANote.registerLink({test, open}): kept as written by the sanitizer, opened by the app, never
+  // sent to the shell as a URL. A page that registers none keeps none (such a link unwraps to its words).
+  const OWN_LINKS=[];
+  const ownLink=s=>OWN_LINKS.find(h=>{ try{ return !!h.test(s); }catch(_){ return false; } })||null;   // a test() that throws is a "no": the link is refused, never guessed at
   function safeLinkHref(raw){
     const s=String(raw==null?'':raw).trim();
     if(!s||s.length>LINK_MAX||LINK_BAD_CHAR.test(s)) return null;
+    if(ownLink(s)) return s;
     // A NOTE link (`?note=<id>&page=<p>`, web/summary-refs.inline.html, ADR 0025) names a note of this app,
     // never a way out of it: kept as written, opened by openLink through the host (PASummaryRefs.open).
     // TODO(R4 seam): the link block (safeLinkHref / linkInText / openLink) → its own inline file.
@@ -1737,6 +1744,15 @@
       '</div>';
     const q=s=>host.querySelector(s);
     const topBar=q('.pan-top'), htitle=q('.pan-htitle');
+    // App tools in the title row, before ⋯ (opts.tools = [{id, icon, label, onClick}]; the Bible's 📖, ADR 0055).
+    // Built with createElement, so an app's label can never inject markup.
+    // TODO(R4 seam): note-ui is over budget; the title-row builders → their own web/note-top.inline.html.
+    if(topBar&&Array.isArray(opts.tools)) opts.tools.forEach(t=>{ if(!t||typeof t.onClick!=='function') return;
+      const b=document.createElement('button'); b.type='button'; b.className='pan-hbtn pan-happ';
+      b.textContent=t.icon||'•'; b.title=t.label||''; b.setAttribute('aria-label',t.label||'');
+      if(t.id) b.dataset.tool=t.id;
+      b.addEventListener('click',e=>{ e.stopPropagation(); t.onClick(); });
+      topBar.insertBefore(b,q('.pan-hmore')); });
     // ── Mode tabs · 模式切换 ────────────────────────────────────────────────────────────────
     // Draw and Text are TABS over the two control rows, not two more buttons beside them. Only
     // one row is ever on screen and the resting state is NEITHER — the header alone. Elements are
@@ -3032,6 +3048,7 @@
       if(x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom) return a;
       return null; }
     function openLink(raw){ if(window.PASummaryRefs&&window.PASummaryRefs.open(raw)) return;   // a note link opens that note through the host (summary hooks onLink)
+      const own=ownLink(String(raw||'').trim()); if(own) return void own.open(String(raw).trim());   // the app's own place link (ADR 0055)
       const href=safeLinkHref(raw);
       if(!href) return flash(LINK_TXT.bad);
       if(window.parent===window) return flash(LINK_TXT.noShell);
@@ -4976,6 +4993,13 @@
       retryLoad,                                              // re-run the SAME load (the curtain's button; an app can offer its own)
       addPage,                                               // add a fresh blank page and flip to it (mirrors the ＋ button)
       goPage:(i)=>flipTo(i),                                 // turn to page i of this note (the book's scrubber and bookmarks)
+      // App HTML at the caret (else at the end of the page), in the text tool, sanitised like a paste and
+      // committed at once. Resolves true when the page changed (the Bible's 📖, ADR 0055).
+      insertHtml:async(html)=>{ if(tool!=='text'){ userPicked=true; await setTool('text'); }
+        // No caret in the page (the app's own sheet had the focus): the end of the page, never its start.
+        const sl=window.getSelection&&window.getSelection();
+        if(!(sl&&sl.rangeCount&&textLayer.contains(sl.getRangeAt(0).commonAncestorContainer))){ try{ textLayer.focus(); }catch(_){ /* focus is best-effort: caretToEnd still places the range */ } caretToEnd(textLayer); }
+        const ok=insertHtmlAtCaret(sanitizeHtml(html)); if(ok){ clearTimeout(textTimer); commitPageHtml(); } return ok; },
       setTitle:(t)=>{ if(htitle) htitle.textContent=t||''; },
       // Returns the flush promise so a caller can await durability BEFORE the pad is gone.
       destroy:()=>{ commitPageHtml(); const done=flushDurable(); clearTimeout(lockShowT); clearTimeout(textTimer);
@@ -5080,6 +5104,7 @@
     ink:Object.freeze({drawStroke,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
+    registerLink:(h)=>{ if(h&&typeof h.test==='function'&&typeof h.open==='function'&&!OWN_LINKS.includes(h)) OWN_LINKS.push(h); },   // ADR 0055
     TIP_OPEN_MODE, TIP_TAP_LINE,            // TODO(R4 seam): first-use tip text, pinned by test/tips.test.mjs
     prefs:()=>Object.assign({},PREFS),
     search:searchNotes, SEARCH_TXT,

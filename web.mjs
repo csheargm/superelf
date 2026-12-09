@@ -849,6 +849,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_SCROLL_UI-->', file: 'note-scroll.inline.html' },
   // PANoteBook, the Journal as a book (curl turn, year page count, bookmarks): note-ui carries its marker. Appended last.
   { marker: '<!--PA_NOTE_BOOK_UI-->', file: 'note-book.inline.html' },
+  // PABiblePassage, the Bible note's 📖 passage insert and its #bible= link (ADR 0055): the Bible carries its marker. Appended last.
+  { marker: '<!--PA_BIBLE_PASSAGE_UI-->', file: 'bible-passage.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,
