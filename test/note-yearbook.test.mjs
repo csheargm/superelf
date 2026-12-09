@@ -107,4 +107,5 @@ test('book.today: a failed save stops it; the target is read after the save (a j
   assert.ok(ok, 'attach ran on the stub DOM');
   assert.deepEqual(ok.map((x) => [...x]), [['b', -1]], 'opens the note the save just added');
   assert.deepEqual(bad, [], 'a failed save opens nothing');
+  assert.match(SRC, /if\(c\.curId\(\)!==from&&from!=null\) return;/, 'a list open during the save wins');
 });

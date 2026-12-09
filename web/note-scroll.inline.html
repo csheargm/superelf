@@ -22,7 +22,8 @@
 .pans-sep{position:absolute;left:0;right:0;height:0;border-top:1px dashed rgba(0,0,0,.3);pointer-events:none}
 .pans-sep.day{border-top-color:rgba(0,0,0,.5)}
 .pans-sep span{position:absolute;top:3px;line-height:1;color:var(--muted,#6b7370);font-variant-numeric:tabular-nums}
-.pans-sep.day span{font-weight:600}
+.pans-sep.day .pans-date{font-weight:600;white-space:nowrap}
+.pans-on .payb-date.on{display:none}   /* the scroll view draws each day's date on its line: never twice */
 .pans-on .pan-flip{display:none}
 .pans-busy .pans-pg{pointer-events:none}   /* a day is opening: pictures take no press either */
 .pans-row{min-height:44px;user-select:none;font-size:16px}
@@ -36,7 +37,7 @@
     tip:'新功能：打开后，各页和各天连成一列，上下滚动 · New: turn on to scroll pages and days as one column',
   };
   const PREF_KEY='noteScroll';
-  const SEP_RIGHT_PX=12;   // the label's gap from the right edge of the view, on screen
+  const SEP_EDGE_PX=12;    // the labels' gap from the left / right edge of the view, on screen
   const SEP_FONT_PX=12;     // the separator label's on-screen size; divided by the page zoom so it stays 12 px
   const IDLE_MS=120;        // guessed: the live page follows the view once scrolling pauses this long, so a fling is not re-laid out every frame
   const PAINT_AHEAD=1.5;    // screens above and below the view whose pictures are painted; the rest wait (lazy). Chosen, not measured
@@ -93,15 +94,20 @@
       col.textContent='';
       const fs=(SEP_FONT_PX/I.k)+'px';
       // The label sits at the right of what is ON SCREEN: a phone shows a page wider than itself (it pans), so the page's own right edge can be off view.
-      const rx=Math.max(0,I.left+I.W-(stage.scrollLeft+stage.clientWidth)/I.k)+SEP_RIGHT_PX/I.k+'px';
+      const rx=Math.max(0,I.left+I.W-(stage.scrollLeft+stage.clientWidth)/I.k)+SEP_EDGE_PX/I.k+'px';
+      const lx=Math.max(0,stage.scrollLeft/I.k-I.left)+SEP_EDGE_PX/I.k+'px';   // the date, mirrored: at the left of what is on screen
       for(const b of L.blocks){
         if(b.kind!=='live'){ const cv=document.createElement('canvas'); cv.className='pans-pg'; cv.dataset.i=b.i; cv.dataset.kind=b.kind;
           cv.style.top=b.y+'px'; cv.style.width=I.W+'px'; cv.style.height=b.h+'px'; cv._b=b; col.appendChild(cv); }
         const dayTop=(b.kind==='next')||(b===L.first), sep=document.createElement('div');
         sep.className='pans-sep'+(dayTop?' day':''); sep.style.top=b.y+'px';
-        const t=document.createElement('span'); t.style.fontSize=fs; t.style.right=rx;
-        t.textContent=dayTop?dayLabel(b.kind==='next'?b.created:c.created()):(b.i+1)+' / '+b.n;
-        if(b.y>0||dayTop){ sep.appendChild(t); col.appendChild(sep); } }
+        // One date per day (owner 2026-12-08): "Tue · 2026-12-08" at the LEFT of each day's first page; the right is
+        // always the page number. The live page's own date line (PAYearBook) hides while this view is on (CSS above).
+        const t=document.createElement('span'); t.className='pans-pn'; t.style.fontSize=fs; t.style.right=rx; t.textContent=(b.i+1)+' / '+b.n;
+        sep.appendChild(t);
+        if(dayTop){ const d=document.createElement('span'); d.className='pans-date'; d.style.fontSize=fs; d.style.left=lx;
+          d.textContent=dayLabel(b.kind==='next'?b.created:c.created()); sep.appendChild(d); }
+        if(b.y>0||dayTop) col.appendChild(sep); }
       live.style.top=(colTop()+L.blocks.find(b=>b.kind==='live').y)+'px';
       // Another day opened NOT by scrolling (the list, boot, a flip of the book): its live page comes to the top of the view.
       const key=c.created()+':'+I.cur;

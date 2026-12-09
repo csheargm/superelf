@@ -137,7 +137,9 @@
       // 今天 · Today (the ⋯ row): like a page turn, the outgoing page must be on disk first (a failed save stops it; the
       // pad's save pill names the failure), and the target is read AFTER that save, which may have promoted a blank page.
       today:async()=>{ if(busy) return; busy=true;
-        try{ const r=await pad.flush(); if(!(r&&r.ok)) return; await goTo(latest(c.entries())); }
+        try{ const from=c.curId(), r=await pad.flush(); if(!(r&&r.ok)) return;
+          if(c.curId()!==from&&from!=null) return;   // the list opened another note meanwhile: it wins (a promoted blank page goes on, as a page turn)
+          await goTo(latest(c.entries())); }
         finally{ busy=false; } },
       sync,
       empty:(nb)=>isOn()&&c.curId()==null&&isEmpty(nb),

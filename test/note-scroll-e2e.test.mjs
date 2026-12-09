@@ -30,6 +30,7 @@ after(teardown);
 
 const liveText = (f) => f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
 const seps = (f) => f.evaluate(() => [...document.querySelectorAll('.pans-sep span')].map((s) => s.textContent));
+const dates = (f) => f.evaluate(() => [...document.querySelectorAll('.pans-sep .pans-date')].map((s) => ({ t: s.textContent, left: s.getBoundingClientRect().left < innerWidth / 2 })));
 const counter = (f) => f.evaluate(() => document.querySelector('.pan-lbl').textContent);
 // Scroll the column so the given block (a picture's data-kind/i, or the live page) sits under the middle of the view.
 async function scrollToBlock(f, sel) {
@@ -76,6 +77,9 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   await frame.evaluate(() => PANoteScroll && document.querySelector('.pan-stage').dispatchEvent(new Event('scroll')));
   let s = await seps(frame);
   assert.ok(s.includes(label(NOTES[1].created)), `day two's top line carries its date (${s})`);
+  { const d = await dates(frame); assert.ok(d.length && d.every((x) => x.left), `each date sits at the left (${JSON.stringify(d)})`);
+    assert.ok(!s.some((x) => /\d+ \/ \d+/.test(x) && /·/.test(x)), 'the right side is the page number only');
+    assert.equal(await frame.evaluate(() => { const e = document.querySelector('.payb-date'); return !!e && getComputedStyle(e).display !== 'none'; }), false, 'no second date on the live page'); }
   assert.ok(s.includes('2 / 2'), 'the page line carries "2 / 2"');
   // No gap: each block starts where the one above ends.
   assert.ok(await frame.evaluate(() => { const els = [...document.querySelectorAll('canvas.pans-pg'), document.querySelector('.pan-pageInner')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);
