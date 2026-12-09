@@ -1044,3 +1044,5 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - Two-page spread: the facing page (web/note-spread.inline.html layout/paintInto) repaints only when the pair or page count changes; a photo that loads after the first paint may stay a placeholder. Not verified; check the image-ready path.
 - Landscape spread swipe turns on pointermove (web/note-ui.inline.html near the spread drag), before the release checks for cancel, distance and Pencil takeover. Not verified on an iPad.
 - iPhone print: the Share path (web/print-share.js) runs before the shell assigns the print job id (web/index.html), so an older PDF job may replace a newer job's Ready prompt; `navigator.share` may use an activation from an unrelated tap. Not verified.
+- Settings (r2): reopening Settings while a Save PUT is pending shows the old Open-last-app value, then the Save stores the new one; the box and the setting disagree until reopened. Rare; web/settings.js.
+- Bible 📖 (r2): a reference with one reversed part and one good part ("John 3:18-16,20") inserts only the good part without saying so (parseRefs drops the reversed part).

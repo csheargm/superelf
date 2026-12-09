@@ -21,7 +21,8 @@ function makeLastApp(d){
   const isOn=()=>read(LAST_APP_ON_KEY)==='1';
   // → false when the device refused to store it, so Settings can say so (R5).
   function setOn(v){ return v?write(LAST_APP_ON_KEY,'1'):(write(LAST_APP_ON_KEY,null)&&write(LAST_APP_KEY,null)); }
-  function remember(u,s,t){ if(isOn()&&u&&s) write(LAST_APP_KEY,JSON.stringify({u,s,t:t||s})); }
+  let opens=0;   // app opens seen this session (restore's watchdog tells its own open from a later one)
+  function remember(u,s,t){ opens++; if(isOn()&&u&&s) write(LAST_APP_KEY,JSON.stringify({u,s,t:t||s})); }
   function last(){ let a=null; try{ a=JSON.parse(read(LAST_APP_KEY)||'null'); }catch(_){ a=null; /* a damaged entry is no entry */ } return a&&a.u&&a.s?a:null; }
   // At launch, once the app list is loaded. → true when an app was opened.
   function restore(){
@@ -30,9 +31,10 @@ function makeLastApp(d){
     const list=d.apps()||[];
     if(!list.some(x=>x&&x.uid===a.u&&x.name===a.s)){ write(LAST_APP_KEY,null); return false; }   // gone: Home stays
     try{ d.open(a.u,a.s,a.t); }catch(_){ write(LAST_APP_KEY,null); d.home(); return false; }   // could not even start: Home
-    // The frame THIS restore opened: a later manual open of the same app is a new frame and not ours to close.
-    const fr=d.frame?d.frame():null;
-    d.setTimeout(()=>{ if(!d.spoke(a.s,fr)){ write(LAST_APP_KEY,null); d.home(); } },LAST_APP_SPEAK_MS);
+    // Every open passes remember(), so a later open (the user reopened it by hand) moves `opens` on: that frame is
+    // not ours to close. Counted, not compared by frame: a srcdoc load swaps the iframe itself (GPT review r2).
+    const mine=opens;
+    d.setTimeout(()=>{ if(opens===mine&&!d.spoke(a.s)){ write(LAST_APP_KEY,null); d.home(); } },LAST_APP_SPEAK_MS);
     return true;
   }
   return {isOn,setOn,remember,restore,last};
@@ -42,8 +44,7 @@ const PALastApp=makeLastApp({
   apps:()=>PASW.recall(SW_APPS_KEY),   // loadApps keeps the latest list there, online or not (web/sw-client.js)
   open:(u,s,t)=>openApp(u,s,t), home:()=>goHome(),
   // Spoke, or the user already moved on (another app, or Home): either way not ours to undo.
-  // A different frame in #fr (the user went Home and reopened it) is moving on too (GPT review 2026-12-09).
-  frame:()=>$('#fr'), spoke:(s,fr)=>frameSlug()!==s||(!!fr&&$('#fr')!==fr)||appFrameRec($('#fr')).spoke,
+  spoke:(s)=>frameSlug()!==s||appFrameRec($('#fr')).spoke,
   setTimeout:(fn,ms)=>setTimeout(fn,ms),
 });
 /* ══ PA_LAST_APP_END ══ */

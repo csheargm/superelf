@@ -1494,7 +1494,7 @@ async function insertPassage(text,sheet){ const T=PABiblePassage.TXT;
   // A typed verse that parses to none ("3:18-16") is refused, never read as the whole chapter.
   if(!r.verses.length&&/[:：]\s*\d/.test(text)) return {ok:false,error:T.bad};
   // The note the user asked from: a fetch that outlives it (sheet closed, other note opened) inserts nowhere.
-  const pad=drawPad, nid=currentNoteId(), still=()=>drawPad===pad&&currentNoteId()===nid&&!(sheet&&sheet.alive&&!sheet.alive());
+  const pad=drawPad, nid=currentNoteId(), bk=bookIdx, ch=chapter, still=()=>drawPad===pad&&currentNoteId()===nid&&bookIdx===bk&&chapter===ch&&!(sheet&&sheet.alive&&!sheet.alive());
   let vs=VERSES;
   if(r.book!==bookIdx||r.chapter!==chapter){ const g=await paBible(r.book+1,r.chapter);
     if(!(g&&g.ok&&g.data&&Array.isArray(g.data.verses))) return {ok:false,error:(g&&g.error)||T.bad}; vs=g.data.verses; }
