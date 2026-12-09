@@ -13,7 +13,7 @@
      the flip could be older than a save made on another device (GPT review r1), so PANote shows it read-only and
      replaces it with the note's real read before any ink or save is allowed (pad.reload ro.preview).
      PER DEVICE, default OFF: the shell's pref store, the same round trip as swipe-to-flip (pa_yearbook).
-       PAYearBook.attach({pad, entries, curId, created, open, blank, now?}) → {on(), end(), sync(), ready(), empty(nb)}
+       PAYearBook.attach({pad, entries, curId, created, open, blank, now?, changed?}) → {on(), end(), sync(), ready(), empty(nb)}
          entries() the host's index; curId() the open note id or null (a blank page); created() that page's time
          open(id, page) / blank() the host's own note switch
        empty(nb): true while a blank book page holds no ink, text or picture (the host does not save it then)
@@ -85,7 +85,8 @@
       sync(); });
     // No tip here: the switch's row in Page settings is hidden on the Journal (ADR 0053); its tip (TXT.tip) shows beside
     // the ⚙ Settings row instead (web/settings-rows.inline.html).
-    window.addEventListener('message',(e)=>{ const m=e.data;
+    window.addEventListener('message',(e)=>{ if(e.source!==parent) return;   // only the shell (or this window opened on its own) sets the book (GPT r2)
+      const m=e.data;
       if(!(m&&m.pa==='prefs')) return;
       if(typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on){ on=m[PREF_KEY]; cb.checked=on; sync(); }
       gotPrefs(); });
@@ -116,6 +117,7 @@
     function sync(){
       date.textContent=on?dateLine(c.created()):''; date.classList.toggle('on',on&&!!date.textContent);
       if(pad.navChanged) pad.navChanged();
+      if(c.changed) c.changed();                                // the host re-reads its neighbours ahead (read-ahead) when the book turns on or the day changes
     }
     return {
       edge,

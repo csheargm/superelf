@@ -194,6 +194,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
     opts: saveLog ? { saveLog: (p, text) => { calls.saveLog.push({ path: p, text }); return saveLog(p, text); } } : {},
     flash: (m) => { calls.flash.push(m); },
     closePops: () => { calls.closePops++; },
+    inSystemBand: () => false,   // no keyboard in the harness: no tap is on its band (the real check reads PAKeyboard.cover())
   };
   // The flip animation. Default: its STATE EFFECTS, reproduced exactly. web/note-ui.inline.html's
   // endFlipDrag clears `flipping` and restores `cur` inside setTimeout(FLIP_MS + 40) — not

@@ -13,8 +13,10 @@ import { skip, setup, teardown, newContext, openJournal, notesDir } from './help
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
 const page = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>` });
+// A thick black bar across the middle of Jan 1's LAST page: the pixel the peek test looks for.
+const INK = { t: 'pen', c: '#000000', w: 0.03, p: [[0.2, 0.5, 0.5], [0.5, 0.5, 0.5], [0.8, 0.5, 0.5]] };
 const NOTES = [
-  { id: 'jan1note', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [page('p1', 'JAN-ONE-A'), page('p2', 'JAN-ONE-B')] },
+  { id: 'jan1note', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [page('p1', 'JAN-ONE-A'), { ...page('p2', 'JAN-ONE-B'), strokes: [INK] }] },
   { id: 'jan2note', created: at(Y, 1, 2, 8), updated: at(Y, 1, 2, 9), pages: [page('p3', 'JAN-TWO')] },
 ];
 function seed() {
@@ -65,7 +67,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   assert.ok(between(back).length >= 3, `after release the page slides (in-between transforms: ${JSON.stringify(back)})`);
   await has(frame, 'JAN-ONE-B');
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');
-  assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').style.visibility), '', 'the page is shown again');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank')), false, 'the page is shown again');
 
   // Forward again, past Jan 1's last page: the same.
   await p.waitForTimeout(400);
@@ -98,7 +100,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   for (let i = 0; i < 50 && ink('jan2note') < 1; i++) await new Promise((x) => setTimeout(x, 100));
   await new Promise((x) => setTimeout(x, 1500));                  // past the autosave debounce on the new day
   assert.equal(ink('jan2note'), 1, 'the stroke was saved on the day it was drawn on');
-  assert.equal(ink('jan1note'), 0, 'nothing crossed into the incoming day');
+  assert.equal(ink('jan1note'), 1, 'nothing crossed into the incoming day (only its seeded stroke)');
   await ctx.close();
 });
 
@@ -125,6 +127,138 @@ test('a cross-date swipe to a day that was NOT read ahead still follows the fing
   assert.ok(between(back).length >= 3, `after release the page slides without the read-ahead (${JSON.stringify(back)})`);
   await has(frame, 'JAN-ONE-B');
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');
-  assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').style.visibility), '', 'the page is shown again');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank')), false, 'the page is shown again');
+  await ctx.close();
+});
+
+// 跨日不黑屏 · Owner iPad 2026-12-08: in DARK mode a cross-day drag slid in a black panel (the hidden page exposed
+// the stage ground #0d1110). Mid-drag, the incoming layer at the finger's side must be light paper, never dark or
+// see-through, and must say it is opening. Measured with the neighbour NOT read ahead (the worst case).
+const lum = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); if (!m) return -1; const [r, g, b, a = 1] = m[1].split(',').map(Number);
+  return a < 1 ? -1 : 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+test('[webkit-ci] a cross-day drag in dark mode shows a paper page, never a dark or empty one', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext({ colorScheme: 'dark' }); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.evaluate(() => { AHEAD.clear(); AHEAD.set('jan1note', null); });   // claimed, not ready: no read-ahead copy
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.4);
+  const seen = await frame.evaluate(() => { const pi = document.querySelector('.pan-pageInner'), r = document.querySelector('.pan-stage').getBoundingClientRect();
+    const top = document.elementsFromPoint(r.left + r.width * 0.15, r.top + r.height / 2)[0];
+    return { blank: pi.classList.contains('pan-edgeblank'), bg: getComputedStyle(pi).backgroundColor, vis: getComputedStyle(pi).visibility,
+      hit: top === pi || pi.contains(top), label: getComputedStyle(pi, '::after').content }; });
+  assert.equal(seen.vis, 'visible', 'the incoming layer is shown, not hidden');
+  assert.ok(seen.hit, 'the incoming layer is what the eye sees at the finger side');
+  assert.ok(lum(seen.bg) > 180, `the incoming layer is light paper, got ${seen.bg}`);
+  assert.match(seen.label, /Opening/, 'the blank page says it is opening');
+  await ctx.close();
+});
+
+// 跨日真页预览 · Owner iPad 2026-12-08: the incoming page of a cross-day drag is the REAL neighbour page, as an
+// in-note drag shows, not a blank. With Jan 1 read ahead, a backward drag from Jan 2 must show Jan 1's LAST page
+// under the finger: its text in the DOM and its ink in the drawn pixels, before release.
+test('[webkit-ci] a cross-day drag shows the read-ahead neighbour page (text and ink) under the finger', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.4);
+  const seen = await frame.evaluate(() => { const pk = document.querySelector('.pan-pageInner .pan-peek'); if (!pk) return null;
+    const cv = pk.querySelector('canvas'), x = cv.getContext('2d'), k = cv.width / cv.getBoundingClientRect().width;
+    const w = cv.getBoundingClientRect().width, px = x.getImageData(Math.round(w * 0.5 * k), Math.round(w * 0.5 * k), 1, 1).data;
+    return { text: pk.textContent, ink: [px[0], px[1], px[2], px[3]], shown: getComputedStyle(pk).visibility,
+      label: getComputedStyle(document.querySelector('.pan-pageInner'), '::after').content }; });
+  assert.ok(seen, 'the incoming layer holds a peek of the neighbour day');
+  assert.equal(seen.shown, 'visible');
+  assert.match(seen.text, /JAN-ONE-B/, 'the neighbour LAST page text (going back)');
+  assert.ok(seen.ink[3] === 255 && seen.ink[0] < 80, `the neighbour ink is drawn, got ${seen.ink}`);
+  assert.ok(seen.label === 'none' || seen.label === 'normal', 'no "Opening" over a real page');
+  await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
+  await has(frame, 'JAN-ONE-B');
+  await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none' && !document.querySelector('.pan-peek'));
+  await ctx.close();
+});
+
+// Owner Simulator check 2026-12-08: the book turned on AFTER the day opened read nothing ahead, so the first
+// cross-day drag had no neighbour to show. Turning the book on must read both neighbours at once.
+test('turning the book on after a day is open reads its neighbour ahead at once', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await frame.waitForFunction(() => typeof AHEAD === 'object');
+  assert.equal(await frame.evaluate(() => AHEAD.size), 0, 'book off: nothing read ahead');
+  await frame.evaluate(() => { const cb = [...document.querySelectorAll('input[type=checkbox]')].find((c) => /Continuous|连续/.test(c.closest('label')?.textContent || ''));
+    cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); });
+  await frame.waitForFunction(() => AHEAD.size > 0 && [...AHEAD.values()].some(Boolean), null, { timeout: 10000 });
+  await ctx.close();
+});
+
+// GPT r2 (2026-12-08): a read-ahead copy whose page cannot be drawn (a stroke with a null point) threw inside the
+// drag before the drag was recorded, so release never ended it and the Journal stayed stuck mid-flip.
+test('[webkit-ci] a neighbour copy that cannot be drawn falls back to paper, and the drag still ends', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => { AHEAD.set('jan1note', { pages: [{ id: 'bad', strokes: [{ t: 'pen', c: '#000', w: 0.01, p: [null, null] }], images: [], pageHtml: '' }] }); });
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.1);                                   // a short drag: it snaps back
+  const mid = await frame.evaluate(() => ({ blank: document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank'), peek: !!document.querySelector('.pan-peek') }));
+  assert.deepEqual(mid, { blank: true, peek: false }, 'paper fallback, no broken peek');
+  await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
+  await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none' && !document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank'), null, { timeout: 5000 });
+  await has(frame, 'JAN-TWO');                                    // back on the day it started from, and usable
+  await ctx.close();
+});
+
+// GPT r2: a cross-day drag that falls short snaps back; the neighbour page must stay on the exposed strip until
+// the slide is over, not switch to the current day mid-slide.
+test('[webkit-ci] a short cross-day drag snaps back with the neighbour page still showing until it settles', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.1);
+  const atRelease = await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); return !!document.querySelector('.pan-peek'); });
+  assert.equal(atRelease, true, 'the peek stays while the page slides back');
+  await frame.waitForFunction(() => !document.querySelector('.pan-peek') && document.querySelector('.pan-flip').style.display === 'none', null, { timeout: 5000 });
+  await has(frame, 'JAN-TWO');
+  await ctx.close();
+});
+
+// GPT r2: the book's preference listens to the shell only; a message from anyone else changes nothing.
+test('a prefs message from a sender that is not the shell cannot turn the book on', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await frame.waitForFunction(() => typeof AHEAD === 'object');
+  await frame.evaluate(() => window.postMessage({ pa: 'prefs', yearBook: true }, '*'));   // the app frame posting to itself
+  await p.waitForTimeout(500);
+  assert.equal(await frame.evaluate(() => book.on()), false);
+  await p.evaluate(() => document.querySelector('#fr').contentWindow.postMessage({ pa: 'prefs', yearBook: true }, '*'));   // CONTROL: the shell can
+  await frame.waitForFunction(() => book.on(), null, { timeout: 5000 });
+  await ctx.close();
+});
+
+// GPT r3: the same undrawable copy on a COMMITTED turn reached reload() as its preview and threw before the
+// real read. The turn must still land on the neighbour day, read from disk.
+test('[webkit-ci] a committed cross-day turn with an undrawable copy still opens the real neighbour day', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => { AHEAD.set('jan1note', { pages: [{ id: 'bad', strokes: [{ t: 'pen', c: '#000', w: 0.01, p: [null, null] }], images: [], pageHtml: '' }] }); });
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.6);
+  await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
+  await has(frame, 'JAN-ONE-B');                                  // the real day, from disk
+  await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none' && !document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank'), null, { timeout: 5000 });
   await ctx.close();
 });

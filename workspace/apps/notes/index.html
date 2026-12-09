@@ -429,7 +429,9 @@ pad=PANote.fullscreen({
   pages:true,
   float:true,                            // a bare page: the floating toolbar (PANoteFloat) and an overlay title bar
   toolByContent:false,                   // …which opens in Draw (owner 2026-12-07: "Default mode Draw"), whatever the page holds
-  edge:{can:(d)=>!!book&&book.edge.can(d), go:(d)=>book?book.edge.go(d):undefined},   // book mode: past a note's edge, the next / previous day
+  edge:{can:(d)=>!!book&&book.edge.can(d), go:(d)=>book?book.edge.go(d):undefined,
+    peek:(d)=>{ const t=book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null; return t&&!t.blank?AHEAD.get(t.id)||null:null; }},   // peek: the read-ahead copy a cross-day drag paints under the finger (display only)
+    // book mode: past a note's edge, the next / previous day
   stationery:STN_HOST||false,           // opt in: the 信纸 · Stationery group in page settings (+ its studio IO)
   // The safe opening tool is DIFFERENT on the two kinds of device, because the accident is
   // different:
@@ -641,7 +643,7 @@ const drawer=PAChat.listDrawer({
 function syncDrawer(){ if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line and prev / next follow every note switch
 if(window.PAYearBook) book=PAYearBook.attach({pad, entries:()=>S.entries, curId:()=>curId,
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
-  open:(id,page)=>openEntry(id,null,{page}), blank:()=>newEntry()});
+  open:(id,page)=>openEntry(id,null,{page}), blank:()=>newEntry(), changed:()=>readAhead()});
 
 // ── The chat↔note binding ─────────────────────────────────────────────────────────────────
 // WITHOUT THIS THE CHAT FORGETS. PAChat only holds a conversation id for the life of the page;
@@ -833,18 +835,22 @@ const outgoingPath=()=>contentPath(curId);
 // read-ahead must neither block nor vouch for a path; the open's own read does both.
 const AHEAD=new Map();                            // id -> raw note data; only the two neighbours are kept
 const AHEAD_TIMEOUT_MS=LOAD_TIMEOUT_MS;           // the same fail-closed deadline as a real read (R19)
+const AHEAD_REQ=new Map();                        // id -> the token of the read in flight: only THAT read may fill or drop its slot (GPT r2)
 function readAhead(){
-  if(!(book&&book.on()&&window.PAYearBook)) { AHEAD.clear(); return; }
+  if(!(book&&book.on()&&window.PAYearBook)) { AHEAD.clear(); AHEAD_REQ.clear(); return; }
   const ids=[-1,1].map(d=>PAYearBook.step(S.entries,curId,d,Date.now())).filter(t=>t&&!t.blank).map(t=>t.id);
-  for(const k of [...AHEAD.keys()]) if(!ids.includes(k)) AHEAD.delete(k);
+  for(const k of [...AHEAD.keys()]) if(!ids.includes(k)){ AHEAD.delete(k); AHEAD_REQ.delete(k); }
   for(const id of ids){
     if(AHEAD.has(id)) continue;
     AHEAD.set(id,null);                           // claimed: one read per neighbour
+    const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
     let t; Promise.race([paLoad(entryPath(id)),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
-      .then(m=>{ const out=m&&PA_LOAD.fromBroker(m);
-        // Any miss (timeout, failure, absence) just means no instant flip: the open's own read decides and reports.
-        if(out&&out.status===PA_ST.loaded&&AHEAD.has(id)) AHEAD.set(id,migrateEntry(out.data)||null); else AHEAD.delete(id); })
-      .catch(()=>{ AHEAD.delete(id); /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
+      .then(m=>{ if(!mine()) return; let d=null;
+        // Any miss (timeout, failure, absence, a reply that will not convert) just means no instant flip: the open's own read decides and reports.
+        try{ const out=m&&PA_LOAD.fromBroker(m); d=out&&out.status===PA_ST.loaded?migrateEntry(out.data)||null:null; }catch(_){ d=null; /* silent on purpose: see the catch below (R5) */ }
+        AHEAD_REQ.delete(id);                     // released only after the answer is handled, so no failure leaves the slot claimed (GPT r3)
+        if(d&&AHEAD.has(id)){ AHEAD.set(id,d); if(pad.warmPeek) pad.warmPeek(d); } else AHEAD.delete(id); })
+      .catch(()=>{ if(mine()){ AHEAD_REQ.delete(id); AHEAD.delete(id); } /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
       .finally(()=>clearTimeout(t));
   }
 }

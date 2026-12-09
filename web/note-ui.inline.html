@@ -148,6 +148,11 @@
 .pan-stage{position:absolute;inset:0;overflow:auto;background:var(--pan-bg,#eceded);
   -webkit-overflow-scrolling:touch}
 .pan-pageInner,.pan-flip{position:absolute;inset:0;will-change:transform}
+/* 跨日空白页 · While a cross-day drag waits for the next day, the incoming page is plain PAPER with a light "Opening", never the stage ground (dark mode: #0d1110, the black panel the owner saw on iPad 2026-12-08). */
+.pan-pageInner.pan-edgeblank{background:var(--pan-paperc,#fdfdfb)}.pan-pageInner.pan-edgeblank>*:not(.pan-peek){visibility:hidden}
+.pan-peek{position:absolute;inset:0;z-index:2;pointer-events:none}.pan-peek>canvas{position:absolute;inset:0;width:100%;height:100%}
+.pan-pageInner.pan-edgeblank.pan-haspeek::after{content:none}
+.pan-pageInner.pan-edgeblank::after{content:'正在打开… · Opening…';position:absolute;top:40%;left:0;right:0;text-align:center;font:16px system-ui,sans-serif;color:#9aa09d}
 /* The page-turn overlay is a PICTURE of the outgoing page, never an input surface: a nib that
    landed on it while a flip settled reached no handler and the Pencil wrote nothing until
    re-gripped (owner's iPad, swipe-to-flip ON). A finger driving the flip is captured before it
@@ -1620,7 +1625,9 @@
            you could copy handwriting, flip the page, and find nowhere to put it. */
 
         '<button class="pan-photoopt pan-pgpaste" data-pg="paste" style="display:none">'+ico('paste')+'<span class="pan-optlbl">粘贴 · Paste</span></button>'+
-        /* The Transcript is opened from the ⋯ menu (pad.transcript()), not from page settings (owner 2026-12-08). */
+        /* TRANSCRIPT（转录）: a float pad (the Journal) opens it from its ⋯ menu (pad.transcript(), owner 2026-12-08);
+           a pad with no float toolbar (the Bible pad) keeps this row, its only way in (GPT review r1 2026-12-08). */
+        (FLOAT?'':'<button class="pan-photoopt pan-pgtext" data-pg="text">'+ico('list')+'<span class="pan-optlbl">'+SEARCH_TXT.transcript+'</span></button>')+
         '<div class="pan-pgsep"></div>'+
         /* VIEW sits above Template because it is the coarser choice: it decides how much paper
            there is, and the template only decides what is printed on it. */
@@ -3071,7 +3078,8 @@
       tapPads.clear(); if(cut&&txtEdit) commitPageHtml();
     }
     textLayer.addEventListener('click',tapToLine);
-    textLayer.addEventListener('focusout',e=>{ const to=e.relatedTarget;
+    textLayer.addEventListener('focusout',e=>{ composing=false;   // iOS may blur with no compositionend: the word is closed (swipe-dead bug, 2026-12-08)
+      const to=e.relatedTarget;
       if(to&&to.closest&&to.closest('.pan-fmt')) return;      // a formatting button: the user is still on that line
       trimTapPads(); });
     // Capture phase, so the selection is recorded BEFORE focus leaves the region.
@@ -3082,7 +3090,8 @@
     // A swipe puts the INCOMING page into this layer at once; a key or IME result typed while the finger still holds
     // the page would land on that page (saved there by the debounce) or vanish when it snaps back (GPT review v5.52).
     // So no edit lands while a flip is in flight, and a swipe never starts while an IME composition is open.
-    textLayer.addEventListener('compositionstart',()=>{ composing=true; });
+    textLayer.addEventListener('compositionstart',()=>{ composing=true; composeAt=Date.now(); });
+    textLayer.addEventListener('compositionupdate',()=>{ composeAt=Date.now(); });
     textLayer.addEventListener('compositionend',()=>{ composing=false; });
     textLayer.addEventListener('beforeinput',(e)=>{ if(flipping||flipDrag) e.preventDefault(); });
     // ── Keep the caret above the iOS keyboard (PAKeyboard: the shell tells this frame how much the keyboard covers) ──
@@ -3125,7 +3134,7 @@
       else { if(stage.scrollHeight>parseFloat(kbSpacer.style.top)+sh) kbSpacer.style.top=stage.scrollHeight+'px'; if(room>sh) kbSpacer.style.height=room+'px'; }
       if(r.bottom<=limit) return;   // visible above the toolbar and keyboard: typing never scrolls
       const before=stage.scrollTop; stage.scrollTop+=Math.ceil(r.bottom-limit+KB_CALM_PX); kbLift+=stage.scrollTop-before; }
-    const onKeyboard=()=>{ requestAnimationFrame(revealCaret); };
+    const onKeyboard=(e)=>{ if(e&&e.detail&&!(e.detail.inset>0)) clearSwipeGuards(); requestAnimationFrame(revealCaret); };   // keyboard down: no word can be open
     window.addEventListener('pa-keyboard',onKeyboard);
     const onSelChange=()=>{ if(txtEdit){ saveSel(); syncFmtState(); if(window.PAKeyboard&&PAKeyboard.inset()) onKeyboard(); } };
     document.addEventListener('selectionchange',onSelChange);
@@ -3340,6 +3349,7 @@
     host.querySelectorAll('[data-pg]').forEach(b=>b.addEventListener('click',()=>{
       const a=b.dataset.pg; closePops();
       if(a==='paste') pasteAny();
+      else if(a==='text'){ if(textPanel) textPanel.open(); else flash(NO_TEXT_PANEL); }
     }));
     host.querySelectorAll('[data-sel]').forEach(b=>b.addEventListener('click',()=>{
       const a=b.dataset.sel; closePops();
@@ -3530,6 +3540,14 @@
     // 4. THE SWIPE CLASSIFIER (2026-12-07, owner iPad: the three guards still let a resting pinky
     //    turn the page) — swipeVerdict + contact size + pen-recent + second touch, below. Its
     //    thresholds (FLIP_* / PALM_CONTACT_PX): see the MEASURED note beside them; pdec logs each refusal.
+    // SWIPE GUARDS SELF-CLEAR (翻页守卫自动复位). Owner iPad, v5.53.0: after typing, swipes stopped until the Journal was
+    // reopened. `composing` was cleared only by compositionend and the finger count only by pointerup, and iOS can skip
+    // either. So both also reset on blur, note open, keyboard down, a lone (primary) new touch, and COMPOSE_STALE_MS.
+    // Guessed, not measured: a pinyin word sits idle for seconds, never this long with no update event.
+    const COMPOSE_STALE_MS=20000;
+    let composeAt=0;
+    function clearSwipeGuards(){ composing=false; touchesDown.clear(); }
+    const imeOpen=()=>composing&&Date.now()-composeAt<COMPOSE_STALE_MS;
     let composing=false;  // an IME word is open in the text layer (set by its composition events): no swipe starts then
     let flipTouch=null;   // {id,x0,y0,t0,dir,started} while a finger swipe tracks. dir 0 = decide on first horizontal move (whole-page swipe, drawing tools); ±1 = fixed by an edge gutter (T tool).
     let scrollTouch=null; // {id,y} while a vertical finger drag drives stage.scrollTop manually (touchmove.preventDefault blocks native scroll)
@@ -3645,7 +3663,7 @@
     // disarming the vertical one. penNear()/flipping still gate both: a palm must not scroll the
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
-      if(flipping||composing||penNear()) return false;      // mid-flip / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
+      if(flipping||imeOpen()||penNear()) return false;      // mid-flip / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
       const canFlip=PAGES&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
@@ -3672,6 +3690,7 @@
         if(v==='scroll'){ scrollTouch={id:flipTouch.id,y:e.clientY}; flipTouch=null; pdec('to-scroll',e); return; }   // vertical → scroll the page, not a flip
         if(v!=='flip'){ flipTouch=null; pdec('flip-refused-'+v,e); return; }   // slow slide or diagonal = a hand, not a swipe
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
+        if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }   // an IME word opened after finger-down: the flip would replace the page under it (GPT review r1)
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
         // No page that way → release; or (book mode) the host's next note, decided at RELEASE like an in-note
         // flip, so a second touch / the pen / a short drag can still call it off.
@@ -3701,7 +3720,8 @@
     // A second contact while a finger flip tracks = a hand or a pinch, never a swipe (every surface: capture).
     // touchesDown counts every finger on the pad, so the SECOND finger can never arm a flip of its own either.
     const touchesDown=new Set();
-    host.addEventListener('pointerdown',e=>{ if(e.pointerType!=='touch') return; touchesDown.add(e.pointerId);
+    host.addEventListener('pointerdown',e=>{ if(e.pointerType!=='touch') return; if(e.isPrimary) touchesDown.clear();   // a primary touch = no other finger is down: drop lifts we never saw
+      touchesDown.add(e.pointerId);
       if(flipTouch&&flipTouch.id!==e.pointerId) dropFlip('flip-second-touch',e); },{capture:true});
     const touchLifts=e=>{ if(e.pointerType==='touch') touchesDown.delete(e.pointerId); };
     listenG(window,'pointerup',touchLifts,{capture:true});
@@ -4000,6 +4020,7 @@
     // Every contact is counted (one on a word too), so a second finger anywhere cancels; the photo is chosen only when
     // the SECOND tap has lifted as a tap, so a swipe or pinch starting there never exits Text mode (GPT re-review v5.52).
     textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse') return;
+      if(inSystemBand(e.clientY)) return;   // a tap on the keyboard band is the keyboard's, never half of a photo double-tap (GPT review r1)
       if(e.pointerType==='touch'&&penNear()){ pdec('palm-pen-near',e); return; }   // a palm while the Pencil is near, as on the ink path   // a mouse sends dblclick below
       const alone=txDown.size===0; txDown.set(e.pointerId,{t:Date.now(),x:nX(e),y:nY(e),moved:!noTextAt(e)});
       if(!alone){ txTap=null; for(const d of txDown.values()) d.moved=true; } });
@@ -4078,13 +4099,13 @@
     // The pending cross-note slide, run ONCE: when the new note first shows (its read-ahead copy, or the loaded note).
     let edgeTurn=null, previewing=false;
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
-      edgeTurn=null; flipping=true; pageInner.style.visibility='';
+      edgeTurn=null; flipping=true; hidePeek();
       if(!t.held){ turnSlide(t.dir,showOutgoing(t.shot)); return; }
       paintShot(t.shot);                                        // the reload re-sized (cleared) the flip canvas: repaint, transform kept
       turnSlide(t.dir,t.held.flipText,t.held.p); }
     // A held drag whose turn did not happen (host refused, save failed, a list open won): back where it started.
     function dropHeld(t){ const h=t.held, ft=h.flipText, same=NB===t.nb0&&cur===t.cur0;
-      const done=()=>{ flip.style.display='none'; if(ft) ft.remove(); pageInner.style.visibility=''; pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
+      const done=()=>{ flip.style.display='none'; if(ft) ft.remove(); hidePeek(); pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
       if(!same){ done(); setupCanvases(); return; }             // another note is open now: no slide back over it
       flipping=true; const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
       flip.style.transition=ease; flip.style.transform='translateX(0)'; if(ft){ ft.style.transition=ease; ft.style.transform='translateX(0)'; }
@@ -4166,6 +4187,44 @@
       pageInner.style.transition='none';
       flipDrag={dir,from,flipText}; updateFlipDrag(0);
     }
+    // ── PEEK（邻日预览）── a cross-day drag shows the REAL neighbour page (owner iPad 2026-12-08), as an in-note
+    // drag does. The host's read-ahead copy (opts.edge.peek(dir) → raw note) is sanitized and its EDGE page (first
+    // page going forward, last going back) drawn into an offscreen canvas; warmPeek does it when the copy arrives,
+    // so the drag only blits. DISPLAY ONLY: it never becomes NB, so the fresh-server-copy-before-save rule is untouched.
+    // The paper "Opening…" (pan-edgeblank) stays as the fallback when no copy is ready.
+    const peekCache=new WeakMap();                             // raw copy -> {f: shot forward, b: shot back}
+    function renderPeek(raw,dir){
+      const nb=sanitize(raw); if(!nb||!bg.width) return null;
+      const pg=nb.pages[dir<0?nb.pages.length-1:0], img=document.createElement('canvas'); img.width=bg.width; img.height=bg.height;
+      const c=img.getContext('2d'), k=bg.width/W; c.setTransform(k,0,0,k,0,0); c.lineCap='round'; c.lineJoin='round';
+      let ready=true; const was=NB;
+      try{ NB=nb; drawPaper(c,H); }                            // the neighbour's own paper, template and stationery (sync: NB is back before any other code runs)
+      finally{ NB=was; }
+      for(const im of pg.images) if(!ensureImage(im.path).ready) ready=false;
+      if(nb.stationery) ready=false;                              // stationery may still be decoding (drawn as plain paper): never cache it as final (GPT r2)
+      drawImages(pg,c);
+      for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(c,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
+      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(c,s.p.map(denorm),s.c,s.w*W,s.t);
+      return {img,html:pg.pageHtml||'',ready,w:bg.width};
+    }
+    function peekShotFor(raw,dir){
+      if(!raw||typeof raw!=='object') return null;
+      const pk=peekCache.get(raw)||{f:null,b:null}, old=dir<0?pk.b:pk.f;
+      if(old&&old.ready&&old.w===bg.width) return old;          // a photo still decoding, or a resize: draw again
+      const shot=renderPeek(raw,dir); if(shot){ if(dir<0) pk.b=shot; else pk.f=shot; peekCache.set(raw,pk); } return shot;
+    }
+    function warmPeek(raw){ try{ peekShotFor(raw,1); peekShotFor(raw,-1); }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
+    function showPeek(dir){
+      let raw=null; try{ raw=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; }catch(_){ raw=null; /* a broken host hook: paper fallback, never a trapped drag */ }
+      let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }
+      if(!shot) return;
+      const el=document.createElement('div'); el.className='pan-peek';
+      const cv=document.createElement('canvas'); cv.width=shot.img.width; cv.height=shot.img.height; cv.getContext('2d').drawImage(shot.img,0,0);
+      el.appendChild(cv);
+      if(shot.html){ const t=document.createElement('div'); t.className='pan-textlayer pan-peektext'; t.innerHTML=shot.html; el.appendChild(t); }
+      pageInner.appendChild(el); pageInner.classList.add('pan-haspeek');
+    }
+    function hidePeek(){ pageInner.classList.remove('pan-edgeblank','pan-haspeek'); pageInner.querySelectorAll('.pan-peek').forEach(e=>e.remove()); }
     // The cross-date twin of beginFlipDrag: the SAME overlay follows the finger, but the next day is not on the
     // page yet, so the page under it is hidden (blank paper ground) until the host opens that day (edgeGo held).
     function beginEdgeDrag(dir){
@@ -4173,8 +4232,8 @@
       commitPageHtml(); clearSelection(); redrawPage();          // the host's edge.go flushes (awaited) before it switches
       flipping=true;
       const shot=captureOutgoing(), flipText=showOutgoing(shot);
-      pageInner.style.transition='none'; pageInner.style.visibility='hidden';
-      flipDrag={dir,from:cur,flipText,edge:shot}; updateFlipDrag(0);
+      pageInner.style.transition='none'; pageInner.classList.add('pan-edgeblank');
+      flipDrag={dir,from:cur,flipText,edge:shot}; showPeek(dir); updateFlipDrag(0);   // flipDrag FIRST: whatever the peek does, release still ends the drag
     }
     function updateFlipDrag(progress){
       if(!flipDrag) return; const p=Math.max(0,Math.min(1,progress)), dir=flipDrag.dir; flipDrag.p=p;
@@ -4195,8 +4254,7 @@
       // `flipping` stays set while the host opens the next day: no pen lands on the hidden page, and the reload leaves the
       // flip canvas alone (runEdgeTurn repaints it either way).
       if(edge&&commit&&!immediate){ edgeGo(dir,{shot:edge,flipText,p:p||0}); return; }
-      pageInner.style.visibility='';
-      if(immediate){
+      if(immediate){ hidePeek();
         flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove();
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); }
         pageInner.style.transform='translateX(0)';
@@ -4208,7 +4266,7 @@
       pageInner.style.transform='translateX('+(commit?0:dir*100)+'%)';   // commit → incoming to 0; snap-back → incoming off-screen
       flip.style.transform='translateX('+(commit?-dir*100:0)+'%)';       // commit → outgoing off; snap-back → outgoing covers again
       if(flipText) flipText.style.transform=flip.style.transform;
-      scheduleSettle(()=>{ flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove();
+      scheduleSettle(()=>{ flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove(); hidePeek();   // a cross-day snap-back keeps its peek until the slide is over (GPT r2)
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); pageInner.style.transform='translateX(0)'; }   // restore the original page
         flipping=false; setupCanvases(); });
     }
@@ -4831,14 +4889,17 @@
       // pointer, so nothing can be drawn on or saved from it; pull(true) then REPLACES it with what the server
       // holds now, so a copy made stale by another device is never the one written back. ro.page<0: land on
       // the last page (a backward turn).
-      reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); userPicked=false;   // reset at the START: a tool tapped during the switch wins
+      warmPeek,                                                 // the host hands each read-ahead copy here so a cross-day drag paints at once
+      reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); clearSwipeGuards(); userPicked=false;   // reset at the START: a tool tapped during the switch wins
         if(textPanel) textPanel.close();                        // the OLD note's transcript must not stay painted over the new one
         const r=await flushSave();                              // still the OLD scope here
         guard.reset();                                          // a failure becomes a sticky carried-over notice
         if(applyScope) await applyScope();                      // …only now does the app repoint its closures
-        const wasId=NB.id, pv=ro&&ro.preview?sanitize(ro.preview):null, last=!!(ro&&ro.page<0);
-        if(pv){ previewing=true; NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
+        const wasId=NB.id, last=!!(ro&&ro.page<0);
+        let pv=null; try{ pv=ro&&ro.preview?sanitize(ro.preview):null; }catch(_){ pv=null; /* bad copy: no preview (GPT r3) */ }
+        if(pv){ try{ previewing=true; NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
           setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn(); }
+          catch(_){ /* undrawable copy: pull() replaces NB; edgeGo runs the turn (GPT r3) */ } }
         try{ await pull(true); } finally{ previewing=false; }
         if(last) cur=NB.pages.length-1;
         if(!flipping) setupCanvases();                          // else a read-ahead slide is running: its settle re-sizes (a resize now would blank its flip canvas)
