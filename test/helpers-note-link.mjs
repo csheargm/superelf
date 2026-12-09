@@ -109,14 +109,27 @@ export async function openJournal(page, { touch = false, slug = 'notes' } = {}) 
   await frame.evaluate(() => { if (window.PAAppBar && PAAppBar.state().mounted) PAAppBar.hold(true); });
   // A Journal with notes opens with its list docked beside the page, and the first tap anywhere
   // closes it — shifting the page under the finger. A user taps once to put it away; so does this.
-  if (await frame.evaluate(() => !!document.querySelector('.pac-drawerhost.on'))) {
+  if (await putListAway(page, frame, touch)) await page.waitForTimeout(300);   // kept as before for the suites that share this helper
+  return frame;
+}
+// The docked list, if it is beside the page, put away by one tap on empty paper (as a user does), and the page
+// done widening. A test that measures a spot on the page calls it right before measuring. Returns whether it tapped.
+export async function putListAway(page, frame, touch = false) {
+  const docked = await frame.evaluate(() => !!document.querySelector('.pac-drawerhost.on'));
+  if (docked) {
     const box = await page.locator('#fr').boundingBox();
     const at = { x: box.x + box.width - 40, y: box.y + box.height / 2 };   // empty paper, clear of the bars
     if (touch) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
     await frame.waitForFunction(() => !document.querySelector('.pac-drawerhost.on'));
-    await page.waitForTimeout(300);
   }
-  return frame;
+  await layoutSettled(frame);
+  return docked;
+}
+// The page has stopped moving: no finite CSS transition/animation still running (the docked list sliding away
+// widens the page). A box read mid-slide sends a tap to the wrong spot; a fixed sleep lost that race in CI WebKit.
+export async function layoutSettled(frame) {
+  await frame.waitForFunction(() => !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity),
+    null, { timeout: 10000 });
 }
 // Page coordinates of a word (or of the first link) inside the app frame.
 export async function wordAt(page, frame, word) {
