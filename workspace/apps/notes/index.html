@@ -845,9 +845,11 @@ function readAhead(){
     AHEAD.set(id,null);                           // claimed: one read per neighbour
     const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
     let t; Promise.race([paLoad(entryPath(id)),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
-      .then(m=>{ if(!mine()) return; AHEAD_REQ.delete(id); const out=m&&PA_LOAD.fromBroker(m);
-        // Any miss (timeout, failure, absence) just means no instant flip: the open's own read decides and reports.
-        if(out&&out.status===PA_ST.loaded&&AHEAD.has(id)){ const d=migrateEntry(out.data)||null; AHEAD.set(id,d); if(d&&pad.warmPeek) pad.warmPeek(d); } else AHEAD.delete(id); })
+      .then(m=>{ if(!mine()) return; let d=null;
+        // Any miss (timeout, failure, absence, a reply that will not convert) just means no instant flip: the open's own read decides and reports.
+        try{ const out=m&&PA_LOAD.fromBroker(m); d=out&&out.status===PA_ST.loaded?migrateEntry(out.data)||null:null; }catch(_){ d=null; /* silent on purpose: see the catch below (R5) */ }
+        AHEAD_REQ.delete(id);                     // released only after the answer is handled, so no failure leaves the slot claimed (GPT r3)
+        if(d&&AHEAD.has(id)){ AHEAD.set(id,d); if(pad.warmPeek) pad.warmPeek(d); } else AHEAD.delete(id); })
       .catch(()=>{ if(mine()){ AHEAD_REQ.delete(id); AHEAD.delete(id); } /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
       .finally(()=>clearTimeout(t));
   }

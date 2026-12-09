@@ -84,4 +84,5 @@ test('GPT r2: a read-ahead answer fills or drops its slot only if it is still th
   assert.match(app, /\.then\(m=>\{ if\(!mine\(\)\) return;/, 'a late answer changes nothing');
   assert.match(app, /\.catch\(\(\)=>\{ if\(mine\(\)\)\{ AHEAD_REQ\.delete\(id\); AHEAD\.delete\(id\); \}/, 'a late failure drops nothing');
   assert.match(app, /AHEAD\.clear\(\); AHEAD_REQ\.clear\(\);/, 'turning the book off forgets the reads in flight');
+  assert.match(app, /catch\(_\)\{ d=null;[^\n]*\n\s*AHEAD_REQ\.delete\(id\);/, 'the token is released only after the answer is handled, so a bad reply never leaves the slot claimed (GPT r3)');
 });

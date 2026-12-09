@@ -245,3 +245,20 @@ test('a prefs message from a sender that is not the shell cannot turn the book o
   await frame.waitForFunction(() => book.on(), null, { timeout: 5000 });
   await ctx.close();
 });
+
+// GPT r3: the same undrawable copy on a COMMITTED turn reached reload() as its preview and threw before the
+// real read. The turn must still land on the neighbour day, read from disk.
+test('[webkit-ci] a committed cross-day turn with an undrawable copy still opens the real neighbour day', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => { AHEAD.set('jan1note', { pages: [{ id: 'bad', strokes: [{ t: 'pen', c: '#000', w: 0.01, p: [null, null] }], images: [], pageHtml: '' }] }); });
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.6);
+  await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
+  await has(frame, 'JAN-ONE-B');                                  // the real day, from disk
+  await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none' && !document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank'), null, { timeout: 5000 });
+  await ctx.close();
+});

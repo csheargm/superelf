@@ -4884,9 +4884,11 @@
         const r=await flushSave();                              // still the OLD scope here
         guard.reset();                                          // a failure becomes a sticky carried-over notice
         if(applyScope) await applyScope();                      // …only now does the app repoint its closures
-        const wasId=NB.id, pv=ro&&ro.preview?sanitize(ro.preview):null, last=!!(ro&&ro.page<0);
-        if(pv){ previewing=true; NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
+        const wasId=NB.id, last=!!(ro&&ro.page<0);
+        let pv=null; try{ pv=ro&&ro.preview?sanitize(ro.preview):null; }catch(_){ pv=null; /* bad copy: no preview (GPT r3) */ }
+        if(pv){ try{ previewing=true; NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
           setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn(); }
+          catch(_){ /* undrawable copy: pull() replaces NB; edgeGo runs the turn (GPT r3) */ } }
         try{ await pull(true); } finally{ previewing=false; }
         if(last) cur=NB.pages.length-1;
         if(!flipping) setupCanvases();                          // else a read-ahead slide is running: its settle re-sizes (a resize now would blank its flip canvas)
