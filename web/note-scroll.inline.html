@@ -68,7 +68,7 @@
     const cb=document.createElement('input'); cb.type='checkbox'; cb.className='pans-cb';
     const sp=document.createElement('span'); sp.className='pan-optlbl'; sp.textContent=TXT.label;
     row.append(cb,sp); if(pop) pop.appendChild(row);
-    cb.addEventListener('change',()=>{ set(cb.checked);
+    cb.addEventListener('change',()=>{ set(cb.checked); LAST=cb.checked;   // the user's own pick is the device's view now: a rebuilt pad keeps it (the shell does not echo it back)
       try{ parent.postMessage({pa:'req',id:'panscrollpref',kind:'pref',[PREF_KEY]:on},'*'); }
       catch(_){ /* no shell (page opened on its own): the switch still works for this session */ } });
     const onMsg=(e)=>{ const m=e.data;   // only the shell speaks for the device prefs

@@ -71,7 +71,7 @@
       let r; try{ r=await c.onInsert(inp.value.trim()); }
       catch(e){ r={ok:false,error:String((e&&e.message)||e)}; }   // R5: a throwing host is shown, not swallowed
       busy=false; go.disabled=false;
-      if(r&&r.ok) close(); else err.textContent=TXT.failed+' — '+((r&&r.error)||TXT.bad); };
+      if(r&&r.ok) close(); else { const why=(r&&r.error)||TXT.bad; err.textContent=why===TXT.failed?why:TXT.failed+' — '+why; } };
     row.append(no,go); el.append(lb,inp,err,row); document.body.appendChild(el);
     const onKey=e=>{ if(e.key==='Escape'){ e.stopPropagation(); close(); } else if(e.key==='Enter'&&e.target===inp){ e.preventDefault(); go.click(); } };
     document.addEventListener('keydown',onKey,true);

@@ -98,10 +98,28 @@ test('scroll view: the Bible pad has the Journal\'s 上下滚动, and a layout s
   try {
     await frame.locator('#top-note').click();
     await frame.waitForFunction(() => scroller && document.querySelectorAll('.pans-row').length === 1);
-    await frame.evaluate(() => scroller.set(true));
+    await frame.locator('.pans-cb').evaluate((cb) => { cb.checked = true; cb.dispatchEvent(new Event('change')); });   // the user's own switch, not set()
     assert.ok(await frame.evaluate(() => !!document.querySelector('.pans-on')), 'scroll view on');
     await page.setViewportSize({ width: 390, height: 844 });   // below the gate: rail → full screen, a new pad
     await frame.waitForFunction(() => !rail && drawPad && document.querySelectorAll('.pans-row').length === 1, null, { timeout: 15000 });
     assert.equal(await frame.evaluate(() => document.querySelectorAll('.pans-col').length <= 1), true, 'no orphan column from the old pad');
+    assert.equal(await frame.evaluate(() => scroller.on()), true, 'the view the user picked carries over to the rebuilt pad');
+  } finally { await ctx.close(); }
+});
+
+// The one-time bilingual tip beside 📖 (first-use rule): it shows in the browser, anchored on the button.
+// One tip per open: every OTHER tip is marked seen first (the bible-verse-order precedent), then a fresh open.
+test('tip: the 📖 first-use tip shows beside the button', { skip, timeout: 120000 }, async () => {
+  let o = await open({ width: 1280, height: 850 });
+  await o.frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: [...new Set(['app-own-bar', 'settings-openAi', ...PATips.registered().map((t) => t.id)])].filter((id) => id !== 'bible-passage') }));
+  await o.frame.evaluate(() => PAAppPrefs.whenIdle());
+  await o.ctx.close();
+  o = await open({ width: 1280, height: 850 });
+  const { ctx, frame } = o;
+  try {
+    await frame.locator('#top-note').click();
+    await frame.locator('.pan-happ[data-tool="bible-passage"]').waitFor({ state: 'visible' });
+    await frame.waitForFunction(() => PATips.current() === 'bible-passage', null, { timeout: 10000 });
+    assert.match(await frame.locator('.pat-tip').innerText(), /经文[\s\S]*verses/);
   } finally { await ctx.close(); }
 });
