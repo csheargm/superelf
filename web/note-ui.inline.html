@@ -3092,6 +3092,9 @@
     // TODO(R4 seam): keyboard reveal → note-ui/keyboard part when this file is split.
     const KB_BAR_REACH=80;   // a toolbar whose bottom is this close to the keyboard sits on it (its own gap is 8 px; measured 676-730 over a 738 edge)
     const KB_BAR_AIR=8;   // the floating toolbar's own gap over the keyboard (note-float placer; measured 730 vs 738)
+    // Calm zone (learned from mac-remote-desktop viewer-typing.js, owner-confirmed there): a scroll brings the caret
+    // up to KB_CALM_PX above the edge, so the next lines typed stay put; while it is visible above the edge, no scroll at all.
+    const KB_CALM_PX=120;   // guessed: about four body lines of room before the next lift
     const KB_GAP=12;   // px kept between the caret line and the keyboard top (guessed: one finger's sliver of air)
     let kbSpacer=null, kbLift=0;   // kbLift: how far THIS code scrolled the stage up; only that is undone when the keyboard goes (the user's own scroll stays)
     function caretRect(){ const sel=document.getSelection(); if(!sel||!sel.rangeCount) return null;
@@ -3114,9 +3117,14 @@
       if(fr&&fr.bottom>=edge-KB_BAR_REACH) edge=Math.min(fr.top,edge-KB_BAR_AIR-fr.height);
       const limit=edge-KB_GAP;
       // Room below the page for the whole covered band (keyboard + toolbar + gap), or a last-line caret cannot rise far enough.
-      kbSpacer.style.height='0px'; kbSpacer.style.top=stage.scrollHeight+'px'; kbSpacer.style.height=Math.ceil(window.innerHeight-limit)+'px';
-      if(r.bottom<=limit) return;
-      const before=stage.scrollTop; stage.scrollTop+=Math.ceil(r.bottom-limit); kbLift+=stage.scrollTop-before; }
+      // Never zero a spacer that is in use: that shrinks the scroll room for a moment, iOS clamps scrollTop, and the
+      // page jumps on every keystroke (owner 2026-12-08). Measure the content only when the spacer is empty; later, only
+      // follow content that grew past it.
+      const room=Math.ceil(window.innerHeight-limit+KB_CALM_PX), sh=kbSpacer.offsetHeight;   // + the calm band, so a last line can rise into it
+      if(!sh){ kbSpacer.style.top=stage.scrollHeight+'px'; kbSpacer.style.height=room+'px'; }
+      else { if(stage.scrollHeight>parseFloat(kbSpacer.style.top)+sh) kbSpacer.style.top=stage.scrollHeight+'px'; if(room>sh) kbSpacer.style.height=room+'px'; }
+      if(r.bottom<=limit) return;   // visible above the toolbar and keyboard: typing never scrolls
+      const before=stage.scrollTop; stage.scrollTop+=Math.ceil(r.bottom-limit+KB_CALM_PX); kbLift+=stage.scrollTop-before; }
     const onKeyboard=()=>{ requestAnimationFrame(revealCaret); };
     window.addEventListener('pa-keyboard',onKeyboard);
     const onSelChange=()=>{ if(txtEdit){ saveSel(); syncFmtState(); if(window.PAKeyboard&&PAKeyboard.inset()) onKeyboard(); } };

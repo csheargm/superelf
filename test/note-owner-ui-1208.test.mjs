@@ -58,3 +58,14 @@ test('opening the panel from the dot has no motion', () => {
 test('the ⋯ menu has a Home row that presses the app bar\'s own ← Home', () => {
   assert.match(fl, /\{k:'home',[^\n]*run:press\('\.paab-home'\)/);
 });
+
+// Third round (owner 2026-12-08): no motion on expand; no jump while typing.
+test('expand from the dot places the full bar from the left edge, twice in the same frame', () => {
+  assert.match(fl, /if\(!st\.min\)\{ el\.style\.left='0px'; el\.style\.top='0px'; \}\s*sync\(\); pl\.place\(\); pl\.place\(\);/);
+});
+test('revealCaret: a calm zone, and a spacer in use is never zeroed (that clamped the scroll on every key)', () => {
+  const fn = ui.slice(ui.indexOf('function revealCaret(){'), ui.indexOf('const onKeyboard='));
+  assert.match(fn, /if\(r\.bottom<=limit\) return;/);
+  assert.match(fn, /KB_CALM_PX/);
+  assert.doesNotMatch(fn, /kbSpacer\.style\.height='0px'; kbSpacer\.style\.top=stage\.scrollHeight/);
+});

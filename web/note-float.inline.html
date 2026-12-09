@@ -257,7 +257,10 @@
       const lbl=m==='text'?TXT.toDraw:TXT.toText; modeBtn.title=lbl; modeBtn.setAttribute('aria-label',lbl);   // names the mode a tap switches TO
       const gl=st.min?TXT.open:TXT.grip; gripBtn.title=gl; gripBtn.setAttribute('aria-label',gl); }
     // Open / tuck with NO motion (owner 2026-12-08): every transition inside is off for the frame the size changes.
-    const minimise=(on)=>{ el.classList.add('panf-instant'); st.min=!!on; sync(); pl.place(); save();
+    // At the dot's spot the full bar has no room and wraps to two rows, then the placer moves it over the next frames
+    // (WebKit: 3 different frames). Measured from the left edge it has its true size; two places settle it in ONE frame.
+    const minimise=(on)=>{ el.classList.add('panf-instant'); st.min=!!on; if(!st.min){ el.style.left='0px'; el.style.top='0px'; }
+      sync(); pl.place(); pl.place(); save();
       requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.remove('panf-instant'))); };
     const near=(pop,at)=>nearBar(host,el,pop,at);
     window.addEventListener('message',(e)=>{ if(e.source!==parent) return;   // only the shell sets the bar's spot
