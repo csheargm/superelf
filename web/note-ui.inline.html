@@ -1837,6 +1837,9 @@
     // SCROLL VIEW（上下滚动, web/note-scroll.inline.html, ADR 0054): set by PANoteScroll through pad.scroll; null = flip view.
     // TODO(R4 seam): these hooks are the whole surface; the column, separators and day loading live in note-scroll.
     let scrollView=null;
+    // TWO-PAGE SPREAD（横屏双页, web/note-spread.inline.html）: PANoteSpread's layout hooks, set for a book host; null = none.
+    // It is active only while spreadView.active(r) says so (landscape, wide enough, not zoomed to one page, not scroll view).
+    let spreadView=null;
     function setSeamless(on){ if(SEAMLESS_WITHDRAWN) return; seamless=!!on; syncPaperPickers(); onResize();
       try{ parent.postMessage({pa:'req',id:'panviewpref',kind:'pref',seamless},'*'); }catch(_){ /* no shell (standalone/harness): the choice still applies this session */ } }
     host.querySelectorAll('.pan-view').forEach(b=>b.addEventListener('click',()=>setSeamless(b.dataset.view==='seamless')));
@@ -1916,7 +1919,8 @@
       // landscape iPad that meant a narrow page stranded between two wide grey margins — the
       // screen-waste report again, in the other orientation. A document viewer fills the width and
       // scrolls; that is what Notability does and what was asked for.
-      const kFit=kFitOf(r.width), k=kFit*zoomNow();   // zoomNow() is 1 off a phone
+      const spr=!scrollView&&spreadView&&spreadView.active(r);   // two pages side by side: both axes fit, no phone zoom
+      const kFit=spr?spreadView.k(r):kFitOf(r.width), k=spr?kFit:kFit*zoomNow();   // zoomNow() is 1 off a phone
       viewW=r.width/kFit;                                      // the fit width: a pinch never re-wraps the text
       const tail=seamless?Math.max(PAGE_TAIL_PX,Math.round(r.height/k)):PAGE_TAIL_PX;
       const want=Math.ceil(pageExtent(page())*W)+tail;
@@ -1935,7 +1939,7 @@
       // This does NOT make a page more than one sheet: print counts sheets from the CONTENT
       // extent (sheetsOf), not from the page height, so extra empty paper costs no extra paper.
       const screenH=Math.ceil(r.height/k);
-      H=scrollView ? Math.max(PAGE_H,want)                   // scroll view: the page is its paper, so the next page joins right under it
+      H=(scrollView||spr) ? Math.max(PAGE_H,want)                   // scroll view: the page is its paper, so the next page joins right under it
         : seamless
         ? PAGE_H*Math.max(2,Math.min(SEAMLESS_MAX_SHEETS,Math.ceil(want/PAGE_H)))
         : Math.max(PAGE_H,screenH,want);
@@ -1955,7 +1959,7 @@
       // since a portrait page on a landscape screen has to leave side margins somewhere.
       // Centred. The offset is divided by k because `left` on a zoomed element is itself scaled —
       // measured, not assumed: asking for 314px at k=0.8 lands at 251.
-      const left=Math.max(0,Math.round(((r.width-PAGE_W*k)/2)/k));
+      const left=spr?spreadView.left(r,k,cur):Math.max(0,Math.round(((r.width-PAGE_W*k)/2)/k));
       for(const el of [pageInner,flip]){
         el.style.width=W+'px'; el.style.height=H+'px';
         el.style.zoom=k; el.style.left=left+'px'; el.style.right='auto'; el.style.bottom='auto'; }
@@ -1982,6 +1986,7 @@
       if(txtEdit) positionFmt();                               // keep the formatting bar tracking the page after a resize
       syncPan();                                               // page may now be wider than the view; allow the finger to reach it
       if(scrollView) scrollView.layout();                      // the stacked pages around the live one follow its new size
+      if(spreadView) spreadView.layout(!!spr);                 // the partner page's picture beside the live one (or none)
     }
 
     // ── Paper + stroke rendering ──
@@ -3539,6 +3544,11 @@
     // TODO(R4 seam): grows this over-budget file; the seam is the component-glue block (plog, reveal, book) and the flip code.
     book=(PAGES&&opts.book&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
       changed:()=>{ touchPage(); scheduleSave(); },book:opts.book}):null;
+    // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
+    spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(),flipTo,
+      info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
+      extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); },
+      tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl())}):null;
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
     const NO_TEXT_PANEL='此页面没有转写 · Transcript is not on this page';   // the component was not inlined (a page without the marker)
@@ -3724,6 +3734,7 @@
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
         if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }   // an IME word opened after finger-down: the flip would replace the page under it (GPT review r1)
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
+        if(spreadView&&spreadView.on()){ flipTouch=null; e.preventDefault(); pdec('spread-swipe',e); flipTo(spreadView.stepTarget(dir)); return; }   // two pages: a swipe turns the whole spread (by two)
         // No page that way → release; or (book mode) the host's next note, decided at RELEASE like an in-note
         // flip, so a second touch / the pen / a short drag can still call it off.
         // Owner iPad 2026-12-07: a cross-date swipe used to WAIT for release (edge-pending) and the page never
@@ -4106,6 +4117,7 @@
       pageLbl.textContent=(cur+1)+' / '+NB.pages.length;
       prevBtn.disabled=cur===0&&!edgeCan(-1); nextBtn.disabled=cur===NB.pages.length-1&&!edgeCan(1);
       if(book) book.refresh();
+      if(spreadView) spreadView.sync();                         // another page live: the spread re-lays out if its side or pair moved
     }
     // BOOK EDGE (PAYearBook, web/note-yearbook.inline.html): past this note's first / last page the HOST
     // may open its neighbour note (opts.edge = {can(dir), go(dir)}). No opts.edge = no change at all.
@@ -4187,6 +4199,8 @@
     function settleFlipNow(){ const fn=settleFn; if(!fn) return false; settleFn=null; clearTimeout(settleT); fn(); return true; }
     async function flipTo(target){
       if(scrollView){ commitPageHtml(); await flushSave(); return scrollView?scrollView.goTo(target):false; }   // scroll view: the page written down, then ‹ › scroll there, no slide
+      if(spreadView&&spreadView.on()&&PAGES&&!flipping&&target>=0&&target<NB.pages.length&&target!==cur){   // two pages: the spread turns (curl) or just moves the live side
+        if(drawing) endStroke(); commitPageHtml(); await flushSave(); return spreadView.turn(target); }
       if(PAGES&&!flipping&&(target<0||target>=NB.pages.length)){ const d=target<0?-1:1; if(edgeCan(d)){ edgeGo(d); return true; } }
       if(!PAGES||flipping||target<0||target>=NB.pages.length||target===cur) return false;
       if(drawing) endStroke();                                  // commit any live stroke to the OUTGOING page first
@@ -4731,8 +4745,9 @@
       if(window.PATips) window.PATips.register({id:'note-tool-more',anchor:()=>toolMore,text:window.PANotePhone.SHEET_TXT.tip,when:phoneOn}); }
     undoBtn.addEventListener('click',undo);
     redoBtn.addEventListener('click',redo);
-    prevBtn.addEventListener('click',async()=>{ await flipTo(cur-1); });
-    nextBtn.addEventListener('click',async()=>{ await flipTo(cur+1); });
+    const stepOf=d=>(spreadView&&spreadView.on())?spreadView.stepTarget(d):cur+d;   // two pages: ‹ › move by the spread
+    prevBtn.addEventListener('click',async()=>{ await flipTo(stepOf(-1)); });
+    nextBtn.addEventListener('click',async()=>{ await flipTo(stepOf(1)); });
     addBtn.addEventListener('click',async()=>{ await addPage(); });
     if(PAGES&&delBtn){
       let delConfirmTimer=0;
@@ -5222,3 +5237,4 @@
 <!--PA_NOTE_PHONE_UI-->
 <!--PA_NOTE_TEXT_UI-->
 <!--PA_NOTE_BOOK_UI-->
+<!--PA_NOTE_SPREAD_UI-->

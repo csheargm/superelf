@@ -1,0 +1,40 @@
+// web/note-spread.inline.html — 横屏双页 · Two pages in landscape: the pure geometry and the wiring, read from source.
+// The real flow (WebKit, iPad landscape) is test/note-spread-e2e.test.mjs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const SRC = read('web/note-spread.inline.html'), UI = read('web/note-ui.inline.html'), WEB = read('web.mjs');
+const win = {}; vm.runInNewContext(SRC.match(/<script id="pnsp-script">([\s\S]*?)<\/script>/)[1], { window: win, Date });
+const S = win.PANoteSpread;
+
+test('pages pair as 1+2, 3+4: a step moves by a whole spread, past either end is off the note', () => {
+  assert.deepEqual([0, 1, 2, 3].map(S.pairOf), [0, 0, 2, 2]);
+  assert.equal(S.stepOf(0, 1), 2); assert.equal(S.stepOf(1, 1), 2); assert.equal(S.stepOf(3, -1), 0);
+  assert.equal(S.stepOf(1, -1), -2, 'before the first spread: the edge (the previous day)');
+});
+test('the scale fits two pages across AND one sheet down; the pages sit centred with a spine gap', () => {
+  const k = S.fitK(1210, 834, 60, 816, 1056);
+  assert.ok(k * 816 * 2 < 1210 && k * 1056 <= 834 - 60, `both fit (k=${k})`);
+  assert.ok(k * 816 >= S.MIN_PAGE_PX, 'an 11" iPad landscape page is readable');
+  assert.ok(S.fitK(844, 390, 50, 816, 1056) * 816 < S.MIN_PAGE_PX, 'a phone in landscape stays one page');
+  const g = S.geom(1210, k, 816);
+  assert.ok(g.xs[1] - g.xs[0] > g.pw, 'the right page starts past the left one');
+  assert.ok(Math.abs(g.xs[0] - (1210 - (g.xs[1] + g.pw))) < 1, 'centred');
+});
+test('the switch and tip are bilingual; the pref is read at use time, default on', () => {
+  assert.equal(S.TXT.label, 'Two pages in landscape · 横屏双页');
+  assert.match(S.TXT.tip, /[一-鿿].* · [A-Z]/);
+  assert.match(SRC, /v!==false/, 'missing pref = on');
+  assert.match(SRC, /PATips\.register\(\{id:'note-spread'/);
+});
+test('wired like the other note parts: marker, registration, and the note-ui hooks', () => {
+  assert.ok(UI.includes('<!--PA_NOTE_SPREAD_UI-->'));
+  assert.ok(WEB.indexOf("file: 'note-spread.inline.html'") > WEB.indexOf("file: 'note-book.inline.html'"));
+  assert.match(UI, /spreadView=\(book&&window\.PANoteSpread\)/, 'only beside the book (the Journal)');
+  assert.match(UI, /const spr=!scrollView&&spreadView&&spreadView\.active\(r\)/, 'the scroll view wins over the spread');
+  assert.match(UI, /return spreadView\.turn\(target\)/, 'flipTo hands a spread turn over');
+  assert.match(UI, /flipTo\(spreadView\.stepTarget\(dir\)\)/, 'a swipe moves by the spread');
+});
