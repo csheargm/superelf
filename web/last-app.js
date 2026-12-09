@@ -30,7 +30,9 @@ function makeLastApp(d){
     const list=d.apps()||[];
     if(!list.some(x=>x&&x.uid===a.u&&x.name===a.s)){ write(LAST_APP_KEY,null); return false; }   // gone: Home stays
     try{ d.open(a.u,a.s,a.t); }catch(_){ write(LAST_APP_KEY,null); d.home(); return false; }   // could not even start: Home
-    d.setTimeout(()=>{ if(!d.spoke(a.s)){ write(LAST_APP_KEY,null); d.home(); } },LAST_APP_SPEAK_MS);
+    // The frame THIS restore opened: a later manual open of the same app is a new frame and not ours to close.
+    const fr=d.frame?d.frame():null;
+    d.setTimeout(()=>{ if(!d.spoke(a.s,fr)){ write(LAST_APP_KEY,null); d.home(); } },LAST_APP_SPEAK_MS);
     return true;
   }
   return {isOn,setOn,remember,restore,last};
@@ -40,7 +42,8 @@ const PALastApp=makeLastApp({
   apps:()=>PASW.recall(SW_APPS_KEY),   // loadApps keeps the latest list there, online or not (web/sw-client.js)
   open:(u,s,t)=>openApp(u,s,t), home:()=>goHome(),
   // Spoke, or the user already moved on (another app, or Home): either way not ours to undo.
-  spoke:(s)=>frameSlug()!==s||appFrameRec($('#fr')).spoke,
+  // A different frame in #fr (the user went Home and reopened it) is moving on too (GPT review 2026-12-09).
+  frame:()=>$('#fr'), spoke:(s,fr)=>frameSlug()!==s||(!!fr&&$('#fr')!==fr)||appFrameRec($('#fr')).spoke,
   setTimeout:(fn,ms)=>setTimeout(fn,ms),
 });
 /* ══ PA_LAST_APP_END ══ */

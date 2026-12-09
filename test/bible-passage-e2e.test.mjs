@@ -73,7 +73,20 @@ for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 
       // Not found: said in the sheet (R5), nothing inserted.
       await book.click(); await inp.fill('Nowhere 99:1'); await frame.locator('.pbp-go').click();
       assert.match(await frame.locator('.pbp-err').innerText(), /没有插入 · Not inserted — 找不到这段经文 · Passage not found/);
+      // A reversed range is refused, never read as the whole chapter (GPT review 2026-12-09).
+      await inp.fill('John 3:18-16'); await frame.locator('.pbp-go').click();
+      assert.match(await frame.locator('.pbp-err').innerText(), /找不到这段经文 · Passage not found/);
+      assert.equal(await frame.locator('.pan-textlayer a[href^="#bible=42.3."]').count(), 1, 'nothing more inserted');
       await frame.locator('.pbp-row button:not(.pbp-go)').click();
+      // Two picked verses with a gap: only those two, labelled 16,18; verse 17 is not inserted.
+      await frame.evaluate(() => { selV = new Set([16, 18]); });
+      await book.click();
+      assert.equal(await inp.inputValue(), 'John 3:16,18', 'the sheet offers exactly the picked verses');
+      await frame.locator('.pbp-go').click();
+      await frame.waitForSelector('.pbp-sheet', { state: 'detached' });
+      const gap = await frame.locator('.pan-textlayer blockquote').last().innerText();
+      assert.match(gap, /John 3:16,18/); assert.doesNotMatch(gap, /\b17\b/, 'verse 17 was not picked');
+      await frame.evaluate(() => { selV = new Set(); });
       // Saved: both links survive the sanitizer and reach John 3's chapter file.
       await frame.evaluate(() => drawPad.flush());
       for (let i = 0; i < 50 && !fileText('43-3.json').includes('#bible=42.1.1-2'); i++) await page.waitForTimeout(100);

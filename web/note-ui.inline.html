@@ -1287,6 +1287,10 @@
         +Math.round((im.x||0)*1e4)+Math.round((im.y||0)*1e4)
         +Math.round((im.w||0)*1e4)+Math.round((im.h||0)*1e4))|0;
       h=(h*31+(p.id?hashStr(p.id):0))|0;
+      // A bookmark (web/note-book) is a user CHANGE too: left out, a ribbon tap on an already-saved
+      // note fingerprinted as "nothing to send" and the bookmark was dropped (GPT review 2026-12-09).
+      // Only a set bookmark adds to the hash, so a note without one keeps its old fingerprint.
+      if(p.bm) h=(h*31+7+(Number(p.bm.at)||0)%1000003)|0;
     }
     // Stationery is a user CHANGE like the template: left out, choosing a design would fingerprint
     // as "nothing to send" and the save-skip guard would drop it. Appended only when present, so

@@ -68,8 +68,10 @@
     const go=document.createElement('button'); go.type='button'; go.className='pbp-go'; go.textContent=TXT.insert;
     let busy=false;
     go.onclick=async()=>{ if(busy) return; busy=true; go.disabled=true; err.textContent='';
-      let r; try{ r=await c.onInsert(inp.value.trim()); }
+      // alive(): the host asks it after its fetch, so a sheet the user closed never inserts (GPT review 2026-12-09).
+      let r; try{ r=await c.onInsert(inp.value.trim(),{alive:()=>el.isConnected}); }
       catch(e){ r={ok:false,error:String((e&&e.message)||e)}; }   // R5: a throwing host is shown, not swallowed
+      if(!el.isConnected) return;   // closed meanwhile: a late answer must not close a NEWER sheet
       busy=false; go.disabled=false;
       if(r&&r.ok) close(); else { const why=(r&&r.error)||TXT.bad; err.textContent=why===TXT.failed?why:TXT.failed+' — '+why; } };
     row.append(no,go); el.append(lb,inp,err,row); document.body.appendChild(el);

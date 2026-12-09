@@ -1482,18 +1482,26 @@ function firstVisibleVerse(){ const w=document.getElementById('verses'), top=w.g
   for(const d of w.querySelectorAll('.verse')) if(d.getBoundingClientRect().bottom>top+1) return +d.dataset.n;
   return 0; }
 // What 📖 offers first: the selected verses, else the first verse on screen. Any range can be typed over it.
+// Selected verses 16 and 18 offer "16,18", never "16-18" (a range would add 17, which was not picked).
+function verseList(ns){ const out=[]; for(let i=0;i<ns.length;){ let j=i; while(j+1<ns.length&&ns[j+1]===ns[j]+1) j++;
+    out.push(j>i?ns[i]+'-'+ns[j]:String(ns[i])); i=j+1; } return out.join(','); }
 function readingRef(){ const ns=selV.size?[...selV].sort((a,b)=>a-b):[firstVisibleVerse()].filter(n=>n>0);
-  if(!ns.length) return ''; const a=ns[0], z=ns[ns.length-1];
-  return `${BOOKS[bookIdx][0]} ${chapter}:${a}${z>a?'-'+z:''}`; }
+  if(!ns.length) return '';
+  return `${BOOKS[bookIdx][0]} ${chapter}:${verseList(ns)}`; }
 // The ONE reference parser (parseRefs, the one the AI replies' links use) reads what was typed (R3).
-async function insertPassage(text){ const T=PABiblePassage.TXT;
+async function insertPassage(text,sheet){ const T=PABiblePassage.TXT;
   const r=parseRefs(text)[0]; if(!r) return {ok:false,error:T.bad};
+  // A typed verse that parses to none ("3:18-16") is refused, never read as the whole chapter.
+  if(!r.verses.length&&/[:：]\s*\d/.test(text)) return {ok:false,error:T.bad};
+  // The note the user asked from: a fetch that outlives it (sheet closed, other note opened) inserts nowhere.
+  const pad=drawPad, nid=currentNoteId(), still=()=>drawPad===pad&&currentNoteId()===nid&&!(sheet&&sheet.alive&&!sheet.alive());
   let vs=VERSES;
   if(r.book!==bookIdx||r.chapter!==chapter){ const g=await paBible(r.book+1,r.chapter);
     if(!(g&&g.ok&&g.data&&Array.isArray(g.data.verses))) return {ok:false,error:(g&&g.error)||T.bad}; vs=g.data.verses; }
   const want=r.verses.length?new Set(r.verses):null, pick=vs.filter(v=>!want||want.has(v.n));
   if(!pick.length) return {ok:false,error:T.bad};
-  const a=pick[0].n, z=pick[pick.length-1].n, span=`${r.chapter}:${a}${z>a?'-'+z:''}`, [en,zh]=BOOKS[r.book];
+  if(!still()) return {ok:false,error:T.failed};
+  const a=pick[0].n, z=pick[pick.length-1].n, span=`${r.chapter}:${verseList(pick.map(v=>v.n))}`, [en,zh]=BOOKS[r.book];
   const html=PABiblePassage.html({href:PABiblePassage.link(r.book,r.chapter,a,z),
     label:englishFirst?`${en} ${span} · ${zh} ${span}`:`${zh} ${span} · ${en} ${span}`,
     lines:pick.map(v=>{ const [first,second]=versePair(v); return {n:v.n,first,second}; })});

@@ -524,12 +524,13 @@ $('#pSave').onclick=async(e)=>{
   // it must say "内容过大 (max 64 KB) · Too large", never the same words a dropped
   // connection produces — and a null `r` used to make `r.json()` throw inside the try,
   // discarding the reason entirely.
+  const lastOn=$('#pLastApp').checked;   // the value this Save sent, not one changed while it was pending
   _cfgSaving=true; $('#pSave').disabled=true;
   let g; try{ g=await relayJson(api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),'data'); }
   finally{ _cfgSaving=false; cfgSync(); }
   if(!g.ok){ alert(g.text); return; }
   // TODO(R4 seam): settings.js is over budget; the profile Save/load pair is the seam to split out.
-  if(!PALastApp.setOn($('#pLastApp').checked)){ alert('This device could not keep "Open last app" (private browsing?) · 本设备无法保存“打开上次的应用”'); return; }
+  if(!PALastApp.setOn(lastOn)){ alert('This device could not keep "Open last app" (private browsing?) · 本设备无法保存“打开上次的应用”'); return; }
   if(ME.name!==body.name){ ME.name=body.name; }
   if(JSON.stringify(cfgFields())!==sent){ _cfgSnap=sent; cfgSync(); return; }   // edited during the save: stay open, still dirty
   $('#pPin').value='';

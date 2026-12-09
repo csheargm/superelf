@@ -1038,3 +1038,9 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 ## Nightly review 2026-12-09 follow-ups
 - `pa:'prefs'` listeners that still take a message from any window (not fixed here; several tests post from the frame itself, so each needs its test moved to the shell side first): web/chat-ui.inline.html, web/ink-pen.inline.html, web/ink-anchor.inline.html, web/photo-ui.inline.html (uploadMaxBytes, client hint only), web/settings-rows.inline.html, web/note-ui.inline.html `applyPrefs` (openAi). Guarded already: note-ui onPrefs, note-float, note-yearbook, note-scroll.
 - A paste dropped because the note was replaced says "页面已切换 · Page changed"; the wording does not name the note switch.
+
+## Post-release GPT review of v5.57.0, 2026-12-09 (not fixed in fix/post-release-gpt)
+- Year page count: an index row with no `pc` counts as one page (web/note-book.inline.html yearBook), and `pc` is written only on save, so an older multi-page note shows a wrong "n / total" and the scrubber cannot reach its later pages until that note is saved again. Read in the code; needs a backfill of `pc` when the index loads.
+- Two-page spread: the facing page (web/note-spread.inline.html layout/paintInto) repaints only when the pair or page count changes; a photo that loads after the first paint may stay a placeholder. Not verified; check the image-ready path.
+- Landscape spread swipe turns on pointermove (web/note-ui.inline.html near the spread drag), before the release checks for cancel, distance and Pencil takeover. Not verified on an iPad.
+- iPhone print: the Share path (web/print-share.js) runs before the shell assigns the print job id (web/index.html), so an older PDF job may replace a newer job's Ready prompt; `navigator.share` may use an activation from an unrelated tap. Not verified.

@@ -79,6 +79,28 @@ test('wiring: openApp remembers, boot restores after the update reopen, Settings
   assert.match(boot, /^reopenAfterUpdate\(\);[^\n]*\n\s*openFromLink\(\);[^\n]*\n\s*if\(!frameSlug\(\)\) PALastApp\.restore\(\);/);
   assert.match(SHELL, /id="pLastApp"[^>]*> 启动时打开上次的应用 · Open last app on launch/);
   assert.match(SHELL, /\$\('#pLastApp'\)\.checked=PALastApp\.isOn\(\);/);
-  assert.match(SHELL, /if\(!PALastApp\.setOn\(\$\('#pLastApp'\)\.checked\)\)\{ alert\(/);
+  // The value read BEFORE the PUT is the one kept, not a box ticked while Save was pending (GPT review 2026-12-09).
+  assert.match(SHELL, /const lastOn=\$\('#pLastApp'\)\.checked;[^\n]*\n\s*_cfgSaving=true;/);
+  assert.match(SHELL, /if\(!PALastApp\.setOn\(lastOn\)\)\{ alert\(/);
+  assert.match(SHELL, /spoke:\(s,fr\)=>frameSlug\(\)!==s\|\|\(!!fr&&\$\('#fr'\)!==fr\)/, 'a replaced frame is not the restore\'s');
   assert.match(SHELL, /markNewSel\('#pLastAppWrap','last-app'\);/, 'the one-time new-feature dot on the row');
+});
+
+// GPT review 2026-12-09: the user goes Home and reopens the same app before the watchdog fires. The
+// watchdog is handed the frame the restore opened, so it can tell the new frame is not its own.
+test('the watchdog judges the frame the restore opened, not a later one of the same app', () => {
+  const seen = []; const timers = []; let home = 0;
+  const frames = ['restored-frame'];
+  const rec = JSON.stringify({ u: 'u1', s: 'notes', t: 'Journal' });
+  const la = makeLastApp({ get: (k) => (k.endsWith('_on') ? '1' : rec), set() {}, remove() {},
+    apps: () => [{ uid: 'u1', name: 'notes' }], open() {}, home: () => { home++; },
+    frame: () => frames[frames.length - 1],
+    // The shell's rule: a frame other than the one handed in means the user moved on.
+    spoke: (s, fr) => { seen.push([s, fr]); return fr !== frames[frames.length - 1]; },
+    setTimeout: (fn) => timers.push(fn) });
+  assert.equal(la.restore(), true);
+  frames.push('manual-frame');                     // Home, then the user reopens Journal
+  timers[0]();
+  assert.deepEqual(seen[0], ['notes', 'restored-frame'], 'the watchdog asks about its own frame');
+  assert.equal(home, 0, 'the manually reopened app is not closed');
 });
