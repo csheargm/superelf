@@ -148,6 +148,9 @@
 .pan-stage{position:absolute;inset:0;overflow:auto;background:var(--pan-bg,#eceded);
   -webkit-overflow-scrolling:touch}
 .pan-pageInner,.pan-flip{position:absolute;inset:0;will-change:transform}
+/* 跨日空白页 · While a cross-day drag waits for the next day, the incoming page is plain PAPER with a light "Opening", never the stage ground (dark mode: #0d1110, the black panel the owner saw on iPad 2026-12-08). */
+.pan-pageInner.pan-edgeblank{background:var(--pan-paperc,#fdfdfb)}.pan-pageInner.pan-edgeblank>*{visibility:hidden}
+.pan-pageInner.pan-edgeblank::after{content:'正在打开… · Opening…';position:absolute;top:40%;left:0;right:0;text-align:center;font:16px system-ui,sans-serif;color:#9aa09d}
 /* The page-turn overlay is a PICTURE of the outgoing page, never an input surface: a nib that
    landed on it while a flip settled reached no handler and the Pencil wrote nothing until
    re-gripped (owner's iPad, swipe-to-flip ON). A finger driving the flip is captured before it
@@ -4078,13 +4081,13 @@
     // The pending cross-note slide, run ONCE: when the new note first shows (its read-ahead copy, or the loaded note).
     let edgeTurn=null, previewing=false;
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
-      edgeTurn=null; flipping=true; pageInner.style.visibility='';
+      edgeTurn=null; flipping=true; pageInner.classList.remove('pan-edgeblank');
       if(!t.held){ turnSlide(t.dir,showOutgoing(t.shot)); return; }
       paintShot(t.shot);                                        // the reload re-sized (cleared) the flip canvas: repaint, transform kept
       turnSlide(t.dir,t.held.flipText,t.held.p); }
     // A held drag whose turn did not happen (host refused, save failed, a list open won): back where it started.
     function dropHeld(t){ const h=t.held, ft=h.flipText, same=NB===t.nb0&&cur===t.cur0;
-      const done=()=>{ flip.style.display='none'; if(ft) ft.remove(); pageInner.style.visibility=''; pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
+      const done=()=>{ flip.style.display='none'; if(ft) ft.remove(); pageInner.classList.remove('pan-edgeblank'); pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
       if(!same){ done(); setupCanvases(); return; }             // another note is open now: no slide back over it
       flipping=true; const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
       flip.style.transition=ease; flip.style.transform='translateX(0)'; if(ft){ ft.style.transition=ease; ft.style.transform='translateX(0)'; }
@@ -4173,7 +4176,7 @@
       commitPageHtml(); clearSelection(); redrawPage();          // the host's edge.go flushes (awaited) before it switches
       flipping=true;
       const shot=captureOutgoing(), flipText=showOutgoing(shot);
-      pageInner.style.transition='none'; pageInner.style.visibility='hidden';
+      pageInner.style.transition='none'; pageInner.classList.add('pan-edgeblank');
       flipDrag={dir,from:cur,flipText,edge:shot}; updateFlipDrag(0);
     }
     function updateFlipDrag(progress){
@@ -4195,7 +4198,7 @@
       // `flipping` stays set while the host opens the next day: no pen lands on the hidden page, and the reload leaves the
       // flip canvas alone (runEdgeTurn repaints it either way).
       if(edge&&commit&&!immediate){ edgeGo(dir,{shot:edge,flipText,p:p||0}); return; }
-      pageInner.style.visibility='';
+      pageInner.classList.remove('pan-edgeblank');
       if(immediate){
         flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove();
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); }

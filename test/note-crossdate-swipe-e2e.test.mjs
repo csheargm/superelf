@@ -65,7 +65,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   assert.ok(between(back).length >= 3, `after release the page slides (in-between transforms: ${JSON.stringify(back)})`);
   await has(frame, 'JAN-ONE-B');
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');
-  assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').style.visibility), '', 'the page is shown again');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank')), false, 'the page is shown again');
 
   // Forward again, past Jan 1's last page: the same.
   await p.waitForTimeout(400);
@@ -125,6 +125,30 @@ test('a cross-date swipe to a day that was NOT read ahead still follows the fing
   assert.ok(between(back).length >= 3, `after release the page slides without the read-ahead (${JSON.stringify(back)})`);
   await has(frame, 'JAN-ONE-B');
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');
-  assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').style.visibility), '', 'the page is shown again');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank')), false, 'the page is shown again');
+  await ctx.close();
+});
+
+// 跨日不黑屏 · Owner iPad 2026-12-08: in DARK mode a cross-day drag slid in a black panel (the hidden page exposed
+// the stage ground #0d1110). Mid-drag, the incoming layer at the finger's side must be light paper, never dark or
+// see-through, and must say it is opening. Measured with the neighbour NOT read ahead (the worst case).
+const lum = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); if (!m) return -1; const [r, g, b, a = 1] = m[1].split(',').map(Number);
+  return a < 1 ? -1 : 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+test('[webkit-ci] a cross-day drag in dark mode shows a paper page, never a dark or empty one', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext({ colorScheme: 'dark' }); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  const frame = await openJournal(p);
+  await has(frame, 'JAN-TWO');
+  await frame.evaluate(() => { AHEAD.clear(); AHEAD.set('jan1note', null); });   // claimed, not ready: no read-ahead copy
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await dragTo(frame, -1, 0.4);
+  const seen = await frame.evaluate(() => { const pi = document.querySelector('.pan-pageInner'), r = document.querySelector('.pan-stage').getBoundingClientRect();
+    const top = document.elementsFromPoint(r.left + r.width * 0.15, r.top + r.height / 2)[0];
+    return { blank: pi.classList.contains('pan-edgeblank'), bg: getComputedStyle(pi).backgroundColor, vis: getComputedStyle(pi).visibility,
+      hit: top === pi || pi.contains(top), label: getComputedStyle(pi, '::after').content }; });
+  assert.equal(seen.vis, 'visible', 'the incoming layer is shown, not hidden');
+  assert.ok(seen.hit, 'the incoming layer is what the eye sees at the finger side');
+  assert.ok(lum(seen.bg) > 180, `the incoming layer is light paper, got ${seen.bg}`);
+  assert.match(seen.label, /Opening/, 'the blank page says it is opening');
   await ctx.close();
 });
