@@ -50,7 +50,7 @@ test('wiring: one job through PAPrint.notes, numbered across notes; the pad prin
   assert.match(ui, /printFor:\(raw\)=>\{ const nb=sanitize\(raw\);[\s\S]{0,120}const keep=NB; NB=nb; try\{ return fn\(\.\.\.a\); \} finally\{ NB=keep; \}/, 'NB swapped only inside a synchronous call');
   for (const app of [['workspace', 'apps', 'notes'], ['workspace.example', 'apps', 'notes']]) {
     const src = read(...app, 'index.html');
-    assert.match(src, /PANoteFloat\.attach\(\{pad,onPrint:openPrintRange\|\|undefined\}\)/, `${app.join('/')}: ⋯ → Print opens the date range`);
+    assert.match(src, /PANoteFloat\.attach\(\{pad,onPrint:openPrintRange\|\|undefined[,}]/, `${app.join('/')}: ⋯ → Print opens the date range`);
     assert.match(src, /printFor:\(nb\)=>pad\.printFor\(nb\), inkOnly:\(\)=>pad\.printInkOnly\(\), flush:flushAll/, `${app.join('/')}: flushed first, ink-only honoured`);
     assert.match(src, /id:'journal-autohide-meaning'[^\n]*when:\(\)=>autoHideBar/, `${app.join('/')}: the auto-hide tip only for a device that has it on`);
   }
