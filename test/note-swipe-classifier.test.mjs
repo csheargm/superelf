@@ -43,6 +43,17 @@ test('the SECOND finger of a two-finger contact never arms a flip of its own', (
   assert.ok(flipped(pad, from));
 });
 
+test('a non-primary finger never arms a flip, even when the finger count was reset under it (GPT r5)', () => {
+  const pad = runPad(); const from = pad.S.cur;
+  pad.at(5000);
+  pad.down(pad.ink, T(pad, 8, 600, 400, { primary: false }));     // the count holds only this finger, but another is down
+  for (const x of [560, 480, 380]) { pad.at(10); pad.move(pad.ink, T(pad, 8, x, 400, { primary: false })); }
+  pad.up(pad.ink, T(pad, 8, 380, 400, { primary: false }));
+  assert.equal(flipped(pad, from), false);
+  pad.at(400); swipe(pad, pad.ink, { id: 9 });                    // CONTROL (R14): a primary swipe still turns
+  assert.ok(flipped(pad, from));
+});
+
 test('past the note edge (Continuous book) the turn is decided at RELEASE: a pen or short drag calls it off', () => {
   const run = (act) => {
     const pad = runPad({ cur: 2 }); const goes = [];

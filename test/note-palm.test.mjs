@@ -325,7 +325,7 @@ test('swipe-to-flip has no off switch any more: no checkbox, no stored pref, the
   // stored value is ignored (the shell no longer reads or sends pa_noflip).
   for (const f of ['note-ui.inline.html', 'index.html', 'note-yearbook.inline.html', 'note-float.inline.html', 'settings-rows.inline.html', 'pencil-log.inline.html'])
     assert.ok(!/noflipcb|pa_noflip|noFlip[:=]|m\.noFlip|allowSwipe/.test(fs.readFileSync(new URL(`../web/${f}`, import.meta.url), 'utf8')), `${f}: no Disable-swipe code`);
-  assert.match(ENGINE, /const canFlip=PAGES&&touchesDown\.size<=1&&!bigContact\(e\)/, 'a flip is refused only by the page count and the palm/pen guards');
+  assert.match(ENGINE, /const canFlip=PAGES&&e\.isPrimary!==false&&touchesDown\.size<=1&&!bigContact\(e\)/, 'a flip is refused only by the page count and the palm/pen guards');
   assert.match(ENGINE, /if\(!flipTouch\.canFlip\)\{ flipTouch=null; return; \}/, 'and refused only in the horizontal branch');
 });
 

@@ -1019,3 +1019,9 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
 - Text-mode photo double tap: the two-finger guard (note-ui txDown/txTap) has no e2e test yet; synthetic PointerEvents at the photo centre miss imageAt() in the harness, so a test passed vacuously and was dropped (R14). Needs a CDP multi-touch test that first proves a one-finger double tap hits. [GPT review v5.52]
 - Print fast path (web/index.html printTapFresh): iOS print() returns at once whether or not the sheet showed, so a fresh tap answers ok:true with no proof; there is no page-side signal. Revisit if WebKit adds one. [GPT review v5.52]
 - Keyboard lift: larger test gaps from the GPT review (hardware keyboard, Pencil Scribble, split view) need a real iPad. [GPT review v5.52]
+
+## Journal: no flip arming during a note switch (GPT review r6, 2026-12-08)
+`reload()` in web/note-ui.inline.html drops a live drag, then awaits `flushSave()`; a new drag can start during that
+await and survive `pull(true)` with the outgoing note's page index. Gate `fingerFlipStart` with a `switching` flag set
+for the whole reload (try/finally). Pre-existing race, rare; deferred under the 3-round cap. Also r6 asked to drop the
+60 s IME stale timeout; kept on purpose (owner asked for a timeout; the guard needs focus as well).

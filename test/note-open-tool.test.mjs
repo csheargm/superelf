@@ -128,7 +128,7 @@ test('mutation control: with the content rule removed, the first scenario fails'
 
 test('wiring: boot and reload call the rule, reload only for a different note', () => {
   assert.match(E, /const BY_CONTENT=!\(opts&&opts\.toolByContent===false\);/, 'default on');
-  assert.match(E, /reload:async\(applyScope(?:,ro)?\)=>\{ if\(tool==='text'\) exitTextMode\(\);\s*userPicked=false;[\s\S]*?const wasId=NB\.id[^\n]*[\s\S]*?await pull\(true\);[\s\S]*?const rule=NB\.id!==wasId&&!userPicked;[\s\S]*?const nf=rule\?applyOpenTool\(\):false;\s*if\(tool==='text'\) enterTextMode\(nf\);/,
+  assert.match(E, /reload:async\(applyScope(?:,ro)?\)=>\{ if\(tool==='text'\) exitTextMode\(\);(?: dropFlip\('flip-reload'\);)? clearSwipeGuards\(\);\s*userPicked=false;[\s\S]*?const wasId=NB\.id[^\n]*[\s\S]*?await pull\(true\);[\s\S]*?const rule=NB\.id!==wasId&&!userPicked;[\s\S]*?const nf=rule\?applyOpenTool\(\):false;\s*if\(tool==='text'\) enterTextMode\(nf\);/,
     'reload: a different notebook id → choose; same id → keep');
   assert.match(E, /await pull\(false\);[^\n]*\n\s*if\(!userPicked\)\{ if\(tool==='text'\) exitTextMode\(\); const nf=applyOpenTool\(\); if\(tool==='text'\) enterTextMode\(nf\); \}/,
     'boot: after the first pull, unless the user picked a tool in the load window');
