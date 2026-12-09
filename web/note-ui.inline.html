@@ -2108,7 +2108,7 @@
     // .pan-stage clipped it and nothing scrolled.
     function pageExtent(pg){
       let m=0;
-      for(const s of (pg&&pg.strokes)||[]) for(const pt of s.p||[]) if(pt[1]>m) m=pt[1];
+      for(const s of (pg&&pg.strokes)||[]) for(const pt of s.p||[]) if(pt&&pt[1]>m) m=pt[1];   // pt&&: a malformed point must not stop the scroll view measuring every page
       for(const im of (pg&&pg.images)||[]) { const b=(im.y||0)+(im.h||0); if(b>m) m=b; }
       return m;
     }
