@@ -114,9 +114,9 @@ function mountPaste({ converter = null, dom = makeDom(), mutate = (s) => s } = {
   const api = new Function('env', `
     const {looksLikeMarkdown,sanitizeHtml,mdToHtml,plainToHtml,document,window,insertHtmlAtCaret,
            commitPageHtml,flash,textLayer,opts} = env;
-    let txtEdit = env.txtEdit, textTimer = 0, flipping = false, flipDrag = null, cur = 0;   // the swipe state onPaste checks (not mid-swipe here)
+    let txtEdit = env.txtEdit, textTimer = 0, flipping = false, flipDrag = null, cur = 0, NB = {};   // the swipe state onPaste checks (not mid-swipe here)
 ${src}
-    return {onPaste,onDocPaste};`)(env);
+    return {onPaste,onDocPaste,swapNotebook:()=>{ NB = {}; }};`)(env);
   // enterTextMode() also binds the region's own listener; mirrored here so the harness has BOTH
   // registrations the real pad has — without it, "exactly one handler ran" would be measuring a
   // pad that only ever had one (R14).
@@ -259,4 +259,20 @@ test('mutation — the engine stops claiming the paste — two handlers run agai
   real.dom.doc.addEventListener('paste', (e) => { real.log.inserts.push('APP'); }, true);
   real.dom.doc.dispatch(real.textLayer, pasteEvent('**faith**'));
   assert.equal(real.log.inserts.length, 1, 'with it, exactly one');
+});
+
+test('(f) a paste whose note was replaced while converting is dropped and said, never put in the other note (nightly 2026-12-09)', async () => {
+  let release; const gate = new Promise((r) => { release = r; });
+  const { dom, textLayer, log, api } = mountPaste({ converter: async () => { await gate; return '<div>late</div>'; } });
+  dom.doc.dispatch(textLayer, pasteEvent('## 恩典'));
+  api.swapNotebook();                       // another note opened at the SAME page index (cur is still 0)
+  release(); await new Promise((r) => setTimeout(r, 5));
+  assert.equal(log.inserts.length, 0, 'nothing is inserted into the other note');
+  assert.equal(log.flashes.length, 1); assert.match(log.flashes[0], /未粘贴/, 'and the drop is said (R5)');
+  // CONTROL (R14): the same slow converter with the note unchanged still pastes.
+  let release2; const gate2 = new Promise((r) => { release2 = r; });
+  const b = mountPaste({ converter: async () => { await gate2; return '<div>late</div>'; } });
+  b.dom.doc.dispatch(b.textLayer, pasteEvent('## 恩典'));
+  release2(); await new Promise((r) => setTimeout(r, 5));
+  assert.equal(b.log.inserts.length, 1, 'same note: the paste arrives');
 });

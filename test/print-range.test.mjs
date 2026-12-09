@@ -67,3 +67,13 @@ test('v5.49.0 follow-ups pinned by source: colour pick is a choice; pen through 
   assert.match(read('web', 'note-float.inline.html'), /@media\(max-width:600px\)\{\.panf\[data-mode=text\]:not\(\.panf-all\)>\.pan-fmt>\[data-cmd=strikeThrough\],\.panf\[data-mode=text\]:not\(\.panf-all\)>\.pan-fmt>\.pan-flink,[^}]*\{display:none!important\}\}/, '(c)');
   assert.doesNotMatch(read('web', 'note-yearbook.inline.html'), /journal-year-book/, '(d) the dead Page-settings tip is gone');
 });
+
+test('the job reads the date fields once, at the tap: the title names the range the notes were picked by (nightly 2026-12-09)', () => {
+  const body = /go\.onclick=async\(\)=>\{([\s\S]*?)\n    \};/.exec(PRINT);
+  assert.ok(body, 'the job body is locatable');
+  const busy = body[1].indexOf('dlg._busy=true');
+  assert.ok(busy > 0);
+  assert.doesNotMatch(body[1].slice(busy), /(from|to)\.value/, 'no date field is read again once the job waits on anything');
+  assert.match(body[1], /inRange\(c\.entries\(\),f0,t0\)/);
+  assert.match(body[1], /title:f0===t0\?f0:f0\+' – '\+t0/);
+});

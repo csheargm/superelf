@@ -65,3 +65,13 @@ test('one date per day: the date at the left of a day\'s first page, the page nu
   assert.match(src, /if\(dayTop\)\{ const d=document\.createElement\('span'\); d\.className='pans-date'/);
   assert.match(src, /\.pans-on \.payb-date\.on\{display:none\}/, 'the live page\'s date line hides in scroll view');
 });
+
+test('only the shell sets the scroll view through prefs: another window\'s message is ignored (nightly 2026-12-09)', () => {
+  assert.match(SRC, /if\(e\.source===parent&&m&&m\.pa==='prefs'&&typeof m\[PREF_KEY\]==='boolean'/);
+  assert.doesNotMatch(SRC, /\n\s*if\(m&&m\.pa==='prefs'/, 'no prefs branch without the source check');
+});
+test('double tap on a photo: the Draw / Text tabs follow the tool to Select (nightly 2026-12-09)', () => {
+  const body = /function selectImageAt\(e\)\{([\s\S]*?)\n    \}/.exec(UI);
+  assert.ok(body, 'selectImageAt is locatable');
+  assert.match(body[1], /tool='select'; syncMode\(\);/, 'the same sync setTool runs');
+});

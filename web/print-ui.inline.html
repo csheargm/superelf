@@ -276,11 +276,11 @@ window.PAPrintRange=(function(){
     q('.paprr-cancel').onclick=()=>{ job++; dlg._busy=false; go.disabled=false; dlg.close(); };
     go.onclick=async()=>{ const tapAt=Date.now();             // the tap's own time, before any await (see PAPrint.notes)
       if(!bounds(from.value,to.value)){ say(TXT.bad); return; }
-      const me=++job, gone=()=>me!==job;
+      const me=++job, gone=()=>me!==job, f0=from.value, t0=to.value;   // ONE range, read at the tap: the pick and the title cannot differ
       dlg._busy=true; go.disabled=true; say(TXT.busy,true);
       try{
         if(c.flush) await c.flush(); if(gone()) return;       // the open note's last strokes are on the server first
-        const list=inRange(c.entries(),from.value,to.value);  // read AFTER the flush: a new note is listed by its first save
+        const list=inRange(c.entries(),f0,t0);  // read AFTER the flush: a new note is listed by its first save
         if(!list||!list.length){ say(list?TXT.none:TXT.bad); return; }
         const apis=[]; let n=0;
         for(const e of list){ const r=await c.load(e); if(gone()) return;
@@ -289,7 +289,7 @@ window.PAPrintRange=(function(){
           n+=(api.printInfo().pages||[]).length; if(n>MAX_PAGES){ say(TXT.tooMany); return; }
           apis.push(api); }
         if(!apis.length){ say(TXT.none); return; }
-        const res=await window.PAPrint.notes(apis,{tapAt,inkOnly:c.inkOnly(),cancelled:gone,title:from.value===to.value?from.value:from.value+' – '+to.value});
+        const res=await window.PAPrint.notes(apis,{tapAt,inkOnly:c.inkOnly(),cancelled:gone,title:f0===t0?f0:f0+' – '+t0});
         if(gone()) return; if(!res.ok){ say(res.error||TXT.none); return; }
         dlg.close(); if(c.done) c.done(res);
       }catch(err){ if(!gone()) say(String((err&&err.message)||err)); }   // a cancelled job's error is dropped on purpose: its sheet is closed
