@@ -1,0 +1,66 @@
+// 这篇笔记 · Print the note on screen (owner report 2026-12-09, iPad v5.57.1): an OLDER note open (created 11-29,
+// written on again today), ⋯ → Print opened on "today" with nothing created today and said "No pages in this date range".
+// Pins, in a REAL browser on a throwaway root (helpers-note-link, never the live node), the shipped Journal and SYNTHETIC
+// notes, in America/Los_Angeles: the sheet opens on This note with From/To = that note's day and Print prints its pages;
+// Today holds the note written on today; a range with nothing disables Print. PA_E2E_ENGINE=webkit: iPad Safari's engine.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+
+process.env.TZ = 'America/Los_Angeles';   // node's dates and the page's must name the same local day
+const TZ = 'America/Los_Angeles';
+const DAY = 86400000;
+const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const midnight = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
+const ink = (id) => ({ id, strokes: [{ c: '#0000d0', w: 0.02, p: [[0.1, 0.1, 0.5], [0.3, 0.1, 0.5]] }], pageHtml: '', images: [] });
+const OLD = { id: 'nov29', created: midnight - 10 * DAY + 9 * 3600000, updated: Date.now() - 60000, pages: [ink('a'), ink('b')] };
+before(async () => {
+  if (skip) return;
+  await setup({ from: path.join('workspace', 'apps', 'notes') });
+  const d = notesDir(); fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(d, `entry-${OLD.id}.json`), JSON.stringify({ v: 2, id: OLD.id, template: 'plain', pages: OLD.pages }));
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [{ id: OLD.id, title: '', created: OLD.created, updated: OLD.updated }] }));
+});
+after(teardown);
+
+const noTips = (f) => f.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) }));
+async function openSheet(frame) {
+  await frame.locator('.panf-more').click();
+  await frame.locator('.panf-menu [data-panf=print]').click();
+  await frame.waitForFunction(() => document.querySelector('dialog.paprr') && document.querySelector('dialog.paprr').open);
+}
+const state = (frame) => frame.evaluate(() => ({ from: document.querySelector('.paprr-from').value, to: document.querySelector('.paprr-to').value,
+  msg: document.querySelector('.paprr-msg').textContent, off: document.querySelector('.paprr-go').disabled }));
+
+test('an older note open: Print opens on This note, its day, and prints its pages', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 820, height: 1180 }, timezoneId: TZ }); const p = await ctx.newPage();
+  const frame = await openJournal(p); await noTips(frame);
+  await p.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
+  await openSheet(frame);
+  const s = await state(frame);
+  assert.deepEqual(s, { from: ymd(OLD.created), to: ymd(OLD.created), msg: '', off: false }, 'the open note\'s day, Print offered');
+  assert.notEqual(s.from, ymd(Date.now()), 'control: that day is not today');
+  await frame.locator('.paprr [data-q=today]').click();
+  assert.equal((await state(frame)).off, false, 'Today holds the note written on today');
+  await frame.locator('.paprr [data-q=note]').click();
+  await frame.locator('.paprr-go').click();
+  await p.waitForFunction(() => window.__printed > 0 || (document.getElementById('actConfirm') && document.getElementById('actConfirm').open), null, { timeout: 30000 });
+  if (await p.evaluate(() => window.__printed === 0)) await p.locator('#acOk').click();
+  await p.waitForFunction(() => window.__printed > 0, null, { timeout: 10000 });
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#printRoot img').length), 2, 'pages > 0: both pages of the note');
+  await ctx.close();
+});
+
+test('a range with no notes disables Print and says why', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 390, height: 844 }, timezoneId: TZ }); const p = await ctx.newPage();
+  const frame = await openJournal(p); await noTips(frame);
+  await openSheet(frame);
+  await frame.locator('.paprr-from').fill('2001-01-01'); await frame.locator('.paprr-to').fill('2001-01-02');
+  const s = await state(frame);
+  assert.equal(s.off, true, 'Print is disabled'); assert.match(s.msg, /^这段日期里没有页面/);
+  const fit = await frame.evaluate(() => [...document.querySelectorAll('.paprr-quick button')].map((b) => b.scrollWidth <= b.clientWidth + 1 && b.getBoundingClientRect().right <= innerWidth));
+  assert.ok(fit.every(Boolean), `390 px: four quick picks fit (${fit})`);
+  await ctx.close();
+});

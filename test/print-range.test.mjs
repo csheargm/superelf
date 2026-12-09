@@ -13,7 +13,7 @@ const PRINT = read('web', 'print-ui.inline.html');
 const JS = [...PRINT.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('window.PAPrintRange='));
 const win = {}; vm.runInNewContext(JS, { window: win, Date, Math, String, Number, Error, setTimeout });
 const R = win.PAPrintRange;
-const at = (y, m, d, h = 12) => new Date(y, m - 1, d, h).getTime();
+const at = (y, m, d, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi).getTime();
 
 test('quick picks: today, this week (Monday to Sunday), this month (1st to last day)', () => {
   assert.deepEqual({ ...R.quick('today', at(2026, 12, 9)) }, { from: '2026-12-09', to: '2026-12-09' });
@@ -39,6 +39,22 @@ test('inRange: only notes created in the range, oldest first; none is an empty l
   assert.deepEqual(R.inRange(E, '2001-01-01', '2001-01-02'), []);
   assert.equal(R.inRange(E, 'nope', '2026-12-07'), null);
   assert.ok(R.MAX_PAGES >= 100, 'the backstop leaves room for a busy month');
+});
+
+test('inRange: a note written in the range counts even if created before it (owner 2026-12-09: Today missed the 11-29 note)', () => {
+  const E = [{ id: 'old', created: at(2026, 11, 29, 9), updated: at(2026, 12, 9, 23, 30) }, { id: 'stale', created: at(2026, 11, 29, 10), updated: at(2026, 11, 30) }];
+  assert.deepEqual(R.inRange(E, '2026-12-09', '2026-12-09').map((e) => e.id), ['old'], 'written late this evening: in Today');
+  assert.deepEqual(R.inRange(E, '2026-11-29', '2026-11-29').map((e) => e.id), ['old', 'stale'], 'and still on its own day, oldest first');
+  assert.deepEqual(R.inRange(E, '2026-12-10', '2026-12-10'), [], 'the next local day does not hold it');
+  assert.deepEqual({ ...R.quick('today', at(2026, 12, 9, 23, 30)) }, { from: '2026-12-09', to: '2026-12-09' }, 'late evening is still today (local, not UTC)');
+  assert.equal(R.TXT.note, '这篇笔记 · This note', '中文 first');
+});
+
+test('the sheet defaults to the note on screen and offers Print only when the pick holds a note', () => {
+  assert.match(PRINT, /set\(pick\(noteAt!=null\?'note':'today'\)\)/, 'This note is the default pick when a page is open');
+  assert.match(PRINT, /go\.disabled=none; say\(none\?TXT\.none:''\)/, 'an empty pick disables Print and says why');
+  for (const app of [['workspace', 'apps', 'notes'], ['workspace.example', 'apps', 'notes']])
+    assert.match(read(...app, 'index.html'), /current:\(\)=>\{ const e=curId&&entryById\(curId\); return \{created:e\?e\.created:blankAt\}; \}/, `${app.join('/')}: hands the sheet the page on screen`);
 });
 
 test('wiring: one job through PAPrint.notes, numbered across notes; the pad prints another note; the Journal and its ⋯', () => {
