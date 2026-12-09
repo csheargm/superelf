@@ -1816,6 +1816,9 @@
     // the preference stored from when it shipped. The flag and its plumbing stay live.
     const SEAMLESS_WITHDRAWN=true;
     let seamless=false;
+    // SCROLL VIEW（上下滚动, web/note-scroll.inline.html, ADR 0054): set by PANoteScroll through pad.scroll; null = flip view.
+    // TODO(R4 seam): these hooks are the whole surface; the column, separators and day loading live in note-scroll.
+    let scrollView=null;
     function setSeamless(on){ if(SEAMLESS_WITHDRAWN) return; seamless=!!on; syncPaperPickers(); onResize();
       try{ parent.postMessage({pa:'req',id:'panviewpref',kind:'pref',seamless},'*'); }catch(_){ /* no shell (standalone/harness): the choice still applies this session */ } }
     host.querySelectorAll('.pan-view').forEach(b=>b.addEventListener('click',()=>setSeamless(b.dataset.view==='seamless')));
@@ -1913,7 +1916,8 @@
       // This does NOT make a page more than one sheet: print counts sheets from the CONTENT
       // extent (sheetsOf), not from the page height, so extra empty paper costs no extra paper.
       const screenH=Math.ceil(r.height/k);
-      H=seamless
+      H=scrollView ? Math.max(PAGE_H,want)                   // scroll view: the page is its paper, so the next page joins right under it
+        : seamless
         ? PAGE_H*Math.max(2,Math.min(SEAMLESS_MAX_SHEETS,Math.ceil(want/PAGE_H)))
         : Math.max(PAGE_H,screenH,want);
       // Fit the fixed page to the device. `zoom`, not `transform`: zoom participates in LAYOUT, so
@@ -1958,6 +1962,7 @@
       // The text region reflows itself via CSS (inset:0), so no manual re-layout is needed.
       if(txtEdit) positionFmt();                               // keep the formatting bar tracking the page after a resize
       syncPan();                                               // page may now be wider than the view; allow the finger to reach it
+      if(scrollView) scrollView.layout();                      // the stacked pages around the live one follow its new size
     }
 
     // ── Paper + stroke rendering ──
@@ -2047,6 +2052,7 @@
     function syncStageClear(){
       const c=barClearance(), k=pageK()||1, t=Math.round(c/k);
       for(const el of [pageInner,flip]) if(el) el.style.top=t+'px';
+      if(scrollView) pageInner.style.top=(t+scrollView.top())+'px';   // scroll view: below the pages stacked above the live one
       // …and tell the SCROLLER that the top of its port is occupied. Placing the page below the
       // bar is only half of it: the bar OVERLAYS the scroll port, so every automatic scroll —
       // the caret moving, focus, scrollIntoView — is free to park content underneath it again.
@@ -2102,7 +2108,7 @@
     // .pan-stage clipped it and nothing scrolled.
     function pageExtent(pg){
       let m=0;
-      for(const s of (pg&&pg.strokes)||[]) for(const pt of s.p||[]) if(pt[1]>m) m=pt[1];
+      for(const s of (pg&&pg.strokes)||[]) for(const pt of s.p||[]) if(pt&&pt[1]>m) m=pt[1];   // pt&&: a malformed point must not stop the scroll view measuring every page
       for(const im of (pg&&pg.images)||[]) { const b=(im.y||0)+(im.h||0); if(b>m) m=b; }
       return m;
     }
@@ -2187,8 +2193,9 @@
       drawText(ctx,pg.pageHtml);                                // first: on screen the text layer sits BENEATH the ink canvas (ADR 0021); inside fit, so it slices with the rest
       drawImages(pg,ctx);
       // Same back-to-front order as rebuildCommitted: highlighter sits BEHIND pen and marker.
-      for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(ctx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(ctx,s.p.map(denorm),s.c,s.w*W,s.t);
+      // filter(Boolean): a malformed point must not stop a picture (the scroll view paints pages that are not open).
+      for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(ctx,s.p.filter(Boolean).map(denorm),s.c,s.w*W,s.t,s.a);
+      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(ctx,s.p.filter(Boolean).map(denorm),s.c,s.w*W,s.t);
       ctx.restore();
       return true; }
 
@@ -3665,7 +3672,7 @@
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
       if(flipping||imeOpen()||penNear()) return false;      // mid-flip / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
-      const canFlip=PAGES&&e.isPrimary!==false&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
+      const canFlip=!scrollView&&PAGES&&e.isPrimary!==false&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
         if(!canFlip) return false;
@@ -4145,6 +4152,7 @@
     function scheduleSettle(fn){ settleFn=fn; settleT=setTimeout(settleFlipNow,FLIP_MS+40); }
     function settleFlipNow(){ const fn=settleFn; if(!fn) return false; settleFn=null; clearTimeout(settleT); fn(); return true; }
     async function flipTo(target){
+      if(scrollView){ commitPageHtml(); await flushSave(); return scrollView?scrollView.goTo(target):false; }   // scroll view: the page written down, then ‹ › scroll there, no slide
       if(PAGES&&!flipping&&(target<0||target>=NB.pages.length)){ const d=target<0?-1:1; if(edgeCan(d)){ edgeGo(d); return true; } }
       if(!PAGES||flipping||target<0||target>=NB.pages.length||target===cur) return false;
       if(drawing) endStroke();                                  // commit any live stroke to the OUTGOING page first
@@ -4284,14 +4292,18 @@
       }
       return flushSave();                                       // the new page is on disk before anything else can happen
     }
-    async function delPage(){
+    async function delPage(armed){
       if(NB.pages.length<=1){ flash('最后一页 · Last page'); return; }
+      const nb0=NB, want=armed||page().id;
       await flushSave();
+      // The page CONFIRMED is the one deleted: the scroll view can make another page live between the taps or during the save.
+      if(NB!==nb0||page().id!==want){ flash('页面已变，未删除 · The page changed; nothing deleted'); return; }
       const delId=page().id; delete undoStacks[delId]; delete redoStacks[delId];
       NB.pages.splice(cur,1); NB.updated=Date.now();
       guard.allowShrink(); guard.touch();
       cur=Math.min(cur,NB.pages.length-1);
       clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
+      if(scrollView) setupCanvases();                          // scroll view: the column loses that page's picture too
       return flushSave();
     }
 
@@ -4695,18 +4707,19 @@
     addBtn.addEventListener('click',async()=>{ await addPage(); });
     if(PAGES&&delBtn){
       let delConfirmTimer=0;
+      let delArmed=null;   // the page the first tap armed (its id), so the second tap cannot delete another
       delBtn.addEventListener('click',async()=>{
         if(NB.pages.length<=1){ flash('最后一页 · Last page'); return; }
         if(!delBtn.classList.contains('pan-delconfirm')){
           // First tap: arm the confirmation
-          delBtn.classList.add('pan-delconfirm'); delBtn.title='再点一次确认删除 · Tap again to delete';
+          delArmed=page().id; delBtn.classList.add('pan-delconfirm'); delBtn.title='再点一次确认删除 · Tap again to delete';
           flash('再点一次删除此页 · Tap ✕ again to delete this page');
           clearTimeout(delConfirmTimer);
           delConfirmTimer=setTimeout(()=>{ delBtn.classList.remove('pan-delconfirm'); delBtn.title='Delete page'; }, 3000);
         } else {
           // Second tap: actually delete
           clearTimeout(delConfirmTimer); delBtn.classList.remove('pan-delconfirm'); delBtn.title='Delete page';
-          await delPage();
+          await delPage(delArmed);
         }
       });
     }
@@ -4917,9 +4930,16 @@
       // Already there (the book's backward turn lands on the last page itself): leave a running slide alone —
       // settling it here cut every read-ahead backward turn short (owner iPad 2026-12-07).
       goPage:(i)=>{ const n=NB.pages.length, t=i<0?n-1:Math.max(0,Math.min(i,n-1));
-        if(t!==cur){ settleFlipNow(); if(drawing) endStroke(); commitPageHtml(); cur=t; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); }
+        if(t!==cur){ settleFlipNow(); if(drawing) endStroke(); commitPageHtml(); cur=t; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo();
+          if(scrollView) setupCanvases(); }                     // scroll view: this page's own height, and the column around it
         updatePageLabel(); return cur; },
       navChanged:()=>updatePageLabel(),
+      // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
+      scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null;   // a swipe armed in the other mode does not carry over
+        setupCanvases(); syncToolsTop(); },
+        info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
+        extent:(i)=>pageExtent((NB.pages||[])[i]),
+        edgeCan, edgeGo:(d)=>opts.edge.go(d), flash },
       redraw:redrawPage,
       reveal:(at)=>reveal?reveal.show(at):Promise.resolve(false),   // a search hit: {page,boxes,terms} after reload (phase 3)
       transcript:()=>textPanel?textPanel.open():(flash(NO_TEXT_PANEL),Promise.resolve(false)),   // the Transcript panel, as the page-settings row opens it
@@ -5161,5 +5181,6 @@
 <!--PA_NOTE_YEARBOOK_UI-->
 <!--PA_NOTE_FLOAT_UI-->
 <!--PA_KEYBOARD_UI-->
+<!--PA_NOTE_SCROLL_UI-->
 <!--PA_NOTE_PHONE_UI-->
 <!--PA_NOTE_TEXT_UI-->

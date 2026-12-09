@@ -40,7 +40,7 @@ const PAD = [
   cut('    function startStroke(e){', '\n    // ── Eraser'),
   cut('    let undoStacks', '\n\n    // ── Pointer routing'),
   cut('    const touchPage=', '\n'),
-  `${cut('    async function delPage(){', '\n    }\n')}\n    }`,
+  `${cut('    async function delPage(armed){', '\n    }\n')}\n    }`,
   cut('    const guard=makeSaveGuard({', '\n    const flushDurable='),
   cut('    let loadOut=LOAD.absent()', '\n    // Retry the SAME load'),
 ].join('\n');
@@ -52,6 +52,7 @@ const STUBS = `
   const pointAt=(e)=>({x:e.x,y:e.y,p:0.5}), baseFor=()=>3, colorFor=()=>color, requestAnimationFrame=()=>0, cancelAnimationFrame=()=>{};
   const drawStroke=()=>{}, segTo=()=>{}, redrawPage=()=>{}, rebuildCommitted=()=>{}, renderTextLayer=()=>{}, drawOverlay=()=>{};
   const commitPageHtml=()=>{}, exitTextMode=()=>{}, renderLock=()=>{}, renderSave=()=>{}, updatePageLabel=()=>{}, flash=()=>{};
+  const scrollView=null;                                      // flip view: delPage's scroll-view refresh does not run
   // A written page carries pageHtml:'', which sanitize() parses on the way back in. These pages hold no
   // text, and a page that did would throw here rather than pass unparsed.
   const document={implementation:{createHTMLDocument:()=>({createElement:()=>({childNodes:[], get innerHTML(){ return ''; },
