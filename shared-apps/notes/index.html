@@ -442,6 +442,9 @@ pad=PANote.fullscreen({
   onAskImage:(im)=>askAboutImage(im),    // ✨ in a selected image's ⋯ menu — ask about THAT picture
   title:blankTitle(),
   onHistory:()=>drawer.open(),           // ☰ in PANote's top bar opens the shared Notes drawer
+  // The book (web/note-book): every note of the year counts toward "38 / 412 · 2026"; a jump opens that note at that page.
+  book:{ entries:()=>S.entries, current:()=>({id:curId||'blank-page',created:curId?((entryById(curId)||{}).created||blankAt):blankAt}),
+    open:async(id,page)=>{ await openEntry(id); await pad.goPage(page); } },
   // Returns a LOAD OUTCOME (PANote.LOAD / PA_LOAD), never data-or-null — that collapse is V1.
   // A blank page (curId===null) has nothing on disk by definition: there is no second store any
   // more, so "no note yet" is a proven absence rather than something that has to be earned from
@@ -468,7 +471,8 @@ pad=PANote.fullscreen({
     if(!e) return {ok:false,error:'no entry · 无条目'};
     const r=await writeNote(e.id,nb);
     if(!r.ok) return r;
-    e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb); scheduleIndex();
+    e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
+    e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex();   // the book's year count + bookmarks, with no note loads
     if(!e.title&&pad) pad.setTitle(displayTitle(e));   // no explicit title: bar tracks the derived/timestamped one
     syncDrawer();
     return r;

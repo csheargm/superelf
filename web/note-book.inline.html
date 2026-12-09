@@ -1,0 +1,168 @@
+<!-- PANoteBook — the Journal feels like a book（书本感）: page-curl turn, year page count + scrubber,
+     bookmarks. Inlined by web.mjs into any page carrying the PA_NOTE_BOOK_UI marker (note-ui carries it).
+     PANote attaches it ONLY for a host that passes opts.book (the Journal); the Bible stays as it was.
+       PANoteBook.attach(c) → {curl(), pose(dir,p,flipText), ease(ms), refresh()}
+         c = {host, stage, pageInner, flip, bg, ink, nb(), cur(), flipTo(i), changed(), book}
+         book = {entries() → index rows {id,created,pc,bms}, current() → {id,created}, open(id,page)}
+       PANoteBook.marksOf(nb)  → [{p,at,th}] the bookmarked pages, for the host's index row
+       PANoteBook.yearBook(entries,cur) / locate(list,n) — pure, pinned by test/note-book.test.mjs
+     Storage: a bookmark is page.bm={at,th} INSIDE the note (the existing store and sync carry it);
+     the index row copies {p,at,th} so the scrubber and the ⋯ list need no note loads.
+     Turn style (Curl · 卷页 / Slide · 平移) is an app pref (PAAppPrefs key pageTurn), Curl by default;
+     prefers-reduced-motion always gets the plain slide. -->
+<style id="pnb-style">
+.pnb-rib{position:absolute;right:6px;width:44px;height:44px;z-index:6;border:none;background:none;padding:0;cursor:pointer;
+  display:flex;justify-content:center;align-items:flex-start;-webkit-tap-highlight-color:transparent}
+.pnb-rib i{display:block;width:16px;height:28px;background:transparent;border:1.5px solid var(--muted,#9aa19e);border-bottom:none;
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%);opacity:.55}
+.pnb-rib.on i{background:var(--danger,#c8433b);border-color:var(--danger,#c8433b);opacity:1}
+.pnb-count{position:absolute;left:calc(env(safe-area-inset-left,0px) + 8px);bottom:calc(env(safe-area-inset-bottom,0px) + 8px);
+  z-index:5;min-height:44px;padding:0 10px;border:none;border-radius:10px;background:none;color:var(--muted,#6b7370);
+  font-size:16px;font-family:inherit;cursor:pointer;white-space:nowrap}
+.pnb-sheet{position:absolute;left:0;right:0;bottom:0;z-index:30;display:none;padding:12px 16px calc(env(safe-area-inset-bottom,0px) + 14px);
+  background:var(--card,#fff);border-top:1px solid var(--line,#e6e6e6);box-shadow:0 -6px 20px rgba(0,0,0,.14)}
+.pnb-sheet.on{display:block}
+.pnb-row{display:flex;align-items:center;gap:8px;font-size:16px}
+.pnb-row b{flex:1;font-weight:600}
+.pnb-x{min-width:44px;min-height:44px;border:none;background:none;font-size:18px;cursor:pointer;color:var(--muted,#6b7370)}
+.pnb-track{position:relative;height:16px;margin:6px 0 0}
+.pnb-tick{position:absolute;top:0;width:10px;height:16px;margin-left:-5px;border:none;padding:0;background:var(--danger,#c8433b);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 70%,0 100%);cursor:pointer}
+.pnb-range{width:100%;height:44px;margin:0;accent-color:var(--accent,#0f6355)}
+.pnb-turn{display:flex;gap:6px;padding:6px 0}
+.pnb-turn button{flex:1;min-height:44px;font-size:16px;border:1px solid var(--line,#e6e6e6);border-radius:10px;background:none;color:inherit;cursor:pointer}
+.pnb-turn button.on{background:var(--accent,#0f6355);color:#fff;border-color:transparent}
+.pnb-bms{display:flex;flex-direction:column;max-height:40vh;overflow:auto}
+.pnb-bm{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px;border:none;background:none;color:inherit;font-size:16px;text-align:left;cursor:pointer}
+.pnb-bm img{width:30px;height:40px;object-fit:cover;border:1px solid var(--line,#e6e6e6);border-radius:3px;background:#fff}
+.pnb-none{font-size:14px;color:var(--muted,#6b7370);padding:4px}
+</style>
+<script id="pnb-script">
+(function(){
+  if(window.PANoteBook) return;
+  const TXT={ bm:'Bookmark this page · 书签', marks:'Bookmarks · 书签', none:'No bookmarks yet · 还没有书签',
+    turn:'Page turn · 翻页', curl:'Curl · 卷页', slide:'Slide · 平移', jump:'Go to page · 跳到页', close:'Close · 关闭',
+    tipRib:'Tap the ribbon to bookmark this page · 轻点丝带为本页加书签',
+    tipCount:'Tap the page count to jump anywhere in the year · 轻点页码可跳到本年任意一页' };
+  const PERSPECTIVE_PX=1800;     // guessed: deep enough that the lifted edge never overshoots the stage on a 390 px phone
+  const SHADE=0.3;               // guessed: how dark the turning page gets at its steepest, so it reads as bent paper
+  const THUMB_W=48, THUMB_H=64;  // px of the bookmark thumbnail; ~2 KB as JPEG, so the index row stays small
+  const THUMB_MAX=12000;         // chars: a stored thumbnail larger than this is dropped on load (fail-closed size cap)
+  const yearOf=t=>new Date(Number(t)||0).getFullYear();
+  const okMark=b=>b&&Number.isInteger(b.p)&&b.p>=0;
+
+  // ── Pure: the year's book. Every note written in the year, oldest first; each counts its pages
+  // (an older index row with no `pc` counts as one page). `cur` is the open note with its LIVE count.
+  function yearBook(entries,cur){
+    const y=yearOf(cur.created);
+    const list=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.id!==cur.id&&yearOf(e.created)===y)
+      .map(e=>({id:e.id,created:Number(e.created)||0,pc:Math.max(1,e.pc|0),bms:Array.isArray(e.bms)?e.bms.filter(okMark):[]}));
+    list.push({id:cur.id,created:Number(cur.created)||0,pc:Math.max(1,cur.pages|0),bms:(cur.bms||[]).filter(okMark),live:true});
+    list.sort((a,b)=>(a.created-b.created)||String(a.id).localeCompare(String(b.id)));
+    let n=0,pos=1; const ticks=[];
+    for(const e of list){ if(e.live) pos=n+Math.min(e.pc-1,Math.max(0,cur.page|0))+1;
+      for(const b of e.bms) if(b.p<e.pc) ticks.push({n:n+b.p+1,id:e.id,p:b.p,at:b.at,th:b.th});
+      n+=e.pc; }
+    return {year:y,total:n,pos,ticks,list};
+  }
+  // 1-based position n in the year → {id,page}; null outside the year.
+  function locate(list,n){ let k=0; for(const e of list){ if(n>k&&n<=k+e.pc) return {id:e.id,page:n-k-1}; k+=e.pc; } return null; }
+  function marksOf(nb){ const out=[]; ((nb&&nb.pages)||[]).forEach((pg,i)=>{ if(pg&&pg.bm) out.push({p:i,at:pg.bm.at,th:pg.bm.th}); }); return out; }
+  // A page's bookmark as loaded from disk: kept only in the shape this file writes (load-time sanitize).
+  function cleanMark(bm){ if(!bm||typeof bm!=='object') return null;
+    const th=(typeof bm.th==='string'&&bm.th.startsWith('data:image/')&&bm.th.length<=THUMB_MAX)?bm.th:'';
+    return {at:Number(bm.at)||0,th}; }
+  const dateOf=t=>{ const d=new Date(Number(t)||0); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+  const reduced=()=>!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const prefs=()=>window.PAAppPrefs||null;
+
+  function attach(c){
+    const B=c.book, q=s=>c.host.querySelector(s);
+    let mode=(prefs()&&prefs().get().pageTurn==='slide')?'slide':'curl';
+    const curl=()=>mode==='curl'&&!reduced();
+    // ── The turn. Curl: the incoming page lies still underneath and the outgoing one swings over the
+    // spine (left edge going forward, right edge going back), darkening as it lifts. Transforms only,
+    // so nothing is laid out again; the neighbour page is the one PANote already rendered below.
+    function pose(dir,p,ft){
+      c.pageInner.style.transform='translateX(0)';
+      const t='perspective('+PERSPECTIVE_PX+'px) rotateY('+((dir>0?-180:180)*p)+'deg)', o=dir>0?'left center':'right center';
+      for(const el of [c.flip,ft]) if(el){ el.style.transformOrigin=o; el.style.backfaceVisibility='hidden'; el.style.transform=t; }
+      c.flip.style.filter='brightness('+(1-SHADE*Math.min(1,p*2))+')';
+    }
+    const ease=ms=>'transform '+ms+'ms cubic-bezier(.4,0,.2,1), filter '+ms+'ms linear';
+
+    // ── Ribbon: the page's top-right corner. Lives on the host (not the scrolling stage), placed at
+    // the stage's top edge on every refresh.
+    const rib=document.createElement('button'); rib.className='pnb-rib'; rib.type='button';
+    rib.title=TXT.bm; rib.setAttribute('aria-label',TXT.bm); rib.innerHTML='<i></i>'; c.host.appendChild(rib);
+    function thumb(){ try{ const k=document.createElement('canvas'); k.width=THUMB_W; k.height=THUMB_H;
+      const x=k.getContext('2d'), sw=c.ink.width, sh=Math.min(c.ink.height,sw*THUMB_H/THUMB_W);
+      x.drawImage(c.bg,0,0,sw,sh,0,0,THUMB_W,THUMB_H); x.drawImage(c.ink,0,0,sw,sh,0,0,THUMB_W,THUMB_H);
+      return k.toDataURL('image/jpeg',0.6); }
+    catch(_){ return ''; /* a tainted or zero-size canvas: the bookmark still saves, its row shows no picture (cosmetic) */ } }
+    rib.addEventListener('click',()=>{ const pg=c.nb().pages[c.cur()]; if(!pg) return;
+      if(pg.bm) delete pg.bm; else pg.bm={at:Date.now(),th:thumb()};
+      c.changed(); refresh(); });
+
+    // ── Count + scrubber.
+    const count=document.createElement('button'); count.className='pnb-count'; count.type='button'; c.host.appendChild(count);
+    const sheet=document.createElement('div'); sheet.className='pnb-sheet'; sheet.setAttribute('role','dialog');
+    sheet.innerHTML='<div class="pnb-row"><b class="pnb-at"></b><button class="pnb-x" type="button" aria-label="'+TXT.close+'">✕</button></div>'+
+      '<div class="pnb-track"></div><input class="pnb-range" type="range" min="1" step="1" aria-label="'+TXT.jump+'">';
+    c.host.appendChild(sheet);
+    const range=sheet.querySelector('.pnb-range'), track=sheet.querySelector('.pnb-track'), at=sheet.querySelector('.pnb-at');
+    let yb=null;
+    function book(){ const nb=c.nb(), cu=B.current();
+      return yearBook(B.entries(),{id:cu.id,created:cu.created,pages:nb.pages.length,page:c.cur(),bms:marksOf(nb)}); }
+    const label=(n,b)=>n+' / '+b.total+' · '+b.year;
+    async function go(n){ const t=locate(yb.list,n); if(!t) return;
+      sheet.classList.remove('on');
+      const cu=B.current(); if(t.id===cu.id) await c.flipTo(t.page); else await B.open(t.id,t.page);
+      refresh(); }
+    function openSheet(){ yb=book(); range.max=String(yb.total); range.value=String(yb.pos); at.textContent=label(yb.pos,yb);
+      track.innerHTML=''; for(const t of yb.ticks){ const k=document.createElement('button'); k.type='button'; k.className='pnb-tick';
+        k.style.left=(yb.total>1?(t.n-1)/(yb.total-1)*100:0)+'%'; k.title=dateOf(t.at); k.addEventListener('click',()=>go(t.n)); track.appendChild(k); }
+      sheet.classList.add('on'); }
+    count.addEventListener('click',openSheet);
+    sheet.querySelector('.pnb-x').addEventListener('click',()=>sheet.classList.remove('on'));
+    range.addEventListener('input',()=>{ if(yb) at.textContent=label(Number(range.value),yb); });
+    range.addEventListener('change',()=>go(Number(range.value)));
+
+    // ── ⋯ rows: the turn choice + every bookmark (all years), newest first.
+    const pop=q('.pan-paperpop'), sec=document.createElement('div');
+    sec.innerHTML='<div class="pnb-none">'+TXT.turn+'</div><div class="pnb-turn"><button type="button" data-t="curl">'+TXT.curl+'</button><button type="button" data-t="slide">'+TXT.slide+'</button></div>'+
+      '<div class="pnb-none">'+TXT.marks+'</div><div class="pnb-bms"></div><div class="pan-pgsep"></div>';
+    if(pop) pop.insertBefore(sec,pop.firstChild);
+    const turnBtns=[...sec.querySelectorAll('.pnb-turn button')], bmsEl=sec.querySelector('.pnb-bms');
+    const syncTurn=()=>turnBtns.forEach(b=>b.classList.toggle('on',b.dataset.t===mode));
+    turnBtns.forEach(b=>b.addEventListener('click',()=>{ mode=b.dataset.t; syncTurn();
+      const p=prefs(); if(p) p.patch({pageTurn:mode}).then(r=>{ if(r&&r.ok===false&&c.flash) c.flash(String(r.error||r.text||'')); }); }));
+    function listMarks(){ const nb=c.nb(), cu=B.current(); const rows=[];
+      for(const e of B.entries()||[]) if(e&&e.id!==cu.id&&Array.isArray(e.bms)) for(const b of e.bms) if(okMark(b)) rows.push({id:e.id,...b});
+      for(const b of marksOf(nb)) rows.push({id:cu.id,...b});
+      rows.sort((a,b)=>(Number(b.at)||0)-(Number(a.at)||0));
+      bmsEl.innerHTML=rows.length?'':'<div class="pnb-none">'+TXT.none+'</div>';
+      for(const r of rows){ const k=document.createElement('button'); k.type='button'; k.className='pnb-bm';
+        const im=document.createElement('img'); im.alt=''; if(r.th) im.src=r.th;
+        const s=document.createElement('span'); s.textContent=dateOf(r.at)+' · p.'+(r.p+1);
+        k.append(im,s); k.addEventListener('click',async()=>{ if(pop) pop.classList.remove('on');
+          if(r.id===B.current().id) await c.flipTo(r.p); else await B.open(r.id,r.p); refresh(); });
+        bmsEl.appendChild(k); } }
+    const more=q('.pan-hmore'); if(more) more.addEventListener('click',()=>{ syncTurn(); listMarks(); });
+
+    function refresh(){
+      const nb=c.nb(); if(!nb||!nb.pages) return;
+      const pg=nb.pages[c.cur()]; rib.classList.toggle('on',!!(pg&&pg.bm)); rib.setAttribute('aria-pressed',pg&&pg.bm?'true':'false');
+      // Below whichever is lower: the page's top edge or the header bar laid over it.
+      const hr=c.host.getBoundingClientRect(), sr=c.stage.getBoundingClientRect(), top=q('.pan-top');
+      rib.style.top=Math.max(0,sr.top-hr.top,top?top.getBoundingClientRect().bottom-hr.top:0)+'px';
+      yb=book(); count.textContent=label(yb.pos,yb); count.setAttribute('aria-label',TXT.jump+' '+count.textContent);
+    }
+    if(window.PATips){ window.PATips.register({id:'note-book-ribbon',anchor:()=>rib,text:TXT.tipRib});
+      window.PATips.register({id:'note-book-count',anchor:()=>count,text:TXT.tipCount}); }
+    syncTurn(); refresh();
+    return {curl,pose,ease,refresh};
+  }
+  window.PANoteBook={attach,yearBook,locate,marksOf,cleanMark,TXT};
+})();
+</script>
