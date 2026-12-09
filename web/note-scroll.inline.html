@@ -13,7 +13,9 @@
      the date, "Wed Dec 9".
      OFF in scroll view: the finger swipe-flip and the flip slide (note-ui asks pad.scroll before either).
      PER DEVICE, default OFF: the shell's pref store (pa_notescroll), the same round trip as the Continuous book.
-       PANoteScroll.attach({pad, near(dir)→{created, nb|null}|null, created()→ms, changed()}) → {on(), set(v)}
+       PANoteScroll.attach({pad, near(dir)→{created, nb|null}|null, created()→ms, changed()}) → {on(), set(v), detach()}
+         A host whose pad is rebuilt (the Bible, rail ↔ full screen) calls detach() before the old pad goes; a pad
+         attached after the shell's prefs push starts in the device's last known view (ADR 0055).
        PANoteScroll.dayLabel(ms) / heightOf(extent, info): pure, for tests.
      Driven by test/note-scroll.test.mjs (pure) and test/note-scroll-e2e.test.mjs (real shell, Chromium + WebKit). -->
 <style id="pans-style">
@@ -51,6 +53,10 @@
   // A page's height in the column, in page px: the same floor and tail as the live page (note-ui setupCanvases).
   function heightOf(extent,info){ return Math.max(info.sheet,Math.ceil((extent||0)*info.W)+info.tail); }
 
+  // The device's last pushed value, for a pad attached after the push (the Bible rebuilds its pad on rotation).
+  let LAST=null;
+  if(window.addEventListener) window.addEventListener('message',(e)=>{ const m=e.data;   // a pure-function test loads this with no window events
+    if(e.source===parent&&m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='boolean') LAST=m[PREF_KEY]; });
   function attach(c){
     const pad=c.pad, S=pad.scroll, root=pad.el.querySelector('.pan')||pad.el;
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
@@ -65,8 +71,9 @@
     cb.addEventListener('change',()=>{ set(cb.checked);
       try{ parent.postMessage({pa:'req',id:'panscrollpref',kind:'pref',[PREF_KEY]:on},'*'); }
       catch(_){ /* no shell (page opened on its own): the switch still works for this session */ } });
-    window.addEventListener('message',(e)=>{ const m=e.data;   // only the shell speaks for the device prefs
-      if(e.source===parent&&m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on){ cb.checked=m[PREF_KEY]; set(m[PREF_KEY]); } });
+    const onMsg=(e)=>{ const m=e.data;   // only the shell speaks for the device prefs
+      if(e.source===parent&&m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on){ cb.checked=m[PREF_KEY]; set(m[PREF_KEY]); } };
+    window.addEventListener('message',onMsg);
 
     // ── Layout: every block's top and height in page px, from the column's top ──
     function plan(){
@@ -203,7 +210,8 @@
         clearTimeout(idleT); pointerDown=0; if(col){ col.remove(); col=null; } L=null; S.set(null); stage.scrollTop=Math.max(0,inPage*k); }
       if(c.changed) c.changed();
     }
-    return {on:()=>on,set};
+    if(LAST===true) set(true);
+    return {on:()=>on,set,detach:()=>{ set(false); window.removeEventListener('message',onMsg); row.remove(); }};
   }
   window.PANoteScroll={attach,dayLabel,heightOf,TXT,PREF_KEY};
 })();
