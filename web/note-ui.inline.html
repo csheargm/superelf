@@ -4478,6 +4478,23 @@
     //            swallowed the error ("keep what we have"), installed freshNotebook() on reset
     //            and let the very next stroke write that blank over a 40-page note.
     let loadOut=LOAD.absent(), lastReset=false, pullSeq=0;
+    // A NEW note (nothing on disk) takes the paper of the note before it: template, ground colour
+    // and stationery (owner iPad 2026-12-09: a new day opened plain white under a lined cream note).
+    // opts.paperFrom() answers that note's raw notebook or null; the user's own pick later overrides.
+    // Display only: NB is not marked dirty, so an untouched blank page is still never written.
+    // Answers false when a newer pull took over while the host was reading.
+    async function inheritPaper(seq){
+      if(!opts||typeof opts.paperFrom!=='function') return true;
+      let src=null;
+      try{ src=await opts.paperFrom(); }
+      catch(_){ src=null; }                                   // the neighbour is unreadable: keep the default paper; the blank note itself loaded fine (R5 c)
+      if(seq!==pullSeq) return false;
+      if(!src||typeof src!=='object'||guard.state().unsaved) return true;
+      NB.template=validTemplate(src); NB.bgColor=validBg(src);
+      const st=validStationery(src); if(st) NB.stationery=st; else delete NB.stationery;
+      if(bgCtx){ drawPaper(); applyTextMetrics(); }
+      return true;
+    }
     async function pull(reset){
       const seq=++pullSeq;
       lastReset=!!reset;
@@ -4513,6 +4530,7 @@
       const keptMemory=!!(clean&&!reset&&guard.state().unsaved&&pickRicher(clean,NB)===NB);
       if(clean&&!keptMemory){ NB=clean; cur=0; clearHistory(); clearSelection(); }
       else if(!clean&&reset){ NB=freshNotebook(opts&&opts.template); cur=0; clearHistory(); clearSelection(); }
+      if(!clean&&!guard.state().unsaved&&await inheritPaper(seq)===false) return out;   // a new note continues the paper before it
       // `replaced` means EXACTLY what its name says: the in-memory notebook IS the stored one.
       // It was `!!clean||!!reset`, which claimed that even when the pad had just KEPT its own
       // richer copy — and seed() then retired the save failure and its retry ladder on the

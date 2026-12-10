@@ -440,6 +440,12 @@ pad=PANote.fullscreen({
   // A blank page (curId===null) has nothing on disk by definition: there is no second store any
   // more, so "no note yet" is a proven absence rather than something that has to be earned from
   // another file. Its first save promotes it and writes it.
+  // A new day's note continues the paper (template, colour, stationery) of the newest note before it (owner 2026-12-09).
+  paperFrom:async()=>{ const prev=S.entries.filter(e=>!e.summary)
+      .sort((a,b)=>(Number(b.created)||0)-(Number(a.created)||0))[0];
+    if(!prev) return null;
+    const r=await DATA.read(entryPath(prev.id));               // read failures stay silent: the new note opens on the default paper (R5 c)
+    return (r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true)?r.data:null; },
   load:async()=>{
     if(!curId) return DATA.LOAD.absent();
     return loadNote(curId);
