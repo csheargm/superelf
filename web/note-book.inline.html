@@ -155,9 +155,12 @@
     function refresh(){
       const nb=c.nb(); if(!nb||!nb.pages) return;
       const pg=nb.pages[c.cur()]; rib.classList.toggle('on',!!(pg&&pg.bm)); rib.setAttribute('aria-pressed',pg&&pg.bm?'true':'false');
-      // Below whichever is lower: the page's top edge or the header bar laid over it.
+      // Below whichever is lower: the page's top edge or the header bar laid over it. The header's RESTING place
+      // (layout box, no transform): an auto-hidden bar slides back in by transform, which fires no resize, and a
+      // ribbon placed while it was slid away sat under ⋯ / Print once it came back (phone check, 2026-12-09).
       const hr=c.host.getBoundingClientRect(), sr=c.stage.getBoundingClientRect(), top=q('.pan-top');
-      rib.style.top=Math.max(0,sr.top-hr.top,top?top.getBoundingClientRect().bottom-hr.top:0)+'px';
+      const topEnd=!top?0:top.offsetParent===c.host?top.offsetTop+top.offsetHeight:top.getBoundingClientRect().bottom-hr.top;
+      rib.style.top=Math.max(0,sr.top-hr.top,topEnd)+'px';
       yb=book(); count.textContent=label(yb.pos,yb); count.setAttribute('aria-label',TXT.jump+' '+count.textContent);
     }
     // The header bar wraps to a second row on a phone and can change height after a refresh (fonts, the
