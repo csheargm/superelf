@@ -30,11 +30,16 @@ test('the WebKit job selects every file that has its own iPhone config', () => {
 // Nightly review 2026-11-28: the home layout and language-switch suites (iPhone 390 runs on the shared
 // harness, no "phone" in the name) were left out. They opt in with a comment marker. 试用 · Try it stays out:
 // its render check launches Chromium (lib/selfpub/render.mjs), which the WebKit job does not install.
+// Nightly review 2026-12-10: the Bible passage suite and four floating-toolbar suites (iPhone / iPad flows on the
+// shared harness, which launches the engine PA_E2E_ENGINE names) ran in Chromium only. Every float e2e suite is in.
+const FLOAT_E2E = fs.readdirSync(path.join(REPO, 'test')).filter((f) => /float.*-e2e\.test\.mjs$/.test(f)).map((f) => f.replace(/\.test\.mjs$/, ''));
+const FLOAT_AND_PASSAGE = ['bible-passage-e2e', ...FLOAT_E2E];
 test('the WebKit job runs the iPhone suites on the shared harness and every file that opts in', () => {
   const picked = pickedByJob();
-  for (const f of ['bible-iphone-bar-e2e', 'home-fit-e2e', 'lang-e2e']) {
+  for (const f of ['bible-iphone-bar-e2e', 'home-fit-e2e', 'lang-e2e', ...FLOAT_AND_PASSAGE]) {
     assert.ok(picked.includes(`test/${f}.test.mjs`), `test/${f}.test.mjs runs in the WebKit job`);
   }
+  assert.ok(FLOAT_E2E.includes('bible-note-float-e2e') && FLOAT_E2E.length >= 6, `CONTROL: the float suites are found (${FLOAT_E2E.length})`);
   const marker = ['[webkit', 'ci]'].join('-');
   const optIn = fs.readdirSync(path.join(REPO, 'test')).filter((f) => f.endsWith('.test.mjs'))
     .filter((f) => fs.readFileSync(path.join(REPO, 'test', f), 'utf8').includes(marker)).map((f) => `test/${f}`);

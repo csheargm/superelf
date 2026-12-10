@@ -4,7 +4,7 @@
 // ANOTHER chapter (John 1:1-2) is fetched and inserted; both links are on disk after the save (the sanitizer kept
 // them); opening a link takes the reader to that place. Run at a desktop width (the note in a window) and at a
 // 390 px phone (the note full screen). PA_E2E_ENGINE=webkit runs it in WebKit (iPad / iPhone Safari's engine).
-// Without Playwright and its browser the file FAILS, unless PA_E2E_SKIP=1.
+// Without Playwright and its browser the file FAILS, unless PA_E2E_SKIP=1. [webkit-ci]
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

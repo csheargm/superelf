@@ -217,14 +217,30 @@ test(`WebKit ${name}: frame times while a finger drags a photo page`, { skip, ti
     await page.waitForTimeout(500);
     await frame.evaluate(FINGER);
     const r = await frame.evaluate((s) => new Promise((res) => {
-      __f.down(s, 0.85, 0.5); let n = 0, last = 0; const gaps = [], work = [];
+      // The first move is a quick 40 px flick: note-ui's swipeVerdict turns a page only for a move of 30 px or more at
+      // 0.25 px/ms or more, and 4 px per 16.7 ms frame is 0.24 px/ms, refused as 'slow' (found 2026-12-10: no curl ever
+      // started here, the frame times were an idle page's). After the flick the finger moves 4 px on every frame.
+      const FLICK_PX = 40;
+      __f.down(s, 0.85, 0.5); let n = 0, last = 0, folded = 0; const gaps = [], work = [];
+      // The curl is really up on this frame: the fold on the page (or the leaf) and the back layer. Counted outside the
+      // timed handler; two selector lookups, no layout read.
+      const curled = () => !!((document.querySelector('.pnsp-leaf>canvas[data-fold]') || document.querySelector('.pan-flip[data-fold]')) && document.querySelector('.pnc-back'));
       const step = (t) => { if (last) gaps.push(t - last); last = t;
-        const w0 = performance.now(); __f.x -= 4; __f.y += (n % 60 < 30 ? -1 : 1); __f.fire('pointermove'); work.push(performance.now() - w0);
-        if (++n < 120) requestAnimationFrame(step); else { __f.up(); res({ gaps, work, dpr: devicePixelRatio }); } };
+        if (!n) __f.fire('pointermove');   // the press lands at the start point (fire() sends the pointerdown where the finger is), in the same task as the flick
+        const w0 = performance.now(); __f.x -= (n ? 4 : FLICK_PX); __f.y += (n % 60 < 30 ? -1 : 1); __f.fire('pointermove'); work.push(performance.now() - w0);
+        if (curled()) folded++;
+        if (++n < 120) requestAnimationFrame(step); else { const pose = __f.pose(); __f.up(); res({ gaps, work, folded, pose, dpr: devicePixelRatio }); } };
       requestAnimationFrame(step); }), sel);
     const q = (a, p) => { const s = [...a].sort((x, y) => x - y); return +s[Math.min(s.length - 1, Math.floor(p * s.length))].toFixed(2); };
     const out = { device: name, frames: r.gaps.length, p50: q(r.gaps, 0.5), p95: q(r.gaps, 0.95), max: q(r.gaps, 1), over25ms: r.gaps.filter((g) => g > 25).length,
       handlerP95: q(r.work, 0.95), fps: +(1000 / (r.gaps.reduce((s, g) => s + g, 0) / r.gaps.length)).toFixed(1) };
+    // Nightly review 2026-12-10: a gesture that starts no curl still fills `gaps` (the loop runs on bare animation
+    // frames), so the numbers below would be an idle page's. The curl must be up for the drag: at most the first few
+    // frames may pass before the fold starts (CURL_START_SLACK: measured 120 of 120 curled frames on both devices, 2 frames of slack guessed).
+    const CURL_START_SLACK = 2;
+    assert.ok(r.folded >= r.work.length - CURL_START_SLACK, `the page curl was up while the frames were timed: ${r.folded} of ${r.work.length} frames`);
+    assert.ok(r.pose.fold && r.pose.back, `the fold and its back layer are still up on the last frame ${JSON.stringify(r.pose)}`);
+    out.curlFrames = r.folded;
     console.log('CURL FRAME TIMES', JSON.stringify(out));
     assert.ok(out.frames >= 100 && out.p50 > 0, `the drag ran on every frame ${JSON.stringify(out)}`);
     await settle(frame);

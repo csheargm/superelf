@@ -11,9 +11,16 @@ import { ROOT } from './helpers-app.mjs';
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const JS = /<script[^>]*>([\s\S]*?)<\/script>/.exec(read('web', 'note-float.inline.html'))[1];
 
-function target() { const m = new Map(); return { m,
-  addEventListener(t, f) { m.set(t, (m.get(t) || 0) + 1); }, removeEventListener(t) { m.set(t, (m.get(t) || 0) - 1); },
-  live() { let n = 0; for (const v of m.values()) n += v; return n; } }; }
+// A REAL listener registry, as the DOM keeps it (nightly review 2026-12-10: a mock that only counted calls passed
+// when detach handed removeEventListener a different callback). A listener is (type, function, capture):
+// add stores it once, remove deletes ONLY the exact match, and a remove that matches nothing is recorded as a miss.
+const capture = (o) => !!(o && typeof o === 'object' ? o.capture : o);
+function target() { const reg = [], misses = [];
+  const at = (t, f, o) => reg.findIndex((l) => l.type === t && l.fn === f && l.capture === capture(o));
+  return { reg, misses,
+    addEventListener(t, f, o) { if (typeof f === 'function' && at(t, f, o) < 0) reg.push({ type: t, fn: f, capture: capture(o) }); },
+    removeEventListener(t, f, o) { const i = at(t, f, o); if (i < 0) misses.push(t); else reg.splice(i, 1); },
+    live() { return reg.length; }, types() { return reg.map((l) => l.type).sort(); } }; }
 function el() { const e = { ...target(), style: {}, dataset: {}, children: [], classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
   setAttribute() {}, getAttribute: () => null, append(...c) { this.children.push(...c); }, appendChild(c) { this.children.push(c); return c; }, remove() {},
   querySelector: () => el(), querySelectorAll: () => [], getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }),
@@ -30,8 +37,12 @@ test('detach() removes every window and visualViewport listener the floating bar
   const before = win.live() + win.visualViewport.live();
   const bar = win.PANoteFloat.attach({ pad });
   assert.ok(win.live() + win.visualViewport.live() > before, 'attach listens on the window (not a vacuous pass)');
+  for (const t of ['resize', 'pa-keyboard', 'message']) assert.ok(win.types().includes(t), `CONTROL: attach listens for "${t}" on the window`);
+  assert.deepEqual(win.visualViewport.types(), ['resize'], 'CONTROL: attach listens for resize on the visualViewport');
   assert.equal(typeof bar.detach, 'function', 'the bar can be detached');
   bar.detach();
+  assert.deepEqual([win.types(), win.visualViewport.types()], [[], []], 'every listener was removed by its own type, function and capture flag');
+  assert.deepEqual([win.misses, win.visualViewport.misses], [[], []], 'no removeEventListener call named a listener that was never added');
   assert.equal(win.live() + win.visualViewport.live(), before, 'no global listener left behind');
 });
 
