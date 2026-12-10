@@ -15,12 +15,14 @@ const IPAD = { width: 834, height: 1194 };
 const SHOT = '/Applications/mdocs/projects/pa-live-shots/paste-pill.png';
 const line = (y) => ({ t: 'pen', c: '#000000', w: 0.006, p: [[0.3, y, 0.5], [0.5, y + 0.01, 0.5], [0.7, y, 0.5]] });
 const TOP = line(0.06), MID = line(0.62);   // writing at the page top, and the line that is cut from mid page
-const IDS = ['ppill', 'pcentre', 'plong', 'pmulti', 'pother'];
+const IDS = ['ppill', 'pcentre', 'plong', 'pmulti', 'pother', 'pfull'];
+// A page covered in writing, top to bottom: no free spot anywhere.
+const FULL = Array.from({ length: 70 }, (_, i) => ({ t: 'pen', c: '#000000', w: 0.006, p: [[0.0, i * 0.02, 0.5], [1.0, i * 0.02, 0.5]] }));
 before(async () => {
   await setup({ slugs: ['notes'], from: path.join('workspace', 'apps', 'notes') });   // the owner's Journal: the floating toolbar if (skip) return;
   const d = notesDir(); fs.mkdirSync(d, { recursive: true }); const t = Date.now();
   for (const id of IDS) fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created: t, updated: t, template: 'plain',
-    pages: [{ id: 'p' + id, created: t, updated: t, strokes: [TOP, MID], pageHtml: '', images: [] },
+    pages: [{ id: 'p' + id, created: t, updated: t, strokes: id === 'pfull' ? [MID, ...FULL] : [TOP, MID], pageHtml: '', images: [] },
       { id: 'q' + id, created: t, updated: t, strokes: [TOP], pageHtml: '', images: [] }] }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: IDS.map((id, i) => ({ id, title: id, created: t - i, updated: t - i, preview: '' })) }));
 });
@@ -52,6 +54,8 @@ async function cutMid(page, frame) {
 // do not reach the sandboxed app frame's document).
 const key = (f, k, shift = false) => f.evaluate(([k, s]) => document.dispatchEvent(new KeyboardEvent('keydown', { key: k, metaKey: true, shiftKey: s, bubbles: true, cancelable: true })), [k, shift]);
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) < tol, `${what}: ${a.toFixed(3)} vs ${b.toFixed(3)}`);
+// The pasted box (index i) touches no other box on the page.
+const clearOfAll = (all, i) => all.forEach((o, j) => { if (j !== i) assert.ok(!overlaps(all[i], o), `the paste overlaps existing ink #${j}`); });
 const overlaps = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 const pasteBtn = (f) => f.locator('.panf .pan-pastebtn');
@@ -100,14 +104,16 @@ test('Paste goes to the last tap; a Copy pasted after a scroll lands at the visi
   await key(frame, 'v');
   let b = await boxes(frame); assert.equal(b.strokes.length, 3, 'pasted');
   const p = b.strokes[2];
-  near(centre(p).x, want.x, 0.03, 'centred across the visible page'); near(centre(p).y, want.y, 0.03, 'centred down the visible page');
+  // Aimed at the visible centre; if ink is there it moves DOWN to the nearest free spot, never on top.
+  near(centre(p).x, want.x, 0.03, 'centred across the visible page');
+  assert.ok(centre(p).y >= want.y - 0.02 && centre(p).y <= want.y + 0.25, `at or just below the visible centre (${centre(p).y.toFixed(3)} vs ${want.y.toFixed(3)})`);
+  clearOfAll(b.strokes, 2);
   assert.ok(b.sel && Math.abs(b.sel.y - p.y) < 0.01, 'the pasted writing is selected (floating, draggable)');
-  assert.ok(!overlaps(p, b.strokes[0]), 'no overlap with the top-of-page ink');
   await key(frame, 'z'); assert.equal((await boxes(frame)).strokes.length, 2, 'undo: the paste is gone in one step');
   // 2. A tap on empty paper, then the toolbar Paste → centred on the tap.
   const t = await toPx(page, frame, 0.5, 0.9); await page.mouse.click(t.x, t.y);
   await pasteBtn(frame).click();
-  b = await boxes(frame); near(centre(b.strokes[2]).x, 0.5, 0.02, 'at the tap (x)'); near(centre(b.strokes[2]).y, 0.9, 0.02, 'at the tap (y)');
+  b = await boxes(frame); near(centre(b.strokes[2]).x, 0.5, 0.02, 'at the tap (x)'); near(centre(b.strokes[2]).y, 0.9, 0.02, 'at the tap (y)'); clearOfAll(b.strokes, 2);
   await key(frame, 'z');
   // 3. Cut → Undo restores it in place; Redo cuts again.
   await selectMid(page, frame); await key(frame, 'x');
@@ -152,5 +158,22 @@ test('the clipboard stays: paste on page 1, page 2, another note, and after a re
   await pasteBtn(again.frame).waitFor({ state: 'visible', timeout: 5000 });
   await pasteBtn(again.frame).click();
   assert.equal((await boxes(again.frame)).strokes.length, n2 + 1, 'pasted after a reload: the clipboard is kept on this device');
+  await ctx.close();
+});
+
+test('a paste onto a page with no free spot goes to the top of a NEW page after it; one Undo removes both', { skip }, async () => {
+  const { ctx, page, frame } = await open('pfull');
+  const b0 = await boxes(frame);
+  await selectMid(page, frame); await key(frame, 'c');
+  await pasteBtn(frame).click();
+  await frame.waitForFunction((n) => { const b = pad.inkBoxes(); return b.pages === n + 1 && b.cur === 1 && b.strokes.length > 0; }, b0.pages, { timeout: 8000 }).catch(() => { /* asserted next */ });
+  const b = await boxes(frame);
+  assert.equal(b.cur, b0.cur + 1, 'the new page comes right after, and is shown');
+  assert.ok(b.strokes.length > 0 && b.strokes.length < b0.strokes.length, 'only the paste is on it'); assert.ok(Math.min(...b.strokes.map((x) => x.y)) < 0.1, 'at its top');
+  assert.ok(b.sel, 'selected');
+  await key(frame, 'z');
+  const u = await boxes(frame);
+  assert.equal(u.pages, b0.pages, 'undo: the new page is gone'); assert.equal(u.cur, b0.cur, 'back on the full page');
+  assert.equal(u.strokes.length, b0.strokes.length, 'and the full page is untouched');
   await ctx.close();
 });

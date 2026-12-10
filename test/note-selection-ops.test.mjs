@@ -26,7 +26,7 @@ test('the clipboard stores the selection RELATIVE to its own box', () => {
 test('paste lands as a unit, placed by pasteOrigin and clamped', () => {
   // Owner 2026-12-10: a paste landed near the page top over existing writing. Now: pressed point, else
   // the cut's own place (no tap since), else the centre of the visible page — clamped onto the page.
-  const fn = /function pasteSel\(at\)\{[\s\S]*?\n    \}/.exec(E);
+  const fn = /function pasteSel\(at,onNew\)\{[\s\S]*?\n    \}/.exec(E);
   assert.ok(fn, 'pasteSel must be findable');
   assert.match(fn[0], /pushUndo\(\)/, 'undoable in one step');
   assert.match(fn[0], /pasteOrigin\(_selClip\.w,_selClip\.h,at\)/, 'placed by the one placement helper');
@@ -35,7 +35,7 @@ test('paste lands as a unit, placed by pasteOrigin and clamped', () => {
   assert.match(po, /at\|\|visibleCentreN\(\)/, 'else the pressed point, else the visible centre');
   assert.match(po, /c\.x-w\/2,1-w\).*c\.y-h\/2,H\/W-h\)/, 'centred on the point and clamped onto the page');
   assert.doesNotMatch(E, /0\.06\+PASTE_NUDGE|0\.08\+PASTE_NUDGE|0\.18\+PASTE_NUDGE/, 'no fixed top-of-page spot is left');
-  assert.match(/function pasteImage\(at\)\{[\s\S]*?\n    \}/.exec(E)[0], /pasteOrigin\(/, 'pictures follow the same rule');
+  assert.match(/function pasteImage\(at,onNew\)\{[\s\S]*?\n    \}/.exec(E)[0], /pasteOrigin\(/, 'pictures follow the same rule');
   assert.match(fn[0], /sel=added;/, 'the paste is selected, so it can be dragged into place at once');
   assert.match(fn[0], /touchPage\(\); scheduleSave\(\);/, 'and it is saved');
   assert.match(E, /if\(!_selClip\)\{ flash\(SEL_TXT\.empty\); return; \}/, 'an empty clipboard says so (R5)');
@@ -44,8 +44,8 @@ test('paste lands as a unit, placed by pasteOrigin and clamped', () => {
 test('copy works across pages because nothing in the clipboard names a page', () => {
   // The whole point of "paste to another page": the clipboard holds geometry, not a page id, so
   // pasteSel writes into whatever page() is current when it runs.
-  const fn = /function pasteSel\(at\)\{[\s\S]*?\n    \}/.exec(E)[0];
-  assert.match(fn, /const pg=page\(\);/, 'it writes into the CURRENT page');
+  const fn = /function pasteSel\(at,onNew\)\{[\s\S]*?\n    \}/.exec(E)[0];
+  assert.match(fn, /const pg=page\(\),/, 'it writes into the CURRENT page');
   assert.doesNotMatch(/let _selClip=null;[^\n]*/.exec(E)[0], /page|id/i, 'and the clipboard names no page');
 });
 
@@ -296,4 +296,24 @@ test('Paste is findable: ONE toolbar button beside Select while something is cop
   const shell = fs.readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8');
   assert.match(shell, /m\.inkClip\.length>INK_CLIP_MAX\) return reply\(\{ok:false/, 'the shell refuses an oversized clipboard (fail-closed cap)');
   assert.match(shell, /inkClip:localStorage\.getItem\(INK_CLIP_KEY\)\|\|''/, 'and pushes it back to the app');
+});
+
+test('a paste never lands on existing ink, text or photos; no room → a new page, undone in one step', () => {
+  const po = /function pasteOrigin\(w,h,at\)\{[\s\S]*?\n    \}/.exec(E)[0];
+  assert.match(po, /return freeSpot\(/, 'every placement (point, tap, cut home, centre, keyboard) goes through freeSpot');
+  const fs0 = /function freeSpot\(x,y,w,h\)\{[\s\S]*?\n    \}/.exec(E)[0];
+  assert.match(fs0, /const obs=obstacleBoxes\(\), m=PASTE_MARGIN/, 'tested against every box, with a margin');
+  assert.match(fs0, /py<=maxY[\s\S]*?py-=PASTE_STEP/, 'down first, then up');
+  assert.match(fs0, /x\+i\*PASTE_STEP,x-i\*PASTE_STEP/, 'then sideways');
+  assert.match(E, /const PASTE_MARGIN=[\d.]+;\s+\/\/ page widths[^\n]*guessed/, 'the margin carries its reason');
+  const ob = /function obstacleBoxes\(\)\{[\s\S]*?\n    \}/.exec(E)[0];
+  assert.match(ob, /pg\.strokes\.map\(strokeBBoxN\)\.concat\(pg\.images/, 'strokes and photos');
+  assert.match(ob, /rg\.selectNodeContents\(el\)/, 'and typed text, by its rendered extent');
+  for (const f of ['pasteSel', 'pasteImage']) {
+    const fn = new RegExp(`function ${f}\\(at,onNew\\)\\{[\\s\\S]*?\\n    \\}`).exec(E)[0];
+    assert.match(fn, /if\(!o\)\{ pasteOnNewPage\(/, `${f}: no room → a new page`);
+    assert.match(fn, /if\(onNew\) pushDropPage\(\); else pushUndo\(\);/, `${f}: one undo entry either way`);
+  }
+  assert.match(E, /NB\.pages\.splice\(cur\+1,0,np\)/, 'the new page goes right AFTER this one');
+  assert.match(E, /function undo\(\)\{[^\n]*st\[st\.length-1\]\.dropPage[^\n]*dropPastedPage\(\)/, 'undo removes the paste and its page together');
 });

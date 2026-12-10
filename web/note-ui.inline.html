@@ -2478,11 +2478,13 @@
     // shell — deliberately out of scope here).
     let _imgClip=null;                                        // {path,w,h} of the last copied/cut image
     function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h}; _selClip=null; _cutHome=null; syncPasteRows(); saveClip(); flash(IMG_TXT.copied); }
-    function pasteImage(at){
+    function pasteImage(at,onNew){
       if(!_imgClip) return;
-      pushUndo();
-      // Same placement rule as handwriting (pasteOrigin): the pressed point, else the visible centre.
-      const o=pasteOrigin(_imgClip.w,_imgClip.h,at), pg=page();
+      // Same placement rule as handwriting (pasteOrigin): never on top of existing ink; no room → a new page.
+      const o=onNew?newPageSpot(_imgClip.w):pasteOrigin(_imgClip.w,_imgClip.h,at);
+      if(!o){ pasteOnNewPage(()=>pasteImage(undefined,true)); return; }
+      if(onNew) pushDropPage(); else pushUndo();
+      const pg=page();
       pg.images.push({path:_imgClip.path,x:round4(o.x),y:round4(o.y),w:round4(_imgClip.w),h:round4(_imgClip.h)});
       sel=[{kind:'image',i:pg.images.length-1}];          // selected, so it can be dragged at once
       rebuildCommitted(); redrawPage(); touchPage(); scheduleSave();
@@ -3334,11 +3336,58 @@
     //   2. else a Cut on this page with no tap since → the cut's own place;
     //   3. else the CENTRE of the part of the page now on screen.
     // Always clamped onto the page. One helper for strokes and pictures (R3).
+    //   4. owner 2026-12-10: a paste NEVER lands on top of existing ink, text or photos — the target
+    //      moves to the nearest free spot (freeSpot); null = no room on this page (the caller adds one).
     function pasteOrigin(w,h,at){
       const pg=page(), home=(!at&&_cutHome&&_cutHome.id===pg.id)?_cutHome:null; _cutHome=null;
-      if(home) return {x:home.x,y:home.y};
-      const c=at||visibleCentreN(), cl=(v,hi)=>Math.max(0,Math.min(Math.max(0,hi),v));
-      return {x:cl(c.x-w/2,1-w), y:cl(c.y-h/2,H/W-h)};
+      const c=home?{x:home.x+w/2,y:home.y+h/2}:(at||visibleCentreN()), cl=(v,hi)=>Math.max(0,Math.min(Math.max(0,hi),v));
+      return freeSpot(cl(c.x-w/2,1-w), cl(c.y-h/2,H/W-h), w, h);
+    }
+    // ── No paste on top of existing content ──────────────────────────────────────────────
+    const PASTE_MARGIN=0.015;   // page widths (~12 px on an 816 px page) kept clear around a paste; guessed, not measured
+    const PASTE_STEP=0.01;      // search grid, page widths: fine enough to find a gap between lines, cheap enough (~100x70 tries)
+    // Everything a paste must not cover on the current page: strokes, photos, and typed text (each
+    // text block's RENDERED glyph extent, via a Range, so a short line does not block the whole row).
+    function obstacleBoxes(){
+      const pg=page(), out=pg.strokes.map(strokeBBoxN).concat(pg.images.map(im=>({x:im.x,y:im.y,w:im.w,h:im.h})));
+      const r=ink.getBoundingClientRect(), k=W*pageK(r);
+      if(textLayer&&k>0) for(const el of textLayer.children){ if(!(el.textContent||'').trim()) continue;
+        const rg=document.createRange(); rg.selectNodeContents(el); const b=rg.getBoundingClientRect();
+        if(b.width>0&&b.height>0) out.push({x:(b.left-r.left)/k,y:(b.top-r.top)/k,w:b.width/k,h:b.height/k}); }
+      return out;
+    }
+    // The free spot nearest the target in the owner's order: straight DOWN, then UP, then sideways
+    // (each sideways column again down, then up). Inside the page, PASTE_MARGIN clear of everything.
+    function freeSpot(x,y,w,h){
+      const obs=obstacleBoxes(), m=PASTE_MARGIN, maxX=1-w, maxY=H/W-h;
+      if(maxX<0||maxY<0) return null;
+      const free=(px,py)=>!obs.some(b=>rectsIntersect({x:px-m,y:py-m,w:w+2*m,h:h+2*m},b));
+      const column=(px)=>{ for(let py=y; py<=maxY+1e-9; py+=PASTE_STEP) if(free(px,py)) return py;
+        for(let py=y-PASTE_STEP; py>=-1e-9; py-=PASTE_STEP) if(free(px,Math.max(0,py))) return Math.max(0,py);
+        return null; };
+      for(let i=0;i*PASTE_STEP<=1;i++){
+        for(const px of i?[x+i*PASTE_STEP,x-i*PASTE_STEP]:[x]){ if(px<-1e-9||px>maxX+1e-9) continue;
+          const py=column(Math.max(0,Math.min(maxX,px))); if(py!==null) return {x:Math.max(0,Math.min(maxX,px)),y:py}; } }
+      return null;
+    }
+    const newPageSpot=w=>({x:Math.max(0,(1-w)/2),y:PASTE_MARGIN*2});   // the top of a fresh page, centred
+    // No room: a NEW page right after this one, the paste at its top. ONE undo removes both — the new
+    // page's first undo entry is a marker (pushDropPage) that undo() turns into "delete this page".
+    async function pasteOnNewPage(then){
+      await flushSave();
+      const np=freshPage(); NB.pages.splice(cur+1,0,np); NB.updated=Date.now(); guard.touch();
+      const target=cur+1;
+      if(!await flipTo(target) && cur!==target){ cur=target; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
+      flash(PASTE_NEWPAGE_TXT); then();
+    }
+    const PASTE_NEWPAGE_TXT='页面已满，已粘贴到新页 · No room here: pasted on a new page';
+    function pushDropPage(){ const st=curUndo(); st.push({dropPage:true,s:[],t:'',i:[]}); curRedo().length=0; updateUndo(); }
+    function dropPastedPage(){
+      const id=page().id; delete undoStacks[id]; delete redoStacks[id];
+      NB.pages.splice(cur,1); NB.updated=Date.now(); guard.allowShrink(); guard.touch();
+      cur=Math.max(0,cur-1); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
+      if(scrollView) setupCanvases();
+      return flushSave();
     }
     // The centre of the page area actually visible: the ink rect cut by the pad and the window.
     function visibleCentreN(){
@@ -3348,10 +3397,12 @@
       if(!(x1>x0&&y1>y0&&W>0)) return {x:0.5,y:H/W/2};
       return {x:((x0+x1)/2-r.left)/(W*k), y:((y0+y1)/2-r.top)/(W*k)};
     }
-    function pasteSel(at){
+    function pasteSel(at,onNew){
       if(!_selClip){ flash(SEL_TXT.empty); return; }
-      pushUndo(); const pg=page();
-      const o=pasteOrigin(_selClip.w,_selClip.h,at), ox=round4(o.x), oy=round4(o.y);
+      const o=onNew?newPageSpot(_selClip.w):pasteOrigin(_selClip.w,_selClip.h,at);
+      if(!o){ pasteOnNewPage(()=>pasteSel(undefined,true)); return; }
+      if(onNew) pushDropPage(); else pushUndo();
+      const pg=page(), ox=round4(o.x), oy=round4(o.y);
       const added=[];
       for(const s0 of _selClip.strokes){ const s=cloneStroke(s0);
         for(const pt of s.p){ pt[0]=round4(pt[0]+ox); pt[1]=round4(pt[1]+oy); }
@@ -3602,7 +3653,8 @@
     function pushUndo(){ const st=curUndo(); st.push(snapPage()); if(st.length>MAX_UNDO) st.shift(); curRedo().length=0; updateUndo(); }
     // Undo/redo can legitimately reduce a page's stroke count — an explicit user action, so both
     // disarm the shrink guard for the next write (it re-arms on the next confirmed save).
-    function undo(){ const st=curUndo(); if(!st.length) return; curRedo().push(snapPage()); applySnap(st.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
+    function undo(){ const st=curUndo(); if(!st.length) return; if(st[st.length-1].dropPage&&NB.pages.length>1){ st.pop(); dropPastedPage(); return; }   // the paste's own new page goes with it
+      curRedo().push(snapPage()); applySnap(st.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
     function redo(){ const rt=curRedo(); if(!rt.length) return; curUndo().push(snapPage()); applySnap(rt.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
     const updateUndo=()=>{ undoBtn.disabled=curUndo().length===0; redoBtn.disabled=curRedo().length===0; };
 
@@ -5063,7 +5115,7 @@
     return {
       popsOpen,   // "a popover from this pad is open" — the ONE POPS_OPEN check, for a host's own guards (PAAppBar keepOpen, R3)
       // Read-only geometry for the e2e (normalised page coords): every stroke's box and the selection's box.
-      inkBoxes:()=>({strokes:page().strokes.map(strokeBBoxN),sel:selBBox(),pageH:H/W}),
+      inkBoxes:()=>({strokes:page().strokes.map(strokeBBoxN),sel:selBBox(),pageH:H/W,pages:NB.pages.length,cur}),
       // Open one of the pad's own popovers from a host's control (PANoteFloat's ⋯): the SAME toggle and placement as its own button.
       openPop:(k,anchor)=>{ const pop={paper:paperPop,ink:inkPop,photo:photoPop}[k]; if(pop) togglePop(pop,anchor||paperBtn); },
       // Re-fit + re-pull persistence and repaint — used by fullscreen open() when the overlay
