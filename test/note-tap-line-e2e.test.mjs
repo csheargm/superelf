@@ -32,7 +32,16 @@ const layer = (frame) => frame.evaluate(() => { const tl = document.querySelecto
     caretInLast: !!at && (at === tl.lastElementChild || tl.lastElementChild.contains(at)), lh: parseFloat(getComputedStyle(tl).lineHeight) * (tl.getBoundingClientRect().height / tl.offsetHeight) }; });   // one line in SCREEN px: the page is scaled to fit
 const lineTop = (frame, word) => frame.evaluate((w) => { const it = document.createTreeWalker(document.querySelector('.pan-textlayer'), NodeFilter.SHOW_TEXT);
   for (let n; (n = it.nextNode());) if (n.nodeValue.includes(w)) { const r = document.createRange(); r.selectNodeContents(n); return r.getBoundingClientRect().top; } return null; }, word);
-async function openNote(page, frame, id) { await frame.evaluate((i) => openEntry(i), id); await page.waitForTimeout(400); await textMode(frame); }
+// The default 1100x850 window is iPad landscape: the Journal lays the note out as a two-page spread, and that layout
+// arrives a beat after the note opens (PANoteSpread re-fits after it attaches). A slow runner measured the line height
+// at the single-page scale before it (CI run 48525719547: lh 35.4 px, Line 2 rendered 96 px = 4 lines at the spread's
+// 24 px), so wait for the spread's facing page and a scale that holds across two frames before measuring anything.
+async function settled(frame) {
+  await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: 10000 });
+  await frame.waitForFunction(() => new Promise((ok) => { const tl = document.querySelector('.pan-textlayer'), k = () => tl.getBoundingClientRect().height / tl.offsetHeight, a = k();
+    requestAnimationFrame(() => requestAnimationFrame(() => ok(k() === a))); }), null, { timeout: 10000 });
+}
+async function openNote(page, frame, id) { await frame.evaluate((i) => openEntry(i), id); await page.waitForTimeout(400); await textMode(frame); await settled(frame); }
 // A point on empty paper `slots` lines under the middle of "Line 1".
 async function below(page, frame, slots) { const p = await wordAt(page, frame, 'Line 1'); const { lh } = await layer(frame); return { x: p.x, y: p.y + lh * slots }; }
 
@@ -49,9 +58,9 @@ async function tapTypeSave(ctxOpts, id, tap) {
   assert.equal(l.kids, 5, `${id}: three blank lines padded, the caret line is the fourth (was ${l.html})`);
   assert.ok(l.focused && l.caretInLast, `${id}: the editor has focus and the caret is on the tapped line`);
   await page.keyboard.type('Line 2');
-  const top1 = await lineTop(frame, 'Line 1'), top2 = await lineTop(frame, 'Line 2');
-  assert.ok(Math.abs(top2 - top1 - 4 * l.lh) < l.lh / 4,   // on the 4th line, not the 3rd or 5th (WebKit's scaled line box rounds a few px)
-    `${id}: Line 2 sits 4 ruled lines under Line 1 (Δ=${top2 - top1}, lh=${l.lh})`);
+  const top1 = await lineTop(frame, 'Line 1'), top2 = await lineTop(frame, 'Line 2'), { lh } = await layer(frame);   // one line at the scale the tops were read at
+  assert.ok(Math.abs(top2 - top1 - 4 * lh) < lh / 4,   // on the 4th line, not the 3rd or 5th (WebKit's scaled line box rounds a few px)
+    `${id}: Line 2 sits 4 ruled lines under Line 1 (Δ=${top2 - top1}, lh=${lh}, lh at the tap=${l.lh})`);
   await onDisk(() => /Line 2/.test((pageOf(id) || {}).pageHtml || ''), `${id}: Line 2 saved`);
   assert.equal(pageOf(id).pageHtml, '<div>Line 1</div><div><br></div><div><br></div><div><br></div><div>Line 2</div>', `${id}: saved on that line`);
   await ctx.close();

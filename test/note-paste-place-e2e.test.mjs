@@ -12,14 +12,15 @@ import path from 'node:path';
 import { skip, setup, teardown, newContext, openJournal, putListAway, notesDir } from './helpers-note-link.mjs';
 
 const IPAD = { width: 834, height: 1194 };
-const SHOT = '/Applications/mdocs/projects/pa-live-shots/paste-pill.png';
+const SHOTS = process.env.PA_SHOTS || '';   // the tip screenshot is evidence for the owner, written only on request (a CI runner has no owner folder)
 const line = (y) => ({ t: 'pen', c: '#000000', w: 0.006, p: [[0.3, y, 0.5], [0.5, y + 0.01, 0.5], [0.7, y, 0.5]] });
 const TOP = line(0.06), MID = line(0.62);   // writing at the page top, and the line that is cut from mid page
 const IDS = ['ppill', 'pcentre', 'plong', 'pmulti', 'pother', 'pfull'];
 // A page covered in writing, top to bottom: no free spot anywhere.
 const FULL = Array.from({ length: 70 }, (_, i) => ({ t: 'pen', c: '#000000', w: 0.006, p: [[0.0, i * 0.02, 0.5], [1.0, i * 0.02, 0.5]] }));
 before(async () => {
-  await setup({ slugs: ['notes'], from: path.join('workspace', 'apps', 'notes') });   // the owner's Journal: the floating toolbar if (skip) return;
+  await setup({ slugs: ['notes'], from: path.join('workspace', 'apps', 'notes') });   // the owner's Journal: the floating toolbar
+  if (skip) return;   // no browser: no server root to seed (the guard once sat inside the comment above, so the hook threw)
   const d = notesDir(); fs.mkdirSync(d, { recursive: true }); const t = Date.now();
   for (const id of IDS) fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created: t, updated: t, template: 'plain',
     pages: [{ id: 'p' + id, created: t, updated: t, strokes: id === 'pfull' ? [MID, ...FULL] : [TOP, MID], pageHtml: '', images: [] },
@@ -82,7 +83,7 @@ test('Cut shows Paste beside Select in the toolbar; with no tap since, it puts t
   await frame.waitForFunction(() => PATips.current() === 'note-paste', null, { timeout: 4000 }).catch(() => { /* asserted next */ });
   assert.equal(await frame.evaluate(() => PATips.current()), 'note-paste', 'the one-time tip shows beside it');
   await page.waitForTimeout(400);   // the tip fades in: the screenshot is evidence for the owner, not an assert
-  fs.mkdirSync(path.dirname(SHOT), { recursive: true }); await page.screenshot({ path: SHOT });
+  if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, 'paste-pill.png') }); }
   await frame.evaluate(() => PATips.dismiss());
   await btn.click();
   const b = await boxes(frame);
