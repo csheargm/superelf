@@ -151,11 +151,24 @@ window.PAStationery=(function(){
       while(RASTERS.size>MAX_RASTERS){ const k=RASTERS.keys().next().value; RASTERS.get(k).c.width=0; RASTERS.delete(k); } }
     return c;
   }
-  function drawLines(ctx,tpl,k,n,sheetH){
+  // `extra` (CSS px): how much taller than one sheet a single stretched page is; the ruled lines run on through it.
+  function drawLines(ctx,tpl,k,n,sheetH,extra){
     const l=tpl.lines, s=tpl.safe; if(!l) return;
     ctx.strokeStyle=l.color; ctx.lineWidth=1;
-    for(let sh=0;sh<n;sh++) for(let y=l.top;y<=s.y+s.h;y+=l.gap){ const yy=sh*sheetH+y*k;
+    for(let sh=0;sh<n;sh++) for(let y=l.top*k;y<=(s.y+s.h)*k+(extra||0);y+=l.gap*k){ const yy=sh*sheetH+y;
       ctx.beginPath(); ctx.moveTo(s.x*k,yy); ctx.lineTo((s.x+s.w)*k,yy); ctx.stroke(); }
+  }
+  // A ONE-SHEET page taller than the design (a live page is never shorter than the screen it opens on,
+  // so on an iPad in portrait it outgrows the 816x1056 art). Drawing the art once left a band of bare
+  // ground under it, with Cream Letter's deckled edge in mid-page (owner iPad 2026-12-09). Three slices:
+  // the top and bottom of the art keep their shape (corners, borders, the torn edge), and only a thin
+  // middle band is stretched to fill the gap, so nothing in the design is distorted.
+  const MID_A=0.45, MID_B=0.55;                          // middle band of the art that stretches (guessed: designs keep detail at the edges)
+  function drawFilled(ctx,c,w,sheetH,h){
+    const sa=Math.round(c.height*MID_A), sb=Math.round(c.height*MID_B), ta=sheetH*MID_A, tb=sheetH*(1-MID_B);
+    ctx.drawImage(c,0,0,c.width,sa,0,0,w,ta);
+    ctx.drawImage(c,0,sa,c.width,sb-sa,0,ta,w,h-ta-tb);
+    ctx.drawImage(c,0,sb,c.width,c.height-sb,0,h-tb,w,tb);
   }
   // paint(ctx, ref, {w, h, sheets, fit, onReady}) -> true when the design was drawn. An unknown
   // ref, or one still decoding, draws NOTHING (plain paper) and onReady fires once it can.
@@ -168,9 +181,11 @@ window.PAStationery=(function(){
     const m=ctx.getTransform?ctx.getTransform():{a:1,b:0};
     const c=raster(tpl,Math.max(1,Math.round(o.w*Math.hypot(m.a,m.b))),true);
     if(c){ const k=o.w/PAGE_W, sheetH=PAGE_H*k, n=o.sheets||Math.max(1,Math.ceil(o.h/sheetH));
+      const extra=n===1&&o.h>sheetH+0.5?o.h-sheetH:0;   // one sheet on a taller page: fill it (drawFilled)
       ctx.globalAlpha=1-fadeOf(ref);
-      for(let sh=0;sh<n;sh++) ctx.drawImage(c,0,sh*sheetH,o.w,sheetH);
-      ctx.globalAlpha=1; drawLines(ctx,tpl,k,n,sheetH); }
+      if(extra) drawFilled(ctx,c,o.w,sheetH,o.h);
+      else for(let sh=0;sh<n;sh++) ctx.drawImage(c,0,sh*sheetH,o.w,sheetH);
+      ctx.globalAlpha=1; drawLines(ctx,tpl,k,n,sheetH,extra); }
     ctx.restore(); return !!c;
   }
   // Typed text starts INSIDE the design's safe area: the text layer is padded by it (W = the page's CSS

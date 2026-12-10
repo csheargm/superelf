@@ -195,6 +195,27 @@ test('paint: unknown id -> plain paper (false, nothing drawn, no throw); known i
   assert.ok(ctx.log.some((x) => x[0] === 'globalAlpha' && x[1] === 0.5), 'fade honoured');
 });
 
+// Owner iPad 2026-12-09: a live page outgrows one sheet (it is never shorter than the screen), and the
+// design drawn once at 1056 left bare ground under a deckled edge mid-page. One sheet on a taller page
+// is FILLED: top and bottom slices keep their size, the middle stretches, the lines run to the bottom.
+test('paint: one sheet on a page taller than the design fills it to the bottom (art and lines)', async () => {
+  const S = loadStationery(); S.bundle([TPL]);
+  await S.prime({ id: 'dots', source: 'bundled' });
+  const h = 1300, ctx = recordingCtx();
+  assert.ok(S.paint(ctx, { id: 'dots', source: 'bundled' }, { w: 816, h, sheets: 1 }));
+  const imgs = ctx.log.filter((x) => x[0] === 'drawImage');
+  const bottom = Math.max(...imgs.map((x) => (x.length === 10 ? x[7] + x[9] : x[3] + x[5])));
+  assert.ok(Math.abs(bottom - h) < 1e-6, 'the design reaches the page bottom');
+  const top = imgs.find((x) => x[7] === 0), last = imgs.find((x) => x.length === 10 && x[7] + x[9] === h);
+  assert.ok(Math.abs(top[9] - 1056 * 0.45) < 1e-6, 'top slice keeps its height (not stretched)');
+  assert.ok(Math.abs(last[9] - 1056 * 0.45) < 1e-6, 'bottom slice keeps its height');
+  const ys = ctx.log.filter((x) => x[0] === 'moveTo').map((x) => x[2]);
+  assert.ok(Math.max(...ys) > 400, 'the lines run past the one-sheet safe bottom (400), by the page growth');
+  assert.ok(Math.max(...ys) <= h, 'and stay on the page');
+  const one = recordingCtx(); S.paint(one, { id: 'dots', source: 'bundled' }, { w: 816, h: 1056, sheets: 1 });
+  assert.deepEqual(one.log.find((x) => x[0] === 'drawImage').slice(2), [0, 0, 816, 1056], 'a page of exactly one sheet is drawn as before');
+});
+
 test('paint rasterises at the DEVICE size (print resolution), and caches it per size', async () => {
   const S = loadStationery(); S.bundle([TPL]);
   await S.prime({ id: 'dots', source: 'bundled' });
