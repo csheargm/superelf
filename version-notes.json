@@ -1,4 +1,17 @@
 {
+  "v5.58.3": {
+    "date": "2026-12-10",
+    "time": "2026-12-10T13:22:23.137Z",
+    "features": [],
+    "fixes": [
+      "手写本双页两边文字同样大小；在 iPad 上点哪一行，光标就落在哪一行 · Same text size on both pages of the spread, and on iPad the caret lands on the tapped line",
+      "打印选“这篇笔记”一点即打印 · Print \"This note\" prints on one tap",
+      "演示访客每次访问都得到更新后的内置应用（改过的应用和数据不动）· Demo guests get updated built-in apps on each visit (edited apps and data untouched)",
+      "圣经笔记第一次打开就浮在页面上 · Bible note floats on first open",
+      "圣经笔记 ⋯ 菜单有设置 · Bible note ⋯ menu has Settings"
+    ],
+    "through": "f4b6937d66216e835962343fdcd73f087fd1aeb1"
+  },
   "v5.58.2": {
     "date": "2026-12-10",
     "time": "2026-12-10T12:27:39.631Z",
