@@ -18,11 +18,51 @@ test('link and parse round-trip; parse is strict (digits only, v2 >= v1)', () =>
   assert.equal(P.link(42, 3, 16), '#bible=42.3.16');
   assert.equal(P.link(42, 3, 16, 18), '#bible=42.3.16-18');
   assert.equal(P.link(42, 3, 16, 16), '#bible=42.3.16', 'a one-verse range has no dash');
-  assert.deepEqual(P.parse('#bible=42.3.16-18'), { bi: 42, ch: 3, v1: 16, v2: 18 });
-  assert.deepEqual(P.parse(' #bible=0.1.1 '), { bi: 0, ch: 1, v1: 1, v2: 1 });
+  assert.deepEqual(P.parse('#bible=42.3.16-18'), { bi: 42, ch: 3, v1: 16, v2: 18, verses: [16, 17, 18] });
+  assert.deepEqual(P.parse(' #bible=0.1.1 '), { bi: 0, ch: 1, v1: 1, v2: 1, verses: [1] });
   for (const bad of ['', null, '#bible=42.3', '#bible=42.3.18-16', '#bible=42.0.1', '#bible=a.b.c',
     'javascript:alert(1)', '#bible=42.3.16"onclick', 'https://x.com/#bible=42.3.16', '#bible=420.3.1'])
     assert.equal(P.parse(bad), null, `refused: ${bad}`);
+});
+
+// Nightly review 2026-12-10: verses 16 and 18 were linked as 16-18, so opening the link lit verse 17 too.
+test('a link with gaps names exactly its verses; old one-range links still parse; the list is strict', () => {
+  assert.equal(P.link(42, 3, '16,18'), '#bible=42.3.16,18');
+  assert.deepEqual(P.parse('#bible=42.3.16,18'), { bi: 42, ch: 3, v1: 16, v2: 18, verses: [16, 18] });
+  assert.deepEqual(P.parse('#bible=42.3.16-17,20').verses, [16, 17, 20]);
+  assert.deepEqual(P.parse(P.link(42, 3, 16, 18)).verses, [16, 17, 18], 'the old shape is unchanged');
+  for (const bad of ['#bible=42.3.18,16', '#bible=42.3.16,16', '#bible=42.3.16-18,18', '#bible=42.3.16,20-19', '#bible=42.3.16,',
+    '#bible=42.3.,16', '#bible=42.3.16,,18', '#bible=42.3.16, 18', '#bible=42.3.16,a', '#bible=42.3.0,1', '#bible=42.3.16,1800', '#bible=42.3.16-17-18'])
+    assert.equal(P.parse(bad), null, `refused: ${bad}`);
+  const odd = (n) => Array.from({ length: n }, (_, i) => 2 * i + 1).join(',');
+  assert.equal(P.parse('#bible=18.119.' + odd(P.MAX_PARTS)).verses.length, P.MAX_PARTS, 'the cap itself is allowed');
+  assert.equal(P.parse('#bible=18.119.' + odd(P.MAX_PARTS + 1)), null, 'one part over the cap is refused');
+  assert.notEqual(P.html({ href: '#bible=42.3.16,18', label: 'x', lines: [{ n: 16, first: 'a' }] }), '', 'html accepts the list link');
+});
+
+// The host side, in every Bible copy (the flows themselves: test/bible-passage-e2e.test.mjs).
+const COPIES = [['workspace', 'apps', 'bible', 'index.html'], ['workspace.example', 'apps', 'bible', 'index.html'], ['shared-apps', 'bible', 'index.html']];
+test('host: a typed list with a backwards range is refused; the chapter in VERSES is known; the link lists the verses', () => {
+  let seen = 0;
+  for (const f of COPIES) {
+    let s; try { s = read(...f); } catch { continue; }   // workspace/ may be absent on a fresh clone
+    seen++; const at = f.join('/');
+    const fn = /\nfunction reversedRange\(s\)\{[\s\S]*?\n  return false; \}\n/.exec(s);
+    assert.ok(fn, `${at}: reversedRange`);
+    const reversed = new Function(`${fn[0]}; return reversedRange;`)();
+    for (const t of ['John 3:18-16,20', 'John 3:16,20-18', 'John 3:18-16', '约翰福音 3：18–16,20', '1 John 3:5 - 2'])
+      assert.equal(reversed(t), true, `${at}: refused: ${t}`);
+    for (const t of ['John 3:16-18,20', 'John 3:16,18', 'John 3:16', 'John 3', '1 John 3:16-18', 'John 10-3'])
+      assert.equal(reversed(t), false, `${at}: allowed: ${t}`);
+    assert.match(s, /\|\|reversedRange\(text\.substr\(r\.index,r\.length\)\)\) return \{ok:false,error:T\.bad\};/, `${at}: insertPassage refuses it with T.bad`);
+    // The stale-chapter insert: VERSES is trusted only for the chapter it was rendered for.
+    assert.match(s, /VERSES=verses; VERSES_AT=bookIdx\+'\.'\+chapter;/, `${at}: the render records its chapter`);
+    assert.match(s, /let vs=VERSES;\n  if\(VERSES_AT!==r\.book\+'\.'\+r\.chapter\)\{ const g=await paBible\(r\.book\+1,r\.chapter\);/, `${at}: any other chapter is fetched`);
+    assert.doesNotMatch(s, /if\(r\.book!==bookIdx\|\|r\.chapter!==chapter\)\{ const g=await paBible/, `${at}: never by the location alone`);
+    assert.match(s, /PABiblePassage\.link\(r\.book,r\.chapter,list\)/, `${at}: the link names the verse list`);
+    assert.match(s, /for\(const n of p\.verses\) PABiblePassage\.flash\(at\(n\)\);/, `${at}: only the linked verses flash`);
+  }
+  assert.ok(seen >= 2, 'the shipped copies were read (R14: never a vacuous pass)');
 });
 
 test('html: a quote of the verses, the link line, then an empty paragraph; text is escaped', () => {

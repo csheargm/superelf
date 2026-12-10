@@ -2,7 +2,12 @@
      Inlined by web.mjs wherever the PA_BIBLE_PASSAGE_UI marker appears (the Bible carries it). ADR 0055.
      The Bible's note IS PANote (the Journal's editor); this file adds only what is Bible-specific:
        PABiblePassage.link(bi, ch, v1, v2) → '#bible=<bi>.<ch>.<v1>[-<v2>]'  (bi: 0-based book index)
-       PABiblePassage.parse(href)          → {bi, ch, v1, v2} | null  (strict: digits only, v2 >= v1)
+       PABiblePassage.link(bi, ch, list)   → '#bible=<bi>.<ch>.<list>' for verses with gaps: list is the host's
+                                              own text of them, "16,18" or "16-17,20" (verses and ranges, by commas)
+       PABiblePassage.parse(href)          → {bi, ch, v1, v2, verses} | null. verses = every verse named, in
+                                              order; v1 / v2 = the first / last of them (the old one-range shape).
+                                              Strict: digits only, bounded lengths, at most MAX_PARTS parts,
+                                              each range v2 >= v1, each part after the one before it.
        PABiblePassage.html({lines, label, href}) → the note HTML: a quote of the verses, then the link line,
                                               then an empty paragraph so typing continues outside the quote.
                                               lines = [{n, first, second}] (the host's verse order)
@@ -38,13 +43,17 @@
     failed:'没有插入 · Not inserted',
     tip:'📖 把正在读的经文放进笔记，并附上回到原处的链接 · 📖 puts the verses you are reading into the note, with a link back to them',
   });
-  const RE=/^#bible=(\d{1,2})\.(\d{1,3})\.(\d{1,3})(?:-(\d{1,3}))?$/;
-  function link(bi,ch,v1,v2){ const b=v2!=null&&v2>v1?'-'+v2:''; return '#bible='+bi+'.'+ch+'.'+v1+b; }
+  const MAX_PARTS=88;   // chosen, not measured: the longest chapter (Psalm 119, 176 verses) with every other verse picked
+  const PART='\\d{1,3}(?:-\\d{1,3})?';
+  const RE=new RegExp('^#bible=(\\d{1,2})\\.(\\d{1,3})\\.('+PART+'(?:,'+PART+'){0,'+(MAX_PARTS-1)+'})$');
+  function link(bi,ch,v1,v2){ const b=typeof v1==='string'?v1:v1+(v2!=null&&v2>v1?'-'+v2:''); return '#bible='+bi+'.'+ch+'.'+b; }
   function parse(href){
     const m=RE.exec(String(href==null?'':href).trim()); if(!m) return null;
-    const bi=+m[1], ch=+m[2], v1=+m[3], v2=m[4]!=null?+m[4]:v1;
-    if(ch<1||v1<1||v2<v1) return null;
-    return {bi,ch,v1,v2};
+    const bi=+m[1], ch=+m[2], verses=[]; if(ch<1) return null;
+    for(const part of m[3].split(',')){ const [a,b=a]=part.split('-').map(Number);
+      if(a<1||b<a||(verses.length&&a<=verses[verses.length-1])) return null;   // ascending, no verse twice
+      for(let n=a;n<=b;n++) verses.push(n); }
+    return {bi,ch,v1:verses[0],v2:verses[verses.length-1],verses};
   }
   const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   function html(o){
@@ -81,6 +90,6 @@
     try{ inp.focus(); inp.select(); }catch(_){ /* no focus without a gesture on some WebKit builds: the field still works on tap */ }
     return {el,input:inp,insert:go,close};
   }
-  window.PABiblePassage={TXT,RE,FLASH_MS,link,parse,html,flash,openSheet,close};
+  window.PABiblePassage={TXT,RE,MAX_PARTS,FLASH_MS,link,parse,html,flash,openSheet,close};
 })();
 </script>

@@ -76,6 +76,9 @@ for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 
       // A reversed range is refused, never read as the whole chapter (GPT review 2026-12-09).
       await inp.fill('John 3:18-16'); await frame.locator('.pbp-go').click();
       assert.match(await frame.locator('.pbp-err').innerText(), /找不到这段经文 · Passage not found/);
+      // So is a list that holds a reversed range: never just its valid part (nightly review 2026-12-10).
+      await inp.fill('John 3:18-16,20'); await frame.locator('.pbp-go').click();
+      assert.match(await frame.locator('.pbp-err').innerText(), /找不到这段经文 · Passage not found/);
       assert.equal(await frame.locator('.pan-textlayer a[href^="#bible=42.3."]').count(), 1, 'nothing more inserted');
       await frame.locator('.pbp-row button:not(.pbp-go)').click();
       // Two picked verses with a gap: only those two, labelled 16,18; verse 17 is not inserted.
@@ -86,12 +89,14 @@ for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 
       await frame.waitForSelector('.pbp-sheet', { state: 'detached' });
       const gap = await frame.locator('.pan-textlayer blockquote').last().innerText();
       assert.match(gap, /John 3:16,18/); assert.doesNotMatch(gap, /\b17\b/, 'verse 17 was not picked');
+      assert.equal(await frame.locator('.pan-textlayer a[href="#bible=42.3.16,18"]').count(), 1, 'its link names 16 and 18, not 16-18');
       await frame.evaluate(() => { selV = new Set(); });
       // Saved: both links survive the sanitizer and reach John 3's chapter file.
       await frame.evaluate(() => drawPad.flush());
       for (let i = 0; i < 50 && !fileText('43-3.json').includes('#bible=42.1.1-2'); i++) await page.waitForTimeout(100);
       const disk = fileText('43-3.json');
       assert.ok(disk.includes('#bible=42.3.16') && disk.includes('#bible=42.1.1-2'), 'both links are on disk');
+      assert.ok(disk.includes('#bible=42.3.16,18'), 'the link with a gap survives the sanitizer too');
       // Open the second link the way the editor does (⌘-click in the text tool): the reader goes to John 1.
       await frame.locator('.pan-textlayer a[href="#bible=42.1.1-2"]').click({ modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control'] });
       await frame.waitForFunction(() => bookIdx === 42 && chapter === 1 && document.querySelector('#verses .verse[data-n="1"].pbp-flash'));
@@ -99,9 +104,37 @@ for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 
       assert.ok(v && v.y >= 0 && v.y < viewport.height, 'the linked verse is on screen');
       if (name === 'phone') assert.equal(await frame.evaluate(() => drawPad.isOpen()), false, 'a phone note steps aside to show the text');
       assert.ok(fileText('43-3.json').includes('#bible=42.3.16'), 'the note in John 3 still holds its links after the jump');
+      // The link with a gap, opened: back in John 3, verses 16 and 18 glow and verse 17 does not.
+      const lit = await frame.evaluate(async () => { await openPassageLink('#bible=42.3.16,18');
+        return [16, 17, 18].map((n) => document.querySelector(`#verses .verse[data-n="${n}"]`).classList.contains('pbp-flash')); });
+      assert.deepEqual(lit, [true, false, true], 'only the inserted verses flash');
     } finally { await ctx.close(); }
   });
 }
+
+// Nightly review 2026-12-10: during a chapter load bookIdx/chapter already name the NEW chapter while VERSES is
+// still the last one's text, so an insert then saved John 3:1 under the label and link of John 1:1.
+// The reader's own text request is held open here (the insert's own request is answered at once).
+test('an insert while the chapter is loading takes its verses from the referenced chapter, not the one on screen before', { skip, timeout: 120000 }, async () => {
+  const { ctx, frame } = await open({ width: 1280, height: 850 });
+  try {
+    await frame.locator('#top-note').click();
+    const book = frame.locator('.pan-happ[data-tool="bible-passage"]');
+    await book.waitFor({ state: 'visible' });
+    await frame.evaluate(() => { const real = paBible; let n = 0;
+      paBible = (b, c) => (n++ ? real(b, c) : new Promise((res) => { window.__held = true; window.__release = () => real(b, c).then(res); }));
+      goChapter(42, 1); });
+    await frame.waitForFunction(() => window.__held && bookIdx === 42 && chapter === 1 && !ANN_LOADING);
+    assert.equal(await frame.evaluate(() => VERSES[0].en.includes('Nicodemus')), true, 'CONTROL: the text in memory is still John 3');
+    await book.click(); await frame.locator('.pbp-in').fill('John 1:1'); await frame.locator('.pbp-go').click();
+    await frame.locator('.pan-textlayer a[href="#bible=42.1.1"]').waitFor();
+    const q = await frame.locator('.pan-textlayer blockquote').last().innerText();
+    assert.match(q, /In the beginning was the Word/, 'the words of John 1:1');
+    assert.doesNotMatch(q, /Nicodemus/, 'never John 3:1 under the John 1:1 link');
+    await frame.evaluate(() => window.__release());
+    await frame.waitForFunction(() => VERSES_AT === '42.1' && document.querySelectorAll('.verse').length > 5);
+  } finally { await ctx.close(); }
+});
 
 // (a) of phase 3: the Bible's note is the Journal's, scroll view included (PANoteScroll, ADR 0054). The pad is
 // rebuilt when the screen crosses the layout gate, so the scroller must be detached with the old pad: one switch
