@@ -92,7 +92,8 @@ test('a new note whose first save is still pending is in the printout', { skip, 
   await frame.evaluate(() => { const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height / 3, x = r.left + r.width / 3;
     const ev = (t, dx) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 9, isPrimary: true, clientX: x + dx, clientY: y, pressure: 0.6 });
     c.dispatchEvent(ev('pointerdown', 0)); for (const dx of [30, 60, 90]) c.dispatchEvent(ev('pointermove', dx)); c.dispatchEvent(ev('pointerup', 90));
-    document.querySelector('.panf-more').click(); document.querySelector('.panf-menu [data-panf=print]').click(); document.querySelector('.paprr-go').click(); });
+    document.querySelector('.panf-more').click(); document.querySelector('.panf-menu [data-panf=print]').click();
+    document.querySelector('.paprr [data-q=today]').click(); document.querySelector('.paprr-go').click(); });   // Today: the open note's default "This note" prints only it
   await printed(p);
   const out = await sheetInk(p);
   assert.equal(out.length, 2, `today's saved note AND the one written a moment ago (${JSON.stringify(out)})`);

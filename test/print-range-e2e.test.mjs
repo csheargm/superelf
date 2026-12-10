@@ -70,6 +70,7 @@ test('⋯ → Print: today prints every page of today\'s notes, oldest first, on
   assert.equal(st.from, ymd(Date.now()), 'From defaults to today'); assert.equal(st.to, ymd(Date.now()), 'To defaults to today');
   assert.match(st.head, /^打印/, 'the sheet is 中文 first');
   assert.deepEqual(st.quick, ['这篇笔记', '今天', '本周', '本月'], 'the quick picks (a 中文 device shows its one language, ADR 0048)');
+  await frame.locator('.paprr [data-q=today]').click();   // an open note defaults to "This note" (only that note, aabd6d01); Today prints the day
   await frame.locator('.paprr-go').click();
   await confirmShell(p);
   const out = await sheets(p);
