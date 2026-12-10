@@ -100,7 +100,10 @@ async function printFrom(app, device, paper) {
     return { w: c.width, h: c.height, bbox: x1 < 0 ? null : [x0 / c.width, y0 / c.width, x1 / c.width, y1 / c.width] };
   }));
   await page.emulateMedia({ media: 'print' });
-  const pdf = await page.pdf({ format: paper });
+  // page.pdf exists only in headless Chromium. WebKit (iPad Safari's engine) counts the print sheets the print
+  // stylesheet lays out instead: the same #printRoot .pr-sheet nodes the PDF is made from.
+  const pdf = browser.browserType().name() === 'chromium' ? await page.pdf({ format: paper }) : null;
+  const domSheets = await page.evaluate(() => document.querySelectorAll('#printRoot .pr-sheet').length);
   await page.setViewportSize({ width: PAPERS[paper].wPx, height: 1100 });
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${app}-${paper}-${device}.png`), fullPage: true });
   const layout = await page.evaluate(() => [...document.querySelectorAll('#printRoot .pr-sheet')].map((s) => {
@@ -108,7 +111,7 @@ async function printFrom(app, device, paper) {
     return { left: b.left - a.left, right: a.right - b.right, top: b.top - a.top, bottom: a.bottom - b.bottom };
   }));
   await ctx.close();
-  const sheets = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+  const sheets = pdf ? (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length : domSheets;
   return { marks, sheets, layout };
 }
 

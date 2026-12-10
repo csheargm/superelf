@@ -21,6 +21,9 @@ const skip = resolveSkip(await missingReason(webkit));
 const LAND = { viewport: { width: 1210, height: 834 }, hasTouch: true, deviceScaleFactor: 2 };
 const PORT = { viewport: { width: 834, height: 1210 }, hasTouch: true, deviceScaleFactor: 2 };
 const SHOT = process.env.SPREAD_SHOT || '';   // optional folder for screenshots to look at
+// The first spread after an open: 5 s passed alone but timed out with 2 suites running at once (measured 2026-12-09,
+// release run), so the open gets 15 s, as the other first-open waits in these suites do (guessed margin).
+const SHOW_MS = 15000;
 const YEAR = new Date().getFullYear();
 let port, root, web, browser;
 const dataDir = () => path.join(root, 'workspace', 'data', 'notes');
@@ -76,7 +79,7 @@ const at = async (page, frame, x, y) => { const b = await page.locator('#fr').bo
 test('WebKit iPad landscape: two pages side by side, both writable, curl by the spread, zoom to one page and back', { skip, timeout: 180000 }, async () => {
   const { ctx, page, frame } = await open(LAND);
   try {
-    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: 5000 });
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
     await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(100);   // the drawer-closing tap landed on page 2's picture (a tap makes it live)
     const live = await rect(frame, '.pan-ink'), pic = await rect(frame, '.pnsp-pic');
     assert.equal(await lbl(frame), '1 / 4');
@@ -146,7 +149,7 @@ test('WebKit iPad landscape: a second › during the curl is ignored, and a tap 
   fs.writeFileSync(path.join(dataDir(), 'entry-a.json'), JSON.stringify({ v: 2, id: 'a', created, updated: 1, template: 'plain', pages: [...Array(6)].map((_, i) => pg('a', i)) }));
   const { ctx, page, frame } = await open(LAND);
   try {
-    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: 5000 });
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
     await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(100);
     const seen = await frame.evaluate(() => new Promise((res) => { const nx = document.querySelector('.pan-next'); let most = 0;
       const t0 = Date.now(), iv = setInterval(() => { most = Math.max(most, document.querySelectorAll('.pnsp-leaf').length);
@@ -174,7 +177,7 @@ test('WebKit iPad landscape: a double-tap on a photo selects it and does not zoo
   fs.writeFileSync(path.join(d, 'entry-a.json'), JSON.stringify({ v: 2, id: 'a', created, updated: 1, template: 'plain', pages }));
   const { ctx, page, frame } = await open(LAND);
   try {
-    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: 5000 });
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
     await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(100);
     await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
     const ink = await rect(frame, '.pan-ink');
@@ -194,7 +197,7 @@ test('WebKit iPad landscape: a double-tap on a photo selects it and does not zoo
 test('WebKit iPad landscape: a finger swipe on the owner Journal copy curls mid-swipe over a two-page spread', { skip, timeout: 90000 }, async () => {
   const { ctx, frame } = await open(LAND);
   try {
-    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: 5000 });
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
     await frame.evaluate(() => pad.goPage(0));
     const live = await rect(frame, '.pan-ink'), pic = await rect(frame, '.pnsp-pic');
     assert.ok(live.shown && pic.shown && pic.x > live.r, `two pages side by side ${JSON.stringify({ live, pic })}`);
