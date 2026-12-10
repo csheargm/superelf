@@ -1,4 +1,13 @@
 {
+  "v5.57.3": {
+    "date": "2026-12-09",
+    "time": "2026-12-10T04:32:33.524Z",
+    "features": [],
+    "fixes": [
+      "合并: 日记不再丢失新建笔记、iPhone 与 iPad 竖屏滑动卷页、双页对页为纸、书签细标、照片重新载入、右页滑动翻页、滚动视图选择不被旧推送撤销 / Merge Journal no-entry save race, curl swipe on iPhone and iPad portrait, paper facing page, thin bookmarks, photos load, right-page swipe, scroll-view pick survives a stale push"
+    ],
+    "through": "d4aebd0e26520842aa36b5728090e0a328bbda7d"
+  },
   "v5.57.2": {
     "date": "2026-12-09",
     "time": "2026-12-10T00:43:40.954Z",
