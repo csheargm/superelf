@@ -205,7 +205,8 @@ window.PAPrint = (function(){
 <!-- PAPrintRange · 按日期打印 — the Journal's ⋯ → Print (owner 2026-12-08): a small sheet with From and To (both today
      by default; quick picks today / this week / this month) that prints every page of every note created in that range,
      oldest first, as ONE job through PAPrint.notes (the same renderer and shell path as a single note, R3).
-       PAPrintRange.open({entries, load, printFor, inkOnly, flush, done}) — entries(): [{id, created}]; load(e) →
+       PAPrintRange.open({entries, load, printFor, inkOnly, flush, done, current}) — entries(): [{id, created, updated}];
+       current(): {created} of the page on screen (a blank page too) or null: the default pick 这篇笔记 · This note is its day; load(e) →
        {ok, nb} | {ok:false, error}; printFor(nb) → the pad's renderers for that note (PANote printFor); done(result).
        quick / bounds / inRange / ymd: the date rules, pure, for test/print-range.test.mjs. Weeks start on Monday. -->
 <style id="paprr-style">
@@ -223,9 +224,10 @@ window.PAPrint = (function(){
 .paprr .paprr-go{background:var(--accent,#0f6355);color:#fff;border-color:transparent}
 </style>
 <script>
+// TODO(R4 seam): this file is over budget; PAPrintRange (this script + its style) is the seam to split into print-range.inline.html.
 window.PAPrintRange=(function(){
   'use strict';
-  const TXT={title:'打印日期范围 · Print a date range',today:'今天 · Today',week:'本周 · This week',month:'本月 · This month',
+  const TXT={title:'打印日期范围 · Print a date range',note:'这篇笔记 · This note',today:'今天 · Today',week:'本周 · This week',month:'本月 · This month',
     from:'从 · From',to:'到 · To',go:'打印 · Print',cancel:'取消 · Cancel',bad:'请选择有效日期 · Pick valid dates',
     none:'这段日期里没有页面 · No pages in this date range',busy:'正在准备打印… · Preparing to print',
     unread:'有笔记无法读取，未打印 · A note could not be read; nothing was printed',
@@ -246,14 +248,17 @@ window.PAPrintRange=(function(){
   // [start, end) in ms; From after To is read the other way round rather than refused.
   function bounds(from,to){ let a=parse(from), b=parse(to); if(!a||!b) return null; if(a>b) [a,b]=[b,a];
     const end=new Date(b); end.setDate(b.getDate()+1); return {start:a.getTime(),end:end.getTime()}; }
+  // A note is in the range when it was created OR last written there (owner 2026-12-09: ink added today to the
+  // 11-29 note on screen was missed by "Today", which read `created` alone). The whole note prints.
+  const within=(t,r)=>{ t=Number(t); return t>=r.start&&t<r.end; };
   function inRange(entries,from,to){ const r=bounds(from,to); if(!r) return null;
-    return (entries||[]).filter(e=>{ const t=Number(e&&e.created); return t>=r.start&&t<r.end; })
+    return (entries||[]).filter(e=>e&&(within(e.created,r)||within(e.updated,r)))
       .sort((x,y)=>Number(x.created)-Number(y.created)); }
 
   let dlg=null, job=0;   // job: the print being prepared; Cancel or a reopen retires it and it stops at its next step
   function build(){
     dlg=document.createElement('dialog'); dlg.className='paprr'; dlg.setAttribute('aria-label',TXT.title);
-    dlg.innerHTML='<h3></h3><div class="paprr-quick"><button type="button" data-q="today"></button><button type="button" data-q="week"></button>'+
+    dlg.innerHTML='<h3></h3><div class="paprr-quick"><button type="button" data-q="note"></button><button type="button" data-q="today"></button><button type="button" data-q="week"></button>'+
       '<button type="button" data-q="month"></button></div><label><span class="paprr-lf"></span><input type="date" class="paprr-from"></label>'+
       '<label><span class="paprr-lt"></span><input type="date" class="paprr-to"></label><div class="paprr-msg" role="status"></div>'+
       '<div class="paprr-act"><button type="button" class="paprr-cancel"></button><button type="button" class="paprr-go"></button></div>';
@@ -270,9 +275,16 @@ window.PAPrintRange=(function(){
     if(!dlg) build();
     const q=s=>dlg.querySelector(s), msg=q('.paprr-msg'), from=q('.paprr-from'), to=q('.paprr-to'), go=q('.paprr-go');
     const say=(t,info)=>{ msg.textContent=t||''; msg.classList.toggle('info',!!info); };
-    const set=(r)=>{ from.value=r.from; to.value=r.to; say(''); };
-    set(quick('today',Date.now())); job++; dlg._busy=false; go.disabled=false;
-    for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>set(quick(b.dataset.q,Date.now()));
+    const cur=c.current&&c.current(), noteAt=cur&&Number.isFinite(Number(cur.created))?Number(cur.created):null;
+    const pick=(k)=>quick(k==='note'?'today':k,k==='note'?noteAt:Date.now());
+    // Print is offered only when the pick holds a note, or the page on screen (a flush may be about to list it).
+    const check=()=>{ if(dlg._busy) return; const l=inRange(c.entries(),from.value,to.value), r=bounds(from.value,to.value);
+      const none=!!l&&!l.length&&!(noteAt!=null&&within(noteAt,r)); go.disabled=none; say(none?TXT.none:''); };
+    const set=(r)=>{ from.value=r.from; to.value=r.to; check(); };
+    job++; dlg._busy=false; q('[data-q=note]').hidden=noteAt==null;
+    for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>set(pick(b.dataset.q));
+    from.oninput=to.oninput=from.onchange=to.onchange=check;
+    set(pick(noteAt!=null?'note':'today'));
     q('.paprr-cancel').onclick=()=>{ job++; dlg._busy=false; go.disabled=false; dlg.close(); };
     go.onclick=async()=>{ const tapAt=Date.now();             // the tap's own time, before any await (see PAPrint.notes)
       if(!bounds(from.value,to.value)){ say(TXT.bad); return; }
