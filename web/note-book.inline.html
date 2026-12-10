@@ -152,6 +152,9 @@
     // handler stops the ⋯'s own listener there): capture on the host sees both, before either handler runs.
     c.host.addEventListener('click',(e)=>{ if(e.target.closest&&e.target.closest('.pan-hmore,[data-ovf="paper"]')){ syncTurn(); listMarks(); } },true);
 
+    // Left edge (host px) of the leftmost page on screen: the live page or the spread's picture of its partner.
+    function pageLeft(hr){ let l=Infinity; c.host.querySelectorAll(".pan-pageInner,.pnsp-pic").forEach(el=>{ const r=el.getBoundingClientRect();
+      if(r.width>0&&el.offsetParent!==null) l=Math.min(l,r.left-hr.left); }); return l===Infinity?0:l; }
     function refresh(){
       const nb=c.nb(); if(!nb||!nb.pages) return;
       const pg=nb.pages[c.cur()]; rib.classList.toggle('on',!!(pg&&pg.bm)); rib.setAttribute('aria-pressed',pg&&pg.bm?'true':'false');
@@ -161,6 +164,10 @@
       const hr=c.host.getBoundingClientRect(), sr=c.stage.getBoundingClientRect(), top=q('.pan-top');
       const topEnd=!top?0:top.offsetParent===c.host?top.offsetTop+top.offsetHeight:top.getBoundingClientRect().bottom-hr.top;
       rib.style.top=Math.max(0,sr.top-hr.top,topEnd)+'px';
+      // The count sits INSIDE the leftmost visible page, not on the grey margin beside it: in a landscape
+      // spread the page starts well right of the host edge and a host-left count overlapped its edge (iPad
+      // check, 2026-12-09). 8px = the CSS inset, kept the same inside the page.
+      count.style.left="max(calc(env(safe-area-inset-left,0px) + 8px),"+Math.round(pageLeft(hr)+8)+"px)";
       yb=book(); count.textContent=label(yb.pos,yb); count.setAttribute('aria-label',TXT.jump+' '+count.textContent);
     }
     // The header bar wraps to a second row on a phone and can change height after a refresh (fonts, the
