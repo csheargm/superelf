@@ -308,7 +308,13 @@
     document.addEventListener('click',()=>{ follow(); later(check); },true);
     // The first press anywhere else is the user getting on with the page: the tip is dismissed (seen), so one
     // that sits over a note's first lines or a group header never stands in the way twice (F3-06). Not swallowed.
-    document.addEventListener('pointerdown',e=>{ if(cur&&shown&&!(cur.tip.contains&&cur.tip.contains(e.target))) dismiss(); },true);
+    // TAP_NOT_EATEN: a finger or mouse press closes it at its CLICK, not its pointerdown. iOS WebKit cancels a tap's click
+    // when the page's visible content changes during the touch (its hover heuristic), so removing the tip (and the shell
+    // showing the next one) at pointerdown ate the first tap: Journal did not open, Print → This note did nothing until
+    // the second tap (iPad simulator 2026-12-10). A pen still closes it at once: it is writing, and draws no click.
+    const outside=e=>cur&&shown&&!(e&&e.target&&cur.tip.contains&&cur.tip.contains(e.target));
+    document.addEventListener('pointerdown',e=>{ if(e&&e.pointerType==='pen'&&outside(e)) dismiss(); },true);
+    document.addEventListener('click',e=>{ if(outside(e)) dismiss(); },true);
     document.addEventListener('scroll',onScroll,true);
     // dismissOnUse: a key press also dismisses it (a press already dismisses every tip, above).
     const used=e=>{ if(cur&&e&&e.key==='Escape'){ dismiss(); return; }   // Escape closes any tip
@@ -316,7 +322,8 @@
     document.addEventListener('keydown',used,true);
     // First in line: a page that stops Escape below the window still closes the tip.
     window.addEventListener('keydown',e=>{ if(cur&&e&&e.key==='Escape') dismiss(); if(e&&e.key==='Escape') up(); },true);
-    document.addEventListener('pointerdown',e=>{ up(); if(e&&e.pointerType==='pen'&&!penSeen){ penSeen=true; later(check); } },true);   // in an app frame: the shell's tip closes too (web/tips-store.js)
+    document.addEventListener('pointerdown',e=>{ if(e&&e.pointerType==='pen'){ up(); if(!penSeen){ penSeen=true; later(check); } } },true);
+    document.addEventListener('click',()=>up(),true);   // a finger tells the shell at its click (TAP_NOT_EATEN)   // in an app frame: the shell's tip closes too (web/tips-store.js)
   }
   window.addEventListener('resize',()=>{ if(cur) follow(); else later(check); });
   // hide(): off screen, NOT stored (shows on a later open) — for a signal that may not be the user's own act.

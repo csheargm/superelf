@@ -44,7 +44,8 @@ test('Escape closes the tip; so does the first press outside it', async () => {
   p.fire('keydown', { key: 'Enter', target: {} }); assert.ok(p.tip(), 'CONTROL: another key leaves it');
   p.fire('keydown', { key: 'Escape', target: {} }); await flush(); assert.equal(p.tip(), undefined, 'Escape closed it');
   const q = page(); q.T.register({ id: 'o', anchor: anchor(), text: 'O' }); await flush();
-  q.fire('pointerdown', { target: {} }); await flush(); assert.equal(q.tip(), undefined, 'an outside press closed it');
+  q.fire('pointerdown', { target: {}, pointerType: 'touch' }); await flush(); assert.ok(q.tip(), 'TAP_NOT_EATEN: a finger pointerdown leaves it (iOS drops the click if the page changes mid-tap)');
+  q.fire('click', { target: {} }); await flush(); assert.equal(q.tip(), undefined, 'the press closed it at its click');
 });
 
 test('account read refused: the device copy decides (tip shows, closed once, stays closed on reload)', async () => {
@@ -77,7 +78,7 @@ test('one tip at a time; the shell (oneAtATimeOnly) shows the next after a dismi
   for (const one of [false, true]) {
     const p = page({ one }); p.T.register({ id: '1', anchor: anchor(100), text: '一' }); p.T.register({ id: '2', anchor: anchor(300), text: '二' }); await flush();
     assert.equal(p.html.children.filter((c) => c.classList.contains('pat-tip')).length, 1, 'one on screen');
-    p.tip().fire('click'); await flush(); p.fire('click'); await flush();
+    p.tip().fire('click'); await flush(); p.fire('transitionend'); await flush();   // a re-look that is not a press (a click elsewhere now closes a tip, TAP_NOT_EATEN)
     assert.equal(p.T.current(), one ? '2' : null);
   }
 });
