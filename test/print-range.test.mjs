@@ -90,7 +90,34 @@ test('the job reads the date fields once, at the tap: the title names the range 
   const busy = body[1].indexOf('dlg._busy=true');
   assert.ok(busy > 0);
   assert.doesNotMatch(body[1].slice(busy), /(from|to)\.value/, 'no date field is read again once the job waits on anything');
-  assert.match(body[1], /listFor\(f0,t0\)/, "the date range (or This note by id) picked from the values read at the tap");
-  assert.match(PRINT, /const listFor=\(f,t\)=>onlyNote\?theNote\(\):inRange\(c\.entries\(\),f,t\)/);
+  assert.match(body[1], /listFor\(f0,t0,only\)/, "the date range (or This note by id) picked from the values read at the tap");
+  assert.match(PRINT, /const listFor=\(f,t,only\)=>only\?theNote\(\):inRange\(c\.entries\(\),f,t\)/);
   assert.match(body[1], /title:f0===t0\?f0:f0\+' – '\+t0/);
+});
+
+// Nightly 2026-12-10: the job read This-note-or-range AFTER its flush, so a quick pick tapped while the flush waited
+// changed which notes printed. The real sheet code runs here over a minimal stand-in for the <dialog>.
+function sheet() {
+  const mk = () => ({ dataset: {}, classList: { toggle() {} }, textContent: '', value: '', hidden: false, disabled: false });
+  const quick = ['note', 'today', 'week', 'month'].map((q) => { const b = mk(); b.dataset.q = q; return b; });
+  const els = {};
+  const dlg = Object.assign(mk(), { open: false, setAttribute() {}, addEventListener() {}, showModal() { this.open = true; }, close() { this.open = false; },
+    querySelector(s) { const m = /^\[data-q=(\w+)\]$/.exec(s); return m ? quick.find((b) => b.dataset.q === m[1]) : (els[s] || (els[s] = mk())); },
+    querySelectorAll() { return quick; } });
+  const printed = [], w = { PAPrint: { notes: async (apis) => { printed.push(apis.map((a) => a.id).join(',')); return { ok: true }; } } };
+  vm.runInNewContext(JS, { window: w, document: { createElement: () => dlg, body: { appendChild() {} } }, Date, Math, String, Number, Error, setTimeout });
+  const t = Date.now(); let release; const flushed = new Promise((ok) => { release = ok; });
+  const api = (id) => ({ id, printInfo: () => ({ pages: [1] }) });
+  w.PAPrintRange.open({ current: () => ({ id: 'n1', created: t }), entries: () => [{ id: 'n1', created: t, updated: t }, { id: 'n2', created: t + 1, updated: t + 1 }],
+    flush: () => flushed, load: async (e) => ({ ok: true, nb: e }), printFor: (nb) => api(nb.id), openNote: () => api('open'), inkOnly: () => false });
+  return { tap: (q) => dlg.querySelector(q.startsWith('.') ? q : `[data-q=${q}]`).onclick(), release, printed };
+}
+
+test('a quick pick changed while the flush waits does not change which notes print (nightly 2026-12-10)', async () => {
+  const a = sheet();                       // opens on 这篇笔记 · This note
+  const jobA = a.tap('.paprr-go'); a.tap('today'); a.release(); await jobA;
+  assert.deepEqual(a.printed, ['open'], 'tapped Print on This note: the note on screen prints, not the day picked afterwards');
+  const b = sheet(); b.tap('today');
+  const jobB = b.tap('.paprr-go'); b.tap('note'); b.release(); await jobB;
+  assert.deepEqual(b.printed, ['n1,n2'], "tapped Print on Today: the day's notes print, not This note picked afterwards");
 });

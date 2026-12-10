@@ -33,9 +33,9 @@ test('B: 这篇笔记 prints the open pad (blank pages too) and never says the d
   assert.match(PRINT, /if\(open\)\{ const pages=open\.printInfo\(\)\.pages\|\|\[\];\s*if\(!pages\.length\)\{ say\(TXT\.empty\); return; \}/, 'only a note with no pages at all is "empty"');
   assert.match(PRINT, /const apis=open\?\[open\]:\[\];/, 'the open pad itself is the job');
   assert.equal(R.TXT.empty, '这篇笔记还是空白的 · This note is empty');
-  assert.match(PRINT, /const open=onlyNote&&c\.openNote\?c\.openNote\(\):null;/);
-  assert.match(PRINT, /say\(onlyNote\?TXT\.empty:list\?TXT\.none:TXT\.bad\)/);
-  assert.match(PRINT, /say\(onlyNote\?TXT\.empty:TXT\.none\)/);
+  assert.match(PRINT, /const open=only&&c\.openNote\?c\.openNote\(\):null;/);
+  assert.match(PRINT, /say\(only\?TXT\.empty:list\?TXT\.none:TXT\.bad\)/);
+  assert.match(PRINT, /say\(only\?TXT\.empty:TXT\.none\)/);
   for (const w of ['workspace', 'workspace.example']) assert.match(read(w, 'apps', 'notes', 'index.html'), /openNote:\(\)=>\(\{printInfo:pad\.printInfo,printPrime:pad\.printPrime,printPage:pad\.printPage\}\)/);
 });
 test('C: every paper change re-renders the whole note on screen (no bare drawPaper() in a paper setter)', () => {

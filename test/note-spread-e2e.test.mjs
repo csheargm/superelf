@@ -322,3 +322,33 @@ test('WebKit iPad landscape: a finger swipe begun on either page turns the sprea
     assert.equal(await lbl(frame), '1 / 4', 'a back swipe begun on the left page turns back');
   } finally { await ctx.close(); }
 });
+
+// Nightly 2026-12-10: with no live leaf (Slide, or reduced motion) a spread swipe turned the page the moment its
+// direction was known, finger still down. It now waits for the release and note-ui's one release rule (FLIP_THRESH).
+test('WebKit iPad landscape: with Slide a spread swipe turns only on release past the threshold; a short swipe turns nothing', { skip, timeout: 90000 }, async () => {
+  const { ctx, page, frame } = await open(LAND);
+  // The moves run in one task (the swipe classifier is wall-clock, see above); the finger then stays down.
+  const down = (px) => frame.evaluate((px) => { const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height / 2, x0 = r.left + r.width * 0.8;
+    const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 91, isPrimary: true, clientX: x, clientY: y });
+    c.dispatchEvent(ev('pointerdown', x0)); for (let i = 1; i <= 5; i++) c.dispatchEvent(ev('pointermove', x0 - (px * i) / 5));
+    window.__lift = () => c.dispatchEvent(ev('pointerup', x0 - px)); return px / r.width; }, px);
+  const HOLD_MS = 500;   // longer than the old early turn took (a save flush, then an instant move) and than FLICK_MS (250): guessed
+  try {
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
+    await frame.evaluate(() => PANoteDevice.pageTurn.set(false));               // Slide: the spread has no live leaf
+    await frame.evaluate(() => pad.goPage(0));
+    assert.equal(await lbl(frame), '1 / 4');
+    const short = await down(45);
+    assert.ok(short < 0.12, `control: the short swipe is under every release rule (${short} of the page width)`);
+    await page.waitForTimeout(HOLD_MS);
+    assert.equal(await lbl(frame), '1 / 4', 'finger still down on a short swipe: no turn');
+    await frame.evaluate(() => window.__lift()); await page.waitForTimeout(HOLD_MS);
+    assert.equal(await lbl(frame), '1 / 4', 'a short swipe let go turns nothing');
+    const full = await down(320);
+    assert.ok(full > 0.35 && full < 0.8, `control: the full swipe is past the release threshold and stays on the page (${full})`);
+    await page.waitForTimeout(HOLD_MS);
+    assert.equal(await lbl(frame), '1 / 4', 'finger still down on a full swipe: no turn before the release');
+    await frame.evaluate(() => window.__lift());
+    await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '3 / 4', null, { timeout: 5000 });
+  } finally { await frame.evaluate(() => PANoteDevice.pageTurn.set(true)).catch(() => { /* the context may already be gone */ }); await ctx.close(); }
+});
