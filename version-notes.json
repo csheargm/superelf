@@ -1,4 +1,23 @@
 {
+  "v5.58.0": {
+    "date": "2026-12-09",
+    "time": "2026-12-10T08:01:19.053Z",
+    "features": [
+      "日记翻页像真书：页边跟着手指走，可以停在半途，翻起的纸背是镜像的 / Journal pages turn like a real book: the edge follows your finger, you can hold it mid-flip, and the back of the page is mirrored",
+      "书签改为细标记，并有自己的书签列表 / Bookmarks are thin markers with their own list",
+      "菜单重新整理：模板、书签、设置（翻页方式、双页）、高级 / Menus reorganized: Templates, Bookmarks, Settings (Page turn, Two pages), Advanced"
+    ],
+    "fixes": [
+      "不再显示“未保存” / No more 'Not saved'",
+      "iPhone 与 iPad 竖屏也能卷页翻页 / Page curl works on iPhone and iPad in portrait",
+      "双页视图的多处修复 / Two-page view fixes",
+      "新建一页沿用上一页的模板 / A new page keeps the template of the page before",
+      "信纸在每种 iPad 尺寸上都铺满整页 / The paper fills the whole page on every iPad size",
+      "打印“这篇笔记”只打印这一篇 / Print 'This note' prints only that note",
+      "GPT 复核发现的问题已修复 / Fixes from the GPT review"
+    ],
+    "through": "0254042a90f0b21762e7bd94f4bb138b7625f912"
+  },
   "v5.57.3": {
     "date": "2026-12-09",
     "time": "2026-12-10T04:32:33.524Z",
