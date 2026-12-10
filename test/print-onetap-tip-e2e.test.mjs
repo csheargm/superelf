@@ -26,6 +26,7 @@ const skip = resolveSkip(await missingReason(webkit));
 const LAND = { hasTouch: true, isMobile: false, deviceScaleFactor: 2, viewport: { width: 1210, height: 834 }, locale: 'en-US' };
 const DEMO = { enabled: true, auth: { required: false }, ai_calls_per_user_per_day: 80, ai_calls_per_ip_per_day: 800, new_users_per_ip_per_day: 50, app_builds_per_user_per_day: 20, user_disk_mb: 20, total_disk_gb: 5 };
 let port, root, web, browser;
+// Frame polls run 600 x 50 ms = 30 s: the macOS CI runner took over 10 s to load the Journal frame (run 48591653854); measured, not guessed.
 
 before(async () => {
   if (skip) return;
@@ -43,7 +44,7 @@ test('a guest with the Print sheet tip up: ONE tap on This note prints, and no t
     await page.goto(`http://127.0.0.1:${port}/`);
     await page.waitForFunction(() => typeof openApp === 'function' && typeof UID === 'string' && !!UID, null, { timeout: 30000 });
     await page.evaluate(() => openApp(UID, 'notes', 'Journal'));
-    let f = null; for (let i = 0; i < 200 && !f; i++) { f = page.frames().find((x) => x.url().includes('/notes/')) || null; if (!f) await page.waitForTimeout(50); }
+    let f = null; for (let i = 0; i < 600 && !f; i++) { f = page.frames().find((x) => x.url().includes('/notes/')) || null; if (!f) await page.waitForTimeout(50); }
     assert.ok(f, 'the Journal frame loaded');
     await f.waitForFunction(() => window.PANoteBook && typeof pad !== 'undefined' && pad && document.querySelector('.pnsp-pic'), null, { timeout: 30000 });
     await page.waitForTimeout(1500);
@@ -51,7 +52,7 @@ test('a guest with the Print sheet tip up: ONE tap on This note prints, and no t
     await f.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id).filter((id) => id !== 'print-range-sheet') }));
     // An app page shows one tip per open: reopen so this open's one is free for the Print sheet's.
     await page.waitForTimeout(500); await f.evaluate(() => location.reload()); await page.waitForTimeout(500);
-    f = null; for (let i = 0; i < 200 && !f; i++) { f = page.frames().find((x) => x.url().includes('/notes/')) || null; if (!f) await page.waitForTimeout(50); }
+    f = null; for (let i = 0; i < 600 && !f; i++) { f = page.frames().find((x) => x.url().includes('/notes/')) || null; if (!f) await page.waitForTimeout(50); }
     await f.waitForFunction(() => window.PANoteBook && typeof pad !== 'undefined' && pad && document.querySelector('.pnsp-pic'), null, { timeout: 30000 });
     await page.waitForTimeout(1500);
     await f.evaluate(() => { const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect();

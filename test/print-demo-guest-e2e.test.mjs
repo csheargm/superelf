@@ -56,7 +56,7 @@ test('a guest from before a release: a new 3-page note prints all 3 pages from p
     await page.reload(); await guest();             // the same guest, session kept: the boot only pings
     assert.equal(await page.evaluate(() => UID), uid, 'control: the same guest after the reload');
     await page.evaluate(() => openApp(UID, 'notes', 'Journal'));
-    let f = null; for (let i = 0; i < 200 && !f; i++) { f = page.frames().find((x) => x.url().includes('/notes/')) || null; if (!f) await page.waitForTimeout(50); }
+    let f = null; for (let i = 0; i < 600 && !f; i++) { f = page.frames().find((x) => x.url().includes('/notes/')) || null; if (!f) await page.waitForTimeout(50); }
     assert.ok(f, 'the Journal frame loaded');
     await f.waitForFunction(() => window.PANoteBook && typeof pad !== 'undefined' && pad && document.querySelector('.pnsp-pic'), null, { timeout: 30000 });
     await page.waitForTimeout(1500);
