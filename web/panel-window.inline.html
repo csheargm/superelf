@@ -102,6 +102,15 @@ html.paw-pb>body>:is(.pan-fs,.pac-fs){margin-bottom:var(--paw-b)}
     const x=Math.min(Math.max(num(r&&r.x,vw-w-24),0),vw-w), y=Math.min(Math.max(num(r&&r.y,56),0),vh-h);
     return {x:Math.round(x),y:Math.round(y),w:Math.round(w),h:Math.round(h)};
   }
+  // FIRST_FLOAT_SIZE: a first float (floatOn) holds a whole tool, not a 420x480 card: the Bible Note's title bar and two
+  // tool rows filled 480 px and left no page to write on (iPad check 2026-12-10). Fractions of the viewport, with floors
+  // so the bars plus a 300 px page fit. All guessed, not measured: 45% x 70% leaves the reading column beside it on a
+  // landscape iPad; 380 px wide keeps one tool row unwrapped; 520 px tall = ~220 px of bars + a 300 px page.
+  const FIRST_W=0.45, FIRST_H=0.70, FIRST_MIN_W=380, FIRST_MIN_H=520;
+  function firstFloatRect(vw,vh){
+    const w=Math.min(vw,Math.max(FIRST_W*vw,FIRST_MIN_W)), h=Math.min(vh,Math.max(FIRST_H*vh,FIRST_MIN_H));
+    return clampRect({x:vw-w-24,y:Math.max(0,(vh-h)/2),w,h},vw,vh);
+  }
   function snapAt(x,y,vw,vh){
     if(x>=vw-CORNER&&y<=CORNER) return 'tr';
     if(x>=vw-CORNER&&y>=vh-CORNER) return 'br';
@@ -303,7 +312,7 @@ html.paw-pb>body>:is(.pan-fs,.pac-fs){margin-bottom:var(--paw-b)}
       size:Object.assign({},DEF_SIZE,o.size?{right:clampSize('right',o.size)}:{}),rect:null};
     // FIRST_OPEN_FLOAT: a window whose o.floatOn names this device class starts FLOATING until the user picks a layout
     // (apply() below: a remembered layout wins). The Bible Note opened docked across the whole iPad (check 2026-12-10).
-    if(Array.isArray(o.floatOn)&&o.floatOn.includes(cls())) s.mode='float';
+    if(Array.isArray(o.floatOn)&&o.floatOn.includes(cls())){ s.mode='float'; const v=vp(), r=firstFloatRect(v.w,v.h); s.rect={x:r.x/v.w,y:r.y/v.h,w:r.w/v.w,h:r.h/v.h}; }
     const w={o,s,title:()=>w.titleEl.textContent}; build(w);
     const vis=v=>{ render(); if(w.o.onVisible) w.o.onVisible(v); };
     w.api={ el:w.el, body:w.body,
@@ -327,6 +336,6 @@ html.paw-pb>body>:is(.pan-fs,.pac-fs){margin-bottom:var(--paw-b)}
     T.register({id:'panel-window-drag',anchor:()=>{ const x=wins.find(v=>v.api.isVisible()); return x&&x.titleEl; },text:L.tip,when:()=>wins.some(v=>v.api.isVisible())});
     T.check(); }
   window.addEventListener('resize',()=>render());
-  window.PAWin={create,KEY,LABELS:L,geo:{clampRect,clampSize,snapAt,layout,deviceClass,migrate,MIN_W,MIN_H,EDGE,CORNER,DRAG_PX}};
+  window.PAWin={create,KEY,LABELS:L,geo:{clampRect,firstFloatRect,FIRST_MIN_W,FIRST_MIN_H,clampSize,snapAt,layout,deviceClass,migrate,MIN_W,MIN_H,EDGE,CORNER,DRAG_PX}};
 })();
 </script>

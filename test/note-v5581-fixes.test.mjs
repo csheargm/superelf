@@ -46,8 +46,20 @@ test('C: every paper change re-renders the whole note on screen (no bare drawPap
 });
 test('D: a window opens floating on the device classes its floatOn names; the Bible Note names the tablet (the flow: e2e)', () => {
   const SRC = read('web', 'panel-window.inline.html'), JS = /<script id="paw-script">([\s\S]*?)<\/script>/.exec(SRC)[1];
-  assert.match(SRC, /if\(Array\.isArray\(o\.floatOn\)&&o\.floatOn\.includes\(cls\(\)\)\) s\.mode='float';/);
+  assert.match(SRC, /if\(Array\.isArray\(o\.floatOn\)&&o\.floatOn\.includes\(cls\(\)\)\)\{ s\.mode='float'; const v=vp\(\), r=firstFloatRect\(v\.w,v\.h\);/);
   assert.ok(SRC.indexOf("s.mode='float'") < SRC.indexOf('wins.push(w); apply(w);'), 'a remembered layout (apply) wins');
   assert.match(read('web', 'split-ui.inline.html'), /floatOn:sl\.floatOn,/);
   for (const app of ['shared-apps', 'workspace/apps', 'workspace.example/apps']) assert.match(read(app, 'bible', 'index.html'), /key:'note', title:'笔记 · Note', zone:'bottom', min:200, collapsed:true, floatOn:\['tablet'\]/);
+});
+test('D: a first float leaves a page to write on: ~45% x 70% of the viewport, never under the floors, never off screen', () => {
+  const JS = /<script id="paw-script">([\s\S]*?)<\/script>/.exec(read('web', 'panel-window.inline.html'))[1];
+  const w = { innerWidth: 1210, innerHeight: 834, addEventListener() {} }; new Function('window', 'document', JS)(w, { documentElement: {} });
+  const G = w.PAWin.geo;
+  for (const [vw, vh] of [[1210, 834], [834, 1210], [1366, 1024], [1024, 768]]) {
+    const r = G.firstFloatRect(vw, vh);
+    assert.ok(r.w >= Math.min(vw, G.FIRST_MIN_W) && r.w >= Math.round(0.45 * vw) - 1, `${vw}x${vh} width ${r.w}`);
+    assert.ok(r.h >= Math.min(vh, G.FIRST_MIN_H) && r.h >= Math.round(0.7 * vh) - 1, `${vw}x${vh} height ${r.h}`);
+    assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= vw && r.y + r.h <= vh, `${vw}x${vh} inside the viewport ${JSON.stringify(r)}`);
+  }
+  const small = G.firstFloatRect(600, 400); assert.ok(small.w <= 600 && small.h <= 400, 'a small viewport: clamped, never past it');
 });

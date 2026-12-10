@@ -26,8 +26,9 @@ const YEAR = new Date().getFullYear();
 let port, root, web, browser;
 const notes = () => path.join(root, 'workspace', 'data', 'notes');
 const inkStroke = { c: '#0000d0', w: 0.02, p: [[0.1, 0.1, 0.5], [0.3, 0.1, 0.5]] };
-const pg = (id, i, ink) => ({ id: `${id}${i}`, created: 1, updated: 1, strokes: ink ? [inkStroke] : [], pageHtml: '', images: [] });
-const NOTES = [['n3', 3, true], ['n4', 4, true], ['n5', 5, true], ['blank4', 4, false], ['ink2', 2, 'first']];
+const TYPED = '<div>Same size both pages</div>';
+const pg = (id, i, ink) => ({ id: `${id}${i}`, created: 1, updated: 1, strokes: ink === true || ink === 'first' ? [inkStroke] : [], pageHtml: ink === 'text' ? TYPED : '', images: [] });
+const NOTES = [['n3', 3, true], ['n4', 4, true], ['n5', 5, true], ['blank4', 4, false], ['ink2', 2, 'first'], ['txt2', 2, 'text']];
 
 before(async () => {
   if (skip) return;
@@ -38,8 +39,8 @@ before(async () => {
     for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'workspace', 'apps', slug, f), path.join(app, f)); }
   fs.mkdirSync(notes(), { recursive: true });
   const created = new Date(YEAR, 0, 3).getTime();
-  NOTES.forEach(([id, n, ink], j) => fs.writeFileSync(path.join(notes(), `entry-${id}.json`), JSON.stringify({ v: 2, id, created: created + j, updated: 1, template: 'plain',
-    pages: [...Array(n)].map((_, i) => pg(id, i, ink === true || (ink === 'first' && i === 0))) })));
+  NOTES.forEach(([id, n, ink], j) => fs.writeFileSync(path.join(notes(), `entry-${id}.json`), JSON.stringify({ v: 2, id, created: created + j, updated: 1, template: id === 'txt2' ? 'ruled' : 'plain',
+    pages: [...Array(n)].map((_, i) => pg(id, i, ink === 'first' ? (i === 0 ? 'first' : false) : ink)) })));
   fs.writeFileSync(path.join(notes(), 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map(([id, n], j) => ({ id, title: id, created: created + j, updated: Date.now() - j, preview: '', pc: n })) }));
   web = startWeb(root); await waitReady(port);
   browser = await webkit.launch();
@@ -174,5 +175,43 @@ test('D: the Bible Note opens floating on an iPad in landscape (a first open), n
     const s = await frame.evaluate(() => { const w = rail.win('note'), r = w.el.getBoundingClientRect(); return { st: w.state(), w: r.width, h: r.height, vw: innerWidth, vh: innerHeight }; });
     assert.equal(s.st.mode, 'float', JSON.stringify(s)); assert.equal(!!s.st.max, false);
     assert.ok(s.w < s.vw * 0.6 && s.h < s.vh, `a window, not the screen (${JSON.stringify(s)})`);
+    // A page to write on, not a toolbar in a card: ~45% x 70% of the screen and the pad's stage at least 300 px tall.
+    assert.ok(s.w >= s.vw * 0.44 && s.h >= s.vh * 0.69, `big enough to write in (${JSON.stringify(s)})`);
+    await frame.waitForFunction(() => rail.win('note').el.querySelector('.pan-stage'));
+    const stage = await frame.evaluate(() => rail.win('note').el.querySelector('.pan-stage').getBoundingClientRect().height);
+    assert.ok(stage >= 300, `the writing area is ${stage} px tall`);
+  } finally { await ctx.close(); }
+});
+
+// E: the same typed text is the same size on both pages of the spread (the left page drew it ~2x the right, iPad check
+// 2026-12-10; a ruled note, rotated portrait and back, text typed live). Screen font px: the live page's computed size x its zoom; the picture's from the fillText it paints with.
+test('E: typed text is the same screen size on the live page and the facing picture at 1210x834', { skip, timeout: 120000 }, async () => {
+  const { ctx, frame } = await journal('txt2');
+  try {
+    await frame.evaluate(() => { const P = CanvasRenderingContext2D.prototype, f = P.fillText; window.__fonts = [];
+      P.fillText = function (...a) { if (this.canvas.classList.contains('pnsp-pic')) window.__fonts.push({ font: this.font, a: this.getTransform().a }); return f.apply(this, a); }; });
+    await spreadOn(frame);
+    const sizes = () => frame.evaluate(() => {
+      const pic = document.querySelector('.pnsp-pic'), layer = document.querySelector('.pan-textlayer'), page = layer.closest('[style*="zoom"]');
+      const t = [...layer.querySelectorAll('div')].find((d) => /Same size/.test(d.textContent));
+      const live = t ? parseFloat(getComputedStyle(t).fontSize) * (parseFloat(page.style.zoom) || 1) : 0;
+      const f = window.__fonts[window.__fonts.length - 1], perCss = pic.width / pic.getBoundingClientRect().width;
+      const picPx = f ? parseFloat(/(\d+(?:\.\d+)?)px/.exec(f.font)[1]) * f.a / perCss : 0;
+      return { live, picPx, left: layer.getBoundingClientRect().left < pic.getBoundingClientRect().left }; });
+    { const pg0 = ctx.pages()[0]; await pg0.setViewportSize(PORT); await frame.waitForTimeout(800); await pg0.setViewportSize(LAND.viewport); await spreadOn(frame); await frame.waitForTimeout(800); }
+    { const pg2 = ctx.pages()[0];
+      await frame.evaluate(() => { const b = document.querySelector('.pan-hmode[data-mode="text"]') || document.querySelector('[data-mode="text"]'); b.click(); });
+      await frame.waitForTimeout(400);
+      const r = await frame.evaluate(() => { const q = document.querySelector('.pan-ink').getBoundingClientRect(); return { x: q.left + 80, y: q.top + 200 }; });
+      const fr = await (await frame.frameElement()).boundingBox();
+      await pg2.mouse.click(fr.x + r.x, fr.y + r.y); await pg2.keyboard.type('Typed live words'); await frame.waitForTimeout(600); }
+    for (const step of ['first', 'second']) {
+      if (step === 'second') { await frame.evaluate(() => { window.__fonts = []; document.querySelector('.pnsp-pic').dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true, clientX: 1, clientY: 1 })); }); await frame.waitForTimeout(600); }
+      await frame.evaluate(() => { window.__fonts = []; });
+      await frame.evaluate(() => document.querySelector('.pnsp-pic') && window.dispatchEvent(new Event('resize'))); await frame.waitForTimeout(600);
+      const s = await sizes();
+      assert.ok(s.live > 4 && s.picPx > 4, `both pages drew the text (${JSON.stringify(s)})`);
+      assert.ok(Math.abs(s.live - s.picPx) / s.live < 0.15, `${step} side live: the same text size on both pages (${JSON.stringify(s)})`);
+    }
   } finally { await ctx.close(); }
 });
