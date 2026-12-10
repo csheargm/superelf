@@ -82,7 +82,7 @@ const box = (frame, sel) => frame.evaluate((s) => { const r = document.querySele
 // A button turn (‹ ›): pad.goPage is the instant jump (the scrubber, the year book), not a turn.
 const turnPose = (frame, n) => frame.evaluate((k) => new Promise((res) => { const at = parseInt(document.querySelector('.pan-lbl').textContent, 10) - 1;
   document.querySelector(k > at ? '.pan-next' : '.pan-prev').click();
-  requestAnimationFrame(() => res({ flip: document.querySelector('.pan-flip').style.transform, inner: document.querySelector('.pan-pageInner').style.transform })); }), n);
+  setTimeout(() => res({ flip: (document.querySelector('.pan-flip').style.clipPath || '') + '|' + document.querySelector('.pan-flip').style.transform, inner: document.querySelector('.pan-pageInner').style.transform }), 60); }), n);
 // Page settings: the header ⋯ opens it, or on a phone the ⋯ menu's Page settings row does.
 const openPageSettings = async (frame) => { await showTopBar(frame); await frame.locator('.pan-hmore').click();   // the owner Journal hides its title bar at open (ADR 0053)
   if (await frame.locator('.pan-ovf [data-ovf="paper"]').isVisible()) await frame.locator('.pan-ovf [data-ovf="paper"]').click(); };
@@ -110,7 +110,7 @@ test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the �
       }
 
       const curl = await turnPose(frame, 1);
-      assert.match(curl.flip, /rotateY\(/, `${name}: the outgoing page curls (${curl.flip})`);
+      assert.match(curl.flip, /polygon\(/, `${name}: the outgoing page folds (${curl.flip})`);
       assert.match(curl.inner, /^translateX\(0(px)?\)$/, 'the incoming page lies still underneath');
       await settle(page);
       assert.equal(await count(frame), `5 / 5 · ${YEAR}`);
@@ -150,7 +150,7 @@ test('WebKit: reduced motion never curls', { skip, timeout: 60000 }, async () =>
     const cur = await frame.evaluate(() => [...document.querySelectorAll('.pan-lbl')][0].textContent);
     const target = cur.startsWith('1') ? 1 : 0;
     const p = await turnPose(frame, target);
-    assert.match(p.flip, /translateX\(/); assert.doesNotMatch(p.flip, /rotateY/);
+    assert.match(p.flip, /translateX\(/); assert.doesNotMatch(p.flip, /polygon/);
     await settle(page);
     // ⋯ shows the turn that runs (Slide), and an explicit Curl pick curls even with Reduce Motion on (owner iPad 2026-12-09).
     await openPageSettings(frame);
@@ -158,7 +158,7 @@ test('WebKit: reduced motion never curls', { skip, timeout: 60000 }, async () =>
     await frame.locator('.pnb-turn button[data-t="curl"]').click();
     await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
     const c = await turnPose(frame, 1 - target);
-    assert.match(c.flip, /rotateY\(/, `a picked Curl curls under reduced motion (${c.flip})`);
+    assert.match(c.flip, /polygon\(/, `a picked Curl folds under reduced motion (${c.flip})`);
     await settle(page);
   } finally { await ctx.close(); }
 });
@@ -177,14 +177,13 @@ test(`WebKit ${name}: a finger swipe curls the page mid-swipe`, { skip, timeout:
       c.dispatchEvent(ev('pointerdown', x0));
       for (const k of [0.1, 0.2, 0.3, 0.4]) c.dispatchEvent(ev('pointermove', x0 - vw * k));
       const fl = document.querySelector('.pan-flip');
-      return { display: fl.style.display, flip: fl.style.transform, fd: (document.querySelector('.pan-fingerbtn') || {}).ariaPressed };
+      return { display: fl.style.display, flip: fl.dataset.fold || '', w: parseFloat(fl.style.width), fd: (document.querySelector('.pan-fingerbtn') || {}).ariaPressed };
     });
     if (SHOT) await page.screenshot({ path: path.join(SHOT, `book-swipe-${dev.viewport.width}.png`) });
     assert.notEqual(mid.fd, 'true', 'the Journal keeps the finger for turning (finger ink off by default)');
     assert.equal(mid.display, 'block', `the turn overlay is up mid-swipe ${JSON.stringify(mid)}`);
-    const deg = /rotateY\((-?[\d.]+)deg\)/.exec(mid.flip);
-    assert.ok(deg, `the outgoing page curls mid-swipe (${mid.flip})`);
-    assert.ok(Math.abs(Number(deg[1])) >= 45, `a 40% screen swipe swings the page visibly, not a sliver (${mid.flip})`);
+    assert.ok(mid.flip, `the outgoing page folds mid-swipe ${JSON.stringify(mid)}`);
+    assert.ok(JSON.parse(mid.flip).x < mid.w * 0.85, `a 40% screen swipe folds the page visibly, not a sliver ${JSON.stringify(mid)}`);
     await frame.evaluate(() => { const d = window.__sw; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
     await settle(page);
     assert.equal(await count(frame), `5 / 5 · ${YEAR}`, 'the swipe turned to the next page');

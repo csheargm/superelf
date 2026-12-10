@@ -1,7 +1,7 @@
 <!-- PANoteBook — the Journal feels like a book（书本感）: page-curl turn, year page count + scrubber,
      bookmarks. Inlined by web.mjs into any page carrying the PA_NOTE_BOOK_UI marker (note-ui carries it).
      PANote attaches it ONLY for a host that passes opts.book (the Journal); the Bible stays as it was.
-       PANoteBook.attach(c) → {curl(), pose(dir,p,flipText), ease(ms), refresh()}
+       PANoteBook.attach(c) → {curl(), pose(dir,p,flipText,o), ease(ms), unpose(), refresh()}
          c = {host, stage, pageInner, flip, bg, ink, nb(), cur(), flipTo(i), changed(), book}
          book = {entries() → index rows {id,created,pc,bms}, current() → {id,created}, open(id,page)}
        PANoteBook.marksOf(nb)  → [{p,at,th}] the bookmarked pages, for the host's index row
@@ -53,8 +53,6 @@
     turn:'翻页 · Page turn', curl:'卷页 · Curl', slide:'平移 · Slide', jump:'跳到页 · Go to page', close:'关闭 · Close',
     tipRib:'轻点丝带为本页加书签 · Tap the ribbon to bookmark this page',
     tipCount:'轻点页码可跳到本年任意一页 · Tap the page count to jump anywhere in the year' };
-  const PERSPECTIVE_PX=1800;     // guessed: deep enough that the lifted edge never overshoots the stage on a 390 px phone
-  const SHADE=0.3;               // guessed: how dark the turning page gets at its steepest, so it reads as bent paper
   const THUMB_W=48, THUMB_H=64;  // px of the bookmark thumbnail; ~2 KB as JPEG, so the index row stays small
   const TICK_GAP_PX=44;          // bookmark markers closer than one 44 px tap target merge into one (the tap-target rule, not measured)
   const THUMB_MAX=12000;         // chars: a stored thumbnail larger than this is dropped on load (fail-closed size cap)
@@ -101,16 +99,28 @@
     const effMode=()=>picked||chosen()||(reduced()?'slide':'curl');
     let mode=effMode();
     const curl=()=>(mode=effMode())==='curl';
-    // ── The turn. Curl: the incoming page lies still underneath and the outgoing one swings over the
-    // spine (left edge going forward, right edge going back), darkening as it lifts. Transforms only,
-    // so nothing is laid out again; the neighbour page is the one PANote already rendered below.
-    function pose(dir,p,ft){
-      c.pageInner.style.transform='translateX(0)';
-      const t='perspective('+PERSPECTIVE_PX+'px) rotateY('+((dir>0?-180:180)*p)+'deg)', o=dir>0?'left center':'right center';
-      for(const el of [c.flip,ft]) if(el){ el.style.transformOrigin=o; el.style.backfaceVisibility='hidden'; el.style.transform=t; }
-      c.flip.style.filter='brightness('+(1-SHADE*Math.min(1,p*2))+')';
+    // ── The turn. Curl: a paper fold that follows the finger (web/note-curl.inline.html). The outgoing page
+    // (the flip snapshot) is cut at the fold, its back shows its own ink mirrored and faint, and the incoming
+    // page lies still underneath. o = {gx, y0, y, d} the finger in page widths (note-ui fingerAt), or {anim: ms} for a release tween.
+    let leaf=null;
+    const BUTTON_Y=1.15, BUTTON_LIFT=0.25;   // a ‹ › turn grabs near the bottom corner (page widths down; a Letter page is 1.29 tall) and lifts it a quarter width mid-turn: guessed from the video, tune on the iPad
+    const SNAP_MS=200;                        // a released page springs back this fast (video ~200 ms; guessed)
+    function unpose(){ if(leaf){ leaf.remove(); leaf=null; } }
+    function pose(dir,p,ft,o){
+      o=o||{}; c.pageInner.style.transform='translateX(0)'; c.flip.style.transform='none'; c.flip.style.filter='';
+      const W=parseFloat(c.flip.style.width)||c.flip.offsetWidth||1, H=parseFloat(c.flip.style.height)||c.flip.offsetHeight||1;
+      const fresh=!leaf||leaf.dir!==dir||leaf.ft!==ft;
+      if(fresh&&p<=0&&!o.anim&&o.y0==null){ unpose(); return; }   // a drag's first pose: the page lies flat; the fold starts at the finger's first move
+      if(fresh){ unpose(); if(!window.PANoteCurl) return;
+        if(ft){ ft.style.transform='none'; for(const k of ['width','height','zoom','left','top']) ft.style[k]=c.flip.style[k]; ft.style.right=ft.style.bottom='auto'; }
+        const btn=o.y0==null, y0=btn?Math.min(H,BUTTON_Y*W):o.y0*W;
+        leaf=window.PANoteCurl.make({into:c.stage,copyBox:c.flip,front:ft?[c.flip,ft]:[c.flip],src:c.flip,seeThrough:true,W,H,dir,y0,gx:btn?W:o.gx*W,
+          extra:ft?[ft.cloneNode(true)]:[]});
+        leaf.dir=dir; leaf.ft=ft; leaf.btn=btn; }
+      if(o.anim){ leaf.tween(p,null,p>=1?o.anim:SNAP_MS,leaf.btn&&p>=1?BUTTON_LIFT*W:0); return; }
+      if(o.d!=null) leaf.pose(o.d,o.y*W);                      // a finger: the fold follows it; anything else (a held drag's hand-over) keeps the pose
     }
-    const ease=ms=>'transform '+ms+'ms cubic-bezier(.4,0,.2,1), filter '+ms+'ms linear';
+    const ease=ms=>curl()?'none':'transform '+ms+'ms cubic-bezier(.4,0,.2,1)';
 
     // ── Ribbon: the page's top-right corner. Lives on the host (not the scrolling stage), placed at
     // the stage's top edge on every refresh.
@@ -210,7 +220,7 @@
     if(window.PATips){ window.PATips.register({id:'note-book-ribbon',anchor:()=>rib,text:TXT.tipRib});
       window.PATips.register({id:'note-book-count',anchor:()=>count,text:TXT.tipCount}); }
     syncTurn(); refresh();
-    return {curl,pose,ease,refresh};
+    return {curl,pose,ease,unpose,refresh};
   }
   window.PANoteBook={attach,yearBook,locate,groupTicks,marksOf,cleanMark,TXT,TICK_GAP_PX};
 })();

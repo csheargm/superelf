@@ -105,8 +105,8 @@ test('WebKit iPad landscape: two pages side by side, both writable, curl by the 
 
     // ‹ › move by the spread and the right page curls over onto the left.
     const pose = await frame.evaluate(() => new Promise((res) => { document.querySelector('.pan-next').click();
-      setTimeout(() => { const l = document.querySelector('.pnsp-leaf'); res(l ? l.style.transform : ''); }, 120); }));
-    assert.match(pose, /rotateY\(-180deg\)/, `the leaf turns over the spine (${pose})`);
+      setTimeout(() => { const l = document.querySelector('.pnsp-leaf>canvas'); res(l ? l.style.clipPath : ''); }, 120); }));
+    assert.match(pose, /polygon\(/, `the leaf folds over the spine (${pose})`);
     await page.waitForTimeout(600);
     assert.equal(await lbl(frame), '3 / 4', 'the next spread: pages 3 and 4');
     assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnsp-leaf').length), 0, 'the leaf is gone');
@@ -207,11 +207,11 @@ test('WebKit iPad landscape: a finger swipe on the owner Journal copy curls mid-
       c.dispatchEvent(ev('pointerdown', x0)); let i = 0;
       const step = () => { i++; c.dispatchEvent(ev('pointermove', x0 - i * 30));
         if (i < 6) { setTimeout(step, 16); return; }
-        setTimeout(() => { const l = document.querySelector('.pnsp-leaf'); const t = l ? l.style.transform + '|' + getComputedStyle(l).transform : '';
+        setTimeout(() => { const l = document.querySelector('.pnsp-leaf>canvas'); const t = l ? l.style.clipPath : '';
           c.dispatchEvent(ev('pointerup', x0 - i * 30)); res(t); }, 60); };
       setTimeout(step, 16);
     }));
-    assert.match(mid, /rotateY|matrix3d/, `the leaf curls while the finger is down (${mid})`);
+    assert.match(mid, /polygon\(/, `the leaf folds while the finger is down (${mid})`);
     await frame.waitForFunction(() => document.querySelectorAll('.pnsp-leaf').length === 0, null, { timeout: 3000 });
     assert.equal(await lbl(frame), '3 / 4', 'the swipe turned the spread');
   } finally { await ctx.close(); }
@@ -256,7 +256,7 @@ test('WebKit iPad landscape: a finger swipe begun on either page turns the sprea
     const tgt = at(x0); const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 71, isPrimary: true, clientX: x, clientY: y });
     tgt.dispatchEvent(ev('pointerdown', x0)); let i = 0, origin = '';
     const step = () => { i++; tgt.dispatchEvent(ev('pointermove', x0 + dir * i * 30));
-      const l = document.querySelector('.pnsp-leaf'); if (l && !origin) origin = l.style.transformOrigin + '|' + l.style.left;
+      const l = document.querySelector('.pnsp-leaf'); if (l && !origin) origin = 'leaf|' + l.style.left;
       if (i < 6) { setTimeout(step, 16); return; }
       setTimeout(() => { tgt.dispatchEvent(ev('pointerup', x0 + dir * i * 30)); res({ cls: tgt.className, origin }); }, 60); };
     setTimeout(step, 16);
@@ -269,7 +269,7 @@ test('WebKit iPad landscape: a finger swipe begun on either page turns the sprea
     const fwd = await swipe('.pnsp-pic', -1);
     assert.match(fwd.cls, /pnsp-pic/, `control: the swipe started on the right-hand page (${fwd.cls})`);
     const leafLeft = parseFloat(fwd.origin.split('|')[1]);
-    assert.ok(/left/.test(fwd.origin) && Math.abs(leafLeft - picLeft) < 2, `the right page turns over the spine (${fwd.origin}, pic left ${picLeft})`);
+    assert.ok(Math.abs(leafLeft - picLeft) < 2, `the right page turns over the spine (${fwd.origin}, pic left ${picLeft})`);
     await settle(); assert.equal(await lbl(frame), '3 / 4', 'a swipe begun on the right page turns forward');
     const back = await swipe('.pnsp-pic', 1);
     assert.match(back.cls, /pnsp-pic/, 'control: the back swipe started on the right-hand page');

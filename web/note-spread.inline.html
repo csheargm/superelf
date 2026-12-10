@@ -7,18 +7,17 @@
      the picture makes that page live in place (the press is handed on, so a stroke starts there).
      ZOOM: a finger double-tap (not while typing) or a two-finger pinch out shows ONE page at full width for fine
      writing; a pinch in, a double-tap again or the "Two pages" pill returns to the spread.
-     TURN: ‹ › and a swipe move by the spread (two pages); with Curl the right page turns over onto the left.
+     TURN: ‹ › and a swipe move by the spread (two pages); with Curl the outer page folds over the spine (web/note-curl), following the finger.
      PREF: PAAppPrefs key `spread` (default on), the ⋯ row "横屏双页 · Two pages in landscape"; read at use time.
-       PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), stepTarget(dir), turn(target)}
+       PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), stepTarget(dir), turn(target), drag(dir,x0,y0)→{move(x,y),end(commit)}|null}
          c = {host, stage, pageInner, printPage, relayout(), flipTo, info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
               extent(i), goPage(i), tail, sheet, curl(), photoAt(e)→bool}
        PANoteSpread.geom / fitK / pairOf / stepOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
-.pnsp-leaf{position:absolute;z-index:8;transform-style:preserve-3d;pointer-events:none}
-.pnsp-leaf canvas,.pnsp-under{position:absolute;inset:0;width:100%;height:100%;backface-visibility:hidden;-webkit-backface-visibility:hidden;background:#fff}
+.pnsp-leaf{position:absolute;z-index:8;pointer-events:none}
+.pnsp-leaf>canvas,.pnsp-under{position:absolute;inset:0;width:100%;height:100%;background:#fff}
 .pnsp-under{z-index:7;pointer-events:none}
-.pnsp-back{transform:rotateY(180deg)}
 /* z-index 10: one above the floating toolbar (.panf, 9), which sits bottom-centre on the owner Journal and covered the pill */
 .pnsp-pill{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 10px);z-index:10;display:none;
   min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line,#e6e6e6);background:var(--card,#fff);color:inherit;
@@ -39,8 +38,8 @@
   const TAP_PX=10, TAP_MS=300;          // a tap: moved less, lifted sooner (guessed, the usual touch slop)
   const DBL_MS=350, DBL_PX=40;          // a double tap: the second tap this soon and this near (guessed; note-ui uses the same order)
   const PINCH_OUT=1.25, PINCH_IN=0.8;   // pinch ratios that zoom to one page / back (guessed: a clear gesture, not a wobble)
-  const TURN_MS=450;                    // the curl's length; chosen to match the book's feel, not measured
-  const PERSPECTIVE_PX=1800;            // the same depth as the book's curl (web/note-book)
+  const TURN_MS=300, SNAP_MS=200;       // a released / tapped turn completes in 300 ms, a short drag springs back in 200 (close-up video: 250-350 / ~200 ms; guessed inside that)
+  const BUTTON_Y=1.15, LIFT=0.25;       // a ‹ › turn grabs near the bottom corner (page widths down) and lifts it a quarter width mid-turn (guessed, as web/note-book)
 
   // ── Pure ──
   const pairOf=i=>i-(i%2);                                  // pages 0+1, 2+3, …: the spread a page sits in
@@ -76,6 +75,8 @@
       c.printPage(i,ctx,dpr,h,null,null); }
 
     function layout(on){
+      // The stage changed size (a rotation) under a live turn: drop it, the page stays (a rotation never turns a page).
+      if(live){ const q=stage.getBoundingClientRect(); if(!on||Math.abs(q.width-live.rw)>0.5||Math.abs(q.height-live.rh)>0.5) cleanup(live,false); }
       lastOn=!!on; const I=c.info(); lastKey=keyOf(I);
       pill.classList.toggle('on',focused&&fits(stage.getBoundingClientRect()));
       if(!on){ if(pic) pic.style.display='none'; picI=-1; return; }
@@ -135,31 +136,51 @@
       tap={x:e.clientX,y:e.clientY,at:now}; };
     window.addEventListener('pointerup',lift,true); window.addEventListener('pointercancel',lift,true);
 
-    // ── The turn: same pair = the live side moves; another pair = the leaf turns over the spine ──
+    // ── The turn: same pair = the live side moves; another pair = the leaf turns over the spine as a paper fold
+    // (web/note-curl): the outer page is cut at the fold and its back is the next spread's facing page. ‹ › tween it;
+    // a finger drag (drag()) holds it wherever the finger is, then completes or springs back on release.
+    // ONE turn per gesture: the live page does NOT move until the turn commits (cleanup), so the counter, the layout and
+    // note-ui's routing stay still mid-drag. Simulator road test 2026-12-09: goPage at the START of the drag relaid the
+    // spread under the finger, the counter read 3/5 mid-drag and the drag ran turn after turn to 5/5.
+    let live=null;     // the turn on screen (prepare → cleanup); a stage resize (rotation) drops it, never commits it
     async function turn(target){
       if(turning) return false;                                // a second tap during the curl: ignored, never a second leaf
       const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target);
-      if(s0===s1||!c.curl()||!lastOn){ c.goPage(target); return true; }
+      if(s0===s1||!c.curl()||!lastOn||!window.PANoteCurl){ c.goPage(target); return true; }
       turning=true;
-      try{ return await curlTo(target,I,s0,s1); } finally{ turning=false; }
+      try{ const t=prepare(target,null); const done=await t.cl.tween(1,null,TURN_MS,LIFT*t.W); cleanup(t,done!==false); return done!==false; } finally{ turning=false; }
     }
-    async function curlTo(target,I,s0,s1){
-      const dir=s1>s0?1:-1, r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), top=I.top*I.k;
-      const outSide=dir>0?1:0, outI=s0+outSide, inI=dir>0?s1:s1+1, stayI=dir>0?s0:s0+1;
-      const box=(el,side,i)=>Object.assign(el.style,{left:g.xs[side]+'px',top:top+'px',width:g.pw+'px',height:(hOf(Math.max(0,Math.min(i,I.n-1)))*I.k)+'px'});
+    // A finger turn: null when there is no curl or no spread that way (note-ui then runs the button turn / the edge).
+    function drag(dir,x0,y0){
+      if(turning||!c.curl()||!lastOn||!window.PANoteCurl) return null;
+      const target=stepOf(c.info().cur,dir); if(target<0||target>=c.info().n) return null;
+      turning=true; let t=null, ended=false;
+      try{ t=prepare(target,{x0,y0}); } catch(err){ turning=false; throw err; }
+      return { move(x,y){ if(!ended&&!t.gone) t.cl.pose((-dir*(x-x0))/t.W,y-t.top); },   // screen px: the leaf is in stage px, unzoomed
+        // now=true (a pen, a reload): back at once, before the pen's stroke starts, so no ink lands on the target spread.
+        async end(commit,now){ if(ended) return; ended=true;
+          try{ if(!now&&!t.gone) await t.cl.tween(commit?1:0,null,commit?TURN_MS:SNAP_MS,0); } finally{ cleanup(t,commit&&!now); turning=false; } } };
+    }
+    function prepare(target,at){
+      const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target), dir=s1>s0?1:-1, r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), top=I.top*I.k;
+      // The leaf is the outgoing outer page; beneath it lies the incoming page on the same side; the other side stays as it is.
+      const outSide=dir>0?1:0, outI=s0+outSide, inI=s1+outSide;
+      const hpx=i=>hOf(Math.max(0,Math.min(i,I.n-1)))*I.k;
+      const box=(el,side,i)=>Object.assign(el.style,{left:g.xs[side]+'px',top:top+'px',width:g.pw+'px',height:hpx(i)+'px'});
       const leaf=document.createElement('div'); leaf.className='pnsp-leaf'; box(leaf,outSide,outI);
-      const front=document.createElement('canvas'), back=document.createElement('canvas'); back.className='pnsp-back';
-      paintInto(front,outI,I.k); paintInto(back,inI,I.k); leaf.append(front,back);
-      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,1-outSide,stayI); paintInto(under,stayI,I.k);
+      const front=document.createElement('canvas'); paintInto(front,outI,I.k); leaf.append(front);
+      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,outSide,inI); paintInto(under,inI,I.k);
       stage.append(under,leaf);
-      c.goPage(target);                                        // the new spread lies beneath the turning leaf
-      leaf.style.transformOrigin=dir>0?'left center':'right center';
-      leaf.style.transform='perspective('+PERSPECTIVE_PX+'px) rotateY(0deg)'; void leaf.offsetWidth;
-      leaf.style.transition='transform '+TURN_MS+'ms cubic-bezier(.4,0,.2,1)';
-      leaf.style.transform='perspective('+PERSPECTIVE_PX+'px) rotateY('+(dir>0?-180:180)+'deg)';
-      await new Promise(res=>setTimeout(res,TURN_MS+40));
-      leaf.remove(); under.remove(); return true;
+      // The finger's grab in the leaf's own px (forward space: measured from the spine side); a ‹ › turn grabs the outer corner.
+      const W=g.pw, H=hpx(outI), lx=r.left+g.xs[outSide]-stage.scrollLeft, ly=r.top+top-stage.scrollTop;
+      const y0=at?at.y0-ly:Math.min(H,BUTTON_Y*W), gx=at?(dir>0?at.x0-lx:W-(at.x0-lx)):W;
+      // The back is the leaf's OWN page seen through thin paper (mirrored, faint), as Apple Books and the portrait turn.
+      const cl=window.PANoteCurl.make({into:leaf,copyBox:null,front:[front],src:front,mirrorSrc:false,seeThrough:true,W,H,dir,y0,gx});
+      return (live={cl,leaf,under,target,W,top:ly,rw:r.width,rh:r.height,gone:false});
     }
+    // Commit: the target spread goes live FIRST (it lays out beneath), then the overlays go. Idempotent (a dropped turn).
+    function cleanup(t,commit){ if(t.gone) return; t.gone=true; if(live===t) live=null; if(commit) c.goPage(t.target);
+      t.cl.remove(); t.leaf.remove(); t.under.remove(); for(const cv of t.leaf.querySelectorAll("canvas")) cv.width=cv.height=0; t.under.width=t.under.height=0; }   // zero the canvases: iOS frees canvas memory late and caps the total
 
     // ── The ⋯ row ──
     const pop=host.querySelector('.pan-paperpop');
@@ -175,7 +196,7 @@
     if(window.PATips) window.PATips.register({id:'note-spread',anchor:()=>(lastOn&&pic&&pic.style.display!=='none')?pic:null,
       when:()=>lastOn,text:TXT.tip});
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
-    return {on:()=>lastOn,active,k,left,layout,sync,repaint:()=>{ if(lastOn&&pic&&picI>=0) paintInto(pic,picI,c.info().k); },turn,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
+    return {on:()=>lastOn,active,k,left,layout,sync,repaint:()=>{ if(lastOn&&pic&&picI>=0) paintInto(pic,picI,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
   }
   window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,TXT,PREF_KEY,MIN_PAGE_PX};
 })();
