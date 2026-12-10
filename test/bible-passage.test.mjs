@@ -69,6 +69,6 @@ test('served: web.mjs registers bible-passage last; every Bible copy carries its
     assert.match(s, /tools:window\.PABiblePassage\?\[\{id:'bible-passage',icon:'📖'/, `${f.join('/')}: the 📖 tool`);
     assert.match(s, /PANote\.registerLink\(\{test:s=>!!PABiblePassage\.parse\(s\),open:openPassageLink\}\)/, `${f.join('/')}: the link`);
     assert.match(s, /PATips\.register\(\{id:'bible-passage'/, `${f.join('/')}: the first-use tip`);
-    assert.match(s, /if\(scroller\)\{ scroller\.detach\(\); scroller=null; \}\n  if\(drawPad\)\{/, `${f.join('/')}: the scroller goes before the pad`);
+    assert.match(s, /if\(scroller\)\{ scroller\.detach\(\); scroller=null; \}\n(  if\(floatBar\)\{ floatBar\.detach\(\); floatBar=null; \}\n)?  if\(drawPad\)\{/, `${f.join('/')}: the scroller goes before the pad`);
   }
 });

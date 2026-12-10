@@ -34,9 +34,9 @@ const G = {
   endUp: cut("listenG(window,'pointerup',penContactEnds,{capture:true});"),
   endCancel: cut("listenG(window,'pointercancel',penContactEnds,{capture:true});"),
   contact: cut('if(penContact&&penContact.id===e.pointerId&&!penContact.ok) return false;'),
-  afterFlipRefusal: (s) => cut('      if(lateStart(e)) return;')(s).replace("      if(flipping){ pdec('refused-flipping',e); return; }        // pen/mouse",
-    "      if(lateStart(e)) return;\n      if(flipping){ pdec('refused-flipping',e); return; }        // pen/mouse"),
-  onDownRefusal: cut("function onDown(e){\n      if(flipping||edgeBusy){ pdec('refused-flipping',e); return; }", 'function onDown(e){'),
+  afterFlipRefusal: (s) => cut("      if(flipping||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }        // pen/mouse",
+    "      if(lateStart(e)) return;\n      if(flipping||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }        // pen/mouse")(cut('      if(lateStart(e)) return;')(s)),
+  onDownRefusal: cut("      if(flipping||edgeBusy||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }"),
 };
 
 // ═══ the layers ══════════════════════════════════════════════════════════════════════════════
