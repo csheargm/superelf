@@ -213,3 +213,32 @@ test('WebKit iPad portrait: close bookmarks group into one marker, every one rea
     if (SHOT) await page.screenshot({ path: path.join(SHOT, 'book-marks-menu.png') });
   } finally { await ctx.close(); fs.rmSync(path.join(d, 'entry-c.json')); seed(); }
 });
+
+// Nightly review 2026-12-10: an index row got pc (its page count) only at a save, so a multi-page note last saved
+// before the book existed counted as ONE page and the scrubber could not reach its later pages until it was saved again.
+// Two such notes in their own year (rows with no pc, no bms): d has 4 pages, e has 2 and opens. Nothing is saved here.
+test('WebKit: notes saved before the book (index rows with no pc) count every page, and the scrubber reaches their later pages', { skip, timeout: 90000 }, async () => {
+  const d = dataDir(), Y = YEAR - 1;
+  const mk = (id, month, n, upd) => { const created = new Date(Y, month, 1).getTime();
+    fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created, updated: 3, template: 'plain', pages: [...Array(n)].map((_, i) => pg(id, i)) }));
+    return { id, title: id, created, updated: upd, preview: '' }; };
+  const idx = JSON.parse(fs.readFileSync(path.join(d, 'journal.json'), 'utf8'));
+  const rows = [mk('d', 0, 4, 5), mk('e', 1, 2, Date.now() + 2e6)];
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [...idx.entries.filter((e) => !['d', 'e'].includes(e.id)), ...rows] }));
+  const row = (id) => { try { return JSON.parse(fs.readFileSync(path.join(d, 'journal.json'), 'utf8')).entries.find((e) => e.id === id) || {}; } catch { return {}; /* mid-write: the caller polls again */ } };
+  const { ctx, page, frame } = await open(PHONE);
+  try {
+    await frame.waitForFunction(() => curId === 'e');
+    const want = `5 / 6 · ${Y}`;   // d's 4 pages, then e's first of 2
+    await frame.waitForFunction((t) => document.querySelector('.pnb-count').textContent === t, want, { timeout: 10000 }).catch(() => { /* the assert below reports what the count says */ });
+    assert.equal(await count(frame), want, 'the year count has every page of a note whose row has no pc');
+    await waitFor(() => row('d').pc === 4 && row('e').pc === 2, 'the index rows got their page counts with no save of either note', { timeoutMs: 10000 });
+    await frame.locator('.pnb-count').click();
+    assert.equal(await frame.evaluate(() => document.querySelector('.pnb-range').max), '6', 'the scrubber spans all six pages');
+    await frame.evaluate(() => { const r = document.querySelector('.pnb-range'); r.value = '3'; r.dispatchEvent(new Event('change')); });
+    await frame.waitForFunction(() => curId === 'd'); await settle(page);
+    assert.equal(await count(frame), `3 / 6 · ${Y}`, 'the scrubber opened note d at its page 3');
+    assert.match(await frame.evaluate(() => document.querySelector('.pan-lbl').textContent), /^3 \/ 4/, 'the pad is on page 3 of d\'s 4');
+    assert.match(await frame.evaluate(() => document.querySelector('.pan-pageInner').textContent), /d page 3/, 'page 3\'s own text is on screen');
+  } finally { await ctx.close(); for (const id of ['d', 'e']) fs.rmSync(path.join(d, `entry-${id}.json`), { force: true }); seed(); }
+});
