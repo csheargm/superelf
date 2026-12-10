@@ -113,7 +113,10 @@
     function showTop(on){ shown=!!on; host.classList.toggle('pan-topshow',shown); top.inert=!shown;
       if(shown&&window.PAAppBar&&PAAppBar.state().hidden) PAAppBar.show();
       if(window.PAAppBar&&PAAppBar.handle&&top.querySelector('.paab-home')) PAAppBar.handle(!shown); }
-    document.addEventListener('click',(e)=>{ if(!shown&&e.target.closest&&e.target.closest('.paab-handle')) showTop(true); });
+    // No teardown hook reaches here: the listener removes itself once this overlay's host has left the page.
+    const onHandleClick=(e)=>{ if(!host.isConnected){ document.removeEventListener('click',onHandleClick); return; }
+      if(!shown&&e.target.closest&&e.target.closest('.paab-handle')) showTop(true); };
+    document.addEventListener('click',onHandleClick);
     new MutationObserver(()=>{ const h=top.getAttribute('data-paab-hidden'); if(h==='1'&&shown) showTop(false); else if(h==='0'&&!shown) showTop(true); })
       .observe(top,{attributes:true,attributeFilter:['data-paab-hidden']});
     const lock=host.querySelector('.pan-lock');

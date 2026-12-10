@@ -3205,8 +3205,12 @@
       const before=stage.scrollTop; stage.scrollTop+=lift; kbLift+=stage.scrollTop-before; }
     // A rotation (or any frame resize) reflows the page: the lift and the spacer measured for the old size are stale and
     // used to pile up on each turn. Take our lift off, empty the spacer, and measure afresh for the new size.
-    window.addEventListener('resize',()=>{ if(kbLift){ stage.scrollTop-=kbLift; kbLift=0; }
-      if(kbSpacer){ kbSpacer.style.height='0px'; kbSpacer.style.top='0px'; } requestAnimationFrame(revealCaret); });
+    // One pass per frame: a desktop window drag fires resize many times a second (guessed; coalescing costs nothing).
+    let kbResizeRaf=0;
+    const onKbResize=()=>{ if(kbResizeRaf) return; kbResizeRaf=requestAnimationFrame(()=>{ kbResizeRaf=0;
+      if(kbLift){ stage.scrollTop-=kbLift; kbLift=0; }
+      if(kbSpacer){ kbSpacer.style.height='0px'; kbSpacer.style.top='0px'; } revealCaret(); }); };
+    window.addEventListener('resize',onKbResize);
     const onKeyboard=(e)=>{ if(e&&e.detail&&!(e.detail.inset>0)) clearSwipeGuards(); requestAnimationFrame(revealCaret); };   // keyboard down: no word can be open
     window.addEventListener('pa-keyboard',onKeyboard);
     const onSelChange=()=>{ if(txtEdit){ saveSel(); syncFmtState(); if(window.PAKeyboard&&PAKeyboard.inset()) onKeyboard(); } };
@@ -5251,7 +5255,7 @@
         window.removeEventListener('message',onPrefs); window.removeEventListener('resize',onResize);
         document.removeEventListener('visibilitychange',onHide); window.removeEventListener('pagehide',onPageHide);
         window.removeEventListener('beforeunload',onBeforeUnload);
-        document.removeEventListener('keydown',onKey); document.removeEventListener('keydown',onShortcut); document.removeEventListener('selectionchange',onSelChange); window.removeEventListener('pa-keyboard',onKeyboard);
+        document.removeEventListener('keydown',onKey); document.removeEventListener('keydown',onShortcut); document.removeEventListener('selectionchange',onSelChange); window.removeEventListener('pa-keyboard',onKeyboard); window.removeEventListener('resize',onKbResize); if(kbResizeRaf) cancelAnimationFrame(kbResizeRaf);
         globalsOff.forEach(off=>off());                          // the Pencil recorder's and the pen backstop's window/document listeners
         if(window.visualViewport){ window.visualViewport.removeEventListener('resize',onVV); window.visualViewport.removeEventListener('scroll',onVV); }
         return done.finally(()=>guard.stop()); },                // retries stop only once the last write has settled
