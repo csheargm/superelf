@@ -107,7 +107,7 @@
         p=p1+((tp>=1?dEnd:0)-p1)*e; y=yA+(ty-yA)*e-lift*Math.sin(Math.PI*e); draw();
         if(t<1) raf=requestAnimationFrame(step); else { raf=0; res(true); } };
         raf=requestAnimationFrame(step); }); }
-    function remove(){ gone=true; cancelAnimationFrame(raf); back.remove(); shade.remove();
+    function remove(){ gone=true; cancelAnimationFrame(raf); back.remove(); shade.remove(); cv.width=cv.height=0;   // iOS frees canvas memory late and caps the total: release the copy now
       for(const el of o.front){ el.style.willChange=''; el.style.clipPath=el.style.webkitClipPath=''; delete el.dataset.fold; } }
     draw();
     return {pose,tween,remove,fold:()=>last,state:()=>({d:p,y,y0,gx}),back};

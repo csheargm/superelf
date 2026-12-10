@@ -165,6 +165,14 @@ test('WebKit iPad landscape 1210x834: the spread folds from the right page, hold
     const btn = await frame.evaluate(() => new Promise((res) => { document.querySelector('.pan-next').click(); setTimeout(() => res(window.__f.pose()), 120); }));
     assert.ok(btn.fold && btn.back, `› folds the leaf too ${JSON.stringify(btn)}`);
     await settle(frame); assert.equal(await lbl(frame), '3 / 4');
+    // A Pencil arriving mid-drag: the leaf is gone and the spread is back AT ONCE (same task), so its stroke starts on
+    // the page it was on, never on the target spread the drag had moved to (review: the 200 ms spring-back let ink land there).
+    await frame.evaluate(() => __f.down('.pan-ink', 0.3, 0.5)); await frame.evaluate(() => __f.to(200, 0));   // at the last spread: back is the way
+    const pen = await frame.evaluate(() => { const midDrag = !!document.querySelector('.pnsp-leaf');
+      document.querySelector('.pan-ink').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 82, clientX: 10, clientY: 10 }));
+      return { midDrag, leaf: !!document.querySelector('.pnsp-leaf,.pnc-back'), lbl: document.querySelector('.pan-lbl').textContent }; });
+    assert.ok(pen.midDrag, 'control: the leaf was up before the pen');
+    assert.deepEqual({ leaf: pen.leaf, lbl: pen.lbl }, { leaf: false, lbl: '3 / 4' }, 'the pen drops the turn synchronously');
   } finally { await ctx.close(); }
 });
 

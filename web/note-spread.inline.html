@@ -151,8 +151,9 @@
       turning=true; let t=null, ended=false;
       try{ t=prepare(target,{x0,y0}); } catch(err){ turning=false; throw err; }
       return { move(x,y){ if(!ended) t.cl.pose((-dir*(x-x0))/t.W,y-t.top); },   // screen px: the leaf is in stage px, unzoomed
-        async end(commit){ if(ended) return; ended=true;
-          try{ await t.cl.tween(commit?1:0,null,commit?TURN_MS:SNAP_MS,0); } finally{ cleanup(t,commit); turning=false; } } };
+        // now=true (a pen, a reload): back at once, before the pen's stroke starts, so no ink lands on the target spread.
+        async end(commit,now){ if(ended) return; ended=true;
+          try{ if(!now) await t.cl.tween(commit?1:0,null,commit?TURN_MS:SNAP_MS,0); } finally{ cleanup(t,commit&&!now); turning=false; } } };
     }
     function prepare(target,at){
       const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target), dir=s1>s0?1:-1, r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), top=I.top*I.k;
@@ -170,9 +171,9 @@
       const y0=at?at.y0-ly:Math.min(H,BUTTON_Y*W), gx=at?(dir>0?at.x0-lx:W-(at.x0-lx)):W;
       // The leaf's back IS the next spread's facing page: drawn mirrored once, the fold's reflection reads it the right way round.
       const cl=window.PANoteCurl.make({into:leaf,copyBox:null,front:[front],src:backSrc,mirrorSrc:true,seeThrough:false,W,H,dir,y0,gx});
-      return {cl,leaf,under,from,W,top:ly};
+      return {cl,leaf,under,backSrc,from,W,top:ly};
     }
-    function cleanup(t,commit){ t.cl.remove(); t.leaf.remove(); t.under.remove(); if(!commit) c.goPage(t.from); }
+    function cleanup(t,commit){ t.cl.remove(); t.leaf.remove(); t.under.remove(); for(const cv of t.leaf.querySelectorAll("canvas")) cv.width=cv.height=0; t.under.width=t.under.height=t.backSrc.width=t.backSrc.height=0; if(!commit) c.goPage(t.from); }   // zero the canvases: iOS frees canvas memory late and caps the total
 
     // ── The ⋯ row ──
     const pop=host.querySelector('.pan-paperpop');

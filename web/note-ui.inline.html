@@ -3635,7 +3635,7 @@
       if(!flipTouch) return;
       pdec(why,e);
       const started=flipTouch.started, sp=flipTouch.spread; flipTouch=null;
-      if(sp){ sp.end(false); return; }
+      if(sp){ sp.end(false,true); return; }                    // IMMEDIATE, as the book's endFlipDrag: the pen's stroke must start on the page it was on
       if(started) endFlipDrag(false,true);                    // IMMEDIATE — see endFlipDrag
     }
     const bigContact=e=>Math.max(+e.width||0,+e.height||0)>PALM_CONTACT_PX;
