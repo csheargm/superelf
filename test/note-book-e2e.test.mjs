@@ -190,3 +190,32 @@ test(`WebKit ${name}: a finger swipe curls the page mid-swipe`, { skip, timeout:
     assert.equal(await count(frame), `5 / 5 · ${YEAR}`, 'the swipe turned to the next page');
   } finally { await ctx.close(); }
 });
+
+// Owner iPad 2026-12-09: on the year slider the bookmark ribbons overlapped, and the ⋯ Bookmarks heading was empty.
+// Five bookmarks a page apart in a 65-page year (~13 px apart) are ONE marker with a count; its chips reach each one; ⋯ lists all five on iPad portrait.
+test('WebKit iPad portrait: close bookmarks group into one marker, every one reachable; ⋯ lists them all', { skip, timeout: 90000 }, async () => {
+  const d = dataDir(), created = new Date(YEAR, 2, 1).getTime();
+  const pages = [...Array(60)].map((_, i) => ({ ...pg('c', i), ...(i < 5 ? { bm: { at: created + i, th: '' } } : {}) }));
+  fs.writeFileSync(path.join(d, 'entry-c.json'), JSON.stringify({ v: 2, id: 'c', created, updated: 3, template: 'plain', pages }));
+  const idx = JSON.parse(fs.readFileSync(path.join(d, 'journal.json'), 'utf8'));
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [...idx.entries.filter((e) => e.id !== 'c'),
+    { id: 'c', title: 'c', created, updated: Date.now() + 1e6, preview: '', pc: 60, bms: [0, 1, 2, 3, 4].map((p) => ({ p, at: created + p, th: '' })) }] }));
+  const { ctx, page, frame } = await open({ viewport: { width: 834, height: 1210 }, hasTouch: true, deviceScaleFactor: 2 });
+  try {
+    await frame.waitForFunction(() => curId === 'c');
+    await frame.locator('.pnb-count').click();
+    const marks = await frame.evaluate(() => [...document.querySelectorAll('.pnb-tick')].map((t) => ({ n: t.textContent, w: t.getBoundingClientRect().width })));
+    const grouped = marks.filter((m) => m.n === '6');   // c's five + b's page 1 (the first test's bookmark, two pages before c)
+    assert.equal(grouped.length, 1, `the six near bookmarks are one marker with a count ${JSON.stringify(marks)}`);
+    assert.ok(marks.every((m) => m.w >= 44), 'each marker is a 44 px target');
+    await frame.locator('.pnb-tick', { hasText: '6' }).click();
+    assert.equal(await frame.locator('.pnb-chip').count(), 6, 'its chips list each bookmark');
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, 'book-marks-grouped.png') });
+    await frame.locator('.pnb-chip').nth(4).click();   // b p1, then c p1..p5: c's page 4
+    await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent.startsWith('4 /'));
+    await settle(page);
+    await openPageSettings(frame);
+    assert.equal(await frame.locator('.pnb-bm').count(), 6, 'the ⋯ Bookmarks list shows all six');
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, 'book-marks-menu.png') });
+  } finally { await ctx.close(); fs.rmSync(path.join(d, 'entry-c.json')); seed(); }
+});

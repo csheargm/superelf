@@ -27,8 +27,16 @@
 .pnb-row b{flex:1;font-weight:600}
 .pnb-x{min-width:44px;min-height:44px;border:none;background:none;font-size:18px;cursor:pointer;color:var(--muted,#6b7370)}
 .pnb-track{position:relative;height:16px;margin:6px 0 0}
-.pnb-tick{position:absolute;top:0;width:10px;height:16px;margin-left:-5px;border:none;padding:0;background:var(--danger,#c8433b);
-  clip-path:polygon(0 0,100% 0,100% 100%,50% 70%,0 100%);cursor:pointer}
+.pnb-track{height:44px}
+/* A bookmark marker: a THIN tick drawn inside a 44 px target; bookmarks closer than 44 px share one marker with a count. */
+.pnb-tick{position:absolute;top:0;width:44px;height:44px;margin-left:-22px;border:none;padding:0;background:none;cursor:pointer;color:var(--danger,#c8433b)}
+.pnb-tick::before{content:'';position:absolute;left:21px;top:8px;width:2px;height:28px;border-radius:1px;background:currentColor}
+.pnb-tick b{position:absolute;left:26px;top:2px;min-width:16px;height:16px;padding:0 3px;border-radius:8px;background:currentColor;font-size:11px;line-height:16px}
+.pnb-tick b span{color:#fff}
+.pnb-chips{display:none;gap:8px;overflow-x:auto;padding:6px 0}
+.pnb-chips.on{display:flex}
+.pnb-chip{display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 8px;flex:none;border:1px solid var(--line,#e6e6e6);border-radius:10px;background:none;color:inherit;font-size:14px;cursor:pointer}
+.pnb-chip img{width:24px;height:32px;object-fit:cover;border-radius:2px;background:#fff}
 .pnb-range{width:100%;height:44px;margin:0;accent-color:var(--accent,#0f6355)}
 .pnb-turn{display:flex;gap:6px;padding:6px 0}
 .pnb-turn button{flex:1;min-height:44px;font-size:16px;border:1px solid var(--line,#e6e6e6);border-radius:10px;background:none;color:inherit;cursor:pointer}
@@ -41,13 +49,14 @@
 <script id="pnb-script">
 (function(){
   if(window.PANoteBook) return;
-  const TXT={ bm:'书签 · Bookmark this page', marks:'书签 · Bookmarks', none:'还没有书签 · No bookmarks yet',
+  const TXT={ bm:'书签 · Bookmark this page', marks:'书签 · Bookmarks', none:'还没有书签 · No bookmarks yet — tap the ribbon on a page',
     turn:'翻页 · Page turn', curl:'卷页 · Curl', slide:'平移 · Slide', jump:'跳到页 · Go to page', close:'关闭 · Close',
     tipRib:'轻点丝带为本页加书签 · Tap the ribbon to bookmark this page',
     tipCount:'轻点页码可跳到本年任意一页 · Tap the page count to jump anywhere in the year' };
   const PERSPECTIVE_PX=1800;     // guessed: deep enough that the lifted edge never overshoots the stage on a 390 px phone
   const SHADE=0.3;               // guessed: how dark the turning page gets at its steepest, so it reads as bent paper
   const THUMB_W=48, THUMB_H=64;  // px of the bookmark thumbnail; ~2 KB as JPEG, so the index row stays small
+  const TICK_GAP_PX=44;          // bookmark markers closer than one 44 px tap target merge into one (the tap-target rule, not measured)
   const THUMB_MAX=12000;         // chars: a stored thumbnail larger than this is dropped on load (fail-closed size cap)
   const yearOf=t=>new Date(Number(t)||0).getFullYear();
   const okMark=b=>b&&Number.isInteger(b.p)&&b.p>=0;
@@ -67,6 +76,13 @@
     return {year:y,total:n,pos,ticks,list};
   }
   // 1-based position n in the year → {id,page}; null outside the year.
+  // Bookmarks on the track, grouped: ticks closer than gapPx on a track trackPx wide share one marker (pure, unit-tested).
+  // f = the marker's place on the track (0..1, the group's first tick).
+  function groupTicks(ticks,total,trackPx,gapPx){ const out=[], fOf=n=>total>1?(n-1)/(total-1):0;
+    for(const t of [...ticks].sort((a,b)=>a.n-b.n)){ const g=out[out.length-1];
+      if(g&&(fOf(t.n)-fOf(g.items[g.items.length-1].n))*trackPx<gapPx) g.items.push(t);   /* closer than gapPx to the group's last tick */
+      else out.push({f:fOf(t.n),items:[t]}); }
+    return out; }
   function locate(list,n){ let k=0; for(const e of list){ if(n>k&&n<=k+e.pc) return {id:e.id,page:n-k-1}; k+=e.pc; } return null; }
   function marksOf(nb){ const out=[]; ((nb&&nb.pages)||[]).forEach((pg,i)=>{ if(pg&&pg.bm) out.push({p:i,at:pg.bm.at,th:pg.bm.th}); }); return out; }
   // A page's bookmark as loaded from disk: kept only in the shape this file writes (load-time sanitize).
@@ -113,9 +129,9 @@
     const count=document.createElement('button'); count.className='pnb-count'; count.type='button'; c.host.appendChild(count);
     const sheet=document.createElement('div'); sheet.className='pnb-sheet'; sheet.setAttribute('role','dialog');
     sheet.innerHTML='<div class="pnb-row"><b class="pnb-at"></b><button class="pnb-x" type="button" aria-label="'+TXT.close+'">✕</button></div>'+
-      '<div class="pnb-track"></div><input class="pnb-range" type="range" min="1" step="1" aria-label="'+TXT.jump+'">';
+      '<div class="pnb-track"></div><div class="pnb-chips"></div><input class="pnb-range" type="range" min="1" step="1" aria-label="'+TXT.jump+'">';
     c.host.appendChild(sheet);
-    const range=sheet.querySelector('.pnb-range'), track=sheet.querySelector('.pnb-track'), at=sheet.querySelector('.pnb-at');
+    const range=sheet.querySelector('.pnb-range'), track=sheet.querySelector('.pnb-track'), at=sheet.querySelector('.pnb-at'), chips=sheet.querySelector('.pnb-chips');
     let yb=null;
     function book(){ const nb=c.nb(), cu=B.current();
       return yearBook(B.entries(),{id:cu.id,created:cu.created,pages:nb.pages.length,page:c.cur(),bms:marksOf(nb)}); }
@@ -125,9 +141,19 @@
       const cu=B.current(); if(t.id===cu.id) await c.flipTo(t.page); else await B.open(t.id,t.page);
       refresh(); }
     function openSheet(){ yb=book(); range.max=String(yb.total); range.value=String(yb.pos); at.textContent=label(yb.pos,yb);
-      track.innerHTML=''; for(const t of yb.ticks){ const k=document.createElement('button'); k.type='button'; k.className='pnb-tick';
-        k.style.left=(yb.total>1?(t.n-1)/(yb.total-1)*100:0)+'%'; k.title=dateOf(t.at); k.addEventListener('click',()=>go(t.n)); track.appendChild(k); }
-      sheet.classList.add('on'); }
+      sheet.classList.add('on'); track.innerHTML=''; chips.innerHTML=''; chips.classList.remove('on');
+      for(const g of groupTicks(yb.ticks,yb.total,track.clientWidth||300,TICK_GAP_PX)){ const k=document.createElement('button'); k.type='button'; k.className='pnb-tick';
+        k.style.left=g.f*100+'%'; k.title=g.items.map(t=>dateOf(t.at)).join(', ');
+        if(g.items.length>1){ const b=document.createElement('b'), sp=document.createElement('span'); sp.textContent=String(g.items.length); b.appendChild(sp); k.appendChild(b); }
+        k.setAttribute('aria-label',TXT.marks+' '+g.items.length);
+        k.addEventListener('click',()=>{ if(g.items.length===1){ go(g.items[0].n); return; } showChips(g.items); }); track.appendChild(k); } }
+    // A grouped marker opens a row of chips, one per bookmark: thumbnail, date, page number in the year.
+    function showChips(items){ chips.innerHTML='';
+      for(const t of items){ const k=document.createElement('button'); k.type='button'; k.className='pnb-chip';
+        const im=document.createElement('img'); im.alt=''; if(t.th) im.src=t.th;
+        const sp=document.createElement('span'); sp.textContent=dateOf(t.at)+' · p.'+t.n;
+        k.append(im,sp); k.addEventListener('click',()=>go(t.n)); chips.appendChild(k); }
+      chips.classList.add('on'); }
     count.addEventListener('click',openSheet);
     sheet.querySelector('.pnb-x').addEventListener('click',()=>sheet.classList.remove('on'));
     range.addEventListener('input',()=>{ if(yb) at.textContent=label(Number(range.value),yb); });
@@ -156,6 +182,9 @@
     // Page settings opens from the header ⋯ OR, on a phone, from the ⋯ menu's Page settings row (the header's capture
     // handler stops the ⋯'s own listener there): capture on the host sees both, before either handler runs.
     c.host.addEventListener('click',(e)=>{ if(e.target.closest&&e.target.closest('.pan-hmore,[data-ovf="paper"]')){ syncTurn(); listMarks(); } },true);
+    // Whatever opened it (the header ⋯, the phone row, the paper button on an iPad): fill the rows when the menu shows
+    // (owner iPad portrait 2026-12-09: the Bookmarks heading had nothing under it).
+    if(pop&&window.MutationObserver) new MutationObserver(()=>{ if(pop.classList.contains('on')){ syncTurn(); listMarks(); } }).observe(pop,{attributes:true,attributeFilter:['class']});
 
     // Left edge (host px) of the leftmost page on screen: the live page or the spread's picture of its partner.
     function pageLeft(hr){ let l=Infinity; c.host.querySelectorAll(".pan-pageInner,.pnsp-pic").forEach(el=>{ const r=el.getBoundingClientRect();
@@ -183,6 +212,6 @@
     syncTurn(); refresh();
     return {curl,pose,ease,refresh};
   }
-  window.PANoteBook={attach,yearBook,locate,marksOf,cleanMark,TXT};
+  window.PANoteBook={attach,yearBook,locate,groupTicks,marksOf,cleanMark,TXT,TICK_GAP_PX};
 })();
 </script>

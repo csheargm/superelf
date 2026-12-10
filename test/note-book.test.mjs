@@ -14,7 +14,7 @@ const src = BOOK.slice(BOOK.indexOf(TAG) + TAG.length, BOOK.indexOf('</script>',
 const window = {};
 // eslint-disable-next-line no-new-func
 new Function('window', 'document', src)(window, {});
-const { yearBook, locate, marksOf, cleanMark } = window.PANoteBook;
+const { yearBook, locate, marksOf, cleanMark } = window.PANoteBook;   // groupTicks: its own test below
 
 const T = (y, m, d) => new Date(y, m, d).getTime();
 const entries = [
@@ -55,4 +55,14 @@ test('wiring: note-ui carries the marker, web.mjs inlines it, sanitize keeps bm,
   assert.match(NOTES, /e\.pc=nb\.pages\.length; e\.bms=/);
   assert.match(NOTES, /book:\{ entries:\(\)=>S\.entries/);
   assert.equal((ENGINE.match(/translateX\('\+\(-dir\*100\*p\)/g) || []).length, 1, 'ONE slide pose: every turn goes through pose()');
+});
+
+test('bookmark markers: ticks closer than 44 px share one marker, far ones stand alone, every tick stays reachable', () => {
+  const { groupTicks, TICK_GAP_PX } = window.PANoteBook;
+  const ticks = [30, 29, 31, 33, 32, 2].map((n) => ({ n, at: n }));   // five within a few pages, one far away
+  const g = groupTicks(ticks, 51, 600, TICK_GAP_PX);
+  assert.equal(g.length, 2, JSON.stringify(g));
+  assert.deepEqual(g[1].items.map((t) => t.n), [29, 30, 31, 32, 33], 'the five near ones are one marker, in order');
+  assert.equal(g.flatMap((x) => x.items).length, ticks.length, 'none dropped');
+  assert.equal(groupTicks([{ n: 1 }, { n: 51 }], 51, 600, TICK_GAP_PX).length, 2, 'the two ends stay apart');
 });
