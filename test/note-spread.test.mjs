@@ -40,7 +40,8 @@ test('wired like the other note parts: marker, registration, and the note-ui hoo
 });
 test('one turn at a time: a turn while one runs is refused; the picture ignores presses mid-turn; a photo double-tap is never a zoom', () => {
   assert.match(SRC, /async function turn\(target\)\{\n\s*if\(turning\) return false;/, 'a second turn during the curl is refused');
-  assert.match(SRC, /turning=true;\n\s*try\{ return await curlTo\(target,I,s0,s1\); \} finally\{ turning=false; \}/, 'the flag clears even if the curl throws');
+  assert.match(SRC, /turning=true;\n\s*try\{ const t=prepare\(target,null\);[^\n]*\} finally\{ turning=false; \}/, 'the flag clears even if the curl throws');
+  assert.match(SRC, /async end\(commit\)\{[^\n]*\n\s*try\{[^\n]*\} finally\{ cleanup\(t,commit\); turning=false; \}/, 'a finger turn clears it too');
   assert.match(SRC, /cv\.addEventListener\('pointerdown',\(e\)=>\{ if\(turning\)\{ e\.preventDefault\(\); e\.stopPropagation\(\); t=null; return; \}/, 'the picture is inert mid-turn');
   assert.match(SRC, /!\(pageAt\(e\.clientX\)===c\.info\(\)\.cur&&c\.photoAt&&c\.photoAt\(e\)\)/, 'the zoom double-tap skips a photo on the live page');
   assert.match(UI, /photoAt:\(e\)=>imageAt\(nX\(e\),nY\(e\)\)>=0/, 'note-ui lends its photo hit test');

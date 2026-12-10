@@ -853,6 +853,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_BIBLE_PASSAGE_UI-->', file: 'bible-passage.inline.html' },
   // PANoteSpread, the Journal's 横屏双页 · Two pages in landscape: note-ui carries its marker; only the book host attaches. Appended last.
   { marker: '<!--PA_NOTE_SPREAD_UI-->', file: 'note-spread.inline.html' },
+  // PANoteCurl, the Journal's paper page fold that follows the finger (book turn and spread): note-ui carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_CURL_UI-->', file: 'note-curl.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

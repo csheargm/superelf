@@ -3634,7 +3634,8 @@
     function dropFlip(why,e){
       if(!flipTouch) return;
       pdec(why,e);
-      const started=flipTouch.started; flipTouch=null;
+      const started=flipTouch.started, sp=flipTouch.spread; flipTouch=null;
+      if(sp){ sp.end(false); return; }
       if(started) endFlipDrag(false,true);                    // IMMEDIATE — see endFlipDrag
     }
     const bigContact=e=>Math.max(+e.width||0,+e.height||0)>PALM_CONTACT_PX;
@@ -3744,7 +3745,12 @@
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
         if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }   // an IME word opened after finger-down: the flip would replace the page under it (GPT review r1)
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
-        if(spreadView&&spreadView.on()){ flipTouch=null; e.preventDefault(); pdec('spread-swipe',e); flipTo(spreadView.stepTarget(dir)); return; }   // two pages: a swipe turns the whole spread (by two)
+        if(spreadView&&spreadView.on()){ e.preventDefault(); pdec('spread-swipe',e);   // two pages: a swipe turns the whole spread (by two)
+          const h=spreadView.drag(dir,flipTouch.x0,flipTouch.y0);                     // live: the leaf follows the finger (Curl)
+          if(!h){ flipTouch=null; flipTo(spreadView.stepTarget(dir)); return; }       // Slide, or past the note's edge: the button turn
+          flipTouch.dir=dir; flipTouch.started=true; flipTouch.spread=h;
+          try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still fire while the finger is over the surface */ } }
+        else {
         // No page that way → release; or (book mode) the host's next note, decided at RELEASE like an in-note
         // flip, so a second touch / the pen / a short drag can still call it off.
         // Owner iPad 2026-12-07: a cross-date swipe used to WAIT for release (edge-pending) and the page never
@@ -3754,8 +3760,14 @@
         flipTouch.dir=dir; flipTouch.started=true; flipTouch.edge=edge;
         try{ const s=getSelection&&getSelection(); if(s&&s.removeAllRanges) s.removeAllRanges(); }catch(_){ /* drop any partial text selection when a flip begins over the editable page */ }
         try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still fire while the finger is over the surface */ }
-        pdec(edge?'edge-begin':'flip-begin',e); if(edge) beginEdgeDrag(dir); else beginFlipDrag(dir); }
-      e.preventDefault(); updateFlipDrag((-flipTouch.dir*dx)/swipeW()); }   // page follows the finger live
+        pdec(edge?'edge-begin':'flip-begin',e); if(edge) beginEdgeDrag(dir); else beginFlipDrag(dir); } }
+      e.preventDefault();
+      if(flipTouch.spread){ flipTouch.spread.move(e.clientX,e.clientY); return; }   // the spread's leaf (web/note-spread) follows the finger
+      updateFlipDrag((-flipTouch.dir*dx)/swipeW(),fingerAt(flipTouch,e)); }   // page follows the finger live: across AND up/down (the fold tilts, web/note-curl)
+    // Where the finger grabbed and where it is, in page widths (gx forward-space: from the spine side), from the page box
+    // read ONCE per gesture (no layout read on each move). d = travel toward the spine, so the paper stays under the finger.
+    function fingerAt(t,e){ const r=t.r||(t.r=ink.getBoundingClientRect()), w=r.width||1, x0=(t.x0-r.left)/w;
+      return {gx:t.dir>0?x0:1-x0,y0:(t.y0-r.top)/w,y:(e.clientY-r.top)/w,d:(-t.dir*(e.clientX-t.x0))/w}; }
     function fingerFlipEnd(e){
       if(scrollTouch&&e.pointerId===scrollTouch.id){ scrollTouch=null; return; }
       if(!flipTouch||e.pointerId!==flipTouch.id) return;
@@ -3763,6 +3775,7 @@
       const t=flipTouch; flipTouch=null; if(!t.started&&!t.edge) return;  // an edge TAP (no drag) never flips
       const dx=e.clientX-t.x0, dt=Date.now()-t.t0, prog=(-t.dir*dx)/swipeW();   // a screen distance, measured against the screen width
       const commit=e.type==='pointerup' && !bigContact(e) && (prog>FLIP_THRESH || (dt<FLICK_MS && prog>0.12));   // settle vs snap back
+      if(t.spread){ t.spread.end(commit); return; }
       endFlipDrag(commit); }
     // The pen's whole footprint in the finger-flip logic, installed ONCE on the pad in the capture
     // phase so a nib landing on the ink canvas, on an edge gutter or on the text region is treated
@@ -4164,7 +4177,7 @@
       turnSlide(t.dir,t.held.flipText,t.held.p); }
     // A held drag whose turn did not happen (host refused, save failed, a list open won): back where it started.
     function dropHeld(t){ const h=t.held, ft=h.flipText, same=NB===t.nb0&&cur===t.cur0;
-      const done=()=>{ flip.style.display='none'; if(ft) ft.remove(); hidePeek(); pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
+      const done=()=>{ flip.style.display='none'; if(book) book.unpose(); if(ft) ft.remove(); hidePeek(); pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
       if(!same){ done(); setupCanvases(); return; }             // another note is open now: no slide back over it
       flipping=true; const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
       flip.style.transition=ease; flip.style.transform='translateX(0)'; if(ft){ ft.style.transition=ease; ft.style.transform='translateX(0)'; }
@@ -4202,8 +4215,9 @@
     let settleT=0, settleFn=null;
     // ONE pose for every turn (button, drag, settle): p 0 = outgoing page covers, 1 = incoming in place.
     // Slide moves both pages sideways; Curl (web/note-book) swings the outgoing page over the spine.
-    function pose(dir,p,ft){
-      if(book&&book.curl()){ book.pose(dir,p,ft); return; }
+    function pose(dir,p,ft,o){
+      if(book&&book.curl()){ book.pose(dir,p,ft,o); return; }
+      if(book) book.unpose(); flip.style.clipPath='';
       pageInner.style.transform='translateX('+(dir*100*(1-p))+'%)';
       flip.style.transformOrigin=''; flip.style.filter=''; flip.style.transform='translateX('+(-dir*100*p)+'%)';
       if(ft){ ft.style.transformOrigin=''; ft.style.transform=flip.style.transform; }
@@ -4236,8 +4250,8 @@
       void stage.offsetWidth;                                   // force reflow so the next frame animates
       const ease=flipEase();
       pageInner.style.transition=ease; flip.style.transition=ease; if(flipText) flipText.style.transition=ease;
-      pose(dir,1,flipText);
-      scheduleSettle(()=>{ flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove(); flipping=false; setupCanvases(); });
+      pose(dir,1,flipText,{anim:FLIP_MS});
+      scheduleSettle(()=>{ flip.style.display='none'; if(book) book.unpose(); pageInner.style.transition='none'; if(flipText) flipText.remove(); flipping=false; setupCanvases(); });
     }
     // ── Live finger-drag flip (Issue 1/2) — the page follows the finger, then settles or snaps
     //    back. Reuses the same snapshot infra as flipTo, driven by updateFlipDrag(progress). ──
@@ -4305,9 +4319,9 @@
       pageInner.style.transition='none'; pageInner.classList.add('pan-edgeblank');
       flipDrag={dir,from:cur,flipText,edge:shot}; showPeek(dir); updateFlipDrag(0);   // flipDrag FIRST: whatever the peek does, release still ends the drag
     }
-    function updateFlipDrag(progress){
+    function updateFlipDrag(progress,o){
       if(!flipDrag) return; const p=Math.max(0,Math.min(1,progress)), dir=flipDrag.dir; flipDrag.p=p;
-      pose(dir,p,flipDrag.flipText);   // the page follows the finger (Slide or Curl, web/note-book)
+      pose(dir,p,flipDrag.flipText,o);   // the page follows the finger (Slide or Curl, web/note-book)
     }
     // `immediate` is for ONE caller: a pen that has taken the surface back. The animated path
     // clears `flipping` and restores `cur` in a setTimeout FLIP_MS+40 (=320ms) later, and for that
@@ -4323,7 +4337,7 @@
       // flip canvas alone (runEdgeTurn repaints it either way).
       if(edge&&commit&&!immediate){ edgeGo(dir,{shot:edge,flipText,p:p||0}); return; }
       if(immediate){ hidePeek();
-        flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove();
+        flip.style.display='none'; if(book) book.unpose(); pageInner.style.transition='none'; if(flipText) flipText.remove();
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); }
         pageInner.style.transform='translateX(0)';
         flipping=false; setupCanvases();
@@ -4331,8 +4345,8 @@
       }
       const ease=flipEase();
       pageInner.style.transition=ease; flip.style.transition=ease; if(flipText) flipText.style.transition=ease;
-      pose(dir,commit?1:0,flipText);                            // commit → incoming in place; snap-back → outgoing covers again
-      scheduleSettle(()=>{ flip.style.display='none'; pageInner.style.transition='none'; if(flipText) flipText.remove(); hidePeek();   // a cross-day snap-back keeps its peek until the slide is over (GPT r2)
+      pose(dir,commit?1:0,flipText,{anim:FLIP_MS});             // commit → incoming in place; snap-back → outgoing covers again
+      scheduleSettle(()=>{ flip.style.display='none'; if(book) book.unpose(); pageInner.style.transition='none'; if(flipText) flipText.remove(); hidePeek();   // a cross-day snap-back keeps its peek until the slide is over (GPT r2)
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); pageInner.style.transform='translateX(0)'; }   // restore the original page
         flipping=false; setupCanvases(); });
     }
@@ -5252,3 +5266,4 @@
 <!--PA_NOTE_TEXT_UI-->
 <!--PA_NOTE_BOOK_UI-->
 <!--PA_NOTE_SPREAD_UI-->
+<!--PA_NOTE_CURL_UI-->

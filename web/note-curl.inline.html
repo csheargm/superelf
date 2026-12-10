@@ -1,0 +1,117 @@
+<!-- PANoteCurl — 真实卷页 · a paper page curl that follows the finger (Apple Books style), for the Journal's book turn
+     (web/note-book, one page) and the landscape spread (web/note-spread, two pages). Carried by note-ui (its
+     PA_NOTE_CURL_UI marker), registered in web.mjs PA_COMPONENTS.
+     MODEL: the grabbed edge point G and the finger F; the fold is the perpendicular bisector of G-F, so the part
+     of the page past the fold is reflected onto the finger (a flat fold, drawn with shading as a curl).
+       front  = the page itself, clipped to the side of the fold away from the finger (clip-path);
+       back   = ONE copy of the page picture made at the start of the gesture, clipped to the flap and reflected
+                across the fold (CSS matrix). seeThrough: the page's own ink mirrored under a white veil (thin
+                paper); otherwise the given picture is the leaf's other side (the spread's next page);
+       shade  = a soft dark band on the page below, just past the fold.
+     Per frame only clip-path, transform and a gradient change: no layout read, no canvas drawing.
+     The finger holds the pose (no transition while touching); release runs a requestAnimationFrame tween.
+       PANoteCurl.make(o) → {pose(p,y), tween(p,y,ms,lift)→Promise, fold(), remove()}
+         o = {into, copyBox|null, front:[el], src:canvas, mirrorSrc, seeThrough, W, H, dir, y0, extra:[node]}
+         o.gx = where the finger grabbed, forward-space px (default W, the outer edge); pose(d,y): d = finger travel in
+         page widths, y = finger height in px; tween(1,…) runs to "turned over", tween(0,…) back to flat.
+       PANoteCurl.foldOf / clipRect / reflect / gradient — pure, pinned by test/note-curl.test.mjs. -->
+<style id="pnc-style">
+.pnc-back,.pnc-shade{position:absolute;inset:0;pointer-events:none;transform-origin:0 0;will-change:transform,clip-path}
+.pnc-back{z-index:4;overflow:hidden;background:#fff}
+.pnc-back>canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.pnc-back>.pnc-veil{position:absolute;inset:0}
+.pnc-back>.pan-fliptext{position:absolute;inset:0;zoom:1!important;left:0!important;top:0!important;width:100%!important;height:100%!important;clip-path:none!important}
+.pnc-shade{z-index:3}
+</style>
+<script id="pnc-script">
+(function(){
+  if(window.PANoteCurl) return;
+  const MIN_NX=0.5;          // the fold tilts at most 60° from upright (cos 60°): steeper reads as a tear, not a turn (guessed from the video frames f014/f018)
+  const SHADE_PX=36;         // width of the soft shadow on the page below the fold (video: 20-40 px at iPad size; guessed inside that)
+  const RIDGE_PX=28;         // width of the bright ridge on the back side next to the fold (video: brightest near the ridge; guessed)
+  const NONE='polygon(0px 0px,0px 0px,0px 0px)';
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+  // ── Pure: the fold in a W×H page turning forward (dir>0: the page lifts toward the spine at x=0; dir<0 mirrors x).
+  // The finger grabbed the page at G=(gx,y0) (forward-space px; gx=W = the outer edge) and has moved d page widths
+  // toward the spine, now at height y: F=(gx-d·W, y). The fold is the perpendicular bisector of G-F, so the paper
+  // that was under the finger stays under it (1:1). Returns the fold point M and the unit normal n pointing INTO the
+  // lifted part. Clamped: d stops where the fold reaches the spine (d=2·gx/W, the page turned over), the fold never
+  // crosses the spine and never tilts past MIN_NX (the finger's height is pulled toward y0 until it fits).
+  function foldOf(dir,d,y0,y,W,H,gx){
+    gx=gx==null?W:clamp(+gx,0,W); d=clamp(+d||0,0,2*gx/W); const fx=gx-d*W, dy=(+y||0)-(+y0||0);
+    const at=s=>{ const fy=y0+dy*s, ax=gx-fx, ay=y0-fy, L=Math.hypot(ax,ay);
+      return L<1e-6?{mx:W+1,my:y0,nx:1,ny:0}:{mx:(gx+fx)/2,my:(y0+fy)/2,nx:ax/L,ny:ay/L}; };
+    const xAt=(f,yy)=>f.mx-(yy-f.my)*f.ny/f.nx;
+    const ok=f=>f.nx>=MIN_NX-1e-9&&xAt(f,0)>=-0.5&&xAt(f,H)>=-0.5;
+    let f=at(1);
+    if(!ok(f)){ let lo=0,hi=1; for(let i=0;i<24;i++){ const m=(lo+hi)/2; if(ok(at(m))) lo=m; else hi=m; } f=at(lo); }
+    if(dir<0) f={mx:W-f.mx,my:f.my,nx:-f.nx,ny:f.ny};
+    return f;
+  }
+  // The W×H rectangle cut by the fold: side>0 keeps the lifted part (dot(P-M,n)>0), side<0 the part that stays.
+  function clipRect(W,H,f,side){
+    const d=P=>side*((P[0]-f.mx)*f.nx+(P[1]-f.my)*f.ny), R=[[0,0],[W,0],[W,H],[0,H]], out=[];
+    for(let i=0;i<4;i++){ const a=R[i], b=R[(i+1)%4], da=d(a), db=d(b);
+      if(da>=0) out.push(a);
+      if((da>=0)!==(db>=0)){ const t=da/(da-db); out.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]); } }
+    return out; }
+  const poly=pts=>pts.length<3?NONE:'polygon('+pts.map(q=>q[0].toFixed(1)+'px '+q[1].toFixed(1)+'px').join(',')+')';
+  // Reflection across the fold line, as CSS matrix(a,b,c,d,e,f) with transform-origin 0 0.
+  function reflect(f){ const {nx,ny}=f, k=f.mx*nx+f.my*ny;
+    return [1-2*nx*nx,-2*nx*ny,-2*nx*ny,1-2*ny*ny,2*k*nx,2*k*ny]; }
+  // A linear-gradient running along n whose stops are px measured from the fold line (CSS gradient-line geometry).
+  function gradient(W,H,f,stops){
+    const th=Math.atan2(f.nx,-f.ny), L=Math.abs(W*Math.sin(th))+Math.abs(H*Math.cos(th));
+    const s=(f.mx-W/2)*f.nx+(f.my-H/2)*f.ny+L/2;
+    return 'linear-gradient('+(th*180/Math.PI).toFixed(2)+'deg,'+stops.map(([o,c])=>c+' '+(s+o).toFixed(1)+'px').join(',')+')'; }
+  const easeOut=t=>1-Math.pow(1-t,3);
+
+  const SEE=[[0,'rgba(255,255,255,.9)'],[RIDGE_PX,'rgba(255,255,255,.74)'],[RIDGE_PX*4,'rgba(247,247,245,.7)'],[RIDGE_PX*14,'rgba(228,228,225,.74)']];
+  const OPAQUE=[[0,'rgba(255,255,255,.45)'],[RIDGE_PX,'rgba(255,255,255,0)'],[RIDGE_PX*5,'rgba(0,0,0,0)'],[RIDGE_PX*14,'rgba(0,0,0,.1)']];
+  const SHADE=[[0,'rgba(0,0,0,.32)'],[SHADE_PX/3,'rgba(0,0,0,.14)'],[SHADE_PX,'rgba(0,0,0,0)']];
+
+  function make(o){
+    const {W,H,dir}=o, gx=o.gx==null?W:clamp(+o.gx,0.25*W,W), dEnd=2*gx/W; let y0=+o.y0||0, p=0, y=y0, raf=0, gone=false;
+    const box=el=>{ if(!o.copyBox) return; const s=o.copyBox.style; for(const k of ['width','height','zoom','left','top']) el.style[k]=s[k];
+      el.style.right='auto'; el.style.bottom='auto'; };
+    // The back: one copy of the picture (drawn ONCE, mirrored for an opaque leaf so the reflection reads it the right way).
+    const back=document.createElement('div'); back.className='pnc-back'; box(back);
+    const cv=document.createElement('canvas'); cv.width=o.src.width; cv.height=o.src.height;
+    try{ const x=cv.getContext('2d'); if(o.mirrorSrc){ x.translate(cv.width,0); x.scale(-1,1); } x.drawImage(o.src,0,0); }
+    catch(_){ /* a zero-size or tainted source: the back shows plain paper (background #fff), the turn still runs */ }
+    back.appendChild(cv); for(const n of o.extra||[]) back.appendChild(n);
+    const veil=document.createElement('div'); veil.className='pnc-veil'; back.appendChild(veil);
+    const shade=document.createElement('div'); shade.className='pnc-shade'; box(shade);
+    o.into.append(shade,back);
+    for(const el of o.front) el.style.willChange='transform,clip-path';
+    let last=null;
+    function draw(){
+      const f=foldOf(dir,p,y0,y,W,H,gx); last=f;
+      const front=poly(clipRect(W,H,f,-1)), flap=clipRect(W,H,f,1), fp=poly(flap);
+      for(const el of o.front) el.style.clipPath=el.style.webkitClipPath=front;
+      back.style.clipPath=back.style.webkitClipPath=fp; shade.style.clipPath=shade.style.webkitClipPath=fp;
+      back.style.transform='matrix('+reflect(f).map(v=>v.toFixed(5)).join(',')+')';
+      back.style.visibility=shade.style.visibility=flap.length<3?'hidden':'visible';
+      veil.style.backgroundImage=gradient(W,H,f,o.seeThrough?SEE:OPAQUE);
+      shade.style.backgroundImage=gradient(W,H,f,SHADE);
+      if(o.front[0]) o.front[0].dataset.fold=JSON.stringify({x:+f.mx.toFixed(1),y:+f.my.toFixed(1),a:+(Math.atan2(f.ny,f.nx)*180/Math.PI).toFixed(1),d:+p.toFixed(3)});
+    }
+    // Follow the finger: one write per call, nothing timed, so a still finger leaves the page still.
+    function pose(nd,ny){ if(gone) return; cancelAnimationFrame(raf); raf=0; p=clamp(nd,0,dEnd); if(ny!=null) y=ny; draw(); }
+    // Release / button: tween p and y; lift raises the corner mid-turn (a button turn has no finger to tilt it).
+    function tween(tp,ty,ms,lift){ cancelAnimationFrame(raf);
+      const p1=p, yA=y, t0=performance.now(); ty=ty==null?y0:ty; lift=+lift||0;
+      return new Promise(res=>{ const step=now=>{ if(gone){ res(false); return; }
+        const t=clamp((now-t0)/Math.max(1,ms),0,1), e=easeOut(t);
+        p=p1+((tp>=1?dEnd:0)-p1)*e; y=yA+(ty-yA)*e-lift*Math.sin(Math.PI*e); draw();
+        if(t<1) raf=requestAnimationFrame(step); else { raf=0; res(true); } };
+        raf=requestAnimationFrame(step); }); }
+    function remove(){ gone=true; cancelAnimationFrame(raf); back.remove(); shade.remove();
+      for(const el of o.front){ el.style.willChange=''; el.style.clipPath=el.style.webkitClipPath=''; delete el.dataset.fold; } }
+    draw();
+    return {pose,tween,remove,fold:()=>last,state:()=>({d:p,y,y0,gx}),back};
+  }
+  window.PANoteCurl={make,foldOf,clipRect,reflect,gradient,NONE,MIN_NX};
+})();
+</script>
