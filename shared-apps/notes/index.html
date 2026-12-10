@@ -189,7 +189,7 @@ function makeReader(io){
   async function read(path,opts){
     const o=opts||{};
     const m=await deadline(io.load(path));
-    if(m&&m.__late) return fail(path,'read timed out · 读取超时','timeout');
+    if(m&&m.__late) return fail(path,'读取超时 · read timed out','timeout');
     const out=PA_LOAD.fromBroker(m);
     if(out.status===PA_ST.loaded) return ok(path,out);
     // Every non-loaded outcome that is not a PROVEN absence is a failure — including a reply that
@@ -213,7 +213,7 @@ function makeReader(io){
   // peek: a background, read-only look (the year book's page counts). It never touches `blocked` or
   // `known`: a look that times out must not refuse the saves of a note the user opened meanwhile.
   async function peek(path){ const m=await deadline(io.load(path));
-    return (m&&m.__late)?PA_LOAD.failed('read timed out · 读取超时','timeout'):PA_LOAD.fromBroker(m); }
+    return (m&&m.__late)?PA_LOAD.failed('读取超时 · read timed out','timeout'):PA_LOAD.fromBroker(m); }
   return {
     read, write, peek, LOAD:PA_LOAD, ST:PA_ST, UNKNOWN:PA_UNKNOWN,
     blockedReason:(p)=>allBlocked||blocked.get(p)||'',
