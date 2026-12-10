@@ -4,7 +4,7 @@
     "time": "2026-12-10T10:29:34.911Z",
     "features": [],
     "fixes": [
-      "横屏双页的页码写出两页（如 1–2 / 3），翻页总是整跨；打印“这篇笔记”会打印全部页面（含空白页）；模板应用到双页两侧；圣经笔记在 iPad 上第一次打开为浮动窗口，且窗口够大可以书写；粘贴落在空白处，绝不压在墨迹上，选择旁有粘贴按钮，剪贴内容跨页面保留；双页两侧文字大小一致 / Two-page spread shows both page numbers (like 1–2 / 3) and always turns a full spread; Print \"This note\" prints every page, blank ones too; a template applies to both pages of the spread; the Bible Note opens as a floating window on iPad the first time, large enough to write in; a paste lands in free space, never over ink, with a Paste button by Select and the clipboard kept across pages; typed text is the same size on both pages"
+      "横屏双页的页码写出两页（如 1–2 / 3），翻页总是整跨；打印“这篇笔记”会打印全部页面（含空白页）；模板应用到双页两侧；圣经笔记在 iPad 上第一次打开为浮动窗口，且窗口够大可以书写；粘贴落在空白处，绝不压在墨迹上，选择旁有粘贴按钮，剪贴内容跨页面保留/ Two-page spread shows both page numbers (like 1–2 / 3) and always turns a full spread; Print \"This note\" prints every page, blank ones too; a template applies to both pages of the spread; the Bible Note opens as a floating window on iPad the first time, large enough to write in; a paste lands in free space, never over ink, with a Paste button by Select and the clipboard kept across pages"
     ],
     "through": "192c83d1bc85e1c925d04ecfc012d925d83238fe"
   },
