@@ -2337,7 +2337,8 @@
       if(imgCache[path]) return imgCache[path];
       const rec={img:new Image(), ready:false}; imgCache[path]=rec;
       if(opts.imageUrl){ (async()=>{ try{ const url=await opts.imageUrl(path); if(!url) return;
-        rec.img.onload=()=>{ rec.ready=true; rebuildCommitted(); redrawPage(); if(spreadView) spreadView.repaint(); };   // the facing page's picture too, or its photo stays a placeholder rec.img.src=url;
+        rec.img.onload=()=>{ rec.ready=true; rebuildCommitted(); redrawPage(); if(spreadView) spreadView.repaint(); };   // the facing page's picture too, or its photo stays a placeholder
+        rec.img.src=url;
       }catch(_){ /* image unresolved (broker down / deleted): placeholder stays, page still renders */ } })(); }
       return rec;
     }
