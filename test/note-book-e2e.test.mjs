@@ -140,6 +140,23 @@ test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the â‹
   }
 });
 
+// Nightly 2026-12-10: once a style was picked in this Journal, a later change of the stored pref (another pane or
+// window writing PAAppPrefs pageTurn) was ignored until a reopen: the pick was cached and beat the pref.
+test('WebKit: a page-turn pref changed elsewhere after a pick here is honored by the open Journal', { skip, timeout: 60000 }, async () => {
+  const { ctx, page, frame } = await open(PHONE);
+  try {
+    await setCurl(frame, false);                                                // the pick made in this Journal: Slide
+    assert.equal(await frame.evaluate(() => PANoteDevice.pageTurn.get()), false, 'control: Slide is picked');
+    const r = await frame.evaluate(() => PAAppPrefs.patch({ pageTurn: 'curl' }));   // the stored pref changes, not through this Journal's switch
+    assert.notEqual(r && r.ok, false, `control: the pref was written (${JSON.stringify(r)})`);
+    const cur = await frame.evaluate(() => [...document.querySelectorAll('.pan-lbl')][0].textContent);
+    const p = await turnPose(frame, cur.startsWith('1') ? 1 : 0);
+    assert.match(p.flip, /polygon\(/, `the next turn curls, as the stored pref now says (${p.flip})`);
+    await settle(page);
+    assert.equal(await frame.evaluate(() => PANoteDevice.pageTurn.get()), true, 'Settings shows Curl, the stored pref');
+  } finally { await frame.evaluate(() => PAAppPrefs.patch({ pageTurn: 'curl' })).catch(() => { /* the context may already be gone; the next test sets its own pref */ }); await ctx.close(); }
+});
+
 test('WebKit: reduced motion never curls', { skip, timeout: 60000 }, async () => {
   const { ctx, page, frame } = await open({ ...PHONE, reducedMotion: 'reduce' });
   try {
