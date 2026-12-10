@@ -27,7 +27,8 @@ const PATipsShell=(()=>{
   document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') toApp(); },true);
   // And back: the app frame reports its Escape and presses (only #fr's window counts), closing a shell tip.
   addEventListener('message',(e)=>{ const fr=document.getElementById('fr'); if(e.data&&e.data.pa==='tips-dismiss-up'&&fr&&e.source===fr.contentWindow&&window.PATips&&window.PATips.current()) window.PATips.hide(); });   // hidden, NOT stored: the app could send it unasked
-  document.addEventListener('pointerdown',(e)=>{ if(!(e.target&&e.target.closest&&e.target.closest('#fr'))) toApp(); },true);
+  // At the click, not the pointerdown: a tip vanishing mid-tap makes iOS drop the tap's click (TAP_NOT_EATEN, web/tips.inline.html).
+  document.addEventListener('click',(e)=>{ if(!(e.target&&e.target.closest&&e.target.closest('#fr'))) toApp(); },true);
   function tip(id,anchor,text,o){ if(window.PATips) window.PATips.register(Object.assign({id,anchor,text},o||{})); }
   function readyOn(p){ timer=setTimeout(()=>resolveReady(false),READY_MS);
     return Promise.resolve(p).then(()=>{ clearTimeout(timer); resolveReady(true); },()=>{ clearTimeout(timer); resolveReady(false); }); }
