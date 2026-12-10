@@ -48,8 +48,7 @@ test('an older note open: Print opens on This note, its day, and prints its page
   assert.notEqual(s.from, ymd(Date.now()), 'control: that day is not today');
   await frame.locator('.paprr [data-q=today]').click();
   assert.equal((await state(frame)).off, false, 'Today holds the note written on today');
-  await frame.locator('.paprr [data-q=note]').click();
-  await frame.locator('.paprr-go').click();
+  await frame.locator('.paprr [data-q=note]').click();   // prints at once (v5.58.2 NOTE_TAP_PRINTS): no Print press
   await p.waitForFunction(() => window.__printed > 0 || (document.getElementById('actConfirm') && document.getElementById('actConfirm').open), null, { timeout: 30000 });
   if (await p.evaluate(() => window.__printed === 0)) await p.locator('#acOk').click();
   await p.waitForFunction(() => window.__printed > 0, null, { timeout: 10000 });
