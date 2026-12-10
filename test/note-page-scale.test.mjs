@@ -49,7 +49,7 @@ test('the page-flip gesture measures against the screen too', () => {
   // its screen still turns on one screen-wide swipe; the live drag and the release use the same measure.
   assert.match(E, /const swipeW=\(\)=>Math\.max\(1,Math\.min\(W\*pageK\(\),stage\.clientWidth\|\|Infinity\)\);/, 'the flip threshold is scale-invariant');
   assert.match(E, /prog=\(-t\.dir\*dx\)\/swipeW\(\)/, 'the release measures against it');
-  assert.match(E, /updateFlipDrag\(\(-flipTouch\.dir\*dx\)\/swipeW\(\)\)/, 'the live drag measures against it too');
+  assert.match(E, /updateFlipDrag\(\(-flipTouch\.dir\*dx\)\/swipeW\(\)[,)]/, 'the live drag measures against it too');
 });
 
 test('y is still normalised by WIDTH, not height', () => {

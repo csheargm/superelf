@@ -76,7 +76,7 @@ test('GPT r1: a Text-mode photo double-tap ignores taps on the keyboard band', (
   assert.match(ui, /textLayer\.addEventListener\('pointerdown',e=>\{ if\(!txtEdit\|\|e\.pointerType==='mouse'\) return;\n\s+if\(inSystemBand\(e\.clientY\)\) return;/);
 });
 test('GPT r1: an IME word opened after finger-down still stops the flip from beginning', () => {
-  const i = ui.indexOf("if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }"), b = ui.indexOf('if(edge) beginEdgeDrag(dir); else beginFlipDrag(dir);');
+  const i = ui.indexOf("if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }"), b = ui.indexOf('const h=spreadView.drag(dir,');   // the first place a flip begins (the spread's live turn)
   assert.ok(i > 0 && b > i && ui.slice(i, b).split('\n').length < 14, 'the check sits inside fingerFlipMove, just before the flip begins');
 });
 test('GPT r2: a read-ahead answer fills or drops its slot only if it is still the read in flight', () => {
