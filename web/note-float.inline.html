@@ -44,7 +44,7 @@
 .panf[data-mode=draw]>.pan-tools>.pan-undo,.panf[data-mode=draw]>.pan-tools>.pan-redo{display:inline-flex!important}
 .panf [data-tool=pen]{order:2}.panf [data-tool=highlighter]{order:3}.panf [data-tool=erase]{order:4}.panf [data-tool=select]{order:5}.panf .pan-inkbtn{order:6}
 .panf .pan-undo{order:20}.panf .pan-redo{order:21}
-.panf-mode{order:1}.panf-more{order:30}
+.panf-mode{order:1}.panf-more{order:30}.panf-app{order:29;font-size:20px}
 /* The colour dot shows the active tool's colour (or the eraser's size); the lit tool button says which tool is on. */
 /* Text: B I U S link Aa, undo, redo; ⋯ → 更多格式 shows the rest of the format row in place. */
 .panf>.pan-fmt>*{display:none!important}
@@ -248,7 +248,10 @@
     const modeBtn=btn('panf-mode',TXT.draw,''), moreBtn=btn('panf-more',TXT.more,ico('more')), gripBtn=btn('panf-grip',TXT.grip,ico('grip'));
     moreBtn.setAttribute('data-pan-toggler',''); moreBtn.setAttribute('aria-haspopup','menu');
     const pagesBar=q('.pan-pages'), pages=pagesBar&&pagesBar.style.display!=='none'?pagesBar:null;   // a single-page pad has no page bar
-    el.append(gripBtn,modeBtn,tools,fmt); if(pages) el.append(pages); el.append(moreBtn); host.appendChild(el);
+    el.append(gripBtn,modeBtn,tools,fmt); if(pages) el.append(pages);
+    // A host's own title-row tools (opts.tools → .pan-happ, the Bible's 📖) are MOVED in beside ⋯, same button, same handler (R3).
+    for(const b of topBar.querySelectorAll('.pan-happ')){ b.classList.add('panf-btn','panf-app'); el.append(b); }
+    el.append(moreBtn); host.appendChild(el);
     const menu=document.createElement('div'); menu.className='pan-pop pan-ovf pa-sheet panf-menu'; menu.setAttribute('role','menu'); host.appendChild(menu);
     const st={min:false,all:false}, top=overlayTop(host,topBar), pl=placer(host,el);
     const mode=()=>host.classList.contains('pan-editing')?'text':'draw';
