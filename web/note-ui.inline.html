@@ -4001,8 +4001,12 @@
     // their moves would bubble here and be handled twice.
     const ownRoute=t=>ink.contains(t)||gutterL.contains(t)||gutterR.contains(t)||textLayer.contains(t);
     const marginTouch=e=>e.pointerType==='touch'&&!ownRoute(e.target);
-    stage.addEventListener('pointerdown',e=>{ if(!marginTouch(e)||!stage.classList.contains(GUARDED_CLS)) return;
-      if(fingerFlipStart(e,0)){ flipTouch.canFlip=false; pdec('margin-armed',e); }   // literal pdec names: the log guide's test reads them
+    // The spread's facing page (.pnsp-pic) is a PAGE, not a margin: a finger swipe that starts there turns the spread
+    // through the same live path as the ink (owner Simulator 2026-12-09: a swipe begun on the right page did nothing).
+    const onSpreadPic=e=>!!(e.target&&e.target.classList&&e.target.classList.contains('pnsp-pic'));
+    stage.addEventListener('pointerdown',e=>{ if(!marginTouch(e)) return; const pic=onSpreadPic(e);
+      if(!pic&&!stage.classList.contains(GUARDED_CLS)) return;
+      if(fingerFlipStart(e,0)){ if(pic){ pdec('spread-pic-armed',e); return; } flipTouch.canFlip=false; pdec('margin-armed',e); }   // literal pdec names: the log guide's test reads them
       else pdec('margin-refused',e); });
     stage.addEventListener('pointermove',e=>{ if(marginTouch(e)) fingerFlipMove(e); },{passive:false});
     stage.addEventListener('pointerup',e=>{ if(marginTouch(e)) fingerFlipEnd(e); });

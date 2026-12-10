@@ -38,7 +38,6 @@
   const MIN_PAGE_PX=380;      // a page narrower than this on screen is not readable side by side (guessed: a phone landscape gives ~270, an 11" iPad ~600)
   const TAP_PX=10, TAP_MS=300;          // a tap: moved less, lifted sooner (guessed, the usual touch slop)
   const DBL_MS=350, DBL_PX=40;          // a double tap: the second tap this soon and this near (guessed; note-ui uses the same order)
-  const SWIPE_PX=60, SWIPE_MS=700;      // a swipe on the picture: this far, this fast, mostly sideways (guessed)
   const PINCH_OUT=1.25, PINCH_IN=0.8;   // pinch ratios that zoom to one page / back (guessed: a clear gesture, not a wobble)
   const TURN_MS=450;                    // the curl's length; chosen to match the book's feel, not measured
   const PERSPECTIVE_PX=1800;            // the same depth as the book's curl (web/note-book)
@@ -105,7 +104,7 @@
         const under=document.elementFromPoint(e.clientX,e.clientY);
         if(under&&under!==cv&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); });
       cv.addEventListener('pointerup',(e)=>{ if(!t||t.id!==e.pointerId) return; if(turning){ t=null; return; } const dx=e.clientX-t.x, dy=e.clientY-t.y, dt=Date.now()-t.at; t=null;
-        if(Math.abs(dx)>=SWIPE_PX&&Math.abs(dx)>2*Math.abs(dy)&&dt<SWIPE_MS){ c.flipTo(stepOf(c.info().cur,dx<0?1:-1)); return; }
+        // A swipe here is note-ui's (its stage route arms the same live turn as on the ink); only a tap is the picture's.
         if(Math.hypot(dx,dy)<TAP_PX&&dt<TAP_MS&&picI>=0) c.goPage(picI); });
       cv.addEventListener('pointercancel',()=>{ t=null; });
     }

@@ -244,3 +244,39 @@ test('WebKit iPad landscape: the facing page is paper with content, photo-heavy 
     if (SHOT) await page.screenshot({ path: path.join(SHOT, 'spread-odd.png') });
   } finally { await ctx.close(); seed(); }
 });
+
+// Owner Simulator road test 2026-12-09: in the landscape spread, a forward swipe that STARTED ON THE RIGHT-HAND PAGE (the
+// picture, the natural Apple Books way) did nothing; the same swipe begun on the left page turned. A finger swipe begun
+// on either page now turns, forward and back, and the leaf that curls is the right page turning over.
+test('WebKit iPad landscape: a finger swipe begun on either page turns the spread, forward and back', { skip, timeout: 90000 }, async () => {
+  const { ctx, frame } = await open(LAND);
+  const swipe = (sel, dir) => frame.evaluate(({ sel, dir }) => new Promise((res) => {
+    const c = document.querySelector(sel), r = c.getBoundingClientRect(), y = r.top + r.height / 2, x0 = r.left + r.width * (dir < 0 ? 0.8 : 0.2);
+    const at = (x) => document.elementFromPoint(x, y) || c;
+    const tgt = at(x0); const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 71, isPrimary: true, clientX: x, clientY: y });
+    tgt.dispatchEvent(ev('pointerdown', x0)); let i = 0, origin = '';
+    const step = () => { i++; tgt.dispatchEvent(ev('pointermove', x0 + dir * i * 30));
+      const l = document.querySelector('.pnsp-leaf'); if (l && !origin) origin = l.style.transformOrigin + '|' + l.style.left;
+      if (i < 6) { setTimeout(step, 16); return; }
+      setTimeout(() => { tgt.dispatchEvent(ev('pointerup', x0 + dir * i * 30)); res({ cls: tgt.className, origin }); }, 60); };
+    setTimeout(step, 16);
+  }), { sel, dir });
+  const settle = () => frame.waitForFunction(() => document.querySelectorAll('.pnsp-leaf').length === 0, null, { timeout: 3000 });
+  try {
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
+    await frame.evaluate(() => pad.goPage(0));
+    const picLeft = await frame.evaluate(() => parseFloat(document.querySelector('.pnsp-pic').style.left));
+    const fwd = await swipe('.pnsp-pic', -1);
+    assert.match(fwd.cls, /pnsp-pic/, `control: the swipe started on the right-hand page (${fwd.cls})`);
+    const leafLeft = parseFloat(fwd.origin.split('|')[1]);
+    assert.ok(/left/.test(fwd.origin) && Math.abs(leafLeft - picLeft) < 2, `the right page turns over the spine (${fwd.origin}, pic left ${picLeft})`);
+    await settle(); assert.equal(await lbl(frame), '3 / 4', 'a swipe begun on the right page turns forward');
+    const back = await swipe('.pnsp-pic', 1);
+    assert.match(back.cls, /pnsp-pic/, 'control: the back swipe started on the right-hand page');
+    await settle(); assert.equal(await lbl(frame), '1 / 4', 'a back swipe begun on the right page turns back');
+    await swipe('.pan-ink', -1); await settle();
+    assert.equal(await lbl(frame), '3 / 4', 'a swipe begun on the left page still turns');
+    await swipe('.pan-ink', 1); await settle();
+    assert.equal(await lbl(frame), '1 / 4', 'a back swipe begun on the left page turns back');
+  } finally { await ctx.close(); }
+});

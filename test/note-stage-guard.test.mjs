@@ -240,7 +240,7 @@ const G = {
   exempt: 'if(c&&stage.contains(c)) return;',
   textTool: 'if(!stage.classList.contains(GUARDED_CLS)) return;       // T tool: native text behaviour',
   toggle: 'function syncGuard(){ stage.classList.toggle(GUARDED_CLS,!txtEdit); host.classList.toggle(BAR_GUARD_CLS,!txtEdit); }',
-  marginDown: "stage.addEventListener('pointerdown',e=>{ if(!marginTouch(e)||!stage.classList.contains(GUARDED_CLS)) return;",
+  marginDown: "stage.addEventListener('pointerdown',e=>{ if(!marginTouch(e)) return;",
   ownRoute: 'const marginTouch=e=>e.pointerType===\'touch\'&&!ownRoute(e.target);',
   canFlipOff: 'flipTouch.canFlip=false; ',
   log: "if(e.type==='touchstart'&&t!==ink) pdec('guard-prevent',e);",
