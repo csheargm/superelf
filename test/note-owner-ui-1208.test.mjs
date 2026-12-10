@@ -10,7 +10,7 @@ const fl = fs.readFileSync(new URL('../web/note-float.inline.html', import.meta.
 const app = fs.readFileSync(new URL('../workspace/apps/notes/index.html', import.meta.url), 'utf8');
 
 test('the ⋯ menu has its own Settings row that presses the app\'s ⚙, and a Transcript row through the pad API', () => {
-  assert.match(fl, /\{k:'settings',[^\n]*run:press\('\.pag-gear'\)/);
+  assert.match(fl, /\{k:'settings',[^\n]*run:\(\)=>\{ const g=gear\(\); if\(g\) g\.click\(\); \}/);   // the page's ⚙, in the pad or the host's header (v5.58.2)
   assert.match(fl, /\{k:'transcript',[^\n]*run:\(\)=>pad\.transcript\(\)/);
   assert.match(ui, /transcript:\(\)=>textPanel\?textPanel\.open\(\)/, 'CONTROL: the pad still exposes transcript()');
 });

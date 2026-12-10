@@ -139,8 +139,7 @@ async function printThisNote(page, frame) {
   await frame.evaluate(() => { document.querySelector('.panf-more').click(); });
   await frame.evaluate(() => document.querySelector('.panf-menu [data-panf=print]').click());
   await frame.waitForFunction(() => document.querySelector('dialog.paprr') && document.querySelector('dialog.paprr').open);
-  await frame.evaluate(() => document.querySelector('.paprr [data-q=note]').click());
-  await frame.evaluate(() => document.querySelector('.paprr-go').click());
+  await frame.evaluate(() => document.querySelector('.paprr [data-q=note]').click());   // prints at once (v5.58.2 NOTE_TAP_PRINTS)
 }
 test('B: Print 这篇笔记 on a 4-page note with no ink prints its 4 blank pages, never the date-range message', { skip, timeout: 120000 }, async () => {
   const { ctx, page, frame } = await journal('blank4');

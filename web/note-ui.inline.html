@@ -148,7 +148,7 @@
 /* Page area; the flip layer and page group live inside. */
 .pan-stage{position:absolute;inset:0;overflow:auto;background:var(--pan-bg,#eceded);
   -webkit-overflow-scrolling:touch}
-.pan-pageInner,.pan-flip{position:absolute;inset:0;will-change:transform}
+.pan-pageInner,.pan-flip{position:absolute;inset:0;will-change:transform;-webkit-text-size-adjust:none;text-size-adjust:none}   /* zoomed: ZOOM_TSA_NONE */
 /* 跨日空白页 · While a cross-day drag waits for the next day, the incoming page is plain PAPER with a light "Opening", never the stage ground (dark mode: #0d1110, the black panel the owner saw on iPad 2026-12-08). */
 .pan-pageInner.pan-edgeblank{background:var(--pan-paperc,#fdfdfb)}.pan-pageInner.pan-edgeblank>*:not(.pan-peek){visibility:hidden}
 .pan-peek{position:absolute;inset:0;z-index:2;pointer-events:none}.pan-peek>canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -358,8 +358,13 @@
      inflated) ended up sitting on top of the last typed line. It survived the fixed Letter page
      precisely because it is not a layout-width problem: the page WAS the same width on both.
      100% pins the rendered size to the specified size, which is the only way the two layers can
-     agree about where a line is. */
-  -webkit-text-size-adjust:100%;text-size-adjust:100%;
+     agree about where a line is.
+     ZOOM_TSA_NONE: but 100% is NOT enough on a zoomed page. Under CSS zoom iPad WebKit still inflates non-editable
+     text by about 1/zoom (iPad Pro 11" Simulator, iOS 27.2, 2026-12-10: 18px at zoom .72 computed to 25px; an
+     editable element and text-size-adjust:none both stayed 18px). The live page lost its zoom on text only, so it
+     read ~1.4x the facing picture (a canvas) and the size flipped with focus. none pins it on the zoomed layers only
+     (.pan-pageInner, .pan-flip, .pans-col and this layer); html keeps 100% so the user's own zoom is untouched. */
+  -webkit-text-size-adjust:none;text-size-adjust:none;
   -webkit-user-select:none;user-select:none}
 /* Paragraph styles. Sized in em so they scale with the layer's own font-size — which a ruled
    template overrides from the rule gap, so a Title stays proportional on ruled paper too. */
@@ -3123,6 +3128,20 @@
       tapPads.clear(); if(cut&&txtEdit) commitPageHtml();
     }
     textLayer.addEventListener('click',tapToLine);
+    // SPREAD_TAP_CARET: a finger tap on the spread's facing PICTURE in the T tool makes that page live (PANoteSpread goPage)
+    // and then lands here at the same screen point, so the caret goes on the tapped line, as on the live page. Before
+    // this the picture's tap only turned the page live and typing landed on the top line (iPad Simulator, 2026-12-10).
+    function tapTextAt(x,y){
+      if(!txtEdit) return false;
+      const hit=document.caretRangeFromPoint?document.caretRangeFromPoint(x,y):null;
+      // caretRangeFromPoint snaps to the NEAREST text, so a tap on an empty line below would land on the last word: only
+      // a hit whose own line box holds the tap counts as "on text"; below the text, tap-to-line pads down to the tapped line.
+      const box=hit&&(hit.getClientRects()[0]||hit.getBoundingClientRect()), onText=!!(box&&box.height&&y>=box.top&&y<=box.bottom);
+      if(onText&&textLayer.contains(hit.startContainer)&&hit.startContainer!==textLayer){   // on typed text: the caret goes there
+        try{ textLayer.focus({preventScroll:true}); const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(hit); return true; }
+        catch(_){ return false; } }   // selection unavailable: the page is live and editable, the user taps again
+      textLayer.focus({preventScroll:true});
+      tapToLine({target:textLayer,detail:1,clientX:x,clientY:y}); return true; }
     textLayer.addEventListener('focusout',e=>{ composing=false;   // iOS may blur with no compositionend: the word is closed (swipe-dead bug, 2026-12-08)
       const to=e.relatedTarget;
       if(to&&to.closest&&to.closest('.pan-fmt')) return;      // a formatting button: the user is still on that line
@@ -3691,7 +3710,7 @@
     spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(),relabel:()=>relabel(),flipTo,
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); },
-      tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),photoAt:(e)=>imageAt(nX(e),nY(e))>=0}):null;
+      tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y)}):null;
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
     const NO_TEXT_PANEL='此页面没有转写 · Transcript is not on this page';   // the component was not inlined (a page without the marker)

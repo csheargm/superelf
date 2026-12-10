@@ -197,6 +197,10 @@
     const off=(sel)=>()=>{ const b=q(sel); return !!(b&&b.disabled); };   // a moved control keeps its pad twin's disabled state
     const shown=(sel)=>()=>{ const b=q(sel); return !!b&&getComputedStyle(b).display!=='none'; };
     const narrow=()=>window.matchMedia(NARROW_MQ).matches, pagesNarrow=()=>narrow()&&!!x.pages;
+    // SETTINGS_ANY_GEAR: the ONE ⚙ (PASettings) the page has, in the pad's bar (the Journal) or the host's own header (the
+    // Bible's #nav). Looking in the pad only left the Bible Note's ⋯ with no Settings, so Allow finger drawing could not be
+    // changed there (iPad check 2026-12-10).
+    const gear=()=>q('.pag-gear')||document.querySelector('.pag-gear');
     const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
     return {
       draw:[
@@ -212,7 +216,7 @@
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
         {k:'bookmarks',txt:()=>window.PANoteBook.TXT.marks,icon:()=>ico('list'),run:()=>{ press('.pnb-bmopen')(); x.near(q('.pnb-bmpop')); },when:()=>!!q('.pnb-bmopen')},   // web/note-book's list
         {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
-        {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:press('.pag-gear'),when:()=>!!q('.pag-gear')},
+        {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:()=>{ const g=gear(); if(g) g.click(); },when:()=>!!gear()},   // SETTINGS_ANY_GEAR
         {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
         // A phone: the page controls, labelled with where you are (n / m).
         {k:'prev',txt:()=>TXT.prev+' ('+pgLbl()+')',icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesNarrow,off:off('.pan-prev')},

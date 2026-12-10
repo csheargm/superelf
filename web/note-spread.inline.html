@@ -11,7 +11,7 @@
      PREF: PAAppPrefs key `spread` (default on), the ⚙ Settings row "横屏双页 · Two pages in landscape"; read at use time.
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), stepTarget(dir), turn(target), drag(dir,x0,y0)→{move(x,y),end(commit)}|null}
          c = {host, stage, pageInner, printPage, relayout(), flipTo, info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
-              extent(i), goPage(i), tail, sheet, curl(), photoAt(e)→bool}
+              extent(i), goPage(i), tail, sheet, curl(), photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point)}
        PANoteSpread.geom / fitK / pairOf / stepOf / labelOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
@@ -108,10 +108,12 @@
         if(e.pointerType==='touch'){ t={id:e.pointerId,x:e.clientX,y:e.clientY,at:Date.now()}; return; }
         e.preventDefault(); e.stopPropagation(); c.goPage(picI);   // live in place (sync re-lays out), then the SAME press starts there
         const under=document.elementFromPoint(e.clientX,e.clientY);
+        if(c.info().typing&&c.tapText){ c.tapText(e.clientX,e.clientY); return; }   // T tool: the caret, not a stroke (SPREAD_TAP_CARET)
         if(under&&under!==cv&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); });
       cv.addEventListener('pointerup',(e)=>{ if(!t||t.id!==e.pointerId) return; if(turning){ t=null; return; } const dx=e.clientX-t.x, dy=e.clientY-t.y, dt=Date.now()-t.at; t=null;
         // A swipe here is note-ui's (its stage route arms the same live turn as on the ink); only a tap is the picture's.
-        if(Math.hypot(dx,dy)<TAP_PX&&dt<TAP_MS&&picI>=0) c.goPage(picI); });
+        // In the T tool the tap also places the caret where it fell (SPREAD_TAP_CARET, note-ui tapTextAt).
+        if(Math.hypot(dx,dy)<TAP_PX&&dt<TAP_MS&&picI>=0){ c.goPage(picI); if(c.info().typing&&c.tapText) c.tapText(e.clientX,e.clientY); } });
       cv.addEventListener('pointercancel',()=>{ t=null; });
     }
 

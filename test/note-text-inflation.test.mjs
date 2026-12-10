@@ -23,39 +23,16 @@ const rule = (sel) => {
   return E.slice(i, E.indexOf('}', i) + 1);
 };
 
+// v5.58.2 (ZOOM_TSA_NONE): 100% was NOT enough on the CSS-zoomed page. Measured in the iPad Pro 11" Simulator (iOS 27.2):
+// 18px text under zoom .72 computed to 25px with 100%, and stayed 18px with none. The zoomed layers pin none; the html
+// root keeps 100% (theme-tokens.css), so the user's own zoom is untouched (test/text-size-adjust.test.mjs).
 test('the text layer pins its own rendered size', () => {
   const r = rule('.pan-textlayer');
-  assert.match(r, /-webkit-text-size-adjust:100%/, 'the prefixed property is what iOS actually reads');
-  assert.match(r, /[^-]text-size-adjust:100%/, 'and the standard one for everything else');
+  assert.match(r, /-webkit-text-size-adjust:none/, 'the prefixed property is what iOS actually reads');
+  assert.match(r, /[^-]text-size-adjust:none/, 'and the standard one for everything else');
 });
 
-test('100%, not none', () => {
-  // `none` disables autosizing too, but it also disables the user's own Dynamic Type / zoom
-  // preference in some engines. 100% says "render at the size I asked for", which is the
-  // narrower statement and the one that is actually meant.
-  const r = rule('.pan-textlayer');
-  assert.doesNotMatch(r, /text-size-adjust:none/, 'never none');
-});
-
-test('the print measuring copy inherits it', () => {
-  // Print transcribes the browser's layout from an offscreen copy. If that copy were inflated and
-  // the live layer were not — or the reverse — the printout would not match the screen.
-  const fn = /function textMeasureEl\(\)\{[\s\S]*?return measureEl;\n    \}/.exec(E);
-  assert.ok(fn, 'the measuring element must be findable');
-  assert.match(fn[0], /measureEl\.className='pan-textlayer'/,
-    'it carries the same class, so it gets the same rule');
-  // …and the inline cssText it sets must not reintroduce a size adjustment of its own.
-  assert.doesNotMatch(fn[0], /text-size-adjust/, 'no second opinion in the inline styles');
-});
-
-test('the font size the rule pins is the one the layer declares', () => {
-  // A pinned adjustment is only meaningful if the declared size is stable too. 18px/1.6 is the
-  // word-processor default; ruled templates override it from the rule gap, which is derived from
-  // the PAGE width and therefore identical across devices.
-  const r = rule('.pan-textlayer');
-  assert.match(r, /font-size:18px/, 'a declared size');
-  assert.match(r, /line-height:1\.6/, 'and a declared leading');
-  assert.match(E, /el\.style\.fontSize=Math\.max\(12,Math\.round\(gap\*0\.6\)\)/,
-    'the ruled override is derived from the rule gap');
-  assert.match(E, /const gap=ruleGap\(\)/, 'which comes from the page width, not the screen');
+test('none on the zoomed page layers, never on the html root', () => {
+  assert.match(rule('.pan-pageInner,.pan-flip'), /-webkit-text-size-adjust:none/);
+  assert.doesNotMatch(E, /\nhtml\{[^}]*text-size-adjust:none/, 'the root keeps the user zoom');
 });

@@ -44,9 +44,7 @@ async function addSwipePrint(minPages) {
   await p.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
   await frame.locator('.panf-more').click(); await frame.locator('.panf-menu [data-panf=print]').click();
   await frame.waitForFunction(() => document.querySelector('dialog.paprr') && document.querySelector('dialog.paprr').open);
-  await frame.locator('.paprr [data-q=note]').click();
-  assert.equal(await frame.evaluate(() => document.querySelector('.paprr-go').disabled), false, 'This note: Print offered');
-  await frame.locator('.paprr-go').click();
+  await frame.locator('.paprr [data-q=note]').click();   // prints at once (v5.58.2 NOTE_TAP_PRINTS): no Print press
   await p.waitForFunction(() => window.__printed > 0 || (document.getElementById('actConfirm') && document.getElementById('actConfirm').open), null, { timeout: 30000 });
   if (await p.evaluate(() => window.__printed === 0)) await p.locator('#acOk').click();
   await p.waitForFunction(() => window.__printed > 0, null, { timeout: 10000 });

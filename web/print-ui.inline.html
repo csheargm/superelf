@@ -288,7 +288,9 @@ window.PAPrintRange=(function(){
       const none=!onlyNote&&!!l&&!l.length&&!(noteAt!=null&&within(noteAt,r)); go.disabled=none; say(none?TXT.none:''); };
     const set=(r)=>{ from.value=r.from; to.value=r.to; check(); };
     job++; dlg._busy=false; q('[data-q=note]').hidden=noteAt==null;
-    for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>{ onlyNote=b.dataset.q==='note'; set(pick(b.dataset.q)); };
+    // NOTE_TAP_PRINTS: 这篇笔记 is a choice with nothing left to pick, so its tap prints at once (the Share sheet opens). It
+    // only re-set the dates, which already read today, so the tap did nothing visible (iPad check 2026-12-10).
+    for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>{ onlyNote=b.dataset.q==='note'; set(pick(b.dataset.q)); if(onlyNote&&!dlg._busy) go.onclick(); };
     from.oninput=to.oninput=from.onchange=to.onchange=()=>{ onlyNote=false; check(); };
     onlyNote=noteAt!=null; set(pick(noteAt!=null?'note':'today'));
     q('.paprr-cancel').onclick=()=>{ job++; dlg._busy=false; go.disabled=false; dlg.close(); };
