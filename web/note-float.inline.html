@@ -42,6 +42,8 @@
 .panf[data-mode=draw]>.pan-tools>.pan-inkbtn,.panf[data-mode=draw]>.pan-tools>[data-tool=pen],.panf[data-mode=draw]>.pan-tools>[data-tool=highlighter],
 .panf[data-mode=draw]>.pan-tools>[data-tool=erase],.panf[data-mode=draw]>.pan-tools>[data-tool=select],
 .panf[data-mode=draw]>.pan-tools>.pan-undo,.panf[data-mode=draw]>.pan-tools>.pan-redo{display:inline-flex!important}
+/* Paste sits right after Select, only while something is copied (.pan-has, set by PANote's syncPastePill). */
+.panf[data-mode=draw]>.pan-tools>.pan-pastebtn.pan-has{display:inline-flex!important}.panf .pan-pastebtn{order:5}
 .panf [data-tool=pen]{order:2}.panf [data-tool=highlighter]{order:3}.panf [data-tool=erase]{order:4}.panf [data-tool=select]{order:5}.panf .pan-inkbtn{order:6}
 .panf .pan-undo{order:20}.panf .pan-redo{order:21}
 .panf-mode{order:1}.panf-more{order:30}.panf-app{order:29;font-size:20px}

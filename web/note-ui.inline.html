@@ -305,6 +305,9 @@
    GROUPS — swatches, the size slider, the checkboxes — and between menu rows it is dead space on
    top of padding each row already carries as its tap target. */
 .pan-photopop,.pan-imgpop,.pan-stylepop,.pan-tablepop,.pan-selpop{gap:0;padding:6px}
+.pan-pastebtn{display:none}.pan-pastebtn.pan-has{display:inline-flex}
+.pan-pastepill{position:absolute;z-index:30;min-height:44px;padding:0 16px;display:flex;align-items:center;gap:6px;border:0;border-radius:22px;background:#2f6fed;color:#fff;font-size:16px;box-shadow:0 2px 10px rgba(0,0,0,.25);cursor:pointer}
+.pan-pastepill svg{width:20px;height:20px}
 /* Divides the page ACTIONS from the page SETTINGS in the ⋯ panel — they are different kinds of
    thing and the list reads as one long menu without it. */
 .pan-pgsep{height:1px;background:var(--line,#e6e6e6);margin:6px 2px}
@@ -660,6 +663,7 @@
   // unit. A note then looks identical on an 11" iPad, a 12.9" and a laptop, which is also exactly
   // what makes it printable.
   const PAGE_W=816, PAGE_H=1056;
+  const PASTE_LBL='粘贴 · Paste';   // the toolbar Paste button and the long-press pill (one label, R3)
   // The device readout (annotation-anchoring.md §4 ii) lives in the ⚙ settings only (ink-anchor's
   // 设备读数 · Device readout): the page settings sheet is for the page, not a developer line (F3-08).
   // SEAMLESS: the page keeps a screenful of empty paper below the lowest ink, so writing can
@@ -1592,6 +1596,8 @@
         /* T is PROMOTED to the header as the Text tab when there is a header to hold it; in mount
            mode (no .pan-top) there is nowhere to promote it to, so it stays in the row. */
         TOOLS.filter(t=>!(hasTop&&t[0]==='text')).map(t=>'<button class="pan-tbtn pan-tool" data-tool="'+t[0]+'" title="'+t[2]+'" aria-label="'+t[2]+'">'+(ICON[t[1]]?ico(t[1]):t[1])+'</button>').join('')+
+        /* Paste beside Select, shown (.pan-has, not .on: .on lights a TOOL) only while something is copied — syncPastePill. */
+        '<button class="pan-tbtn pan-pastebtn" title="'+PASTE_LBL+'" aria-label="'+PASTE_LBL+'">'+ico('paste')+'</button>'+
         '<span class="pan-sep"></span>'+
         '<button class="pan-tbtn pan-inkbtn" title="Color &amp; size"><span class="pan-inkdot"></span></button>'+
         (hasTop?'':'<button class="pan-tbtn pan-paperbtn" title="纸张与背景 · Paper &amp; background" aria-label="Paper and background">'+ico('paper')+'</button>')+
@@ -2154,7 +2160,7 @@
       if(committedCtx) inkCtx.drawImage(committed,0,0,W,H);   // O(1) blit of committed strokes
       else { const pg=page(); drawImages(pg); for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a); for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t); }
       drawOverlay();
-      updatePageLabel();
+      updatePageLabel(); if(pillReady) syncPastePill();   // the Paste pill follows the tool, the clipboard and text mode
     }
     // Rebuild the offscreen committed canvas from scratch (images + HL behind pen/marker).
     // Call whenever committed strokes change: endStroke, undo, redo, erase, delete, page flip, image load.
@@ -2471,16 +2477,16 @@
     // a system image back is not available to this page at all (it would have to come via the
     // shell — deliberately out of scope here).
     let _imgClip=null;                                        // {path,w,h} of the last copied/cut image
-    const PASTE_NUDGE=0.03;                                   // offset a paste so it never lands exactly on its source
-    function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h}; _selClip=null; syncPasteRows(); flash(IMG_TXT.copied); }
-    function pasteImage(){
+    function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h}; _selClip=null; _cutHome=null; syncPasteRows(); saveClip(); flash(IMG_TXT.copied); }
+    function pasteImage(at,onNew){
       if(!_imgClip) return;
-      pushUndo();
-      // Nudged down-right and clamped, so a paste onto the same page is visibly a second copy
-      // rather than looking like nothing happened.
-      const x=Math.min(0.9-_imgClip.w, Math.max(0, 0.25+PASTE_NUDGE));
-      const y=Math.max(0, 0.18+PASTE_NUDGE);
-      page().images.push({path:_imgClip.path,x:round4(x),y:round4(y),w:round4(_imgClip.w),h:round4(_imgClip.h)});
+      // Same placement rule as handwriting (pasteOrigin): never on top of existing ink; no room → a new page.
+      const o=onNew?newPageSpot(_imgClip.w):pasteOrigin(_imgClip.w,_imgClip.h,at);
+      if(!o){ pasteOnNewPage(()=>pasteImage(undefined,true)); return; }
+      if(onNew) pushDropPage(); else pushUndo();
+      const pg=page();
+      pg.images.push({path:_imgClip.path,x:round4(o.x),y:round4(o.y),w:round4(_imgClip.w),h:round4(_imgClip.h)});
+      sel=[{kind:'image',i:pg.images.length-1}];          // selected, so it can be dragged at once
       rebuildCommitted(); redrawPage(); touchPage(); scheduleSave();
     }
     // Show or hide a menu ROW without deciding what it is. SCAR: 'block' was used as a synonym
@@ -3298,12 +3304,13 @@
       empty:'没有可粘贴的内容 · Nothing to paste', tooBig:'选区过大 · Selection too large to send',
       noUp:'无法准备选区 · Could not prepare the selection' };
     let _selClip=null;                                  // {strokes:[…], images:[…], w, h} in bbox-relative coords
+    let _cutHome=null, _tapAt=null;   // {id,x,y}: where the last Cut came from ("paste puts it back"); the last tap on a page (toolbar Paste)
     // The pad has two clipboards — a copied IMAGE and a copied SELECTION — and one Paste control.
     // Filling either clears the other, so "paste" always means the last thing copied rather than
     // whichever happened to be checked first.
     function clipKind(){ return _selClip?'sel':(_imgClip?'img':null); }
-    function pasteAny(){ const k=clipKind();
-      if(k==='sel') pasteSel(); else if(k==='img') pasteImage(); else flash(SEL_TXT.empty); }
+    function pasteAny(at){ const k=clipKind();
+      if(k==='sel') pasteSel(at); else if(k==='img') pasteImage(at); else flash(SEL_TXT.empty); }
     function syncPasteRows(){ const has=!!clipKind();
       showRow(q('.pan-pgpaste'), has); showRow(q('.pan-selpasteopt'), has); showRow(q('.pan-pasteopt'), !!_imgClip); }
     function copySel(cut){
@@ -3316,17 +3323,86 @@
           for(const pt of s.p){ pt[0]=round4(pt[0]-b.x); pt[1]=round4(pt[1]-b.y); } return s; }),
         images:sel.filter(it=>it.kind==='image').map(it=>{ const im=pg.images[it.i];
           return {path:im.path,x:round4(im.x-b.x),y:round4(im.y-b.y),w:im.w,h:im.h}; }) };
-      _imgClip=null; syncPasteRows();                    // one clipboard live at a time
+      _imgClip=null; syncPasteRows(); saveClip();       // one clipboard live at a time
+      // A Cut followed by a Paste with no tap in between puts the writing back where it was (Notability/
+      // GoodNotes). Kept OUTSIDE _selClip: the clipboard itself names no page, so it pastes anywhere.
+      _cutHome= cut?{id:pg.id,x:b.x,y:b.y}:null;
       if(cut) deleteSel(); else flash(SEL_TXT.copied);
       if(cut) flash(SEL_TXT.cut);
+      _tapAt=null; _pillAt=null; syncPastePill();       // the toolbar's Paste button appears now
     }
-    function pasteSel(){
+    // WHERE a paste lands (owner 2026-12-10: it landed near the page top, over existing writing):
+    //   1. `at` — the point the user pressed (long-press, right-click, the pill) — the paste is CENTRED there;
+    //   2. else a Cut on this page with no tap since → the cut's own place;
+    //   3. else the CENTRE of the part of the page now on screen.
+    // Always clamped onto the page. One helper for strokes and pictures (R3).
+    //   4. owner 2026-12-10: a paste NEVER lands on top of existing ink, text or photos — the target
+    //      moves to the nearest free spot (freeSpot); null = no room on this page (the caller adds one).
+    function pasteOrigin(w,h,at){
+      const pg=page(), home=(!at&&_cutHome&&_cutHome.id===pg.id)?_cutHome:null; _cutHome=null;
+      const c=home?{x:home.x+w/2,y:home.y+h/2}:(at||visibleCentreN()), cl=(v,hi)=>Math.max(0,Math.min(Math.max(0,hi),v));
+      return freeSpot(cl(c.x-w/2,1-w), cl(c.y-h/2,H/W-h), w, h);
+    }
+    // ── No paste on top of existing content ──────────────────────────────────────────────
+    const PASTE_MARGIN=0.015;   // page widths (~12 px on an 816 px page) kept clear around a paste; guessed, not measured
+    const PASTE_STEP=0.01;      // search grid, page widths: fine enough to find a gap between lines, cheap enough (~100x70 tries)
+    // Everything a paste must not cover on the current page: strokes, photos, and typed text (each
+    // text block's RENDERED glyph extent, via a Range, so a short line does not block the whole row).
+    function obstacleBoxes(){
+      const pg=page(), out=pg.strokes.map(strokeBBoxN).concat(pg.images.map(im=>({x:im.x,y:im.y,w:im.w,h:im.h})));
+      const r=ink.getBoundingClientRect(), k=W*pageK(r);
+      if(textLayer&&k>0) for(const el of textLayer.children){ if(!(el.textContent||'').trim()) continue;
+        const rg=document.createRange(); rg.selectNodeContents(el); const b=rg.getBoundingClientRect();
+        if(b.width>0&&b.height>0) out.push({x:(b.left-r.left)/k,y:(b.top-r.top)/k,w:b.width/k,h:b.height/k}); }
+      return out;
+    }
+    // The free spot nearest the target in the owner's order: straight DOWN, then UP, then sideways
+    // (each sideways column again down, then up). Inside the page, PASTE_MARGIN clear of everything.
+    function freeSpot(x,y,w,h){
+      const obs=obstacleBoxes(), m=PASTE_MARGIN, maxX=1-w, maxY=H/W-h;
+      if(maxX<0||maxY<0) return null;
+      const free=(px,py)=>!obs.some(b=>rectsIntersect({x:px-m,y:py-m,w:w+2*m,h:h+2*m},b));
+      const column=(px)=>{ for(let py=y; py<=maxY+1e-9; py+=PASTE_STEP) if(free(px,py)) return py;
+        for(let py=y-PASTE_STEP; py>=-1e-9; py-=PASTE_STEP) if(free(px,Math.max(0,py))) return Math.max(0,py);
+        return null; };
+      for(let i=0;i*PASTE_STEP<=1;i++){
+        for(const px of i?[x+i*PASTE_STEP,x-i*PASTE_STEP]:[x]){ if(px<-1e-9||px>maxX+1e-9) continue;
+          const py=column(Math.max(0,Math.min(maxX,px))); if(py!==null) return {x:Math.max(0,Math.min(maxX,px)),y:py}; } }
+      return null;
+    }
+    const newPageSpot=w=>({x:Math.max(0,(1-w)/2),y:PASTE_MARGIN*2});   // the top of a fresh page, centred
+    // No room: a NEW page right after this one, the paste at its top. ONE undo removes both — the new
+    // page's first undo entry is a marker (pushDropPage) that undo() turns into "delete this page".
+    async function pasteOnNewPage(then){
+      await flushSave();
+      const np=freshPage(); NB.pages.splice(cur+1,0,np); NB.updated=Date.now(); guard.touch();
+      const target=cur+1;
+      if(!await flipTo(target) && cur!==target){ cur=target; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
+      flash(PASTE_NEWPAGE_TXT); then();
+    }
+    const PASTE_NEWPAGE_TXT='页面已满，已粘贴到新页 · No room here: pasted on a new page';
+    function pushDropPage(){ const st=curUndo(); st.push({dropPage:true,s:[],t:'',i:[]}); curRedo().length=0; updateUndo(); }
+    function dropPastedPage(){
+      const id=page().id; delete undoStacks[id]; delete redoStacks[id];
+      NB.pages.splice(cur,1); NB.updated=Date.now(); guard.allowShrink(); guard.touch();
+      cur=Math.max(0,cur-1); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
+      if(scrollView) setupCanvases();
+      return flushSave();
+    }
+    // The centre of the page area actually visible: the ink rect cut by the pad and the window.
+    function visibleCentreN(){
+      const r=ink.getBoundingClientRect(), hr=host.getBoundingClientRect(), k=pageK(r);
+      const x0=Math.max(r.left,hr.left,0), x1=Math.min(r.right,hr.right,window.innerWidth);
+      const y0=Math.max(r.top,hr.top,0), y1=Math.min(r.bottom,hr.bottom,window.innerHeight);
+      if(!(x1>x0&&y1>y0&&W>0)) return {x:0.5,y:H/W/2};
+      return {x:((x0+x1)/2-r.left)/(W*k), y:((y0+y1)/2-r.top)/(W*k)};
+    }
+    function pasteSel(at,onNew){
       if(!_selClip){ flash(SEL_TXT.empty); return; }
-      pushUndo(); const pg=page();
-      // Nudged so a paste onto the SAME page is visibly a second copy rather than something that
-      // looks like nothing happened; clamped so it cannot land off the page.
-      const ox=Math.max(0,Math.min(0.98-_selClip.w, 0.06+PASTE_NUDGE));
-      const oy=Math.max(0,Math.min(2.0, 0.08+PASTE_NUDGE));
+      const o=onNew?newPageSpot(_selClip.w):pasteOrigin(_selClip.w,_selClip.h,at);
+      if(!o){ pasteOnNewPage(()=>pasteSel(undefined,true)); return; }
+      if(onNew) pushDropPage(); else pushUndo();
+      const pg=page(), ox=round4(o.x), oy=round4(o.y);
       const added=[];
       for(const s0 of _selClip.strokes){ const s=cloneStroke(s0);
         for(const pt of s.p){ pt[0]=round4(pt[0]+ox); pt[1]=round4(pt[1]+oy); }
@@ -3336,6 +3412,54 @@
         added.push({kind:'image',i:pg.images.length-1}); }
       sel=added;                                        // the paste is selected, so it can be dragged into place at once
       rebuildCommitted(); redrawPage(); touchPage(); scheduleSave();
+    }
+    // ── Paste, made findable (owner 2026-12-10, "the paste button is hard to find") ────────────
+    // ONE toolbar button beside Select (.pan-pastebtn), shown while the clipboard holds something: same
+    // place every time. A tap pastes at the last tap on this page, else the cut's place (Cut, no tap since),
+    // else the visible centre (pasteOrigin). A long-press / right-click on empty paper with Select offers
+    // the same Paste as a small pill AT that point (.pan-pastepill). Neither empties the clipboard: paste
+    // again on other pages and notes.
+    const PASTE_TIP='剪切或复制后，点这里粘贴，可多次粘贴；在空白处长按也可粘贴 · After Cut or Copy, tap here to paste (again and again); or long-press empty paper';
+    const pasteBtn=q('.pan-pastebtn');
+    const pastePill=document.createElement('button'); pastePill.type='button'; pastePill.className='pan-pastepill';
+    var pillReady=true;   // var, not let: redrawPage runs during boot before this line, and reads it as undefined (TDZ-free)
+    pastePill.innerHTML=ico('paste')+'<span>'+PASTE_LBL+'</span>'; pastePill.style.display='none'; host.appendChild(pastePill);
+    let _pillAt=null;          // the long-press point the pill offers Paste at
+    function showPastePill(at){ _pillAt=at||null; syncPastePill(); }
+    function syncPastePill(){
+      const has=!!clipKind();
+      if(pasteBtn){ const was=pasteBtn.classList.contains('pan-has'); pasteBtn.classList.toggle('pan-has',has); if(has&&!was&&window.PATips) window.PATips.check(); }
+      const on=has&&!txtEdit&&!!_pillAt;
+      pastePill.style.display=on?'':'none'; if(!on) return;
+      const r=ink.getBoundingClientRect(), hr=host.getBoundingClientRect(), k=pageK(r);
+      const pw=pastePill.offsetWidth||120, ph=pastePill.offsetHeight||44;
+      const hx=_pillAt.x*W*k+r.left-hr.left, hy=_pillAt.y*W*k+r.top-hr.top;
+      pastePill.style.left=Math.round(Math.max(8,Math.min(hx-pw/2,hr.width-pw-8)))+'px';
+      pastePill.style.top=Math.round(Math.max(8,Math.min(hy-ph/2,hr.height-ph-8)))+'px';
+    }
+    // The toolbar button: the last tap on THIS page, else pasteOrigin's own fallbacks.
+    const tapHere=()=> (_tapAt&&_tapAt.id===page().id)?{x:_tapAt.x,y:_tapAt.y}:undefined;
+    if(pasteBtn){ pasteBtn.addEventListener('click',()=>{ closePops(); pasteAny(tapHere()); }); }
+    pastePill.addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagation(); });   // never reaches the ink below
+    pastePill.addEventListener('click',e=>{ e.stopPropagation(); const at=_pillAt; _pillAt=null; pasteAny(at||undefined); syncPastePill(); });
+    if(window.PATips&&pasteBtn) window.PATips.register({id:'note-paste',anchor:()=>pasteBtn,text:PASTE_TIP,when:()=>pasteBtn.classList.contains('pan-has')});
+    // ── The clipboard survives page turns, note switches and a reload — per DEVICE ─────────────
+    // The pad's frame is sandboxed (no storage of its own), so the clipboard goes to the shell as a
+    // device pref (kind:'pref', inkClip; the shell keeps it in localStorage, capped) and comes back in
+    // its {pa:'prefs'} push. A new Cut/Copy replaces it. Read back fail-closed: a malformed copy is ignored.
+    function saveClip(){ const v=_selClip?{sel:_selClip}:(_imgClip?{img:_imgClip}:null);
+      try{ parent.postMessage({pa:'req',id:'panclippref',kind:'pref',inkClip:v?JSON.stringify(v):''},'*'); }
+      catch(_){ /* no shell (standalone/harness): the clipboard still works for this session */ } }
+    const fin=v=>typeof v==='number'&&Number.isFinite(v);
+    const okImg=im=>im&&typeof im.path==='string'&&fin(im.w)&&fin(im.h);
+    const okStroke=st=>st&&Array.isArray(st.p)&&st.p.every(pt=>Array.isArray(pt)&&pt.every(fin));
+    function loadClip(str){
+      let o=null; try{ o=str?JSON.parse(str):null; }catch(_){ o=null; /* a damaged stored clipboard reads as empty */ }
+      const c=o&&o.sel;
+      if(c&&fin(c.w)&&fin(c.h)&&Array.isArray(c.strokes)&&c.strokes.every(okStroke)&&Array.isArray(c.images)&&c.images.every(okImg)){ _selClip=c; _imgClip=null; }
+      else if(o&&okImg(o.img)){ _imgClip=o.img; _selClip=null; }
+      else return;
+      syncPasteRows(); syncPastePill();
     }
     // Render just the selection onto white, at print-ish resolution, so the model is reading ink
     // rather than a screenshot of a page. Images in the selection are drawn through the pad's own
@@ -3404,7 +3528,8 @@
       const nx=nX(e), ny=nY(e);
       if(!(sel.length&&inSelBBox(nx,ny))){
         const hit=itemsInRect({x:nx,y:ny,w:0,h:0});
-        if(!hit.length) return;                          // empty paper keeps the browser's own menu
+        if(!hit.length){ if(!clipKind()) return;          // empty paper with nothing to paste keeps the browser's own menu
+          e.preventDefault(); showPastePill({x:nx,y:ny}); return; }   // …else Paste, offered at that point
         sel=[hit[hit.length-1]]; redrawPage();            // topmost item under the pointer
       }
       e.preventDefault();
@@ -3449,7 +3574,9 @@
     };
     document.addEventListener('keydown',onShortcut);
 
+    let _lpT=0; const LONG_PRESS_MS=500;   // the iOS long-press threshold (UILongPressGestureRecognizer default 0.5 s)
     function selDown(e){
+      _pillAt=null;   // any press on the page takes the long-press pill away
       const nx=nX(e), ny=nY(e), im=singleImage();
       if(im && Math.abs(nx-(im.x+im.w))<HANDLE/W && Math.abs(ny-im.y)<HANDLE/W){ openImgMenu(im); return; }     // ⋯ menu (top-right)
       // …and the same handle on a handwriting selection, opening the selection's own menu. One
@@ -3459,6 +3586,9 @@
       if(im && Math.abs(nx-(im.x+im.w))<HANDLE/W && Math.abs(ny-(im.y+im.h))<HANDLE/W){ resizeDrag={im,ratio:(im.h/im.w)||0.75,started:false}; return; }
       if(sel.length && inSelBBox(nx,ny)){ moveDrag={lx:nx,ly:ny,moved:false}; return; }
       sel=[]; marquee={x0:nx,y0:ny,x1:nx,y1:ny}; redrawPage();
+      // A LONG-PRESS on empty paper with something to paste offers Paste at that point.
+      clearTimeout(_lpT); if(clipKind()) _lpT=setTimeout(()=>{ if(!marquee) return; const r=normRect(marquee);
+        if(r.w*W<SEL_TAP_PX&&r.h*W<SEL_TAP_PX){ marquee=null; redrawPage(); showPastePill({x:nx,y:ny}); } },LONG_PRESS_MS);
     }
     function selMove(e){
       const nx=nX(e), ny=nY(e);
@@ -3468,6 +3598,7 @@
       if(marquee){ marquee.x1=nx; marquee.y1=ny; redrawPage(); }
     }
     function selUp(){
+      clearTimeout(_lpT);
       if(resizeDrag){ const chg=resizeDrag.started; resizeDrag=null; if(chg){ touchPage(); scheduleSave(); } return; }
       if(moveDrag){ const {moved,lx,ly}=moveDrag; moveDrag=null; if(moved){ touchPage(); scheduleSave(); return; }
         // A tap inside the selection box that did not move: if a picture lies on top under the finger,
@@ -3475,7 +3606,9 @@
         const top=imageAt(lx,ly); if(top>=0&&!(sel.length===1&&sel[0].kind==='image'&&sel[0].i===top)){ sel=[{kind:'image',i:top}]; redrawPage(); } return; }
       if(marquee){ const r=normRect(marquee), tap=r.w*W<SEL_TAP_PX&&r.h*W<SEL_TAP_PX, top=tap?imageAt(r.x,r.y):-1;
         // A TAP (not a drag) on stacked pictures selects the one on top, not everything under the point.
-        sel= top>=0?[{kind:'image',i:top}]:itemsInRect(r); marquee=null; redrawPage(); }
+        sel= top>=0?[{kind:'image',i:top}]:itemsInRect(r); marquee=null; redrawPage();
+        // A TAP is where the next toolbar Paste goes, and it ends "paste puts the cut back".
+        if(tap){ _tapAt={id:page().id,x:r.x,y:r.y}; _cutHome=null; } }
     }
     function drawOverlay(){ const ctx=inkCtx;
       if(marquee){ const r=normRect(marquee); ctx.save(); ctx.setLineDash([6,4]); ctx.strokeStyle='#2f6fed'; ctx.lineWidth=1;
@@ -3520,7 +3653,8 @@
     function pushUndo(){ const st=curUndo(); st.push(snapPage()); if(st.length>MAX_UNDO) st.shift(); curRedo().length=0; updateUndo(); }
     // Undo/redo can legitimately reduce a page's stroke count — an explicit user action, so both
     // disarm the shrink guard for the next write (it re-arms on the next confirmed save).
-    function undo(){ const st=curUndo(); if(!st.length) return; curRedo().push(snapPage()); applySnap(st.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
+    function undo(){ const st=curUndo(); if(!st.length) return; if(st[st.length-1].dropPage&&NB.pages.length>1){ st.pop(); dropPastedPage(); return; }   // the paste's own new page goes with it
+      curRedo().push(snapPage()); applySnap(st.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
     function redo(){ const rt=curRedo(); if(!rt.length) return; curUndo().push(snapPage()); applySnap(rt.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
     const updateUndo=()=>{ undoBtn.disabled=curUndo().length===0; redoBtn.disabled=curRedo().length===0; };
 
@@ -3537,6 +3671,8 @@
     // Listeners on window/document outlive the pad unless removed — destroy() runs every one of these.
     const globalsOff=[];
     function listenG(t,type,fn,o){ t.addEventListener(type,fn,o); globalsOff.push(()=>t.removeEventListener(type,fn,o)); }
+    // The stored clipboard comes back with the shell's prefs push (saveClip/loadClip, above).
+    listenG(window,'message',e=>{ const m=e.data; if(e.source===parent&&m&&m.pa==='prefs'&&typeof m.inkClip==='string'&&m.inkClip) loadClip(m.inkClip); });
     // The Pencil recorder（笔迹记录）: what iPadOS delivered, plus the routing decision each event got
     // (pdec — the routing's one logging call per branch). snap writes the state INTO the entry.
     const plog=window.PAPencilLog?window.PAPencilLog.attach({host,stage,ink,textLayer,listen:listenG,
@@ -4990,6 +5126,8 @@
 
     return {
       popsOpen,   // "a popover from this pad is open" — the ONE POPS_OPEN check, for a host's own guards (PAAppBar keepOpen, R3)
+      // Read-only geometry for the e2e (normalised page coords): every stroke's box and the selection's box.
+      inkBoxes:()=>({strokes:page().strokes.map(strokeBBoxN),sel:selBBox(),pageH:H/W,pages:NB.pages.length,cur}),
       // Open one of the pad's own popovers from a host's control (PANoteFloat's ⋯): the SAME toggle and placement as its own button.
       openPop:(k,anchor)=>{ const pop={paper:paperPop,ink:inkPop,photo:photoPop}[k]; if(pop) togglePop(pop,anchor||paperBtn); },
       // Re-fit + re-pull persistence and repaint — used by fullscreen open() when the overlay
