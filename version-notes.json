@@ -1,4 +1,13 @@
 {
+  "v5.58.4": {
+    "date": "2026-12-10",
+    "time": "2026-12-10T14:34:06.099Z",
+    "features": [],
+    "fixes": [
+      "年份页数：旧的多页笔记在打开后计入全部页数；启动时不再在后台逐篇读取旧笔记 · Year page count: an older multi-page note counts every page once it has been opened; the Journal no longer reads old notes in the background at start"
+    ],
+    "through": "f81aedbfa3407e53413b14cde9201486d025a033"
+  },
   "v5.58.3": {
     "date": "2026-12-10",
     "time": "2026-12-10T13:22:23.137Z",
