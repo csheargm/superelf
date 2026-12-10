@@ -2897,12 +2897,17 @@ const LOG_COMPOSER_GAP_PX=8;   // space between the last message and the compose
   // The visual viewport shrinks by the keyboard's height when it is up: 250px+ on an iPhone,
   // 300px+ on an iPad. Safari's collapsing toolbar and an iPad hardware keyboard's shortcut bar
   // move it by well under 100px, so they do not count as "open".
-  const KB_OPEN_PX=150;
-  const keyboardOpen=()=>{ const vv=window.visualViewport; return !!vv&&(window.innerHeight-vv.height)>KB_OPEN_PX; };
+  // A fixed 150 alone missed a landscape phone: Home Screen app on iPhone 18 Pro (Simulator, measured 2026-12-10)
+  // innerHeight 402, keyboard 146 px -> counted closed, inset 0, toolbar over the text. So the gate also scales with
+  // the viewport: a quarter of its height (guessed; 146/402 = 0.36 is a keyboard, Safari's bar is under 0.15).
+  const KB_OPEN_PX=150, KB_OPEN_RATIO=0.25;
+  const keyboardOpen=()=>{ const vv=window.visualViewport; return !!vv&&(window.innerHeight-vv.height)>Math.min(KB_OPEN_PX,window.innerHeight*KB_OPEN_RATIO); };
   const snap=()=>{ if(keyboardOpen()) return;
     const t=document.activeElement?.tagName; if(t!=='INPUT'&&t!=='TEXTAREA') window.scrollTo(0,0); };
   window.visualViewport?.addEventListener('resize', ()=>setTimeout(snap,60));
   document.addEventListener('focusout', ()=>setTimeout(snap,60));
+  // A rotation can leave this page panned by iOS's last reveal (watched: 146 px in landscape): snap back once it settles.
+  window.addEventListener('orientationchange', ()=>setTimeout(snap,300));   // 300: after iOS's own resize (guessed)
   // TODO(R4 seam): the keyboard/viewport IIFE -> web/shell-keyboard.js when index.html is split.
   // Tell each app frame how much of it the keyboard covers (PAKeyboard, web/keyboard-inset.inline.html).
   // Watched in the iOS Simulator: only THIS visual viewport shrinks; the frame's own never does, and this

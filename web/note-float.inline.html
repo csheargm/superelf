@@ -108,14 +108,24 @@
   //    pull show are followed; a note that could not be read brings ☰ back (the Opening… curtain does not). ──
   function overlayTop(host,top){
     let shown=false;
+    // Hidden, PAAppBar's top handle shows (its click shows the bar): with no handle a Home Screen app (no browser
+    // Back) had no visible way out of the Journal (iPhone Simulator 2026-12-10). Only when PAAppBar owns THIS bar.
     function showTop(on){ shown=!!on; host.classList.toggle('pan-topshow',shown); top.inert=!shown;
-      if(shown&&window.PAAppBar&&PAAppBar.state().hidden) PAAppBar.show(); }
+      if(shown&&window.PAAppBar&&PAAppBar.state().hidden) PAAppBar.show();
+      if(window.PAAppBar&&PAAppBar.handle&&top.querySelector('.paab-home')) PAAppBar.handle(!shown); }
+    // No teardown hook reaches here: the listener removes itself once this overlay's host has left the page.
+    const onHandleClick=(e)=>{ if(!host.isConnected){ document.removeEventListener('click',onHandleClick); return; }
+      if(!shown&&e.target.closest&&e.target.closest('.paab-handle')) showTop(true); };
+    document.addEventListener('click',onHandleClick);
     new MutationObserver(()=>{ const h=top.getAttribute('data-paab-hidden'); if(h==='1'&&shown) showTop(false); else if(h==='0'&&!shown) showTop(true); })
       .observe(top,{attributes:true,attributeFilter:['data-paab-hidden']});
     const lock=host.querySelector('.pan-lock');
     if(lock) new MutationObserver(()=>{ if(lock.classList.contains('on')&&!lock.classList.contains('opening')) showTop(true); })
       .observe(lock,{attributes:true,attributeFilter:['class']});
     showTop(false);
+    // PAAppBar may put ← Home into this bar after the overlay is set up: hand it the hidden state (and its handle) then.
+    if(!top.querySelector('.paab-home')){ const mo=new MutationObserver(()=>{ if(!top.querySelector('.paab-home')) return; mo.disconnect(); if(!shown) showTop(false); });
+      mo.observe(top,{childList:true,subtree:true}); }
     return {showTop,shown:()=>shown};
   }
 

@@ -217,7 +217,10 @@
   });
   function attach(cfg){ if(!cfg||!cfg.bar) throw new Error('PAAppBar.attach: bar required'); S.cfg=cfg; if(S.on) mount(); }
   // hold(true): keep the bar shown until hold(false) — for a host flow that must not have the page move.
-  window.PAAppBar={attach,hide:()=>setHidden(true),show:()=>setHidden(false),hold:(on)=>{ S.held=!!on; if(S.held) setHidden(false); else arm(); },
+  window.PAAppBar={attach,hide:()=>setHidden(true),
+    // handle(on): show the top handle while the bar itself is not hidden; a host that hides its bar on its own (the
+    // Journal's overlay title bar) uses it so a way back stays visible, and shows its bar on the handle's click.
+    handle:(on)=>{ if(S.handle&&!S.hidden) S.handle.classList.toggle('on',!!on); },show:()=>setHidden(false),hold:(on)=>{ S.held=!!on; if(S.held) setHidden(false); else arm(); },
     state:()=>({on:S.on,mounted:!!S.bar,hidden:S.hidden,idle:!!S.idle}),TIP,IDLE_MS,PULL_PX,RESET_PRESS_MS};
 })();
 </script>
