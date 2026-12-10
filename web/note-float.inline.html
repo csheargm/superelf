@@ -118,7 +118,7 @@
   }
 
   // ── Where the bar sits: inside the host, the viewport, the safe areas and above the keyboard ──
-  function placer(host,el){
+  function placer(host,el,listen){
     let probe=null;
     function insets(){ if(!probe){ probe=document.createElement('div'); probe.setAttribute('aria-hidden','true');
         probe.style.cssText='position:fixed;inset:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
@@ -143,11 +143,12 @@
     function moveTo(cx,cy){ const hr=host.getBoundingClientRect(), r=room();
       pos={x:r.w?Math.max(0,Math.min(POS_MAX,POS_MAX*(cx-hr.left-r.x0)/r.w)):POS_MAX/2,
         y:r.h?Math.max(0,Math.min(POS_MAX,POS_MAX*(cy-hr.top-r.y0)/r.h)):POS_MAX}; place(); }
-    if(window.ResizeObserver){ const ro=new ResizeObserver(()=>place()); ro.observe(el); ro.observe(host); }
-    window.addEventListener('resize',place);
-    if(window.visualViewport) window.visualViewport.addEventListener('resize',place);
-    window.addEventListener('pa-keyboard',place);
-    return {place,moveTo,get:()=>pos||defaultPos(),set:(p)=>{ pos=p; place(); }};
+    let ro=null; if(window.ResizeObserver){ ro=new ResizeObserver(()=>place()); ro.observe(el); ro.observe(host); }
+    listen(window,'resize',place);
+    if(window.visualViewport) listen(window.visualViewport,'resize',place);
+    listen(window,'pa-keyboard',place);
+    const stop=()=>{ if(ro) ro.disconnect(); if(probe) probe.remove(); probe=null; };
+    return {place,moveTo,stop,get:()=>pos||defaultPos(),set:(p)=>{ pos=p; place(); }};
   }
 
   // ── Drag by the mode button or the bar's own edge; a press that moves less than DRAG_PX is a tap ──
@@ -253,7 +254,10 @@
     for(const b of topBar.querySelectorAll('.pan-happ')){ b.classList.add('panf-btn','panf-app'); el.append(b); }
     el.append(moreBtn); host.appendChild(el);
     const menu=document.createElement('div'); menu.className='pan-pop pan-ovf pa-sheet panf-menu'; menu.setAttribute('role','menu'); host.appendChild(menu);
-    const st={min:false,all:false}, top=overlayTop(host,topBar), pl=placer(host,el);
+    // FLOAT_DETACH: every window/visualViewport listener is recorded so detach() takes it away; a host that rebuilds
+    // its pad (the Bible's rail <-> full screen) otherwise piles up listeners bound to dead bars (GPT review v5574).
+    const offs=[]; const listen=(t,type,fn)=>{ t.addEventListener(type,fn); offs.push(()=>t.removeEventListener(type,fn)); };
+    const st={min:false,all:false}, top=overlayTop(host,topBar), pl=placer(host,el,listen);
     const mode=()=>host.classList.contains('pan-editing')?'text':'draw';
     const save=()=>{ try{ parent.postMessage({pa:'req',id:'floatbarpref',kind:'pref',[PREF_KEY]:formatPos(pl.get(),st.min)},'*'); }
       catch(_){ /* no shell (page opened on its own): the spot lasts this session only */ } };
@@ -270,8 +274,8 @@
     const near=(pop,at)=>nearBar(host,el,pop,at);
     // The keyboard moves the bar (placer's pa-keyboard); an open ⋯ menu or popover follows it a frame later (GPT review r1).
     const reNear=()=>{ near(menu,moreBtn); for(const p of host.querySelectorAll('.pan-pop.on')) if(p!==menu) near(p); };
-    window.addEventListener('pa-keyboard',()=>requestAnimationFrame(reNear));
-    window.addEventListener('message',(e)=>{ if(e.source!==parent) return;   // only the shell sets the bar's spot
+    listen(window,'pa-keyboard',()=>requestAnimationFrame(reNear));
+    listen(window,'message',(e)=>{ if(e.source!==parent) return;   // only the shell sets the bar's spot
       const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
       const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; sync(); pl.set({x:p.x,y:p.y}); } });
     const dr=draggable(el,{contains:(t)=>modeBtn.contains(t)||gripBtn.contains(t)},pl,save);
@@ -296,7 +300,8 @@
     // The Today row's first-use tip, beside the row while the ⋯ menu is open (a host without onToday has no row: no tip).
     if(window.PATips&&typeof c.onToday==='function') window.PATips.register({id:'note-today',anchor:()=>menu.classList.contains('on')?menu.querySelector('[data-panf=today]'):null,text:TXT.todayTip,beside:true});
     window.PANoteDevice=deviceHosts(q);
-    return {el,mode,topShown:top.shown,showTop:top.showTop,minimise,place:pl.place};
+    const detach=()=>{ while(offs.length) offs.pop()(); pl.stop(); mo.disconnect(); };
+    return {el,mode,topShown:top.shown,showTop:top.showTop,minimise,place:pl.place,detach};
   }
   window.PANoteFloat={attach,parsePos,formatPos,POS_RE,POS_MAX,TXT,PREF_KEY};
 })();

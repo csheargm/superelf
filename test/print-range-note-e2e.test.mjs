@@ -16,12 +16,16 @@ const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(
 const midnight = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
 const ink = (id) => ({ id, strokes: [{ c: '#0000d0', w: 0.02, p: [[0.1, 0.1, 0.5], [0.3, 0.1, 0.5]] }], pageHtml: '', images: [] });
 const OLD = { id: 'nov29', created: midnight - 10 * DAY + 9 * 3600000, updated: Date.now() - 60000, pages: [ink('a'), ink('b')] };
+// Another note of the SAME day: This note must not print it (GPT review v5574: the pick was the whole day).
+const SIB = { id: 'nov29b', created: OLD.created + 3600000, updated: OLD.created + 3600000, pages: [ink('c')] };
 before(async () => {
   if (skip) return;
   await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, `entry-${OLD.id}.json`), JSON.stringify({ v: 2, id: OLD.id, template: 'plain', pages: OLD.pages }));
-  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [{ id: OLD.id, title: '', created: OLD.created, updated: OLD.updated }] }));
+  fs.writeFileSync(path.join(d, `entry-${SIB.id}.json`), JSON.stringify({ v: 2, id: SIB.id, template: 'plain', pages: SIB.pages }));
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [{ id: OLD.id, title: '', created: OLD.created, updated: OLD.updated },
+    { id: SIB.id, title: '', created: SIB.created, updated: SIB.updated }] }));
 });
 after(teardown);
 
@@ -49,7 +53,16 @@ test('an older note open: Print opens on This note, its day, and prints its page
   await p.waitForFunction(() => window.__printed > 0 || (document.getElementById('actConfirm') && document.getElementById('actConfirm').open), null, { timeout: 30000 });
   if (await p.evaluate(() => window.__printed === 0)) await p.locator('#acOk').click();
   await p.waitForFunction(() => window.__printed > 0, null, { timeout: 10000 });
-  assert.equal(await p.evaluate(() => document.querySelectorAll('#printRoot img').length), 2, 'pages > 0: both pages of the note');
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#printRoot img').length), 2, 'both pages of THIS note, not the other note of its day');
+  // Control: the same day as a typed date range prints both notes of that day (3 pages).
+  await p.evaluate(() => { window.__printed = 0; });
+  await openSheet(frame);
+  await frame.locator('.paprr-from').fill(ymd(OLD.created)); await frame.locator('.paprr-to').fill(ymd(OLD.created));
+  await frame.locator('.paprr-go').click();
+  await p.waitForFunction(() => window.__printed > 0 || (document.getElementById('actConfirm') && document.getElementById('actConfirm').open), null, { timeout: 30000 });
+  if (await p.evaluate(() => window.__printed === 0)) await p.locator('#acOk').click();
+  await p.waitForFunction(() => window.__printed > 0, null, { timeout: 10000 });
+  assert.equal(await p.evaluate(() => document.querySelectorAll('#printRoot img').length), 3, 'the date range holds both notes of that day');
   await ctx.close();
 });
 

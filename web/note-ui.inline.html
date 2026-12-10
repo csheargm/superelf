@@ -3846,7 +3846,9 @@
     if(readView) listenG(window,'message',e=>{ const m=e.data; if(e.source===parent&&m&&m.pa==='prefs'&&Number.isFinite(m.readSize)) readView.setSize(m.readSize); });
     if(window.PATips&&readView) window.PATips.register({id:'note-read-view',anchor:()=>(q('.pan-top')&&window.matchMedia(OVF_MQ).matches?paperBtn:q('.pan-readbtn')),text:READ_TXT.tip,when:phoneOn});
     function onDown(e){
-      if(flipping||edgeBusy){ pdec('refused-flipping',e); return; }   // edgeBusy: a cross-note turn is saving/loading; a stroke now would land on the NEXT note (GPT r1 P1)
+      // SPREAD_TURN_GUARD: a spread leaf still settling (300 ms after the finger lifts) moves the live page at its end,
+      // so a nib landing then would write on the page that is leaving (GPT review v5574).
+      if(flipping||edgeBusy||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }   // edgeBusy: a cross-note turn is saving/loading; a stroke now would land on the NEXT note (GPT r1 P1)
       // (No closePops here: with a popover open, the outside tap is swallowed by onPopOutside
       //  in the capture phase and never reaches this handler — closing can't draw a dot.)
       // Clear any stray selection the OS may have started on the surface before this stroke —
@@ -3901,7 +3903,7 @@
           return; }
         fingerFlipMove(e); return;
       }
-      if(flipping){ pdec('refused-flipping',e); return; }        // pen/mouse (and select): don't draw into a turning page
+      if(flipping||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }        // pen/mouse (and select): don't draw into a turning page
       if(tool==='select'){
         if(e.pointerType==='touch'){ if(penNear()) return; } else if(penId!==null&&e.pointerId!==penId) return;
         e.preventDefault(); selMove(e); return;

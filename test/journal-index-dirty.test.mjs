@@ -1,0 +1,70 @@
+// GPT review (v5574): a FAILED index write cleared the "unsaved" marks, so the next refresh re-read the
+// stale journal.json and the new entry vanished again ("no entry"). And save() updated the index row it
+// looked up BEFORE `await writeNote`, though a refresh can swap S.entries during that await.
+// These tests run the real Journal code (extracted from each copy) against a stub store, and pin that the
+// three Journal copies keep the touched functions byte-identical (R3).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const COPIES = ['workspace/apps/notes/index.html', 'shared-apps/notes/index.html', 'workspace.example/apps/notes/index.html'];
+const src = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const between = (s, a, b) => { const i = s.indexOf(a); assert.ok(i >= 0, 'start marker ' + a); const j = s.indexOf(b, i); assert.ok(j > i, 'end marker ' + b); return s.slice(i, j + b.length); };
+const indexBlock = (s) => between(s, 'async function writeIndexNow()', 'writeIndexNow() : {ok:true}; }');
+const refreshBody = (s) => between(s, '  onRefresh:async()=>{', '\n  },');
+const saveBody = (s) => between(s, '  save:async(nb)=>{', '\n  },');
+// The part of save() this fix touches (the rest differs by design until the owner's next shelf promote).
+const saveRelookup = (s) => between(saveBody(s), 'const r=await writeNote(e.id,nb);', 'scheduleIndex();');
+
+function harness(rel, { writeOk }) {
+  const s = src(rel);
+  const env = { S: { entries: [{ id: 'new' }] }, disk: { v: 1, entries: [] }, writes: 0, writeOk };
+  const DATA = {
+    write: async () => { env.writes++; return env.writeOk ? { ok: true } : { ok: false, error: 'disk full' }; },
+    read: async () => ({ status: 'loaded', data: env.disk }), unblock() {},
+  };
+  const make = new Function('S', 'DATA', 'IDX_PATH', 'IDX_NOT_SAVED', 'PA_ST', 'paNotice', 'paNoticeOk',
+    indexBlock(s) + '\nconst H={' + refreshBody(s) + '};\nreturn {writeIndexNow,scheduleIndex,indexUnsaved,flushIndex,onRefresh:H.onRefresh};');
+  env.api = make(env.S, DATA, 'journal.json', 'not saved', { loaded: 'loaded' }, () => {}, () => {});
+  return env;
+}
+
+for (const rel of COPIES) {
+  test(`${rel}: a failed index write keeps memory; refresh does not reload the stale disk copy`, async () => {
+    const env = harness(rel, { writeOk: false });
+    env.api.scheduleIndex();
+    const r = await env.api.writeIndexNow();
+    assert.equal(r.ok, false);
+    assert.equal(env.api.indexUnsaved(), true, 'still unsaved after a failed write');
+    await env.api.onRefresh();
+    assert.deepEqual(env.S.entries.map((e) => e.id), ['new'], 'the entry survives the refresh');
+    env.writeOk = true;
+    const w = await env.api.flushIndex();
+    assert.equal(w.ok, true); assert.equal(env.api.indexUnsaved(), false, 'clean once a write succeeds');
+  });
+
+  test(`${rel}: save updates the index row present after the note write, not a stale one`, async () => {
+    const s = src(rel);
+    const stale = { id: 'n1', title: 'x' }; const S = { entries: [stale] }; let fresh;
+    const make = new Function('S', 'curId', 'DATA', 'book', 'entryById', 'writeNote', 'previewOf', 'derivedTitleOf',
+      'scheduleIndex', 'pad', 'displayTitle', 'syncDrawer', 'window', 'paNotice', 'promoteNote', 'entryPath',
+      'return {' + saveBody(s) + '}.save;');
+    const save = make(S, 'n1', { blockedReason: () => '' }, null, (id) => S.entries.find((x) => x.id === id),
+      async () => { fresh = { id: 'n1', title: 'x' }; S.entries = [fresh]; return { ok: true }; },   // a refresh swaps the list mid-save
+      () => 'pv', () => 'dt', () => {}, null, () => '', () => {}, {}, () => {}, () => null, (id) => id);
+    const r = await save({ pages: [1, 2] });
+    assert.equal(r.ok, true);
+    assert.equal(fresh.preview, 'pv', 'the row in the current list got the new preview');
+    assert.equal(fresh.pc, 2);
+  });
+}
+
+test('the three Journal copies keep the touched functions identical', () => {
+  for (const pick of [indexBlock, refreshBody, saveRelookup]) {
+    const [a, ...rest] = COPIES.map((c) => pick(src(c)));
+    for (const b of rest) assert.equal(b, a);
+  }
+});

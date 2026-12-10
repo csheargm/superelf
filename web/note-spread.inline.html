@@ -71,6 +71,8 @@
     function paintInto(cv,i,s){ const I=c.info(), h=hOf(i);
       const dpr=Math.min(Math.min(window.devicePixelRatio||1,2)*s,Math.sqrt(CANVAS_MAX_PX/Math.max(1,I.W*h)));
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
+      // No 2D context (iOS under canvas-memory pressure returns null): show plain white paper, never throw (CTX_NULL_WHITE).
+      cv.style.background='#fff'; if(!ctx) return;
       if(i<0||i>=I.n){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there (odd count): plain paper
       c.printPage(i,ctx,dpr,h,null,null); }
 
