@@ -2,7 +2,7 @@
 // the Journal's ONE floating Draw/Text panel (PANoteFloat) with 📖 moved into it, and NOT the old docked toolbar
 // (title-row tools, B I U S row, bottom-right page pager). An OLD-format note (a typed string in notes{}, no
 // notebook) still opens with its text: no data lost. Real web.mjs on a throwaway root (never the live node), the
-// real shell and the shipped Bible. PA_E2E_ENGINE=webkit runs it in iPad Safari's engine (1210x834, an iPad Air).
+// real shell and the shipped Bible. PA_E2E_ENGINE=webkit runs it in iPad Safari's engine (1210x834, an iPad Air). [webkit-ci]
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

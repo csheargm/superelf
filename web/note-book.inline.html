@@ -93,8 +93,10 @@
     const B=c.book, q=s=>c.host.querySelector(s);
     // chosen: the stored pick ('' = none). With none, reduced motion means Slide; the ⋯ rows show `mode`, the turn that runs.
     const chosen=()=>{ const v=prefs()&&prefs().get().pageTurn; return v==='slide'||v==='curl'?v:''; };
+    // The stored pref is the ONE source, re-read at every use (PAAppPrefs.get() shows this page's own pick at once), so a
+    // later change from anywhere is honored. picked only stands in on a page with no PAAppPrefs (nightly 2026-12-10).
     let picked='';
-    const effMode=()=>picked||chosen()||(reduced()?'slide':'curl');
+    const effMode=()=>(prefs()?chosen():picked)||(reduced()?'slide':'curl');
     let mode=effMode();
     const curl=()=>(mode=effMode())==='curl';
     // ── The turn. Curl: a paper fold that follows the finger (web/note-curl.inline.html). The outgoing page

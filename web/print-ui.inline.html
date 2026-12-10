@@ -282,7 +282,7 @@ window.PAPrintRange=(function(){
     // NOTE_ONLY: 这篇笔记 prints that one note, never the other notes of its day (GPT review v5574). Any other pick or a
     // typed date goes back to the date range. The id is read after the flush: a blank page is promoted by its first save.
     let onlyNote=false; const theNote=()=>{ const n=c.current&&c.current(), id=n&&n.id; return id==null?[]:(c.entries()||[]).filter(e=>e&&e.id===id); };
-    const listFor=(f,t)=>onlyNote?theNote():inRange(c.entries(),f,t);
+    const listFor=(f,t,only)=>only?theNote():inRange(c.entries(),f,t);
     // Print is offered only when the pick holds a note, or the page on screen (a flush may be about to list it).
     const check=()=>{ if(dlg._busy) return; const l=inRange(c.entries(),from.value,to.value), r=bounds(from.value,to.value);
       const none=!onlyNote&&!!l&&!l.length&&!(noteAt!=null&&within(noteAt,r)); go.disabled=none; say(none?TXT.none:''); };
@@ -294,26 +294,28 @@ window.PAPrintRange=(function(){
     q('.paprr-cancel').onclick=()=>{ job++; dlg._busy=false; go.disabled=false; dlg.close(); };
     go.onclick=async()=>{ const tapAt=Date.now();             // the tap's own time, before any await (see PAPrint.notes)
       if(!bounds(from.value,to.value)){ say(TXT.bad); return; }
-      const me=++job, gone=()=>me!==job, f0=from.value, t0=to.value;   // ONE range, read at the tap: the pick and the title cannot differ
+      // ONE pick, read at the tap: the range AND This-note-or-range (only). A quick pick or a date changed while the
+      // flush waits cannot change what prints, and the pick and the title cannot differ.
+      const me=++job, gone=()=>me!==job, f0=from.value, t0=to.value, only=onlyNote;
       dlg._busy=true; go.disabled=true; say(TXT.busy,true);
       try{
         if(c.flush) await c.flush(); if(gone()) return;       // the open note's last strokes are on the server first
         // NOTE_ONLY_OPEN_PAD: 这篇笔记 prints the note ON SCREEN (c.openNote: the open pad), every page, blank ones too (a
         // blank sheet is what the user sees and asked for). Listing it by id said "No pages in this date range" for a note
         // with pages but no ink, which no save had listed yet (iPad check 2026-12-10). The date-range words never show here.
-        const open=onlyNote&&c.openNote?c.openNote():null;
+        const open=only&&c.openNote?c.openNote():null;
         if(open){ const pages=open.printInfo().pages||[];
           if(!pages.length){ say(TXT.empty); return; }
           if(pages.length>MAX_PAGES){ say(TXT.tooMany); return; } }
-        const list=open?[]:listFor(f0,t0);  // read AFTER the flush: a new note is listed by its first save
-        if(!open&&(!list||!list.length)){ say(onlyNote?TXT.empty:list?TXT.none:TXT.bad); return; }
+        const list=open?[]:listFor(f0,t0,only);  // read AFTER the flush: a new note is listed by its first save
+        if(!open&&(!list||!list.length)){ say(only?TXT.empty:list?TXT.none:TXT.bad); return; }
         const apis=open?[open]:[]; let n=0;
         for(const e of list){ const r=await c.load(e); if(gone()) return;
           if(!r||!r.ok){ say(TXT.unread+((r&&r.error)?' — '+r.error:'')); return; }
           const api=r.nb&&c.printFor(r.nb); if(!api) continue;   // a deleted or empty note has no pages
           n+=(api.printInfo().pages||[]).length; if(n>MAX_PAGES){ say(TXT.tooMany); return; }
           apis.push(api); }
-        if(!apis.length){ say(onlyNote?TXT.empty:TXT.none); return; }
+        if(!apis.length){ say(only?TXT.empty:TXT.none); return; }
         const res=await window.PAPrint.notes(apis,{tapAt,inkOnly:c.inkOnly(),cancelled:gone,title:f0===t0?f0:f0+' – '+t0});
         if(gone()) return; if(!res.ok){ say(res.error||TXT.none); return; }
         dlg.close(); if(c.done) c.done(res);

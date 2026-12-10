@@ -3770,9 +3770,9 @@
     function dropFlip(why,e){
       if(!flipTouch) return;
       pdec(why,e);
-      const started=flipTouch.started, sp=flipTouch.spread; flipTouch=null;
+      const started=flipTouch.started, sp=flipTouch.spread, wait=flipTouch.spreadWait; flipTouch=null;
       if(sp){ sp.end(false,true); return; }                    // IMMEDIATE, as the book's endFlipDrag: the pen's stroke must start on the page it was on
-      if(started) endFlipDrag(false,true);                    // IMMEDIATE — see endFlipDrag
+      if(started&&!wait) endFlipDrag(false,true);             // IMMEDIATE — see endFlipDrag (a waiting spread swipe has nothing on screen to undo)
     }
     const bigContact=e=>Math.max(+e.width||0,+e.height||0)>PALM_CONTACT_PX;
     // The classifier, pure so it is unit-tested on synthetic sequences: what an armed touch that has
@@ -3883,8 +3883,9 @@
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
         if(spreadView&&spreadView.on()){ e.preventDefault(); pdec('spread-swipe',e);   // two pages: a swipe turns the whole spread (by two)
           const h=spreadView.drag(dir,flipTouch.x0,flipTouch.y0);                     // live: the leaf follows the finger (Curl)
-          if(!h){ flipTouch=null; flipTo(spreadView.stepTarget(dir)); return; }       // Slide, or past the note's edge: the button turn
-          flipTouch.dir=dir; flipTouch.started=true; flipTouch.spread=h;
+          // No live leaf (Slide, reduced motion, or past the note's edge): nothing turns yet. The button turn runs at
+          // RELEASE, under the same FLIP_THRESH / flick rule as the live drag (fingerFlipEnd); a short swipe turns nothing.
+          flipTouch.dir=dir; flipTouch.started=true; if(h) flipTouch.spread=h; else flipTouch.spreadWait=true;
           try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still fire while the finger is over the surface */ } }
         else {
         // No page that way → release; or (book mode) the host's next note, decided at RELEASE like an in-note
@@ -3898,6 +3899,7 @@
         try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still fire while the finger is over the surface */ }
         pdec(edge?'edge-begin':'flip-begin',e); if(edge) beginEdgeDrag(dir); else beginFlipDrag(dir); } }
       e.preventDefault();
+      if(flipTouch.spreadWait) return;                                              // no live leaf: the turn is decided at release
       if(flipTouch.spread){ flipTouch.spread.move(e.clientX,e.clientY); return; }   // the spread's leaf (web/note-spread) follows the finger
       updateFlipDrag((-flipTouch.dir*dx)/swipeW(),fingerAt(flipTouch,e)); }   // page follows the finger live: across AND up/down (the fold tilts, web/note-curl)
     // Where the finger grabbed and where it is, in page widths (gx forward-space: from the spine side), from the page box
@@ -3912,6 +3914,7 @@
       const dx=e.clientX-t.x0, dt=Date.now()-t.t0, prog=(-t.dir*dx)/swipeW();   // a screen distance, measured against the screen width
       const commit=e.type==='pointerup' && !bigContact(e) && (prog>FLIP_THRESH || (dt<FLICK_MS && prog>0.12));   // settle vs snap back
       if(t.spread){ t.spread.end(commit); return; }
+      if(t.spreadWait){ if(commit&&spreadView) flipTo(spreadView.stepTarget(t.dir)); return; }
       endFlipDrag(commit); }
     // The pen's whole footprint in the finger-flip logic, installed ONCE on the pad in the capture
     // phase so a nib landing on the ink canvas, on an edge gutter or on the text region is treated
