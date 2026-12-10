@@ -65,7 +65,7 @@
 .panf.panf-min>.panf-grip{color:var(--accent,#0f6355)}
 .panf.panf-instant,.panf.panf-instant *{transition:none!important;animation:none!important}
 /* The ⋯ menu (the pad's own menu look, .pan-ovf) */
-.panf-menu{z-index:13;max-height:calc(100% - 16px);overflow-y:auto}
+.panf-menu{z-index:13;max-height:calc(100% - 16px);overflow-y:auto} .panf-sep{height:1px;background:var(--line,#e6e6e6);margin:4px 0;flex:none}
 /* THE TITLE BAR OVERLAYS (a float pad): hidden until asked for, then over the page. The Draw / Text tabs live
    in the toolbar now. */
 .pan-float .pan-top{transform:translateY(-101%);transition:transform .18s ease}
@@ -187,7 +187,7 @@
     if(ar){ const pr=pop.getBoundingClientRect(), off=ar.right-pr.right;   // measured, not assumed: margins or a scaled host shift it (Simulator: 50 px short). Last: the height cap above can change the width
       if(Math.abs(off)>=1) pop.style.left=Math.max(EDGE_PX,Math.min(parseFloat(pop.style.left)+off,Math.max(hr.width,window.innerWidth-hr.left)-pr.width-EDGE_PX))+'px'; } }   // the bar may sit past the host's edge
 
-  // ── ⋯ rows: each presses the pad's own control (R3), labelled from it (its bilingual title first) ──
+  // ── ⋯ rows: each presses the pad's own control (R3), labelled from it (its bilingual title first) ── TODO(R4 seam): menuRows → its own file
   function menuRows(x){
     const {q,ico,pad,st}=x;
     const press=(sel)=>()=>{ const b=q(sel); if(b) b.click(); };
@@ -208,34 +208,36 @@
         {k:'home',txt:()=>TXT.home,icon:()=>ico('prev'),run:press('.paab-home'),when:()=>!!q('.paab-home')},
         {k:'today',txt:()=>TXT.today,icon:()=>ico('next'),run:()=>x.onToday(),when:()=>!!x.onToday},   // the host's own open path (the Journal: its newest note)
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
-        {k:'transcript',txt:()=>TXT.transcript,icon:()=>ico('list'),run:()=>pad.transcript(),when:()=>typeof pad.transcript==='function'},
+        {k:'bookmarks',txt:()=>window.PANoteBook.TXT.marks,icon:()=>ico('list'),run:()=>{ press('.pnb-bmopen')(); x.near(q('.pnb-bmpop')); },when:()=>!!q('.pnb-bmopen')},   // web/note-book's list
+        {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:press('.pag-gear'),when:()=>!!q('.pag-gear')},
         {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
-        {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
-        {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},
         // A phone: the page controls, labelled with where you are (n / m).
         {k:'prev',txt:()=>TXT.prev+' ('+pgLbl()+')',icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesNarrow,off:off('.pan-prev')},
         {k:'next',txt:()=>TXT.next,icon:()=>ico('next'),run:press('.pan-next'),when:pagesNarrow,off:off('.pan-next')},
         {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:pagesNarrow,off:off('.pan-add')},
         {k:'delpage',txt:()=>TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow,off:off('.pan-delpage')},
         {k:'top',txt:()=>x.top.shown()?TXT.hideTop:TXT.showTop,icon:()=>ico('menu'),run:()=>x.top.showTop(!x.top.shown())},
+        {k:'transcript',sep:true,txt:()=>TXT.transcript,icon:()=>ico('list'),run:()=>pad.transcript(),when:()=>typeof pad.transcript==='function'},   // sep: rarely used rows sit last under a divider (owner 2026-12-09)
+        {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},
       ]};
   }
   function buildMenu(menu,rows,onPick){ menu.textContent='';
     for(const r of rows){ if(r.when&&!r.when()) continue;
+      if(r.sep&&menu.childElementCount){ const d=document.createElement('div'); d.className='panf-sep'; d.setAttribute('role','separator'); menu.appendChild(d); }
       const b=document.createElement('button'); b.type='button'; b.dataset.panf=r.k; b.setAttribute('role','menuitem');
       if(r.off&&r.off()) b.disabled=true;
       b.innerHTML=r.icon(); const s=document.createElement('span'); s.textContent=r.txt(); b.appendChild(s);
       b.addEventListener('click',()=>{ onPick(); r.run(); });
       menu.appendChild(b); } }
 
-  // ⚙ Settings holds the set-once switches the pen popover and Page settings no longer show (PASettingsRows'
+  // ⚙ Settings holds the set-once switches the pen popover and Templates no longer show (PASettingsRows'
   // device rows read these hosts). Each drives the pad's own checkbox, so its one handler runs (R3).
   function deviceHosts(q){
     const cbHost=(sel)=>({get:()=>{ const b=q(sel); return !!(b&&b.checked); },
       set:(v)=>{ const b=q(sel); if(!b||b.checked===!!v) return; b.checked=!!v; b.dispatchEvent(new Event('change',{bubbles:true})); },
       get label(){ const b=q(sel), l=b&&b.closest('label'); return l?l.textContent.trim():''; }});
-    return {yearBook:cbHost('.payb-cb'),fingerDraw:cbHost('.pan-fingercb'),printInk:cbHost('.pan-inkcb'),noteScroll:cbHost('.pans-cb')};
+    return {yearBook:cbHost('.payb-cb'),fingerDraw:cbHost('.pan-fingercb'),printInk:cbHost('.pan-inkcb'),noteScroll:cbHost('.pans-cb'),pageTurn:cbHost('.pnb-curlcb'),spread:cbHost('.pnsp-cb')};   // pageTurn: web/note-book; spread: web/note-spread
   }
 
   function attach(c){

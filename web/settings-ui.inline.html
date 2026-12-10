@@ -176,7 +176,7 @@
 
     // Tick-box rows FIRST (PASettingsRows, settings-rows.inline.html): booleans kept in step with the JSON box.
     var rows=window.PASettingsRows?window.PASettingsRows.mount(bd,jTa):null;   // TODO(R4 seam): this file is at budget
-    bd.appendChild(pSec); bd.appendChild(jSec);
+    var adv=window.PASettingsRows?window.PASettingsRows.advanced(bd):bd; adv.appendChild(pSec); adv.appendChild(jSec);   // prompts + JSON: under Advanced
     // Extra sections: app-specific fields beyond the system prompt and prefs.
     // Each entry: {label, hint?, getValue(), onCommit(value) -> Promise<{ok}>}.
     var _extras=[];
@@ -187,7 +187,7 @@
       var xTa=x.readout?el('div','pag-eff'):el('textarea','pag-ta'); if(!x.readout) xTa.rows=3;   // readout: a line the sheet SHOWS (a device readout), never a box it saves
       xSec.appendChild(xTa);
       if(x.hint) xSec.appendChild(el('div','pag-hint',x.hint));
-      bd.appendChild(xSec);
+      (x.readout?bd:adv).appendChild(xSec);   // a box to edit is Advanced; a readout stays in view
       _extras.push({ta:xTa,getValue:x.getValue,onCommit:x.readout?null:x.onCommit,readout:!!x.readout});
     });
     var ft=el('div','pag-ft'), msg=el('div','pag-msg',''),

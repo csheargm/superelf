@@ -135,7 +135,7 @@
    onto a 2nd line instead of pushing Print off the right edge (F3-02); barClearance reads its height. */
 @media (max-width:900px){ .pan-top{flex-wrap:wrap;row-gap:4px} }   /* TODO(R4 seam): the header CSS → its own part */   /* on a phone the glyph carries it */
 /* PHONE HEADER · 手机标题栏 (phone audit #4): under 600px Photo and Print fold into the ⋯ menu (.pan-ovf, which also
-   holds Page settings), so ☰ · title · ✨ · Draw · Text · ⋯ fit ONE row and the title keeps its room. A docked tool
+   holds Templates), so ☰ · title · ✨ · Draw · Text · ⋯ fit ONE row and the title keeps its room. A docked tool
    bar still takes the 2nd row (the wrap rule above). Automatic by width — no phone/desktop switch. */
 @media (max-width:600px){ .pan-top{column-gap:4px;padding-left:6px;padding-right:6px} .pan-top .pan-hphoto,.pan-top .pan-hprint{display:none} }
 .pan-ovf{gap:2px;padding:6px;width:max-content}
@@ -1568,7 +1568,7 @@
            made them unreachable from Text mode even though a template is a property of the PAGE —
            the ruled lines a typed note sits on are the same ruled lines a written one does. */
         (imgHooks?'<button class="pan-hphoto" title="插入图片 · Insert photo" aria-label="Insert photo">'+ico('photo')+'</button>':'')+
-        '<button class="pan-hmore" title="页面设置 · Page settings" aria-label="Page settings">'+ico('more')+'</button>'+
+        '<button class="pan-hmore" title="模板 · Templates" aria-label="模板 · Templates">'+ico('more')+'</button>'+
         '<button class="pan-hprint" title="打印 · Print" aria-label="打印 · Print">'+ico('print')+'</button>'+
         (opts.onClose?'<button class="pan-hx" title="关闭 · Close" aria-label="关闭 · Close">'+ico('close')+'</button>':'<span style="width:30px"></span>')+
       '</div>':'')+
@@ -4583,7 +4583,7 @@
       open.forEach(p=>p.classList.remove('on')); syncPopBtns();
       e.preventDefault(); e.stopPropagation(); };
     document.addEventListener('pointerdown',onPopOutside,true);
-    // Escape closes an open popover (Page settings, ink, style…) like a backdrop tap (F3-07); with none open it is the page's.
+    // Escape closes an open popover (Templates, ink, style…) like a backdrop tap (F3-07); with none open it is the page's.
     // TODO(R4 seam): popover open/close (togglePop, closePops, onPopOutside, onPopEsc) → its own part.
     const onPopEsc=(e)=>{ if(e.key!=='Escape') return; const open=[...host.querySelectorAll(POPS_OPEN)]; if(!open.length) return;
       open.forEach(p=>p.classList.remove('on')); syncPopBtns(); e.preventDefault(); e.stopPropagation(); };
@@ -4767,17 +4767,17 @@
     inkBtn.addEventListener('click',()=>togglePop(inkPop,inkBtn));
     paperBtn.addEventListener('click',()=>togglePop(paperPop,paperBtn));
     // TODO(R4 seam): the phone ⋯ menu → the header part, with the header CSS.
-    // PHONE ⋯ · 手机⋯菜单 (audit #4): under OVF_MQ the header's ⋯ opens a short menu — Page settings, Photo,
-    // Print — instead of Page settings alone; each row runs the SAME handler its hidden button runs.
+    // PHONE ⋯ · 手机⋯菜单 (audit #4): under OVF_MQ the header's ⋯ opens a short menu — Templates, Photo,
+    // Print — instead of Templates alone; each row runs the SAME handler its hidden button runs.
     if(topBar&&paperBtn.classList.contains('pan-hmore')){
       const ovf=document.createElement('div'); ovf.className='pan-pop pan-ovf pa-sheet'; ovf.setAttribute('role','menu');   // pa-sheet: the phone's bottom sheet (web/phone-ui.inline.html), nothing off a phone
       // Read view heads the menu on a phone (its header button stays hidden: the title keeps its room).
       ovf.innerHTML=(q('.pan-top .pan-readbtn')?'<button type="button" class="pan-ovfread" data-ovf="read">'+ico('read')+READ_TXT.btn+'</button>':'')+
-        '<button type="button" data-ovf="paper">'+ico('more')+'页面设置 · Page settings</button>'+
+        '<button type="button" data-ovf="paper">'+ico('more')+'模板 · Templates</button>'+
         (photoBtn&&photoBtn.classList.contains('pan-hphoto')?'<button type="button" data-ovf="photo">'+ico('photo')+'插入图片 · Insert photo</button>':'')+
         (q('.pan-hprint')?'<button type="button" data-ovf="print">'+ico('print')+'打印 · Print</button>':'');
       host.appendChild(ovf);
-      // Capture on the header runs before the ⋯'s own listener, so on a phone the menu replaces Page settings.
+      // Capture on the header runs before the ⋯'s own listener, so on a phone the menu replaces Templates.
       topBar.addEventListener('click',(e)=>{ if(!e.target.closest('.pan-hmore')||!window.matchMedia(OVF_MQ).matches) return;
         e.stopImmediatePropagation(); togglePop(ovf,paperBtn); },true);
       ovf.addEventListener('click',(e)=>{ const b=e.target.closest('[data-ovf]'); if(!b) return; closePops();

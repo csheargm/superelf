@@ -83,9 +83,9 @@ const box = (frame, sel) => frame.evaluate((s) => { const r = document.querySele
 const turnPose = (frame, n) => frame.evaluate((k) => new Promise((res) => { const at = parseInt(document.querySelector('.pan-lbl').textContent, 10) - 1;
   document.querySelector(k > at ? '.pan-next' : '.pan-prev').click();
   setTimeout(() => res({ flip: (document.querySelector('.pan-flip').style.clipPath || '') + '|' + document.querySelector('.pan-flip').style.transform, inner: document.querySelector('.pan-pageInner').style.transform }), 60); }), n);
-// Page settings: the header ⋯ opens it, or on a phone the ⋯ menu's Page settings row does.
-const openPageSettings = async (frame) => { await showTopBar(frame); await frame.locator('.pan-hmore').click();   // the owner Journal hides its title bar at open (ADR 0053)
-  if (await frame.locator('.pan-ovf [data-ovf="paper"]').isVisible()) await frame.locator('.pan-ovf [data-ovf="paper"]').click(); };
+// Bookmarks: the float ⋯ menu's Bookmarks row opens the list sheet. Page turn: the ⚙ Settings row's host.
+const openBookmarks = async (frame) => { await frame.locator('.panf-more').click(); await frame.locator('[data-panf=bookmarks]').click(); };
+const setCurl = (frame, on) => frame.evaluate((v) => PANoteDevice.pageTurn.set(v), on);
 const settle = (page) => page.waitForTimeout(450);
 
 test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the ⋯ bookmarks', { skip, timeout: 180000 }, async () => {
@@ -124,21 +124,18 @@ test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the �
       await frame.waitForFunction(() => curId === 'a'); await settle(page);
       assert.equal(await count(frame), `2 / 5 · ${YEAR}`, 'the scrubber opened note a at its page 2');
 
-      await openPageSettings(frame);
-      assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnb-bm').length), 1, 'the ⋯ lists the bookmark');
+      await openBookmarks(frame);
+      assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnb-bmpop.on .pnb-bm').length), 1, 'the Bookmarks sheet lists the bookmark');
       if (SHOT) await page.screenshot({ path: path.join(SHOT, `book-${name}-menu.png`) });
       await frame.locator('.pnb-bm').click();
       await frame.waitForFunction(() => curId === 'b'); await settle(page);
       assert.equal(await count(frame), `4 / 5 · ${YEAR}`, 'the bookmark row jumped back to b page 1');
 
-      await openPageSettings(frame);
-      await frame.locator('.pnb-turn button[data-t="slide"]').click();
-      await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
+      await setCurl(frame, false);
       const slide = await turnPose(frame, 1);
       assert.match(slide.flip, /translateX\(/, `${name}: Slide slides (${slide.flip})`);
       await settle(page);
-      await openPageSettings(frame); await frame.locator('.pnb-turn button[data-t="curl"]').click();
-      await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
+      await setCurl(frame, true);
     } finally { await ctx.close(); }
   }
 });
@@ -153,10 +150,8 @@ test('WebKit: reduced motion never curls', { skip, timeout: 60000 }, async () =>
     assert.match(p.flip, /translateX\(/); assert.doesNotMatch(p.flip, /polygon/);
     await settle(page);
     // ⋯ shows the turn that runs (Slide), and an explicit Curl pick curls even with Reduce Motion on (owner iPad 2026-12-09).
-    await openPageSettings(frame);
-    assert.equal(await frame.evaluate(() => document.querySelector('.pnb-turn .on').dataset.t), 'slide', 'the menu shows Slide, the turn that runs');
-    await frame.locator('.pnb-turn button[data-t="curl"]').click();
-    await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
+    assert.equal(await frame.evaluate(() => PANoteDevice.pageTurn.get()), false, 'Settings shows Slide (unticked), the turn that runs');
+    await setCurl(frame, true);
     const c = await turnPose(frame, 1 - target);
     assert.match(c.flip, /polygon\(/, `a picked Curl folds under reduced motion (${c.flip})`);
     await settle(page);
@@ -213,8 +208,8 @@ test('WebKit iPad portrait: close bookmarks group into one marker, every one rea
     await frame.locator('.pnb-chip').nth(4).click();   // b p1, then c p1..p5: c's page 4
     await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent.startsWith('4 /'));
     await settle(page);
-    await openPageSettings(frame);
-    assert.equal(await frame.locator('.pnb-bm').count(), 6, 'the ⋯ Bookmarks list shows all six');
+    await openBookmarks(frame);
+    assert.equal(await frame.locator('.pnb-bmpop.on .pnb-bm').count(), 6, 'the ⋯ Bookmarks sheet shows all six');
     if (SHOT) await page.screenshot({ path: path.join(SHOT, 'book-marks-menu.png') });
   } finally { await ctx.close(); fs.rmSync(path.join(d, 'entry-c.json')); seed(); }
 });

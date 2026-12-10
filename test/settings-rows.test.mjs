@@ -34,7 +34,7 @@ function mkDom() {
   const posted = [], on = [];
   const win = { addEventListener: (t, f) => { if (t === 'message') on.push(f); }, parent: { postMessage: (m) => posted.push(m) } };
   const doc = { body: el('body'), createElement: el, addEventListener() {}, removeEventListener() {} };
-  return { made, posted, win, doc, find: (c) => made.find((n) => n.classList.contains(c)), reply: (m) => on.forEach((f) => f({ data: { pa: 'res', id: posted[posted.length - 1].id, ...m }, source: win.parent })) };
+  return { made, posted, win, doc, find: (c) => made.find((n) => n.classList.contains(c)), push: (m) => on.forEach((f) => f({ data: m, source: win.parent })), reply: (m) => on.forEach((f) => f({ data: { pa: 'res', id: posted[posted.length - 1].id, ...m }, source: win.parent })) };
 }
 
 // A page the way web.mjs serves it: PANote (when the app mounts notes), then settings-ui, whose
@@ -50,7 +50,7 @@ function page({ withNotes = true, withRows = true, verseHost = false, me } = {})
   const shell = loadShellAppSettings({ me });
   return { dom, h, shell,
     cb: () => dom.made.find((n) => n.tag === 'input' && n.type === 'checkbox'),
-    win: dom.win,
+    win: dom.win, push: dom.push,
     json: () => dom.find('pag-mono'),
     async open() { h.el.fire('click'); await tick(); dom.reply({ ok: true, ...shell.appSettingsOf('notes', 'app own') }); await tick(); },
     async save() { dom.find('pag-go').fire('click'); await tick(); const m = dom.posted[dom.posted.length - 1];
@@ -137,4 +137,27 @@ test('Bible (PAVerseOrderHost): the verse-order row shows, unticked (中文 firs
 test('CONTROL (R14): a page that is not the Bible (no PAVerseOrderHost) has no verse-order row', async () => {
   const p = page({ me: ME() }); await p.open();
   assert.equal(boxOf(p, ORDER_LABEL), undefined);
+});
+
+// ADVANCED · 高级 (owner 2026-12-09): the prompt boxes and the JSON box sit in a section closed by default; the tick rows
+// (and Show tips again) stay outside it, in view; the open state is this device's, kept by the shell (a sandboxed frame has no storage).
+test('Advanced: closed by default, holds the prompt and JSON boxes, tick rows stay outside; the shell keeps the open state', async () => {
+  const p = page({ me: ME() });
+  await p.open();
+  const adv = p.dom.find('pag-adv');
+  assert.ok(adv, 'an Advanced section');
+  assert.equal(adv.tag, 'details'); assert.ok(!adv.open, 'closed by default');
+  assert.equal(adv.children[0].textContent, '高级 · Advanced', 'bilingual summary, 中文 first');
+  const inside = (n) => { const walk = (x) => x === n || (x.children || []).some(walk); return walk(adv); };
+  assert.ok(inside(p.json()), 'Preferences (JSON) is under Advanced');
+  assert.ok(inside(p.dom.made.find((n) => n.classList.contains('pag-ta') && !n.classList.contains('pag-mono'))), 'the override box is under Advanced');
+  assert.ok(!inside(p.cb()), 'the tick row stays in view');
+  adv.open = true; adv.fire('toggle');
+  const m = p.dom.posted[p.dom.posted.length - 1];
+  assert.deepEqual([m.kind, m[p.win.PASettingsRows.ADV.key]], ['pref', true], 'opening is sent to the shell as a device pref');
+  // The shell's prefs on the next load say it was open: a dialog built after that opens open.
+  p.push({ pa: 'prefs', [p.win.PASettingsRows.ADV.key]: true });
+  assert.equal(p.win.PASettingsRows.advanced(p.dom.doc.createElement('div')).open, true, 'reopens open');
+  p.push({ pa: 'prefs', [p.win.PASettingsRows.ADV.key]: false });
+  assert.equal(adv.open, false, 'a later shell push closes the open one too');
 });

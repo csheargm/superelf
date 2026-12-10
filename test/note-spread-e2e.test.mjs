@@ -124,12 +124,12 @@ test('WebKit iPad landscape: two pages side by side, both writable, curl by the 
     await frame.locator('.pnsp-pill').click();
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display !== 'none' && !document.querySelector('.pnsp-pill.on'));
 
-    // The ⋯ switch turns it off (one page) and on again.
-    await showTopBar(frame); await frame.locator('.pan-hmore').click();   // the owner Journal hides its title bar at open (ADR 0053)
-    await frame.locator('.pnsp-cb').click();
+    // The ⚙ Settings switch (PANoteDevice.spread, the row's host) turns it off (one page) and on again.
+    await frame.evaluate(() => PANoteDevice.spread.set(false));
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display === 'none');
-    await frame.locator('.pnsp-cb').click();
+    await frame.evaluate(() => PANoteDevice.spread.set(true));
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display !== 'none');
+    await frame.evaluate(() => PAAppPrefs.whenIdle());   // the 'on' write lands before the page closes (later tests share the disk)
   } finally { await ctx.close(); }
 });
 
