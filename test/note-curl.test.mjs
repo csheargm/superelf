@@ -29,12 +29,15 @@ test('a level drag: the fold is upright, halfway between the grabbed edge and th
   assert.ok(near(C.foldOf(1, 5, 500, 500, W, H).mx, 0), 'past it: clamped on the spine');
 });
 
-test('the reflection carries the grabbed point onto the finger (the page stays under the finger)', () => {
-  for (const gx of [W, 0.6 * W]) {   // grabbed at the edge, or mid-page where the finger landed
-    const y0 = 600, d = 0.3, y = 450, f = C.foldOf(1, d, y0, y, W, H, gx);
-    const q = reflectPt(C.reflect(f), [gx, y0]);
-    assert.ok(near(q[0], gx - W * d, 1e-6) && near(q[1], y, 1e-6), `the grabbed point maps onto the finger: ${q}`);
+test('the reflection carries the OUTER edge at the touch height onto the fingertip (Apple Books), wherever the finger landed', () => {
+  for (const gx of [W, 0.6 * W, 0.2 * W]) for (const d of [0.05, 0.3, 0.9]) {   // grabbed at the edge or mid-page; at the touch, mid-drag
+    const y0 = 600, y = 560, f = C.foldOf(1, d, y0, y, W, H, gx);   // a height inside the tilt limit (no clamp)
+    const q = reflectPt(C.reflect(f), [W, y0]);
+    assert.ok(near(q[0], gx - W * d, 1e-6) && near(q[1], y, 1e-6), `gx ${gx} d ${d}: the edge maps onto the finger: ${q}`);
   }
+  const flat = C.foldOf(1, (0.6 * W - W) / W, 600, 600, W, H, 0.6 * W);
+  assert.ok(flat.mx >= W, 'the finger back on the edge point: flat');
+  assert.ok(near(C.foldOf(1, 1.6, 600, 600, W, H, 0.6 * W).mx, 0), 'turned over: the edge reaches -W, the fold sits on the spine');
 });
 
 test('dragging up or down tilts the fold the other way; backward mirrors it', () => {
@@ -64,7 +67,8 @@ test('wired: registered last, the book and the spread draw through it, no flat r
   assert.match(WEB, /\{ marker: '<!--PA_NOTE_CURL_UI-->', file: 'note-curl\.inline\.html' \},\n\];/);
   assert.ok(UI.trimEnd().endsWith('<!--PA_NOTE_CURL_UI-->'));
   assert.match(BOOK, /window\.PANoteCurl\.make\(\{[^}]*seeThrough:true/, 'one page: its own ink mirrored, see-through');
-  assert.match(SPREAD, /window\.PANoteCurl\.make\(\{[^}]*mirrorSrc:true,seeThrough:false/, 'spread: the next page is the leaf back');
+  assert.match(SPREAD, /window\.PANoteCurl\.make\(\{[^}]*src:front,mirrorSrc:false,seeThrough:true/, 'spread: the leaf back is its own page, mirrored and faint (never the next page)');
+  assert.doesNotMatch(SPREAD.slice(SPREAD.indexOf('function prepare('), SPREAD.indexOf('function cleanup(')), /goPage/, 'the live page stays put mid-turn (the counter moves on commit)');
   for (const s of [BOOK, SPREAD]) assert.doesNotMatch(s, /rotateY|PERSPECTIVE_PX/);
   assert.match(UI, /updateFlipDrag\(\(-flipTouch\.dir\*dx\)\/swipeW\(\),fingerAt\(flipTouch,e\)\)/, 'the finger height reaches the fold');
   assert.doesNotMatch(SRC.match(/<script id="pnc-script">([\s\S]*?)<\/script>/)[1], /getBoundingClientRect|offsetWidth|\.transition/, 'no layout read and no CSS transition per frame');

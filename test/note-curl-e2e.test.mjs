@@ -79,12 +79,19 @@ const lbl = (frame) => frame.evaluate(() => document.querySelector('.pan-lbl').t
 // clip-path, and whether the back layer is showing.
 const FINGER = () => {
   const foldEl = () => document.querySelector('.pnsp-leaf>canvas[data-fold]') || document.querySelector('.pan-flip[data-fold]');
+  // gap: screen px from the fingertip to the outer page edge point (touch height) mirrored across the fold (Apple Books: 0).
+  const edgeGap = (f) => { const box = f.closest('.pnsp-leaf') || f, r = box === f ? window.__f.r : box.getBoundingClientRect(),   // one page: the ink box (WebKit's rect of the zoomed flip is not the page)
+    Wp = parseFloat(box.style.width) || r.width, k = r.width / Wp;
+    const o = JSON.parse(f.dataset.fold), a = o.a * Math.PI / 180, nx = Math.cos(a), ny = Math.sin(a), gx = nx > 0 ? Wp : 0, gy = (window.__f.y0 - r.top) / k;
+    const s = 2 * ((gx - o.x) * nx + (gy - o.y) * ny), qx = gx - s * nx, qy = gy - s * ny;
+    return +Math.hypot(r.left + qx * k - window.__f.x, r.top + qy * k - window.__f.y).toFixed(1); };
   const poseNow = () => { const f = foldEl(), b = document.querySelector('.pnc-back');
-    return { fold: f ? JSON.parse(f.dataset.fold) : null, clip: f ? f.style.clipPath : '',
+    return { fold: f ? JSON.parse(f.dataset.fold) : null, clip: f ? f.style.clipPath : '', gap: f ? edgeGap(f) : null,
       back: !!(b && b.style.visibility !== 'hidden' && /polygon/.test(b.style.clipPath) && /matrix/.test(b.style.transform)) }; };
   window.__f = {
     down(sel, fx, fy) { const c = document.querySelector(sel), r = c.getBoundingClientRect();
       this.x = r.left + r.width * fx; this.y = r.top + Math.min(r.height, innerHeight - r.top) * fy; this.r = r;
+      this.y0 = this.y;
       this.t = document.elementFromPoint(this.x, this.y) || c; this.fire('pointerdown'); },
     fire(type) { this.t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 81, isPrimary: true, clientX: this.x, clientY: this.y, width: 20, height: 20 })); },
     to(dx, dy) { const x0 = this.x, y0 = this.y; for (let i = 1; i <= 8; i++) { this.x = x0 + dx * i / 8; this.y = y0 + dy * i / 8; this.fire('pointermove'); } return poseNow(); },
@@ -105,10 +112,7 @@ test(`WebKit ${name}: the fold follows the finger in 2D, holds still, springs ba
     assert.ok(Math.abs(a.fold.a) < 1, `a level drag: an upright fold (${a.fold.a}°)`);
     const b = await frame.evaluate((d) => __f.to(-d, 0), vw * 0.15);
     assert.ok(b.fold.x < a.fold.x - 5, `further left, the fold follows (${a.fold.x} → ${b.fold.x})`);
-    // 1:1: the fold sits halfway between where the finger landed and where it is (page px = screen px / k).
-    const k = await frame.evaluate(() => __f.r.width / parseFloat(document.querySelector('.pan-flip').style.width));
-    const landed = (await frame.evaluate(() => __f.r.width * 0.85)) / k, now = landed - (vw * 0.35) / k;
-    assert.ok(Math.abs(b.fold.x - (landed + now) / 2) < 3, `the paper stays under the finger: fold ${b.fold.x}, expected ${(landed + now) / 2}`);
+    assert.ok(a.gap < 4 && b.gap < 4, `the page edge sits under the fingertip: ${a.gap}, ${b.gap} px`);
     const up = await frame.evaluate((d) => __f.to(0, -d), 120);
     const down = await frame.evaluate((d) => __f.to(0, d), 240);
     assert.ok(up.fold.a * down.fold.a < 0 && Math.abs(up.fold.a) > 3 && Math.abs(down.fold.a) > 3, `up and down tilt the fold opposite ways (${up.fold.a}°, ${down.fold.a}°)`);
@@ -149,6 +153,7 @@ test('WebKit iPad landscape 1210x834: the spread folds from the right page, hold
     const a = await frame.evaluate(() => __f.to(-200, 0));
     const b = await frame.evaluate(() => __f.to(-150, -100));
     assert.ok(a.fold && a.back && b.back, `the leaf folds with its back showing ${JSON.stringify(a)}`);
+    assert.ok(a.gap < 4 && b.gap < 4, `spread: the leaf edge sits under the fingertip: ${a.gap}, ${b.gap} px`);
     assert.ok(b.fold.x < a.fold.x && Math.abs(b.fold.a) > 3, `the fold follows across and tilts with the height ${JSON.stringify([a.fold, b.fold])}`);
     if (SHOT) await page.screenshot({ path: path.join(SHOT, 'curl-1210.png') });
     await page.waitForTimeout(1000);
@@ -213,5 +218,54 @@ test(`WebKit ${name}: frame times while a finger drags a photo page`, { skip, ti
     console.log('CURL FRAME TIMES', JSON.stringify(out));
     assert.ok(out.frames >= 100 && out.p50 > 0, `the drag ran on every frame ${JSON.stringify(out)}`);
     await settle(frame);
+  } finally { await ctx.close(); seed(); }
+});
+
+// Simulator road test 2026-12-09 (iPad Air 13", landscape): one slow drag turned several spreads and ended on 5/5, the
+// counter moved mid-drag, and rotating from portrait page 2 played a turn. Exactly one turn per release, the counter
+// moves only when the turn commits, and a rotation never turns a page.
+const seed5 = () => { const created = new Date(YEAR, 0, 3).getTime();
+  fs.writeFileSync(path.join(dataDir(), 'entry-a.json'), JSON.stringify({ v: 2, id: 'a', created, updated: 1, template: 'plain', pages: [...Array(5)].map((_, i) => pg(i)) })); };
+const slowDrag = (frame, sel, fx, dx, ms) => frame.evaluate(([s, f, d, t]) => new Promise((res) => {
+  __f.down(s, f, 0.5); const x0 = __f.x, t0 = performance.now(), seen = new Set(), leaves = [], gaps = [];
+  const step = () => { const e = Math.min(1, (performance.now() - t0) / t); __f.x = x0 + d * e; __f.fire('pointermove');
+    seen.add(document.querySelector('.pan-lbl').textContent); leaves.push(document.querySelectorAll('.pnsp-leaf').length); const g = __f.pose().gap; if (g != null) gaps.push(g);
+    if (e < 1) requestAnimationFrame(step); else res({ seen: [...seen], maxLeaves: Math.max(...leaves), pose: __f.pose(), gaps }); };
+  requestAnimationFrame(step); }), [sel, fx, dx, ms]);
+test('WebKit 1210x834: a slow 2 s drag turns exactly one spread, the counter waits for the release; rotation keeps the page', { skip, timeout: 120000 }, async () => {
+  seed5();
+  const { ctx, page, frame } = await open(PORT);
+  try {
+    await frame.evaluate(() => pad.goPage(1)); await page.waitForTimeout(300);
+    assert.equal(await lbl(frame), '2 / 5', 'control: portrait on page 2');
+    await frame.evaluate(() => { window.__leaves = 0; new MutationObserver((m) => { for (const r of m) for (const n of r.addedNodes) if (n.classList && (n.classList.contains('pnsp-leaf') || n.classList.contains('pnc-back'))) window.__leaves++; })
+      .observe(document.body, { childList: true, subtree: true }); });
+    await page.setViewportSize({ width: 1210, height: 834 });
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
+    await page.waitForTimeout(800);
+    assert.equal(await lbl(frame), '2 / 5', 'rotating to landscape keeps the page');
+    assert.equal(await frame.evaluate(() => window.__leaves), 0, 'rotating plays no turn');
+    await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(300);
+    await frame.evaluate(FINGER);
+    const fwd = await slowDrag(frame, '.pnsp-pic', 0.85, -700, 2000);
+    assert.deepEqual(fwd.seen, ['1 / 5'], `the counter holds mid-drag ${JSON.stringify(fwd.seen)}`);
+    assert.equal(fwd.maxLeaves, 1, 'one leaf, never a second turn');
+    assert.ok(fwd.pose.back, 'the leaf shows its back');
+    assert.ok(fwd.gaps.length > 20 && Math.max(...fwd.gaps) < 4, `the edge stays under the fingertip all the way: max ${Math.max(...fwd.gaps)} px over ${fwd.gaps.length} frames`);
+    await frame.evaluate(() => __f.up()); await settle(frame);
+    assert.equal(await lbl(frame), '3 / 5', 'exactly one spread turned');
+    await page.waitForTimeout(500); assert.equal(await lbl(frame), '3 / 5', 'and nothing more after it');
+    // Over halfway forward, then back most of the way before the release: it springs back to 1/5, one leaf throughout.
+    await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(300);
+    const out = await slowDrag(frame, '.pnsp-pic', 0.85, -600, 1000);
+    const back = await frame.evaluate(() => new Promise((res) => { let n = 0; const step = () => { __f.x += 25; __f.fire('pointermove');
+      if (++n < 22) requestAnimationFrame(step); else res({ lbl: document.querySelector('.pan-lbl').textContent, leaves: document.querySelectorAll('.pnsp-leaf').length }); }; requestAnimationFrame(step); }));
+    assert.deepEqual([out.seen, out.maxLeaves, back], [['1 / 5'], 1, { lbl: '1 / 5', leaves: 1 }], 'one leaf, the counter still');
+    await frame.evaluate(() => __f.up()); await settle(frame);
+    assert.equal(await lbl(frame), '1 / 5', 'dragged back before the release: it springs back');
+    await frame.evaluate(() => pad.goPage(2)); await page.waitForTimeout(300);
+    await page.setViewportSize({ width: 834, height: 1210 }); await page.waitForTimeout(500);
+    await page.setViewportSize({ width: 1210, height: 834 }); await page.waitForTimeout(800);
+    assert.equal(await lbl(frame), '3 / 5', 'portrait and back keeps the page');
   } finally { await ctx.close(); seed(); }
 });

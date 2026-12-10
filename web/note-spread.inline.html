@@ -75,6 +75,8 @@
       c.printPage(i,ctx,dpr,h,null,null); }
 
     function layout(on){
+      // The stage changed size (a rotation) under a live turn: drop it, the page stays (a rotation never turns a page).
+      if(live){ const q=stage.getBoundingClientRect(); if(!on||Math.abs(q.width-live.rw)>0.5||Math.abs(q.height-live.rh)>0.5) cleanup(live,false); }
       lastOn=!!on; const I=c.info(); lastKey=keyOf(I);
       pill.classList.toggle('on',focused&&fits(stage.getBoundingClientRect()));
       if(!on){ if(pic) pic.style.display='none'; picI=-1; return; }
@@ -137,12 +139,16 @@
     // ── The turn: same pair = the live side moves; another pair = the leaf turns over the spine as a paper fold
     // (web/note-curl): the outer page is cut at the fold and its back is the next spread's facing page. ‹ › tween it;
     // a finger drag (drag()) holds it wherever the finger is, then completes or springs back on release.
+    // ONE turn per gesture: the live page does NOT move until the turn commits (cleanup), so the counter, the layout and
+    // note-ui's routing stay still mid-drag. Simulator road test 2026-12-09: goPage at the START of the drag relaid the
+    // spread under the finger, the counter read 3/5 mid-drag and the drag ran turn after turn to 5/5.
+    let live=null;     // the turn on screen (prepare → cleanup); a stage resize (rotation) drops it, never commits it
     async function turn(target){
       if(turning) return false;                                // a second tap during the curl: ignored, never a second leaf
       const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target);
       if(s0===s1||!c.curl()||!lastOn||!window.PANoteCurl){ c.goPage(target); return true; }
       turning=true;
-      try{ const t=prepare(target,null); await t.cl.tween(1,null,TURN_MS,LIFT*t.W); cleanup(t,true); return true; } finally{ turning=false; }
+      try{ const t=prepare(target,null); const done=await t.cl.tween(1,null,TURN_MS,LIFT*t.W); cleanup(t,done!==false); return done!==false; } finally{ turning=false; }
     }
     // A finger turn: null when there is no curl or no spread that way (note-ui then runs the button turn / the edge).
     function drag(dir,x0,y0){
@@ -150,30 +156,31 @@
       const target=stepOf(c.info().cur,dir); if(target<0||target>=c.info().n) return null;
       turning=true; let t=null, ended=false;
       try{ t=prepare(target,{x0,y0}); } catch(err){ turning=false; throw err; }
-      return { move(x,y){ if(!ended) t.cl.pose((-dir*(x-x0))/t.W,y-t.top); },   // screen px: the leaf is in stage px, unzoomed
+      return { move(x,y){ if(!ended&&!t.gone) t.cl.pose((-dir*(x-x0))/t.W,y-t.top); },   // screen px: the leaf is in stage px, unzoomed
         // now=true (a pen, a reload): back at once, before the pen's stroke starts, so no ink lands on the target spread.
         async end(commit,now){ if(ended) return; ended=true;
-          try{ if(!now) await t.cl.tween(commit?1:0,null,commit?TURN_MS:SNAP_MS,0); } finally{ cleanup(t,commit&&!now); turning=false; } } };
+          try{ if(!now&&!t.gone) await t.cl.tween(commit?1:0,null,commit?TURN_MS:SNAP_MS,0); } finally{ cleanup(t,commit&&!now); turning=false; } } };
     }
     function prepare(target,at){
       const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target), dir=s1>s0?1:-1, r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), top=I.top*I.k;
-      const outSide=dir>0?1:0, outI=s0+outSide, inI=dir>0?s1:s1+1, stayI=dir>0?s0:s0+1;
+      // The leaf is the outgoing outer page; beneath it lies the incoming page on the same side; the other side stays as it is.
+      const outSide=dir>0?1:0, outI=s0+outSide, inI=s1+outSide;
       const hpx=i=>hOf(Math.max(0,Math.min(i,I.n-1)))*I.k;
       const box=(el,side,i)=>Object.assign(el.style,{left:g.xs[side]+'px',top:top+'px',width:g.pw+'px',height:hpx(i)+'px'});
       const leaf=document.createElement('div'); leaf.className='pnsp-leaf'; box(leaf,outSide,outI);
-      const front=document.createElement('canvas'), backSrc=document.createElement('canvas');
-      paintInto(front,outI,I.k); paintInto(backSrc,inI,I.k); leaf.append(front);
-      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,1-outSide,stayI); paintInto(under,stayI,I.k);
+      const front=document.createElement('canvas'); paintInto(front,outI,I.k); leaf.append(front);
+      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,outSide,inI); paintInto(under,inI,I.k);
       stage.append(under,leaf);
-      const from=I.cur; c.goPage(target);                      // the new spread lies beneath the turning leaf
       // The finger's grab in the leaf's own px (forward space: measured from the spine side); a ‹ › turn grabs the outer corner.
       const W=g.pw, H=hpx(outI), lx=r.left+g.xs[outSide]-stage.scrollLeft, ly=r.top+top-stage.scrollTop;
       const y0=at?at.y0-ly:Math.min(H,BUTTON_Y*W), gx=at?(dir>0?at.x0-lx:W-(at.x0-lx)):W;
-      // The leaf's back IS the next spread's facing page: drawn mirrored once, the fold's reflection reads it the right way round.
-      const cl=window.PANoteCurl.make({into:leaf,copyBox:null,front:[front],src:backSrc,mirrorSrc:true,seeThrough:false,W,H,dir,y0,gx});
-      return {cl,leaf,under,backSrc,from,W,top:ly};
+      // The back is the leaf's OWN page seen through thin paper (mirrored, faint), as Apple Books and the portrait turn.
+      const cl=window.PANoteCurl.make({into:leaf,copyBox:null,front:[front],src:front,mirrorSrc:false,seeThrough:true,W,H,dir,y0,gx});
+      return (live={cl,leaf,under,target,W,top:ly,rw:r.width,rh:r.height,gone:false});
     }
-    function cleanup(t,commit){ t.cl.remove(); t.leaf.remove(); t.under.remove(); for(const cv of t.leaf.querySelectorAll("canvas")) cv.width=cv.height=0; t.under.width=t.under.height=t.backSrc.width=t.backSrc.height=0; if(!commit) c.goPage(t.from); }   // zero the canvases: iOS frees canvas memory late and caps the total
+    // Commit: the target spread goes live FIRST (it lays out beneath), then the overlays go. Idempotent (a dropped turn).
+    function cleanup(t,commit){ if(t.gone) return; t.gone=true; if(live===t) live=null; if(commit) c.goPage(t.target);
+      t.cl.remove(); t.leaf.remove(); t.under.remove(); for(const cv of t.leaf.querySelectorAll("canvas")) cv.width=cv.height=0; t.under.width=t.under.height=0; }   // zero the canvases: iOS frees canvas memory late and caps the total
 
     // ── The ⋯ row ──
     const pop=host.querySelector('.pan-paperpop');

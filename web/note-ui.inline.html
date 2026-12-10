@@ -3713,7 +3713,7 @@
     // disarming the vertical one. penNear()/flipping still gate both: a palm must not scroll the
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
-      if(flipping||imeOpen()||penNear()) return false;      // mid-flip / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
+      if(flipping||(spreadView&&spreadView.turning())||imeOpen()||penNear()) return false;      // mid-flip (or a spread leaf still settling: one turn per release) / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
       const canFlip=!scrollView&&PAGES&&e.isPrimary!==false&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
@@ -3765,7 +3765,7 @@
       if(flipTouch.spread){ flipTouch.spread.move(e.clientX,e.clientY); return; }   // the spread's leaf (web/note-spread) follows the finger
       updateFlipDrag((-flipTouch.dir*dx)/swipeW(),fingerAt(flipTouch,e)); }   // page follows the finger live: across AND up/down (the fold tilts, web/note-curl)
     // Where the finger grabbed and where it is, in page widths (gx forward-space: from the spine side), from the page box
-    // read ONCE per gesture (no layout read on each move). d = travel toward the spine, so the paper stays under the finger.
+    // read ONCE per gesture (no layout read on each move). d = travel toward the spine (web/note-curl folds the outer edge onto the finger).
     function fingerAt(t,e){ const r=t.r||(t.r=ink.getBoundingClientRect()), w=r.width||1, x0=(t.x0-r.left)/w;
       return {gx:t.dir>0?x0:1-x0,y0:(t.y0-r.top)/w,y:(e.clientY-r.top)/w,d:(-t.dir*(e.clientX-t.x0))/w}; }
     function fingerFlipEnd(e){
