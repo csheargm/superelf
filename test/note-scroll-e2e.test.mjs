@@ -160,9 +160,9 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   // (web/note-spread), so ‹ turns a whole spread: pages 1-2, live page 1. A single-page layout goes to page 2.
   await frame.locator('.pan-prev').click();
   // Page 3 sits alone on its spread, so the spread shows only after the turn: read the layout the turn ended in.
-  await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent !== '3 / 3', null, { timeout: 10000 });
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page !== '3 / 3', null, { timeout: 10000 });
   await frame.waitForFunction(() => { const pic = document.querySelector('.pnsp-pic'), sp = !!pic && pic.style.display !== 'none';
-    return document.querySelector('.pan-lbl').textContent === (sp ? '1 / 3' : '2 / 3')
+    return document.querySelector('.pan-lbl').dataset.page === (sp ? '1 / 3' : '2 / 3')   // the live page (the spread's counter reads "1–2 / 3")
       && document.querySelector('.pan-textlayer').textContent.includes(sp ? 'DAY-ONE-A' : 'DAY-ONE-B'); }, null, { timeout: 10000 });
   await ctx.close();
 });

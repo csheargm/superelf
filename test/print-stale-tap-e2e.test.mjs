@@ -33,6 +33,8 @@ test('a slow range print asks for one more tap instead of calling print() outsid
     if (String(a[1]).includes('entry-slow')) { window.__hits++; await new Promise((ok) => setTimeout(ok, ms)); } return read.apply(PAOffline, a); }; }, SLOW_MS);
   await frame.locator('.panf-more').click(); await frame.locator('.panf-menu [data-panf=print]').click();
   await frame.waitForFunction(() => document.querySelector('dialog.paprr') && document.querySelector('dialog.paprr').open);
+  // A date range (Today): it LOADS each note, the slow path. 这篇笔记 prints the open pad with no load (v5.58.1).
+  await frame.locator('.paprr [data-q=today]').click();
   await frame.locator('.paprr-go').click();
   await p.waitForFunction(() => window.__calls.length > 0 || (document.getElementById('actConfirm') && document.getElementById('actConfirm').open), null, { timeout: 30000 });
   const hits = await p.evaluate(() => window.__hits); assert.ok(hits > 0, "control: the note load was slowed"); assert.deepEqual(await p.evaluate(() => window.__calls), [], `print() was NOT called from the stale message handler (hits ${hits})`);

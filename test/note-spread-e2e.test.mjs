@@ -69,7 +69,8 @@ async function open(opts) {
   await frame.evaluate(async () => { if (window.PATips) { await PATips.whenIdle(); if (PATips.current()) PATips.dismiss(); } });   // a first-use tip on top of the page
   return { ctx, page, frame };
 }
-const lbl = (frame) => frame.evaluate(() => document.querySelector('.pan-lbl').textContent);
+// The LIVE page (data-page): in the spread the counter itself names both pages ("1–2 / 4", v5.58.1).
+const lbl = (frame) => frame.evaluate(() => document.querySelector('.pan-lbl').dataset.page);
 const rect = (frame, sel) => frame.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
   return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, shown: cs.display !== 'none' && r.width > 0, vw: innerWidth, vh: innerHeight }; }, sel);
 const onDisk = () => JSON.parse(fs.readFileSync(path.join(dataDir(), 'entry-a.json'), 'utf8'));
@@ -164,7 +165,7 @@ test('WebKit iPad landscape: a second › during the curl is ignored, and a tap 
       let k = 0; const tapTwice = () => { if (!document.querySelector('.pnsp-leaf') && ++k < 120) { requestAnimationFrame(tapTwice); return; }
         for (const _ of [1, 2]) { if (document.querySelector('.pnsp-leaf')) during++; nx.click(); } requestAnimationFrame(wait); };
       const wait = () => { if (document.querySelector('.pnsp-leaf')) { requestAnimationFrame(wait); return; }
-        setTimeout(() => { mo.disconnect(); res({ most, during, lbl: document.querySelector('.pan-lbl').textContent }); }, 200); };
+        setTimeout(() => { mo.disconnect(); res({ most, during, lbl: document.querySelector('.pan-lbl').dataset.page }); }, 200); };
       nx.click(); tapTwice(); }));
     assert.equal(seen.during, 2, 'control: both extra taps came while the leaf was turning');
     assert.equal(seen.most, 1, 'never more than one leaf');

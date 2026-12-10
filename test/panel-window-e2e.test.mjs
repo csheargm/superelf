@@ -175,6 +175,9 @@ test('iPad 1180x820: a finger or Pencil drag on the title moves the window — n
   const { ctx, page, frame } = await open({ viewport: { width: 1180, height: 820 }, touch: true });
   try {
     await frame.locator('#top-note').click(); await frame.waitForFunction(() => rail.win('note').isVisible());
+    // An iPad's first Note opens floating (v5.58.1, floatOn); docked first here, so the drag below TEARS it off.
+    assert.equal(await frame.evaluate(() => rail.win('note').state().mode), 'float', 'an iPad: the Note opens floating');
+    await frame.evaluate(() => rail.dock('note', 'bottom'));
     await frame.locator('#top-ai').click(); await frame.waitForFunction(() => rail.win('chat').isVisible());
     await shot(page, 'after-ipad-1180-both');
     for (const kind of ['touch', 'pen']) {

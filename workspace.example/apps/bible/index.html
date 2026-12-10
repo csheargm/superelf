@@ -1532,7 +1532,7 @@ function mountHost(wide){
             onNewNote:async()=>{ await openNewDrawNote(); },
           })); return railChat; } },
         // Collapsed until asked for: Ask AI must not surrender half the rail to an empty note.
-        { key:'note', title:'笔记 · Note', zone:'bottom', min:200, collapsed:true,
+        { key:'note', title:'笔记 · Note', zone:'bottom', min:200, collapsed:true, floatOn:['tablet'],   // a first open on an iPad floats (remembered layout wins)
           mount:(host)=>{ drawPad=PANote.panel(Object.assign({host:host}, NOTE_OPTS)); return drawPad; } },
       ],
     });

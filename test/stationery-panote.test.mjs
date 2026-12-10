@@ -174,7 +174,7 @@ test('MUTATION: without the note-ui hook, typed text starts at the page edge aga
   assert.equal(applyTextMetricsWith({ nb, stn: S, mutate: (s) => s.replace('if(STN) STN.inset(el,NB.stationery,W);', '') }).paddingTop, '');
 });
 test('a design that loads LATER (My templates) re-pads the text: the picker\'s changed hook re-runs the metrics', () => {
-  assert.match(ENGINE, /changed:\(\)=>\{ if\(bgCtx\)\{ drawPaper\(\); applyTextMetrics\(\); \} \}/);
+  assert.match(ENGINE, /changed:\(\)=>\{ if\(bgCtx\)\{ paperChanged\(\); applyTextMetrics\(\); \} \}/);   // paperChanged: the live page and the pages beside it (v5.58.1)
 });
 
 // ── The real component's renderer ──────────────────────────────────────────────────────────
