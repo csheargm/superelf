@@ -1805,6 +1805,8 @@
     // device never stored a choice (prefs.fingerDrawSet===false) and has seen no pen inks with the
     // finger by default; the first pen pointer hands it back to the stored off (an iPad in Split View).
     const fingerBtn=q('.pan-fingerbtn');
+    // NOT in a book (the Journal): there a finger swipe turns the page with the curl, so a phone keeps the finger for
+    // turning until the user taps the pen toggle (owner iPhone report 2026-12-09: the default ink ate every swipe).
     let fingerDefaulted=false, penSeen=false;
     // Pinch zoom per note, per device (the shell's pa_notezoom, pushed as prefs.noteZoom {id: z}).
     // 1 = fit; only phone mode ever changes it, so k is unchanged on an iPad or a desktop.
@@ -1851,7 +1853,7 @@
       const m=e.data;
       if(m&&m.pa==='prefs'&&!SEAMLESS_WITHDRAWN&&typeof m.seamless==='boolean'&&m.seamless!==seamless){ seamless=m.seamless; syncPaperPickers(); onResize(); }
       if(m&&m.pa==='prefs'&&typeof m.printInk==='boolean'){ printInk=m.printInk; if(inkCb) inkCb.checked=m.printInk; }
-      if(m&&m.pa==='prefs'&&typeof m.fingerDraw==='boolean'){ fingerDefaulted=m.fingerDrawSet===false&&!m.fingerDraw&&!penSeen&&phoneOn();
+      if(m&&m.pa==='prefs'&&typeof m.fingerDraw==='boolean'){ fingerDefaulted=m.fingerDrawSet===false&&!m.fingerDraw&&!penSeen&&phoneOn()&&!opts.book;
         fingerDraw=m.fingerDraw||fingerDefaulted; showFinger(); syncPan(); }
       if(m&&m.pa==='prefs'&&m.noteZoom&&typeof m.noteZoom==='object'){ const z0=zoomNow(); noteZooms=new Map(Object.entries(m.noteZoom));
         if(W&&!liveZoom&&zoomNow()!==z0) setupCanvases(); }   // prefs can land after the note rendered: re-fit now, not on some later layout
@@ -3716,6 +3718,9 @@
         if(!canFlip) return false;
         const target=cur+dir; if((target<0||target>=NB.pages.length)&&!edgeCan(dir)) return false; }
       flipTouch={id:e.pointerId,x0:e.clientX,y0:e.clientY,t0:Date.now(),t1:0,dir:dir||0,started:false,canFlip,big:bigContact(e)}; return true; }
+    // The width a swipe is measured against: the page as SHOWN, never wider than the stage. The live drag used page px
+    // (816) and a phone page that pans is wider than its 390 px screen, so a long swipe on an iPhone curled only a sliver.
+    const swipeW=()=>Math.max(1,Math.min(W*pageK(),stage.clientWidth||Infinity));
     function fingerFlipMove(e){
       if(scrollTouch&&e.pointerId===scrollTouch.id){            // ongoing vertical scroll: drive stage.scrollTop ourselves
         if(penId!==null){ scrollTouch=null; pdec('scroll-refused-pen',e); return; }
@@ -3749,13 +3754,13 @@
         try{ const s=getSelection&&getSelection(); if(s&&s.removeAllRanges) s.removeAllRanges(); }catch(_){ /* drop any partial text selection when a flip begins over the editable page */ }
         try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still fire while the finger is over the surface */ }
         pdec(edge?'edge-begin':'flip-begin',e); if(edge) beginEdgeDrag(dir); else beginFlipDrag(dir); }
-      e.preventDefault(); updateFlipDrag((-flipTouch.dir*dx)/W); }   // page follows the finger live
+      e.preventDefault(); updateFlipDrag((-flipTouch.dir*dx)/swipeW()); }   // page follows the finger live
     function fingerFlipEnd(e){
       if(scrollTouch&&e.pointerId===scrollTouch.id){ scrollTouch=null; return; }
       if(!flipTouch||e.pointerId!==flipTouch.id) return;
       if(penId!==null){ penTookOver(); return; }                // guard 2 at release: a pen on the surface means this contact was a palm, so snap back rather than settle
       const t=flipTouch; flipTouch=null; if(!t.started&&!t.edge) return;  // an edge TAP (no drag) never flips
-      const dx=e.clientX-t.x0, dt=Date.now()-t.t0, prog=(-t.dir*dx)/(W*pageK());   // a screen distance, measured against the screen width
+      const dx=e.clientX-t.x0, dt=Date.now()-t.t0, prog=(-t.dir*dx)/swipeW();   // a screen distance, measured against the screen width
       const commit=e.type==='pointerup' && !bigContact(e) && (prog>FLIP_THRESH || (dt<FLICK_MS && prog>0.12));   // settle vs snap back
       endFlipDrag(commit); }
     // The pen's whole footprint in the finger-flip logic, installed ONCE on the pad in the capture

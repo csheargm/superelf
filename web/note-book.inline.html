@@ -9,7 +9,8 @@
      Storage: a bookmark is page.bm={at,th} INSIDE the note (the existing store and sync carry it);
      the index row copies {p,at,th} so the scrubber and the ⋯ list need no note loads.
      Turn style (卷页 · Curl / 平移 · Slide) is an app pref (PAAppPrefs key pageTurn), Curl by default;
-     prefers-reduced-motion always gets the plain slide. -->
+     prefers-reduced-motion (iOS Reduce Motion) makes Slide the DEFAULT; a Curl the user picks still curls, and ⋯ always shows
+     the turn that will run (owner iPad 2026-12-09: ⋯ showed Curl in blue while every turn slid). -->
 <style id="pnb-style">
 .pnb-rib{position:absolute;right:6px;width:44px;height:44px;z-index:6;border:none;background:none;padding:0;cursor:pointer;
   display:flex;justify-content:center;align-items:flex-start;-webkit-tap-highlight-color:transparent}
@@ -78,8 +79,12 @@
 
   function attach(c){
     const B=c.book, q=s=>c.host.querySelector(s);
-    let mode=(prefs()&&prefs().get().pageTurn==='slide')?'slide':'curl';
-    const curl=()=>mode==='curl'&&!reduced();
+    // chosen: the stored pick ('' = none). With none, reduced motion means Slide; the ⋯ rows show `mode`, the turn that runs.
+    const chosen=()=>{ const v=prefs()&&prefs().get().pageTurn; return v==='slide'||v==='curl'?v:''; };
+    let picked='';
+    const effMode=()=>picked||chosen()||(reduced()?'slide':'curl');
+    let mode=effMode();
+    const curl=()=>(mode=effMode())==='curl';
     // ── The turn. Curl: the incoming page lies still underneath and the outgoing one swings over the
     // spine (left edge going forward, right edge going back), darkening as it lifts. Transforms only,
     // so nothing is laid out again; the neighbour page is the one PANote already rendered below.
@@ -134,8 +139,8 @@
       '<div class="pnb-none">'+TXT.marks+'</div><div class="pnb-bms"></div><div class="pan-pgsep"></div>';
     if(pop) pop.insertBefore(sec,pop.firstChild);
     const turnBtns=[...sec.querySelectorAll('.pnb-turn button')], bmsEl=sec.querySelector('.pnb-bms');
-    const syncTurn=()=>turnBtns.forEach(b=>b.classList.toggle('on',b.dataset.t===mode));
-    turnBtns.forEach(b=>b.addEventListener('click',()=>{ mode=b.dataset.t; syncTurn();
+    const syncTurn=()=>{ mode=effMode(); turnBtns.forEach(b=>b.classList.toggle('on',b.dataset.t===mode)); };
+    turnBtns.forEach(b=>b.addEventListener('click',()=>{ picked=mode=b.dataset.t; syncTurn();
       const p=prefs(); if(p) p.patch({pageTurn:mode}).then(r=>{ if(r&&r.ok===false&&c.flash) c.flash(String(r.error||r.text||'')); }); }));
     function listMarks(){ const nb=c.nb(), cu=B.current(); const rows=[];
       for(const e of B.entries()||[]) if(e&&e.id!==cu.id&&Array.isArray(e.bms)) for(const b of e.bms) if(okMark(b)) rows.push({id:e.id,...b});

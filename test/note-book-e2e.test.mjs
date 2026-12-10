@@ -146,10 +146,47 @@ test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the �
 test('WebKit: reduced motion never curls', { skip, timeout: 60000 }, async () => {
   const { ctx, page, frame } = await open({ ...PHONE, reducedMotion: 'reduce' });
   try {
+    await frame.evaluate(() => PAAppPrefs.patch({ pageTurn: '' }));   // no stored pick (the first test left Curl picked on this shared disk)
     const cur = await frame.evaluate(() => [...document.querySelectorAll('.pan-lbl')][0].textContent);
     const target = cur.startsWith('1') ? 1 : 0;
     const p = await turnPose(frame, target);
     assert.match(p.flip, /translateX\(/); assert.doesNotMatch(p.flip, /rotateY/);
     await settle(page);
+    // ⋯ shows the turn that runs (Slide), and an explicit Curl pick curls even with Reduce Motion on (owner iPad 2026-12-09).
+    await openPageSettings(frame);
+    assert.equal(await frame.evaluate(() => document.querySelector('.pnb-turn .on').dataset.t), 'slide', 'the menu shows Slide, the turn that runs');
+    await frame.locator('.pnb-turn button[data-t="curl"]').click();
+    await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
+    const c = await turnPose(frame, 1 - target);
+    assert.match(c.flip, /rotateY\(/, `a picked Curl curls under reduced motion (${c.flip})`);
+    await settle(page);
+  } finally { await ctx.close(); }
+});
+
+// iPhone report (2026-12-09): a finger swipe on a 390 px phone turned the page with no curl. The swipe, not a ‹ › button:
+// a touch drag on the page, read mid-drag (not released), must show the curl pose, the outgoing page swung part way.
+const IPAD_PORTRAIT = { viewport: { width: 834, height: 1210 }, hasTouch: true, deviceScaleFactor: 2 };
+for (const [name, dev] of [['phone 390x844', PHONE], ['iPad portrait 834x1210', IPAD_PORTRAIT]])
+test(`WebKit ${name}: a finger swipe curls the page mid-swipe`, { skip, timeout: 60000 }, async () => {
+  const { ctx, page, frame } = await open(dev);
+  try {
+    const mid = await frame.evaluate(() => {
+      const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), vw = innerWidth, y = r.top + Math.min(r.height, innerHeight - r.top) / 2;
+      const x0 = vw * 0.8, ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 61, isPrimary: true, clientX: x, clientY: y, width: 20, height: 20 });
+      window.__sw = { c, ev, x: x0 - vw * 0.4 };
+      c.dispatchEvent(ev('pointerdown', x0));
+      for (const k of [0.1, 0.2, 0.3, 0.4]) c.dispatchEvent(ev('pointermove', x0 - vw * k));
+      const fl = document.querySelector('.pan-flip');
+      return { display: fl.style.display, flip: fl.style.transform, fd: (document.querySelector('.pan-fingerbtn') || {}).ariaPressed };
+    });
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, `book-swipe-${dev.viewport.width}.png`) });
+    assert.notEqual(mid.fd, 'true', 'the Journal keeps the finger for turning (finger ink off by default)');
+    assert.equal(mid.display, 'block', `the turn overlay is up mid-swipe ${JSON.stringify(mid)}`);
+    const deg = /rotateY\((-?[\d.]+)deg\)/.exec(mid.flip);
+    assert.ok(deg, `the outgoing page curls mid-swipe (${mid.flip})`);
+    assert.ok(Math.abs(Number(deg[1])) >= 45, `a 40% screen swipe swings the page visibly, not a sliver (${mid.flip})`);
+    await frame.evaluate(() => { const d = window.__sw; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
+    await settle(page);
+    assert.equal(await count(frame), `5 / 5 · ${YEAR}`, 'the swipe turned to the next page');
   } finally { await ctx.close(); }
 });
