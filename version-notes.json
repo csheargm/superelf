@@ -1,4 +1,13 @@
 {
+  "v5.57.2": {
+    "date": "2026-12-09",
+    "time": "2026-12-10T00:43:40.954Z",
+    "features": [],
+    "fixes": [
+      "合并: 日记翻页卷曲与双页、打印默认当前笔记、圣经笔记用日记浮动工具栏 / Merge Journal curl and spread, print opens on the current note, Bible note uses the Journal floating toolbar"
+    ],
+    "through": "e3ad563e9d75bcdd76fee0b37205693ad8ba4eca"
+  },
   "v5.57.1": {
     "date": "2026-12-09",
     "time": "2026-12-09T20:54:33.908Z",
