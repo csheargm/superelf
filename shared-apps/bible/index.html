@@ -277,12 +277,8 @@ function makeReader(io){
     if(opts&&opts.replaces&&!known.has(path)) return {ok:false,error:PA_UNKNOWN};
     return io.save(path,text);
   }
-  // peek: a background, read-only look (the year book's page counts). It never touches `blocked` or
-  // `known`: a look that times out must not refuse the saves of a note the user opened meanwhile.
-  async function peek(path){ const m=await deadline(io.load(path));
-    return (m&&m.__late)?PA_LOAD.failed('读取超时 · read timed out','timeout'):PA_LOAD.fromBroker(m); }
   return {
-    read, write, peek, LOAD:PA_LOAD, ST:PA_ST, UNKNOWN:PA_UNKNOWN,
+    read, write, LOAD:PA_LOAD, ST:PA_ST, UNKNOWN:PA_UNKNOWN,
     blockedReason:(p)=>allBlocked||blocked.get(p)||'',
     isKnown:(p)=>known.has(p),
     // A path the app is CREATING: an id it has just minted, which nothing has ever written to.
