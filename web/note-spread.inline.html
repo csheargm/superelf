@@ -8,7 +8,7 @@
      ZOOM: a finger double-tap (not while typing) or a two-finger pinch out shows ONE page at full width for fine
      writing; a pinch in, a double-tap again or the "Two pages" pill returns to the spread.
      TURN: ‹ › and a swipe move by the spread (two pages); with Curl the outer page folds over the spine (web/note-curl), following the finger.
-     PREF: PAAppPrefs key `spread` (default on), the ⋯ row "横屏双页 · Two pages in landscape"; read at use time.
+     PREF: PAAppPrefs key `spread` (default on), the ⚙ Settings row "横屏双页 · Two pages in landscape"; read at use time.
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), stepTarget(dir), turn(target), drag(dir,x0,y0)→{move(x,y),end(commit)}|null}
          c = {host, stage, pageInner, printPage, relayout(), flipTo, info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
               extent(i), goPage(i), tail, sheet, curl(), photoAt(e)→bool}
@@ -71,6 +71,8 @@
     function paintInto(cv,i,s){ const I=c.info(), h=hOf(i);
       const dpr=Math.min(Math.min(window.devicePixelRatio||1,2)*s,Math.sqrt(CANVAS_MAX_PX/Math.max(1,I.W*h)));
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
+      // No 2D context (iOS under canvas-memory pressure returns null): show plain white paper, never throw (CTX_NULL_WHITE).
+      cv.style.background='#fff'; if(!ctx) return;
       if(i<0||i>=I.n){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there (odd count): plain paper
       c.printPage(i,ctx,dpr,h,null,null); }
 
@@ -182,13 +184,13 @@
     function cleanup(t,commit){ if(t.gone) return; t.gone=true; if(live===t) live=null; if(commit) c.goPage(t.target);
       t.cl.remove(); t.leaf.remove(); t.under.remove(); for(const cv of t.leaf.querySelectorAll("canvas")) cv.width=cv.height=0; t.under.width=t.under.height=0; }   // zero the canvases: iOS frees canvas memory late and caps the total
 
-    // ── The ⋯ row ──
-    const pop=host.querySelector('.pan-paperpop');
-    const row=document.createElement('label'); row.className='pan-photoopt pnsp-row';
+    // ── The switch: ⚙ Settings shows it (PANoteDevice.spread, web/note-float), hidden here (owner 2026-12-09) ──
+    const row=document.createElement('label'); row.className='pan-photoopt pnsp-row'; row.style.display='none';
     const cb=document.createElement('input'); cb.type='checkbox'; cb.className='pnsp-cb';
     const sp=document.createElement('span'); sp.className='pan-optlbl'; sp.textContent=TXT.label;
-    row.append(cb,sp); if(pop) pop.appendChild(row);
-    host.addEventListener('click',(e)=>{ if(e.target.closest&&e.target.closest('.pan-hmore,[data-ovf="paper"]')) cb.checked=enabled(); },true);
+    row.append(cb,sp); host.appendChild(row);
+    // Settings opens from the ⋯ row or the ⚙: the box re-reads the pref first (it may have arrived from another device).
+    document.addEventListener('click',(e)=>{ if(e.target.closest&&e.target.closest('.pag-gear,[data-panf=settings]')) cb.checked=enabled(); },true);
     cb.checked=enabled();
     cb.addEventListener('change',()=>{ const v=cb.checked; localPref=v; focused=false;
       const p=prefs(); if(p) p.patch({[PREF_KEY]:v}).then(r=>{ if(r&&r.ok===false) c.flash&&c.flash(String(r.error||r.text||'')); });

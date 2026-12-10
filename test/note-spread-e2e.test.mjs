@@ -128,11 +128,10 @@ test('WebKit iPad landscape: two pages side by side, both writable, curl by the 
     await frame.locator('.pnsp-pill').click();
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display !== 'none' && !document.querySelector('.pnsp-pill.on'));
 
-    // The ⋯ switch turns it off (one page) and on again.
-    await showTopBar(frame); await frame.locator('.pan-hmore').click();   // the owner Journal hides its title bar at open (ADR 0053)
-    await frame.locator('.pnsp-cb').click();
+    // The ⚙ Settings switch (PANoteDevice.spread, the row's host) turns it off (one page) and on again.
+    await frame.evaluate(() => PANoteDevice.spread.set(false));
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display === 'none');
-    await frame.locator('.pnsp-cb').click();
+    await frame.evaluate(() => PANoteDevice.spread.set(true));
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display !== 'none');
     // A server pref shared by this file's tests: a close mid-write left "off" saved and later landscape opens one page.
     await frame.evaluate(() => PAAppPrefs.whenIdle());
@@ -184,6 +183,31 @@ test('WebKit iPad landscape: a second › during the curl is ignored, and a tap 
     assert.ok(mid, 'control: the picture was tapped while the leaf turned');
     await frame.waitForFunction(() => document.querySelectorAll('.pnsp-leaf').length === 0, null, { timeout: 3000 });
     assert.equal(await lbl(frame), '1 / 6', 'the mid-turn tap on page 2\'s picture did not make it live');
+  } finally { await ctx.close(); seed(); }
+});
+
+// GPT review (v5574): a Pencil that lands during the 300 ms curl after a turn must not write on the page that is
+// leaving (the turn changes the live page at its end). Control: the same pen strokes after the turn settles do write.
+test('WebKit iPad landscape: the Pencil cannot write while the spread curl runs; it writes once the turn settles', { skip, timeout: 90000 }, async () => {
+  const created = new Date(YEAR, 0, 3).getTime();
+  fs.writeFileSync(path.join(dataDir(), 'entry-a.json'), JSON.stringify({ v: 2, id: 'a', created, updated: 1, template: 'plain', pages: [...Array(6)].map((_, i) => pg('a', i)) }));
+  const { ctx, page, frame } = await open(LAND);
+  try {
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
+    await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
+    await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(100);
+    const pen = () => { const ink = document.querySelector('.pan-ink'), r = ink.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + 200;
+      const ev = (t, dx) => ink.dispatchEvent(new PointerEvent(t, { pointerId: 7, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, clientX: x + dx, clientY: y, pressure: 0.5, buttons: t === 'pointerup' ? 0 : 1 }));
+      ev('pointerdown', 0); for (let i = 1; i <= 5; i++) ev('pointermove', i * 8); ev('pointerup', 40); };
+    const strokes = () => { try { return onDisk().pages.reduce((n, p) => n + (p.strokes || []).length, 0); } catch { return -1; } };
+    const mid = await frame.evaluate((penSrc) => new Promise((res) => { const pen = eval('(' + penSrc + ')');
+      document.querySelector('.pan-next').click(); setTimeout(() => { const turning = !!document.querySelector('.pnsp-leaf'); pen(); res(turning); }, 60); }), pen.toString());
+    assert.equal(mid, true, 'the pen landed while the leaf was turning (not a vacuous pass)');
+    await page.waitForTimeout(700);
+    await frame.evaluate((penSrc) => eval('(' + penSrc + ')')(), pen.toString());
+    await waitFor(() => strokes() >= 1, 'control: the same pen strokes write once the turn has settled', { timeoutMs: 10000 });
+    await page.waitForTimeout(1500);   // any mid-turn stroke would be saved with it
+    assert.equal(strokes(), 1, 'only the settled stroke: no ink from the pen that landed mid-turn');
   } finally { await ctx.close(); seed(); }
 });
 

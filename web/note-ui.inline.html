@@ -135,7 +135,7 @@
    onto a 2nd line instead of pushing Print off the right edge (F3-02); barClearance reads its height. */
 @media (max-width:900px){ .pan-top{flex-wrap:wrap;row-gap:4px} }   /* TODO(R4 seam): the header CSS → its own part */   /* on a phone the glyph carries it */
 /* PHONE HEADER · 手机标题栏 (phone audit #4): under 600px Photo and Print fold into the ⋯ menu (.pan-ovf, which also
-   holds Page settings), so ☰ · title · ✨ · Draw · Text · ⋯ fit ONE row and the title keeps its room. A docked tool
+   holds Templates), so ☰ · title · ✨ · Draw · Text · ⋯ fit ONE row and the title keeps its room. A docked tool
    bar still takes the 2nd row (the wrap rule above). Automatic by width — no phone/desktop switch. */
 @media (max-width:600px){ .pan-top{column-gap:4px;padding-left:6px;padding-right:6px} .pan-top .pan-hphoto,.pan-top .pan-hprint{display:none} }
 .pan-ovf{gap:2px;padding:6px;width:max-content}
@@ -1568,7 +1568,7 @@
            made them unreachable from Text mode even though a template is a property of the PAGE —
            the ruled lines a typed note sits on are the same ruled lines a written one does. */
         (imgHooks?'<button class="pan-hphoto" title="插入图片 · Insert photo" aria-label="Insert photo">'+ico('photo')+'</button>':'')+
-        '<button class="pan-hmore" title="页面设置 · Page settings" aria-label="Page settings">'+ico('more')+'</button>'+
+        '<button class="pan-hmore" title="模板 · Templates" aria-label="模板 · Templates">'+ico('more')+'</button>'+
         '<button class="pan-hprint" title="打印 · Print" aria-label="打印 · Print">'+ico('print')+'</button>'+
         (opts.onClose?'<button class="pan-hx" title="关闭 · Close" aria-label="关闭 · Close">'+ico('close')+'</button>':'<span style="width:30px"></span>')+
       '</div>':'')+
@@ -2019,7 +2019,7 @@
       // it is part of the page, not a tint. `fit` is print's content transform, so the design
       // shrinks WITH the ink and stays aligned. Unknown or still decoding: nothing (plain paper).
       if(STN&&NB.stationery) STN.paint(ctx,NB.stationery,{w:W,h,sheets:live&&seamless?0:1,fit,
-        onReady:live?()=>{ if(bgCtx) drawPaper(); }:null});
+        onReady:live?()=>{ if(bgCtx) drawPaper(); }:()=>{ if(spreadView) spreadView.repaint(); }});   // the facing page's picture too, or it stays plain paper (print primes first)
       if(live) syncPaperPickers();                              // picker chrome is screen-only; a print render must not touch the DOM
       const t=NB.template||DEFAULT_TPL;
       if(t==='plain') return;
@@ -3846,7 +3846,9 @@
     if(readView) listenG(window,'message',e=>{ const m=e.data; if(e.source===parent&&m&&m.pa==='prefs'&&Number.isFinite(m.readSize)) readView.setSize(m.readSize); });
     if(window.PATips&&readView) window.PATips.register({id:'note-read-view',anchor:()=>(q('.pan-top')&&window.matchMedia(OVF_MQ).matches?paperBtn:q('.pan-readbtn')),text:READ_TXT.tip,when:phoneOn});
     function onDown(e){
-      if(flipping||edgeBusy){ pdec('refused-flipping',e); return; }   // edgeBusy: a cross-note turn is saving/loading; a stroke now would land on the NEXT note (GPT r1 P1)
+      // SPREAD_TURN_GUARD: a spread leaf still settling (300 ms after the finger lifts) moves the live page at its end,
+      // so a nib landing then would write on the page that is leaving (GPT review v5574).
+      if(flipping||edgeBusy||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }   // edgeBusy: a cross-note turn is saving/loading; a stroke now would land on the NEXT note (GPT r1 P1)
       // (No closePops here: with a popover open, the outside tap is swallowed by onPopOutside
       //  in the capture phase and never reaches this handler — closing can't draw a dot.)
       // Clear any stray selection the OS may have started on the surface before this stroke —
@@ -3901,7 +3903,7 @@
           return; }
         fingerFlipMove(e); return;
       }
-      if(flipping){ pdec('refused-flipping',e); return; }        // pen/mouse (and select): don't draw into a turning page
+      if(flipping||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }        // pen/mouse (and select): don't draw into a turning page
       if(tool==='select'){
         if(e.pointerType==='touch'){ if(penNear()) return; } else if(penId!==null&&e.pointerId!==penId) return;
         e.preventDefault(); selMove(e); return;
@@ -4476,6 +4478,23 @@
     //            swallowed the error ("keep what we have"), installed freshNotebook() on reset
     //            and let the very next stroke write that blank over a 40-page note.
     let loadOut=LOAD.absent(), lastReset=false, pullSeq=0;
+    // A NEW note (nothing on disk) takes the paper of the note before it: template, ground colour
+    // and stationery (owner iPad 2026-12-09: a new day opened plain white under a lined cream note).
+    // opts.paperFrom() answers that note's raw notebook or null; the user's own pick later overrides.
+    // Display only: NB is not marked dirty, so an untouched blank page is still never written.
+    // Answers false when a newer pull took over while the host was reading.
+    async function inheritPaper(seq){
+      if(!opts||typeof opts.paperFrom!=='function') return true;
+      let src=null;
+      try{ src=await opts.paperFrom(); }
+      catch(_){ src=null; }                                   // the neighbour is unreadable: keep the default paper; the blank note itself loaded fine (R5 c)
+      if(seq!==pullSeq) return false;
+      if(!src||typeof src!=='object'||guard.state().unsaved) return true;
+      NB.template=validTemplate(src); NB.bgColor=validBg(src);
+      const st=validStationery(src); if(st) NB.stationery=st; else delete NB.stationery;
+      if(bgCtx){ drawPaper(); applyTextMetrics(); }
+      return true;
+    }
     async function pull(reset){
       const seq=++pullSeq;
       lastReset=!!reset;
@@ -4511,6 +4530,7 @@
       const keptMemory=!!(clean&&!reset&&guard.state().unsaved&&pickRicher(clean,NB)===NB);
       if(clean&&!keptMemory){ NB=clean; cur=0; clearHistory(); clearSelection(); }
       else if(!clean&&reset){ NB=freshNotebook(opts&&opts.template); cur=0; clearHistory(); clearSelection(); }
+      if(!clean&&!guard.state().unsaved&&await inheritPaper(seq)===false) return out;   // a new note continues the paper before it
       // `replaced` means EXACTLY what its name says: the in-memory notebook IS the stored one.
       // It was `!!clean||!!reset`, which claimed that even when the pad had just KEPT its own
       // richer copy — and seed() then retired the save failure and its retry ladder on the
@@ -4563,7 +4583,7 @@
       open.forEach(p=>p.classList.remove('on')); syncPopBtns();
       e.preventDefault(); e.stopPropagation(); };
     document.addEventListener('pointerdown',onPopOutside,true);
-    // Escape closes an open popover (Page settings, ink, style…) like a backdrop tap (F3-07); with none open it is the page's.
+    // Escape closes an open popover (Templates, ink, style…) like a backdrop tap (F3-07); with none open it is the page's.
     // TODO(R4 seam): popover open/close (togglePop, closePops, onPopOutside, onPopEsc) → its own part.
     const onPopEsc=(e)=>{ if(e.key!=='Escape') return; const open=[...host.querySelectorAll(POPS_OPEN)]; if(!open.length) return;
       open.forEach(p=>p.classList.remove('on')); syncPopBtns(); e.preventDefault(); e.stopPropagation(); };
@@ -4747,17 +4767,17 @@
     inkBtn.addEventListener('click',()=>togglePop(inkPop,inkBtn));
     paperBtn.addEventListener('click',()=>togglePop(paperPop,paperBtn));
     // TODO(R4 seam): the phone ⋯ menu → the header part, with the header CSS.
-    // PHONE ⋯ · 手机⋯菜单 (audit #4): under OVF_MQ the header's ⋯ opens a short menu — Page settings, Photo,
-    // Print — instead of Page settings alone; each row runs the SAME handler its hidden button runs.
+    // PHONE ⋯ · 手机⋯菜单 (audit #4): under OVF_MQ the header's ⋯ opens a short menu — Templates, Photo,
+    // Print — instead of Templates alone; each row runs the SAME handler its hidden button runs.
     if(topBar&&paperBtn.classList.contains('pan-hmore')){
       const ovf=document.createElement('div'); ovf.className='pan-pop pan-ovf pa-sheet'; ovf.setAttribute('role','menu');   // pa-sheet: the phone's bottom sheet (web/phone-ui.inline.html), nothing off a phone
       // Read view heads the menu on a phone (its header button stays hidden: the title keeps its room).
       ovf.innerHTML=(q('.pan-top .pan-readbtn')?'<button type="button" class="pan-ovfread" data-ovf="read">'+ico('read')+READ_TXT.btn+'</button>':'')+
-        '<button type="button" data-ovf="paper">'+ico('more')+'页面设置 · Page settings</button>'+
+        '<button type="button" data-ovf="paper">'+ico('more')+'模板 · Templates</button>'+
         (photoBtn&&photoBtn.classList.contains('pan-hphoto')?'<button type="button" data-ovf="photo">'+ico('photo')+'插入图片 · Insert photo</button>':'')+
         (q('.pan-hprint')?'<button type="button" data-ovf="print">'+ico('print')+'打印 · Print</button>':'');
       host.appendChild(ovf);
-      // Capture on the header runs before the ⋯'s own listener, so on a phone the menu replaces Page settings.
+      // Capture on the header runs before the ⋯'s own listener, so on a phone the menu replaces Templates.
       topBar.addEventListener('click',(e)=>{ if(!e.target.closest('.pan-hmore')||!window.matchMedia(OVF_MQ).matches) return;
         e.stopImmediatePropagation(); togglePop(ovf,paperBtn); },true);
       ovf.addEventListener('click',(e)=>{ const b=e.target.closest('[data-ovf]'); if(!b) return; closePops();

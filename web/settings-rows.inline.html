@@ -12,9 +12,11 @@
        PASettingsRows.mount(bd, jTa) → {sync()} or null (no row applies). Driven by
        test/settings-rows.test.mjs over the real settings-ui. -->
 <style id="pagr-style">
-.pag-chk{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;user-select:none}
+.pag-chk{display:flex;align-items:center;gap:8px;min-height:44px;font-size:13px;cursor:pointer;user-select:none}
 .pag-tipsreset{display:inline-block;font-size:12px;color:var(--accent,#0f6355);margin-top:4px}
 .pag-dev{min-height:44px;font-size:16px}
+.pag-adv{margin-top:8px;border-top:1px solid var(--line,#e6e6e6)}
+.pag-adv>summary{min-height:44px;display:flex;align-items:center;font-size:16px;cursor:pointer;user-select:none}
 .pag-chk input{width:16px;height:16px;margin:0;accent-color:var(--accent,#0f6355)}
 </style>
 <script id="pagr-script">
@@ -38,7 +40,7 @@
   // checkbox and names the row from it (label), so the wording lives in one place (R3).
   const padRow=(id,tip)=>({ id, get tip(){ return typeof tip==='function'?tip():tip; }, host:()=>{ const h=window.PANoteDevice&&window.PANoteDevice[id]; return h&&h.label?h:null; } });
   const DEVICE_ROWS=[
-    padRow('yearBook',()=>window.PAYearBook&&window.PAYearBook.TXT.tip), padRow('noteScroll',()=>window.PANoteScroll&&window.PANoteScroll.TXT.tip), padRow('fingerDraw'), padRow('printInk'),
+    padRow('yearBook',()=>window.PAYearBook&&window.PAYearBook.TXT.tip), padRow('noteScroll',()=>window.PANoteScroll&&window.PANoteScroll.TXT.tip), padRow('pageTurn'), padRow('spread'), padRow('fingerDraw'), padRow('printInk'),
     { id:'autoHideBar', label:'自动隐藏顶栏 · Auto-hide top bar',
       hint:'勾选后顶栏显示几秒后自动隐藏；不勾选则留着，直到在工具栏 ⋯ 中隐藏（仅本设备） · On: a shown top bar hides itself after a few seconds; off: it stays until you hide it from the toolbar ⋯ (this device only)',
       host:()=>window.PAAutoHideHost,
@@ -46,6 +48,16 @@
   ];
   // "Show tips again": removes tipsSeen from the box, so Save brings the first-use tips back (ADR 0030).
   const RESET={ key:'tipsSeen', label:'重新显示提示 · Show tips again', done:'保存后将重新显示提示 · Tips will show again after Save', when:()=>!!window.PATips };
+  // ADVANCED · 高级 (owner 2026-12-09): the prompts, the JSON box and a host's text boxes sit in one section, closed
+  // by default. Its open state is THIS device's, kept by the shell (pa_settingsadv): an app frame is sandboxed, no localStorage.
+  const ADV={ label:'高级 · Advanced', key:'settingsAdvanced' };
+  let advOpen=false; const advEls=[];
+  window.addEventListener('message',e=>{ const m=e&&e.data; if(m&&m.pa==='prefs'&&typeof m[ADV.key]==='boolean'){ advOpen=m[ADV.key]; advEls.forEach(d=>{ d.open=advOpen; }); } });
+  function advanced(bd){ const d=el('details','pag-adv'), s=el('summary','',ADV.label); d.appendChild(s); d.open=advOpen; advEls.push(d);
+    d.addEventListener('toggle',()=>{ if(d.open===advOpen) return; advOpen=d.open;
+      try{ parent.postMessage({pa:'req',id:'settingsadv',kind:'pref',[ADV.key]:advOpen},'*'); }
+      catch(_){ /* no shell (page opened on its own): open for this visit only, closed next time, the default */ } });
+    bd.appendChild(d); return d; }
   function el(tag,cls,text){ const n=document.createElement(tag); if(cls) n.className=cls; if(text!=null) n.textContent=text; return n; }
   // The box's JSON as an object, or null when it is not one (the dialog reports why).
   function parse(t){
@@ -97,6 +109,6 @@
     jTa.addEventListener('input',sync);
     return {sync};
   }
-  window.PASettingsRows={mount,ROWS,DEVICE_ROWS,RESET,VERSE_ORDER_KEY};
+  window.PASettingsRows={mount,advanced,ADV,ROWS,DEVICE_ROWS,RESET,VERSE_ORDER_KEY};
 })();
 </script>

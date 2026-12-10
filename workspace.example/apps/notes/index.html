@@ -348,16 +348,17 @@ const visibleEntries=()=>S.entries.slice().sort((a,b)=>(b.updated||0)-(a.updated
 // ── Index persistence (debounced; flushed on hide) ──
 // The index is metadata only — losing it costs ordering/titles, never handwriting — but a failed
 // index write is still surfaced on the pad's save pill rather than swallowed (R5).
-async function writeIndexNow(){ clearTimeout(S.iTimer); S.iTimer=0; S.iGen=(S.iGen||0)+1; S.iBusy=(S.iBusy||0)+1;
+async function writeIndexNow(){ clearTimeout(S.iTimer); S.iTimer=0; S.iGen=(S.iGen||0)+1; const gen=S.iGen; S.iBusy=(S.iBusy||0)+1;
   let r; try{ r=await DATA.write(IDX_PATH, JSON.stringify({v:1,entries:S.entries})); } finally { S.iBusy--; }
-  if(r.ok) paNoticeOk(IDX_PATH); else paNotice(IDX_NOT_SAVED+' — '+r.error,'',IDX_PATH);
+  // INDEX_DIRTY: memory stays marked unsaved until a write succeeds, so a failed write can never let a disk re-read drop entries.
+  if(r.ok){ if(gen===S.iGen) S.iDirty=false; paNoticeOk(IDX_PATH); } else { S.iDirty=true; paNotice(IDX_NOT_SAVED+' — '+r.error,'',IDX_PATH); }
   return r; }
-function scheduleIndex(){ S.iGen=(S.iGen||0)+1; clearTimeout(S.iTimer); S.iTimer=setTimeout(writeIndexNow,600); }
+function scheduleIndex(){ S.iGen=(S.iGen||0)+1; S.iDirty=true; clearTimeout(S.iTimer); S.iTimer=setTimeout(writeIndexNow,600); }
 // In-memory index changes not yet on disk (a pending or running write). A disk re-read must never replace
 // them: the focus re-read of the first tap raced a brand-new note's 600 ms index write, dropped the entry and
 // left every save on "no entry" (live, 2026-12-09). INDEX_RACE_GUARD — pinned by test/journal-index-race.test.mjs.
-const indexUnsaved=()=>!!S.iTimer||(S.iBusy||0)>0;
-async function flushIndex(){ return S.iTimer ? writeIndexNow() : {ok:true}; }
+const indexUnsaved=()=>!!S.iTimer||(S.iBusy||0)>0||!!S.iDirty;
+async function flushIndex(){ return (S.iTimer||S.iDirty) ? writeIndexNow() : {ok:true}; }
 // TWO message surfaces, split by consequence (R3/R5):
 //  · paNotice  — persistent, above every overlay, for anything that means WORK MAY BE LOST or
 //                writes are blocked. It stays up until the situation clears.
@@ -439,6 +440,12 @@ pad=PANote.fullscreen({
   // A blank page (curId===null) has nothing on disk by definition: there is no second store any
   // more, so "no note yet" is a proven absence rather than something that has to be earned from
   // another file. Its first save promotes it and writes it.
+  // A new day's note continues the paper (template, colour, stationery) of the newest note before it (owner 2026-12-09).
+  paperFrom:async()=>{ const prev=S.entries.filter(e=>!e.summary)
+      .sort((a,b)=>(Number(b.created)||0)-(Number(a.created)||0))[0];
+    if(!prev) return null;
+    const r=await DATA.read(entryPath(prev.id));               // read failures stay silent: the new note opens on the default paper (R5 c)
+    return (r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true)?r.data:null; },
   load:async()=>{
     if(!curId) return DATA.LOAD.absent();
     return loadNote(curId);
@@ -460,10 +467,12 @@ pad=PANote.fullscreen({
     else if(DATA.blockedReason(IDX_PATH)) return {ok:false,error:DATA.blockedReason(IDX_PATH)};
     // Continuous book: today's blank page is stored only once written on, never for a paper change or an added page alone.
     if(book&&book.empty(nb)) return {ok:true};
-    const e=curId?entryById(curId):promoteNote(nb);   // first save of a blank page promotes it to a real entry
+    let e=curId?entryById(curId):promoteNote(nb);   // first save of a blank page promotes it to a real entry
     if(!e) return {ok:false,error:'无条目 · no entry'};
     const r=await writeNote(e.id,nb);
     if(!r.ok) return r;
+    // A refresh may have swapped S.entries during the await: update the row that is in the list NOW (SAVE_RELOOKUP).
+    { const cur=entryById(e.id); if(cur) e=cur; else S.entries.unshift(e); }
     e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
     e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex();   // the book's year count + bookmarks, with no note loads
     if(!e.title&&pad) pad.setTitle(displayTitle(e));   // no explicit title: bar tracks the derived/timestamped one
@@ -517,7 +526,7 @@ async function readForPrint(e){ const r=await DATA.read(entryPath(e.id));
   return {ok:true,nb:d&&d.deleted!==true?migrateEntry(d):null}; }
 const openPrintRange=window.PAPrintRange&&(()=>PAPrintRange.open({entries:()=>S.entries, load:readForPrint,
   printFor:(nb)=>pad.printFor(nb), inkOnly:()=>pad.printInkOnly(), flush:flushAll,
-  current:()=>{ const e=curId&&entryById(curId); return {created:e?e.created:blankAt}; },   // 这篇笔记 · This note: the page on screen
+  current:()=>{ const e=curId&&entryById(curId); return {created:e?e.created:blankAt,id:curId||null}; },   // 这篇笔记 · This note: the page on screen
   done:(res)=>{ if(res.notes&&res.notes.length) padFlash(res.notes[0]); }}));
 if(window.PANoteFloat) PANoteFloat.attach({pad,onPrint:openPrintRange||undefined,onToday:()=>{ if(book) book.today().catch(e=>paNotice('未能打开今天 · Could not open Today — '+(e&&e.message||e),'','today')); }}); else paNotice('浮动工具栏未载入 · Floating toolbar missing','','panf');   // onToday: book.today = flush, then the page-turn open path (openEntry)
 // Auto-hide changed meaning in v5.49.0 (ADR 0053). Told ONCE, and only to a device that has it ticked.
@@ -610,7 +619,7 @@ const drawer=PAChat.listDrawer({
   // guarded reader is what turns a broker reply into a checked outcome and keeps the failure
   // visible on the notice surface. A raw paLoad here was silently bypassing all of that (R5).
   onRefresh:async()=>{
-    if(indexUnsaved()) await flushIndex();   // local changes go to disk first, then the re-read can only confirm them
+    if(indexUnsaved()){ const w=await flushIndex(); if(!w.ok) return; }   // local changes go to disk first; a failed write keeps memory (it is newer than disk)
     const gen=S.iGen; const r=await DATA.read(IDX_PATH);
     if(gen!==S.iGen||indexUnsaved()) return;   // changed while the read was in flight: memory is newer than that disk copy
     if(r.status===PA_ST.loaded&&r.data&&Array.isArray(r.data.entries)){

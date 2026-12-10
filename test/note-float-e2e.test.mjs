@@ -120,7 +120,7 @@ test('pen popover = colour + size; ⚙ holds the switches (no Disable swipe); th
 
   await menuPick(frame, 'top'); await frame.locator('.pag-gear').click();
   const rows = await frame.evaluate(() => [...document.querySelectorAll('.pag-ov.on .pag-dev input')].map((c) => c.className.replace('pag-dev-', '')));
-  assert.deepEqual(rows, ['yearBook', 'noteScroll', 'fingerDraw', 'printInk', 'autoHideBar'], '⚙: the set-once switches, in order');
+  assert.deepEqual(rows, ['yearBook', 'noteScroll', 'pageTurn', 'spread', 'fingerDraw', 'printInk', 'autoHideBar'], '⚙: the set-once switches, in order');
   assert.equal(await frame.evaluate(() => document.querySelectorAll('.pan-noflipcb, .pag-dev-noFlip').length), 0, 'the Disable swipe switch is gone');
   await frame.locator('.pag-dev-yearBook').click();
   await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_yearbook'))) === '1', 'the shell stored Continuous book');

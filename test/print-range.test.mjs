@@ -54,7 +54,7 @@ test('the sheet defaults to the note on screen and offers Print only when the pi
   assert.match(PRINT, /set\(pick\(noteAt!=null\?'note':'today'\)\)/, 'This note is the default pick when a page is open');
   assert.match(PRINT, /go\.disabled=none; say\(none\?TXT\.none:''\)/, 'an empty pick disables Print and says why');
   for (const app of [['workspace', 'apps', 'notes'], ['workspace.example', 'apps', 'notes']])
-    assert.match(read(...app, 'index.html'), /current:\(\)=>\{ const e=curId&&entryById\(curId\); return \{created:e\?e\.created:blankAt\}; \}/, `${app.join('/')}: hands the sheet the page on screen`);
+    assert.match(read(...app, 'index.html'), /current:\(\)=>\{ const e=curId&&entryById\(curId\); return \{created:e\?e\.created:blankAt,id:curId\|\|null\}; \}/, `${app.join('/')}: hands the sheet the page on screen`);
 });
 
 test('wiring: one job through PAPrint.notes, numbered across notes; the pad prints another note; the Journal and its ⋯', () => {
@@ -90,6 +90,7 @@ test('the job reads the date fields once, at the tap: the title names the range 
   const busy = body[1].indexOf('dlg._busy=true');
   assert.ok(busy > 0);
   assert.doesNotMatch(body[1].slice(busy), /(from|to)\.value/, 'no date field is read again once the job waits on anything');
-  assert.match(body[1], /inRange\(c\.entries\(\),f0,t0\)/);
+  assert.match(body[1], /listFor\(f0,t0\)/, "the date range (or This note by id) picked from the values read at the tap");
+  assert.match(PRINT, /const listFor=\(f,t\)=>onlyNote\?theNote\(\):inRange\(c\.entries\(\),f,t\)/);
   assert.match(body[1], /title:f0===t0\?f0:f0\+' – '\+t0/);
 });

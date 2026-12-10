@@ -1576,11 +1576,12 @@ function mountHost(wide){
   attachScroll();
 }
 // The Journal's floating Draw/Text panel on whichever pad was just built (fullscreen or rail panel).
+let floatBar=null;   // detached with the pad (FLOAT_DETACH): a rebuilt pad must not leave the old bar's window listeners behind
 function attachFloat(){
   if(!drawPad) return;
   if(!window.PANoteFloat){ annNotice('浮动工具栏未载入 · Floating toolbar missing','',GEN_PATH); return; }   // R5: said, not silent
-  try{ PANoteFloat.attach({pad:drawPad}); }
-  catch(e){ annNotice('浮动工具栏不可用 · Floating toolbar unavailable — '+((e&&e.message)||e),'',GEN_PATH); }
+  try{ floatBar=PANoteFloat.attach({pad:drawPad}); }
+  catch(e){ floatBar=null; annNotice('浮动工具栏不可用 · Floating toolbar unavailable — '+((e&&e.message)||e),'',GEN_PATH); }
 }
 // 上下滚动 · Scroll view (PANoteScroll, ADR 0054), the Journal's own: a note's pages as one column. A verse
 // note has no days, so near() is always null. One scroller per pad: detached before the pad goes (ADR 0055).
@@ -1594,6 +1595,7 @@ function attachScroll(){
 // destroying the rail first would take the pad's DOM away before its last write had settled.
 async function unmountHost(){
   if(scroller){ scroller.detach(); scroller=null; }
+  if(floatBar){ floatBar.detach(); floatBar=null; }
   if(drawPad){
     await drawPad.flush();                         // durability BEFORE anything else moves
     await drawPad.destroy();                       // …and unbind: a second live pad IS the scar

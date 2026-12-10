@@ -9,7 +9,7 @@ import path from 'node:path';
 import { skip, setup, teardown, newContext as ctx0, openJournal as open0, drawMode, showTopBar, notesDir, port } from './helpers-note-link.mjs';
 // These tests pin the single-page Slide turn: portrait (no two-page spread) and the Slide style picked, as a user can.
 const newContext = (o = {}) => ctx0({ viewport: { width: 850, height: 1100 }, ...o });
-const openJournal = async (p) => { const f = await open0(p); await f.evaluate(() => { const b = document.querySelector('[data-t=slide]'); if (b) b.click(); }); return f; };
+const openJournal = async (p) => { const f = await open0(p); await f.evaluate(() => { const b = document.querySelector('.pnb-curlcb'); if (b && b.checked) { b.checked = false; b.dispatchEvent(new Event('change')); } }); return f; };
 import { waitFor } from './helpers-web.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();

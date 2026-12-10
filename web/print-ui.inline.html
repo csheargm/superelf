@@ -206,7 +206,8 @@ window.PAPrint = (function(){
      by default; quick picks today / this week / this month) that prints every page of every note created in that range,
      oldest first, as ONE job through PAPrint.notes (the same renderer and shell path as a single note, R3).
        PAPrintRange.open({entries, load, printFor, inkOnly, flush, done, current}) — entries(): [{id, created, updated}];
-       current(): {created} of the page on screen (a blank page too) or null: the default pick 这篇笔记 · This note is its day; load(e) →
+       current(): {created, id} of the page on screen (a blank page too: id null) or null: the default pick 这篇笔记 · This note
+       is its day and prints ONLY that note (by id, read at the tap after the flush); load(e) →
        {ok, nb} | {ok:false, error}; printFor(nb) → the pad's renderers for that note (PANote printFor); done(result).
        quick / bounds / inRange / ymd: the date rules, pure, for test/print-range.test.mjs. Weeks start on Monday. -->
 <style id="paprr-style">
@@ -277,14 +278,18 @@ window.PAPrintRange=(function(){
     const say=(t,info)=>{ msg.textContent=t||''; msg.classList.toggle('info',!!info); };
     const cur=c.current&&c.current(), noteAt=cur&&Number.isFinite(Number(cur.created))?Number(cur.created):null;
     const pick=(k)=>quick(k==='note'?'today':k,k==='note'?noteAt:Date.now());
+    // NOTE_ONLY: 这篇笔记 prints that one note, never the other notes of its day (GPT review v5574). Any other pick or a
+    // typed date goes back to the date range. The id is read after the flush: a blank page is promoted by its first save.
+    let onlyNote=false; const theNote=()=>{ const n=c.current&&c.current(), id=n&&n.id; return id==null?[]:(c.entries()||[]).filter(e=>e&&e.id===id); };
+    const listFor=(f,t)=>onlyNote?theNote():inRange(c.entries(),f,t);
     // Print is offered only when the pick holds a note, or the page on screen (a flush may be about to list it).
     const check=()=>{ if(dlg._busy) return; const l=inRange(c.entries(),from.value,to.value), r=bounds(from.value,to.value);
-      const none=!!l&&!l.length&&!(noteAt!=null&&within(noteAt,r)); go.disabled=none; say(none?TXT.none:''); };
+      const none=!onlyNote&&!!l&&!l.length&&!(noteAt!=null&&within(noteAt,r)); go.disabled=none; say(none?TXT.none:''); };
     const set=(r)=>{ from.value=r.from; to.value=r.to; check(); };
     job++; dlg._busy=false; q('[data-q=note]').hidden=noteAt==null;
-    for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>set(pick(b.dataset.q));
-    from.oninput=to.oninput=from.onchange=to.onchange=check;
-    set(pick(noteAt!=null?'note':'today'));
+    for(const b of dlg.querySelectorAll('[data-q]')) b.onclick=()=>{ onlyNote=b.dataset.q==='note'; set(pick(b.dataset.q)); };
+    from.oninput=to.oninput=from.onchange=to.onchange=()=>{ onlyNote=false; check(); };
+    onlyNote=noteAt!=null; set(pick(noteAt!=null?'note':'today'));
     q('.paprr-cancel').onclick=()=>{ job++; dlg._busy=false; go.disabled=false; dlg.close(); };
     go.onclick=async()=>{ const tapAt=Date.now();             // the tap's own time, before any await (see PAPrint.notes)
       if(!bounds(from.value,to.value)){ say(TXT.bad); return; }
@@ -292,7 +297,7 @@ window.PAPrintRange=(function(){
       dlg._busy=true; go.disabled=true; say(TXT.busy,true);
       try{
         if(c.flush) await c.flush(); if(gone()) return;       // the open note's last strokes are on the server first
-        const list=inRange(c.entries(),f0,t0);  // read AFTER the flush: a new note is listed by its first save
+        const list=listFor(f0,t0);  // read AFTER the flush: a new note is listed by its first save
         if(!list||!list.length){ say(list?TXT.none:TXT.bad); return; }
         const apis=[]; let n=0;
         for(const e of list){ const r=await c.load(e); if(gone()) return;

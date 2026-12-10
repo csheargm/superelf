@@ -101,16 +101,20 @@
       if(o.front[0]) o.front[0].dataset.fold=JSON.stringify({x:+f.mx.toFixed(1),y:+f.my.toFixed(1),a:+(Math.atan2(f.ny,f.nx)*180/Math.PI).toFixed(1),d:+p.toFixed(3)});
     }
     // Follow the finger: one write per call, nothing timed, so a still finger leaves the page still.
-    function pose(nd,ny){ if(gone) return; cancelAnimationFrame(raf); raf=0; p=clamp(nd,dFlat,dEnd); if(ny!=null) y=ny; draw(); }
+    function pose(nd,ny){ if(gone) return; stop(); p=clamp(nd,dFlat,dEnd); if(ny!=null) y=ny; draw(); }
     // Release / button: tween p and y; lift raises the corner mid-turn (a button turn has no finger to tilt it).
-    function tween(tp,ty,ms,lift){ cancelAnimationFrame(raf);
+    // A cancelled tween (remove, a new tween, the finger back) settles false: an awaited turn never hangs (TWEEN_SETTLES).
+    let settle=null; const stop=()=>{ cancelAnimationFrame(raf); raf=0; const s=settle; settle=null; if(s) s(false); };
+    function tween(tp,ty,ms,lift){ stop();
       const p1=p, yA=y, t0=performance.now(); ty=ty==null?y0:ty; lift=+lift||0;
-      return new Promise(res=>{ const step=now=>{ if(gone){ res(false); return; }
+      return new Promise(done=>{ const res=v=>{ if(settle===res) settle=null; done(v); }; settle=res;
+        if(gone){ res(false); return; }
+        const step=now=>{ if(gone){ res(false); return; }
         const t=clamp((now-t0)/Math.max(1,ms),0,1), e=easeOut(t);
         p=p1+((tp>=1?dEnd:dFlat)-p1)*e; y=yA+(ty-yA)*e-lift*Math.sin(Math.PI*e); draw();
         if(t<1) raf=requestAnimationFrame(step); else { raf=0; res(true); } };
         raf=requestAnimationFrame(step); }); }
-    function remove(){ gone=true; cancelAnimationFrame(raf); back.remove(); shade.remove(); cv.width=cv.height=0;   // iOS frees canvas memory late and caps the total: release the copy now
+    function remove(){ gone=true; stop(); back.remove(); shade.remove(); cv.width=cv.height=0;   // iOS frees canvas memory late and caps the total: release the copy now
       for(const el of o.front){ el.style.willChange=''; el.style.clipPath=el.style.webkitClipPath=''; delete el.dataset.fold; } }
     draw();
     return {pose,tween,remove,fold:()=>last,state:()=>({d:p,y,y0,gx}),back};

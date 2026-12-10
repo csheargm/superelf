@@ -7,9 +7,9 @@
        PANoteBook.marksOf(nb)  → [{p,at,th}] the bookmarked pages, for the host's index row
        PANoteBook.yearBook(entries,cur) / locate(list,n) — pure, pinned by test/note-book.test.mjs
      Storage: a bookmark is page.bm={at,th} INSIDE the note (the existing store and sync carry it);
-     the index row copies {p,at,th} so the scrubber and the ⋯ list need no note loads.
+     the index row copies {p,at,th} so the scrubber and the Bookmarks sheet need no note loads.
      Turn style (卷页 · Curl / 平移 · Slide) is an app pref (PAAppPrefs key pageTurn), Curl by default;
-     prefers-reduced-motion (iOS Reduce Motion) makes Slide the DEFAULT; a Curl the user picks still curls, and ⋯ always shows
+     prefers-reduced-motion (iOS Reduce Motion) makes Slide the DEFAULT; a Curl the user picks still curls, and ⚙ Settings always shows
      the turn that will run (owner iPad 2026-12-09: ⋯ showed Curl in blue while every turn slid). -->
 <style id="pnb-style">
 .pnb-rib{position:absolute;right:6px;width:44px;height:44px;z-index:6;border:none;background:none;padding:0;cursor:pointer;
@@ -38,9 +38,7 @@
 .pnb-chip{display:flex;align-items:center;gap:6px;min-height:44px;padding:4px 8px;flex:none;border:1px solid var(--line,#e6e6e6);border-radius:10px;background:none;color:inherit;font-size:14px;cursor:pointer}
 .pnb-chip img{width:24px;height:32px;object-fit:cover;border-radius:2px;background:#fff}
 .pnb-range{width:100%;height:44px;margin:0;accent-color:var(--accent,#0f6355)}
-.pnb-turn{display:flex;gap:6px;padding:6px 0}
-.pnb-turn button{flex:1;min-height:44px;font-size:16px;border:1px solid var(--line,#e6e6e6);border-radius:10px;background:none;color:inherit;cursor:pointer}
-.pnb-turn button.on{background:var(--accent,#0f6355);color:#fff;border-color:transparent}
+.pnb-bmpop{min-width:260px}
 .pnb-bms{display:flex;flex-direction:column;max-height:40vh;overflow:auto}
 .pnb-bm{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px;border:none;background:none;color:inherit;font-size:16px;text-align:left;cursor:pointer}
 .pnb-bm img{width:30px;height:40px;object-fit:cover;border:1px solid var(--line,#e6e6e6);border-radius:3px;background:#fff}
@@ -50,7 +48,7 @@
 (function(){
   if(window.PANoteBook) return;
   const TXT={ bm:'书签 · Bookmark this page', marks:'书签 · Bookmarks', none:'还没有书签 · No bookmarks yet — tap the ribbon on a page',
-    turn:'翻页 · Page turn', curl:'卷页 · Curl', slide:'平移 · Slide', jump:'跳到页 · Go to page', close:'关闭 · Close',
+    turn:'翻页：卷页（不勾选为平移） · Page turn: Curl (off: Slide)', jump:'跳到页 · Go to page', close:'关闭 · Close',
     tipRib:'轻点丝带为本页加书签 · Tap the ribbon to bookmark this page',
     tipCount:'轻点页码可跳到本年任意一页 · Tap the page count to jump anywhere in the year' };
   const THUMB_W=48, THUMB_H=64;  // px of the bookmark thumbnail; ~2 KB as JPEG, so the index row stays small
@@ -169,15 +167,24 @@
     range.addEventListener('input',()=>{ if(yb) at.textContent=label(Number(range.value),yb); });
     range.addEventListener('change',()=>go(Number(range.value)));
 
-    // ── ⋯ rows: the turn choice + every bookmark (all years), newest first.
-    const pop=q('.pan-paperpop'), sec=document.createElement('div');
-    sec.innerHTML='<div class="pnb-none">'+TXT.turn+'</div><div class="pnb-turn"><button type="button" data-t="curl">'+TXT.curl+'</button><button type="button" data-t="slide">'+TXT.slide+'</button></div>'+
-      '<div class="pnb-none">'+TXT.marks+'</div><div class="pnb-bms"></div><div class="pan-pgsep"></div>';
-    if(pop) pop.insertBefore(sec,pop.firstChild);
-    const turnBtns=[...sec.querySelectorAll('.pnb-turn button')], bmsEl=sec.querySelector('.pnb-bms');
-    const syncTurn=()=>{ mode=effMode(); turnBtns.forEach(b=>b.classList.toggle('on',b.dataset.t===mode)); };
-    turnBtns.forEach(b=>b.addEventListener('click',()=>{ picked=mode=b.dataset.t; syncTurn();
-      const p=prefs(); if(p) p.patch({pageTurn:mode}).then(r=>{ if(r&&r.ok===false&&c.flash) c.flash(String(r.error||r.text||'')); }); }));
+    // ── The turn choice lives in ⚙ Settings (owner 2026-12-09: one place for set-once switches): a pad checkbox the
+    // Settings row drives through PANoteDevice.pageTurn (web/note-float), hidden here. Ticked = Curl, off = Slide.
+    const turnRow=document.createElement('label'); turnRow.className='pnb-turnrow'; turnRow.style.display='none';
+    const turnCb=document.createElement('input'); turnCb.type='checkbox'; turnCb.className='pnb-curlcb';
+    turnRow.append(turnCb,document.createTextNode(TXT.turn)); c.host.appendChild(turnRow);
+    const syncTurn=()=>{ mode=effMode(); turnCb.checked=mode==='curl'; };
+    turnCb.addEventListener('change',()=>{ picked=mode=turnCb.checked?'curl':'slide';
+      const p=prefs(); if(p) p.patch({pageTurn:mode}).then(r=>{ if(r&&r.ok===false&&c.flash) c.flash(String(r.error||r.text||'')); }); });
+    // ── Bookmarks · 书签: its own sheet, opened from the ⋯ row (web/note-float presses .pnb-bmopen) ──
+    const pop=document.createElement('div'); pop.className='pan-pop pa-sheet pnb-bmpop'; pop.setAttribute('role','dialog'); pop.setAttribute('aria-label',TXT.marks);
+    pop.innerHTML='<div class="pnb-row"><b>'+TXT.marks+'</b><button class="pnb-x" type="button" aria-label="'+TXT.close+'">✕</button></div><div class="pnb-bms"></div>';
+    const opener=document.createElement('button'); opener.type='button'; opener.className='pnb-bmopen'; opener.style.display='none'; opener.textContent=TXT.marks;
+    c.host.append(pop,opener);
+    const bmsEl=pop.querySelector('.pnb-bms'), closeBms=()=>pop.classList.remove('on');
+    pop.querySelector('.pnb-x').addEventListener('click',closeBms);
+    opener.addEventListener('click',()=>{ for(const o of c.host.querySelectorAll('.pan-pop.on')) o.classList.remove('on'); listMarks(); pop.classList.add('on'); });
+    // A tap outside closes it, like the pad's own popovers (a tap on the ⋯ row that opened it is inside the menu, not here).
+    document.addEventListener('pointerdown',(e)=>{ if(pop.classList.contains('on')&&!pop.contains(e.target)&&!(e.target.closest&&e.target.closest('.panf-menu'))) closeBms(); },true);
     function listMarks(){ const nb=c.nb(), cu=B.current(); const rows=[];
       for(const e of B.entries()||[]) if(e&&e.id!==cu.id&&Array.isArray(e.bms)) for(const b of e.bms) if(okMark(b)) rows.push({id:e.id,...b});
       for(const b of marksOf(nb)) rows.push({id:cu.id,...b});
@@ -186,15 +193,9 @@
       for(const r of rows){ const k=document.createElement('button'); k.type='button'; k.className='pnb-bm';
         const im=document.createElement('img'); im.alt=''; if(r.th) im.src=r.th;
         const s=document.createElement('span'); s.textContent=dateOf(r.at)+' · p.'+(r.p+1);
-        k.append(im,s); k.addEventListener('click',async()=>{ if(pop) pop.classList.remove('on');
+        k.append(im,s); k.addEventListener('click',async()=>{ closeBms();
           if(r.id===B.current().id) await c.flipTo(r.p); else await B.open(r.id,r.p); refresh(); });
         bmsEl.appendChild(k); } }
-    // Page settings opens from the header ⋯ OR, on a phone, from the ⋯ menu's Page settings row (the header's capture
-    // handler stops the ⋯'s own listener there): capture on the host sees both, before either handler runs.
-    c.host.addEventListener('click',(e)=>{ if(e.target.closest&&e.target.closest('.pan-hmore,[data-ovf="paper"]')){ syncTurn(); listMarks(); } },true);
-    // Whatever opened it (the header ⋯, the phone row, the paper button on an iPad): fill the rows when the menu shows
-    // (owner iPad portrait 2026-12-09: the Bookmarks heading had nothing under it).
-    if(pop&&window.MutationObserver) new MutationObserver(()=>{ if(pop.classList.contains('on')){ syncTurn(); listMarks(); } }).observe(pop,{attributes:true,attributeFilter:['class']});
 
     // Left edge (host px) of the leftmost page on screen: the live page or the spread's picture of its partner.
     function pageLeft(hr){ let l=Infinity; c.host.querySelectorAll(".pan-pageInner,.pnsp-pic").forEach(el=>{ const r=el.getBoundingClientRect();
@@ -212,7 +213,7 @@
       // spread the page starts well right of the host edge and a host-left count overlapped its edge (iPad
       // check, 2026-12-09). 8px = the CSS inset, kept the same inside the page.
       count.style.left="max(calc(env(safe-area-inset-left,0px) + 8px),"+Math.round(pageLeft(hr)+8)+"px)";
-      yb=book(); count.textContent=label(yb.pos,yb); count.setAttribute('aria-label',TXT.jump+' '+count.textContent);
+      syncTurn(); yb=book(); count.textContent=label(yb.pos,yb); count.setAttribute('aria-label',TXT.jump+' '+count.textContent);
     }
     // The header bar wraps to a second row on a phone and can change height after a refresh (fonts, the
     // float toolbar): re-place the ribbon whenever it or the host resizes, so the header never covers it.
