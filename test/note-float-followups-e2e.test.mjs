@@ -48,9 +48,10 @@ test('(a) a colour picked while the note is still opening stays: the pen is not 
 test('(b) a pen stroke that starts on the toolbar tip draws, and the tip is dismissed', { skip, timeout: 120000 }, async () => {
   // The tip is brought back AFTER openJournal: its first tap (putting the docked note list away) would dismiss it.
   const ctx = await newContext({ viewport: { width: 1024, height: 1366 } }); const p = await ctx.newPage(); const frame = await openJournal(p);
+  // The pen is picked BEFORE the tip comes back: a click on a tool is a press outside the tip and closes it (TAP_NOT_EATEN).
+  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   await seenAllBut(frame, 'note-float-bar');
   await frame.waitForFunction(() => window.PATips.current() === 'note-float-bar', null, { timeout: 8000 });
-  await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   const r = await frame.evaluate(async () => {
     const t = document.querySelector('.pat-tip span').getBoundingClientRect(), x = t.left + 6, y = t.top + t.height / 2;
     const first = document.elementFromPoint(x, y);

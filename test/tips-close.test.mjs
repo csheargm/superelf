@@ -48,6 +48,15 @@ test('Escape closes the tip; so does the first press outside it', async () => {
   q.fire('click', { target: {} }); await flush(); assert.equal(q.tip(), undefined, 'the press closed it at its click');
 });
 
+test('a finger press the page took (no click: preventDefault on touch) still closes the tip just after its pointerup', async () => {
+  const p = page(); p.T.register({ id: 'u', anchor: anchor(), text: 'U' }); await flush();
+  p.fire('pointerdown', { target: {}, pointerType: 'touch' }); p.fire('pointerup', { target: {}, pointerType: 'touch' }); await flush();
+  assert.ok(p.tip(), 'not at the pointerup itself: iOS is still deciding the click');
+  await new Promise((z) => setTimeout(z, 500)); await flush();
+  assert.equal(p.tip(), undefined, 'closed once the touch is over');
+  assert.deepEqual(p.win.PATipsStore.writes.at(-1), ['u'], 'and stored as seen');
+});
+
 test('account read refused: the device copy decides (tip shows, closed once, stays closed on reload)', async () => {
   const local = mem(), acct = { list: [], readOk: false, writeOk: false };
   const p = page({ acct, local }); p.T.register({ id: 'f', anchor: anchor(), text: 'F' }); await flush();

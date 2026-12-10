@@ -80,6 +80,8 @@
   const devKey=()=>{ try{ const w=window.PATipsStore&&window.PATipsStore.who&&window.PATipsStore.who(); return w?LOCAL_KEY+':'+w:LOCAL_KEY; }catch(_){ return LOCAL_KEY; } };
   function devList(st){ try{ return listOf(JSON.parse(window[st].getItem(devKey())||'[]')); }catch(_){ return null; } }
   function devPut(st,list){ try{ window[st].setItem(devKey(),JSON.stringify(list)); return true; }catch(_){ return false; } }
+  // A tap's click follows its pointerup within a few ms; 350 ms (a guess, not measured) leaves room on a slow device.
+  const TAP_SETTLE_MS=350;
   const later=f=>(typeof window.requestAnimationFrame==='function'?window.requestAnimationFrame(f):queueMicrotask(f));
   const listOf=v=>Array.isArray(v)?v.filter(x=>typeof x==='string'):[];
 
@@ -315,6 +317,10 @@
     const outside=e=>cur&&shown&&!(e&&e.target&&cur.tip.contains&&cur.tip.contains(e.target));
     document.addEventListener('pointerdown',e=>{ if(e&&e.pointerType==='pen'&&outside(e)) dismiss(); },true);
     document.addEventListener('click',e=>{ if(outside(e)) dismiss(); },true);
+    // A page that calls preventDefault on touch (the note canvas) gets no click: the press ends at its pointerup, so
+    // the tip closes a moment after, once the touch is over and iOS has already decided the click (TAP_NOT_EATEN).
+    document.addEventListener('pointerup',e=>{ if(!e||e.pointerType==='pen'||!outside(e)) return; const t=cur;
+      setTimeout(()=>{ if(cur===t&&shown) dismiss(); },TAP_SETTLE_MS); },true);
     document.addEventListener('scroll',onScroll,true);
     // dismissOnUse: a key press also dismisses it (a press already dismisses every tip, above).
     const used=e=>{ if(cur&&e&&e.key==='Escape'){ dismiss(); return; }   // Escape closes any tip
@@ -323,7 +329,11 @@
     // First in line: a page that stops Escape below the window still closes the tip.
     window.addEventListener('keydown',e=>{ if(cur&&e&&e.key==='Escape') dismiss(); if(e&&e.key==='Escape') up(); },true);
     document.addEventListener('pointerdown',e=>{ if(e&&e.pointerType==='pen'){ up(); if(!penSeen){ penSeen=true; later(check); } } },true);
-    document.addEventListener('click',()=>up(),true);   // a finger tells the shell at its click (TAP_NOT_EATEN)   // in an app frame: the shell's tip closes too (web/tips-store.js)
+    // In an app frame the shell's tip closes too (web/tips-store.js): a finger tells it at its click (TAP_NOT_EATEN),
+    // or, when the page took the touch and no click came, just after its pointerup.
+    let upAt=0; document.addEventListener('click',()=>{ upAt=Date.now(); up(); },true);
+    document.addEventListener('pointerup',e=>{ if(!e||e.pointerType==='pen') return; const at=Date.now();
+      setTimeout(()=>{ if(upAt<at) up(); },TAP_SETTLE_MS); },true);
   }
   window.addEventListener('resize',()=>{ if(cur) follow(); else later(check); });
   // hide(): off screen, NOT stored (shows on a later open) — for a signal that may not be the user's own act.

@@ -152,6 +152,8 @@ test('the first-use tip "Your reading history is in Search" shows beside the Sea
   const page = await ctx.newPage();
   try {
     let got = null;
+    // Start from no tip seen: the earlier tests' clicks are presses that close (and store) whatever tip was up (TAP_NOT_EATEN).
+    const f0 = await openBible(page); await f0.evaluate(async () => { await PATips.whenIdle(); await PAAppPrefs.patch({ tipsSeen: [] }); });
     for (let i = 0; i < 6 && !got; i++) {       // one tip per open: earlier tips are dismissed, as a reader would
       const f = await openBible(page);
       await f.waitForFunction(() => PATips.current(), null, { timeout: 10000 });
