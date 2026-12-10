@@ -116,7 +116,9 @@ test('scroll view: the Bible pad has the Journal\'s 上下滚动, and a layout s
     await page.setViewportSize({ width: 390, height: 844 });   // below the gate: rail → full screen, a new pad
     await frame.waitForFunction(() => !rail && drawPad && document.querySelectorAll('.pans-row').length === 1, null, { timeout: 15000 });
     assert.equal(await frame.evaluate(() => document.querySelectorAll('.pans-col').length <= 1), true, 'no orphan column from the old pad');
-    assert.equal(await frame.evaluate(() => scroller.on()), true, 'the view the user picked carries over to the rebuilt pad');
+    // The rebuilt pad reads the device's choice asynchronously, so wait for it (bounded) instead of sampling once (flaked 1 in 4 on main).
+    const kept = await frame.waitForFunction(() => scroller && scroller.on(), null, { timeout: 5000 }).then(() => true, () => false);
+    assert.equal(kept, true, 'the view the user picked carries over to the rebuilt pad');
   } finally { await ctx.close(); }
 });
 

@@ -376,7 +376,7 @@ function scheduleIndex(){ S.iGen=(S.iGen||0)+1; clearTimeout(S.iTimer); S.iTimer
 // In-memory index changes not yet on disk (a pending or running write). A disk re-read must never replace
 // them: the focus re-read of the first tap raced a brand-new note's 600 ms index write, dropped the entry and
 // left every save on "no entry" (live, 2026-12-09). INDEX_RACE_GUARD — pinned by test/journal-index-race.test.mjs.
-const indexDirty=()=>!!S.iTimer||(S.iBusy||0)>0;
+const indexUnsaved=()=>!!S.iTimer||(S.iBusy||0)>0;
 async function flushIndex(){ return S.iTimer ? writeIndexNow() : {ok:true}; }
 // TWO message surfaces, split by consequence (R3/R5):
 //  · paNotice  — persistent, above every overlay, for anything that means WORK MAY BE LOST or
@@ -548,9 +548,9 @@ const drawer=PAChat.listDrawer({
   // guarded reader is what turns a broker reply into a checked outcome and keeps the failure
   // visible on the notice surface. A raw paLoad here was silently bypassing all of that (R5).
   onRefresh:async()=>{
-    if(indexDirty()) await flushIndex();   // local changes go to disk first, then the re-read can only confirm them
+    if(indexUnsaved()) await flushIndex();   // local changes go to disk first, then the re-read can only confirm them
     const gen=S.iGen; const r=await DATA.read(IDX_PATH);
-    if(gen!==S.iGen||indexDirty()) return;   // changed while the read was in flight: memory is newer than that disk copy
+    if(gen!==S.iGen||indexUnsaved()) return;   // changed while the read was in flight: memory is newer than that disk copy
     if(r.status===PA_ST.loaded&&r.data&&Array.isArray(r.data.entries)){
       S.entries=r.data.entries; DATA.unblock(IDX_PATH);
     }

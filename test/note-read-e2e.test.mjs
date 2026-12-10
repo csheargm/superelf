@@ -93,6 +93,10 @@ test('iPhone: editing on the phone leaves the stored ink coordinates unchanged',
   const ctx = await newContext(PHONE); const page = await ctx.newPage();
   const frame = await openJournal(page, { touch: true });
   await open(page, frame, 'ipadInk');
+  // In the Journal a phone keeps the finger for turning pages until the pen toggle is on (owner iPhone report 2026-12-09).
+  const pressed = () => frame.locator('.pan-fingerbtn').getAttribute('aria-pressed');
+  if ((await pressed()) !== 'true') await frame.evaluate(() => document.querySelector('.pan-fingerbtn').click());   // the toolbar may be folded away on this note; the tap's handler is what matters
+  assert.equal(await pressed(), 'true', 'finger ink is on');
   const before = JSON.stringify(readNote('ipadInk').pages[0].strokes);
   // One finger at the middle of the screen → page x ≈ 0.5 in page units, whatever the scale.
   const g = await geom(frame); const x0 = g.stageL + g.stageW * 0.4, x1 = g.stageL + g.stageW * 0.6;

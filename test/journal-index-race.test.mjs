@@ -19,7 +19,7 @@ test('every Journal index re-read is guarded against unsaved in-memory changes',
     assert.match(src, /INDEX_RACE_GUARD/, `${rel}: the guard is present`);
     for (const m of src.matchAll(READ_REPLACE)) {
       const before = src.slice(Math.max(0, m.index - 400), m.index);
-      assert.match(before, /if\(gen!==S\.iGen\|\|indexDirty\(\)\) return;/, `${rel}: disk copy replaces S.entries only when nothing changed during the read`);
+      assert.match(before, /if\(gen!==S\.iGen\|\|indexUnsaved\(\)\) return;/, `${rel}: disk copy replaces S.entries only when nothing changed during the read`);
     }
   }
   assert.ok(seen >= 2, 'the scan read the Journal copies (not a vacuous pass)');
