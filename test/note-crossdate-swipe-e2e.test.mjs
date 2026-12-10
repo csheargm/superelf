@@ -8,7 +8,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext as ctx0, openJournal as open0, notesDir } from './helpers-note-link.mjs';
+// These tests pin the single-page Slide turn: portrait (no two-page spread) and the Slide style picked, as a user can.
+const newContext = (o = {}) => ctx0({ viewport: { width: 850, height: 1100 }, ...o });
+const openJournal = async (p) => { const f = await open0(p); await f.evaluate(() => { const b = document.querySelector('[data-t=slide]'); if (b) b.click(); }); return f; };
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;

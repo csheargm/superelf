@@ -156,7 +156,13 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   await frame.evaluate(() => PANoteDevice.noteScroll.set(false));
   await waitFor(async () => (await p.evaluate(() => localStorage.getItem('pa_notescroll'))) === '0', 'OFF stored');
   assert.equal(await frame.evaluate(() => !!document.querySelector('.pans-col')), false, 'no column in flip view');
-  await frame.locator('.pan-prev').click();   // from the added page 3 back to page 2
-  await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-ONE-B'), null, { timeout: 10000 });
+  // From the added page 3 back one turn. On this wide (landscape) context the owner Journal shows the two-page spread
+  // (web/note-spread), so ‹ turns a whole spread: pages 1-2, live page 1. A single-page layout goes to page 2.
+  await frame.locator('.pan-prev').click();
+  // Page 3 sits alone on its spread, so the spread shows only after the turn: read the layout the turn ended in.
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent !== '3 / 3', null, { timeout: 10000 });
+  await frame.waitForFunction(() => { const pic = document.querySelector('.pnsp-pic'), sp = !!pic && pic.style.display !== 'none';
+    return document.querySelector('.pan-lbl').textContent === (sp ? '1 / 3' : '2 / 3')
+      && document.querySelector('.pan-textlayer').textContent.includes(sp ? 'DAY-ONE-A' : 'DAY-ONE-B'); }, null, { timeout: 10000 });
   await ctx.close();
 });

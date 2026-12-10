@@ -69,7 +69,7 @@ test('⋯ → Print: today prints every page of today\'s notes, oldest first, on
     head: document.querySelector('.paprr h3').textContent, quick: [...document.querySelectorAll('.paprr [data-q]')].map((b) => b.textContent) }));
   assert.equal(st.from, ymd(Date.now()), 'From defaults to today'); assert.equal(st.to, ymd(Date.now()), 'To defaults to today');
   assert.match(st.head, /^打印/, 'the sheet is 中文 first');
-  assert.deepEqual(st.quick, ['今天', '本周', '本月'], 'the quick picks (a 中文 device shows its one language, ADR 0048)');
+  assert.deepEqual(st.quick, ['这篇笔记', '今天', '本周', '本月'], 'the quick picks (a 中文 device shows its one language, ADR 0048)');
   await frame.locator('.paprr-go').click();
   await confirmShell(p);
   const out = await sheets(p);
@@ -90,8 +90,8 @@ test('a range with no pages says so and prints nothing; the quick picks; a wide 
   const frame = await openJournal(p); await noTips(frame); await stubPrint(p);
   await openSheet(frame);
   await frame.locator('.paprr-from').fill('2001-01-01'); await frame.locator('.paprr-to').fill('2001-01-31');
-  await frame.locator('.paprr-go').click();
   await frame.waitForFunction(() => document.querySelector('.paprr-msg').textContent.length > 0);
+  assert.equal(await frame.locator('.paprr-go').isDisabled(), true, 'an empty range disables Print rather than letting it do nothing');
   assert.match(await frame.locator('.paprr-msg').textContent(), /^这段日期里没有页面( · No pages in this date range)?$/);
   assert.equal(await frame.evaluate(() => document.querySelector('dialog.paprr').open), true, 'the sheet stays open to pick again');
   assert.equal(await p.evaluate(() => window.__printed), 0, 'nothing printed');

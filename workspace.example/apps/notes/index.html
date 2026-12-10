@@ -428,6 +428,9 @@ pad=PANote.fullscreen({
   onAskImage:(im)=>askAboutImage(im),    // ✨ in a selected image's ⋯ menu — ask about THAT picture
   title:blankTitle(),
   onHistory:()=>drawer.open(),           // ☰ in PANote's top bar opens the shared Notes drawer
+  // The book (web/note-book): curl turn, the two-page spread, year page count and bookmarks. Same key in all three Journal copies (test/journal-book-option.test.mjs).
+  book:{ entries:()=>S.entries, current:()=>({id:curId||'blank-page',created:curId?((entryById(curId)||{}).created||blankAt):blankAt}),
+    open:async(id,page)=>{ await openEntry(id); await pad.goPage(page); } },
   // Returns a LOAD OUTCOME (PANote.LOAD / PA_LOAD), never data-or-null — that collapse is V1.
   // A blank page (curId===null) has nothing on disk by definition: there is no second store any
   // more, so "no note yet" is a proven absence rather than something that has to be earned from
@@ -457,7 +460,8 @@ pad=PANote.fullscreen({
     if(!e) return {ok:false,error:'无条目 · no entry'};
     const r=await writeNote(e.id,nb);
     if(!r.ok) return r;
-    e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb); scheduleIndex();
+    e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
+    e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex();   // the book's year count + bookmarks, with no note loads
     if(!e.title&&pad) pad.setTitle(displayTitle(e));   // no explicit title: bar tracks the derived/timestamped one
     syncDrawer();
     return r;
@@ -509,6 +513,7 @@ async function readForPrint(e){ const r=await DATA.read(entryPath(e.id));
   return {ok:true,nb:d&&d.deleted!==true?migrateEntry(d):null}; }
 const openPrintRange=window.PAPrintRange&&(()=>PAPrintRange.open({entries:()=>S.entries, load:readForPrint,
   printFor:(nb)=>pad.printFor(nb), inkOnly:()=>pad.printInkOnly(), flush:flushAll,
+  current:()=>{ const e=curId&&entryById(curId); return {created:e?e.created:blankAt}; },   // 这篇笔记 · This note: the page on screen
   done:(res)=>{ if(res.notes&&res.notes.length) padFlash(res.notes[0]); }}));
 if(window.PANoteFloat) PANoteFloat.attach({pad,onPrint:openPrintRange||undefined,onToday:()=>{ if(book) book.today().catch(e=>paNotice('未能打开今天 · Could not open Today — '+(e&&e.message||e),'','today')); }}); else paNotice('浮动工具栏未载入 · Floating toolbar missing','','panf');   // onToday: book.today = flush, then the page-turn open path (openEntry)
 // Auto-hide changed meaning in v5.49.0 (ADR 0053). Told ONCE, and only to a device that has it ticked.
