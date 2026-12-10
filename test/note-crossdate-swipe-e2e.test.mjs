@@ -51,6 +51,9 @@ const releaseAndWatch = (f, ms = 600) => f.evaluate((ms) => new Promise((res) =>
     if (performance.now() - t0 < ms) requestAnimationFrame(tick); else res([...seen]); };
   requestAnimationFrame(tick);
 }), ms);
+// In-between frames that prove a slide, not a jump (a jump shows none). 2, not 3: a loaded CI Mac runner drew only 2 in
+// 600 ms (measured, CI run 48442558205, 2026-12-09); a local run draws many more.
+const SLIDE_FRAMES = 2;
 const between = (ms) => ms.filter((m) => { const x = /^matrix\(([^)]+)\)$/.exec(m); if (!x) return false;
   const tx = Math.abs(parseFloat(x[1].split(',')[4])); return tx > 1; });
 
@@ -67,7 +70,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   assert.equal(mid.overlay, 'block', 'mid-drag: the outgoing page is on the turn overlay');
   assert.match(mid.flip, /translateX\((?!0%?\))/, `mid-drag: it has moved with the finger (${mid.flip})`);
   const back = await releaseAndWatch(frame);
-  assert.ok(between(back).length >= 3, `after release the page slides (in-between transforms: ${JSON.stringify(back)})`);
+  assert.ok(between(back).length >= SLIDE_FRAMES, `after release the page slides (in-between transforms: ${JSON.stringify(back)})`);
   await has(frame, 'JAN-ONE-B');
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank')), false, 'the page is shown again');
@@ -78,7 +81,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   const mid2 = await dragTo(frame, 1, 0.5);
   assert.equal(mid2.overlay, 'block');
   const fwd = await releaseAndWatch(frame);
-  assert.ok(between(fwd).length >= 3, `forward: the page slides (${JSON.stringify(fwd)})`);
+  assert.ok(between(fwd).length >= SLIDE_FRAMES, `forward: the page slides (${JSON.stringify(fwd)})`);
   await has(frame, 'JAN-TWO');
 
   // A short drag released early snaps back: still Jan 2, nothing hidden.
@@ -127,7 +130,7 @@ test('a cross-date swipe to a day that was NOT read ahead still follows the fing
   assert.equal(mid.overlay, 'block', 'mid-drag: the outgoing page is on the turn overlay');
   assert.match(mid.flip, /translateX\((?!0%?\))/, `mid-drag: it has moved with the finger (${mid.flip})`);
   const back = await releaseAndWatch(frame, HOLD_MS + 3000);   // the slide runs once the held-back day has arrived; 3 s of slack for a slow CI runner (guessed)
-  assert.ok(between(back).length >= 3, `after release the page slides without the read-ahead (${JSON.stringify(back)})`);
+  assert.ok(between(back).length >= SLIDE_FRAMES, `after release the page slides without the read-ahead (${JSON.stringify(back)})`);
   await has(frame, 'JAN-ONE-B');
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank')), false, 'the page is shown again');

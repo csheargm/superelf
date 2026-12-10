@@ -124,7 +124,10 @@ test('Journal: own bar; a pen stroke inks and leaves the bar as it was; the hand
     const box = await page.locator('#fr').boundingBox();
     const cdp = await ctx.newCDPSession(page);
     const pen = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force: 0.5 });
-    const x0 = box.x + box.width / 2, y0 = box.y + box.height / 2;
+    // Aim at the middle of the live PAGE, not of the frame: on this wide context the owner Journal shows the two-page
+    // spread (web/note-spread), so a one-page note sits in the left half and the frame's middle is the empty gutter.
+    const ink = await frame.evaluate(() => { const r = document.querySelector('.pan-ink').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    const x0 = box.x + ink.x - 48, y0 = box.y + ink.y;   // -48: the stroke runs 96 px right, so it stays on the page
     const inkOf = () => frame.evaluate(() => [...document.querySelectorAll('.pan-fs canvas')].map((c) => c.width ? c.toDataURL().length : 0).join(','));
     await page.waitForTimeout(800);   // the opening note sets its boot tool: pick the pen after it
     await frame.evaluate(() => document.querySelector('.panf [data-tool=pen]').click()); await page.waitForTimeout(200);
