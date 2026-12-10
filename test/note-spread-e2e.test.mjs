@@ -104,10 +104,14 @@ test('WebKit iPad landscape: two pages side by side, both writable, curl by the 
     assert.ok(pts.every((p) => p[0] > 0.25 && p[0] < 0.5), `x in full-page units, where the pen was (${JSON.stringify(pts[0])})`);
 
     // ‹ › move by the spread and the right page curls over onto the left.
-    const pose = await frame.evaluate(() => new Promise((res) => { document.querySelector('.pan-next').click();
-      setTimeout(() => { const l = document.querySelector('.pnsp-leaf>canvas'); res(l ? l.style.clipPath : ''); }, 120); }));
+    // The pose is caught when the turn draws it (state), not at a fixed 120 ms: the turn is a 300 ms wall-clock tween.
+    const pose = await frame.evaluate(() => new Promise((res) => { let done = false;
+      const fin = (v) => { if (!done) { done = true; mo.disconnect(); res(v); } };
+      const mo = new MutationObserver(() => { const l = document.querySelector('.pnsp-leaf>canvas'); if (l && /polygon\(/.test(l.style.clipPath)) fin(l.style.clipPath); });
+      mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+      document.querySelector('.pan-next').click(); setTimeout(() => fin(''), 3000); }));
     assert.match(pose, /polygon\(/, `the leaf folds over the spine (${pose})`);
-    await page.waitForTimeout(600);
+    await frame.waitForFunction(() => document.querySelectorAll('.pnsp-leaf').length === 0, null, { timeout: 3000 });
     assert.equal(await lbl(frame), '3 / 4', 'the next spread: pages 3 and 4');
     assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnsp-leaf').length), 0, 'the leaf is gone');
     assert.match(await frame.locator('.pnb-count').textContent(), /^3 \/ 4 · /, 'the year count follows');
@@ -130,6 +134,9 @@ test('WebKit iPad landscape: two pages side by side, both writable, curl by the 
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display === 'none');
     await frame.locator('.pnsp-cb').click();
     await frame.waitForFunction(() => document.querySelector('.pnsp-pic').style.display !== 'none');
+    // A server pref shared by this file's tests: a close mid-write left "off" saved and later landscape opens one page.
+    await frame.evaluate(() => PAAppPrefs.whenIdle());
+    assert.equal(await frame.evaluate(async () => { const r = await PAAppPrefs.read(); return r.ok && r.prefs.spread; }), true, 'the spread pref is saved back on');
   } finally { await ctx.close(); }
 });
 
@@ -151,20 +158,31 @@ test('WebKit iPad landscape: a second › during the curl is ignored, and a tap 
   try {
     await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
     await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(100);
-    const seen = await frame.evaluate(() => new Promise((res) => { const nx = document.querySelector('.pan-next'); let most = 0;
-      const t0 = Date.now(), iv = setInterval(() => { most = Math.max(most, document.querySelectorAll('.pnsp-leaf').length);
-        if (Date.now() - t0 > 700) { clearInterval(iv); res({ most, lbl: document.querySelector('.pan-lbl').textContent }); } }, 10);
-      nx.click(); setTimeout(() => nx.click(), 60); setTimeout(() => nx.click(), 140); }));
+    // The extra taps go in while the leaf is up (checked: during), not at fixed 60/140 ms a loaded runner stretches past the turn.
+    const seen = await frame.evaluate(() => new Promise((res) => { const nx = document.querySelector('.pan-next'); let most = 0, during = 0;
+      const mo = new MutationObserver(() => { most = Math.max(most, document.querySelectorAll('.pnsp-leaf').length); });
+      mo.observe(document.body, { subtree: true, childList: true });
+      let k = 0; const tapTwice = () => { if (!document.querySelector('.pnsp-leaf') && ++k < 120) { requestAnimationFrame(tapTwice); return; }
+        for (const _ of [1, 2]) { if (document.querySelector('.pnsp-leaf')) during++; nx.click(); } requestAnimationFrame(wait); };
+      const wait = () => { if (document.querySelector('.pnsp-leaf')) { requestAnimationFrame(wait); return; }
+        setTimeout(() => { mo.disconnect(); res({ most, during, lbl: document.querySelector('.pan-lbl').textContent }); }, 200); };
+      nx.click(); tapTwice(); }));
+    assert.equal(seen.during, 2, 'control: both extra taps came while the leaf was turning');
     assert.equal(seen.most, 1, 'never more than one leaf');
     assert.equal(seen.lbl, '3 / 6', 'one spread forward, not two');
     assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnsp-leaf,.pnsp-under').length), 0, 'the turn cleaned up');
 
     // Back to the first spread, then tap the picture while the leaf turns: the live page stays the one the turn chose.
-    await frame.evaluate(() => document.querySelector('.pan-prev').click());
-    await page.waitForTimeout(150);
-    const pic = await rect(frame, '.pnsp-pic');
-    if (pic && pic.shown) { const [px, py] = await at(page, frame, pic.x + pic.w / 2, pic.y + 200); await page.touchscreen.tap(px, py); }
-    await page.waitForTimeout(600);
+    // The tap lands in the same task that sees the leaf, so it is mid-turn by construction (a real tap after a 150 ms wait missed the
+    // 300 ms turn on a loaded CI runner and legitimately made page 2 live).
+    const mid = await frame.evaluate(() => new Promise((res) => { document.querySelector('.pan-prev').click(); let n = 0;
+      const tap = () => { const leaf = !!document.querySelector('.pnsp-leaf'); if (!leaf && ++n < 120) { requestAnimationFrame(tap); return; }
+        const cv = document.querySelector('.pnsp-pic'), b = cv.getBoundingClientRect();
+        const ev = (t) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 83, isPrimary: true, clientX: b.left + b.width / 2, clientY: b.top + 200 });
+        cv.dispatchEvent(ev('pointerdown')); cv.dispatchEvent(ev('pointerup')); res(leaf); };
+      tap(); }));
+    assert.ok(mid, 'control: the picture was tapped while the leaf turned');
+    await frame.waitForFunction(() => document.querySelectorAll('.pnsp-leaf').length === 0, null, { timeout: 3000 });
     assert.equal(await lbl(frame), '1 / 6', 'the mid-turn tap on page 2\'s picture did not make it live');
   } finally { await ctx.close(); seed(); }
 });
@@ -204,12 +222,12 @@ test('WebKit iPad landscape: a finger swipe on the owner Journal copy curls mid-
     const mid = await frame.evaluate(() => new Promise((res) => {
       const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height / 2, x0 = r.left + r.width * 0.8;
       const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 61, isPrimary: true, clientX: x, clientY: y });
+      // One task, no timers: note-ui judges a swipe by Date.now (still over 350 ms = a resting hand, under 0.25 px/ms =
+      // slow), and timers between the moves stretched past both on a loaded CI runner (run 48472777912).
       c.dispatchEvent(ev('pointerdown', x0)); let i = 0;
-      const step = () => { i++; c.dispatchEvent(ev('pointermove', x0 - i * 30));
-        if (i < 6) { setTimeout(step, 16); return; }
-        setTimeout(() => { const l = document.querySelector('.pnsp-leaf>canvas'); const t = l ? l.style.clipPath : '';
-          c.dispatchEvent(ev('pointerup', x0 - i * 30)); res(t); }, 60); };
-      setTimeout(step, 16);
+      while (++i <= 6) c.dispatchEvent(ev('pointermove', x0 - i * 30));
+      const l = document.querySelector('.pnsp-leaf>canvas'); const t = l ? l.style.clipPath : '';
+      c.dispatchEvent(ev('pointerup', x0 - 6 * 30)); res(t);
     }));
     assert.match(mid, /polygon\(/, `the leaf folds while the finger is down (${mid})`);
     await frame.waitForFunction(() => document.querySelectorAll('.pnsp-leaf').length === 0, null, { timeout: 3000 });
@@ -254,12 +272,11 @@ test('WebKit iPad landscape: a finger swipe begun on either page turns the sprea
     const c = document.querySelector(sel), r = c.getBoundingClientRect(), y = r.top + r.height / 2, x0 = r.left + r.width * (dir < 0 ? 0.8 : 0.2);
     const at = (x) => document.elementFromPoint(x, y) || c;
     const tgt = at(x0); const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 71, isPrimary: true, clientX: x, clientY: y });
-    tgt.dispatchEvent(ev('pointerdown', x0)); let i = 0, origin = '';
-    const step = () => { i++; tgt.dispatchEvent(ev('pointermove', x0 + dir * i * 30));
-      const l = document.querySelector('.pnsp-leaf'); if (l && !origin) origin = 'leaf|' + l.style.left;
-      if (i < 6) { setTimeout(step, 16); return; }
-      setTimeout(() => { tgt.dispatchEvent(ev('pointerup', x0 + dir * i * 30)); res({ cls: tgt.className, origin }); }, 60); };
-    setTimeout(step, 16);
+    // One task, no timers (see the finger swipe test above: the swipe classifier is wall-clock).
+    tgt.dispatchEvent(ev('pointerdown', x0)); let origin = '';
+    for (let i = 1; i <= 6; i++) { tgt.dispatchEvent(ev('pointermove', x0 + dir * i * 30));
+      const l = document.querySelector('.pnsp-leaf'); if (l && !origin) origin = 'leaf|' + l.style.left; }
+    tgt.dispatchEvent(ev('pointerup', x0 + dir * 6 * 30)); res({ cls: tgt.className, origin });
   }), { sel, dir });
   const settle = () => frame.waitForFunction(() => document.querySelectorAll('.pnsp-leaf').length === 0, null, { timeout: 3000 });
   try {

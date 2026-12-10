@@ -92,11 +92,21 @@ const FINGER = () => {
     down(sel, fx, fy) { const c = document.querySelector(sel), r = c.getBoundingClientRect();
       this.x = r.left + r.width * fx; this.y = r.top + Math.min(r.height, innerHeight - r.top) * fy; this.r = r;
       this.y0 = this.y;
-      this.t = document.elementFromPoint(this.x, this.y) || c; this.fire('pointerdown'); },
-    fire(type) { this.t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 81, isPrimary: true, clientX: this.x, clientY: this.y, width: 20, height: 20 })); },
+      this.t = document.elementFromPoint(this.x, this.y) || c; this.pending = true; },
+    // The press lands in the SAME task as the first move: note-ui reads a finger still for over 350 ms
+    // (FLIP_HOLD_MS, by Date.now) as a resting hand, and an evaluate round trip on a loaded CI runner can take that long.
+    fire(type) { if (this.pending) { this.pending = false; this.fire('pointerdown'); } this.t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 81, isPrimary: true, clientX: this.x, clientY: this.y, width: 20, height: 20 })); },
     to(dx, dy) { const x0 = this.x, y0 = this.y; for (let i = 1; i <= 8; i++) { this.x = x0 + dx * i / 8; this.y = y0 + dy * i / 8; this.fire('pointermove'); } return poseNow(); },
     up() { this.fire('pointerup'); }, pose: poseNow };
 };
+// › tapped, and the pose caught the moment the turn draws a folded frame (state, not a fixed 120 ms: the turn is a
+// 300 ms wall-clock tween, and a loaded CI runner can wake a timer after it has ended). Resolves the first pose with
+// the fold and its back up, or the last one seen when the turn ends.
+const midTurnPose = (frame) => frame.evaluate(() => new Promise((res) => { let last = null, done = false;
+  const finish = (p) => { if (done) return; done = true; mo.disconnect(); res(p); };
+  const mo = new MutationObserver(() => { const p = window.__f.pose(); if (p.fold) last = p; if (p.fold && p.back) finish(p); });
+  mo.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['style', 'data-fold'] });
+  document.querySelector('.pan-next').click(); setTimeout(() => finish(last || window.__f.pose()), 3000); }));
 const settle = (frame) => frame.waitForFunction(() => !document.querySelector('.pnc-back,.pnsp-leaf') && document.querySelector('.pan-flip').style.display !== 'block', null, { timeout: 3000 });
 
 for (const [name, dev] of [['iPhone 390x844', PHONE], ['iPad portrait 834x1210', PORT]])
@@ -135,8 +145,7 @@ test(`WebKit ${name}: the fold follows the finger in 2D, holds still, springs ba
     await frame.evaluate(() => __f.up()); await settle(frame);
     assert.match(await lbl(frame), /^1 \//, 'a long drag right turns back');
     // ‹ › run the same fold.
-    const btn = await frame.evaluate(() => new Promise((res) => { document.querySelector('.pan-next').click();
-      setTimeout(() => res(window.__f.pose()), 120); }));
+    const btn = await midTurnPose(frame);
     assert.ok(btn.fold && btn.back, `› folds the page too ${JSON.stringify(btn)}`);
     await settle(frame); assert.match(await lbl(frame), /^2 \//);
   } finally { await ctx.close(); }
@@ -167,7 +176,7 @@ test('WebKit iPad landscape 1210x834: the spread folds from the right page, hold
     assert.ok(bk.fold && bk.back, 'backward from the left page folds too');
     await frame.evaluate(() => __f.up()); await settle(frame);
     assert.equal(await lbl(frame), '1 / 4', 'a long drag right turns back');
-    const btn = await frame.evaluate(() => new Promise((res) => { document.querySelector('.pan-next').click(); setTimeout(() => res(window.__f.pose()), 120); }));
+    const btn = await midTurnPose(frame);
     assert.ok(btn.fold && btn.back, `› folds the leaf too ${JSON.stringify(btn)}`);
     await settle(frame); assert.equal(await lbl(frame), '3 / 4');
     // A Pencil arriving mid-drag: the leaf is gone and the spread is back AT ONCE (same task), so its stroke starts on

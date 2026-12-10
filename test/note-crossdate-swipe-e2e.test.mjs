@@ -113,10 +113,13 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
 // The other half of the claim (nightly review 2026-12-08: the test above always waited for the read-ahead, so the
 // turn to a day NOT yet read was never run). Jan 1's file is held back, the swipe starts at once, and the test
 // first proves the day really is unread; the page must still follow the finger, slide, and land on Jan 1.
-const HOLD_MS = 1500;   // longer than the drag, far under the 10 s landing wait
+// The held-back read is released by the test (a gate), not by a 1.5 s timer: on a loaded CI runner the evaluate round
+// trips between the renewed claim and the control outlasted the timer, so the day was already read (run 48442558205).
+const HOLD_MS = 1500;   // the slide-watch budget after release (guessed; the 3 s slack below covers a slow runner)
 test('a cross-date swipe to a day that was NOT read ahead still follows the finger, slides and lands', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
-  await ctx.route(/entry-jan1note/, async (r) => { await new Promise((x) => setTimeout(x, HOLD_MS)); await r.continue().catch(() => { /* the context closed first */ }); });
+  let held = false, open = () => {}; const gate = new Promise((x) => { open = x; });
+  await ctx.route(/entry-jan1note/, async (r) => { if (held) await gate; await r.continue().catch(() => { /* the context closed first */ }); });
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');
@@ -124,12 +127,15 @@ test('a cross-date swipe to a day that was NOT read ahead still follows the fing
   // The page load's own read-ahead settles first (it would otherwise fill the renewed claim early); then renew the
   // claim, so a held-back read is in flight NOW, and drag in the same breath.
   await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  held = true;
   await frame.evaluate(() => { AHEAD.clear(); readAhead(); });
   const mid = await dragTo(frame, -1, 0.5);
   assert.equal(await frame.evaluate(() => AHEAD.has('jan1note') && AHEAD.get('jan1note') === null), true, 'control: Jan 1 is claimed but NOT read yet');
   assert.equal(mid.overlay, 'block', 'mid-drag: the outgoing page is on the turn overlay');
   assert.match(mid.flip, /translateX\((?!0%?\))/, `mid-drag: it has moved with the finger (${mid.flip})`);
-  const back = await releaseAndWatch(frame, HOLD_MS + 3000);   // the slide runs once the held-back day has arrived; 3 s of slack for a slow CI runner (guessed)
+  const watching = releaseAndWatch(frame, HOLD_MS + 3000);
+  setTimeout(open, 300);   // the held-back day arrives after the release, as a slow network delivers it (guessed)
+  const back = await watching;   // the slide runs once the held-back day has arrived; 3 s of slack for a slow CI runner (guessed)
   assert.ok(between(back).length >= SLIDE_FRAMES, `after release the page slides without the read-ahead (${JSON.stringify(back)})`);
   await has(frame, 'JAN-ONE-B');
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none');

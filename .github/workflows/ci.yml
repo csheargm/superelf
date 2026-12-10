@@ -135,7 +135,7 @@ jobs:
   e2e-webkit:
     name: e2e (webkit iPhone, macos)
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30   # one file at a time (below) takes longer than two; ~9 min at two (run 48472777912)
     env:
       PLAYWRIGHT_VERSION: 1.58.2
       PA_E2E_ONLY: webkit
@@ -171,7 +171,10 @@ jobs:
         run: |
           files=$({ grep -lE "pw\.webkit|PA_E2E_ENGINE === 'webkit'|\[webkit-ci\]" test/*.test.mjs; ls test/*phone*e2e*.test.mjs; } | sort -u)
           echo "$files"
-          node --test --test-concurrency=2 $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+          # ONE file at a time: the macos-latest runner has 3 cores, and two WebKit browsers plus two web.mjs servers
+          # starved it, so the Journal's wall-clock gestures (a 300 ms turn, the 350 ms resting-finger rule) ran out
+          # between test steps and a different test failed on each release (2026-12-09, runs 48442558205, 48472777912).
+          node --test --test-concurrency=1 $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
       - name: Guard against a vacuous run (R14)
         if: always()
         shell: bash
