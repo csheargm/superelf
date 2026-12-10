@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ROOT } from './helpers-app.mjs';
+import { showTopBar } from './helpers-note-link.mjs';
 import { missingReason, resolveSkip } from './helpers-e2e-gate.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
 
@@ -45,7 +46,7 @@ before(async () => {
   if (skip) return;
   port = await freePort(); root = mkWebRoot({ port });
   const app = path.join(root, 'workspace', 'apps', 'notes'); fs.mkdirSync(app, { recursive: true });
-  for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'shared-apps', 'notes', f), path.join(app, f));
+  for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'workspace', 'apps', 'notes', f), path.join(app, f));
   seed(); web = startWeb(root); await waitReady(port);
   browser = await webkit.launch();
 });
@@ -83,7 +84,7 @@ const turnPose = (frame, n) => frame.evaluate((k) => new Promise((res) => { cons
   document.querySelector(k > at ? '.pan-next' : '.pan-prev').click();
   requestAnimationFrame(() => res({ flip: document.querySelector('.pan-flip').style.transform, inner: document.querySelector('.pan-pageInner').style.transform })); }), n);
 // Page settings: the header ⋯ opens it, or on a phone the ⋯ menu's Page settings row does.
-const openPageSettings = async (frame) => { await frame.locator('.pan-hmore').click();
+const openPageSettings = async (frame) => { await showTopBar(frame); await frame.locator('.pan-hmore').click();   // the owner Journal hides its title bar at open (ADR 0053)
   if (await frame.locator('.pan-ovf [data-ovf="paper"]').isVisible()) await frame.locator('.pan-ovf [data-ovf="paper"]').click(); };
 const settle = (page) => page.waitForTimeout(450);
 
