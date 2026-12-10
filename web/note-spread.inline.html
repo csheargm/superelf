@@ -14,7 +14,7 @@
               extent(i), goPage(i), tail, sheet, curl(), photoAt(e)→bool}
        PANoteSpread.geom / fitK / pairOf / stepOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
-.pnsp-pic{position:absolute;display:block;z-index:3;background:var(--card,#fff);box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
+.pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
 .pnsp-leaf{position:absolute;z-index:8;transform-style:preserve-3d;pointer-events:none}
 .pnsp-leaf canvas,.pnsp-under{position:absolute;inset:0;width:100%;height:100%;backface-visibility:hidden;-webkit-backface-visibility:hidden;background:#fff}
 .pnsp-under{z-index:7;pointer-events:none}
@@ -50,7 +50,9 @@
   function fitK(rw,rh,clear,W,sheet){ return Math.max(0.05,Math.min((rw-GAP_PX-2*MARGIN_PX)/2/W,(rh-clear-MARGIN_PX)/sheet)); }
   // The screen x of the left and right page in a stage rw wide, at scale k.
   function geom(rw,k,W){ const pw=W*k, x0=Math.max(MARGIN_PX,(rw-2*pw-GAP_PX)/2); return {pw,xs:[x0,x0+pw+GAP_PX]}; }
-  const reduced=()=>!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // iOS WebKit leaves a canvas over this many pixels BLANK (no error): a tall photo page at 2x showed as an empty
+  // box (owner iPad, 2026-12-09). 16,777,216 = 4096², the documented iOS Safari canvas area limit; 16e6 keeps a margin.
+  const CANVAS_MAX_PX=16e6;
 
   function attach(c){
     const stage=c.stage, host=c.host;
@@ -68,7 +70,8 @@
     const keyOf=I=>I.id+':'+I.cur+':'+I.n;
 
     // Paint page i into canvas cv shown s screen px per page px.
-    function paintInto(cv,i,s){ const I=c.info(), h=hOf(i), dpr=Math.min(window.devicePixelRatio||1,2)*s;
+    function paintInto(cv,i,s){ const I=c.info(), h=hOf(i);
+      const dpr=Math.min(Math.min(window.devicePixelRatio||1,2)*s,Math.sqrt(CANVAS_MAX_PX/Math.max(1,I.W*h)));
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
       if(i<0||i>=I.n){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there (odd count): plain paper
       c.printPage(i,ctx,dpr,h,null,null); }
@@ -79,8 +82,8 @@
       if(!on){ if(pic) pic.style.display='none'; picI=-1; return; }
       const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=I.cur%2, j=pairOf(I.cur)+(1-side);
       if(!pic){ pic=document.createElement('canvas'); pic.className='pnsp-pic'; stage.appendChild(pic); wirePicture(pic); }
-      if(j>=I.n){ pic.style.display='none'; picI=-1; return; }   // the last page of an odd note: nothing beside it
-      const h=hOf(j); picI=j;
+      // The last page of an odd note: blank paper beside it (picI -1: a tap there makes no page live), never the bare stage.
+      const h=hOf(Math.min(j,I.n-1)); picI=j<I.n?j:-1;
       Object.assign(pic.style,{display:'block',left:g.xs[1-side]+'px',top:(I.top*I.k)+'px',width:(I.W*I.k)+'px',height:(h*I.k)+'px'});
       paintInto(pic,j,I.k);
     }
@@ -96,7 +99,7 @@
     function wirePicture(cv){
       let t=null;
       cv.addEventListener('pointerdown',(e)=>{ if(turning){ e.preventDefault(); e.stopPropagation(); t=null; return; }   // mid-turn the picture is the page going away
-        if(picI<0) return;
+        if(picI<0&&e.pointerType!=='touch') return;            // blank paper: a finger may still swipe there
         if(e.pointerType==='touch'){ t={id:e.pointerId,x:e.clientX,y:e.clientY,at:Date.now()}; return; }
         e.preventDefault(); e.stopPropagation(); c.goPage(picI);   // live in place (sync re-lays out), then the SAME press starts there
         const under=document.elementFromPoint(e.clientX,e.clientY);
@@ -137,7 +140,7 @@
     async function turn(target){
       if(turning) return false;                                // a second tap during the curl: ignored, never a second leaf
       const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target);
-      if(s0===s1||!c.curl()||reduced()||!lastOn){ c.goPage(target); return true; }
+      if(s0===s1||!c.curl()||!lastOn){ c.goPage(target); return true; }
       turning=true;
       try{ return await curlTo(target,I,s0,s1); } finally{ turning=false; }
     }
@@ -173,7 +176,7 @@
     if(window.PATips) window.PATips.register({id:'note-spread',anchor:()=>(lastOn&&pic&&pic.style.display!=='none')?pic:null,
       when:()=>lastOn,text:TXT.tip});
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
-    return {on:()=>lastOn,active,k,left,layout,sync,turn,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
+    return {on:()=>lastOn,active,k,left,layout,sync,repaint:()=>{ if(lastOn&&pic&&picI>=0) paintInto(pic,picI,c.info().k); },turn,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
   }
   window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,TXT,PREF_KEY,MIN_PAGE_PX};
 })();
