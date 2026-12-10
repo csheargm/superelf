@@ -2821,7 +2821,7 @@
     // dragged (fmtMoved) — either of those owns the position; showFmt re-arms the top dock afresh.
     let fmtMoved=false;
     function positionFmt(){ if(FLOAT||!txtEdit||fmtMoved||fmtDock.docked()) return; const vv=window.visualViewport, bw=fmtBar.offsetWidth, bh=fmtBar.offsetHeight;
-      const kb=vv&&(window.innerHeight-vv.height)>120;         // keyboard occupies a big slice of the layout viewport
+      const kb=vv&&(window.innerHeight-vv.height)>Math.min(120,window.innerHeight*0.25);   // keyboard occupies a big slice of the layout viewport; the ratio counts a landscape phone's short keyboard (shell keyboardOpen, same rule)
       if(kb){ fmtBar.style.left=Math.max(4,vv.offsetLeft+(vv.width-bw)/2)+'px'; fmtBar.style.top=(vv.offsetTop+vv.height-bh-2)+'px'; return; }
       const er=txtEdit.el.getBoundingClientRect(), topBarBottom=topBar?topBar.getBoundingClientRect().bottom:0;
       fmtBar.style.left=Math.min(Math.max(4,er.left+6),window.innerWidth-bw-4)+'px';
@@ -3168,6 +3168,7 @@
     // Calm zone (learned from mac-remote-desktop viewer-typing.js, owner-confirmed there): a scroll brings the caret
     // up to KB_CALM_PX above the edge, so the next lines typed stay put; while it is visible above the edge, no scroll at all.
     const KB_CALM_PX=120;   // guessed: about four body lines of room before the next lift
+    const KB_TOP_KEEP=8;   // px kept between the caret line's top and the frame's top when the room is tight (guessed)
     const KB_GAP=12;   // px kept between the caret line and the keyboard top (guessed: one finger's sliver of air)
     let kbSpacer=null, kbLift=0;   // kbLift: how far THIS code scrolled the stage up; only that is undone when the keyboard goes (the user's own scroll stays)
     function caretRect(){ const sel=document.getSelection(); if(!sel||!sel.rangeCount) return null;
@@ -3197,7 +3198,15 @@
       if(!sh){ kbSpacer.style.top=stage.scrollHeight+'px'; kbSpacer.style.height=room+'px'; }
       else { if(stage.scrollHeight>parseFloat(kbSpacer.style.top)+sh) kbSpacer.style.top=stage.scrollHeight+'px'; if(room>sh) kbSpacer.style.height=room+'px'; }
       if(r.bottom<=limit) return;   // visible above the toolbar and keyboard: typing never scrolls
-      const before=stage.scrollTop; stage.scrollTop+=Math.ceil(r.bottom-limit+KB_CALM_PX); kbLift+=stage.scrollTop-before; }
+      // Never lift the caret line above the frame's top: in a landscape phone the keyboard leaves ~60 px, and the
+      // full calm band used to throw the line off the top (Simulator 2026-12-10: stage 623 px up, text gone).
+      const lift=Math.min(Math.ceil(r.bottom-limit+KB_CALM_PX),Math.floor(r.top-KB_TOP_KEEP));
+      if(lift<=0) return;
+      const before=stage.scrollTop; stage.scrollTop+=lift; kbLift+=stage.scrollTop-before; }
+    // A rotation (or any frame resize) reflows the page: the lift and the spacer measured for the old size are stale and
+    // used to pile up on each turn. Take our lift off, empty the spacer, and measure afresh for the new size.
+    window.addEventListener('resize',()=>{ if(kbLift){ stage.scrollTop-=kbLift; kbLift=0; }
+      if(kbSpacer){ kbSpacer.style.height='0px'; kbSpacer.style.top='0px'; } requestAnimationFrame(revealCaret); });
     const onKeyboard=(e)=>{ if(e&&e.detail&&!(e.detail.inset>0)) clearSwipeGuards(); requestAnimationFrame(revealCaret); };   // keyboard down: no word can be open
     window.addEventListener('pa-keyboard',onKeyboard);
     const onSelChange=()=>{ if(txtEdit){ saveSel(); syncFmtState(); if(window.PAKeyboard&&PAKeyboard.inset()) onKeyboard(); } };
