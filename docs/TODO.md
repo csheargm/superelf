@@ -1047,8 +1047,14 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - Settings (r2): reopening Settings while a Save PUT is pending shows the old Open-last-app value, then the Save stores the new one; the box and the setting disagree until reopened. Rare; web/settings.js.
 - Bible 📖 (r2): a reference with one reversed part and one good part ("John 3:18-16,20") inserts only the good part without saying so (parseRefs drops the reversed part).
 - Last app (r3): an App Edit reload (PASW.frameLoad without remember()) within the first 15 s after a launch restore can still be sent Home by the watchdog. Pre-existing; not changed by the r2 fix.
-- Bible 📖 (r3): while a new chapter loads, VERSES may still hold the previous chapter, so an explicit reference to the new chapter in that window can quote the old text. Fetch by reference when the loaded chapter is not settled.
 - Bible 📖 (r3): from Draw mode the insert waits on a save while switching to Text; a sheet cancelled during that wait still inserts (web/note-ui.inline.html insertHtml). Pass alive() into insertHtml.
 - Journal book e2e (2026-12-09): test/note-spread-e2e.test.mjs (tests 3-5) and the WebKit case in test/note-book-e2e.test.mjs ("the scrubber opened note a at its page 2") fail about 1 run in 3 locally when two suites run at once, with or without the v5.57.2 ribbon fix; each passes alone and passed in CI. Find the timing dependency (curl animation vs. open) instead of raising waits.
 
 - 2026-12-09: test/note-book-e2e "the year count ... ⋯ bookmarks" is flaky in WebKit, also on base a678557b (2 of 4 local runs): "timed out waiting for the index row lists it" (the journal.json bms write), once "the scrubber opened note a at its page 2" read 5/5. Needs a wait on the index write and on refresh() after B.open.
+
+## Nightly handoff 2026-12-10: reviewer notes left open (none blocking)
+- Journal year book, background page-count pass (`fillBookRows`): each filled row schedules an index write at start with no user action. A second device that adds a note in that window can lose its index row (the note file stays). Same lost-update class as any save from a stale device. Seam: merge the index on write, or write only the changed rows.
+- Same pass: a row whose file is absent or has no pages never gets `pc`, so that row is looked at again on every start. Seam: a "tried" mark kept in memory per session is not enough; decide whether an absent file's row should be dropped.
+- Page-turn style: when the pref write is refused, the turn follows the stored value again while the checkbox still shows the pick until `syncTurn` runs. The error is shown.
+- Page-turn style changed in ANOTHER window reaches the open Journal only after `PAAppPrefs.read()` runs there; the e2e test changes the pref in the same frame. Seam: re-read on the storage event or on focus.
+- Bible passage link: a typed list with more than `MAX_PARTS` (88) separate parts is refused at insert.
