@@ -348,11 +348,15 @@ const visibleEntries=()=>S.entries.slice().sort((a,b)=>(b.updated||0)-(a.updated
 // ── Index persistence (debounced; flushed on hide) ──
 // The index is metadata only — losing it costs ordering/titles, never handwriting — but a failed
 // index write is still surfaced on the pad's save pill rather than swallowed (R5).
-async function writeIndexNow(){ clearTimeout(S.iTimer); S.iTimer=0;
-  const r=await DATA.write(IDX_PATH, JSON.stringify({v:1,entries:S.entries}));
+async function writeIndexNow(){ clearTimeout(S.iTimer); S.iTimer=0; S.iGen=(S.iGen||0)+1; S.iBusy=(S.iBusy||0)+1;
+  let r; try{ r=await DATA.write(IDX_PATH, JSON.stringify({v:1,entries:S.entries})); } finally { S.iBusy--; }
   if(r.ok) paNoticeOk(IDX_PATH); else paNotice(IDX_NOT_SAVED+' — '+r.error,'',IDX_PATH);
   return r; }
-function scheduleIndex(){ clearTimeout(S.iTimer); S.iTimer=setTimeout(writeIndexNow,600); }
+function scheduleIndex(){ S.iGen=(S.iGen||0)+1; clearTimeout(S.iTimer); S.iTimer=setTimeout(writeIndexNow,600); }
+// In-memory index changes not yet on disk (a pending or running write). A disk re-read must never replace
+// them: the focus re-read of the first tap raced a brand-new note's 600 ms index write, dropped the entry and
+// left every save on "no entry" (live, 2026-12-09). INDEX_RACE_GUARD — pinned by test/journal-index-race.test.mjs.
+const indexUnsaved=()=>!!S.iTimer||(S.iBusy||0)>0;
 async function flushIndex(){ return S.iTimer ? writeIndexNow() : {ok:true}; }
 // TWO message surfaces, split by consequence (R3/R5):
 //  · paNotice  — persistent, above every overlay, for anything that means WORK MAY BE LOST or
@@ -606,7 +610,9 @@ const drawer=PAChat.listDrawer({
   // guarded reader is what turns a broker reply into a checked outcome and keeps the failure
   // visible on the notice surface. A raw paLoad here was silently bypassing all of that (R5).
   onRefresh:async()=>{
-    const r=await DATA.read(IDX_PATH);
+    if(indexUnsaved()) await flushIndex();   // local changes go to disk first, then the re-read can only confirm them
+    const gen=S.iGen; const r=await DATA.read(IDX_PATH);
+    if(gen!==S.iGen||indexUnsaved()) return;   // changed while the read was in flight: memory is newer than that disk copy
     if(r.status===PA_ST.loaded&&r.data&&Array.isArray(r.data.entries)){
       S.entries=r.data.entries; DATA.unblock(IDX_PATH);
     }

@@ -216,3 +216,67 @@ test('WebKit iPad landscape: a finger swipe on the owner Journal copy curls mid-
     assert.equal(await lbl(frame), '3 / 4', 'the swipe turned the spread');
   } finally { await ctx.close(); }
 });
+
+// Owner iPad 2026-12-09 (live v5.57.2, landscape): the facing page was an empty dark box. A tall photo-heavy page made
+// a canvas past iOS WebKit's area limit (it then draws nothing over the dark card colour), and an odd note's last page
+// had no partner at all. Now: the picture stays under the limit and paints paper; an odd note shows blank paper beside it.
+test('WebKit iPad landscape: the facing page is paper with content, photo-heavy or past the last page', { skip, timeout: 90000 }, async () => {
+  const d = dataDir(), created = new Date(YEAR, 0, 3).getTime();
+  const pages = [...Array(3)].map((_, i) => pg('a', i));
+  pages[1].images = [...Array(8)].map((_, i) => ({ path: `missing${i}.jpg`, x: 0.05, y: 0.1 + i * 1.1, w: 0.9, h: 1 }));   // ~9 sheets tall
+  fs.writeFileSync(path.join(d, 'entry-a.json'), JSON.stringify({ v: 2, id: 'a', created, updated: 1, template: 'plain', pages }));
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [{ id: 'a', title: 'a', created, updated: Date.now(), preview: '', pc: 3 }] }));
+  const { ctx, page, frame } = await open({ ...LAND, colorScheme: 'dark' });
+  const paper = () => frame.evaluate(() => { const c = document.querySelector('.pnsp-pic'); if (!c || c.style.display === 'none') return null;
+    const px = c.getContext('2d').getImageData(Math.floor(c.width * 0.9), 10, 1, 1).data;
+    return { area: c.width * c.height, a: px[3], lum: (px[0] + px[1] + px[2]) / 3 }; });
+  try {
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
+    await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(200);
+    const tall = await paper();
+    assert.ok(tall && tall.area <= 16e6, `the photo page's picture stays under the iOS canvas limit (${JSON.stringify(tall)})`);
+    assert.ok(tall.a === 255 && tall.lum > 200, `it is painted paper, not an empty box (${JSON.stringify(tall)})`);
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, 'spread-photo.png') });
+    await frame.evaluate(() => pad.goPage(2)); await page.waitForTimeout(200);
+    assert.equal(await lbl(frame), '3 / 3');
+    const blank = await paper();
+    assert.ok(blank && blank.a === 255 && blank.lum > 200, `the odd note's last page has blank paper beside it (${JSON.stringify(blank)})`);
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, 'spread-odd.png') });
+  } finally { await ctx.close(); seed(); }
+});
+
+// Owner Simulator road test 2026-12-09: in the landscape spread, a forward swipe that STARTED ON THE RIGHT-HAND PAGE (the
+// picture, the natural Apple Books way) did nothing; the same swipe begun on the left page turned. A finger swipe begun
+// on either page now turns, forward and back, and the leaf that curls is the right page turning over.
+test('WebKit iPad landscape: a finger swipe begun on either page turns the spread, forward and back', { skip, timeout: 90000 }, async () => {
+  const { ctx, frame } = await open(LAND);
+  const swipe = (sel, dir) => frame.evaluate(({ sel, dir }) => new Promise((res) => {
+    const c = document.querySelector(sel), r = c.getBoundingClientRect(), y = r.top + r.height / 2, x0 = r.left + r.width * (dir < 0 ? 0.8 : 0.2);
+    const at = (x) => document.elementFromPoint(x, y) || c;
+    const tgt = at(x0); const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 71, isPrimary: true, clientX: x, clientY: y });
+    tgt.dispatchEvent(ev('pointerdown', x0)); let i = 0, origin = '';
+    const step = () => { i++; tgt.dispatchEvent(ev('pointermove', x0 + dir * i * 30));
+      const l = document.querySelector('.pnsp-leaf'); if (l && !origin) origin = l.style.transformOrigin + '|' + l.style.left;
+      if (i < 6) { setTimeout(step, 16); return; }
+      setTimeout(() => { tgt.dispatchEvent(ev('pointerup', x0 + dir * i * 30)); res({ cls: tgt.className, origin }); }, 60); };
+    setTimeout(step, 16);
+  }), { sel, dir });
+  const settle = () => frame.waitForFunction(() => document.querySelectorAll('.pnsp-leaf').length === 0, null, { timeout: 3000 });
+  try {
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SHOW_MS });
+    await frame.evaluate(() => pad.goPage(0));
+    const picLeft = await frame.evaluate(() => parseFloat(document.querySelector('.pnsp-pic').style.left));
+    const fwd = await swipe('.pnsp-pic', -1);
+    assert.match(fwd.cls, /pnsp-pic/, `control: the swipe started on the right-hand page (${fwd.cls})`);
+    const leafLeft = parseFloat(fwd.origin.split('|')[1]);
+    assert.ok(/left/.test(fwd.origin) && Math.abs(leafLeft - picLeft) < 2, `the right page turns over the spine (${fwd.origin}, pic left ${picLeft})`);
+    await settle(); assert.equal(await lbl(frame), '3 / 4', 'a swipe begun on the right page turns forward');
+    const back = await swipe('.pnsp-pic', 1);
+    assert.match(back.cls, /pnsp-pic/, 'control: the back swipe started on the right-hand page');
+    await settle(); assert.equal(await lbl(frame), '1 / 4', 'a back swipe begun on the right page turns back');
+    await swipe('.pan-ink', -1); await settle();
+    assert.equal(await lbl(frame), '3 / 4', 'a swipe begun on the left page still turns');
+    await swipe('.pan-ink', 1); await settle();
+    assert.equal(await lbl(frame), '1 / 4', 'a back swipe begun on the left page turns back');
+  } finally { await ctx.close(); }
+});

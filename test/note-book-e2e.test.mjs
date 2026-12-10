@@ -146,10 +146,76 @@ test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the �
 test('WebKit: reduced motion never curls', { skip, timeout: 60000 }, async () => {
   const { ctx, page, frame } = await open({ ...PHONE, reducedMotion: 'reduce' });
   try {
+    await frame.evaluate(() => PAAppPrefs.patch({ pageTurn: '' }));   // no stored pick (the first test left Curl picked on this shared disk)
     const cur = await frame.evaluate(() => [...document.querySelectorAll('.pan-lbl')][0].textContent);
     const target = cur.startsWith('1') ? 1 : 0;
     const p = await turnPose(frame, target);
     assert.match(p.flip, /translateX\(/); assert.doesNotMatch(p.flip, /rotateY/);
     await settle(page);
+    // ⋯ shows the turn that runs (Slide), and an explicit Curl pick curls even with Reduce Motion on (owner iPad 2026-12-09).
+    await openPageSettings(frame);
+    assert.equal(await frame.evaluate(() => document.querySelector('.pnb-turn .on').dataset.t), 'slide', 'the menu shows Slide, the turn that runs');
+    await frame.locator('.pnb-turn button[data-t="curl"]').click();
+    await frame.evaluate(() => document.querySelector('.pan-paperpop').classList.remove('on'));
+    const c = await turnPose(frame, 1 - target);
+    assert.match(c.flip, /rotateY\(/, `a picked Curl curls under reduced motion (${c.flip})`);
+    await settle(page);
   } finally { await ctx.close(); }
+});
+
+// iPhone report (2026-12-09): a finger swipe on a 390 px phone turned the page with no curl. The swipe, not a ‹ › button:
+// a touch drag on the page, read mid-drag (not released), must show the curl pose, the outgoing page swung part way.
+const IPAD_PORTRAIT = { viewport: { width: 834, height: 1210 }, hasTouch: true, deviceScaleFactor: 2 };
+for (const [name, dev] of [['phone 390x844', PHONE], ['iPad portrait 834x1210', IPAD_PORTRAIT]])
+test(`WebKit ${name}: a finger swipe curls the page mid-swipe`, { skip, timeout: 60000 }, async () => {
+  const { ctx, page, frame } = await open(dev);
+  try {
+    const mid = await frame.evaluate(() => {
+      const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), vw = innerWidth, y = r.top + Math.min(r.height, innerHeight - r.top) / 2;
+      const x0 = vw * 0.8, ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 61, isPrimary: true, clientX: x, clientY: y, width: 20, height: 20 });
+      window.__sw = { c, ev, x: x0 - vw * 0.4 };
+      c.dispatchEvent(ev('pointerdown', x0));
+      for (const k of [0.1, 0.2, 0.3, 0.4]) c.dispatchEvent(ev('pointermove', x0 - vw * k));
+      const fl = document.querySelector('.pan-flip');
+      return { display: fl.style.display, flip: fl.style.transform, fd: (document.querySelector('.pan-fingerbtn') || {}).ariaPressed };
+    });
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, `book-swipe-${dev.viewport.width}.png`) });
+    assert.notEqual(mid.fd, 'true', 'the Journal keeps the finger for turning (finger ink off by default)');
+    assert.equal(mid.display, 'block', `the turn overlay is up mid-swipe ${JSON.stringify(mid)}`);
+    const deg = /rotateY\((-?[\d.]+)deg\)/.exec(mid.flip);
+    assert.ok(deg, `the outgoing page curls mid-swipe (${mid.flip})`);
+    assert.ok(Math.abs(Number(deg[1])) >= 45, `a 40% screen swipe swings the page visibly, not a sliver (${mid.flip})`);
+    await frame.evaluate(() => { const d = window.__sw; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
+    await settle(page);
+    assert.equal(await count(frame), `5 / 5 · ${YEAR}`, 'the swipe turned to the next page');
+  } finally { await ctx.close(); }
+});
+
+// Owner iPad 2026-12-09: on the year slider the bookmark ribbons overlapped, and the ⋯ Bookmarks heading was empty.
+// Five bookmarks a page apart in a 65-page year (~13 px apart) are ONE marker with a count; its chips reach each one; ⋯ lists all five on iPad portrait.
+test('WebKit iPad portrait: close bookmarks group into one marker, every one reachable; ⋯ lists them all', { skip, timeout: 90000 }, async () => {
+  const d = dataDir(), created = new Date(YEAR, 2, 1).getTime();
+  const pages = [...Array(60)].map((_, i) => ({ ...pg('c', i), ...(i < 5 ? { bm: { at: created + i, th: '' } } : {}) }));
+  fs.writeFileSync(path.join(d, 'entry-c.json'), JSON.stringify({ v: 2, id: 'c', created, updated: 3, template: 'plain', pages }));
+  const idx = JSON.parse(fs.readFileSync(path.join(d, 'journal.json'), 'utf8'));
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [...idx.entries.filter((e) => e.id !== 'c'),
+    { id: 'c', title: 'c', created, updated: Date.now() + 1e6, preview: '', pc: 60, bms: [0, 1, 2, 3, 4].map((p) => ({ p, at: created + p, th: '' })) }] }));
+  const { ctx, page, frame } = await open({ viewport: { width: 834, height: 1210 }, hasTouch: true, deviceScaleFactor: 2 });
+  try {
+    await frame.waitForFunction(() => curId === 'c');
+    await frame.locator('.pnb-count').click();
+    const marks = await frame.evaluate(() => [...document.querySelectorAll('.pnb-tick')].map((t) => ({ n: t.textContent, w: t.getBoundingClientRect().width })));
+    const grouped = marks.filter((m) => m.n === '6');   // c's five + b's page 1 (the first test's bookmark, two pages before c)
+    assert.equal(grouped.length, 1, `the six near bookmarks are one marker with a count ${JSON.stringify(marks)}`);
+    assert.ok(marks.every((m) => m.w >= 44), 'each marker is a 44 px target');
+    await frame.locator('.pnb-tick', { hasText: '6' }).click();
+    assert.equal(await frame.locator('.pnb-chip').count(), 6, 'its chips list each bookmark');
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, 'book-marks-grouped.png') });
+    await frame.locator('.pnb-chip').nth(4).click();   // b p1, then c p1..p5: c's page 4
+    await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent.startsWith('4 /'));
+    await settle(page);
+    await openPageSettings(frame);
+    assert.equal(await frame.locator('.pnb-bm').count(), 6, 'the ⋯ Bookmarks list shows all six');
+    if (SHOT) await page.screenshot({ path: path.join(SHOT, 'book-marks-menu.png') });
+  } finally { await ctx.close(); fs.rmSync(path.join(d, 'entry-c.json')); seed(); }
 });

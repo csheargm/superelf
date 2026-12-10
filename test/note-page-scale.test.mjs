@@ -45,7 +45,11 @@ test('the page-flip gesture measures against the screen too', () => {
   // It compares a drag distance to a fraction of the page. Left in logical units, a flip would
   // need a longer or shorter swipe depending on the zoom — the gesture would feel different on
   // every device, which is the same bug wearing different clothes.
-  assert.match(E, /prog=\(-t\.dir\*dx\)\/\(W\*pageK\(\)\)/, 'the flip threshold is scale-invariant');
+  // swipeW() is the page as SHOWN (W*pageK()), capped at the stage width so a phone page that pans wider than
+  // its screen still turns on one screen-wide swipe; the live drag and the release use the same measure.
+  assert.match(E, /const swipeW=\(\)=>Math\.max\(1,Math\.min\(W\*pageK\(\),stage\.clientWidth\|\|Infinity\)\);/, 'the flip threshold is scale-invariant');
+  assert.match(E, /prog=\(-t\.dir\*dx\)\/swipeW\(\)/, 'the release measures against it');
+  assert.match(E, /updateFlipDrag\(\(-flipTouch\.dir\*dx\)\/swipeW\(\)\)/, 'the live drag measures against it too');
 });
 
 test('y is still normalised by WIDTH, not height', () => {

@@ -85,7 +85,7 @@ test('iPhone: the pen toggle has its one-time bilingual tip, 中文 first', { sk
   await ctx.close();
 });
 
-test('iPhone: the pen toggle replaces the checkbox, is on by default and 44px; one finger inks', { skip }, async () => {
+test('iPhone: the pen toggle replaces the checkbox, is 44px and in the Journal OFF by default (a swipe turns the page); on, one finger inks', { skip }, async () => {
   const ctx = await newContext(PHONE); const page = await ctx.newPage();
   const frame = await openJournal(page, { touch: true });
   await open(page, frame, 'phoneA');
@@ -93,7 +93,10 @@ test('iPhone: the pen toggle replaces the checkbox, is on by default and 44px; o
   assert.ok(s.phone, 'phone mode is on at 390px with a coarse pointer');
   assert.ok(s.btn, 'the pen toggle shows'); assert.ok(!s.row, 'the 16px checkbox row is hidden');
   assert.ok(s.btnH >= 44 && s.btnW >= 44, `the toggle is at least 44px (${s.btnW}x${s.btnH})`);
-  assert.equal(s.pressed, 'true', 'a phone with no stored choice and no pen inks with the finger');
+  // The Journal is a book: there a finger swipe turns the page (curl), so a finger inks only once the toggle is on (owner iPhone report 2026-12-09).
+  assert.equal(s.pressed, 'false', 'in the Journal a phone with no stored choice keeps the finger for turning pages');
+  await frame.locator('.pan-fingerbtn').click();
+  assert.equal((await state(frame)).pressed, 'true', 'one tap turns finger ink on');
   const n0 = strokesOnDisk('phoneA');
   await touches(frame, [['pointerdown', 11, 120, 400, true], ['pointermove', 11, 150, 420], ['pointermove', 11, 190, 440], ['pointerup', 11, 190, 440]]);
   assert.equal(await strokesReach('phoneA', n0 + 1), n0 + 1, 'the one-finger stroke saved as ink');
@@ -113,6 +116,7 @@ test('iPhone: two fingers pan with no new ink; a pinch zooms, is clamped to 3x a
   const ctx = await newContext(PHONE); const page = await ctx.newPage();
   const frame = await openJournal(page, { touch: true });
   await open(page, frame, 'phoneA');
+  if ((await state(frame)).pressed !== 'true') await frame.locator('.pan-fingerbtn').click();   // finger ink on, as a user turns it on (off by default in the Journal)
   const n0 = strokesOnDisk('phoneA');
   const s0 = await state(frame);
   const room = await frame.evaluate(() => { const st = document.querySelector('.pan-stage'); return st.scrollHeight - st.clientHeight - st.scrollTop; });
