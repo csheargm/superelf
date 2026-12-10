@@ -1,4 +1,13 @@
 {
+  "v5.58.6": {
+    "date": "2026-12-10",
+    "time": "2026-12-10T20:45:38.367Z",
+    "features": [],
+    "fixes": [
+      "iPhone 键盘弹出时转屏，日记随后恢复原样（文字不再被推出屏幕）；主屏应用里日记顶部的小把手可打开返回首页的标题栏 · iPhone: after rotating with the keyboard up the Journal recovers (text is no longer pushed off screen); in the Home Screen app the small handle at the top of the Journal opens the bar with Home"
+    ],
+    "through": "88537a6f61f4c4dfa587694cf63da8f8e0be89df"
+  },
   "v5.58.5": {
     "date": "2026-12-10",
     "time": "2026-12-10T16:20:25.166Z",
