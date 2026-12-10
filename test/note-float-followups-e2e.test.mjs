@@ -4,7 +4,7 @@
 // (b) a pen stroke that starts ON the one-time toolbar tip draws, and the tip goes (its ✕ still works: note-float-e2e);
 // (c) at 390 px the Text toolbar is ONE row, 44 px targets, S and link one tap away in ⋯ → 更多格式;
 // (d) the old Continuous-book tip in Page settings is gone; (e) a device with auto-hide ticked is told once what it
-// means now, 中文 first. PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. PA_SHOTS=<dir> saves the Text toolbar.
+// means now, 中文 first. PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. [webkit-ci] PA_SHOTS=<dir> saves the Text toolbar.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

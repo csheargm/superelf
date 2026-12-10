@@ -36,7 +36,7 @@ test('wired like the other note parts: marker, registration, and the note-ui hoo
   assert.match(UI, /spreadView=\(book&&window\.PANoteSpread\)/, 'only beside the book (the Journal)');
   assert.match(UI, /const spr=!scrollView&&spreadView&&spreadView\.active\(r\)/, 'the scroll view wins over the spread');
   assert.match(UI, /return spreadView\.turn\(target\)/, 'flipTo hands a spread turn over');
-  assert.match(UI, /flipTo\(spreadView\.stepTarget\(dir\)\)/, 'a swipe moves by the spread');
+  assert.match(UI, /if\(commit&&spreadView\) flipTo\(spreadView\.stepTarget\(t\.dir\)\)/, 'a swipe moves by the spread, at release');
 });
 test('one turn at a time: a turn while one runs is refused; the picture ignores presses mid-turn; a photo double-tap is never a zoom', () => {
   assert.match(SRC, /async function turn\(target\)\{\n\s*if\(turning\) return false;/, 'a second turn during the curl is refused');

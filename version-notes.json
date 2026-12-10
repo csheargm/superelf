@@ -1,4 +1,13 @@
 {
+  "v5.58.2": {
+    "date": "2026-12-10",
+    "time": "2026-12-10T12:27:39.631Z",
+    "features": [],
+    "fixes": [
+      "章节加载中插入经文不再取到上一章；带倒序范围的引用会被拒绝；不连续经文的链接只高亮所插入的经节；年份页数算上旧笔记的每一页；滑动翻页样式下松手才翻页；点了打印后再改选择不影响本次打印 · Inserting Bible text while a chapter loads no longer takes the previous chapter; a reference with a reversed range is refused; the link of non-consecutive verses highlights only those verses; the year page count includes every page of older notes; with Slide, a spread turns only on release; a pick changed after tapping Print no longer changes that printout"
+    ],
+    "through": "3b306eeee3c2c398a8992af2f4360cc1195c01f9"
+  },
   "v5.58.1": {
     "date": "2026-12-10",
     "time": "2026-12-10T10:29:34.911Z",

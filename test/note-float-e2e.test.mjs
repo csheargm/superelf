@@ -4,7 +4,7 @@
 // does not move); the Draw and Text rows in the owner's order with 44 px targets; minimise / expand; a drag stays in
 // the viewport and is remembered per device; the pen popover is colour + size only; ⚙ holds the set-once
 // switches (no "Disable swipe" switch any more); the one-time tip, 中文 first, beside the toolbar.
-// PA_E2E_ENGINE=webkit runs it in iPad Safari's engine.
+// PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. [webkit-ci]
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';

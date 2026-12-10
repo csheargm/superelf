@@ -943,3 +943,27 @@ test('CONTROL: the nested chapter path survives the shell relay AND the real app
     assert.equal((await h.relay({ kind: 'save-data', path: '../escape.json', data: '{}' })).ok, false, 'traversal is refused');
   } finally { await h.stop(); }
 });
+
+// Nightly review 2026-12-10 follow-up: the Journal's background page-count pass looks at notes the user has
+// not opened. A look that times out or fails must not block that note's path, or the saves of a note the
+// user opened meanwhile would be refused. peek() reports the outcome and leaves `blocked`/`known` alone.
+test('notes: peek() reports a failed or late read without blocking the path or unknowing it', async () => {
+  for (const app of Object.keys(APP_SRC).filter((a) => /^notes/.test(a))) {
+    let reply = { ok: true, text: '{"pages":[1,2]}' };
+    const R = coreModule(app, { LOAD: ENG.LOAD }).makeReader({ load: () => (reply === null ? new Promise(() => {}) : Promise.resolve(reply)), save: async () => ({ ok: true }), timeoutMs: 40 });
+    assert.equal((await R.read('entry-a.json')).status, 'loaded', `${app}: control, the note was opened and read`);
+    reply = { ok: false, code: 'server-error', error: 'x' };
+    assert.equal((await R.peek('entry-a.json')).status, 'failed', `${app}: a failed look says so`);
+    reply = null;
+    const late = await R.peek('entry-a.json');
+    assert.equal(late.status, 'failed', `${app}: a look with no reply fails at the deadline`);
+    assert.match(late.error, /timed out|超时/, `${app}: with its reason`);
+    assert.equal(R.blockedReason('entry-a.json'), '', `${app}: the path is not blocked`);
+    assert.equal(R.isKnown('entry-a.json'), true, `${app}: and still known`);
+    assert.equal((await R.write('entry-a.json', '{"pages":[]}', { replaces: true })).ok, true, `${app}: so the open note still saves`);
+    reply = { ok: false, code: 'server-error', error: 'x' };
+    assert.equal((await R.read('entry-a.json')).status, 'failed', `${app}: control, a failed READ still blocks`);
+    assert.equal((await R.write('entry-a.json', '{"pages":[]}', { replaces: true })).ok, false, `${app}: control`);
+    assert.match(APP_SRC[app], /await DATA\.peek\(entryPath\(id\)\);\s*if\(r\.status===DATA\.ST\.failed\) break;/, `${app}: the background pass looks with peek and stops at the first failure`);
+  }
+});

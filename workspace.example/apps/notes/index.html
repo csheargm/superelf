@@ -190,8 +190,12 @@ function makeReader(io){
     if(opts&&opts.replaces&&!known.has(path)) return {ok:false,error:PA_UNKNOWN};
     return io.save(path,text);
   }
+  // peek: a background, read-only look (the year book's page counts). It never touches `blocked` or
+  // `known`: a look that times out must not refuse the saves of a note the user opened meanwhile.
+  async function peek(path){ const m=await deadline(io.load(path));
+    return (m&&m.__late)?PA_LOAD.failed('read timed out · 读取超时','timeout'):PA_LOAD.fromBroker(m); }
   return {
-    read, write, LOAD:PA_LOAD, ST:PA_ST, UNKNOWN:PA_UNKNOWN,
+    read, write, peek, LOAD:PA_LOAD, ST:PA_ST, UNKNOWN:PA_UNKNOWN,
     blockedReason:(p)=>allBlocked||blocked.get(p)||'',
     isKnown:(p)=>known.has(p),
     // A path the app is CREATING: an id it has just minted, which nothing has ever written to.
@@ -383,6 +387,27 @@ let pad;
 // 连续翻页 · Continuous book (PAYearBook, web/note-yearbook.inline.html) and 自动隐藏顶栏 · Auto-hide top bar:
 // both THIS device's choice, from the shell's prefs, both default off. Declared before the pad: its edge hook reads book.
 let book=null, autoHideBar=false;
+// ── The year book's row for a note saved BEFORE the book existed (nightly review 2026-12-10) ──
+// A row got pc + bms only at a save, so a multi-page note last saved before that counted as ONE page
+// and the scrubber could not reach its later pages until it was saved again. Two sources fill a row
+// that has no pc, cheapest first, and the index keeps the answer so no row is filled twice:
+//  · loadNote: a note being opened is already in hand, so its row costs no read;
+//  · fillBookRows: once boot has the pad on screen, ONE read per remaining row, one at a time, not
+//    awaited by boot. An index whose rows all carry pc (every note saved since the book) reads nothing.
+// TODO(R4 seam): this file is over budget; these two move with the book wiring when it is split out.
+function fillBookRow(id,nb){ const e=entryById(id);
+  if(!e||e.pc>0||!nb||!Array.isArray(nb.pages)||!nb.pages.length) return false;
+  e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex(); return true; }   // the same two fields a save writes
+async function fillBookRows(){ let n=0;
+  for(const id of S.entries.filter(e=>e&&!(e.pc>0)).map(e=>e.id)){
+    if(id===curId) continue;                           // the open note: loadNote filled its row
+    // A look that fails raises no notice: the row keeps counting one page and the next start tries
+    // again; opening that note reports its own read failure (R5 c). peek, not read: it blocks no path.
+    // The first failure ends the pass, so an unreachable store costs one timeout, not one per row.
+    const r=await DATA.peek(entryPath(id));
+    if(r.status===DATA.ST.failed) break;
+    if(r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true&&fillBookRow(id,migrateEntry(r.data))) n++; }
+  if(n&&pad) pad.navChanged(); }                       // the count on the page shows the new total
 // ── READ one note: its ONE file (design: whole-file, atomic) ───────────────────────────────
 // Returns the LOAD OUTCOME. There is exactly one path a note can live at, so there is nothing to
 // decide here and nothing to remember for later: no layout map, no index, no guess. That is the
@@ -397,6 +422,7 @@ async function loadNote(id){
     // A tombstone ({deleted:true}) has no pages: migrateEntry answers a blank notebook and the
     // engine treats a notebook it cannot sanitize but which says deleted:true as a proven absence.
     const nb=migrateEntry(r.data);
+    if(!(r.data&&r.data.deleted===true)) fillBookRow(id,nb);
     return nb?DATA.LOAD.loaded(r.data&&r.data.deleted===true?r.data:nb):DATA.LOAD.absent();
   }
   return DATA.LOAD.absent();                          // PROVEN absent — a listed note with no content yet
@@ -905,6 +931,7 @@ async function boot(){
   const last=at?(at.blank?null:entryById(at.id)):visibleEntries()[0];
   curId=last?last.id:null;                                         // set BEFORE open(): load() reads curId
   await pad.open();                                                // show the surface + load
+  fillBookRows().catch(err=>padFlash('页数未补全 · Page count not completed — '+((err&&err.message)||err)));   // cosmetic: old rows keep counting one page
   if(at&&last) pad.goPage(-1);
   if(last) pad.setTitle(displayTitle(last));
   else { blankAt=Date.now(); pad.setTitle(blankTitle()); }

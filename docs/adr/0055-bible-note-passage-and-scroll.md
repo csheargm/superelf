@@ -14,7 +14,8 @@ scroll view in the Bible.
 1. **One Bible-only component, PABiblePassage** (web/bible-passage.inline.html, marker PA_BIBLE_PASSAGE_UI, carried
    by every Bible copy): the sheet, the link format and the inserted HTML. The host reads ranges with its existing
    `parseRefs` (the parser the AI replies' verse links use, R3) and fetches another chapter through the broker.
-2. **The link is a fragment, `#bible=<book>.<chapter>.<v1>[-<v2>]`, never a URL.** PANote's sanitizer keeps it only
+2. **The link is a fragment, `#bible=<book>.<chapter>.<v1>[-<v2>]`, never a URL.** (Since 2026-12-10 verses with
+   gaps are a comma list of verses and ranges, `16,18` or `16-17,20`, ascending; the one-range shape is unchanged.) PANote's sanitizer keeps it only
    because the page registered it (`PANote.registerLink({test, open})`); a page that did not register it unwraps it
    to its words. Opening it is the host's own jump (`goChapter`, which flushes the note first); nothing reaches the
    shell's open-url gate.
