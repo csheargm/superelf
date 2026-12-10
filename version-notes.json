@@ -1,4 +1,14 @@
 {
+  "v5.58.5": {
+    "date": "2026-12-10",
+    "time": "2026-12-10T16:20:25.166Z",
+    "features": [],
+    "fixes": [
+      "iPad 上轻点一次「打印 → 这篇笔记」就打开分享面板（以前要点两次）· On iPad one tap on Print → This note opens the Share sheet (it used to take two)",
+      "演示访客打印「这篇笔记」不再提示笔记为空 · Demo guests: printing This note no longer says the note is empty"
+    ],
+    "through": "5adf26200d0fd8554291e2d74282c31e38cd5097"
+  },
   "v5.58.4": {
     "date": "2026-12-10",
     "time": "2026-12-10T14:34:06.099Z",
