@@ -22,7 +22,7 @@ const G = {
   selectEnd: 'if(drawing&&strokePtr===e.pointerId) inkEnd();',
   hidePen: "if(penId!==null){ pdec('hidden-pen-released',e); penUpAt=Date.now(); penId=null; syncPan(); syncPanAfterGrace(); }",
   hideInk: 'if(drawing) inkEnd(); });',
-  immediate: 'if(started) endFlipDrag(false,true);',
+  immediate: 'if(started&&!wait) endFlipDrag(false,true);',
   settleTakeover: "host.addEventListener('pointerdown',e=>{ if(e.pointerType==='pen') penLandsInFlip(e); },{capture:true});",
 };
 
@@ -77,7 +77,7 @@ test('MUTATION C a hidden page releases the pen and keeps the stroke — each ha
 test('MUTATION D the shipped immediate flip cancel (b174a71) — reverted, the settle takeover still covers it; both gone, the lockout returns', () => {
   // Redundant since the settle takeover (penLandsInFlip): an animated snap-back the nib caused is
   // settled at once by the same pointerdown. Proved like MUTATION B: each alone holds, the pair is red.
-  const revert = cut(G.immediate, 'if(started) endFlipDrag(false);');
+  const revert = cut(G.immediate, 'if(started&&!wait) endFlipDrag(false);');
   Sc.reproRealFlipCancel({ mutate: revert });                                          // SURVIVES alone: the takeover settles it
   Sc.reproRealFlipCancel({ mutate: cut(G.settleTakeover) });                           // SURVIVES alone: the immediate path holds
   red(Sc.reproRealFlipCancel, (s) => cut(G.settleTakeover)(revert(s)));                // CAUGHT together

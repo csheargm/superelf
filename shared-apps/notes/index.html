@@ -213,7 +213,7 @@ function makeReader(io){
   // peek: a background, read-only look (the year book's page counts). It never touches `blocked` or
   // `known`: a look that times out must not refuse the saves of a note the user opened meanwhile.
   async function peek(path){ const m=await deadline(io.load(path));
-    return (m&&m.__late)?PA_LOAD.failed('read timed out · 读取超时','timeout'):PA_LOAD.fromBroker(m); }
+    return (m&&m.__late)?PA_LOAD.failed('读取超时 · read timed out','timeout'):PA_LOAD.fromBroker(m); }
   return {
     read, write, peek, LOAD:PA_LOAD, ST:PA_ST, UNKNOWN:PA_UNKNOWN,
     blockedReason:(p)=>allBlocked||blocked.get(p)||'',
