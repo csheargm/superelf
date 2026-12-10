@@ -44,7 +44,7 @@ import { readJsonState, readJsonForUpdate, FILE_OK, FILE_ABSENT, FILE_UNREADABLE
 // five real notes hit it, one lost a page of Apple Pencil strokes.
 import { saveAppData, restoreAppData, appDataFile, noLinkOnTheWay, APP_DATA_DIR, UPLOADS_DIR, DATA_ABSENT_QUERY } from './lib/appdata.mjs';
 import { loadProfile, loadProfileForUpdate, saveProfile, displayName, ageFromYear, sanitizeHealthThresholds, effectiveHealthThresholds, emailOk } from './lib/users.mjs';
-import { updateBuiltinApps } from './lib/builtin-app-update.mjs';
+import { updateBuiltinApps, updateVisitorApps } from './lib/builtin-app-update.mjs';
 import { promote, rollback, unshare, listShared, fork, copyNoLinks, LINKED_SOURCE, FORK_REFUSED } from './lib/sharedapps.mjs';
 import { getChapter, bibleSearchWire, BIBLE_DATA_DIR } from './lib/bible.mjs';
 import { listBriefings, getBriefing, saveBriefing, pruneBriefings, pendingActions, runJob } from './lib/autonomy.mjs';
@@ -1963,6 +1963,14 @@ const server = http.createServer(async (req, res) => {
       if (!p.endsWith('/') && parts.length === 0) { res.writeHead(301, { location: `/app/${uid}/${slug}/` }); return res.end(); }
       const f = safeJoin(path.join(base, slug), parts.join('/') || 'index.html');
       if (!f) return send(res, 400, 'text/plain', 'bad path');
+      // DEMO_APP_FOLLOWS_ON_OPEN: an anonymous guest with a live session never calls POST /api/demo/start again (the boot
+      // only pings), so the visit-time follow in lib/demo-routes.mjs never ran and the guest kept a pre-release Journal:
+      // three live "This note is empty" reports (v5.58.1-v5.58.3) were fixes that never reached that copy. Opening the
+      // page brings THIS app to the image's copy, under the same rule (only a known, unedited version is replaced).
+      if (owner && demoOn(cfg) && path.basename(f) === 'index.html' && parts.filter(Boolean).length === 0) {
+        try { const r = updateVisitorApps(ROOT, owner.workspace, undefined, slug); if (r.updated.length) audit('demo-apps-update', { who: uid, updated: r.updated }); }
+        catch (e) { audit('demo-apps-update-failed', { who: uid, error: e.message }); /* the app opens as it was; retried on the next open */ }
+      }
       // Serve only presentation assets. Data files (json/md/txt/csv…) are never
       // public — apps read data through the authenticated broker, not their dir.
       const ok = ['', '.html', '.css', '.js', '.mjs', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.woff', '.woff2'];

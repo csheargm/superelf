@@ -54,6 +54,17 @@ test('updateInstalledApps: a known old page is replaced; an edited one, a missin
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
+test('updateInstalledApps with one slug (an app page being opened) touches that app only', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-bau-'));
+  try {
+    put(path.join(d, 'src/bible/index.html'), 'NEW'); put(path.join(d, 'src/notes/index.html'), 'NEW-N');
+    put(path.join(d, 'dst/bible/index.html'), 'OLD'); put(path.join(d, 'dst/notes/index.html'), 'OLD-N');
+    const k = { bible: [sha256('OLD')], notes: [sha256('OLD-N')] };
+    assert.deepEqual(updateInstalledApps(path.join(d, 'src'), path.join(d, 'dst'), k, 'notes'), { updated: ['notes'], edited: [], current: [] });
+    assert.equal(fs.readFileSync(path.join(d, 'dst/bible/index.html'), 'utf8'), 'OLD', 'another app is left for its own open');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
 test('real start-up on a Docker-shaped root: the old 857c8f2 Bible (owner + shelf) becomes the current one; notes and an edited app survive',
   { skip: skipIf(!hasGitHistory, 'no-git-history', 'needs git history'), timeout: 60000 }, async () => {
     const port = await freePort(); const root = mkWebRoot({ port });
