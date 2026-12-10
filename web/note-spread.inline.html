@@ -12,7 +12,7 @@
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), stepTarget(dir), turn(target), drag(dir,x0,y0)→{move(x,y),end(commit)}|null}
          c = {host, stage, pageInner, printPage, relayout(), flipTo, info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
               extent(i), goPage(i), tail, sheet, curl(), photoAt(e)→bool}
-       PANoteSpread.geom / fitK / pairOf / stepOf — pure, pinned by test/note-spread.test.mjs. -->
+       PANoteSpread.geom / fitK / pairOf / stepOf / labelOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
 .pnsp-leaf{position:absolute;z-index:8;pointer-events:none}
@@ -45,6 +45,8 @@
   const pairOf=i=>i-(i%2);                                  // pages 0+1, 2+3, …: the spread a page sits in
   // ‹ › / swipe from page cur: the next spread's left page, or the previous spread's left page (off the note = past an edge).
   const stepOf=(cur,dir)=>dir>0?pairOf(cur)+2:pairOf(cur)-2;
+  // The counter for a spread: both pages it shows ("1–2 / 3"), or the lone last page of an odd note ("3 / 3").
+  const labelOf=(cur,n)=>{ const a=pairOf(cur)+1; return (a+1<=n?a+'–'+(a+1):String(a))+' / '+n; };
   function fitK(rw,rh,clear,W,sheet){ return Math.max(0.05,Math.min((rw-GAP_PX-2*MARGIN_PX)/2/W,(rh-clear-MARGIN_PX)/sheet)); }
   // The screen x of the left and right page in a stage rw wide, at scale k.
   function geom(rw,k,W){ const pw=W*k, x0=Math.max(MARGIN_PX,(rw-2*pw-GAP_PX)/2); return {pw,xs:[x0,x0+pw+GAP_PX]}; }
@@ -81,6 +83,7 @@
       if(live){ const q=stage.getBoundingClientRect(); if(!on||Math.abs(q.width-live.rw)>0.5||Math.abs(q.height-live.rh)>0.5) cleanup(live,false); }
       lastOn=!!on; const I=c.info(); lastKey=keyOf(I);
       pill.classList.toggle('on',focused&&fits(stage.getBoundingClientRect()));
+      if(c.relabel) c.relabel();                               // the counter and ‹ › follow the mode (a rotation re-lays out)
       if(!on){ if(pic) pic.style.display='none'; picI=-1; return; }
       const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=I.cur%2, j=pairOf(I.cur)+(1-side);
       if(!pic){ pic=document.createElement('canvas'); pic.className='pnsp-pic'; stage.appendChild(pic); wirePicture(pic); }
@@ -200,6 +203,6 @@
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
     return {on:()=>lastOn,active,k,left,layout,sync,repaint:()=>{ if(lastOn&&pic&&picI>=0) paintInto(pic,picI,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
   }
-  window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,TXT,PREF_KEY,MIN_PAGE_PX};
+  window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,labelOf,TXT,PREF_KEY,MIN_PAGE_PX};
 })();
 </script>

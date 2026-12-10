@@ -551,6 +551,7 @@ async function readForPrint(e){ const r=await DATA.read(entryPath(e.id));
   return {ok:true,nb:d&&d.deleted!==true?migrateEntry(d):null}; }
 const openPrintRange=window.PAPrintRange&&(()=>PAPrintRange.open({entries:()=>S.entries, load:readForPrint,
   printFor:(nb)=>pad.printFor(nb), inkOnly:()=>pad.printInkOnly(), flush:flushAll,
+  openNote:()=>({printInfo:pad.printInfo,printPrime:pad.printPrime,printPage:pad.printPage}),   // 这篇笔记 prints the pad on screen, blank pages too
   current:()=>{ const e=curId&&entryById(curId); return {created:e?e.created:blankAt,id:curId||null}; },   // 这篇笔记 · This note: the page on screen
   done:(res)=>{ if(res.notes&&res.notes.length) padFlash(res.notes[0]); }}));
 if(window.PANoteFloat) PANoteFloat.attach({pad,onPrint:openPrintRange||undefined,onToday:()=>{ if(book) book.today().catch(e=>paNotice('未能打开今天 · Could not open Today — '+(e&&e.message||e),'','today')); }}); else paNotice('浮动工具栏未载入 · Floating toolbar missing','','panf');   // onToday: book.today = flush, then the page-turn open path (openEntry)

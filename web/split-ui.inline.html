@@ -114,7 +114,7 @@
       remeasure:remeasure,
     };
     slots.forEach(function(sl){
-      wins[sl.key]=window.PAWin.create({ key:sl.key, title:sl.title||sl.key, dock:sl.zone==='bottom'?'bottom':'right', size:o.ratio,
+      wins[sl.key]=window.PAWin.create({ key:sl.key, title:sl.title||sl.key, dock:sl.zone==='bottom'?'bottom':'right', size:o.ratio, floatOn:sl.floatOn,
         // The window ✕ runs the surface's own close (PAChat's ✕, PANote's ✕ — which flushes first), so
         // closing from the window and from the surface are ONE path (R3).
         closeSel:'.pac-top .pac-close,.pan-hx',

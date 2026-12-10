@@ -205,7 +205,8 @@ window.PAPrint = (function(){
 <!-- PAPrintRange · 按日期打印 — the Journal's ⋯ → Print (owner 2026-12-08): a small sheet with From and To (both today
      by default; quick picks today / this week / this month) that prints every page of every note created in that range,
      oldest first, as ONE job through PAPrint.notes (the same renderer and shell path as a single note, R3).
-       PAPrintRange.open({entries, load, printFor, inkOnly, flush, done, current}) — entries(): [{id, created, updated}];
+       PAPrintRange.open({entries, load, printFor, inkOnly, flush, done, current, openNote}) — openNote(): the open pad's print
+       api (printInfo/printPrime/printPage), what 这篇笔记 prints; — entries(): [{id, created, updated}];
        current(): {created, id} of the page on screen (a blank page too: id null) or null: the default pick 这篇笔记 · This note
        is its day and prints ONLY that note (by id, read at the tap after the flush); load(e) →
        {ok, nb} | {ok:false, error}; printFor(nb) → the pad's renderers for that note (PANote printFor); done(result).
@@ -230,7 +231,7 @@ window.PAPrintRange=(function(){
   'use strict';
   const TXT={title:'打印日期范围 · Print a date range',note:'这篇笔记 · This note',today:'今天 · Today',week:'本周 · This week',month:'本月 · This month',
     from:'从 · From',to:'到 · To',go:'打印 · Print',cancel:'取消 · Cancel',bad:'请选择有效日期 · Pick valid dates',
-    none:'这段日期里没有页面 · No pages in this date range',busy:'正在准备打印… · Preparing to print',
+    none:'这段日期里没有页面 · No pages in this date range',empty:'这篇笔记还是空白的 · This note is empty',busy:'正在准备打印… · Preparing to print',
     unread:'有笔记无法读取，未打印 · A note could not be read; nothing was printed',
     tooMany:'页面太多，请缩小日期范围 · Too many pages; pick a shorter range',
     tip:'新功能：选一段日期，一次打印这些天的所有页面 · New: pick dates to print every page from those days'};
@@ -297,15 +298,22 @@ window.PAPrintRange=(function(){
       dlg._busy=true; go.disabled=true; say(TXT.busy,true);
       try{
         if(c.flush) await c.flush(); if(gone()) return;       // the open note's last strokes are on the server first
-        const list=listFor(f0,t0);  // read AFTER the flush: a new note is listed by its first save
-        if(!list||!list.length){ say(list?TXT.none:TXT.bad); return; }
-        const apis=[]; let n=0;
+        // NOTE_ONLY_OPEN_PAD: 这篇笔记 prints the note ON SCREEN (c.openNote: the open pad), every page, blank ones too (a
+        // blank sheet is what the user sees and asked for). Listing it by id said "No pages in this date range" for a note
+        // with pages but no ink, which no save had listed yet (iPad check 2026-12-10). The date-range words never show here.
+        const open=onlyNote&&c.openNote?c.openNote():null;
+        if(open){ const pages=open.printInfo().pages||[];
+          if(!pages.length){ say(TXT.empty); return; }
+          if(pages.length>MAX_PAGES){ say(TXT.tooMany); return; } }
+        const list=open?[]:listFor(f0,t0);  // read AFTER the flush: a new note is listed by its first save
+        if(!open&&(!list||!list.length)){ say(onlyNote?TXT.empty:list?TXT.none:TXT.bad); return; }
+        const apis=open?[open]:[]; let n=0;
         for(const e of list){ const r=await c.load(e); if(gone()) return;
           if(!r||!r.ok){ say(TXT.unread+((r&&r.error)?' — '+r.error:'')); return; }
           const api=r.nb&&c.printFor(r.nb); if(!api) continue;   // a deleted or empty note has no pages
           n+=(api.printInfo().pages||[]).length; if(n>MAX_PAGES){ say(TXT.tooMany); return; }
           apis.push(api); }
-        if(!apis.length){ say(TXT.none); return; }
+        if(!apis.length){ say(onlyNote?TXT.empty:TXT.none); return; }
         const res=await window.PAPrint.notes(apis,{tapAt,inkOnly:c.inkOnly(),cancelled:gone,title:f0===t0?f0:f0+' – '+t0});
         if(gone()) return; if(!res.ok){ say(res.error||TXT.none); return; }
         dlg.close(); if(c.done) c.done(res);

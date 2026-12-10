@@ -1,7 +1,7 @@
 <!-- PAWin — side panels as real windows（面板窗口）: dock, float, resize, minimise, maximise. ADR docs/adr/0043-panel-windows.md.
      Inlined by web.mjs at the PA_PANEL_WINDOW_UI marker, which split-ui carries after its script, so every page
      with PASplit has it. ONE generic component for every app's Ask AI / Note panels (owner 2026-11-25).
-       PAWin.create({key, title, dock?, size?, closeSel?, onResize?, onVisible?}) → a window handle:
+       PAWin.create({key, title, dock?, size?, floatOn?, closeSel?, onResize?, onVisible?}) — floatOn: device classes that open floating → a window handle:
          open() close() minimize() maximize() restore() dock(where) float(rect?) setTitle(t) isVisible() state() destroy()
        where: right | left | top | bottom (push the page aside) | tr | br (corners, over the page). float: over the page.
        Each window is independent: opening one never shows another.
@@ -301,6 +301,9 @@ html.paw-pb>body>:is(.pan-fs,.pac-fs){margin-bottom:var(--paw-b)}
     chrome();
     const s={key:o.key,open:false,min:false,max:false,mode:'dock',where:WHERE.includes(o.dock)?o.dock:'right',
       size:Object.assign({},DEF_SIZE,o.size?{right:clampSize('right',o.size)}:{}),rect:null};
+    // FIRST_OPEN_FLOAT: a window whose o.floatOn names this device class starts FLOATING until the user picks a layout
+    // (apply() below: a remembered layout wins). The Bible Note opened docked across the whole iPad (check 2026-12-10).
+    if(Array.isArray(o.floatOn)&&o.floatOn.includes(cls())) s.mode='float';
     const w={o,s,title:()=>w.titleEl.textContent}; build(w);
     const vis=v=>{ render(); if(w.o.onVisible) w.o.onVisible(v); };
     w.api={ el:w.el, body:w.body,

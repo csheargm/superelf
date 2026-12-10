@@ -3552,7 +3552,7 @@
     book=(PAGES&&opts.book&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
       changed:()=>{ touchPage(); scheduleSave(); },book:opts.book}):null;
     // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
-    spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(),flipTo,
+    spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(),relabel:()=>relabel(),flipTo,
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),photoAt:(e)=>imageAt(nX(e),nY(e))>=0}):null;
@@ -4143,10 +4143,19 @@
     // is one atomic write, so "which page changed" has no addressee (see makeSaveGuard's header).
     const touchPage=()=>{ page().updated=Date.now(); };
     function updatePageLabel(){
-      pageLbl.textContent=(cur+1)+' / '+NB.pages.length;
-      prevBtn.disabled=cur===0&&!edgeCan(-1); nextBtn.disabled=cur===NB.pages.length-1&&!edgeCan(1);
+      relabel();
       if(book) book.refresh();
       if(spreadView) spreadView.sync();                         // another page live: the spread re-lays out if its side or pair moved
+    }
+    // The counter and ‹ › follow what a turn does: in the two-page spread both pages are named ("1–2 / 3") and ‹ › are off
+    // when no spread lies that way. Before v5.58.1 it read "2 / 3" on the first spread, so a full-spread turn looked like
+    // one page and ‹ looked broken there (iPad check 2026-12-10). The spread calls this after every layout (a rotation).
+    function relabel(){
+      const n=NB.pages.length, spr=!!(spreadView&&spreadView.on());
+      pageLbl.textContent=spr?window.PANoteSpread.labelOf(cur,n):(cur+1)+' / '+n;
+      pageLbl.dataset.page=(cur+1)+' / '+n;                     // the LIVE page, whatever the counter shows (tests, a screen reader's title)
+      const back=spr?spreadView.stepTarget(-1):cur-1, fwd=spr?spreadView.stepTarget(1):cur+1;
+      prevBtn.disabled=back<0&&!edgeCan(-1); nextBtn.disabled=fwd>=n&&!edgeCan(1);
     }
     // BOOK EDGE (PAYearBook, web/note-yearbook.inline.html): past this note's first / last page the HOST
     // may open its neighbour note (opts.edge = {can(dir), go(dir)}). No opts.edge = no change at all.
@@ -4492,7 +4501,7 @@
       if(!src||typeof src!=='object'||guard.state().unsaved) return true;
       NB.template=validTemplate(src); NB.bgColor=validBg(src);
       const st=validStationery(src); if(st) NB.stationery=st; else delete NB.stationery;
-      if(bgCtx){ drawPaper(); applyTextMetrics(); }
+      if(bgCtx){ paperChanged(); applyTextMetrics(); }
       return true;
     }
     async function pull(reset){
@@ -4675,13 +4684,16 @@
     // re-lays the rule spacing, so the text metrics are recomputed (NEW 2).
     // Notebook-level metadata: it lives in the index, not in any page, so it dirties the index
     // and nothing else — changing the paper colour must not rewrite a single page file.
-    function setTemplate(t){ delete NB.stationery; NB.template=t; NB.updated=Date.now(); drawPaper(); applyTextMetrics(); scheduleSave(); }
+    // PAPER_WHOLE_NOTE: paper is the NOTE's, so every page on screen re-renders, not only the live one: the spread's facing
+    // page and the scroll view's pictures kept the old paper (lined applied to the left page only, iPad check 2026-12-10).
+    function paperChanged(){ drawPaper(); if(spreadView) spreadView.repaint(); if(scrollView) scrollView.layout(); }
+    function setTemplate(t){ delete NB.stationery; NB.template=t; NB.updated=Date.now(); paperChanged(); applyTextMetrics(); scheduleSave(); }
     // Stationery is a choice of PAPER, so it replaces the ruling: 'plain' is the template with no
     // lines, and a design brings its own optional writing guide (PAStationery draws it).
-    function setStationery(ref){ NB.stationery=ref; NB.template='plain'; NB.updated=Date.now(); drawPaper(); applyTextMetrics(); scheduleSave(); }
+    function setStationery(ref){ NB.stationery=ref; NB.template='plain'; NB.updated=Date.now(); paperChanged(); applyTextMetrics(); scheduleSave(); }
     // studio: the host's {store, ai, upload} when it offers AI design and pictures (Journal); else thumbnails only.
-    if(STN) stPick=STN.picker(q('.pst-list'),{current:()=>NB.stationery||null,choose:setStationery,changed:()=>{ if(bgCtx){ drawPaper(); applyTextMetrics(); } },paper:paperColor,studio:opts.stationery});
-    function setBg(c){ NB.bgColor=c; NB.updated=Date.now(); drawPaper(); host.style.setProperty('--pan-paperc',paperColor()); scheduleSave(); }
+    if(STN) stPick=STN.picker(q('.pst-list'),{current:()=>NB.stationery||null,choose:setStationery,changed:()=>{ if(bgCtx){ paperChanged(); applyTextMetrics(); } },paper:paperColor,studio:opts.stationery});
+    function setBg(c){ NB.bgColor=c; NB.updated=Date.now(); paperChanged(); host.style.setProperty('--pan-paperc',paperColor()); scheduleSave(); }
     host.querySelectorAll('.pan-tpl').forEach(b=>b.addEventListener('click',()=>setTemplate(b.dataset.tpl)));
     host.querySelectorAll('.pan-bgsw').forEach(b=>b.addEventListener('click',()=>setBg(b.dataset.bg)));
     // Shared helper (R3): drag a bar by its grip to reposition it (overriding its default

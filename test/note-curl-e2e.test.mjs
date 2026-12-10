@@ -72,7 +72,8 @@ async function open(opts) {
   await frame.evaluate(async () => { if (window.PATips) { await PATips.whenIdle(); if (PATips.current()) PATips.dismiss(); } });
   return { ctx, page, frame };
 }
-const lbl = (frame) => frame.evaluate(() => document.querySelector('.pan-lbl').textContent);
+// The LIVE page (data-page): in the spread the counter itself names both pages ("1–2 / 4", v5.58.1).
+const lbl = (frame) => frame.evaluate(() => document.querySelector('.pan-lbl').dataset.page);
 
 // A finger held on the page across several evaluate calls: down(sel, fx, fy) at a fraction of the element's box,
 // to(fx, fy) moves in 8 steps and returns the pose, up() lifts. The pose: the fold (data-fold, page px), the front's
@@ -184,7 +185,7 @@ test('WebKit iPad landscape 1210x834: the spread folds from the right page, hold
     await frame.evaluate(() => __f.down('.pan-ink', 0.3, 0.5)); await frame.evaluate(() => __f.to(200, 0));   // at the last spread: back is the way
     const pen = await frame.evaluate(() => { const midDrag = !!document.querySelector('.pnsp-leaf');
       document.querySelector('.pan-ink').dispatchEvent(new PointerEvent('pointermove', { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 82, clientX: 10, clientY: 10 }));
-      return { midDrag, leaf: !!document.querySelector('.pnsp-leaf,.pnc-back'), lbl: document.querySelector('.pan-lbl').textContent }; });
+      return { midDrag, leaf: !!document.querySelector('.pnsp-leaf,.pnc-back'), lbl: document.querySelector('.pan-lbl').dataset.page }; });
     assert.ok(pen.midDrag, 'control: the leaf was up before the pen');
     assert.deepEqual({ leaf: pen.leaf, lbl: pen.lbl }, { leaf: false, lbl: '3 / 4' }, 'the pen drops the turn synchronously');
   } finally { await ctx.close(); }
@@ -238,7 +239,7 @@ const seed5 = () => { const created = new Date(YEAR, 0, 3).getTime();
 const slowDrag = (frame, sel, fx, dx, ms) => frame.evaluate(([s, f, d, t]) => new Promise((res) => {
   __f.down(s, f, 0.5); const x0 = __f.x, t0 = performance.now(), seen = new Set(), leaves = [], gaps = [];
   const step = () => { const e = Math.min(1, (performance.now() - t0) / t); __f.x = x0 + d * e; __f.fire('pointermove');
-    seen.add(document.querySelector('.pan-lbl').textContent); leaves.push(document.querySelectorAll('.pnsp-leaf').length); const g = __f.pose().gap; if (g != null) gaps.push(g);
+    seen.add(document.querySelector('.pan-lbl').dataset.page); leaves.push(document.querySelectorAll('.pnsp-leaf').length); const g = __f.pose().gap; if (g != null) gaps.push(g);
     if (e < 1) requestAnimationFrame(step); else res({ seen: [...seen], maxLeaves: Math.max(...leaves), pose: __f.pose(), gaps }); };
   requestAnimationFrame(step); }), [sel, fx, dx, ms]);
 test('WebKit 1210x834: a slow 2 s drag turns exactly one spread, the counter waits for the release; rotation keeps the page', { skip, timeout: 120000 }, async () => {
@@ -268,7 +269,7 @@ test('WebKit 1210x834: a slow 2 s drag turns exactly one spread, the counter wai
     await frame.evaluate(() => pad.goPage(0)); await page.waitForTimeout(300);
     const out = await slowDrag(frame, '.pnsp-pic', 0.85, -600, 1000);
     const back = await frame.evaluate(() => new Promise((res) => { let n = 0; const step = () => { __f.x += 25; __f.fire('pointermove');
-      if (++n < 22) requestAnimationFrame(step); else res({ lbl: document.querySelector('.pan-lbl').textContent, leaves: document.querySelectorAll('.pnsp-leaf').length }); }; requestAnimationFrame(step); }));
+      if (++n < 22) requestAnimationFrame(step); else res({ lbl: document.querySelector('.pan-lbl').dataset.page, leaves: document.querySelectorAll('.pnsp-leaf').length }); }; requestAnimationFrame(step); }));
     assert.deepEqual([out.seen, out.maxLeaves, back], [['1 / 5'], 1, { lbl: '1 / 5', leaves: 1 }], 'one leaf, the counter still');
     await frame.evaluate(() => __f.up()); await settle(frame);
     assert.equal(await lbl(frame), '1 / 5', 'dragged back before the release: it springs back');
