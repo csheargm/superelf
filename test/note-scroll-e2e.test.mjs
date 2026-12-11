@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, drawMode, textMode, notesDir, showTopBar } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, drawMode, textMode, notesDir, showTopBar, pageCmd } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
@@ -158,7 +158,7 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   assert.equal(await frame.evaluate(() => !!document.querySelector('.pans-col')), false, 'no column in flip view');
   // From the added page 3 back one turn. On this wide (landscape) context the owner Journal shows the two-page spread
   // (web/note-spread), so ‹ turns a whole spread: pages 1-2, live page 1. A single-page layout goes to page 2.
-  await frame.locator('.pan-prev').click();
+  await pageCmd(frame, 'prev');
   // Page 3 sits alone on its spread, so the spread shows only after the turn: read the layout the turn ended in.
   await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page !== '3 / 3', null, { timeout: 10000 });
   await frame.waitForFunction(() => { const pic = document.querySelector('.pnsp-pic'), sp = !!pic && pic.style.display !== 'none';

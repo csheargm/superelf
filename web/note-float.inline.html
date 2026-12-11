@@ -4,9 +4,10 @@
      THE PAGE IS BARE. The full title bar is hidden; shown (⋯ → 显示顶栏 · Show top bar) it slides down OVER the
      page and moves nothing (note-ui's barClearance is 0 for a float pad, so hiding it leaves no band).
      ONE TOOLBAR, TWO MODES. The mode button toggles Draw / Text (its icon is the current mode: pen / T).
-       Draw: grip · mode · pen · highlighter · eraser · select · colour · undo · redo · pages · ⋯ (owner 2026-12-08)
-       Text: grip · mode · B · I · U · S · link · Aa · undo · redo · pages · ⋯
-       A phone (≤600 px) keeps ONE row: select, redo, S, link and the page controls wait in ⋯.
+       Draw: grip · mode · pen · highlighter · eraser · select · colour · undo · redo · scroll/flip · trash · ⋯ (owner 2026-12-08, 12-10)
+       Text: grip · mode · B · I · U · S · link · Aa · undo · redo · scroll/flip · trash · ⋯
+       ‹ › and ＋ are ⋯ rows on every width (owner 2026-12-10). A phone (≤600 px) keeps ONE row: select, redo, S,
+       link, scroll/flip and trash wait in ⋯ too.
      ONE PANEL: the pad's page bar (‹ n/m › + trash) is MOVED in too; the grip (⠿) minimises the panel to a dot,
      and a tap on the dot brings it back (ADR 0053).
      NOTHING IS COPIED (R3): the pad's own tool row (.pan-tools) and format row (.pan-fmt) are MOVED in here and
@@ -33,8 +34,10 @@
   max-width:none!important;overflow:visible!important;display:contents!important}
 .panf .pan-grip,.panf .pan-sep{display:none!important}
 .panf .pan-tbtn,.panf .pan-fmtbtn{min-width:44px!important;min-height:44px!important;width:auto;height:auto}
-.panf>.pan-pages>.pan-lbl{order:26;min-width:44px;min-height:44px;display:inline-flex!important;align-items:center;justify-content:center}
-.panf>.pan-pages>.pan-prev{order:25}.panf>.pan-pages>.pan-next{order:27}.panf>.pan-pages>.pan-add{order:28}.panf>.pan-pages>.pan-delpage{order:29}
+.panf>.pan-pages>.pan-delpage{order:29}
+/* ‹ n/m › and ＋ live in ⋯ on every width (owner 2026-12-10): the Scroll / Flip switch took their place. */
+.panf>.pan-pages>.pan-prev,.panf>.pan-pages>.pan-lbl,.panf>.pan-pages>.pan-next,.panf>.pan-pages>.pan-add{display:none!important}
+.panf-btn[hidden]{display:none}.panf-scroll{order:22}
 .panf-grip{order:0}
 .panf-btn.panf-grip{color:var(--muted,#888);cursor:grab}
 /* Draw: only these, in this order (the rest of the row is in ⋯). */
@@ -60,14 +63,14 @@
 .panf .pan-fmt>.pan-fmtundo{order:20}.panf .pan-fmt>.pan-fmtredo{order:21}
 /* A phone: ten 44 px buttons cannot fit 390 px, so S and link wait in ⋯ → 更多格式 and the Text row stays ONE row. */
 @media(max-width:600px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
-  .panf[data-mode=draw]>.pan-tools>[data-tool=select],.panf[data-mode=draw]>.pan-tools>.pan-redo,.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fmtredo,.panf>.pan-pages>*,.panf>.pan-pages>.pan-lbl{display:none!important}}   /* .pan-lbl named: its own rule above outranks the * */
+  .panf[data-mode=draw]>.pan-tools>[data-tool=select],.panf[data-mode=draw]>.pan-tools>.pan-redo,.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fmtredo,.panf>.pan-pages>*,.panf>.panf-scroll{display:none!important}}   /* the Scroll / Flip switch: a ninth 44 px button does not fit 390 px, so a phone has it in ⋯ */
 /* Minimised: one dot (the grip). */
 .panf.panf-min{padding:2px;border-radius:50%}
 .panf.panf-min>*:not(.panf-grip){display:none!important}
 .panf.panf-min>.panf-grip{color:var(--accent,#0f6355)}
 .panf.panf-instant,.panf.panf-instant *{transition:none!important;animation:none!important}
 /* The ⋯ menu (the pad's own menu look, .pan-ovf) */
-.panf-menu{z-index:13;max-height:calc(100% - 16px);overflow-y:auto} .panf-sep{height:1px;background:var(--line,#e6e6e6);margin:4px 0;flex:none}
+.panf-menu{z-index:13;max-height:calc(100% - 16px);overflow-y:auto} .panf-note{margin-left:auto;padding-left:12px;color:var(--muted,#6b7370);font-variant-numeric:tabular-nums} .panf-sep{height:1px;background:var(--line,#e6e6e6);margin:4px 0;flex:none}
 /* THE TITLE BAR OVERLAYS (a float pad): hidden until asked for, then over the page. The Draw / Text tabs live
    in the toolbar now. */
 .pan-float .pan-top{transform:translateY(-101%);transition:transform .18s ease}
@@ -85,6 +88,8 @@
     select:'选择 · Select',redo:'重做 · Redo',prev:'上一页 · Previous page',next:'下一页 · Next page',add:'加一页 · Add page',del:'删除此页 · Delete page',
     showTop:'显示顶栏 · Show top bar',hideTop:'隐藏顶栏 · Hide top bar',moreFmt:'更多格式 · More formatting',lessFmt:'收起格式 · Fewer formatting',
     pen:'钢笔 · Pen',transcript:'转写 · Transcript',settings:'设置 · Settings',home:'主页 · Home',today:'今天 · Today',todayTip:'新功能：点“今天”回到最新一页 · New: tap Today to jump back to your latest page',
+    toScroll:'切换到上下滚动 · Switch to scrolling',toFlip:'切换到翻页 · Switch to flipping',
+    scrollTip:'新功能：这个按钮在翻页和上下滚动之间切换 · New: this button switches between flipping and scrolling',
     tip:'工具栏可拖动，⋯ 里有更多操作和顶栏 · Drag the toolbar anywhere; ⋯ holds more actions and the top bar'};
   const PREF_KEY='floatBar';
   // The stored spot: "x,y,m" — x and y in thousandths of the free room (so a rotation keeps it in proportion), m = 1 minimised.
@@ -98,6 +103,11 @@
       '<g opacity="'+pen+'"><path d="M2.5 10.5l5.5-5.5 2 2-5.5 5.5H2.5z"/></g>'+
       '<path d="M9 15.5h6m-1.5-1.5l1.5 1.5-1.5 1.5M15 19.5H9m1.5 1.5L9 19.5l1.5-1.5" stroke-width="1.2"/>'+
       '<g opacity="'+t+'"><path d="M15 4.5h6.5M18.25 4.5v8" stroke-width="2"/></g></svg>'; }
+  // The Scroll / Flip switch shows the CURRENT view: a column of pages with up / down arrows (scroll), or one page
+  // with a turned corner (flip). SVG, not a glyph (iOS lacks some fonts).
+  function scrollIcon(on){ const a='<svg class="pan-i panf-scrollic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">';
+    return a+(on?'<path d="M12 2.5v19M8.5 6L12 2.5 15.5 6M8.5 18l3.5 3.5 3.5-3.5"/><path d="M4 8.5h4M4 12h4M4 15.5h4M16 8.5h4M16 12h4M16 15.5h4" stroke-width="1.2"/>'
+      :'<path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4"/><path d="M9 13h6m-2-2l2 2-2 2" stroke-width="1.3"/>')+'</svg>'; }
   const NARROW_MQ='(max-width:600px)';   // the same width the CSS @media uses for the one-row phone bar
   const POP_MIN_PX=120;     // a popover beside the bar is never squeezed below this (guessed: about three menu rows)
   function parsePos(s){ const m=POS_RE.exec(String(s||'')); if(!m) return null;
@@ -228,10 +238,11 @@
         {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:()=>{ const g=gear(); if(g) g.click(); },when:()=>!!gear()},   // SETTINGS_ANY_GEAR
         {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
-        // A phone: the page controls, labelled with where you are (n / m).
-        {k:'prev',txt:()=>TXT.prev+' ('+pgLbl()+')',icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesNarrow,off:off('.pan-prev')},
-        {k:'next',txt:()=>TXT.next,icon:()=>ico('next'),run:press('.pan-next'),when:pagesNarrow,off:off('.pan-next')},
-        {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:pagesNarrow,off:off('.pan-add')},
+        // The page controls (every width, owner 2026-12-10), labelled with where you are (n / m).
+        {k:'prev',txt:()=>TXT.prev,note:pgLbl,icon:()=>ico('prev'),run:press('.pan-prev'),when:()=>!!x.pages,off:off('.pan-prev')},
+        {k:'next',txt:()=>TXT.next,note:pgLbl,icon:()=>ico('next'),run:press('.pan-next'),when:()=>!!x.pages,off:off('.pan-next')},
+        {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:()=>!!x.pages,off:off('.pan-add')},
+        {k:'scroll',txt:()=>x.scroll.label(),icon:()=>scrollIcon(x.scroll.on()),run:()=>x.scroll.toggle(),when:()=>narrow()&&x.scroll.can()},   // a phone: the bar has no room for it
         {k:'delpage',txt:()=>TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow,off:off('.pan-delpage')},
         {k:'top',txt:()=>x.top.shown()?TXT.hideTop:TXT.showTop,icon:()=>ico('menu'),run:()=>x.top.showTop(!x.top.shown())},
         {k:'transcript',sep:true,txt:()=>TXT.transcript,icon:()=>ico('list'),run:()=>pad.transcript(),when:()=>typeof pad.transcript==='function'},   // sep: rarely used rows sit last under a divider (owner 2026-12-09)
@@ -244,6 +255,7 @@
       const b=document.createElement('button'); b.type='button'; b.dataset.panf=r.k; b.setAttribute('role','menuitem');
       if(r.off&&r.off()) b.disabled=true;
       b.innerHTML=r.icon(); const s=document.createElement('span'); s.textContent=r.txt(); b.appendChild(s);
+      if(r.note){ const n=document.createElement('span'); n.className='panf-note'; n.textContent=r.note(); b.appendChild(n); }   // its own span: PALang's one-language view keeps the n / m
       b.addEventListener('click',()=>{ onPick(); r.run(); });
       menu.appendChild(b); } }
 
@@ -264,17 +276,23 @@
     const el=document.createElement('div'); el.className='panf'; el.setAttribute('role','toolbar'); el.setAttribute('aria-label',TXT.more);
     const btn=(cls,label,html)=>{ const b=document.createElement('button'); b.type='button'; b.className='panf-btn '+cls;
       b.title=label; b.setAttribute('aria-label',label); b.innerHTML=html; return b; };
-    const modeBtn=btn('panf-mode',TXT.draw,''), moreBtn=btn('panf-more',TXT.more,ico('more')), gripBtn=btn('panf-grip',TXT.grip,ico('grip'));
+    const modeBtn=btn('panf-mode',TXT.draw,''), scrollBtn=btn('panf-scroll',TXT.toScroll,''), moreBtn=btn('panf-more',TXT.more,ico('more')), gripBtn=btn('panf-grip',TXT.grip,ico('grip'));
     moreBtn.setAttribute('data-pan-toggler',''); moreBtn.setAttribute('aria-haspopup','menu');
     const pagesBar=q('.pan-pages'), pages=pagesBar&&pagesBar.style.display!=='none'?pagesBar:null;   // a single-page pad has no page bar
     el.append(gripBtn,modeBtn,tools,fmt); if(pages) el.append(pages);
     // A host's own title-row tools (opts.tools → .pan-happ, the Bible's 📖) are MOVED in beside ⋯, same button, same handler (R3).
     for(const b of topBar.querySelectorAll('.pan-happ')){ b.classList.add('panf-btn','panf-app'); el.append(b); }
-    el.append(moreBtn); host.appendChild(el);
+    el.append(scrollBtn,moreBtn); host.appendChild(el);
     const menu=document.createElement('div'); menu.className='pan-pop pan-ovf pa-sheet panf-menu'; menu.setAttribute('role','menu'); host.appendChild(menu);
     // FLOAT_DETACH: every window/visualViewport listener is recorded so detach() takes it away; a host that rebuilds
     // its pad (the Bible's rail <-> full screen) otherwise piles up listeners bound to dead bars (GPT review v5574).
     const offs=[]; const listen=(t,type,fn)=>{ t.addEventListener(type,fn); offs.push(()=>t.removeEventListener(type,fn)); };
+    // TODO(R4 seam): this file is over 300 lines; the Scroll / Flip switch (scrollIcon, this host, its tip) moves out with menuRows.
+    // The Scroll / Flip switch drives the SAME checkbox as ⚙ Settings (PANoteScroll's .pans-cb, via deviceHosts), so its
+    // one handler stores the pref and the Settings row reads the new value (R3). The view's class on the pad root
+    // (.pans-on) is what the icon follows: a push from the shell flips it too.
+    const dev=deviceHosts(q), scroll={can:()=>!!q('.pans-cb'),on:()=>host.classList.contains('pans-on'),
+      label:()=>host.classList.contains('pans-on')?TXT.toFlip:TXT.toScroll,toggle:()=>dev.noteScroll.set(!dev.noteScroll.get())};
     const st={min:false,all:false}, top=overlayTop(host,topBar), pl=placer(host,el,listen);
     const mode=()=>host.classList.contains('pan-editing')?'text':'draw';
     const save=()=>{ try{ parent.postMessage({pa:'req',id:'floatbarpref',kind:'pref',[PREF_KEY]:formatPos(pl.get(),st.min)},'*'); }
@@ -282,7 +300,9 @@
     function sync(){ const m=mode(); el.dataset.mode=m; el.classList.toggle('panf-min',st.min); el.classList.toggle('panf-all',st.all&&m==='text');
       modeBtn.innerHTML=modeIcon(m); modeBtn.dataset.on=m;
       const lbl=m==='text'?TXT.toDraw:TXT.toText; modeBtn.title=lbl; modeBtn.setAttribute('aria-label',lbl);   // names the mode a tap switches TO
-      const gl=st.min?TXT.open:TXT.grip; gripBtn.title=gl; gripBtn.setAttribute('aria-label',gl); }
+      const gl=st.min?TXT.open:TXT.grip; gripBtn.title=gl; gripBtn.setAttribute('aria-label',gl);
+      scrollBtn.hidden=!scroll.can(); const on=scroll.on(); if(scrollBtn.dataset.on!==String(on)){ scrollBtn.innerHTML=scrollIcon(on); scrollBtn.dataset.on=String(on); }
+      const sl=scroll.label(); scrollBtn.title=sl; scrollBtn.setAttribute('aria-label',sl); scrollBtn.setAttribute('aria-pressed',String(on)); }
     // Open / tuck with NO motion (owner 2026-12-08): every transition inside is off for the frame the size changes.
     // At the dot's spot the full bar has no room and wraps to two rows, then the placer moves it over the next frames
     // (WebKit: 3 different frames). Measured from the left edge it has its true size; two places settle it in ONE frame.
@@ -301,9 +321,11 @@
     const inkBtn=tools.querySelector('.pan-inkbtn'); if(inkBtn) inkBtn.addEventListener('click',()=>near(q('.pan-inkpop')));
     for(const s of ['.pan-fstyle','.pan-ftable','.pan-fhl']){ const b=fmt.querySelector(s); if(b) b.addEventListener('click',()=>{ for(const p of ['.pan-stylepop','.pan-tablepop','.pan-hlpop']) near(q(p)); }); }
     modeBtn.addEventListener('click',()=>{ const t=q('.pan-mtext'); if(t) t.click(); });
+    scrollBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
+    scrollBtn.addEventListener('click',()=>{ scroll.toggle(); sync(); });
     gripBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     gripBtn.addEventListener('click',()=>minimise(!st.min));          // the grip tucks the panel into a dot; the dot opens it again
-    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages});
+    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages,scroll});
     const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     moreBtn.addEventListener('click',()=>{ const open=!menu.classList.contains('on');
@@ -313,11 +335,13 @@
     const mo=new MutationObserver(sync);   // mode and tool changes (.pan-editing, .pan-tool.on): the bar follows
     mo.observe(host,{attributes:true,attributeFilter:['class']});
     for(const b of tools.querySelectorAll('.pan-tool')) mo.observe(b,{attributes:true,attributeFilter:['class']});
-    sync(); requestAnimationFrame(pl.place);
+    sync(); requestAnimationFrame(()=>{ sync(); pl.place(); });   // again next frame: the host attaches PANoteScroll (the switch's checkbox) after this
     if(window.PATips) window.PATips.register({id:'note-float-bar',anchor:()=>modeBtn,text:TXT.tip,beside:true});
     // The Today row's first-use tip, beside the row while the ⋯ menu is open (a host without onToday has no row: no tip).
     if(window.PATips&&typeof c.onToday==='function') window.PATips.register({id:'note-today',anchor:()=>menu.classList.contains('on')?menu.querySelector('[data-panf=today]'):null,text:TXT.todayTip,beside:true});
-    window.PANoteDevice=deviceHosts(q);
+    // The Scroll / Flip switch's tip: beside the button, or (a phone) beside its ⋯ row while the menu is open.
+    if(window.PATips) window.PATips.register({id:'note-scroll-toggle',anchor:()=>scrollBtn.offsetParent?scrollBtn:(menu.classList.contains('on')?menu.querySelector('[data-panf=scroll]'):null),text:TXT.scrollTip,beside:true});
+    window.PANoteDevice=dev;
     const detach=()=>{ while(offs.length) offs.pop()(); pl.stop(); mo.disconnect(); };
     return {el,mode,topShown:top.shown,showTop:top.showTop,minimise,place:pl.place,detach};
   }

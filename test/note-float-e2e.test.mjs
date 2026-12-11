@@ -16,7 +16,7 @@ after(teardown);
 
 // The visible controls of the bar, left to right then top to bottom (a phone wraps the Text row), by a stable name.
 const barRow = (f) => f.evaluate(() => {
-  const name = (b) => b.classList.contains('panf-grip') ? 'grip' : b.classList.contains('panf-mode') ? 'mode' : b.classList.contains('panf-more') ? 'more' : b.classList.contains('pan-inkbtn') ? 'colour'
+  const name = (b) => b.classList.contains('panf-grip') ? 'grip' : b.classList.contains('panf-mode') ? 'mode' : b.classList.contains('panf-more') ? 'more' : b.classList.contains('panf-scroll') ? 'scroll' : b.classList.contains('pan-inkbtn') ? 'colour'
     : b.dataset.tool || b.dataset.cmd || (b.classList.contains('pan-flink') ? 'link' : b.classList.contains('pan-fstyle') ? 'style'
       : b.classList.contains('pan-undo') || b.classList.contains('pan-fmtundo') ? 'undo' : b.classList.contains('pan-redo') || b.classList.contains('pan-fmtredo') ? 'redo'
       : ['prev', 'next', 'add', 'delpage'].find((k) => b.classList.contains('pan-' + k)) || b.className);
@@ -38,7 +38,7 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     assert.ok(t.bottom <= 1 && t.inert, `the title bar is hidden at open (${JSON.stringify(t)})`);
     assert.equal(await pageTop(frame), 0, 'no band: the page starts at the top');
     let row = await barRow(frame);
-    const PG = ['prev', 'next', 'add', 'delpage'];   // the merged page controls (desktop; a phone has them in ⋯)
+    const PG = ['scroll', 'delpage'];   // the Scroll / Flip switch and trash (desktop); ‹ › ＋ are ⋯ rows on every width (owner 2026-12-10)
     assert.deepEqual(row.names, viewport.width < 600 ? ['grip', 'mode', 'pen', 'highlighter', 'erase', 'colour', 'undo', 'more']
       : ['grip', 'mode', 'pen', 'highlighter', 'erase', 'select', 'colour', 'undo', 'redo', ...PG, 'more'], 'Draw, in the owner\'s order (2026-12-08)');
     assert.deepEqual(row.small, [], '44 px targets'); assert.deepEqual(row.out, [], 'inside the viewport');
@@ -76,7 +76,8 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     await frame.locator('.panf-more').click();
     assert.equal(await frame.locator('.panf-menu [data-panf=mini]').count(), 0, '⋯ has no separate minimise row any more');
     assert.equal(await frame.evaluate(() => [...document.querySelectorAll('.pan-pages')].filter((e) => !e.closest('.panf') && e.getClientRects().length).length), 0, 'ONE panel: no separate page bar');
-    if (viewport.width < 600) for (const k of ['select', 'redo', 'prev', 'next', 'add', 'delpage']) assert.equal(await frame.locator(`.panf-menu [data-panf=${k}]`).count(), 1, `390: ${k} is in ⋯`);
+    for (const k of ['prev', 'next', 'add']) assert.equal(await frame.locator(`.panf-menu [data-panf=${k}]`).count(), 1, `${k} is in ⋯ on every width`);
+    if (viewport.width < 600) for (const k of ['select', 'redo', 'scroll', 'prev', 'next', 'add', 'delpage']) assert.equal(await frame.locator(`.panf-menu [data-panf=${k}]`).count(), 1, `390: ${k} is in ⋯`);
     await ctx.close();
   });
 }
