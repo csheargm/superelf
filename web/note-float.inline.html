@@ -92,8 +92,9 @@
     scrollTip:'新功能：这个按钮在翻页和上下滚动之间切换 · New: this button switches between flipping and scrolling',
     tip:'工具栏可拖动，⋯ 里有更多操作和顶栏 · Drag the toolbar anywhere; ⋯ holds more actions and the top bar'};
   const PREF_KEY='floatBar';
-  // The stored spot: "x,y,m" — x and y in thousandths of the free room (so a rotation keeps it in proportion), m = 1 minimised.
-  const POS_RE=/^(\d{1,4}),(\d{1,4}),([01])$/, POS_MAX=1000;
+  // The stored spot: "x,y,m,a" — x and y in thousandths of the free room (so a rotation keeps it in proportion), m = 1 minimised,
+  // a = 1 More formatting (owner iPad 2026-12-11: it reset to Fewer on every visit). A stored "x,y,m" from before reads a=0.
+  const POS_RE=/^(\d{1,4}),(\d{1,4}),([01])(?:,([01]))?$/, POS_MAX=1000;
   const EDGE_PX=8;          // gap kept from the viewport / safe-area edge (the pad's own popover clamp is 8 px too)
   const DRAG_PX=8;          // a press that moves less is a tap (guessed: a finger's jitter on a tap is a few px)
   // The mode switch is NOT the pen (owner 2026-12-08: two pen icons side by side): a two-state glyph, a small pen ⇄ T,
@@ -111,8 +112,8 @@
   const NARROW_MQ='(max-width:600px)';   // the same width the CSS @media uses for the one-row phone bar
   const POP_MIN_PX=120;     // a popover beside the bar is never squeezed below this (guessed: about three menu rows)
   function parsePos(s){ const m=POS_RE.exec(String(s||'')); if(!m) return null;
-    const c=v=>Math.max(0,Math.min(POS_MAX,+v)); return {x:c(m[1]),y:c(m[2]),min:m[3]==='1'}; }
-  function formatPos(p,min){ return Math.round(p.x)+','+Math.round(p.y)+','+(min?1:0); }
+    const c=v=>Math.max(0,Math.min(POS_MAX,+v)); return {x:c(m[1]),y:c(m[2]),min:m[3]==='1',all:m[4]==='1'}; }
+  function formatPos(p,min,all){ return Math.round(p.x)+','+Math.round(p.y)+','+(min?1:0)+','+(all?1:0); }
 
   // ── The title bar: an overlay, hidden by default. PAAppBar's own hide (自动隐藏顶栏 ticked) and its handle /
   //    pull show are followed; a note that could not be read brings ☰ back (the Opening… curtain does not). ──
@@ -228,7 +229,7 @@
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow,off:off('.pan-redo')},
         {k:'read',txt:label('.pan-top .pan-readbtn'),icon:()=>ico('read'),run:press('.pan-top .pan-readbtn'),when:shown('.pan-top .pan-readbtn')},
       ],
-      text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); }},
+      text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); x.save(); }},
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow,off:off('.pan-fmtredo')}],
       both:[
         {k:'home',txt:()=>TXT.home,icon:()=>ico('prev'),run:press('.paab-home'),when:()=>!!q('.paab-home')},
@@ -295,7 +296,7 @@
       label:()=>host.classList.contains('pans-on')?TXT.toFlip:TXT.toScroll,toggle:()=>dev.noteScroll.set(!dev.noteScroll.get())};
     const st={min:false,all:false}, top=overlayTop(host,topBar), pl=placer(host,el,listen);
     const mode=()=>host.classList.contains('pan-editing')?'text':'draw';
-    const save=()=>{ try{ parent.postMessage({pa:'req',id:'floatbarpref',kind:'pref',[PREF_KEY]:formatPos(pl.get(),st.min)},'*'); }
+    const save=()=>{ try{ parent.postMessage({pa:'req',id:'floatbarpref',kind:'pref',[PREF_KEY]:formatPos(pl.get(),st.min,st.all)},'*'); }
       catch(_){ /* no shell (page opened on its own): the spot lasts this session only */ } };
     function sync(){ const m=mode(); el.dataset.mode=m; el.classList.toggle('panf-min',st.min); el.classList.toggle('panf-all',st.all&&m==='text');
       modeBtn.innerHTML=modeIcon(m); modeBtn.dataset.on=m;
@@ -315,7 +316,7 @@
     listen(window,'pa-keyboard',()=>requestAnimationFrame(reNear));
     listen(window,'message',(e)=>{ if(e.source!==parent) return;   // only the shell sets the bar's spot
       const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
-      const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; sync(); pl.set({x:p.x,y:p.y}); } });
+      const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; st.all=p.all; sync(); pl.set({x:p.x,y:p.y}); } });
     const dr=draggable(el,{contains:(t)=>modeBtn.contains(t)||gripBtn.contains(t)},pl,save);
     el.addEventListener('click',(e)=>{ if(dr.suppressed()){ e.stopPropagation(); e.preventDefault(); return; } },true);   // a drag's release is not a tap
     const inkBtn=tools.querySelector('.pan-inkbtn'); if(inkBtn) inkBtn.addEventListener('click',()=>near(q('.pan-inkpop')));
@@ -325,7 +326,7 @@
     scrollBtn.addEventListener('click',()=>{ scroll.toggle(); sync(); });
     gripBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     gripBtn.addEventListener('click',()=>minimise(!st.min));          // the grip tucks the panel into a dot; the dot opens it again
-    const rows=menuRows({q,ico,pad,st,sync,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages,scroll});
+    const rows=menuRows({q,ico,pad,st,sync,save,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages,scroll});
     const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     moreBtn.addEventListener('click',()=>{ const open=!menu.classList.contains('on');

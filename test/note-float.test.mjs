@@ -14,13 +14,15 @@ const JS = /<script[^>]*>([\s\S]*?)<\/script>/.exec(SRC)[1];
 const win = {}; vm.runInNewContext(JS, { window: win, Math, String, Number, Error, setTimeout });
 const F = win.PANoteFloat;
 
-test('the stored spot: "x,y,min" in thousandths, clamped; anything else is no spot', () => {
-  assert.deepEqual({ ...F.parsePos('500,1000,0') }, { x: 500, y: 1000, min: false });
-  assert.deepEqual({ ...F.parsePos('0,0,1') }, { x: 0, y: 0, min: true });
+test('the stored spot: "x,y,min[,more]" in thousandths, clamped; anything else is no spot', () => {
+  assert.deepEqual({ ...F.parsePos('500,1000,0') }, { x: 500, y: 1000, min: false, all: false });
+  assert.deepEqual({ ...F.parsePos('0,0,1') }, { x: 0, y: 0, min: true, all: false });
   assert.equal(F.parsePos('9999,10,0').x, F.POS_MAX, 'past the room is clamped to its edge');
   for (const bad of ['', null, '1,2', '1,2,3', 'a,b,0', '-1,2,0', '1,2,0;x', '12345,1,0']) assert.equal(F.parsePos(bad), null, String(bad));
-  assert.equal(F.formatPos({ x: 499.6, y: 0.2 }, true), '500,0,1');
-  assert.deepEqual({ ...F.parsePos(F.formatPos({ x: 250, y: 750 }, false)) }, { x: 250, y: 750, min: false }, 'round trip');
+  assert.equal(F.formatPos({ x: 499.6, y: 0.2 }, true), '500,0,1,0');
+  assert.equal(F.parsePos('1,2,0').all, false, 'a spot stored before More formatting was kept reads Fewer');
+  assert.deepEqual({ ...F.parsePos(F.formatPos({ x: 1, y: 2 }, false, true)) }, { x: 1, y: 2, min: false, all: true }, 'More formatting round trip');
+  assert.deepEqual({ ...F.parsePos(F.formatPos({ x: 250, y: 750 }, false)) }, { x: 250, y: 750, min: false, all: false }, 'round trip');
 });
 
 test('the shell stores only what the component can read back (one shape, both ends)', () => {
@@ -28,7 +30,7 @@ test('the shell stores only what the component can read back (one shape, both en
   const m = /m\.floatBar==='string'&&(\/[^/]+\/)\.test\(m\.floatBar\)/.exec(shell);
   assert.ok(m, 'the shell validates floatBar before storing it');
   const shellRe = new Function(`return ${m[1]}`)();
-  for (const s of ['500,1000,0', '0,0,1', '1000,999,1', 'x', '1,2', '1,2,2', '12345,1,0']) assert.equal(shellRe.test(s), F.POS_RE.test(s), s);
+  for (const s of ['500,1000,0', '0,0,1', '1000,999,1', '1,2,0,1', '1,2,1,0', '1,2,0,2', '1,2,0,1,1', 'x', '1,2', '1,2,2', '12345,1,0']) assert.equal(shellRe.test(s), F.POS_RE.test(s), s);
   assert.match(shell, /floatBar:localStorage\.getItem\('pa_floatbar'\)/, 'and sends it back with the prefs');
 });
 

@@ -92,7 +92,7 @@ test('a drag stays inside the viewport and is remembered on this device', { skip
   const r = await frame.evaluate(() => { const b = document.querySelector('.panf').getBoundingClientRect(); return { l: b.left, t: b.top, mode: document.querySelector('.panf').dataset.mode }; });
   assert.ok(r.l >= 0 && r.t >= 0 && r.l <= 12 && r.t <= 12, `dragged past the corner, it stops inside the viewport (${JSON.stringify(r)})`);
   assert.equal(r.mode, 'draw', 'a drag of the mode button is not a tap');
-  await waitFor(async () => /^\d+,\d+,0$/.test(String(await p.evaluate(() => localStorage.getItem('pa_floatbar')))), 'the shell stored the spot');
+  await waitFor(async () => /^\d+,\d+,0,0$/.test(String(await p.evaluate(() => localStorage.getItem('pa_floatbar')))), 'the shell stored the spot');
   await p.close(); p = await ctx.newPage(); frame = await openJournal(p);
   await frame.waitForFunction(() => { const b = document.querySelector('.panf').getBoundingClientRect(); return b.left <= 12 && b.top <= 12; }, null, { timeout: 5000 });
   await ctx.close();
