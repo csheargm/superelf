@@ -152,10 +152,12 @@ window.PAStationery=(function(){
     return c;
   }
   // `extra` (CSS px): how much taller than one sheet a single stretched page is; the ruled lines run on through it.
-  function drawLines(ctx,tpl,k,n,sheetH,extra){
+  // z: the zoom the page is shown at (1 for print). The pitch is snapped (snapPitch) so the rules match the text rows.
+  function drawLines(ctx,tpl,k,n,sheetH,extra,z){
     const l=tpl.lines, s=tpl.safe; if(!l) return;
     ctx.strokeStyle=l.color; ctx.lineWidth=1;
-    for(let sh=0;sh<n;sh++) for(let y=l.top*k;y<=(s.y+s.h)*k+(extra||0);y+=l.gap*k){ const yy=sh*sheetH+y;
+    const gap=snapPitch(l.gap*k,z);
+    for(let sh=0;sh<n;sh++) for(let y=l.top*k;y<=(s.y+s.h)*k+(extra||0);y+=gap){ const yy=sh*sheetH+y;
       ctx.beginPath(); ctx.moveTo(s.x*k,yy); ctx.lineTo((s.x+s.w)*k,yy); ctx.stroke(); }
   }
   // A ONE-SHEET page taller than the design (a live page is never shorter than the screen it opens on,
@@ -185,7 +187,7 @@ window.PAStationery=(function(){
       ctx.globalAlpha=1-fadeOf(ref);
       if(extra) drawFilled(ctx,c,o.w,sheetH,o.h);
       else for(let sh=0;sh<n;sh++) ctx.drawImage(c,0,sh*sheetH,o.w,sheetH);
-      ctx.globalAlpha=1; drawLines(ctx,tpl,k,n,sheetH,extra); }
+      ctx.globalAlpha=1; drawLines(ctx,tpl,k,n,sheetH,extra,o.zoom||1); }
     ctx.restore(); return !!c;
   }
   // Typed text starts INSIDE the design's safe area: the text layer is padded by it (W = the page's CSS
@@ -194,9 +196,17 @@ window.PAStationery=(function(){
   function inset(el,ref,W){
     const t=resolve(ref), s=t&&t.safe, st=el.style;
     if(!s||!(W>0)){ st.paddingRight=''; return false; }
-    const k=W/PAGE_W; st.paddingLeft=Math.round(s.x*k)+'px'; st.paddingTop=Math.round(s.y*k)+'px';
+    // A lined design places the first text line itself (lines(): the note's text metrics sit the baselines on its rules).
+    const k=W/PAGE_W; st.paddingLeft=Math.round(s.x*k)+'px'; if(!t.lines) st.paddingTop=Math.round(s.y*k)+'px';
     st.paddingRight=Math.round((PAGE_W-s.x-s.w)*k)+'px'; return true;
   }
+  // THE ONE SOURCE for a lined design's rules in page px at width W: {gap, first} (first = y of rule 1), or null.
+  // drawLines paints from it and the note's text layer takes its line-height and top padding from it (R3).
+  function lines(ref,W,z){ const t=resolve(ref), l=t&&t.lines; if(!l||!(W>0)) return null; const k=W/PAGE_W; return {gap:snapPitch(l.gap*k,z),first:l.top*k}; }
+  // RULE PITCH ON SCREEN（行距取整）. WebKit lays text rows out in whole CSS px under the page's zoom: a 37 px line-height at
+  // zoom 1.2647 became 46 px rows over 46.8 px rules, and the text drifted off the lines (measured, iPad 13-inch size).
+  // So the pitch is the one that is a whole number of SCREEN px at zoom z; text and rules both use it (R3).
+  function snapPitch(gap,z){ z=z>0?z:1; return Math.max(1,Math.round(gap*z))/z; }
   // Print waits for the design (a picture: its fetch too), bounded: one that never arrives prints as plain paper.
   function prime(ref,ms){
     const go=async()=>{ let tpl=resolve(ref); const p=!tpl&&ref&&ref.source==='picture'&&picture(ref.id);
@@ -205,7 +215,7 @@ window.PAStationery=(function(){
     return Promise.race([go(),cap]).finally(()=>clearTimeout(t));
   }
   return { PAGE_W, PAGE_H, MAX_BYTES:SAN.MAX_BYTES, BUNDLED_MAX_BYTES:SAN.BUNDLED_MAX_BYTES, DIR, INDEX, ELEMENTS:SAN.ELEMENTS, ATTRS:SAN.ATTRS, LIMITS:SAN.LIMITS,
-    sanitize, simplify:SAN.simplify, validTemplate, store, list, rejected, has:(ref)=>!!resolve(ref), paint, prime, inset,
+    sanitize, simplify:SAN.simplify, validTemplate, store, list, rejected, has:(ref)=>!!resolve(ref), paint, prime, inset, lines, snapPitch,
     bundle:(designs)=>add('bundled',designs,{maxBytes:SAN.BUNDLED_MAX_BYTES}),
     pictures:(fn)=>{ picIO=fn; }, onChange:(fn)=>listeners.add(fn),
     // A thumbnail of ANY checked template (a picker cell, or an AI draft not yet kept): the SAME raster path.

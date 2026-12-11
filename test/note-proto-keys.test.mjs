@@ -48,7 +48,7 @@ const STUBS = `
   const setTimeout=()=>0, clearTimeout=()=>{};                // inert: every write is an explicit flushSave()
   let txtEdit=false, sel=[], marquee=null, moveDrag=null, resizeDrag=null, _sizeWarned='';
   let drawing=false, curTool='pen', curPts=[], drawnUpto=0, rafId=0, tool='pen', color='#111111';
-  const W=816, H=1056, inkCtx=null, committedCtx=null, undoBtn={}, redoBtn={}, Image=env.Image;
+  const W=816, H=1056, inkCtx=null, committedCtx=null, undoBtn={}, redoBtn={}, Image=env.Image, ptm=()=>{};
   const pointAt=(e)=>({x:e.x,y:e.y,p:0.5}), baseFor=()=>3, colorFor=()=>color, requestAnimationFrame=()=>0, cancelAnimationFrame=()=>{};
   const drawStroke=()=>{}, segTo=()=>{}, redrawPage=()=>{}, rebuildCommitted=()=>{}, renderTextLayer=()=>{}, drawOverlay=()=>{};
   const commitPageHtml=()=>{}, exitTextMode=()=>{}, renderLock=()=>{}, renderSave=()=>{}, updatePageLabel=()=>{}, flash=()=>{};

@@ -12,7 +12,7 @@ const red = (fn, mutate) => assert.throws(() => fn({ mutate }), assert.Assertion
 const G = {
   ownerUp: "if(strokePtr===e.pointerId){ pdec('finger-end',e); inkEnd(); } else pdec('touch-not-owner',e);",
   ownerMove: 'if(drawing&&strokePtr===e.pointerId){',
-  ownerStart: 'function inkStart(e){ strokePtr=e.pointerId; startStroke(e); }',
+  ownerStart: 'function inkStart(e){ strokePtr=e.pointerId; strokeKind=e.pointerType; startStroke(e); }',
   scrollClear: "if(scrollTouch){ scrollTouch=null; pdec('scroll-dropped-pen'); }",
   scrollGuard: "if(penId!==null){ scrollTouch=null; pdec('scroll-refused-pen',e); return; }",
   docUp: "listenG(document,'pointerup',onPenGone,{capture:true});",
@@ -38,7 +38,7 @@ test('MUTATION A owner check on a touch MOVE — removed, palm drift is drawn in
 test('MUTATION A ownership taken at stroke start — removed, a finger can no longer draw its own stroke', () => {
   // Without it NOBODY owns a stroke, so the touch checks fail CLOSED: the palm repros still pass
   // (SURVIVED there, as expected) and the damage shows on the finger's own stroke instead.
-  const m = cut(G.ownerStart, 'function inkStart(e){ startStroke(e); }');
+  const m = cut(G.ownerStart, 'function inkStart(e){ strokeKind=e.pointerType; startStroke(e); }');
   Sc.reproPalmLift('pointerup', { mutate: m });
   red(Sc.controlFingerStroke, m);
 });

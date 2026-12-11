@@ -1,6 +1,6 @@
 <!-- PAPencilLog — the on-device Pencil recorder（笔迹记录）.
      Inlined by web.mjs into any page carrying the PA_PENCIL_LOG_UI marker (note-ui carries it).
-     API: PAPencilLog.attach({host,stage,ink,textLayer,listen,snap}) returns {dec(decision,event), log()}.
+     API: PAPencilLog.attach({host,stage,ink,textLayer,listen,snap}) returns {dec(decision,event), log(), tm(key,ms,event)}.
      Driven for real by test/note-pencil-log.test.mjs. -->
 <script id="ppl-script">
 (function(){
@@ -38,7 +38,9 @@
     vz:'visualViewport.scale',vy:'visualViewport.offsetTop',wy:'window.scrollY',sl:'selection collapsed (1) or not (0)',
     d:'routing decision(s), > joined',tool:'tool',pen:'penId',dr:'drawing',fl:'flipping',sc:'scrollTouch id',fd:'fingerDraw',
     cp:'ink has native panning armed (.pan-canpan, touch-action pan-x pan-y)',hf:'document.hasFocus(), 1/0. 0 is ALSO the normal state when the app never got focus (PANote prevents touches, so a tap moves none): only a 1 then 0, or a win-blur entry, is a signal; see the header focus.ever',
-    el:'shell element (#id, .class or tag) on tg shell entries',lag:'ms from the shell event to its arrival here'};
+    el:'shell element (#id, .class or tag) on tg shell entries',lag:'ms from the shell event to its arrival here',
+    il:'ink latency: ms from the pointer event (timeStamp) to its segment drawn on the canvas',ir:'ink render: ms spent drawing that event\'s segments',
+    sv:'ms a save or read-ahead paint was held back for the pen (deferred work released on this entry)'};
   const TYPES=['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture','touchstart','touchend','touchcancel'];
   const OPT={capture:true,passive:true};
   // A move that draws: a pen/mouse contact move, or a finger's when finger drawing extends with it.
@@ -98,6 +100,8 @@
     }
     // The routing's ONE logging call: annotate the entry of the event being routed with the branch taken.
     function dec(d,e){ if(!cur||(e&&e!==last)) return; cur.d=cur.d?cur.d+'>'+d:d; }
+    // A timing mark (il / ir / sv, see KEYS) on the entry of the event being routed, 0.1 ms resolution.
+    function tm(k,v,e){ if(!cur||(e&&e!==last)||!Number.isFinite(v)) return; cur[k]=Math.round(v*10)/10; }
     for(const ty of TYPES){ listen(window,ty,record,OPT); host.addEventListener(ty,record,OPT); stage.addEventListener(ty,record,OPT); }
     stage.addEventListener('scroll',record,{passive:true});
     listen(window,'scroll',record,{passive:true});            // bubble phase: the DOCUMENT's scroll only (an element's does not bubble)
@@ -126,7 +130,7 @@
       return {kind:'pa-pencil-log',v:3,build:BUILD.charAt(0)==='%'?'unstamped':BUILD,at:new Date().toISOString(),
         ua:navigator.userAgent,dpr:window.devicePixelRatio||1,touchPoints:navigator.maxTouchPoints||0,keys:KEYS,
         focus:{mount:hfMount,ever:hfEver},thinned:head.length,events:head.concat(full).map(scrub)}; }
-    return {dec,log};
+    return {dec,log,tm};
   }
   window.PAPencilLog={attach,MAX,KEY_MAX,WINDOW_MS,HOVER_MS,KEYS};
 })();
