@@ -84,7 +84,7 @@ test('every table edit is saved', () => {
 test('printing draws the cells, not just the words in them', () => {
   // Borders are CSS, not text, so a transcription built out of Ranges renders a table as loose
   // columns of words. Verified: 16 cells stroked on a 4x4 table.
-  const fn = /function drawText\(ctx,html\)\{[\s\S]*?return drew; \}/.exec(E)[0];
+  const fn = /function drawText\(ctx,html(?:,lay)?\)\{[\s\S]*?return drew; \}/.exec(E)[0];
   assert.match(fn, /el\.querySelectorAll\('td,th'\)/, 'every cell is visited');
   assert.match(fn, /ctx\.strokeRect\(x\+0\.5,y\+0\.5/, 'a half-pixel inset, so a 1px rule is crisp');
   assert.match(fn, /if\(bg&&!TRANSPARENT\.test\(bg\)\)\{ ctx\.fillStyle=bg;/, 'and a header cell keeps its tint');

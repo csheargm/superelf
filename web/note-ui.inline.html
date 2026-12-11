@@ -2297,7 +2297,7 @@
       if(!el.textContent.trim()&&!el.querySelector('li')) return false;
       const B=el.getBoundingClientRect(); if(!(B.width>0)) return false;
       // Rects come out in zoomed px when the copy is zoomed like the live page; the picture draws in page px.
-      const z=B.width/(el.offsetWidth||B.width), base={left:0,top:0};
+      const z=B.width/(el.offsetWidth||B.width);
       const rel=(r)=>r&&{left:(r.left-B.left)/z,top:(r.top-B.top)/z,bottom:(r.bottom-B.top)/z,width:r.width/z,height:r.height/z};
       let drew=false;
       const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
@@ -2310,9 +2310,9 @@
         const bg=cs.backgroundColor, ul=/underline/.test(cs.textDecorationLine||cs.textDecoration||'');
         const re=/\S+/g;
         for(let m;(m=re.exec(n.nodeValue));) for(const [txt,raw] of lineRuns(n,m.index,m[0])){ const rc=rel(raw);
-          const x=rc.left-base.left, yb=rc.bottom-base.top-desc;
+          const x=rc.left, yb=rc.bottom-desc;
           // Highlight first: it is a marker UNDER the words, not a box over them.
-          if(bg&&!TRANSPARENT.test(bg)){ ctx.fillStyle=bg; ctx.fillRect(x,rc.top-base.top,rc.width,rc.height); }
+          if(bg&&!TRANSPARENT.test(bg)){ ctx.fillStyle=bg; ctx.fillRect(x,rc.top,rc.width,rc.height); }
           ctx.fillStyle=cs.color||'#141414';
           ctx.fillText(txt,x,yb);
           if(ul) ctx.fillRect(x,yb+Math.max(1,fsz*0.09),rc.width,Math.max(1,fsz*0.06));
@@ -2327,7 +2327,7 @@
         const r=rel(cell.getBoundingClientRect()); if(!(r.width>0&&r.height>0)) continue;
         const cs=getComputedStyle(cell);
         const bg=cs.backgroundColor;
-        const x=r.left-base.left, y=r.top-base.top;
+        const x=r.left, y=r.top;
         if(bg&&!TRANSPARENT.test(bg)){ ctx.fillStyle=bg; ctx.fillRect(x,y,r.width,r.height); }
         ctx.strokeStyle=cs.borderTopColor||'#d8d8d8';
         ctx.lineWidth=Math.max(0.6,parseFloat(cs.borderTopWidth)||1);
@@ -2353,12 +2353,12 @@
           const at=/\S/.exec(t.nodeValue); if(!at) continue;
           const r=document.createRange(); r.setStart(t,at.index); r.setEnd(t,at.index+1);
           const rc=rel(r.getClientRects()[0]); if(!rc) continue;
-          yb=rc.bottom-base.top-desc; break;
+          yb=rc.bottom-desc; break;
         }
         // An EMPTY list item has no text to measure; centre the marker in the item's own box.
-        if(yb==null) yb=lr.top-base.top+(lr.height+fsz*0.7)/2;
+        if(yb==null) yb=lr.top+(lr.height+fsz*0.7)/2;
         ctx.fillStyle=cs.color||'#141414';
-        ctx.fillText(label,lr.left-base.left-fsz*0.95,yb);
+        ctx.fillText(label,lr.left-fsz*0.95,yb);
         drew=true;
       }
       return drew; }

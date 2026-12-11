@@ -169,7 +169,7 @@ test('the baseline is derived from the font, not guessed', () => {
   // sizes on one line share a baseline; a guess like bottom−height/4 would stagger them.
   const fn = /function drawText\(ctx,html,lay\)\{[\s\S]*?return drew; \}/.exec(E)[0];
   assert.match(fn, /desc=tm\.fontBoundingBoxDescent\|\|fsz\*0\.22/, 'descent from the font metrics, with a fallback');
-  assert.match(fn, /yb=rc\.bottom-base\.top-desc/, 'baseline is the box bottom less the descent');
+  assert.match(fn, /yb=rc\.bottom-desc/, 'baseline is the box bottom less the descent');
 });
 
 test('the measuring copy cannot disturb the page being edited', () => {
@@ -196,7 +196,7 @@ test('list markers are drawn, because ::marker has no Range to transcribe', () =
   // The marker rides its item's FIRST LINE baseline, transcribed like every other word. Computing
   // it from the box bottom ignores the line box's half-leading — measured: every bullet sat ~4px
   // below its own text.
-  assert.match(fn, /yb=rc\.bottom-base\.top-desc; break;/, 'the marker baseline is transcribed, not computed');
+  assert.match(fn, /yb=rc\.bottom-desc; break;/, 'the marker baseline is transcribed, not computed');
   assert.match(fn, /if\(yb==null\)/, 'and an EMPTY item still gets a marker');
 });
 
