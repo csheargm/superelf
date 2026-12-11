@@ -185,7 +185,7 @@ test('light and dark palettes keep text readable (WCAG AA 4.5:1)', () => {
 
 // Every claim was checked against the code (README, web.mjs CSP, lib/offline.mjs, lib/bible.mjs,
 // docs/demo-node.md, backup.sh). Change anything, re-verify what you touched, then re-pin.
-const FILE_SHA256 = 'ca22c42909b589bf10aec93dd684f8ea4632ad81e632f77ee0e84934914bce26';
+const FILE_SHA256 = '9002a297d6fb0f9c26154fc60284dcd9a6a9633057879799c5c0b17a32de33e1';
 test('page matches the claims-verified version', () => {
   assert.equal(sha(file), FILE_SHA256, 'page changed: re-verify claims, links, contrast and the script, then update FILE_SHA256');
 });
