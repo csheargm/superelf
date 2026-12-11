@@ -1,4 +1,13 @@
 {
+  "v5.58.7": {
+    "date": "2026-12-10",
+    "time": "2026-12-11T02:22:26.551Z",
+    "features": [],
+    "fixes": [
+      "日记连续书本中同一天的相邻笔记不再显示空白白页（先显示纸张和横线，墨迹随后出现）· Merge Journal Continuous book: a neighbouring note on the same day is no longer a blank white sheet (its paper and lines show at once, its ink as soon as it loads)"
+    ],
+    "through": "73ab5684025d6400647979f4df88d30e7cfee760"
+  },
   "v5.58.6": {
     "date": "2026-12-10",
     "time": "2026-12-10T20:45:38.367Z",

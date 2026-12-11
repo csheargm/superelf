@@ -80,14 +80,14 @@ test('choosing or changing stationery changes the save fingerprint (else the sav
 });
 
 // ── drawPaper, extracted and run against a recording context ───────────────────────────────
-function drawPaperWith({ nb, stn, seamless = false, spreadView = null }) {
+function drawPaperWith({ nb, stn, seamless = false, spreadView = null, scrollView = null }) {
   const src = between(ENGINE, '    function drawPaper(ctx,h,bg,fit,pw){', '\n    function drawDots(');
   const bgCtx = recordingCtx();
   // eslint-disable-next-line no-new-func
-  const f = new Function('S', `let {bgCtx,spreadView,W,H,NB,STN,seamless,PAGE_H,PAPER_WHITE,DEFAULT_TPL,RULE_INK,MARGIN_TPL}=S;
+  const f = new Function('S', `let {bgCtx,spreadView,scrollView,W,H,NB,STN,seamless,PAGE_H,PAPER_WHITE,DEFAULT_TPL,RULE_INK,MARGIN_TPL}=S;
     const syncPaperPickers=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, drawDots=()=>{}, drawMargin=()=>{};
     ${src.replace(/\n    function drawDots\($/, '')}\nreturn drawPaper;`);
-  const drawPaper = f({ bgCtx, spreadView, W: 816, H: 1056, NB: nb, STN: stn, seamless, PAGE_H: 1056, PAPER_WHITE: '#fdfdfb',
+  const drawPaper = f({ bgCtx, spreadView, scrollView, W: 816, H: 1056, NB: nb, STN: stn, seamless, PAGE_H: 1056, PAPER_WHITE: '#fdfdfb',
     DEFAULT_TPL: 'plain', RULE_INK: '#e7e6e1', MARGIN_TPL: {} });
   return { drawPaper, bgCtx };
 }
@@ -104,7 +104,7 @@ test('drawPaper paints the stationery after the ground and BEFORE any line', () 
 
 test('print: the stationery is painted on WHITE paper too, inside the print fit, with no screen redraw hook', () => {
   let repaints = 0;
-  const { drawPaper, bgCtx } = drawPaperWith({ nb: NB({ stationery: { id: 'a', source: 'bundled' } }), stn: stnSpy(), spreadView: { repaint: () => repaints++ } });
+  const { drawPaper, bgCtx } = drawPaperWith({ nb: NB({ stationery: { id: 'a', source: 'bundled' } }), stn: stnSpy(), spreadView: { repaint: () => repaints++ }, scrollView: { repaint: () => repaints++ } });
   const sheet = recordingCtx(), fit = { k: 0.9, dx: 40 };
   drawPaper(sheet, 979, '#fdfdfb', fit);
   const p = sheet.log.find((x) => x[0] === 'PAINT');
@@ -113,7 +113,7 @@ test('print: the stationery is painted on WHITE paper too, inside the print fit,
   // Once decoded, a print/facing-page paint repaints the spread view (0028e73b), never the screen pad.
   const before = bgCtx.log.length;
   p[2].onReady();
-  assert.equal(repaints, 1, 'the facing page repaints');
+  assert.equal(repaints, 2, "the facing page and the scroll view repaint");
   assert.equal(bgCtx.log.length, before, 'no screen redraw');
 });
 

@@ -219,8 +219,10 @@ test('[webkit-ci] a neighbour copy that cannot be drawn falls back to paper, and
   await frame.evaluate(() => { AHEAD.set('jan1note', { pages: [{ id: 'bad', strokes: [{ t: 'pen', c: '#000', w: 0.01, p: [null, null] }], images: [], pageHtml: '' }] }); });
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   await dragTo(frame, -1, 0.1);                                   // a short drag: it snaps back
-  const mid = await frame.evaluate(() => ({ blank: document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank'), peek: !!document.querySelector('.pan-peek') }));
-  assert.deepEqual(mid, { blank: true, peek: false }, 'paper fallback, no broken peek');
+  // The fallback is the open note's own paper (colour + lines, no ink: owner iPad 2026-12-10), never the broken copy.
+  const mid = await frame.evaluate(() => ({ blank: document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank'),
+    peek: !!document.querySelector('.pan-peek:not(.pan-peekpaper)'), paper: !!document.querySelector('.pan-peekpaper canvas') }));
+  assert.deepEqual(mid, { blank: true, peek: false, paper: true }, 'paper fallback, no broken peek');
   await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
   await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'none' && !document.querySelector('.pan-pageInner').classList.contains('pan-edgeblank'), null, { timeout: 5000 });
   await has(frame, 'JAN-TWO');                                    // back on the day it started from, and usable
