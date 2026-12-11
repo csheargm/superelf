@@ -18,6 +18,7 @@ import { ROOT } from './helpers-app.mjs';
 import { missingReason, resolveSkip } from './helpers-e2e-gate.mjs';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
+import { journalFrame, reopenJournal } from './helpers-journal-frame.mjs';
 
 async function loadWebkit() {
   const spec = process.env.PA_PLAYWRIGHT;
@@ -56,7 +57,7 @@ test('a guest from before a release: a new 3-page note prints all 3 pages from p
     await page.reload(); await guest();             // the same guest, session kept: the boot only pings
     assert.equal(await page.evaluate(() => UID), uid, 'control: the same guest after the reload');
     await page.evaluate(() => openApp(UID, 'notes', 'Journal'));
-    let f = null; for (let i = 0; i < 600 && !f; i++) { f = page.frames().find((x) => x.url().includes('/notes/')) || null; if (!f) await page.waitForTimeout(50); }
+    const f = await journalFrame(page, reopenJournal(page));   // by what it runs: the srcdoc route leaves no '/notes/' in the frame URL
     assert.ok(f, 'the Journal frame loaded');
     await f.waitForFunction(() => window.PANoteBook && typeof pad !== 'undefined' && pad && document.querySelector('.pnsp-pic'), null, { timeout: 30000 });
     await page.waitForTimeout(1500);

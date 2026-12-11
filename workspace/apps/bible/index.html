@@ -1524,7 +1524,9 @@ async function insertPassage(text,sheet){ const T=PABiblePassage.TXT;
 // it steps aside first (hide() flushes); in the rail the note stays open beside the passage.
 async function openPassageLink(href){ const p=PABiblePassage.parse(href); if(!p||!BOOKS[p.bi]) return;
   if(!rail&&drawPad&&drawPad.isOpen&&drawPad.isOpen()) await drawPad.hide();
-  if((p.bi!==bookIdx||p.ch!==chapter)&&await goChapter(p.bi,p.ch)===false) return;   // superseded by a newer jump
+  // PASSAGE_WHILE_LOADING (nightly review 2026-12-11): bookIdx/chapter name a chapter BEFORE its text arrives, so the
+  // page holds the link's chapter only when VERSES_AT says so; else the chapter is loaded (again) and awaited first.
+  if((p.bi!==bookIdx||p.ch!==chapter||VERSES_AT!==p.bi+'.'+p.ch)&&await goChapter(p.bi,p.ch)===false) return;   // superseded by a newer jump
   const at=n=>document.querySelector(`#verses .verse[data-n="${n}"]`);
   if(at(p.v1)) at(p.v1).scrollIntoView({block:'center'});
   for(const n of p.verses) PABiblePassage.flash(at(n));

@@ -76,3 +76,48 @@ test('book ON: prev / next across the day boundary, then back on a slow read, th
     await new Promise((x) => setTimeout(x, 700));   // past the page turn's slide: a press mid-slide is ignored
     await pageCmd(f, k === 'A' ? 'prev' : 'next'); });
 });
+
+// Nightly review 2026-12-11. (1) A note deleted on another device: the read that PROVES it gone must drop the kept
+// copy, or every later open previews a note that no longer exists. (2) A NEW note's first save keeps a copy too (it
+// had no id before the save, so none was kept and the first way back waited for the read).
+const kept = (f, id) => f.evaluate((i) => VISITS.has(i), id);   // eslint-disable-line no-undef -- the Journal's own cache
+const openBy = (f, id) => f.evaluate((i) => { openEntry(i); }, id);   // eslint-disable-line no-undef -- the drawer's own open
+async function journal() {
+  seed();
+  const ctx = await newContext(); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
+  return { ctx, p, frame: await openJournal(p) };
+}
+test('a note another device deleted: the read that proves it gone drops the kept copy, so it is never previewed again', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const { ctx, frame } = await journal();
+  try {
+    await openBy(frame, 'visA'); await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('NOTE-A'), null, { timeout: 15000 }); await unlocked(frame);
+    await openBy(frame, 'visB'); await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('NOTE-B'), null, { timeout: 15000 }); await unlocked(frame);
+    assert.equal(await kept(frame, 'visA'), true, 'CONTROL: a copy of note A is kept');
+    fs.writeFileSync(entryFile('visA'), JSON.stringify({ v: 1, deleted: true }));   // the other device's tombstone; this tab's list still names A
+    await openBy(frame, 'visA');
+    await frame.waitForFunction(() => curId === 'visA' && !document.querySelector('.pan-lock.on') && !document.querySelector('.pan-textlayer').textContent.includes('NOTE-A'), null, { timeout: 15000 });   // eslint-disable-line no-undef
+    assert.equal(await kept(frame, 'visA'), false, 'the copy went with the read that proved the note deleted');
+    await openBy(frame, 'visB'); await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('NOTE-B'), null, { timeout: 15000 }); await unlocked(frame);
+    // The next open of A, sampled from the first frame on: the deleted note's words never come back.
+    const flashed = await frame.evaluate(async () => { let hit = false; const tl = document.querySelector('.pan-textlayer');
+      const mo = new MutationObserver(() => { if (tl.textContent.includes('NOTE-A')) hit = true; }); mo.observe(tl, { childList: true, subtree: true, characterData: true });
+      openEntry('visA'); await new Promise((x) => setTimeout(x, 1500)); mo.disconnect(); return hit || document.querySelector('.pan-textlayer').textContent.includes('NOTE-A'); });   // eslint-disable-line no-undef
+    assert.equal(flashed, false, 'the deleted note is not previewed on the next open');
+  } finally { await ctx.close(); }
+});
+
+test('a NEW note: its first save keeps a copy for the way back', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const { ctx, frame } = await journal();
+  try {
+    await frame.evaluate(() => newEntry()); await unlocked(frame);   // eslint-disable-line no-undef -- the Journal's own ＋
+    assert.equal(await frame.evaluate(() => curId), null, 'CONTROL: a blank page has no id before its first save');   // eslint-disable-line no-undef
+    await frame.evaluate(() => pad.addPage());   // eslint-disable-line no-undef -- a real edit; addPage saves
+    await frame.evaluate(() => pad.flush());     // eslint-disable-line no-undef
+    const id = await frame.evaluate(() => curId);   // eslint-disable-line no-undef
+    assert.ok(id, 'the first save gave the note its id');
+    assert.ok(fs.existsSync(entryFile(id)), 'and wrote it');
+    assert.equal(await kept(frame, id), true, 'a copy of the new note is kept at its first save');
+    assert.equal(await frame.evaluate((i) => VISITS.get(i).pages.length, id), 2, 'the note as the user left it (2 pages)');   // eslint-disable-line no-undef
+  } finally { await ctx.close(); }
+});

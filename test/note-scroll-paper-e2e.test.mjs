@@ -33,21 +33,33 @@ const pixels = (f, sel) => f.evaluate((a) => { const cv = document.querySelector
     if (b > 150 && r < 90) inkN++; }
   return { paper: paper / n, ink: inkN / n, n }; }, { sel, rgb: PAPER_RGB });
 
+const inFrames = (p, fn) => Promise.all(p.frames().map((f) => f.evaluate(fn).catch(() => 0)));   // a frame mid-navigation answers nothing
 test('scroll view: the note just left shows its paper at once and its ink when read, with no scroll', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
-  let hold = false;
-  await ctx.route(/entry-n3\.json/, async (r) => { if (hold) await new Promise((res) => setTimeout(res, HOLD_MS)); await r.continue().catch(() => {}); });
+  // The slow read of note 3, held two ways, because the engines read by different roads: the context's route (it sees
+  // the read in Chromium, not in WebKit) and the page's own fetch (WebKit; the init script runs in every frame, and
+  // the flag and the count are set and read in every frame). `held` + __held count the reads that were really held.
+  let hold = false, held = 0;
+  await ctx.route(/entry-n3\.json/, async (r) => { if (hold) { held++; await new Promise((res) => setTimeout(res, HOLD_MS)); } await r.continue().catch(() => { /* the context closed during the hold */ }); });
+  await p.addInitScript((ms) => { const f = window.fetch; window.__held = 0; window.fetch = async (u, o) => {
+    if (window.__hold && String(u).includes('entry-n3.json')) { window.__held++; await new Promise((x) => setTimeout(x, ms)); } return f(u, o); }; }, HOLD_MS);
   const frame = await openJournal(p);
   await frame.waitForFunction(() => document.querySelector('.pans-col') && document.querySelector('.pan-textlayer').textContent.includes('N3-B'), null, { timeout: 15000 });
   await waitFor(async () => (await frame.evaluate(() => !!document.querySelector('canvas.pans-pg[data-kind=prev]'))), 'the note above is in the column', { timeoutMs: 10000 });
-  hold = true;   // from now on note 3 reads slowly: its read-ahead lands well after the open of note 2
+  // Note 3 is no longer among the kept copies (as when the cap of PANoteVisits pushed it out), and from now on it reads
+  // slowly: its read-ahead lands well after the open of note 2. Since v5.60.0 the copy kept at its own open drew the
+  // ink at once, so this test passed without ever showing the paper-only picture (nightly review 2026-12-11).
+  await frame.evaluate(() => VISITS.drop('n3'));   // eslint-disable-line no-undef -- the Journal's own cache
+  hold = true; await inFrames(p, () => { window.__hold = true; });
   await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), el = document.querySelector('canvas.pans-pg[data-kind=prev]');
     const r = el.getBoundingClientRect(), sr = st.getBoundingClientRect(); st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); });
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('N2-B'), null, { timeout: 15000 });
   await frame.waitForFunction(() => !!document.querySelector('canvas.pans-pg[data-kind=next]'), null, { timeout: 5000 });
   const first = await pixels(frame, 'canvas.pans-pg[data-kind=next]');
   assert.ok(first.paper > 0.5, `the note below shows its paper at once, not a white sheet (${JSON.stringify(first)})`);
+  assert.ok(first.ink < 0.0005, `CONTROL: this is the picture shown while the note loads, paper with no ink yet (${JSON.stringify(first)})`);
+  await waitFor(async () => (await inFrames(p, () => window.__held || 0)).reduce((a, b) => a + b, held) >= 1, 'CONTROL: the read of the note below was held', { timeoutMs: 10000 });   // the read-ahead starts once note 2 is open
   // No scroll from here on: the copy's arrival alone must draw the ink (bounded: the hold plus a margin).
   await waitFor(async () => (await pixels(frame, 'canvas.pans-pg[data-kind=next]')).ink > 0.002, 'the note below shows its ink once read, with no scroll', { timeoutMs: HOLD_MS + 5000 });
   const done = await pixels(frame, 'canvas.pans-pg[data-kind=next]');

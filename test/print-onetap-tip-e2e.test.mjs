@@ -15,6 +15,7 @@ import { ROOT } from './helpers-app.mjs';
 import { missingReason, resolveSkip } from './helpers-e2e-gate.mjs';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
+import { journalFrame, reopenJournal } from './helpers-journal-frame.mjs';
 
 async function loadWebkit() {
   const spec = process.env.PA_PLAYWRIGHT;
@@ -26,21 +27,6 @@ const skip = resolveSkip(await missingReason(webkit));
 const LAND = { hasTouch: true, isMobile: false, deviceScaleFactor: 2, viewport: { width: 1210, height: 834 }, locale: 'en-US' };
 const DEMO = { enabled: true, auth: { required: false }, ai_calls_per_user_per_day: 80, ai_calls_per_ip_per_day: 800, new_users_per_ip_per_day: 50, app_builds_per_user_per_day: 20, user_disk_mb: 20, total_disk_gb: 5 };
 let port, root, web, browser;
-// The Journal frame is found by what it runs, not by its URL (the srcdoc route of web/sw-client.js swFrameLoad leaves no
-// '/notes/' in any frame URL). On the macOS CI runner a cold demo guest's first open did not take: 60 s later the shell
-// was on its home with no app frame at all (CI run 48720578926: #fr had no src, #frame not shown). A user taps the app
-// again; so does this, every REOPEN_MS, up to a wall-clock FRAME_MS. A longer wait alone did not help (run 48708911877
-// missed 30 s, run 48720578926 missed 60 s). Both values guessed; a pass is not slowed.
-const FRAME_MS = 60000, REOPEN_MS = 10000;
-const isJournal = (f) => f.evaluate(() => typeof window.PANoteBook !== 'undefined' || !!document.querySelector('.pan-ink')).catch(() => false);   // a frame mid-navigation answers nothing: not it yet
-async function journalFrame(page, reopen = null) {
-  for (let end = Date.now() + FRAME_MS, next = Date.now() + REOPEN_MS; Date.now() < end;) {
-    for (const f of page.frames()) if (f !== page.mainFrame() && await isJournal(f)) return f;
-    if (reopen && Date.now() > next) { next = Date.now() + REOPEN_MS; await reopen(); }
-    await page.waitForTimeout(50); }
-  return null;
-}
-
 before(async () => {
   if (skip) return;
   port = await freePort(); root = mkWebRoot({ port, extraConfig: { users: [], demo: DEMO } });
@@ -57,8 +43,7 @@ test('a guest with the Print sheet tip up: ONE tap on This note prints, and no t
     await page.goto(`http://127.0.0.1:${port}/`);
     await page.waitForFunction(() => typeof openApp === 'function' && typeof UID === 'string' && !!UID, null, { timeout: 30000 });
     await page.evaluate(() => openApp(UID, 'notes', 'Journal'));
-    const open = () => page.evaluate(() => { if (!document.querySelector('#fr[src], #fr[data-app]')) openApp(UID, 'notes', 'Journal'); }).catch(() => { /* the shell is mid-reload: the next round opens it */ });
-    let f = await journalFrame(page, open);
+    let f = await journalFrame(page, reopenJournal(page));
     assert.ok(f, 'the Journal frame loaded');
     await f.waitForFunction(() => window.PANoteBook && typeof pad !== 'undefined' && pad && document.querySelector('.pnsp-pic'), null, { timeout: 30000 });
     await page.waitForTimeout(1500);
@@ -90,7 +75,10 @@ test('a guest with the Print sheet tip up: ONE tap on This note prints, and no t
     const t = await f.evaluate(() => window.__tap);
     assert.ok(t.clicked, 'the tap clicked This note'); assert.ok(t.pointerdown >= 1, 'CONTROL: the tap sent a pointerdown ' + JSON.stringify(t));
     assert.equal(t.goneMidTap, false, 'no tip left the page between the pointerdown and the click (iOS would drop the click)');
+    // That ONE tap prints: the shell's "tap again" dialog is not a print (it used to count as one here, so this
+    // passed with print never called: nightly review 2026-12-11).
     await page.waitForFunction(() => window.__printed > 0 || (document.getElementById('actConfirm') && document.getElementById('actConfirm').open), null, { timeout: 30000 });
+    assert.ok(await page.evaluate(() => window.__printed) > 0, 'the one tap called print (no second tap asked for)');
     assert.equal(await f.evaluate(() => PATips.current()), null, 'the tip closed at the click');
   } finally { await ctx.close(); }
 });

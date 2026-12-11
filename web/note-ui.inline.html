@@ -3405,19 +3405,31 @@
     const newPageSpot=w=>({x:Math.max(0,(1-w)/2),y:PASTE_MARGIN*2});   // the top of a fresh page, centred
     // No room: a NEW page right after this one, the paste at its top. ONE undo removes both — the new
     // page's first undo entry is a marker (pushDropPage) that undo() turns into "delete this page".
-    async function pasteOnNewPage(then){
-      await flushSave();
-      const np=freshPage(); NB.pages.splice(cur+1,0,np); NB.updated=Date.now(); guard.touch();
+    // One way a page goes in right after this one and is shown: the paste's fresh page, and the same page brought back by redo.
+    // Answers false, adding nothing, when another note was opened during the save: a page never goes into another note.
+    async function showPageAfter(np){
+      const nb0=NB; await flushSave(); if(NB!==nb0) return false;
+      NB.pages.splice(cur+1,0,np); NB.updated=Date.now(); guard.touch();
       const target=cur+1;
       if(!await flipTo(target) && cur!==target){ cur=target; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
-      flash(PASTE_NEWPAGE_TXT); then();
+      return true;
     }
+    async function pasteOnNewPage(then){ if(!await showPageAfter(freshPage())) return; flash(PASTE_NEWPAGE_TXT); then(); }
     const PASTE_NEWPAGE_TXT='页面已满，已粘贴到新页 · No room here: pasted on a new page';
     function pushDropPage(){ const st=curUndo(); st.push({dropPage:true,s:[],t:'',i:[]}); curRedo().length=0; updateUndo(); }
+    // REDO_PASTED_PAGE (nightly review 2026-12-11): the page taken away is kept as a redo entry of the page now shown,
+    // so redo brings the paste back. It used to be dropped with no redo entry: the pasted content was lost.
     function dropPastedPage(){
-      const id=page().id; delete undoStacks[id]; delete redoStacks[id];
+      commitPageHtml(); const gone=page(), id=gone.id; delete undoStacks[id]; delete redoStacks[id];
       NB.pages.splice(cur,1); NB.updated=Date.now(); guard.allowShrink(); guard.touch();
-      cur=Math.max(0,cur-1); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
+      cur=Math.max(0,cur-1); curRedo().push({restorePage:gone});
+      clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
+      if(scrollView) setupCanvases();
+      return flushSave();
+    }
+    // Redo of that undo: the same page goes back after this one, with its marker, so undo takes it away again.
+    async function restorePastedPage(pg){
+      if(!await showPageAfter(pg)) return; pushDropPage();
       if(scrollView) setupCanvases();
       return flushSave();
     }
@@ -3687,7 +3699,8 @@
     // disarm the shrink guard for the next write (it re-arms on the next confirmed save).
     function undo(){ const st=curUndo(); if(!st.length) return; if(st[st.length-1].dropPage&&NB.pages.length>1){ st.pop(); dropPastedPage(); return; }   // the paste's own new page goes with it
       curRedo().push(snapPage()); applySnap(st.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
-    function redo(){ const rt=curRedo(); if(!rt.length) return; curUndo().push(snapPage()); applySnap(rt.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
+    function redo(){ const rt=curRedo(); if(!rt.length) return; if(rt[rt.length-1].restorePage){ restorePastedPage(rt.pop().restorePage); return; }   // the pasted page comes back (REDO_PASTED_PAGE)
+      curUndo().push(snapPage()); applySnap(rt.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
     const updateUndo=()=>{ undoBtn.disabled=curUndo().length===0; redoBtn.disabled=curRedo().length===0; };
 
     // ── Pointer routing: pen/mouse draw; a FINGER edge-swipe flips pages. Palm rejection =

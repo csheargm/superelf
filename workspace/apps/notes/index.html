@@ -427,9 +427,13 @@ async function loadNote(id){
     // A tombstone ({deleted:true}) has no pages: migrateEntry answers a blank notebook and the
     // engine treats a notebook it cannot sanitize but which says deleted:true as a proven absence.
     const nb=migrateEntry(r.data);
+    // VISITS_GONE (nightly review 2026-12-11): a read that PROVES the note deleted or absent drops its copy, so the
+    // next open never previews a note that no longer exists. A failed read (above) proves nothing and keeps the copy.
     if(!(r.data&&r.data.deleted===true)){ fillBookRow(id,nb); if(VISITS) VISITS.put(id,nb); }
+    else if(VISITS) VISITS.drop(id);
     return nb?DATA.LOAD.loaded(r.data&&r.data.deleted===true?r.data:nb):DATA.LOAD.absent();
   }
+  if(VISITS) VISITS.drop(id);
   return DATA.LOAD.absent();                          // PROVEN absent — a listed note with no content yet
 }
 // ── WRITE one note: the WHOLE notebook, one file, one request ─────────────────────────────
@@ -501,8 +505,10 @@ pad=PANote.fullscreen({
     else if(DATA.blockedReason(IDX_PATH)) return {ok:false,error:DATA.blockedReason(IDX_PATH)};
     // Continuous book: today's blank page is stored only once written on, never for a paper change or an added page alone.
     if(book&&book.empty(nb)) return {ok:true};
-    if(curId&&VISITS) VISITS.put(curId,nb);   // the note as the user left it, for an instant way back (display only)
     let e=curId?entryById(curId):promoteNote(nb);   // first save of a blank page promotes it to a real entry
+    // The note as the user left it, for an instant way back (display only). After the promotion, by the entry's id:
+    // a NEW note has no curId before it, so its first save used to keep no copy (VISITS_FIRST_SAVE, nightly 2026-12-11).
+    if(VISITS&&(e||curId)) VISITS.put(e?e.id:curId,nb);
     if(!e) return {ok:false,error:'无条目 · no entry'};
     const r=await writeNote(e.id,nb);
     if(!r.ok) return r;
