@@ -36,8 +36,9 @@ const lineTop = (frame, word) => frame.evaluate((w) => { const it = document.cre
 // arrives a beat after the note opens (PANoteSpread re-fits after it attaches). A slow runner measured the line height
 // at the single-page scale before it (CI run 48525719547: lh 35.4 px, Line 2 rendered 96 px = 4 lines at the spread's
 // 24 px), so wait for the spread's facing page and a scale that holds across two frames before measuring anything.
-// 30 s, guessed: the first open on a cold macOS CI runner took over 10 s once (run 48545870753); a pass is not slowed.
-const SETTLE_MS = 30000;
+// 60 s, guessed: the first open on a cold macOS CI runner took over 10 s once (run 48545870753) and over 30 s once
+// (run 48697653509); a pass is not slowed.
+const SETTLE_MS = 60000;
 async function settled(frame) {
   await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display !== 'none'; }, null, { timeout: SETTLE_MS });
   await frame.waitForFunction(() => new Promise((ok) => { const tl = document.querySelector('.pan-textlayer'), k = () => tl.getBoundingClientRect().height / tl.offsetHeight, a = k();
