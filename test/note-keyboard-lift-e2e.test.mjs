@@ -87,7 +87,12 @@ test('[webkit-ci] keyboard up, typing 20 characters on a visible line: scrollTop
   await waitFor(async () => { const w = await where(frame); return w.caret <= w.ih - KB ? w : null; }, 'the caret line is lifted first');
   await frame.evaluate(() => new Promise((r) => setTimeout(r, 300)));
   const start = (await where(frame)).scroll;
-  assert.ok(start > 0, `CONTROL (R14): the page is lifted (${start}), the case where a spacer reset could clamp it`);
+  // CI run 48726177358 failed here once (scroll 0) and 24 CI repeats did not: the state rides in the message, so the next
+  // miss names its cause (caret left the page, the list docked, the note reloaded, the keyboard inset lost).
+  const state = start > 0 ? '' : JSON.stringify(await frame.evaluate(() => { const sel = getSelection(), tl = document.querySelector('.pan-textlayer'), rg = sel.rangeCount ? sel.getRangeAt(0) : null;
+    return { inLayer: !!(rg && tl.contains(rg.startContainer)), lines: tl.children.length, docked: !!document.querySelector('.pac-drawerhost.on'), inset: window.PAKeyboard && PAKeyboard.inset(),
+      ih: innerHeight, iw: innerWidth, tip: window.PATips && PATips.current(), active: document.activeElement && document.activeElement.className }; }));
+  assert.ok(start > 0, `CONTROL (R14): the page is lifted (${start}), the case where a spacer reset could clamp it ${state}`);
   const seen = await typeWatch(p, frame, 20);
   assert.deepEqual([...new Set(seen)], [start], `no jump while typing (${seen.join(',')})`);
   const w = await where(frame); assert.ok(w.caret <= w.ih - KB, 'and the caret is still visible');

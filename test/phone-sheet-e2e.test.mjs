@@ -31,13 +31,26 @@ const drawOn = async (frame) => { await frame.evaluate(() => { if (document.quer
 const box = (frame, sel) => frame.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
   return { on: e.classList.contains('on'), l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height, pos: cs.position, shown: cs.display !== 'none' && r.width > 0, vw: innerWidth, vh: innerHeight }; }, sel);
 
-before(async () => { await setup({ slugs: ['notes'], from: path.join('workspace.example', 'apps', 'notes') }); if (!skip) { root = serverRoot(); seed(); } });
+// These flows test the list and the page, not first-use tips: the owner has already seen every tip. On the macOS CI
+// runner the one-per-open tip (note-book-ribbon) showed late, over the open list, and took the test's tap on a row
+// (diag run 48723018993: "pat-tip ... intercepts pointer events" for 30 s). Marked seen once, through the app's own
+// prefs (the app frame is sandboxed: no device storage), on an open that has booted the list, so its tips registered too.
+async function allTipsSeen() {
+  const ctx = await newContext(PHONE); const page = await ctx.newPage(); const frame = await openJournal(page, { touch: true });
+  const ids = await frame.evaluate(() => PATips.registered().map((t) => t.id));
+  assert.ok(ids.includes('note-book-ribbon'), `the tip that took the tap is among those marked (${ids})`);
+  await frame.evaluate((l) => PAAppPrefs.patch({ tipsSeen: l }), ids);
+  await frame.evaluate(() => PAAppPrefs.whenIdle());
+  await ctx.close();
+}
+before(async () => { await setup({ slugs: ['notes'], from: path.join('workspace.example', 'apps', 'notes') }); if (!skip) { root = serverRoot(); seed(); await allTipsSeen(); } });
 after(teardown);
 
 
 test('iPhone: opening a note from the list closes the list; the list ⋯ is the bottom sheet and Ask AI closes it', { skip }, async () => {
   const ctx = await newContext(PHONE); const page = await ctx.newPage();
   const frame = await openJournal(page, { touch: true });
+  await frame.waitForFunction(() => (PATips.seen() || []).includes('note-book-ribbon'), null, { timeout: 10000 });   // control: the marking took
   await open(page, frame, 'blankB');
   await frame.evaluate(() => drawer.open());
   await frame.waitForFunction(() => document.querySelector('.pac-drawerhost.on .pac-lrow[data-id="inkA"]'));

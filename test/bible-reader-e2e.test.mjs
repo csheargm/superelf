@@ -53,7 +53,7 @@ test('F2-07: the app-bar tip is dismissed by the first tap on the page, and stay
   try {
     await frame.waitForTimeout(1500);
     assert.notEqual(await frame.evaluate(() => PATips.current()), 'app-own-bar', 'not shown again');
-    assert.ok(await frame.evaluate(() => PATips.seen().includes('app-own-bar')));
+    await frame.waitForFunction(() => (PATips.seen() || []).includes('app-own-bar'), null, { timeout: 10000 });   // null = a prefs re-read in flight
   } finally { await ctx.close(); }
 });
 

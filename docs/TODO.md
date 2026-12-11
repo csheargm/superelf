@@ -1057,3 +1057,4 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - Page-turn style: when the pref write is refused, the turn follows the stored value again while the checkbox still shows the pick until `syncTurn` runs. The error is shown.
 - Page-turn style changed in ANOTHER window reaches the open Journal only after `PAAppPrefs.read()` runs there; the e2e test changes the pref in the same frame. Seam: re-read on the storage event or on focus.
 - Bible passage link: a typed list with more than `MAX_PARTS` (88) separate parts is refused at insert.
+- First-use tips (web/tips.inline.html onScreen) check the viewport, not occlusion: on a phone the note-book-ribbon tip can show over the open note list (its anchor is under the list) and the first tap on a row only closes the tip (seen on the macOS CI runner, run 48723018993). Seam: drop the tip when elementFromPoint at the anchor's centre is outside the anchor.
