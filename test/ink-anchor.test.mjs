@@ -326,7 +326,7 @@ test('web.mjs registers PAInkAnchor then its pen sheet, then PAAppPrefs (only la
   assert.ok(files.indexOf('note-ui.inline.html') < files.indexOf('ink-anchor.inline.html'));
   assert.match(ENGINE, /ink:Object\.freeze\(\{drawStroke,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA\}\)/, 'PANote.ink');
   for (const sym of ['function drawStroke', 'function drawFlat', 'function segTo', 'const segWidth', 'function guardInk']) assert.equal(ENGINE.split(sym).length, 2, `${sym} is defined once`);
-  assert.match(ENGINE, /\n    guardInk\(ink\);/, 'the pad\'s ink surface uses the shared guard');
+  assert.match(ENGINE, /\n    guardInk\(ink,e=>!nativeFinger\(e\)\);/, 'the pad\'s ink surface uses the shared guard (a finger passes only in scroll view\'s native scroll)');
   // REGRESSION: guardInk is hoisted OUTSIDE the PA_POINTER_ROUTING block the routing harness runs verbatim,
   // so the harness must supply the engine's own guard — 8 routing suites threw 'guardInk is not a function'.
   const pad = runPad({ tool: 'pen' }); const t = [{ id: 20, x: 30, y: 300 }];

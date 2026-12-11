@@ -265,11 +265,11 @@ test('REPRO: each entry carries cp — whether the ink surface had native pannin
   assert.equal(pad.ink.classList.contains('pan-canpan'), true, 'precondition: the routing armed native panning');
   const ts = pad.pencilLog().events.filter((e) => e.type === 'touchstart');
   assert.deepEqual(ts.map((e) => e.cp), [0, 1]);
-  // The pen landing after that pause: the entry says what the class says. (Observed, not changed
-  // here: the routing does NOT disarm panning on a pen DOWN — penTookOver runs before penId is set
-  // — so the class stays on through that stroke until the lift. Exactly what cp makes visible.)
+  // The pen landing after that pause: the entry records panning as it was when the nib arrived (on), and
+  // the pen down now disarms it for the whole contact (penPress, scroll view GPT review r1 2026-12-11).
   pad.down(pad.ink, { ...PEN, x: 1, y: 1 });
-  assert.equal(pad.pencilLog().events.at(-1).cp, pad.ink.classList.contains('pan-canpan') ? 1 : 0, 'cp is the class, as the pen lands');
+  assert.equal(pad.pencilLog().events.at(-1).cp, 1, 'cp: panning was armed as the pen landed');
+  assert.equal(pad.ink.classList.contains('pan-canpan'), false, 'and the pen down disarmed it');
   pad.up(pad.ink, { ...PEN, x: 1, y: 1 });
   palm(3);
   assert.equal(pad.ink.classList.contains('pan-canpan'), false, 'precondition: the lift disarmed it');

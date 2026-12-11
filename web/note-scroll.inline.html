@@ -1,23 +1,23 @@
-<!-- PANoteScroll — 上下滚动 · Scroll view: the Journal's pages, then its days, as ONE column (owner request 2026-12-08,
-     ADR 0054). Carried by note-ui (its PA_NOTE_SCROLL_UI marker), registered in web.mjs PA_COMPONENTS; only a host
-     that calls attach() uses it (the Journal).
-     ONE LIVE PAGE. PANote still edits exactly one page (cur): its canvases, text layer, palm guard, undo, select and
-     save are untouched. The other pages are PICTURES of themselves (pad.printPage, the print renderer, so they cannot
-     drift from the screen), stacked above and below it with no gap. When the page under the middle of the screen
-     changes, that page becomes the live one (pad.goPage) and the old one becomes a picture in the same spot, so the
-     view does not move.
-     DAYS. Above page 1 sits the previous day's last page, below the last page the next day's first page, drawn from
-     the host's read-ahead copy (display only). Scrolling into one opens that day through the book's edge (the same
-     flush-first, fresh-copy-before-save path as a cross-day flip; this file copies none of it).
-     SEPARATORS. A thin dashed line where two pages meet, "2 / 5" at its right; at a day boundary the line carries
-     the date, "Wed Dec 9".
-     OFF in scroll view: the finger swipe-flip and the flip slide (note-ui asks pad.scroll before either).
-     PER DEVICE, default OFF: the shell's pref store (pa_notescroll), the same round trip as the Continuous book.
-       PANoteScroll.attach({pad, near(dir)→{created, nb|null}|null, created()→ms, changed()}) → {on(), set(v), detach()}
-         A host whose pad is rebuilt (the Bible, rail ↔ full screen) calls detach() before the old pad goes; a pad
-         attached after the shell's prefs push starts in the device's last known view (ADR 0055).
-       PANoteScroll.dayLabel(ms) / heightOf(extent, info): pure, for tests.
-     Driven by test/note-scroll.test.mjs (pure) and test/note-scroll-e2e.test.mjs (real shell, Chromium + WebKit). -->
+<!-- PANoteScroll — 上下滚动 · Scroll view: the Journal's pages, then its days, as ONE natively scrolling column
+     (owner request 2026-12-08, ADR 0054; rebuilt to scroll like Notability 2026-12-11, docs/plans/journal-native-scroll.md).
+     Carried by note-ui (its PA_NOTE_SCROLL_UI marker), registered in web.mjs PA_COMPONENTS; only a host that calls
+     attach() uses it (the Journal, the Bible note).
+     NATIVE SCROLL. The column lives in the pad's own scroller (.pan-stage, overflow auto, momentum). note-ui lets a
+     FINGER scroll it natively while no pen owns the surface (its .pan-native class); a pen always writes.
+     ONE LIVE PAGE. PANote still edits exactly one page (cur). The other pages are PICTURES of themselves
+     (pad.printPage, the print renderer), stacked above and below it with no gap. When scrolling pauses, the page
+     under the middle of the view becomes live (pad.goPage) in the same spot, so nothing moves. A pen on a picture
+     makes it live and the same press starts the stroke there.
+     DAYS. Up to DAYS_EACH_WAY notes above and below, every page, from the host's display-only copies (near(d), the
+     visited-note cache and read-ahead); a note not read yet is a one-sheet placeholder in the open note's paper.
+     Settling on another day opens it through the book's edge, one day per step (this file copies none of it).
+     PLACE. Every relayout keeps the block at the top of the view where it was on screen (keyed day:page), so a
+     neighbour arriving above, a zoom or a day opening never jumps. A relayout asked for while a pen is down waits
+     for the lift. MEMORY: pictures are painted within KEEP_SCREENS of the view and released beyond it.
+     PER DEVICE, default OFF: the shell's pref store (pa_notescroll).
+       PANoteScroll.attach({pad, near(d)→{created, nb|null}|null (d=±1,±2…), created()→ms, blank()→bool, changed()}) → {on(), set(v), detach()}
+       PANoteScroll.dayLabel(ms) / heightOf(extent, info) / order(near, n, info): pure, for tests.
+     Driven by test/note-scroll.test.mjs (pure) and test/note-scroll-e2e.test.mjs, test/note-scroll-days-e2e.test.mjs. -->
 <style id="pans-style">
 .pans-col{position:absolute;pointer-events:none;z-index:4;-webkit-text-size-adjust:none;text-size-adjust:none}   /* zoomed: no iPad inflation (ZOOM_TSA_NONE, note-ui) */
 .pans-pg{position:absolute;left:0;display:block;pointer-events:auto;background:var(--card,#fff)}
@@ -39,24 +39,35 @@
     tip:'新功能：打开后，各页和各天连成一列，上下滚动 · New: turn on to scroll pages and days as one column',
   };
   const PREF_KEY='noteScroll';
-  const SEP_EDGE_PX=12;    // the labels' gap from the left / right edge of the view, on screen
+  const SEP_EDGE_PX=12;     // the labels' gap from the left / right edge of the view, on screen
   const SEP_FONT_PX=12;     // the separator label's on-screen size; divided by the page zoom so it stays 12 px
   const IDLE_MS=120;        // guessed: the live page follows the view once scrolling pauses this long, so a fling is not re-laid out every frame
-  const PAINT_AHEAD=1.5;    // screens above and below the view whose pictures are painted; the rest wait (lazy). Chosen, not measured
+  const KEEP_SCREENS=2;     // guessed (owner plan 2026-12-11): pictures within 2 screens above / below are painted, the rest released
+  const DAYS_EACH_WAY=2;    // guessed: about one fling's worth of notes above and below the open one
   const MAX_CANVAS_PX=16e6; // a picture's backing store cap by area (iPad Safari blanks bigger canvases); the same order as note-ui's
-  // "Wed · 2026-12-09": the owner's format (2026-12-08), the same as the page's date line (PAYearBook.dateLine, English side).
-  // No 中文 in it, so PALang leaves it whole on every device.
   const WEEK_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], two=n=>String(n).padStart(2,'0');
+  // "Wed · 2026-12-09": the owner's format (2026-12-08), the same as the page's date line (PAYearBook.dateLine, English side).
   function dayLabel(ms){ const d=new Date(Number(ms)); if(isNaN(d)) return '';
     return WEEK_EN[d.getDay()]+' · '+d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate()); }
   // A page's height in the column, in page px: the same floor and tail as the live page (note-ui setupCanvases).
   function heightOf(extent,info){ return Math.max(info.sheet,Math.ceil((extent||0)*info.W)+info.tail); }
+  // The column, top to bottom: the notes above (farthest first), the open note's pages, the notes below. Pure.
+  // near(d) → {created, pages:[{extent}]|null}: null pages = not read yet, one placeholder sheet. Stops at the first gap.
+  function order(near,I){
+    const out=[], walk=(dir)=>{ const r=[]; for(let d=dir;Math.abs(d)<=DAYS_EACH_WAY;d+=dir){ const n=near(d); if(!n) break; r.push([d,n]); } return r; };
+    const add=(d,n)=>{ const pages=n.pages&&n.pages.length?n.pages:[null];
+      pages.forEach((p,i)=>out.push({kind:d<0?'prev':'next',d,i,n:pages.length,created:n.created,pf:n.pf||null,v:n.v||0,key:(n.blank?'blank:':'')+n.created+':'+i,h:heightOf(p?p.extent:0,I)})); };
+    for(const [d,n] of walk(-1).reverse()) add(d,n);
+    for(let i=0;i<I.n;i++) out.push({kind:i===I.cur?'live':'page',d:0,i,n:I.n,created:I.created,key:(I.blank?'blank:':'')+I.created+':'+i,h:i===I.cur?I.H:heightOf(I.extent(i),I)});
+    for(const [d,n] of walk(1)) add(d,n);
+    let y=0; for(const b of out){ b.y=y; y+=b.h; }
+    return out;
+  }
 
   // The device's last pushed value, for a pad attached after the push (the Bible rebuilds its pad on rotation).
   let LAST=null;
   // The user's own pick, until the shell's push agrees with it: a push already in flight when the user flipped the
-  // switch carries the OLD value and must not undo the pick (e2e: it turned the scroll view back off 1 run in 3).
-  // Only for STALE_MS: a later push that differs is a real change (⚙ on the shell), not an in-flight echo.
+  // switch carries the OLD value and must not undo the pick. Only for STALE_MS: a later push that differs is real.
   const STALE_MS=1000;   // guessed: an in-flight postMessage lands in well under 100 ms; 10x margin
   let PICKED=null, pickedAt=0;
   const stalePush=(v)=>{ if(PICKED===null) return false;
@@ -67,148 +78,141 @@
     const pad=c.pad, S=pad.scroll, root=pad.el.querySelector('.pan')||pad.el;
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
     if(!S||!stage||!live) throw new Error('PANoteScroll.attach: not a PANote pad with scroll hooks');
-    let on=false, col=null, L=null, idleT=0, crossing=false, anchor=null, pointerDown=0, dayKey=null, selfMove=false, pinAt=null;
-    const pfCache=new WeakMap();   // a neighbour's printFor, per read-ahead copy
+    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0;
+    const pfCache=new WeakMap(), pics=new Map(), nbIds=new WeakMap(); let nbSeq=0;
+    const idOf=(nb)=>{ let n=nbIds.get(nb); if(!n){ n=++nbSeq; nbIds.set(nb,n); } return n; };   // a replaced copy is a new picture (GPT r1)   // a neighbour's printFor per read-ahead copy; key → its kept canvas
     // The switch: in the page's ⋯ menu like the book's, hidden on the Journal; ⚙ shows it (PANoteDevice.noteScroll).
     const row=document.createElement('label'); row.className='pan-photoopt pans-row';
     const cb=document.createElement('input'); cb.type='checkbox'; cb.className='pans-cb';
     const sp=document.createElement('span'); sp.className='pan-optlbl'; sp.textContent=TXT.label;
     row.append(cb,sp); if(pop) pop.appendChild(row);
-    cb.addEventListener('change',()=>{ set(cb.checked); LAST=cb.checked; PICKED=cb.checked; pickedAt=Date.now();   // the user's own pick is the device's view now: a rebuilt pad keeps it (the shell does not echo it back)
+    cb.addEventListener('change',()=>{ set(cb.checked); LAST=cb.checked; PICKED=cb.checked; pickedAt=Date.now();   // the user's own pick is the device's view now
       try{ parent.postMessage({pa:'req',id:'panscrollpref',kind:'pref',[PREF_KEY]:on},'*'); }
       catch(_){ /* no shell (page opened on its own): the switch still works for this session */ } });
-    // PICKED still set here means the module listener (registered first) found this push stale.
-    const onMsg=(e)=>{ const m=e.data;   // only the shell speaks for the device prefs
+    const onMsg=(e)=>{ const m=e.data;   // only the shell speaks for the device prefs; PICKED still set = the module listener found it stale
       if(e.source===parent&&m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on&&PICKED===null){ cb.checked=m[PREF_KEY]; set(m[PREF_KEY]); } };
     window.addEventListener('message',onMsg);
+    // Hidden mid-stroke: no lift arrives, so the pen hold and the press count go, and a held layout runs (GPT r2).
+    const onHide=()=>{ if(document.visibilityState!=='hidden') return; pointerDown=0; penDown=false; if(held) layout(); };
+    document.addEventListener('visibilitychange',onHide);
 
-    // ── Layout: every block's top and height in page px, from the column's top ──
-    function plan(){
-      const I=S.info(), blocks=[];
-      const day=(d)=>{ const n=c.near(d); if(!n) return null;
-        const pf=n.nb?printerOf(n.nb):null, pages=pf?pf.printInfo().pages:[], i=d<0?Math.max(0,pages.length-1):0;
-        return {kind:d<0?'prev':'next',pf,i,n:pages.length||1,created:n.created,h:heightOf(pages[i]?pages[i].extent:0,I)}; };
-      const prev=day(-1); if(prev) blocks.push(prev);
-      for(let i=0;i<I.n;i++) blocks.push({kind:i===I.cur?'live':'page',i,n:I.n,h:i===I.cur?I.H:heightOf(S.extent(i),I)});
-      const next=day(1); if(next) blocks.push(next);
-      let y=0; for(const b of blocks){ b.y=y; y+=b.h; }
-      return {I,blocks,total:y,prev:!!prev,next:!!next,first:blocks[prev?1:0],last:blocks[blocks.length-(next?2:1)]};
-    }
     function printerOf(nb){ let pf=pfCache.get(nb); if(!pf){ pf=pad.printFor(nb); if(pf) pfCache.set(nb,pf); } return pf; }
+    const nearOf=(d)=>{ const n=c.near(d); if(!n) return null; const pf=n.nb?printerOf(n.nb):null;
+      return {created:n.created,blank:!!n.blank,pf,v:n.nb?idOf(n.nb):0,pages:pf?pf.printInfo().pages:null}; };
+    // What the neighbours look like now: a layout is stale when this differs (a copy arrived, a day was added).
+    const nearSig=()=>{ const s=[]; for(const dir of [-1,1]) for(let d=dir;Math.abs(d)<=DAYS_EACH_WAY;d+=dir){ const n=c.near(d); if(!n) break; s.push(n.created+':'+(n.nb?idOf(n.nb):0)); } return s.join(','); };
     const colTop=()=>L?Math.round(L.I.clear/L.I.k):0;
+    // The block at the top of the view and how far into it, in page px: the place every relayout keeps.
+    function place(){ if(!L) return null; const v0=stage.scrollTop/L.I.k-colTop();
+      const b=L.blocks.find(x=>v0<x.y+x.h)||L.blocks[L.blocks.length-1]; return b&&{key:b.key,off:v0-b.y}; }
     function layout(){
       if(!on) return;
-      // Where the view is, in column px, with the old blocks: a new zoom (a docked list, a rotation, a phone's fit per page) or a
-      // neighbour copy that arrived with another height keeps the reader on the same page at the same place (GPT post-release).
-      const was=L&&{day:L.day,cur:L.I.cur,top:stage.scrollTop/L.I.k-colTop(),blocks:L.blocks};
-      L=plan(); const {I}=L;
-      if(!col){ col=document.createElement('div'); col.className='pans-col'; stage.appendChild(col);
-        col.addEventListener('pointerdown',onPictureDown); }
+      if(penDown){ held=true; return; }   // no layout shift under the nib: it runs at the lift
+      held=false;
+      const was=place(), I=Object.assign(S.info(),{created:c.created(),blank:!!(c.blank&&c.blank()),extent:S.extent});
+      L={I,blocks:order(nearOf,I),sig:nearSig()}; L.total=L.blocks.reduce((a,b)=>a+b.h,0);
+      if(!col){ col=document.createElement('div'); col.className='pans-col'; stage.appendChild(col); col.addEventListener('pointerdown',onPictureDown); }
       Object.assign(col.style,{zoom:I.k,left:I.left+'px',top:colTop()+'px',width:I.W+'px',height:L.total+'px'});
-      col.textContent='';
-      const fs=(SEP_FONT_PX/I.k)+'px';
-      // The label sits at the right of what is ON SCREEN: a phone shows a page wider than itself (it pans), so the page's own right edge can be off view.
-      const rx=Math.max(0,I.left+I.W-(stage.scrollLeft+stage.clientWidth)/I.k)+SEP_EDGE_PX/I.k+'px';
-      const lx=Math.max(0,stage.scrollLeft/I.k-I.left)+SEP_EDGE_PX/I.k+'px';   // the date, mirrored: at the left of what is on screen
-      for(const b of L.blocks){
-        if(b.kind!=='live'){ const cv=document.createElement('canvas'); cv.className='pans-pg'; cv.dataset.i=b.i; cv.dataset.kind=b.kind;
-          cv.style.top=b.y+'px'; cv.style.width=I.W+'px'; cv.style.height=b.h+'px'; cv._b=b; col.appendChild(cv); }
-        const dayTop=(b.kind==='next')||(b===L.first), sep=document.createElement('div');
-        sep.className='pans-sep'+(dayTop?' day':''); sep.style.top=b.y+'px';
-        // One date per day (owner 2026-12-08): "Tue · 2026-12-08" at the LEFT of each day's first page; the right is
-        // always the page number. The live page's own date line (PAYearBook) hides while this view is on (CSS above).
-        const t=document.createElement('span'); t.className='pans-pn'; t.style.fontSize=fs; t.style.right=rx; t.textContent=(b.i+1)+' / '+b.n;
-        sep.appendChild(t);
-        if(dayTop){ const d=document.createElement('span'); d.className='pans-date'; d.style.fontSize=fs; d.style.left=lx;
-          d.textContent=dayLabel(b.kind==='next'?b.created:c.created()); sep.appendChild(d); }
-        if(b.y>0||dayTop) col.appendChild(sep); }
-      live.style.top=(colTop()+L.blocks.find(b=>b.kind==='live').y)+'px';
+      // Pictures are KEPT across layouts by key; a kept one is repainted only if its size or source changed.
+      const keep=new Set();
+      for(const b of L.blocks){ if(b.kind==='live') continue; keep.add(b.key);
+        let cv=pics.get(b.key); const sig=b.h+'|'+I.W+'|'+I.k+'|'+(b.v||0)+'|'+b.d;
+        if(!cv){ cv=document.createElement('canvas'); cv.className='pans-pg'; pics.set(b.key,cv); col.appendChild(cv); }
+        if(cv._sig!==sig||b.d===0){ cv._painted=false; cv._sig=sig; }   // the open note's other pages may have been edited: painted fresh
+        cv.dataset.i=b.i; cv.dataset.kind=b.kind; cv.dataset.d=b.d; cv.dataset.key=b.key; cv.dataset.ready=b.d===0||b.pf?'1':'0'; cv._b=b;
+        cv.style.top=b.y+'px'; cv.style.width=I.W+'px'; cv.style.height=b.h+'px'; }
+      for(const [k,cv] of pics) if(!keep.has(k)){ cv.width=0; cv.height=0; cv.remove(); pics.delete(k); }
+      drawSeps();
+      const lb=L.blocks.find(b=>b.kind==='live'), liveY=colTop()+lb.y;
+      live.style.top=liveY+'px';
       // Another day opened NOT by scrolling (the list, boot, a flip of the book): its live page comes to the top of the view.
       const key=c.created()+':'+I.cur;
-      const liveY=colTop()+L.blocks.find(b=>b.kind==='live').y;
-      L.day=c.created();
-      const ob=was&&was.day===L.day&&was.blocks.find(b=>b.kind==='live'?was.cur===I.cur:b.kind==='page'&&b.i===I.cur);
-      if(anchor) applyAnchor(); else if(key!==dayKey&&!selfMove) stage.scrollTop=liveY*I.k-I.clear;
-      else if(ob) stage.scrollTop=(liveY+was.top-ob.y)*I.k;   // the same page, the same place in it
+      const st0=stage.scrollTop;
+      if(key!==dayKey&&!selfMove&&!crossing) stage.scrollTop=liveY*I.k-I.clear;
+      else if(!(was&&restore(was))) stage.scrollTop=liveY*I.k-I.clear;
+      if(pinAt!==null) pinAt+=stage.scrollTop-st0;   // the page pressed on stays pinned: the view did not move, only the column above it
       dayKey=key;
       paintNear();
     }
-    // Pictures within PAINT_AHEAD screens of the view are painted once per layout; the rest stay blank paper (lazy).
+    function restore(a){ const b=L.blocks.find(x=>x.key===a.key); if(!b) return false; stage.scrollTop=(colTop()+b.y+a.off)*L.I.k; return true; }
+    // One date per day at the left of its first page; "n / m" at the right of every page, both kept on screen (a phone pans).
+    function drawSeps(){
+      for(const s of col.querySelectorAll('.pans-sep')) s.remove();
+      const I=L.I, fs=(SEP_FONT_PX/I.k)+'px';
+      const rx=Math.max(0,I.left+I.W-(stage.scrollLeft+stage.clientWidth)/I.k)+SEP_EDGE_PX/I.k+'px';
+      const lx=Math.max(0,stage.scrollLeft/I.k-I.left)+SEP_EDGE_PX/I.k+'px';
+      for(const b of L.blocks){ const dayTop=b.i===0, sep=document.createElement('div');
+        sep.className='pans-sep'+(dayTop?' day':''); sep.style.top=b.y+'px';
+        const t=document.createElement('span'); t.className='pans-pn'; t.style.fontSize=fs; t.style.right=rx; t.textContent=(b.i+1)+' / '+b.n; sep.appendChild(t);
+        if(dayTop){ const d=document.createElement('span'); d.className='pans-date'; d.style.fontSize=fs; d.style.left=lx; d.textContent=dayLabel(b.created); sep.appendChild(d); }
+        if(b.y>0||dayTop) col.appendChild(sep); } }
+    // Paint what is within KEEP_SCREENS of the view; release the pixels of what is beyond (iPad Safari caps canvas memory in total).
     function paintNear(){
-      if(!col||!L) return; const k=L.I.k, v0=stage.scrollTop/k-colTop(), vh=stage.clientHeight/k, pad0=vh*PAINT_AHEAD;
-      for(const cv of col.querySelectorAll('canvas.pans-pg')){ const b=cv._b, far=b.y+b.h<v0-2*pad0||b.y>v0+vh+2*pad0;
-        if(far&&cv._painted){ cv.width=0; cv.height=0; cv._painted=false; continue; }   // far away: its pixels go back (iPad Safari caps canvas memory in total)
-        if(cv._painted||b.y+b.h<v0-pad0||b.y>v0+vh+pad0) continue;
-        cv._painted=true; paint(cv,b); } }
+      rafT=0; if(!col||!L) return; const k=L.I.k, v0=stage.scrollTop/k-colTop(), vh=stage.clientHeight/k, m=vh*KEEP_SCREENS;
+      for(const cv of pics.values()){ const b=cv._b, near=b.y+b.h>=v0-m&&b.y<=v0+vh+m;
+        if(!near){ if(cv.width){ cv.width=0; cv.height=0; } cv._painted=false; continue; }
+        if(!cv._painted){ cv._painted=true; paint(cv,b); } } }
     function paint(cv,b){
-      // At most 2x, the live page's own rule (note-ui setupCanvases), so a 3x phone does not pay 2.25x the memory.
-      const I=L.I; let dpr=Math.min(window.devicePixelRatio||1,2)*I.k; const area=I.W*b.h*dpr*dpr;
+      const I=L.I; let dpr=Math.min(window.devicePixelRatio||1,2)*I.k; const area=I.W*b.h*dpr*dpr;   // at most 2x, the live page's own rule
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(b.h*dpr);
       const ctx=cv.getContext('2d');
-      if(b.kind==='page') pad.printPage(b.i,ctx,dpr,b.h,null,null);
+      if(b.d===0) pad.printPage(b.i,ctx,dpr,b.h,null,null);
       else if(b.pf) b.pf.printPage(b.i,ctx,dpr,b.h,null,null);
-      else S.paper(ctx,dpr,b.h);   // a neighbour not read yet (or today's blank page): the open note's paper, lines and all; its ink follows on arrival
+      else S.paper(ctx,dpr,b.h);   // a neighbour not read yet: the open note's paper, lines and all; its ink follows on arrival
     }
 
     // ── Which page is live: the one under the middle of the view, once scrolling pauses ──
-    function onScroll(){ paintNear(); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
+    function onScroll(){ if(!rafT) rafT=requestAnimationFrame(paintNear); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
     function follow(){
       if(!on||!L||crossing||pointerDown>0||L.I.readOnly) return;
+      if(L.sig!==nearSig()) layout();   // a neighbour copy arrived (or went) since the last layout: draw it now
       if(pinAt!==null&&Math.abs(stage.scrollTop-pinAt)<1) return;   // a page pressed on stays live until the view moves
       pinAt=null;
-      const k=L.I.k, mid=(stage.scrollTop+stage.clientHeight/2)/k-colTop(), lb=L.blocks.find(x=>x.kind==='live');
+      const k=L.I.k, v0=stage.scrollTop/k-colTop(), v1=v0+stage.clientHeight/k, mid=(v0+v1)/2, lb=L.blocks.find(x=>x.kind==='live');
       // Typing: the caret scrolls the view, and that must not switch the page under the keyboard while any of it is on screen.
-      const typing=!!root.querySelector('.pan-textlayer.pan-txted'), v0=stage.scrollTop/k-colTop(), v1=v0+stage.clientHeight/k;
-      if(typing&&lb.y<v1&&lb.y+lb.h>v0) return;
+      if(root.querySelector('.pan-textlayer.pan-txted')&&lb.y<v1&&lb.y+lb.h>v0) return;
       const b=L.blocks.find(x=>mid>=x.y&&mid<x.y+x.h)||(mid<0?L.blocks[0]:L.blocks[L.blocks.length-1]);
-      // The neighbour copy arrived since the last layout: draw it now.
-      if(nearStale()) layout();
-      if(lb!==L.blocks.find(x=>x.kind==='live')){ idleT=setTimeout(follow,IDLE_MS); return; }   // the layout changed under us (a neighbour arrived): decide again on the new one
-      if(b.kind==='page'){ live1(b.i); }
-      else if(b.kind==='prev'||b.kind==='next') openDay(b.kind==='prev'?-1:1);
+      if(b.kind==='page') live1(b.i);
+      else if(b.d) openDay(Math.sign(b.d)).then(ok=>{ if(ok){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } });   // one day per step; the next step decides again
     }
-    // A neighbour copy arrived (or appeared) since the last layout.
-    const nearStale=()=>(!L.prev&&!!c.near(-1))||(!L.next&&!!c.near(1))||L.blocks.some(x=>(x.kind==='prev'||x.kind==='next')&&!x.pf&&!!(c.near(x.kind==='prev'?-1:1)||{}).nb);
-    // The host's read-ahead landed: draw it NOW, not at the next scroll (owner iPad 2026-12-10: the note above stayed a
-    // white sheet until the finger moved). A day opening lays out itself when it is done.
-    function arrived(){ if(on&&L&&!crossing&&nearStale()) layout(); }
+    // The host's read-ahead landed: draw it NOW, not at the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
+    function arrived(){ if(on&&L&&!crossing&&L.sig!==nearSig()) layout(); }
     // A picture's stationery finished decoding: paint the pictures in view again.
-    function repaint(){ if(!col) return; for(const cv of col.querySelectorAll('canvas.pans-pg')) cv._painted=false; paintNear(); }
+    function repaint(){ for(const cv of pics.values()) cv._painted=false; paintNear(); }
     // A day that could not open is SAID (R5): the pad's own flash, and the view stays where it is.
     function openDay(d){ return crossDay(d).catch(e=>{ S.flash(String((e&&e.message)||e)); return false; }); }
     // Make page i live where it already is in the column: the view does not move.
     function live1(i){ selfMove=true; try{ pad.goPage(i); } finally{ selfMove=false; } }
-    // The boundary between today and the neighbour stays where it is on screen while the neighbour opens.
-    function boundaryY(d){ return d>0 ? L.last.y+L.last.h : L.first.y; }
-    function applyAnchor(){ const k=L.I.k, y=(colTop()+boundaryY(-anchor.d))*k; stage.scrollTop=y-anchor.off; }
     async function crossDay(d){
       if(crossing||!S.edgeCan(d)) return false;
-      crossing=true; anchor={d,off:(colTop()+boundaryY(d))*L.I.k-stage.scrollTop}; let moved;
-      stage.style.pointerEvents='none'; root.classList.add('pans-busy');   // no press while the outgoing day saves and the next one loads: ink then could land on the wrong day
-      // Refused (a failed save): no anchor, so the view stays put instead of jumping to the note's other end.
-      try{ moved=await S.edgeGo(d); if(moved!==true) anchor=null; layout(); if(moved===true&&c.changed) c.changed(); }   // true only when THIS move opened the day (the book's own answer)
+      crossing=true; let moved;
+      stage.style.pointerEvents='none'; root.classList.add('pans-busy');   // no press while the outgoing day saves and the next one loads
+      try{ moved=await S.edgeGo(d); layout(); if(moved===true&&c.changed) c.changed(); }   // layout keeps the place either way (refused: nothing moved)
       catch(e){ throw new Error('上下滚动：打开另一天失败 · Scroll view: could not open the next day: '+((e&&e.message)||e)); }
-      finally{ anchor=null; crossing=false; stage.style.pointerEvents=''; root.classList.remove('pans-busy'); }
+      finally{ crossing=false; stage.style.pointerEvents=''; root.classList.remove('pans-busy'); }
       return moved===true;
     }
-    // A pen or mouse on a picture makes that page live, then hands the SAME press to the live page now under it, so
-    // the stroke starts there (the tips' hand-on, web/tips.inline.html). A finger only scrolls; it switches nothing.
-    function onPictureDown(e){ const cv=e.target&&e.target.closest&&e.target.closest('canvas.pans-pg'); if(!cv||e.pointerType==='touch') return;
-      if(crossing) return;
-      const b=cv._b; if(b.kind!=='page'){ openDay(b.kind==='prev'?-1:1); return; }
-      e.preventDefault(); e.stopPropagation(); live1(b.i); pinAt=stage.scrollTop;
+    // A pen or mouse on a picture of the open note makes that page live, then hands the SAME press to the live page now
+    // under it, so the stroke starts there. On another day's picture it opens that day (the next press writes). A finger only scrolls.
+    function onPictureDown(e){ const cv=e.target&&e.target.closest&&e.target.closest('canvas.pans-pg'); if(!cv||e.pointerType==='touch'||crossing) return;
+      const b=cv._b; if(b.d){ openDay(Math.sign(b.d)).then(ok=>{ if(ok) follow(); }); return; }
+      e.preventDefault(); e.stopPropagation();
+      const pd=penDown; penDown=false; try{ live1(b.i); } finally{ penDown=pd; }   // this one relayout moves the live page under the nib (GPT r1)
+      pinAt=stage.scrollTop;
       const under=document.elementFromPoint(e.clientX,e.clientY);
       if(under&&under!==cv&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
     // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.
     async function goTo(i){
       if(!L) return false; layout(); const I=L.I;   // fresh: Add page grew the note just before this
       if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d); if(ok&&L) goTo(d<0?L.I.cur:0); return ok; }
-      const b=L.blocks.find(x=>(x.kind==='page'||x.kind==='live')&&x.i===i); if(!b) return false;
+      const b=L.blocks.find(x=>x.d===0&&x.i===i); if(!b) return false;
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; live1(i); return true;
     }
-    // A press handed on (onPictureDown) is not a second finger: only trusted presses count.
-    const down=(e)=>{ if(e.isTrusted) pointerDown++; }, up=()=>{ pointerDown=Math.max(0,pointerDown-1); if(!pointerDown){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
+    // A press handed on (onPictureDown) is not a second finger: only trusted presses count. A pen down holds the layout.
+    const down=(e)=>{ if(!e.isTrusted) return; pointerDown++; if(e.pointerType==='pen') penDown=true; };
+    const up=(e)=>{ pointerDown=Math.max(0,pointerDown-1); if(e.pointerType==='pen'||!pointerDown){ penDown=false; if(held) layout(); }
+      if(!pointerDown){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
 
     function set(v){
       v=!!v; if(v===on) return; cb.checked=v;
@@ -221,12 +225,13 @@
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);
-        clearTimeout(idleT); pointerDown=0; if(col){ col.remove(); col=null; } L=null; S.set(null); stage.scrollTop=Math.max(0,inPage*k); }
+        clearTimeout(idleT); cancelAnimationFrame(rafT); rafT=0; pointerDown=0; penDown=held=false;
+        for(const cv of pics.values()){ cv.width=0; cv.height=0; } pics.clear(); if(col){ col.remove(); col=null; } L=null; S.set(null); stage.scrollTop=Math.max(0,inPage*k); }
       if(c.changed) c.changed();
     }
     if(LAST===true) set(true);
-    return {on:()=>on,set,detach:()=>{ set(false); window.removeEventListener('message',onMsg); row.remove(); }};
+    return {on:()=>on,set,detach:()=>{ set(false); window.removeEventListener('message',onMsg); document.removeEventListener('visibilitychange',onHide); row.remove(); }};
   }
-  window.PANoteScroll={attach,dayLabel,heightOf,TXT,PREF_KEY};
+  window.PANoteScroll={attach,dayLabel,heightOf,order,TXT,PREF_KEY,KEEP_SCREENS,DAYS_EACH_WAY};
 })();
 </script>

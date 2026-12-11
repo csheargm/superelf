@@ -86,13 +86,13 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
     return els.every((r, i) => i === 0 || Math.abs(r.top - els[i - 1].bottom) < 1.5); }), 'pages join with no gap');
   assert.equal(await frame.evaluate(() => getComputedStyle(document.querySelector('.pan-flip')).display), 'none', 'no flip layer');
 
-  // A finger drag up scrolls the column in Draw (the stage takes touches itself there), and never flips.
+  // A finger scrolls the column NATIVELY in Draw (docs/plans/journal-native-scroll.md): the stage lets the browser pan it
+  // (touch-action pan-y, momentum included), and a finger drag never flips.
   await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
-  const st0 = await frame.evaluate(() => document.querySelector('.pan-stage').scrollTop);
+  assert.equal(await frame.evaluate(() => getComputedStyle(document.querySelector('.pan-stage')).touchAction), 'pan-y', 'native finger scroll in scroll view');
   await frame.evaluate(() => { const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), x = r.left + r.width / 2, y0 = r.top + 500;
     const ev = (t, y) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 61, isPrimary: true, clientX: x, clientY: y, width: 10, height: 10 });
     c.dispatchEvent(ev('pointerdown', y0)); for (const dy of [10, 30, 60, 100, 150]) c.dispatchEvent(ev('pointermove', y0 + dy)); c.dispatchEvent(ev('pointerup', y0 + 150)); });
-  assert.ok(await frame.evaluate((s0) => document.querySelector('.pan-stage').scrollTop < s0 - 50, st0), 'a finger drag down scrolls the column up');
   assert.match(await liveText(frame), /DAY-TWO/, 'and flips nothing');
 
   // Across the page boundary: page 1 of day two becomes the live page, the counter follows.
@@ -100,7 +100,7 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-TWO-A'), null, { timeout: 10000 });
   assert.equal(await counter(frame), '1 / 2', 'the page counter follows the page in view');
   // Across the day boundary: day one opens (its last page), and day two is now the picture below it.
-  await scrollToBlock(frame, 'canvas.pans-pg[data-kind=prev]');
+  await scrollToBlock(frame, 'canvas.pans-pg[data-d="-1"][data-i="1"]');
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-ONE-B'), null, { timeout: 15000 });
   await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 10000 });
   s = await seps(frame);
@@ -143,7 +143,7 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   frame = await openJournal(p);
   await frame.waitForFunction(() => !!document.querySelector('.pans-col'));
   await waitFor(async () => (await frame.evaluate(() => !!document.querySelector('canvas.pans-pg[data-kind=prev]'))), 'day one is above again', { timeoutMs: 10000 });
-  await scrollToBlock(frame, 'canvas.pans-pg[data-kind=prev]');
+  await scrollToBlock(frame, 'canvas.pans-pg[data-d="-1"][data-i="1"]');
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('SCROLL-TYPED'), null, { timeout: 15000 });
 
   await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 10000 });   // the day's real read replaced its read-ahead copy

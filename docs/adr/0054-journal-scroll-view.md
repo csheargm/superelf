@@ -38,3 +38,16 @@ editor per page, a rewrite of the engine (web/note-ui.inline.html, already 5000 
   the next layout.
 - Undo stays per page and is dropped when another page becomes live, as with a flip.
 - Splitting note-ui stays a separate refactor session (R8); these hooks are its seam.
+
+## Revision 2026-12-11: native scroll across days (docs/plans/journal-native-scroll.md)
+
+- A finger scrolls the column natively (iPad momentum): in scroll view, while no pen owns the surface and finger
+  drawing is off, the stage carries `.pan-native` (touch-action:pan-y) and the touch guards let a non-stylus touch
+  through. A pen down removes the class before any handler runs, so a palm that lands while writing meets
+  touch-action:none. The manual `scrollTouch` path stays for flip view only.
+- The column holds every page of up to two notes above and below (host `near(d)`, d=±1,±2, from PANoteVisits and
+  the read-ahead, now ±2 in scroll view). A note not read yet is one sheet of the open note's paper.
+- Place is kept by key (day:page) on every relayout, replacing the three special cases. A relayout asked for while
+  a pen is down waits for the lift. Canvases are kept across layouts, painted within 2 screens, released beyond.
+- Settling on another day opens it one day per step; a pen on another day's picture opens that day, and the next
+  press writes (the press cannot be handed on across an async open).

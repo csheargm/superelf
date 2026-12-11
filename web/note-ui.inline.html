@@ -185,6 +185,12 @@
    intersects down the tree, so this also overrides .pan-canpan above while it is on. Finger
    scrolling is manual here (the routing drives scrollTop) — see THE WRITING-AREA GUARD. */
 .pan-stage.pan-guarded{touch-action:none}
+/* NATIVE SCROLL (scroll view, docs/plans/journal-native-scroll.md): while no pen owns the surface and finger drawing
+   is off, a finger scrolls the column with the browser's own momentum. Set by syncPan() with .pan-canpan; a pen
+   down clears it at once, so a palm that lands while writing meets touch-action:none again. */
+.pan-stage.pan-guarded.pan-native{touch-action:pan-y}
+/* A pen down in scroll view stops a native pan or fling a palm already started (GPT review r1): overflow hidden for the contact. */
+.pan-stage.pan-penhold{overflow:hidden}
 /* The bar guard: in the drawing tools a palm resting on the title row or a bar (page-nav, the tool
    row docked or floating) cannot START a native pan, pinch-zoom, selection or callout there.
    Toggled on the pad by syncGuard() with .pan-guarded (off in the T tool). Every descendant too,
@@ -1875,6 +1881,8 @@
     // SCROLL VIEW（上下滚动, web/note-scroll.inline.html, ADR 0054): set by PANoteScroll through pad.scroll; null = flip view.
     // TODO(R4 seam): these hooks are the whole surface; the column, separators and day loading live in note-scroll.
     let scrollView=null;
+    let penPress=false;   // a pen contact is down (window capture, before any handler): syncPan keeps native scroll off for all of it
+    const NATIVE_CLS='pan-native';   // the stage class for native finger scroll in scroll view (syncPan, docs/plans/journal-native-scroll.md)
     // TWO-PAGE SPREAD（横屏双页, web/note-spread.inline.html）: PANoteSpread's layout hooks, set for a book host; null = none.
     // It is active only while spreadView.active(r) says so (landscape, wide enough, not zoomed to one page, not scroll view).
     let spreadView=null;
@@ -3895,7 +3903,15 @@
     // in the app after every pen stroke. penNear() falls false on the clock, so ONE delayed
     // re-check after the grace window is enough — scheduled by the pen-lift handler, not here.
     let panGraceT=0;
-    function syncPan(){ panOn=!fingerDraw && !penNear(); ink.classList.toggle('pan-canpan', panOn); }
+    // NATIVE SCROLL: a finger (never a stylus) passes the touch guards while the stage carries .pan-native (syncPan).
+    // A palm-sized contact (radius doubled = the pointer width PALM_CONTACT_PX measures) is guarded too: it never starts a pan (GPT r2).
+    const nativeFinger=e=>stage.classList.contains(NATIVE_CLS)&&!Array.prototype.some.call(e.touches||[],t=>t.touchType==='stylus'||Math.max(+t.radiusX||0,+t.radiusY||0)*2>PALM_CONTACT_PX);
+    listenG(window,'pointerdown',e=>{ if(e.pointerType!=='pen') return; penPress=true; stage.classList.remove(NATIVE_CLS);   // before any handler: the pen owns the surface now
+      if(scrollView) stage.classList.add('pan-penhold'); },{capture:true});
+    const penPressEnds=e=>{ if(e.pointerType!=='pen') return; penPress=false; stage.classList.remove('pan-penhold'); syncPanAfterGrace(); };   // re-armed even for a pen lifted off the pad (GPT r3)
+    listenG(window,'pointerup',penPressEnds,{capture:true});
+    listenG(window,'pointercancel',penPressEnds,{capture:true});
+    function syncPan(){ panOn=!fingerDraw && !penNear() && !penPress; ink.classList.toggle('pan-canpan', panOn); stage.classList.toggle(NATIVE_CLS, panOn&&!!scrollView); }
     function syncPanAfterGrace(){ clearTimeout(panGraceT); panGraceT=setTimeout(syncPan,PEN_GRACE_MS+40); }
     // Guard 1. Whatever finger contact is on the surface when a nib lands is a palm: drop the
     // armed gesture, and if it had already begun dragging snap the page back through the EXISTING
@@ -4017,6 +4033,7 @@
         if(v==='arming'){ pdec('arming',e); return; }
         if(v==='rested'){ flipTouch=null; pdec('palm-rested',e); return; }
         if(v==='scroll'&&flipTouch.big){ flipTouch=null; pdec('palm-no-scroll',e); return; }   // a palm-sized contact scrolls nothing either
+        if(v==='scroll'&&stage.classList.contains(NATIVE_CLS)){ flipTouch=null; pdec('native-scroll',e); return; }   // scroll view: the browser scrolls it, with momentum
         if(v==='scroll'){ scrollTouch={id:flipTouch.id,y:e.clientY}; flipTouch=null; pdec('to-scroll',e); return; }   // vertical → scroll the page, not a flip
         if(v!=='flip'){ flipTouch=null; pdec('flip-refused-'+v,e); return; }   // slow slide or diagonal = a hand, not a swipe
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
@@ -4249,6 +4266,7 @@
     // Hidden mid-stroke (app switch, Slide Over, lock): no lift is delivered to a hidden page, so
     // the pen is let go here and the stroke kept. Runs before the save flush registered below.
     listenG(document,'visibilitychange',e=>{ if(document.visibilityState!=='hidden') return;
+      penPress=false; stage.classList.remove('pan-penhold');   // no lift arrives on a hidden page: the scroll view's pen hold goes too (GPT r2)
       if(penId!==null){ pdec('hidden-pen-released',e); penUpAt=Date.now(); penId=null; syncPan(); syncPanAfterGrace(); }
       if(drawing) inkEnd(); });
     ink.addEventListener('pointerdown',onDown,{passive:false});
@@ -4263,7 +4281,7 @@
     // iOS selection gesture that steals the Pencil — explicit touch-event preventDefault does.
     // This runs ONLY on the ink surface (not the text editor), and drawing + the finger-swipe
     // page-flip both ride Pointer Events, which keep firing. (Proven fix from NotabilityEditor.)
-    guardInk(ink);
+    guardInk(ink,e=>!nativeFinger(e));
     // ── THE WRITING-AREA GUARD（书写区防护）── the ink guard above, extended to the whole stage.
     // TODO(R4): grows this over-budget file; the split seam is the routing block (see PA_PENCIL_LOG).
     // DEFENSIVE, and in today's layout it almost never acts: setupCanvases fits the page to the
@@ -4294,6 +4312,7 @@
     syncGuard();
     function guardTouch(e){
       if(!stage.classList.contains(GUARDED_CLS)) return;       // T tool: native text behaviour
+      if(nativeFinger(e)) return;                               // scroll view: a finger scrolls natively
       const t=e.target, c=t&&t.closest?t.closest(GUARD_EXEMPT):null;
       if(c&&stage.contains(c)) return;                          // a control in the writing area: its tap must still click
       e.preventDefault();
@@ -4615,7 +4634,7 @@
     // The scroll view draws the same copy above / below the live page: it must not wait for the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
     // TODO(R4 seam): grows this over-budget file; the read-ahead hand-off moves with the flip code when note-ui is split.
     // Held while the pen writes: the paint takes ~100 ms and the scroll view re-lays-out the stack under the nib.
-    function noteArrived(raw){ whenPenQuiet(()=>{ warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); }); }
+    function noteArrived(raw){ whenPenQuiet(()=>{ if(!scrollView) warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); }); }   // no flip previews in scroll view (GPT r1)
     function showPeek(dir){
       let raw=null; try{ raw=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; }catch(_){ raw=null; /* a broken host hook: paper fallback, never a trapped drag */ }
       let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }
@@ -5352,7 +5371,7 @@
       navChanged:()=>updatePageLabel(),
       // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
       scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null;   // a swipe armed in the other mode does not carry over
-        setupCanvases(); syncToolsTop(); },
+        setupCanvases(); syncToolsTop(); syncPan(); },
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
         edgeCan, edgeGo:(d)=>opts.edge.go(d), flash,
