@@ -694,8 +694,8 @@ function dayAt(d){ let id=curId, t=null; for(let k=0;k<Math.abs(d);k++){ if(t&&t
   t=PAYearBook.step(S.entries,id,Math.sign(d),Date.now()); if(!t) return null; id=t.id; } return t; }
 if(window.PANoteScroll&&book) scroller=PANoteScroll.attach({pad,
   near:(d)=>{ const t=dayAt(d); if(!t) return null;
-    const e=!t.blank&&entryById(t.id); return {created:e?e.created:blankAt,nb:e?seen(t.id):null}; },
-  created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
+    const e=!t.blank&&entryById(t.id); return {created:e?e.created:blankAt,blank:!!t.blank,nb:e?seen(t.id):null}; },   // blank: its own key, never the promoted note's (GPT r2)
+  created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; }, blank:()=>!curId,
   changed:()=>readAhead()});
 
 // ── The chat↔note binding ─────────────────────────────────────────────────────────────────

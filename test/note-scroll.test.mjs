@@ -104,3 +104,12 @@ test('GPT r1: a pen press keeps native scroll off for the whole contact and stop
   assert.match(SRC, /const pd=penDown; penDown=false; try\{ live1\(b\.i\); \} finally\{ penDown=pd; \}/);
   assert.match(SRC, /s\.push\(n\.created\+':'\+\(n\.nb\?idOf\(n\.nb\):0\)\)/);
 });
+
+test('GPT r2: a palm-sized touch never pans natively; a hidden page drops the pen hold; the blank page has its own key', () => {
+  assert.match(UI, /t\.touchType==='stylus'\|\|Math\.max\(\+t\.radiusX\|\|0,\+t\.radiusY\|\|0\)\*2>PALM_CONTACT_PX/);
+  assert.match(UI, /penPress=false; stage\.classList\.remove\('pan-penhold'\);   \/\/ no lift arrives on a hidden page/);
+  assert.match(SRC, /const onHide=\(\)=>\{ if\(document\.visibilityState!=='hidden'\) return; pointerDown=0; penDown=false; if\(held\) layout\(\); \};/);
+  const info = { W: 816, sheet: 1056, tail: 48, n: 1, cur: 0, H: 1056, created: 5, extent: () => 0 };
+  const keys = [...S.order((d) => (d === 1 ? { created: 5, blank: true, pages: null } : null), info).map((b) => b.key)];
+  assert.deepEqual(keys, ['5:0', 'blank:5:0'], 'a blank page with the same time as the note keeps its own key');
+});

@@ -3904,7 +3904,8 @@
     // re-check after the grace window is enough — scheduled by the pen-lift handler, not here.
     let panGraceT=0;
     // NATIVE SCROLL: a finger (never a stylus) passes the touch guards while the stage carries .pan-native (syncPan).
-    const nativeFinger=e=>stage.classList.contains(NATIVE_CLS)&&!Array.prototype.some.call(e.touches||[],t=>t.touchType==='stylus');
+    // A palm-sized contact (radius doubled = the pointer width PALM_CONTACT_PX measures) is guarded too: it never starts a pan (GPT r2).
+    const nativeFinger=e=>stage.classList.contains(NATIVE_CLS)&&!Array.prototype.some.call(e.touches||[],t=>t.touchType==='stylus'||Math.max(+t.radiusX||0,+t.radiusY||0)*2>PALM_CONTACT_PX);
     listenG(window,'pointerdown',e=>{ if(e.pointerType!=='pen') return; penPress=true; stage.classList.remove(NATIVE_CLS);   // before any handler: the pen owns the surface now
       if(scrollView) stage.classList.add('pan-penhold'); },{capture:true});
     const penPressEnds=e=>{ if(e.pointerType!=='pen') return; penPress=false; stage.classList.remove('pan-penhold'); };
@@ -4265,6 +4266,7 @@
     // Hidden mid-stroke (app switch, Slide Over, lock): no lift is delivered to a hidden page, so
     // the pen is let go here and the stroke kept. Runs before the save flush registered below.
     listenG(document,'visibilitychange',e=>{ if(document.visibilityState!=='hidden') return;
+      penPress=false; stage.classList.remove('pan-penhold');   // no lift arrives on a hidden page: the scroll view's pen hold goes too (GPT r2)
       if(penId!==null){ pdec('hidden-pen-released',e); penUpAt=Date.now(); penId=null; syncPan(); syncPanAfterGrace(); }
       if(drawing) inkEnd(); });
     ink.addEventListener('pointerdown',onDown,{passive:false});
