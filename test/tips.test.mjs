@@ -169,8 +169,9 @@ const FEATURES = [
   ['web/note-ui.inline.html', 'note-tap-line', 'TIP_TAP_LINE'],
   ['web/drawer-groups.inline.html', 'drawer-bookmark', 'TIP'],
   ['web/note-ui.inline.html', 'note-photo-stationery', 'tip'],
+  ['web/note-ui.inline.html', 'note-text-colour', 'TIP_TEXT_COLOUR'],
 ];
-test('each of the 10 recent features registers its tip in its own file, 中文 then English', () => {
+test('each of the 11 recent features registers its tip in its own file, 中文 then English', () => {
   for (const [file, id, name] of FEATURES) {
     const src = read(file);
     assert.ok(src.includes(`PATips.register({id:'${id}`), `${file} registers ${id}`);

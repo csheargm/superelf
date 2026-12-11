@@ -405,9 +405,11 @@
 .pan-fmtbtn:active,.pan-fmtbtn.on{background:var(--accent,#0f6355);color:#fff}
 .pan-fmtsize{height:30px;border:1px solid var(--line,#e6e6e6);border-radius:8px;background:var(--card,#fff);
   color:var(--text,#1c1e1d);font-size:13px;flex-shrink:0}
-.pan-fmtcolor{width:30px;height:30px;padding:0;border:none;border-radius:8px;background:none;cursor:pointer;flex-shrink:0}
-.pan-fmtcolor::-webkit-color-swatch-wrapper{padding:2px}
-.pan-fmtcolor::-webkit-color-swatch{border:1px solid var(--line,#e6e6e6);border-radius:6px}
+.pan-ftc{flex-direction:column;gap:1px;font-weight:700;font-family:Georgia,serif}   /* text colour: an "A" over a bar in the current colour */
+.pan-ftcbar{width:18px;height:4px;border-radius:2px;background:var(--pan-tc,#1c1e1d);box-shadow:0 0 0 1px var(--line,#e6e6e6)}
+@media (pointer:coarse){ .pan-fmt .pan-ftc{width:44px;height:44px} }   /* finger tap target; the swatches are 44 px there too */
+.pan-tcdef{background:var(--card,#fff)!important;color:var(--text,#1c1e1d);font:700 12px Georgia,serif}
+.pan-tcpop .pan-colrow input{width:44px;height:32px;padding:0;border:1px solid var(--line,#e6e6e6);border-radius:8px;background:none}
 /* Links · 链接. A link is underlined with a BORDER, not text-decoration: queryCommandState('underline')
    reads decorations in effect, so an underlined link lit the U button. The address field is a fixed
    strip under the Link button (no allow-modals, so no dialog can ask); 16px text, or iOS zooms in. */
@@ -1543,6 +1545,7 @@
     empty:'这一页没有打字的文字 · No typed text on this page',smaller:'字小一点 · Smaller text',bigger:'字大一点 · Larger text',close:'关闭阅读视图 · Close Read view',
     tip:'阅读视图：文字按手机宽度重排，手写暂时隐藏。A−/A+ 只改这台设备 · Read view: text fits the phone, ink is hidden for now. A−/A+ change this device only'};
   const TIP_TAP_LINE='文字模式下点按页面空白处，光标会跳到那一行 · In Text, tap an empty spot to start typing on that line';   // TODO(R4 seam): first-use tip text (ADR 0030)
+  const TIP_TEXT_COLOUR='点 A 改文字颜色 · Tap A to colour your text';   // TODO(R4 seam): first-use tip text (ADR 0030)
   const TIP_OPEN_MODE='打字的页面以文字打开，手写的页面以手写或选择打开 · A note opens in Text when its page is typed, in Draw or Select when it is ink';   // TODO(R4 seam): first-use tip text (ADR 0030)
   function Note(host, opts){
     const PAGES=!!opts.pages;
@@ -1559,6 +1562,7 @@
     host.classList.add('pan'); if(FLOAT) host.classList.add('pan-float');
     // TODO(R4 seam): first-use tip (ADR 0030) — the opening-tool rule (note-features.md J); text in PANote.TIP_OPEN_MODE.
     if(window.PATips) window.PATips.register({id:'note-tap-line',anchor:()=>host.querySelector('.panf-mode')||host.querySelector('.pan-mtext'),text:TIP_TAP_LINE,when:()=>tool==='text'});   // the float pad's ONE mode button, else the Text tab
+    if(window.PATips) window.PATips.register({id:'note-text-colour',anchor:()=>host.querySelector('.pan-fmt.on .pan-ftc'),text:TIP_TEXT_COLOUR});
     if(window.PATips) window.PATips.register({id:'note-open-mode',anchor:()=>host.querySelector('.pan-mtext'),text:TIP_OPEN_MODE});
     // Bottom bar layout: in multi-page mode the tool bar sits above the page bar; the color
     // panel and (below) the tool bar derive their bottom offset from this so they stack cleanly.
@@ -1715,7 +1719,7 @@
         '<select class="pan-fmtsize" title="Font size">'+
           TXT_SIZES.map(s=>'<option value="'+s+'"'+(s===TXT_PX?' selected':'')+'>'+s+'</option>').join('')+
         '</select>'+
-        '<input type="color" class="pan-fmtcolor" value="'+COLORS[0]+'" title="Text colour">'+
+        '<button class="pan-fmtbtn pan-ftc" title="文字颜色 · Text colour" aria-label="Text colour">A<span class="pan-ftcbar"></span></button>'+
         '<button class="pan-fmtbtn pan-fhl" title="高亮 · Highlight" aria-label="Highlight">'+ico('highlighter')+'</button>'+
         '<span class="pan-sep"></span>'+
         '<button class="pan-fmtbtn" data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">'+ico('list')+'</button>'+
@@ -1756,6 +1760,15 @@
           '<button class="pan-sw pan-hlnone" data-hl="none" title="无 · None" aria-label="No highlight"></button>'+
           swatchesHtml('hl')+
         '</div>'+
+      '</div>'+
+      '<div class="pan-hlpop pan-tcpop">'+   // the text-colour popover: same chrome (.pan-hlpop), so POPS_OPEN and the stage guard cover it
+        '<div class="pan-customlbl">文字颜色 · Text colour</div>'+
+        '<div class="pan-swgrid">'+
+          '<button class="pan-sw pan-tcdef" data-tc="none" title="默认 · Default" aria-label="Default colour">A</button>'+
+          swatchesHtml('tc')+
+        '</div>'+
+        '<div class="pan-poprow pan-colrow"><span class="pan-customlbl">自定 · Custom</span>'+
+          '<input type="color" class="pan-tccustom" value="'+COLORS[0]+'" title="自定颜色 · Custom colour"></div>'+
       '</div>';
     const q=s=>host.querySelector(s);
     const topBar=q('.pan-top'), htitle=q('.pan-htitle');
@@ -2856,7 +2869,7 @@
     // browser has laid it out again. Reading offsetHeight in the same tick returns the old one.
     function showFmt(){ fmtMoved=false; fmtBar.classList.remove('collapsed'); fmtBar.classList.add('on'); fmtDock.dock(); syncFmtState();
       requestAnimationFrame(()=>{ positionFmt(); syncStageClear(); }); }
-    function hideFmt(){ fmtBar.classList.remove('on'); hlPop.classList.remove('on'); q('.pan-linkpop').classList.remove('on');
+    function hideFmt(){ selFrozen=false; fmtBar.classList.remove('on'); host.querySelectorAll('.pan-hlpop').forEach(p=>p.classList.remove('on')); q('.pan-linkpop').classList.remove('on');
       requestAnimationFrame(syncStageClear); }
     // Plain command buttons keep the selection (preventDefault → no blur); colour/size inputs
     // take focus, but each restores the saved range before applying so the command targets it.
@@ -3006,21 +3019,35 @@
       s.removeAllRanges(); s.addRange(nr);
       endFmt();
     };
-    q('.pan-fmtcolor').addEventListener('input',e=>{ applyTextColour(e.target.value); });
-    q('.pan-fmtcolor').addEventListener('change',e=>{ applyTextColour(e.target.value); });
-    // Highlighter → opens the shared swatch popover under the button; a swatch backgrounds the
-    // selection (translucent, marker-like), the None chip clears it. pointerdown preventDefault on
-    // BOTH the button and the swatches keeps the text selection (no blur); fmtHighlight restores it.
-    const positionHlPop=()=>{ const r=hlBtn.getBoundingClientRect(), pw=hlPop.offsetWidth, ph=hlPop.offsetHeight;
-      hlPop.style.left=Math.min(Math.max(4,r.left),window.innerWidth-pw-4)+'px';
-      hlPop.style.top=(r.bottom+6+ph>window.innerHeight?Math.max(4,r.top-ph-6):r.bottom+6)+'px'; };
-    hlBtn.addEventListener('pointerdown',e=>e.preventDefault());
-    hlBtn.addEventListener('click',()=>{ const open=hlPop.classList.toggle('on'); if(open){ saveSel(); positionHlPop(); } });
-    hlPop.querySelectorAll('.pan-sw').forEach(b=>{
-      b.addEventListener('pointerdown',e=>e.preventDefault());
-      b.addEventListener('click',()=>{ const v=b.dataset.hl;
-        fmtHighlight(v==='none'?'transparent':rgbaOf(v,HL_TEXT_ALPHA)); hlPop.classList.remove('on'); });
-    });
+    // ONE swatch popover for the highlighter AND the text colour (R3): it opens under its button,
+    // inside the viewport; pointerdown preventDefault on BOTH the button and the swatches keeps the
+    // text selection (no blur); the apply function restores the saved range itself.
+    const swatchPop=(btn,pop,key,pick)=>{
+      const place=()=>{ const r=btn.getBoundingClientRect(), pw=pop.offsetWidth, ph=pop.offsetHeight;
+        pop.style.left=Math.min(Math.max(4,r.left),window.innerWidth-pw-4)+'px';
+        pop.style.top=(r.bottom+6+ph>window.innerHeight?Math.max(4,r.top-ph-6):r.bottom+6)+'px'; };
+      btn.addEventListener('pointerdown',e=>e.preventDefault());
+      btn.addEventListener('click',()=>{ host.querySelectorAll('.pan-hlpop').forEach(p=>{ if(p!==pop) p.classList.remove('on'); });
+        // Freeze the selection while the popover is open: its Custom input takes focus, and the
+        // selectionchange that blur fires would otherwise save a collapsed caret in its place.
+        const open=pop.classList.toggle('on'); selFrozen=false; if(open){ saveSel(); selFrozen=true; place(); } });
+      pop.querySelectorAll('.pan-sw').forEach(b=>{
+        b.addEventListener('pointerdown',e=>e.preventDefault());
+        b.addEventListener('click',()=>{ pick(b.dataset[key]); pop.classList.remove('on'); });
+      });
+    };
+    // Highlighter: a swatch backgrounds the selection (translucent, marker-like); None clears it.
+    swatchPop(hlBtn,hlPop,'hl',v=>fmtHighlight(v==='none'?'transparent':rgbaOf(v,HL_TEXT_ALPHA)));
+    // Text colour (owner iPad 2026-12-11: the native colour input read as a plain swatch, not a
+    // control). "A" + a bar in the last colour; Default removes the colour (removeFormat would also
+    // drop bold, so it sets the text colour back to the page's own).
+    const tcBtn=q('.pan-ftc'), tcPop=q('.pan-tcpop');
+    const pickTextColour=v=>{ const c=v==='none'?getComputedStyle(textLayer).color:v;
+      tcBtn.style.setProperty('--pan-tc',c); applyTextColour(c); };
+    swatchPop(tcBtn,tcPop,'tc',pickTextColour);
+    // Custom: the native picker takes focus; 'change' fires once with the final value, which
+    // applyTextColour anchors at the restored selection (the caret scar above).
+    tcPop.querySelector('.pan-tccustom').addEventListener('change',e=>{ pickTextColour(e.target.value); tcPop.classList.remove('on'); });
     // ── Links · 链接 ──────────────────────────────────────────────────────────────────────────
     // TODO(R4): grows this over-budget file; the split seam is this block plus safeLinkHref/linkInText in the
     // DOM-free core (a PANoteLink file behind its own PA_COMPONENTS marker, which needs web.mjs).
