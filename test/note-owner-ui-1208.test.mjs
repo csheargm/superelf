@@ -82,7 +82,8 @@ test('GPT r1: an IME word opened after finger-down still stops the flip from beg
 test('GPT r2: a read-ahead answer fills or drops its slot only if it is still the read in flight', () => {
   assert.match(app, /const tok=\{\}, mine=\(\)=>AHEAD_REQ\.get\(id\)===tok; AHEAD_REQ\.set\(id,tok\);/);
   assert.match(app, /\.then\(m=>\{ if\(!mine\(\)\) return;/, 'a late answer changes nothing');
-  assert.match(app, /\.catch\(\(\)=>\{ if\(mine\(\)\)\{ AHEAD_REQ\.delete\(id\); AHEAD\.delete\(id\); \}/, 'a late failure drops nothing');
-  assert.match(app, /AHEAD\.clear\(\); AHEAD_REQ\.clear\(\);/, 'turning the book off forgets the reads in flight');
+  assert.match(app, /\.catch\(\(\)=>\{ if\(mine\(\)\) AHEAD_REQ\.delete\(id\);/, 'a late failure drops nothing');
+  assert.match(app, /\{ AHEAD_REQ\.clear\(\); return; \}/, 'turning the book off forgets the reads in flight');
+  assert.match(app, /if\(d&&!VISITS\.has\(id\)&&entryById\(id\)&&VISITS\.put\(id,d\)/, 'a read-ahead never replaces a newer copy the note\'s own read or save kept');
   assert.match(app, /catch\(_\)\{ d=null;[^\n]*\n\s*AHEAD_REQ\.delete\(id\);/, 'the token is released only after the answer is handled, so a bad reply never leaves the slot claimed (GPT r3)');
 });

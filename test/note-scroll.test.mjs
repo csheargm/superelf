@@ -38,7 +38,7 @@ test('in scroll view note-ui neither starts a finger flip nor runs the slide', (
 test('days come through the book\'s edge and the host\'s read-ahead, not a copy of either', () => {
   assert.doesNotMatch(SRC, /paLoad|DATA\.read|pad\.flush\(/, 'no read or save of its own');
   assert.match(SRC, /S\.edgeGo\(d\)/);
-  assert.match(read('workspace/apps/notes/index.html'), /nb:e\?\(AHEAD\.get\(t\.id\)\|\|null\):null/);
+  assert.match(read('workspace/apps/notes/index.html'), /nb:e\?seen\(t\.id\):null/);
 });
 test('a day that cannot open is said (R5), and a pen on a picture is handed on to the live page', () => {
   assert.match(SRC, /function openDay\(d\)\{ return crossDay\(d\)\.catch\(e=>\{ S\.flash\(/);

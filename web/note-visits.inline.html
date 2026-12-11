@@ -1,0 +1,40 @@
+<!-- PANoteVisits — 最近笔记缓存 · the Journal's copies of recently opened notes (owner 2026-12-10: "flipping back
+     and forth between notes already visited still waits to load; grab it from the just fetched copy").
+     Carried by note-ui (its PA_NOTE_VISITS_UI marker), registered in web.mjs PA_COMPONENTS; only a host that
+     creates one uses it (the Journal: the note just left, every note read, and the Continuous book's read-ahead).
+     DISPLAY ONLY, the same contract the read-ahead had: a copy is handed to pad.reload as `preview` (and to the
+     cross-day peek and the scroll view), shown read-only under the "Opening…" curtain, and REPLACED by the note's
+     real read before editing unlocks, so a copy made stale by another device is never saved back.
+     BOUNDED twice, least recently used out first: a note count AND an estimated byte total (a 3 MB note is normal).
+       PANoteVisits.create({maxNotes?, maxBytes?, sizeOf?}) → {get(id), has(id), put(id,nb), drop(id), clear(), bytes(), ids()}
+         get() marks the note most recently used; put() of a note larger than maxBytes stores nothing (and drops an older copy)
+       PANoteVisits.sizeOf(nb): a cheap byte estimate (no JSON.stringify of a 3 MB note on every save)
+     Pinned by test/note-visits.test.mjs (caps, order) and test/note-visits-e2e.test.mjs (real shell, both engines). -->
+<script id="pnv-script">
+(function(){
+  if(window.PANoteVisits) return;
+  // Both caps GUESSED, not measured: 8 notes covers a back-and-forth across a few days plus the two read-ahead
+  // neighbours; 32 MB is about ten of the owner's largest (~3 MB) notes, well inside what iPad Safari gives a tab.
+  const MAX_NOTES=8, MAX_BYTES=32*1024*1024;
+  const PT_BYTES=24, NOTE_BYTES=256;   // ~ one JSON ink point [x,y,p] and a page's fixed fields (guessed from the files' sizes)
+  function sizeOf(nb){ let n=NOTE_BYTES;
+    for(const p of (nb&&Array.isArray(nb.pages)?nb.pages:[])){ if(!p) continue; n+=NOTE_BYTES+String(p.pageHtml||'').length*2;
+      for(const s of (Array.isArray(p.strokes)?p.strokes:[])){ const pts=s&&(s.p||s.points); n+=NOTE_BYTES/4+(Array.isArray(pts)?pts.length*PT_BYTES:0); }
+      n+=(Array.isArray(p.images)?p.images.length:0)*NOTE_BYTES; }
+    return n; }
+  function create(o){ o=o||{};
+    const maxNotes=o.maxNotes||MAX_NOTES, maxBytes=o.maxBytes||MAX_BYTES, size=o.sizeOf||sizeOf;
+    const M=new Map();   // id -> {nb, n}; Map keeps insertion order, so the first key is the least recently used
+    let total=0;
+    const drop=(id)=>{ const v=M.get(id); if(!v) return false; total-=v.n; M.delete(id); return true; };
+    const get=(id)=>{ const v=M.get(id); if(!v) return null; M.delete(id); M.set(id,v); return v.nb; };
+    function put(id,nb){ if(id==null) return false; drop(id); if(!nb) return false;
+      const n=size(nb); if(n>maxBytes) return false;
+      M.set(id,{nb,n}); total+=n;
+      while(M.size>maxNotes||total>maxBytes) drop(M.keys().next().value);
+      return true; }
+    return {get, has:(id)=>M.has(id), put, drop, clear:()=>{ M.clear(); total=0; }, bytes:()=>total, ids:()=>[...M.keys()]};
+  }
+  window.PANoteVisits={create, sizeOf, MAX_NOTES, MAX_BYTES};
+})();
+</script>

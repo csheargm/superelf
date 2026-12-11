@@ -400,6 +400,9 @@ let pad;
 // 连续翻页 · Continuous book (PAYearBook, web/note-yearbook.inline.html) and 自动隐藏顶栏 · Auto-hide top bar:
 // both THIS device's choice, from the shell's prefs, both default off. Declared before the pad: its edge hook reads book.
 let book=null, autoHideBar=false, scroller=null;
+// 最近笔记 · VISITS (see readAhead below). Declared before the pad: its boot pull calls load(), which fills it.
+const VISITS=window.PANoteVisits?PANoteVisits.create():null;
+const seen=(id)=>VISITS&&VISITS.get(id)||null;
 // ── The year book's row for a note saved BEFORE the book existed (nightly review 2026-12-10) ──
 // A row got pc + bms only at a save, so a multi-page note last saved before that counted as ONE page
 // and the scrubber could not reach its later pages until it was saved again. loadNote now fills a row
@@ -424,7 +427,7 @@ async function loadNote(id){
     // A tombstone ({deleted:true}) has no pages: migrateEntry answers a blank notebook and the
     // engine treats a notebook it cannot sanitize but which says deleted:true as a proven absence.
     const nb=migrateEntry(r.data);
-    if(!(r.data&&r.data.deleted===true)) fillBookRow(id,nb);
+    if(!(r.data&&r.data.deleted===true)){ fillBookRow(id,nb); if(VISITS) VISITS.put(id,nb); }
     return nb?DATA.LOAD.loaded(r.data&&r.data.deleted===true?r.data:nb):DATA.LOAD.absent();
   }
   return DATA.LOAD.absent();                          // PROVEN absent — a listed note with no content yet
@@ -446,7 +449,7 @@ pad=PANote.fullscreen({
   float:true,                            // a bare page: the floating toolbar (PANoteFloat) and an overlay title bar
   toolByContent:false,                   // …which opens in Draw (owner 2026-12-07: "Default mode Draw"), whatever the page holds
   edge:{can:(d)=>!!book&&book.edge.can(d), go:(d)=>book?book.edge.go(d):undefined,
-    peek:(d)=>{ const t=book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null; return t&&!t.blank?AHEAD.get(t.id)||null:null; }},   // peek: the read-ahead copy a cross-day drag paints under the finger (display only)
+    peek:(d)=>{ const t=book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null; return t&&!t.blank?seen(t.id):null; }},   // peek: the visited / read-ahead copy a cross-day drag paints under the finger (display only)
     // book mode: past a note's edge, the next / previous day
   stationery:STN_HOST||false,           // opt in: the 信纸 · Stationery group in page settings (+ its studio IO)
   // The safe opening tool is DIFFERENT on the two kinds of device, because the accident is
@@ -498,6 +501,7 @@ pad=PANote.fullscreen({
     else if(DATA.blockedReason(IDX_PATH)) return {ok:false,error:DATA.blockedReason(IDX_PATH)};
     // Continuous book: today's blank page is stored only once written on, never for a paper change or an added page alone.
     if(book&&book.empty(nb)) return {ok:true};
+    if(curId&&VISITS) VISITS.put(curId,nb);   // the note as the user left it, for an instant way back (display only)
     let e=curId?entryById(curId):promoteNote(nb);   // first save of a blank page promotes it to a real entry
     if(!e) return {ok:false,error:'无条目 · no entry'};
     const r=await writeNote(e.id,nb);
@@ -677,11 +681,11 @@ if(window.PAYearBook) book=PAYearBook.attach({pad, entries:()=>S.entries, curId:
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
   open:(id,page)=>openEntry(id,null,{page}), blank:()=>newEntry(), changed:()=>readAhead(), also:()=>!!(scroller&&scroller.on())});
 // 上下滚动 · Scroll view (PANoteScroll, web/note-scroll.inline.html, ADR 0054): walks the same days as the book, so it
-// reads the SAME neighbour copies (AHEAD, display only) and opens a day through the book's edge.
+// reads the SAME copies (VISITS, display only) and opens a day through the book's edge.
 // TODO(R4 seam): this file is over budget; the book + scroll wiring (and readAhead) can move to one notes/days part.
 if(window.PANoteScroll&&book) scroller=PANoteScroll.attach({pad,
   near:(d)=>{ const t=PAYearBook.step(S.entries,curId,d,Date.now()); if(!t) return null;
-    const e=!t.blank&&entryById(t.id); return {created:e?e.created:Date.now(),nb:e?(AHEAD.get(t.id)||null):null}; },
+    const e=!t.blank&&entryById(t.id); return {created:e?e.created:Date.now(),nb:e?seen(t.id):null}; },
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
   changed:()=>readAhead()});
 
@@ -868,34 +872,35 @@ const PREV_UNSAVED='上一条未保存 · Previous note not saved — reopen it 
 // as it was) the very next successful save erased it — the note that did not land is exactly the
 // one the user is no longer looking at (V6 c).
 const outgoingPath=()=>contentPath(curId);
-// READ-AHEAD（预读）of the Continuous book's neighbour days (owner 2026-12-07: a 2.8 MB note made every
-// cross-date swipe wait). DISPLAY ONLY: the copy is handed to pad.reload as `preview`, shown read-only under
-// the "Opening…" curtain, and REPLACED by the real read before the guard unlocks, so a copy made stale by
-// another device is never saved back (the GPT r1 risk in note-yearbook). It skips makeReader on purpose: a
-// read-ahead must neither block nor vouch for a path; the open's own read does both.
-const AHEAD=new Map();                            // id -> raw note data; only the two neighbours are kept
+// 最近笔记 · VISITS (PANoteVisits, web/note-visits.inline.html): the notes just read, saved or read ahead, kept so
+// going BACK to a note is instant too (owner 2026-12-10), not only the book's next day (owner 2026-12-07: a 2.8 MB
+// note made every cross-date swipe wait). DISPLAY ONLY: the copy is handed to pad.reload as `preview`, shown
+// read-only under the "Opening…" curtain, and REPLACED by the real read before the guard unlocks, so a copy made
+// stale by another device is never saved back (GPT r1, note-yearbook). The read-ahead skips makeReader on purpose:
+// it must neither block nor vouch for a path; the open's own read does both.
+// TODO(R4 seam): this file is over budget; readAhead moves with the book + scroll wiring to one notes/days part.
 const AHEAD_TIMEOUT_MS=LOAD_TIMEOUT_MS;           // the same fail-closed deadline as a real read (R19)
-const AHEAD_REQ=new Map();                        // id -> the token of the read in flight: only THAT read may fill or drop its slot (GPT r2)
+const AHEAD_REQ=new Map();                        // id -> the token of the read in flight: only THAT read may fill its slot (GPT r2)
 function readAhead(){
-  if(!(book&&book.on()&&window.PAYearBook)) { AHEAD.clear(); AHEAD_REQ.clear(); return; }
+  if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
   const ids=[-1,1].map(d=>PAYearBook.step(S.entries,curId,d,Date.now())).filter(t=>t&&!t.blank).map(t=>t.id);
-  for(const k of [...AHEAD.keys()]) if(!ids.includes(k)){ AHEAD.delete(k); AHEAD_REQ.delete(k); }
+  for(const k of [...AHEAD_REQ.keys()]) if(!ids.includes(k)) AHEAD_REQ.delete(k);
   for(const id of ids){
-    if(AHEAD.has(id)) continue;
-    AHEAD.set(id,null);                           // claimed: one read per neighbour
+    if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again
     const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
     let t; Promise.race([paLoad(entryPath(id)),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
       .then(m=>{ if(!mine()) return; let d=null;
         // Any miss (timeout, failure, absence, a reply that will not convert) just means no instant flip: the open's own read decides and reports.
-        try{ const out=m&&PA_LOAD.fromBroker(m); d=out&&out.status===PA_ST.loaded?migrateEntry(out.data)||null:null; }catch(_){ d=null; /* silent on purpose: see the catch below (R5) */ }
+        try{ const out=m&&PA_LOAD.fromBroker(m); d=out&&out.status===PA_ST.loaded&&!(out.data&&out.data.deleted===true)?migrateEntry(out.data)||null:null; }catch(_){ d=null; /* silent on purpose: see the catch below (R5) */ }
         AHEAD_REQ.delete(id);                     // released only after the answer is handled, so no failure leaves the slot claimed (GPT r3)
-        if(d&&AHEAD.has(id)){ AHEAD.set(id,d); if(pad.warmPeek) pad.warmPeek(d); } else AHEAD.delete(id); })
-      .catch(()=>{ if(mine()){ AHEAD_REQ.delete(id); AHEAD.delete(id); } /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
+        // A copy the note's own read or save put there meanwhile is newer: never replaced by this one.
+        if(d&&!VISITS.has(id)&&entryById(id)&&VISITS.put(id,d)&&pad.warmPeek) pad.warmPeek(d); })
+      .catch(()=>{ if(mine()) AHEAD_REQ.delete(id); /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
       .finally(()=>clearTimeout(t));
   }
 }
 async function openEntry(id,at,o){               // o.keepRail: the rail stays as it is (a summary's save or link), neither the note's chat nor a collapse
-  const from=outgoingPath(), preview=AHEAD.get(id)||null;
+  const from=outgoingPath(), preview=seen(id);
   const r=await pad.reload(()=>{ curId=id; },{preview,page:o&&o.page});
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);       // sticky: an unlanded note is a data-loss report
   pad.setTitle(displayTitle(entryById(id)));
@@ -927,6 +932,7 @@ async function deleteById(id){
   // tombstone (entry-<id>/index.json) while entry-<id>.json kept the handwriting — and the next
   // open read the tombstoned index first, manufactured an "absent" and showed an EMPTY note whose
   // real content was unreachable. One path per note makes the wrong path unrepresentable.
+  if(VISITS) VISITS.drop(id);                      // a deleted note is never shown again from a copy
   const tp=entryPath(id);
   const wiped=await DATA.write(tp, JSON.stringify({v:1,deleted:true}));
   // Tombstone failure is NOT data loss (the note is already dereferenced and its bytes are still

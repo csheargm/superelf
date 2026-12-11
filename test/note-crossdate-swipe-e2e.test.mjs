@@ -62,7 +62,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');                                    // the book opens at its end
-  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });   // the neighbour (Jan 1) IS read ahead: this test is the instant turn
+  await frame.waitForFunction(() => VISITS.has('jan1note'), null, { timeout: 10000 });   // the neighbour (Jan 1) IS read ahead: this test is the instant turn
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());   // a mouse device opens on Select: an iPad opens on the pen
 
   // Back across the date: mid-drag the outgoing page is already moving with the finger.
@@ -126,11 +126,11 @@ test('a cross-date swipe to a day that was NOT read ahead still follows the fing
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   // The page load's own read-ahead settles first (it would otherwise fill the renewed claim early); then renew the
   // claim, so a held-back read is in flight NOW, and drag in the same breath.
-  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.waitForFunction(() => VISITS.has('jan1note'), null, { timeout: 10000 });
   held = true;
-  await frame.evaluate(() => { AHEAD.clear(); readAhead(); });
+  await frame.evaluate(() => { VISITS.drop('jan1note'); AHEAD_REQ.clear(); readAhead(); });
   const mid = await dragTo(frame, -1, 0.5);
-  assert.equal(await frame.evaluate(() => AHEAD.has('jan1note') && AHEAD.get('jan1note') === null), true, 'control: Jan 1 is claimed but NOT read yet');
+  assert.equal(await frame.evaluate(() => AHEAD_REQ.has('jan1note') && !VISITS.has('jan1note')), true, 'control: Jan 1 is claimed but NOT read yet');
   assert.equal(mid.overlay, 'block', 'mid-drag: the outgoing page is on the turn overlay');
   assert.match(mid.flip, /translateX\((?!0%?\))/, `mid-drag: it has moved with the finger (${mid.flip})`);
   const watching = releaseAndWatch(frame, HOLD_MS + 3000);
@@ -153,7 +153,7 @@ test('[webkit-ci] a cross-day drag in dark mode shows a paper page, never a dark
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');
-  await frame.evaluate(() => { AHEAD.clear(); AHEAD.set('jan1note', null); });   // claimed, not ready: no read-ahead copy
+  await frame.evaluate(() => { VISITS.drop('jan1note'); AHEAD_REQ.set('jan1note', {}); });   // claimed, not ready: no read-ahead copy
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   await dragTo(frame, -1, 0.4);
   const seen = await frame.evaluate(() => { const pi = document.querySelector('.pan-pageInner'), r = document.querySelector('.pan-stage').getBoundingClientRect();
@@ -175,7 +175,7 @@ test('[webkit-ci] a cross-day drag shows the read-ahead neighbour page (text and
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');
-  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.waitForFunction(() => VISITS.has('jan1note'), null, { timeout: 10000 });
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   await dragTo(frame, -1, 0.4);
   const seen = await frame.evaluate(() => { const pk = document.querySelector('.pan-pageInner .pan-peek'); if (!pk) return null;
@@ -200,11 +200,11 @@ test('turning the book on after a day is open reads its neighbour ahead at once'
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
-  await frame.waitForFunction(() => typeof AHEAD === 'object');
-  assert.equal(await frame.evaluate(() => AHEAD.size), 0, 'book off: nothing read ahead');
+  await frame.waitForFunction(() => typeof VISITS === 'object');
+  assert.equal(await frame.evaluate(() => VISITS.has('jan1note')), false, 'book off: the neighbour is not read ahead');
   await frame.evaluate(() => { const cb = [...document.querySelectorAll('input[type=checkbox]')].find((c) => /Continuous|连续/.test(c.closest('label')?.textContent || ''));
     cb.checked = true; cb.dispatchEvent(new Event('change', { bubbles: true })); });
-  await frame.waitForFunction(() => AHEAD.size > 0 && [...AHEAD.values()].some(Boolean), null, { timeout: 10000 });
+  await frame.waitForFunction(() => VISITS.has('jan1note'), null, { timeout: 10000 });
   await ctx.close();
 });
 
@@ -215,8 +215,8 @@ test('[webkit-ci] a neighbour copy that cannot be drawn falls back to paper, and
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');
-  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
-  await frame.evaluate(() => { AHEAD.set('jan1note', { pages: [{ id: 'bad', strokes: [{ t: 'pen', c: '#000', w: 0.01, p: [null, null] }], images: [], pageHtml: '' }] }); });
+  await frame.waitForFunction(() => VISITS.has('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => { VISITS.put('jan1note', { pages: [{ id: 'bad', strokes: [{ t: 'pen', c: '#000', w: 0.01, p: [null, null] }], images: [], pageHtml: '' }] }); });
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   await dragTo(frame, -1, 0.1);                                   // a short drag: it snaps back
   // The fallback is the open note's own paper (colour + lines, no ink: owner iPad 2026-12-10), never the broken copy.
@@ -236,7 +236,7 @@ test('[webkit-ci] a short cross-day drag snaps back with the neighbour page stil
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');
-  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
+  await frame.waitForFunction(() => VISITS.has('jan1note'), null, { timeout: 10000 });
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   await dragTo(frame, -1, 0.1);
   const atRelease = await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); return !!document.querySelector('.pan-peek'); });
@@ -251,7 +251,7 @@ test('a prefs message from a sender that is not the shell cannot turn the book o
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
-  await frame.waitForFunction(() => typeof AHEAD === 'object');
+  await frame.waitForFunction(() => typeof VISITS === 'object');
   await frame.evaluate(() => window.postMessage({ pa: 'prefs', yearBook: true }, '*'));   // the app frame posting to itself
   await p.waitForTimeout(500);
   assert.equal(await frame.evaluate(() => book.on()), false);
@@ -267,8 +267,8 @@ test('[webkit-ci] a committed cross-day turn with an undrawable copy still opens
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
   await has(frame, 'JAN-TWO');
-  await frame.waitForFunction(() => !!AHEAD.get('jan1note'), null, { timeout: 10000 });
-  await frame.evaluate(() => { AHEAD.set('jan1note', { pages: [{ id: 'bad', strokes: [{ t: 'pen', c: '#000', w: 0.01, p: [null, null] }], images: [], pageHtml: '' }] }); });
+  await frame.waitForFunction(() => VISITS.has('jan1note'), null, { timeout: 10000 });
+  await frame.evaluate(() => { VISITS.put('jan1note', { pages: [{ id: 'bad', strokes: [{ t: 'pen', c: '#000', w: 0.01, p: [null, null] }], images: [], pageHtml: '' }] }); });
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
   await dragTo(frame, -1, 0.6);
   await frame.evaluate(() => { const d = window.__drag; d.c.dispatchEvent(d.ev('pointerup', d.x)); });
