@@ -44,7 +44,7 @@ test('a day that cannot open is said (R5), and a pen on a picture is handed on t
   assert.match(SRC, /function openDay\(d\)\{ return crossDay\(d\)\.catch\(e=>\{ S\.flash\(/);
   assert.doesNotMatch(SRC.replace(/function openDay[^\n]*/, '').replace(/async function crossDay/, ''), /[^.\w]crossDay\(/, 'every caller goes through openDay');
   assert.match(SRC, /under\.dispatchEvent\(new PointerEvent\('pointerdown',e\)\)/);
-  assert.match(UI, /edgeGo:\(d\)=>opts\.edge\.go\(d\), flash \}/);
+  assert.match(UI, /edgeGo:\(d\)=>opts\.edge\.go\(d\), flash,/);
 });
 test('a malformed point on any page cannot stop the column being measured', () => {
   assert.match(UI, /for\(const pt of s\.p\|\|\[\]\) if\(pt&&pt\[1\]>m\) m=pt\[1\];/);

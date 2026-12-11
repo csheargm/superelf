@@ -43,7 +43,6 @@
   const SEP_FONT_PX=12;     // the separator label's on-screen size; divided by the page zoom so it stays 12 px
   const IDLE_MS=120;        // guessed: the live page follows the view once scrolling pauses this long, so a fling is not re-laid out every frame
   const PAINT_AHEAD=1.5;    // screens above and below the view whose pictures are painted; the rest wait (lazy). Chosen, not measured
-  const PAPER_BLANK='#fff';  // a day not read yet: plain white paper, the pad's default paper colour
   const MAX_CANVAS_PX=16e6; // a picture's backing store cap by area (iPad Safari blanks bigger canvases); the same order as note-ui's
   // "Wed · 2026-12-09": the owner's format (2026-12-08), the same as the page's date line (PAYearBook.dateLine, English side).
   // No 中文 in it, so PALang leaves it whole on every device.
@@ -149,7 +148,7 @@
       const ctx=cv.getContext('2d');
       if(b.kind==='page') pad.printPage(b.i,ctx,dpr,b.h,null,null);
       else if(b.pf) b.pf.printPage(b.i,ctx,dpr,b.h,null,null);
-      else { ctx.fillStyle=PAPER_BLANK; ctx.fillRect(0,0,cv.width,cv.height); }   // the next day not read yet (or today's blank page): plain paper
+      else S.paper(ctx,dpr,b.h);   // a neighbour not read yet (or today's blank page): the open note's paper, lines and all; its ink follows on arrival
     }
 
     // ── Which page is live: the one under the middle of the view, once scrolling pauses ──
@@ -164,11 +163,18 @@
       if(typing&&lb.y<v1&&lb.y+lb.h>v0) return;
       const b=L.blocks.find(x=>mid>=x.y&&mid<x.y+x.h)||(mid<0?L.blocks[0]:L.blocks[L.blocks.length-1]);
       // The neighbour copy arrived since the last layout: draw it now.
-      if((!L.prev&&c.near(-1))||(!L.next&&c.near(1))||L.blocks.some(x=>(x.kind==='prev'||x.kind==='next')&&!x.pf&&(c.near(x.kind==='prev'?-1:1)||{}).nb)){ layout(); }
+      if(nearStale()) layout();
       if(lb!==L.blocks.find(x=>x.kind==='live')){ idleT=setTimeout(follow,IDLE_MS); return; }   // the layout changed under us (a neighbour arrived): decide again on the new one
       if(b.kind==='page'){ live1(b.i); }
       else if(b.kind==='prev'||b.kind==='next') openDay(b.kind==='prev'?-1:1);
     }
+    // A neighbour copy arrived (or appeared) since the last layout.
+    const nearStale=()=>(!L.prev&&!!c.near(-1))||(!L.next&&!!c.near(1))||L.blocks.some(x=>(x.kind==='prev'||x.kind==='next')&&!x.pf&&!!(c.near(x.kind==='prev'?-1:1)||{}).nb);
+    // The host's read-ahead landed: draw it NOW, not at the next scroll (owner iPad 2026-12-10: the note above stayed a
+    // white sheet until the finger moved). A day opening lays out itself when it is done.
+    function arrived(){ if(on&&L&&!crossing&&nearStale()) layout(); }
+    // A picture's stationery finished decoding: paint the pictures in view again.
+    function repaint(){ if(!col) return; for(const cv of col.querySelectorAll('canvas.pans-pg')) cv._painted=false; paintNear(); }
     // A day that could not open is SAID (R5): the pad's own flash, and the view stays where it is.
     function openDay(d){ return crossDay(d).catch(e=>{ S.flash(String((e&&e.message)||e)); return false; }); }
     // Make page i live where it already is in the column: the view does not move.
@@ -211,7 +217,7 @@
       if(on){ dayKey=c.created()+':'+S.info().cur;   // switching on is not a new day: the reader keeps their place
         stage.addEventListener('scroll',onScroll,{passive:true});
         stage.addEventListener('pointerdown',down,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true);
-        S.set({layout,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
+        S.set({layout,arrived,repaint,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);

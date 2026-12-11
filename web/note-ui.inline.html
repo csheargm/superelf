@@ -2030,7 +2030,7 @@
       // it is part of the page, not a tint. `fit` is print's content transform, so the design
       // shrinks WITH the ink and stays aligned. Unknown or still decoding: nothing (plain paper).
       if(STN&&NB.stationery) STN.paint(ctx,NB.stationery,{w:W,h,sheets:live&&seamless?0:1,fit,
-        onReady:live?()=>{ if(bgCtx) drawPaper(); }:()=>{ if(spreadView) spreadView.repaint(); }});   // the facing page's picture too, or it stays plain paper (print primes first)
+        onReady:live?()=>{ if(bgCtx) drawPaper(); }:()=>{ if(spreadView) spreadView.repaint(); if(scrollView&&scrollView.repaint) scrollView.repaint(); }});   // the facing page's / the scroll view's pictures too, or they stay plain paper (print primes first)
       if(live) syncPaperPickers();                              // picker chrome is screen-only; a print render must not touch the DOM
       const t=NB.template||DEFAULT_TPL;
       if(t==='plain') return;
@@ -4480,10 +4480,15 @@
       const shot=renderPeek(raw,dir); if(shot){ if(dir<0) pk.b=shot; else pk.f=shot; peekCache.set(raw,pk); } return shot;
     }
     function warmPeek(raw){ try{ peekShotFor(raw,1); peekShotFor(raw,-1); }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
+    // The scroll view draws the same copy above / below the live page: it must not wait for the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
+    // TODO(R4 seam): grows this over-budget file; the read-ahead hand-off moves with the flip code when note-ui is split.
+    function noteArrived(raw){ warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); }
     function showPeek(dir){
       let raw=null; try{ raw=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; }catch(_){ raw=null; /* a broken host hook: paper fallback, never a trapped drag */ }
       let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }
-      if(!shot) return;
+      // No copy yet: the open note's own paper (the bg canvas holds paper, lines and stationery, no ink), never a bare sheet (owner iPad 2026-12-10).
+      if(!shot){ if(!bg.width) return; const el=document.createElement('div'), cv=document.createElement('canvas'); el.className='pan-peek pan-peekpaper';
+        cv.width=bg.width; cv.height=bg.height; cv.getContext('2d').drawImage(bg,0,0); el.appendChild(cv); pageInner.appendChild(el); return; }
       const el=document.createElement('div'); el.className='pan-peek';
       const cv=document.createElement('canvas'); cv.width=shot.img.width; cv.height=shot.img.height; cv.getContext('2d').drawImage(shot.img,0,0);
       el.appendChild(cv);
@@ -5180,7 +5185,7 @@
       // pointer, so nothing can be drawn on or saved from it; pull(true) then REPLACES it with what the server
       // holds now, so a copy made stale by another device is never the one written back. ro.page<0: land on
       // the last page (a backward turn).
-      warmPeek,                                                 // the host hands each read-ahead copy here so a cross-day drag paints at once
+      warmPeek:noteArrived,                                     // the host hands each read-ahead copy here so a cross-day drag (and the scroll view) paints at once
       reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); dropFlip('flip-reload'); clearSwipeGuards(); userPicked=false;   // reset at the START: a tool tapped during the switch wins
         if(textPanel) textPanel.close();   // the OLD note's transcript must not stay painted over the new one
         const r=await flushSave();                              // still the OLD scope here
@@ -5216,7 +5221,9 @@
         setupCanvases(); syncToolsTop(); },
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
-        edgeCan, edgeGo:(d)=>opts.edge.go(d), flash },
+        edgeCan, edgeGo:(d)=>opts.edge.go(d), flash,
+        // The open note's own paper (colour, lines, stationery) for a neighbour not read yet: never a blank white sheet.
+        paper:(ctx,scale,hCss)=>{ ctx.save(); ctx.setTransform(scale,0,0,scale,0,0); drawPaper(ctx,hCss); ctx.restore(); } },
       redraw:redrawPage,
       reveal:(at)=>reveal?reveal.show(at):Promise.resolve(false),   // a search hit: {page,boxes,terms} after reload (phase 3)
       transcript:()=>textPanel?textPanel.open():(flash(NO_TEXT_PANEL),Promise.resolve(false)),   // the Transcript panel, as the page-settings row opens it
