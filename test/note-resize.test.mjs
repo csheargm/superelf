@@ -64,8 +64,8 @@ test('the page clears the top bar — now by moving the PAGE, not just the text'
   // Asserted on the ASSIGNMENTS, not on the text of the function: its comment explains where the
   // clearance went and naturally names barClearance, which a bare source match trips over.
   // The assignments live in applyMetricsTo(el), which applyTextMetrics calls for the live layer (print: its measurer).
-  assert.match(code, /function applyTextMetrics\(\)\{[\s\S]*?applyMetricsTo\(textLayer\);\n    \}/, 'the live layer gets the shared metrics');
-  const tm = code.slice(code.indexOf('function applyMetricsTo(el)'));
+  assert.match(code, /function applyTextMetrics\(\)\{[\s\S]*?applyMetricsTo\(textLayer(,true)?\);\n    \}/, 'the live layer gets the shared metrics');
+  const tm = code.slice(code.indexOf('function applyMetricsTo(el'));
   const pads = [...tm.slice(0, tm.indexOf('\n    }') + 6).matchAll(/el\.style\.paddingTop=([^;]+);/g)];
   assert.equal(pads.length, 2, 'both template branches set it');
   for (const [, v] of pads) assert.doesNotMatch(v, /dockRow|barClearance|offsetHeight/,
