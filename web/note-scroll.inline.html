@@ -44,6 +44,7 @@
   const IDLE_MS=120;        // guessed: the live page follows the view once scrolling pauses this long, so a fling is not re-laid out every frame
   const KEEP_SCREENS=2;     // guessed (owner plan 2026-12-11): pictures within 2 screens above / below are painted, the rest released
   const DAYS_EACH_WAY=2;    // guessed: about one fling's worth of notes above and below the open one
+  const PAINT_BUDGET_MS=8;   // guessed: half a 60 Hz frame for page pictures, the rest left for the scroll itself
   const MAX_CANVAS_PX=16e6; // a picture's backing store cap by area (iPad Safari blanks bigger canvases); the same order as note-ui's
   const WEEK_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], two=n=>String(n).padStart(2,'0');
   // "Wed · 2026-12-09": the owner's format (2026-12-08), the same as the page's date line (PAYearBook.dateLine, English side).
@@ -116,9 +117,12 @@
       // Pictures are KEPT across layouts by key; a kept one is repainted only if its size or source changed.
       const keep=new Set();
       for(const b of L.blocks){ if(b.kind==='live') continue; keep.add(b.key);
-        let cv=pics.get(b.key); const sig=b.h+'|'+I.W+'|'+I.k+'|'+(b.v||0)+'|'+b.d;
+        let cv=pics.get(b.key); const sig=b.h+'|'+I.W+'|'+I.k+'|'+(b.v||0);   // not d: a day crossing moves pictures, it does not change them
         if(!cv){ cv=document.createElement('canvas'); cv.className='pans-pg'; pics.set(b.key,cv); col.appendChild(cv); }
-        if(cv._sig!==sig||b.d===0){ cv._painted=false; cv._sig=sig; }   // the open note's other pages may have been edited: painted fresh
+        // Repainted when its size changed, or when it leaves the open note (pages there may have been edited). A day that
+        // only moved in a crossing keeps its picture: repainting every page on each crossing froze flings (owner 2026-12-11).
+        const left=cv._open&&b.d!==0; cv._open=b.d===0;
+        if(cv._sig!==sig||left){ cv._painted=false; cv._sig=sig; }
         cv.dataset.i=b.i; cv.dataset.kind=b.kind; cv.dataset.d=b.d; cv.dataset.key=b.key; cv.dataset.ready=b.d===0||b.pf?'1':'0'; cv._b=b;
         cv.style.top=b.y+'px'; cv.style.width=I.W+'px'; cv.style.height=b.h+'px'; }
       for(const [k,cv] of pics) if(!keep.has(k)){ cv.width=0; cv.height=0; cv.remove(); pics.delete(k); }
@@ -132,7 +136,7 @@
       else if(!(was&&restore(was))) stage.scrollTop=liveY*I.k-I.clear;
       if(pinAt!==null) pinAt+=stage.scrollTop-st0;   // the page pressed on stays pinned: the view did not move, only the column above it
       dayKey=key;
-      paintNear();
+      if(!rafT) rafT=requestAnimationFrame(paintNear);   // painted in the next frame, within its budget: a relayout (a day opening) is not also a paint
     }
     function restore(a){ const b=L.blocks.find(x=>x.key===a.key); if(!b) return false; stage.scrollTop=(colTop()+b.y+a.off)*L.I.k; return true; }
     // One date per day at the left of its first page; "n / m" at the right of every page, both kept on screen (a phone pans).
@@ -149,9 +153,15 @@
     // Paint what is within KEEP_SCREENS of the view; release the pixels of what is beyond (iPad Safari caps canvas memory in total).
     function paintNear(){
       rafT=0; if(!col||!L) return; const k=L.I.k, v0=stage.scrollTop/k-colTop(), vh=stage.clientHeight/k, m=vh*KEEP_SCREENS;
+      const todo=[], mid=v0+vh/2;
       for(const cv of pics.values()){ const b=cv._b, near=b.y+b.h>=v0-m&&b.y<=v0+vh+m;
         if(!near){ if(cv.width){ cv.width=0; cv.height=0; } cv._painted=false; continue; }
-        if(!cv._painted){ cv._painted=true; paint(cv,b); } } }
+        if(!cv._painted) todo.push(cv); }
+      // Nearest first, and only PAINT_BUDGET_MS of painting per frame: a heavy page costs tens of ms, so the rest wait
+      // for the next frames instead of freezing a fling (owner iPad video 2026-12-11).
+      todo.sort((a,b)=>Math.abs(a._b.y+a._b.h/2-mid)-Math.abs(b._b.y+b._b.h/2-mid));
+      const t0=performance.now();
+      for(const cv of todo){ if(performance.now()-t0>PAINT_BUDGET_MS){ rafT=requestAnimationFrame(paintNear); break; } cv._painted=true; paint(cv,cv._b); } }
     function paint(cv,b){
       const I=L.I; let dpr=Math.min(window.devicePixelRatio||1,2)*I.k; const area=I.W*b.h*dpr*dpr;   // at most 2x, the live page's own rule
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
