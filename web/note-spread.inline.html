@@ -6,7 +6,7 @@
      in the pair (pages 1+2, 3+4, …) is a PICTURE (pad.printPage, the print renderer). A pen, a mouse or a finger tap on
      the picture makes that page live in place (the press is handed on, so a stroke starts there).
      ZOOM: a finger double-tap (not while typing) or a two-finger pinch out shows ONE page at full width for fine
-     writing; a pinch in, a double-tap again or the "Two pages" pill returns to the spread.
+     writing; a pinch in, a double-tap again, the "Two pages" pill or a turn to another spread or note returns to the spread.
      TURN: ‹ › and a swipe move by the spread (two pages); with Curl the outer page folds over the spine (web/note-curl), following the finger.
      PREF: PAAppPrefs key `spread` (default on), the ⚙ Settings row "横屏双页 · Two pages in landscape"; read at use time.
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), stepTarget(dir), turn(target), drag(dir,x0,y0)→{move(x,y),end(commit)}|null}
@@ -68,6 +68,8 @@
     const left=(r,kk,cur)=>Math.round(geom(r.width,kk,c.info().W).xs[cur%2]/kk);
     const hOf=(i)=>Math.max(c.sheet,Math.ceil((c.extent(i)||0)*c.info().W)+c.tail);
     const keyOf=I=>I.id+':'+I.cur+':'+I.n;
+    const spreadOf=I=>I.id+':'+pairOf(I.cur);
+    let focusKey='';    // the note and spread zoomed into (focus); a turn away from it unzooms
 
     // Paint page i into canvas cv shown s screen px per page px.
     function paintInto(cv,i,s){ const I=c.info(), h=hOf(i);
@@ -93,7 +95,11 @@
       paintInto(pic,j,I.k);
     }
     // Another page became live (any path): re-lay out when the pair or the side moved.
-    function sync(){ const I=c.info(); if(lastOn&&keyOf(I)!==lastKey) relayout(); }
+    // A zoom to one page is for writing on THAT page: a turn to another spread or note brings the two pages back
+    // (owner iPad 13-inch 2026-12-10: "two pages should not be disabled when I flip the page").
+    function sync(){ const I=c.info();
+      if(focused&&spreadOf(I)!==focusKey){ focused=false; relayout(); return; }
+      if(lastOn&&keyOf(I)!==lastKey) relayout(); }
     // Which page of the spread is under screen x (null = none).
     function pageAt(x){ const I=c.info(), r=stage.getBoundingClientRect();
       if(!lastOn) return I.cur;
@@ -119,11 +125,15 @@
 
     // ── Zoom to one page and back ──
     const pill=document.createElement('button'); pill.type='button'; pill.className='pnsp-pill'; pill.textContent=TXT.back; host.appendChild(pill);
-    function focus(i){ if(focused||!lastOn||i===null) return; focused=true; c.goPage(i); relayout(); }
+    function focus(i){ if(focused||!lastOn||i===null) return; focusKey=spreadOf({id:c.info().id,cur:i}); focused=true; c.goPage(i); relayout(); }
     function unfocus(){ if(!focused) return; focused=false; relayout(); }
     pill.addEventListener('click',unfocus);
     let tap=null, down=null; const touches=new Map(); let pinch=null;
     stage.addEventListener('pointerdown',(e)=>{ if(e.pointerType!=='touch') return;
+      // A primary touch means no other finger is down: drop any touch whose lift never reached this page. iOS WebKit sends
+      // a touch's pointerup to its target, and a target removed mid-swipe (a cross-note reload) is off the document, so
+      // the window never saw it; the stale finger made the next swipe a "pinch out" and zoomed to one page (SPREAD_STALE_TOUCH).
+      if(e.isPrimary) touches.clear();
       touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
       if(touches.size===2){ const [a,b]=[...touches.values()]; pinch={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,done:false}; down=null; tap=null; }
       else if(touches.size===1) down={x:e.clientX,y:e.clientY,at:Date.now()}; },true);
