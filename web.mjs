@@ -855,6 +855,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_SPREAD_UI-->', file: 'note-spread.inline.html' },
   // PANoteCurl, the Journal's paper page fold that follows the finger (book turn and spread): note-ui carries its marker. Appended last.
   { marker: '<!--PA_NOTE_CURL_UI-->', file: 'note-curl.inline.html' },
+  // PANoteVisits, the Journal's copies of recently opened notes (display only, LRU, two caps): note-ui carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_VISITS_UI-->', file: 'note-visits.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,
