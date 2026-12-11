@@ -1,4 +1,13 @@
 {
+  "v5.60.4": {
+    "date": "2026-12-11",
+    "time": "2026-12-11T19:44:55.413Z",
+    "features": [],
+    "fixes": [
+      "修复：滚动视图中输入的中文在图片里换行与实际页面一致（不再先靠右再跳回）· Fix: typed Chinese text in the scroll view's page pictures wraps on the live page's lines (no more jump from one long line to wrapped)"
+    ],
+    "through": "36669ba2a7683ff67fce28e2600c3d5da2699ef1"
+  },
   "v5.60.3": {
     "date": "2026-12-11",
     "time": "2026-12-11T12:29:44.647Z",
