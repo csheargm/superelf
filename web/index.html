@@ -24,7 +24,7 @@ html.standalone, html.standalone body{ height:100% !important; }
    change only the Bible app: the value was posted to every app (sendAppPrefs fontScale) and
    almost nothing read it — main chat included. 17px base matches iOS body text; the device
    difference is handled by each device being allowed its own override, not by the base. */
-body{ background:var(--bg); color:var(--text); font:calc(17px * var(--fs,1))/1.5 -apple-system,system-ui,sans-serif; padding:env(safe-area-inset-top) 0 0; height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
+body{ background:var(--bg); color:var(--text); font:calc(17px * var(--fs,1))/1.5 -apple-system,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif; padding:env(safe-area-inset-top) 0 0; height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
 header{ display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid var(--line); flex-shrink:0; }
 header h1{ font-size:18px; white-space:nowrap; min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .dot{ width:8px; height:8px; border-radius:50%; background:var(--danger); flex-shrink:0; }
@@ -76,7 +76,7 @@ h2{ font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--
 .msg table{ border-collapse:collapse; font-size:13px; margin:.5em 0; display:block; overflow-x:auto; max-width:100%; }
 .msg th,.msg td{ border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; }
 .msg th{ background:rgba(128,128,128,.1); font-weight:600; white-space:nowrap; }
-.msg code{ font-family:ui-monospace,monospace; font-size:.85em; background:rgba(128,128,128,.15); padding:.1em .3em; border-radius:3px; }
+.msg code{ font-family:ui-monospace,"PingFang SC","Hiragino Sans GB",monospace; font-size:.85em; background:rgba(128,128,128,.15); padding:.1em .3em; border-radius:3px; }
 .msg pre{ background:rgba(128,128,128,.12); border-radius:6px; padding:10px 12px; overflow-x:auto; margin:.4em 0; }
 .pac-pills{display:flex;gap:6px;padding:4px 12px 0}
 .pac-model,.pac-vfy{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:3px 10px;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.12)}
