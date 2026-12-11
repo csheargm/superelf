@@ -644,7 +644,6 @@
   const RULED_TPL=Object.assign(Object.create(null),{ruled:1,notebook:1,college:1});   // templates whose lines the text baselines snap to (NEW 2)
   // How far down its line box a glyph must move for its BASELINE to meet the rule below it,
   // as a fraction of the rule gap. See applyTextMetrics for the derivation.
-  const RULE_BASELINE_DROP=0.2;
   const MARGIN_TPL=Object.assign(Object.create(null),{notebook:1,college:1});   // templates that draw a vertical margin line
   const PRINT_PRIME_MS=4000;                       // cap on waiting for a page's photos before printing
   // Background colours (label → hex). White is the current look ⇒ the default (existing notebooks unchanged).
@@ -684,6 +683,7 @@
   const MAX_CANVAS_PX=16e6;
   const MIN_PAGE_W=700;
   const RULE_DIV=22;                                // base rule/grid spacing = round(W/RULE_DIV); single source for lines AND text (NEW 2)
+  const RULE_TOP_MIN=1.4;                          // least space above the first rule, in rule gaps (the old fixed top offset)
   const RULE_DIV_WIDE=18, RULE_DIV_NARROW=26;       // notebook (wide) / college (narrow) rule spacing
   const genId=()=>Math.random().toString(36).slice(2,10);
   const round4=n=>Math.round(n*1e4)/1e4, round2=n=>Math.round(n*100)/100;
@@ -1075,6 +1075,10 @@
   // actually demand it. Do not reintroduce it as an optimisation.
   const SAVE_TIMEOUT_MS=20000;                             // broker round-trip deadline: a reply that never arrives is a FAILURE, not a hang
   const SAVE_DEBOUNCE_MS=700;
+  // PEN QUIET（落笔安静期）: saves and read-ahead paints wait while the pen is down and for PEN_QUIET_MS after its last
+  // sign (contact or hover), so they never land between two strokes of a word. Both GUESSED, not measured: 300 ms is
+  // longer than the gap between strokes of one word; 5 s caps the hold so a long writing session still gets saved.
+  const PEN_QUIET_MS=300, PEN_HOLD_MAX_MS=5000;
   const SAVE_RETRY_MS=[1000,2000,4000,8000,15000,30000];   // backoff ladder; the last step repeats for as long as the pad is open
   // flush() awaits the WRITE CHAIN, and a user who keeps drawing can keep extending it. The bound
   // stops that from being an unbounded await; reaching it reports "not saved", never a false ok.
@@ -1460,7 +1464,11 @@
       state,
       touch:()=>{ dirty=true; if(inFlight) again=true; },
       allowShrink:()=>{ shrinkOk=true; },                   // the user removed something on purpose
-      schedule(){ this.touch(); if(stopped||locked) return; clrT(timer); timer=setT(()=>{ timer=0; return run(); },SAVE_DEBOUNCE_MS); },
+      schedule(){ this.touch(); if(stopped||locked) return; clrT(timer); const t0=Date.now();
+        // An autosave is 10-55 ms of serialize + compress on the main thread: never under a writing pen. cfg.busy says
+        // the pen is down or was active a moment ago; the save waits for a pause, but never past PEN_HOLD_MAX_MS.
+        const fire=()=>{ if(cfg.busy&&cfg.busy()&&Date.now()-t0<PEN_HOLD_MAX_MS){ timer=setT(fire,PEN_QUIET_MS); return; } timer=0; return run(); };
+        timer=setT(fire,SAVE_DEBOUNCE_MS); },
       // Force a write whenever anything is unconfirmed, and do not resolve until every write this
       // flush is responsible for has SETTLED. NOT gated on the debounce timer — that gate is what
       // turned every flush into a no-op after the first failed save — and NOT gated on the `dirty`
@@ -2023,7 +2031,12 @@
     // Rule/grid spacing in CSS px for the CURRENT template — the SINGLE source shared by the
     // drawn lines AND the text region's line-height so typed text lands on the lines (NEW 2).
     const ruleGap=()=>Math.round(W/(NB.template==='notebook'?RULE_DIV_WIDE:NB.template==='college'?RULE_DIV_NARROW:RULE_DIV));
-    const firstRuleY=()=>ruleGap()*1.4;                       // y of the first ruled line (both lines and text align to it)
+    // y of the first ruled line (both lines and text align to it). BALANCED（上下留白相等）: the lines are centred on
+    // the page, so the gap above the first line equals the gap below the last one at ANY page height (owner photo,
+    // page 77 on a 13-inch iPad: the top margin was 1.4 gaps, the bottom whatever was left over). The header keeps
+    // at least RULE_TOP_MIN gaps, as before. Existing pages are drawn the same way: nothing is stored.
+    function firstRuleY(h,gap){ h=h||H; gap=gap||ruleGap(); const n=Math.max(1,Math.floor((h-2*RULE_TOP_MIN*gap)/gap)+1);
+      return Math.max(0,(h-(n-1)*gap-1)/2); }   // -1: a line is 1 px tall, so its CENTRE (y+0.5) balances. Not rounded: the page is zoomed by k anyway, so a whole page px is no crisper
     // ctx/h default to the LIVE background layer. The print renderer passes its own offscreen
     // context and the height it wants, so ONE definition paints both the screen and the sheet.
     // A second paper renderer would drift from this one and the printout would slowly stop
@@ -2042,15 +2055,15 @@
       // Stationery FIRST, over the ground and under every line — and on paper too, even on white:
       // it is part of the page, not a tint. `fit` is print's content transform, so the design
       // shrinks WITH the ink and stays aligned. Unknown or still decoding: nothing (plain paper).
-      if(STN&&NB.stationery) STN.paint(ctx,NB.stationery,{w:W,h,sheets:live&&seamless?0:1,fit,
+      if(STN&&NB.stationery) STN.paint(ctx,NB.stationery,{w:W,h,sheets:live&&seamless?0:1,fit,zoom:live?pageK():1,
         onReady:live?()=>{ if(bgCtx) drawPaper(); }:()=>{ if(spreadView) spreadView.repaint(); if(scrollView&&scrollView.repaint) scrollView.repaint(); }});   // the facing page's / the scroll view's pictures too, or they stay plain paper (print primes first)
       if(live) syncPaperPickers();                              // picker chrome is screen-only; a print render must not touch the DOM
       const t=NB.template||DEFAULT_TPL;
       if(t==='plain') return;
-      const gap=ruleGap();
+      const gap=livePitch(live);
       if(t==='dot'){ drawDots(gap,ctx,h,pw); return; }
       ctx.strokeStyle=RULE_INK; ctx.lineWidth=1;
-      for(let y=firstRuleY();y<h;y+=gap){ ctx.beginPath(); ctx.moveTo(0,y+0.5); ctx.lineTo(pw,y+0.5); ctx.stroke(); }   // ruled + grid share horizontals
+      for(let y0=firstRuleY(h,gap),y=y0;y<=h-y0;y+=gap){ ctx.beginPath(); ctx.moveTo(0,y+0.5); ctx.lineTo(pw,y+0.5); ctx.stroke(); }   // ruled + grid share horizontals; the last one sits as far above the bottom as the first sits below the top
       if(t==='grid') for(let x=gap;x<pw;x+=gap){ ctx.beginPath(); ctx.moveTo(x+0.5,0); ctx.lineTo(x+0.5,h); ctx.stroke(); }
       if(MARGIN_TPL[t]) drawMargin(gap,ctx,h);
       // SHEET BOUNDARIES. In seamless view the page is taller than a sheet, so where one sheet
@@ -2067,7 +2080,7 @@
     }
     function paperColor(){ return NB.bgColor||PAPER_WHITE; }   // the page's ground: drawPaper fills it, the swatches tick it, a 信纸 draft zoom sits on it. TODO(R4) seam: the paper/stationery hooks (STN, above)
     function drawDots(gap,ctx,h,pw){ ctx=ctx||bgCtx; h=h||H; pw=pw||W; ctx.fillStyle=RULE_INK;   // dot grid = a dot at each ruled/grid intersection
-      for(let y=firstRuleY();y<h;y+=gap) for(let x=gap;x<pw;x+=gap){ ctx.beginPath(); ctx.arc(x,y,1.1,0,TAU); ctx.fill(); } }
+      for(let y0=firstRuleY(h,gap),y=y0;y<=h-y0;y+=gap) for(let x=gap;x<pw;x+=gap){ ctx.beginPath(); ctx.arc(x,y,1.1,0,TAU); ctx.fill(); } }
     function drawMargin(gap,ctx,h){ ctx=ctx||bgCtx; h=h||H; const mx=Math.round(gap*1.6);   // vertical red margin line (Notebook / College)
       ctx.save(); ctx.strokeStyle=MARGIN_INK; ctx.lineWidth=1.5;
       ctx.beginPath(); ctx.moveTo(mx+0.5,0); ctx.lineTo(mx+0.5,h); ctx.stroke(); ctx.restore(); }
@@ -2129,20 +2142,37 @@
       // being applied inside the page's own coordinate system.
       // Clearing the bar is the STAGE's job (see barClearance) — it moves the whole page, ink and
       // text together, which is the only way the two can agree about where the top of the page is.
-      applyMetricsTo(textLayer);
+      applyMetricsTo(textLayer,true);
+    }
+    // The rules the typed text sits on, in page px: {gap, first}. A lined stationery design wins (its own rules,
+    // PAStationery.lines), else a ruled template (ruleGap / firstRuleY), else null (no rules: CSS defaults). ONE source (R3).
+    // live: the on-screen layer (pitch snapped to the page zoom, see PAStationery.snapPitch); else print (zoom 1).
+    function ruleMetrics(live){
+      const z=live?pageK():1;
+      const sl=STN&&NB.stationery&&STN.lines?STN.lines(NB.stationery,W,z):null; if(sl) return sl;
+      if(!RULED_TPL[NB.template]) return null;
+      const gap=livePitch(live); return {gap,first:firstRuleY(H,gap)+0.5};   // +0.5: drawPaper strokes a rule at y+0.5
+    }
+    function livePitch(live){ const g=ruleGap(); return STN&&STN.snapPitch?STN.snapPitch(g,live?pageK():1):g; }
+    // The font's ascent and descent at size F px in el's family (canvas metrics; a guess of 0.8 / 0.2 F without them).
+    let fontCtx=null;
+    function fontBox(el,F){
+      try{ fontCtx=fontCtx||document.createElement('canvas').getContext('2d'); fontCtx.font=F+'px '+getComputedStyle(el).fontFamily;
+        const m=fontCtx.measureText('Hg'); if(m.fontBoundingBoxAscent>0) return {a:m.fontBoundingBoxAscent,d:m.fontBoundingBoxDescent||0}; }
+      catch(_){ /* no canvas metrics: the guess below */ }
+      return {a:0.8*F,d:0.2*F};
     }
     // The text metrics of the note in NB, on any text element: the live layer, or print's measuring element, so a
     // note printed from the date-range sheet is laid out on ITS OWN rule gap, not the open note's.
-    function applyMetricsTo(el){
-      if(RULED_TPL[NB.template]){ const gap=ruleGap();
-        el.style.lineHeight=gap+'px'; el.style.fontSize=Math.max(12,Math.round(gap*0.6))+'px';
-        // A line box of exactly `gap` CENTERS its glyphs in the row, which leaves the text
-        // floating between the rules instead of sitting on one. Line boxes still end at a
-        // rule, so shifting every line down by the same amount lands the baselines on them:
-        // centred baseline is ~gap/2+0.3F from the box top, wanted is ~gap-0.2F, and with
-        // F=0.6*gap that difference is 0.2*gap. Uniform, so line 1 stays on rule 1.
-        const baselineDrop=Math.round(gap*RULE_BASELINE_DROP);
-        el.style.paddingTop=Math.round(firstRuleY()-gap)+baselineDrop+'px'; el.style.paddingLeft=marginPx()+'px';
+    function applyMetricsTo(el,live){
+      const rm=ruleMetrics(live);
+      if(rm){ const gap=rm.gap;
+        const F=Math.max(12,Math.round(gap*0.6)), fb=fontBox(el,F);
+        el.style.lineHeight=gap+'px'; el.style.fontSize=F+'px';
+        // BASELINE ON THE RULE（基线压线）. A line box of `gap` puts the baseline half the leading plus the ascent below its
+        // top; the top padding moves line 1's baseline onto rule 1 (rm.first, the rule's centre), and every next row is
+        // one `gap` down, as are the rules. Measured from the font, not guessed: the old fixed 0.2*gap drop sat 3-5 px off.
+        el.style.paddingTop=Math.max(0,rm.first-(gap-(fb.a+fb.d))/2-fb.a)+'px'; el.style.paddingLeft=marginPx()+'px';
       } else { el.style.lineHeight=''; el.style.fontSize=''; el.style.paddingTop=''; el.style.paddingLeft=''; }
       if(STN) STN.inset(el,NB.stationery,W);            // TODO(R4) seam: typed text inside the design's safe area (PAStationery owns the numbers)
     }
@@ -3268,6 +3298,7 @@
     // ── Drawing pipeline (pen + marker + highlighter; mouse or pen) ──
     let committed=null, committedCtx=null;   // offscreen canvas: images + all committed strokes (O(1) blit for redrawPage)
     let drawing=false, penId=null, curPts=[], drawnUpto=0, rafId=0, curTool='pen';
+    let ptm=()=>{};   // the Pencil log's timing mark (set where the log attaches, PA_PENCIL_LOG below)
     const pressureOf=e=>{ const p=e.pressure; return (p&&p>0)?p:0.5; };   // some pens report 0 on the first sample
     // SCREEN px and PAGE px are not the same unit once the page is scaled to fit the device, and
     // every conversion below used to divide a screen distance by W — the LOGICAL width. That is
@@ -3288,12 +3319,21 @@
       // this, fast writing drops points and the trace lags. Each sample keeps its pressure.
       const evs=(typeof e.getCoalescedEvents==='function' && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e];
       for(const ev of evs) curPts.push(pointAt(ev));
-      if(!rafId) rafId=requestAnimationFrame(renderLive);       // render on a frame, not per-event
+      // INK IN THE HANDLER（落笔即画）. Pen and marker draw only the new segments, a few lineTo calls, so they
+      // are drawn HERE: waiting for the next frame added up to one frame (~16 ms) of lag behind the nib.
+      // The highlighter repaints the whole page each time, so it stays on one paint per frame.
+      // No predicted tail (getPredictedEvents) yet: it must be erased on the next event, and this incremental
+      // canvas keeps no copy to erase it from; it needs its own overlay canvas (docs/TODO.md). WebKit has no pointerrawupdate.
+      if(curTool==='highlighter'){ if(!rafId) rafId=requestAnimationFrame(renderLive); return; }
+      if(rafId){ cancelAnimationFrame(rafId); rafId=0; }
+      const t0=performance.now(); renderLive(); const t1=performance.now();
+      ptm('ir',t1-t0,e); if(e.timeStamp>0) ptm('il',t1-e.timeStamp,e);   // the Pencil log's timing marks (pencil-log KEYS il / ir)
     }
     // Pen/marker: draw only the segments added since the last frame (incremental = fast path).
     // Highlighter: one path each frame, composited behind pen (images+HL+liveHL+pen, always O(n_strokes)).
     function renderLive(){
       rafId=0;
+      if(!inkCtx) return;                                       // no canvas yet (a pad not laid out): the points are kept, endStroke saves them
       if(curTool==='highlighter'){
         inkCtx.clearRect(0,0,W,H);
         const pg=page();
@@ -3772,6 +3812,7 @@
     const plog=window.PAPencilLog?window.PAPencilLog.attach({host,stage,ink,textLayer,listen:listenG,
       snap:o=>{ o.tool=tool; o.pen=penId; o.dr=drawing; o.fl=flipping; o.sc=scrollTouch?scrollTouch.id:null; o.fd=fingerDraw; o.cp=panOn?1:0; }}):null;
     const pdec=plog?plog.dec:()=>{};
+    if(plog&&plog.tm) ptm=plog.tm;
     // The search-hit reveal（命中定位）: go to the hit's page and mark the matched lines
     // (web/note-reveal.inline.html, carried by the PA_NOTE_REVEAL_UI marker below). The component
     // owns the overlay; this glue only lends it the page and the flip.
@@ -3838,9 +3879,15 @@
     // Pencil was mid-word (the rest of the word had no ink), its drift was appended to the Pencil's
     // stroke (a stray line to the palm), and a palm that landed first then lifted killed the stroke
     // the nib had taken over. One owner model, consulted by every touch path below.
-    let strokePtr=null;
-    function inkStart(e){ strokePtr=e.pointerId; startStroke(e); }
-    function inkEnd(){ strokePtr=null; endStroke(); }
+    let strokePtr=null, strokeKind='';
+    function inkStart(e){ strokePtr=e.pointerId; strokeKind=e.pointerType; startStroke(e); }
+    function inkEnd(){ strokePtr=null; strokeKind=''; endStroke(); }
+    // Let the pen go as a lift would: guard 3's clock (when an event is given), capture released, the open stroke SAVED.
+    function penLetGo(e){
+      if(e) onPenLift(e);
+      if(penId!==null){ try{ ink.releasePointerCapture(penId); }catch(_){ /* capture may already be gone; penId is reset regardless */ } penId=null; }
+      if(drawing) inkEnd();
+    }
     const penNear=()=>penId!==null||(penUpAt>0&&Date.now()-penUpAt<PEN_GRACE_MS);
     // Panning is allowed only when the finger is not the pen AND no pen owns the surface.
     // NOT self-re-arming: an earlier version re-scheduled itself while penNear() was true, which
@@ -4120,6 +4167,9 @@
         return;
       }
       e.preventDefault();                                       // pen or mouse → draw
+      // A pen-down while a stroke is still open means its lift never arrived (Scribble took it): SAVE that
+      // stroke first. startStroke would otherwise replace its points and the word written before was lost.
+      if(drawing&&e.pointerType!=='touch'){ pdec('flush-open-stroke',e); penLetGo(); }
       if(e.pointerType==='pen'){
         penId=e.pointerId;
         try{ ink.setPointerCapture(e.pointerId); }catch(_){ /* capture is a best-effort optimization; drawing works without it */ }
@@ -4140,6 +4190,17 @@
       if(tool==='select'){
         if(e.pointerType==='touch'){ if(penNear()) return; } else if(penId!==null&&e.pointerId!==penId) return;
         e.preventDefault(); selMove(e); return;
+      }
+      // A STROKE ALWAYS ENDS ON LIFT OR HOVER（抬笔即收笔）. A lost pointerup left drawing=true, and the next
+      // hover (buttons 0) or the next contact drew a connector line from the old stroke's end: the phantom stroke.
+      //   · a pen with NO contact (buttons 0) while a pen owns the surface or a pen stroke is open: the nib is up,
+      //     so the stroke is saved and the pen let go, exactly as its lift would have done;
+      //   · a pen IN contact under a NEW pointerId while another owns the surface: the old contact is gone (one
+      //     Pencil), so its stroke is saved and this contact starts fresh through lateStart.
+      // Only `buttons` is read: the first sample of a real contact can report pressure 0 (pressureOf).
+      if(e.pointerType==='pen'&&(penId!==null||(drawing&&strokeKind==='pen'))){
+        if(!(e.buttons>0)){ pdec('hover-ends-stroke',e); penLetGo(e); return; }
+        if(penId!==null&&e.pointerId!==penId){ pdec('new-pen-id',e); penLetGo(e); }
       }
       if(lateStart(e)) return;                                  // LAYER 3: a nib on the glass whose start was lost
       if(!drawing && tool!=='erase'){ pdec('no-stroke',e); return; }
@@ -4367,6 +4428,15 @@
     // stream only once a horizontal flip is confirmed (taps / vertical drags are never suppressed).
     textLayer.addEventListener('touchmove',e=>{ if(flipTouch&&flipTouch.started) e.preventDefault(); },{passive:false});
     /* ══ PA_POINTER_ROUTING_END ══ */
+    // The pen is down, a pen stroke is open, or the pen was seen (contact or hover) within PEN_QUIET_MS.
+    const penBusy=()=>penId!==null||drawing||(penSeenAt>0&&Date.now()-penSeenAt<PEN_QUIET_MS);
+    // Run fn once the pen is quiet, held at most PEN_HOLD_MAX_MS; the Pencil log notes how long it waited (sv).
+    function whenPenQuiet(fn){
+      if(!penBusy()){ fn(); return; }
+      const t0=Date.now();
+      const tick=()=>{ if(penBusy()&&Date.now()-t0<PEN_HOLD_MAX_MS){ setTimeout(tick,PEN_QUIET_MS); return; } ptm('sv',Date.now()-t0); fn(); };
+      setTimeout(tick,PEN_QUIET_MS);
+    }
     // Delete/Backspace removes the current box-selection (desktop / hardware keyboard).
     const onKey=e=>{ if((e.key==='Delete'||e.key==='Backspace') && tool==='select' && sel.length && !txtEdit){ e.preventDefault(); deleteSel(); } };
     document.addEventListener('keydown',onKey);
@@ -4544,7 +4614,8 @@
     function warmPeek(raw){ try{ peekShotFor(raw,1); peekShotFor(raw,-1); }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
     // The scroll view draws the same copy above / below the live page: it must not wait for the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
     // TODO(R4 seam): grows this over-budget file; the read-ahead hand-off moves with the flip code when note-ui is split.
-    function noteArrived(raw){ warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); }
+    // Held while the pen writes: the paint takes ~100 ms and the scroll view re-lays-out the stack under the nib.
+    function noteArrived(raw){ whenPenQuiet(()=>{ warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); }); }
     function showPeek(dir){
       let raw=null; try{ raw=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; }catch(_){ raw=null; /* a broken host hook: paper fallback, never a trapped drag */ }
       let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }
@@ -4676,6 +4747,7 @@
       // Committing the live text region here means a save can never persist a stale page, and
       // it happens synchronously so the census baseline matches exactly what is written.
       serialize:()=>{ commitPageHtml(); return NB; },
+      busy:()=>penBusy(),
       // ONE atomic write of the WHOLE notebook. No plan, no page list, no index: the store gets
       // exactly what the pad holds and either takes all of it or takes none of it.
       write:(nb)=>{ nb.updated=Date.now(); return opts.save?opts.save(nb):{ok:true}; },

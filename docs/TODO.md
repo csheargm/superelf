@@ -3,6 +3,9 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Ink latency · 笔迹延迟 (ink plan release 1, 2026-12-11) — deferred
+- Predicted tail（预测笔尖）: getPredictedEvents exists in WebKit (checked in Playwright WebKit), but a predicted segment must be erased on the next event and the live ink canvas is incremental. Needs a small overlay canvas for the tail only; measure on the iPad first (Pencil log `il`).
+
 ## Journal Today row + one date per day (GPT review r3, 2026-12-08) — known limits
 - A list open started while Today's save is in flight can, in a rare order, lose to Today (the same pattern as a page turn, edge.go). Fix both together: a navigation token taken at request time.
 - Scroll view: two notes created on the same day each get a date label on their first page (pre-existing; one label per calendar day would need the day grouping in plan()).

@@ -22,11 +22,11 @@ const E = stripComments(ENGINE);
 
 test('the text layer carries no toolbar offset', () => {
   // applyTextMetrics hands the metrics to applyMetricsTo(el) (shared with print's measuring element): both are read.
-  const fn = /function applyTextMetrics\(\)\{[\s\S]*?\n    \}[\s\S]*?function applyMetricsTo\(el\)\{[\s\S]*?\n    \}/.exec(E);
+  const fn = /function applyTextMetrics\(\)\{[\s\S]*?\n    \}[\s\S]*?function applyMetricsTo\(el,live\)\{[\s\S]*?\n    \}/.exec(E);
   assert.ok(fn, 'applyTextMetrics and applyMetricsTo must be findable');
   assert.doesNotMatch(fn[0], /dockRow/, 'the bar height is not part of the text metrics any more');
   // Both branches: ruled pages still offset to the first rule, plain pages to nothing at all.
-  assert.match(fn[0], /el\.style\.paddingTop=Math\.round\(firstRuleY\(\)-gap\)\+baselineDrop/,
+  assert.match(fn[0], /el\.style\.paddingTop=Math\.max\(0,rm\.first-\(gap-\(fb\.a\+fb\.d\)\)\/2-fb\.a\)/,
     'ruled: the offset is the rule geometry only');
   assert.match(fn[0], /el\.style\.paddingTop=''/, 'plain: no offset at all');
 });

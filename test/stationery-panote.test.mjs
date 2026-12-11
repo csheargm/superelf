@@ -85,7 +85,7 @@ function drawPaperWith({ nb, stn, seamless = false, spreadView = null, scrollVie
   const bgCtx = recordingCtx();
   // eslint-disable-next-line no-new-func
   const f = new Function('S', `let {bgCtx,spreadView,scrollView,W,H,NB,STN,seamless,PAGE_H,PAPER_WHITE,DEFAULT_TPL,RULE_INK,MARGIN_TPL}=S;
-    const syncPaperPickers=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, drawDots=()=>{}, drawMargin=()=>{};
+    const syncPaperPickers=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, drawDots=()=>{}, drawMargin=()=>{}, pageK=()=>1, livePitch=()=>40;
     ${src.replace(/\n    function drawDots\($/, '')}\nreturn drawPaper;`);
   const drawPaper = f({ bgCtx, spreadView, scrollView, W: 816, H: 1056, NB: nb, STN: stn, seamless, PAGE_H: 1056, PAPER_WHITE: '#fdfdfb',
     DEFAULT_TPL: 'plain', RULE_INK: '#e7e6e1', MARGIN_TPL: {} });
@@ -148,7 +148,8 @@ function applyTextMetricsWith({ nb, stn, W = 408, mutate }) {
   if (mutate) { const b = src; src = mutate(src); assert.notEqual(src, b, 'the mutation matched nothing'); }
   const textLayer = { style: {} };
   // eslint-disable-next-line no-new-func
-  const f = new Function('S', `const {W,NB,STN,textLayer}=S; const RULED_TPL={ruled:1}, RULE_BASELINE_DROP=0.2;
+  const f = new Function('S', `const {W,NB,STN,textLayer}=S; const RULED_TPL={ruled:1}, H=1056, pageK=()=>1;
+    const document={createElement:()=>({getContext:()=>null})}, getComputedStyle=()=>({fontFamily:'serif'});
     const syncStageClear=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, marginPx=()=>30;
     ${src}\nreturn applyTextMetrics;`);
   f({ W, NB: nb, STN: stn, textLayer })();
@@ -158,8 +159,11 @@ test('typed text is padded into the design\'s safe area, scaled to the page widt
   const S = withDesigns(loadStationery());
   for (const t of S.list()) {
     const st = applyTextMetricsWith({ nb: NB({ template: 'plain', stationery: { id: t.id, source: 'bundled' } }), stn: S, W: 408 });
+    // A LINED design places line 1 on its first rule (test/note-text-on-rules-e2e.test.mjs measures it); the rest start at the safe area's top.
+    const top = t.lines ? st.paddingTop : Math.round(t.safe.y / 2) + 'px';
     assert.deepEqual([st.paddingLeft, st.paddingTop, st.paddingRight],
-      [Math.round(t.safe.x / 2) + 'px', Math.round(t.safe.y / 2) + 'px', Math.round((816 - t.safe.x - t.safe.w) / 2) + 'px'], t.id);
+      [Math.round(t.safe.x / 2) + 'px', top, Math.round((816 - t.safe.x - t.safe.w) / 2) + 'px'], t.id);
+    if (t.lines) assert.equal(st.lineHeight, (t.lines.gap / 2) + 'px', `${t.id}: the text rows take the design's rule pitch`);
   }
   const plain = applyTextMetricsWith({ nb: NB({ template: 'plain' }), stn: S });
   assert.deepEqual([plain.paddingLeft, plain.paddingTop, plain.paddingRight], ['', '', ''], 'no design: the layer keeps its own padding');
