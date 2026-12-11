@@ -1,4 +1,13 @@
 {
+  "v5.61.0": {
+    "date": "2026-12-11",
+    "time": "2026-12-11T23:03:48.949Z",
+    "features": [
+      "功能：日记滚动视图像 Notability 一样原生滚动，连续跨天 · Feature: the Journal's Scroll view scrolls natively like Notability and runs on across days"
+    ],
+    "fixes": [],
+    "through": "ea1f6497af465213e3a9c771713a860290e025f8"
+  },
   "v5.60.7": {
     "date": "2026-12-11",
     "time": "2026-12-11T22:38:37.249Z",
