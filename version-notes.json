@@ -1,4 +1,13 @@
 {
+  "v5.60.7": {
+    "date": "2026-12-11",
+    "time": "2026-12-11T22:38:37.249Z",
+    "features": [],
+    "fixes": [
+      "修复：抬笔即收笔（无幽灵笔画）、落笔即画、横线上下留白相等、所有带横线的信纸文字压线 · Fix: a stroke ends on lift or hover (no phantom strokes), ink drawn at once, ruled lines balanced top and bottom, typed text sits on the lines of every lined paper"
+    ],
+    "through": "7de8d24ca5ce0442fc237c2acaa0e73b27588b5b"
+  },
   "v5.60.6": {
     "date": "2026-12-11",
     "time": "2026-12-11T22:36:52.900Z",
