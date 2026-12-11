@@ -176,5 +176,18 @@ test('a paste onto a page with no free spot goes to the top of a NEW page after 
   const u = await boxes(frame);
   assert.equal(u.pages, b0.pages, 'undo: the new page is gone'); assert.equal(u.cur, b0.cur, 'back on the full page');
   assert.equal(u.strokes.length, b0.strokes.length, 'and the full page is untouched');
+  // Redo brings the pasted page back (nightly review 2026-12-11: the undo kept no redo entry, so the paste was lost).
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-redo').disabled), false, 'Redo is offered after that undo');
+  await key(frame, 'z', true);
+  await frame.waitForFunction((n) => { const x = pad.inkBoxes(); return x.pages === n + 1 && x.cur === 1; }, b0.pages, { timeout: 8000 }).catch(() => { /* asserted next */ });
+  const r = await boxes(frame);
+  assert.equal(r.pages, b0.pages + 1, 'redo: the new page is back'); assert.equal(r.cur, b0.cur + 1, 'and shown');
+  assert.equal(r.strokes.length, b.strokes.length, 'with the pasted writing on it');
+  await frame.evaluate(() => pad.flush());
+  const disk = JSON.parse(fs.readFileSync(path.join(notesDir(), 'entry-pfull.json'), 'utf8'));
+  assert.equal(disk.pages.length, b0.pages + 1, 'and saved'); assert.equal(disk.pages[1].strokes.length, b.strokes.length, 'with its writing');
+  await key(frame, 'z');
+  await frame.waitForFunction((n) => pad.inkBoxes().pages === n, b0.pages, { timeout: 8000 }).catch(() => { /* asserted next */ });
+  assert.equal((await boxes(frame)).pages, b0.pages, 'undo again: the page goes again');
   await ctx.close();
 });

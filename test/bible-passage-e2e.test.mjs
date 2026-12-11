@@ -136,6 +136,24 @@ test('an insert while the chapter is loading takes its verses from the reference
   } finally { await ctx.close(); }
 });
 
+// Nightly review 2026-12-11: the same window, for a passage LINK. bookIdx/chapter already name the link's chapter, so
+// the open skipped the load, found no verse on the page (it still said Loading) and lit nothing. The reader's text
+// request is held open and never answered: only the link's own load can bring the verses.
+test('a passage link opened while its chapter is loading still lights its verses', { skip, timeout: 120000 }, async () => {
+  const { ctx, frame } = await open({ width: 1280, height: 850 });
+  try {
+    await frame.evaluate(() => { const real = paBible; let n = 0;
+      paBible = (b, c) => (n++ ? real(b, c) : new Promise(() => { window.__held = true; }));
+      goChapter(42, 1); });
+    await frame.waitForFunction(() => window.__held && bookIdx === 42 && chapter === 1 && !ANN_LOADING);
+    assert.equal(await frame.evaluate(() => VERSES_AT), '42.3', 'CONTROL: the chapter is named but its text is not here yet');
+    assert.equal(await frame.evaluate(() => document.querySelectorAll('#verses .verse').length), 0, 'CONTROL: no verse on the page yet');
+    await frame.evaluate(() => { openPassageLink('#bible=42.1.1-2'); });
+    await frame.waitForFunction(() => VERSES_AT === '42.1' && [1, 2].every((n) => { const v = document.querySelector(`#verses .verse[data-n="${n}"]`); return v && v.classList.contains('pbp-flash'); }), null, { timeout: 15000 });
+    assert.equal(await frame.evaluate(() => document.querySelector('#verses .verse[data-n="3"]').classList.contains('pbp-flash')), false, 'only the linked verses');
+  } finally { await ctx.close(); }
+});
+
 // (a) of phase 3: the Bible's note is the Journal's, scroll view included (PANoteScroll, ADR 0054). The pad is
 // rebuilt when the screen crosses the layout gate, so the scroller must be detached with the old pad: one switch
 // row in the page, never two, and the view the device chose carries over.

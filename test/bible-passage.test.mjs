@@ -112,3 +112,13 @@ test('served: web.mjs registers bible-passage last; every Bible copy carries its
     assert.match(s, /if\(scroller\)\{ scroller\.detach\(\); scroller=null; \}\n(  if\(floatBar\)\{ floatBar\.detach\(\); floatBar=null; \}\n)?  if\(drawPad\)\{/, `${f.join('/')}: the scroller goes before the pad`);
   }
 });
+
+// Nightly review 2026-12-11: a passage link opened while its chapter loads. Every Bible copy asks VERSES_AT (the
+// chapter the page HOLDS), not only bookIdx/chapter (the chapter it is going to). The real flow: bible-passage-e2e.
+test('every Bible copy opens a passage link by the chapter the page holds (VERSES_AT)', () => {
+  const copies = ['workspace.example/apps/bible/index.html', 'workspace/apps/bible/index.html', 'shared-apps/bible/index.html'];
+  for (const rel of copies) { const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+    const m = /async function openPassageLink\(href\)\{[\s\S]*?\n\}/.exec(src);
+    assert.ok(m, rel + ': openPassageLink found');
+    assert.match(m[0], /VERSES_AT!==p\.bi\+'\.'\+p\.ch/, rel + ': the load is skipped only when the page holds the chapter'); }
+});

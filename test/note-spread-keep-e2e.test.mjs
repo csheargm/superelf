@@ -63,17 +63,23 @@ for (const how of ['swipe', 'button']) {
       await f.waitForFunction(() => { const x = document.querySelector('.pnsp-pic'); return x && x.style.display !== 'none'; }, null, { timeout: SHOW_MS });
       await f.evaluate(() => { if (window.PATips) PATips.dismiss(); });
       const turn = how === 'swipe' ? swipe : button;
-      const seen = [];
+      const seen = [], legs = {};
       // From the newest day back to the oldest note, then forward again to the newest.
       for (const dir of [-1, 1]) {
+        const leg = legs[dir] = { from: await where(f), at: [] };
         for (let k = 0; k < 7; k++) {
           const was = await where(f); await turn(f, dir); await settle(f, p, was);
-          const now = await where(f), on = await spreadOn(f); seen.push(`${dir > 0 ? '>' : '<'} ${now} ${on ? 'TWO' : 'ONE'}`);
+          const now = await where(f), on = await spreadOn(f); seen.push(`${dir > 0 ? '>' : '<'} ${now} ${on ? 'TWO' : 'ONE'}`); leg.at.push(now);
           assert.ok(on, `two pages after ${how} ${dir > 0 ? 'forward' : 'back'} to "${now}" (${seen.join(' | ')})`);
         }
       }
-      const visited = seen.join(' ');
-      for (const id of ['D1A', 'D1B', 'D2-PHOTO', 'D3']) assert.ok(visited.includes(id), `control: the turns reached ${id} (${visited})`);
+      // Control, per direction: EACH leg reached every note but the one it began on. The forward leg begins on the
+      // oldest note, so a run whose forward turns were all ignored stays on D1A and fails here (it used to pass on the
+      // back leg's visits alone: nightly review 2026-12-11).
+      for (const dir of [-1, 1]) { const leg = legs[dir], went = leg.at.join(' '), name = dir > 0 ? 'forward' : 'back';
+        for (const id of ['D1A', 'D1B', 'D2-PHOTO', 'D3']) assert.ok(leg.from.startsWith(id) || went.includes(id), `control: the ${name} turns reached ${id} (${seen.join(' | ')})`);
+        assert.notEqual(leg.at[leg.at.length - 1], leg.from, `control: the ${name} turns left "${leg.from}"`); }
+      assert.ok(legs[1].from.startsWith('D1A'), `control: the forward leg starts at the oldest note (${legs[1].from})`);
     } finally { await ctx.close(); }
   });
 }
