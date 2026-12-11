@@ -1,4 +1,13 @@
 {
+  "v5.60.6": {
+    "date": "2026-12-11",
+    "time": "2026-12-11T22:36:52.900Z",
+    "features": [],
+    "fixes": [
+      "修复：日记工具栏记住“更多格式”的选择 · Fix: the Journal toolbar remembers More formatting"
+    ],
+    "through": "8d821afcd19d23ed201ca29268de973f26b850c2"
+  },
   "v5.60.5": {
     "date": "2026-12-11",
     "time": "2026-12-11T22:11:51.675Z",
