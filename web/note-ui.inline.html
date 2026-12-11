@@ -405,10 +405,10 @@
 .pan-fmtbtn:active,.pan-fmtbtn.on{background:var(--accent,#0f6355);color:#fff}
 .pan-fmtsize{height:30px;border:1px solid var(--line,#e6e6e6);border-radius:8px;background:var(--card,#fff);
   color:var(--text,#1c1e1d);font-size:13px;flex-shrink:0}
-.pan-ftc{flex-direction:column;gap:1px;font-weight:700;font-family:Georgia,serif}   /* text colour: an "A" over a bar in the current colour */
+.pan-ftc{flex-direction:column;gap:1px;font-weight:700}   /* text colour: an "A" over a bar in the current colour */
 .pan-ftcbar{width:18px;height:4px;border-radius:2px;background:var(--pan-tc,#1c1e1d);box-shadow:0 0 0 1px var(--line,#e6e6e6)}
 @media (pointer:coarse){ .pan-fmt .pan-ftc{width:44px;height:44px} }   /* finger tap target; the swatches are 44 px there too */
-.pan-tcdef{background:var(--card,#fff)!important;color:var(--text,#1c1e1d);font:700 12px Georgia,serif}
+.pan-tcdef{background:var(--card,#fff)!important;color:var(--text,#1c1e1d);font-weight:700;font-size:12px}
 .pan-tcpop .pan-colrow input{width:44px;height:32px;padding:0;border:1px solid var(--line,#e6e6e6);border-radius:8px;background:none}
 /* Links · 链接. A link is underlined with a BORDER, not text-decoration: queryCommandState('underline')
    reads decorations in effect, so an underlined link lit the U button. The address field is a fixed

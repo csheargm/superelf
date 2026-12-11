@@ -56,7 +56,7 @@ test('iPhone: Read view has its one-time bilingual tip, 中文 first, and it sho
   let frame = await openJournal(page, { touch: true });
   await open(page, frame, 'ipadInk');
   let shown = false;
-  for (let i = 0; i < 8 && !shown; i++) {
+  for (let i = 0; i < 12 && !shown; i++) {   // one try per tip ahead of it in the queue (+1 for the text-colour tip, v5.60.5), plus reloads
     await frame.evaluate(() => PATips.check()); await page.waitForTimeout(400);
     const cur = await frame.evaluate(() => PATips.current());
     if (cur === 'note-read-view') { shown = true; break; }
