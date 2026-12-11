@@ -1,4 +1,13 @@
 {
+  "v5.60.5": {
+    "date": "2026-12-11",
+    "time": "2026-12-11T22:11:51.675Z",
+    "features": [],
+    "fixes": [
+      "修复：文字颜色按钮，选中的文字可以改颜色 · Fix: a text colour button; picking a colour now colours the selected text"
+    ],
+    "through": "ef7c04cea726c503f16666d397c77ebb265b098f"
+  },
   "v5.60.4": {
     "date": "2026-12-11",
     "time": "2026-12-11T19:44:55.413Z",
