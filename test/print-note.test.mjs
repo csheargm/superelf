@@ -128,7 +128,7 @@ test('typed text is PRINTED, not warned about', () => {
   // answer while a page had no fixed shape — there was no "where this paragraph sits on the
   // sheet" to render into. A Letter page makes it a transcription, so the R14 property is now
   // satisfied the strong way: the words are carried, not apologised for.
-  assert.match(E, /drawText\(ctx,pg\.pageHtml\);/, 'printPage draws the page text');
+  assert.match(E, /drawText\(ctx,pg\.pageHtml,\{w:/, 'printPage draws the page text');
   assert.doesNotMatch(P, /noText/, 'and the apology is gone');
   assert.doesNotMatch(P, /warn\.text/, 'along with the flag that carried it');
   // Drawn FIRST, because on screen the text layer sits beneath the ink canvas (ADR 0021): a
@@ -145,18 +145,29 @@ test('typed text is PRINTED, not warned about', () => {
 test('the text renderer transcribes the browser layout rather than re-laying it out', () => {
   // A second layout engine would drift from the screen, silently, and the printout would slowly
   // stop matching the note — the same reason PAPrint is forbidden its own stroke renderer.
-  const fn = /function drawText\(ctx,html\)\{[\s\S]*?return drew; \}/.exec(E);
+  const fn = /function drawText\(ctx,html,lay\)\{[\s\S]*?return drew; \}/.exec(E);
   assert.ok(fn, 'drawText must be findable');
   assert.match(fn[0], /createTreeWalker\(el,NodeFilter\.SHOW_TEXT\)/, 'it walks the real DOM');
-  assert.match(fn[0], /r\.getClientRects\(\)\[0\]/, 'and reads where the browser put each word');
+  assert.match(fn[0], /lineRuns\(n,m\.index,m\[0\]\)/, 'and reads where the browser put each word, line by line (lineRuns)');
   assert.doesNotMatch(fn[0], /measureText\([^)]*\)\.width/, 'it never measures its own wrapping');
+});
+
+test('a run with no spaces (Chinese) is drawn one piece per line the browser made, never as one line', () => {
+  // Owner video 2026-12-11: a CJK paragraph is one \S+ "word"; drawn at its first line's box it ran off the right
+  // edge of the scroll view's picture. Every word in drawText goes through lineRuns, which splits at line breaks.
+  const fn = /function drawText\(ctx,html,lay\)\{[\s\S]*?return drew; \}/.exec(E)[0];
+  assert.doesNotMatch(fn, /fillText\(m\[0\]/, 'a whole whitespace token is never drawn in one call');
+  const lr = /function lineRuns\(n,at,word\)\{[\s\S]*?return out; \}/.exec(E);
+  assert.ok(lr, 'lineRuns exists');
+  assert.match(lr[0], /getClientRects\(\)\]\.filter/, 'it asks the browser how many lines the run spans');
+  assert.match(lr[0], /codePointAt/, 'and splits by code point, so a surrogate pair is never cut');
 });
 
 test('the baseline is derived from the font, not guessed', () => {
   // MEASURED in a browser: getClientRects returns the FONT box (height 21 for an 18px font whose
   // ascent+descent is 17+4), so baseline = bottom − descent. That formula is what makes mixed
   // sizes on one line share a baseline; a guess like bottom−height/4 would stagger them.
-  const fn = /function drawText\(ctx,html\)\{[\s\S]*?return drew; \}/.exec(E)[0];
+  const fn = /function drawText\(ctx,html,lay\)\{[\s\S]*?return drew; \}/.exec(E)[0];
   assert.match(fn, /desc=tm\.fontBoundingBoxDescent\|\|fsz\*0\.22/, 'descent from the font metrics, with a fallback');
   assert.match(fn, /yb=rc\.bottom-base\.top-desc/, 'baseline is the box bottom less the descent');
 });
@@ -164,12 +175,12 @@ test('the baseline is derived from the font, not guessed', () => {
 test('the measuring copy cannot disturb the page being edited', () => {
   // printPage renders page i, but the live text layer only ever holds the CURRENT page. Re-using
   // it would mean writing another page's HTML into the editor mid-print.
-  const fn = /function textMeasureEl\(\)\{[\s\S]*?return measureEl;\n    \}/.exec(E);
+  const fn = /function textMeasureEl\(lay\)\{[\s\S]*?return measureEl;\n    \}/.exec(E);
   assert.ok(fn, 'the measuring element must be findable');
   assert.match(fn[0], /createElement\('div'\)/, 'it is its own element');
   assert.match(fn[0], /visibility:hidden/, 'hidden but LAID OUT');
   assert.doesNotMatch(fn[0], /display:none/, 'display:none has no boxes to measure');
-  assert.match(fn[0], /width:'\+W\+'px/, 'at page width, so it wraps exactly as the page does');
+  assert.match(fn[0], /width:'\+\(\(lay&&lay\.w\)\|\|W\)\+'px/, 'at the live text width (page width unless told), so it wraps exactly as the page does');
   assert.match(fn[0], /applyMetricsTo\(measureEl\)/,
     "and carries the ruled-template metrics of the note being PRINTED (the same function as the live layer), or ruled pages print at the wrong spacing");
   assert.doesNotMatch(fn[0], /textLayer\.style/, 'never copied from the open note: a date-range print renders other notes');
@@ -178,7 +189,7 @@ test('the measuring copy cannot disturb the page being edited', () => {
 test('list markers are drawn, because ::marker has no Range to transcribe', () => {
   // A pseudo-element is not a text node, so a pure transcription prints a bulleted list as
   // unmarked paragraphs — content silently lost, which is what R14 is about.
-  const fn = /function drawText\(ctx,html\)\{[\s\S]*?return drew; \}/.exec(E)[0];
+  const fn = /function drawText\(ctx,html,lay\)\{[\s\S]*?return drew; \}/.exec(E)[0];
   assert.match(fn, /el\.querySelectorAll\('li'\)/, 'list items are visited');
   assert.match(fn, /ordered\?\(\[\.\.\.li\.parentElement\.children\]\.indexOf\(li\)\+1\)\+'\.':/,
     'ordered lists are numbered by position, unordered get a bullet');
