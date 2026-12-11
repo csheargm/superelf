@@ -91,7 +91,7 @@
 /* Chrome (toolbars) is theme-aware; the paper itself is always white — like Notability,
    a handwriting page reads as paper regardless of OS dark mode, keeping ink legible. */
 .pan{position:absolute;inset:0;overflow:hidden;background:var(--pan-bg,#eceded);
-  font-family:-apple-system,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;
+  font-family:-apple-system,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;-webkit-tap-highlight-color:transparent;
   /* A finger press must not start a text selection / callout — that "selects the whole
      page" and swallows strokes until dismissed. Suppress selection across the whole pad
      (there is no selectable text here, only canvas + buttons). */
@@ -153,7 +153,7 @@
 .pan-pageInner.pan-edgeblank{background:var(--pan-paperc,#fdfdfb)}.pan-pageInner.pan-edgeblank>*:not(.pan-peek){visibility:hidden}
 .pan-peek{position:absolute;inset:0;z-index:2;pointer-events:none}.pan-peek>canvas{position:absolute;inset:0;width:100%;height:100%}
 .pan-pageInner.pan-edgeblank.pan-haspeek::after{content:none}
-.pan-pageInner.pan-edgeblank::after{content:'正在打开… · Opening…';position:absolute;top:40%;left:0;right:0;text-align:center;font:16px system-ui,sans-serif;color:#9aa09d}
+.pan-pageInner.pan-edgeblank::after{content:'正在打开… · Opening…';position:absolute;top:40%;left:0;right:0;text-align:center;font:16px system-ui,"PingFang SC","Hiragino Sans GB",sans-serif;color:#9aa09d}
 /* The page-turn overlay is a PICTURE of the outgoing page, never an input surface: a nib that
    landed on it while a flip settled reached no handler and the Pencil wrote nothing until
    re-gripped (owner's iPad, swipe-to-flip ON). A finger driving the flip is captured before it
@@ -371,7 +371,7 @@
 .pan-textlayer h1{font-size:1.9em;font-weight:700;line-height:1.25;margin:.45em 0 .25em}
 .pan-textlayer h2{font-size:1.45em;font-weight:700;line-height:1.3;margin:.45em 0 .2em}
 .pan-textlayer h3{font-size:1.18em;font-weight:600;line-height:1.35;margin:.4em 0 .15em}
-.pan-textlayer pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.95em;
+.pan-textlayer pre{font-family:ui-monospace,SFMono-Regular,Menlo,"PingFang SC","Hiragino Sans GB",monospace;font-size:.95em;
   white-space:pre-wrap;word-break:break-word;margin:.4em 0}
 .pan-textlayer blockquote{margin:.4em 0;padding-left:.9em;border-left:3px solid var(--accent,#0f6355);
   color:var(--muted,#6b7370)}
@@ -537,7 +537,7 @@
     ['h2','标题二 · Heading','font-size:1.15em;font-weight:700','Heading'],
     ['h3','小标题 · Subheading','font-weight:600','Sub'],
     ['p','正文 · Body','','Body'],
-    ['pre','等宽 · Monostyled','font-family:ui-monospace,Menlo,monospace','Mono'],
+    ['pre','等宽 · Monostyled','font-family:ui-monospace,Menlo,PingFang SC,Hiragino Sans GB,monospace','Mono'],
     ['blockquote','引用 · Block Quote','padding-left:.6em;border-left:3px solid currentColor;opacity:.75','Quote'],
   ];
   // [op, label]. Row/column edits only — a table is inserted by the same button when the caret
