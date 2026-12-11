@@ -689,9 +689,12 @@ if(window.PAYearBook) book=PAYearBook.attach({pad, entries:()=>S.entries, curId:
 // 上下滚动 · Scroll view (PANoteScroll, web/note-scroll.inline.html, ADR 0054): walks the same days as the book, so it
 // reads the SAME copies (VISITS, display only) and opens a day through the book's edge.
 // TODO(R4 seam): this file is over budget; the book + scroll wiring (and readAhead) can move to one notes/days part.
+// The book's note d steps away (d=±1,±2…), one step at a time so the blank page dated today is only ever the last one.
+function dayAt(d){ let id=curId, t=null; for(let k=0;k<Math.abs(d);k++){ if(t&&t.blank) return null;
+  t=PAYearBook.step(S.entries,id,Math.sign(d),Date.now()); if(!t) return null; id=t.id; } return t; }
 if(window.PANoteScroll&&book) scroller=PANoteScroll.attach({pad,
-  near:(d)=>{ const t=PAYearBook.step(S.entries,curId,d,Date.now()); if(!t) return null;
-    const e=!t.blank&&entryById(t.id); return {created:e?e.created:Date.now(),nb:e?seen(t.id):null}; },
+  near:(d)=>{ const t=dayAt(d); if(!t) return null;
+    const e=!t.blank&&entryById(t.id); return {created:e?e.created:blankAt,nb:e?seen(t.id):null}; },
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
   changed:()=>readAhead()});
 
@@ -889,7 +892,10 @@ const AHEAD_TIMEOUT_MS=LOAD_TIMEOUT_MS;           // the same fail-closed deadli
 const AHEAD_REQ=new Map();                        // id -> the token of the read in flight: only THAT read may fill its slot (GPT r2)
 function readAhead(){
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
-  const ids=[-1,1].map(d=>PAYearBook.step(S.entries,curId,d,Date.now())).filter(t=>t&&!t.blank).map(t=>t.id);
+  // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.
+  const far=(scroller&&scroller.on()&&window.PANoteScroll)?PANoteScroll.DAYS_EACH_WAY:1, ds=[];
+  for(let d=1;d<=far;d++) ds.push(-d,d);
+  const ids=ds.map(dayAt).filter(t=>t&&!t.blank).map(t=>t.id);
   for(const k of [...AHEAD_REQ.keys()]) if(!ids.includes(k)) AHEAD_REQ.delete(k);
   for(const id of ids){
     if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again

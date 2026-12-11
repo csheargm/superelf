@@ -53,10 +53,30 @@ test('a malformed point cannot stop a page picture being painted', () => {
   assert.equal((UI.match(/drawStroke\(ctx,s\.p\.filter\(Boolean\)\.map\(denorm\)/g) || []).length, 2);
 });
 
-test('a refused day switch keeps the view where it is (GPT post-release v5.55.0)', () => {
-  const src = fs.readFileSync(new URL('../web/note-scroll.inline.html', import.meta.url), 'utf8');
-  assert.match(src, /moved=await S\.edgeGo\(d\); if\(moved!==true\) anchor=null; layout\(\);/, 'no anchor (no jump to the other end) unless the day really opened');
-  assert.match(src, /else if\(ob\) stage\.scrollTop=\(liveY\+was\.top-ob\.y\)\*I\.k;/, 'same day: the same page keeps its place across a zoom or a neighbour height change');
+test('the column: notes above (farthest first), the open note, notes below; a note not read yet is one sheet', () => {
+  const info = { W: 816, sheet: 1056, tail: 48, n: 2, cur: 1, H: 1200, created: 300, extent: () => 0 };
+  const near = (d) => ({ '-2': { created: 100, pages: [{ extent: 0 }] }, '-1': { created: 200, pages: null }, 1: { created: 400, pages: [{ extent: 0 }, { extent: 2 }] } })[d] || null;
+  const b = S.order(near, info);
+  assert.deepEqual([...b.map((x) => x.key)], ['100:0', '200:0', '300:0', '300:1', '400:0', '400:1']);
+  assert.deepEqual([...b.map((x) => x.kind)], ['prev', 'prev', 'page', 'live', 'next', 'next']);
+  assert.equal(b[1].h, 1056, 'a placeholder is one sheet high');
+  assert.equal(b[3].h, 1200, 'the live page is its own height');
+  assert.ok(b.every((x, i) => i === 0 || x.y === b[i - 1].y + b[i - 1].h), 'no gap');
+  assert.equal(S.order(() => null, info).length, 2, 'no neighbours: the open note alone');
+});
+test('the place is kept by key on every relayout; a layout waits for the pen lift; far pictures are released', () => {
+  assert.match(SRC, /if\(penDown\)\{ held=true; return; \}/);
+  assert.match(SRC, /else if\(!\(was&&restore\(was\)\)\)/);
+  assert.match(SRC, /if\(!near\)\{ if\(cv\.width\)\{ cv\.width=0; cv\.height=0; \}/);
+  assert.equal(S.KEEP_SCREENS, 2);
+  assert.doesNotMatch(SRC, /applyAnchor|boundaryY|col\.textContent=''/, 'the old special cases and the rebuild-every-layout are gone');
+});
+test('native finger scroll in scroll view: the stage class, the guards let a finger (not a stylus) through, no manual scroll', () => {
+  assert.match(UI, /\.pan-stage\.pan-guarded\.pan-native\{touch-action:pan-y\}/);
+  assert.match(UI, /stage\.classList\.toggle\(NATIVE_CLS, panOn&&!!scrollView\)/);
+  assert.match(UI, /t\.touchType==='stylus'/);
+  assert.match(UI, /if\(v==='scroll'&&stage\.classList\.contains\(NATIVE_CLS\)\)\{ flipTouch=null;/);
+  assert.match(UI, /if\(e\.pointerType==='pen'\) stage\.classList\.remove\(NATIVE_CLS\);/, 'a pen down takes the native scroll away before anything else');
 });
 
 test('one date per day: the date at the left of a day\'s first page, the page number at the right of every page', () => {

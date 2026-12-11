@@ -1035,7 +1035,7 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 60 s IME stale timeout; kept on purpose (owner asked for a timeout; the guard needs focus as well).
 ## Journal scroll view (ADR 0054), 2026-12-08
 - PANote reload: `if(last) cur=NB.pages.length-1` runs even when a newer open (the list) won the race; a slow backward day open can then put the newer note on its last page. Pre-existing (book flips too); gate it on the reload still being the latest (pullSeq).
-- The scroll view's pictures are rebuilt on every layout; keep canvases across layouts if iPad memory or speed shows it.
+- Scroll view: a pen on another day's picture opens that day; that first press does not write (the open is async). Hand the press on after the open if the owner notices.
 - Add page pressed while a note is still "Opening…" (its read-ahead copy on screen) is dropped when the real read replaces the copy (seen in the scroll-view e2e; the same in flip view). Refuse page add/delete while previewing.
 
 ## Nightly review 2026-12-09 follow-ups

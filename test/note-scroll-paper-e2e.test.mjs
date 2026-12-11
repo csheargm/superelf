@@ -52,17 +52,17 @@ test('scroll view: the note just left shows its paper at once and its ink when r
   // ink at once, so this test passed without ever showing the paper-only picture (nightly review 2026-12-11).
   await frame.evaluate(() => VISITS.drop('n3'));   // eslint-disable-line no-undef -- the Journal's own cache
   hold = true; await inFrames(p, () => { window.__hold = true; });
-  await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), el = document.querySelector('canvas.pans-pg[data-kind=prev]');
+  await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), el = document.querySelector('canvas.pans-pg[data-d="-1"][data-i="1"]');   // note 2's last page: every page of a note stands in the column
     const r = el.getBoundingClientRect(), sr = st.getBoundingClientRect(); st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); });
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('N2-B'), null, { timeout: 15000 });
-  await frame.waitForFunction(() => !!document.querySelector('canvas.pans-pg[data-kind=next]'), null, { timeout: 5000 });
-  const first = await pixels(frame, 'canvas.pans-pg[data-kind=next]');
+  await frame.waitForFunction(() => !!document.querySelector('canvas.pans-pg[data-d="1"][data-i="0"]'), null, { timeout: 5000 });
+  const first = await pixels(frame, 'canvas.pans-pg[data-d="1"][data-i="0"]');
   assert.ok(first.paper > 0.5, `the note below shows its paper at once, not a white sheet (${JSON.stringify(first)})`);
   assert.ok(first.ink < 0.0005, `CONTROL: this is the picture shown while the note loads, paper with no ink yet (${JSON.stringify(first)})`);
   await waitFor(async () => (await inFrames(p, () => window.__held || 0)).reduce((a, b) => a + b, held) >= 1, 'CONTROL: the read of the note below was held', { timeoutMs: 10000 });   // the read-ahead starts once note 2 is open
   // No scroll from here on: the copy's arrival alone must draw the ink (bounded: the hold plus a margin).
-  await waitFor(async () => (await pixels(frame, 'canvas.pans-pg[data-kind=next]')).ink > 0.002, 'the note below shows its ink once read, with no scroll', { timeoutMs: HOLD_MS + 5000 });
-  const done = await pixels(frame, 'canvas.pans-pg[data-kind=next]');
+  await waitFor(async () => (await pixels(frame, 'canvas.pans-pg[data-d="1"][data-i="0"]')).ink > 0.002, 'the note below shows its ink once read, with no scroll', { timeoutMs: HOLD_MS + 5000 });
+  const done = await pixels(frame, 'canvas.pans-pg[data-d="1"][data-i="0"]');
   assert.ok(done.paper > 0.5, `and keeps its paper (${JSON.stringify(done)})`);
   await ctx.close();
 });
