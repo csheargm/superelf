@@ -128,13 +128,18 @@ test('a cross-date swipe to a day that was NOT read ahead still follows the fing
   // claim, so a held-back read is in flight NOW, and drag in the same breath.
   await frame.waitForFunction(() => VISITS.has('jan1note'), null, { timeout: 10000 });
   held = true;
+  // The route alone did not hold the read on the macOS CI runner: Jan 1 arrived mid-drag with the route gate shut (CI run
+  // 48709630569: claimed+null before the drag, read after it), so the control failed on some attempts. The app's own
+  // read-ahead call is held too, in the page, released by the same gate: the control no longer depends on interception.
+  await frame.evaluate(() => { const real = paLoad; let release; const shut = new Promise((x) => { release = x; });
+    window.__openJan1 = release; paLoad = (p) => (/entry-jan1note/.test(p) ? shut.then(() => real(p)) : real(p)); });
   await frame.evaluate(() => { VISITS.drop('jan1note'); AHEAD_REQ.clear(); readAhead(); });
   const mid = await dragTo(frame, -1, 0.5);
   assert.equal(await frame.evaluate(() => AHEAD_REQ.has('jan1note') && !VISITS.has('jan1note')), true, 'control: Jan 1 is claimed but NOT read yet');
   assert.equal(mid.overlay, 'block', 'mid-drag: the outgoing page is on the turn overlay');
   assert.match(mid.flip, /translateX\((?!0%?\))/, `mid-drag: it has moved with the finger (${mid.flip})`);
   const watching = releaseAndWatch(frame, HOLD_MS + 3000);
-  setTimeout(open, 300);   // the held-back day arrives after the release, as a slow network delivers it (guessed)
+  setTimeout(() => { open(); frame.evaluate(() => window.__openJan1()).catch(() => { /* the page moved on: nothing left held */ }); }, 300);   // the held-back day arrives after the release, as a slow network delivers it (guessed)
   const back = await watching;   // the slide runs once the held-back day has arrived; 3 s of slack for a slow CI runner (guessed)
   assert.ok(between(back).length >= SLIDE_FRAMES, `after release the page slides without the read-ahead (${JSON.stringify(back)})`);
   await has(frame, 'JAN-ONE-B');

@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
-import { skip, setup, teardown, newContext, openJournal, port, textMode, drawMode, wordAt, onDisk } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, putListAway, port, textMode, drawMode, wordAt, onDisk } from './helpers-note-link.mjs';
 
 const serverRoot = () => { const pid = execSync(`lsof -nP -iTCP:${port} -sTCP:LISTEN -Fp | head -1`).toString().trim().slice(1);
   return execSync(`lsof -a -p ${pid} -d cwd -Fn | tail -1`).toString().trim().slice(1); };
@@ -44,7 +44,15 @@ async function settled(frame) {
   await frame.waitForFunction(() => new Promise((ok) => { const tl = document.querySelector('.pan-textlayer'), k = () => tl.getBoundingClientRect().height / tl.offsetHeight, a = k();
     requestAnimationFrame(() => requestAnimationFrame(() => ok(k() === a))); }), null, { timeout: SETTLE_MS });
 }
-async function openNote(page, frame, id) { await frame.evaluate((i) => openEntry(i), id); await page.waitForTimeout(400); await textMode(frame); await settled(frame); }
+// The docked note list can arrive AFTER openJournal put it away: on the macOS CI runner the first test of this file found
+// it back beside the page (CI run 48710695894: stage 780x822 px, narrower than tall, so no two-page spread and the wait
+// for the facing page ran out). Put it away again once the note is open, as a user taps it away, before measuring.
+// That tap lands on paper; a note that opens in Text mode pads lines down to it (CI run 48720578926: ten lines before the
+// test's own tap). Focus then leaves the page, which trims an untouched pad, so the test's tap starts from "Line 1" alone.
+async function openNote(page, frame, id, touch = false) { await frame.evaluate((i) => openEntry(i), id); await page.waitForTimeout(400);
+  await putListAway(page, frame, touch); await frame.evaluate(() => document.activeElement && document.activeElement.blur());
+  await textMode(frame); await settled(frame);
+  assert.equal((await layer(frame)).html, '<div>Line 1</div>', `${id}: the note opens as seeded, no pad left from putting the list away`); }
 // A point on empty paper `slots` lines under the middle of "Line 1".
 async function below(page, frame, slots) { const p = await wordAt(page, frame, 'Line 1'); const { lh } = await layer(frame); return { x: p.x, y: p.y + lh * slots }; }
 
@@ -54,7 +62,7 @@ after(teardown);
 async function tapTypeSave(ctxOpts, id, tap) {
   const ctx = await newContext(ctxOpts); const page = await ctx.newPage();
   const frame = await openJournal(page, { touch: !!ctxOpts.hasTouch });
-  await openNote(page, frame, id);
+  await openNote(page, frame, id, !!ctxOpts.hasTouch);
   const at = await below(page, frame, 4);                // four line slots below Line 1 → caret on the 4th line under it
   await tap(page, at);
   const l = await layer(frame);
