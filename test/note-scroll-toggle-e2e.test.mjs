@@ -89,7 +89,8 @@ test('the one-time tip: 中文 first, beside the switch, gone for good after one
   assert.match(await frame.evaluate(() => PANoteFloat.TXT.scrollTip), /^新功能：[^·]+ · New: /, 'bilingual at the source');
   assert.ok(tip.gap <= 16 && tip.in, `beside the switch, on screen (${JSON.stringify(tip)})`);
   await frame.locator('.pat-x').click();
-  await waitFor(async () => (await frame.evaluate(() => PATips.seen())).includes(ID), 'stored as seen');
+  // seen() is null while a prefs push from the shell is being re-read (web/tips.inline.html): not decided yet, ask again (CI run 48729161841).
+  await waitFor(async () => ((await frame.evaluate(() => PATips.seen())) || []).includes(ID), 'stored as seen');
   await frame.evaluate(() => PATips.whenIdle()); await frame.waitForTimeout(1500);   // the account write reaches the shell
   await ctx.close(); ctx = await newContext(DESK); p = await ctx.newPage(); frame = await openJournal(p);
   await frame.waitForTimeout(2500);

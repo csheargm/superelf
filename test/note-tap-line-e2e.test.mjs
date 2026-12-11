@@ -146,7 +146,7 @@ test('first-use tip: shows once in Text mode, 中文 first, beside the mode butt
   assert.match(box.text, /文字模式下点按页面空白处.* · In Text, tap an empty spot/, '中文 first, then English');
   assert.ok(box.l >= 0 && box.t >= 0 && box.r <= box.w && box.b <= box.h, `inside the viewport ${JSON.stringify(box)}`);
   await frame.evaluate(() => PATips.dismiss()); await page.waitForTimeout(300);
-  assert.ok(await frame.evaluate(() => PATips.seen().includes('note-tap-line')), 'seen after one dismissal');
+  await frame.waitForFunction(() => (PATips.seen() || []).includes('note-tap-line'), null, { timeout: 10000 });   // seen after one dismissal (null = a prefs re-read in flight)
   await ctx.close();
 });
 
