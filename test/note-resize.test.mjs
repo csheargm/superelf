@@ -140,7 +140,7 @@ test('REGRESSION: panning never overrides the pen, and its re-check cannot spin'
   // touch-action:pan on the ink would let a resting PALM scroll the page out from under the
   // nib, so it is gated on penNear() — the same predicate palm rejection uses.
   // (Computed into panOn first: the Pencil recorder logs that mirror as `cp`.)
-  assert.match(code, /panOn=!fingerDraw *&& *!penNear\(\); *ink\.classList\.toggle\('pan-canpan', *panOn\)/,
+  assert.match(code, /panOn=!fingerDraw *&& *!penNear\(\) *&& *!penPress; *ink\.classList\.toggle\('pan-canpan', *panOn\)/,
     'gated on the finger not drawing AND no pen owning the surface');
   // The first version re-scheduled itself while penNear() was true. Under a frozen clock that
   // never terminates — it hung test/note-palm.test.mjs — and in the app it left a live timer

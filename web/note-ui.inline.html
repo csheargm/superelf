@@ -189,6 +189,8 @@
    is off, a finger scrolls the column with the browser's own momentum. Set by syncPan() with .pan-canpan; a pen
    down clears it at once, so a palm that lands while writing meets touch-action:none again. */
 .pan-stage.pan-guarded.pan-native{touch-action:pan-y}
+/* A pen down in scroll view stops a native pan or fling a palm already started (GPT review r1): overflow hidden for the contact. */
+.pan-stage.pan-penhold{overflow:hidden}
 /* The bar guard: in the drawing tools a palm resting on the title row or a bar (page-nav, the tool
    row docked or floating) cannot START a native pan, pinch-zoom, selection or callout there.
    Toggled on the pad by syncGuard() with .pan-guarded (off in the T tool). Every descendant too,
@@ -1879,6 +1881,7 @@
     // SCROLL VIEW（上下滚动, web/note-scroll.inline.html, ADR 0054): set by PANoteScroll through pad.scroll; null = flip view.
     // TODO(R4 seam): these hooks are the whole surface; the column, separators and day loading live in note-scroll.
     let scrollView=null;
+    let penPress=false;   // a pen contact is down (window capture, before any handler): syncPan keeps native scroll off for all of it
     const NATIVE_CLS='pan-native';   // the stage class for native finger scroll in scroll view (syncPan, docs/plans/journal-native-scroll.md)
     // TWO-PAGE SPREAD（横屏双页, web/note-spread.inline.html）: PANoteSpread's layout hooks, set for a book host; null = none.
     // It is active only while spreadView.active(r) says so (landscape, wide enough, not zoomed to one page, not scroll view).
@@ -3902,8 +3905,12 @@
     let panGraceT=0;
     // NATIVE SCROLL: a finger (never a stylus) passes the touch guards while the stage carries .pan-native (syncPan).
     const nativeFinger=e=>stage.classList.contains(NATIVE_CLS)&&!Array.prototype.some.call(e.touches||[],t=>t.touchType==='stylus');
-    listenG(window,'pointerdown',e=>{ if(e.pointerType==='pen') stage.classList.remove(NATIVE_CLS); },{capture:true});   // before any handler: the pen owns the surface now
-    function syncPan(){ panOn=!fingerDraw && !penNear(); ink.classList.toggle('pan-canpan', panOn); stage.classList.toggle(NATIVE_CLS, panOn&&!!scrollView); }
+    listenG(window,'pointerdown',e=>{ if(e.pointerType!=='pen') return; penPress=true; stage.classList.remove(NATIVE_CLS);   // before any handler: the pen owns the surface now
+      if(scrollView) stage.classList.add('pan-penhold'); },{capture:true});
+    const penPressEnds=e=>{ if(e.pointerType!=='pen') return; penPress=false; stage.classList.remove('pan-penhold'); };
+    listenG(window,'pointerup',penPressEnds,{capture:true});
+    listenG(window,'pointercancel',penPressEnds,{capture:true});
+    function syncPan(){ panOn=!fingerDraw && !penNear() && !penPress; ink.classList.toggle('pan-canpan', panOn); stage.classList.toggle(NATIVE_CLS, panOn&&!!scrollView); }
     function syncPanAfterGrace(){ clearTimeout(panGraceT); panGraceT=setTimeout(syncPan,PEN_GRACE_MS+40); }
     // Guard 1. Whatever finger contact is on the surface when a nib lands is a palm: drop the
     // armed gesture, and if it had already begun dragging snap the page back through the EXISTING
@@ -4625,7 +4632,7 @@
     // The scroll view draws the same copy above / below the live page: it must not wait for the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
     // TODO(R4 seam): grows this over-budget file; the read-ahead hand-off moves with the flip code when note-ui is split.
     // Held while the pen writes: the paint takes ~100 ms and the scroll view re-lays-out the stack under the nib.
-    function noteArrived(raw){ whenPenQuiet(()=>{ warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); }); }
+    function noteArrived(raw){ whenPenQuiet(()=>{ if(!scrollView) warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); }); }   // no flip previews in scroll view (GPT r1)
     function showPeek(dir){
       let raw=null; try{ raw=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; }catch(_){ raw=null; /* a broken host hook: paper fallback, never a trapped drag */ }
       let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }

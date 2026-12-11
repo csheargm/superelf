@@ -56,7 +56,7 @@
   function order(near,I){
     const out=[], walk=(dir)=>{ const r=[]; for(let d=dir;Math.abs(d)<=DAYS_EACH_WAY;d+=dir){ const n=near(d); if(!n) break; r.push([d,n]); } return r; };
     const add=(d,n)=>{ const pages=n.pages&&n.pages.length?n.pages:[null];
-      pages.forEach((p,i)=>out.push({kind:d<0?'prev':'next',d,i,n:pages.length,created:n.created,pf:n.pf||null,key:n.created+':'+i,h:heightOf(p?p.extent:0,I)})); };
+      pages.forEach((p,i)=>out.push({kind:d<0?'prev':'next',d,i,n:pages.length,created:n.created,pf:n.pf||null,v:n.v||0,key:n.created+':'+i,h:heightOf(p?p.extent:0,I)})); };
     for(const [d,n] of walk(-1).reverse()) add(d,n);
     for(let i=0;i<I.n;i++) out.push({kind:i===I.cur?'live':'page',d:0,i,n:I.n,created:I.created,key:I.created+':'+i,h:i===I.cur?I.H:heightOf(I.extent(i),I)});
     for(const [d,n] of walk(1)) add(d,n);
@@ -79,7 +79,8 @@
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
     if(!S||!stage||!live) throw new Error('PANoteScroll.attach: not a PANote pad with scroll hooks');
     let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0;
-    const pfCache=new WeakMap(), pics=new Map();   // a neighbour's printFor per read-ahead copy; key → its kept canvas
+    const pfCache=new WeakMap(), pics=new Map(), nbIds=new WeakMap(); let nbSeq=0;
+    const idOf=(nb)=>{ let n=nbIds.get(nb); if(!n){ n=++nbSeq; nbIds.set(nb,n); } return n; };   // a replaced copy is a new picture (GPT r1)   // a neighbour's printFor per read-ahead copy; key → its kept canvas
     // The switch: in the page's ⋯ menu like the book's, hidden on the Journal; ⚙ shows it (PANoteDevice.noteScroll).
     const row=document.createElement('label'); row.className='pan-photoopt pans-row';
     const cb=document.createElement('input'); cb.type='checkbox'; cb.className='pans-cb';
@@ -94,9 +95,9 @@
 
     function printerOf(nb){ let pf=pfCache.get(nb); if(!pf){ pf=pad.printFor(nb); if(pf) pfCache.set(nb,pf); } return pf; }
     const nearOf=(d)=>{ const n=c.near(d); if(!n) return null; const pf=n.nb?printerOf(n.nb):null;
-      return {created:n.created,pf,pages:pf?pf.printInfo().pages:null}; };
+      return {created:n.created,pf,v:n.nb?idOf(n.nb):0,pages:pf?pf.printInfo().pages:null}; };
     // What the neighbours look like now: a layout is stale when this differs (a copy arrived, a day was added).
-    const nearSig=()=>{ const s=[]; for(const dir of [-1,1]) for(let d=dir;Math.abs(d)<=DAYS_EACH_WAY;d+=dir){ const n=c.near(d); if(!n) break; s.push(n.created+(n.nb?'+':'-')); } return s.join(','); };
+    const nearSig=()=>{ const s=[]; for(const dir of [-1,1]) for(let d=dir;Math.abs(d)<=DAYS_EACH_WAY;d+=dir){ const n=c.near(d); if(!n) break; s.push(n.created+':'+(n.nb?idOf(n.nb):0)); } return s.join(','); };
     const colTop=()=>L?Math.round(L.I.clear/L.I.k):0;
     // The block at the top of the view and how far into it, in page px: the place every relayout keeps.
     function place(){ if(!L) return null; const v0=stage.scrollTop/L.I.k-colTop();
@@ -112,7 +113,7 @@
       // Pictures are KEPT across layouts by key; a kept one is repainted only if its size or source changed.
       const keep=new Set();
       for(const b of L.blocks){ if(b.kind==='live') continue; keep.add(b.key);
-        let cv=pics.get(b.key); const sig=b.h+'|'+I.W+'|'+I.k+'|'+(b.pf?1:0)+'|'+b.d;
+        let cv=pics.get(b.key); const sig=b.h+'|'+I.W+'|'+I.k+'|'+(b.v||0)+'|'+b.d;
         if(!cv){ cv=document.createElement('canvas'); cv.className='pans-pg'; pics.set(b.key,cv); col.appendChild(cv); }
         if(cv._sig!==sig||b.d===0){ cv._painted=false; cv._sig=sig; }   // the open note's other pages may have been edited: painted fresh
         cv.dataset.i=b.i; cv.dataset.kind=b.kind; cv.dataset.d=b.d; cv.dataset.key=b.key; cv.dataset.ready=b.d===0||b.pf?'1':'0'; cv._b=b;
@@ -193,7 +194,9 @@
     // under it, so the stroke starts there. On another day's picture it opens that day (the next press writes). A finger only scrolls.
     function onPictureDown(e){ const cv=e.target&&e.target.closest&&e.target.closest('canvas.pans-pg'); if(!cv||e.pointerType==='touch'||crossing) return;
       const b=cv._b; if(b.d){ openDay(Math.sign(b.d)).then(ok=>{ if(ok) follow(); }); return; }
-      e.preventDefault(); e.stopPropagation(); live1(b.i); pinAt=stage.scrollTop;
+      e.preventDefault(); e.stopPropagation();
+      const pd=penDown; penDown=false; try{ live1(b.i); } finally{ penDown=pd; }   // this one relayout moves the live page under the nib (GPT r1)
+      pinAt=stage.scrollTop;
       const under=document.elementFromPoint(e.clientX,e.clientY);
       if(under&&under!==cv&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
     // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.

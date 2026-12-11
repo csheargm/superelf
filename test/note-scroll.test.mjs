@@ -76,7 +76,7 @@ test('native finger scroll in scroll view: the stage class, the guards let a fin
   assert.match(UI, /stage\.classList\.toggle\(NATIVE_CLS, panOn&&!!scrollView\)/);
   assert.match(UI, /t\.touchType==='stylus'/);
   assert.match(UI, /if\(v==='scroll'&&stage\.classList\.contains\(NATIVE_CLS\)\)\{ flipTouch=null;/);
-  assert.match(UI, /if\(e\.pointerType==='pen'\) stage\.classList\.remove\(NATIVE_CLS\);/, 'a pen down takes the native scroll away before anything else');
+  assert.match(UI, /if\(e\.pointerType!=='pen'\) return; penPress=true; stage\.classList\.remove\(NATIVE_CLS\);/, 'a pen down takes the native scroll away before anything else');
 });
 
 test('one date per day: the date at the left of a day\'s first page, the page number at the right of every page', () => {
@@ -94,4 +94,13 @@ test('double tap on a photo: the Draw / Text tabs follow the tool to Select (nig
   const body = /function selectImageAt\(e\)\{([\s\S]*?)\n    \}/.exec(UI);
   assert.ok(body, 'selectImageAt is locatable');
   assert.match(body[1], /tool='select'; syncMode\(\);/, 'the same sync setTool runs');
+});
+
+test('GPT r1: a pen press keeps native scroll off for the whole contact and stops a palm-started fling; a picture press moves the live page under the nib; a replaced copy repaints', () => {
+  assert.match(UI, /panOn=!fingerDraw && !penNear\(\) && !penPress;/);
+  assert.match(UI, /if\(scrollView\) stage\.classList\.add\('pan-penhold'\)/);
+  assert.match(UI, /\.pan-stage\.pan-penhold\{overflow:hidden\}/);
+  assert.match(UI, /function noteArrived\(raw\)\{ whenPenQuiet\(\(\)=>\{ if\(!scrollView\) warmPeek\(raw\);/, 'no flip previews while the column paints');
+  assert.match(SRC, /const pd=penDown; penDown=false; try\{ live1\(b\.i\); \} finally\{ penDown=pd; \}/);
+  assert.match(SRC, /s\.push\(n\.created\+':'\+\(n\.nb\?idOf\(n\.nb\):0\)\)/);
 });

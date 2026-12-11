@@ -1035,6 +1035,7 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 60 s IME stale timeout; kept on purpose (owner asked for a timeout; the guard needs focus as well).
 ## Journal scroll view (ADR 0054), 2026-12-08
 - PANote reload: `if(last) cur=NB.pages.length-1` runs even when a newer open (the list) won the race; a slow backward day open can then put the newer note on its last page. Pre-existing (book flips too); gate it on the reload still being the latest (pullSeq).
+- Scroll view (GPT r1, edge cases parked): (1) a pen on a picture two notes away opens one day, then the view's middle decides the next step, so it can stop on the note between; carry the pressed note through the open. (2) The trailing blank page's key uses blankAt, which newEntry() changes, so a view resting in it snaps to the page top when it becomes a note; give the blank page a stable key.
 - Scroll view: a pen on another day's picture opens that day; that first press does not write (the open is async). Hand the press on after the open if the owner notices.
 - Add page pressed while a note is still "Opening…" (its read-ahead copy on screen) is dropped when the real read replaces the copy (seen in the scroll-view e2e; the same in flip view). Refuse page add/delete while previewing.
 
