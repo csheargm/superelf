@@ -2231,7 +2231,11 @@
       const k=(fit&&fit.k)||1;
       if(k!==1) ctx.scale(k,k);
       drawPaper(ctx,hCss/k,paper,null,W/k);
-      drawText(ctx,pg.pageHtml);                                // first: on screen the text layer sits BENEATH the ink canvas (ADR 0021); inside fit, so it slices with the rest
+      // A picture for the SCREEN (no paper: the scroll view, the spread) wraps typed text where the live page does:
+      // fitTextToView narrows a bare page to the view on a phone, and the page is CSS-zoomed to fit (WebKit lays text
+      // out at the zoomed size, so an unzoomed copy can fit one more character per line). Print keeps the full page.
+      const screen=!paper&&!fit, bare=!(hasRealInk(pg)||(pg.images||[]).length);
+      drawText(ctx,pg.pageHtml,{w:screen&&bare&&viewW>0&&viewW<W?viewW:W, zoom:screen?(pageInner.style.zoom||''):''});                         // first: on screen the text layer sits BENEATH the ink canvas (ADR 0021); inside fit, so it slices with the rest
       drawImages(pg,ctx);
       // Same back-to-front order as rebuildCommitted: highlighter sits BEHIND pen and marker.
       // filter(Boolean): a malformed point must not stop a picture (the scroll view paints pages that are not open).
@@ -2255,26 +2259,46 @@
     // baseline is bottom − the font's descent, and that holds across mixed sizes on one line: an
     // 18px word (bottom 55, descent 4) and a 32px word (bottom 58, descent 7.1) both land on 51.
     let measureEl=null;
-    function textMeasureEl(){
+    function textMeasureEl(lay){
       if(!measureEl){ measureEl=document.createElement('div'); measureEl.className='pan-textlayer';
         measureEl.setAttribute('aria-hidden','true'); host.appendChild(measureEl); }
       // Parked off-screen but LAID OUT: visibility:hidden keeps the boxes (display:none would not),
       // and this is a separate element from the live layer so printing page 3 cannot disturb the
       // page being edited. Unzoomed, because it hangs off host rather than the page — so its rects
       // are already page px and need no scale correction.
-      measureEl.style.cssText='position:absolute;left:-10000px;top:0;width:'+W+'px;height:auto;'+
+      measureEl.style.cssText='position:absolute;left:-10000px;top:0;width:'+((lay&&lay.w)||W)+'px;zoom:'+((lay&&lay.zoom)||1)+';height:auto;'+
         'visibility:hidden;pointer-events:none;overflow:visible;z-index:-1';
       // The metrics applyTextMetrics puts on the live layer for a ruled template — same rule gap,
       // same first-line offset — or ruled pages would print with different line spacing.
       applyMetricsTo(measureEl);                  // from NB (the note being printed), not copied from the open note's layer
       return measureEl;
     }
+    // A "word" here is a run with no spaces, and Chinese has none: a whole CJK paragraph is ONE
+    // run that the browser wraps over several lines. Drawing it at its first line's box put the
+    // entire paragraph on one line, clipped at the page edge, with the next word pushed right
+    // (owner video 2026-12-11, scroll view). So a run that the browser broke over lines is cut
+    // into one piece per line, each drawn where the browser put it.
+    // TODO(R4): note-ui is over budget; the print renderer (printPage, drawText, lineRuns) is the seam to split out.
+    function lineRuns(n,at,word){
+      const r=document.createRange(); r.setStart(n,at); r.setEnd(n,at+word.length);
+      const all=[...r.getClientRects()].filter(x=>x.width>0); if(all.length<=1) return all.length?[[word,all[0]]]:[];
+      const out=[]; let cur=null;
+      for(let i=0;i<word.length;){
+        const cp=word.codePointAt(i), len=cp>0xffff?2:1;
+        r.setStart(n,at+i); r.setEnd(n,at+i+len); const rc=r.getClientRects()[0]; i+=len;
+        if(!rc||!rc.width){ if(cur) cur[0]+=String.fromCodePoint(cp); continue; }
+        if(cur&&Math.abs(rc.top-cur[1].top)<rc.height/2){ cur[0]+=String.fromCodePoint(cp); continue; }
+        cur=[String.fromCodePoint(cp),rc]; out.push(cur); }
+      return out; }
     const TRANSPARENT=/^rgba\(0, *0, *0, *0\)$|^transparent$/;
-    function drawText(ctx,html){
+    function drawText(ctx,html,lay){
       if(!html) return false;
-      const el=textMeasureEl(); el.innerHTML=html;
+      const el=textMeasureEl(lay); el.innerHTML=html;
       if(!el.textContent.trim()&&!el.querySelector('li')) return false;
-      const base=el.getBoundingClientRect(); if(!(base.width>0)) return false;
+      const B=el.getBoundingClientRect(); if(!(B.width>0)) return false;
+      // Rects come out in zoomed px when the copy is zoomed like the live page; the picture draws in page px.
+      const z=B.width/(el.offsetWidth||B.width), base={left:0,top:0};
+      const rel=(r)=>r&&{left:(r.left-B.left)/z,top:(r.top-B.top)/z,bottom:(r.bottom-B.top)/z,width:r.width/z,height:r.height/z};
       let drew=false;
       const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
       for(let n;(n=walk.nextNode());){
@@ -2285,14 +2309,12 @@
         const tm=ctx.measureText('Hg'), desc=tm.fontBoundingBoxDescent||fsz*0.22;
         const bg=cs.backgroundColor, ul=/underline/.test(cs.textDecorationLine||cs.textDecoration||'');
         const re=/\S+/g;
-        for(let m;(m=re.exec(n.nodeValue));){
-          const r=document.createRange(); r.setStart(n,m.index); r.setEnd(n,m.index+m[0].length);
-          const rc=r.getClientRects()[0]; if(!rc||!rc.width) continue;
+        for(let m;(m=re.exec(n.nodeValue));) for(const [txt,raw] of lineRuns(n,m.index,m[0])){ const rc=rel(raw);
           const x=rc.left-base.left, yb=rc.bottom-base.top-desc;
           // Highlight first: it is a marker UNDER the words, not a box over them.
           if(bg&&!TRANSPARENT.test(bg)){ ctx.fillStyle=bg; ctx.fillRect(x,rc.top-base.top,rc.width,rc.height); }
           ctx.fillStyle=cs.color||'#141414';
-          ctx.fillText(m[0],x,yb);
+          ctx.fillText(txt,x,yb);
           if(ul) ctx.fillRect(x,yb+Math.max(1,fsz*0.09),rc.width,Math.max(1,fsz*0.06));
           drew=true;
         }
@@ -2302,7 +2324,7 @@
       // is invisible to a renderer built out of Ranges, and printing a table as loose columns of
       // words would be worse than not printing it.
       for(const cell of el.querySelectorAll('td,th')){
-        const r=cell.getBoundingClientRect(); if(!(r.width>0&&r.height>0)) continue;
+        const r=rel(cell.getBoundingClientRect()); if(!(r.width>0&&r.height>0)) continue;
         const cs=getComputedStyle(cell);
         const bg=cs.backgroundColor;
         const x=r.left-base.left, y=r.top-base.top;
@@ -2317,7 +2339,7 @@
       // ::marker is a pseudo-element with no text node and no Range, so a transcription misses it
       // and a bulleted list prints as unmarked paragraphs. Drawn from the item's own box instead.
       for(const li of el.querySelectorAll('li')){
-        const lr=li.getBoundingClientRect(), cs=getComputedStyle(li), fsz=parseFloat(cs.fontSize)||18;
+        const lr=rel(li.getBoundingClientRect()), cs=getComputedStyle(li), fsz=parseFloat(cs.fontSize)||18;
         ctx.font=[cs.fontStyle,cs.fontWeight,cs.fontSize,cs.fontFamily].join(' ');
         const desc=ctx.measureText('Hg').fontBoundingBoxDescent||fsz*0.22;
         const ordered=li.parentElement&&li.parentElement.tagName==='OL';
@@ -2330,7 +2352,7 @@
         for(let t;(t=w.nextNode());){
           const at=/\S/.exec(t.nodeValue); if(!at) continue;
           const r=document.createRange(); r.setStart(t,at.index); r.setEnd(t,at.index+1);
-          const rc=r.getClientRects()[0]; if(!rc) continue;
+          const rc=rel(r.getClientRects()[0]); if(!rc) continue;
           yb=rc.bottom-base.top-desc; break;
         }
         // An EMPTY list item has no text to measure; centre the marker in the item's own box.
