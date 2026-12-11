@@ -461,6 +461,9 @@
   justify-content:center;gap:10px;padding:24px;text-align:center;
   background:var(--card,#fff);color:var(--text,#1c1e1d)}
 .pan-lock.on{display:flex}
+/* A note shown from memory (a visited copy) while its fresh read lands: the curtain still takes every press, but says
+   nothing, because the page is already there (owner iPad video 2026-12-11: "Opening…" on every revisit). */
+.pan-lock.quiet .pan-lockmsg,.pan-lock.quiet .pan-lockwhy{visibility:hidden}
 .pan-lockmsg{font-size:15px;font-weight:700;line-height:1.45;max-width:34em}
 .pan-lockwhy{font-size:12.5px;color:var(--muted,#6b7370);line-height:1.5;max-width:34em;word-break:break-word}
 .pan-lockbtn{border:none;border-radius:10px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;
@@ -1945,6 +1948,11 @@
 
     // ── Canvas setup (crisp on retina; y is normalised by WIDTH so nothing stretches
     //    when the viewport aspect changes) ──
+    // A canvas already the right size is CLEARED, not re-allocated: setting width frees and re-allocates the backing
+    // store (four page-sized ones here), which on a heavy note's open cost ~14 ms per call (owner iPad video 2026-12-11).
+    // The context is put back to its defaults, as a width assignment would leave it; callers set transforms after.
+    function fitCanvas(c,w,h){ if(c.width!==w||c.height!==h){ c.width=w; c.height=h; return; }
+      const x=c.getContext('2d'); x.setTransform(1,0,0,1,0,0); x.globalAlpha=1; x.globalCompositeOperation='source-over'; x.clearRect(0,0,w,h); }
     function setupCanvases(){
       const r=stage.getBoundingClientRect();
       if(r.width<=0||r.height<=0) return;                      // hidden/unsized (e.g. overlay closed) — skip
@@ -2017,13 +2025,13 @@
       dpr=Math.min(window.devicePixelRatio||1,2)*k;
       const area=(W*dpr)*(H*dpr);
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
-      for(const c of [bg,ink,flip]){ c.width=Math.round(W*dpr); c.height=Math.round(H*dpr); }
+      for(const c of [bg,ink,flip]) fitCanvas(c,Math.round(W*dpr),Math.round(H*dpr));
       // No willReadFrequently: nothing reads ink pixels (getImageData/toDataURL), so the
       // CPU-readback hint would only force a software canvas and slow the fast-pen path.
       bgCtx=bg.getContext('2d'); inkCtx=ink.getContext('2d'); flipCtx=flip.getContext('2d');
       for(const ctx of [bgCtx,inkCtx]){ ctx.setTransform(dpr,0,0,dpr,0,0); ctx.lineCap='round'; ctx.lineJoin='round'; }
       if(!committed) committed=document.createElement('canvas');
-      committed.width=Math.round(W*dpr); committed.height=Math.round(H*dpr);
+      fitCanvas(committed,Math.round(W*dpr),Math.round(H*dpr));
       committedCtx=committed.getContext('2d');
       committedCtx.setTransform(dpr,0,0,dpr,0,0); committedCtx.lineCap='round'; committedCtx.lineJoin='round';
       rebuildCommitted(); redrawPage();
@@ -2752,7 +2760,7 @@
       txtEdit={el:textLayer};
       host.classList.add('pan-editing');                       // arm the edge gutters; the ink canvas above the text goes pointer-events:none
       syncGuard();                                             // native caret/selection/scroll back on the stage
-      textLayer.classList.add('pan-txted'); textLayer.contentEditable='true'; textLayer.spellcheck=false;
+      textLayer.classList.add('pan-txted'); textLayer.contentEditable='true'; textLayer.spellcheck=true; textLayer.setAttribute('autocorrect','on'); textLayer.setAttribute('autocapitalize','sentences');   // prose: iOS QuickType + autocorrect need spellcheck on (owner 2026-12-11); pictures/print draw from data, never squiggles
       textLayer.setAttribute('data-ph',window.PALang?PALang.t(PH):PH);   // a data-* attribute: PALang does not switch it in place (the text layer is skipped), so pick the side here
       if(!already){ textLayer.addEventListener('input',onTextInput); textLayer.addEventListener('paste',onPaste); }
       showFmt();
@@ -4744,9 +4752,9 @@
     // well past a measured slow open and below the reader's 20 s LOAD_TIMEOUT_MS (which then reports failed).
     const PENDING_STALL_MS=8000;
     let lockStallT=0;
-    function showLock(msg,why,opening){ if(txtEdit) exitTextMode(); lockMsg.textContent=msg; lockWhy.textContent=why;
+    function showLock(msg,why,opening){ if(txtEdit) exitTextMode(); lockEl.classList.remove('quiet'); lockMsg.textContent=msg; lockWhy.textContent=why;
       lockEl.classList.toggle('opening',!!opening); lockEl.setAttribute('role',opening?'status':'alert'); lockEl.classList.add('on'); }
-    function hideLock(){ lockEl.classList.remove('opening'); if(!lockEl.classList.contains('on')) return;
+    function hideLock(){ lockEl.classList.remove('opening','quiet'); if(!lockEl.classList.contains('on')) return;
       lockEl.classList.remove('on'); if(tool==='text'&&!txtEdit) enterTextMode(); }
     function showOpening(){ showLock(LOAD_TXT.opening,'',true); }
     function renderLock(s){
@@ -4757,7 +4765,7 @@
         return;
       }
       if(s.locked){
-        if(previewing) showOpening(); else lockShowT=setTimeout(showOpening,PENDING_SHOW_MS);
+        if(previewing){ showOpening(); lockEl.classList.add('quiet'); } else lockShowT=setTimeout(showOpening,PENDING_SHOW_MS);
         lockStallT=setTimeout(()=>showLock(LOAD_TXT.pending,LOAD_TXT.safe),PENDING_STALL_MS);
         return; }
       hideLock();
@@ -4833,6 +4841,10 @@
       if(bgCtx){ paperChanged(); applyTextMetrics(); }
       return true;
     }
+    // Two copies of one note with the same pages: same stamp, page ids, typed text, and stroke / photo counts. Cheap on
+    // purpose (no stringify of a 3 MB note); a difference this misses is in strokes edited in place, which bump `updated`.
+    function samePages(a,b){ if(!a||!b||a.id!==b.id||a.updated!==b.updated||a.pages.length!==b.pages.length) return false;
+      return a.pages.every((p,i)=>{ const q=b.pages[i]; return p.id===q.id&&p.pageHtml===q.pageHtml&&(p.strokes||[]).length===(q.strokes||[]).length&&(p.images||[]).length===(q.images||[]).length; }); }
     async function pull(reset){
       const seq=++pullSeq;
       lastReset=!!reset;
@@ -5349,10 +5361,15 @@
         if(pv){ try{ previewing=true; NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
           setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn(); }
           catch(_){ /* undrawable copy: pull() replaces NB; edgeGo runs the turn (GPT r3) */ } }
+        const pvCur=cur;
         try{ await pull(true); } finally{ previewing=false; }
+        // The fresh read equals the copy on screen (the usual revisit): keep the drawn copy, so the refresh costs no
+        // second full redraw on the main thread (owner iPad video 2026-12-11: flips froze while a revisit refreshed).
+        if(pv&&NB!==pv&&samePages(NB,pv)){ NB=pv; cur=pvCur; guard.seed(NB,true); syncToolsTop(); updateUndo(); updatePageLabel(); }
+        else {
         if(last) cur=NB.pages.length-1;
         if(!flipping) setupCanvases();                          // else a read-ahead slide is running: its settle re-sizes (a resize now would blank its flip canvas)
-        syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo();
+        syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo(); }
         // A DIFFERENT notebook id = another note opened: choose its tool. The same id = a refresh, and
         // the tool the user chose stays. TODO(R4 seam): the open-tool rules could move to their own file.
         const rule=NB.id!==wasId&&!userPicked;   // a new note with no tap during the switch: the content picks
