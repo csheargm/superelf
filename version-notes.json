@@ -1,4 +1,13 @@
 {
+  "v5.60.3": {
+    "date": "2026-12-11",
+    "time": "2026-12-11T12:29:44.647Z",
+    "features": [],
+    "fixes": [
+      "修复：夜间审查 2026-12-11 的 8 个问题（已删除笔记不再预览、新笔记首次保存即缓存、粘贴新页可重做、加载中打开经文链接仍高亮、4 个测试补上对照）· Fix: 8 findings of the 2026-12-11 nightly review (a deleted note is not previewed, a new note is cached at its first save, a pasted new page can be redone, a passage link opened mid-load still lights its verses, 4 tests get real controls)"
+    ],
+    "through": "bf8e2e59a119eee4ecb2e480f7424cec3124d0bb"
+  },
   "v5.60.2": {
     "date": "2026-12-10",
     "time": "2026-12-11T07:01:15.908Z",
