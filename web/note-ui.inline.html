@@ -3908,7 +3908,7 @@
     const nativeFinger=e=>stage.classList.contains(NATIVE_CLS)&&!Array.prototype.some.call(e.touches||[],t=>t.touchType==='stylus'||Math.max(+t.radiusX||0,+t.radiusY||0)*2>PALM_CONTACT_PX);
     listenG(window,'pointerdown',e=>{ if(e.pointerType!=='pen') return; penPress=true; stage.classList.remove(NATIVE_CLS);   // before any handler: the pen owns the surface now
       if(scrollView) stage.classList.add('pan-penhold'); },{capture:true});
-    const penPressEnds=e=>{ if(e.pointerType!=='pen') return; penPress=false; stage.classList.remove('pan-penhold'); };
+    const penPressEnds=e=>{ if(e.pointerType!=='pen') return; penPress=false; stage.classList.remove('pan-penhold'); syncPanAfterGrace(); };   // re-armed even for a pen lifted off the pad (GPT r3)
     listenG(window,'pointerup',penPressEnds,{capture:true});
     listenG(window,'pointercancel',penPressEnds,{capture:true});
     function syncPan(){ panOn=!fingerDraw && !penNear() && !penPress; ink.classList.toggle('pan-canpan', panOn); stage.classList.toggle(NATIVE_CLS, panOn&&!!scrollView); }
