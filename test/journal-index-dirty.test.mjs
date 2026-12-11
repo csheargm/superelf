@@ -50,11 +50,11 @@ for (const rel of COPIES) {
     const s = src(rel);
     const stale = { id: 'n1', title: 'x' }; const S = { entries: [stale] }; let fresh;
     const make = new Function('S', 'curId', 'DATA', 'book', 'entryById', 'writeNote', 'previewOf', 'derivedTitleOf',
-      'scheduleIndex', 'pad', 'displayTitle', 'syncDrawer', 'window', 'paNotice', 'promoteNote', 'entryPath',
+      'scheduleIndex', 'pad', 'displayTitle', 'syncDrawer', 'window', 'paNotice', 'promoteNote', 'entryPath', 'VISITS',
       'return {' + saveBody(s) + '}.save;');
     const save = make(S, 'n1', { blockedReason: () => '' }, null, (id) => S.entries.find((x) => x.id === id),
       async () => { fresh = { id: 'n1', title: 'x' }; S.entries = [fresh]; return { ok: true }; },   // a refresh swaps the list mid-save
-      () => 'pv', () => 'dt', () => {}, null, () => '', () => {}, {}, () => {}, () => null, (id) => id);
+      () => 'pv', () => 'dt', () => {}, null, () => '', () => {}, {}, () => {}, () => null, (id) => id, null);   // VISITS: no visit cache in this unit
     const r = await save({ pages: [1, 2] });
     assert.equal(r.ok, true);
     assert.equal(fresh.preview, 'pv', 'the row in the current list got the new preview');
