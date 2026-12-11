@@ -2024,8 +2024,8 @@ window.addEventListener('message',async(e)=>{
       // The Journal's 上下滚动 · Scroll view (PANoteScroll): default OFF (flip), so ==='1' reads it.
       if(typeof m.noteScroll==='boolean') localStorage.setItem('pa_notescroll', m.noteScroll?'1':'0');
       if(typeof m.autoHideBar==='boolean') localStorage.setItem('pa_autohidebar', m.autoHideBar?'1':'0'); if(typeof m.settingsAdvanced==='boolean') localStorage.setItem('pa_settingsadv', m.settingsAdvanced?'1':'0');   // ⚙ Advanced open, default closed
-      // The Journal's floating toolbar spot on THIS device: "x,y,min" (PANoteFloat.POS_RE); anything else is dropped.
-      if(typeof m.floatBar==='string'&&/^\d{1,4},\d{1,4},[01]$/.test(m.floatBar)) localStorage.setItem('pa_floatbar', m.floatBar);
+      // The Journal's floating toolbar on THIS device: "x,y,min[,more formatting]" (PANoteFloat.POS_RE); anything else is dropped.
+      if(typeof m.floatBar==='string'&&/^\d{1,4},\d{1,4},[01](,[01])?$/.test(m.floatBar)) localStorage.setItem('pa_floatbar', m.floatBar);
       // A note's pinch zoom on THIS device (PANote phone mode): {id, z} for the frame's app.
       if(m.noteZoom&&typeof m.noteZoom.id==='string'&&m.noteZoom.id.length<=NOTE_ID_MAX&&Number.isFinite(m.noteZoom.z)) saveNoteZoom(frameSlug(),m.noteZoom.id,m.noteZoom.z);
       // The note Read view's text size on THIS device (PANote phone mode; the pad clamps it to its sizes).
