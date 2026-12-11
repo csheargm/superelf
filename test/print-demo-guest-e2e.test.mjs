@@ -70,8 +70,8 @@ test('a guest from before a release: a new 3-page note prints all 3 pages from p
     const type = async (t) => { await f.evaluate(() => document.querySelector('[data-mode="text"]').click()); await page.waitForTimeout(300);
       await f.evaluate(() => document.querySelector('.pan-textlayer').focus()); await page.keyboard.type(t); await page.waitForTimeout(300);
       await f.evaluate(() => document.querySelector('[data-mode="draw"]').click()); };
-    // ＋ until the note has n pages: the first tap after typing can go to closing the text tool (as a finger does).
-    const add = async (n) => { for (let i = 0; i < 3 && await f.evaluate(() => pad.printInfo().pages.length) < n; i++) { await tap('.panf .pan-add'); await page.waitForTimeout(1200); }
+    // ⋯ → 加一页 until the note has n pages: the first tap after typing can go to closing the text tool (as a finger does).
+    const add = async (n) => { for (let i = 0; i < 3 && await f.evaluate(() => pad.printInfo().pages.length) < n; i++) { await tap('.panf-more'); await page.waitForTimeout(300); await tap('.panf-menu [data-panf=add]'); await page.waitForTimeout(1200); }   // ⋯ → 加一页: the toolbar has no ＋ (owner 2026-12-10)
       assert.equal(await f.evaluate(() => pad.printInfo().pages.length), n, `page ${n} added`); };
     await ink(); await page.waitForTimeout(400); await type('page one');
     await add(2);

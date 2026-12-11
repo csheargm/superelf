@@ -45,8 +45,8 @@ test('wiring: registered, carried by note-ui, and the Journal (both copies) asks
 test('the toolbar order is the owner\'s (Draw and Text), pinned from the CSS that decides it', () => {
   const order = (sel) => { const m = new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\{order:(\\d+)\\}`).exec(SRC); return m ? +m[1] : NaN; };
   // Owner 2026-12-08: mode, Pen, Highlighter, Eraser, Select, then the colour dot, Undo, Redo, ⋯ (grip first, pages before ⋯).
-  const draw = ['.panf-grip', '.panf-mode', '.panf [data-tool=pen]', '.panf [data-tool=highlighter]', '.panf [data-tool=erase]', '.panf [data-tool=select]', '.panf .pan-inkbtn', '.panf .pan-undo', '.panf .pan-redo', '.panf>.pan-pages>.pan-prev', '.panf-more'].map(order);
-  assert.ok(draw.every((v, i) => i === 0 || v > draw[i - 1]), `Draw: grip, mode, pen, highlighter, eraser, select, colour, undo, redo, pages, ⋯ (${draw})`);
+  const draw = ['.panf-grip', '.panf-mode', '.panf [data-tool=pen]', '.panf [data-tool=highlighter]', '.panf [data-tool=erase]', '.panf [data-tool=select]', '.panf .pan-inkbtn', '.panf .pan-undo', '.panf .pan-redo', '.panf-scroll', '.panf>.pan-pages>.pan-delpage', '.panf-more'].map(order);
+  assert.ok(draw.every((v, i) => i === 0 || v > draw[i - 1]), `Draw: grip, mode, pen, highlighter, eraser, select, colour, undo, redo, scroll/flip, trash, ⋯ (${draw})`);
   const text = ['.panf-mode', '.panf .pan-fmt>[data-cmd=bold]', '.panf .pan-fmt>[data-cmd=italic]', '.panf .pan-fmt>[data-cmd=underline]',
     '.panf .pan-fmt>[data-cmd=strikeThrough]', '.panf .pan-fmt>.pan-flink', '.panf .pan-fmt>.pan-fstyle', '.panf .pan-fmt>.pan-fmtundo', '.panf .pan-fmt>.pan-fmtredo', '.panf-more'].map(order);
   assert.ok(text.every((v, i) => i === 0 || v > text[i - 1]), `Text: mode, B, I, U, S, link, Aa, undo, redo, ⋯ (${text})`);

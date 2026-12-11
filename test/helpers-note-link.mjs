@@ -169,3 +169,9 @@ export async function drawMode(frame) {
   await frame.waitForFunction(() => !document.querySelector('.pan-textlayer.pan-txted'));
 }
 export async function selectWord(page, frame, word) { const p = await wordAt(page, frame, word); await page.mouse.dblclick(p.x, p.y); }
+// A page command as the user gives it: ⋯ → 上一页 / 下一页 / 加一页 (k = 'prev' | 'next' | 'add'). The floating toolbar
+// has no ‹ › ＋ of its own (owner 2026-12-10); a pad without the toolbar (the Bible) still has its page bar.
+export async function pageCmd(frame, k) {
+  if (!(await frame.evaluate(() => !!document.querySelector('.panf-more')))) return frame.locator('.pan-' + k).click();
+  await frame.locator('.panf-more').click(); await frame.locator(`.panf-menu [data-panf=${k}]`).click();
+}

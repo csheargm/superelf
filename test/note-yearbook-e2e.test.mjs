@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext as ctx0, openJournal as open0, drawMode, showTopBar, notesDir, port } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext as ctx0, openJournal as open0, drawMode, showTopBar, notesDir, port, pageCmd } from './helpers-note-link.mjs';
 // These tests pin the single-page Slide turn: portrait (no two-page spread) and the Slide style picked, as a user can.
 const newContext = (o = {}) => ctx0({ viewport: { width: 850, height: 1100 }, ...o });
 const openJournal = async (p) => { const f = await open0(p); await f.evaluate(() => { const b = document.querySelector('.pnb-curlcb'); if (b && b.checked) { b.checked = false; b.dispatchEvent(new Event('change')); } }); return f; };
@@ -35,8 +35,8 @@ const pageText = (f) => f.evaluate(() => document.querySelector('.pan-textlayer'
 const dateLine = (f) => f.evaluate(() => { const d = document.querySelector('.payb-date'); return d && d.classList.contains('on') ? d.textContent : ''; });
 const isOn = (f) => f.evaluate(() => document.querySelector('.payb-cb').checked);
 const shellPref = (p, k) => p.evaluate((key) => localStorage.getItem(key), k);
-async function next(frame, want) { await frame.locator('.pan-next').click(); await frame.waitForFunction((w) => document.querySelector('.pan-textlayer').textContent.includes(w), want, { timeout: 10000 }); await frame.page().waitForTimeout(450); }   // the flip animation settles (FLIP_MS + 40): a press mid-flip is ignored, as for a user
-async function prev(frame, want) { await frame.locator('.pan-prev').click(); await frame.waitForFunction((w) => document.querySelector('.pan-textlayer').textContent.includes(w), want, { timeout: 10000 }); await frame.page().waitForTimeout(450); }   // the flip animation settles (FLIP_MS + 40): a press mid-flip is ignored, as for a user
+async function next(frame, want) { await pageCmd(frame, 'next'); await frame.waitForFunction((w) => document.querySelector('.pan-textlayer').textContent.includes(w), want, { timeout: 10000 }); await frame.page().waitForTimeout(450); }   // the flip animation settles (FLIP_MS + 40): a press mid-flip is ignored, as for a user
+async function prev(frame, want) { await pageCmd(frame, 'prev'); await frame.waitForFunction((w) => document.querySelector('.pan-textlayer').textContent.includes(w), want, { timeout: 10000 }); await frame.page().waitForTimeout(450); }   // the flip animation settles (FLIP_MS + 40): a press mid-flip is ignored, as for a user
 
 test('book OFF by default: the Journal opens as before, and a note\'s last page is the end', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage(); const frame = await openJournal(p);
@@ -90,7 +90,7 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), true, 'nothing past the blank page');
   await p.waitForTimeout(1500);
   assert.equal(index().length, before, 'the blank page is NOT saved without ink');
-  await frame.locator('.pan-add').click(); await p.waitForTimeout(1500);   // an added page alone is not writing (GPT review r1)
+  await pageCmd(frame, 'add'); await p.waitForTimeout(1500);   // an added page alone is not writing (GPT review r1)
   assert.equal(index().length, before, 'Add page on the blank page does not save it');
 
   // One Pencil stroke: now it is a note, created today.
@@ -102,9 +102,9 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
   const made = index().find((e) => !NOTES.some((n) => n.id === e.id));
   assert.equal(new Date(made.created).toDateString(), today.toDateString(), 'the new note is dated today');
   // Back one: Jan 2. Forward: the inked page (now a real note), and past it another blank page for today.
-  await frame.locator('.pan-prev').click(); await p.waitForTimeout(450);   // the inked note's first page (the stroke went on the added page 2)
+  await pageCmd(frame, 'prev'); await p.waitForTimeout(450);   // the inked note's first page (the stroke went on the added page 2)
   await prev(frame, 'JAN-TWO');
-  await frame.locator('.pan-next').click();
+  await pageCmd(frame, 'next');
   await p.waitForTimeout(500);
   assert.match(await dateLine(frame), new RegExp(`^周. ${ymd}$`));
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), false, 'past today\'s page: another blank page');
@@ -113,7 +113,7 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
   await frame.evaluate(() => PANoteDevice.yearBook.set(false));   // the host the ⚙ row drives
   await waitFor(async () => (await shellPref(p, 'pa_yearbook')) === '0', 'OFF stored');
   assert.equal(await dateLine(frame), '');
-  await frame.locator('.pan-next').click(); await p.waitForTimeout(450);   // to the note's own last page (page 2 of 2)
+  await pageCmd(frame, 'next'); await p.waitForTimeout(450);   // to the note's own last page (page 2 of 2)
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), true, 'OFF: a note\'s last page is the end again');
   await ctx.close();
 });

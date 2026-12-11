@@ -19,7 +19,11 @@ const banner = (frame) => frame.evaluate((re) => [...document.querySelectorAll('
   .filter((e) => e.children.length === 0 && e.offsetParent && new RegExp(re).test(e.textContent)).map((e) => e.textContent), ERR.source);
 async function tapAdd(page, frame) {
   const fb = await page.locator('#fr').boundingBox();
-  const r = await frame.evaluate(() => { const b = (document.querySelector('.panf .pan-add') || document.querySelector('.pan-add')).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+  const at = (sel) => frame.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, sel);
+  // ⋯ → 加一页 · Add page: the floating toolbar has no ＋ of its own (owner 2026-12-10).
+  let r = await at('.panf-more'); await page.touchscreen.tap(fb.x + r.x, fb.y + r.y);
+  await frame.waitForFunction(() => document.querySelector('.panf-menu.on [data-panf=add]:not([disabled])')); await page.waitForTimeout(50);   // placed (nearBar re-places a frame later)
+  r = await at('.panf-menu [data-panf=add]');
   await page.touchscreen.tap(fb.x + r.x, fb.y + r.y);
 }
 const swipe = (frame, dir) => frame.evaluate((dir) => {   // one finger across the page (touch pointer), as the book's page turn reads it

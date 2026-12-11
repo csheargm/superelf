@@ -8,7 +8,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, notesDir, pageCmd } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
@@ -58,7 +58,7 @@ test('a slow cross-date load says Opening…, never Not loaded; a read-ahead sho
   fs.writeFileSync(entryFile('jan1note'), JSON.stringify(fresh));
   const mtime = fs.statSync(entryFile('jan1note')).mtimeMs;
   await setSlow(true); await watchCurtain(frame);
-  const t0 = Date.now(); await frame.locator('.pan-prev').click();
+  const t0 = Date.now(); await pageCmd(frame, 'prev');
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('JAN-ONE-B'), null, { timeout: 1500 });
   assert.ok(Date.now() - t0 < 1500, 'the read-ahead copy shows at once, not after the slow read');
   assert.ok(await frame.evaluate(() => document.querySelector('.pan-lock').classList.contains('opening')), 'while the real read runs: the see-through Opening… curtain');
@@ -83,8 +83,8 @@ test('a slow cross-date load says Opening…, never Not loaded; a read-ahead sho
   // Rapid swipes back and forth across the boundary on the slow network: never the not-loaded alarm.
   for (let i = 0; i < 3; i++) {
     // As fast as the pad accepts: a press mid-slide is ignored (FLIP_MS 280 + 40), so each one lands while the slow read runs.
-    await frame.locator('.pan-next').click(); await new Promise((x) => setTimeout(x, 400));
-    await frame.locator('.pan-prev').click(); await new Promise((x) => setTimeout(x, 400));
+    await pageCmd(frame, 'next'); await new Promise((x) => setTimeout(x, 400));
+    await pageCmd(frame, 'prev'); await new Promise((x) => setTimeout(x, 400));
     await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 20000 });
   }
   await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 20000 });
