@@ -1,4 +1,13 @@
 {
+  "v5.61.1": {
+    "date": "2026-12-11",
+    "time": "2026-12-11T23:52:11.965Z",
+    "features": [],
+    "fixes": [
+      "合并: 已看过的笔记即时显示 · Revisited notes show at once, no freeze; iPad keyboard suggestions"
+    ],
+    "through": "b27804fc5e6fb254568b2496d265f2d83bd72f14"
+  },
   "v5.61.0": {
     "date": "2026-12-11",
     "time": "2026-12-11T23:03:48.949Z",
