@@ -1,4 +1,16 @@
 {
+  "v5.59.0": {
+    "date": "2026-12-10",
+    "time": "2026-12-11T02:33:01.364Z",
+    "features": [
+      "日记浮动工具栏新增「滚动/翻页」按钮，一点即可在上下滚动和翻页之间切换，并与设置中的同一选项同步；上一页、下一页和加页移到 ⋯ 菜单；首次使用有提示 · Journal floating toolbar: a new Scroll/Flip button switches between scrolling and flipping in one tap and stays in sync with the same Settings option; Previous page, Next page and Add page move to the ⋯ menu; a one-time tip shows the first time"
+    ],
+    "fixes": [
+      "iPad 横屏双页展开在跨页、跨笔记、跨日期的手指滑动后不再变回单页 · iPad landscape: the two-page spread no longer drops to one page after finger swipes across pages, notes and days",
+      "中文标点「。」「，」在 iPad 上靠左下显示（字体列表加入 PingFang SC）· Chinese punctuation 。and ， sits bottom-left on iPad (PingFang SC added to the font stacks)"
+    ],
+    "through": "94fa9a14e34be22fca3935cad399e6427c45b02a"
+  },
   "v5.58.7": {
     "date": "2026-12-10",
     "time": "2026-12-11T02:22:26.551Z",
