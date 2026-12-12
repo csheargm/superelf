@@ -933,6 +933,7 @@ function readAhead(){
   const ids=ds.map(dayAt).filter(t=>t&&!t.blank).map(t=>t.id);
   // The Pencil log's cache count (owner 2026-12-12: measure the read-ahead): notes kept in memory, and how far each way it reads.
   if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:far,ms:ids.filter(id=>!VISITS.has(id)).length});
+  fillSoon(FILL_IDLE_MS);   // then the rest of the journal, once idle
   for(const k of [...AHEAD_REQ.keys()]) if(!ids.includes(k)) AHEAD_REQ.delete(k);
   for(const id of ids){
     if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again
@@ -948,6 +949,24 @@ function readAhead(){
       .catch(()=>{ if(mine()) AHEAD_REQ.delete(id); /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
       .finally(()=>clearTimeout(t));
   }
+}
+// 整本预读 · FILL: once the journal is open and nobody is scrolling, every other note of the journal is read into memory,
+// one at a time, so a fast scroll finds each day already held (owner 2026-12-12). Reads that answer from this device's
+// copy cost a few ms; the node is asked only for a note this device lacks. Stops when the budget is full (VISITS refuses).
+const FILL_IDLE_MS=1000, FILL_GAP_MS=150;   // guessed: a second without a scroll counts as idle; 150 ms between reads leaves the main thread free
+let fillT=0, fillAt=0, fillBusy=false;
+window.addEventListener('scroll',()=>{ fillAt=performance.now(); },{capture:true,passive:true});
+function fillSoon(ms){ clearTimeout(fillT); fillT=setTimeout(fillNext,ms==null?FILL_GAP_MS:ms); }
+function fillNext(){ fillT=0;
+  if(!VISITS||fillBusy||document.visibilityState==='hidden') return;
+  if(performance.now()-fillAt<FILL_IDLE_MS){ fillSoon(FILL_IDLE_MS); return; }   // a scroll is moving: no read, no decode now
+  const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id));
+  if(!e){ if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
+  fillBusy=true; const t0=performance.now();
+  let to; Promise.race([paLoad(entryPath(e.id),true),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); readPerf('ahead',t0,m); const d=decodeEntry(m);
+      if(d&&!VISITS.has(e.id)&&entryById(e.id)&&!VISITS.put(e.id,d)) return 'full'; })
+    .catch(()=>{ /* silent on purpose: a missed fill only costs that day's instant scroll; its own open reads and reports (R5) */ })
+    .then(r=>{ fillBusy=false; if(r!=='full') fillSoon(); else if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });
 }
 // A read-ahead copy came from this device and the node's differs: drop it and read ahead again (the shell's mirror now
 // holds the node's copy). The open note is never refreshed from here: its own read asked the node.
