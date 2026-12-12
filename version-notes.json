@@ -1,4 +1,13 @@
 {
+  "v5.64.4": {
+    "date": "2026-12-12",
+    "time": "2026-12-12T18:27:12.013Z",
+    "features": [],
+    "fixes": [
+      "Merge fix/scroll-jump: no scrollTop write during a fling while a day opens"
+    ],
+    "through": "bedb71ad7aa36fb5a31ba8bf7d53a297ada3cf2c"
+  },
   "v5.64.3": {
     "date": "2026-12-12",
     "time": "2026-12-12T17:56:49.910Z",
