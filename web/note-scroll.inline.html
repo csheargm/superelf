@@ -42,8 +42,11 @@
   const SEP_EDGE_PX=12;     // the labels' gap from the left / right edge of the view, on screen
   const SEP_FONT_PX=12;     // the separator label's on-screen size; divided by the page zoom so it stays 12 px
   const IDLE_MS=120;        // guessed: the live page follows the view once scrolling pauses this long, so a fling is not re-laid out every frame
-  const KEEP_SCREENS=2;     // guessed (owner plan 2026-12-11): pictures within 2 screens above / below are painted, the rest released
+  const KEEP_SCREENS=1;     // pictures within 1 screen above / below are painted ahead, the rest released. Was 2: at 2x a page picture is
+                            // ~22 MB, and 2 screens each way plus the live page neared the iPad's canvas memory cap (owner iPad 2026-12-12)
   const DAYS_EACH_WAY=2;    // guessed: about one fling's worth of notes above and below the open one
+  const LONG_TASK_MS=50;   // the owner's bar for a pause
+  const perf=(k,f)=>{ if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf(k,f); };
   const PAINT_BUDGET_MS=8;   // guessed: half a 60 Hz frame for page pictures, the rest left for the scroll itself
   const MAX_CANVAS_PX=16e6; // a picture's backing store cap by area (iPad Safari blanks bigger canvases); the same order as note-ui's
   const WEEK_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], two=n=>String(n).padStart(2,'0');
@@ -125,7 +128,8 @@
         if(cv._sig!==sig||left){ cv._painted=false; cv._sig=sig; }
         cv.dataset.i=b.i; cv.dataset.kind=b.kind; cv.dataset.d=b.d; cv.dataset.key=b.key; cv.dataset.ready=b.d===0||b.pf?'1':'0'; cv._b=b;
         cv.style.top=b.y+'px'; cv.style.width=I.W+'px'; cv.style.height=b.h+'px'; }
-      for(const [k,cv] of pics) if(!keep.has(k)){ cv.width=0; cv.height=0; cv.remove(); pics.delete(k); }
+      for(const [k,cv] of pics) if(!keep.has(k)){ cv.width=0; cv.height=0; pics.delete(k);
+        if(cv===pressed) cv.style.visibility='hidden'; else cv.remove(); }   // a picture under a press stays in the document until the lift (see onPictureDown)
       drawSeps();
       const lb=L.blocks.find(b=>b.kind==='live'), liveY=colTop()+lb.y;
       live.style.top=liveY+'px';
@@ -153,28 +157,34 @@
     // Paint what is within KEEP_SCREENS of the view; release the pixels of what is beyond (iPad Safari caps canvas memory in total).
     function paintNear(){
       rafT=0; if(!col||!L) return; const k=L.I.k, v0=stage.scrollTop/k-colTop(), vh=stage.clientHeight/k, m=vh*KEEP_SCREENS;
-      const todo=[], mid=v0+vh/2;
+      const todo=[], mid=v0+vh/2, now=performance.now();
       for(const cv of pics.values()){ const b=cv._b, near=b.y+b.h>=v0-m&&b.y<=v0+vh+m;
-        if(!near){ if(cv.width){ cv.width=0; cv.height=0; } cv._painted=false; continue; }
+        if(b.y+b.h>v0&&b.y<v0+vh){ if(!cv._inked&&!cv._seenAt) cv._seenAt=now; } else cv._seenAt=0;   // in view with no ink: the clock runs
+        if(!near){ if(cv.width){ cv.width=0; cv.height=0; } cv._painted=false; cv._inked=false; continue; }
         if(!cv._painted) todo.push(cv); }
       // Nearest first, and only PAINT_BUDGET_MS of painting per frame: a heavy page costs tens of ms, so the rest wait
       // for the next frames instead of freezing a fling (owner iPad video 2026-12-11).
       todo.sort((a,b)=>Math.abs(a._b.y+a._b.h/2-mid)-Math.abs(b._b.y+b._b.h/2-mid));
       const t0=performance.now();
-      for(const cv of todo){ if(performance.now()-t0>PAINT_BUDGET_MS){ rafT=requestAnimationFrame(paintNear); break; } cv._painted=true; paint(cv,cv._b); } }
+      for(const cv of todo){ if(performance.now()-t0>PAINT_BUDGET_MS){ rafT=requestAnimationFrame(paintNear); break; } cv._painted=true; let src; try{ src=paint(cv,cv._b); }catch(_){ src='fail'; cv.width=0; cv.height=0; /* no canvas memory left (iPad caps it): logged, and the next frame tries again */ cv._painted=false; }
+        cv._inked=src==='live'||src==='mem'; if(src==='fail') perf('ink',{src,d:cv._b.d,i:cv._b.i});
+        if(cv._seenAt&&cv._inked){ perf('ink',{ms:performance.now()-cv._seenAt,src,d:cv._b.d,i:cv._b.i}); cv._seenAt=0; } } }
     function paint(cv,b){
       const I=L.I; let dpr=Math.min(window.devicePixelRatio||1,2)*I.k; const area=I.W*b.h*dpr*dpr;   // at most 2x, the live page's own rule
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(b.h*dpr);
       const ctx=cv.getContext('2d');
-      if(b.d===0) pad.printPage(b.i,ctx,dpr,b.h,null,null);
-      else if(b.pf) b.pf.printPage(b.i,ctx,dpr,b.h,null,null);
-      else S.paper(ctx,dpr,b.h);   // a neighbour not read yet: the open note's paper, lines and all; its ink follows on arrival
+      if(b.d===0){ pad.printPage(b.i,ctx,dpr,b.h,null,null); return 'live'; }
+      if(b.pf){ b.pf.printPage(b.i,ctx,dpr,b.h,null,null); return 'mem'; }
+      S.paper(ctx,dpr,b.h); return 'paper';   // a neighbour not read yet: the open note's paper, lines and all; its ink follows on arrival
     }
 
     // ── Which page is live: the one under the middle of the view, once scrolling pauses ──
-    function onScroll(){ if(!rafT) rafT=requestAnimationFrame(paintNear); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
-    function follow(){
+    // While the view moves, each frame gap over LONG_TASK_MS goes to the Pencil log (task): the iPad's own measure of a pause.
+    let gapT=0, gapAt=0;
+    function watchGaps(ts){ if(gapAt&&ts-gapAt>LONG_TASK_MS) perf('task',{ms:ts-gapAt}); gapAt=ts; gapT=idleT?requestAnimationFrame(watchGaps):0; if(!gapT) gapAt=0; }
+    function onScroll(){ if(!gapT) gapT=requestAnimationFrame(watchGaps); if(!rafT) rafT=requestAnimationFrame(paintNear); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
+    function follow(){ idleT=0;
       if(!on||!L||crossing||pointerDown>0||L.I.readOnly) return;
       if(L.sig!==nearSig()) layout();   // a neighbour copy arrived (or went) since the last layout: draw it now
       if(pinAt!==null&&Math.abs(stage.scrollTop-pinAt)<1) return;   // a page pressed on stays live until the view moves
@@ -187,7 +197,9 @@
       else if(b.d) openDay(Math.sign(b.d)).then(ok=>{ if(ok){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } });   // one day per step; the next step decides again
     }
     // The host's read-ahead landed: draw it NOW, not at the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
-    function arrived(){ if(on&&L&&!crossing&&L.sig!==nearSig()) layout(); }
+    // During a crossing it runs once the pad shows the next day from memory (readOnly: its fresh read is in flight), so the
+    // column follows at once instead of after the node answers (owner iPad video 2026-12-12).
+    function arrived(){ if(!on||!L) return; if(crossing){ if(pad.info().readOnly) layout(); return; } if(L.sig!==nearSig()) layout(); }
     // A picture's stationery finished decoding: paint the pictures in view again.
     function repaint(){ for(const cv of pics.values()) cv._painted=false; paintNear(); }
     // A day that could not open is SAID (R5): the pad's own flash, and the view stays where it is.
@@ -197,10 +209,12 @@
     async function crossDay(d){
       if(crossing||!S.edgeCan(d)) return false;
       crossing=true; let moved;
-      stage.style.pointerEvents='none'; root.classList.add('pans-busy');   // no press while the outgoing day saves and the next one loads
+      // Pictures take no press while the day opens, but the STAGE keeps scrolling: blocking it held the finger until the
+      // node answered the open's read (owner iPad video 2026-12-12). The opened note's own curtain guards its writes.
+      root.classList.add('pans-busy');
       try{ moved=await S.edgeGo(d); layout(); if(moved===true&&c.changed) c.changed(); }   // layout keeps the place either way (refused: nothing moved)
       catch(e){ throw new Error('上下滚动：打开另一天失败 · Scroll view: could not open the next day: '+((e&&e.message)||e)); }
-      finally{ crossing=false; stage.style.pointerEvents=''; root.classList.remove('pans-busy'); }
+      finally{ crossing=false; root.classList.remove('pans-busy'); }
       return moved===true;
     }
     // A pen or mouse on a picture of the open note makes that page live, then hands the SAME press to the live page now
@@ -208,10 +222,25 @@
     function onPictureDown(e){ const cv=e.target&&e.target.closest&&e.target.closest('canvas.pans-pg'); if(!cv||e.pointerType==='touch'||crossing) return;
       const b=cv._b; if(b.d){ openDay(Math.sign(b.d)).then(ok=>{ if(ok) follow(); }); return; }
       e.preventDefault(); e.stopPropagation();
+      pressed=cv;   // before the relayout that makes it live (see SENT below)
       const pd=penDown; penDown=false; try{ live1(b.i); } finally{ penDown=pd; }   // this one relayout moves the live page under the nib (GPT r1)
       pinAt=stage.scrollTop;
       const under=document.elementFromPoint(e.clientX,e.clientY);
-      if(under&&under!==cv&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
+      const drop=()=>{ pressed=null; if(pics.get(cv.dataset.key)!==cv) cv.remove(); };
+      if(!under||under===cv||typeof PointerEvent!=='function'){ drop(); return; }
+      const send=(t,ev)=>{ const c=new PointerEvent(t,ev); SENT.add(c); under.dispatchEvent(c); };
+      send('pointerdown',e);
+      // iPad: a pen or touch press is CAPTURED by the element it began on (the picture), so its moves never reach the live
+      // page and the stroke was lost: the Pencil wrote only on the page that was already live (owner iPad 2026-12-12). A
+      // mouse has no such capture, which is why a mouse test passed. Every later event of this pointer that does not
+      // arrive at the live page is sent on to it, until the pen lifts.
+      const id=e.pointerId, fwd=(ev)=>{ if(ev.pointerId!==id||SENT.has(ev)) return;
+        if(ev.target===cv){ ev.stopPropagation(); send(ev.type,ev); }   // only what the picture's capture kept from the page
+        if(ev.type!=='pointermove'){ for(const t of FWD_TYPES) window.removeEventListener(t,fwd,true); drop(); } };
+      for(const t of FWD_TYPES) window.addEventListener(t,fwd,true); }
+    // iOS sends every later event of a press to the element it began on, even once that element left the document, and
+    // a detached element's events reach no listener: so the pressed picture stays in the document (hidden) until the lift.
+    const SENT=new WeakSet(), FWD_TYPES=['pointermove','pointerup','pointercancel']; let pressed=null;
     // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.
     async function goTo(i){
       if(!L) return false; layout(); const I=L.I;   // fresh: Add page grew the note just before this

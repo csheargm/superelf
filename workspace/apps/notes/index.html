@@ -419,8 +419,9 @@ function fillBookRow(id,nb){ const e=entryById(id);
 // point — the layout map WAS the F3 bug (a delete of a note this session never opened consulted an
 // empty map and wrote the tombstone to the wrong path).
 async function loadNote(id){
-  const ep=entryPath(id);
+  const ep=entryPath(id), t0=performance.now();
   const r=await DATA.read(ep);
+  readPerf('open',t0,r);
   if(r.status===DATA.ST.failed){ paNotice(NOT_LOADED+' — '+r.error+WRITES_BLOCKED,'',ep); return r; }
   paNoticeOk(ep);
   if(r.status===DATA.ST.loaded){
@@ -890,6 +891,9 @@ const outgoingPath=()=>contentPath(curId);
 // TODO(R4 seam): this file is over budget; readAhead moves with the book + scroll wiring to one notes/days part.
 const AHEAD_TIMEOUT_MS=LOAD_TIMEOUT_MS;           // the same fail-closed deadline as a real read (R19)
 const AHEAD_REQ=new Map();                        // id -> the token of the read in flight: only THAT read may fill its slot (GPT r2)
+// Each note read goes to the Pencil log's scroll timing (web/pencil-log.inline.html PERF_KEYS): how long, and from where.
+function readPerf(why,t0,r){ if(!(window.PAPencilLog&&PAPencilLog.perf)) return;
+  PAPencilLog.perf('read',{why,ms:performance.now()-t0,src:!r?'fail':(r.local||r.offline)?'local':'net'}); }
 function readAhead(){
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
   // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.
@@ -900,8 +904,8 @@ function readAhead(){
   for(const id of ids){
     if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again
     const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
-    let t; Promise.race([paLoad(entryPath(id)),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
-      .then(m=>{ if(!mine()) return; let d=null;
+    let t; const t0=performance.now(); Promise.race([paLoad(entryPath(id)),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
+      .then(m=>{ readPerf('ahead',t0,m); if(!mine()) return; let d=null;
         // Any miss (timeout, failure, absence, a reply that will not convert) just means no instant flip: the open's own read decides and reports.
         try{ const out=m&&PA_LOAD.fromBroker(m); d=out&&out.status===PA_ST.loaded&&!(out.data&&out.data.deleted===true)?migrateEntry(out.data)||null:null; }catch(_){ d=null; /* silent on purpose: see the catch below (R5) */ }
         AHEAD_REQ.delete(id);                     // released only after the answer is handled, so no failure leaves the slot claimed (GPT r3)

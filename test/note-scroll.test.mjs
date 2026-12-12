@@ -43,7 +43,7 @@ test('days come through the book\'s edge and the host\'s read-ahead, not a copy 
 test('a day that cannot open is said (R5), and a pen on a picture is handed on to the live page', () => {
   assert.match(SRC, /function openDay\(d\)\{ return crossDay\(d\)\.catch\(e=>\{ S\.flash\(/);
   assert.doesNotMatch(SRC.replace(/function openDay[^\n]*/, '').replace(/async function crossDay/, ''), /[^.\w]crossDay\(/, 'every caller goes through openDay');
-  assert.match(SRC, /under\.dispatchEvent\(new PointerEvent\('pointerdown',e\)\)/);
+  assert.match(SRC, /under\.dispatchEvent\(c\)[\s\S]*send\('pointerdown',e\)/);
   assert.match(UI, /edgeGo:\(d\)=>opts\.edge\.go\(d\), flash,/);
 });
 test('a malformed point on any page cannot stop the column being measured', () => {
@@ -68,7 +68,7 @@ test('the place is kept by key on every relayout; a layout waits for the pen lif
   assert.match(SRC, /if\(penDown\)\{ held=true; return; \}/);
   assert.match(SRC, /else if\(!\(was&&restore\(was\)\)\)/);
   assert.match(SRC, /if\(!near\)\{ if\(cv\.width\)\{ cv\.width=0; cv\.height=0; \}/);
-  assert.equal(S.KEEP_SCREENS, 2);
+  assert.equal(S.KEEP_SCREENS, 1);   // iPad canvas memory (owner 2026-12-12)
   assert.doesNotMatch(SRC, /applyAnchor|boundaryY|col\.textContent=''/, 'the old special cases and the rebuild-every-layout are gone');
 });
 test('native finger scroll in scroll view: the stage class, the guards let a finger (not a stylus) through, no manual scroll', () => {
