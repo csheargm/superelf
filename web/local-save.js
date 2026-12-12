@@ -66,7 +66,7 @@ function makeLocalSave(d){
     // A closed tab's synced copy goes only when this device holds a newer row of the same note: the newest one is what
     // an offline reopen shows, and the mirror may be older (nightly review 2026-12-12). A node read retires it (readRows).
     // TODO(R4 seam): this file is over budget; the row store (rowsOf, syncable, readRows) can move to its own part.
-    const newer=(r)=>mine.some((x)=>x!==r&&x.slug===r.slug&&x.path===r.path&&x.ts>r.ts);
+    const note=(r)=>offKey(r.uid,r.slug,r.path), newer=(r)=>mine.some((x)=>x!==r&&note(x)===note(r)&&x.ts>r.ts);
     for(const r of mine) if(!r.dirty&&orphan(r)&&newer(r)) await d.db.update(LS_ROWS,r.key,(cur)=>cur&&!cur.dirty?null:undefined);
     return mine.filter((r)=>r.dirty&&pred(r)&&(r.tab===d.tab||orphan(r)));
   }
