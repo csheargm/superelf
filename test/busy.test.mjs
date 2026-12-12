@@ -48,7 +48,7 @@ test('answers only the parent\'s pa-busy? — not another window, not another ki
 test('PANote registers a stroke in progress or its save guard\'s unsaved state, PAChat a streaming turn or a draft — one line each', () => {
   const note = fs.readFileSync(path.join(ROOT, 'web', 'note-ui.inline.html'), 'utf8');
   const chat = fs.readFileSync(path.join(ROOT, 'web', 'chat-ui.inline.html'), 'utf8');
-  assert.equal(note.split('PABusy.watch(()=>drawing||!!heldInk||!!pvBase||guard.state().unsaved)').length, 2, 'PANote: mid-stroke (the guard cannot see an uncommitted stroke), ink held on a shown copy, or the guard\'s unsaved (dirty, in flight or failed)');
+  assert.equal(note.split('PABusy.watch(()=>drawing||!!heldInk||!!(pvHeld&&pvHeld.list.length)||guard.state().unsaved)').length, 2, 'PANote: mid-stroke (the guard cannot see an uncommitted stroke), ink held on a shown copy, or the guard\'s unsaved (dirty, in flight or failed)');
   assert.equal(chat.split('PABusy.watch(()=>sending||!!el.inp.value.trim()||atts.length>0)').length, 2, 'PAChat: while a turn streams, or with typed text / attachments not yet sent');
 });
 

@@ -22,7 +22,7 @@
 // invariant over all of note-ui: test/note-proto-gates.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINE, settle, mutated } from './helpers-app.mjs';
+import { ENGINE, INK_MERGE, settle, mutated } from './helpers-app.mjs';
 import { FakeImage } from './helpers-stationery.mjs';
 import { PROTO_KEYS, oldTable } from './helpers-proto.mjs';
 
@@ -31,7 +31,7 @@ const cut = (from, to) => {
   assert.ok(i >= 0 && j > i, `note-ui still has ${from.trim()}`);
   return ENGINE.slice(i, j);
 };
-const CORE = cut('  const SCHEMA=', '\n  function Note(host, opts){');
+const CORE = INK_MERGE + cut('  const SCHEMA=', '\n  function Note(host, opts){');
 const PAD = [
   cut('    const page=()=>NB.pages[cur];', '\n'),
   cut('    const clearSelection=', '\n'),

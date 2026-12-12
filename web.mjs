@@ -43,7 +43,7 @@ import { readJsonState, readJsonForUpdate, FILE_OK, FILE_ABSENT, FILE_UNREADABLE
 // 2026-09-02: app data (handwriting notebooks!) inherited the 64KB default,
 // five real notes hit it, one lost a page of Apple Pencil strokes.
 import { saveAppData, restoreAppData, appDataFile, noLinkOnTheWay, APP_DATA_DIR, UPLOADS_DIR, DATA_ABSENT_QUERY } from './lib/appdata.mjs';
-import { SAVE_PAGES_PATH, storePages, commitPages, assembledText, afterWholeSave } from './lib/page-store.mjs';
+import { SAVE_PAGES_PATH, storePages, commitPages, assembledText, afterWholeSave, applyAdds, importHeldBeside } from './lib/page-store.mjs';
 import { loadProfile, loadProfileForUpdate, saveProfile, displayName, ageFromYear, sanitizeHealthThresholds, effectiveHealthThresholds, emailOk } from './lib/users.mjs';
 import { updateBuiltinApps, updateVisitorApps } from './lib/builtin-app-update.mjs';
 import { promote, rollback, unshare, listShared, fork, copyNoLinks, LINKED_SOURCE, FORK_REFUSED } from './lib/sharedapps.mjs';
@@ -727,6 +727,7 @@ const PA_TOUCH_FILE = 'touch-base.css';
 // APPEND-ONLY, and order matters: the loop below re-tests the ALREADY-INLINED html on each pass,
 // so a component listed BEFORE another can have that other's marker inlined into it. Adding new
 // entries last keeps an existing component's content out of the substitution path.
+const PA_INK_MERGE_MARKER = '/* PA_INK_MERGE_JS */', PA_INK_MERGE_FILE = 'ink-merge.js';
 const PA_COMPONENTS = [
   { marker: PA_CHAT_MARKER, file: 'chat-ui.inline.html' },
   { marker: PA_NOTE_MARKER, file: 'note-ui.inline.html' },
@@ -897,7 +898,7 @@ function appStamp(file) {
   let k;
   try { const st = fs.statSync(file); k = file + ':' + st.mtimeMs + ':' + st.size; }
   catch { return null; }                                  // unreadable: fall through to the live path
-  for (const c of [...PA_COMPONENTS, { file: PA_THEME_FILE }, { file: PA_TOUCH_FILE }, { file: PA_REPLY_CLEAN_FILE }, { file: PA_LANG_JS_FILE }]) {
+  for (const c of [...PA_COMPONENTS, { file: PA_THEME_FILE }, { file: PA_TOUCH_FILE }, { file: PA_REPLY_CLEAN_FILE }, { file: PA_LANG_JS_FILE }, { file: PA_INK_MERGE_FILE }]) {
     try { const st = fs.statSync(path.join(ROOT, 'web', c.file)); k += '|' + c.file + ':' + st.mtimeMs + ':' + st.size; }
     catch { return null; }
   }
@@ -941,6 +942,13 @@ function sendAppHtml(res, file, type, extra, bilingual = false) {
       let lj; try { lj = fs.readFileSync(path.join(ROOT, 'web', PA_LANG_JS_FILE), 'utf8'); }
       catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5)
       html = html.split(PA_LANG_MARKER).join('<script id="pa-lang-script">' + lj + '</script>');
+    }
+    // web/ink-merge.js, the stroke-by-stroke page merge (docs/adr/0057): note-ui carries its marker inside a script tag
+    // above its own; the shell (web/shell-parts.json) and lib/page-store.mjs run the same file (R3). Not a PA_COMPONENTS entry.
+    if (html.includes(PA_INK_MERGE_MARKER)) {
+      let im; try { im = fs.readFileSync(path.join(ROOT, 'web', PA_INK_MERGE_FILE), 'utf8'); }
+      catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5)
+      html = html.split(PA_INK_MERGE_MARKER).join(im);
     }
     if (html.includes(PA_REPLY_CLEAN_MARKER)) {
       let rc; try { rc = fs.readFileSync(path.join(ROOT, 'web', PA_REPLY_CLEAN_FILE), 'utf8'); }
@@ -2203,12 +2211,16 @@ const server = http.createServer(async (req, res) => {
       dropAppHistory(wsDir(user), slug);   // a new app under this name must not undo into the deleted one (ADR 0040)
       return send(res, 200, 'application/json', '{"ok":true}');
     }
+    // v5.63.7 held ink (held-ink.json beside a note) joins its notes once, before the note is read or saved (ADR 0057).
+    const heldImport = (f, rel) => { const r = importHeldBeside(f, { keepDays: cfg.offline.tombstone_days, dataRoot: path.join(wsDir(user), 'data') });
+      if (r) audit(r.error ? 'held-ink-import-failed' : 'held-ink-imported', { who: user.id, path: rel, ...(r.error ? { error: r.error.slice(0, 200) } : r) }); };
     if (req.method === 'GET' && p.startsWith('/api/data/')) {
       const f = safeJoin(wsDir(user), p.slice('/api/data/'.length));
       if (!f) return send(res, 400, 'text/plain', 'bad path');
       if (usageDataPath(wsDir(user), f)) return send(res, 403, 'text/plain', 'not app data');   // the owner's usage counter: read only through /api/admin/usage
       if (url.search === `?${DATA_ABSENT_QUERY}` && !fs.existsSync(f)) return send(res, 204, 'text/plain', '');   // an expected-maybe-absent read (lib/appdata.mjs)
       // A note saved by pages (lib/page-store.mjs) is served assembled, exactly as the app wrote it.
+      if (/\.json$/.test(f)) heldImport(f, p);   // v5.63.7 held ink joins its notes first, once (docs/adr/0057)
       if (/\.json(\.bak)?$/.test(f) && fs.existsSync(f)) {
         let text; try { text = assembledText(f); }
         catch (e) { audit('page-store-read-failed', { who: user.id, path: p, error: String(e.message || e).slice(0, 200) }); return send(res, 500, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code || 'read_failed' })); }
@@ -3080,16 +3092,18 @@ const server = http.createServer(async (req, res) => {
       const f = appDataPath(rel);
       if (!f || !rel.endsWith('.json')) return send(res, 400, 'application/json', '{"ok":false,"error":"bad path","code":"bad_path"}');
       let r;
-      try { r = b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b); }
+      const keep = { keepDays: cfg.offline.tombstone_days };   // read at use time (lib/offline.mjs)
+      heldImport(f, rel);
+      try { r = b.adds != null ? applyAdds(f, b.adds, keep) : b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b, keep); }
       catch (e) {
         if (e.code === 'bad_data') return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'bad_data' }));
-        if (e.code === 'note_deleted' || e.code === 'bad_path') return send(res, e.code === 'bad_path' ? 400 : 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code }));
+        if (e.code === 'note_deleted' || e.code === 'bad_path' || e.code === 'no_note') return send(res, e.code === 'bad_path' ? 400 : 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code }));
         if (e.code === 'missing_pages') return send(res, 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'missing_pages', missing: e.missing }));
         audit('save-pages-failed', { who: user.id, path: rel, error: String(e.message || e).slice(0, 200) });
         return send(res, 500, 'application/json', JSON.stringify({ ok: false, error: 'save failed · 保存失败', code: 'write_failed' }));
       }
       if (r.gc && r.gc.error) audit('page-store-gc-failed', { who: user.id, path: rel, error: r.gc.error.slice(0, 200) });
-      if (b.skel != null) reindexAfterSave(rel);
+      if (b.skel != null || (r.added > 0)) reindexAfterSave(rel);
       return send(res, 200, 'application/json', JSON.stringify({ ...r, gc: undefined }));
     }
     // Recover the previous version of an app-data file（恢复上一版本）: puts

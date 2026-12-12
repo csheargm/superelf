@@ -1,0 +1,131 @@
+/* ══ PA_INK_MERGE_BEGIN ══ */
+// Ink merge（笔画合并）, docs/adr/0057 — two tabs or two devices editing one page keep BOTH edits.
+// Pure: no DOM, no storage, no network. ONE source for three places (R3): the shell (web/shell-parts.json,
+// before web/page-store.js), PANote (web.mjs inlines it where note-ui carries PA_INK_MERGE_JS) and the node
+// (lib/page-store.mjs evaluates it with web/page-store.js).
+//
+// THE MODEL. Every stroke and image on a page carries a stable `id`. A page also carries `del`, its
+// tombstones {id: day erased}. An erase, a delete, a cut, or the old place of a moved item writes a
+// tombstone; nothing else ever removes an item. A merge of two copies of a page is then:
+//   items  = every item of either copy whose id has no tombstone in either copy (union; delete wins);
+//   del    = both tombstone sets (a tombstone older than keepDays, whose id is in neither copy, is dropped);
+//   text   = pageHtml by its version `hv` and history `hh`: a copy whose history holds the other's version
+//            is newer and wins; two edits from one version keep the newer and add the other's paragraphs.
+// A move or resize is a delete + an add: the moved item gets a new id, its old id a tombstone. So an item
+// never changes under its id, and the merge never has to choose between two versions of one item.
+// The merge is commutative and idempotent: sending the same adds twice, in any order, after any erase,
+// gives the same page — which is what makes held ink, retries and a second device safe.
+// LEGACY: an item saved before ids gets one from its content (imAssignIds): the same stroke on two devices
+// gets the same id, and two identical strokes on one page get .0 and .1, so neither is lost or doubled.
+const IM_KINDS=['strokes','images'];
+const IM_DEL='del', IM_HV='hv', IM_HH='hh';
+const IM_DAY_MS=864e5;
+// Text history kept per page: a copy more than this many text versions ahead of another looks concurrent
+// (its paragraphs are kept twice, never lost). GUESSED: a text version is made per committed edit (a page
+// turn, a save), not per keystroke; 50 covers a long offline day on one page.
+const IM_HIST_MAX=50;
+const imIsObj=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const imNewId=()=>Date.now().toString(36).slice(-5)+Math.random().toString(36).slice(2,9);
+// cyrb53: a 53-bit string hash, the legacy ids' source. Not for security: a collision only matters between two
+// items of one page, and the occurrence suffix keeps identical items apart.
+function imHash(str){
+  let h1=0xdeadbeef, h2=0x41c6ce57;
+  for(let i=0;i<str.length;i++){ const c=str.charCodeAt(i); h1=Math.imul(h1^c,2654435761); h2=Math.imul(h2^c,1597334677); }
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+  h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (4294967296*(2097151&h2)+(h1>>>0)).toString(36);
+}
+const imValidId=(id)=>typeof id==='string'&&id.length>0&&id.length<=64;
+// Give every item of the page with no id a content id; answers how many it gave. Mutates the page (a
+// sanitized copy at every caller). The key is the item without an id, so the id never feeds itself.
+function imAssignIds(pg){
+  if(!imIsObj(pg)) return 0;
+  let n=0;
+  for(const kind of IM_KINDS){
+    const list=pg[kind]; if(!Array.isArray(list)) continue;
+    const seen=new Map(), used=new Set(list.map((it)=>imIsObj(it)&&it.id));
+    for(const it of list){
+      if(!imIsObj(it)||imValidId(it.id)) continue;
+      const h=imHash(kind+JSON.stringify(it)); let k=seen.get(h)||0;
+      while(used.has('L'+h+'.'+k)) k++;   // an identical item already given this id elsewhere stays a separate item (GPT r1)
+      seen.set(h,k+1); it.id='L'+h+'.'+k; used.add(it.id); n++;
+    }
+  }
+  return n;
+}
+const imDelOf=(pg)=>imIsObj(pg)&&imIsObj(pg[IM_DEL])?pg[IM_DEL]:{};
+const imToday=(now)=>Math.floor((now==null?Date.now():now)/IM_DAY_MS);
+// Tombstone an id on a page (an erase, a delete, a move's old place).
+function imTombstone(pg,id,now){ if(!imValidId(id)) return; if(!imIsObj(pg[IM_DEL])) pg[IM_DEL]={}; pg[IM_DEL][id]=imToday(now); }
+const imIsDead=(pg,id)=>Object.prototype.hasOwnProperty.call(imDelOf(pg),id);
+// A text edit: a new version, the old one into the history.
+// A page with no version (saved before ids, or by an older shell) has its CONTENT as its version: 'h'+hash of its text.
+// So an untouched old page is an ancestor of an edit made on it, and an old shell's edit (new text) never is (GPT r3/r4).
+const imTextVersion=(html)=>'h'+imHash(String(html||''));
+const imHvOf=(p)=>typeof p[IM_HV]==='string'&&p[IM_HV]?p[IM_HV]:imTextVersion(p.pageHtml);
+// A text edit: a new version, the old one (prevHtml's, when the page had none) into the history.
+function imTextEdited(pg,prevHtml){ const h=Array.isArray(pg[IM_HH])?pg[IM_HH]:[]; const was=typeof pg[IM_HV]==='string'&&pg[IM_HV]?pg[IM_HV]:imTextVersion(prevHtml);
+  pg[IM_HH]=h.concat([was]).slice(-IM_HIST_MAX); pg[IM_HV]=imNewId(); }
+
+// Add items to a page (pending adds, held ink): one already there or tombstoned is skipped; {id, del:true} tombstones
+// its id instead. Answers how many changed the page. Note `del` items must follow the add they undo (they do: one record per id).
+function imApplyAdds(pg,kind,items){
+  if(!Array.isArray(pg[kind])) pg[kind]=[];
+  imAssignIds(pg);
+  const have=new Set(pg[kind].map((it)=>it&&it.id)); let n=0;
+  for(const it of items){
+    if(imIsObj(it)&&it.del===true&&imValidId(it.id)){ imTombstone(pg,it.id); pg[kind]=pg[kind].filter((x)=>!x||x.id!==it.id); have.delete(it.id); n++; continue; }   // a held stroke undone before its read landed
+    if(!imIsObj(it)||!imValidId(it.id)||have.has(it.id)||imIsDead(pg,it.id)) continue;   // read each time: a tombstone earlier in this batch counts (GPT r3)
+    pg[kind].push(it); have.add(it.id); n++; }
+  return n;
+}
+
+// Two edits of one page's text from one version: the newer text, then each paragraph of the other not in it.
+const imBlocks=(html)=>String(html||'').split(/(?=<(?:div|p|ul|ol|h[1-6]|blockquote)\b)/i).filter((b)=>b.trim());
+function imMergeText(a,b){
+  const ha=imHvOf(a), hb=imHvOf(b), ta=a.pageHtml||'', tb=b.pageHtml||'';
+  const hist=(p)=>Array.isArray(p[IM_HH])?p[IM_HH]:[];
+  const both=()=>[...new Set(hist(a).concat(hist(b)))].slice(-IM_HIST_MAX);
+  if(ta===tb) return {pageHtml:ta,hv:ha>=hb?ha:hb,hh:both()};
+  if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:both()};   // a was edited on top of b
+  if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:both()};
+  const [win,lose]=ha>=hb?[ta,tb]:[tb,ta];                                   // concurrent: the larger version leads, deterministic
+  const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
+  const extra=imBlocks(lose).filter((blk)=>!have.has(blk.trim()));   // whole paragraphs, never a substring (GPT r2)
+  const hh=[...new Set(both().concat([ha,hb]))].slice(-IM_HIST_MAX);
+  return {pageHtml:win+(extra.length?extra.join(''):''),hv:'m'+imHash(ha+'|'+hb),hh};
+}
+
+// Merge two copies of one page (objects as the app wrote them). `mine` leads the order; items only `cur` has
+// follow. o.keepDays: tombstones older than this whose id is in neither copy are dropped (the node passes its
+// config; the pad passes none and keeps them all). Answers a new page; the inputs are not changed.
+function imMergePage(cur,mine,o){
+  if(!imIsObj(cur)) return mine;
+  if(!imIsObj(mine)) return cur;
+  const a=JSON.parse(JSON.stringify(cur)), b=JSON.parse(JSON.stringify(mine));
+  imAssignIds(a); imAssignIds(b);
+  const del={}, da=imDelOf(a), db=imDelOf(b);
+  for(const d of [da,db]) for(const id of Object.keys(d)) if(imValidId(id)){ const v=Number(d[id])||0; if(!(id in del)||v>del[id]) del[id]=v; }
+  const out={...a,...b};
+  const live=new Set();   // every id either copy holds, dead or not: a tombstone it still answers is never dropped (GPT r1)
+  for(const kind of IM_KINDS) for(const it of (a[kind]||[]).concat(b[kind]||[])) if(imIsObj(it)) live.add(it.id);
+  for(const kind of IM_KINDS){
+    if(!Array.isArray(a[kind])&&!Array.isArray(b[kind])) continue;
+    const list=[], seen=new Set();
+    for(const it of (b[kind]||[]).concat(a[kind]||[])){
+      if(!imIsObj(it)) continue;
+      if(seen.has(it.id)||Object.prototype.hasOwnProperty.call(del,it.id)) continue;
+      seen.add(it.id); list.push(it);
+    }
+    out[kind]=list;
+  }
+  const keep=o&&Number.isFinite(o.keepDays)?o.keepDays:Infinity, today=imToday(o&&o.now);
+  for(const id of Object.keys(del)) if(today-del[id]>keep&&!live.has(id)) delete del[id];
+  if(Object.keys(del).length) out[IM_DEL]=del; else delete out[IM_DEL];
+  if('pageHtml' in a||'pageHtml' in b){ const t=imMergeText(a,b); out.pageHtml=t.pageHtml;
+    out[IM_HV]=t.hv;
+    if(t.hh.length) out[IM_HH]=t.hh; else delete out[IM_HH]; }
+  if(Number.isFinite(a.updated)&&Number.isFinite(b.updated)) out.updated=Math.max(a.updated,b.updated);
+  return out;
+}
+/* ══ PA_INK_MERGE_END ══ */

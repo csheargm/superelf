@@ -1091,14 +1091,23 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - The mirror's revision is its ts: two warms in one millisecond share it. The late answer then replaces a same-text
   row with the node's own text (no data lost). Fix idea: a per-write counter as the revision.
 
-## Held ink: residual edges after GPT round 4 (2026-12-12)
-- Two tabs holding ink at once each write the whole held-ink.json; rows carry the tab in their id, so the node's page
-  merge keeps both unless a tab removes rows it settled while the other's newer write is in flight. Fix idea: one
-  IndexedDB record per stroke via a dedicated broker kind.
-- A note opened while the node is unreachable reads this device's copy (pre-existing behaviour); held ink waits for a
-  node read (NODE_READ), but the open note's own edits still save from that copy as before.
-- GPT round 6 (cap reached, multi-tab only): two tabs that both read held-ink.json as absent write it with no merge
-  base, so the second sync can replace the first tab's rows; and a held row is retired on the local-save
-  acknowledgement of the note write, so another tab syncing an older copy of the same page could drop the stroke.
-  Fix idea: retire held rows only after the node confirms the note (a node read showing the strokes), and give
-  held ink its own per-stroke IndexedDB records.
+## Stroke merge known limits (docs/adr/0057, 2026-12-12)
+- A shell older than v5.64 still open during the upgrade erases without a tombstone; the merge can bring such a
+  stroke back once. Ends when every tab has reloaded the new build.
+- A v5.63.7 held stroke pixel-identical to one already on its page counts as that stroke (policy since v5.63.7).
+- Pending adds for a note not on the node yet ('no_note') are retried on every sync tick until it is there.
+- Two devices typing in ONE paragraph at once keep both versions of that paragraph (no character-level merge).
+- Concurrent text edits merge by paragraph (GPT r1): a paragraph one device deleted comes back if the other typed
+  elsewhere at the same time, and a deliberate second copy of an identical paragraph collapses into one.
+- A page deleted on one device while another edited it comes back with those edits (no-loss bias, GPT r1).
+- GPT r4: a browser with no IndexedDB at all (private mode) still saves notebooks whole (save-data, last writer
+  wins), as before v5.62; the one-file note tests (test/app-load) pin that path. Fix idea: pushMerged there too.
+- GPT r3/r4: a device whose IndexedDB refuses the note AND cannot reach the node queues a whole-file write
+  (offline queue, merge rule A on sync, not by stroke). Fix idea: the queue's sync goes through save-pages.
+- GPT r4: page fields other than items and text (a bookmark `bm`) merge as "either copy's": a bookmark removed on
+  one device while another draws on that page comes back.
+- GPT r6 (no content lost; parked): notebook-level fields (template, paper colour) merge last-writer-wins; a page
+  only the node has is placed at the end of the sender's order; a concurrent paragraph reorder loses its order;
+  offline edits to a note another device deleted are dropped with it (ADR 0056 policy: a delete is deliberate).
+- GPT r3 minor: an add whose reply was lost, retried after the user deleted its page, makes the page again with
+  that stroke (no-loss bias). Fix idea: page tombstones in the skeleton.

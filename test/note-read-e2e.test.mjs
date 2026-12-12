@@ -105,7 +105,8 @@ test('iPhone: editing on the phone leaves the stored ink coordinates unchanged',
   const saved = await until(() => { const n = readNote('ipadInk'); return n && n.pages[0].strokes.length === 3 ? n : null; });
   assert.ok(saved, 'the phone stroke saved');
   const strokes = saved.pages[0].strokes;
-  assert.equal(JSON.stringify(strokes.slice(0, 2)), before, 'the iPad strokes are byte-for-byte unchanged');
+  const noId = (k, v) => (k === 'id' ? undefined : v);   // an old stroke gains its content id on save (docs/adr/0057); its ink is unchanged
+  assert.equal(JSON.stringify(strokes.slice(0, 2), noId), before, 'the iPad strokes are byte-for-byte unchanged (ids aside)');
   const xs = strokes[2].p.map((p) => p[0]);
   assert.ok(Math.min(...xs) > 0.35 && Math.max(...xs) < 0.65, `the new stroke is in 816px page units (x ${Math.min(...xs)}–${Math.max(...xs)})`);
   await ctx.close();

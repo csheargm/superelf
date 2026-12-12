@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ENGINE, GUARD, guardModule, between, stripComments, APP_SRC } from './helpers-app.mjs';
+import { ENGINE, INK_MERGE, GUARD, guardModule, between, stripComments, APP_SRC } from './helpers-app.mjs';
 import { ROOT, STN_HTML, SAN_HTML, COST_HTML, GEOM_HTML, SIMP_HTML, loadStationery, withDesigns, recordingCtx, FakeImage, svg, tick } from './helpers-stationery.mjs';
 import { PROTO_KEYS } from './helpers-proto.mjs';
 
@@ -23,10 +23,10 @@ const line = (re) => { const m = re.exec(ENGINE); assert.ok(m, `the engine still
 function schemaModule(mutate) {
   let src = [line(/const VALID_TPL=[^;\n]*;/), line(/const PAPER_BGS=[^\n]*/), line(/const PAPER_WHITE=[^\n]*/),
     line(/const SAFE_COLOR=[^\n]*/), between(ENGINE, '  const validTemplate=o=>', '\n\n'),
-    line(/const bookMark=[^\n]*/), between(ENGINE, '  function sanitize(o){', '\n  }\n')].join('\n');
+    line(/const bookMark=[^\n]*/), between(ENGINE, '  const inkMeta=p=>', ' });\n'), between(ENGINE, '  function sanitize(o){', '\n  }\n')].join('\n');
   if (mutate) { const b = src; src = mutate(src); assert.notEqual(src, b, 'the mutation matched nothing'); }
   // eslint-disable-next-line no-new-func
-  return new Function(`const SCHEMA=2, genId=()=>'g';
+  return new Function(`${INK_MERGE}\nconst SCHEMA=2, genId=()=>'g';
     const pageTextHtml=(p)=>typeof p.pageHtml==='string'?p.pageHtml:'';\n${src}\nreturn {sanitize};`)();
 }
 const NB = (extra = {}) => ({ v: 2, id: 'nb', created: 1, updated: 2, template: 'plain', bgColor: '#fdfdfb',

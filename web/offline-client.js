@@ -51,7 +51,8 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   const open=()=>dbp||(dbp=new Promise((resolve,reject)=>{
     const r=idb.open(name,version);
     r.onupgradeneeded=()=>upgrade(r.result);
-    r.onsuccess=()=>resolve(r.result);
+    r.onsuccess=()=>{ const db=r.result; db.onversionchange=()=>db.close(); resolve(db); };   // a newer tab's upgrade is never blocked by this one
+    r.onblocked=()=>{ dbp=null; reject(new Error('IndexedDB upgrade blocked by another open tab')); };   // an older tab holds it: the caller's fallback runs now, a later call retries (GPT r1)
     r.onerror=()=>{ dbp=null; reject(r.error||new Error('IndexedDB open failed')); };
   }));
   const run=async(store,mode,fn)=>{ const db=await open(); return offReq(fn(db.transaction(store,mode).objectStore(store))); };

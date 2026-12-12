@@ -37,6 +37,7 @@
   {"marker":"/* PA_MERGE_JS */","file":"offline-merge.js","why":"rule A, pure (offline-first §4); lib/offline-merge.mjs runs the same file in Node"},
   {"marker":"/* PA_ORIGIN_JS */","file":"offline-origin.js","why":"PAOrigin, after PAOffline: the home-node fallback (offline-first §6); PASync asks it"},
   {"marker":"/* PA_SYNC_JS */","file":"offline-sync.js","why":"PASync, after PAOffline and the merge: the drain of the queue (offline-first §3)"},
+  {"marker":"/* PA_INK_MERGE_JS */","file":"ink-merge.js","why":"the stroke-by-stroke page merge, pure; PANote and lib/page-store.mjs run the same file (ADR 0057)"},
   {"marker":"/* PA_PAGE_STORE_JS */","file":"page-store.js","why":"split/pack/merge of a notebook by pages, pure; lib/page-store.mjs runs the same file in Node (ADR 0056)"},
   {"marker":"/* PA_LOCAL_SAVE_JS */","file":"local-save.js","why":"PALocalSave, after PAOffline and the page store: notebooks saved on this device first, synced by pages (ADR 0056)"},
   {"marker":"/* PA_LAST_APP_JS */","file":"last-app.js","why":"PALastApp, after PASW (it reads the remembered app list): open last app on launch"},

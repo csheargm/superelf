@@ -481,6 +481,7 @@
   user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .pan-fs.on{display:block}
 </style>
+<script id="pan-ink-merge">/* PA_INK_MERGE_JS */</script>
 <script id="pan-script">
 (function(){
   if(window.PANote) return;               // idempotent: safe if the marker appears twice
@@ -1027,6 +1028,11 @@
     return textsToPageHtml(p.texts);
   }
   const bookMark=bm=>(typeof window!=='undefined'&&window.PANoteBook)?window.PANoteBook.cleanMark(bm):null;   // no component: no bookmark (plain pad)
+  // What the stroke merge keeps on a page (web/ink-merge.js, docs/adr/0057): tombstones and the text's version.
+  const inkMeta=p=>({
+    ...(p.del&&typeof p.del==='object'&&!Array.isArray(p.del)?{del:{...p.del}}:{}),
+    ...(typeof p.hv==='string'?{hv:p.hv}:{}),
+    ...(Array.isArray(p.hh)?{hh:p.hh.filter(x=>typeof x==='string')}:{}) });
   function sanitize(o){
     if(!o||!Array.isArray(o.pages)) return null;
     const pages=o.pages.filter(p=>p&&typeof p==='object').map(p=>({
@@ -1034,7 +1040,9 @@
       strokes:Array.isArray(p.strokes)?p.strokes.filter(s=>s&&Array.isArray(s.p)):[],
       pageHtml:pageTextHtml(p),
       images:Array.isArray(p.images)?p.images.filter(im=>im&&typeof im==='object'&&typeof im.path==='string'):[],
-      ...(bookMark(p.bm)?{bm:bookMark(p.bm)}:{}) }));   // a bookmark (web/note-book) rides with its page
+      ...(bookMark(p.bm)?{bm:bookMark(p.bm)}:{}),   // a bookmark (web/note-book) rides with its page
+      ...inkMeta(p) }));
+    for(const pg of pages) imAssignIds(pg);   // an old note's items get content ids: the same on every device (docs/adr/0057)
     if(!pages.length) return null;
     const out={v:o.v||SCHEMA,id:o.id||genId(),created:o.created||Date.now(),updated:o.updated||Date.now(),template:validTemplate(o),bgColor:validBg(o),pages};
     const st=validStationery(o); if(st) out.stationery=st;      // REQUIRED here, or a reload drops the choice
@@ -2489,7 +2497,7 @@
         pushUndo();
         const w=0.5;                                           // half page width; keep aspect
         const x=at?at.x:0.25, y=at?at.y:0.18;
-        page().images.push({path,x:round4(x),y:round4(y),w:round4(w),h:round4(w*ratio)});
+        page().images.push(mint({path,x:round4(x),y:round4(y),w:round4(w),h:round4(w*ratio)}));
         rebuildCommitted(); redrawPage(); touchPage(); scheduleSave();
       }catch(err){ flash(PHOTO_TXT.broken+' — '+String((err&&err.message)||err)); }   // R5: user-visible failure, with the reason
     }
@@ -2551,7 +2559,7 @@
         // Width is kept (the user chose that size); height follows the new aspect.
         const nurl=await opts.imageUrl(path);
         const ratio=nurl?await primeImage(path,nurl):(im.h/im.w)||0.75;
-        pushUndo();
+        pushUndo(); { const pg=page(), i=pg.images.indexOf(im); if(i<0) return; im=retire(pg,'images',i); }
         im.path=path; im.h=round4(im.w*ratio);
         // A replaced photo can be SMALLER than the one it replaced (that is what cropping is), and
         // the shrink guard would otherwise refuse the write as a suspicious loss of content.
@@ -2577,7 +2585,7 @@
       if(!o){ pasteOnNewPage(()=>pasteImage(undefined,true)); return; }
       if(onNew) pushDropPage(); else pushUndo();
       const pg=page();
-      pg.images.push({path:_imgClip.path,x:round4(o.x),y:round4(o.y),w:round4(_imgClip.w),h:round4(_imgClip.h)});
+      pg.images.push(mint({path:_imgClip.path,x:round4(o.x),y:round4(o.y),w:round4(_imgClip.w),h:round4(_imgClip.h)}));
       sel=[{kind:'image',i:pg.images.length-1}];          // selected, so it can be dragged at once
       rebuildCommitted(); redrawPage(); touchPage(); scheduleSave();
     }
@@ -2654,7 +2662,7 @@
       // typed-text twin of the eraser, so it disarms the shrink guard the same way — which is what
       // lets that guard refuse a text collapse nobody typed (see regression()).
       if(html.length<was.length) guard.allowShrink();
-      page().pageHtml=html; touchPage(); scheduleSave();
+      page().pageHtml=html; imTextEdited(page(),was); touchPage(); scheduleSave();   // a new text version (web/ink-merge.js)
     }
     let textTimer=0;
     const onTextInput=()=>{ clearTimeout(textTimer); textTimer=setTimeout(commitPageHtml,200); };   // debounce: sanitize+persist after typing settles
@@ -3391,8 +3399,9 @@
         const s={c:colorFor(curTool),w:round4(base/W),p:curPts.map(pt=>[round4(pt.x/W),round4(pt.y/W),round2(pt.p)])};
         if(curTool!=='pen') s.t=curTool;                        // pen stays v1-shaped (lean + back-compat)
         if(curTool==='highlighter') s.a=HILITE_ALPHA;
-        page().strokes.push(s);
-        if(previewing&&opts.onHeldInk) try{ opts.onHeldInk([[page().id,cur,s]]); }catch(_){ /* the in-memory hold still merges it at this open; the host reports its own store failure */ }   // the host keeps it on this device at once (survives a switch, a reload, offline)
+        page().strokes.push(mint(s));
+        if(previewing){ if(pvHeld) pvHeld.list.push([page().id,s]);   // held: joins the fresh copy by its id (replayInk)
+          if(opts.onHeldInk) try{ opts.onHeldInk([[page().id,cur,s]]); }catch(_){ /* the in-memory hold still joins it at this open; the host reports its own store failure */ } }   // the host keeps it on this device at once (survives a switch, a reload, offline)
         if(curTool==='highlighter'){ rebuildCommitted(); redrawPage(); }   // HL goes behind pen: rebuild+blit
         else { if(committedCtx) drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t); drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t); }  // pen: incremental on both canvases
         touchPage(); scheduleSave();   // MUST run unconditionally — skipping it leaves dirty=false and flush() bails without writing
@@ -3406,7 +3415,7 @@
       const nx=(e.clientX-r.left)/(W*k), ny=(e.clientY-r.top)/(W*k);   // y is normalised by WIDTH too — see the stroke model
       const hit=(toolInk.erase.size/W)**2; const st=page().strokes;
       for(let i=st.length-1;i>=0;i--){
-        for(const pt of st[i].p){ const dx=pt[0]-nx, dy=pt[1]-ny; if(dx*dx+dy*dy<hit){ pushUndo(); st.splice(i,1); guard.allowShrink(); rebuildCommitted(); redrawPage(); touchPage(); scheduleSave(); return; } }
+        for(const pt of st[i].p){ const dx=pt[0]-nx, dy=pt[1]-ny; if(dx*dx+dy*dy<hit){ pushUndo(); imTombstone(page(),st[i].id); st.splice(i,1); guard.allowShrink(); rebuildCommitted(); redrawPage(); touchPage(); scheduleSave(); return; } }
       }
     }
 
@@ -3446,7 +3455,7 @@
     function deleteSel(){ if(!sel.length) return; pushUndo(); const pg=page();
       const byKind=Object.assign(Object.create(null),{stroke:[],image:[]}); for(const it of sel) byKind[it.kind].push(it.i);
       const arrOf=k=> k==='stroke'?pg.strokes:pg.images;
-      for(const k of ['stroke','image']) byKind[k].sort((a,b)=>b-a).forEach(i=>arrOf(k).splice(i,1));
+      for(const k of ['stroke','image']) byKind[k].sort((a,b)=>b-a).forEach(i=>{ imTombstone(pg,arrOf(k)[i].id); arrOf(k).splice(i,1); });   // a tombstone: the merge never brings it back
       guard.allowShrink();                                       // the user deleted this on purpose — the shrink guard must not block the write
       clearSelection(); rebuildCommitted(); redrawPage(); touchPage(); scheduleSave(); }
     // ── What you can do with a SELECTION of handwriting ──────────────────────────────────────
@@ -3569,11 +3578,11 @@
       if(onNew) pushDropPage(); else pushUndo();
       const pg=page(), ox=round4(o.x), oy=round4(o.y);
       const added=[];
-      for(const s0 of _selClip.strokes){ const s=cloneStroke(s0);
+      for(const s0 of _selClip.strokes){ const s=mint(cloneStroke(s0));
         for(const pt of s.p){ pt[0]=round4(pt[0]+ox); pt[1]=round4(pt[1]+oy); }
         pg.strokes.push(s); added.push({kind:'stroke',i:pg.strokes.length-1}); }
       for(const im0 of _selClip.images){
-        pg.images.push({path:im0.path,x:round4(im0.x+ox),y:round4(im0.y+oy),w:im0.w,h:im0.h});
+        pg.images.push(mint({path:im0.path,x:round4(im0.x+ox),y:round4(im0.y+oy),w:im0.w,h:im0.h}));
         added.push({kind:'image',i:pg.images.length-1}); }
       sel=added;                                        // the paste is selected, so it can be dragged into place at once
       rebuildCommitted(); redrawPage(); touchPage(); scheduleSave();
@@ -3757,9 +3766,9 @@
     }
     function selMove(e){
       const nx=nX(e), ny=nY(e);
-      if(resizeDrag){ if(!resizeDrag.started){ resizeDrag.started=true; pushUndo(); } const w=Math.max(0.05,nx-resizeDrag.im.x);
+      if(resizeDrag){ if(!resizeDrag.started){ resizeDrag.started=true; pushUndo(); const pg=page(), i=pg.images.indexOf(resizeDrag.im); if(i>=0) resizeDrag.im=retire(pg,'images',i); } const w=Math.max(0.05,nx-resizeDrag.im.x);
         resizeDrag.im.w=round4(w); resizeDrag.im.h=round4(w*resizeDrag.ratio); rebuildCommitted(); redrawPage(); return; }
-      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; pushUndo(); } translateSel(nx-moveDrag.lx,ny-moveDrag.ly); moveDrag.lx=nx; moveDrag.ly=ny; rebuildCommitted(); redrawPage(); return; }
+      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; pushUndo(); retireSel(); } translateSel(nx-moveDrag.lx,ny-moveDrag.ly); moveDrag.lx=nx; moveDrag.ly=ny; rebuildCommitted(); redrawPage(); return; }
       if(marquee){ marquee.x1=nx; marquee.y1=ny; redrawPage(); }
     }
     function selUp(){
@@ -3814,7 +3823,26 @@
       // stroke.p coordinates directly. applySnap always deep-clones on restore.
       const s=sel.length>0?pg.strokes.map(cloneStroke):[...pg.strokes];
       return {s,t:pg.pageHtml||'',i:pg.images.map(im=>({...im}))}; };
-    function applySnap(snap){ const pg=page(); pg.strokes=(snap.s||[]).map(cloneStroke); pg.pageHtml=snap.t||''; pg.images=(snap.i||[]).map(im=>({...im})); }
+    // Undo/redo by ids (docs/adr/0057), never a whole-page restore: an item the snapshot lacks goes only if THIS pad
+    // made it (own; tombstoned), an item only the snapshot has comes back (under a new id when its old one is
+    // tombstoned), and an item another tab or device added stays. So an undo never drops someone else's ink.
+    function applySnap(snap){ const pg=page();
+      for(const [kind,list,clone] of [['strokes',snap.s||[],cloneStroke],['images',snap.i||[],im=>({...im})]]){
+        const now=new Map(pg[kind].map(it=>[it.id,it])), want=new Set(list.map(it=>it.id)), out=[];
+        for(const it0 of list){ const live=now.get(it0.id); if(live){ out.push(live); continue; }
+          const it=clone(it0); if(imIsDead(pg,it.id)) mint(it); else own.add(it.id); out.push(it);
+          if(previewing&&kind==='strokes'){ if(pvHeld) pvHeld.list.push([pg.id,it]);   // a redo on the copy: held like a new stroke (GPT r2)
+            if(opts.onHeldInk) try{ opts.onHeldInk([[pg.id,cur,it]]); }catch(_){ /* the in-memory hold still joins it */ } } }
+        for(const it of pg[kind]){ if(want.has(it.id)) continue; if(!own.has(it.id)){ out.push(it); continue; } imTombstone(pg,it.id);
+          if(previewing&&kind==='strokes'&&opts.onHeldInk) try{ opts.onHeldInk([[pg.id,cur,{id:it.id,del:true}]]); }catch(_){ /* the copy's tombstone still joins the fresh read (holdInk) */ } }
+        pg[kind]=out; } }   // text is never restored here: no op with an undo entry changes it, and typing after one must survive the ink undo (GPT r5)
+    // ── Stable ids (web/ink-merge.js, docs/adr/0057) ──
+    const own=new Set();   // ids this pad made (new, pasted, moved, undone back): undo may remove only these
+    function mint(it){ it.id=imNewId(); own.add(it.id); return it; }
+    // A move, resize or crop: the old place is tombstoned and the item lives on as a NEW object under a new id, so an
+    // older undo snapshot (which may share the old object) keeps the old place (GPT r2).
+    function retire(pg,kind,i){ const old=pg[kind][i]; imTombstone(pg,old.id); const it=kind==='strokes'?cloneStroke(old):{...old}; pg[kind][i]=mint(it); return it; }
+    function retireSel(){ const pg=page(); for(const it of sel) retire(pg,it.kind==='stroke'?'strokes':'images',it.i); }
     function pushUndo(){ const st=curUndo(); st.push(snapPage()); if(st.length>MAX_UNDO) st.shift(); curRedo().length=0; updateUndo(); }
     // Undo/redo can legitimately reduce a page's stroke count — an explicit user action, so both
     // disarm the shrink guard for the next write (it re-arms on the next confirmed save).
@@ -4539,16 +4567,19 @@
         .finally(()=>{ const t=edgeTurn; edgeTurn=null; edgeBusy=false; if(t&&t.held) dropHeld(t); }); };   // never moved: the held page slides back
     // The pending cross-note slide, run ONCE: when the new note first shows (its read-ahead copy, or the loaded note).
     let edgeTurn=null, previewing=false;
-    // heldInk: strokes written on a shown copy before its fresh read landed, {id, base: Map(pageId->count at show)}
-    // while showing, then {id, pages:[[pageId,index,strokes]]} until a successful read of that note takes them.
-    let pvBase=null, heldInk=null, reloadGen=0;   // reloadGen: one per reload; held ink joins only the read of its own open
-    function holdInk(){ if(!pvBase||!NB||NB!==pvBase.nb) return; const pages=[];
-      NB.pages.forEach((p,i)=>{ const n=pvBase.base.has(p.id)?pvBase.base.get(p.id):0; if(p.strokes.length>n) pages.push([p.id,i,p.strokes.slice(n)]); });
-      const gen=pvBase.gen; pvBase=null; if(pages.length) heldInk={gen,pages:(heldInk&&heldInk.gen===gen?heldInk.pages:[]).concat(pages)}; }
-    // Strokes are additive, so adding them to the fresh copy keeps both devices' ink (no stale page is written back).
-    function replayInk(){ if(!heldInk||!NB||heldInk.gen!==reloadGen) return false;
-      for(const [pid,,strokes] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid); if(pg) pg.strokes.push(...strokes); }   // a page gone on the node: never another page (the host keeps that ink, GPT r4)
-      heldInk=null; return true; }
+    // Held ink (docs/adr/0057): strokes written on a shown copy before its fresh read landed. pvHeld {gen, list:[[pageId,
+    // stroke]]} while the copy shows, then heldInk until the read of that open takes them, each by its id: one the
+    // fresh copy holds or has tombstoned is not added again. The host also keeps each on the device at once
+    // (opts.onHeldInk → the shell's pending adds), so a switch, a reload or a page gone on the node loses none.
+    let pvHeld=null, heldInk=null, reloadGen=0;   // reloadGen: one per reload; held ink joins only the read of its own open
+    // A held stroke undone on the copy carries its tombstone into the fresh copy, so its pending add never brings it back (GPT r1).
+    function holdInk(){ if(!pvHeld) return; const {gen,list}=pvHeld; pvHeld=null;
+      const marked=list.map(([pid,s])=>{ const pg=NB&&NB.pages.find(p=>p.id===pid); return [pid,s,!!(pg&&imIsDead(pg,s.id))]; });
+      if(marked.length) heldInk={gen,pages:(heldInk&&heldInk.gen===gen?heldInk.pages:[]).concat(marked)}; }
+    function replayInk(){ if(!heldInk||!NB||heldInk.gen!==reloadGen) return false; let n=0;
+      for(const [pid,s,dead] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg) continue;   // a page gone here: the host's pending add makes it again on the node
+        if(dead){ imTombstone(pg,s.id); pg.strokes=pg.strokes.filter(x=>x.id!==s.id); n++; } else n+=imApplyAdds(pg,'strokes',[s]); }
+      heldInk=null; return n>0; }
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
       edgeTurn=null; flipping=true; hidePeek();
       if(!t.held){ turnSlide(t.dir,showOutgoing(t.shot)); return; }
@@ -4836,7 +4867,7 @@
       startLocked:true,
       onState:renderSave,
     });
-    if(typeof PABusy!=='undefined') PABusy.watch(()=>drawing||!!heldInk||!!pvBase||guard.state().unsaved);   // a stroke in progress or the guard's unsaved: the shell asks before it reloads itself for a new build (web/busy.inline.html)
+    if(typeof PABusy!=='undefined') PABusy.watch(()=>drawing||!!heldInk||!!(pvHeld&&pvHeld.list.length)||guard.state().unsaved);   // a stroke in progress or the guard's unsaved: the shell asks before it reloads itself for a new build (web/busy.inline.html)
     const scheduleSave=()=>guard.schedule();
     // Commit any in-progress stroke first, then force + RETURN the write so callers can await
     // real durability. Unlike the old version this is never a no-op while work is unconfirmed.
@@ -4934,7 +4965,7 @@
       // direction erasing a report about the other.
       guard.seed(NB,(!!clean&&!keptMemory)||(!clean&&!!reset));  // the shrink floor is what we READ, not only what we wrote
       if(keptMemory) guard.touch();                            // memory is not what is on disk
-      if(clean&&(!opts.nodeRead||opts.nodeRead())&&replayInk()){ guard.touch(); scheduleSave(); }   // only onto the NODE's copy: a local fallback keeps the ink held (the host's store has it; GPT r5) // ink written on the shown copy joins the fresh one, then saves
+      if(clean&&replayInk()){ guard.touch(); scheduleSave(); }   // ink written on the shown copy joins the fresh one by id, then saves (any copy: an id joins once)
       return out;
     }
     // Retry the SAME load (the curtain's button, and anything an app wires to it). Safe to call
@@ -5403,16 +5434,16 @@
         const r=await flushSave();                              // still the OLD scope here
         guard.reset();                                          // a failure becomes a sticky carried-over notice
         if(applyScope) await applyScope();                      // …only now does the app repoint its closures
-        reloadGen++; if(heldInk&&heldInk.gen!==reloadGen) heldInk=null;   // another note now: the host's own store (opts.onHeldInk) merges that ink into its note
+        reloadGen++; if(heldInk&&heldInk.gen!==reloadGen) heldInk=null;   // another note now: the host's pending adds (opts.onHeldInk) take that ink to its note
         const wasId=NB.id, last=!!(ro&&ro.page<0);
         let pv=null; try{ pv=ro&&ro.preview?sanitize(ro.preview):null; }catch(_){ pv=null; /* bad copy: no preview (GPT r3) */ }
         const panEl=stage.closest('.pan');   // .pans-ro: the scroll view's ink takes no contact while the copy shows (note-scroll CSS)
-        if(pv){ try{ previewing=true; if(panEl) panEl.classList.add('pans-ro'); NB=pv; pvBase={nb:pv,gen:reloadGen,base:new Map(pv.pages.map(p=>[p.id,p.strokes.length]))}; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
+        if(pv){ try{ previewing=true; if(panEl) panEl.classList.add('pans-ro'); NB=pv; pvHeld={gen:reloadGen,list:[]}; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
           setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn();
           if(scrollView&&scrollView.arrived) scrollView.arrived(); }   // the scroll column follows the copy now, not after the read
           catch(_){ /* undrawable copy: pull() replaces NB; edgeGo runs the turn (GPT r3) */ } }
         const pvCur=cur;
-        try{ await pull(true); } finally{ previewing=false; pvBase=null; if(panEl) panEl.classList.remove('pans-ro'); }
+        try{ await pull(true); } finally{ previewing=false; pvHeld=null; if(panEl) panEl.classList.remove('pans-ro'); }
         // The fresh read equals the copy on screen (the usual revisit): keep the drawn copy, so the refresh costs no
         // second full redraw on the main thread (owner iPad video 2026-12-11: flips froze while a revisit refreshed).
         if(pv&&NB!==pv&&samePages(NB,pv)){ NB=pv; cur=pvCur; guard.seed(NB,true); syncToolsTop(); updateUndo(); updatePageLabel();
@@ -5459,13 +5490,6 @@
         return {printInfo:on(printInfo),printPrime:on(printPrime),printPage:on(printPage)}; },
       printInkOnly:()=>printInk,                 // the ⚙ "print ink only, white paper" switch, for a host's own print
       flush:flushSave,
-      // Strokes the host kept for this note (opts.onHeldInk) join it, once each (a stroke already there is not added
-      // twice), and save. false while a copy is still showing: the fresh read is not in yet.
-      // Answers the page ids it could not find (kept by the host), or null while a copy shows.
-      addInk:(pages)=>{ if(previewing||!NB) return null; let n=0; const missing=new Set();
-        for(const [pid,,s] of pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg){ missing.add(pid); continue; }
-          const k=JSON.stringify(s); if(pg.strokes.some(x=>JSON.stringify(x)===k)) continue; pg.strokes.push(s); n++; }
-        if(n){ guard.touch(); scheduleSave(); rebuildCommitted(); redrawPage(); if(scrollView&&scrollView.repaint) scrollView.repaint(); } return missing; },
       // For an app whose load() returned something that is NOT what is on disk. Without this the
       // extra strokes sit in memory marked clean and the next flush short-circuits.
       markDirty:()=>guard.touch(),

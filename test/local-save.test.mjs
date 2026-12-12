@@ -143,3 +143,28 @@ test('every inline script of the shell as served parses (a comment must not swal
   while ((m = re.exec(SHELL))) { n++; assert.doesNotThrow(() => new vm.Script(m[1]), `script block ${n}`); }
   assert.ok(n > 0);
 });
+
+test('pending adds (ADR 0057): kept on the device, joined on read, synced once; an undo during the add\'s POST still lands', async () => {
+  const idb = fakeIndexedDB().idb, sh = shell(idb), nb = notebook(1), pid = nb.pages[0].id, n0 = nb.pages[0].strokes.length;
+  await save(sh, 'entry-add.json', nb); assert.equal(await sh.localSave.syncNow(), 'ok');
+  const h = { id: 'held1', c: '#000', w: 0.002, p: [[0.1, 0.1, 0.5], [0.2, 0.2, 0.5]] };
+  const got = await ask(sh, { kind: 'ink-add', path: 'entry-add.json', page: pid, items: [h] }); assert.equal(got.ok, true, JSON.stringify(got));
+  assert.equal((await read(shell(idb, { tab: 't9' }), 'entry-add.json')).pages[0].strokes.length, n0 + 1, 'a reload shows it before the node has it');
+  const syncing = sh.localSave.syncNow();
+  await ask(sh, { kind: 'ink-add', path: 'entry-add.json', page: pid, items: [{ id: 'held1', del: true }] });   // undone while the add is on the wire
+  await syncing; assert.equal(await sh.localSave.syncNow(), 'ok');
+  const pg = JSON.parse(await onNode('entry-add.json')).pages[0];
+  assert.equal(pg.strokes.some((s) => s.id === 'held1'), false, 'the undo won'); assert.ok('held1' in pg.del);
+  assert.equal(await sh.localSave.pending(), 0);
+});
+
+test('pending adds refuse a page id that is a prototype name only if invalid, and never jam the queue', async () => {
+  const sh = shell(fakeIndexedDB().idb), nb = { pages: [{ id: '__proto__', strokes: [], images: [], pageHtml: '' }] };
+  await save(sh, 'entry-pr.json', nb); assert.equal(await sh.localSave.syncNow(), 'ok');
+  const h = { id: 'h2', c: '#000', w: 0.002, p: [[0.1, 0.1, 0.5], [0.2, 0.2, 0.5]] };
+  assert.equal((await ask(sh, { kind: 'ink-add', path: 'entry-pr.json', page: '__proto__', items: [h] })).ok, true);
+  assert.equal((await ask(sh, { kind: 'ink-add', path: 'entry-pr.json', page: '', items: [h] })).ok, false, 'an empty page id is refused');
+  assert.equal(await sh.localSave.syncNow(), 'ok');
+  assert.equal(await sh.localSave.pending(), 0, 'synced, nothing stuck');
+  assert.equal(JSON.parse(await onNode('entry-pr.json')).pages[0].strokes.length, 1);
+});
