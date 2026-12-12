@@ -1106,5 +1106,8 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   (offline queue, merge rule A on sync, not by stroke). Fix idea: the queue's sync goes through save-pages.
 - GPT r4: page fields other than items and text (a bookmark `bm`) merge as "either copy's": a bookmark removed on
   one device while another draws on that page comes back.
+- GPT r6 (no content lost; parked): notebook-level fields (template, paper colour) merge last-writer-wins; a page
+  only the node has is placed at the end of the sender's order; a concurrent paragraph reorder loses its order;
+  offline edits to a note another device deleted are dropped with it (ADR 0056 policy: a delete is deliberate).
 - GPT r3 minor: an add whose reply was lost, retried after the user deleted its page, makes the page again with
   that stroke (no-loss bias). Fix idea: page tombstones in the skeleton.
