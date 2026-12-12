@@ -1,4 +1,13 @@
 {
+  "v5.62.2": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T01:30:50.829Z",
+    "features": [],
+    "fixes": [
+      "合并：首个笔记不再等同步（启动变快）/ Merge: no sync in front of the first note (faster boot)"
+    ],
+    "through": "c2b12b99c4bb3725ffd6e827cd98dcd06b68240d"
+  },
   "v5.62.1": {
     "date": "2026-12-11",
     "time": "2026-12-12T01:02:57.338Z",
