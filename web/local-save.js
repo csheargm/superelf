@@ -210,6 +210,7 @@ function makeLocalSave(d){
   // kind 'save-data'. `direct()` is the old whole-file POST, used for anything not a notebook.
   async function save(slug,path,data,direct){
     const text=offText(data);
+    if(!d.db&&lsIsNotebook(path,text)) return pushMerged(slug,path,text,direct);   // no store at all (private mode): merged on the node, never a whole-file overwrite (GPT r4)
     if(!d.db||!lsIsNotebook(path,text)){
       if(!d.db) return direct();
       // A direct write (a tombstone, an index) lands after its slug's notebooks, and retires this path's
@@ -225,16 +226,20 @@ function makeLocalSave(d){
       const rb=readBase.get(pathKey(slug,path));
       await d.db.update(LS_ROWS,key,(prev)=>({key,uid:d.uid(),slug,path,tab:d.tab,text,ts:d.now(),dirty:true,rev:(prev&&prev.rev||0)+1,
         sent:prev?prev.sent:null,base:prev?prev.base:(rb==null?null:rb)}));
-    }catch(err){   // this device could not keep it (store blocked or full): straight to the node, still MERGED by pages (GPT r2);
-      // only an unreachable node takes the old whole-file path (the offline queue), whose own failure is loud
-      const rb=readBase.get(pathKey(slug,path)); let base=null;
-      if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); }catch(_){ base=null; /* no base: the node keeps every page it has */ } }
-      let got=null; try{ got=await pushText(slug,path,text,base,opts(false)); }catch(_){ got=null; /* unparsable: the whole-file path reports it */ }
-      if(got&&got.r&&got.r.ok) return {ok:true,bytes:offBytes(text)};
-      if(got&&got.r) return got.r;   // unreachable too: the pad keeps it unsaved and retries; never a whole-file overwrite (GPT r3)
-      return direct(); }
+    }catch(err){ return pushMerged(slug,path,text,direct); }   // this device could not keep it (store blocked or full)
     schedule();
     return {ok:true,local:true,bytes:offBytes(text)};
+  }
+  // A notebook this device cannot keep: straight to the node, still MERGED by pages against what was read (GPT r2-r4).
+  // Unreachable: the offline queue, as before. On success the base moves to what was sent, so a page deleted next is
+  // deleted, not kept as the node's own.
+  async function pushMerged(slug,path,text,direct){
+    const rb=readBase.get(pathKey(slug,path)); let base=null;
+    if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); }catch(_){ base=null; /* no base: the node keeps every page it has */ } }
+    let got=null; try{ got=await pushText(slug,path,text,base,opts(false)); }catch(_){ got=null; /* unparsable: the whole-file path reports it */ }
+    if(got&&got.r&&got.r.ok){ readBase.set(pathKey(slug,path),text); return {ok:true,bytes:offBytes(text)}; }
+    if(got&&got.r&&got.r.code!=='network') return got.r;
+    return direct();   // unreachable: the offline queue (its own merge on sync, rule A) keeps it; its own failure is loud
   }
   const withDeadline=(p)=>Promise.race([p,new Promise((res)=>later(()=>res('timeout'),cfg.sync_timeout_ms))]);
   // kind 'data'. Dirty rows for the path go first (bounded); what is still only here answers from here.

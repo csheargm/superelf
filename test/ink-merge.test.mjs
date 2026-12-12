@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { psSplit, psSkeletonText, psSha256, psRefMap, commitPages, assembledText, applyAdds, importLegacyHeldInk,
-  imMergePage, imApplyAdds, imAssignIds, imTombstone, imNewId, LEGACY_HELD_DONE } from '../lib/page-store.mjs';
+  imMergePage, imApplyAdds, imAssignIds, imTombstone, imNewId, imHash, LEGACY_HELD_DONE } from '../lib/page-store.mjs';
 
 const r4 = (n) => Math.round(n * 1e4) / 1e4;
 const st = (x, id) => ({ c: '#222', w: 0.002, p: [[r4(x), 0.1, 0.5], [r4(x + 0.01), 0.12, 0.5]], ...(id ? { id } : {}) });
@@ -215,4 +215,12 @@ test('r3: text an older shell edited (no version) is kept beside a new edit, not
 test('r3: a tombstone then an add of the same id in one batch keeps it gone', () => {
   const p = pg([]); imApplyAdds(p, 'strokes', [{ id: 'q', del: true }, st(0.1, 'q')]);
   assert.equal(p.strokes.length, 0);
+});
+test('r4: clearing the text of an old page wins over a device that only drew on it; an old shell\'s text edit is kept', () => {
+  const orig = '<div>BASE</div>', drew = pg([st(0.1, 'b')], { pageHtml: orig });
+  const cleared = pg([], { pageHtml: '', hv: 'e1', hh: ['h' + imHash(orig)] });   // what imTextEdited(page, orig) leaves
+  assert.equal(imMergePage(drew, cleared).pageHtml, '');
+  assert.equal(imMergePage(cleared, drew).pageHtml, '', 'either order');
+  const oldShell = pg([], { pageHtml: '<div>BASE</div><div>OLD</div>' });
+  assert.ok(imMergePage(oldShell, cleared).pageHtml.includes('OLD'), 'an old shell\'s edit is not taken as the ancestor');
 });

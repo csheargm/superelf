@@ -2662,7 +2662,7 @@
       // typed-text twin of the eraser, so it disarms the shrink guard the same way — which is what
       // lets that guard refuse a text collapse nobody typed (see regression()).
       if(html.length<was.length) guard.allowShrink();
-      page().pageHtml=html; imTextEdited(page()); touchPage(); scheduleSave();   // a new text version (web/ink-merge.js)
+      page().pageHtml=html; imTextEdited(page(),was); touchPage(); scheduleSave();   // a new text version (web/ink-merge.js)
     }
     let textTimer=0;
     const onTextInput=()=>{ clearTimeout(textTimer); textTimer=setTimeout(commitPageHtml,200); };   // debounce: sanitize+persist after typing settles
@@ -3836,7 +3836,7 @@
         for(const it of pg[kind]){ if(want.has(it.id)) continue; if(!own.has(it.id)){ out.push(it); continue; } imTombstone(pg,it.id);
           if(previewing&&kind==='strokes'&&opts.onHeldInk) try{ opts.onHeldInk([[pg.id,cur,{id:it.id,del:true}]]); }catch(_){ /* the copy's tombstone still joins the fresh read (holdInk) */ } }
         pg[kind]=out; }
-      const t=snap.t||''; if((pg.pageHtml||'')!==t){ pg.pageHtml=t; imTextEdited(pg); } }
+      const t=snap.t||''; if((pg.pageHtml||'')!==t){ const was=pg.pageHtml; pg.pageHtml=t; imTextEdited(pg,was); } }
     // ── Stable ids (web/ink-merge.js, docs/adr/0057) ──
     const own=new Set();   // ids this pad made (new, pasted, moved, undone back): undo may remove only these
     function mint(it){ it.id=imNewId(); own.add(it.id); return it; }

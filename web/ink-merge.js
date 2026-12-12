@@ -18,7 +18,7 @@
 // LEGACY: an item saved before ids gets one from its content (imAssignIds): the same stroke on two devices
 // gets the same id, and two identical strokes on one page get .0 and .1, so neither is lost or doubled.
 const IM_KINDS=['strokes','images'];
-const IM_DEL='del', IM_HV='hv', IM_HH='hh', IM_LEGACY_HV='0';
+const IM_DEL='del', IM_HV='hv', IM_HH='hh';
 const IM_DAY_MS=864e5;
 // Text history kept per page: a copy more than this many text versions ahead of another looks concurrent
 // (its paragraphs are kept twice, never lost). GUESSED: a text version is made per committed edit (a page
@@ -59,7 +59,13 @@ const imToday=(now)=>Math.floor((now==null?Date.now():now)/IM_DAY_MS);
 function imTombstone(pg,id,now){ if(!imValidId(id)) return; if(!imIsObj(pg[IM_DEL])) pg[IM_DEL]={}; pg[IM_DEL][id]=imToday(now); }
 const imIsDead=(pg,id)=>Object.prototype.hasOwnProperty.call(imDelOf(pg),id);
 // A text edit: a new version, the old one into the history.
-function imTextEdited(pg){ const h=Array.isArray(pg[IM_HH])?pg[IM_HH]:[]; pg[IM_HH]=h.concat([pg[IM_HV]||IM_LEGACY_HV]).slice(-IM_HIST_MAX); pg[IM_HV]=imNewId(); }
+// A page with no version (saved before ids, or by an older shell) has its CONTENT as its version: 'h'+hash of its text.
+// So an untouched old page is an ancestor of an edit made on it, and an old shell's edit (new text) never is (GPT r3/r4).
+const imTextVersion=(html)=>'h'+imHash(String(html||''));
+const imHvOf=(p)=>typeof p[IM_HV]==='string'&&p[IM_HV]?p[IM_HV]:imTextVersion(p.pageHtml);
+// A text edit: a new version, the old one (prevHtml's, when the page had none) into the history.
+function imTextEdited(pg,prevHtml){ const h=Array.isArray(pg[IM_HH])?pg[IM_HH]:[]; const was=typeof pg[IM_HV]==='string'&&pg[IM_HV]?pg[IM_HV]:imTextVersion(prevHtml);
+  pg[IM_HH]=h.concat([was]).slice(-IM_HIST_MAX); pg[IM_HV]=imNewId(); }
 
 // Add items to a page (pending adds, held ink): one already there or tombstoned is skipped; {id, del:true} tombstones
 // its id instead. Answers how many changed the page. Note `del` items must follow the add they undo (they do: one record per id).
@@ -77,13 +83,12 @@ function imApplyAdds(pg,kind,items){
 // Two edits of one page's text from one version: the newer text, then each paragraph of the other not in it.
 const imBlocks=(html)=>String(html||'').split(/(?=<(?:div|p|ul|ol|h[1-6]|blockquote)\b)/i).filter((b)=>b.trim());
 function imMergeText(a,b){
-  const ha=a[IM_HV]||IM_LEGACY_HV, hb=b[IM_HV]||IM_LEGACY_HV, ta=a.pageHtml||'', tb=b.pageHtml||'';
+  const ha=imHvOf(a), hb=imHvOf(b), ta=a.pageHtml||'', tb=b.pageHtml||'';
   const hist=(p)=>Array.isArray(p[IM_HH])?p[IM_HH]:[];
   const both=()=>[...new Set(hist(a).concat(hist(b)))].slice(-IM_HIST_MAX);
   if(ta===tb) return {pageHtml:ta,hv:ha>=hb?ha:hb,hh:both()};
-  // An unversioned copy ('0') that differs was edited by a shell older than ids: never taken as an ancestor (GPT r3).
-  if(ha!==hb&&hb!==IM_LEGACY_HV&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:both()};   // a was edited on top of b
-  if(ha!==hb&&ha!==IM_LEGACY_HV&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:both()};
+  if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:both()};   // a was edited on top of b
+  if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:both()};
   const [win,lose]=ha>=hb?[ta,tb]:[tb,ta];                                   // concurrent: the larger version leads, deterministic
   const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
   const extra=imBlocks(lose).filter((blk)=>!have.has(blk.trim()));   // whole paragraphs, never a substring (GPT r2)
@@ -118,7 +123,7 @@ function imMergePage(cur,mine,o){
   for(const id of Object.keys(del)) if(today-del[id]>keep&&!live.has(id)) delete del[id];
   if(Object.keys(del).length) out[IM_DEL]=del; else delete out[IM_DEL];
   if('pageHtml' in a||'pageHtml' in b){ const t=imMergeText(a,b); out.pageHtml=t.pageHtml;
-    if(t.hv!==IM_LEGACY_HV) out[IM_HV]=t.hv; else delete out[IM_HV];
+    out[IM_HV]=t.hv;
     if(t.hh.length) out[IM_HH]=t.hh; else delete out[IM_HH]; }
   if(Number.isFinite(a.updated)&&Number.isFinite(b.updated)) out.updated=Math.max(a.updated,b.updated);
   return out;

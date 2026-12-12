@@ -1100,5 +1100,9 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - Concurrent text edits merge by paragraph (GPT r1): a paragraph one device deleted comes back if the other typed
   elsewhere at the same time, and a deliberate second copy of an identical paragraph collapses into one.
 - A page deleted on one device while another edited it comes back with those edits (no-loss bias, GPT r1).
+- GPT r3/r4: a device whose IndexedDB refuses the note AND cannot reach the node queues a whole-file write
+  (offline queue, merge rule A on sync, not by stroke). Fix idea: the queue's sync goes through save-pages.
+- GPT r4: page fields other than items and text (a bookmark `bm`) merge as "either copy's": a bookmark removed on
+  one device while another draws on that page comes back.
 - GPT r3 minor: an add whose reply was lost, retried after the user deleted its page, makes the page again with
   that stroke (no-loss bias). Fix idea: page tombstones in the skeleton.
