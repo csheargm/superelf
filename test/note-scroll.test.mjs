@@ -41,7 +41,7 @@ test('days come through the book\'s edge and the host\'s read-ahead, not a copy 
   assert.match(read('workspace/apps/notes/index.html'), /nb:e\?seen\(t\.id\):null/);
 });
 test('a day that cannot open is said (R5), and a pen on a picture is handed on to the live page', () => {
-  assert.match(SRC, /function openDay\(d\)\{ return crossDay\(d\)\.catch\(e=>\{ S\.flash\(/);
+  assert.match(SRC, /function openDay\(d,asked\)\{ return crossDay\(d,asked\)\.catch\(e=>\{ S\.flash\(/);
   assert.doesNotMatch(SRC.replace(/function openDay[^\n]*/, '').replace(/async function crossDay/, ''), /[^.\w]crossDay\(/, 'every caller goes through openDay');
   assert.match(SRC, /under\.dispatchEvent\(c\)[\s\S]*send\('pointerdown',e\)/);
   assert.match(UI, /edgeGo:\(d\)=>opts\.edge\.go\(d\), flash,/);
@@ -50,7 +50,8 @@ test('a malformed point on any page cannot stop the column being measured', () =
   assert.match(UI, /for\(const pt of s\.p\|\|\[\]\) if\(pt&&pt\[1\]>m\) m=pt\[1\];/);
 });
 test('a malformed point cannot stop a page picture being painted', () => {
-  assert.equal((UI.match(/drawStroke\(ctx,s\.p\.filter\(Boolean\)\.map\(denorm\)/g) || []).length, 2);
+  assert.match(UI, /drawStroke\(ctx,s\.p\.filter\(Boolean\)\.map\(denorm\)/, 'highlighters');
+  assert.match(UI, /drawPens\(ctx,pg\.strokes,s=>s\.p\.filter\(Boolean\)\.map\(denorm\)/, 'pens (batched, one path per colour run)');
 });
 
 test('the column: notes above (farthest first), the open note, notes below; a note not read yet is one sheet', () => {

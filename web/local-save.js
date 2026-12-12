@@ -182,7 +182,10 @@ function makeLocalSave(d){
     const dirty=rows.filter((r)=>r.dirty), newest=rows[rows.length-1];
     if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); syncNow((r)=>slug===r.slug&&r.path===path); return {ok:true,text:t,local:true}; }
     const r=await call();
-    if(r&&r.ok&&r.offline&&newest) return {ok:true,text:newest.text,local:true};   // offline: this device's synced copy is newer than the old warm mirror
+    if(r&&r.ok&&r.offline&&newest) return {ok:true,text:newest.text,local:true};
+    // From the mirror (a read-ahead's fresh read): a synced row of this device is newer than the mirror, which no
+    // local-first save updates (GPT review 2026-12-12). Display only: the rows stay until a node read replaces them.
+    if(r&&r.ok&&r.local&&newest&&newest.ts>(r.ts||0)) return {ok:true,text:newest.text,local:true};   // only when newer than the mirror's row: a refreshed mirror wins (GPT r2)   // offline: this device's synced copy is newer than the old warm mirror
     if(r&&r.ok){
       readBase.set(pathKey(slug,path),r.text);
       for(const row of rows) if(row.tab===d.tab) await d.db.update(LS_ROWS,row.key,(cur)=>cur&&!cur.dirty?null:undefined).catch(()=>{ /* a clean row kept: its base is replaced by readBase anyway */ });

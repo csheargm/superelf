@@ -48,9 +48,11 @@
   const IDLE_MS=120;        // guessed: the live page follows the view once scrolling pauses this long, so a fling is not re-laid out every frame
   const KEEP_SCREENS=1;     // pictures within 1 screen above / below are painted ahead, the rest released. Was 2: at 2x a page picture is
                             // ~22 MB, and 2 screens each way plus the live page neared the iPad's canvas memory cap (owner iPad 2026-12-12)
-  const DAYS_EACH_WAY=2;    // guessed: about one fling's worth of notes above and below the open one
+  const DAYS_EACH_WAY=4;    // was 2: in the iPhone 18 Pro Simulator (45 one-page days, 2026-12-12) each fling ran into the column's top
+                            // after one day and stopped there (it read as a jump); 4 one-page days is about four phone screens each way
   const LONG_TASK_MS=50;   // the owner's bar for a pause
   const perf=(k,f)=>{ if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf(k,f); };
+  const timed=(name,fn)=>function(...a){ const t=performance.now(); try{ return fn.apply(this,a); } finally{ if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work(name,performance.now()-t); } };   // the Pencil log's `ran`
   const PAINT_RETRY_MS=500;   // guessed: a picture that could not be drawn (canvas memory) is tried again this much later
   let retryT=0;
   const PAINT_BUDGET_MS=8;   // guessed: half a 60 Hz frame for page pictures, the rest left for the scroll itself
@@ -88,7 +90,7 @@
     const pad=c.pad, S=pad.scroll, root=pad.el.querySelector('.pan')||pad.el;
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
     if(!S||!stage||!live) throw new Error('PANoteScroll.attach: not a PANote pad with scroll hooks');
-    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0;
+    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0, seen=null;
     const pfCache=new WeakMap(), pics=new Map(), nbIds=new WeakMap(); let nbSeq=0;
     const idOf=(nb)=>{ let n=nbIds.get(nb); if(!n){ n=++nbSeq; nbIds.set(nb,n); } return n; };   // a replaced copy is a new picture (GPT r1)   // a neighbour's printFor per read-ahead copy; key → its kept canvas
     // The switch: in the page's ⋯ menu like the book's, hidden on the Journal; ⚙ shows it (PANoteDevice.noteScroll).
@@ -115,14 +117,18 @@
     // The block at the top of the view and how far into it, in page px: the place every relayout keeps.
     function place(){ if(!L) return null; const v0=stage.scrollTop/L.I.k-colTop();
       const b=L.blocks.find(x=>v0<x.y+x.h)||L.blocks[L.blocks.length-1]; return b&&{key:b.key,off:v0-b.y}; }
-    function layout(){
+    const layout=timed('layout',layoutNow);
+    function layoutNow(){
       if(!on) return;
       if(penDown){ held=true; return; }   // no layout shift under the nib: it runs at the lift
       held=false;
-      const was=place(), I=Object.assign(S.info(),{created:c.created(),blank:!!(c.blank&&c.blank()),extent:S.extent});
+      // The place to keep is the one the reader last SAW (recorded at each scroll event), not the one read now: a day opening
+      // resizes the live page before this runs, the browser clamps scrollTop, and keeping that clamped place made the view
+      // jump and jump back at each crossing (owner iPhone log 2026-12-11: 1091 -> 4302 -> 2140).
+      const was=(crossing&&seen)||place(), I=Object.assign(S.info(),{created:c.created(),blank:!!(c.blank&&c.blank()),extent:S.extent});
       L={I,blocks:order(nearOf,I),sig:nearSig()}; L.total=L.blocks.reduce((a,b)=>a+b.h,0);
       if(!col){ col=document.createElement('div'); col.className='pans-col'; stage.appendChild(col); col.addEventListener('pointerdown',onPictureDown); }
-      Object.assign(col.style,{zoom:I.k,left:I.left+'px',top:colTop()+'px',width:I.W+'px',height:L.total+'px'});
+      Object.assign(col.style,{zoom:I.k,left:I.left+'px',top:colTop()+'px',width:I.W+'px',height:(L.total+stage.clientHeight/I.k)+'px'});   // + one screen of room below the last page (where today's blank page stood): without it a relayout above clamped scrollTop at the end (a jump)
       // Pictures are KEPT across layouts by key; a kept one is repainted only if its size or source changed.
       const keep=new Set();
       for(const b of L.blocks){ if(b.kind==='live') continue; keep.add(b.key);
@@ -145,7 +151,7 @@
       if(key!==dayKey&&!selfMove&&!crossing) stage.scrollTop=liveY*I.k-I.clear;
       else if(!(was&&restore(was))) stage.scrollTop=liveY*I.k-I.clear;
       if(pinAt!==null) pinAt+=stage.scrollTop-st0;   // the page pressed on stays pinned: the view did not move, only the column above it
-      dayKey=key;
+      dayKey=key; seen=place();
       if(!rafT) rafT=requestAnimationFrame(paintNear);   // painted in the next frame, within its budget: a relayout (a day opening) is not also a paint
     }
     function restore(a){ const b=L.blocks.find(x=>x.key===a.key); if(!b) return false; stage.scrollTop=(colTop()+b.y+a.off)*L.I.k; return true; }
@@ -161,7 +167,8 @@
         if(dayTop){ const d=document.createElement('span'); d.className='pans-date'; d.style.fontSize=fs; d.style.left=lx; d.textContent=dayLabel(b.created); sep.appendChild(d); }
         if(b.y>0||dayTop) col.appendChild(sep); } }
     // Paint what is within KEEP_SCREENS of the view; release the pixels of what is beyond (iPad Safari caps canvas memory in total).
-    function paintNear(){
+    const paintNear=timed('paint',paintNearNow);
+    function paintNearNow(){
       rafT=0; if(!col||!L) return; const k=L.I.k, v0=stage.scrollTop/k-colTop(), vh=stage.clientHeight/k, m=vh*KEEP_SCREENS;
       const todo=[], mid=v0+vh/2, now=performance.now();
       for(const cv of pics.values()){ const b=cv._b, near=b.y+b.h>=v0-m&&b.y<=v0+vh+m;
@@ -190,8 +197,8 @@
     // ── Which page is live: the one under the middle of the view, once scrolling pauses ──
     // While the view moves, each frame gap over LONG_TASK_MS goes to the Pencil log (task): the iPad's own measure of a pause.
     let gapT=0, gapAt=0;
-    function watchGaps(ts){ if(gapAt&&ts-gapAt>LONG_TASK_MS) perf('task',{ms:ts-gapAt}); gapAt=ts; gapT=idleT?requestAnimationFrame(watchGaps):0; if(!gapT) gapAt=0; }
-    function onScroll(){ if(!gapT) gapT=requestAnimationFrame(watchGaps); if(!rafT) rafT=requestAnimationFrame(paintNear); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
+    function watchGaps(ts){ if(gapAt&&ts-gapAt>LONG_TASK_MS) perf('task',{ms:ts-gapAt}); else if(window.PAPencilLog&&PAPencilLog.workClear) PAPencilLog.workClear(); gapAt=ts; gapT=idleT?requestAnimationFrame(watchGaps):0; if(!gapT) gapAt=0; }
+    function onScroll(){ seen=place(); if(!gapT) gapT=requestAnimationFrame(watchGaps); if(!rafT) rafT=requestAnimationFrame(paintNear); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
     function follow(){ idleT=0;
       if(!on||!L||crossing||pointerDown>0||L.I.readOnly) return;
       if(L.sig!==nearSig()) layout();   // a neighbour copy arrived (or went) since the last layout: draw it now
@@ -207,15 +214,17 @@
     // The host's read-ahead landed: draw it NOW, not at the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
     // During a crossing it runs once the pad shows the next day from memory (readOnly: its fresh read is in flight), so the
     // column follows at once instead of after the node answers (owner iPad video 2026-12-12).
-    function arrived(){ if(!on||!L) return; if(crossing){ if(pad.info().readOnly) layout(); return; } if(L.sig!==nearSig()) layout(); }
+    // While a finger is down or the view still moves (a scroll within IDLE_MS: a fling's momentum), nothing here writes
+    // scrollTop: follow() lays the copy out once the view is still (owner iPhone 2026-12-12: the page jumped in a fling).
+    function arrived(){ if(!on||!L) return; if(crossing){ if(pad.info().readOnly) layout(); return; } if(idleT||pointerDown>0) return; if(L.sig!==nearSig()) layout(); }
     // A picture's stationery finished decoding: paint the pictures in view again.
     function repaint(){ for(const cv of pics.values()) cv._painted=false; paintNear(); }
     // A day that could not open is SAID (R5): the pad's own flash, and the view stays where it is.
-    function openDay(d){ return crossDay(d).catch(e=>{ S.flash(String((e&&e.message)||e)); return false; }); }
+    function openDay(d,asked){ return crossDay(d,asked).catch(e=>{ S.flash(String((e&&e.message)||e)); return false; }); }
     // Make page i live where it already is in the column: the view does not move.
     function live1(i){ selfMove=true; try{ pad.goPage(i); } finally{ selfMove=false; } }
-    async function crossDay(d){
-      if(crossing||!S.edgeCan(d)) return false;
+    async function crossDay(d,asked){   // asked: the ‹ › buttons, which may open today's blank page; a scroll never does
+      if(crossing||!S.edgeCan(d)||(!asked&&!c.near(Math.sign(d)))) return false;
       crossing=true; let moved;
       // Pictures take no press while the day opens, but the STAGE keeps scrolling: blocking it held the finger until the
       // node answered the open's read (owner iPad video 2026-12-12). The opened note's own curtain guards its writes.
@@ -254,7 +263,7 @@
     // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.
     async function goTo(i){
       if(!L) return false; layout(); const I=L.I;   // fresh: Add page grew the note just before this
-      if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d); if(ok&&L) goTo(d<0?L.I.cur:0); return ok; }
+      if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d,true); if(ok&&L) goTo(d<0?L.I.cur:0); return ok; }
       const b=L.blocks.find(x=>x.d===0&&x.i===i); if(!b) return false;
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; live1(i); return true;
     }
@@ -278,8 +287,8 @@
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);
-        clearTimeout(idleT); cancelAnimationFrame(rafT); rafT=0; pointerDown=0; penDown=held=false; if(endPress) endPress();
-        for(const cv of pics.values()){ cv.width=0; cv.height=0; } pics.clear(); if(col){ col.remove(); col=null; } L=null; S.set(null); stage.scrollTop=Math.max(0,inPage*k); }
+        clearTimeout(idleT); idleT=0; cancelAnimationFrame(rafT); rafT=0; pointerDown=0; penDown=held=false; if(endPress) endPress();
+        for(const cv of pics.values()){ cv.width=0; cv.height=0; } pics.clear(); if(col){ col.remove(); col=null; } L=null; seen=null; S.set(null); stage.scrollTop=Math.max(0,inPage*k); }
       if(c.changed) c.changed();
     }
     if(LAST===true) set(true);

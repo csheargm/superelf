@@ -1083,3 +1083,10 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - Batched pen segments composite overlapping caps once (one path), not per segment: antialiased edges at segment joins are a shade lighter than before.
 - A paper change does not change picture signatures: other pages of the open note keep the old paper until repainted.
 - Pencil log `read` entries: a read-ahead with an unreadable reply logs net/local, a rejected one logs nothing; opens cannot tell local from net (DATA.read drops the flag).
+
+## Fresh read-ahead: two display-only edges left after GPT round 3 (2026-12-12)
+- A read-ahead copy can show this device's synced row B when another device has restored the node to the mirror's
+  text A: no notice fires (node == mirror). Display only: the open's node read replaces it. Fix idea: compare the
+  served text, not the mirror's, when revalidating.
+- The mirror's revision is its ts: two warms in one millisecond share it. The late answer then replaces a same-text
+  row with the node's own text (no data lost). Fix idea: a per-write counter as the revision.

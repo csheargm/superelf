@@ -2227,7 +2227,7 @@
       drawPaper(); host.style.setProperty('--pan-paperc',paperColor());   // a phone's stage wears the paper (web/note-phone.inline.html)
       inkCtx.clearRect(0,0,W,H);
       if(committedCtx) inkCtx.drawImage(committed,0,0,W,H);   // O(1) blit of committed strokes
-      else { const pg=page(); drawImages(pg); for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a); for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t); }
+      else { const pg=page(); drawImages(pg); for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a); drawPens(inkCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W); }
       drawOverlay();
       updatePageLabel(); if(pillReady) syncPastePill();   // the Paste pill follows the tool, the clipboard and text mode
     }
@@ -2239,7 +2239,7 @@
       const pg=page();
       drawImages(pg, committedCtx);
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t);
+      drawPens(committedCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W);
     }
 
     // ── Print · 打印 (PAPrint drives these — web/print-ui.inline.html) ──
@@ -2304,7 +2304,7 @@
       // Same back-to-front order as rebuildCommitted: highlighter sits BEHIND pen and marker.
       // filter(Boolean): a malformed point must not stop a picture (the scroll view paints pages that are not open).
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(ctx,s.p.filter(Boolean).map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(ctx,s.p.filter(Boolean).map(denorm),s.c,s.w*W,s.t);
+      drawPens(ctx,pg.strokes,s=>s.p.filter(Boolean).map(denorm),s=>s.w*W);
       ctx.restore();
       return true; }
 
@@ -3370,7 +3370,7 @@
         drawImages(pg);
         for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
         if(curPts.length) drawStroke(inkCtx,curPts,colorFor('highlighter'),baseFor('highlighter'),'highlighter',HILITE_ALPHA);
-        for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t);
+        drawPens(inkCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W);
         drawOverlay();
         return;
       }
@@ -3641,7 +3641,7 @@
       drawImages({images:sel.filter(it=>it.kind==='image').map(it=>pg.images[it.i])}, ctx);
       const strokes=sel.filter(it=>it.kind==='stroke').map(it=>pg.strokes[it.i]);
       for(const s of strokes) if(s.t==='highlighter') drawStroke(ctx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of strokes) if(s.t!=='highlighter') drawStroke(ctx,s.p.map(denorm),s.c,s.w*W,s.t);
+      drawPens(ctx,strokes,s=>s.p.map(denorm),s=>s.w*W);
       const url=c.toDataURL('image/png'); c.width=c.height=1; return url;
     }
     async function askSelection(){
@@ -4652,7 +4652,7 @@
       if(nb.stationery) ready=false;                              // stationery may still be decoding (drawn as plain paper): never cache it as final (GPT r2)
       drawImages(pg,c);
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(c,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(c,s.p.map(denorm),s.c,s.w*W,s.t);
+      drawPens(c,pg.strokes,s=>s.p.map(denorm),s=>s.w*W);
       return {img,html:pg.pageHtml||'',ready,w:bg.width};
     }
     function peekShotFor(raw,dir){
@@ -5558,6 +5558,34 @@
     ctx.moveTo(mid(prev,last).x,mid(prev,last).y); ctx.lineTo(last.x,last.y); ctx.stroke();
     ctx.restore();
   }
+  // Many pen/marker strokes at once (a page re-render, a print, a scroll picture): one Path2D per width step for each RUN
+  // of strokes with the same colour, stroked once at the run's end, so a heavy page makes a few hundred stroke() calls,
+  // not one per stroke and width (owner iPhone log 2026-12-11: ~36,000 calls for one heavy page). Opaque ink of one
+  // colour paints the same pixels in any order; a colour change ends the run, so the order between colours is kept.
+  // ptsOf(s) → the stroke's CSS-px points; base(s) → its width. Highlighters are not here (drawFlat, alpha).
+  // Measured 2026-12-12, one heavy page (1200 strokes x 30 points, two colours), printPage at 2x, median of 12 on a Mac:
+  // WebKit (iPhone/iPad) 23 -> 15 ms, stroke() calls 36,026 -> 3,546; Chromium 103 -> 118 ms (Skia strokes one path
+  // of many subpaths slower than many small ones). Kept for the iPhone/iPad engine the owner uses.
+  const PEN_OPAQUE=/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;   // only these colours are batched: overlap of opaque ink paints the same pixels once or twice
+  function drawPens(ctx,strokes,ptsOf,base){
+    // segs: width -> flat numbers [x0,y0,cx,cy,x1,y1, ...] (cx=NaN: a straight end piece); one path per width at the run's end.
+    let col=null, segs=new Map(), dots=[];
+    const flush=()=>{ if(col===null) return; ctx.save(); ctx.strokeStyle=col; ctx.fillStyle=col;
+      for(const [w,q] of segs){ ctx.lineWidth=w; ctx.beginPath();
+        for(let i=0;i<q.length;i+=6){ ctx.moveTo(q[i],q[i+1]); if(q[i+2]===q[i+2]) ctx.quadraticCurveTo(q[i+2],q[i+3],q[i+4],q[i+5]); else ctx.lineTo(q[i+4],q[i+5]);}
+        ctx.stroke(); }
+      if(dots.length){ ctx.beginPath(); for(let i=0;i<dots.length;i+=3){ ctx.moveTo(dots[i]+dots[i+2],dots[i+1]); ctx.arc(dots[i],dots[i+1],dots[i+2],0,TAU); } ctx.fill(); }
+      ctx.restore(); segs=new Map(); dots=[]; };
+    const at=(w)=>{ let q=segs.get(w); if(!q){ q=[]; segs.set(w,q); } return q; };
+    for(const s of strokes){ if(s.t==='highlighter') continue; const pts=ptsOf(s), b=base(s); if(!pts.length) continue;
+      if(!PEN_OPAQUE.test(s.c||'')){ flush(); col=null; drawStroke(ctx,pts,s.c,b,s.t); continue; }   // a colour that may be see-through composites per stroke, as before
+      if(s.c!==col){ flush(); col=s.c; }
+      if(pts.length===1){ dots.push(pts[0].x,pts[0].y,segWidth(b,pts[0].p)/2); continue; }
+      for(let i=1;i<pts.length;i++){ const prev=i>=2?pts[i-2]:null, a=pts[i-1], c=pts[i], m0=prev?mid(prev,a):a, m1=mid(a,c);
+        at(segWidth(b,(a.p+c.p)/2)).push(m0.x,m0.y,a.x,a.y,m1.x,m1.y); }
+      const last=pts[pts.length-1], m=mid(pts[pts.length-2],last); at(segWidth(b,last.p)).push(m.x,m.y,NaN,NaN,last.x,last.y); }
+    flush();
+  }
   // Highlighter: the WHOLE stroke is ONE path stroked ONCE at globalAlpha<1, so self-overlap
   // composites as a single coverage op and never darkens to opaque. Constant width (no pressure).
   function drawFlat(ctx,pts,col,base,alpha){
@@ -5570,7 +5598,7 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
-    ink:Object.freeze({drawStroke,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
+    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
     registerLink:(h)=>{ if(h&&typeof h.test==='function'&&typeof h.open==='function'&&!OWN_LINKS.includes(h)) OWN_LINKS.push(h); },   // ADR 0055

@@ -71,7 +71,11 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--
 // so we pass BARE paths only. PANote/PAChat never talk to the network either.)
 let _id=0; const _wait={};
 window.addEventListener('message',e=>{ const m=e.data; if(m&&m.pa==='res'&&_wait[m.id]){ _wait[m.id](m); delete _wait[m.id]; } });
-function paLoad(path){ return new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:'data',path},'*'); }); }
+// fresh (the read-ahead only: its copy is DISPLAY ONLY, never saved): a note this device already holds answers from it
+// at once; the shell asks the node behind it and posts {pa:'data-fresh',path} only when the node's copy differs
+// (web/offline-client.js read o.fresh). Every read that can lead to a save (the open, a summary update) asks the node
+// first, so no edit is ever made on a stale copy (GPT review 2026-12-12).
+function paLoad(path,fresh){ return new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:'data',path,fresh:fresh===true},'*'); }); }
 // paSave RESOLVES THE OUTCOME — {ok:true} or {ok:false,error} — and every caller below checks it.
 // SCAR 2026-09-02: this used to resolve the raw broker reply and never reject, so the try/catch
 // around it was dead code, a 413 {ok:false} was discarded, and a page of Pencil strokes was lost
@@ -694,7 +698,9 @@ if(window.PAYearBook) book=PAYearBook.attach({pad, entries:()=>S.entries, curId:
 function dayAt(d){ let id=curId, t=null; for(let k=0;k<Math.abs(d);k++){ if(t&&t.blank) return null;
   t=PAYearBook.step(S.entries,id,Math.sign(d),Date.now()); if(!t) return null; id=t.id; } return t; }
 if(window.PANoteScroll&&book) scroller=PANoteScroll.attach({pad,
-  near:(d)=>{ const t=dayAt(d); if(!t) return null;
+  // Today's blank page is NOT in the column: a scroll (one finger or two) past the last written page must never open a
+  // new page (owner iPhone 2026-12-12: a two-finger scroll down showed a fresh page, then snapped back). The list's ＋ opens it.
+  near:(d)=>{ const t=dayAt(d); if(!t||t.blank) return null;
     const e=!t.blank&&entryById(t.id); return {created:e?e.created:blankAt,blank:!!t.blank,nb:e?seen(t.id):null}; },   // blank: its own key, never the promoted note's (GPT r2)
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; }, blank:()=>!curId,
   changed:()=>readAhead()});
@@ -905,10 +911,11 @@ function readAhead(){
   for(const id of ids){
     if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again
     const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
-    let t; const t0=performance.now(); Promise.race([paLoad(entryPath(id)),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
-      .then(m=>{ if(!mine()) return; readPerf('ahead',t0,m); let d=null;
+    let t; const t0=performance.now(); Promise.race([paLoad(entryPath(id),true),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
+      .then(m=>{ if(!mine()) return; readPerf('ahead',t0,m); let d=null; const tp=performance.now();
         // Any miss (timeout, failure, absence, a reply that will not convert) just means no instant flip: the open's own read decides and reports.
         try{ const out=m&&PA_LOAD.fromBroker(m); d=out&&out.status===PA_ST.loaded&&!(out.data&&out.data.deleted===true)?migrateEntry(out.data)||null:null; }catch(_){ d=null; /* silent on purpose: see the catch below (R5) */ }
+        if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('parse',performance.now()-tp);
         AHEAD_REQ.delete(id);                     // released only after the answer is handled, so no failure leaves the slot claimed (GPT r3)
         // A copy the note's own read or save put there meanwhile is newer: never replaced by this one.
         if(d&&!VISITS.has(id)&&entryById(id)&&VISITS.put(id,d)&&pad.warmPeek) pad.warmPeek(d); })
@@ -916,9 +923,15 @@ function readAhead(){
       .finally(()=>clearTimeout(t));
   }
 }
+// A read-ahead copy came from this device and the node's differs: drop it and read ahead again (the shell's mirror now
+// holds the node's copy). The open note is never refreshed from here: its own read asked the node.
+window.addEventListener('message',e=>{ const m=e.data; if(e.source!==parent||!m||m.pa!=='data-fresh'||typeof m.path!=='string') return;
+  const id=(S.entries.find(x=>entryPath(x.id)===m.path)||{}).id; if(!id||id===curId) return;
+  if(VISITS) VISITS.drop(id); readAhead(); });
 async function openEntry(id,at,o){               // o.keepRail: the rail stays as it is (a summary's save or link), neither the note's chat nor a collapse
   const from=outgoingPath(), preview=seen(id);
-  const r=await pad.reload(()=>{ curId=id; },{preview,page:o&&o.page});
+  const tr=performance.now(), r=await pad.reload(()=>{ curId=id; },{preview,page:o&&o.page});
+  if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('open',performance.now()-tr);   // wall time incl. the read: an upper bound on its main-thread share
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);       // sticky: an unlanded note is a data-loss report
   pad.setTitle(displayTitle(entryById(id)));
   if(at&&pad.reveal) pad.reveal(at);              // a search hit: its page and the matched lines (PANote owns the overlay)

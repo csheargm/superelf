@@ -64,7 +64,10 @@ test('scroll view under iPad-like load: a visited page is never blank in view, a
   if (process.env.PA_SCROLL_LOAD_LOG) console.log('SCROLL-LOAD', msg);
   if (process.env.PA_SCROLL_LOAD_LOG) console.log('PICS', JSON.stringify(await frame.evaluate(() => ({ visits: ['ld1', 'ld2', 'ld3'].map((i) => VISITS.has(i)),   // eslint-disable-line no-undef
     pics: [...document.querySelectorAll('canvas.pans-pg')].map((c) => [c.dataset.d, c.dataset.i, c.width ? 1 : 0, c._inked ? 1 : 0, c._painted ? 1 : 0]) }))));
-  assert.ok(reads.length > 0 && tasks.length + inks.length + reads.length > 0, `the Pencil log's scroll timing recorded the run (${msg})`);
+  assert.ok(tasks.length + inks.length + reads.length > 0, `the Pencil log's scroll timing recorded the run (${msg})`);
+  // Since the fresh read-ahead (2026-12-12) the read-ahead answers from this device: none waits on the held node. The
+  // open itself still asks the node (an edit is never made on a stale copy; GPT review 2026-12-12), shown from memory.
+  assert.equal(reads.filter((o) => o.src === 'net' && o.why !== 'open').length, 0, `no read-ahead went to the held node (${msg})`);
   assert.ok(reads.every((o) => o.src !== 'fail'), `no read failed (${msg})`);
   assert.ok(worst <= 1, `no page in view without ink for more than one frame (${msg})`);
   assert.equal(paper, 0, `no visited page painted as paper only (${msg})`);
