@@ -1,4 +1,13 @@
 {
+  "v5.62.0": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T00:03:07.069Z",
+    "features": [
+      "合并: 笔记先存本机，每 5 秒按页同步 · Notes save on the device first and sync by pages every 5 s; no size cap message, calm sync errors"
+    ],
+    "fixes": [],
+    "through": "2281ab5623fba427f741b0a2435a6561106ad201"
+  },
   "v5.61.1": {
     "date": "2026-12-11",
     "time": "2026-12-11T23:52:11.965Z",
