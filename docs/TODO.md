@@ -1071,3 +1071,8 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - A commit whose reply was lost is replayed; if another tab edited the same page in between, the replay wins. Deduplicate by row revision on the node.
 - test/offline-sync.test.mjs "broker flow ..." fails under a loaded parallel run only (settle-timed); passes alone.
 - note-revisit-e2e long-task check (150 ms on CI) fails the same on v5.61.1 locally and on CI by a few ms (154): timing noise of the runner, not local-first save; revisit the CI backstop on its own.
+
+## Phone typing view (v5.63, GPT review round 1, minor, parked)
+- Keyboard Tab from a formatting control to a control behind the editor fires no focusout on the text layer, so the editor stays open (web/note-phonetype.inline.html, blur close). Phones rarely have Tab.
+- PATips keeps the first registration of `note-phone-type`; after a pad is destroyed and remounted the tip anchors to the old Done button.
+- A tap on a blank line below the text puts the caret at the end of the nearest paragraph (caretRangeFromPoint snaps), not on a new line.

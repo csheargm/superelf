@@ -2631,6 +2631,7 @@
     // flips it editable (.pan-txted): put the cursor and type;
     // text flows down and wraps at the page width. The page's HTML persists as page.pageHtml.
     const tapPads=new Set();                                   // pad lines THIS feature added and nobody has typed into yet (tap-to-line, below)
+    let phoneType=null;                                        // the phone typing view's handle (web/note-phonetype.inline.html), set below
     let txtEdit=null;                                          // {el:region} while the T tool is active (region editable); null otherwise
     const PH='点按输入 · Tap to type';    // placeholder for the empty page (shown only in the T tool)
     // Caret helper — place the cursor at the end of the region's content.
@@ -2775,6 +2776,7 @@
     // back to a pointer-events:none display surface; the canvas above it takes input again.
     function exitTextMode(){
       if(!txtEdit) return;
+      if(phoneType) phoneType.close();                          // a lock or a tool switch never strands the phone editor over the page (GPT review)
       trimTapPads();                                           // a tap-to-line pad nobody typed into is not saved
       clearTimeout(textTimer); commitPageHtml();
       host.classList.remove('pan-editing');                    // disarm the edge gutters (pen/finger fall through to the ink surface again)
@@ -4157,8 +4159,8 @@
     if(window.PATips&&readView) window.PATips.register({id:'note-read-view',anchor:()=>(q('.pan-top')&&window.matchMedia(OVF_MQ).matches?paperBtn:q('.pan-readbtn')),text:READ_TXT.tip,when:phoneOn});
     // Phone typing view（手机输入视图, web/note-phonetype.inline.html）: the pad lends its text layer, its scale and its commit.
     // TODO(R4 seam): note-ui is over budget; this hook belongs with the text-layer block in a web/note-textlayer.inline.html.
-    if(window.PANotePhoneType) window.PANotePhoneType.attach({host,textLayer,listen:listenG,scale:()=>pageK(),
-      active:()=>!!txtEdit,fmtBar:()=>fmtBar,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }});
+    phoneType=window.PANotePhoneType?window.PANotePhoneType.attach({host,textLayer,listen:listenG,scale:()=>pageK(),
+      active:()=>!!txtEdit,fmtBar:()=>fmtBar,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }}):null;
     function onDown(e){
       // SPREAD_TURN_GUARD: a spread leaf still settling (300 ms after the finger lifts) moves the live page at its end,
       // so a nib landing then would write on the page that is leaving (GPT review v5574).
