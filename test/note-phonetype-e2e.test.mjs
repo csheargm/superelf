@@ -150,3 +150,18 @@ test('[webkit-ci] iPhone: leaving Text while the editor is open (a lock, a tool 
   await waitFor(() => stored(IDS[2]).includes('lit kept'), 'the text typed before leaving is saved', { timeoutMs: 15000 });
   await ctx.close();
 });
+
+test('[webkit-ci] iPhone: a bar collapsed on the page opens expanded in the editor, and collapses again on Done', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext(PHONE); const page = await ctx.newPage();
+  const frame = await openJournal(page, { touch: true });
+  await openNote(page, frame, IDS[2]); await textMode(frame);
+  await frame.evaluate(() => document.querySelector('.pan-fmt').classList.add('collapsed'));
+  const at = await wordAt(page, frame, 'red'); await page.touchscreen.tap(at.x, at.y);
+  await waitFor(async () => (await editor(frame)).open, 'the editor opens');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pnt-edit .pan-fmt').classList.contains('collapsed')), false, 'expanded in the editor');
+  assert.ok(await frame.evaluate(() => document.querySelector('.pnt-edit .pan-ftc').getBoundingClientRect().width > 0), 'the colour control shows');
+  await frame.locator('.pnt-done').click();
+  await waitFor(async () => !(await editor(frame)).open, 'closed');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-fmt').classList.contains('collapsed')), true, 'collapsed again on the page');
+  await ctx.close();
+});

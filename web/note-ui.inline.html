@@ -4021,6 +4021,7 @@
     // disarming the vertical one. penNear()/flipping still gate both: a palm must not scroll the
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
+      if(phoneType&&phoneType.isOpen()) return false;            // the phone editor is open: a swipe in it never turns the page under it (GPT review r2)
       if(flipping||(spreadView&&spreadView.turning())||imeOpen()||penNear()) return false;      // mid-flip (or a spread leaf still settling: one turn per release) / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
       const canFlip=!scrollView&&PAGES&&e.isPrimary!==false&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);

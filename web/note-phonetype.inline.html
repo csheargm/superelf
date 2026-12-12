@@ -94,7 +94,8 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
         s.removeAllRanges(); s.addRange(r); }
       catch(_){ /* the saved caret no longer exists: the layer is still focused and editable, the caret defaults */ }
       const bar=c.fmtBar&&c.fmtBar();
-      if(bar){ fmtHome={bar,parent:bar.parentNode,next:bar.nextSibling}; fmtSlot.appendChild(bar); }
+      // A bar collapsed on the page opens expanded here (its grip, the expand control, is hidden in the editor).
+      if(bar){ fmtHome={bar,parent:bar.parentNode,next:bar.nextSibling,collapsed:bar.classList.contains('collapsed')}; bar.classList.remove('collapsed'); fmtSlot.appendChild(bar); }
       c.host.classList.add('pnt-on');
       fitKeyboard();
       if(window.PATips) setTimeout(()=>window.PATips.check(),300);
@@ -103,7 +104,7 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
       if(!isOpen()||!home) return;
       if(c.flush) c.flush();                       // the typed text is committed before the layer moves
       moving=true; home.parent.insertBefore(layer,home.next&&home.next.parentNode===home.parent?home.next:null); moving=false;
-      if(fmtHome){ const f=fmtHome; fmtHome=null; if(f.parent) f.parent.insertBefore(f.bar,f.next&&f.next.parentNode===f.parent?f.next:null); }
+      if(fmtHome){ const f=fmtHome; fmtHome=null; if(f.parent) f.parent.insertBefore(f.bar,f.next&&f.next.parentNode===f.parent?f.next:null); f.bar.classList.toggle('collapsed',f.collapsed); }
       c.host.classList.remove('pnt-on');
       home=null; el.hidden=true; el.style.bottom='0px';
       try{ layer.blur(); }catch(_){ /* already blurred: nothing to give up */ }
