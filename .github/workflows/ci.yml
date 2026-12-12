@@ -92,18 +92,62 @@ jobs:
       PA_E2E_SKIP: '1'
     steps: *steps
 
+  # Docs-only check · 只改文档时跳过浏览器测试. A push or pull request that touches nothing but docs/ and top-level *.md
+  # files runs no browser shard: those files are not app code, and a browser run costs ~25 runner minutes. The unit job
+  # still runs (3 min) and so do the two e2e result jobs below, which pass on a docs-only change, so the automated merge
+  # (lib/publish/github.mjs REQUIRED_CHECKS, which wants 'success' and counts 'skipped' as a failure) never waits forever.
+  # Any doubt (a first push, a force push whose base is gone, a manual run) runs everything.
+  changes:
+    name: changes (docs-only check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.c.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: c
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          git diff --name-only "$BASE" HEAD | tee "$RUNNER_TEMP/changed.txt"
+          if grep -qvE '^docs/|^[^/]+\.md$' "$RUNNER_TEMP/changed.txt"; then echo "code=true"; else echo "code=false"; fi >> "$GITHUB_OUTPUT"
+
   # Real-browser suites · 真实浏览器测试. Owner 2026-11-26: Chromium on Linux, WebKit (iPhone Safari's
   # engine) on macOS. Playwright is not a dependency of the repo, so each job installs one pinned copy
   # outside the tree and points PA_PLAYWRIGHT at it. PA_E2E_ONLY picks the engine: a suite for the
   # other engine skips as "[other-engine]" without launching it (test/helpers-e2e-gate.mjs).
-  e2e-chromium:
-    name: e2e (chromium, ubuntu)
+  #
+  # SHARDS · 分片 (2026-12-12). One runner per engine took 23 min when green and ~48 min when a browser test hung to its
+  # timeout (runs 48945291810, 48904581932), so a push waited most of an hour. Each engine now runs on parallel runners,
+  # `node --test --test-shard=i/n` giving each a slice of the files (Node deals the files out in turn, so the heavy
+  # note-* suites spread over all shards). Measured on run 48945291810: Chromium 23 min of tests at two files at a time,
+  # WebKit 23 min one file at a time. 4 Chromium and 3 WebKit shards bring each to ~6-8 min of tests plus ~1.5 min
+  # (Linux) / ~2.5 min (macOS) of setup: under the 15 min wall target with room for a slow runner. More shards would
+  # mostly add setup minutes (billed per runner, rounded up), so this is the smallest count that meets the target.
+  # The job names the merge waits on stay the same: "e2e (chromium, ubuntu)" and "e2e (webkit iPhone, macos)" are now
+  # small result jobs that pass only when every shard passed (or, on a docs-only change, when the shards were skipped).
+  e2e-chromium-shard:
+    name: e2e shard (chromium ${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04   # pinned: Playwright 1.58.2 has no Chromium build for ubuntu-latest (26.04)
-    timeout-minutes: 45
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       PLAYWRIGHT_VERSION: 1.58.2
       PA_E2E_ONLY: chromium
-      MIN_TESTS: 3500
+      # The floor per shard (R14): ~5,300 tests over 4 shards is ~1,300 each; a slice is never exactly a quarter, so
+      # 800 is a stable lower bound that a glob or shard bug running a fraction still fails.
+      MIN_TESTS: 800
       CI_FORBID_SKIP: no-browser   # a browser job skipping for no browser is a vacuous pass
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -122,28 +166,50 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
           echo "PA_PLAYWRIGHT=$RUNNER_TEMP/pw/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
-      # The WHOLE suite, so every browser test runs wherever it lives (no file list to drift). Lower
+      # The WHOLE suite, so every browser test runs wherever it lives (no file list to drift), one slice per shard. Lower
       # concurrency than the default: the browser suites time out when the runner is oversubscribed.
       - name: npm test (with Chromium)
         shell: bash
-        run: node --test --test-concurrency=2 "test/*.test.mjs" 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+        run: node --test --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/*.test.mjs" 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
       - name: Guard against a vacuous run (R14)
         if: always()
         shell: bash
         run: node .github/ci-guard.mjs "$RUNNER_TEMP/test-output.txt"
 
-  e2e-webkit:
-    name: e2e (webkit iPhone, macos)
+  e2e-chromium:
+    name: e2e (chromium, ubuntu)
+    needs: [changes, e2e-chromium-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every Chromium shard passed (or a docs-only change skipped them)
+        shell: bash
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          SHARDS: ${{ needs.e2e-chromium-shard.result }}
+        run: |
+          echo "code changed: $CODE, shards: $SHARDS"
+          [ "$SHARDS" = success ] || { [ "$CODE" = false ] && [ "$SHARDS" = skipped ]; }
+
+  e2e-webkit-shard:
+    name: e2e shard (webkit ${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
-    timeout-minutes: 30   # one file at a time (below) takes longer than two; ~9 min at two (run 48472777912)
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       PLAYWRIGHT_VERSION: 1.58.2
       PA_E2E_ONLY: webkit
       PA_E2E_ENGINE: webkit   # the shared harness (test/helpers-note-link.mjs) launches WebKit too
-      # Measured 2026-11-26 on the owner's Mac: the iPhone WebKit suites pass 17 (2 skip); 2026-11-27 the
-      # three suites with their own iPhone config add 8. 2026-11-28 with the Bible iPhone, home layout and
-      # language suites: 51 pass (3 [other-engine] skips). A selection bug that finds none or a handful must fail.
-      MIN_TESTS: 45
+      # Measured 2026-11-26 on the owner's Mac: the iPhone WebKit suites pass 17 (2 skip); 2026-11-28: 51 pass; 2026-12-12
+      # ~190 in CI. Over 3 shards a slice passes ~60; 15 per shard is a floor that a selection or shard bug that finds
+      # none or a handful must fail.
+      MIN_TESTS: 15
       CI_FORBID_SKIP: no-browser
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,8 +242,25 @@ jobs:
           # ONE file at a time: the macos-latest runner has 3 cores, and two WebKit browsers plus two web.mjs servers
           # starved it, so the Journal's wall-clock gestures (a 300 ms turn, the 350 ms resting-finger rule) ran out
           # between test steps and a different test failed on each release (2026-12-09, runs 48442558205, 48472777912).
-          node --test --test-concurrency=1 $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+          # Shards run on separate runners, so one file at a time still holds on each.
+          node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3 $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
       - name: Guard against a vacuous run (R14)
         if: always()
         shell: bash
         run: node .github/ci-guard.mjs "$RUNNER_TEMP/test-output.txt"
+
+  e2e-webkit:
+    name: e2e (webkit iPhone, macos)
+    needs: [changes, e2e-webkit-shard]
+    if: always()
+    runs-on: ubuntu-latest   # only reads the shards' results: a Linux minute, not a macOS one
+    timeout-minutes: 5
+    steps:
+      - name: Every WebKit shard passed (or a docs-only change skipped them)
+        shell: bash
+        env:
+          CODE: ${{ needs.changes.outputs.code }}
+          SHARDS: ${{ needs.e2e-webkit-shard.result }}
+        run: |
+          echo "code changed: $CODE, shards: $SHARDS"
+          [ "$SHARDS" = success ] || { [ "$CODE" = false ] && [ "$SHARDS" = skipped ]; }

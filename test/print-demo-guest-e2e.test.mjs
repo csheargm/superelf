@@ -73,14 +73,20 @@ test('a guest from before a release: a new 3-page note prints all 3 pages from p
       await f.evaluate(() => document.querySelector('.pan-textlayer').focus()); await page.keyboard.type(t); await page.waitForTimeout(300);
       await f.evaluate(() => document.querySelector('[data-mode="draw"]').click()); };
     // ⋯ → 加一页 until the note has n pages: the first tap after typing can go to closing the text tool (as a finger does).
-    const add = async (n) => { for (let i = 0; i < 3 && await f.evaluate(() => pad.printInfo().pages.length) < n; i++) { await tap('.panf-more'); await page.waitForTimeout(300); await tap('.panf-menu [data-panf=add]'); await page.waitForTimeout(1200); }   // ⋯ → 加一页: the toolbar has no ＋ (owner 2026-12-10)
+    // ⋯ toggles the menu, and the first tap after typing can go to closing the text tool (as a finger does), so a menu row is
+    // only read once the menu is SEEN open (CI 2026-12-12, runs 48913335507, 48915832190, 48957426759: the row stayed hidden
+    // 10 s because that tap never opened the menu). At most 3 taps, each followed by a wait for the open state.
+    const openMore = async () => { for (let i = 0; i < 3; i++) { if (await f.evaluate(() => document.querySelector('.panf-menu').classList.contains('on'))) return;
+      await tap('.panf-more'); await f.waitForFunction(() => document.querySelector('.panf-menu').classList.contains('on'), null, { timeout: 2000 }).catch(() => { /* re-tapped below, then asserted */ }); }
+      assert.ok(await f.evaluate(() => document.querySelector('.panf-menu').classList.contains('on')), 'the ⋯ menu opened'); };
+    const add = async (n) => { for (let i = 0; i < 3 && await f.evaluate(() => pad.printInfo().pages.length) < n; i++) { await openMore(); await tap('.panf-menu [data-panf=add]'); await page.waitForTimeout(1200); }   // ⋯ → 加一页: the toolbar has no ＋ (owner 2026-12-10)
       assert.equal(await f.evaluate(() => pad.printInfo().pages.length), n, `page ${n} added`); };
     await ink(); await page.waitForTimeout(400); await type('page one');
     await add(2);
     await ink(); await page.waitForTimeout(400); await type('page two');
     await add(3);   // p3: blank, on screen
     await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
-    await tap('.panf-more'); await page.waitForTimeout(300); await tap('.panf-menu [data-panf=print]');
+    await openMore(); await tap('.panf-menu [data-panf=print]');
     await f.waitForFunction(() => document.querySelector('dialog.paprr') && document.querySelector('dialog.paprr').open);
     await tap('.paprr [data-q=note]');   // one tap prints (v5.58.2)
     await page.waitForFunction(() => window.__printed > 0 || (document.getElementById('actConfirm') && document.getElementById('actConfirm').open), null, { timeout: 30000 })

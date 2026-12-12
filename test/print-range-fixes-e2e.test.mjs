@@ -112,7 +112,9 @@ test('another note\'s typed text is measured with its own ruled-line metrics', {
   assert.equal(m.live, '', 'control: the open note is plain paper, so its own layer carries no ruled metrics');
   assert.match(String(m.meas), /^\d+px$/, `the ruled note was laid out on its own rule gap (${JSON.stringify(m)})`);
   assert.match(String(m.font), /^\d+px$/, 'with the font size its rules give it');
-  assert.match(String(m.pad), /^\d+px$/, 'starting at its first rule');
+  // A decimal is allowed: the padding is measured from the font's own ascent (applyMetricsTo), so it is a fraction of a
+  // pixel wherever the font's metrics are (a Mac: "28.5px"; the CI runner's font happened to give a whole number).
+  assert.match(String(m.pad), /^\d+(\.\d+)?px$/, `starting at its first rule (${JSON.stringify(m)})`);
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-textlayer:not([aria-hidden])').style.lineHeight), '', 'and the open note is untouched');
   await ctx.close();
 });

@@ -149,7 +149,15 @@ test('the automated merge waits on every CI job a push runs, by its exact name',
   const jobs = [...WF.matchAll(/^ {4}name: (.+)$/gm)].map((m) => m[1].trim());
   const os = (/^ {8}os: \[([^\]]+)\]/m.exec(WF) || [])[1].split(',').map((s) => s.trim());
   const names = jobs.flatMap((n) => (n.includes('${{ matrix.os }}') ? os.map((o) => n.replace('${{ matrix.os }}', o)) : [n]));
-  const onPush = names.filter((n) => !/manual/.test(n));   // the macOS unit job runs only by hand (workflow_dispatch)
+  // Not waited on by name: the by-hand jobs (workflow_dispatch), the docs-only check, and the e2e shards, whose names
+  // carry a matrix value; each engine's shards are judged by ONE result job with the stable name, checked below.
+  const onPush = names.filter((n) => !/manual|^changes |^e2e shard /.test(n));
+  for (const [result, shard] of [['e2e-chromium', 'e2e-chromium-shard'], ['e2e-webkit', 'e2e-webkit-shard']]) {
+    const body = WF.split(`\n  ${result}:\n`)[1].split(/\n  [a-z][\w-]*:\n/)[0];
+    assert.match(body, new RegExp(`needs: \\[changes, ${shard}\\]`), `${result} waits on every ${shard}`);
+    assert.match(body, /if: always\(\)/, `${result} reports even when a shard failed`);
+    assert.match(body, /\[ "\$SHARDS" = success \]/, `${result} passes only on the shards' success`);
+  }
   assert.ok(onPush.includes('e2e (chromium, ubuntu)') && onPush.includes('e2e (webkit iPhone, macos)'), `CONTROL: the browser jobs are read: ${onPush}`);
   assert.deepEqual([...REQUIRED_CHECKS].sort(), onPush.sort());
   assert.deepEqual(requiredChecks({ publish_required_checks: ['x'] }), ['x'], 'config overrides it');

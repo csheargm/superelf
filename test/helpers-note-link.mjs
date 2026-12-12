@@ -120,8 +120,14 @@ export async function putListAway(page, frame, touch = false) {
   if (docked) {
     const box = await page.locator('#fr').boundingBox();
     const at = { x: box.x + box.width - 40, y: box.y + box.height / 2 };   // empty paper, clear of the bars
-    if (touch) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
-    await frame.waitForFunction(() => !document.querySelector('.pac-drawerhost.on'));
+    // A tap that lands before the list has armed its close-on-tap is lost, as a user's would be, and the user taps
+    // again (CI 2026-12-12, runs 48920441707 and 48923005704: one tap, then 30 s waiting for a list that stayed). Up to
+    // 3 taps, each given 3 s, then the original wait reports a list that never goes.
+    for (let i = 0; i < 3 && await frame.evaluate(() => !!document.querySelector('.pac-drawerhost.on')); i++) {
+      if (touch) await page.touchscreen.tap(at.x, at.y); else await page.mouse.click(at.x, at.y);
+      await frame.waitForFunction(() => !document.querySelector('.pac-drawerhost.on'), null, { timeout: 3000 }).catch(() => { /* tapped again, then asserted below */ });
+    }
+    await frame.waitForFunction(() => !document.querySelector('.pac-drawerhost.on'), null, { timeout: 5000 });
   }
   await layoutSettled(frame);
   return docked;
