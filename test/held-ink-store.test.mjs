@@ -81,7 +81,7 @@ test('an imported stroke, once merged, leaves a tombstone: the same old file can
 // and a copy another tab already saved is not doubled (GPT review r5: identical strokes collapsed into one).
 import fs from 'node:fs';
 const NOTE_UI = fs.readFileSync(new URL('../web/note-ui.inline.html', import.meta.url), 'utf8');
-const ADD_SRC = /function addCopies\(pg,strokes\)\{[\s\S]*?return n; \}/.exec(NOTE_UI)[0];
+const ADD_SRC = /function heldKey\(s\)\{[^\n]*\n\s*function addCopies\(pg,strokes\)\{[\s\S]*?return n; \}/.exec(NOTE_UI)[0];
 // eslint-disable-next-line no-new-func
 const addCopies = new Function(`${ADD_SRC}\nreturn addCopies;`)();
 test('identical held strokes stay as many as were drawn; one already on the page is not doubled', () => {
@@ -101,4 +101,7 @@ test('a held dot on top of an identical saved dot is kept: the held mark tells t
   assert.equal(pg.strokes.length, 2);
   // control: without the mark the two are one stroke, and the held dot would be lost
   assert.equal(addCopies({ strokes: [saved] }, [S(0.5)]), 0);
+  // a held stroke the user moved (same mark, new points) is still there: never added back beside it (GPT r7)
+  const moved = { ...held, p: [[0.9, 0.9, 0.5]] }, pg2 = { strokes: [saved, moved] };
+  assert.equal(addCopies(pg2, [held]), 0);
 });

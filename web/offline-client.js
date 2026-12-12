@@ -67,13 +67,15 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
         g.onsuccess=()=>{ if(g.result) return; wrote=true; const w=o.put(v); w.onerror=()=>reject(w.error||new Error('IndexedDB request failed')); };
         tx.oncomplete=()=>resolve(wrote); tx.onabort=()=>reject(tx.error||new Error('IndexedDB transaction aborted')); }); },
     // Read-modify-write in ONE readwrite transaction (no save can land between the read and the write):
-    // fn(row) → a row to put, null to delete, undefined to leave it. Resolves to what fn returned.
-    update:async(s,k,fn)=>{ const db=await open(); const o=db.transaction(s,'readwrite').objectStore(s);
+    // fn(row) → a row to put, null to delete, undefined to leave it. Resolves to what fn returned, once the
+    // transaction has COMMITTED: a local-first save answers ok only for a write that is really on disk (GPT review r7).
+    update:async(s,k,fn)=>{ const db=await open(); const tx=db.transaction(s,'readwrite'), o=tx.objectStore(s); let next;
       return new Promise((resolve,reject)=>{ const g=o.get(k);
         g.onerror=()=>reject(g.error||new Error('IndexedDB request failed'));
-        g.onsuccess=()=>{ let next; try{ next=fn(g.result); }catch(err){ reject(err); return; }
-          if(next===undefined){ resolve(next); return; }
-          const w=next===null?o.delete(k):o.put(next); w.onsuccess=()=>resolve(next); w.onerror=()=>reject(w.error||new Error('IndexedDB request failed')); }; }); } };
+        g.onsuccess=()=>{ try{ next=fn(g.result); }catch(err){ reject(err); try{ tx.abort(); }catch(_){ /* already ending: the reject above reports it */ } return; }
+          if(next===undefined) return;
+          const w=next===null?o.delete(k):o.put(next); w.onerror=()=>reject(w.error||new Error('IndexedDB request failed')); };
+        tx.oncomplete=()=>resolve(next); tx.onabort=()=>reject(tx.error||new Error('IndexedDB transaction aborted')); }); } };
 }
 // The warm cap: the node's config while it answers (read at use time), remembered for a boot with no node.
 async function offWarmCapRefresh(d,status){

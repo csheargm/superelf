@@ -4551,8 +4551,10 @@
     // Strokes are additive, so adding them to the fresh copy keeps both devices' ink (no stale page is written back).
     // Adds each stroke as many times as the list holds it, less the copies the page already has (two identical
     // strokes stay two; a stroke another tab saved is not doubled). Answers how many it added.
-    function addCopies(pg,strokes){ const need=new Map(); for(const s of strokes){ const k=JSON.stringify(s); const e=need.get(k)||{s,n:0}; e.n++; need.set(k,e); }
-      const have=new Map(); for(const x of pg.strokes){ const k=JSON.stringify(x); if(need.has(k)) have.set(k,(have.get(k)||0)+1); }
+    // A held stroke is known by its mark (s.h) wherever the user moved it; an older one by its whole JSON (GPT r7).
+    function heldKey(s){ return s&&typeof s.h==='string'?'h:'+s.h:JSON.stringify(s); }
+    function addCopies(pg,strokes){ const need=new Map(); for(const s of strokes){ const k=heldKey(s); const e=need.get(k)||{s,n:0}; e.n++; need.set(k,e); }
+      const have=new Map(); for(const x of pg.strokes){ const k=heldKey(x); if(need.has(k)) have.set(k,(have.get(k)||0)+1); }
       let n=0; for(const [k,e] of need) for(let i=have.get(k)||0;i<e.n;i++){ pg.strokes.push(e.s); n++; } return n; }
     function replayInk(){ if(!heldInk||!NB||heldInk.gen!==reloadGen) return false;
       const took=[];
@@ -5472,7 +5474,7 @@
       flush:flushSave,
       // Strokes the host kept for this note (opts.onHeldInk) join it, once each (a stroke already there is not added
       // twice), and save. false while a copy is still showing: the fresh read is not in yet.
-      countInk:(pid,s)=>{ const pg=NB&&NB.pages.find(p=>p.id===pid); if(!pg) return 0; const k=JSON.stringify(s); return pg.strokes.filter(x=>JSON.stringify(x)===k).length; },   // copies of this stroke on that page now
+      countInk:(pid,s)=>{ const pg=NB&&NB.pages.find(p=>p.id===pid); if(!pg) return 0; const k=heldKey(s); return pg.strokes.filter(x=>heldKey(x)===k).length; },   // copies of this stroke on that page now (moved: still there)
       // Answers the page ids it could not find (kept by the host; .added = strokes taken now), or null while a copy shows.
       addInk:(pages)=>{ if(previewing||!NB) return null; let n=0; const missing=new Set();
         const byPage=new Map(); for(const [pid,,s] of pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg){ missing.add(pid); continue; } (byPage.get(pg)||byPage.set(pg,[]).get(pg)).push(s); }
