@@ -925,10 +925,12 @@ function heldAdd(path,pages){
 }
 const HELD_TIMEOUT='本机未能保存笔画 · this device did not keep the strokes';
 const HELD_RETRY_MS=5000;   // GUESSED: the shell's own sync tick; the strokes are only in memory until one try lands
+const AHEAD_EAGER=4;   // was the scroll view's DAYS_EACH_WAY (4), now 30: the nearest 4 each way stay eager reads
 function readAhead(){
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
   // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.
-  const far=(scroller&&scroller.on()&&window.PANoteScroll)?PANoteScroll.DAYS_EACH_WAY:1, ds=[];
+  // At most AHEAD_EAGER each way at once (reads in parallel); the idle fill (fillNext) reads the rest one at a time.
+  const far=(scroller&&scroller.on()&&window.PANoteScroll)?Math.min(AHEAD_EAGER,PANoteScroll.DAYS_EACH_WAY):1, ds=[];
   for(let d=1;d<=far;d++) ds.push(-d,d);
   const ids=ds.map(dayAt).filter(t=>t&&!t.blank).map(t=>t.id);
   // The Pencil log's cache count (owner 2026-12-12: measure the read-ahead): notes kept in memory, and how far each way it reads.
