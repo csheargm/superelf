@@ -82,6 +82,23 @@ test('a refused /api/family-apps (403) drops the saved list instead of showing i
   await ctx.close();
 });
 
+// CI 2026-12-12 (run 48962032902): the boot's load and a later one overlap. An OLDER online answer that lands after a
+// NEWER 403 must not save the dropped list again nor draw it: only the newest call writes.
+test('an older Family Apps answer landing after a newer 403 neither saves nor shows the dropped list', { skip, timeout: 60000 }, async () => {
+  const ctx = await browser.newContext(NO_SW); const page = await ctx.newPage();
+  await signIn(page, 'kid', 'kid-pass-12345');
+  assert.match(await family(page), /Chores/, 'CONTROL: the online list is saved');
+  let n = 0;
+  await page.route('**/api/family-apps', async (r) => { if (n++ === 0) { await new Promise((x) => setTimeout(x, 800)); await r.continue(); }
+    else await r.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"forbidden"}' }); });
+  const out = await page.evaluate(async () => { const older = loadFamilyApps(); await new Promise((x) => setTimeout(x, 50)); await loadFamilyApps(); await older;
+    return { text: document.querySelector('#dFamily').textContent, saved: localStorage.getItem('pa_family') }; });
+  assert.equal(n, 2, 'CONTROL: both loads asked the node, the older one answered last');
+  assert.doesNotMatch(out.text, /Chores/, `the newer refusal is what shows (${out.text})`);
+  assert.equal(out.saved, null, 'and the dropped list stays dropped');
+  await ctx.close();
+});
+
 // The real offline path, service worker ON (the Safari home-screen app): the device goes offline,
 // the worker serves the shell, /api/family-apps fails, and the saved list shows with its mark.
 test('service worker on, device offline: the saved Family Apps list shows, marked offline', { skip, timeout: 60000 }, async () => {

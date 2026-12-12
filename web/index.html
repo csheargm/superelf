@@ -1354,15 +1354,23 @@ const FAMILY_UNREADABLE='离线 · Offline — 家庭应用暂时无法加载 ·
 const recallFamily=()=>{ const v=PASW.recall(SW_FAMILY_KEY); return v&&v.uid===UID?v:{}; };
 const rememberFamily=(part)=>{ if(UID) PASW.remember(SW_FAMILY_KEY,{...recallFamily(),...part,uid:UID}); };
 const DEMO_FAMILY_NOTE='家庭应用仅在私有部署的 superelf 上可用 · Family Apps are available on a privately hosted superelf';
-async function loadFamilyApps(){
+// The newest call, and its promise: an older call still in flight must not write over it, and resolves when the
+// newest has drawn, so a caller that awaits loadFamilyApps() always finds the drawer filled.
+let familyGen=0, familyLatest=Promise.resolve();
+function loadFamilyApps(){ const gen=++familyGen, p=drawFamilyApps(gen); familyLatest=p; return p; }
+async function drawFamilyApps(gen){
+  const stale=()=>gen!==familyGen;
   // The demo node (lib/demo-boot.mjs sets PADemoAuth) has no family: a muted note, no /api/family-apps request.
   if(window.PADemoAuth){ const d=$('#dFamily'); d.textContent=''; const n=document.createElement('span'); n.id='dFamilyDemo'; n.style.cssText='color:var(--muted);font-size:13px'; n.textContent=DEMO_FAMILY_NOTE; d.appendChild(n); return; }
   // Offline (F5-7): the list from the last online load, marked as such — never "None shared yet." for a list we could not read.
   let apps=[], offline=false;
   let denied=false;   // 401/403 is the server saying no, not offline: the saved list is dropped, never shown (GPT review)
-  try{ const r=await api('/api/family-apps'); if(r.status===401||r.status===403){ denied=true; try{ localStorage.removeItem(SW_FAMILY_KEY); }catch{ /* blocked storage: nothing was kept */ } } if(!r.ok) throw new Error('HTTP '+r.status); apps=await r.json(); if(!Array.isArray(apps)) throw new Error('bad list'); rememberFamily({apps}); }
-  catch{ offline=!denied; apps=denied?null:(recallFamily().apps||null); }   // R5: the failure is shown below (the offline mark, or the could-not-load line)
+  // ONLY THE NEWEST CALL WRITES (CI 2026-12-12, run 48962032902): the boot's load and a later one overlap; the boot's
+  // online answer, landing after a newer 403 had dropped the saved list, saved it again and drew it.
+  try{ const r=await api('/api/family-apps'); if(stale()) return familyLatest; if(r.status===401||r.status===403){ denied=true; try{ localStorage.removeItem(SW_FAMILY_KEY); }catch{ /* blocked storage: nothing was kept */ } } if(!r.ok) throw new Error('HTTP '+r.status); apps=await r.json(); if(stale()) return familyLatest; if(!Array.isArray(apps)) throw new Error('bad list'); rememberFamily({apps}); }
+  catch{ if(stale()) return familyLatest; offline=!denied; apps=denied?null:(recallFamily().apps||null); }   // R5: the failure is shown below (the offline mark, or the could-not-load line)
   let myNames=new Set(); try{ (await (await api('/api/apps')).json()).forEach(a=>myNames.add(a.name)); }catch{ (PASW.recall(SW_APPS_KEY)||[]).forEach(a=>myNames.add(a.name)); }
+  if(stale()) return familyLatest;
   const el=$('#dFamily');
   PADrawerSections.count('secFamily',apps?apps.length:0);
   if(!apps){ el.innerHTML=`<span style="color:var(--muted);font-size:13px">${FAMILY_UNREADABLE}</span>`; return; }
