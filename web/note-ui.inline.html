@@ -5248,6 +5248,7 @@
         if(NB.pages.length<=1){ flash('最后一页 · Last page'); return; }
         if(!delBtn.classList.contains('pan-delconfirm')){
           // First tap: arm the confirmation
+          if(scrollView&&scrollView.liveView) scrollView.liveView();   // scroll view: the page IN VIEW is the one asked about (GPT review r1)
           delArmed=page().id; delBtn.classList.add('pan-delconfirm'); delBtn.title='再点一次确认删除 · Tap again to delete';
           flash('再点一次删除此页 · Tap ✕ again to delete this page');
           clearTimeout(delConfirmTimer);

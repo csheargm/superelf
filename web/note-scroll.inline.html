@@ -236,6 +236,7 @@
     // The page under the middle of the view: the counter names it; it is a LABEL only (owner plan 2026-12-12).
     function midBlock(){ const k=L.I.k, mid=stage.scrollTop/k-colTop()+stage.clientHeight/k/2;
       return L.blocks.find(x=>mid>=x.y&&mid<x.y+x.h)||(mid<0?L.blocks[0]:L.blocks[L.blocks.length-1]); }
+    function liveView(){ if(!L) return; const b=midBlock(); if(b&&b.d===0&&b.kind!=='live') live1(b.i); }   // a command about "this page" acts on the page in view
     function label(){ if(!L||!S.view) return; const b=midBlock(); if(b&&b.d===0) S.view(b.i); }
     // Once the view is still: a relayout that waited runs, and a neighbour day in the middle opens. The live page does NOT
     // follow the view: every page in view takes the pen where it is (route), so a settle swaps no layer and moves nothing
@@ -245,6 +246,9 @@
       if(deferred||L.sig!==nearSig()) layout();   // a neighbour copy arrived (or went), or a relayout waited for the view to stop
       label(); if(L.I.readOnly) return;
       const b=midBlock(); if(!b.d) return;
+      // Typing: the open day stays while any of its live page is on screen (the caret scrolls the view; GPT review r1).
+      const lb=L.blocks.find(x=>x.kind==='live'), v0=stage.scrollTop/L.I.k-colTop(), v1=v0+stage.clientHeight/L.I.k;
+      if(root.querySelector('.pan-textlayer.pan-txted')&&lb.y<v1&&lb.y+lb.h>v0) return;
       if(performance.now()-scrollAt<DAY_IDLE_MS){ idleT=setTimeout(follow,DAY_IDLE_MS); }   // a day opens only once the flicking stops
       else openDay(Math.sign(b.d)).then(ok=>{ if(ok){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } });   // one day per step; the next step decides again
     }
@@ -280,11 +284,14 @@
       if(e.clientY>=r.top&&e.clientY<r.bottom&&e.clientX>=r.left&&e.clientX<r.right) return cv._b; } return null; }
     // A finger TAP (a click, never a scroll) in the T tool is routed too: the caret goes on the page tapped.
     function route(e){ if(e.type==='click'?!(S.typing&&S.typing()):e.pointerType==='touch') return; if(!L||crossing||e.button>0) return;
+      if(L.I.created!==c.created()){ e.preventDefault(); return; }   // the pad holds another note than the column shows (a deferred relayout): refused, never written there (GPT review r1)
       const b=blockAt(e); if(!b||b.kind==='live') return;
       if(b.d){ openDay(Math.sign(b.d)).then(ok=>{ if(ok) follow(); }); return; }
       if(live.contains(e.target)) return;   // already on the live page's own layers
       e.preventDefault();
       const pd=penDown; penDown=false; try{ live1(b.i); } finally{ penDown=pd; }   // this one relayout puts the live page under the nib
+      // A phone refits the zoom per page: if the live page no longer lies under the nib, nothing starts off the page (GPT review r1).
+      const r=live.getBoundingClientRect(); if(e.clientY<r.top||e.clientY>=r.bottom||e.clientX<r.left||e.clientX>=r.right) return;
       if(S.press) S.press(e); }
     // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.
     async function goTo(i){
@@ -313,14 +320,14 @@
 
     function set(v){
       v=!!v; if(v===on) return; cb.checked=v;
-      if(!v&&L){ const b=midBlock(); if(b&&b.d===0&&b.kind!=='live') live1(b.i); }   // back to flipping on the page in view, not the one last written on
+      if(!v) liveView();   // back to flipping on the page in view, not the one last written on
       const k=(L&&L.I.k)||1, inPage=on&&L?stage.scrollTop/k-colTop()-L.blocks.find(b=>b.kind==='live').y:stage.scrollTop/k;
       on=v; root.classList.toggle('pans-on',on);
       if(on){ dayKey=c.created()+':'+S.info().cur;   // switching on is not a new day: the reader keeps their place
         stage.addEventListener('scroll',onScroll,{passive:true});
         stage.addEventListener('pointerdown',down,true); stage.addEventListener('pointerdown',route,true); stage.addEventListener('click',route,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true);
         for(const t of TOUCH_TYPES) window.addEventListener(t,touches,{capture:true,passive:true});
-        S.set({layout,arrived,repaint,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
+        S.set({layout,arrived,repaint,liveView,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true); stage.removeEventListener('pointerdown',route,true); stage.removeEventListener('click',route,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);

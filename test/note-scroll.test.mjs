@@ -118,3 +118,10 @@ test('GPT r2: a palm-sized touch never pans natively; a hidden page drops the pe
   const keys = [...S.order((d) => (d === 1 ? { created: 5, blank: true, pages: null } : null), info).map((b) => b.key)];
   assert.deepEqual(keys, ['5:0', 'blank:5:0'], 'a blank page with the same time as the note keeps its own key');
 });
+
+test('GPT review r1 (router): delete acts on the page in view; a stale column or an off-page refit starts nothing; typing keeps its day', () => {
+  assert.match(UI, /if\(scrollView&&scrollView\.liveView\) scrollView\.liveView\(\);[^\n]*\n\s*delArmed=page\(\)\.id;/);
+  assert.match(SRC, /if\(L\.I\.created!==c\.created\(\)\)\{ e\.preventDefault\(\); return; \}/);
+  assert.match(SRC, /const r=live\.getBoundingClientRect\(\); if\(e\.clientY<r\.top/);
+  assert.match(SRC.slice(SRC.indexOf('function follow(')), /pan-textlayer\.pan-txted'\)&&lb\.y<v1/);
+});
