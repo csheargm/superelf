@@ -495,7 +495,8 @@ pad=PANote.fullscreen({
     const r=await DATA.read(entryPath(prev.id));               // read failures stay silent: the new note opens on the default paper (R5 c)
     return (r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true)?r.data:null; },
   onHeldInk:(pages)=>{ if(curId) HELD.add(curId,pages); },
-  nodeRead:()=>NODE_READ.get(curId)===true,   // the open's read came from the node: held ink may join it   // ink written on a shown copy: kept on this device at once
+  nodeRead:()=>NODE_READ.get(curId)===true,
+  onReplayed:(list)=>{ if(curId) HELD.replayed(curId,list); },   // the open's read came from the node: held ink may join it   // ink written on a shown copy: kept on this device at once
   load:async()=>{
     if(!curId) return DATA.LOAD.absent();
     return loadNote(curId);
@@ -934,9 +935,15 @@ const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; cons
     const r=await paHeld('held-put',{recs}); if(r&&r.ok){ paNoticeOk(HELD_PATH_KEY); return true; }
     inbox=recs.concat(inbox); fail((r&&r.error)||'held ink not kept'); clearTimeout(addT); addT=setTimeout(flushInbox,HELD_ADD_RETRY_MS); return false; }
   // A stroke is in the inbox before any await, then in its own record; a failed put is retried (never dropped).
-  const add=(note,pages)=>{ for(const [pid,,s] of pages) inbox.push({note,pid,sid:sid(),stroke:s}); return flushInbox(); };
+  const add=(note,pages)=>{ for(const [pid,,s] of pages){ const r={note,pid,sid:sid(),stroke:s}; inbox.push(r); sessionRecs.push(r); } return flushInbox(); };
+  // The pad put held strokes of the open note on its page itself (PANote replayInk): those records count as given to it,
+  // so a stroke the user then moves or erases is not put back (GPT r5). One record per stroke copy.
+  const replayed=(note,list)=>{ const used=new Set(); for(const [pid,s] of list){ const k=JSON.stringify(s);
+    const r=sessionRecs.find(x=>x.note===note&&x.pid===pid&&!used.has(x)&&!applied.has(recKey(x))&&JSON.stringify(x.stroke)===k); if(r){ used.add(r); applied.add(recKey(r)); } } };
   const applied=new Set(), recKey=(r)=>r.note+'|'+r.pid+'|'+r.sid;   // records whose stroke this session gave the open pad
-  const has=(pg,st)=>{ const k=JSON.stringify(st); return pg.strokes.some(x=>JSON.stringify(x)===k); };
+  // Identical strokes count one by one (two taps at one spot are two strokes): records match copies on the page.
+  const countOn=(pg,k)=>pg.strokes.reduce((n,x)=>n+(JSON.stringify(x)===k?1:0),0);
+  const sessionRecs=[];   // records this tab made this session: a replay in the pad marks them as given to it
   // One note: read the NODE copy; strokes already in it are confirmed (their records may go). The rest is added (the
   // open note through the pad, any other by a write) and confirmed by a LATER node read, never by a save's answer:
   // a local-first save answers before the node has it (GPT review 2026-12-12).
@@ -944,18 +951,22 @@ const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; cons
     if(!entryById(id)) return {done:[],wrote:false};
     const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return {done:[],wrote:false};   // only a NODE copy
     const nb=migrateEntry(r.data); if(!nb) return {done:[],wrote:false};
-    const done=[], missing=[];
+    const done=[], missing=[], avail=new Map();
     for(const rec of recs){ const pg=nb.pages.find(p=>p.id===rec.pid); if(!pg) continue;   // a page the node lacks: the record stays
-      if(has(pg,rec.stroke)) done.push(rec); else missing.push([rec,pg]); }
+      const k=JSON.stringify(rec.stroke), ak=rec.pid+'\n'+k; if(!avail.has(ak)) avail.set(ak,countOn(pg,k));
+      if(avail.get(ak)>0){ avail.set(ak,avail.get(ak)-1); done.push(rec); } else missing.push([rec,pg]); }
     if(!missing.length&&id!==curId) return {done,wrote:false};
     // The open note: the pad must hold EVERY stroke (a confirmed one too: the pad's page may predate it and would
     // save over it), so nothing is deleted until the pad holds them all and the node shows them (GPT review r2).
     if(id===curId){ if(!NODE_READ.get(id)) return {done:[],wrote:false};
       // A stroke this drain already gave the pad that the pad no longer holds was moved or erased by the user: its
       // record goes, it is never put back (GPT review r4).
-      const gone=recs.filter(rec=>applied.has(recKey(rec))&&!pad.hasInk(rec.pid,rec.stroke)); if(gone.length) return {done:gone,wrote:false};
+      const gone=[], seen=new Map();
+      for(const rec of recs){ if(!applied.has(recKey(rec))) continue; const g=rec.pid+'\n'+JSON.stringify(rec.stroke);
+        const used=(seen.get(g)||0)+1; seen.set(g,used); if(used>pad.countInk(rec.pid,rec.stroke)) gone.push(rec); }
+      if(gone.length) return {done:gone,wrote:false};
       const left=pad.addInk(recs.map(rec=>[rec.pid,0,rec.stroke])); if(!left) return {done:[],wrote:false};
-      for(const rec of recs) applied.add(recKey(rec));
+      for(const rec of recs) if(!left.has(rec.pid)) applied.add(recKey(rec));   // a page the pad lacks: not given, kept (GPT r5)
       if(left.added){ await pad.flush(); return {done:[],wrote:true}; }
       return {done:missing.length?[]:done,wrote:false}; }
     if(OPENING.has(id)) return {done,wrote:false};   // being opened: its own open takes the ink (never two writers)
@@ -973,11 +984,12 @@ const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; cons
     if(r.status!==DATA.ST.loaded) return;
     const pages=(r.data&&Array.isArray(r.data.pages))?r.data.pages:[], recs=[];
     for(const g of pages){ const [note,pid,tab]=String(g&&g.id||'').split('::'); if(!note||!pid||!Array.isArray(g.strokes)) continue;
-      for(const st of g.strokes) recs.push({note,pid,sid:'v1-'+   /* 'v1-': web/held-ink.js HI_IMPORTED (kept as a tombstone there) */ strokeId(st),stroke:st}); }   // by content: an id is never reused for another stroke (GPT r4)
+      const occ=new Map(); for(const st of g.strokes){ const h=strokeId(st), o=(occ.get(h)||0); occ.set(h,o+1);   // identical strokes stay apart: content + occurrence (GPT r5)
+        recs.push({note,pid,sid:'v1-'+   /* 'v1-': web/held-ink.js HI_IMPORTED (kept as a tombstone there) */ h+'-'+o,stroke:st}); } }   // by content: an id is never reused for another stroke (GPT r4)
     if(recs.length){ const p=await paHeld('held-put',{recs}); if(!p||!p.ok) return; }
     imported=true; }
   const settle=()=>{ const p=schain.then(async()=>{ await flushInbox(); await importOld();
-    const L=await paHeld('held-list',{claim:true}); if(!L||!L.ok){ fail((L&&L.error)||'held ink unreadable'); return; }
+    const L=await paHeld('held-list',{claim:true}); if(!L||!L.ok){ fail((L&&L.error)||'held ink unreadable'); clearTimeout(retryT); retryT=setTimeout(settle,HELD_RETRY_MS); return; }
     let left=0, wrote=false; const t0=Date.now(), budget=(L.claimMs||HELD_RETRY_MS)*0.6;   // stop well before the claim ends: no two drains at once
     try{ if(L.busy){ left=1; return; }   // another tab (or drain) runs now: try again later
       const byNote=new Map(); for(const r of L.rows||[]) (byNote.get(r.note)||byNote.set(r.note,[]).get(r.note)).push(r);
@@ -990,7 +1002,7 @@ const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; cons
   window.addEventListener('online',()=>settle());
   // An open waits for a background merge of the same note, so the two never write it from different reads.
   const quiet=(id)=>busy.get(id)||Promise.resolve();
-  return {add,settle,quiet}; })();
+  return {add,settle,quiet,replayed}; })();
 function readAhead(){
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
   // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.

@@ -76,3 +76,18 @@ test('an imported stroke, once merged, leaves a tombstone: the same old file can
   await a.put('notes', [own]); await a.done('notes', [own]); await a.put('notes', [own]);
   assert.equal((await a.list('notes', false)).rows.length, 1, 'CONTROL: a stroke of this version is deleted, not tombstoned (its id is never reused)');
 });
+
+// PANote's addCopies (web/note-ui.inline.html): held strokes join a page one copy each; two identical strokes stay two,
+// and a copy another tab already saved is not doubled (GPT review r5: identical strokes collapsed into one).
+import fs from 'node:fs';
+const NOTE_UI = fs.readFileSync(new URL('../web/note-ui.inline.html', import.meta.url), 'utf8');
+const ADD_SRC = /function addCopies\(pg,strokes\)\{[\s\S]*?return n; \}/.exec(NOTE_UI)[0];
+// eslint-disable-next-line no-new-func
+const addCopies = new Function(`${ADD_SRC}\nreturn addCopies;`)();
+test('identical held strokes stay as many as were drawn; one already on the page is not doubled', () => {
+  const dot = S(0.5), pg = { strokes: [] };
+  assert.equal(addCopies(pg, [dot, dot]), 2, 'two taps at one spot: two strokes');
+  assert.equal(addCopies(pg, [dot, dot]), 0, 'again (a retry, or another tab saved them): nothing added');
+  assert.equal(addCopies(pg, [dot, dot, dot]), 1, 'a third tap: one more');
+  assert.equal(pg.strokes.length, 3);
+});
