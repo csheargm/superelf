@@ -41,6 +41,17 @@
     el:'shell element (#id, .class or tag) on tg shell entries',lag:'ms from the shell event to its arrival here',
     il:'ink latency: ms from the pointer event (timeStamp) to its segment drawn on the canvas',ir:'ink render: ms spent drawing that event\'s segments',
     sv:'ms a save or read-ahead paint was held back for the pen (deferred work released on this entry)'};
+  // SCROLL TIMING (owner iPad 2026-12-12: the Scroll view paused and showed blank lined pages). PAPencilLog.perf(k,fields)
+  // from any part of the page (the scroll column, the Journal's reads) into its own ring, exported as `perf`. Every
+  // field is listed here; no note text or ink travels in it.
+  const PERF_MAX=600, PERF_KEYS={t:'ms since the page loaded',k:'kind: task (a main-thread gap while scrolling), ink (a page in view, until its ink drew), read (a note read)',
+    ms:'task: the gap; ink: ms from the page entering view to its ink drawn; read: ms the read took',
+    src:'ink: mem (a kept copy), live (the open note), paper (no copy yet: lines only), fail (the picture could not be drawn: canvas memory); read: net (the node), local (this device), fail',
+    d:'days from the open note (0 = the open note)',i:'page index in its note',why:'read: open (the note opened), ahead (read-ahead)'};
+  const perfRing=new Array(PERF_MAX); let perfN=0;
+  function perf(k,f){ const o=Object.assign({t:Math.round(performance.now()),k},f||{}); for(const key of Object.keys(o)) if(!(key in PERF_KEYS)) delete o[key];
+    if(Number.isFinite(o.ms)) o.ms=Math.round(o.ms); perfRing[perfN++%PERF_MAX]=o; }
+  function perfLog(){ const out=[]; for(let i=Math.max(0,perfN-PERF_MAX);i<perfN;i++) out.push(perfRing[i%PERF_MAX]); return out; }
   const TYPES=['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture','touchstart','touchend','touchcancel'];
   const OPT={capture:true,passive:true};
   // A move that draws: a pen/mouse contact move, or a finger's when finger drawing extends with it.
@@ -129,9 +140,9 @@
       for(let i=Math.max(0,kn-KEY_MAX);i<kn;i++){ const o=kring[i%KEY_MAX]; if(!inRing.has(o)&&t-o.t<=WINDOW_MS) head.push(o); }
       return {kind:'pa-pencil-log',v:3,build:BUILD.charAt(0)==='%'?'unstamped':BUILD,at:new Date().toISOString(),
         ua:navigator.userAgent,dpr:window.devicePixelRatio||1,touchPoints:navigator.maxTouchPoints||0,keys:KEYS,
-        focus:{mount:hfMount,ever:hfEver},thinned:head.length,events:head.concat(full).map(scrub)}; }
+        focus:{mount:hfMount,ever:hfEver},thinned:head.length,events:head.concat(full).map(scrub),perfKeys:PERF_KEYS,perf:perfLog()}; }
     return {dec,log,tm};
   }
-  window.PAPencilLog={attach,MAX,KEY_MAX,WINDOW_MS,HOVER_MS,KEYS};
+  window.PAPencilLog={attach,perf,perfLog,MAX,KEY_MAX,WINDOW_MS,HOVER_MS,KEYS,PERF_KEYS};
 })();
 </script>

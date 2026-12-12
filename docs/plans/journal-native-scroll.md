@@ -17,7 +17,7 @@ Builds on ADR 0054 (one live page inside a column of pictures). What changes:
    the lift. The live page still follows only once scrolling pauses; read-ahead and autosave defer while
    writing (ink release 1's rules, kept).
 5. Bounded memory. Canvases are kept across layouts (no rebuild each time), painted within 2 screens of the
-   view and released (width 0) beyond that (KEEP_SCREENS=2, guessed).
+   view and released (width 0) beyond that (KEEP_SCREENS=1 since v5.62.2: 2 neared the iPad canvas memory cap).
 6. Flip mode and the Scroll/Flip toggle stay as they are.
 
 Files: web/note-scroll.inline.html (rewrite, under 300 lines), web/note-ui.inline.html (the native-scroll

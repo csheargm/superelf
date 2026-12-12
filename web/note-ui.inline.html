@@ -5368,7 +5368,8 @@
         const wasId=NB.id, last=!!(ro&&ro.page<0);
         let pv=null; try{ pv=ro&&ro.preview?sanitize(ro.preview):null; }catch(_){ pv=null; /* bad copy: no preview (GPT r3) */ }
         if(pv){ try{ previewing=true; NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
-          setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn(); }
+          setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn();
+          if(scrollView&&scrollView.arrived) scrollView.arrived(); }   // the scroll column follows the copy now, not after the read
           catch(_){ /* undrawable copy: pull() replaces NB; edgeGo runs the turn (GPT r3) */ } }
         const pvCur=cur;
         try{ await pull(true); } finally{ previewing=false; }
