@@ -1,4 +1,13 @@
 {
+  "v5.63.2": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T02:21:11.508Z",
+    "features": [],
+    "fixes": [
+      "合并：手机输入视图点按即弹键盘、离开文字模式时关闭 / Merge: phone editor opens with the keyboard, closes with Text mode"
+    ],
+    "through": "e67a5114848a3dc25e87e45e489f3d180e985546"
+  },
   "v5.63.1": {
     "date": "2026-12-11",
     "time": "2026-12-12T01:55:31.729Z",
