@@ -47,3 +47,11 @@ no single writer (lib/appdata.mjs growth note). This design answers that note.
 - Up to `sync_ms` of ink exists only on the device; clearing the browser's data in that window loses it.
 - An older shell still writing whole files stays correct: a whole write replaces the skeleton and
   the collector removes unreferenced pages after a 10-minute grace.
+
+## Boot (v5.62.2)
+
+v5.62.x made every note read wait on a page sync of that note (cross-tab lock, whole-store scan, up to the
+20 s sync deadline). With unsynced ink on the device and a slow node, the first note waited on the sync.
+Now a read takes only this note's rows by key prefix and never waits on a sync; the boot sync runs on idle
+after the first paint. test/boot-time-e2e.test.mjs pins boot against v5.61.1 (median 348-371 ms Chromium,
+500-603 ms WebKit; recipe in the file header).

@@ -55,7 +55,9 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   }));
   const run=async(store,mode,fn)=>{ const db=await open(); return offReq(fn(db.transaction(store,mode).objectStore(store))); };
   return { get:(s,k)=>run(s,'readonly',(o)=>o.get(k)), put:(s,v)=>run(s,'readwrite',(o)=>o.put(v)), add:(s,v)=>run(s,'readwrite',(o)=>o.add(v)),
-    del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()), count:(s)=>run(s,'readonly',(o)=>o.count()),
+    del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),
+    // Rows whose key starts with `p` only (one note's rows): a read never loads every note's text.
+    prefix:(s,p)=>run(s,'readonly',(o)=>o.getAll(typeof IDBKeyRange==='undefined'?undefined:IDBKeyRange.bound(p,p+'\uffff'))), count:(s)=>run(s,'readonly',(o)=>o.count()),
     // Read-modify-write in ONE readwrite transaction (no save can land between the read and the write):
     // fn(row) → a row to put, null to delete, undefined to leave it. Resolves to what fn returned.
     update:async(s,k,fn)=>{ const db=await open(); const o=db.transaction(s,'readwrite').objectStore(s);

@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './helpers-app.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 import { skip, chromium } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
 
@@ -44,7 +45,7 @@ async function open(viewport) {
   await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
   return { ctx, page, frame };
 }
-const fileText = (f) => { try { return fs.readFileSync(path.join(NOTES(), f), 'utf8'); } catch { return ''; } };
+const fileText = (f) => { try { return JSON.stringify(readNoteJson(path.join(NOTES(), f))); } catch { return ''; /* not synced yet */ } };
 
 for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 850 }, phone: { width: 390, height: 844 } })) {
   test(`${name}: 📖 inserts the passage with a link back, a typed range from another chapter too, and the link jumps`, { skip, timeout: 120000 }, async () => {
@@ -93,7 +94,7 @@ for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 
       await frame.evaluate(() => { selV = new Set(); });
       // Saved: both links survive the sanitizer and reach John 3's chapter file.
       await frame.evaluate(() => drawPad.flush());
-      for (let i = 0; i < 50 && !fileText('43-3.json').includes('#bible=42.1.1-2'); i++) await page.waitForTimeout(100);
+      for (let i = 0; i < 150 && !fileText('43-3.json').includes('#bible=42.1.1-2'); i++) await page.waitForTimeout(100);
       const disk = fileText('43-3.json');
       assert.ok(disk.includes('#bible=42.3.16') && disk.includes('#bible=42.1.1-2'), 'both links are on disk');
       assert.ok(disk.includes('#bible=42.3.16,18'), 'the link with a gap survives the sanitizer too');

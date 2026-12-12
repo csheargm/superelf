@@ -2855,7 +2855,9 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   PAOwnerAlerts.refresh();   // owner only: the ☰ attention dot (web/owner-alerts.js)
   PAOffline.boot();   // the queued count on the state line, the warm cap from the node's config (web/offline-client.js)
   PASync.drain();     // what was queued while away goes to the node now (web/offline-sync.js); then on online/visible/poll/tap
-  PALocalSave.syncNow(); PALocalSave.refreshConfig();   // notebooks a closed or crashed tab left on this device, at once with the defaults (web/local-save.js)
+  // Notebooks a closed or crashed tab left on this device (web/local-save.js): after the first paint, when idle,
+  // so no local-store or sync work stands in front of the first note (owner 2026-12-11, test/boot-time-e2e).
+  (window.requestIdleCallback||((fn)=>setTimeout(fn,LS_BOOT_IDLE_MS)))(()=>{ PALocalSave.refreshConfig(); PALocalSave.syncNow(); },{timeout:LS_BOOT_IDLE_MS});
   PAUsage.start();   // owner only: the usage counter (web/usage.js, docs/adr/0052)
   if(window.PADemoAdmin) PADemoAdmin.refresh();   // owner only: ⋯ → 演示管理 · Demo admin on the private node (lib/demo-admin-ui.mjs)
   applyShellFontScale();   // the saved A-/A+ scale must apply to the shell on boot, not only when tapped
