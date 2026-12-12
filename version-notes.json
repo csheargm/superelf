@@ -1,4 +1,13 @@
 {
+  "v5.63.0": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T01:53:23.496Z",
+    "features": [
+      "合并：手机上放大输入，完成后文字回到页面 / Merge: phone typing view (type at full size, Done puts text back on the page)"
+    ],
+    "fixes": [],
+    "through": "8b5a7b6294ba335671ae91044feb2351a55e27c8"
+  },
   "v5.62.2": {
     "date": "2026-12-11",
     "time": "2026-12-12T01:30:50.829Z",
