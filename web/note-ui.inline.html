@@ -3835,8 +3835,7 @@
             if(opts.onHeldInk) try{ opts.onHeldInk([[pg.id,cur,it]]); }catch(_){ /* the in-memory hold still joins it */ } } }
         for(const it of pg[kind]){ if(want.has(it.id)) continue; if(!own.has(it.id)){ out.push(it); continue; } imTombstone(pg,it.id);
           if(previewing&&kind==='strokes'&&opts.onHeldInk) try{ opts.onHeldInk([[pg.id,cur,{id:it.id,del:true}]]); }catch(_){ /* the copy's tombstone still joins the fresh read (holdInk) */ } }
-        pg[kind]=out; }
-      const t=snap.t||''; if((pg.pageHtml||'')!==t){ const was=pg.pageHtml; pg.pageHtml=t; imTextEdited(pg,was); } }
+        pg[kind]=out; } }   // text is never restored here: no op with an undo entry changes it, and typing after one must survive the ink undo (GPT r5)
     // ── Stable ids (web/ink-merge.js, docs/adr/0057) ──
     const own=new Set();   // ids this pad made (new, pasted, moved, undone back): undo may remove only these
     function mint(it){ it.id=imNewId(); own.add(it.id); return it; }

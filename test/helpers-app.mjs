@@ -14,6 +14,7 @@
 // titleApi) | the real server and relay (startServer, makeRelay, startHarness) | runApp and its fake DOM.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { SAVE_PAGES_PATH, commitPages, storePages, applyAdds, assembledText } from '../lib/page-store.mjs';
 import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
@@ -215,7 +216,7 @@ function startServer({ dir }) {
         const f = safeJoin(dir, url.pathname.slice('/api/data/'.length));          // REAL path gate, as web.mjs
         if (!f) return send(400, 'text/plain', 'bad path');
         if (!fs.existsSync(f)) return send(404, 'text/plain', 'not found');       // web.mjs sendFile
-        return send(200, 'application/json', fs.readFileSync(f, 'utf8'));
+        return send(200, 'application/json', (/\.json$/.test(f) && assembledText(f)) || fs.readFileSync(f, 'utf8'));   // a note saved by pages, assembled (web.mjs)
       }
       if (req.method === 'POST' && url.pathname === '/api/save-data') {
         state.encodings.push(req.headers['content-encoding'] || 'identity');       // what the client sent
@@ -232,6 +233,21 @@ function startServer({ dir }) {
           return send(500, 'application/json', '{"ok":false,"error":"save failed","code":"write_failed"}');
         }
         return send(200, 'application/json', JSON.stringify(r));
+      }
+      // The local-first save (ADR 0056/0057): the shell sends notebooks here when it cannot keep them. REAL commit.
+      if (req.method === 'POST' && url.pathname === SAVE_PAGES_PATH) {
+        const b = (await readBody(req, BODY_LIMITS.appData)) || {};
+        const rel = String(b.path || '');
+        state.puts.push(rel);
+        if (hit(rel, 'put')) return send(state.fault.status, 'text/plain', state.fault.body || 'error');
+        const f = appDataFile(dir, rel);
+        if (!f || !rel.endsWith('.json')) return send(400, 'application/json', '{"ok":false,"error":"bad path","code":"bad_path"}');
+        try { return send(200, 'application/json', JSON.stringify(b.adds != null ? applyAdds(f, b.adds) : b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : { ...commitPages(f, b), gc: undefined })); }
+        catch (e) {
+          if (e.code === 'bad_data') return send(400, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'bad_data' }));
+          if (['missing_pages', 'note_deleted', 'no_note'].includes(e.code)) return send(409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code, missing: e.missing }));
+          return send(500, 'application/json', '{"ok":false,"error":"save failed","code":"write_failed"}');
+        }
       }
       if (req.method === 'GET' && url.pathname === '/api/notes') return send(200, 'application/json', JSON.stringify(state.notes || []));
       return send(404, 'text/plain', 'not found');

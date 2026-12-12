@@ -210,7 +210,6 @@ function makeLocalSave(d){
   // kind 'save-data'. `direct()` is the old whole-file POST, used for anything not a notebook.
   async function save(slug,path,data,direct){
     const text=offText(data);
-    if(!d.db&&lsIsNotebook(path,text)) return pushMerged(slug,path,text,direct);   // no store at all (private mode): merged on the node, never a whole-file overwrite (GPT r4)
     if(!d.db||!lsIsNotebook(path,text)){
       if(!d.db) return direct();
       // A direct write (a tombstone, an index) lands after its slug's notebooks, and retires this path's

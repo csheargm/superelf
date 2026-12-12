@@ -224,3 +224,13 @@ test('r4: clearing the text of an old page wins over a device that only drew on 
   const oldShell = pg([], { pageHtml: '<div>BASE</div><div>OLD</div>' });
   assert.ok(imMergePage(oldShell, cleared).pageHtml.includes('OLD'), 'an old shell\'s edit is not taken as the ancestor');
 });
+test('r5: the legacy import never writes its record through a link', async () => {
+  const { importHeldBeside } = await import('../lib/page-store.mjs');
+  const ws = tmp(), dir = path.join(ws, 'data', 'notes'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'entry-n.json'), JSON.stringify({ v: 2, pages: [pg([])] }));
+  fs.writeFileSync(path.join(dir, 'held-ink.json'), JSON.stringify({ pages: [{ id: 'n::p0::t', strokes: [st(0.4)] }] }));
+  const outside = path.join(ws, 'secret.txt'); fs.writeFileSync(outside, 'secret');
+  fs.symlinkSync(outside, path.join(dir, 'held-ink.imported.json'));
+  assert.equal(importHeldBeside(path.join(dir, 'entry-n.json'), { dataRoot: path.join(ws, 'data') }), null);
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'secret');
+});

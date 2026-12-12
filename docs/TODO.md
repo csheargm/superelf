@@ -1100,6 +1100,8 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - Concurrent text edits merge by paragraph (GPT r1): a paragraph one device deleted comes back if the other typed
   elsewhere at the same time, and a deliberate second copy of an identical paragraph collapses into one.
 - A page deleted on one device while another edited it comes back with those edits (no-loss bias, GPT r1).
+- GPT r4: a browser with no IndexedDB at all (private mode) still saves notebooks whole (save-data, last writer
+  wins), as before v5.62; the one-file note tests (test/app-load) pin that path. Fix idea: pushMerged there too.
 - GPT r3/r4: a device whose IndexedDB refuses the note AND cannot reach the node queues a whole-file write
   (offline queue, merge rule A on sync, not by stroke). Fix idea: the queue's sync goes through save-pages.
 - GPT r4: page fields other than items and text (a bookmark `bm`) merge as "either copy's": a bookmark removed on

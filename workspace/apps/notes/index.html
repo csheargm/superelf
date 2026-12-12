@@ -918,11 +918,13 @@ function mirrorCopy(id){ let t; return Promise.race([paLoad(entryPath(id),true).
 function heldAdd(path,pages){
   const byPage=new Map(); for(const [pid,,s] of pages) (byPage.get(pid)||byPage.set(pid,[]).get(pid)).push(s);
   for(const [page,items] of byPage){ const id=++_id;
-    const t=setTimeout(()=>{ delete _wait[id]; paNotice(PANote.NOT_SAVED+' — '+HELD_TIMEOUT,'',path); },PANote.SAVE_TIMEOUT_MS);
-    _wait[id]=(m)=>{ clearTimeout(t); if(!(m&&m.ok)) paNotice(PANote.NOT_SAVED+' — '+((m&&(m.error||m.code))||HELD_TIMEOUT),'',path); };
+    const again=()=>setTimeout(()=>heldAdd(path,items.map((s)=>[page,0,s])),HELD_RETRY_MS);   // only in memory now: tried again until kept (GPT r5)
+    const t=setTimeout(()=>{ delete _wait[id]; paNotice(PANote.NOT_SAVED+' — '+HELD_TIMEOUT,'',path); again(); },PANote.SAVE_TIMEOUT_MS);
+    _wait[id]=(m)=>{ clearTimeout(t); if(m&&m.ok) return; paNotice(PANote.NOT_SAVED+' — '+((m&&(m.error||m.code))||HELD_TIMEOUT),'',path); if(!(m&&m.code==='bad-request')) again(); };
     parent.postMessage({pa:'req',id,kind:'ink-add',path,page,items},'*'); }
 }
 const HELD_TIMEOUT='本机未能保存笔画 · this device did not keep the strokes';
+const HELD_RETRY_MS=5000;   // GUESSED: the shell's own sync tick; the strokes are only in memory until one try lands
 function readAhead(){
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
   // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.
