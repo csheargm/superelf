@@ -1,0 +1,114 @@
+// Local-first save（本机优先保存）, docs/adr/0056 — the user flow on the REAL web.mjs: an app's
+// save-data and data requests go through the shell's broker AS SERVED (helpers-shell-broker), with
+// web/local-save.js on an in-memory IndexedDB. Proves: a save is answered from the device before any
+// network; a reload before the sync restores the ink; the sync sends only the change (bytes asserted);
+// an old whole note opens and migrates; a note over the old 16 MB cap saves with no cap message;
+// offline then online; two tabs on two pages; one failed sync shows no red error.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, OWNER_TOKEN } from './helpers-web.mjs';
+import { rmTemp } from './helpers-tmp.mjs';
+import { loadShellBroker, SHELL } from './helpers-shell-broker.mjs';
+import { fakeIndexedDB, lineStub, settle } from './helpers-offline.mjs';
+import { fakeClock } from './helpers-sandbox-app.mjs';
+import { SAVE_PAGES_PATH } from '../lib/page-store.mjs';
+import { BODY_LIMITS } from '../lib/webutil.mjs';
+import { notebook } from './page-store.test.mjs';
+
+let web, root, port, base, ids = 0;
+before(async () => { port = await freePort(); root = mkWebRoot({ port }); web = startWeb(root); await waitReady(port); base = `http://127.0.0.1:${port}`; });
+after(async () => { await stopWeb(web); rmTemp(root); });
+
+const DATA = () => path.join(root, 'workspace', 'data', 'journal');
+const shell = (idb, { tab = 't1', at = base, line = null } = {}) => loadShellBroker(at, { token: OWNER_TOKEN, timers: fakeClock(), offline: { lsIdb: idb, tab, line } });
+async function ask(sh, m) { const id = 'r' + (++ids); await sh.post({ id, ...m }); await settle(); return sh.reply(id); }
+const save = (sh, p, data) => ask(sh, { kind: 'save-data', path: p, data: JSON.stringify(data) });
+const read = async (sh, p) => { const r = await ask(sh, { kind: 'data', path: p }); return r.ok ? JSON.parse(r.text) : r; };
+const onNode = (p) => fetch(`${base}/api/data/data/journal/${p}`, { headers: { authorization: `Bearer ${OWNER_TOKEN}` } }).then((r) => r.text());
+
+test('the save path constant matches the node (R3)', () => {
+  assert.ok(SHELL.includes(`const LS_SAVE_PAGES_URL='${SAVE_PAGES_PATH}'`));
+});
+
+test('a save is answered from the device; a reload before the sync restores it; the sync lands it whole', async () => {
+  const idb = fakeIndexedDB().idb, sh = shell(idb), nb = notebook(3);
+  const r = await save(sh, 'entry-a.json', nb);
+  assert.equal(r.ok, true); assert.equal(r.local, true);
+  assert.equal(fs.existsSync(path.join(DATA(), 'entry-a.json')), false, 'nothing reached the node yet');
+  const reloaded = shell(idb, { tab: 't2' });   // a new tab id: the reload; the old tab's row is not yet an orphan
+  assert.deepEqual(await read(reloaded, 'entry-a.json'), nb, 'restored from this device');
+  assert.equal(await sh.localSave.syncNow(), 'ok');
+  assert.equal(await onNode('entry-a.json'), JSON.stringify(nb));
+});
+
+test('an old whole note opens unchanged, migrates, and later syncs send only the changed page', async () => {
+  fs.mkdirSync(DATA(), { recursive: true });
+  const nb = notebook(40, 6), whole = JSON.stringify(nb);
+  fs.writeFileSync(path.join(DATA(), 'entry-old.json'), whole);
+  const sh = shell(fakeIndexedDB().idb);
+  assert.deepEqual(await read(sh, 'entry-old.json'), nb, 'the old note opens');
+  nb.pages[5].strokes.push(nb.pages[0].strokes[0]); await save(sh, 'entry-old.json', nb);
+  assert.equal(await sh.localSave.syncNow(), 'ok');
+  const first = sh.localSave.last().bytes;
+  nb.pages[7].strokes.push(nb.pages[1].strokes[0]); await save(sh, 'entry-old.json', nb);
+  assert.equal(await sh.localSave.syncNow(), 'ok');
+  const delta = sh.localSave.last().bytes;
+  const before = JSON.stringify({ path: 'data/journal/entry-old.json', data: whole }).length;
+  console.log(`# bytes per sync: whole-note save-data ${before} B; first page-sync (migration) ${first} B; one-stroke delta ${delta} B`);
+  assert.ok(delta * 20 < before, `delta ${delta} B is under 5% of the whole note's ${before} B`);
+  assert.equal(await onNode('entry-old.json'), JSON.stringify(nb));
+});
+
+test('a note over the old 16 MB cap saves with no cap message', async () => {
+  const sh = shell(fakeIndexedDB().idb), nb = notebook(260, 80);
+  assert.ok(JSON.stringify(nb).length > BODY_LIMITS.appData, 'bigger than the whole-file cap');
+  const r = await save(sh, 'entry-big.json', nb);
+  assert.equal(r.ok, true); assert.equal(r.text, undefined, 'no message');
+  assert.equal(await sh.localSave.syncNow(), 'ok');
+  assert.equal((await onNode('entry-big.json')).length, JSON.stringify(nb).length);
+});
+
+test('offline then online: kept on the device, synced when the node answers', async () => {
+  const idb = fakeIndexedDB().idb, deadPort = await freePort(), nb = notebook(2);
+  const away = shell(idb, { at: `http://127.0.0.1:${deadPort}` });
+  assert.equal((await save(away, 'entry-off.json', nb)).ok, true);
+  assert.equal(await away.localSave.syncNow(), 'unreachable');
+  assert.equal(away.offline.offline(), true, 'the line says offline');
+  assert.deepEqual(await read(away, 'entry-off.json'), nb, 'readable offline');
+  const back = shell(idb, { tab: 't1' });
+  assert.equal(await back.localSave.syncNow(), 'ok');
+  assert.equal(await onNode('entry-off.json'), JSON.stringify(nb));
+});
+
+test('two tabs editing two pages of one note both keep their page', async () => {
+  const idb = fakeIndexedDB().idb, nb = notebook(3);
+  const s0 = shell(idb, { tab: 'seed' }); await save(s0, 'entry-two.json', nb); await s0.localSave.syncNow();
+  const a = shell(idb, { tab: 'A' }), b = shell(idb, { tab: 'B' });
+  const na = await read(a, 'entry-two.json'), nbb = await read(b, 'entry-two.json');
+  na.pages[0].pageHtml = 'from A'; nbb.pages[2].pageHtml = 'from B';
+  await save(a, 'entry-two.json', na); await save(b, 'entry-two.json', nbb);
+  assert.equal(await a.localSave.syncNow(), 'ok'); assert.equal(await b.localSave.syncNow(), 'ok');
+  const got = JSON.parse(await onNode('entry-two.json'));
+  assert.deepEqual(got.pages.map((p) => p.pageHtml), ['from A', nb.pages[1].pageHtml, 'from B']);
+});
+
+test('one failed sync shows no red error; the note stays on the device and the next sync lands it', async () => {
+  let fails = 1;
+  const proxy = http.createServer((req, res) => {
+    if (req.url === SAVE_PAGES_PATH && fails-- > 0) { req.resume(); res.writeHead(500, { 'content-type': 'application/json' }); return res.end('{"ok":false,"error":"boom","code":"write_failed"}'); }
+    const up = http.request({ port, path: req.url, method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+    req.pipe(up);
+  });
+  await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+  const line = lineStub(), sh = shell(fakeIndexedDB().idb, { at: `http://127.0.0.1:${proxy.address().port}`, line }), nb = notebook(1);
+  assert.equal((await save(sh, 'entry-f.json', nb)).ok, true);
+  assert.equal(await sh.localSave.syncNow(), 'failed');
+  assert.equal(sh.offline.status().fail, '', 'no failure on the line after one failed try');
+  assert.doesNotMatch(line.textContent, /失败|fail|error/i);
+  assert.equal(await sh.localSave.syncNow(), 'ok');
+  assert.equal(await onNode('entry-f.json'), JSON.stringify(nb));
+  proxy.close();
+});

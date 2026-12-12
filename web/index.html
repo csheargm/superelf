@@ -2009,6 +2009,9 @@ window.addEventListener('message',async(e)=>{
   try{
     // Offline-first: a kind that needs the node is answered at once while there is none (web/offline-client.js §5).
     const needsNode=PAOffline.refuse(m.kind); if(needsNode) return reply(needsNode);
+    // Local-first (web/local-save.js): a kind that reads this app's notes on the node gets them synced first.
+    // Started here, awaited in its branch: no await may come before the open-url branch (a tap's activation).
+    const lsReady=LS_NODE_READS.has(m.kind)?PALocalSave.flushSlug(appSlug):null;
     if(m.kind==='pref'){
       // Device-level UI preference from an app component (e.g. PANote's "Allow finger drawing"):
       // stored like the font scale (localStorage), pushed back to apps via sendAppPrefs on load.
@@ -2061,7 +2064,8 @@ window.addEventListener('message',async(e)=>{
       // it answers a code, never a bare "not found" (see RELAY-CORE above).
       if(typeof m.path!=='string'||m.path.includes('..')) return reply(relayBadPath());
       // Offline-first: the node first, the on-device mirror when the network fails (web/offline-client.js). TODO(R4 seam): the broker to its own file.
-      reply(await PAOffline.read(appSlug,m.path,()=>relayCall(dataReadUrl(appData(m.path)),undefined,'text','text')));
+      // Local-first (web/local-save.js): a notebook still only on this device answers from here.
+      reply(await PALocalSave.read(appSlug,m.path,()=>PAOffline.read(appSlug,m.path,()=>relayCall(dataReadUrl(appData(m.path)),undefined,'text','text'))));
     } else if(m.kind==='attach-url'){
       // Return an uploaded attachment as a data URL so a sandboxed app can re-display it on
       // reload (apps can't fetch; blob URLs don't cross origins). Same source as renderAtts.
@@ -2241,14 +2245,19 @@ window.addEventListener('message',async(e)=>{
       // (retrying will). The 200 body is relayed verbatim: it carries the server's size
       // telemetry (bytes/prevBytes/shrank), which the app must be able to read.
       if(typeof m.path!=='string'||m.path.includes('..')||!/\.(json|md)$/.test(m.path)) return reply(relayBadPath());   // .md: ADR 0014; the server's rule decides the rest
-      const body=JSON.stringify({path:appData(m.path),data:m.data});
-      // Sent gzipped when the browser can (relayGzipBody). The size reported alongside the reply
-      // stays the UNCOMPRESSED one: that is what the server's cap counts and what a "too large"
-      // sentence has to name — telling the user the compressed size would name a number no limit
-      // is measured against.
-      const packed=await relayGzipBody(body);
-      // Offline-first: a network failure queues the write on this device, {ok:true,offline:true} (web/offline-client.js §2).
-      reply(await PAOffline.write(appSlug,m.path,m.data,()=>relayCall('/api/save-data',{method:'POST',headers:packed.headers,body:packed.body},'raw')),relayBodyBytes(body));
+      // Local-first (web/local-save.js, ADR 0056): a notebook is kept on this device and synced by pages;
+      // anything else takes the whole-file path below, unchanged.
+      let sent=0;
+      reply(await PALocalSave.save(appSlug,m.path,m.data,async()=>{
+        const body=JSON.stringify({path:appData(m.path),data:m.data});
+        // Sent gzipped when the browser can (relayGzipBody). The size reported alongside the reply
+        // stays the UNCOMPRESSED one: that is what the server's cap counts and what a "too large"
+        // sentence has to name — telling the user the compressed size would name a number no limit
+        // is measured against.
+        const packed=await relayGzipBody(body); sent=relayBodyBytes(body);
+        // Offline-first: a network failure queues the write on this device, {ok:true,offline:true} (web/offline-client.js §2).
+        return PAOffline.write(appSlug,m.path,m.data,()=>relayCall('/api/save-data',{method:'POST',headers:packed.headers,body:packed.body},'raw'));
+      }),sent);
     } else if(m.kind==='upload'){
       // THE attachment path — the notebook's photo insert, PAChat's paperclip and any
       // app's file picker all land here. LEFTOVER (e): an oversized photo used to reach the
@@ -2284,11 +2293,13 @@ window.addEventListener('message',async(e)=>{
     } else if(m.kind==='notes-list'){
       reply(await relayCall('/api/notes',undefined,'json','notes'));
     } else if(m.kind==='note-search'){   // TODO(R4 seam): broker kinds → their own file (the listener is the seam named above)
+      await lsReady;
       // Typed text + #tags across THIS app's notebooks (lib/note-search.mjs; ADR 0023). The slug is
       // the one the shell derives from the frame, never one the app supplies. 'raw': the server
       // already answers the house shape {ok,hits} / {ok:false,code,error}, so it passes verbatim.
       reply(await relayCall('/api/note-search?app='+encodeURIComponent(appSlug)+'&q='+encodeURIComponent(String(m.q||'')),undefined,'raw'));
     } else if(m.kind==='note-text'){   // TODO(R4 seam): broker kinds → their own file
+      await lsReady;
       // The index records of THIS app's notebooks — transcript, labels, #tags — one per page (web.mjs
       // GET /api/note-text, lib/note-text.mjs). `paths` repeat as path=; `scope` is sent only when
       // given (null = any); `fields` is a comma list. 'raw', like note-search: the house shape passes verbatim.
@@ -2298,12 +2309,14 @@ window.addEventListener('message',async(e)=>{
       if(Array.isArray(m.fields)&&m.fields.length) tq.set('fields',m.fields.map(String).join(','));
       reply(await relayCall('/api/note-text?'+tq.toString(),undefined,'raw'));
     } else if(m.kind==='note-page-image'){   // TODO(R4 seam): broker kinds → their own file
+      await lsReady;
       // ONE page of THIS app's notebook as a PNG the node renders and keeps under uploads/pages/ (web.mjs
       // GET /api/note-page-image, lib/note-page-image.mjs); the answer names the file for a chat attachment.
       if(typeof m.path!=='string'||m.path.includes('..')) return reply(relayBadPath());
       const iq=new URLSearchParams({app:appSlug,path:m.path,page:String(Math.max(0,Number(m.page)||0))}); if(typeof m.scope==='string') iq.set('scope',m.scope);
       reply(await relayCall('/api/note-page-image?'+iq.toString(),undefined,'raw'));
     } else if(m.kind==='summary-followup'){   // TODO(R4 seam): broker kinds → their own file
+      await lsReady;
       // The automatic research after a summary (web.mjs POST /api/summary-followup, lib/summary-followup.mjs):
       // the summary's text goes to the node, which sends ONLY its to-do lines to the research lane (ADR 0027).
       reply(await relayCall('/api/summary-followup',appAgentInit(JSON.stringify({text:String(m.text||'')})),'raw'));   // reaches the Claude writer now: marked like every agent call
@@ -2830,6 +2843,8 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
 /* PA_MERGE_JS */
 /* PA_ORIGIN_JS */
 /* PA_SYNC_JS */
+/* PA_PAGE_STORE_JS */
+/* PA_LOCAL_SAVE_JS */
 /* PA_LAST_APP_JS */
 /* PA_PRINT_SHARE_JS */
 (async()=>{
@@ -2840,6 +2855,7 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   PAOwnerAlerts.refresh();   // owner only: the ☰ attention dot (web/owner-alerts.js)
   PAOffline.boot();   // the queued count on the state line, the warm cap from the node's config (web/offline-client.js)
   PASync.drain();     // what was queued while away goes to the node now (web/offline-sync.js); then on online/visible/poll/tap
+  PALocalSave.refreshConfig().then(()=>PALocalSave.syncNow());   // notebooks a closed or crashed tab left on this device (web/local-save.js)
   PAUsage.start();   // owner only: the usage counter (web/usage.js, docs/adr/0052)
   if(window.PADemoAdmin) PADemoAdmin.refresh();   // owner only: ⋯ → 演示管理 · Demo admin on the private node (lib/demo-admin-ui.mjs)
   applyShellFontScale();   // the saved A-/A+ scale must apply to the shell on boot, not only when tapped

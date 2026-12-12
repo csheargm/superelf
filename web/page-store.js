@@ -1,0 +1,156 @@
+/* ══ PA_PAGE_STORE_BEGIN ══ */
+// Page store（分页存储）, docs/adr/0056 — a notebook kept as ONE small skeleton plus one file per page.
+// Pure: no DOM, no storage, no clock. One source for the shell (inlined, web/shell-parts.json) and
+// for Node (lib/page-store.mjs evaluates this same file), so the packer and the reader cannot drift (R3).
+//
+// SPLIT: every element of an array named `pages` that is a plain object with a unique string `id`
+// becomes a page. The skeleton keeps the document with each such page replaced by a ref
+// {$pg:<sha-256 of the page text>, id}, and a top-level `$ps` marking the version. A document with
+// no pages is left whole (no marker), so it is stored exactly as before.
+// PACK (versioned): a stroke {…, p:[[x,y,pressure],…]} whose numbers are exactly round4/round4/round2
+// (what PANote writes) is stored as {…, k:'1:<dims>:<base-36 deltas>'} — LOSSLESS: a stroke that
+// would not come back byte-equal is left as it was. An old page (plain `p`) reads unchanged.
+// MERGE (per-page last-writer-wins): a page the sender changed since its base is the sender's; a
+// page it did not change keeps the node's current version (another tab or device); a page only the
+// node has is kept unless the sender's base had it (then the sender deleted it).
+const PS_MARK='$ps', PS_VERSION=1, PS_REF='$pg', PS_PAGES_KEY='pages';
+const PK_KEY='k', PK_VERSION='1';
+const PS_HASH_RE=/^[0-9a-f]{64}$/;
+const psIsObj=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v);
+const psIsRef=(v)=>psIsObj(v)&&typeof v[PS_REF]==='string';
+// A `pages` array is split only when every object page has a unique string id (a merge keys on it).
+function psSplittable(arr){
+  const ids=new Set();
+  for(const pg of arr){ if(!psIsObj(pg)) continue; if(typeof pg.id!=='string'||!pg.id||ids.has(pg.id)) return false; ids.add(pg.id); }
+  return ids.size>0;
+}
+const psPath=(parent,key)=>parent+'/'+String(key).replace(/~/g,'~0').replace(/\//g,'~1');
+
+// ── Stroke packing ──────────────────────────────────────────────────────────────────────────────
+const PK_SCALE=[1e4,1e4,100];   // round4 x, round4 y, round2 pressure (web/note-ui.inline.html)
+function packStroke(s){
+  if(!psIsObj(s)||!Array.isArray(s.p)||!s.p.length||PK_KEY in s) return s;
+  const dims=Array.isArray(s.p[0])?s.p[0].length:0;
+  if(dims<2||dims>3) return s;
+  const out=[], prev=[0,0,0];
+  for(const pt of s.p){
+    if(!Array.isArray(pt)||pt.length!==dims) return s;
+    for(let i=0;i<dims;i++){
+      const v=pt[i], n=Math.round(v*PK_SCALE[i]);
+      if(typeof v!=='number'||!Number.isFinite(v)||n/PK_SCALE[i]!==v||!Number.isSafeInteger(n)) return s;   // not exactly representable: kept as it was
+      out.push((n-prev[i]).toString(36)); prev[i]=n;
+    }
+  }
+  const r={}; for(const key of Object.keys(s)) r[key==='p'?PK_KEY:key]=key==='p'?PK_VERSION+':'+dims+':'+out.join(','):s[key];
+  return r;
+}
+function unpackStroke(s){
+  if(!psIsObj(s)||typeof s[PK_KEY]!=='string'||'p' in s) return s;
+  const m=/^1:([23]):(.*)$/.exec(s[PK_KEY]);
+  if(!m) throw new Error('unknown stroke packing · 未知笔迹格式: '+s[PK_KEY].slice(0,12));
+  const dims=Number(m[1]), toks=m[2]?m[2].split(','):[], pts=[], acc=[0,0,0];
+  if(toks.length%dims) throw new Error('damaged stroke packing · 笔迹数据损坏');
+  for(let i=0;i<toks.length;i+=dims){
+    const pt=[]; for(let j=0;j<dims;j++){ const d=parseInt(toks[i+j],36); if(!Number.isFinite(d)) throw new Error('damaged stroke packing · 笔迹数据损坏'); acc[j]+=d; pt.push(acc[j]/PK_SCALE[j]); }
+    pts.push(pt);
+  }
+  const r={}; for(const key of Object.keys(s)) r[key===PK_KEY?'p':key]=key===PK_KEY?pts:s[key];
+  return r;
+}
+const packPage=(pg)=>Array.isArray(pg.strokes)?{...pg,strokes:pg.strokes.map(packStroke)}:pg;
+const unpackPage=(pg)=>psIsObj(pg)&&Array.isArray(pg.strokes)?{...pg,strokes:pg.strokes.map(unpackStroke)}:pg;
+
+// ── Split / assemble ────────────────────────────────────────────────────────────────────────────
+// doc → {skel, pages:[{at,id,text}], split:bool}. skel holds refs whose $pg is the page's index in
+// `pages`; psSkeletonText fills in the hashes. `at` is the array's path (psPath), `text` the packed page.
+function psSplit(doc){
+  const pages=[];
+  const walk=(v,at)=>{
+    if(Array.isArray(v)) return v.map((x,i)=>walk(x,psPath(at,i)));
+    if(!psIsObj(v)) return v;
+    const o={};
+    for(const key of Object.keys(v)){
+      const x=v[key], here=psPath(at,key);
+      if(key===PS_PAGES_KEY&&Array.isArray(x)&&psSplittable(x)){
+        o[key]=x.map((pg,i)=>{ if(!psIsObj(pg)) return walk(pg,psPath(here,i)); pages.push({at:here,id:pg.id,text:JSON.stringify(packPage(pg))}); return {[PS_REF]:pages.length-1,id:pg.id}; });
+      } else o[key]=walk(x,here);
+    }
+    return o;
+  };
+  const skel=walk(doc,'');
+  return {skel,pages,split:pages.length>0&&psIsObj(doc)};
+}
+// The skeleton text with every ref's index replaced by its hash; `hashes[i]` is pages[i]'s.
+function psSkeletonText(split,hashes){
+  const fill=(v)=>{ if(Array.isArray(v)) return v.map(fill); if(!psIsObj(v)) return v;
+    if(typeof v[PS_REF]==='number') return {[PS_REF]:hashes[v[PS_REF]],id:v.id};
+    const o={}; for(const key of Object.keys(v)) o[key]=fill(v[key]); return o; };
+  return JSON.stringify({...fill(split.skel),[PS_MARK]:PS_VERSION});
+}
+const psIsSkeleton=(v)=>psIsObj(v)&&v[PS_MARK]===PS_VERSION;
+// Every ref in a skeleton: [{at,id,hash}].
+function psRefs(skel){
+  const out=[];
+  const walk=(v,at)=>{ if(Array.isArray(v)){ v.forEach((x,i)=>walk(x,psPath(at,i))); return; } if(!psIsObj(v)) return;
+    for(const key of Object.keys(v)){ const x=v[key], here=psPath(at,key);
+      if(key===PS_PAGES_KEY&&Array.isArray(x)) x.forEach((pg,i)=>{ if(psIsRef(pg)) out.push({at:here,id:pg.id,hash:pg[PS_REF]}); else walk(pg,psPath(here,i)); });
+      else walk(x,here); } };
+  walk(skel,'');
+  return out;
+}
+// {at:{id:hash}} — the base a sender reports with a commit.
+function psRefMap(skel){ const m={}; for(const r of psRefs(skel)) (m[r.at]||(m[r.at]={}))[r.id]=r.hash; return m; }
+// skeleton object + page(hash) → text  →  the document as the app wrote it.
+function psAssemble(skel,pageText){
+  const walk=(v)=>{ if(Array.isArray(v)) return v.map(walk); if(!psIsObj(v)) return v;
+    const o={}; for(const key of Object.keys(v)){ const x=v[key];
+      o[key]=key===PS_PAGES_KEY&&Array.isArray(x)?x.map((pg)=>psIsRef(pg)?unpackPage(JSON.parse(pageText(pg[PS_REF]))):walk(pg)):walk(x); }
+    return o; };
+  const o=walk(skel); delete o[PS_MARK]; return o;
+}
+// Per-page LWW. cur: the node's skeleton (or null), mine: the sender's, base: its {at:{id:hash}}.
+function psMerge(cur,mine,base){
+  if(!psIsSkeleton(cur)||!psIsSkeleton(mine)||!base) return mine;   // nothing to keep from the node: the sender's text stands
+  const curMap=psRefMap(cur);
+  const walk=(v,at)=>{ if(Array.isArray(v)) return v.map((x,i)=>walk(x,psPath(at,i))); if(!psIsObj(v)) return v;
+    const o={};
+    for(const key of Object.keys(v)){ const x=v[key], here=psPath(at,key);
+      if(key!==PS_PAGES_KEY||!Array.isArray(x)||!x.some(psIsRef)){ o[key]=walk(x,here); continue; }
+      const b=base[here]||{}, c=curMap[here]||{}, seen=new Set(), out=[];
+      for(const pg of x){
+        if(!psIsRef(pg)){ out.push(pg); continue; }
+        seen.add(pg.id);
+        const untouched=b[pg.id]===pg[PS_REF];
+        if(untouched&&!(pg.id in c)) continue;                     // another writer deleted a page this sender never touched
+        out.push(untouched?{[PS_REF]:c[pg.id],id:pg.id}:pg);       // untouched here: the node's current version
+      }
+      for(const id of Object.keys(c)) if(!seen.has(id)&&!(id in b)) out.push({[PS_REF]:c[id],id});   // added by another writer
+      o[key]=out;
+    }
+    return o; };
+  return walk(mine,'');
+}
+
+// ── SHA-256 (sync, pure JS) — the page address. The node re-hashes with its own crypto and refuses a
+// mismatch, so this implementation is checked against Node's on every page it receives. Pure JS, not
+// crypto.subtle: subtle exists only in a secure context, and the home-node name may be plain http.
+const PS_K=new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+function psSha256(text){
+  const msg=new TextEncoder().encode(text), len=msg.length, n=((len+9+63)>>6)<<6, buf=new Uint8Array(n);
+  buf.set(msg); buf[len]=0x80; const dv=new DataView(buf.buffer);
+  dv.setUint32(n-8,Math.floor(len/0x20000000)); dv.setUint32(n-4,(len<<3)>>>0);
+  const h=new Uint32Array([0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19]), w=new Uint32Array(64);
+  const rot=(x,r)=>(x>>>r)|(x<<(32-r));
+  for(let off=0;off<n;off+=64){
+    for(let i=0;i<16;i++) w[i]=dv.getUint32(off+i*4);
+    for(let i=16;i<64;i++){ const a=w[i-15], b=w[i-2]; w[i]=(w[i-16]+(rot(a,7)^rot(a,18)^(a>>>3))+w[i-7]+(rot(b,17)^rot(b,19)^(b>>>10)))>>>0; }
+    let [a,b,c,d,e,f,g,k]=h;
+    for(let i=0;i<64;i++){
+      const t1=(k+(rot(e,6)^rot(e,11)^rot(e,25))+((e&f)^(~e&g))+PS_K[i]+w[i])>>>0, t2=((rot(a,2)^rot(a,13)^rot(a,22))+((a&b)^(a&c)^(b&c)))>>>0;
+      k=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
+    }
+    h[0]+=a; h[1]+=b; h[2]+=c; h[3]+=d; h[4]+=e; h[5]+=f; h[6]+=g; h[7]+=k;
+  }
+  return Array.from(h,(x)=>x.toString(16).padStart(8,'0')).join('');
+}
+/* ══ PA_PAGE_STORE_END ══ */

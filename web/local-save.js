@@ -1,0 +1,216 @@
+/* ══ PA_LOCAL_SAVE_BEGIN ══ */
+// PALocalSave — local-first save（本机优先保存）, docs/adr/0056. Every app saves through the shell's
+// broker, so this one layer gives the Journal, the Bible note and productivity-hub the same thing:
+//   1. A notebook save (JSON with a `pages` array) is written to this device's IndexedDB FIRST and
+//      answered {ok:true,local:true} — no network on the pen's path. It survives a reload, a crash
+//      and a day offline.
+//   2. Every config `offline.sync_ms` (read from the node at boot and on each return), and on
+//      pagehide / hidden, the rows still dirty go to POST /api/save-pages: only the pages the node
+//      lacks (packed, web/page-store.js), then a small skeleton. The node merges per page (last
+//      writer wins) and commits atomically (lib/page-store.mjs).
+//   3. Every request has a deadline (sync_timeout_ms, R19); a failure keeps the row dirty, says so
+//      on the state line (R5) and is retried on the next tick — a save never waits on a sync.
+// One row per tab and path: two tabs on two pages each send only their own changes, against the
+// base each one read. A row left by a closed or crashed tab (no live `pa-tab-*` lock, or older than
+// LS_ORPHAN_MS where locks are missing) is synced by the next tab that runs, oldest first.
+const LS_DB='pa-local-save', LS_DB_VERSION=1, LS_ROWS='rows';
+const LS_TAB_LOCK='pa-tab-';
+// GUESSED: twelve 5 s ticks. Only used where navigator.locks is missing (it is in iPadOS 15.4+).
+const LS_ORPHAN_MS=60000;
+const LS_KEEPALIVE_MAX=60000;   // a pagehide request may use keepalive only under the browsers' 64 KB budget
+const LS_DEFAULTS={sync_ms:5000,sync_batch_bytes:1024*1024,sync_timeout_ms:20000};   // lib/offline.mjs OFFLINE_DEFAULTS until the node answers
+const LS_HASH_CACHE_MAX=4000;
+// GUESSED: twelve quiet retries at 5 s. Shorter shows a message for a blip that heals itself; longer
+// leaves a real outage unsaid. Not a data risk either way: the note is on this device.
+const LS_CALM_MS=60000;
+const LS_TRANSIENT=new Set(['network','server-error','cancelled','timeout','demo_busy','error']);
+const LS_TXT_NOT_SYNCED='未同步，已保存在本机 · Not synced yet, saved on this device — 联网后自动同步 · it syncs by itself once connected';
+const LS_TXT_TOO_LARGE='一页过大，未同步 · A page is too large to sync — 请把内容分到新页 · move some of it to a new page';
+const LS_TXT_REFUSED='同步被拒绝 · Sync refused — 笔记仍在本机，请勿清除浏览器数据 · the note is still on this device; do not clear browser data';
+// Broker kinds that read this app's notes ON THE NODE: its dirty notebooks are synced first (bounded).
+const LS_NODE_READS=new Set(['note-search','note-text','summary-followup','note-page-image']);   // page texts remembered with their hash; cleared past this (a few notebooks' worth)
+const lsIsNotebook=(path,text)=>/\.json$/.test(path)&&text.includes('"pages":[');
+const lsKey=(uid,slug,path,tab)=>offKey(uid,slug,path)+'#'+tab;
+const lsUpgrade=(db)=>{ if(!db.objectStoreNames.contains(LS_ROWS)) db.createObjectStore(LS_ROWS,{keyPath:'key'}); };
+const lsTabId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+
+// deps: db (offDb over LS_DB) or null; uid(); tab; now(); post(body,{keepalive,timeout}) → relay reply;
+// fetchConfig() → the node's offline config or throws; state(patch) → PAOffline.syncState;
+// noteNet(ok) → PAOffline.noteNet; liveTabs() → Set of live tab ids, or null with no locks API;
+// setTimeout/clearTimeout; onTrigger(fn(reason)) wires pagehide/hidden/visible.
+function makeLocalSave(d){
+  const cfg={...LS_DEFAULTS}, readBase=new Map(), hashOf=new Map();
+  let timer=null, running=null, failMine=false, lastSync=null, sentBytes=0;
+  const later=d.setTimeout||((fn,ms)=>setTimeout(fn,ms)), cancel=d.clearTimeout||((t)=>clearTimeout(t));
+  const pathKey=(slug,path)=>slug+'/'+path;
+  const hash=(text)=>{ let h=hashOf.get(text); if(h) return h; if(hashOf.size>LS_HASH_CACHE_MAX) hashOf.clear(); h=psSha256(text); hashOf.set(text,h); return h; };
+  async function refreshConfig(){
+    try{ const c=await d.fetchConfig(); for(const k of Object.keys(LS_DEFAULTS)) if(Number.isInteger(c[k])&&c[k]>0) cfg[k]=c[k]; }
+    catch(_){ /* the node did not answer: the last values stand; a failed sync says so on the line */ }
+  }
+  const rowsOf=async(pred)=>(await d.db.all(LS_ROWS)).filter((r)=>r.uid===d.uid()&&pred(r)).sort((a,b)=>a.ts-b.ts);
+  async function orphanTest(){
+    const live=d.liveTabs?await d.liveTabs():null, now=d.now();
+    return (r)=>r.tab!==d.tab&&(live?!live.has(r.tab):now-r.ts>LS_ORPHAN_MS);
+  }
+  // The rows this tab may sync now: its own, and those no live tab owns.
+  async function syncable(pred){ const orphan=await orphanTest(); return rowsOf((r)=>r.dirty&&pred(r)&&(r.tab===d.tab||orphan(r))); }
+
+  // ── one row → the node ───────────────────────────────────────────────────────────────────────
+  // Calm failures (owner 2026-12-11: a red "server error" now and then while writing). The note is
+  // already safe on this device, so a TRANSIENT failure (network, timeout, a busy or erroring node)
+  // is retried quietly on the next tick; only after LS_CALM_MS of failing does the line say, calmly,
+  // that it is not synced yet. A refusal no retry can fix (a bad page, too large) is said at once,
+  // with what to do.
+  let failingSince=0;
+  const fail=(r)=>{
+    const code=r&&r.code, now=d.now();
+    if(!failingSince) failingSince=now;
+    if(code==='network'){ d.noteNet(false); return 'unreachable'; }
+    const lasting=!LS_TRANSIENT.has(code)&&!(r&&(r.status>=500||r.status===409||r.status===429));
+    if(lasting){ failMine=true; d.state({sync:'',fail:(code==='too-large'?LS_TXT_TOO_LARGE:LS_TXT_REFUSED)+((r&&r.error)?' ('+r.error+')':'')}); }
+    else if(now-failingSince>=LS_CALM_MS){ failMine=true; d.state({sync:'',fail:LS_TXT_NOT_SYNCED}); }
+    return 'failed';
+  };
+  // Pages in batches under sync_batch_bytes; the last batch rides with the commit (`last`).
+  const postBody=(body,opt)=>{ const text=JSON.stringify(body); sentBytes+=text.length; return d.post(text,opt); };
+  async function sendPages(path,list,last,opt){
+    let batch={}, bytes=0;
+    for(const p of list){
+      if(bytes&&bytes+p.text.length>cfg.sync_batch_bytes){ const r=await postBody({path,pages:batch},opt); if(!r||!r.ok) return r; batch={}; bytes=0; }
+      batch[p.hash]=p.text; bytes+=p.text.length;
+    }
+    return postBody({path,pages:batch,...last},opt);
+  }
+  const mapOf=(split,hashes)=>{ const m={}; split.pages.forEach((p,i)=>{ (m[p.at]||(m[p.at]={}))[p.id]=hashes[i]; }); return m; };
+  function baseMapOf(row){
+    if(row.sent) return row.sent;
+    if(row.base==null) return null;
+    let doc; try{ doc=JSON.parse(row.base); }catch(_){ return null; }
+    const s=psSplit(doc); return mapOf(s,s.pages.map((p)=>hash(p.text)));
+  }
+  // → 'ok' | 'failed' | 'unreachable'
+  async function syncRow(row,opt){
+    let doc; try{ doc=JSON.parse(row.text); }catch(err){ return fail({code:'bad_data',error:'本机副本无法解析 · the copy on this device is unreadable'}); }
+    const split=psSplit(doc), hashes=split.pages.map((p)=>hash(p.text)), base=baseMapOf(row);
+    const known=new Set(); for(const at of Object.keys(base||{})) for(const h of Object.values(base[at])) known.add(h);
+    const all=split.pages.map((p,i)=>({hash:hashes[i],text:p.text}));
+    const skel=split.split?psSkeletonText(split,hashes):row.text;
+    const commit={skel,base};
+    sentBytes=0;
+    const wire=offDataPath(row.slug,row.path);   // the broker's appData namespace (web/offline-sync.js)
+    let r=await sendPages(wire,all.filter((p)=>!known.has(p.hash)),commit,opt);
+    if(r&&!r.ok&&r.code==='missing_pages'&&Array.isArray(r.missing)){   // the node lacks pages this device thought it had (another device, a first save by pages)
+      const want=new Set(r.missing); r=await sendPages(wire,all.filter((p)=>want.has(p.hash)),commit,opt);
+    }
+    if(!r||!r.ok) return fail(r);
+    const sent=mapOf(split,hashes), cur=await d.db.get(LS_ROWS,row.key);
+    if(!cur) return 'ok';
+    if(cur.tab!==d.tab&&cur.ts===row.ts) await d.db.del(LS_ROWS,row.key);           // an orphan, done: gone
+    else await d.db.put(LS_ROWS,{...cur,sent,base:null,dirty:cur.ts!==row.ts});     // a save under the POST stays dirty
+    lastSync={path:row.path,bytes:sentBytes,pages:all.length};   // what this sync put on the wire (the ADR's measurement)
+    return 'ok';
+  }
+  // Sync the rows `pred` picks, oldest first; a path stops at its first failure (a later row of
+  // the same path must not overtake an earlier one).
+  async function syncWhere(pred,opt){
+    const rows=await syncable(pred), stopped=new Set(); let res='ok';
+    for(const row of rows){
+      if(stopped.has(row.path)) continue;
+      let one; try{ one=await syncRow(row,opt); }catch(err){ one=fail({code:'error',error:offMsg(err)}); }
+      if(one!=='ok'){ stopped.add(row.path); res=one; if(one==='unreachable') break; }
+    }
+    if(res==='ok') failingSince=0;
+    if(res==='ok'&&rows.length){ d.noteNet(true); if(failMine){ failMine=false; d.state({fail:''}); } }
+    return res;
+  }
+  const opts=(keepalive)=>({keepalive,timeout:cfg.sync_timeout_ms});
+  function syncNow(pred=()=>true,keepalive=false){
+    if(!d.db) return Promise.resolve('no-db');
+    const go=()=>syncWhere(pred,opts(keepalive)).finally(()=>{ running=null; schedule(); });
+    running=running?running.then(go,go):go();   // one sync at a time per tab: a second waits its turn
+    return running;
+  }
+  async function schedule(){
+    if(timer||!d.db) return;
+    let rows; try{ rows=await syncable(()=>true); }catch(_){ return; /* the store failed: the next save reschedules */ }
+    if(!rows.length||timer) return;
+    timer=later(()=>{ timer=null; syncNow(); },cfg.sync_ms);
+  }
+
+  // ── the broker's two hooks ───────────────────────────────────────────────────────────────────
+  // kind 'save-data'. `direct()` is the old whole-file POST, used for anything not a notebook.
+  async function save(slug,path,data,direct){
+    const text=offText(data);
+    if(!d.db||!lsIsNotebook(path,text)){
+      if(d.db){ try{   // a direct write (a tombstone, an index) supersedes this path's rows, and lands after its slug's notebooks
+        await withDeadline(syncNow((r)=>r.slug===slug&&r.path!==path));
+        for(const r of await rowsOf((r)=>r.slug===slug&&r.path===path)) await d.db.del(LS_ROWS,r.key);
+      }catch(_){ /* the store failed: the direct write below is still the user's latest word */ } }
+      return direct();
+    }
+    const key=lsKey(d.uid(),slug,path,d.tab);
+    try{
+      const prev=await d.db.get(LS_ROWS,key), rb=readBase.get(pathKey(slug,path));
+      await d.db.put(LS_ROWS,{key,uid:d.uid(),slug,path,tab:d.tab,text,ts:d.now(),dirty:true,
+        sent:prev?prev.sent:null,base:prev?prev.base:(rb==null?null:rb)});
+    }catch(err){ return direct(); /* this device could not keep it: the node path, as before (its own failure is loud) */ }
+    schedule();
+    return {ok:true,local:true,bytes:offBytes(text)};
+  }
+  const withDeadline=(p)=>Promise.race([p,new Promise((res)=>later(()=>res('timeout'),cfg.sync_timeout_ms))]);
+  // kind 'data'. Dirty rows for the path go first (bounded); what is still only here answers from here.
+  async function read(slug,path,call){
+    if(!d.db||!/\.json$/.test(path)) return call();
+    let rows=[];
+    try{ await withDeadline(syncNow((r)=>r.slug===slug&&r.path===path)); rows=await rowsOf((r)=>r.slug===slug&&r.path===path); }
+    catch(_){ /* the store failed: the node's copy is the answer */ }
+    const dirty=rows.filter((r)=>r.dirty), newest=rows[rows.length-1];
+    if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); return {ok:true,text:t,local:true}; }
+    const r=await call();
+    if(r&&r.ok){
+      readBase.set(pathKey(slug,path),r.text);
+      for(const row of rows) if(row.tab===d.tab) await d.db.del(LS_ROWS,row.key).catch(()=>{ /* a stale clean row: its base is replaced by readBase anyway */ });
+      return r;
+    }
+    if(newest&&r&&(r.code==='network'||r.code==='offline')) return {ok:true,text:newest.text,local:true};
+    return r;
+  }
+  // Before a kind that reads the note on the node (search, summary, ask): this app's notebooks land first.
+  const flushSlug=(slug)=>d.db?withDeadline(syncNow((r)=>r.slug===slug)):Promise.resolve('no-db');
+  if(d.onTrigger) d.onTrigger((reason)=>{
+    if(reason==='visible'){ refreshConfig(); syncNow(); }
+    else syncNow(()=>true,true);   // pagehide / hidden: keepalive where the body fits
+  });
+  return { save, read, flushSlug, syncNow, refreshConfig, config:()=>({...cfg}), last:()=>lastSync,
+    pending:async()=>d.db?(await syncable(()=>true)).length:0 };
+}
+const LS_SAVE_PAGES_URL='/api/save-pages';   // lib/page-store.mjs SAVE_PAGES_PATH (pinned by test/local-save.test.mjs)
+// One request with its own deadline (R19). A 409 missing_pages is an answer, not a failure: the node
+// names the pages it lacks and the sync sends them. Everything else maps as every relay reply does.
+async function lsPost(text,{keepalive,timeout}){
+  const ac=new AbortController(), t=setTimeout(()=>ac.abort(),timeout);
+  try{
+    const r=await api(LS_SAVE_PAGES_URL,{method:'POST',headers:{'content-type':'application/json'},body:text,signal:ac.signal,keepalive:!!keepalive&&text.length<=LS_KEEPALIVE_MAX});
+    if(r.status===409){ const j=await r.clone().json().catch(()=>null); if(j&&j.code==='missing_pages') return j; }
+    if(!r.ok) return await relayHttpFail(r);
+    return await r.json();
+  }catch(err){ return relayNetFail(err,'save-pages'); }   // a timeout aborts: a network failure, retried next tick
+  finally{ clearTimeout(t); }
+}
+const PALocalSave=(()=>{
+  let db=null; try{ db=window.indexedDB?offDb(window.indexedDB,LS_DB,LS_DB_VERSION,lsUpgrade):null; }catch(_){ db=null; /* storage blocked (private mode): every save goes to the node as before */ }
+  const tab=lsTabId(), locks=navigator.locks;
+  if(locks) locks.request(LS_TAB_LOCK+tab,()=>new Promise(()=>{ /* held for this tab's life: its rows are not orphans */ })).catch(()=>{ /* no lock: LS_ORPHAN_MS decides */ });
+  return makeLocalSave({ db, tab, uid:()=>UID, now:()=>Date.now(),
+    post:lsPost,
+    fetchConfig:async()=>{ const r=await api(SW_OFFLINE_CONFIG_URL); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
+    state:PAOffline.syncState, noteNet:PAOffline.noteNet,
+    liveTabs:locks?async()=>{ const q=await locks.query(); return new Set((q.held||[]).map((l)=>String(l.name)).filter((n)=>n.startsWith(LS_TAB_LOCK)).map((n)=>n.slice(LS_TAB_LOCK.length))); }:null,
+    onTrigger:(fn)=>{
+      window.addEventListener('pagehide',()=>fn('hide'));
+      document.addEventListener('visibilitychange',()=>fn(document.visibilityState==='visible'?'visible':'hide'));
+    },
+  });
+})();
+/* ══ PA_LOCAL_SAVE_END ══ */

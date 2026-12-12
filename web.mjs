@@ -43,6 +43,7 @@ import { readJsonState, readJsonForUpdate, FILE_OK, FILE_ABSENT, FILE_UNREADABLE
 // 2026-09-02: app data (handwriting notebooks!) inherited the 64KB default,
 // five real notes hit it, one lost a page of Apple Pencil strokes.
 import { saveAppData, restoreAppData, appDataFile, noLinkOnTheWay, APP_DATA_DIR, UPLOADS_DIR, DATA_ABSENT_QUERY } from './lib/appdata.mjs';
+import { SAVE_PAGES_PATH, storePages, commitPages, assembledText, afterWholeSave } from './lib/page-store.mjs';
 import { loadProfile, loadProfileForUpdate, saveProfile, displayName, ageFromYear, sanitizeHealthThresholds, effectiveHealthThresholds, emailOk } from './lib/users.mjs';
 import { updateBuiltinApps, updateVisitorApps } from './lib/builtin-app-update.mjs';
 import { promote, rollback, unshare, listShared, fork, copyNoLinks, LINKED_SOURCE, FORK_REFUSED } from './lib/sharedapps.mjs';
@@ -2205,6 +2206,12 @@ const server = http.createServer(async (req, res) => {
       if (!f) return send(res, 400, 'text/plain', 'bad path');
       if (usageDataPath(wsDir(user), f)) return send(res, 403, 'text/plain', 'not app data');   // the owner's usage counter: read only through /api/admin/usage
       if (url.search === `?${DATA_ABSENT_QUERY}` && !fs.existsSync(f)) return send(res, 204, 'text/plain', '');   // an expected-maybe-absent read (lib/appdata.mjs)
+      // A note saved by pages (lib/page-store.mjs) is served assembled, exactly as the app wrote it.
+      if (/\.json(\.bak)?$/.test(f) && fs.existsSync(f)) {
+        let text; try { text = assembledText(f); }
+        catch (e) { audit('page-store-read-failed', { who: user.id, path: p, error: String(e.message || e).slice(0, 200) }); return send(res, 500, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code || 'read_failed' })); }
+        if (text != null) return send(res, 200, 'application/json', text, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      }
       return sendFile(res, f); // inert content types + nosniff via dataContentType
     }
     if (req.method === 'POST' && p === '/api/upload') {
@@ -3033,6 +3040,10 @@ const server = http.createServer(async (req, res) => {
     // relays verbatim to the mini-app — the whole point of the 2026-09-02
     // data-loss scar was that a failure could not be seen.
     const appDataPath = (rel) => appDataFile(wsDir(user), rel);   // the path rule: lib/appdata.mjs
+    // Note search（笔记搜索）keeps its index warm after either save route: debounced per file (lib/note-search.mjs),
+    // audited on failure, never awaited; then the OCR queue transcribes what the save changed.
+    const reindexAfterSave = (rel) => { if (demoOn(cfg)) return; scheduleReindex(wsDir(user), rel, { onError: (e) => audit(NOTE_INDEX_FAILED, { who: user.id, path: rel, code: e.code || INDEX_FAILED, error: String(e.message || e).slice(0, 200) }),
+      after: (slug) => startOcrWorker(wsDir(user), slug, { cmd: noteOcrCmd(), onError: noteOcrAudit(user) }) }); };
     if (req.method === 'POST' && p === '/api/save-data') {
       const b = (await readBody(req, BODY_LIMITS.appData)) || {};
       const rel = String(b.path || '');
@@ -3053,10 +3064,30 @@ const server = http.createServer(async (req, res) => {
       // a 700ms autosave would otherwise write an audit line every 700ms.
       if (r.warn) auditSize('save-data-large', `${user.id}:${rel}`, { who: user.id, path: rel, bytes: r.bytes, limit: r.limit });
       if (r.shrank) auditSize('save-data-shrank', `${user.id}:${rel}`, { who: user.id, path: rel, bytes: r.bytes, prevBytes: r.prevBytes });
-      // Note search（笔记搜索）keeps its index warm: debounced per file (lib/note-search.mjs), audited on failure, never awaited.
-      if (rel.endsWith('.json') && !demoOn(cfg)) scheduleReindex(wsDir(user), rel, { onError: (e) => audit(NOTE_INDEX_FAILED, { who: user.id, path: rel, code: e.code || INDEX_FAILED, error: String(e.message || e).slice(0, 200) }),
-        after: (slug) => startOcrWorker(wsDir(user), slug, { cmd: noteOcrCmd(), onError: noteOcrAudit(user) }) });   // then transcribe what the save changed
+      const gc = afterWholeSave(f, typeof b.data === 'string' ? b.data : JSON.stringify(b.data));   // pages of a note saved whole again (lib/page-store.mjs)
+      if (gc.error) audit('page-store-gc-failed', { who: user.id, path: rel, error: gc.error.slice(0, 200) });
+      if (rel.endsWith('.json')) reindexAfterSave(rel);
       return send(res, 200, 'application/json', JSON.stringify(r));
+    }
+    // Local-first save（本机优先保存）, docs/adr/0056: the shell (web/local-save.js) sends only the pages
+    // the node lacks, then a small skeleton; lib/page-store.mjs merges per page and commits atomically.
+    // TODO(R4 seam): web.mjs is over budget — this route and save-data belong in one lib/appdata-routes.mjs.
+    if (req.method === 'POST' && p === SAVE_PAGES_PATH) {
+      const b = (await readBody(req, BODY_LIMITS.appData)) || {};
+      const rel = String(b.path || '');
+      const f = appDataPath(rel);
+      if (!f || !rel.endsWith('.json')) return send(res, 400, 'application/json', '{"ok":false,"error":"bad path","code":"bad_path"}');
+      let r;
+      try { r = b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b); }
+      catch (e) {
+        if (e.code === 'bad_data') return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'bad_data' }));
+        if (e.code === 'missing_pages') return send(res, 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'missing_pages', missing: e.missing }));
+        audit('save-pages-failed', { who: user.id, path: rel, error: String(e.message || e).slice(0, 200) });
+        return send(res, 500, 'application/json', JSON.stringify({ ok: false, error: 'save failed · 保存失败', code: 'write_failed' }));
+      }
+      if (r.gc && r.gc.error) audit('page-store-gc-failed', { who: user.id, path: rel, error: r.gc.error.slice(0, 200) });
+      if (b.skel != null) reindexAfterSave(rel);
+      return send(res, 200, 'application/json', JSON.stringify({ ...r, gc: undefined }));
     }
     // Recover the previous version of an app-data file（恢复上一版本）: puts
     // <path>.json.bak back over <path>.json atomically and leaves the backup in

@@ -162,6 +162,14 @@ test('a save larger than save_max_mb is refused with a clear message, before it 
   assert.equal(gz.status, 200, 'a gzipped save (as the shell sends over 1 KB) is accepted');
 });
 
+test('the local-first save path (save-pages) is under the same save_max_mb cap', async () => {
+  const v = await visit();
+  const big = JSON.stringify({ path: 'data/notes/x.json', pages: { ['a'.repeat(64)]: 'x'.repeat(2 * 1024 * 1024 + 10) } });
+  const r = await req('/api/save-pages', { method: 'POST', token: v.token, ip: v.ip, body: big });
+  assert.equal(r.status, 413);
+  assert.equal((await r.json()).error, QUOTA_MESSAGES.too_big);
+});
+
 test('new visitors per network are capped per day', async () => {
   const ip = '192.0.2.77';
   for (let i = 0; i < DEMO.new_users_per_ip_per_day; i++) assert.equal((await visit(ip)).r.status, 200);

@@ -506,7 +506,7 @@ test('the shell relay this harness copies is still AT LEAST as harsh as the shel
   // never 'network', so it reaches the app as the same ok:false it always did. `shellRelay`
   // above has no store (PAOffline.write with no db → call() straight through) and turns a thrown
   // fetch into ok:false: still the harsher input on every branch.
-  assert.match(SHELL, /reply\(await PAOffline\.write\(appSlug,m\.path,m\.data,\(\)=>relayCall\('\/api\/save-data',\{method:'POST'[^)]*\},'raw'\)\)/,
+  assert.match(SHELL, /return PAOffline\.write\(appSlug,m\.path,m\.data,\(\)=>relayCall\('\/api\/save-data',\{method:'POST'[^)]*\},'raw'\)\)/,
     'shell save-data relay: one mapper, and the 200 body (size telemetry) is still relayed verbatim');
   assert.match(OFFLINE_CLIENT, /async function write\(slug,path,data,call\)\{\s*if\(!d\.db\) return call\(\);[\s\S]{0,200}?if\(!r\|\|r\.code!=='network'\) return r;/,
     'the offline queue is reached ONLY on code:network — a 4xx/5xx answer is relayed as the failure it is');

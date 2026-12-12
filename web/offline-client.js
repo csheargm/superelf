@@ -40,14 +40,16 @@ const offIsQuota=(err)=>!!(err&&(err.name==='QuotaExceededError'||err.code===22)
 const offMsg=(err)=>String((err&&err.message)||err||'unknown');
 // A promise over one IndexedDB request.
 const offReq=(r)=>new Promise((resolve,reject)=>{ r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error||new Error('IndexedDB request failed')); });
-// The database, opened once (again after a failed open): get/put/add/del/all/count over the two stores.
-function offDb(idb){
+// The database, opened once (again after a failed open): get/put/add/del/all/count over its stores.
+// name/version/upgrade default to this queue's; web/local-save.js opens its own database through it (R3).
+const offUpgrade=(db)=>{
+  if(!db.objectStoreNames.contains(OFF_WRITES)) db.createObjectStore(OFF_WRITES,{keyPath:'seq',autoIncrement:true});
+  if(!db.objectStoreNames.contains(OFF_FILES)) db.createObjectStore(OFF_FILES,{keyPath:'key'}); };
+function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   let dbp=null;
   const open=()=>dbp||(dbp=new Promise((resolve,reject)=>{
-    const r=idb.open(OFF_DB,OFF_DB_VERSION);
-    r.onupgradeneeded=()=>{ const db=r.result;
-      if(!db.objectStoreNames.contains(OFF_WRITES)) db.createObjectStore(OFF_WRITES,{keyPath:'seq',autoIncrement:true});
-      if(!db.objectStoreNames.contains(OFF_FILES)) db.createObjectStore(OFF_FILES,{keyPath:'key'}); };
+    const r=idb.open(name,version);
+    r.onupgradeneeded=()=>upgrade(r.result);
     r.onsuccess=()=>resolve(r.result);
     r.onerror=()=>{ dbp=null; reject(r.error||new Error('IndexedDB open failed')); };
   }));
