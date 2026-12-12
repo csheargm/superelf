@@ -64,21 +64,22 @@ const unpackPage=(pg)=>psIsObj(pg)&&Array.isArray(pg.strokes)?{...pg,strokes:pg.
 // doc → {skel, pages:[{at,id,text}], split:bool}. skel holds refs whose $pg is the page's index in
 // `pages`; psSkeletonText fills in the hashes. `at` is the array's path (psPath), `text` the packed page.
 function psSplit(doc){
-  const pages=[];
+  const pages=[]; let arrays=0;
   const walk=(v,at)=>{
     if(Array.isArray(v)) return v.map((x,i)=>walk(x,psPath(at,i)));
     if(!psIsObj(v)) return v;
     const o={};
     for(const key of Object.keys(v)){
       const x=v[key], here=psPath(at,key);
-      if(key===PS_PAGES_KEY&&Array.isArray(x)&&psSplittable(x)){
+      if(key===PS_PAGES_KEY&&Array.isArray(x)&&(!x.length||psSplittable(x))){
+        arrays++;
         o[key]=x.map((pg,i)=>{ if(!psIsObj(pg)) return walk(pg,psPath(here,i)); pages.push({at:here,id:pg.id,text:JSON.stringify(packPage(pg))}); return {[PS_REF]:pages.length-1,id:pg.id}; });
       } else o[key]=walk(x,here);
     }
     return o;
   };
   const skel=walk(doc,'');
-  return {skel,pages,split:pages.length>0&&psIsObj(doc)};
+  return {skel,pages,split:arrays>0&&psIsObj(doc)};   // an EMPTY pages array counts: emptying a notebook must still merge
 }
 // The skeleton text with every ref's index replaced by its hash; `hashes[i]` is pages[i]'s.
 function psSkeletonText(split,hashes){
@@ -115,7 +116,7 @@ function psMerge(cur,mine,base){
   const walk=(v,at)=>{ if(Array.isArray(v)) return v.map((x,i)=>walk(x,psPath(at,i))); if(!psIsObj(v)) return v;
     const o={};
     for(const key of Object.keys(v)){ const x=v[key], here=psPath(at,key);
-      if(key!==PS_PAGES_KEY||!Array.isArray(x)||!x.some(psIsRef)){ o[key]=walk(x,here); continue; }
+      if(key!==PS_PAGES_KEY||!Array.isArray(x)||!(x.some(psIsRef)||here in base||here in curMap)){ o[key]=walk(x,here); continue; }
       const b=base[here]||{}, c=curMap[here]||{}, seen=new Set(), out=[];
       for(const pg of x){
         if(!psIsRef(pg)){ out.push(pg); continue; }

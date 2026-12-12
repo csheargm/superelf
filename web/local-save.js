@@ -73,12 +73,13 @@ function makeLocalSave(d){
     return 'failed';
   };
   // Pages in batches under sync_batch_bytes; the last batch rides with the commit (`last`).
-  const postBody=(body,opt)=>{ const text=JSON.stringify(body); sentBytes+=text.length; return d.post(text,opt); };
+  const postBody=(body,opt)=>{ const text=JSON.stringify(body); sentBytes+=offBytes(text); return d.post(text,opt); };
   async function sendPages(path,list,last,opt){
     let batch={}, bytes=0;
     for(const p of list){
-      if(bytes&&bytes+p.text.length>cfg.sync_batch_bytes){ const r=await postBody({path,pages:batch},opt); if(!r||!r.ok) return r; batch={}; bytes=0; }
-      batch[p.hash]=p.text; bytes+=p.text.length;
+      const n=offBytes(p.text);
+      if(bytes&&bytes+n>cfg.sync_batch_bytes){ const r=await postBody({path,pages:batch},opt); if(!r||!r.ok) return r; batch={}; bytes=0; }
+      batch[p.hash]=p.text; bytes+=n;
     }
     return postBody({path,pages:batch,...last},opt);
   }
@@ -103,11 +104,12 @@ function makeLocalSave(d){
     if(r&&!r.ok&&r.code==='missing_pages'&&Array.isArray(r.missing)){   // the node lacks pages this device thought it had (another device, a first save by pages)
       const want=new Set(r.missing); r=await sendPages(wire,all.filter((p)=>want.has(p.hash)),commit,opt);
     }
+    if(r&&!r.ok&&r.code==='note_deleted'){ await d.db.update(LS_ROWS,row.key,(cur)=>cur&&cur.rev===row.rev?null:undefined); return 'ok'; }   // deleted on the node: never resurrected
     if(!r||!r.ok) return fail(r);
-    const sent=mapOf(split,hashes), cur=await d.db.get(LS_ROWS,row.key);
-    if(!cur) return 'ok';
-    if(cur.tab!==d.tab&&cur.ts===row.ts) await d.db.del(LS_ROWS,row.key);           // an orphan, done: gone
-    else await d.db.put(LS_ROWS,{...cur,sent,base:null,dirty:cur.ts!==row.ts});     // a save under the POST stays dirty
+    const sent=mapOf(split,hashes);
+    // One transaction, keyed on the row's revision: a save that landed under the POST keeps its text
+    // and stays dirty (only its base advances); an untouched orphan row is done and goes.
+    await d.db.update(LS_ROWS,row.key,(cur)=>!cur?undefined:(cur.tab!==d.tab&&cur.rev===row.rev)?null:{...cur,sent,base:null,dirty:cur.rev!==row.rev});
     lastSync={path:row.path,bytes:sentBytes,pages:all.length};   // what this sync put on the wire (the ADR's measurement)
     return 'ok';
   }
@@ -127,9 +129,10 @@ function makeLocalSave(d){
   const opts=(keepalive)=>({keepalive,timeout:cfg.sync_timeout_ms});
   function syncNow(pred=()=>true,keepalive=false){
     if(!d.db) return Promise.resolve('no-db');
-    const go=()=>syncWhere(pred,opts(keepalive)).finally(()=>{ running=null; schedule(); });
-    running=running?running.then(go,go):go();   // one sync at a time per tab: a second waits its turn
-    return running;
+    const go=()=>(d.lock?d.lock(()=>syncWhere(pred,opts(keepalive))):syncWhere(pred,opts(keepalive)));   // one sync across tabs where locks exist: an orphan is never replayed twice
+    const p=(running?running.then(go,go):go()).finally(()=>{ if(running===p) running=null; schedule(); });   // one at a time per tab; only the tail clears the queue
+    running=p;
+    return p;
   }
   async function schedule(){
     if(timer||!d.db) return;
@@ -143,17 +146,20 @@ function makeLocalSave(d){
   async function save(slug,path,data,direct){
     const text=offText(data);
     if(!d.db||!lsIsNotebook(path,text)){
-      if(d.db){ try{   // a direct write (a tombstone, an index) supersedes this path's rows, and lands after its slug's notebooks
-        await withDeadline(syncNow((r)=>r.slug===slug&&r.path!==path));
-        for(const r of await rowsOf((r)=>r.slug===slug&&r.path===path)) await d.db.del(LS_ROWS,r.key);
-      }catch(_){ /* the store failed: the direct write below is still the user's latest word */ } }
-      return direct();
+      if(!d.db) return direct();
+      // A direct write (a tombstone, an index) lands after its slug's notebooks, and retires this path's
+      // rows only once the node (or the offline queue) has it: a refused write erases nothing here.
+      try{ await withDeadline(syncNow((r)=>r.slug===slug&&r.path!==path)); }catch(_){ /* the store failed: the write below still goes */ }
+      const res=await direct();
+      if(res&&res.ok){ try{ for(const r of await rowsOf((r)=>r.slug===slug&&r.path===path)) await d.db.del(LS_ROWS,r.key); }
+        catch(_){ /* a row left behind syncs later; the node refuses it over a tombstone (note_deleted) */ } }
+      return res;
     }
     const key=lsKey(d.uid(),slug,path,d.tab);
     try{
-      const prev=await d.db.get(LS_ROWS,key), rb=readBase.get(pathKey(slug,path));
-      await d.db.put(LS_ROWS,{key,uid:d.uid(),slug,path,tab:d.tab,text,ts:d.now(),dirty:true,
-        sent:prev?prev.sent:null,base:prev?prev.base:(rb==null?null:rb)});
+      const rb=readBase.get(pathKey(slug,path));
+      await d.db.update(LS_ROWS,key,(prev)=>({key,uid:d.uid(),slug,path,tab:d.tab,text,ts:d.now(),dirty:true,rev:(prev&&prev.rev||0)+1,
+        sent:prev?prev.sent:null,base:prev?prev.base:(rb==null?null:rb)}));
     }catch(err){ return direct(); /* this device could not keep it: the node path, as before (its own failure is loud) */ }
     schedule();
     return {ok:true,local:true,bytes:offBytes(text)};
@@ -168,9 +174,10 @@ function makeLocalSave(d){
     const dirty=rows.filter((r)=>r.dirty), newest=rows[rows.length-1];
     if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); return {ok:true,text:t,local:true}; }
     const r=await call();
+    if(r&&r.ok&&r.offline&&newest) return {ok:true,text:newest.text,local:true};   // offline: this device's synced copy is newer than the old warm mirror
     if(r&&r.ok){
       readBase.set(pathKey(slug,path),r.text);
-      for(const row of rows) if(row.tab===d.tab) await d.db.del(LS_ROWS,row.key).catch(()=>{ /* a stale clean row: its base is replaced by readBase anyway */ });
+      for(const row of rows) if(row.tab===d.tab) await d.db.update(LS_ROWS,row.key,(cur)=>cur&&!cur.dirty?null:undefined).catch(()=>{ /* a clean row kept: its base is replaced by readBase anyway */ });
       return r;
     }
     if(newest&&r&&(r.code==='network'||r.code==='offline')) return {ok:true,text:newest.text,local:true};
@@ -192,7 +199,7 @@ async function lsPost(text,{keepalive,timeout}){
   const ac=new AbortController(), t=setTimeout(()=>ac.abort(),timeout);
   try{
     const r=await api(LS_SAVE_PAGES_URL,{method:'POST',headers:{'content-type':'application/json'},body:text,signal:ac.signal,keepalive:!!keepalive&&text.length<=LS_KEEPALIVE_MAX});
-    if(r.status===409){ const j=await r.clone().json().catch(()=>null); if(j&&j.code==='missing_pages') return j; }
+    if(r.status===409){ const j=await r.clone().json().catch(()=>null); if(j&&(j.code==='missing_pages'||j.code==='note_deleted')) return j; }
     if(!r.ok) return await relayHttpFail(r);
     return await r.json();
   }catch(err){ return relayNetFail(err,'save-pages'); }   // a timeout aborts: a network failure, retried next tick
@@ -204,8 +211,9 @@ const PALocalSave=(()=>{
   if(locks) locks.request(LS_TAB_LOCK+tab,()=>new Promise(()=>{ /* held for this tab's life: its rows are not orphans */ })).catch(()=>{ /* no lock: LS_ORPHAN_MS decides */ });
   return makeLocalSave({ db, tab, uid:()=>UID, now:()=>Date.now(),
     post:lsPost,
-    fetchConfig:async()=>{ const r=await api(SW_OFFLINE_CONFIG_URL); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
+    fetchConfig:async()=>{ const r=await api(SW_OFFLINE_CONFIG_URL,{signal:AbortSignal.timeout(LS_DEFAULTS.sync_timeout_ms)});   // R19 if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
     state:PAOffline.syncState, noteNet:PAOffline.noteNet,
+    lock:locks?(fn)=>locks.request('pa-local-save-sync',fn):null,
     liveTabs:locks?async()=>{ const q=await locks.query(); return new Set((q.held||[]).map((l)=>String(l.name)).filter((n)=>n.startsWith(LS_TAB_LOCK)).map((n)=>n.slice(LS_TAB_LOCK.length))); }:null,
     onTrigger:(fn)=>{
       window.addEventListener('pagehide',()=>fn('hide'));
