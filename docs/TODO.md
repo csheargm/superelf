@@ -1118,3 +1118,6 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - GPT review 2026-12-12 r2 (rare, parked): a node read retires this device's synced row of a note even when the
   mirror write for that read failed (quota; web/offline-client.js warm() says nothing), so an offline reopen can
   show the mirror's older copy. Fix idea: warm() answers whether it wrote, and readRows retires rows only then.
+- Reviewer 2026-12-12 (parked): the newest synced row of each note now stays on the device until a node read of
+  that note (one extra copy of the note's text per note); the row store has no size cap. Fix idea: the sync
+  updates the mirror itself, and the clean row goes at once.

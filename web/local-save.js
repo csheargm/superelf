@@ -254,9 +254,10 @@ function makeLocalSave(d){
     return withAdds(slug,path,await readRows(slug,path,call));
   }
   async function readRows(slug,path,call){
+    const pre=offKey(d.uid(),slug,path)+'#';
+    const rowsNow=async()=>(d.db.prefix?await d.db.prefix(LS_ROWS,pre):await d.db.all(LS_ROWS)).filter((r)=>r.key.startsWith(pre)).sort((a,b)=>a.ts-b.ts);
     let rows=[];
-    try{ const pre=offKey(d.uid(),slug,path)+'#'; rows=(d.db.prefix?await d.db.prefix(LS_ROWS,pre):await d.db.all(LS_ROWS)).filter((r)=>r.key.startsWith(pre)).sort((a,b)=>a.ts-b.ts); }
-    catch(_){ /* the store failed: the node's copy is the answer */ }
+    try{ rows=await rowsNow(); }catch(_){ /* the store failed: the node's copy is the answer */ }
     const dirty=rows.filter((r)=>r.dirty), newest=rows[rows.length-1];
     if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); syncNow((r)=>slug===r.slug&&r.path===path); return {ok:true,text:t,local:true}; }
     const r=await call();
@@ -266,10 +267,14 @@ function makeLocalSave(d){
     if(r&&r.ok&&r.local&&newest&&newest.ts>(r.ts||0)) return {ok:true,text:newest.text,local:true};   // only when newer than the mirror's row: a refreshed mirror wins (GPT r2)   // offline: this device's synced copy is newer than the old warm mirror
     if(r&&r.ok){
       readBase.set(pathKey(slug,path),r.text);
-      let orphan=()=>false; try{ orphan=await orphanTest(); }catch(_){ /* no lock answer: only this tab's rows go, as before */ }
-      // A row saved and synced while this read was in flight is newer than the text just read: kept, and stamped after
-      // the mirror's write so an offline reopen still picks it (GPT review 2026-12-12 r2).
-      for(const row of rows){ const mayGo=row.tab===d.tab||orphan(row); await d.db.update(LS_ROWS,row.key,(cur)=>!cur||cur.dirty?undefined:cur.rev!==row.rev?{...cur,ts:d.now()}:mayGo?null:undefined).catch(()=>{ /* a clean row kept: its base is replaced by readBase anyway */ }); }
+      if(r.offline||r.local) return r;   // the mirror's text, not the node's: no row is retired on it
+      // A row saved (or first made) and synced while this read was in flight is newer than the text just read: kept,
+      // and stamped after the mirror's write so an offline reopen still picks it (GPT review 2026-12-12 r2, r3).
+      const seenRev=new Map(rows.map((x)=>[x.key,x.rev]));
+      let after=rows, orphan=()=>false;
+      try{ after=await rowsNow(); orphan=await orphanTest(); }catch(_){ /* the store or the locks did not answer: the rows read before stand, and only this tab's go */ }
+      for(const row of after){ const mayGo=row.tab===d.tab||orphan(row), changed=seenRev.get(row.key)!==row.rev;
+        await d.db.update(LS_ROWS,row.key,(cur)=>!cur||cur.dirty?undefined:(changed||cur.rev!==row.rev)?{...cur,ts:d.now()}:mayGo?null:undefined).catch(()=>{ /* a clean row kept: its base is replaced by readBase anyway */ }); }
       return r;
     }
     if(newest&&r&&(r.code==='network'||r.code==='offline')) return {ok:true,text:newest.text,local:true};

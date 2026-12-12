@@ -238,7 +238,7 @@ test('a slow read does not retire a row another tab saved and synced while the r
   const realNow = Date.now;
   try {
     const tA = open('tA'), v1 = notebook(1);
-    await save(tA, p, v1); assert.equal(await tA.localSave.syncNow(), 'ok');
+    fs.mkdirSync(DATA(), { recursive: true }); fs.writeFileSync(path.join(DATA(), p), JSON.stringify(v1));   // no row on this device yet (r3: a row first made during the read)
     const tB = open('tB', `http://127.0.0.1:${proxy.address().port}`);
     const slow = read(tB, p);
     const t0 = realNow(); while (!heldReads && realNow() - t0 < 5000) await new Promise((r) => setTimeout(r, 10));
@@ -250,4 +250,18 @@ test('a slow read does not retire a row another tab saved and synced while the r
     Date.now = () => realNow() + 240000;
     assert.equal((await read(open('tC', `http://127.0.0.1:${deadPort}`), p)).pages[0].pageHtml, 'V2 while the read was in flight', 'offline: V2');
   } finally { Date.now = realNow; proxy.close(); }
+});
+
+// Reviewer 2026-12-12: the mirror's copy wins offline when it is the newer one (a row of a still-open other tab stays).
+test('offline: a mirror copy read after another tab\'s synced row is the one shown', async () => {
+  const f = fakeIndexedDB(), mirror = fakeIndexedDB().idb, deadPort = await freePort(), p = 'entry-mirror-newer.json';
+  const open = (tab, at = base) => loadShellBroker(at, { token: OWNER_TOKEN, timers: fakeClock(), offline: { lsIdb: f.idb, idb: mirror, tab } });
+  const tA = open('tA'), v1 = notebook(1);
+  await save(tA, p, v1); assert.equal(await tA.localSave.syncNow(), 'ok');
+  const v2 = structuredClone(v1); v2.pages[0].pageHtml = 'V2 from another device';
+  fs.writeFileSync(path.join(DATA(), p), JSON.stringify(v2));
+  await new Promise((r) => setTimeout(r, 5));   // the mirror's write is later than the row's save
+  assert.equal((await read(open('tB'), p)).pages[0].pageHtml, 'V2 from another device', 'online: the node');
+  assert.equal(f.rows('pa-local-save', 'rows').filter((r) => r.path === p).length, 1, 'CONTROL (R14): the open tab\'s V1 row is still there');
+  assert.equal((await read(open('tC', `http://127.0.0.1:${deadPort}`), p)).pages[0].pageHtml, 'V2 from another device', 'offline: the newer mirror copy, not the V1 row');
 });
