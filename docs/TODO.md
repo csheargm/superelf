@@ -1070,3 +1070,4 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - A sender that removes a whole nested notebook (a Bible scope) while another tab adds pages under it drops those pages: give subtree deletion an explicit marker and merge over the union of base, current and sent paths.
 - A commit whose reply was lost is replayed; if another tab edited the same page in between, the replay wins. Deduplicate by row revision on the node.
 - test/offline-sync.test.mjs "broker flow ..." fails under a loaded parallel run only (settle-timed); passes alone.
+- note-revisit-e2e long-task check (150 ms on CI) fails the same on v5.61.1 locally and on CI by a few ms (154): timing noise of the runner, not local-first save; revisit the CI backstop on its own.

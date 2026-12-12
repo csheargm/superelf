@@ -17,6 +17,8 @@ const LS_DB='pa-local-save', LS_DB_VERSION=1, LS_ROWS='rows';
 const LS_TAB_LOCK='pa-tab-';
 // GUESSED: twelve 5 s ticks. Only used where navigator.locks is missing (it is in iPadOS 15.4+).
 const LS_ORPHAN_MS=60000;
+// GUESSED: past a cold boot's first paint on an iPad; the idle callback usually fires sooner.
+const LS_BOOT_IDLE_MS=3000;
 const LS_KEEPALIVE_MAX=60000;   // a pagehide request may use keepalive only under the browsers' 64 KB budget
 const LS_DEFAULTS={sync_ms:5000,sync_batch_bytes:1024*1024,sync_timeout_ms:20000};   // lib/offline.mjs OFFLINE_DEFAULTS until the node answers
 const LS_HASH_CACHE_MAX=4000;
@@ -54,7 +56,11 @@ function makeLocalSave(d){
     return (r)=>r.tab!==d.tab&&(live?!live.has(r.tab):now-r.ts>LS_ORPHAN_MS);
   }
   // The rows this tab may sync now: its own, and those no live tab owns.
-  async function syncable(pred){ const orphan=await orphanTest(); return rowsOf((r)=>r.dirty&&pred(r)&&(r.tab===d.tab||orphan(r))); }
+  async function syncable(pred){
+    const orphan=await orphanTest(), mine=await rowsOf(()=>true);
+    for(const r of mine) if(!r.dirty&&orphan(r)) await d.db.update(LS_ROWS,r.key,(cur)=>cur&&!cur.dirty?null:undefined);   // a closed tab's synced copy: the node has it
+    return mine.filter((r)=>r.dirty&&pred(r)&&(r.tab===d.tab||orphan(r)));
+  }
 
   // ── one row → the node ───────────────────────────────────────────────────────────────────────
   // Calm failures (owner 2026-12-11: a red "server error" now and then while writing). The note is
@@ -166,13 +172,15 @@ function makeLocalSave(d){
   }
   const withDeadline=(p)=>Promise.race([p,new Promise((res)=>later(()=>res('timeout'),cfg.sync_timeout_ms))]);
   // kind 'data'. Dirty rows for the path go first (bounded); what is still only here answers from here.
+  // NEVER waits on a sync (owner 2026-12-11: slower loads since v5.62): it reads this note's own rows
+  // (a key-prefix read, not the whole store), answers a dirty one at once and lets the sync run behind.
   async function read(slug,path,call){
     if(!d.db||!/\.json$/.test(path)) return call();
     let rows=[];
-    try{ await withDeadline(syncNow((r)=>slug===r.slug&&r.path===path)); rows=await rowsOf((r)=>slug===r.slug&&r.path===path); }
+    try{ const pre=offKey(d.uid(),slug,path)+'#'; rows=(d.db.prefix?await d.db.prefix(LS_ROWS,pre):await d.db.all(LS_ROWS)).filter((r)=>r.key.startsWith(pre)).sort((a,b)=>a.ts-b.ts); }
     catch(_){ /* the store failed: the node's copy is the answer */ }
     const dirty=rows.filter((r)=>r.dirty), newest=rows[rows.length-1];
-    if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); return {ok:true,text:t,local:true}; }
+    if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); syncNow((r)=>slug===r.slug&&r.path===path); return {ok:true,text:t,local:true}; }
     const r=await call();
     if(r&&r.ok&&r.offline&&newest) return {ok:true,text:newest.text,local:true};   // offline: this device's synced copy is newer than the old warm mirror
     if(r&&r.ok){

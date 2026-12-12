@@ -12,6 +12,7 @@ import { execSync } from 'node:child_process';
 import { skip, setup, teardown, newContext, openJournal, showTopBar, flashText, port } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { zh } from './helpers-lang.mjs';
+import { readNoteJson, PAGES_DIR } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
 const DEVICES = ENGINE === 'webkit'
@@ -28,7 +29,7 @@ const readPics = (root) => { try { return JSON.parse(fs.readFileSync(picsFile(ro
 // The photo just added: the LAST image in the most recently written note file.
 const latestImage = (root) => { let best = null; const walk = (d) => { if (!fs.existsSync(d)) return;
   for (const e of fs.readdirSync(d, { withFileTypes: true })) { const q = path.join(d, e.name);
-    if (e.isDirectory()) walk(q); else if (e.name.endsWith('.json')) { try { const j = JSON.parse(fs.readFileSync(q, 'utf8')), t = fs.statSync(q).mtimeMs;
+    if (e.isDirectory()) { if (e.name !== PAGES_DIR) walk(q); } else if (e.name.endsWith('.json')) { try { const j = readNoteJson(q), t = fs.statSync(q).mtimeMs;
       for (const pg of j.pages || []) for (const im of pg.images || []) if (!best || t >= best.t) best = { im, t }; } catch { /* half-written: next poll */ } } } };
   walk(path.join(root, 'workspace', 'data')); return best && best.im; };
 
