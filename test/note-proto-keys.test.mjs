@@ -52,6 +52,8 @@ const STUBS = `
   const pointAt=(e)=>({x:e.x,y:e.y,p:0.5}), baseFor=()=>3, colorFor=()=>color, requestAnimationFrame=()=>0, cancelAnimationFrame=()=>{};
   const drawStroke=()=>{}, segTo=()=>{}, redrawPage=()=>{}, rebuildCommitted=()=>{}, renderTextLayer=()=>{}, drawOverlay=()=>{};
   const commitPageHtml=()=>{}, exitTextMode=()=>{}, renderLock=()=>{}, renderSave=()=>{}, updatePageLabel=()=>{}, flash=()=>{};
+  let previewing=false;                                       // no shown copy here: held ink (holdInk/replayInk) never runs
+  const holdInk=()=>{}, replayInk=()=>false, whenPenQuiet=(f)=>f(), inkEnd=()=>{};
   const spreadView=null;                                     // no Journal spread here: ensureImage's facing-page repaint is skipped
   const scrollView=null;                                      // flip view: delPage's scroll-view refresh does not run
   // A written page carries pageHtml:'', which sanitize() parses on the way back in. These pages hold no
