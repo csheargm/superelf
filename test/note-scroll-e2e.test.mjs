@@ -83,7 +83,7 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
     assert.equal(await frame.evaluate(() => { const e = document.querySelector('.payb-date'); return !!e && getComputedStyle(e).display !== 'none'; }), false, 'no second date on the live page'); }
   assert.ok(s.includes('2 / 2'), 'the page line carries "2 / 2"');
   // No gap: each block starts where the one above ends.
-  assert.ok(await frame.evaluate(() => { const els = [...document.querySelectorAll('canvas.pans-pg'), document.querySelector('.pan-pageInner')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);
+  assert.ok(await frame.evaluate(() => { const els = [...document.querySelectorAll('canvas.pans-pg:not([data-kind="live"])'), document.querySelector('.pan-pageInner')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top);
     return els.every((r, i) => i === 0 || Math.abs(r.top - els[i - 1].bottom) < 1.5); }), 'pages join with no gap');
   assert.equal(await frame.evaluate(() => getComputedStyle(document.querySelector('.pan-flip')).display), 'none', 'no flip layer');
 

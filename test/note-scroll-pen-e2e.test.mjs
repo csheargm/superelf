@@ -59,3 +59,46 @@ test('scroll view, iPad Pencil on the LOWER page of two: the stroke lands there 
   assert.equal(onDiskNote('day3').pages[0].strokes.length, 1, 'the upper page keeps only its own stroke');
   await ctx.close();
 });
+
+// 小指在哪一页 × 笔在哪一页 · A pinky resting on the upper or the lower page, crossed with the Pencil on the upper or the lower
+// page (owner iPad 2026-12-12: pinky on the lower page + Pencil on the lower page failed; the other cases worked). The page
+// under the Pencil gets the ink, always; a resting finger never picks the page and never changes the current page.
+// The pen is aimed at whatever is under it (the live page or a picture), as the device does.
+const PEN_AT = async ({ x, y }) => { const el = document.elementFromPoint(x, y), id = 8;
+  const pe = (t, dx) => el.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, composed: true,
+    clientX: x + dx, clientY: y, buttons: t === 'pointerup' ? 0 : 1, pressure: t === 'pointerup' ? 0 : 0.5 }));
+  pe('pointerdown', 0); for (const dx of [10, 20, 30, 40, 50, 60, 70, 80]) { await new Promise((res) => requestAnimationFrame(res)); pe('pointermove', dx); } pe('pointerup', 80); };
+// The pinky as iOS delivers a resting finger: touchstart, a touch pointerdown, then pointercancel once its jitter starts a pan.
+const PINKY = ({ x, y, phase }) => { const el = document.elementFromPoint(x, y) || document.body, id = 51;
+  if (phase === 'up') { const ev = new Event('touchend', { bubbles: true }); Object.defineProperty(ev, 'touches', { value: [] }); el.dispatchEvent(ev); return; }
+  const ev = new Event('touchstart', { bubbles: true }); Object.defineProperty(ev, 'touches', { value: [{ identifier: id }] }); el.dispatchEvent(ev);
+  for (const t of ['pointerdown', 'pointercancel']) el.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'touch', bubbles: true, cancelable: true, clientX: x, clientY: y, width: 30, height: 30, buttons: t === 'pointerdown' ? 1 : 0 })); };
+for (const pinky of ['upper', 'lower']) for (const pen of ['upper', 'lower']) {
+  test(`scroll view, iPad: pinky on the ${pinky} page, Pencil on the ${pen} page: the ink lands on the ${pen} page`, { skip: skip || tooEarly, timeout: 120000 }, async () => {
+    const ctx = await newContext({ ...IPAD13, hasTouch: true }); const p = await ctx.newPage();
+    await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
+    const frame = await openJournal(p);
+    await frame.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on') && document.querySelector('.pans-col'));
+    await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
+    const pic = `canvas.pans-pg[data-key="${NOTES[2].created}:0"]`;
+    await frame.evaluate((s) => { const st = document.querySelector('.pan-stage'), r = document.querySelector(s).getBoundingClientRect(), sr = st.getBoundingClientRect();
+      st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, pic);
+    await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2', null, { timeout: 10000 });
+    // Day 3 page 1 live, its bottom edge at the middle of the view: both pages about half in view.
+    await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
+      st.scrollTop += li.bottom - (sr.top + sr.height * 0.5); });
+    await new Promise((r) => setTimeout(r, 400));
+    const at = await frame.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect();
+      return { upper: { x: sr.left + sr.width * 0.3, y: sr.top + sr.height * 0.3 }, lower: { x: sr.left + sr.width * 0.3, y: sr.top + sr.height * 0.75 },
+        pinkyUpper: { x: sr.left + sr.width * 0.8, y: sr.top + sr.height * 0.4 }, pinkyLower: { x: sr.left + sr.width * 0.8, y: sr.top + sr.height * 0.85 } }; });
+    const n0 = onDiskNote('day3'), want = pen === 'upper' ? 0 : 1, c0 = n0.pages.map((pg) => pg.strokes.length);
+    const pk = pinky === 'upper' ? at.pinkyUpper : at.pinkyLower;
+    await frame.evaluate(PINKY, { ...pk, phase: 'down' });
+    await frame.evaluate(PEN_AT, at[pen]);
+    await waitFor(() => { const n = onDiskNote('day3'); return n && n.pages[want].strokes.length === c0[want] + 1; }, `the stroke saved to the ${pen} page (day 3 page ${want + 1})`, { timeoutMs: 10000 });
+    const n1 = onDiskNote('day3');
+    assert.equal(n1.pages[1 - want].strokes.length, c0[1 - want], `no stroke on the ${pen === 'upper' ? 'lower' : 'upper'} page`);
+    await frame.evaluate(PINKY, { ...pk, phase: 'up' });
+    await ctx.close();
+  });
+}
