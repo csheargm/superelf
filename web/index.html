@@ -2065,7 +2065,9 @@ window.addEventListener('message',async(e)=>{
       if(typeof m.path!=='string'||m.path.includes('..')) return reply(relayBadPath());
       // Offline-first: the node first, the on-device mirror when the network fails (web/offline-client.js). TODO(R4 seam): the broker to its own file.
       // Local-first (web/local-save.js): a notebook still only on this device answers from here.
-      reply(await PALocalSave.read(appSlug,m.path,()=>PAOffline.read(appSlug,m.path,()=>relayCall(dataReadUrl(appData(m.path)),undefined,'text','text'))));
+      // m.fresh: a notebook this device holds answers at once; the node's differing copy is announced afterwards (offline-client read).
+      const fresh=m.fresh===true?{fresh:()=>{ try{ e.source.postMessage({pa:'data-fresh',path:m.path},'*'); }catch(_){ /* the frame went away: its next open reads again */ } }}:undefined;
+      reply(await PALocalSave.read(appSlug,m.path,()=>PAOffline.read(appSlug,m.path,()=>relayCall(dataReadUrl(appData(m.path)),undefined,'text','text'),fresh)));
     } else if(m.kind==='attach-url'){
       // Return an uploaded attachment as a data URL so a sandboxed app can re-display it on
       // reload (apps can't fetch; blob URLs don't cross origins). Same source as renderAtts.

@@ -38,6 +38,7 @@ const offText=(data)=>typeof data==='string'?data:JSON.stringify(data);
 const offBytes=(text)=>new TextEncoder().encode(text).length;
 const offIsQuota=(err)=>!!(err&&(err.name==='QuotaExceededError'||err.code===22));
 const offMsg=(err)=>String((err&&err.message)||err||'unknown');
+const offIsNotebook=(text)=>typeof text==='string'&&text.includes('"pages":[');   // the same test as web/local-save.js lsIsNotebook (R3: one shape)
 // A promise over one IndexedDB request.
 const offReq=(r)=>new Promise((resolve,reject)=>{ r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error||new Error('IndexedDB request failed')); });
 // The database, opened once (again after a failed open): get/put/add/del/all/count over its stores.
@@ -135,8 +136,16 @@ function makeOffline(d){
   // drain posts it, and warming the node's older file over the row would make the drain drop the
   // queued edit as 'superseded' (write()'s online save is the one route to that). A row the store
   // could not show is not warmed over either.
-  async function read(slug,path,call){
+  // o.fresh(): a NOTEBOOK this device already holds (the warm mirror, not queued) answers from here AT ONCE, and the
+  // node is asked behind it (owner iPhone log 2026-12-11: every day opened waited on the node, median 120 ms, worst
+  // 1,399 ms, even for days already read). Only when the node's text differs is the mirror warmed and o.fresh(text)
+  // called, so the app re-reads and repaints; an equal answer costs nothing. Opt-in per request (the Journal's note
+  // reads): an app that never re-reads keeps node-first. A mirror copy is the node's text as last read or saved
+  // here, so it is the right merge base for an edit made before the answer (web/local-save.js, per-page merge).
+  async function read(slug,path,call,o){
     if(!d.db) return call();
+    if(o&&o.fresh&&!offline()){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;
+      if(row&&!row.queued&&offIsNotebook(row.text)){ revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
     const uid=d.uid(), r=await call();
     if(r&&r.ok){
       noteNet(true); const got=await mirrorRow(uid,slug,path), prev=got&&got.row;
@@ -148,6 +157,20 @@ function makeOffline(d){
     noteNet(false);
     let row; try{ row=await d.db.get(OFF_FILES,offKey(uid,slug,path)); }catch(err){ return {ok:false,code:'offline',error:OFF_TXT_NOT_HERE+' ('+offMsg(err)+')'}; }
     return row?{ok:true,text:row.text,offline:true}:{ok:false,code:'offline',error:OFF_TXT_NOT_HERE};
+  }
+  // The node's answer behind a local one: network down → the line says offline; a refusal (signed out, 5xx) changes
+  // nothing here (the next open asks again); a proven absence drops the copy and tells the app, which re-reads.
+  function revalidate(slug,path,call,row,fresh){
+    const uid=d.uid();
+    Promise.resolve().then(call).then(async(r)=>{
+      // One conditional transaction: only the row this answer was asked for (same text, not queued) is replaced, so a
+      // write queued meanwhile, or a newer answer already stored, is never rolled back by a late one (GPT review).
+      const swap=(next)=>d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>(cur&&!cur.queued&&cur.ts===row.ts&&cur.text===row.text)?next(cur):undefined);   // ts: this row's revision (every warm stamps a new one)
+      if(r&&r.ok){ noteNet(true); if(r.text===row.text) return;
+        if(await swap((cur)=>({...cur,text:r.text,bytes:offBytes(r.text),ts:d.now()}))) fresh(r.text); return; }
+      if(r&&r.code==='network'){ noteNet(false); return; }
+      if(r&&r.code==='not-found'&&(await swap(()=>null))===null) fresh(null);
+    }).catch((err)=>{ status.error='refresh: '+offMsg(err); render(); });   // R5: the reason on the line's status; the copy shown stays the last known text
   }
   // kind 'save-data': the node first; with no network, the queue — and only a row that is really
   // in the queue earns ok:true (a full or broken store answers a failure, never a vacuous ok, R14).

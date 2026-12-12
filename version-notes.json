@@ -1,4 +1,13 @@
 {
+  "v5.63.6": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T04:19:18.781Z",
+    "features": [],
+    "fixes": [
+      "合并: 键盘上移修正（光标在段落之间）、三个不稳定测试改为确定 · Keyboard lift for a caret between blocks; three flaky e2e made deterministic"
+    ],
+    "through": "c914b8d2a5ff7a2b1194686a831246d895db4d9e"
+  },
   "v5.63.5": {
     "date": "2026-12-11",
     "time": "2026-12-12T03:55:44.705Z",

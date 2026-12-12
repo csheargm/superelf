@@ -463,6 +463,7 @@
 .pan-lock.on{display:flex}
 /* A note shown from memory (a visited copy) while its fresh read lands: the curtain still takes every press, but says
    nothing, because the page is already there (owner iPad video 2026-12-11: "Opening…" on every revisit). */
+.pan-lock.quiet{pointer-events:none}   /* a shown copy: the pen writes through (heldInk) */
 .pan-lock.quiet .pan-lockmsg,.pan-lock.quiet .pan-lockwhy{visibility:hidden}
 .pan-lockmsg{font-size:15px;font-weight:700;line-height:1.45;max-width:34em}
 .pan-lockwhy{font-size:12.5px;color:var(--muted,#6b7370);line-height:1.5;max-width:34em;word-break:break-word}
@@ -2227,7 +2228,7 @@
       drawPaper(); host.style.setProperty('--pan-paperc',paperColor());   // a phone's stage wears the paper (web/note-phone.inline.html)
       inkCtx.clearRect(0,0,W,H);
       if(committedCtx) inkCtx.drawImage(committed,0,0,W,H);   // O(1) blit of committed strokes
-      else { const pg=page(); drawImages(pg); for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a); for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t); }
+      else { const pg=page(); drawImages(pg); for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a); drawPens(inkCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W); }
       drawOverlay();
       updatePageLabel(); if(pillReady) syncPastePill();   // the Paste pill follows the tool, the clipboard and text mode
     }
@@ -2239,7 +2240,7 @@
       const pg=page();
       drawImages(pg, committedCtx);
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t);
+      drawPens(committedCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W);
     }
 
     // ── Print · 打印 (PAPrint drives these — web/print-ui.inline.html) ──
@@ -2304,7 +2305,7 @@
       // Same back-to-front order as rebuildCommitted: highlighter sits BEHIND pen and marker.
       // filter(Boolean): a malformed point must not stop a picture (the scroll view paints pages that are not open).
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(ctx,s.p.filter(Boolean).map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(ctx,s.p.filter(Boolean).map(denorm),s.c,s.w*W,s.t);
+      drawPens(ctx,pg.strokes,s=>s.p.filter(Boolean).map(denorm),s=>s.w*W);
       ctx.restore();
       return true; }
 
@@ -3276,7 +3277,13 @@
     function caretRect(){ const sel=document.getSelection(); if(!sel||!sel.rangeCount) return null;
       const rg=sel.getRangeAt(0), rs=rg.getClientRects(); const r=rs.length?rs[rs.length-1]:rg.getBoundingClientRect();
       if(r&&(r.height||r.top)) return r;
-      const n=rg.endContainer, el=n&&(n.nodeType===1?n:n.parentElement);   // an empty line has no text rect: its block's
+      const n=rg.endContainer;
+      // A caret BETWEEN blocks (its container is an element, e.g. the text layer itself once its text was replaced) is at
+      // the block beside it, not the whole container: the container's rect runs from the top of the page, which made the
+      // lift negative and left the caret under the keyboard (e2e note-keyboard-lift, 2026-12-12).
+      if(n&&n.nodeType===1&&n.childNodes.length){ const k=n.childNodes[Math.min(rg.endOffset,n.childNodes.length-1)], ke=k&&(k.nodeType===1?k:k.parentElement);
+        if(ke&&ke!==n&&ke.getBoundingClientRect) return ke.getBoundingClientRect(); }
+      const el=n&&(n.nodeType===1?n:n.parentElement);   // an empty line has no text rect: its block's
       return el&&el.getBoundingClientRect?el.getBoundingClientRect():null; }
     function revealCaret(){
       if(phoneType&&phoneType.isOpen()) return;                 // the phone editor keeps its own caret in view; lifting the page under it left it scrolled after Done (Simulator 2026-12-11)
@@ -3364,7 +3371,7 @@
         drawImages(pg);
         for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
         if(curPts.length) drawStroke(inkCtx,curPts,colorFor('highlighter'),baseFor('highlighter'),'highlighter',HILITE_ALPHA);
-        for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t);
+        drawPens(inkCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W);
         drawOverlay();
         return;
       }
@@ -3385,6 +3392,7 @@
         if(curTool!=='pen') s.t=curTool;                        // pen stays v1-shaped (lean + back-compat)
         if(curTool==='highlighter') s.a=HILITE_ALPHA;
         page().strokes.push(s);
+        if(previewing&&opts.onHeldInk) try{ opts.onHeldInk([[page().id,cur,s]]); }catch(_){ /* the in-memory hold still merges it at this open; the host reports its own store failure */ }   // the host keeps it on this device at once (survives a switch, a reload, offline)
         if(curTool==='highlighter'){ rebuildCommitted(); redrawPage(); }   // HL goes behind pen: rebuild+blit
         else { if(committedCtx) drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t); drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t); }  // pen: incremental on both canvases
         touchPage(); scheduleSave();   // MUST run unconditionally — skipping it leaves dirty=false and flush() bails without writing
@@ -3635,7 +3643,7 @@
       drawImages({images:sel.filter(it=>it.kind==='image').map(it=>pg.images[it.i])}, ctx);
       const strokes=sel.filter(it=>it.kind==='stroke').map(it=>pg.strokes[it.i]);
       for(const s of strokes) if(s.t==='highlighter') drawStroke(ctx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of strokes) if(s.t!=='highlighter') drawStroke(ctx,s.p.map(denorm),s.c,s.w*W,s.t);
+      drawPens(ctx,strokes,s=>s.p.map(denorm),s=>s.w*W);
       const url=c.toDataURL('image/png'); c.width=c.height=1; return url;
     }
     async function askSelection(){
@@ -3924,7 +3932,10 @@
     const nativeFinger=e=>stage.classList.contains(NATIVE_CLS)&&!Array.prototype.some.call(e.touches||[],t=>t.touchType==='stylus'||Math.max(+t.radiusX||0,+t.radiusY||0)*2>PALM_CONTACT_PX);
     // No ink may start while the scroll view opens a day (.pans-busy) or shows a copy whose read is in flight (previewing):
     // such a pen takes no hold either, so a finger keeps scrolling (GPT review 2026-12-12, round 3).
-    const inkBlocked=()=>previewing||!!stage.closest('.pans-busy');
+    // Since 2026-12-12 a pen or highlighter MAY write on the copy shown (it only adds strokes): pull() holds those
+    // strokes (heldInk) and adds them to the fresh copy page by page. Erase, lasso and text still wait: they change
+    // what is there, and the fresh copy may differ.
+    const inkBlocked=()=>previewing?(tool!=='pen'&&tool!=='highlighter'):!!stage.closest('.pans-busy');
     listenG(window,'pointerdown',e=>{ if(e.pointerType!=='pen'||inkBlocked()) return; penPress=true; stage.classList.remove(NATIVE_CLS);   // before any handler: the pen owns the surface now
       if(scrollView) stage.classList.add('pan-penhold'); },{capture:true});
     const penPressEnds=e=>{ if(e.pointerType!=='pen') return; penPress=false; stage.classList.remove('pan-penhold'); syncPanAfterGrace(); };   // re-armed even for a pen lifted off the pad (GPT r3)
@@ -4169,7 +4180,7 @@
     function onDown(e){
       // SPREAD_TURN_GUARD: a spread leaf still settling (300 ms after the finger lifts) moves the live page at its end,
       // so a nib landing then would write on the page that is leaving (GPT review v5574).
-      if(flipping||edgeBusy||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }   // edgeBusy: a cross-note turn is saving/loading; a stroke now would land on the NEXT note (GPT r1 P1)
+      if(flipping||(edgeBusy&&!previewing)||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }   // a shown copy IS the incoming note: a pen may write on it (heldInk)   // edgeBusy: a cross-note turn is saving/loading; a stroke now would land on the NEXT note (GPT r1 P1)
       // (No closePops here: with a popover open, the outside tap is swallowed by onPopOutside
       //  in the capture phase and never reaches this handler — closing can't draw a dot.)
       // Clear any stray selection the OS may have started on the surface before this stroke —
@@ -4528,6 +4539,16 @@
         .finally(()=>{ const t=edgeTurn; edgeTurn=null; edgeBusy=false; if(t&&t.held) dropHeld(t); }); };   // never moved: the held page slides back
     // The pending cross-note slide, run ONCE: when the new note first shows (its read-ahead copy, or the loaded note).
     let edgeTurn=null, previewing=false;
+    // heldInk: strokes written on a shown copy before its fresh read landed, {id, base: Map(pageId->count at show)}
+    // while showing, then {id, pages:[[pageId,index,strokes]]} until a successful read of that note takes them.
+    let pvBase=null, heldInk=null, reloadGen=0;   // reloadGen: one per reload; held ink joins only the read of its own open
+    function holdInk(){ if(!pvBase||!NB||NB!==pvBase.nb) return; const pages=[];
+      NB.pages.forEach((p,i)=>{ const n=pvBase.base.has(p.id)?pvBase.base.get(p.id):0; if(p.strokes.length>n) pages.push([p.id,i,p.strokes.slice(n)]); });
+      const gen=pvBase.gen; pvBase=null; if(pages.length) heldInk={gen,pages:(heldInk&&heldInk.gen===gen?heldInk.pages:[]).concat(pages)}; }
+    // Strokes are additive, so adding them to the fresh copy keeps both devices' ink (no stale page is written back).
+    function replayInk(){ if(!heldInk||!NB||heldInk.gen!==reloadGen) return false;
+      for(const [pid,,strokes] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid); if(pg) pg.strokes.push(...strokes); }   // a page gone on the node: never another page (the host keeps that ink, GPT r4)
+      heldInk=null; return true; }
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
       edgeTurn=null; flipping=true; hidePeek();
       if(!t.held){ turnSlide(t.dir,showOutgoing(t.shot)); return; }
@@ -4646,7 +4667,7 @@
       if(nb.stationery) ready=false;                              // stationery may still be decoding (drawn as plain paper): never cache it as final (GPT r2)
       drawImages(pg,c);
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(c,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
-      for(const s of pg.strokes) if(s.t!=='highlighter') drawStroke(c,s.p.map(denorm),s.c,s.w*W,s.t);
+      drawPens(c,pg.strokes,s=>s.p.map(denorm),s=>s.w*W);
       return {img,html:pg.pageHtml||'',ready,w:bg.width};
     }
     function peekShotFor(raw,dir){
@@ -4815,7 +4836,7 @@
       startLocked:true,
       onState:renderSave,
     });
-    if(typeof PABusy!=='undefined') PABusy.watch(()=>drawing||guard.state().unsaved);   // a stroke in progress or the guard's unsaved: the shell asks before it reloads itself for a new build (web/busy.inline.html)
+    if(typeof PABusy!=='undefined') PABusy.watch(()=>drawing||!!heldInk||!!pvBase||guard.state().unsaved);   // a stroke in progress or the guard's unsaved: the shell asks before it reloads itself for a new build (web/busy.inline.html)
     const scheduleSave=()=>guard.schedule();
     // Commit any in-progress stroke first, then force + RETURN the write so callers can await
     // real durability. Unlike the old version this is never a no-op while work is unconfirmed.
@@ -4883,6 +4904,7 @@
       let out;
       try{ out=opts.load?LOAD.normalize(await opts.load()):LOAD.absent(); }
       catch(e){ out=LOAD.failed(e,'load_threw'); }
+      if(previewing){ await new Promise(r=>whenPenQuiet(r)); if(drawing) inkEnd(); holdInk(); }   // a nib still down past the wait: its stroke ends on the shown copy first (GPT r4)   // never swap the page under a pen; keep what it wrote on the copy
       if(seq!==pullSeq) return out;                            // a newer pull (retry / note switch) owns the pad now
       const clean=(out.status===LOAD_STATUS.loaded&&out.data)?sanitize(out.data):null;
       // Read, but unusable: "cannot be parsed" is not "is empty" either. A deliberate tombstone
@@ -4912,6 +4934,7 @@
       // direction erasing a report about the other.
       guard.seed(NB,(!!clean&&!keptMemory)||(!clean&&!!reset));  // the shrink floor is what we READ, not only what we wrote
       if(keptMemory) guard.touch();                            // memory is not what is on disk
+      if(clean&&(!opts.nodeRead||opts.nodeRead())&&replayInk()){ guard.touch(); scheduleSave(); }   // only onto the NODE's copy: a local fallback keeps the ink held (the host's store has it; GPT r5) // ink written on the shown copy joins the fresh one, then saves
       return out;
     }
     // Retry the SAME load (the curtain's button, and anything an app wires to it). Safe to call
@@ -5380,21 +5403,22 @@
         const r=await flushSave();                              // still the OLD scope here
         guard.reset();                                          // a failure becomes a sticky carried-over notice
         if(applyScope) await applyScope();                      // …only now does the app repoint its closures
+        reloadGen++; if(heldInk&&heldInk.gen!==reloadGen) heldInk=null;   // another note now: the host's own store (opts.onHeldInk) merges that ink into its note
         const wasId=NB.id, last=!!(ro&&ro.page<0);
         let pv=null; try{ pv=ro&&ro.preview?sanitize(ro.preview):null; }catch(_){ pv=null; /* bad copy: no preview (GPT r3) */ }
         const panEl=stage.closest('.pan');   // .pans-ro: the scroll view's ink takes no contact while the copy shows (note-scroll CSS)
-        if(pv){ try{ previewing=true; if(panEl) panEl.classList.add('pans-ro'); NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
+        if(pv){ try{ previewing=true; if(panEl) panEl.classList.add('pans-ro'); NB=pv; pvBase={nb:pv,gen:reloadGen,base:new Map(pv.pages.map(p=>[p.id,p.strokes.length]))}; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
           setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn();
           if(scrollView&&scrollView.arrived) scrollView.arrived(); }   // the scroll column follows the copy now, not after the read
           catch(_){ /* undrawable copy: pull() replaces NB; edgeGo runs the turn (GPT r3) */ } }
         const pvCur=cur;
-        try{ await pull(true); } finally{ previewing=false; if(panEl) panEl.classList.remove('pans-ro'); }
+        try{ await pull(true); } finally{ previewing=false; pvBase=null; if(panEl) panEl.classList.remove('pans-ro'); }
         // The fresh read equals the copy on screen (the usual revisit): keep the drawn copy, so the refresh costs no
         // second full redraw on the main thread (owner iPad video 2026-12-11: flips froze while a revisit refreshed).
         if(pv&&NB!==pv&&samePages(NB,pv)){ NB=pv; cur=pvCur; guard.seed(NB,true); syncToolsTop(); updateUndo(); updatePageLabel();
           if(scrollView) scrollView.layout(); }   // the column learns the copy is the note now (no longer read-only)
         else {
-        if(last) cur=NB.pages.length-1;
+        if(last) cur=NB.pages.length-1; else if(pv) cur=Math.min(pvCur,NB.pages.length-1);   // the page the user was on stays
         if(!flipping) setupCanvases();                          // else a read-ahead slide is running: its settle re-sizes (a resize now would blank its flip canvas)
         syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo();
         if(pv&&scrollView&&scrollView.repaint) scrollView.repaint(); }   // the copy shown was not the note: its other pages' pictures are repainted too (GPT review)
@@ -5435,6 +5459,13 @@
         return {printInfo:on(printInfo),printPrime:on(printPrime),printPage:on(printPage)}; },
       printInkOnly:()=>printInk,                 // the ⚙ "print ink only, white paper" switch, for a host's own print
       flush:flushSave,
+      // Strokes the host kept for this note (opts.onHeldInk) join it, once each (a stroke already there is not added
+      // twice), and save. false while a copy is still showing: the fresh read is not in yet.
+      // Answers the page ids it could not find (kept by the host), or null while a copy shows.
+      addInk:(pages)=>{ if(previewing||!NB) return null; let n=0; const missing=new Set();
+        for(const [pid,,s] of pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg){ missing.add(pid); continue; }
+          const k=JSON.stringify(s); if(pg.strokes.some(x=>JSON.stringify(x)===k)) continue; pg.strokes.push(s); n++; }
+        if(n){ guard.touch(); scheduleSave(); rebuildCommitted(); redrawPage(); if(scrollView&&scrollView.repaint) scrollView.repaint(); } return missing; },
       // For an app whose load() returned something that is NOT what is on disk. Without this the
       // extra strokes sit in memory marked clean and the next flush short-circuits.
       markDirty:()=>guard.touch(),
@@ -5552,6 +5583,34 @@
     ctx.moveTo(mid(prev,last).x,mid(prev,last).y); ctx.lineTo(last.x,last.y); ctx.stroke();
     ctx.restore();
   }
+  // Many pen/marker strokes at once (a page re-render, a print, a scroll picture): one Path2D per width step for each RUN
+  // of strokes with the same colour, stroked once at the run's end, so a heavy page makes a few hundred stroke() calls,
+  // not one per stroke and width (owner iPhone log 2026-12-11: ~36,000 calls for one heavy page). Opaque ink of one
+  // colour paints the same pixels in any order; a colour change ends the run, so the order between colours is kept.
+  // ptsOf(s) → the stroke's CSS-px points; base(s) → its width. Highlighters are not here (drawFlat, alpha).
+  // Measured 2026-12-12, one heavy page (1200 strokes x 30 points, two colours), printPage at 2x, median of 12 on a Mac:
+  // WebKit (iPhone/iPad) 23 -> 15 ms, stroke() calls 36,026 -> 3,546; Chromium 103 -> 118 ms (Skia strokes one path
+  // of many subpaths slower than many small ones). Kept for the iPhone/iPad engine the owner uses.
+  const PEN_OPAQUE=/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;   // only these colours are batched: overlap of opaque ink paints the same pixels once or twice
+  function drawPens(ctx,strokes,ptsOf,base){
+    // segs: width -> flat numbers [x0,y0,cx,cy,x1,y1, ...] (cx=NaN: a straight end piece); one path per width at the run's end.
+    let col=null, segs=new Map(), dots=[];
+    const flush=()=>{ if(col===null) return; ctx.save(); ctx.strokeStyle=col; ctx.fillStyle=col;
+      for(const [w,q] of segs){ ctx.lineWidth=w; ctx.beginPath();
+        for(let i=0;i<q.length;i+=6){ ctx.moveTo(q[i],q[i+1]); if(q[i+2]===q[i+2]) ctx.quadraticCurveTo(q[i+2],q[i+3],q[i+4],q[i+5]); else ctx.lineTo(q[i+4],q[i+5]);}
+        ctx.stroke(); }
+      if(dots.length){ ctx.beginPath(); for(let i=0;i<dots.length;i+=3){ ctx.moveTo(dots[i]+dots[i+2],dots[i+1]); ctx.arc(dots[i],dots[i+1],dots[i+2],0,TAU); } ctx.fill(); }
+      ctx.restore(); segs=new Map(); dots=[]; };
+    const at=(w)=>{ let q=segs.get(w); if(!q){ q=[]; segs.set(w,q); } return q; };
+    for(const s of strokes){ if(s.t==='highlighter') continue; const pts=ptsOf(s), b=base(s); if(!pts.length) continue;
+      if(!PEN_OPAQUE.test(s.c||'')){ flush(); col=null; drawStroke(ctx,pts,s.c,b,s.t); continue; }   // a colour that may be see-through composites per stroke, as before
+      if(s.c!==col){ flush(); col=s.c; }
+      if(pts.length===1){ dots.push(pts[0].x,pts[0].y,segWidth(b,pts[0].p)/2); continue; }
+      for(let i=1;i<pts.length;i++){ const prev=i>=2?pts[i-2]:null, a=pts[i-1], c=pts[i], m0=prev?mid(prev,a):a, m1=mid(a,c);
+        at(segWidth(b,(a.p+c.p)/2)).push(m0.x,m0.y,a.x,a.y,m1.x,m1.y); }
+      const last=pts[pts.length-1], m=mid(pts[pts.length-2],last); at(segWidth(b,last.p)).push(m.x,m.y,NaN,NaN,last.x,last.y); }
+    flush();
+  }
   // Highlighter: the WHOLE stroke is ONE path stroked ONCE at globalAlpha<1, so self-overlap
   // composites as a single coverage op and never darkens to opaque. Constant width (no pressure).
   function drawFlat(ctx,pts,col,base,alpha){
@@ -5564,7 +5623,7 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
-    ink:Object.freeze({drawStroke,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
+    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
     registerLink:(h)=>{ if(h&&typeof h.test==='function'&&typeof h.open==='function'&&!OWN_LINKS.includes(h)) OWN_LINKS.push(h); },   // ADR 0055

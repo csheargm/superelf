@@ -13,9 +13,9 @@
 <script id="pnv-script">
 (function(){
   if(window.PANoteVisits) return;
-  // Both caps GUESSED, not measured: 8 notes covers a back-and-forth across a few days plus the two read-ahead
-  // neighbours; 32 MB is about ten of the owner's largest (~3 MB) notes, well inside what iPad Safari gives a tab.
-  const MAX_NOTES=8, MAX_BYTES=32*1024*1024;
+  // Both caps GUESSED, not measured: 12 notes covers the scroll view's four read-ahead days each way (PANoteScroll
+  // DAYS_EACH_WAY) and the open one, with room for a back-and-forth; 32 MB is about ten of the owner's largest (~3 MB) notes, well inside what iPad Safari gives a tab.
+  const MAX_NOTES=12, MAX_BYTES=32*1024*1024;
   const PT_BYTES=24, NOTE_BYTES=256;   // ~ one JSON ink point [x,y,p] and a page's fixed fields (guessed from the files' sizes)
   function sizeOf(nb){ let n=NOTE_BYTES;
     for(const p of (nb&&Array.isArray(nb.pages)?nb.pages:[])){ if(!p) continue; n+=NOTE_BYTES+String(p.pageHtml||'').length*2;

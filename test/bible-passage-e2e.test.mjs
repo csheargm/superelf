@@ -94,7 +94,10 @@ for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 
       await frame.evaluate(() => { selV = new Set(); });
       // Saved: both links survive the sanitizer and reach John 3's chapter file.
       await frame.evaluate(() => drawPad.flush());
-      for (let i = 0; i < 150 && !fileText('43-3.json').includes('#bible=42.1.1-2'); i++) await page.waitForTimeout(100);
+      // Local-first save (ADR 0056): the flush lands on this device and a later sync tick takes it to disk, so an
+      // earlier sync may hold only the first links. Wait for ALL three links, not the first one seen (CI 48929960937).
+      const LINKS = ['#bible=42.3.16', '#bible=42.1.1-2', '#bible=42.3.16,18'], allOnDisk = () => { const t = fileText('43-3.json'); return LINKS.every((l) => t.includes(l)); };
+      for (let i = 0; i < 150 && !allOnDisk(); i++) await page.waitForTimeout(100);
       const disk = fileText('43-3.json');
       assert.ok(disk.includes('#bible=42.3.16') && disk.includes('#bible=42.1.1-2'), 'both links are on disk');
       assert.ok(disk.includes('#bible=42.3.16,18'), 'the link with a gap survives the sanitizer too');

@@ -258,7 +258,7 @@ function makeReader(io){
     const m=await deadline(io.load(path));
     if(m&&m.__late) return fail(path,'读取超时 · read timed out','timeout');
     const out=PA_LOAD.fromBroker(m);
-    if(out.status===PA_ST.loaded) return ok(path,out);
+    if(out.status===PA_ST.loaded) return Object.assign(ok(path,out),{local:!!(m&&(m.local||m.offline))});   // local: this device's copy, not the node's (HELD merges only a node copy)
     // Every non-loaded outcome that is not a PROVEN absence is a failure — including a reply that
     // carried no code at all, which is what the shell used to send for a 401/500/network drop.
     if(out.status===PA_ST.failed) return fail(path,out.error,out.code);

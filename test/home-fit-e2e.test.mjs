@@ -44,9 +44,12 @@ after(async () => { for (const b of Object.values(browsers)) await b.close(); if
 // Dismiss the tips ahead of the language tip (one shows at a time), so the ⋯ tip itself is measured.
 async function toLangTip(page) {
   await waitFor(() => page.evaluate(() => !!window.PATips && !!PATips.current()).catch(() => false), 'a first-use tip');
+  // After a dismissal the next tip comes when the tips queue is idle, which on a slow runner is later than a fixed wait
+  // (CI 2026-12-12: none on screen yet, so the check read null). Each step waits for the queue and for the next tip.
   for (let i = 0; i < 20; i++) {
     if (await page.evaluate(() => PATips.current()) === 'tip:lang-switch') break;
-    await page.evaluate(() => PATips.dismiss()); await page.waitForTimeout(120);
+    await page.evaluate(async () => { PATips.dismiss(); await PATips.whenIdle(); });
+    await waitFor(() => page.evaluate(() => !!PATips.current()).catch(() => false), 'the next first-use tip', { timeoutMs: 5000 });
   }
   assert.equal(await page.evaluate(() => PATips.current()), 'tip:lang-switch', 'the language tip is on screen');
   await page.waitForTimeout(300);   // its fade
