@@ -30,7 +30,10 @@ after(teardown);
 const LOG = (...a) => { if (process.env.PA_SCROLL_LOAD_LOG) console.log('STEP', ...a); };
 const SCROLL = async ({ px, n }) => { const st = document.querySelector('.pan-stage'); let worst = 0; const run = new Map();
   for (let f = 0; f < n; f++) { st.scrollTop += px; await new Promise((r) => requestAnimationFrame(r));
-    const sr = st.getBoundingClientRect();
+    // The VISIBLE box: the stage's client area, not its border box. On Linux Chromium a classic horizontal scrollbar
+    // (15 px) covers the bottom of the border box, and the app (rightly) counts only what is visible: CI 2026-12-12
+    // (runs 48963078852, 48967660255) flagged a page 13 px "in view" that sat under that scrollbar, never on a Mac.
+    const sr0 = st.getBoundingClientRect(), sr = { top: sr0.top + st.clientTop, bottom: sr0.top + st.clientTop + st.clientHeight };
     for (const cv of document.querySelectorAll('canvas.pans-pg')) { const r = cv.getBoundingClientRect(); const vis = r.bottom > sr.top && r.top < sr.bottom;
       const k = cv.dataset.key; const c = vis && !k.startsWith('blank:') && !cv._inked ? (run.get(k) || 0) + 1 : 0; run.set(k, c); if (c > worst) { worst = c; window.__worstWho = [k, cv.dataset.d, cv.dataset.i, cv.width, !!cv._painted, cv._sig ? 1 : 0, Math.round(r.top - sr.top), Math.round(r.height)]; } } }
   return worst; };
