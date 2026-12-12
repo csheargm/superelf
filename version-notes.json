@@ -1,4 +1,13 @@
 {
+  "v5.63.7": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T06:42:16.549Z",
+    "features": [],
+    "fixes": [
+      "合并：看过的日子立即打开，滚动不再加页或跳动，先写的笔画不丢 · Merge: seen days open at once, scrolling never adds a page or jumps, ink written early is kept"
+    ],
+    "through": "f658194d1140d5884a0d050407aa7dccf1b07b85"
+  },
   "v5.63.6": {
     "date": "2026-12-11",
     "time": "2026-12-12T04:19:18.781Z",
