@@ -27,7 +27,11 @@
 .pans-sep.day .pans-date{font-weight:600;white-space:nowrap}
 .pans-on .payb-date.on{display:none}   /* the scroll view draws each day's date on its line: never twice */
 .pans-on .pan-flip{display:none}
-.pans-busy .pans-pg{pointer-events:none}   /* a day is opening: pictures take no press either */
+.pans-busy .pans-pg{pointer-events:none}
+.pans-on .pan-lock.quiet{pointer-events:none}
+/* While a day opens or a copy shows, the ink and text take no contact at all, so no stroke, erase or late start can
+   begin there (GPT review); the stage under them still scrolls with a finger. */
+.pans-busy .pan-ink,.pans-busy .pan-textlayer,.pans-on.pans-ro .pan-ink,.pans-on.pans-ro .pan-textlayer{pointer-events:none}   /* the copy shown while its read lands: a finger scrolls through it; a pen is refused by down() */   /* a day is opening: pictures take no press either */
 .pans-row{min-height:44px;user-select:none;font-size:16px}
 .pans-row input{width:19px;height:19px;margin:0;accent-color:var(--accent,#0a7a5a)}
 </style>
@@ -47,6 +51,8 @@
   const DAYS_EACH_WAY=2;    // guessed: about one fling's worth of notes above and below the open one
   const LONG_TASK_MS=50;   // the owner's bar for a pause
   const perf=(k,f)=>{ if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf(k,f); };
+  const PAINT_RETRY_MS=500;   // guessed: a picture that could not be drawn (canvas memory) is tried again this much later
+  let retryT=0;
   const PAINT_BUDGET_MS=8;   // guessed: half a 60 Hz frame for page pictures, the rest left for the scroll itself
   const MAX_CANVAS_PX=16e6; // a picture's backing store cap by area (iPad Safari blanks bigger canvases); the same order as note-ui's
   const WEEK_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], two=n=>String(n).padStart(2,'0');
@@ -97,7 +103,7 @@
       if(e.source===parent&&m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on&&PICKED===null){ cb.checked=m[PREF_KEY]; set(m[PREF_KEY]); } };
     window.addEventListener('message',onMsg);
     // Hidden mid-stroke: no lift arrives, so the pen hold and the press count go, and a held layout runs (GPT r2).
-    const onHide=()=>{ if(document.visibilityState!=='hidden') return; pointerDown=0; penDown=false; if(held) layout(); };
+    const onHide=()=>{ if(document.visibilityState!=='hidden') return; pointerDown=0; penDown=false; if(endPress) endPress(); if(held) layout(); };
     document.addEventListener('visibilitychange',onHide);
 
     function printerOf(nb){ let pf=pfCache.get(nb); if(!pf){ pf=pad.printFor(nb); if(pf) pfCache.set(nb,pf); } return pf; }
@@ -167,15 +173,17 @@
       todo.sort((a,b)=>Math.abs(a._b.y+a._b.h/2-mid)-Math.abs(b._b.y+b._b.h/2-mid));
       const t0=performance.now();
       for(const cv of todo){ if(performance.now()-t0>PAINT_BUDGET_MS){ rafT=requestAnimationFrame(paintNear); break; } cv._painted=true; let src; try{ src=paint(cv,cv._b); }catch(_){ src='fail'; cv.width=0; cv.height=0; /* no canvas memory left (iPad caps it): logged, and the next frame tries again */ cv._painted=false; }
-        cv._inked=src==='live'||src==='mem'; if(src==='fail') perf('ink',{src,d:cv._b.d,i:cv._b.i});
+        cv._inked=src==='live'||src==='mem';
+        if(src==='fail'){ cv._painted=false; perf('ink',{src,d:cv._b.d,i:cv._b.i}); if(!retryT) retryT=setTimeout(()=>{ retryT=0; if(!rafT) rafT=requestAnimationFrame(paintNear); },PAINT_RETRY_MS); }
         if(cv._seenAt&&cv._inked){ perf('ink',{ms:performance.now()-cv._seenAt,src,d:cv._b.d,i:cv._b.i}); cv._seenAt=0; } } }
     function paint(cv,b){
       const I=L.I; let dpr=Math.min(window.devicePixelRatio||1,2)*I.k; const area=I.W*b.h*dpr*dpr;   // at most 2x, the live page's own rule
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(b.h*dpr);
       const ctx=cv.getContext('2d');
-      if(b.d===0){ pad.printPage(b.i,ctx,dpr,b.h,null,null); return 'live'; }
-      if(b.pf){ b.pf.printPage(b.i,ctx,dpr,b.h,null,null); return 'mem'; }
+      if(!ctx) return 'fail';
+      if(b.d===0) return pad.printPage(b.i,ctx,dpr,b.h,null,null)===false?'fail':'live';
+      if(b.pf) return b.pf.printPage(b.i,ctx,dpr,b.h,null,null)===false?'fail':'mem';
       S.paper(ctx,dpr,b.h); return 'paper';   // a neighbour not read yet: the open note's paper, lines and all; its ink follows on arrival
     }
 
@@ -220,13 +228,15 @@
     // A pen or mouse on a picture of the open note makes that page live, then hands the SAME press to the live page now
     // under it, so the stroke starts there. On another day's picture it opens that day (the next press writes). A finger only scrolls.
     function onPictureDown(e){ const cv=e.target&&e.target.closest&&e.target.closest('canvas.pans-pg'); if(!cv||e.pointerType==='touch'||crossing) return;
+      if(pressed){ e.preventDefault(); e.stopPropagation(); return; }   // one handed-on press at a time: a second contact may not switch the page under the first (GPT review)
       const b=cv._b; if(b.d){ openDay(Math.sign(b.d)).then(ok=>{ if(ok) follow(); }); return; }
       e.preventDefault(); e.stopPropagation();
       pressed=cv;   // before the relayout that makes it live (see SENT below)
       const pd=penDown; penDown=false; try{ live1(b.i); } finally{ penDown=pd; }   // this one relayout moves the live page under the nib (GPT r1)
       pinAt=stage.scrollTop;
       const under=document.elementFromPoint(e.clientX,e.clientY);
-      const drop=()=>{ pressed=null; if(pics.get(cv.dataset.key)!==cv) cv.remove(); };
+      let fwd=null;
+      const drop=()=>{ pressed=null; endPress=null; if(fwd) for(const t of FWD_TYPES) window.removeEventListener(t,fwd,true); if(pics.get(cv.dataset.key)!==cv) cv.remove(); };
       if(!under||under===cv||typeof PointerEvent!=='function'){ drop(); return; }
       const send=(t,ev)=>{ const c=new PointerEvent(t,ev); SENT.add(c); under.dispatchEvent(c); };
       send('pointerdown',e);
@@ -234,13 +244,13 @@
       // page and the stroke was lost: the Pencil wrote only on the page that was already live (owner iPad 2026-12-12). A
       // mouse has no such capture, which is why a mouse test passed. Every later event of this pointer that does not
       // arrive at the live page is sent on to it, until the pen lifts.
-      const id=e.pointerId, fwd=(ev)=>{ if(ev.pointerId!==id||SENT.has(ev)) return;
+      const id=e.pointerId; fwd=(ev)=>{ if(ev.pointerId!==id||SENT.has(ev)) return;
         if(ev.target===cv){ ev.stopPropagation(); send(ev.type,ev); }   // only what the picture's capture kept from the page
-        if(ev.type!=='pointermove'){ for(const t of FWD_TYPES) window.removeEventListener(t,fwd,true); drop(); } };
-      for(const t of FWD_TYPES) window.addEventListener(t,fwd,true); }
+        if(ev.type!=='pointermove') drop(); };
+      endPress=drop; for(const t of FWD_TYPES) window.addEventListener(t,fwd,true); }
     // iOS sends every later event of a press to the element it began on, even once that element left the document, and
     // a detached element's events reach no listener: so the pressed picture stays in the document (hidden) until the lift.
-    const SENT=new WeakSet(), FWD_TYPES=['pointermove','pointerup','pointercancel']; let pressed=null;
+    const SENT=new WeakSet(), FWD_TYPES=['pointermove','pointerup','pointercancel']; let pressed=null, endPress=null;   // endPress: ends a handed-on press early (hide, switch off)
     // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.
     async function goTo(i){
       if(!L) return false; layout(); const I=L.I;   // fresh: Add page grew the note just before this
@@ -249,8 +259,12 @@
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; live1(i); return true;
     }
     // A press handed on (onPictureDown) is not a second finger: only trusted presses count. A pen down holds the layout.
-    const down=(e)=>{ if(!e.isTrusted) return; pointerDown++; if(e.pointerType==='pen') penDown=true; };
-    const up=(e)=>{ pointerDown=Math.max(0,pointerDown-1); if(e.pointerType==='pen'||!pointerDown){ penDown=false; if(held) layout(); }
+    // While a day opens, or the pad shows a copy whose fresh read is in flight, no pen or mouse may start ink: the stroke
+    // could land in the outgoing note or on a copy about to be replaced (GPT review 2026-12-12). A finger still scrolls.
+    const down=(e)=>{ if(!e.isTrusted) return;
+      if(e.pointerType!=='touch'&&(crossing||S.info().readOnly)){ e.preventDefault(); e.stopPropagation(); return; }
+      pointerDown++; if(e.pointerType==='pen') penDown=true; };
+    const up=(e)=>{ if(!e.isTrusted) return; pointerDown=Math.max(0,pointerDown-1); if(e.pointerType==='pen'||!pointerDown){ penDown=false; if(held) layout(); }
       if(!pointerDown){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
 
     function set(v){
@@ -264,7 +278,7 @@
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);
-        clearTimeout(idleT); cancelAnimationFrame(rafT); rafT=0; pointerDown=0; penDown=held=false;
+        clearTimeout(idleT); cancelAnimationFrame(rafT); rafT=0; pointerDown=0; penDown=held=false; if(endPress) endPress();
         for(const cv of pics.values()){ cv.width=0; cv.height=0; } pics.clear(); if(col){ col.remove(); col=null; } L=null; S.set(null); stage.scrollTop=Math.max(0,inPage*k); }
       if(c.changed) c.changed();
     }
