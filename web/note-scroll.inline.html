@@ -177,7 +177,10 @@
         if(!cv._painted) todo.push(cv); }
       // Nearest first, and only PAINT_BUDGET_MS of painting per frame: a heavy page costs tens of ms, so the rest wait
       // for the next frames instead of freezing a fling (owner iPad video 2026-12-11).
-      todo.sort((a,b)=>Math.abs(a._b.y+a._b.h/2-mid)-Math.abs(b._b.y+b._b.h/2-mid));
+      // A page IN VIEW goes before any page in the margin, however near its middle: a sliver at the edge of the view is
+      // seen, a page beyond it is not (CI 2026-12-12, run 48963078852: a page 13 px into view waited behind the margin).
+      const inView=(b)=>b.y+b.h>v0&&b.y<v0+vh;
+      todo.sort((a,b)=>(inView(b._b)-inView(a._b))||(Math.abs(a._b.y+a._b.h/2-mid)-Math.abs(b._b.y+b._b.h/2-mid)));
       const t0=performance.now();
       for(const cv of todo){ if(performance.now()-t0>PAINT_BUDGET_MS){ rafT=requestAnimationFrame(paintNear); break; } cv._painted=true; let src; try{ src=paint(cv,cv._b); }catch(_){ src='fail'; cv.width=0; cv.height=0; /* no canvas memory left (iPad caps it): logged, and the next frame tries again */ cv._painted=false; }
         cv._inked=src==='live'||src==='mem';
