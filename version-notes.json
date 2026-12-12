@@ -1,4 +1,13 @@
 {
+  "v5.63.3": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T03:09:48.836Z",
+    "features": [],
+    "fixes": [
+      "合并：手机输入视图修正（折叠工具栏、滑动、键盘上移、列表点按）/ Merge: phone editor fixes (collapsed bar, swipe, keyboard lift, list tap)"
+    ],
+    "through": "e987af27e2179bc6d5f704936d54bbeed9acf41e"
+  },
   "v5.63.2": {
     "date": "2026-12-11",
     "time": "2026-12-12T02:21:11.508Z",
