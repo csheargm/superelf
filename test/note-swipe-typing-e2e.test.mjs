@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skip, setup, teardown, newContext, openJournal, notesDir, textMode } from './helpers-note-link.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const now = Date.now();
 const page = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>` });
@@ -19,7 +20,7 @@ function seed() {
 before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
-const saved = () => JSON.parse(fs.readFileSync(path.join(notesDir(), 'entry-two.json'), 'utf8')).pages.map((p) => p.pageHtml || '');
+const saved = () => readNoteJson(path.join(notesDir(), 'entry-two.json')).pages.map((p) => p.pageHtml || '');
 
 test('a key typed while a Text-mode swipe is held lands on neither page; both pages keep their text', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 834, height: 1078 }, hasTouch: true }); const p = await ctx.newPage();

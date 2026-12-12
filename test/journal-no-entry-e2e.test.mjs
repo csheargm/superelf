@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const VIEW = { viewport: { width: 1210, height: 834 }, hasTouch: true };   // iPad Pro 11-inch landscape
 const ERR = /no entry|无条目|Not saved|未保存/;
@@ -31,7 +32,7 @@ const swipe = (frame, dir) => frame.evaluate((dir) => {   // one finger across t
   const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 31, isPrimary: true, clientX: x, clientY: y });
   c.dispatchEvent(ev('pointerdown', x0)); for (const f of [0.1, 0.25, 0.4]) c.dispatchEvent(ev('pointermove', x0 + dir * r.width * f)); c.dispatchEvent(ev('pointerup', x0 + dir * r.width * 0.5));
 }, dir);
-const index = () => { try { return JSON.parse(fs.readFileSync(path.join(notesDir(), 'journal.json'), 'utf8')).entries; } catch { return []; } };
+const index = () => { try { return readNoteJson(path.join(notesDir(), 'journal.json')).entries; } catch { return []; } };
 
 async function addSwipePrint(minPages) {
   const ctx = await newContext(VIEW); const p = await ctx.newPage();

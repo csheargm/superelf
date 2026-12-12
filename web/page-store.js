@@ -47,11 +47,11 @@ function packStroke(s){
 function unpackStroke(s){
   if(!psIsObj(s)||typeof s[PK_KEY]!=='string'||'p' in s) return s;
   const m=/^1:([23]):(.*)$/.exec(s[PK_KEY]);
-  if(!m) throw new Error('unknown stroke packing · 未知笔迹格式: '+s[PK_KEY].slice(0,12));
+  if(!m) throw new Error('未知笔迹格式 · unknown stroke packing: '+s[PK_KEY].slice(0,12));
   const dims=Number(m[1]), toks=m[2]?m[2].split(','):[], pts=[], acc=[0,0,0];
-  if(toks.length%dims) throw new Error('damaged stroke packing · 笔迹数据损坏');
+  if(toks.length%dims) throw new Error('笔迹数据损坏 · damaged stroke packing');
   for(let i=0;i<toks.length;i+=dims){
-    const pt=[]; for(let j=0;j<dims;j++){ const d=parseInt(toks[i+j],36); if(!Number.isFinite(d)) throw new Error('damaged stroke packing · 笔迹数据损坏'); acc[j]+=d; pt.push(acc[j]/PK_SCALE[j]); }
+    const pt=[]; for(let j=0;j<dims;j++){ const d=parseInt(toks[i+j],36); if(!Number.isFinite(d)) throw new Error('笔迹数据损坏 · damaged stroke packing'); acc[j]+=d; pt.push(acc[j]/PK_SCALE[j]); }
     pts.push(pt);
   }
   const r={}; for(const key of Object.keys(s)) r[key===PK_KEY?'p':key]=key===PK_KEY?pts:s[key];

@@ -17,6 +17,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { missingReason, resolveSkip } from './helpers-e2e-gate.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 // PA_E2E_ENGINE=webkit (or firefox) runs the same suites in that engine — webkit is iPad Safari's.
@@ -71,8 +72,8 @@ export function savedPages() {
   const walk = (d) => { if (!fs.existsSync(d)) return;
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) walk(p);
-      else if (e.name.endsWith('.json')) { try { const j = JSON.parse(fs.readFileSync(p, 'utf8'));
+      if (e.isDirectory()) { if (!e.name.startsWith('.')) walk(p); }   // .ps holds a note's pages (lib/page-store.mjs): read through the note
+      else if (e.name.endsWith('.json')) { try { const j = readNoteJson(p);
         if (Array.isArray(j.pages)) for (const pg of j.pages) out.push(String(pg.pageHtml || '')); } catch { /* a half-written file: read again on the next poll */ } }
     } };
   walk(path.join(root, 'workspace', 'data'));
@@ -81,7 +82,7 @@ export function savedPages() {
 export const onDisk = (pred, what) => waitFor(() => pred(savedPages()), what, { timeoutMs: 10000 });
 // The Journal's note index (written 600 ms after a note's first save): a reload before it lands
 // reopens on a blank page, as it would for a user who closed the app that fast.
-export const indexed = () => waitFor(() => { try { return JSON.parse(fs.readFileSync(path.join(root, 'workspace', 'data', 'notes', 'journal.json'), 'utf8')).entries.length > 0; }
+export const indexed = () => waitFor(() => { try { return readNoteJson(path.join(root, 'workspace', 'data', 'notes', 'journal.json')).entries.length > 0; }
   catch { return false; /* not written yet */ } }, 'the Journal index lists the note', { timeoutMs: 10000 });
 
 export async function newContext(opts = {}) {

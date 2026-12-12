@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { skip, setup, teardown, newContext, openJournal, putListAway, port, textMode, drawMode, wordAt, onDisk } from './helpers-note-link.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const serverRoot = () => { const pid = execSync(`lsof -nP -iTCP:${port} -sTCP:LISTEN -Fp | head -1`).toString().trim().slice(1);
   return execSync(`lsof -a -p ${pid} -d cwd -Fn | tail -1`).toString().trim().slice(1); };
@@ -24,7 +25,7 @@ function seed(root) {
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: IDS.map((id, i) => ({ id, title: id, created: t - i, updated: t - i, preview: '' })) }));
 }
 let ROOT = null;
-const pageOf = (id) => { try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'workspace', 'data', 'notes', `entry-${id}.json`), 'utf8')).pages[0]; }
+const pageOf = (id) => { try { return readNoteJson(path.join(ROOT, 'workspace', 'data', 'notes', `entry-${id}.json`)).pages[0]; }
   catch { return null; /* mid-write: read again on the next poll */ } };
 const layer = (frame) => frame.evaluate(() => { const tl = document.querySelector('.pan-textlayer'), s = getSelection();
   const at = s.rangeCount ? s.getRangeAt(0).startContainer : null;

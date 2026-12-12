@@ -16,6 +16,7 @@ import { ROOT } from './helpers-app.mjs';
 import { showTopBar } from './helpers-note-link.mjs';
 import { missingReason, resolveSkip } from './helpers-e2e-gate.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 async function loadWebkit() {
   const spec = process.env.PA_PLAYWRIGHT;
@@ -105,8 +106,8 @@ test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the â‹
       if (name === 'phone') {   // the bookmark round trip once; the disk is shared by both runs
         await frame.locator('.pnb-rib').click();
         assert.ok(await frame.evaluate(() => document.querySelector('.pnb-rib').classList.contains('on')));
-        await waitFor(() => { try { const nb = JSON.parse(fs.readFileSync(path.join(dataDir(), 'entry-b.json'), 'utf8')); return !!(nb.pages[0].bm && nb.pages[0].bm.th.startsWith('data:image/jpeg')); } catch { return false; } }, 'the bookmark is in the note file', { timeoutMs: 10000 });
-        await waitFor(() => { try { return JSON.parse(fs.readFileSync(path.join(dataDir(), 'journal.json'), 'utf8')).entries.find((e) => e.id === 'b').bms.length === 1; } catch { return false; } }, 'the index row lists it', { timeoutMs: 10000 });
+        await waitFor(() => { try { const nb = readNoteJson(path.join(dataDir(), 'entry-b.json')); return !!(nb.pages[0].bm && nb.pages[0].bm.th.startsWith('data:image/jpeg')); } catch { return false; } }, 'the bookmark is in the note file', { timeoutMs: 10000 });
+        await waitFor(() => { try { return readNoteJson(path.join(dataDir(), 'journal.json')).entries.find((e) => e.id === 'b').bms.length === 1; } catch { return false; } }, 'the index row lists it', { timeoutMs: 10000 });
       }
 
       const curl = await turnPose(frame, 1);
@@ -208,7 +209,7 @@ test('WebKit iPad portrait: close bookmarks group into one marker, every one rea
   const d = dataDir(), created = new Date(YEAR, 2, 1).getTime();
   const pages = [...Array(60)].map((_, i) => ({ ...pg('c', i), ...(i < 5 ? { bm: { at: created + i, th: '' } } : {}) }));
   fs.writeFileSync(path.join(d, 'entry-c.json'), JSON.stringify({ v: 2, id: 'c', created, updated: 3, template: 'plain', pages }));
-  const idx = JSON.parse(fs.readFileSync(path.join(d, 'journal.json'), 'utf8'));
+  const idx = readNoteJson(path.join(d, 'journal.json'));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [...idx.entries.filter((e) => e.id !== 'c'),
     { id: 'c', title: 'c', created, updated: Date.now() + 1e6, preview: '', pc: 60, bms: [0, 1, 2, 3, 4].map((p) => ({ p, at: created + p, th: '' })) }] }));
   const { ctx, page, frame } = await open({ viewport: { width: 834, height: 1210 }, hasTouch: true, deviceScaleFactor: 2 });
@@ -240,10 +241,10 @@ test('WebKit: notes saved before the book (index rows with no pc) count every pa
   const mk = (id, month, n, upd) => { const created = new Date(Y, month, 1).getTime();
     fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created, updated: 3, template: 'plain', pages: [...Array(n)].map((_, i) => pg(id, i)) }));
     return { id, title: id, created, updated: upd, preview: '' }; };
-  const idx = JSON.parse(fs.readFileSync(path.join(d, 'journal.json'), 'utf8'));
+  const idx = readNoteJson(path.join(d, 'journal.json'));
   const rows = [mk('d', 0, 4, 5), mk('e', 1, 2, Date.now() + 2e6)];
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [...idx.entries.filter((e) => !['d', 'e'].includes(e.id)), ...rows] }));
-  const row = (id) => { try { return JSON.parse(fs.readFileSync(path.join(d, 'journal.json'), 'utf8')).entries.find((e) => e.id === id) || {}; } catch { return {}; /* mid-write: the caller polls again */ } };
+  const row = (id) => { try { return readNoteJson(path.join(d, 'journal.json')).entries.find((e) => e.id === id) || {}; } catch { return {}; /* mid-write: the caller polls again */ } };
   const { ctx, page, frame } = await open(PHONE);
   try {
     await frame.waitForFunction(() => curId === 'e');

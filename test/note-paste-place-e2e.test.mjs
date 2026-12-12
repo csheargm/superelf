@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skip, setup, teardown, newContext, openJournal, putListAway, notesDir } from './helpers-note-link.mjs';
+import { noteSynced } from './helpers-timing.mjs';
 
 const IPAD = { width: 834, height: 1194 };
 const SHOTS = process.env.PA_SHOTS || '';   // the tip screenshot is evidence for the owner, written only on request (a CI runner has no owner folder)
@@ -184,7 +185,7 @@ test('a paste onto a page with no free spot goes to the top of a NEW page after 
   assert.equal(r.pages, b0.pages + 1, 'redo: the new page is back'); assert.equal(r.cur, b0.cur + 1, 'and shown');
   assert.equal(r.strokes.length, b.strokes.length, 'with the pasted writing on it');
   await frame.evaluate(() => pad.flush());
-  const disk = JSON.parse(fs.readFileSync(path.join(notesDir(), 'entry-pfull.json'), 'utf8'));
+  const disk = await noteSynced(path.join(notesDir(), 'entry-pfull.json'), (n) => n.pages.length === b0.pages + 1 && (n.pages[1].strokes || []).length === b.strokes.length);
   assert.equal(disk.pages.length, b0.pages + 1, 'and saved'); assert.equal(disk.pages[1].strokes.length, b.strokes.length, 'with its writing');
   await key(frame, 'z');
   await frame.waitForFunction((n) => pad.inkBoxes().pages === n, b0.pages, { timeout: 8000 }).catch(() => { /* asserted next */ });

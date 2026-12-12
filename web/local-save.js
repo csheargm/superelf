@@ -149,9 +149,9 @@ function makeLocalSave(d){
       if(!d.db) return direct();
       // A direct write (a tombstone, an index) lands after its slug's notebooks, and retires this path's
       // rows only once the node (or the offline queue) has it: a refused write erases nothing here.
-      try{ await withDeadline(syncNow((r)=>r.slug===slug&&r.path!==path)); }catch(_){ /* the store failed: the write below still goes */ }
+      try{ await withDeadline(syncNow((r)=>slug===r.slug&&r.path!==path)); }catch(_){ /* the store failed: the write below still goes */ }
       const res=await direct();
-      if(res&&res.ok){ try{ for(const r of await rowsOf((r)=>r.slug===slug&&r.path===path)) await d.db.del(LS_ROWS,r.key); }
+      if(res&&res.ok){ try{ for(const r of await rowsOf((r)=>slug===r.slug&&r.path===path)) await d.db.del(LS_ROWS,r.key); }
         catch(_){ /* a row left behind syncs later; the node refuses it over a tombstone (note_deleted) */ } }
       return res;
     }
@@ -169,7 +169,7 @@ function makeLocalSave(d){
   async function read(slug,path,call){
     if(!d.db||!/\.json$/.test(path)) return call();
     let rows=[];
-    try{ await withDeadline(syncNow((r)=>r.slug===slug&&r.path===path)); rows=await rowsOf((r)=>r.slug===slug&&r.path===path); }
+    try{ await withDeadline(syncNow((r)=>slug===r.slug&&r.path===path)); rows=await rowsOf((r)=>slug===r.slug&&r.path===path); }
     catch(_){ /* the store failed: the node's copy is the answer */ }
     const dirty=rows.filter((r)=>r.dirty), newest=rows[rows.length-1];
     if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); return {ok:true,text:t,local:true}; }
@@ -184,7 +184,7 @@ function makeLocalSave(d){
     return r;
   }
   // Before a kind that reads the note on the node (search, summary, ask): this app's notebooks land first.
-  const flushSlug=(slug)=>d.db?withDeadline(syncNow((r)=>r.slug===slug)):Promise.resolve('no-db');
+  const flushSlug=(slug)=>d.db?withDeadline(syncNow((r)=>slug===r.slug)):Promise.resolve('no-db');
   if(d.onTrigger) d.onTrigger((reason)=>{
     if(reason==='visible'){ refreshConfig(); syncNow(); }
     else syncNow(()=>true,true);   // pagehide / hidden: keepalive where the body fits
@@ -211,7 +211,8 @@ const PALocalSave=(()=>{
   if(locks) locks.request(LS_TAB_LOCK+tab,()=>new Promise(()=>{ /* held for this tab's life: its rows are not orphans */ })).catch(()=>{ /* no lock: LS_ORPHAN_MS decides */ });
   return makeLocalSave({ db, tab, uid:()=>UID, now:()=>Date.now(),
     post:lsPost,
-    fetchConfig:async()=>{ const r=await api(SW_OFFLINE_CONFIG_URL,{signal:AbortSignal.timeout(LS_DEFAULTS.sync_timeout_ms)});   // R19 if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
+    // R19: the config read has its own deadline.
+    fetchConfig:async()=>{ const r=await api(SW_OFFLINE_CONFIG_URL,{signal:AbortSignal.timeout(LS_DEFAULTS.sync_timeout_ms)}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
     state:PAOffline.syncState, noteNet:PAOffline.noteNet,
     lock:locks?(fn)=>locks.request('pa-local-save-sync',fn):null,
     liveTabs:locks?async()=>{ const q=await locks.query(); return new Set((q.held||[]).map((l)=>String(l.name)).filter((n)=>n.startsWith(LS_TAB_LOCK)).map((n)=>n.slice(LS_TAB_LOCK.length))); }:null,

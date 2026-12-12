@@ -136,3 +136,10 @@ test('a refused whole-file save keeps the notebook rows; a delete that lands ret
   assert.equal(await back.localSave.pending(), 0, 'the delete retired the rows');
   assert.equal(await onNode('entry-del.json'), '{"deleted":true}', 'not resurrected');
 });
+
+test('every inline script of the shell as served parses (a comment must not swallow a line)', async () => {
+  const vm = await import('node:vm');
+  const re = /<script>([\s\S]*?)<\/script>/g; let m, n = 0;
+  while ((m = re.exec(SHELL))) { n++; assert.doesNotThrow(() => new vm.Script(m[1]), `script block ${n}`); }
+  assert.ok(n > 0);
+});

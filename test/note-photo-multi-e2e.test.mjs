@@ -7,13 +7,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { skip, setup, teardown, newContext, openJournal, port } from './helpers-note-link.mjs';
 import { execSync } from 'node:child_process';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAD0lEQVR4nGP4z8DwHwAFAAH/8X2cUwAAAABJRU5ErkJggg==', 'base64');
 // The throwaway root: the server's working directory (helpers-note-link keeps it private).
 const serverRoot = () => { const pid = execSync(`lsof -nP -iTCP:${port} -sTCP:LISTEN -Fp | head -1`).toString().trim().slice(1);
   return execSync(`lsof -a -p ${pid} -d cwd -Fn | tail -1`).toString().trim().slice(1); };
 const savedImages = (root) => { const out = []; const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const q = path.join(d, e.name);
-  if (e.isDirectory()) walk(q); else if (e.name.endsWith('.json')) { try { const j = JSON.parse(fs.readFileSync(q, 'utf8')); if (Array.isArray(j.pages)) for (const pg of j.pages) if ((pg.images || []).length) out.push(pg.images); } catch { /* half-written: next poll */ } } } };
+  if (e.isDirectory()) walk(q); else if (e.name.endsWith('.json')) { try { const j = readNoteJson(q); if (Array.isArray(j.pages)) for (const pg of j.pages) if ((pg.images || []).length) out.push(pg.images); } catch { /* half-written: next poll */ } } } };
   walk(path.join(root, 'workspace', 'data')); return out; };
 
 before(async () => { await setup({ slugs: ['notes'] }); });

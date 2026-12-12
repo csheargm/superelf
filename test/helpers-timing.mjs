@@ -15,3 +15,12 @@ export async function until(cond, what, ms = 4000) {
 // A promise the test settles by hand, to hold a reply or a read back until it chooses:
 // `const d = deferred(); … await d.promise … d.resolve(value)`. The one copy for every suite (R3).
 export const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
+
+// A note on the node once the shell's local-first sync has sent it (ADR 0056): a pad's flush lands on the
+// device at once and on disk at the next sync tick, so a suite that checks the disk waits for it.
+export async function noteSynced(file, pred = () => true, what = 'the note synced to disk', ms = 8000) {
+  const { readNoteJson } = await import('../lib/page-store.mjs');
+  let v = null;
+  await until(() => { try { v = readNoteJson(file); return pred(v); } catch { return false; /* not there yet, or mid-write */ } }, what, ms);
+  return v;
+}
