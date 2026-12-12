@@ -50,6 +50,7 @@
                             // ~22 MB, and 2 screens each way plus the live page neared the iPad's canvas memory cap (owner iPad 2026-12-12)
   const DAYS_EACH_WAY=4;    // was 2: in the iPhone 18 Pro Simulator (45 one-page days, 2026-12-12) each fling ran into the column's top
                             // after one day and stopped there (it read as a jump); 4 one-page days is about four phone screens each way
+  const HOLD_FRAC=0.1;      // guessed: a tenth of the view past the border before the live page follows (no swapping at 50/50)
   const SAME_PX=1;          // a scrollTop within 1 px is the place already kept: not written (sub-pixel zoom rounding)
   const LONG_TASK_MS=50;   // the owner's bar for a pause
   const perf=(k,f)=>{ if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf(k,f); };
@@ -91,7 +92,7 @@
     const pad=c.pad, S=pad.scroll, root=pad.el.querySelector('.pan')||pad.el;
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
     if(!S||!stage||!live) throw new Error('PANoteScroll.attach: not a PANote pad with scroll hooks');
-    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, fingers=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0, seen=null, deferred=false, scrollAt=0, wroteTop=-1;
+    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, fingers=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0, scratch=null, seen=null, deferred=false, scrollAt=0, wroteTop=-1;
     const moving=()=>fingers>0||performance.now()-scrollAt<IDLE_MS;   // a finger down, or a scroll event within IDLE_MS (a fling's momentum)
     const pfCache=new WeakMap(), pics=new Map(), nbIds=new WeakMap(); let nbSeq=0;
     const idOf=(nb)=>{ let n=nbIds.get(nb); if(!n){ n=++nbSeq; nbIds.set(nb,n); } return n; };   // a replaced copy is a new picture (GPT r1)   // a neighbour's printFor per read-ahead copy; key → its kept canvas
@@ -136,13 +137,19 @@
       Object.assign(col.style,{zoom:I.k,left:I.left+'px',top:colTop()+'px',width:I.W+'px',height:(L.total+stage.clientHeight/I.k)+'px'});   // + one screen of room below the last page (where today's blank page stood): without it a relayout above clamped scrollTop at the end (a jump)
       // Pictures are KEPT across layouts by key; a kept one is repainted only if its size or source changed.
       const keep=new Set();
-      for(const b of L.blocks){ if(b.kind==='live') continue; keep.add(b.key);
+      for(const b of L.blocks){ keep.add(b.key);
         let cv=pics.get(b.key); const sig=b.h+'|'+I.W+'|'+I.k+'|'+(b.v||0);   // not d: a day crossing moves pictures, it does not change them
         if(!cv){ cv=document.createElement('canvas'); cv.className='pans-pg'; pics.set(b.key,cv); col.appendChild(cv); }
         // Repainted when its size changed, or when it leaves the open note (pages there may have been edited). A day that
         // only moved in a crossing keeps its picture: repainting every page on each crossing froze flings (owner 2026-12-11).
         const left=cv._open&&b.d!==0; cv._open=b.d===0;
         if(cv._sig!==sig||left){ cv._painted=false; cv._sig=sig; }
+        // The live page's picture is KEPT, hidden under it: when the page number changes, the page that stops being live
+        // shows its picture at once, repainted in this same task (it may hold new ink), never a blank or half-drawn sheet
+        // for a frame (owner iPad video 2026-12-12: "a flick whenever the page number changes").
+        const wasLive=cv.dataset.kind==='live', isLive=b.kind==='live';
+        cv.style.visibility=isLive?'hidden':'';
+        if(wasLive&&!isLive){ cv._b=b; try{ paint(cv,b); cv._painted=true; }catch(_){ cv._painted=false; /* no canvas memory: paintNear tries again next frame */ } }
         cv.dataset.i=b.i; cv.dataset.kind=b.kind; cv.dataset.d=b.d; cv.dataset.key=b.key; cv.dataset.ready=b.d===0||b.pf?'1':'0'; cv._b=b;
         cv.style.top=b.y+'px'; cv.style.width=I.W+'px'; cv.style.height=b.h+'px'; }
       for(const [k,cv] of pics) if(!keep.has(k)){ cv.width=0; cv.height=0; pics.delete(k);
@@ -190,19 +197,29 @@
       const inView=(b)=>b.y+b.h>v0&&b.y<v0+vh;
       todo.sort((a,b)=>(inView(b._b)-inView(a._b))||(Math.abs(a._b.y+a._b.h/2-mid)-Math.abs(b._b.y+b._b.h/2-mid)));
       const t0=performance.now();
-      for(const cv of todo){ if(performance.now()-t0>PAINT_BUDGET_MS){ rafT=requestAnimationFrame(paintNear); break; } cv._painted=true; let src; try{ src=paint(cv,cv._b); }catch(_){ src='fail'; cv.width=0; cv.height=0; /* no canvas memory left (iPad caps it): logged, and the next frame tries again */ cv._painted=false; }
+      for(const cv of todo){ if(performance.now()-t0>PAINT_BUDGET_MS){ rafT=requestAnimationFrame(paintNear); break; } cv._painted=true; let src; try{ src=paint(cv,cv._b); }catch(_){ src='fail'; if(scratch){ scratch.width=0; scratch.height=0; } /* no canvas memory left (iPad caps it): logged, and the next frame tries again */ cv._painted=false; }
         cv._inked=src==='live'||src==='mem';
         if(src==='fail'){ cv._painted=false; perf('ink',{src,d:cv._b.d,i:cv._b.i}); if(!retryT) retryT=setTimeout(()=>{ retryT=0; if(!rafT) rafT=requestAnimationFrame(paintNear); },PAINT_RETRY_MS); }
         if(cv._seenAt&&cv._inked){ perf('ink',{ms:performance.now()-cv._seenAt,src,d:cv._b.d,i:cv._b.i}); cv._seenAt=0; } } }
     function paint(cv,b){
       const I=L.I; let dpr=Math.min(window.devicePixelRatio||1,2)*I.k; const area=I.W*b.h*dpr*dpr;   // at most 2x, the live page's own rule
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
-      cv.width=Math.round(I.W*dpr); cv.height=Math.round(b.h*dpr);
-      const ctx=cv.getContext('2d');
+      // Drawn OFF screen, then copied in one step: a repaint never shows a cleared or half-drawn sheet for a frame (owner
+      // iPad videos 2026-12-12: the page's ink flickered at each page number change and while still). On failure the
+      // picture on screen stays as it was.
+      const w=Math.round(I.W*dpr), h=Math.round(b.h*dpr);
+      if(!scratch) scratch=document.createElement('canvas');
+      scratch.width=w; scratch.height=h;
+      const ctx=scratch.getContext('2d');
       if(!ctx) return 'fail';
-      if(b.d===0) return pad.printPage(b.i,ctx,dpr,b.h,null,null)===false?'fail':'live';
-      if(b.pf) return b.pf.printPage(b.i,ctx,dpr,b.h,null,null)===false?'fail':'mem';
-      S.paper(ctx,dpr,b.h); return 'paper';   // a neighbour not read yet: the open note's paper, lines and all; its ink follows on arrival
+      let src;
+      if(b.d===0) src=pad.printPage(b.i,ctx,dpr,b.h,null,null)===false?'fail':'live';
+      else if(b.pf) src=b.pf.printPage(b.i,ctx,dpr,b.h,null,null)===false?'fail':'mem';
+      else { S.paper(ctx,dpr,b.h); src='paper'; }   // a neighbour not read yet: the open note's paper, lines and all; its ink follows on arrival
+      if(src!=='fail'){ if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; } const c2=cv.getContext('2d');
+        if(!c2) src='fail'; else { c2.clearRect(0,0,w,h); c2.drawImage(scratch,0,0); } }
+      scratch.width=0; scratch.height=0;   // its pixels go back at once (iPad Safari caps canvas memory in total)
+      return src;
     }
 
     // ── Which page is live: the one under the middle of the view, once scrolling pauses ──
@@ -221,6 +238,9 @@
       // Typing: the caret scrolls the view, and that must not switch the page under the keyboard while any of it is on screen.
       if(root.querySelector('.pan-textlayer.pan-txted')&&lb.y<v1&&lb.y+lb.h>v0) return;
       const b=L.blocks.find(x=>mid>=x.y&&mid<x.y+x.h)||(mid<0?L.blocks[0]:L.blocks[L.blocks.length-1]);
+      // Held near the border: the live page changes only once the middle is HOLD_FRAC of a screen past it, so a view resting
+      // half on each page does not swap back and forth (owner iPad video 2026-12-12, two pages each half in view).
+      const m=(v1-v0)*HOLD_FRAC; if(b.kind==='page'&&mid>=lb.y-m&&mid<lb.y+lb.h+m) return;
       if(b.kind==='page') live1(b.i);
       else if(b.d) openDay(Math.sign(b.d)).then(ok=>{ if(ok){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } });   // one day per step; the next step decides again
     }

@@ -11,8 +11,10 @@ import { skip, setup, teardown, newContext, openJournal, notesDir, drawMode } fr
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 const tooEarly = Date.now() < at(Y, 1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
+// A wave of ink across each page, from its top to its bottom, so a page shown blank or half-drawn for a frame is seen in pixels.
+const wave = (k) => Array.from({ length: 8 }, (_, j) => ({ c: '#000', w: 3, t: 'pen', p: Array.from({ length: 30 }, (_, q) => [0.05 + q * 0.03, 0.06 + j * 0.12 + 0.02 * Math.sin(q / 2 + k), 0.5]) }));
 const day = (n) => ({ id: `day${n}`, created: at(Y, 1, n, 8), updated: at(Y, 1, n, 9),
-  pages: [{ id: `p${n}a`, strokes: [], images: [], pageHtml: `<div>DAY${n}-A</div>` }, { id: `p${n}b`, strokes: [], images: [], pageHtml: `<div>DAY${n}-B</div>` }] });
+  pages: [{ id: `p${n}a`, strokes: wave(n), images: [], pageHtml: `<div>DAY${n}-A</div>` }, { id: `p${n}b`, strokes: wave(n + 1), images: [], pageHtml: `<div>DAY${n}-B</div>` }] });
 const NOTES = [day(1), day(2), day(3)];
 before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
@@ -49,9 +51,11 @@ async function open(p) {
   await f.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2' && /DAY3-A/.test(document.querySelector('.pan-textlayer').textContent), null, { timeout: 10000 });
   return f;
 }
-// The border between page 1 (live) and page 2 (a picture) just above the middle of the view: a pause with no finger would make page 2 live.
-const borderAboveMiddle = (f) => f.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
-  st.scrollTop += li.bottom - (sr.top + sr.height * 0.45); return st.scrollTop; });
+// The border between page 1 (live) and page 2 (a picture) a fifth of the view above the middle: past the scroll view's hold
+// (HOLD_FRAC, a tenth), so a pause with no finger would make page 2 live.
+const BORDER_AT = 0.3;
+const borderAboveMiddle = (f) => f.evaluate((at) => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
+  st.scrollTop += li.bottom - (sr.top + sr.height * at); return st.scrollTop; }, BORDER_AT);
 
 test('scroll view, iPad: a pinky resting on the page border while the Pencil writes: no page switch, no jump', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
@@ -137,5 +141,51 @@ test('scroll view: a fling started while a day opens is never written over (no s
   assert.equal(r.bad, 0, 'the view followed the fling every frame (nothing moved it but the fling)');
   // CONTROL (R14): once still, the held relayout runs and the view settles (no day left half open).
   await f.waitForFunction(() => !document.querySelector('.pan').classList.contains('pans-busy'), null, { timeout: 10000 });
+  await ctx.close();
+});
+
+// 换页不闪 · The page number changes and nothing else does (owner iPad video 2026-12-12, v5.64.4: "a flick whenever the page
+// numbers changes"). The page that stops being live showed blank for a frame, then its picture. Every frame from the lift
+// until the switch settles must match, in pixels, the frame before it (the toolbar and its label are left out).
+const FRAMES = 12, MAX_FRAMES = 80;   // 12 frames after the switch: past its paint; 80 bounds the wait for the switch itself
+test('scroll view: when the page number changes, the pages in view do not redraw (no flicker)', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
+  const f = await open(p);
+  await borderAboveMiddle(f);
+  const gap = await f.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect(); return { x: sr.left + sr.width * 0.8, y: sr.top + sr.height * 0.45 }; });
+  await f.evaluate(FINGER, { ...gap, phase: 'down' });
+  await p.waitForTimeout(IDLE_WAIT_MS);   // everything near is painted
+  const box = await f.evaluate(() => { const r = document.querySelector('.pan-stage').getBoundingClientRect(), t = document.querySelector('.pan-toolbar, .pan-tools');
+    const bottom = t ? Math.min(r.bottom, t.getBoundingClientRect().top) : r.bottom; return { x: r.left, y: r.top, width: r.width, height: Math.max(1, bottom - r.top - 4) }; });
+  const off = await (await f.frameElement()).boundingBox();
+  const clip = { x: off.x + box.x, y: off.y + box.y, width: box.width, height: box.height };
+  const before = await p.screenshot({ clip });
+  assert.equal((await state(f)).lbl, '1 / 2', 'CONTROL (R14): page 1 is live before the lift');
+  await f.evaluate(FINGER, { ...gap, phase: 'up' });
+  let changed = 0;
+  // Frames until the page number changes, then FRAMES more (the switch's own paint), at most MAX_FRAMES in all.
+  let after = 0, n = 0;
+  while (after < FRAMES && n++ < MAX_FRAMES) { const shot = await p.screenshot({ clip }); if (!shot.equals(before)) changed++;
+    if (after || (await state(f)).lbl !== '1 / 2') after++; }
+  assert.equal((await state(f)).lbl, '2 / 2', 'CONTROL (R14): the page number did change');
+  assert.equal(changed, 0, `the pages in view redrew while the page number changed (${changed} of ${FRAMES} frames differ)`);
+  await ctx.close();
+});
+
+// 两页各半 · The view resting half on each page (owner iPad video 2026-12-12): the live page holds, nothing redraws for 2 s.
+const HOLD_SHOTS = 20, HOLD_GAP_MS = 100;   // 20 frames 100 ms apart: the owner's 2 s
+test('scroll view: resting 50/50 between two pages, the page number holds and nothing redraws for 2 s', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
+  const f = await open(p);
+  await f.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
+    st.scrollTop += li.bottom - (sr.top + sr.height * 0.5); });
+  await p.waitForTimeout(IDLE_WAIT_MS);
+  const lbl = (await state(f)).lbl;
+  const box = await f.evaluate(() => { const r = document.querySelector('.pan-stage').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height * 0.7 }; });
+  const off = await (await f.frameElement()).boundingBox(), clip = { x: off.x + box.x, y: off.y + box.y, width: box.width, height: box.height };
+  const first = await p.screenshot({ clip }); let changed = 0;
+  for (let i = 0; i < HOLD_SHOTS; i++) { await p.waitForTimeout(HOLD_GAP_MS); if (!(await p.screenshot({ clip })).equals(first)) changed++; }
+  assert.equal((await state(f)).lbl, lbl, 'the page number held');
+  assert.equal(changed, 0, `the pages redrew while resting (${changed} of ${HOLD_SHOTS} frames differ)`);
   await ctx.close();
 });
