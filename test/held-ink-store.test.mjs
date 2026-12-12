@@ -1,0 +1,57 @@
+// PAHeldInk (web/held-ink.js): ink drawn on a note copy shown before the node's read landed is kept as ONE IndexedDB
+// record per stroke, only added and deleted, never rewritten, so two tabs never overwrite each other (coordinator
+// 2026-12-12: the whole-file store let a second tab's sync drop the first tab's ink). One tab drains at a time.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { SHELL, OFFLINE_CORE } from './helpers-shell-broker.mjs';
+import { between } from './helpers-app.mjs';
+import { fakeIndexedDB } from './helpers-offline.mjs';
+
+const SW_BLOCK = between(SHELL, '/* ══ PA_SW_CLIENT_BEGIN', 'PA_SW_CLIENT_END ══ */');
+const SW_CORE = SW_BLOCK.slice(0, SW_BLOCK.indexOf('const PASW=makeSwClient('));
+const HELD = between(SHELL, '/* ══ PA_HELD_INK ══', '/* ══ PA_HELD_INK_END');
+const HELD_CORE = HELD.slice(HELD.indexOf('*/') + 2, HELD.indexOf('const PAHeldInk='));
+// eslint-disable-next-line no-new-func
+const { offDb, makeHeldInk, HI_DB, HI_DB_VERSION, hiUpgrade } = new Function(`${SW_CORE}\n${OFFLINE_CORE}\n${HELD_CORE}\nreturn { offDb, makeHeldInk, HI_DB, HI_DB_VERSION, hiUpgrade };`)();
+
+// Two tabs: one IndexedDB, one lock manager (navigator.locks is per origin, as IndexedDB is).
+function twoTabs() {
+  const f = fakeIndexedDB(); let held = false;
+  const lock = (fn) => { if (held) return Promise.resolve(fn(null)); held = true; return Promise.resolve(fn({})).finally(() => { held = false; }); };
+  const mk = () => makeHeldInk({ db: offDb(f.idb, HI_DB, HI_DB_VERSION, hiUpgrade), uid: () => 'u1', now: () => Date.now(), lock });
+  return { a: mk(), b: mk() };
+}
+const S = (n) => ({ c: '#141414', w: 0.004, p: [[0.1, n, 0.5]] });
+
+test('two tabs keep their strokes side by side: nothing one tab writes removes the other\'s', async () => {
+  const { a, b } = twoTabs();
+  assert.deepEqual(await a.put('notes', [{ note: 'n1', pid: 'p1', sid: 'a1', stroke: S(0.1) }]), { ok: true });
+  assert.deepEqual(await b.put('notes', [{ note: 'n1', pid: 'p1', sid: 'b1', stroke: S(0.2) }]), { ok: true });
+  await a.put('notes', [{ note: 'n1', pid: 'p1', sid: 'a2', stroke: S(0.3) }]);
+  const rows = (await a.list('notes', false)).rows.map((r) => r.sid).sort();
+  assert.deepEqual(rows, ['a1', 'a2', 'b1']);
+  // A drain in tab A deletes only what it merged; tab B's stroke written meanwhile stays.
+  await a.done('notes', [{ note: 'n1', pid: 'p1', sid: 'a1' }, { note: 'n1', pid: 'p1', sid: 'a2' }]);
+  await b.put('notes', [{ note: 'n1', pid: 'p1', sid: 'b2', stroke: S(0.4) }]);
+  assert.deepEqual((await b.list('notes', false)).rows.map((r) => r.sid).sort(), ['b1', 'b2']);
+});
+
+test('one tab drains at a time; the claim is released by done(release)', async () => {
+  const { a, b } = twoTabs();
+  await a.put('notes', [{ note: 'n1', pid: 'p1', sid: 'a1', stroke: S(0.1) }]);
+  const la = await a.list('notes', true);
+  assert.equal(la.rows.length, 1, 'tab A holds the drain and sees the stroke');
+  assert.deepEqual(await b.list('notes', true), { ok: true, rows: [], busy: true }, 'tab B is told another tab drains');
+  await a.done('notes', [], true); await new Promise((r) => setTimeout(r, 0));
+  assert.equal((await b.list('notes', true)).rows.length, 1, 'after the release tab B may drain');
+  await b.done('notes', [], true);
+});
+
+test('a stroke id already stored is never rewritten; bad records are refused', async () => {
+  const { a } = twoTabs();
+  await a.put('notes', [{ note: 'n1', pid: 'p1', sid: 's', stroke: S(0.1) }]);
+  await a.put('notes', [{ note: 'n1', pid: 'p1', sid: 's', stroke: S(0.9) }]);
+  assert.deepEqual((await a.list('notes', false)).rows.map((r) => r.stroke.p[0][1]), [0.1]);
+  assert.equal((await a.put('notes', [{ note: 'n|x', pid: 'p1', sid: 't', stroke: S(0.1) }])).ok, false);
+  assert.equal((await a.put('notes', 'nope')).ok, false);
+});

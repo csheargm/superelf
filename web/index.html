@@ -2068,6 +2068,12 @@ window.addEventListener('message',async(e)=>{
       // m.fresh: a notebook this device holds answers at once; the node's differing copy is announced afterwards (offline-client read).
       const fresh=m.fresh===true?{fresh:()=>{ try{ e.source.postMessage({pa:'data-fresh',path:m.path},'*'); }catch(_){ /* the frame went away: its next open reads again */ } }}:undefined;
       reply(await PALocalSave.read(appSlug,m.path,()=>PAOffline.read(appSlug,m.path,()=>relayCall(dataReadUrl(appData(m.path)),undefined,'text','text'),fresh)));
+    } else if(m.kind==='held-put'){   // ink drawn on a copy shown before the node's read landed: one record per stroke (web/held-ink.js)
+      reply(await PAHeldInk.put(appSlug,m.recs));
+    } else if(m.kind==='held-list'){
+      reply(await PAHeldInk.list(appSlug,m.claim===true));
+    } else if(m.kind==='held-done'){
+      reply(await PAHeldInk.done(appSlug,m.keys,m.release===true));
     } else if(m.kind==='attach-url'){
       // Return an uploaded attachment as a data URL so a sandboxed app can re-display it on
       // reload (apps can't fetch; blob URLs don't cross origins). Same source as renderAtts.
@@ -2847,6 +2853,7 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
 /* PA_SYNC_JS */
 /* PA_PAGE_STORE_JS */
 /* PA_LOCAL_SAVE_JS */
+/* PA_HELD_INK_JS */
 /* PA_LAST_APP_JS */
 /* PA_PRINT_SHARE_JS */
 (async()=>{

@@ -89,6 +89,10 @@ function paSave(path,data){ return new Promise(res=>{ const id=++_id;
 // Image IO for PANote's photo hooks (same broker kinds as the Bible app's Draw pad — R3):
 // photo bytes go through the shell's uploads/ store, never into the entry JSON (body-size
 // capped). upload takes raw base64 and returns a path; attach-url resolves it to a data: URL.
+// Held ink (web/held-ink.js): one shell record per stroke. A fail-closed deadline (R19): no answer is a failure.
+const HELD_REQ_MS=10000;   // guessed: an IndexedDB call takes milliseconds; a claim may wait on nothing longer
+function paHeld(kind,body){ return new Promise(res=>{ const id=++_id; const t=setTimeout(()=>{ delete _wait[id]; res({ok:false,error:'超时 · timed out'}); },HELD_REQ_MS);
+  _wait[id]=m=>{ clearTimeout(t); res(m||{ok:false}); }; parent.postMessage({pa:'req',id,kind,...body},'*'); }); }
 function paAttachUrl(path){ return new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:'attach-url',path},'*'); }); }
 // paUpload + fileToB64 used to live here: a private FileReader and a private `upload` postMessage,
 // one of FOUR copies of that pair in the tree, and the only one with no downscale — so a phone
@@ -913,60 +917,51 @@ function decodeEntry(m){ try{ const out=m&&PA_LOAD.fromBroker(m); return out&&ou
 const MIRROR_PEEK_MS=150;
 function mirrorCopy(id){ let t; return Promise.race([paLoad(entryPath(id),true).then(decodeEntry),new Promise(r=>{ t=setTimeout(()=>r(null),MIRROR_PEEK_MS); })]).finally(()=>clearTimeout(t)); }
 // ── 先写的笔画 · Ink written on a copy shown before the node's read landed (PANote opts.onHeldInk) ──
-// Kept in HELD_PATH the moment it is drawn. The file is notebook-shaped ({pages:[…]}, one page per note+page+tab), so
-// the shell's local-first store keeps it in IndexedDB at once and syncs it like a note: a note switch, a reload or
-// going offline loses none of it. It joins its note only from a NODE copy (never this device's possibly stale one):
-// the open note through pad.addInk once its own read came from the node, any other note in the background (read from
-// the node, strokes added once each, written). A row leaves the file only after that write is confirmed; a stroke on
-// a page the node no longer has stays in the file (never put on another page). Merges skip strokes already there.
-// Known limit (docs/TODO.md): two tabs writing held ink at once each write the whole file; the node's page merge keeps
-// both only because each tab's rows carry the tab in their id.
+// Each stroke is kept at once as its own record in the shell's IndexedDB (web/held-ink.js), keyed note|page|stroke id:
+// records are only added and deleted, never rewritten, so two tabs never overwrite each other (coordinator 2026-12-12).
+// One tab drains at a time (the shell's drain lock). A stroke joins its note only from a NODE copy: the open note through
+// pad.addInk once its own read came from the node, any other note in the background (read from the node, strokes added
+// once each, written). A record is deleted only after that; a stroke on a page the node no longer has stays stored.
 // TODO(R4 seam): this block could move to its own module with readAhead (this file is over budget).
-const HELD_PATH='held-ink.json', HELD_RETRY_MS=30000, HELD_ADD_RETRY_MS=5000;   // add retry: guessed, short: the strokes are only in memory until stored   // retry: guessed; any open and 'online' also retry at once
+const HELD_RETRY_MS=30000, HELD_ADD_RETRY_MS=5000;   // guessed; any open and 'online' also retry at once
+const HELD_PATH_KEY='held-ink';   // the notice key of a held-ink failure
 const NODE_READ=new Map();   // note id → its last open read came from the node (not this device's copy)
-const OPENING=new Set();   // notes an open is under way for: a background merge never writes them
-const HELD=(()=>{ const TAB=Math.random().toString(36).slice(2,8); let pend=null, wchain=Promise.resolve(), schain=Promise.resolve(), retryT=0, busy=new Map(), inbox=[];
-  const fail=(e)=>paNotice(PANote.NOT_SAVED+' — '+((e&&e.message)||e),'',HELD_PATH);
-  const load=async()=>{ if(pend) return pend; const r=await DATA.read(HELD_PATH);
-    if(r.status===DATA.ST.failed) throw new Error(r.error||'held ink unreadable');
-    pend=new Map(); const pages=(r.status===DATA.ST.loaded&&r.data&&Array.isArray(r.data.pages))?r.data.pages:[];
-    for(const g of pages){ const [note,pid]=String(g&&g.id||'').split('::');   // the id carries note and page: a store may drop unknown fields
-      if(note&&pid&&Array.isArray(g.strokes)&&g.strokes.length) pend.set(g.id,{id:g.id,note,pid,strokes:g.strokes.slice()}); }
-    return pend; };
-  const store=async()=>{ const pages=[...pend.values()].map(g=>({id:g.id,strokes:g.strokes,pageHtml:'',images:[]}));
-    const w=await DATA.write(HELD_PATH,JSON.stringify({v:1,id:'held-ink',pages}));
-    if(!w.ok) paNotice(PANote.NOT_SAVED+' — '+w.error,'',HELD_PATH); return w.ok; };
-  const wrun=(fn)=>{ const p=wchain.then(fn); wchain=p.catch(()=>{ /* reported by fail() at the caller */ }); return p; };   // file writes only: never behind a node read
-  // inbox: strokes taken at once, in memory, before any await; they join pend once the file is loaded. A failed load
-  // keeps them for the next add or settle (GPT r5). The file is loaded at boot (HELD.settle), so a pen rarely waits on it.
-  const drain=()=>{ for(const [note,pid,s] of inbox.splice(0)){ const k=note+'::'+pid+'::'+TAB; const g=pend.get(k)||{id:k,note,pid,strokes:[]}; g.strokes.push(s); pend.set(k,g); } };
-  const add=(note,pages)=>{ for(const [pid,,s] of pages) inbox.push([note,pid,s]);
-    return wrun(async()=>{ await load(); drain(); await store(); }).catch((e)=>{ fail(e); clearTimeout(retryT); retryT=setTimeout(settle,HELD_ADD_RETRY_MS); }); };   // a failed load: the inbox is retried, not left for the next stroke (GPT r6)
+const OPENING=new Set();     // notes an open is under way for: a background merge never writes them
+const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; const busy=new Map();
+  const sid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10);
+  const fail=(e)=>paNotice(PANote.NOT_SAVED+' — '+((e&&e.message)||e),'',HELD_PATH_KEY);
+  async function flushInbox(){ if(!inbox.length) return true; const recs=inbox.splice(0);
+    const r=await paHeld('held-put',{recs}); if(r&&r.ok){ paNoticeOk(HELD_PATH_KEY); return true; }
+    inbox=recs.concat(inbox); fail((r&&r.error)||'held ink not kept'); clearTimeout(addT); addT=setTimeout(flushInbox,HELD_ADD_RETRY_MS); return false; }
+  // A stroke is in the inbox before any await, then in its own record; a failed put is retried (never dropped).
+  const add=(note,pages)=>{ for(const [pid,,s] of pages) inbox.push({note,pid,sid:sid(),stroke:s}); return flushInbox(); };
   const has=(pg,st)=>{ const k=JSON.stringify(st); return pg.strokes.some(x=>JSON.stringify(x)===k); };
-  // One note: answers the rows (with how many strokes of each) now in a node copy of it.
-  async function settleNote(id,rows){
+  // One note's records → the ones now in a node copy of it.
+  async function settleNote(id,recs){
     if(!entryById(id)) return [];
     if(id===curId){ if(!NODE_READ.get(id)) return [];
-      const missing=pad.addInk(rows.flatMap(g=>g.strokes.map(s=>[g.pid,0,s]))); if(!missing) return [];
+      const missing=pad.addInk(recs.map(r=>[r.pid,0,r.stroke])); if(!missing) return [];
       const r=await pad.flush(); if(!(r&&r.ok!==false)||pad.saveState().unsaved||id!==curId) return [];
-      return rows.filter(g=>!missing.has(g.pid)).map(g=>[g,g.strokes.length]); }
+      return recs.filter(r=>!missing.has(r.pid)); }
     const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return [];   // only a NODE copy
     const nb=migrateEntry(r.data); if(!nb) return [];
     const done=[]; let n=0;
-    for(const g of rows){ const pg=nb.pages.find(p=>p.id===g.pid); if(!pg) continue;
-      for(const st of g.strokes) if(!has(pg,st)){ pg.strokes.push(st); n++; } done.push([g,g.strokes.length]); }
-    if(id===curId||OPENING.has(id)) return [];   // opened meanwhile: the pad takes it at its own open (GPT r4/r5: never two writers)
+    for(const rec of recs){ const pg=nb.pages.find(p=>p.id===rec.pid); if(!pg) continue; if(!has(pg,rec.stroke)){ pg.strokes.push(rec.stroke); n++; } done.push(rec); }
+    if(id===curId||OPENING.has(id)) return [];   // opened meanwhile: the pad takes it at its own open (never two writers)
     if(n){ const w=await writeNote(id,nb); if(!w.ok) return []; }
     return done; }
-  const settle=()=>{ const p=schain.then(async()=>{ await wrun(async()=>{ await load(); if(inbox.length){ drain(); await store(); } }); let left=0;
-    const byNote=new Map(); for(const g of pend.values()) (byNote.get(g.note)||byNote.set(g.note,[]).get(g.note)).push(g);
-    for(const [id,rows] of byNote){ let done=[]; const job=settleNote(id,rows).catch(()=>[]);   // a failure keeps the rows; retried below (R5: the ink stays stored)
-      busy.set(id,job); try{ done=await job; } finally{ busy.delete(id); }
-      if(done.length) await wrun(async()=>{ for(const [g,k] of done){ g.strokes.splice(0,k); if(!g.strokes.length) pend.delete(g.id); } await store(); });
-      left+=rows.filter(g=>pend.has(g.id)).length; }
-    clearTimeout(retryT); retryT=left?setTimeout(settle,HELD_RETRY_MS):0; }).catch(fail); schain=p; return p; };
+  const settle=()=>{ const p=schain.then(async()=>{ await flushInbox();
+    const L=await paHeld('held-list',{claim:true}); if(!L||!L.ok){ fail((L&&L.error)||'held ink unreadable'); return; }
+    let left=0;
+    try{ if(L.busy){ left=1; return; }   // another tab drains now: try again later
+      const byNote=new Map(); for(const r of L.rows||[]) (byNote.get(r.note)||byNote.set(r.note,[]).get(r.note)).push(r);
+      for(const [id,recs] of byNote){ let done=[]; const job=settleNote(id,recs).catch(()=>[]);   // a failure keeps the records; retried below (R5: the ink stays stored)
+        busy.set(id,job); try{ done=await job; } finally{ busy.delete(id); }
+        if(done.length){ const d=await paHeld('held-done',{keys:done.map(r=>({note:r.note,pid:r.pid,sid:r.sid}))}); if(!d||!d.ok) left++; }
+        left+=recs.length-done.length; } }
+    finally{ await paHeld('held-done',{keys:[],release:true}); clearTimeout(retryT); retryT=left?setTimeout(settle,HELD_RETRY_MS):0; } }).catch(fail); schain=p; return p; };
   window.addEventListener('online',()=>settle());
-  // An open waits for a background merge of the same note, so the two never write it from different reads (GPT r4).
+  // An open waits for a background merge of the same note, so the two never write it from different reads.
   const quiet=(id)=>busy.get(id)||Promise.resolve();
   return {add,settle,quiet}; })();
 function readAhead(){

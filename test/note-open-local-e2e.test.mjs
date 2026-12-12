@@ -25,12 +25,12 @@ before(async () => { if (skip || tooEarly) return; await setup({ from: path.join
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
 after(teardown);
 
-async function penStroke(p, frame) {   // the recipe of note-scroll-days-e2e: a mouse drag inside the app frame
+async function penStroke(p, frame, at = 0.6) {   // the recipe of note-scroll-days-e2e: a mouse drag inside the app frame
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());   // each open picks its own tool: take the pen
   const box = await p.locator('#fr').boundingBox();
-  const pt = await frame.evaluate(() => { const r = document.querySelector('.pan-ink').getBoundingClientRect(), st = document.querySelector('.pan-stage').getBoundingClientRect();
+  const pt = await frame.evaluate((a) => { const r = document.querySelector('.pan-ink').getBoundingClientRect(), st = document.querySelector('.pan-stage').getBoundingClientRect();
     const top = Math.max(r.top, st.top), bot = Math.min(r.bottom, st.bottom);   // the part of the live page in view (the scroll view places it in its column)
-    return { x: r.left + r.width * 0.2, y: top + (bot - top) * 0.6 }; });
+    return { x: r.left + r.width * 0.2, y: top + (bot - top) * a }; }, at);
   await p.mouse.move(box.x + pt.x, box.y + pt.y); await p.mouse.down();
   for (const dx of [30, 60, 90]) await p.mouse.move(box.x + pt.x + dx, box.y + pt.y, { steps: 3 });
   await p.mouse.up();
@@ -79,5 +79,39 @@ for (const [scroll, away] of [[false, false], [true, false], [false, true]]) tes
     // After the fresh copy lands: the stroke written on the shown copy and the other device's stroke are both saved, once.
     await waitFor(() => { try { const pg = readNoteJson(file('ol2')).pages[0];
       return pg.strokes.length === 32 && pg.strokes.filter((s) => s.c === '#000000').length === 1; } catch { return false; } }, 'both strokes on disk, each once', { timeoutMs: 2 * HOLD_MS + 40000 });
+  } finally { await ctx.close(); }
+});
+
+// Two tabs of one device write on day 2 while each one's node read is held; tab A is closed and tab B moves on before
+// either read lands; then tab B reloads. Both strokes reach the server copy, each once (coordinator 2026-12-12: the
+// whole-file store let the second tab's sync drop the first tab's ink; now one shell record per stroke).
+test('two tabs hold ink on the same note, one closes, one reloads: both strokes reach the server, each once', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  fs.writeFileSync(file('ol2'), JSON.stringify({ pages: NOTES[1].pages }));
+  const ctx = await newContext({ viewport: { width: 820, height: 1180 } });
+  await ctx.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); localStorage.setItem('pa_notescroll', '0'); } catch { /* app frame */ } });
+  let hold = false;
+  await ctx.route(/entry-ol\d/, async (r) => { if (hold) await new Promise((x) => setTimeout(x, HOLD_MS)); await r.continue().catch(() => { /* closed */ }); });
+  await ctx.addInitScript((ms) => { const f = window.fetch; window.fetch = async (u, o) => {
+    if (window.__hold && /entry-ol\d/.test(String(u) + (o && typeof o.body === 'string' ? o.body : ''))) await new Promise((x) => setTimeout(x, ms)); return f(u, o); }; }, HOLD_MS);
+  const tab = async (p) => { const frame = await openJournal(p); await drawMode(frame);
+    const shows = (w) => frame.waitForFunction((x) => document.querySelector('.pan-textlayer').textContent.includes(x) && !document.querySelector('.pan-lock.on'), w, { timeout: 15000 });
+    await shows('LOCAL-3'); await pageCmd(frame, 'prev'); await shows('LOCAL-2'); await p.waitForTimeout(300); await pageCmd(frame, 'prev'); await shows('LOCAL-1'); await p.waitForTimeout(300);
+    return frame; };
+  const holdAll = async (p, on) => { for (const f of p.frames()) await f.evaluate((v) => { window.__hold = v; }, on).catch(() => { /* navigating */ }); };
+  try {
+    const pa = await ctx.newPage(), pb = await ctx.newPage();
+    const fa = await tab(pa), fb = await tab(pb);
+    hold = true; await holdAll(pa, true); await holdAll(pb, true);
+    for (const [p, f, at] of [[pa, fa, 0.4], [pb, fb, 0.7]]) {
+      await f.evaluate(() => VISITS.drop('ol2'));   // eslint-disable-line no-undef -- the Journal's own cache
+      await pageCmd(f, 'next'); await f.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('LOCAL-2'), null, { timeout: 3000 });
+      await p.waitForTimeout(800); await penStroke(p, f, at); await p.waitForTimeout(300);
+    }
+    await pa.close();                                   // tab A goes away with its read still held
+    await pageCmd(fb, 'prev'); await pb.waitForTimeout(300);   // tab B moves on inside its read
+    hold = false; await holdAll(pb, false);
+    await openJournal(pb);                              // tab B reloads: in-memory state is gone
+    await waitFor(() => { try { const pg = readNoteJson(file('ol2')).pages[0], mine = pg.strokes.filter((s) => s.c === '#141414');
+      return pg.strokes.length === 32 && mine.length === 2 && new Set(mine.map((s) => s.p[0][1])).size === 2; } catch { return false; } }, 'both tabs\' strokes on disk, each once', { timeoutMs: 2 * HOLD_MS + 60000 });
   } finally { await ctx.close(); }
 });
