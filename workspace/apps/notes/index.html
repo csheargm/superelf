@@ -931,6 +931,8 @@ function readAhead(){
   const far=(scroller&&scroller.on()&&window.PANoteScroll)?PANoteScroll.DAYS_EACH_WAY:1, ds=[];
   for(let d=1;d<=far;d++) ds.push(-d,d);
   const ids=ds.map(dayAt).filter(t=>t&&!t.blank).map(t=>t.id);
+  // The Pencil log's cache count (owner 2026-12-12: measure the read-ahead): notes kept in memory, and how far each way it reads.
+  if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:far,ms:ids.filter(id=>!VISITS.has(id)).length});
   for(const k of [...AHEAD_REQ.keys()]) if(!ids.includes(k)) AHEAD_REQ.delete(k);
   for(const id of ids){
     if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again
