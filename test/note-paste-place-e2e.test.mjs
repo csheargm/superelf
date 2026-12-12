@@ -76,7 +76,10 @@ test('Cut shows Paste beside Select in the toolbar; with no tap since, it puts t
   await cutMid(page, frame);
   const btn = pasteBtn(frame);
   await btn.waitFor({ state: 'visible', timeout: 3000 });
-  const pb = await btn.boundingBox(), sb = await frame.locator('.panf .pan-tool[data-tool=select]').boundingBox();
+  // Both boxes in ONE frame, after the bar's ResizeObserver has re-centred it: Paste widens the bar 44 px and place()
+  // shifts it 22 px left a frame later, so two separate boundingBox() reads could straddle that (CI: Paste 417 vs Select 351).
+  const [pb, sb] = await frame.evaluate(() => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(
+    ['.panf .pan-pastebtn', '.panf .pan-tool[data-tool=select]'].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }))))));
   assert.ok(pb.height >= 44 && pb.width >= 44, `a 44 px target (${pb.width}x${pb.height})`);
   assert.ok(Math.abs(pb.y - sb.y) < 4 && Math.abs(pb.x - (sb.x + sb.width)) < 12, `right next to Select (${JSON.stringify([pb, sb])})`);
   assert.ok(pb.x >= 0 && pb.x + pb.width <= IPAD.width && pb.y >= 0, 'inside the viewport');
