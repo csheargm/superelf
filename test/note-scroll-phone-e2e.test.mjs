@@ -1,6 +1,6 @@
 // 上下滚动 · Scroll view on a PHONE (ADR 0054; GPT post-release review v5.55.0): a phone fits a page with ink to the whole
-// 816px page and a text-only page wider, so the zoom changes when the live page changes. The reader must stay on the page
-// they scrolled to: no skipped page, no day opened by itself. Throwaway root (helpers-note-link), never the live node.
+// 816px page and a text-only page wider, so the zoom would change if the live page followed the view. The reader must stay on
+// the page they scrolled to: no skipped page, no day opened by itself. Throwaway root (helpers-note-link), never the live node.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,14 +35,17 @@ test('phone: a page with ink and a text page change the zoom; the view stays on 
   const f = await openJournal(p);
   await f.waitForFunction(() => document.querySelector('.pans-col') && /TWO-LAST/.test(document.querySelector('.pan-textlayer').textContent), null, { timeout: 15000 });
   const k0 = await f.evaluate(() => getComputedStyle(document.querySelector('.pans-col')).zoom);
+  const st0 = await f.evaluate(() => document.querySelector('.pan-stage').scrollTop);
   await toMiddle(f, 'canvas.pans-pg[data-kind=page][data-i="1"]');
-  await f.waitForFunction(() => /TWO-INK/.test(document.querySelector('.pan-textlayer').textContent), null, { timeout: 10000 });
-  const k1 = await f.evaluate(() => getComputedStyle(document.querySelector('.pans-col')).zoom);
-  assert.notEqual(k1, k0, `CONTROL (R14): the ink page really has another zoom on a phone (${k0} → ${k1})`);
+  await f.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '2 / 3', null, { timeout: 10000 });
+  const st1 = await f.evaluate(() => document.querySelector('.pan-stage').scrollTop);
+  assert.notEqual(st1, st0, 'CONTROL (R14): the view really scrolled to the ink page');
   await p.waitForTimeout(1500);   // several follow() settles
-  assert.match(await liveText(f), /TWO-INK/, 'still the ink page: no page skipped, no day opened');
-  assert.equal(await f.evaluate(() => document.querySelector('.pan-lbl').textContent), '2 / 3');
-  assert.ok(await f.evaluate(() => { const st = document.querySelector('.pan-stage').getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect(), mid = st.top + st.height / 2;
-    return li.top <= mid && li.bottom >= mid; }), 'the live page is under the middle of the view');
+  // The live page does not follow the view (owner plan 2026-12-12), so the zoom never changes under a scroll: no skipped
+  // page, no day opened, no jump.
+  assert.equal(await f.evaluate(() => getComputedStyle(document.querySelector('.pans-col')).zoom), k0, 'the zoom did not change under the scroll');
+  assert.equal(await f.evaluate(() => document.querySelector('.pan-stage').scrollTop), st1, 'the view stayed where it was scrolled to');
+  assert.equal(await f.evaluate(() => document.querySelector('.pan-lbl').textContent), '2 / 3', 'still the ink page in view');
+  assert.match(await liveText(f), /TWO-LAST/, 'and no day opened by itself');
   await ctx.close();
 });

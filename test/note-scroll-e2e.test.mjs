@@ -96,10 +96,10 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
     c.dispatchEvent(ev('pointerdown', y0)); for (const dy of [10, 30, 60, 100, 150]) c.dispatchEvent(ev('pointermove', y0 + dy)); c.dispatchEvent(ev('pointerup', y0 + 150)); });
   assert.match(await liveText(frame), /DAY-TWO/, 'and flips nothing');
 
-  // Across the page boundary: page 1 of day two becomes the live page, the counter follows.
+  // Across the page boundary: the counter names page 1 of day two; the live page stays (a label only, no layer swap).
   await scrollToBlock(frame, 'canvas.pans-pg[data-kind=page][data-i="0"]');
-  await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-TWO-A'), null, { timeout: 10000 });
-  assert.equal(await counter(frame), '1 / 2', 'the page counter follows the page in view');
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '1 / 2', null, { timeout: 10000 });
+  assert.match(await liveText(frame), /DAY-TWO-B/, 'the live page did not follow the view');
   // Across the day boundary: day one opens (its last page), and day two is now the picture below it.
   await scrollToBlock(frame, 'canvas.pans-pg[data-d="-1"][data-i="1"]');
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('DAY-ONE-B'), null, { timeout: 15000 });
@@ -116,7 +116,7 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   assert.equal(onDiskNote('d1note').pages[0].strokes.length, 0, 'page 1 untouched');
   assert.equal(onDiskNote('d2note').pages.every((pg) => !pg.strokes.length), true, 'day two untouched');
 
-  // A pen (here a mouse: a trusted press) on the PICTURE of page 1 makes it live and the same stroke lands there.
+  // A pen (here a mouse: a trusted press) on page 1 makes it live and the same stroke lands there.
   await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
     st.scrollTop += li.top - (sr.top + sr.height * 0.35); });   // page 2 (live) from 35% of the view down; page 1's picture above it
   await p.waitForTimeout(400);
@@ -126,14 +126,21 @@ test('scroll view: on in ⚙, pages and days in one column, ink and text land on
   await p.mouse.move(box.x + at.x, box.y + at.y); await p.mouse.down();
   for (const dx of [30, 60, 90]) await p.mouse.move(box.x + at.x + dx, box.y + at.y, { steps: 3 });
   await p.mouse.up();
-  assert.equal(await counter(frame), '1 / 2', 'the pressed picture became the live page');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-lbl').dataset.page), '1 / 2', 'the page pressed on became the live page');
   await waitFor(() => { const n = onDiskNote('d1note'); return n && n.pages[0].strokes.length === 1; }, 'that first stroke saved to page 1', { timeoutMs: 10000 });
   assert.equal(onDiskNote('d1note').pages[1].strokes.length, 1, 'page 2 keeps its one stroke');
-  await scrollToBlock(frame, 'canvas.pans-pg[data-kind=page][data-i="1"]');
+  await scrollToBlock(frame, 'canvas.pans-pg[data-d="0"][data-i="1"]');
   await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '2 / 2', null, { timeout: 10000 });
 
-  // Type on the same page, then reload: the text is on disk and on the page.
+  // Type on the page in view: a tap there in the T tool puts the caret on it (page 1 is still the live page).
   await textMode(frame);
+  // T focuses the live page's text, which may bring its caret into view once: scroll page 2 back to the middle until it stays.
+  for (let i = 0; i < 5 && (await counter(frame)) !== '2 / 2' || i === 0; i++) { await scrollToBlock(frame, 'canvas.pans-pg[data-d="0"][data-i="1"]'); await p.waitForTimeout(400); }
+  { const t = await frame.evaluate(() => { const r = document.querySelector('canvas.pans-pg[data-d="0"][data-i="1"]').getBoundingClientRect(), sr = document.querySelector('.pan-stage').getBoundingClientRect();
+    return { x: r.left + 80, y: sr.top + sr.height / 2 }; });   // page 2 is under the middle (scrolled there above)
+    const under = await frame.evaluate((q) => { const e = document.elementFromPoint(q.x, q.y); return [e && e.tagName + '.' + e.className, document.querySelector('.pan-lbl').textContent, document.querySelector('.pan-lbl').dataset.page, document.querySelector('.pan').className]; }, t);
+    await p.mouse.click(box.x + t.x, box.y + t.y);
+    await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '2 / 2', null, { timeout: 5000 }).catch((e) => { throw new Error(`the tap made page 2 live (under the tap: ${JSON.stringify(under)}): ${e.message}`); }); }
   await frame.evaluate(() => { const tl = document.querySelector('.pan-textlayer'); tl.focus(); const r = document.createRange(); r.selectNodeContents(tl); r.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); });
   await p.keyboard.type(' SCROLL-TYPED');
   await drawMode(frame);

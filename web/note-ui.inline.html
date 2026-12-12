@@ -1898,6 +1898,7 @@
     // SCROLL VIEW（上下滚动, web/note-scroll.inline.html, ADR 0054): set by PANoteScroll through pad.scroll; null = flip view.
     // TODO(R4 seam): these hooks are the whole surface; the column, separators and day loading live in note-scroll.
     let scrollView=null;
+    let viewI=-1;   // scroll view: the page under the middle of the view, which the counter and ‹ › name (the live page is the one written on; owner plan 2026-12-12)
     let penPress=false;   // a pen contact is down (window capture, before any handler): syncPan keeps native scroll off for all of it
     const NATIVE_CLS='pan-native';   // the stage class for native finger scroll in scroll view (syncPan, docs/plans/journal-native-scroll.md)
     // TWO-PAGE SPREAD（横屏双页, web/note-spread.inline.html）: PANoteSpread's layout hooks, set for a book host; null = none.
@@ -4543,9 +4544,10 @@
     // one page and ‹ looked broken there (iPad check 2026-12-10). The spread calls this after every layout (a rotation).
     function relabel(){
       const n=NB.pages.length, spr=!!(spreadView&&spreadView.on());
-      pageLbl.textContent=spr?window.PANoteSpread.labelOf(cur,n):(cur+1)+' / '+n;
+      const shown=scrollView&&viewI>=0?Math.min(viewI,n-1):cur;
+      pageLbl.textContent=spr?window.PANoteSpread.labelOf(cur,n):(shown+1)+' / '+n;
       pageLbl.dataset.page=(cur+1)+' / '+n;                     // the LIVE page, whatever the counter shows (tests, a screen reader's title)
-      const back=spr?spreadView.stepTarget(-1):cur-1, fwd=spr?spreadView.stepTarget(1):cur+1;
+      const back=spr?spreadView.stepTarget(-1):shown-1, fwd=spr?spreadView.stepTarget(1):shown+1;
       prevBtn.disabled=back<0&&!edgeCan(-1); nextBtn.disabled=fwd>=n&&!edgeCan(1);
     }
     // BOOK EDGE (PAYearBook, web/note-yearbook.inline.html): past this note's first / last page the HOST
@@ -5235,7 +5237,7 @@
       if(window.PATips) window.PATips.register({id:'note-tool-more',anchor:()=>toolMore,text:window.PANotePhone.SHEET_TXT.tip,when:phoneOn}); }
     undoBtn.addEventListener('click',undo);
     redoBtn.addEventListener('click',redo);
-    const stepOf=d=>(spreadView&&spreadView.on())?spreadView.stepTarget(d):cur+d;   // two pages: ‹ › move by the spread
+    const stepOf=d=>(spreadView&&spreadView.on())?spreadView.stepTarget(d):(scrollView&&viewI>=0?viewI:cur)+d;   // two pages: ‹ › move by the spread
     prevBtn.addEventListener('click',async()=>{ await flipTo(stepOf(-1)); });
     nextBtn.addEventListener('click',async()=>{ await flipTo(stepOf(1)); });
     addBtn.addEventListener('click',async()=>{ await addPage(); });
@@ -5481,11 +5483,14 @@
         updatePageLabel(); return cur; },
       navChanged:()=>updatePageLabel(),
       // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
-      scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null;   // a swipe armed in the other mode does not carry over
-        setupCanvases(); syncToolsTop(); syncPan(); },
+      scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null; viewI=-1;   // a swipe armed in the other mode does not carry over
+        setupCanvases(); syncToolsTop(); syncPan(); relabel(); },   // the counter and ‹ › name the live page again in flip view
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
         edgeCan, edgeGo:(d)=>opts.edge.go(d), flash,
+        view:(i)=>{ if(i!==viewI){ viewI=i; relabel(); } },   // the page in view: a label only, the live page stays
+        typing:()=>tool==='text'||!!txtEdit,
+        press:(e)=>{ if(tool==='text'||txtEdit) return tapTextAt(e.clientX,e.clientY); onDown(e); return true; },   // a page made live under a press: the same press starts there (one start path, R3); in T the caret goes on the tapped line
         // The open note's own paper (colour, lines, stationery) for a neighbour not read yet: never a blank white sheet.
         paper:(ctx,scale,hCss)=>{ ctx.save(); ctx.setTransform(scale,0,0,scale,0,0); drawPaper(ctx,hCss); ctx.restore(); } },
       redraw:redrawPage,

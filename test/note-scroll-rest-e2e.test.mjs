@@ -38,7 +38,8 @@ const FINGER = ({ x, y, phase }) => { const el = document.elementFromPoint(x, y)
 const PEN = async ({ y }) => { const li = document.querySelector('.pan-ink'), r = li.getBoundingClientRect(), x0 = r.left + 100;
   const pe = (t, x) => li.dispatchEvent(new PointerEvent(t, { pointerId: 9, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, clientX: x, clientY: y, buttons: t === 'pointerup' ? 0 : 1, pressure: 0.5 }));
   pe('pointerdown', x0); for (let dx = 10; dx <= 80; dx += 10) { await new Promise((res) => requestAnimationFrame(res)); pe('pointermove', x0 + dx); } pe('pointerup', x0 + 80); };
-const state = (f) => f.evaluate(() => ({ st: document.querySelector('.pan-stage').scrollTop, lbl: document.querySelector('.pan-lbl').dataset.page }));
+// lbl: the LIVE page (the one written on); shown: what the counter names, the page under the middle of the view.
+const state = (f) => f.evaluate(() => ({ st: document.querySelector('.pan-stage').scrollTop, lbl: document.querySelector('.pan-lbl').dataset.page, shown: document.querySelector('.pan-lbl').textContent }));
 
 async function open(p) {
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
@@ -49,11 +50,14 @@ async function open(p) {
   await f.waitForSelector(pic, { state: 'attached', timeout: OPEN_WAIT_MS });
   await f.evaluate((s) => { const st = document.querySelector('.pan-stage'), r = document.querySelector(s).getBoundingClientRect(), sr = st.getBoundingClientRect();
     st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, pic);
+  await f.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '1 / 2' && document.querySelector('canvas.pans-pg[data-d="0"][data-i="1"]'), null, { timeout: OPEN_WAIT_MS });
+  await f.evaluate(() => pad.goPage(0));   // page 1 live (the day may open on its last page): the tests below start from it
+  await new Promise((r) => setTimeout(r, 400));   // its layout (brought to the top of the view) runs once the view is still
   await f.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2' && /DAY3-A/.test(document.querySelector('.pan-textlayer').textContent), null, { timeout: OPEN_WAIT_MS });
   return f;
 }
 // The border between page 1 (live) and page 2 (a picture) a fifth of the view above the middle: past the scroll view's hold
-// (HOLD_FRAC, a tenth), so a pause with no finger would make page 2 live.
+// so page 2 is under the middle: the counter names it, and no pause makes it live (only a pen on it does).
 const BORDER_AT = 0.3;
 const borderAboveMiddle = (f) => f.evaluate((at) => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
   st.scrollTop += li.bottom - (sr.top + sr.height * at); return st.scrollTop; }, BORDER_AT);
@@ -78,8 +82,9 @@ test('scroll view, iPad: a pinky resting on the page border while the Pencil wri
   await f.evaluate(FINGER, { ...gap, phase: 'up' });
   await p.waitForTimeout(IDLE_WAIT_MS);
   const s2 = await state(f);
-  assert.equal(s2.lbl, '2 / 2', 'CONTROL (R14): after the lift the page under the middle becomes live, as designed');
-  assert.ok(Math.abs(s2.st - s1.st) <= 1, `making it live did not move the view: ${s1.st} -> ${s2.st}`);
+  assert.equal(s2.shown, '2 / 2', 'CONTROL (R14): page 2 is under the middle; the counter names it');
+  assert.equal(s2.lbl, '1 / 2', 'the settle after the lift swaps no layer: the live page stays (owner plan 2026-12-12)');
+  assert.ok(Math.abs(s2.st - s1.st) <= 1, `the settle did not move the view: ${s1.st} -> ${s2.st}`);
   await ctx.close();
 });
 
@@ -146,7 +151,7 @@ test('scroll view: a fling started while a day opens is never written over (no s
 });
 
 // 换页不闪 · The page number changes and nothing else does (owner iPad video 2026-12-12, v5.64.4: "a flick whenever the page
-// numbers changes"). The page that stops being live showed blank for a frame, then its picture. Every frame from the lift
+// numbers changes"). Since the per-page router (owner plan 2026-12-12) the number is a label and no layer swaps. Every frame from the lift
 // until the switch settles must match, in pixels, the frame before it (the toolbar and its label are left out).
 const FRAMES = 12, MAX_FRAMES = 80;   // 12 frames after the switch: past its paint; 80 bounds the wait for the switch itself
 test('scroll view: when the page number changes, the pages in view do not redraw (no flicker)', { skip: skip || tooEarly, timeout: 120000 }, async () => {
@@ -171,8 +176,9 @@ test('scroll view: when the page number changes, the pages in view do not redraw
   // Frames until the page number changes, then FRAMES more (the switch's own paint), at most MAX_FRAMES in all.
   let after = 0, n = 0;
   while (after < FRAMES && n++ < MAX_FRAMES) { const shot = await p.screenshot({ clip }); if (!shot.equals(before)) changed++;
-    if (after || (await state(f)).lbl !== '1 / 2') after++; }
-  assert.equal((await state(f)).lbl, '2 / 2', 'CONTROL (R14): the page number did change');
+    if (after || (await state(f)).shown !== '1 / 2') after++; }
+  assert.equal((await state(f)).shown, '2 / 2', 'CONTROL (R14): the page number did change');
+  assert.equal((await state(f)).lbl, '1 / 2', 'no layer swap: the live page stays the one written on');
   const w1 = await where();
   assert.ok(w0.borders.length > 0, 'CONTROL (R14): a page border is in view');
   assert.deepEqual(w1, w0, 'the settle moved nothing: scrollTop and every border in view stay exactly where they were');

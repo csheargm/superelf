@@ -25,11 +25,10 @@ after(teardown);
 
 const IPAD13 = { viewport: { width: 1032, height: 1376 } };   // iPad Air 13-inch portrait in CSS px: the largest page a user sees
 
-// The press iPad Safari sends for the Pencil on the LOWER page's picture: a pen pointerdown, its moves and its lift all
-// TARGETED AT THE PICTURE (WebKit captures a pen or touch pointer to the element it began on), with the stylus touch
-// events beside them. A mouse is not captured, so a mouse test passed while the iPad wrote only on the upper page
-// (owner 2026-12-12). Synthetic, so the capture is modelled by aiming every event at the picture, as the device does.
-const IPAD_PEN = async ({ sel, y }) => { const cv = document.querySelector(sel), r = cv.getBoundingClientRect(), x0 = r.left + 120, id = 7;
+// The press iPad Safari sends for the Pencil on the LOWER page: a pen pointerdown, its moves and its lift all TARGETED AT
+// THE ELEMENT IT BEGAN ON (WebKit captures a pen or touch pointer), with the stylus touch events beside them. Pictures take
+// no press (pointer-events none), so that element is whatever is under the nib (owner 2026-12-12).
+const IPAD_PEN = async ({ sel, y }) => { const r = document.querySelector(sel).getBoundingClientRect(), x0 = r.left + 120, id = 7, cv = document.elementFromPoint(x0, y);
   const pe = (t, x) => cv.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, composed: true,
     clientX: x, clientY: y, buttons: t === 'pointerup' ? 0 : 1, pressure: t === 'pointerup' ? 0 : 0.5 }));
   const te = (t, x) => { try { const tc = new Touch({ identifier: id, target: cv, clientX: x, clientY: y, touchType: 'stylus', force: 0.5 });
@@ -48,8 +47,8 @@ test('scroll view, iPad Pencil on the LOWER page of two: the stroke lands there 
   const pic = `canvas.pans-pg[data-key="${NOTES[2].created}:0"]`;
   await frame.evaluate((s) => { const st = document.querySelector('.pan-stage'), r = document.querySelector(s).getBoundingClientRect(), sr = st.getBoundingClientRect();
     st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, pic);
-  await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2', null, { timeout: 10000 });
-  await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '1 / 2' && document.querySelector('canvas.pans-pg[data-d="0"][data-i="0"]'), null, { timeout: 10000 });
+  await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('canvas.pans-pg[data-d="0"][data-i="0"]').getBoundingClientRect();
     st.scrollTop += li.bottom - (sr.top + sr.height * 0.6); });
   await new Promise((r) => setTimeout(r, 400));
   const y = await frame.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect(); return sr.top + sr.height * 0.8; });
@@ -57,6 +56,7 @@ test('scroll view, iPad Pencil on the LOWER page of two: the stroke lands there 
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-lbl').dataset.page), '2 / 2', 'the lower page became live');
   await waitFor(() => { const n = onDiskNote('day3'); return n && n.pages[1].strokes.length === 1; }, 'the Pencil stroke saved to the LOWER page (day 3 page 2)', { timeoutMs: 10000 });
   assert.equal(onDiskNote('day3').pages[0].strokes.length, 1, 'the upper page keeps only its own stroke');
+  assert.ok(onDiskNote('day3').pages[1].strokes[0].p.length > 3, 'the whole stroke, not only its first point (the moves reached the live page)');
   await ctx.close();
 });
 
@@ -84,9 +84,9 @@ for (const pinky of ['upper', 'lower']) for (const pen of ['upper', 'lower']) {
     const pic = `canvas.pans-pg[data-key="${NOTES[2].created}:0"]`;
     await frame.evaluate((s) => { const st = document.querySelector('.pan-stage'), r = document.querySelector(s).getBoundingClientRect(), sr = st.getBoundingClientRect();
       st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, pic);
-    await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2', null, { timeout: OPEN_WAIT_MS });
+    await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '1 / 2' && document.querySelector('canvas.pans-pg[data-d="0"][data-i="0"]'), null, { timeout: OPEN_WAIT_MS });
     // Day 3 page 1 live, its bottom edge at the middle of the view: both pages about half in view.
-    await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
+    await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('canvas.pans-pg[data-d="0"][data-i="0"]').getBoundingClientRect();
       st.scrollTop += li.bottom - (sr.top + sr.height * 0.5); });
     await new Promise((r) => setTimeout(r, 400));
     const at = await frame.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect();

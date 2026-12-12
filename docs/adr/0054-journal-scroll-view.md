@@ -51,3 +51,19 @@ editor per page, a rewrite of the engine (web/note-ui.inline.html, already 5000 
   a pen is down waits for the lift. Canvases are kept across layouts, painted within 2 screens, released beyond.
 - Settling on another day opens it one day per step; a pen on another day's picture opens that day, and the next
   press writes (the press cannot be handed on across an async open).
+
+## Revision 2026-12-12: every page takes the pen; the page number is a label (owner plan, iPad v5.66.x)
+
+- Why: the live layer swapped to the middle page each time a swipe settled, and that swap flickered and shifted the
+  view; a pinky resting on the lower page made the Pencil on the lower page write nothing (the press was handed on
+  from a captured picture to the live page, and that hand-on failed beside a resting touch; reproduced in WebKit).
+- Decided: pictures take no press (pointer-events none). An input router (`route`, note-scroll) finds the page under a
+  pen or mouse from the column; another page of the open note becomes live where it is and the same press starts
+  there through the pad's one start path (`scroll.press`, onDown, or the T tool's tapTextAt). A finger is never
+  routed (a T-tool tap is: the caret goes on the tapped page). A resting finger or palm never picks the page.
+- Scrolling never changes the live page. The counter and ‹ › name the page under the middle (`scroll.view`); the
+  settle only runs a waiting relayout or opens a neighbour day. So a settle swaps no layer and moves nothing.
+- Rejected: one full PANote engine per page in view. Canvases, text layer, guards, undo and save all assume `cur`;
+  duplicating them per page is the note-ui split (R8), not this fix. The router gives the same result for the user:
+  the page under the pen gets the ink, with one engine retargeted at pen-down.
+- Cost: a phone's zoom (ink page vs text page) changes only when a press makes another page live, not on scroll.
