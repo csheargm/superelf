@@ -1,4 +1,13 @@
 {
+  "v5.64.1": {
+    "date": "2026-12-12",
+    "time": "2026-12-12T10:17:55.273Z",
+    "features": [],
+    "fixes": [
+      "合并：手指画模式下手指跟随所选工具，选橡皮即擦 · Merge: with finger drawing on, a finger follows the selected tool"
+    ],
+    "through": "0356dc73776a29e42a75be66b6bb0cf657f7e353"
+  },
   "v5.64.0": {
     "date": "2026-12-12",
     "time": "2026-12-12T09:34:10.644Z",
