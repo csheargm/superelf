@@ -7,18 +7,29 @@
 // shell sends, from the shell window). What only the Simulator proves: that iOS sends the viewport events at all,
 // and the real keyboard height (docs: memory note "iOS keyboard covers iframe input", screenshots in the PR).
 // PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. [webkit-ci]
-import { test, before, after } from 'node:test';
+import { test, before, after, beforeEach } from 'node:test';
+import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, textMode } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, textMode, notesDir } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 
 before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
+// Each test starts from an empty Journal. They shared one note: the last test's typing, still being saved when its
+// browser closed, could reach the server after the next test opened that note and replace the page under its caret
+// (2 of 8 runs failed with the page never lifted when the file ran whole; never alone, 2026-12-12).
+beforeEach(() => { if (!skip) fs.rmSync(notesDir(), { recursive: true, force: true }); });
 
 const KB = 340;   // the iPad Pro 11" software keyboard over the frame, measured in the Simulator
 const kb = (p, inset) => p.evaluate((n) => document.querySelector('#fr').contentWindow.postMessage({ pa: 'kb', inset: n }, '*'), inset);
-// The caret, put on the lowest line of a full page that still shows above the frame's bottom edge.
+// The caret, put on the lowest line of a full page that still shows above the frame's bottom edge. caretLowIn waits
+// until that line is really in the keyboard's band: right after the page opens its layout can still be settling, and a
+// caret placed then sat above the band, so nothing needed a lift and the CONTROL read 0 (2 of 8 runs, 2026-12-12; the
+// app's own log showed one kb message and no stage scroll: the page was never asked to move).
+const caretLowIn = async (f, band) => { let low = 0;
+  await waitFor(async () => { low = await caretLow(f); return low > (await f.evaluate(() => innerHeight)) - band; }, `a caret line inside the lowest ${band} px`, { timeoutMs: 10000 });
+  return low; };
 const caretLow = (f) => f.evaluate(() => {
   const tl = document.querySelector('.pan-textlayer');
   tl.innerHTML = Array.from({ length: 40 }, (_, i) => `<div>Line ${i + 1} of a full page</div>`).join('');
@@ -36,7 +47,7 @@ const where = (f) => f.evaluate(() => {
 test('iPad portrait: a low caret is lifted above the keyboard and the toolbar, and put back after', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 834, height: 1078 } }); const p = await ctx.newPage();
   const frame = await openJournal(p); await textMode(frame);
-  const low = await caretLow(frame);
+  const low = await caretLowIn(frame, KB);
   const ih = await frame.evaluate(() => innerHeight);
   // CONTROL (R14): the case is real — without the lift this caret line would sit under the keyboard.
   assert.ok(low > ih - KB, `the caret starts where the keyboard will cover it (${low} > ${ih - KB})`);
@@ -65,10 +76,17 @@ test('a page that scrolls only a little: closing the keyboard returns to the sam
     return st.scrollTop;
   });
   assert.ok(base > 0, `CONTROL (R14): the page is scrolled (${base}), so a clamp could show`);
+  // CONTROL: the caret line is inside the keyboard's band, or nothing needs a lift (a layout still settling put it
+  // above the band in 1 of 10 runs, 2026-12-12). The view is re-scrolled to the end until it is.
+  let base2 = base;
+  await waitFor(async () => { const r = await frame.evaluate((band) => { const st = document.querySelector('.pan-stage'); st.scrollTop = st.scrollHeight;
+    const rg = getSelection().getRangeAt(0), b = (rg.getClientRects()[0] || rg.getBoundingClientRect()).bottom; return { ok: b > innerHeight - band, top: st.scrollTop }; }, KB);
+    base2 = r.top; return r.ok; }, 'the caret line inside the keyboard band', { timeoutMs: 10000 });
+  const base3 = base2;
   await kb(p, KB);
-  await waitFor(async () => (await where(frame)).scroll > base, 'lifted');
+  await waitFor(async () => (await where(frame)).scroll > base3, 'lifted');
   await kb(p, 0);
-  await waitFor(async () => (await where(frame)).scroll === base, `back to exactly ${base}`);
+  await waitFor(async () => (await where(frame)).scroll === base3, `back to exactly ${base3}`);
   await ctx.close();
 });
 
@@ -82,7 +100,7 @@ const typeWatch = async (p, f, n) => { const seen = [];
 test('[webkit-ci] keyboard up, typing 20 characters on a visible line: scrollTop never changes', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 834, height: 1078 } }); const p = await ctx.newPage();
   const frame = await openJournal(p); await textMode(frame);
-  await caretLow(frame);
+  await caretLowIn(frame, KB);
   await kb(p, KB);
   await waitFor(async () => { const w = await where(frame); return w.caret <= w.ih - KB ? w : null; }, 'the caret line is lifted first');
   await frame.evaluate(() => new Promise((r) => setTimeout(r, 300)));
@@ -91,7 +109,7 @@ test('[webkit-ci] keyboard up, typing 20 characters on a visible line: scrollTop
   // miss names its cause (caret left the page, the list docked, the note reloaded, the keyboard inset lost).
   const state = start > 0 ? '' : JSON.stringify(await frame.evaluate(() => { const sel = getSelection(), tl = document.querySelector('.pan-textlayer'), rg = sel.rangeCount ? sel.getRangeAt(0) : null;
     return { inLayer: !!(rg && tl.contains(rg.startContainer)), lines: tl.children.length, docked: !!document.querySelector('.pac-drawerhost.on'), inset: window.PAKeyboard && PAKeyboard.inset(),
-      ih: innerHeight, iw: innerWidth, tip: window.PATips && PATips.current(), active: document.activeElement && document.activeElement.className }; }));
+      ih: innerHeight, iw: innerWidth, tip: window.PATips && PATips.current(), active: document.activeElement && document.activeElement.className, sy: scrollY, se: document.scrollingElement.scrollTop, pw: Math.round(document.querySelector(".pan-pageInner").getBoundingClientRect().width), caret: Math.round(rg.getClientRects()[0]?.bottom || 0) }; }));
   assert.ok(start > 0, `CONTROL (R14): the page is lifted (${start}), the case where a spacer reset could clamp it ${state}`);
   const seen = await typeWatch(p, frame, 20);
   assert.deepEqual([...new Set(seen)], [start], `no jump while typing (${seen.join(',')})`);

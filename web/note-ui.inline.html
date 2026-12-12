@@ -3276,7 +3276,13 @@
     function caretRect(){ const sel=document.getSelection(); if(!sel||!sel.rangeCount) return null;
       const rg=sel.getRangeAt(0), rs=rg.getClientRects(); const r=rs.length?rs[rs.length-1]:rg.getBoundingClientRect();
       if(r&&(r.height||r.top)) return r;
-      const n=rg.endContainer, el=n&&(n.nodeType===1?n:n.parentElement);   // an empty line has no text rect: its block's
+      const n=rg.endContainer;
+      // A caret BETWEEN blocks (its container is an element, e.g. the text layer itself once its text was replaced) is at
+      // the block beside it, not the whole container: the container's rect runs from the top of the page, which made the
+      // lift negative and left the caret under the keyboard (e2e note-keyboard-lift, 2026-12-12).
+      if(n&&n.nodeType===1&&n.childNodes.length){ const k=n.childNodes[Math.min(rg.endOffset,n.childNodes.length-1)], ke=k&&(k.nodeType===1?k:k.parentElement);
+        if(ke&&ke!==n&&ke.getBoundingClientRect) return ke.getBoundingClientRect(); }
+      const el=n&&(n.nodeType===1?n:n.parentElement);   // an empty line has no text rect: its block's
       return el&&el.getBoundingClientRect?el.getBoundingClientRect():null; }
     function revealCaret(){
       if(phoneType&&phoneType.isOpen()) return;                 // the phone editor keeps its own caret in view; lifting the page under it left it scrolled after Done (Simulator 2026-12-11)
