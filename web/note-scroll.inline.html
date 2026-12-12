@@ -152,7 +152,12 @@
         // shows its picture at once, repainted in this same task (it may hold new ink), never a blank or half-drawn sheet
         // for a frame (owner iPad video 2026-12-12: "a flick whenever the page number changes").
         const wasLive=cv.dataset.kind==='live', isLive=b.kind==='live';
-        cv.style.visibility=isLive?'hidden':'';
+        // The page becoming live keeps its picture ON TOP for two frames: iOS can show the live layer's moved or re-sized
+        // canvases a frame before their pixels land (owner iPad, v5.66.0: a flicker as the swipe settles), and the
+        // picture is the same page drawn the same way. A press needs the live page at once, so then it hides now.
+        if(isLive&&!wasLive&&!pressed){ cv.style.visibility=''; const me=cv;
+          requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(me.dataset.kind==='live') me.style.visibility='hidden'; })); }
+        else cv.style.visibility=isLive?'hidden':'';
         if(wasLive&&!isLive){ cv._b=b; try{ paint(cv,b); cv._painted=true; }catch(_){ cv._painted=false; /* no canvas memory: paintNear tries again next frame */ } }
         cv.dataset.i=b.i; cv.dataset.kind=b.kind; cv.dataset.d=b.d; cv.dataset.key=b.key; cv.dataset.ready=b.d===0||b.pf?'1':'0'; cv._b=b;
         cv.style.top=b.y+'px'; cv.style.width=I.W+'px'; cv.style.height=b.h+'px'; }

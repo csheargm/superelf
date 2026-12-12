@@ -161,6 +161,10 @@ test('scroll view: when the page number changes, the pages in view do not redraw
   const off = await (await f.frameElement()).boundingBox();
   const clip = { x: off.x + box.x, y: off.y + box.y, width: box.width, height: box.height };
   const before = await p.screenshot({ clip });
+  // Where the view is: scrollTop and the on-screen y of every page border in view (owner: the screen also SHIFTS at settle).
+  const where = () => f.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect();
+    return { st: st.scrollTop, borders: [...document.querySelectorAll('.pans-sep')].map((e) => e.getBoundingClientRect().top).filter((y) => y > sr.top && y < sr.bottom) }; });
+  const w0 = await where();
   assert.equal((await state(f)).lbl, '1 / 2', 'CONTROL (R14): page 1 is live before the lift');
   await f.evaluate(FINGER, { ...gap, phase: 'up' });
   let changed = 0;
@@ -169,6 +173,9 @@ test('scroll view: when the page number changes, the pages in view do not redraw
   while (after < FRAMES && n++ < MAX_FRAMES) { const shot = await p.screenshot({ clip }); if (!shot.equals(before)) changed++;
     if (after || (await state(f)).lbl !== '1 / 2') after++; }
   assert.equal((await state(f)).lbl, '2 / 2', 'CONTROL (R14): the page number did change');
+  const w1 = await where();
+  assert.ok(w0.borders.length > 0, 'CONTROL (R14): a page border is in view');
+  assert.deepEqual(w1, w0, 'the settle moved nothing: scrollTop and every border in view stay exactly where they were');
   assert.equal(changed, 0, `the pages in view redrew while the page number changed (${changed} of ${FRAMES} frames differ)`);
   await ctx.close();
 });
