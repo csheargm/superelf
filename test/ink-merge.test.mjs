@@ -85,7 +85,7 @@ test('legacy: an old note gets the same content ids on two devices; two identica
 test('tombstones older than keepDays are dropped only when no copy holds the id', () => {
   const now = Date.now(), old = Math.floor(now / 864e5) - 500;
   const m = imMergePage(pg([], { del: { gone: old, kept: old } }), pg([st(0.1, 'kept')]), { keepDays: 400, now });
-  assert.deepEqual(Object.keys(m.del || {}), [], 'kept is not tombstoned anyway (dead wins), gone is past keep');
+  assert.deepEqual(Object.keys(m.del || {}), ['kept'], 'gone is past keep and held by no copy; kept is still answered by a copy');
   const fresh = imMergePage(pg([], { del: { gone: Math.floor(now / 864e5) } }), pg([]), { keepDays: 400, now });
   assert.ok('gone' in fresh.del);
 });
@@ -154,4 +154,42 @@ test('undo-by-id (pad rule): undoing my own stroke does not remove ink merged fr
   p.strokes = keep;
   assert.deepEqual(ids(p), ['a', 'theirs']); assert.ok('mine' in p.del);
   assert.equal(imApplyAdds(p, 'strokes', [st(0.2, 'mine')]), 0, 'and a late copy of it does not return');
+});
+
+// ── GPT review round 1 of this release ───────────────────────────────────────────────────────────────────────
+test('r1: a page one device deleted while another edited it keeps the edits (the later delete does not drop them)', () => {
+  const f = path.join(tmp(), 'entry-d.json');
+  fs.writeFileSync(f, JSON.stringify({ v: 2, pages: [pg([st(0.1, 'a')]), { ...pg([st(0.2, 'b')]), id: 'p1' }] }));
+  const A = device(f).read(), B = device(f).read();
+  B.nb.pages[1].strokes.push(st(0.3, 'c')); B.save();
+  A.nb.pages.splice(1, 1); A.save();
+  assert.deepEqual(ids(node(f).pages.find((p) => p.id === 'p1')), ['b', 'c']);
+  const C = device(f).read(); C.nb.pages.splice(1, 1); C.save();   // control: a delete with nothing new since its read goes
+  assert.equal(node(f).pages.length, 1);
+});
+test('r1: an identical legacy dot added beside one that already has its content id stays a second dot', () => {
+  const dot = st(0.5), p = pg([{ ...dot }]); imAssignIds(p);
+  p.strokes.push({ ...dot }); imAssignIds(p);   // an old tab added the same dot, with no id
+  assert.equal(new Set(ids(p)).size, 2);
+  assert.equal(imMergePage(p, JSON.parse(JSON.stringify(p))).strokes.length, 2);
+});
+test('r1: an old tombstone is kept while a copy still holds the erased stroke', () => {
+  const now = Date.now(), old = Math.floor(now / 864e5) - 500;
+  const m = imMergePage(pg([], { del: { a: old } }), pg([st(0.1, 'a')]), { keepDays: 400, now });
+  assert.ok('a' in m.del); assert.equal(m.strokes.length, 0);
+});
+test('r1: pending adds with a bad point are refused; a held stroke undone before its read is tombstoned by its add', () => {
+  const f = start();
+  assert.throws(() => applyAdds(f, { p0: [{ id: 'x', p: [[0.1, null]] }] }), /bad stroke/);
+  applyAdds(f, { p0: [st(0.2, 'h')] }); applyAdds(f, { p0: [{ id: 'h', del: true }] }); applyAdds(f, { p0: [st(0.2, 'h')] });
+  assert.deepEqual(ids(node(f).pages[0]), ['a']);
+});
+test('r1: the legacy import runs only in an app data folder and never through a link', async () => {
+  const { importHeldBeside } = await import('../lib/page-store.mjs');
+  const ws = tmp(), dir = path.join(ws, 'data', 'notes'); fs.mkdirSync(dir, { recursive: true });
+  const f = path.join(dir, 'entry-n.json'); fs.writeFileSync(f, JSON.stringify({ v: 2, pages: [pg([])] }));
+  fs.writeFileSync(path.join(dir, 'held-ink.json'), JSON.stringify({ pages: [{ id: 'n::p0::t', strokes: [st(0.4)] }] }));
+  assert.equal(importHeldBeside(f, {}), null, 'no data root: nothing');
+  assert.equal(importHeldBeside(path.join(ws, 'x.json'), { dataRoot: path.join(ws, 'data') }), null, 'outside data/<slug>: nothing');
+  assert.equal(importHeldBeside(f, { dataRoot: path.join(ws, 'data') }).added, 1);
 });

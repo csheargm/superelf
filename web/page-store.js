@@ -130,7 +130,7 @@ function psMerge(cur,mine,base,mergeRef){
         const both=mergeRef&&(pg.id in c)&&c[pg.id]!==pg[PS_REF]&&c[pg.id]!==b[pg.id];   // changed here AND on the node since the base: both kept
         out.push(both?{[PS_REF]:mergeRef(c[pg.id],pg[PS_REF]),id:pg.id}:pg);
       }
-      for(const id of Object.keys(c)) if(!seen.has(id)&&!(id in b)) out.push({[PS_REF]:c[id],id});   // added by another writer
+      for(const id of Object.keys(c)) if(!seen.has(id)&&(!(id in b)||c[id]!==b[id])) out.push({[PS_REF]:c[id],id});   // added by another writer, or changed there since this sender deleted it (its edits are kept; GPT r1)
       o[key]=out;
     }
     return o; };

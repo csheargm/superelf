@@ -2207,7 +2207,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, 'application/json', '{"ok":true}');
     }
     // v5.63.7 held ink (held-ink.json beside a note) joins its notes once, before the note is read or saved (ADR 0057).
-    const heldImport = (f, rel) => { const r = importHeldBeside(f, { keepDays: cfg.offline.tombstone_days });
+    const heldImport = (f, rel) => { const r = importHeldBeside(f, { keepDays: cfg.offline.tombstone_days, dataRoot: path.join(wsDir(user), 'data') });
       if (r) audit(r.error ? 'held-ink-import-failed' : 'held-ink-imported', { who: user.id, path: rel, ...(r.error ? { error: r.error.slice(0, 200) } : r) }); };
     if (req.method === 'GET' && p.startsWith('/api/data/')) {
       const f = safeJoin(wsDir(user), p.slice('/api/data/'.length));

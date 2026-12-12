@@ -3831,7 +3831,8 @@
         const now=new Map(pg[kind].map(it=>[it.id,it])), want=new Set(list.map(it=>it.id)), out=[];
         for(const it0 of list){ const live=now.get(it0.id); if(live){ out.push(live); continue; }
           const it=clone(it0); if(imIsDead(pg,it.id)) mint(it); else own.add(it.id); out.push(it); }
-        for(const it of pg[kind]){ if(want.has(it.id)) continue; if(own.has(it.id)) imTombstone(pg,it.id); else out.push(it); }
+        for(const it of pg[kind]){ if(want.has(it.id)) continue; if(!own.has(it.id)){ out.push(it); continue; } imTombstone(pg,it.id);
+          if(previewing&&kind==='strokes'&&opts.onHeldInk) try{ opts.onHeldInk([[pg.id,cur,{id:it.id,del:true}]]); }catch(_){ /* the copy's tombstone still joins the fresh read (holdInk) */ } }
         pg[kind]=out; }
       const t=snap.t||''; if((pg.pageHtml||'')!==t){ pg.pageHtml=t; imTextEdited(pg); } }
     // ── Stable ids (web/ink-merge.js, docs/adr/0057) ──
@@ -4568,10 +4569,13 @@
     // fresh copy holds or has tombstoned is not added again. The host also keeps each on the device at once
     // (opts.onHeldInk → the shell's pending adds), so a switch, a reload or a page gone on the node loses none.
     let pvHeld=null, heldInk=null, reloadGen=0;   // reloadGen: one per reload; held ink joins only the read of its own open
+    // A held stroke undone on the copy carries its tombstone into the fresh copy, so its pending add never brings it back (GPT r1).
     function holdInk(){ if(!pvHeld) return; const {gen,list}=pvHeld; pvHeld=null;
-      if(list.length) heldInk={gen,pages:(heldInk&&heldInk.gen===gen?heldInk.pages:[]).concat(list)}; }
+      const marked=list.map(([pid,s])=>{ const pg=NB&&NB.pages.find(p=>p.id===pid); return [pid,s,!!(pg&&imIsDead(pg,s.id))]; });
+      if(marked.length) heldInk={gen,pages:(heldInk&&heldInk.gen===gen?heldInk.pages:[]).concat(marked)}; }
     function replayInk(){ if(!heldInk||!NB||heldInk.gen!==reloadGen) return false; let n=0;
-      for(const [pid,s] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid); if(pg) n+=imApplyAdds(pg,'strokes',[s]); }   // a page gone here: the host's pending add makes it again on the node
+      for(const [pid,s,dead] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg) continue;   // a page gone here: the host's pending add makes it again on the node
+        if(dead){ imTombstone(pg,s.id); pg.strokes=pg.strokes.filter(x=>x.id!==s.id); n++; } else n+=imApplyAdds(pg,'strokes',[s]); }
       heldInk=null; return n>0; }
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
       edgeTurn=null; flipping=true; hidePeek();

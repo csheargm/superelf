@@ -36,6 +36,8 @@ const LS_NODE_READS=new Set(['note-search','note-text','summary-followup','note-
 const lsIsNotebook=(path,text)=>/\.json$/.test(path)&&text.includes('"pages":[');
 const lsKey=(uid,slug,path,tab)=>offKey(uid,slug,path)+'#'+tab;
 const lsUpgrade=(db)=>{ for(const st of [LS_ROWS,LS_ADDS]) if(!db.objectStoreNames.contains(st)) db.createObjectStore(st,{keyPath:'key'}); };
+// Pending adds per request: GUESSED, well under the node's ADD_MAX_STROKES (lib/page-store.mjs) and a quick upload.
+const LS_ADDS_PER_POST=500;
 const lsAddKey=(uid,slug,path,page,id)=>offKey(uid,slug,path)+'|'+page+'|'+id;
 const lsTabId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 
@@ -131,7 +133,10 @@ function makeLocalSave(d){
     const all=(await d.db.all(LS_ADDS)).filter((r)=>r.uid===d.uid()&&pred(r)), byPath=new Map();
     for(const r of all){ const k=r.slug+'/'+r.path; (byPath.get(k)||byPath.set(k,[]).get(k)).push(r); }
     let res='ok';
-    for(const rows of byPath.values()){
+    const chunks=[]; for(const rows of byPath.values()){ let cur=[], bytes=0;   // under the node's per-request cap and the batch size (GPT r1)
+      for(const r of rows){ const n=offBytes(JSON.stringify(r.item)); if(cur.length&&(cur.length>=LS_ADDS_PER_POST||bytes+n>cfg.sync_batch_bytes)){ chunks.push(cur); cur=[]; bytes=0; } cur.push(r); bytes+=n; }
+      if(cur.length) chunks.push(cur); }
+    for(const rows of chunks){
       const adds={}; for(const r of rows) (adds[r.page]||(adds[r.page]=[])).push(r.item);
       const r=await postBody({path:offDataPath(rows[0].slug,rows[0].path),adds},opt);
       if(r&&(r.ok||r.code==='note_deleted')){ for(const row of rows) await d.db.del(LS_ADDS,row.key); continue; }
@@ -173,8 +178,8 @@ function makeLocalSave(d){
   async function addInk(slug,path,page,items){
     if(!d.db) return {ok:false,code:'no-store',error:'本机存储不可用 · this device cannot keep it'};
     const list=(Array.isArray(items)?items:[]).filter((s)=>s&&typeof s==='object'&&imValidId(s.id));
-    for(const item of list){ const key=lsAddKey(d.uid(),slug,path,page,item.id);
-      await d.db.update(LS_ADDS,key,(cur)=>cur?undefined:{key,uid:d.uid(),slug,path,page,item,ts:d.now()}); }   // written once
+    for(const item of list){ const key=lsAddKey(d.uid(),slug,path,page,item.id), del=item.del===true;
+      await d.db.update(LS_ADDS,key,(cur)=>cur&&!del?undefined:{key,uid:d.uid(),slug,path,page,item,ts:d.now()}); }   // written once; an undo's {id,del} replaces its own stroke's record
     schedule();
     return {ok:true,local:true,kept:list.length};
   }

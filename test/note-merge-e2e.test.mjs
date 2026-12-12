@@ -58,9 +58,9 @@ for (const offline of [false, true]) test(`two devices edit one page with pen, e
     await pen(B.p, B.frame, 1.0);                                                // B: one more stroke, then undoes it
     await B.frame.evaluate(() => document.querySelector('.pan-undo').click());
     await textMode(A.frame); await A.frame.evaluate(() => { const t = document.querySelector('.pan-textlayer'); const r = document.createRange(); r.selectNodeContents(t); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
-    await A.p.keyboard.press('Enter'); await A.p.keyboard.type('FROM-A');
+    await A.frame.evaluate(() => document.execCommand('insertParagraph')); await A.frame.evaluate(() => document.execCommand('insertText', false, 'FROM-A'));   // a new paragraph at the end, the same in both engines
     await textMode(B.frame); await B.frame.evaluate(() => { const t = document.querySelector('.pan-textlayer'); const r = document.createRange(); r.selectNodeContents(t); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
-    await B.p.keyboard.press('Enter'); await B.p.keyboard.type('FROM-B');
+    await B.frame.evaluate(() => document.execCommand('insertParagraph')); await B.frame.evaluate(() => document.execCommand('insertText', false, 'FROM-B'));   // a new paragraph at the end, the same in both engines
     for (const d of [A, B]) await drawMode(d.frame);
     for (const d of [A, B]) await d.frame.evaluate(async () => { await pad.flush(); });   // eslint-disable-line no-undef -- the Journal's pad, flushed as a note switch would
     if (offline) { assert.notEqual(await sync(A.p), 'ok'); await A.ctx.setOffline(false); await B.ctx.setOffline(false); }

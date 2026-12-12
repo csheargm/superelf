@@ -43,11 +43,12 @@ function imAssignIds(pg){
   let n=0;
   for(const kind of IM_KINDS){
     const list=pg[kind]; if(!Array.isArray(list)) continue;
-    const seen=new Map();
+    const seen=new Map(), used=new Set(list.map((it)=>imIsObj(it)&&it.id));
     for(const it of list){
       if(!imIsObj(it)||imValidId(it.id)) continue;
-      const h=imHash(kind+JSON.stringify(it)), k=seen.get(h)||0; seen.set(h,k+1);
-      it.id='L'+h+'.'+k; n++;
+      const h=imHash(kind+JSON.stringify(it)); let k=seen.get(h)||0;
+      while(used.has('L'+h+'.'+k)) k++;   // an identical item already given this id elsewhere stays a separate item (GPT r1)
+      seen.set(h,k+1); it.id='L'+h+'.'+k; used.add(it.id); n++;
     }
   }
   return n;
@@ -60,12 +61,15 @@ const imIsDead=(pg,id)=>Object.prototype.hasOwnProperty.call(imDelOf(pg),id);
 // A text edit: a new version, the old one into the history.
 function imTextEdited(pg){ const h=Array.isArray(pg[IM_HH])?pg[IM_HH]:[]; pg[IM_HH]=h.concat([pg[IM_HV]||IM_LEGACY_HV]).slice(-IM_HIST_MAX); pg[IM_HV]=imNewId(); }
 
-// Add items to a page (pending adds, held ink): one already there or tombstoned is skipped. Answers how many joined.
+// Add items to a page (pending adds, held ink): one already there or tombstoned is skipped; {id, del:true} tombstones
+// its id instead. Answers how many changed the page. Note `del` items must follow the add they undo (they do: one record per id).
 function imApplyAdds(pg,kind,items){
   if(!Array.isArray(pg[kind])) pg[kind]=[];
   imAssignIds(pg);
   const have=new Set(pg[kind].map((it)=>it&&it.id)), del=imDelOf(pg); let n=0;
-  for(const it of items){ if(!imIsObj(it)||!imValidId(it.id)||have.has(it.id)||Object.prototype.hasOwnProperty.call(del,it.id)) continue; pg[kind].push(it); have.add(it.id); n++; }
+  for(const it of items){
+    if(imIsObj(it)&&it.del===true&&imValidId(it.id)){ imTombstone(pg,it.id); pg[kind]=pg[kind].filter((x)=>!x||x.id!==it.id); have.delete(it.id); n++; continue; }   // a held stroke undone before its read landed
+    if(!imIsObj(it)||!imValidId(it.id)||have.has(it.id)||Object.prototype.hasOwnProperty.call(del,it.id)) continue; pg[kind].push(it); have.add(it.id); n++; }
   return n;
 }
 
@@ -95,14 +99,15 @@ function imMergePage(cur,mine,o){
   const del={}, da=imDelOf(a), db=imDelOf(b);
   for(const d of [da,db]) for(const id of Object.keys(d)) if(imValidId(id)){ const v=Number(d[id])||0; if(!(id in del)||v>del[id]) del[id]=v; }
   const out={...a,...b};
-  const live=new Set();
+  const live=new Set();   // every id either copy holds, dead or not: a tombstone it still answers is never dropped (GPT r1)
+  for(const kind of IM_KINDS) for(const it of (a[kind]||[]).concat(b[kind]||[])) if(imIsObj(it)) live.add(it.id);
   for(const kind of IM_KINDS){
     if(!Array.isArray(a[kind])&&!Array.isArray(b[kind])) continue;
     const list=[], seen=new Set();
     for(const it of (b[kind]||[]).concat(a[kind]||[])){
       if(!imIsObj(it)) continue;
       if(seen.has(it.id)||Object.prototype.hasOwnProperty.call(del,it.id)) continue;
-      seen.add(it.id); live.add(it.id); list.push(it);
+      seen.add(it.id); list.push(it);
     }
     out[kind]=list;
   }

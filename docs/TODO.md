@@ -1097,3 +1097,6 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - A v5.63.7 held stroke pixel-identical to one already on its page counts as that stroke (policy since v5.63.7).
 - Pending adds for a note not on the node yet ('no_note') are retried on every sync tick until it is there.
 - Two devices typing in ONE paragraph at once keep both versions of that paragraph (no character-level merge).
+- Concurrent text edits merge by paragraph (GPT r1): a paragraph one device deleted comes back if the other typed
+  elsewhere at the same time, and a deliberate second copy of an identical paragraph collapses into one.
+- A page deleted on one device while another edited it comes back with those edits (no-loss bias, GPT r1).
