@@ -2559,7 +2559,7 @@
         // Width is kept (the user chose that size); height follows the new aspect.
         const nurl=await opts.imageUrl(path);
         const ratio=nurl?await primeImage(path,nurl):(im.h/im.w)||0.75;
-        pushUndo(); retire(page(),im);
+        pushUndo(); { const pg=page(), i=pg.images.indexOf(im); if(i<0) return; im=retire(pg,'images',i); }
         im.path=path; im.h=round4(im.w*ratio);
         // A replaced photo can be SMALLER than the one it replaced (that is what cropping is), and
         // the shrink guard would otherwise refuse the write as a suspicious loss of content.
@@ -3766,7 +3766,7 @@
     }
     function selMove(e){
       const nx=nX(e), ny=nY(e);
-      if(resizeDrag){ if(!resizeDrag.started){ resizeDrag.started=true; pushUndo(); retire(page(),resizeDrag.im); } const w=Math.max(0.05,nx-resizeDrag.im.x);
+      if(resizeDrag){ if(!resizeDrag.started){ resizeDrag.started=true; pushUndo(); const pg=page(), i=pg.images.indexOf(resizeDrag.im); if(i>=0) resizeDrag.im=retire(pg,'images',i); } const w=Math.max(0.05,nx-resizeDrag.im.x);
         resizeDrag.im.w=round4(w); resizeDrag.im.h=round4(w*resizeDrag.ratio); rebuildCommitted(); redrawPage(); return; }
       if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; pushUndo(); retireSel(); } translateSel(nx-moveDrag.lx,ny-moveDrag.ly); moveDrag.lx=nx; moveDrag.ly=ny; rebuildCommitted(); redrawPage(); return; }
       if(marquee){ marquee.x1=nx; marquee.y1=ny; redrawPage(); }
@@ -3830,7 +3830,9 @@
       for(const [kind,list,clone] of [['strokes',snap.s||[],cloneStroke],['images',snap.i||[],im=>({...im})]]){
         const now=new Map(pg[kind].map(it=>[it.id,it])), want=new Set(list.map(it=>it.id)), out=[];
         for(const it0 of list){ const live=now.get(it0.id); if(live){ out.push(live); continue; }
-          const it=clone(it0); if(imIsDead(pg,it.id)) mint(it); else own.add(it.id); out.push(it); }
+          const it=clone(it0); if(imIsDead(pg,it.id)) mint(it); else own.add(it.id); out.push(it);
+          if(previewing&&kind==='strokes'){ if(pvHeld) pvHeld.list.push([pg.id,it]);   // a redo on the copy: held like a new stroke (GPT r2)
+            if(opts.onHeldInk) try{ opts.onHeldInk([[pg.id,cur,it]]); }catch(_){ /* the in-memory hold still joins it */ } } }
         for(const it of pg[kind]){ if(want.has(it.id)) continue; if(!own.has(it.id)){ out.push(it); continue; } imTombstone(pg,it.id);
           if(previewing&&kind==='strokes'&&opts.onHeldInk) try{ opts.onHeldInk([[pg.id,cur,{id:it.id,del:true}]]); }catch(_){ /* the copy's tombstone still joins the fresh read (holdInk) */ } }
         pg[kind]=out; }
@@ -3838,8 +3840,10 @@
     // ── Stable ids (web/ink-merge.js, docs/adr/0057) ──
     const own=new Set();   // ids this pad made (new, pasted, moved, undone back): undo may remove only these
     function mint(it){ it.id=imNewId(); own.add(it.id); return it; }
-    function retire(pg,it){ if(it){ imTombstone(pg,it.id); mint(it); } }   // a move, resize or crop: the old place goes, the item lives on under a new id
-    function retireSel(){ const pg=page(); for(const it of sel) retire(pg,it.kind==='stroke'?pg.strokes[it.i]:pg.images[it.i]); }
+    // A move, resize or crop: the old place is tombstoned and the item lives on as a NEW object under a new id, so an
+    // older undo snapshot (which may share the old object) keeps the old place (GPT r2).
+    function retire(pg,kind,i){ const old=pg[kind][i]; imTombstone(pg,old.id); const it=kind==='strokes'?cloneStroke(old):{...old}; pg[kind][i]=mint(it); return it; }
+    function retireSel(){ const pg=page(); for(const it of sel) retire(pg,it.kind==='stroke'?'strokes':'images',it.i); }
     function pushUndo(){ const st=curUndo(); st.push(snapPage()); if(st.length>MAX_UNDO) st.shift(); curRedo().length=0; updateUndo(); }
     // Undo/redo can legitimately reduce a page's stroke count — an explicit user action, so both
     // disarm the shrink guard for the next write (it re-arms on the next confirmed save).

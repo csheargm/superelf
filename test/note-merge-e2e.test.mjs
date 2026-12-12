@@ -79,3 +79,18 @@ for (const offline of [false, true]) test(`two devices edit one page with pen, e
     }
   } finally { await A.ctx.close(); await B.ctx.close(); }
 });
+
+test('undo by ids: draw, move an old stroke, undo twice puts it back where it was (GPT r2: no shared snapshot object)', { skip, timeout: 120000 }, async () => {
+  cur = 'mu'; seed(cur);
+  const A = await device();
+  try {
+    await pen(A.p, A.frame, 0.8);
+    await tool(A.frame, 'select');
+    await drag(A.p, await at(A.p, A.frame, 0.1, 0.46), await at(A.p, A.frame, 0.8, 0.54));
+    await drag(A.p, await at(A.p, A.frame, 0.4, 0.5), await at(A.p, A.frame, 0.4, 0.65));
+    for (let i = 0; i < 2; i++) await A.frame.evaluate(() => document.querySelector('.pan-undo').click());
+    await A.frame.evaluate(async () => { await pad.flush(); });   // eslint-disable-line no-undef
+    assert.equal(await sync(A.p), 'ok');
+    await waitFor(() => { try { const s = strokes(); return s.length === 2 && s.find((x) => x.c === '#222222').p[0][1] === 0.5; } catch { return false; } }, 'both seed lines, line 2 back at 0.5, the new stroke undone', { timeoutMs: 20000 });
+  } finally { await A.ctx.close(); }
+});

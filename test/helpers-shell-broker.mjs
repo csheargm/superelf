@@ -34,6 +34,7 @@ export const SYNC_CORE = SYNC_BLOCK.slice(0, SYNC_BLOCK.indexOf('const PASync=ma
 assert.ok(SYNC_CORE.includes('function makeSync('), 'the sync core is findable');
 // web/page-store.js (pure) and web/local-save.js as inlined, up to the shell's own PALocalSave (ADR 0056).
 export const PAGE_STORE_BLOCK = whole('/* ══ PA_PAGE_STORE_BEGIN', 'PA_PAGE_STORE_END ══ */');
+export const INK_MERGE_BLOCK = whole('/* ══ PA_INK_MERGE_BEGIN', 'PA_INK_MERGE_END ══ */');   // web/ink-merge.js, before the page store (ADR 0057)
 const LOCAL_SAVE_BLOCK = whole('/* ══ PA_LOCAL_SAVE_BEGIN', 'PA_LOCAL_SAVE_END ══ */');
 export const LOCAL_SAVE_CORE = LOCAL_SAVE_BLOCK.slice(0, LOCAL_SAVE_BLOCK.indexOf('const PALocalSave=(()=>{'));
 assert.ok(LOCAL_SAVE_CORE.includes('function makeLocalSave(') && LOCAL_SAVE_CORE.includes('async function lsPost('), 'the local-save core is findable');
@@ -87,7 +88,7 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
     '  onLine:()=>(offlineDeps.onLine==null?true:offlineDeps.onLine), line:()=>offlineDeps.line||null, fetchJson:async()=>{ throw new Error("no config in the broker harness"); },',
     '  remember:offlineDeps.remember||(()=>{}), recall:offlineDeps.recall||(()=>null), onNet:null });',
     'const PASW={ recall:offlineDeps.recall||(()=>null) };',   // what PAOrigin's wiring borrows from web/sw-client.js
-    PAGE_STORE_BLOCK, LOCAL_SAVE_CORE,
+    INK_MERGE_BLOCK, PAGE_STORE_BLOCK, LOCAL_SAVE_CORE,
     // `offline.lsIdb` turns local-first on (its own IndexedDB); without it every save takes the node path, as before.
     'const PALocalSave=makeLocalSave({ db:offlineDeps.lsIdb?offDb(offlineDeps.lsIdb,LS_DB,LS_DB_VERSION,lsUpgrade):null, tab:offlineDeps.tab||"t1", uid:()=>offlineDeps.uid||"u1", now:()=>Date.now(),',
     '  post:lsPost, fetchConfig:async()=>{ throw new Error("no config in the broker harness"); }, state:PAOffline.syncState, noteNet:PAOffline.noteNet, liveTabs:null, setTimeout, clearTimeout, onTrigger:null });',

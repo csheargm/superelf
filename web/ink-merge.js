@@ -83,7 +83,8 @@ function imMergeText(a,b){
   if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:both()};   // a was edited on top of b
   if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:both()};
   const [win,lose]=ha>=hb?[ta,tb]:[tb,ta];                                   // concurrent: the larger version leads, deterministic
-  const extra=imBlocks(lose).filter((blk)=>!win.includes(blk.trim()));
+  const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
+  const extra=imBlocks(lose).filter((blk)=>!have.has(blk.trim()));   // whole paragraphs, never a substring (GPT r2)
   const hh=[...new Set(both().concat([ha,hb]))].slice(-IM_HIST_MAX);
   return {pageHtml:win+(extra.length?extra.join(''):''),hv:'m'+imHash(ha+'|'+hb),hh};
 }

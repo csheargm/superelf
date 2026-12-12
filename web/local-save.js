@@ -102,19 +102,26 @@ function makeLocalSave(d){
     const s=psSplit(doc); return mapOf(s,s.pages.map((p)=>hash(p.text)));
   }
   // → 'ok' | 'failed' | 'unreachable'
-  async function syncRow(row,opt){
-    let doc; try{ doc=JSON.parse(row.text); }catch(err){ return fail({code:'bad_data',error:'本机副本无法解析 · the copy on this device is unreadable'}); }
-    const split=psSplit(doc), hashes=split.pages.map((p)=>hash(p.text)), base=baseMapOf(row);
+  // One notebook text → the node, merged there against `base` (its page map). Answers {r, split, hashes, all}.
+  async function pushText(slug,path,text,base,opt){
+    const doc=JSON.parse(text);
+    const split=psSplit(doc), hashes=split.pages.map((p)=>hash(p.text));
     const known=new Set(); for(const at of Object.keys(base||{})) for(const h of Object.values(base[at])) known.add(h);
     const all=split.pages.map((p,i)=>({hash:hashes[i],text:p.text}));
-    const skel=split.split?psSkeletonText(split,hashes):row.text;
+    const skel=split.split?psSkeletonText(split,hashes):text;
     const commit={skel,base};
     sentBytes=0;
-    const wire=offDataPath(row.slug,row.path);   // the broker's appData namespace (web/offline-sync.js)
+    const wire=offDataPath(slug,path);   // the broker's appData namespace (web/offline-sync.js)
     let r=await sendPages(wire,all.filter((p)=>!known.has(p.hash)),commit,opt);
     if(r&&!r.ok&&r.code==='missing_pages'&&Array.isArray(r.missing)){   // the node lacks pages this device thought it had (another device, a first save by pages)
       const want=new Set(r.missing); r=await sendPages(wire,all.filter((p)=>want.has(p.hash)),commit,opt);
     }
+    return {r,split,hashes,all};
+  }
+  async function syncRow(row,opt){
+    let got; try{ got=await pushText(row.slug,row.path,row.text,baseMapOf(row),opt); }
+    catch(err){ return fail({code:'bad_data',error:'本机副本无法解析 · the copy on this device is unreadable'}); }
+    const {r,split,hashes,all}=got;
     if(r&&!r.ok&&r.code==='note_deleted'){ await d.db.update(LS_ROWS,row.key,(cur)=>cur&&cur.rev===row.rev?null:undefined); return 'ok'; }   // deleted on the node: never resurrected
     if(!r||!r.ok) return fail(r);
     const sent=mapOf(split,hashes);
@@ -139,7 +146,7 @@ function makeLocalSave(d){
     for(const rows of chunks){
       const adds={}; for(const r of rows) (adds[r.page]||(adds[r.page]=[])).push(r.item);
       const r=await postBody({path:offDataPath(rows[0].slug,rows[0].path),adds},opt);
-      if(r&&(r.ok||r.code==='note_deleted')){ for(const row of rows) await d.db.del(LS_ADDS,row.key); continue; }
+      if(r&&(r.ok||r.code==='note_deleted')){ for(const row of rows) await d.db.update(LS_ADDS,row.key,(cur)=>cur&&cur.ts===row.ts&&JSON.stringify(cur.item)===JSON.stringify(row.item)?null:undefined); continue; }   // a row replaced meanwhile (an undo's tombstone) stays for the next sync (GPT r2)
       if(r&&r.code==='no_note') continue;   // kept; the note's own first sync brings it, then these join
       res=fail(r); if(res==='unreachable') break;
     }
@@ -214,7 +221,14 @@ function makeLocalSave(d){
       const rb=readBase.get(pathKey(slug,path));
       await d.db.update(LS_ROWS,key,(prev)=>({key,uid:d.uid(),slug,path,tab:d.tab,text,ts:d.now(),dirty:true,rev:(prev&&prev.rev||0)+1,
         sent:prev?prev.sent:null,base:prev?prev.base:(rb==null?null:rb)}));
-    }catch(err){ return direct(); /* this device could not keep it: the node path, as before (its own failure is loud) */ }
+    }catch(err){   // this device could not keep it (store blocked or full): straight to the node, still MERGED by pages (GPT r2);
+      // only an unreachable node takes the old whole-file path (the offline queue), whose own failure is loud
+      const rb=readBase.get(pathKey(slug,path)); let base=null;
+      if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); }catch(_){ base=null; /* no base: the node keeps every page it has */ } }
+      let got=null; try{ got=await pushText(slug,path,text,base,opts(false)); }catch(_){ got=null; /* unparsable: the whole-file path reports it */ }
+      if(got&&got.r&&got.r.ok) return {ok:true,bytes:offBytes(text)};
+      if(got&&got.r&&got.r.code!=='network') return got.r;
+      return direct(); }
     schedule();
     return {ok:true,local:true,bytes:offBytes(text)};
   }

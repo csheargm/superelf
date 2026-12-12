@@ -193,3 +193,14 @@ test('r1: the legacy import runs only in an app data folder and never through a 
   assert.equal(importHeldBeside(path.join(ws, 'x.json'), { dataRoot: path.join(ws, 'data') }), null, 'outside data/<slug>: nothing');
   assert.equal(importHeldBeside(f, { dataRoot: path.join(ws, 'data') }).added, 1);
 });
+
+// ── GPT review round 2 ──────────────────────────────────────────────────────────────────────────────────────
+test('r2: a distinct paragraph that is a substring of the other text is kept', () => {
+  const a = pg([], { pageHtml: '<div>application</div>', hv: 'z1', hh: ['0'] }), b = pg([], { pageHtml: '<div>cat</div>', hv: 'a1', hh: ['0'] });
+  assert.ok(imMergePage(a, b).pageHtml.includes('<div>cat</div>'));
+});
+test('r2: the legacy import of more strokes than one request takes is done in parts', () => {
+  const f = start([]), dir = path.dirname(f), many = Array.from({ length: 5003 }, (_, i) => st(i / 1e4));
+  fs.writeFileSync(path.join(dir, 'held-ink.json'), JSON.stringify({ pages: [{ id: 'n::p0::t', strokes: many }] }));
+  assert.equal(importLegacyHeldInk(dir).added, 5003);
+});
