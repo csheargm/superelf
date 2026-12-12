@@ -1,4 +1,13 @@
 {
+  "v5.66.0": {
+    "date": "2026-12-12",
+    "time": "2026-12-12T20:51:26.367Z",
+    "features": [
+      "Merge fix/scroll-flicker: whole journal in memory; CI fix"
+    ],
+    "fixes": [],
+    "through": "296eb008aa069e432536460efbcfca4bf462c1ea"
+  },
   "v5.65.0": {
     "date": "2026-12-12",
     "time": "2026-12-12T20:40:00.753Z",
