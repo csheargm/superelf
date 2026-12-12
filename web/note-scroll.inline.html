@@ -31,7 +31,7 @@
 .pans-on .pan-lock.quiet{pointer-events:none}
 /* While a day opens or a copy shows, the ink and text take no contact at all, so no stroke, erase or late start can
    begin there (GPT review); the stage under them still scrolls with a finger. */
-.pans-busy .pan-ink,.pans-busy .pan-textlayer,.pans-on.pans-ro .pan-ink,.pans-on.pans-ro .pan-textlayer{pointer-events:none}   /* the copy shown while its read lands: a finger scrolls through it; a pen is refused by down() */   /* a day is opening: pictures take no press either */
+.pans-busy:not(.pans-ro) .pan-ink,.pans-busy .pan-textlayer,.pans-on.pans-ro .pan-textlayer{pointer-events:none}   /* the copy shown while its read lands: a finger scrolls through it; a pen is refused by down() */   /* a day is opening: pictures take no press either */
 .pans-row{min-height:44px;user-select:none;font-size:16px}
 .pans-row input{width:19px;height:19px;margin:0;accent-color:var(--accent,#0a7a5a)}
 </style>
@@ -216,7 +216,7 @@
     // column follows at once instead of after the node answers (owner iPad video 2026-12-12).
     // While a finger is down or the view still moves (a scroll within IDLE_MS: a fling's momentum), nothing here writes
     // scrollTop: follow() lays the copy out once the view is still (owner iPhone 2026-12-12: the page jumped in a fling).
-    function arrived(){ if(!on||!L) return; if(crossing){ if(pad.info().readOnly) layout(); return; } if(idleT||pointerDown>0) return; if(L.sig!==nearSig()) layout(); }
+    function arrived(){ if(!on||!L) return; if(crossing){ if(pad.info().readOnly&&!pointerDown) layout(); return; } if(idleT||pointerDown>0) return; if(L.sig!==nearSig()) layout(); }
     // A picture's stationery finished decoding: paint the pictures in view again.
     function repaint(){ for(const cv of pics.values()) cv._painted=false; paintNear(); }
     // A day that could not open is SAID (R5): the pad's own flash, and the view stays where it is.
@@ -268,10 +268,11 @@
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; live1(i); return true;
     }
     // A press handed on (onPictureDown) is not a second finger: only trusted presses count. A pen down holds the layout.
-    // While a day opens, or the pad shows a copy whose fresh read is in flight, no pen or mouse may start ink: the stroke
-    // could land in the outgoing note or on a copy about to be replaced (GPT review 2026-12-12). A finger still scrolls.
+    // While a day opens and before its copy shows, no pen or mouse may start ink: the stroke would land in the outgoing
+    // note (GPT review 2026-12-12). Once this device's copy shows (readOnly), a pen writes on it: PANote holds those
+    // strokes and adds them to the fresh copy (heldInk; coordinator 2026-12-12: a seen page never waits). A finger scrolls.
     const down=(e)=>{ if(!e.isTrusted) return;
-      if(e.pointerType!=='touch'&&(crossing||S.info().readOnly)){ e.preventDefault(); e.stopPropagation(); return; }
+      if(e.pointerType!=='touch'&&crossing&&!S.info().readOnly){ e.preventDefault(); e.stopPropagation(); return; }
       pointerDown++; if(e.pointerType==='pen') penDown=true; };
     const up=(e)=>{ if(!e.isTrusted) return; pointerDown=Math.max(0,pointerDown-1); if(e.pointerType==='pen'||!pointerDown){ penDown=false; if(held) layout(); }
       if(!pointerDown){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };

@@ -177,7 +177,7 @@ function makeReader(io){
     const m=await deadline(io.load(path));
     if(m&&m.__late) return fail(path,'读取超时 · read timed out','timeout');
     const out=PA_LOAD.fromBroker(m);
-    if(out.status===PA_ST.loaded) return ok(path,out);
+    if(out.status===PA_ST.loaded) return Object.assign(ok(path,out),{local:!!(m&&(m.local||m.offline))});   // local: this device's copy, not the node's (HELD merges only a node copy)
     // Every non-loaded outcome that is not a PROVEN absence is a failure — including a reply that
     // carried no code at all, which is what the shell used to send for a 401/500/network drop.
     if(out.status===PA_ST.failed) return fail(path,out.error,out.code);
@@ -489,6 +489,7 @@ pad=PANote.fullscreen({
     if(!prev) return null;
     const r=await DATA.read(entryPath(prev.id));               // read failures stay silent: the new note opens on the default paper (R5 c)
     return (r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true)?r.data:null; },
+  onHeldInk:(pages)=>{ if(curId) HELD.add(curId,pages); },   // ink written on a shown copy: kept on this device at once
   load:async()=>{
     if(!curId) return DATA.LOAD.absent();
     return loadNote(curId);
@@ -901,6 +902,44 @@ const AHEAD_REQ=new Map();                        // id -> the token of the read
 function readPerf(why,t0,r){ if(!(window.PAPencilLog&&PAPencilLog.perf)) return;
   const bad=!r||r.ok===false||(r.status&&DATA.ST&&r.status===DATA.ST.failed);   // a failed read is an object too: by its status (GPT review)
   PAPencilLog.perf('read',{why,ms:performance.now()-t0,src:bad?'fail':(r.local||r.offline)?'local':'net'}); }
+// A broker reply → a notebook to show, or null for any miss (failure, absence, tombstone, a reply that will not convert).
+function decodeEntry(m){ try{ const out=m&&PA_LOAD.fromBroker(m); return out&&out.status===PA_ST.loaded&&!(out.data&&out.data.deleted===true)?migrateEntry(out.data)||null:null; }
+  catch(_){ return null; /* silent on purpose: a miss only loses the instant picture; the open's own read decides and reports (R5) */ } }
+// This device's copy of a note for the open's instant picture when PANoteVisits has none (the shell's mirror; a fresh
+// read answers from it at once). Only a copy that comes back quickly counts: a miss goes to the node, and the open's own
+// read covers that. MIRROR_PEEK_MS: guessed (an IndexedDB read plus two postMessages take a few ms); not measured on iPhone.
+const MIRROR_PEEK_MS=150;
+function mirrorCopy(id){ let t; return Promise.race([paLoad(entryPath(id),true).then(decodeEntry),new Promise(r=>{ t=setTimeout(()=>r(null),MIRROR_PEEK_MS); })]).finally(()=>clearTimeout(t)); }
+// ── 先写的笔画 · Ink written on a copy shown before the node's read landed (PANote opts.onHeldInk) ──
+// Kept in HELD_PATH through the local-first store (IndexedDB, queued offline) the moment it is drawn, by note and page,
+// so a note switch, a reload or going offline loses none of it. It joins its note once a NODE read of that note is in:
+// the open note through pad.addInk, any other in the background (read from the node, strokes added once each, written).
+// Removed only after the write is confirmed. Every merge skips strokes already there, so a retry never doubles ink.
+// TODO(R4 seam): this block could move to its own module with readAhead (this file is over budget).
+const HELD_PATH='held-ink.json', HELD_RETRY_MS=30000;   // retry: guessed; any open and 'online' also retry at once
+const HELD=(()=>{ let map=null, chain=Promise.resolve(), retryT=0;
+  const load=async()=>{ if(map) return map; const r=await DATA.read(HELD_PATH);
+    if(r.status===DATA.ST.failed) throw new Error(r.error||'held ink unreadable');
+    map=(r.status===DATA.ST.loaded&&r.data&&typeof r.data==='object'&&r.data.notes)?r.data.notes:{}; return map; };
+  const store=async()=>{ const w=await DATA.write(HELD_PATH,JSON.stringify({v:1,notes:map}));
+    if(!w.ok) paNotice(PANote.NOT_SAVED+' — '+w.error,'',HELD_PATH); return w.ok; };
+  const run=(fn)=>{ const p=chain.then(fn); chain=p.catch(()=>{ /* reported by fn's caller below */ }); return p; };
+  const fail=(e)=>paNotice(PANote.NOT_SAVED+' — '+((e&&e.message)||e),'',HELD_PATH);
+  const add=(id,pages)=>run(async()=>{ await load(); (map[id]=map[id]||[]).push(...pages); await store(); }).catch(fail);
+  const mergeInto=(nb,list)=>{ let n=0; for(const [pid,i,st] of list){ const pg=nb.pages.find(p=>p.id===pid)||nb.pages[Math.min(i,nb.pages.length-1)]; if(!pg) continue;
+    const k=JSON.stringify(st); if(!pg.strokes.some(x=>JSON.stringify(x)===k)){ pg.strokes.push(st); n++; } } return n; };
+  async function settleOne(id){ const list=map[id]; if(!list||!list.length){ delete map[id]; return true; }
+    if(!entryById(id)) return false;   // a note not in the list (yet): kept
+    if(id===curId){ if(!pad.addInk(list)) return false; const r=await pad.flush(); return !!(r&&r.ok!==false&&!pad.saveState().unsaved); }
+    const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return false;   // only a NODE copy: never merge into a stale one
+    const nb=migrateEntry(r.data); if(!nb) return false;
+    if(!mergeInto(nb,list)) return true; const w=await writeNote(id,nb); return !!w.ok; }
+  const settle=()=>run(async()=>{ await load(); let left=0;
+    for(const id of Object.keys(map)){ let ok=false; try{ ok=await settleOne(id); }catch(_){ ok=false; /* kept; retried below (R5: the ink stays stored) */ }
+      if(ok) delete map[id]; else left++; }
+    await store(); clearTimeout(retryT); retryT=left?setTimeout(()=>HELD.settle(),HELD_RETRY_MS):0; }).catch(fail);
+  window.addEventListener('online',()=>settle());
+  return {add,settle}; })();
 function readAhead(){
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
   // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.
@@ -914,7 +953,7 @@ function readAhead(){
     let t; const t0=performance.now(); Promise.race([paLoad(entryPath(id),true),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
       .then(m=>{ if(!mine()) return; readPerf('ahead',t0,m); let d=null; const tp=performance.now();
         // Any miss (timeout, failure, absence, a reply that will not convert) just means no instant flip: the open's own read decides and reports.
-        try{ const out=m&&PA_LOAD.fromBroker(m); d=out&&out.status===PA_ST.loaded&&!(out.data&&out.data.deleted===true)?migrateEntry(out.data)||null:null; }catch(_){ d=null; /* silent on purpose: see the catch below (R5) */ }
+        d=decodeEntry(m);
         if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('parse',performance.now()-tp);
         AHEAD_REQ.delete(id);                     // released only after the answer is handled, so no failure leaves the slot claimed (GPT r3)
         // A copy the note's own read or save put there meanwhile is newer: never replaced by this one.
@@ -929,14 +968,14 @@ window.addEventListener('message',e=>{ const m=e.data; if(e.source!==parent||!m|
   const id=(S.entries.find(x=>entryPath(x.id)===m.path)||{}).id; if(!id||id===curId) return;
   if(VISITS) VISITS.drop(id); readAhead(); });
 async function openEntry(id,at,o){               // o.keepRail: the rail stays as it is (a summary's save or link), neither the note's chat nor a collapse
-  const from=outgoingPath(), preview=seen(id);
+  const from=outgoingPath(), preview=seen(id)||await mirrorCopy(id);   // any copy on this device shows at once
   const tr=performance.now(), r=await pad.reload(()=>{ curId=id; },{preview,page:o&&o.page});
   if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('open',performance.now()-tr);   // wall time incl. the read: an upper bound on its main-thread share
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);       // sticky: an unlanded note is a data-loss report
   pad.setTitle(displayTitle(entryById(id)));
   if(at&&pad.reveal) pad.reveal(at);              // a search hit: its page and the matched lines (PANote owns the overlay)
   syncDrawer(); if(!(o&&o.keepRail)) syncAsk();
-  readAhead();
+  readAhead(); HELD.settle();
 }
 async function newEntry(){
   const from=outgoingPath();
@@ -1056,7 +1095,7 @@ async function boot(){
   if(at&&last) pad.goPage(-1);
   if(last) pad.setTitle(displayTitle(last));
   else { blankAt=Date.now(); pad.setTitle(blankTitle()); }
-  syncDrawer(); syncAsk(); readAhead();   // the rail opens with the note's conversation only when PANote.prefs().openAi says so
+  syncDrawer(); syncAsk(); readAhead(); HELD.settle();   // HELD: ink kept from a read that never landed (a switch, a reload) joins its note now; the rail opens with the note's conversation only when PANote.prefs().openAi says so
   // The journal opens on the page, full screen; the list stays behind ☰ (owner 2026-12-08).
   // After the note is on screen: a design it names that is one of MY templates paints once these
   // arrive (PAStationery redraws the page). A failure is NAMED, keyed to the index it is about.

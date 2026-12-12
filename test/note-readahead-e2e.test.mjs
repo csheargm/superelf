@@ -56,19 +56,19 @@ test('a slow cross-date load says Opening…, never Not loaded; a read-ahead sho
   // Another device saves Jan 1 meanwhile: the read-ahead copy is now STALE.
   const fresh = { pages: bigPages('JAN-ONE-NEWER') };
   fs.writeFileSync(entryFile('jan1note'), JSON.stringify(fresh));
-  const mtime = fs.statSync(entryFile('jan1note')).mtimeMs;
   await setSlow(true); await watchCurtain(frame);
   const t0 = Date.now(); await pageCmd(frame, 'prev');
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('JAN-ONE-B'), null, { timeout: 1500 });
   assert.ok(Date.now() - t0 < 1500, 'the read-ahead copy shows at once, not after the slow read');
   assert.ok(await frame.evaluate(() => document.querySelector('.pan-lock').classList.contains('opening')), 'while the real read runs: the see-through Opening… curtain');
-  // A pen stroke on the stale copy: the curtain takes it, nothing is drawn or written.
+  // A pen on the shown copy: since 2026-12-12 the curtain lets it through (a seen page never waits); PANote holds the
+  // stroke and adds it to the fresh copy (note-open-local-e2e proves the ink is kept). The stale PAGES are never written.
   const hit = await frame.evaluate(() => { const r = document.querySelector('.pan-lock').getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     const el = document.elementFromPoint(x, y);
     const ev = (t, dx) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 7, isPrimary: true, clientX: x + dx, clientY: y, pressure: 0.6 });
     el.dispatchEvent(ev('pointerdown', 0)); for (const dx of [30, 70]) el.dispatchEvent(ev('pointermove', dx)); el.dispatchEvent(ev('pointerup', 70));
     return !!el.closest('.pan-lock'); });
-  assert.ok(hit, 'the pen lands on the Opening… curtain, not on the stale page');
+  assert.ok(!hit, 'the pen reaches the shown page: the Opening… curtain is see-through to it');
   // The floating toolbar's mode button sits above the curtain: Text mode must be refused on the stale copy
   // (typing there would be dropped without a word when the server copy arrives; GPT r1 P1 #2).
   await frame.evaluate(() => { const b = document.querySelector('.pan-mtext'); if (b) b.click(); });
@@ -77,7 +77,7 @@ test('a slow cross-date load says Opening…, never Not loaded; a read-ahead sho
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('JAN-ONE-NEWER'), null, { timeout: 15000 });
   await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 5000 });
   await new Promise((x) => setTimeout(x, 2000));   // past the autosave debounce
-  assert.equal(fs.statSync(entryFile('jan1note')).mtimeMs, mtime, 'the stale read-ahead copy was never written');
+  assert.doesNotMatch(fs.readFileSync(entryFile('jan1note'), 'utf8'), /JAN-ONE-B/, 'the stale read-ahead copy was never written');   // mtime: a held stroke may save, onto the fresh copy
   assert.match(fs.readFileSync(entryFile('jan1note'), 'utf8'), /JAN-ONE-NEWER/, 'the other device\'s save is intact');
 
   // Rapid swipes back and forth across the boundary on the slow network: never the not-loaded alarm.

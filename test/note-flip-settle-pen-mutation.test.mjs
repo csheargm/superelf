@@ -36,7 +36,7 @@ const G = {
   contact: cut('if(penContact&&penContact.id===e.pointerId&&!penContact.ok) return false;'),
   afterFlipRefusal: (s) => cut("      if(flipping||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }        // pen/mouse",
     "      if(lateStart(e)) return;\n      if(flipping||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }        // pen/mouse")(cut('      if(lateStart(e)) return;')(s)),
-  onDownRefusal: cut("      if(flipping||edgeBusy||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }"),
+  onDownRefusal: cut("      if(flipping||(edgeBusy&&!previewing)||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }   // a shown copy IS the incoming note: a pen may write on it (heldInk)"),
 };
 
 // ═══ the layers ══════════════════════════════════════════════════════════════════════════════
