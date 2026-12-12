@@ -28,6 +28,7 @@
 .pnt-edit .pan-fmt{position:static!important;left:auto!important;top:auto!important;transform:none!important;
   flex-wrap:wrap;max-width:100%;box-sizing:border-box;border-radius:0;box-shadow:none;border-bottom:1px solid rgba(0,0,0,.12)}
 /* Its pop-ups (colour, highlight, link, the size list) open above the editor. */
+.pnt-edit .pan-fmt .pan-grip{display:none!important}   /* no drag or collapse here: a drag would undock it behind the editor */
 .pnt-on .pan-hlpop,.pnt-on .pan-linkpop,.pnt-on .pan-pop{z-index:62!important}
 .pnt-slot{position:relative;flex:1;min-height:0}
 /* The page's own layer at real size. !important beats the pad's inline page metrics (applyMetricsTo writes the
@@ -123,7 +124,15 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
       if(!(window.PANotePhone&&PANotePhone.isPhone())||shownPx(c)>=MIN_SHOWN_PX) return;
       let at=null; try{ at=doc.caretRangeFromPoint?doc.caretRangeFromPoint(e.clientX,e.clientY):null; }catch(_){ at=null; /* no caret API: the caret goes where the pad put it */ }
       if(!(at&&layer.contains(at.startContainer))) at=null;
-      setTimeout(()=>{ if(!isOpen()&&c.active()) open(at); },0); },true);   // after the pad's own tap handling (a gutter places the caret)
+      // iOS shows the keyboard only for a focus() made INSIDE the tap's own handler (GPT review: a timer focus can
+      // leave the editor open with no keyboard). A finger: open in this tap's touchend, the event iOS counts as the
+      // gesture. A mouse or a pen with no touchend: open in a timer, where the keyboard question does not arise.
+      pending={at};
+      setTimeout(()=>{ if(pending&&!isOpen()&&c.active()) open(pending.at); pending=null; },0); },true);
+    let pending=null;
+    // preventDefault: the tap's late mouse events and click would land on the moved layer's old spot and blur it.
+    add(c.host,'touchend',e=>{ const p=pending; pending=null; if(!p||isOpen()||!c.active()) return;
+      if(e.cancelable) e.preventDefault(); open(p.at); },{capture:true,passive:false});
     // Blur (the keyboard's own hide key, a tap outside) returns the text, unless focus stays in the editor.
     add(layer,'focusout',()=>{ if(moving||!isOpen()) return;
       setTimeout(()=>{ if(isOpen()&&!staysIn(doc.activeElement)) close(); },0); });

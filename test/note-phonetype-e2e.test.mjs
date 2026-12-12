@@ -136,3 +136,17 @@ test('[webkit-ci] iPhone: a text-only page (shown ~15 px, under the 16 px line) 
   assert.ok(ed.font >= MIN_EDIT_PX);
   await ctx.close();
 });
+
+test('[webkit-ci] iPhone: leaving Text while the editor is open (a lock, a tool switch) closes it and keeps the text', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext(PHONE); const page = await ctx.newPage();
+  const frame = await openJournal(page, { touch: true });
+  await openNote(page, frame, IDS[2]); await textMode(frame);
+  const at = await wordAt(page, frame, 'red'); await page.touchscreen.tap(at.x, at.y);
+  await waitFor(async () => (await editor(frame)).open, 'the editor opens');
+  await caretToEnd(frame); await page.keyboard.type(' kept');
+  // The mode button sits behind the editor; a lock or the shell leaves Text the same way, by code.
+  await frame.evaluate(() => (document.querySelector('.panf-mode') || document.querySelector('.pan-mdraw')).click());
+  await waitFor(async () => { const s = await editor(frame); return !s.open && s.onPage ? s : null; }, 'the editor closes with Text mode');
+  await waitFor(() => stored(IDS[2]).includes('lit kept'), 'the text typed before leaving is saved', { timeoutMs: 15000 });
+  await ctx.close();
+});
