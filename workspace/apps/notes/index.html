@@ -478,7 +478,7 @@ pad=PANote.fullscreen({
   onHistory:()=>drawer.open(),           // ☰ in PANote's top bar opens the shared Notes drawer
   // The book (web/note-book): curl turn, the two-page spread, year page count and bookmarks. Same key in all three Journal copies (test/journal-book-option.test.mjs).
   book:{ entries:()=>S.entries, current:()=>({id:curId||'blank-page',created:curId?((entryById(curId)||{}).created||blankAt):blankAt}),
-    open:async(id,page)=>{ await openEntry(id); await pad.goPage(page); } },
+    open:async(id,page)=>{ if(await openEntry(id)!==false) await pad.goPage(page); } },
   // Returns a LOAD OUTCOME (PANote.LOAD / PA_LOAD), never data-or-null — that collapse is V1.
   // A blank page (curId===null) has nothing on disk by definition: there is no second store any
   // more, so "no note yet" is a proven absence rather than something that has to be earned from
@@ -953,22 +953,28 @@ window.addEventListener('message',e=>{ const m=e.data; if(e.source!==parent||!m|
   const id=(S.entries.find(x=>entryPath(x.id)===m.path)||{}).id; if(!id||id===curId) return;
   if(VISITS) VISITS.drop(id); readAhead(); });
 async function openEntry(id,at,o){               // o.keepRail: the rail stays as it is (a summary's save or link), neither the note's chat nor a collapse
-  await openNow(id,at,o);
+  return openNow(id,at,o);
 }
+// Only the NEWEST open (or new note) may reload the pad: an earlier one still waiting on its preview lookup is
+// dropped, or it would land after the later one and show the note clicked first (nightly review 2026-12-12).
+let openSeq=0;
 async function openNow(id,at,o){
-  const from=outgoingPath(), preview=seen(id)||await mirrorCopy(id);   // any copy on this device shows at once
+  const seq=++openSeq, from=outgoingPath(), preview=seen(id)||await mirrorCopy(id);   // any copy on this device shows at once
+  if(seq!==openSeq) return false;                 // superseded: the caller does nothing more for this note
   const tr=performance.now(), r=await pad.reload(()=>{ curId=id; },{preview,page:o&&o.page});
   if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('open',performance.now()-tr);   // wall time incl. the read: an upper bound on its main-thread share
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);       // sticky: an unlanded note is a data-loss report
+  if(seq!==openSeq) return false;                 // a later open took the pad while this read ran: its title, reveal and rail stand
   pad.setTitle(displayTitle(entryById(id)));
   if(at&&pad.reveal) pad.reveal(at);              // a search hit: its page and the matched lines (PANote owns the overlay)
   syncDrawer(); if(!(o&&o.keepRail)) syncAsk();
   readAhead();
 }
 async function newEntry(){
-  const from=outgoingPath();
+  const seq=++openSeq, from=outgoingPath();
   const r=await pad.reload(()=>{ curId=null; });   // blank page — promoted on first save
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);
+  if(seq!==openSeq) return;
   blankAt=Date.now(); pad.setTitle(blankTitle()); syncDrawer(); syncAsk(); readAhead();
 }
 async function deleteById(id){

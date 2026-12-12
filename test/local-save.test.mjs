@@ -168,3 +168,100 @@ test('pending adds refuse a page id that is a prototype name only if invalid, an
   assert.equal(await sh.localSave.pending(), 0, 'synced, nothing stuck');
   assert.equal(JSON.parse(await onNode('entry-pr.json')).pages[0].strokes.length, 1);
 });
+
+// ── Nightly review 2026-12-12 ──────────────────────────────────────────────────────────────────
+// A closed tab's synced row was deleted by the next tab's first sync, so reopening the shell OFFLINE showed the
+// mirror's older copy. The newest row of a note now stays until a node read replaces it.
+test('reopening the shell offline after a sync shows the newest copy; a later node read retires that row', async () => {
+  const lsIdb = fakeIndexedDB().idb, mirror = fakeIndexedDB().idb, deadPort = await freePort();
+  const open = (tab, at = base) => loadShellBroker(at, { token: OWNER_TOKEN, timers: fakeClock(), offline: { lsIdb, idb: mirror, tab } });
+  const old = notebook(2), p = 'entry-reopen.json';
+  fs.mkdirSync(DATA(), { recursive: true }); fs.writeFileSync(path.join(DATA(), p), JSON.stringify(old));
+  const t1 = open('t1');
+  assert.deepEqual(await read(t1, p), old, 'the first tab read the node (the mirror holds this copy)');
+  const newer = structuredClone(old); newer.pages[1].pageHtml = 'written before closing';
+  await save(t1, p, newer); assert.equal(await t1.localSave.syncNow(), 'ok');
+  assert.equal(JSON.parse(await onNode(p)).pages[1].pageHtml, 'written before closing', 'CONTROL: the sync reached the node');
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 120000;   // past LS_ORPHAN_MS: the first tab is closed, its row an orphan
+    const off = open('t2', `http://127.0.0.1:${deadPort}`);
+    await off.localSave.syncNow();   // the reopened shell's first sync, which used to delete the row
+    assert.equal((await read(off, p)).pages[1].pageHtml, 'written before closing', 'offline: the newest copy, not the mirror\'s older one');
+    // Another device changes the note; this device reads it online: the mirror now holds the newer text.
+    const other = structuredClone(newer); other.pages[0].pageHtml = 'from another device';
+    fs.writeFileSync(path.join(DATA(), p), JSON.stringify(other));
+    Date.now = () => realNow() + 240000;
+    assert.equal((await read(open('t3'), p)).pages[0].pageHtml, 'from another device', 'online: the node\'s copy');
+    Date.now = () => realNow() + 360000;
+    assert.equal((await read(open('t4', `http://127.0.0.1:${deadPort}`), p)).pages[0].pageHtml, 'from another device', 'offline again: the old row does not come back over the newer read');
+  } finally { Date.now = realNow; }
+});
+
+// GPT review 2026-12-12: a closed tab's UNSYNCED save, synced later by another tab, was deleted once synced, and
+// the mirror still held the copy from before: offline showed that old copy although the newest had synced.
+test('a closed tab\'s unsynced save, synced by a later tab, is still what an offline reopen shows', async () => {
+  const f = fakeIndexedDB(), mirror = fakeIndexedDB().idb, deadPort = await freePort(), dead = `http://127.0.0.1:${deadPort}`;
+  const open = (tab, at = base) => loadShellBroker(at, { token: OWNER_TOKEN, timers: fakeClock(), offline: { lsIdb: f.idb, idb: mirror, tab } });
+  const v1 = notebook(1), p = 'entry-orphan.json';
+  fs.mkdirSync(DATA(), { recursive: true }); fs.writeFileSync(path.join(DATA(), p), JSON.stringify(v1));
+  assert.deepEqual(await read(open('t1'), p), v1, 'the mirror holds V1');
+  const v3 = structuredClone(v1); v3.pages[0].pageHtml = 'V3, saved offline, tab closed';
+  await save(open('t1', dead), p, v3);
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 120000;   // past LS_ORPHAN_MS
+    assert.equal(await open('t2').localSave.syncNow(), 'ok', 'a later tab syncs the orphan');
+    assert.match(JSON.parse(await onNode(p)).pages[0].pageHtml, /^V3, saved offline/, 'CONTROL: V3 reached the node (merged there with V1: this tab had read nothing)');
+    Date.now = () => realNow() + 240000;
+    assert.match((await read(open('t3', dead), p)).pages[0].pageHtml, /^V3, saved offline/, 'offline: V3, not the mirror\'s V1');
+    Date.now = () => realNow() + 360000;
+    await read(open('t4'), p);   // a node read retires the row
+    assert.equal(f.rows('pa-local-save', 'rows').filter((r) => r.path === p).length, 0, 'the row is gone after a node read');
+  } finally { Date.now = realNow; }
+});
+
+// GPT review 2026-12-12 r2: a read that was in flight while another tab saved and synced a newer revision must not
+// retire that newer row (it read the older text).
+test('a slow read does not retire a row another tab saved and synced while the read was in flight', async () => {
+  const f = fakeIndexedDB(), mirror = fakeIndexedDB().idb, deadPort = await freePort(), p = 'entry-slow.json';
+  const open = (tab, at = base) => loadShellBroker(at, { token: OWNER_TOKEN, timers: fakeClock(), offline: { lsIdb: f.idb, idb: mirror, tab } });
+  let release, heldReads = 0; const gate = new Promise((r) => { release = r; });
+  const proxy = http.createServer((req, res) => {   // a read of the note is fetched at once, and its answer held
+    const up = http.request({ port, path: req.url, method: req.method, headers: req.headers }, (r) => {
+      const hold = req.method === 'GET' && req.url.includes('entry-slow'); const chunks = [];
+      r.on('data', (c) => chunks.push(c)); r.on('end', async () => { if (hold) { heldReads++; await gate; } res.writeHead(r.statusCode, r.headers); res.end(Buffer.concat(chunks)); });
+    });
+    req.pipe(up);
+  });
+  await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+  const realNow = Date.now;
+  try {
+    const tA = open('tA'), v1 = notebook(1);
+    fs.mkdirSync(DATA(), { recursive: true }); fs.writeFileSync(path.join(DATA(), p), JSON.stringify(v1));   // no row on this device yet (r3: a row first made during the read)
+    const tB = open('tB', `http://127.0.0.1:${proxy.address().port}`);
+    const slow = read(tB, p);
+    const t0 = realNow(); while (!heldReads && realNow() - t0 < 5000) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(heldReads, 1, 'CONTROL (R14): the read is in flight, holding the V1 answer');
+    const v2 = structuredClone(v1); v2.pages[0].pageHtml = 'V2 while the read was in flight';
+    await save(tA, p, v2); assert.equal(await tA.localSave.syncNow(), 'ok');
+    Date.now = () => realNow() + 120000;   // tab A is closed: its row an orphan
+    release(); await slow; await settle();
+    Date.now = () => realNow() + 240000;
+    assert.equal((await read(open('tC', `http://127.0.0.1:${deadPort}`), p)).pages[0].pageHtml, 'V2 while the read was in flight', 'offline: V2');
+  } finally { Date.now = realNow; proxy.close(); }
+});
+
+// Reviewer 2026-12-12: the mirror's copy wins offline when it is the newer one (a row of a still-open other tab stays).
+test('offline: a mirror copy read after another tab\'s synced row is the one shown', async () => {
+  const f = fakeIndexedDB(), mirror = fakeIndexedDB().idb, deadPort = await freePort(), p = 'entry-mirror-newer.json';
+  const open = (tab, at = base) => loadShellBroker(at, { token: OWNER_TOKEN, timers: fakeClock(), offline: { lsIdb: f.idb, idb: mirror, tab } });
+  const tA = open('tA'), v1 = notebook(1);
+  await save(tA, p, v1); assert.equal(await tA.localSave.syncNow(), 'ok');
+  const v2 = structuredClone(v1); v2.pages[0].pageHtml = 'V2 from another device';
+  fs.writeFileSync(path.join(DATA(), p), JSON.stringify(v2));
+  await new Promise((r) => setTimeout(r, 5));   // the mirror's write is later than the row's save
+  assert.equal((await read(open('tB'), p)).pages[0].pageHtml, 'V2 from another device', 'online: the node');
+  assert.equal(f.rows('pa-local-save', 'rows').filter((r) => r.path === p).length, 1, 'CONTROL (R14): the open tab\'s V1 row is still there');
+  assert.equal((await read(open('tC', `http://127.0.0.1:${deadPort}`), p)).pages[0].pageHtml, 'V2 from another device', 'offline: the newer mirror copy, not the V1 row');
+});

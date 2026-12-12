@@ -19,16 +19,20 @@ import { readShell } from '../lib/shellhtml.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REGEX_AFTER = new Set([...'(,=:[!&|?{};+-*%<>~^', 'return', 'typeof', 'case', 'do', 'else', 'in', 'of', 'void', 'yield', 'await', 'delete', 'throw', 'new']);
 const DECL_AFTER = new Set(['', ';', '{', '}', ')']);
+// A statement may also end at a line break with no semicolon (ASI): a declaration word first on a line is one,
+// unless the token before it leaves an expression open (nightly review 2026-12-12).
+const OPEN_AFTER = new Set([...REGEX_AFTER, '.', '/']);
 
 // → { decls: [{name, block, at}], balanced }. block 0 is the script's top level.
 export function scanDecls(src) {
-  const decls = [], stack = [0], tmpl = []; let next = 1, i = 0, prev = '';   // prev: last significant token
+  const decls = [], stack = [0], tmpl = []; let next = 1, i = 0, prev = '', nl = false;   // prev: last significant token; nl: a line break since it
   const n = src.length;
   while (i < n) {
     const c = src[i];
     if (c === '/' && src[i + 1] === '/') { while (i < n && src[i] !== '\n') i++; continue; }
     if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
-    if (/\s/.test(c)) { i++; continue; }
+    if (/\s/.test(c)) { if (c === '\n') nl = true; i++; continue; }
+    const afterNl = nl; nl = false;
     if (c === '"' || c === "'") { i++; while (i < n && src[i] !== c) { if (src[i] === '\\') i++; if (src[i] === '\n') break; i++; } i++; prev = 'str'; continue; }
     if (c === '`' || (c === '}' && tmpl.length && tmpl[tmpl.length - 1] === stack.length)) {
       if (c === '}') { tmpl.pop(); stack.pop(); }
@@ -47,7 +51,7 @@ export function scanDecls(src) {
     if (/[A-Za-z_$]/.test(c)) {
       let j = i; while (j < n && /[\w$]/.test(src[j])) j++;
       const w = src.slice(i, j);
-      if (DECL_AFTER.has(prev) || prev === 'async' || prev === 'export') {
+      if (DECL_AFTER.has(prev) || prev === 'async' || prev === 'export' || (afterNl && !OPEN_AFTER.has(prev))) {
         const m = /^(?:function\s*\*?\s*|const\s+|let\s+|class\s+)([A-Za-z_$][\w$]*)/.exec(src.slice(i, i + 200));
         if (m && (w === 'function' || w === 'const' || w === 'let' || w === 'class')) decls.push({ name: m[1], block: stack[stack.length - 1], at: i });
       }
@@ -110,4 +114,15 @@ test('control: two function declarations of one name in one block are caught; th
   assert.equal(clashes('t', [{ src: 'function a(){ const k=1; } function b(){ const k=/[}]/; }', module: false, offset: 1 }]).length, 0);
   assert.equal(clashes('page', [{ src: 'function g(){}', module: false, offset: 1 }, { src: 'const g=1;', module: false, offset: 9 }]).length, 1, 'across classic scripts');
   assert.equal(clashes('page', [{ src: 'const g=1;', module: true, offset: 1 }, { src: 'const g=2;', module: true, offset: 9 }]).length, 0, 'modules are their own scope');
+});
+
+test('a declaration after a statement that ended at a line break with no semicolon is seen (nightly review 2026-12-12)', () => {
+  const one = (src) => clashes('t', [{ src, module: false, offset: 1 }]).length;
+  assert.equal(one('const a=1\nconst a=2'), 1, 'after a number');
+  assert.equal(one('function f(){ let x=y\n function g(){}\n let k="s"\n function g(){} }'), 1, 'after a name, then after a string');
+  assert.equal(one('const r=/x/g\nlet r=1'), 1, 'after a regex');
+  assert.equal(one('const list=[1]\nconst list=[2]'), 1, 'after a bracket');
+  assert.equal(one('const h = 1 +\n function h(){ return 2 }()'), 0, 'CONTROL: an open expression on the line before is not a statement end');
+  assert.equal(one('const q = cond ?\n class q {} : null'), 0, 'CONTROL: nor after ?');
+  assert.equal(one('const m=1\nconst n=2'), 0, 'CONTROL: two names are no clash');
 });

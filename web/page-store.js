@@ -45,8 +45,12 @@ function packStroke(s){
   const r={}; for(const key of Object.keys(s)) r[key==='p'?PK_KEY:key]=key==='p'?PK_VERSION+':'+dims+':'+out.join(','):s[key];
   return r;
 }
+// Only a `k` shaped like a packing (<version>:<dims>:…) is one. A record with its own string `k` and no `p` (an
+// app's field, never packed: packStroke leaves it) reads back as it was; before, it threw and the whole notebook
+// would not open (nightly review 2026-12-12). Known limit: an app `k` that itself has that shape is read as packed.
+const PK_SHAPE=/^\d+:[23]:/;
 function unpackStroke(s){
-  if(!psIsObj(s)||typeof s[PK_KEY]!=='string'||'p' in s) return s;
+  if(!psIsObj(s)||typeof s[PK_KEY]!=='string'||'p' in s||!PK_SHAPE.test(s[PK_KEY])) return s;
   const m=/^1:([23]):(.*)$/.exec(s[PK_KEY]);
   if(!m) throw new Error('未知笔迹格式 · unknown stroke packing: '+s[PK_KEY].slice(0,12));
   const dims=Number(m[1]), toks=m[2]?m[2].split(','):[], pts=[], acc=[0,0,0];
@@ -62,10 +66,11 @@ const packPage=(pg)=>Array.isArray(pg.strokes)?{...pg,strokes:pg.strokes.map(pac
 const unpackPage=(pg)=>psIsObj(pg)&&Array.isArray(pg.strokes)?{...pg,strokes:pg.strokes.map(unpackStroke)}:pg;
 
 // ── Split / assemble ────────────────────────────────────────────────────────────────────────────
-// doc → {skel, pages:[{at,id,text}], split:bool}. skel holds refs whose $pg is the page's index in
+// doc → {skel, pages:[{at,id,text}], split:bool, refs}. skel holds refs whose $pg is the page's index in
 // `pages`; psSkeletonText fills in the hashes. `at` is the array's path (psPath), `text` the packed page.
+// `refs` is the set of those ref objects: an app's own object with a numeric `$pg` is data, never a ref.
 function psSplit(doc){
-  const pages=[]; let arrays=0;
+  const pages=[], refs=new Set(); let arrays=0;
   const walk=(v,at)=>{
     if(Array.isArray(v)) return v.map((x,i)=>walk(x,psPath(at,i)));
     if(!psIsObj(v)) return v;
@@ -74,18 +79,18 @@ function psSplit(doc){
       const x=v[key], here=psPath(at,key);
       if(key===PS_PAGES_KEY&&Array.isArray(x)&&(!x.length||psSplittable(x))){
         arrays++;
-        o[key]=x.map((pg,i)=>{ if(!psIsObj(pg)) return walk(pg,psPath(here,i)); pages.push({at:here,id:pg.id,text:JSON.stringify(packPage(pg))}); return {[PS_REF]:pages.length-1,id:pg.id}; });
+        o[key]=x.map((pg,i)=>{ if(!psIsObj(pg)) return walk(pg,psPath(here,i)); pages.push({at:here,id:pg.id,text:JSON.stringify(packPage(pg))}); const ref={[PS_REF]:pages.length-1,id:pg.id}; refs.add(ref); return ref; });
       } else o[key]=walk(x,here);
     }
     return o;
   };
   const skel=walk(doc,'');
-  return {skel,pages,split:arrays>0&&psIsObj(doc)};   // an EMPTY pages array counts: emptying a notebook must still merge
+  return {skel,pages,refs,split:arrays>0&&psIsObj(doc)};   // an EMPTY pages array counts: emptying a notebook must still merge
 }
 // The skeleton text with every ref's index replaced by its hash; `hashes[i]` is pages[i]'s.
 function psSkeletonText(split,hashes){
   const fill=(v)=>{ if(Array.isArray(v)) return v.map(fill); if(!psIsObj(v)) return v;
-    if(typeof v[PS_REF]==='number') return {[PS_REF]:hashes[v[PS_REF]],id:v.id};
+    if(split.refs.has(v)) return {[PS_REF]:hashes[v[PS_REF]],id:v.id};   // only psSplit's own refs (nightly review 2026-12-12)
     const o={}; for(const key of Object.keys(v)) o[key]=fill(v[key]); return o; };
   return JSON.stringify({...fill(split.skel),[PS_MARK]:PS_VERSION});
 }

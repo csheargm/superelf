@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { psSplit, psSkeletonText, psAssemble, psMerge, psRefMap, psSha256, packStroke, unpackStroke,
-  commitPages, assembledText, pageDirFor, collectPages, afterWholeSave, PAGE_GC_GRACE_MS } from '../lib/page-store.mjs';
+  commitPages, storePages, assembledText, pageDirFor, collectPages, afterWholeSave, PAGE_GC_GRACE_MS } from '../lib/page-store.mjs';
 
 const r4 = (n) => Math.round(n * 1e4) / 1e4, r2 = (n) => Math.round(n * 100) / 100;
 const stroke = (seed, n = 200) => ({ c: '#222', w: 0.0021, p: Array.from({ length: n }, (_, i) => [r4(0.1 + Math.sin(seed + i / 7) * 0.3), r4(0.2 + i / 1000), r2(0.4 + (i % 9) / 20)]) });
@@ -84,4 +84,41 @@ test('disk: the collector keeps named and fresh pages, removes old unnamed ones'
   assert.equal(collectPages(f, { now: Date.now() + PAGE_GC_GRACE_MS + 1000 }).removed, 1);
   assert.equal(assembledText(f), JSON.stringify(nb));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ── Nightly review 2026-12-12 ──────────────────────────────────────────────────────────────────
+const pageFiles = (f) => (fs.existsSync(pageDirFor(f)) ? fs.readdirSync(pageDirFor(f)) : []);
+test('a stale save after a delete is refused and leaves no page text on disk (commit and pages-only batch)', () => {
+  const dir = tmp(), f = path.join(dir, 'n.json'), nb = notebook(2), s = psSplit(nb), skel = psSkeletonText(s, hashes(s));
+  commitPages(f, { skel, base: null, pages: pagesOf(s) });
+  assert.equal(pageFiles(f).length, 2, 'CONTROL: the note had its pages on disk');
+  commitPages(f, { skel: '{"v":1,"deleted":true}', base: null, pages: {} });   // the delete
+  assert.deepEqual(pageFiles(f), [], 'CONTROL: the delete took every page');
+  assert.throws(() => commitPages(f, { skel, base: null, pages: pagesOf(s) }), (e) => e.code === 'note_deleted');
+  assert.deepEqual(pageFiles(f), [], 'the stale commit wrote no page');
+  assert.throws(() => storePages(f, pagesOf(s)), (e) => e.code === 'note_deleted');
+  assert.deepEqual(pageFiles(f), [], 'nor did a stale pages-only batch');
+  assert.equal(fs.readFileSync(f, 'utf8'), '{"v":1,"deleted":true}', 'the tombstone stands');
+  fs.writeFileSync(f, '{"v":1,"deleted":true}' + ' '.repeat(300));   // a padded tombstone is one too (GPT review)
+  assert.throws(() => storePages(f, pagesOf(s)), (e) => e.code === 'note_deleted');
+  assert.deepEqual(pageFiles(f), [], 'no page beside a padded tombstone');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('app data with a numeric $pg field survives the skeleton unchanged', () => {
+  const doc = { ...notebook(2), meta: { $pg: 1, label: 'page count' }, list: [{ $pg: 0, id: 'x', keep: true }] };
+  const s = psSplit(doc), skel = JSON.parse(psSkeletonText(s, hashes(s))), texts = pagesOf(s);
+  assert.deepEqual(skel.meta, doc.meta); assert.deepEqual(skel.list, doc.list);
+  assert.equal(JSON.stringify(psAssemble(skel, (h) => texts[h])), JSON.stringify(doc), 'byte-equal round trip');
+});
+
+test('a stroke record with its own string k and no p reads back as written; a damaged or newer packing still throws', () => {
+  const own = { id: 's1', t: 'mark', k: 'highlight' };
+  assert.equal(packStroke(own), own); assert.equal(unpackStroke(own), own);
+  const nb = notebook(1); nb.pages[0].strokes.push(own, { id: 's2', k: '' });
+  const s = psSplit(nb), skel = JSON.parse(psSkeletonText(s, hashes(s))), texts = pagesOf(s);
+  assert.equal(JSON.stringify(psAssemble(skel, (h) => texts[h])), JSON.stringify(nb), 'the notebook opens, byte-equal');
+  assert.throws(() => unpackStroke({ k: '2:2:a,b' }), /unknown stroke packing/, 'a newer packing is not passed off as a stroke');
+  assert.throws(() => unpackStroke({ k: '1:2:a,!' }), /damaged stroke packing/);
+  assert.throws(() => unpackStroke({ k: '1:2:a' }), /damaged stroke packing/);
 });

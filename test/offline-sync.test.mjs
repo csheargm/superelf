@@ -227,7 +227,8 @@ test('regression: an online read of a queued path answers the mirror and leaves 
   await queue(h, 'entry-a.json', mine);
   // The app frame's startup read beside the boot drain: the node answers its (older) file.
   const r = await h.o.read('notes', 'entry-a.json', async () => ({ ok: true, text: base }));
-  assert.deepEqual(r, { ok: true, text: mine, offline: true }, 'the device holds the newest text until the drain posts it');
+  const { ts: queuedTs, ...queuedRead } = r;
+  assert.deepEqual(queuedRead, { ok: true, text: mine, offline: true }, 'the device holds the newest text until the drain posts it'); assert.equal(typeof queuedTs, 'number');
   assert.equal(h.files()[0].queued, true, 'the mirror row is still queued');
   assert.equal(h.files()[0].base, base, 'with its base');
   assert.equal(await h.s.drain(), 'drained');
