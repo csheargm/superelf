@@ -20,6 +20,7 @@ before(async () => { if (skip || tooEarly) return; await setup({ from: path.join
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
 after(teardown);
 
+const LIFT_PX = 3;   // after the lift (no finger), the new live page may settle by zoom rounding: CI WebKit moved 2 px (run 49006874854); a jump is hundreds
 const IDLE_WAIT_MS = 600;   // 5x the scroll view's IDLE_MS (120): long enough for a follow() to have run if it was going to
 // The finger as iOS delivers it: touchstart + a touch pointerdown on the target, then, once its jitter starts a native pan,
 // a pointercancel while the TOUCH stays down. The pan itself is modelled by moving scrollTop by the finger's own travel.
@@ -97,6 +98,44 @@ test('scroll view, phone: one finger scrolls up and down across a page border wi
   const before = await state(f);
   await p.waitForTimeout(IDLE_WAIT_MS);
   const s = await state(f);
-  assert.ok(Math.abs(s.st - before.st) <= 1, `the follow after the lift did not move the view: ${before.st} -> ${s.st}`);
+  assert.ok(Math.abs(s.st - before.st) <= LIFT_PX, `the follow after the lift did not move the view: ${before.st} -> ${s.st}`);
+  await ctx.close();
+});
+
+// 甩动跨天 · A fling across a day boundary (owner iPad video 2026-12-12: the view stuck for seconds, then jumped). A day opens
+// when scrolling pauses; when the reader flicks again while it is still opening, the relayout at its end rewrote scrollTop
+// mid-fling, which on iOS stops the fling dead (the stall) or throws it back (the jump). Nothing but the fling may move the
+// view until it stops; the held relayout runs once the view is still.
+const FLING_MS = 1200, FLING_STEP_PX = 14, FLICK_MS = 150;   // guessed: ~840 px/s at 60 Hz, a medium flick; its finger down ~150 ms
+// In the page: the moment the day starts opening (the pans-busy class), a finger lands and flicks, then the momentum runs.
+// Started from the class change itself, so the day is certainly still opening when the flick begins (no timing luck).
+const ARM = ({ ms, px, lift, pt, FINGER }) => { const st = document.querySelector('.pan-stage'), pan = document.querySelector('.pan'),
+  d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop'), finger = eval(FINGER), w = [], busy = [];   // the same helper, in the page
+  // Every scrollTop write the PAGE makes while the fling runs is counted; the fling writes through the prototype, past the count.
+  let fl = false; Object.defineProperty(st, 'scrollTop', { configurable: true, get() { return d.get.call(this); },
+    set(v) { if (fl) w.push([Math.round(d.get.call(this)), Math.round(v)]); d.set.call(this, v); } });
+  window.__fling = new Promise((done) => { const mo = new MutationObserver(async () => { const on = pan.classList.contains('pans-busy'); busy.push([on, performance.now()]);
+    if (!on || fl || busy.length > 1) return;
+    fl = true; finger({ ...pt, phase: 'down' }); let want = d.get.call(st), bad = 0, up = false; const t0 = performance.now();
+    while (performance.now() - t0 < ms) { if (!up && performance.now() - t0 > lift) { finger({ ...pt, phase: 'up' }); up = true; }
+      want -= px; d.set.call(st, want); await new Promise((res) => requestAnimationFrame(res)); if (Math.abs(d.get.call(st) - want) > 1) { bad++; want = d.get.call(st); } }
+    fl = false; mo.disconnect(); done({ writes: w, bad, t0, busy }); });
+    mo.observe(pan, { attributes: true, attributeFilter: ['class'] }); }); };
+test('scroll view: a fling started while a day opens is never written over (no stall, no jump)', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
+  const f = await open(p);
+  const pic = `canvas.pans-pg[data-key="${NOTES[1].created}:1"]`;   // day 2's last page
+  await f.waitForSelector(pic, { state: 'attached', timeout: 15000 });
+  const pt = await f.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect(); return { x: sr.left + sr.width / 2, y: sr.top + sr.height / 2 }; });
+  await f.evaluate(ARM, { ms: FLING_MS, px: FLING_STEP_PX, lift: FLICK_MS, pt, FINGER: '(' + FINGER.toString() + ')' });
+  // Day 2's last page to the middle, then a pause: the view opens day 2, and the armed flick starts with it.
+  await f.evaluate((s) => { const st = document.querySelector('.pan-stage'), r = document.querySelector(s).getBoundingClientRect(), sr = st.getBoundingClientRect();
+    st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, pic);
+  const r = await f.evaluate(() => window.__fling);
+  assert.ok(r.busy.some(([on, t]) => !on && t > r.t0), `CONTROL (R14): the day finished opening during the fling, so its relayout came mid-fling: ${JSON.stringify(r.busy)} t0 ${r.t0}`);
+  assert.deepEqual(r.writes, [], `the page wrote scrollTop during the fling: ${JSON.stringify(r.writes)}`);
+  assert.equal(r.bad, 0, 'the view followed the fling every frame (nothing moved it but the fling)');
+  // CONTROL (R14): once still, the held relayout runs and the view settles (no day left half open).
+  await f.waitForFunction(() => !document.querySelector('.pan').classList.contains('pans-busy'), null, { timeout: 10000 });
   await ctx.close();
 });

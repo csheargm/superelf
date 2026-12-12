@@ -91,7 +91,8 @@
     const pad=c.pad, S=pad.scroll, root=pad.el.querySelector('.pan')||pad.el;
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
     if(!S||!stage||!live) throw new Error('PANoteScroll.attach: not a PANote pad with scroll hooks');
-    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, fingers=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0, seen=null;
+    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, fingers=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0, seen=null, deferred=false, scrollAt=0, wroteTop=-1;
+    const moving=()=>fingers>0||performance.now()-scrollAt<IDLE_MS;   // a finger down, or a scroll event within IDLE_MS (a fling's momentum)
     const pfCache=new WeakMap(), pics=new Map(), nbIds=new WeakMap(); let nbSeq=0;
     const idOf=(nb)=>{ let n=nbIds.get(nb); if(!n){ n=++nbSeq; nbIds.set(nb,n); } return n; };   // a replaced copy is a new picture (GPT r1)   // a neighbour's printFor per read-ahead copy; key → its kept canvas
     // The switch: in the page's ⋯ menu like the book's, hidden on the Journal; ⚙ shows it (PANoteDevice.noteScroll).
@@ -122,7 +123,10 @@
     function layoutNow(){
       if(!on) return;
       if(penDown){ held=true; return; }   // no layout shift under the nib: it runs at the lift
-      held=false;
+      // No relayout while a finger is down or a fling still moves: it rewrites scrollTop, and iOS then stops the fling dead
+      // (the stall) or throws it back (the jump) (owner iPad video 2026-12-12). It runs in follow(), once the view is still.
+      if(L&&!selfMove&&moving()&&L.I.k===S.info().k){ deferred=true; clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); return; }   // a page made live here (a pen press, follow) or a zoom lays out at once: the live page already moved or resized
+      held=false; deferred=false;
       // The place to keep is the one the reader last SAW (recorded at each scroll event), not the one read now: a day opening
       // resizes the live page before this runs, the browser clamps scrollTop, and keeping that clamped place made the view
       // jump and jump back at each crossing (owner iPhone log 2026-12-11: 1091 -> 4302 -> 2140).
@@ -152,7 +156,7 @@
       if(key!==dayKey&&!selfMove&&!crossing) stage.scrollTop=liveY*I.k-I.clear;
       else if(!(was&&restore(was))) stage.scrollTop=liveY*I.k-I.clear;
       if(pinAt!==null) pinAt+=stage.scrollTop-st0;   // the page pressed on stays pinned: the view did not move, only the column above it
-      dayKey=key; seen=place();
+      wroteTop=stage.scrollTop; dayKey=key; seen=place();
       if(!rafT) rafT=requestAnimationFrame(paintNear);   // painted in the next frame, within its budget: a relayout (a day opening) is not also a paint
     }
     // Written only when it differs: iOS scrolls on its own thread, and a write of the "same" value from a stale read
@@ -205,10 +209,12 @@
     // While the view moves, each frame gap over LONG_TASK_MS goes to the Pencil log (task): the iPad's own measure of a pause.
     let gapT=0, gapAt=0;
     function watchGaps(ts){ if(gapAt&&ts-gapAt>LONG_TASK_MS) perf('task',{ms:ts-gapAt}); else if(window.PAPencilLog&&PAPencilLog.workClear) PAPencilLog.workClear(); gapAt=ts; gapT=idleT?requestAnimationFrame(watchGaps):0; if(!gapT) gapAt=0; }
-    function onScroll(){ seen=place(); if(!gapT) gapT=requestAnimationFrame(watchGaps); if(!rafT) rafT=requestAnimationFrame(paintNear); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
+    function onScroll(){ if(Math.abs(stage.scrollTop-wroteTop)>=SAME_PX) scrollAt=performance.now(); seen=place();   // our own write is not the reader scrolling
+      if(!gapT) gapT=requestAnimationFrame(watchGaps); if(!rafT) rafT=requestAnimationFrame(paintNear); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
     function follow(){ idleT=0;
-      if(!on||!L||crossing||pointerDown>0||fingers>0||L.I.readOnly) return;
-      if(L.sig!==nearSig()) layout();   // a neighbour copy arrived (or went) since the last layout: draw it now
+      if(!on||!L||crossing||pointerDown>0||fingers>0) return;
+      if(deferred||L.sig!==nearSig()) layout();   // a neighbour copy arrived (or went), or a relayout waited for the view to stop
+      if(L.I.readOnly) return;   // a neighbour copy arrived (or went) since the last layout: draw it now
       if(pinAt!==null&&Math.abs(stage.scrollTop-pinAt)<1) return;   // a page pressed on stays live until the view moves
       pinAt=null;
       const k=L.I.k, v0=stage.scrollTop/k-colTop(), v1=v0+stage.clientHeight/k, mid=(v0+v1)/2, lb=L.blocks.find(x=>x.kind==='live');
@@ -238,7 +244,7 @@
       root.classList.add('pans-busy');
       try{ moved=await S.edgeGo(d); layout(); if(moved===true&&c.changed) c.changed(); }   // layout keeps the place either way (refused: nothing moved)
       catch(e){ throw new Error('上下滚动：打开另一天失败 · Scroll view: could not open the next day: '+((e&&e.message)||e)); }
-      finally{ crossing=false; root.classList.remove('pans-busy'); }
+      finally{ crossing=false; root.classList.remove('pans-busy'); if(deferred){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } }
       return moved===true;
     }
     // A pen or mouse on a picture of the open note makes that page live, then hands the SAME press to the live page now
