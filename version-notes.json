@@ -1,4 +1,13 @@
 {
+  "v5.63.4": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T03:38:41.073Z",
+    "features": [],
+    "fixes": [
+      "合并: 滚动视图 GPT 复核修正、笔迹批量绘制（重绘快一倍） · Scroll view GPT review fixes; batched pen strokes (redraw twice as fast)"
+    ],
+    "through": "3bbf8e5a80076dae7e6319a5903e0a524e685157"
+  },
   "v5.63.3": {
     "date": "2026-12-11",
     "time": "2026-12-12T03:09:48.836Z",
