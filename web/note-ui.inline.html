@@ -4547,7 +4547,8 @@
       const gen=pvBase.gen; pvBase=null; if(pages.length) heldInk={gen,pages:(heldInk&&heldInk.gen===gen?heldInk.pages:[]).concat(pages)}; }
     // Strokes are additive, so adding them to the fresh copy keeps both devices' ink (no stale page is written back).
     function replayInk(){ if(!heldInk||!NB||heldInk.gen!==reloadGen) return false;
-      for(const [pid,,strokes] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid); if(pg) pg.strokes.push(...strokes); }   // a page gone on the node: never another page (the host keeps that ink, GPT r4)
+      for(const [pid,,strokes] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg) continue;
+        for(const s of strokes){ const k=JSON.stringify(s); if(!pg.strokes.some(x=>JSON.stringify(x)===k)) pg.strokes.push(s); } }   // another tab may have saved it already: never twice   // a page gone on the node: never another page (the host keeps that ink, GPT r4)
       heldInk=null; return true; }
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
       edgeTurn=null; flipping=true; hidePeek();
@@ -5461,11 +5462,12 @@
       flush:flushSave,
       // Strokes the host kept for this note (opts.onHeldInk) join it, once each (a stroke already there is not added
       // twice), and save. false while a copy is still showing: the fresh read is not in yet.
-      // Answers the page ids it could not find (kept by the host), or null while a copy shows.
+      hasInk:(pid,s)=>{ const pg=NB&&NB.pages.find(p=>p.id===pid); if(!pg) return false; const k=JSON.stringify(s); return pg.strokes.some(x=>JSON.stringify(x)===k); },   // is this stroke on that page now
+      // Answers the page ids it could not find (kept by the host; .added = strokes taken now), or null while a copy shows.
       addInk:(pages)=>{ if(previewing||!NB) return null; let n=0; const missing=new Set();
         for(const [pid,,s] of pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg){ missing.add(pid); continue; }
           const k=JSON.stringify(s); if(pg.strokes.some(x=>JSON.stringify(x)===k)) continue; pg.strokes.push(s); n++; }
-        if(n){ guard.touch(); scheduleSave(); rebuildCommitted(); redrawPage(); if(scrollView&&scrollView.repaint) scrollView.repaint(); } return missing; },
+        if(n){ guard.touch(); scheduleSave(); rebuildCommitted(); redrawPage(); if(scrollView&&scrollView.repaint) scrollView.repaint(); } missing.added=n; return missing; },   // .added: strokes it took now
       // For an app whose load() returned something that is NOT what is on disk. Without this the
       // extra strokes sit in memory marked clean and the next flush short-circuits.
       markDirty:()=>guard.touch(),

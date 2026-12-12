@@ -923,7 +923,7 @@ function mirrorCopy(id){ let t; return Promise.race([paLoad(entryPath(id),true).
 // pad.addInk once its own read came from the node, any other note in the background (read from the node, strokes added
 // once each, written). A record is deleted only after that; a stroke on a page the node no longer has stays stored.
 // TODO(R4 seam): this block could move to its own module with readAhead (this file is over budget).
-const HELD_RETRY_MS=30000, HELD_ADD_RETRY_MS=5000;   // guessed; any open and 'online' also retry at once
+const HELD_RETRY_MS=30000, HELD_ADD_RETRY_MS=5000, HELD_CONFIRM_MS=8000;   // confirm: guessed, a little past a local-first sync tick   // guessed; any open and 'online' also retry at once
 const HELD_PATH_KEY='held-ink';   // the notice key of a held-ink failure
 const NODE_READ=new Map();   // note id → its last open read came from the node (not this device's copy)
 const OPENING=new Set();     // notes an open is under way for: a background merge never writes them
@@ -935,31 +935,58 @@ const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; cons
     inbox=recs.concat(inbox); fail((r&&r.error)||'held ink not kept'); clearTimeout(addT); addT=setTimeout(flushInbox,HELD_ADD_RETRY_MS); return false; }
   // A stroke is in the inbox before any await, then in its own record; a failed put is retried (never dropped).
   const add=(note,pages)=>{ for(const [pid,,s] of pages) inbox.push({note,pid,sid:sid(),stroke:s}); return flushInbox(); };
+  const applied=new Set(), recKey=(r)=>r.note+'|'+r.pid+'|'+r.sid;   // records whose stroke this session gave the open pad
   const has=(pg,st)=>{ const k=JSON.stringify(st); return pg.strokes.some(x=>JSON.stringify(x)===k); };
-  // One note's records → the ones now in a node copy of it.
+  // One note: read the NODE copy; strokes already in it are confirmed (their records may go). The rest is added (the
+  // open note through the pad, any other by a write) and confirmed by a LATER node read, never by a save's answer:
+  // a local-first save answers before the node has it (GPT review 2026-12-12).
   async function settleNote(id,recs){
-    if(!entryById(id)) return [];
-    if(id===curId){ if(!NODE_READ.get(id)) return [];
-      const missing=pad.addInk(recs.map(r=>[r.pid,0,r.stroke])); if(!missing) return [];
-      const r=await pad.flush(); if(!(r&&r.ok!==false)||pad.saveState().unsaved||id!==curId) return [];
-      return recs.filter(r=>!missing.has(r.pid)); }
-    const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return [];   // only a NODE copy
-    const nb=migrateEntry(r.data); if(!nb) return [];
-    const done=[]; let n=0;
-    for(const rec of recs){ const pg=nb.pages.find(p=>p.id===rec.pid); if(!pg) continue; if(!has(pg,rec.stroke)){ pg.strokes.push(rec.stroke); n++; } done.push(rec); }
-    if(id===curId||OPENING.has(id)) return [];   // opened meanwhile: the pad takes it at its own open (never two writers)
-    if(n){ const w=await writeNote(id,nb); if(!w.ok) return []; }
-    return done; }
-  const settle=()=>{ const p=schain.then(async()=>{ await flushInbox();
+    if(!entryById(id)) return {done:[],wrote:false};
+    const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return {done:[],wrote:false};   // only a NODE copy
+    const nb=migrateEntry(r.data); if(!nb) return {done:[],wrote:false};
+    const done=[], missing=[];
+    for(const rec of recs){ const pg=nb.pages.find(p=>p.id===rec.pid); if(!pg) continue;   // a page the node lacks: the record stays
+      if(has(pg,rec.stroke)) done.push(rec); else missing.push([rec,pg]); }
+    if(!missing.length&&id!==curId) return {done,wrote:false};
+    // The open note: the pad must hold EVERY stroke (a confirmed one too: the pad's page may predate it and would
+    // save over it), so nothing is deleted until the pad holds them all and the node shows them (GPT review r2).
+    if(id===curId){ if(!NODE_READ.get(id)) return {done:[],wrote:false};
+      // A stroke this drain already gave the pad that the pad no longer holds was moved or erased by the user: its
+      // record goes, it is never put back (GPT review r4).
+      const gone=recs.filter(rec=>applied.has(recKey(rec))&&!pad.hasInk(rec.pid,rec.stroke)); if(gone.length) return {done:gone,wrote:false};
+      const left=pad.addInk(recs.map(rec=>[rec.pid,0,rec.stroke])); if(!left) return {done:[],wrote:false};
+      for(const rec of recs) applied.add(recKey(rec));
+      if(left.added){ await pad.flush(); return {done:[],wrote:true}; }
+      return {done:missing.length?[]:done,wrote:false}; }
+    if(OPENING.has(id)) return {done,wrote:false};   // being opened: its own open takes the ink (never two writers)
+    for(const [rec,pg] of missing) pg.strokes.push(rec.stroke);
+    const w=await writeNote(id,nb); return {done,wrote:!!w.ok}; }
+  // The whole-file store of v5.63.7 (held-ink.json): its strokes become records once a session, with stable ids, so a
+  // second import adds nothing. The file is never cleared: a v5.63.7 tab still open may be writing it (GPT review r2);
+  // a stroke merged before is confirmed again by its node copy and its record deleted, never added twice.
+  // A 64-bit FNV-1a of the stroke's JSON, two 32-bit lanes: a stable id from content.
+  const strokeId=(st)=>{ const t=JSON.stringify(st); let a=0x811c9dc5, b=0x01000193^t.length;
+    for(let i=0;i<t.length;i++){ const c=t.charCodeAt(i); a=Math.imul(a^c,0x01000193)>>>0; b=Math.imul(b^c,0x5bd1e995)>>>0; } return a.toString(36)+b.toString(36); };
+  let imported=false;
+  async function importOld(){ if(imported) return; const r=await DATA.read('held-ink.json');
+    if(r.status===DATA.ST.absent){ imported=true; return; }
+    if(r.status!==DATA.ST.loaded) return;
+    const pages=(r.data&&Array.isArray(r.data.pages))?r.data.pages:[], recs=[];
+    for(const g of pages){ const [note,pid,tab]=String(g&&g.id||'').split('::'); if(!note||!pid||!Array.isArray(g.strokes)) continue;
+      for(const st of g.strokes) recs.push({note,pid,sid:'v1-'+   /* 'v1-': web/held-ink.js HI_IMPORTED (kept as a tombstone there) */ strokeId(st),stroke:st}); }   // by content: an id is never reused for another stroke (GPT r4)
+    if(recs.length){ const p=await paHeld('held-put',{recs}); if(!p||!p.ok) return; }
+    imported=true; }
+  const settle=()=>{ const p=schain.then(async()=>{ await flushInbox(); await importOld();
     const L=await paHeld('held-list',{claim:true}); if(!L||!L.ok){ fail((L&&L.error)||'held ink unreadable'); return; }
-    let left=0;
-    try{ if(L.busy){ left=1; return; }   // another tab drains now: try again later
+    let left=0, wrote=false; const t0=Date.now(), budget=(L.claimMs||HELD_RETRY_MS)*0.6;   // stop well before the claim ends: no two drains at once
+    try{ if(L.busy){ left=1; return; }   // another tab (or drain) runs now: try again later
       const byNote=new Map(); for(const r of L.rows||[]) (byNote.get(r.note)||byNote.set(r.note,[]).get(r.note)).push(r);
-      for(const [id,recs] of byNote){ let done=[]; const job=settleNote(id,recs).catch(()=>[]);   // a failure keeps the records; retried below (R5: the ink stays stored)
-        busy.set(id,job); try{ done=await job; } finally{ busy.delete(id); }
-        if(done.length){ const d=await paHeld('held-done',{keys:done.map(r=>({note:r.note,pid:r.pid,sid:r.sid}))}); if(!d||!d.ok) left++; }
-        left+=recs.length-done.length; } }
-    finally{ await paHeld('held-done',{keys:[],release:true}); clearTimeout(retryT); retryT=left?setTimeout(settle,HELD_RETRY_MS):0; } }).catch(fail); schain=p; return p; };
+      for(const [id,recs] of byNote){ if(Date.now()-t0>budget){ left+=recs.length; continue; }
+        let res={done:[],wrote:false}; const job=settleNote(id,recs).catch(()=>({done:[],wrote:false}));   // a failure keeps the records; retried below (R5: the ink stays stored)
+        busy.set(id,job); try{ res=await job; } finally{ busy.delete(id); }
+        if(res.done.length){ const d=await paHeld('held-done',{keys:res.done.map(r=>({note:r.note,pid:r.pid,sid:r.sid}))}); if(!d||!d.ok) left++; }
+        wrote=wrote||res.wrote; left+=recs.length-res.done.length; } }
+    finally{ await paHeld('held-done',{keys:[],release:true,token:L.token||null}); clearTimeout(retryT); retryT=left?setTimeout(settle,wrote?HELD_CONFIRM_MS:HELD_RETRY_MS):0; } }).catch(fail); schain=p; return p; };
   window.addEventListener('online',()=>settle());
   // An open waits for a background merge of the same note, so the two never write it from different reads.
   const quiet=(id)=>busy.get(id)||Promise.resolve();

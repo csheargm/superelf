@@ -59,6 +59,13 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
     del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),
     // Rows whose key starts with `p` only (one note's rows): a read never loads every note's text.
     prefix:(s,p)=>run(s,'readonly',(o)=>o.getAll(typeof IDBKeyRange==='undefined'?undefined:IDBKeyRange.bound(p,p+'\uffff'))), count:(s)=>run(s,'readonly',(o)=>o.count()),
+    // Put v unless a row with its key is there, resolved only once the transaction has COMMITTED (true = written):
+    // a request's success can still be followed by an abort (GPT review 2026-12-12, held ink).
+    putOnce:async(s,v)=>{ const db=await open(); const tx=db.transaction(s,'readwrite'), o=tx.objectStore(s); let wrote=false;
+      return new Promise((resolve,reject)=>{ const g=o.get(v.key);
+        g.onerror=()=>reject(g.error||new Error('IndexedDB request failed'));
+        g.onsuccess=()=>{ if(g.result) return; wrote=true; const w=o.put(v); w.onerror=()=>reject(w.error||new Error('IndexedDB request failed')); };
+        tx.oncomplete=()=>resolve(wrote); tx.onabort=()=>reject(tx.error||new Error('IndexedDB transaction aborted')); }); },
     // Read-modify-write in ONE readwrite transaction (no save can land between the read and the write):
     // fn(row) → a row to put, null to delete, undefined to leave it. Resolves to what fn returned.
     update:async(s,k,fn)=>{ const db=await open(); const o=db.transaction(s,'readwrite').objectStore(s);

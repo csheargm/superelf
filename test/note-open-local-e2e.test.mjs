@@ -115,3 +115,19 @@ test('two tabs hold ink on the same note, one closes, one reloads: both strokes 
       return pg.strokes.length === 32 && mine.length === 2 && new Set(mine.map((s) => s.p[0][1])).size === 2; } catch { return false; } }, 'both tabs\' strokes on disk, each once', { timeoutMs: 2 * HOLD_MS + 60000 });
   } finally { await ctx.close(); }
 });
+
+// v5.63.7 kept held ink in one file (held-ink.json). Ink still pending there after the upgrade joins its note once; the
+// file is left as it is, for a v5.63.7 tab still open (GPT review 2026-12-12: an upgrade must not strand it).
+test('held ink left in the v5.63.7 file joins its note after the upgrade, once', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  fs.writeFileSync(file('ol1'), JSON.stringify({ pages: NOTES[0].pages }));
+  const old = { c: '#0a0a0a', w: 0.004, p: [[0.3, 0.33, 0.5], [0.6, 0.33, 0.5]] };
+  fs.writeFileSync(path.join(notesDir(), 'held-ink.json'), JSON.stringify({ v: 1, id: 'held-ink', pages: [{ id: 'ol1::ol1p::oldtab', strokes: [old], pageHtml: '', images: [] }] }));
+  const ctx = await newContext({ viewport: { width: 820, height: 1180 } }); const p = await ctx.newPage();
+  try {
+    await openJournal(p);
+    await waitFor(() => { try { const pg = readNoteJson(file('ol1')).pages[0];
+      return pg.strokes.filter((s) => s.c === '#0a0a0a').length === 1 && pg.strokes.length === 31; } catch { return false; } }, 'the old held stroke in its note, once', { timeoutMs: 30000 });
+    await p.waitForTimeout(3000);   // a second drain (an import that runs again) adds nothing
+    assert.equal(readNoteJson(file('ol1')).pages[0].strokes.filter((s) => s.c === '#0a0a0a').length, 1, 'still once');
+  } finally { await ctx.close(); }
+});

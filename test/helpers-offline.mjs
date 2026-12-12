@@ -35,7 +35,9 @@ export function fakeIndexedDB() {
         db = { stores: new Map(), version,
           objectStoreNames: { contains: (n) => db.stores.has(n) },
           createObjectStore: (n, { keyPath, autoIncrement = false } = {}) => { db.stores.set(n, { rows: new Map(), keyPath, auto: autoIncrement, seq: 0 }); },
-          transaction: (n, mode) => ({ mode, objectStore: (s) => { assert.equal(s, n); assert.ok(db.stores.has(s), `store ${s} exists`); return storeApi(db.stores.get(s), s); } }) };
+          // A transaction completes after its requests (a later task), or aborts when the disk is full, as in the browser.
+          transaction: (n, mode) => { const tx = { mode, oncomplete: null, onabort: null, error: null, objectStore: (s) => { assert.equal(s, n); assert.ok(db.stores.has(s), `store ${s} exists`); return storeApi(db.stores.get(s), s); } };
+            setTimeout(() => { if (mode === 'readwrite' && state.quota) { tx.error = quotaErr(); if (tx.onabort) tx.onabort(); } else if (tx.oncomplete) tx.oncomplete(); }, 0); return tx; } };
         dbs.set(name, db);
       }
       r.result = db;

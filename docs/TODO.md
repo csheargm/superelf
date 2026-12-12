@@ -1091,3 +1091,8 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - The mirror's revision is its ts: two warms in one millisecond share it. The late answer then replaces a same-text
   row with the node's own text (no data lost). Fix idea: a per-write counter as the revision.
 
+
+## Held ink: two tabs with the same note open (GPT review r3, 2026-12-12)
+- A held stroke confirmed on the node can still be lost if ANOTHER tab has the same note open on an older copy and
+  then edits that same page: the page store keeps the later page (last writer wins). This is the general rule for two
+  tabs editing one page, not specific to held ink. Fix idea: page saves carry the base revision and merge strokes.

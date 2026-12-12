@@ -42,9 +42,12 @@ test('one tab drains at a time; the claim is released by done(release)', async (
   const la = await a.list('notes', true);
   assert.equal(la.rows.length, 1, 'tab A holds the drain and sees the stroke');
   assert.deepEqual(await b.list('notes', true), { ok: true, rows: [], busy: true }, 'tab B is told another tab drains');
-  await a.done('notes', [], true); await new Promise((r) => setTimeout(r, 0));
-  assert.equal((await b.list('notes', true)).rows.length, 1, 'after the release tab B may drain');
-  await b.done('notes', [], true);
+  await a.done('notes', [], true, 'not-the-token'); await new Promise((r) => setTimeout(r, 0));
+  assert.equal((await b.list('notes', true)).busy, true, 'a stale token (an old frame) releases nothing');
+  await a.done('notes', [], true, la.token); await new Promise((r) => setTimeout(r, 0));
+  const lb2 = await b.list('notes', true); assert.equal(lb2.rows.length, 1, 'after the release tab B may drain');
+  await b.done('notes', [], true, lb2.token);
+  const lb = await b.list('notes', false); assert.equal(lb.token, null, 'a plain list claims nothing');
 });
 
 test('a stroke id already stored is never rewritten; bad records are refused', async () => {
@@ -54,4 +57,22 @@ test('a stroke id already stored is never rewritten; bad records are refused', a
   assert.deepEqual((await a.list('notes', false)).rows.map((r) => r.stroke.p[0][1]), [0.1]);
   assert.equal((await a.put('notes', [{ note: 'n|x', pid: 'p1', sid: 't', stroke: S(0.1) }])).ok, false);
   assert.equal((await a.put('notes', 'nope')).ok, false);
+});
+
+test('a put is answered only after its transaction commits; a full disk is a failure, not a silent loss', async () => {
+  const f = fakeIndexedDB();
+  const h = makeHeldInk({ db: offDb(f.idb, HI_DB, HI_DB_VERSION, hiUpgrade), uid: () => 'u1', now: () => 1, lock: null });
+  f.state.quota = true;
+  await assert.rejects(h.put('notes', [{ note: 'n1', pid: 'p1', sid: 'q', stroke: S(0.1) }]));
+});
+
+test('an imported stroke, once merged, leaves a tombstone: the same old file can never bring it back', async () => {
+  const { a } = twoTabs();
+  const rec = { note: 'n1', pid: 'p1', sid: 'v1-oldtab-0', stroke: S(0.1) };
+  await a.put('notes', [rec]); await a.done('notes', [rec]);
+  await a.put('notes', [rec]);   // the next session imports the old file again
+  assert.deepEqual((await a.list('notes', false)).rows, [], 'not listed again: no resurrected or doubled stroke');
+  const own = { note: 'n1', pid: 'p1', sid: 'abc', stroke: S(0.2) };
+  await a.put('notes', [own]); await a.done('notes', [own]); await a.put('notes', [own]);
+  assert.equal((await a.list('notes', false)).rows.length, 1, 'CONTROL: a stroke of this version is deleted, not tombstoned (its id is never reused)');
 });

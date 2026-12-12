@@ -2071,9 +2071,9 @@ window.addEventListener('message',async(e)=>{
     } else if(m.kind==='held-put'){   // ink drawn on a copy shown before the node's read landed: one record per stroke (web/held-ink.js)
       reply(await PAHeldInk.put(appSlug,m.recs));
     } else if(m.kind==='held-list'){
-      reply(await PAHeldInk.list(appSlug,m.claim===true));
+      try{ reply(await PAHeldInk.list(appSlug,m.claim===true)); }catch(err){ reply({ok:false,error:String((err&&err.message)||err)}); }
     } else if(m.kind==='held-done'){
-      reply(await PAHeldInk.done(appSlug,m.keys,m.release===true));
+      reply(await PAHeldInk.done(appSlug,m.keys,m.release===true,typeof m.token==='string'?m.token:null));
     } else if(m.kind==='attach-url'){
       // Return an uploaded attachment as a data URL so a sandboxed app can re-display it on
       // reload (apps can't fetch; blob URLs don't cross origins). Same source as renderAtts.
