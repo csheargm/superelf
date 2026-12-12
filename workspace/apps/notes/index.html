@@ -426,6 +426,7 @@ async function loadNote(id){
   const ep=entryPath(id), t0=performance.now();
   const r=await DATA.read(ep);
   readPerf('open',t0,r);
+  NODE_READ.set(id,r.status===DATA.ST.loaded&&!r.local);
   if(r.status===DATA.ST.failed){ paNotice(NOT_LOADED+' — '+r.error+WRITES_BLOCKED,'',ep); return r; }
   paNoticeOk(ep);
   if(r.status===DATA.ST.loaded){
@@ -489,7 +490,8 @@ pad=PANote.fullscreen({
     if(!prev) return null;
     const r=await DATA.read(entryPath(prev.id));               // read failures stay silent: the new note opens on the default paper (R5 c)
     return (r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true)?r.data:null; },
-  onHeldInk:(pages)=>{ if(curId) HELD.add(curId,pages); },   // ink written on a shown copy: kept on this device at once
+  onHeldInk:(pages)=>{ if(curId) HELD.add(curId,pages); },
+  nodeRead:()=>NODE_READ.get(curId)===true,   // the open's read came from the node: held ink may join it   // ink written on a shown copy: kept on this device at once
   load:async()=>{
     if(!curId) return DATA.LOAD.absent();
     return loadNote(curId);
@@ -911,35 +913,62 @@ function decodeEntry(m){ try{ const out=m&&PA_LOAD.fromBroker(m); return out&&ou
 const MIRROR_PEEK_MS=150;
 function mirrorCopy(id){ let t; return Promise.race([paLoad(entryPath(id),true).then(decodeEntry),new Promise(r=>{ t=setTimeout(()=>r(null),MIRROR_PEEK_MS); })]).finally(()=>clearTimeout(t)); }
 // ── 先写的笔画 · Ink written on a copy shown before the node's read landed (PANote opts.onHeldInk) ──
-// Kept in HELD_PATH through the local-first store (IndexedDB, queued offline) the moment it is drawn, by note and page,
-// so a note switch, a reload or going offline loses none of it. It joins its note once a NODE read of that note is in:
-// the open note through pad.addInk, any other in the background (read from the node, strokes added once each, written).
-// Removed only after the write is confirmed. Every merge skips strokes already there, so a retry never doubles ink.
+// Kept in HELD_PATH the moment it is drawn. The file is notebook-shaped ({pages:[…]}, one page per note+page+tab), so
+// the shell's local-first store keeps it in IndexedDB at once and syncs it like a note: a note switch, a reload or
+// going offline loses none of it. It joins its note only from a NODE copy (never this device's possibly stale one):
+// the open note through pad.addInk once its own read came from the node, any other note in the background (read from
+// the node, strokes added once each, written). A row leaves the file only after that write is confirmed; a stroke on
+// a page the node no longer has stays in the file (never put on another page). Merges skip strokes already there.
+// Known limit (docs/TODO.md): two tabs writing held ink at once each write the whole file; the node's page merge keeps
+// both only because each tab's rows carry the tab in their id.
 // TODO(R4 seam): this block could move to its own module with readAhead (this file is over budget).
-const HELD_PATH='held-ink.json', HELD_RETRY_MS=30000;   // retry: guessed; any open and 'online' also retry at once
-const HELD=(()=>{ let map=null, chain=Promise.resolve(), retryT=0;
-  const load=async()=>{ if(map) return map; const r=await DATA.read(HELD_PATH);
-    if(r.status===DATA.ST.failed) throw new Error(r.error||'held ink unreadable');
-    map=(r.status===DATA.ST.loaded&&r.data&&typeof r.data==='object'&&r.data.notes)?r.data.notes:{}; return map; };
-  const store=async()=>{ const w=await DATA.write(HELD_PATH,JSON.stringify({v:1,notes:map}));
-    if(!w.ok) paNotice(PANote.NOT_SAVED+' — '+w.error,'',HELD_PATH); return w.ok; };
-  const run=(fn)=>{ const p=chain.then(fn); chain=p.catch(()=>{ /* reported by fn's caller below */ }); return p; };
+const HELD_PATH='held-ink.json', HELD_RETRY_MS=30000, HELD_ADD_RETRY_MS=5000;   // add retry: guessed, short: the strokes are only in memory until stored   // retry: guessed; any open and 'online' also retry at once
+const NODE_READ=new Map();   // note id → its last open read came from the node (not this device's copy)
+const OPENING=new Set();   // notes an open is under way for: a background merge never writes them
+const HELD=(()=>{ const TAB=Math.random().toString(36).slice(2,8); let pend=null, wchain=Promise.resolve(), schain=Promise.resolve(), retryT=0, busy=new Map(), inbox=[];
   const fail=(e)=>paNotice(PANote.NOT_SAVED+' — '+((e&&e.message)||e),'',HELD_PATH);
-  const add=(id,pages)=>run(async()=>{ await load(); (map[id]=map[id]||[]).push(...pages); await store(); }).catch(fail);
-  const mergeInto=(nb,list)=>{ let n=0; for(const [pid,i,st] of list){ const pg=nb.pages.find(p=>p.id===pid)||nb.pages[Math.min(i,nb.pages.length-1)]; if(!pg) continue;
-    const k=JSON.stringify(st); if(!pg.strokes.some(x=>JSON.stringify(x)===k)){ pg.strokes.push(st); n++; } } return n; };
-  async function settleOne(id){ const list=map[id]; if(!list||!list.length){ delete map[id]; return true; }
-    if(!entryById(id)) return false;   // a note not in the list (yet): kept
-    if(id===curId){ if(!pad.addInk(list)) return false; const r=await pad.flush(); return !!(r&&r.ok!==false&&!pad.saveState().unsaved); }
-    const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return false;   // only a NODE copy: never merge into a stale one
-    const nb=migrateEntry(r.data); if(!nb) return false;
-    if(!mergeInto(nb,list)) return true; const w=await writeNote(id,nb); return !!w.ok; }
-  const settle=()=>run(async()=>{ await load(); let left=0;
-    for(const id of Object.keys(map)){ let ok=false; try{ ok=await settleOne(id); }catch(_){ ok=false; /* kept; retried below (R5: the ink stays stored) */ }
-      if(ok) delete map[id]; else left++; }
-    await store(); clearTimeout(retryT); retryT=left?setTimeout(()=>HELD.settle(),HELD_RETRY_MS):0; }).catch(fail);
+  const load=async()=>{ if(pend) return pend; const r=await DATA.read(HELD_PATH);
+    if(r.status===DATA.ST.failed) throw new Error(r.error||'held ink unreadable');
+    pend=new Map(); const pages=(r.status===DATA.ST.loaded&&r.data&&Array.isArray(r.data.pages))?r.data.pages:[];
+    for(const g of pages){ const [note,pid]=String(g&&g.id||'').split('::');   // the id carries note and page: a store may drop unknown fields
+      if(note&&pid&&Array.isArray(g.strokes)&&g.strokes.length) pend.set(g.id,{id:g.id,note,pid,strokes:g.strokes.slice()}); }
+    return pend; };
+  const store=async()=>{ const pages=[...pend.values()].map(g=>({id:g.id,strokes:g.strokes,pageHtml:'',images:[]}));
+    const w=await DATA.write(HELD_PATH,JSON.stringify({v:1,id:'held-ink',pages}));
+    if(!w.ok) paNotice(PANote.NOT_SAVED+' — '+w.error,'',HELD_PATH); return w.ok; };
+  const wrun=(fn)=>{ const p=wchain.then(fn); wchain=p.catch(()=>{ /* reported by fail() at the caller */ }); return p; };   // file writes only: never behind a node read
+  // inbox: strokes taken at once, in memory, before any await; they join pend once the file is loaded. A failed load
+  // keeps them for the next add or settle (GPT r5). The file is loaded at boot (HELD.settle), so a pen rarely waits on it.
+  const drain=()=>{ for(const [note,pid,s] of inbox.splice(0)){ const k=note+'::'+pid+'::'+TAB; const g=pend.get(k)||{id:k,note,pid,strokes:[]}; g.strokes.push(s); pend.set(k,g); } };
+  const add=(note,pages)=>{ for(const [pid,,s] of pages) inbox.push([note,pid,s]);
+    return wrun(async()=>{ await load(); drain(); await store(); }).catch((e)=>{ fail(e); clearTimeout(retryT); retryT=setTimeout(settle,HELD_ADD_RETRY_MS); }); };   // a failed load: the inbox is retried, not left for the next stroke (GPT r6)
+  const has=(pg,st)=>{ const k=JSON.stringify(st); return pg.strokes.some(x=>JSON.stringify(x)===k); };
+  // One note: answers the rows (with how many strokes of each) now in a node copy of it.
+  async function settleNote(id,rows){
+    if(!entryById(id)) return [];
+    if(id===curId){ if(!NODE_READ.get(id)) return [];
+      const missing=pad.addInk(rows.flatMap(g=>g.strokes.map(s=>[g.pid,0,s]))); if(!missing) return [];
+      const r=await pad.flush(); if(!(r&&r.ok!==false)||pad.saveState().unsaved||id!==curId) return [];
+      return rows.filter(g=>!missing.has(g.pid)).map(g=>[g,g.strokes.length]); }
+    const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return [];   // only a NODE copy
+    const nb=migrateEntry(r.data); if(!nb) return [];
+    const done=[]; let n=0;
+    for(const g of rows){ const pg=nb.pages.find(p=>p.id===g.pid); if(!pg) continue;
+      for(const st of g.strokes) if(!has(pg,st)){ pg.strokes.push(st); n++; } done.push([g,g.strokes.length]); }
+    if(id===curId||OPENING.has(id)) return [];   // opened meanwhile: the pad takes it at its own open (GPT r4/r5: never two writers)
+    if(n){ const w=await writeNote(id,nb); if(!w.ok) return []; }
+    return done; }
+  const settle=()=>{ const p=schain.then(async()=>{ await wrun(async()=>{ await load(); if(inbox.length){ drain(); await store(); } }); let left=0;
+    const byNote=new Map(); for(const g of pend.values()) (byNote.get(g.note)||byNote.set(g.note,[]).get(g.note)).push(g);
+    for(const [id,rows] of byNote){ let done=[]; const job=settleNote(id,rows).catch(()=>[]);   // a failure keeps the rows; retried below (R5: the ink stays stored)
+      busy.set(id,job); try{ done=await job; } finally{ busy.delete(id); }
+      if(done.length) await wrun(async()=>{ for(const [g,k] of done){ g.strokes.splice(0,k); if(!g.strokes.length) pend.delete(g.id); } await store(); });
+      left+=rows.filter(g=>pend.has(g.id)).length; }
+    clearTimeout(retryT); retryT=left?setTimeout(settle,HELD_RETRY_MS):0; }).catch(fail); schain=p; return p; };
   window.addEventListener('online',()=>settle());
-  return {add,settle}; })();
+  // An open waits for a background merge of the same note, so the two never write it from different reads (GPT r4).
+  const quiet=(id)=>busy.get(id)||Promise.resolve();
+  return {add,settle,quiet}; })();
 function readAhead(){
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
   // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.
@@ -968,6 +997,9 @@ window.addEventListener('message',e=>{ const m=e.data; if(e.source!==parent||!m|
   const id=(S.entries.find(x=>entryPath(x.id)===m.path)||{}).id; if(!id||id===curId) return;
   if(VISITS) VISITS.drop(id); readAhead(); });
 async function openEntry(id,at,o){               // o.keepRail: the rail stays as it is (a summary's save or link), neither the note's chat nor a collapse
+  OPENING.add(id); try{ await HELD.quiet(id); await openNow(id,at,o); } finally{ OPENING.delete(id); }   // a background merge of this note finishes first, and none starts a write during the open
+}
+async function openNow(id,at,o){
   const from=outgoingPath(), preview=seen(id)||await mirrorCopy(id);   // any copy on this device shows at once
   const tr=performance.now(), r=await pad.reload(()=>{ curId=id; },{preview,page:o&&o.page});
   if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('open',performance.now()-tr);   // wall time incl. the read: an upper bound on its main-thread share

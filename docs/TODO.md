@@ -1090,3 +1090,15 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   served text, not the mirror's, when revalidating.
 - The mirror's revision is its ts: two warms in one millisecond share it. The late answer then replaces a same-text
   row with the node's own text (no data lost). Fix idea: a per-write counter as the revision.
+
+## Held ink: residual edges after GPT round 4 (2026-12-12)
+- Two tabs holding ink at once each write the whole held-ink.json; rows carry the tab in their id, so the node's page
+  merge keeps both unless a tab removes rows it settled while the other's newer write is in flight. Fix idea: one
+  IndexedDB record per stroke via a dedicated broker kind.
+- A note opened while the node is unreachable reads this device's copy (pre-existing behaviour); held ink waits for a
+  node read (NODE_READ), but the open note's own edits still save from that copy as before.
+- GPT round 6 (cap reached, multi-tab only): two tabs that both read held-ink.json as absent write it with no merge
+  base, so the second sync can replace the first tab's rows; and a held row is retired on the local-save
+  acknowledgement of the note write, so another tab syncing an older copy of the same page could drop the stroke.
+  Fix idea: retire held rows only after the node confirms the note (a node read showing the strokes), and give
+  held ink its own per-stroke IndexedDB records.

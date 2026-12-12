@@ -4547,7 +4547,7 @@
       const gen=pvBase.gen; pvBase=null; if(pages.length) heldInk={gen,pages:(heldInk&&heldInk.gen===gen?heldInk.pages:[]).concat(pages)}; }
     // Strokes are additive, so adding them to the fresh copy keeps both devices' ink (no stale page is written back).
     function replayInk(){ if(!heldInk||!NB||heldInk.gen!==reloadGen) return false;
-      for(const [pid,i,strokes] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid)||NB.pages[Math.min(i,NB.pages.length-1)]; if(pg) pg.strokes.push(...strokes); }
+      for(const [pid,,strokes] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid); if(pg) pg.strokes.push(...strokes); }   // a page gone on the node: never another page (the host keeps that ink, GPT r4)
       heldInk=null; return true; }
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
       edgeTurn=null; flipping=true; hidePeek();
@@ -4904,7 +4904,7 @@
       let out;
       try{ out=opts.load?LOAD.normalize(await opts.load()):LOAD.absent(); }
       catch(e){ out=LOAD.failed(e,'load_threw'); }
-      if(previewing){ await new Promise(r=>whenPenQuiet(r)); holdInk(); }   // never swap the page under a pen; keep what it wrote on the copy
+      if(previewing){ await new Promise(r=>whenPenQuiet(r)); if(drawing) inkEnd(); holdInk(); }   // a nib still down past the wait: its stroke ends on the shown copy first (GPT r4)   // never swap the page under a pen; keep what it wrote on the copy
       if(seq!==pullSeq) return out;                            // a newer pull (retry / note switch) owns the pad now
       const clean=(out.status===LOAD_STATUS.loaded&&out.data)?sanitize(out.data):null;
       // Read, but unusable: "cannot be parsed" is not "is empty" either. A deliberate tombstone
@@ -4934,7 +4934,7 @@
       // direction erasing a report about the other.
       guard.seed(NB,(!!clean&&!keptMemory)||(!clean&&!!reset));  // the shrink floor is what we READ, not only what we wrote
       if(keptMemory) guard.touch();                            // memory is not what is on disk
-      if(clean&&replayInk()){ guard.touch(); scheduleSave(); } // ink written on the shown copy joins the fresh one, then saves
+      if(clean&&(!opts.nodeRead||opts.nodeRead())&&replayInk()){ guard.touch(); scheduleSave(); }   // only onto the NODE's copy: a local fallback keeps the ink held (the host's store has it; GPT r5) // ink written on the shown copy joins the fresh one, then saves
       return out;
     }
     // Retry the SAME load (the curtain's button, and anything an app wires to it). Safe to call
@@ -5461,10 +5461,11 @@
       flush:flushSave,
       // Strokes the host kept for this note (opts.onHeldInk) join it, once each (a stroke already there is not added
       // twice), and save. false while a copy is still showing: the fresh read is not in yet.
-      addInk:(pages)=>{ if(previewing||!NB) return false; let n=0;
-        for(const [pid,i,s] of pages){ const pg=NB.pages.find(p=>p.id===pid)||NB.pages[Math.min(i,NB.pages.length-1)]; if(!pg) continue;
+      // Answers the page ids it could not find (kept by the host), or null while a copy shows.
+      addInk:(pages)=>{ if(previewing||!NB) return null; let n=0; const missing=new Set();
+        for(const [pid,,s] of pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg){ missing.add(pid); continue; }
           const k=JSON.stringify(s); if(pg.strokes.some(x=>JSON.stringify(x)===k)) continue; pg.strokes.push(s); n++; }
-        if(n){ guard.touch(); scheduleSave(); rebuildCommitted(); redrawPage(); if(scrollView&&scrollView.repaint) scrollView.repaint(); } return true; },
+        if(n){ guard.touch(); scheduleSave(); rebuildCommitted(); redrawPage(); if(scrollView&&scrollView.repaint) scrollView.repaint(); } return missing; },
       // For an app whose load() returned something that is NOT what is on disk. Without this the
       // extra strokes sit in memory marked clean and the next flush short-circuits.
       markDirty:()=>guard.touch(),
