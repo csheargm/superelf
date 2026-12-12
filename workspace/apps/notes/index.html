@@ -954,14 +954,9 @@ const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; cons
   // own local-first save holds it: that save is committed on this device and reaches the node by itself (GPT r6, r7).
   async function settleNote(id,recs){
     if(!entryById(id)) return {done:[],wrote:false};
-    const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return {done:[],wrote:false};   // only a NODE copy
-    const nb=migrateEntry(r.data); if(!nb) return {done:[],wrote:false};
-    const done=[], missing=[], avail=new Map();
-    for(const rec of recs){ const pg=nb.pages.find(p=>p.id===rec.pid); if(!pg) continue;   // a page the node lacks: the record stays
-      const k=heldKey(rec.stroke), ak=rec.pid+'\n'+k; if(!avail.has(ak)) avail.set(ak,countOn(pg,k));
-      if(avail.get(ak)>0){ avail.set(ak,avail.get(ak)-1); done.push(rec); } else missing.push([rec,pg]); }
-    if(!missing.length&&id!==curId) return {done,wrote:false};
-    // The open note: the pad must hold EVERY stroke (a confirmed one too: the pad's page may predate it and would
+    // The open note is settled by its pad alone, never by a node read: while its own save waits to sync the read
+    // answers this device's copy, and a record left waiting could later put back ink the user erased (GPT r8).
+    // The pad must hold EVERY stroke (a confirmed one too: the pad's page may predate it and would
     // save over it, GPT review r2); a record goes once the pad holds its stroke and has saved it (below).
     if(id===curId){ if(!NODE_READ.get(id)) return {done:[],wrote:false};
       // A stroke this drain already gave the pad that the pad no longer holds was moved or erased by the user: its
@@ -977,11 +972,21 @@ const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; cons
       // stroke the user moves or erases later, in this tab or after a switch or a reload (GPT review r6).
       const f=await pad.flush(); if(!f||!f.ok) return {done:[],wrote:!!left.added};
       return {done:given.filter(rec=>pad.countInk(rec.pid,rec.stroke)>0),wrote:!!left.added}; }
+    const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return {done:[],wrote:false};   // only a NODE copy
+    const nb=migrateEntry(r.data); if(!nb) return {done:[],wrote:false};
+    const done=[], missing=[], avail=new Map();
+    for(const rec of recs){ const pg=nb.pages.find(p=>p.id===rec.pid); if(!pg) continue;   // a page the node lacks: the record stays
+      const k=heldKey(rec.stroke), ak=rec.pid+'\n'+k; if(!avail.has(ak)) avail.set(ak,countOn(pg,k));
+      if(avail.get(ak)>0){ avail.set(ak,avail.get(ak)-1); done.push(rec); } else missing.push([rec,pg]); }
+    if(!missing.length) return {done,wrote:false};
     if(OPENING.has(id)) return {done,wrote:false};   // being opened: its own open takes the ink (never two writers)
     for(const [rec,pg] of missing) pg.strokes.push(rec.stroke);
     // Once the note's local-first save holds them (committed, web/offline-client.js update), the records go: none is
     // left to put back a stroke the user then moves or erases in that note (GPT review r7).
     const w=await writeNote(id,nb); return {done:w.ok?done.concat(missing.map(([rec])=>rec)):done,wrote:!!w.ok}; }
+  // Known limit, by policy (GPT r8): a v5.63.7 stroke carries no mark, so one pixel-identical to a stroke already on
+  // its page counts as that stroke and is not added again. A dot drawn on an identical dot looks the same either way;
+  // adding every unmarked copy instead would double each one already merged.
   // The whole-file store of v5.63.7 (held-ink.json): its strokes become records once a session, with stable ids, so a
   // second import adds nothing. The file is never cleared: a v5.63.7 tab still open may be writing it (GPT review r2);
   // a stroke merged before is confirmed again by its node copy and its record deleted, never added twice.

@@ -1096,3 +1096,8 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - A held stroke confirmed on the node can still be lost if ANOTHER tab has the same note open on an older copy and
   then edits that same page: the page store keeps the later page (last writer wins). This is the general rule for two
   tabs editing one page, not specific to held ink. Fix idea: page saves carry the base revision and merge strokes.
+  Owner decision 2026-12-12: closed by the next release, a stroke-by-stroke page merge on save (strokes carry ids,
+  a save sends adds and deletes), with an ADR and a two-tab test of every edit kind.
+- v5.63.7 held-ink.json strokes carry no mark (GPT review r8): one pixel-identical to a stroke already on its page,
+  or written again by a v5.63.7 tab still open after the upgrade, counts as that stroke. A dot on an identical dot
+  looks the same; adding every unmarked copy would double those already merged. Policy, not fixed.
