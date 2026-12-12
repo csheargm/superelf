@@ -64,6 +64,7 @@ test('scroll view, iPad Pencil on the LOWER page of two: the stroke lands there 
 // page (owner iPad 2026-12-12: pinky on the lower page + Pencil on the lower page failed; the other cases worked). The page
 // under the Pencil gets the ink, always; a resting finger never picks the page and never changes the current page.
 // The pen is aimed at whatever is under it (the live page or a picture), as the device does.
+const OPEN_WAIT_MS = 30000;   // CI macOS WebKit took over 10 s to open day 3 in the third case of a file (run 49023630211)
 const PEN_AT = async ({ x, y }) => { const el = document.elementFromPoint(x, y), id = 8;
   const pe = (t, dx) => el.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'pen', isPrimary: true, bubbles: true, cancelable: true, composed: true,
     clientX: x + dx, clientY: y, buttons: t === 'pointerup' ? 0 : 1, pressure: t === 'pointerup' ? 0 : 0.5 }));
@@ -83,7 +84,7 @@ for (const pinky of ['upper', 'lower']) for (const pen of ['upper', 'lower']) {
     const pic = `canvas.pans-pg[data-key="${NOTES[2].created}:0"]`;
     await frame.evaluate((s) => { const st = document.querySelector('.pan-stage'), r = document.querySelector(s).getBoundingClientRect(), sr = st.getBoundingClientRect();
       st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, pic);
-    await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2', null, { timeout: 10000 });
+    await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2', null, { timeout: OPEN_WAIT_MS });
     // Day 3 page 1 live, its bottom edge at the middle of the view: both pages about half in view.
     await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
       st.scrollTop += li.bottom - (sr.top + sr.height * 0.5); });
