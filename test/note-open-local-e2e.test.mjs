@@ -131,3 +131,27 @@ test('held ink left in the v5.63.7 file joins its note after the upgrade, once',
     assert.equal(readNoteJson(file('ol1')).pages[0].strokes.filter((s) => s.c === '#0a0a0a').length, 1, 'still once');
   } finally { await ctx.close(); }
 });
+
+// GPT review r9: the page keeps a receipt of each held stroke it took, in the same save as the stroke. Erased after the
+// merge, the stroke stays gone: a fresh browser (another device, an empty held-ink store) imports the v5.63.7 file again
+// and finds the receipt on the node's page. Runs after the upgrade test above (same note, same file).
+test('held ink the user erased after it merged never comes back, not even from another device', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const pg0 = readNoteJson(file('ol1')).pages[0];
+  assert.ok(Array.isArray(pg0.hd) && pg0.hd.length === 1, 'the merge saved its receipt with the stroke');
+  const erased = { ...pg0, strokes: pg0.strokes.filter((s) => s.c !== '#0a0a0a') };   // the user's erase, as it reaches the node
+  fs.writeFileSync(file('ol1'), JSON.stringify({ pages: [erased] }));
+  const ctx = await newContext({ viewport: { width: 820, height: 1180 } }); const p = await ctx.newPage();
+  try {
+    await openJournal(p);
+    await p.waitForTimeout(6000);   // the import and a drain run at boot (a 5 s retry would come after them)
+    const pg = readNoteJson(file('ol1')).pages[0];
+    assert.equal(pg.strokes.filter((s) => s.c === '#0a0a0a').length, 0, 'the erased stroke is not put back');
+    assert.equal(pg.strokes.length, 30);
+    // control: the same file without the receipt is what the r8 code met; the old stroke would come back
+    fs.writeFileSync(file('ol1'), JSON.stringify({ pages: [{ ...erased, hd: [] }] }));
+    const ctx2 = await newContext({ viewport: { width: 820, height: 1180 } }); const p2 = await ctx2.newPage();
+    try { await openJournal(p2);
+      await waitFor(() => readNoteJson(file('ol1')).pages[0].strokes.some((s) => s.c === '#0a0a0a'), 'without its receipt the old stroke returns (the control)', { timeoutMs: 30000 });
+    } finally { await ctx2.close(); }
+  } finally { await ctx.close(); }
+});

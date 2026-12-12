@@ -1027,6 +1027,12 @@
     return textsToPageHtml(p.texts);
   }
   const bookMark=bm=>(typeof window!=='undefined'&&window.PANoteBook)?window.PANoteBook.cleanMark(bm):null;   // no component: no bookmark (plain pad)
+  // A page keeps the receipt of each held stroke it took (its mark, or a v5.63.7 record id), saved in the SAME write as
+  // the stroke: a record whose receipt is on the page is never added again, even after the user erased the stroke, on
+  // any device (GPT review r9). GUESSED: the newest 500 per page; a record retires within seconds of its receipt.
+  const HELD_RECEIPTS_MAX=500;
+  function takeReceipt(pg,rk){ if(typeof rk!=='string'||!rk) return false; const a=Array.isArray(pg.hd)?pg.hd:(pg.hd=[]);
+    if(a.includes(rk)) return false; a.push(rk); if(a.length>HELD_RECEIPTS_MAX) a.splice(0,a.length-HELD_RECEIPTS_MAX); return true; }
   function sanitize(o){
     if(!o||!Array.isArray(o.pages)) return null;
     const pages=o.pages.filter(p=>p&&typeof p==='object').map(p=>({
@@ -1034,7 +1040,8 @@
       strokes:Array.isArray(p.strokes)?p.strokes.filter(s=>s&&Array.isArray(s.p)):[],
       pageHtml:pageTextHtml(p),
       images:Array.isArray(p.images)?p.images.filter(im=>im&&typeof im==='object'&&typeof im.path==='string'):[],
-      ...(bookMark(p.bm)?{bm:bookMark(p.bm)}:{}) }));   // a bookmark (web/note-book) rides with its page
+      ...(bookMark(p.bm)?{bm:bookMark(p.bm)}:{}),   // a bookmark (web/note-book) rides with its page
+      ...(Array.isArray(p.hd)?{hd:p.hd.filter(x=>typeof x==='string').slice(-HELD_RECEIPTS_MAX)}:{}) }));   // held-ink receipts (takeReceipt)
     if(!pages.length) return null;
     const out={v:o.v||SCHEMA,id:o.id||genId(),created:o.created||Date.now(),updated:o.updated||Date.now(),template:validTemplate(o),bgColor:validBg(o),pages};
     const st=validStationery(o); if(st) out.stationery=st;      // REQUIRED here, or a reload drops the choice
@@ -4559,7 +4566,7 @@
     function replayInk(){ if(!heldInk||!NB||heldInk.gen!==reloadGen) return false;
       const took=[];
       for(const [pid,,strokes] of heldInk.pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg) continue;
-        addCopies(pg,strokes); for(const s of strokes) took.push([pid,s]); }   // another tab may have saved it already: never twice
+        addCopies(pg,strokes); for(const s of strokes){ took.push([pid,s]); if(typeof s.h==='string') takeReceipt(pg,'h:'+s.h); } }   // another tab may have saved it already: never twice
       if(took.length&&opts.onReplayed) try{ opts.onReplayed(took); }catch(_){ /* the host only marks them as given to the pad */ }   // a page gone on the node: never another page (the host keeps that ink, GPT r4)
       heldInk=null; return true; }
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
@@ -5476,9 +5483,12 @@
       // twice), and save. false while a copy is still showing: the fresh read is not in yet.
       countInk:(pid,s)=>{ const pg=NB&&NB.pages.find(p=>p.id===pid); if(!pg) return 0; const k=heldKey(s); return pg.strokes.filter(x=>heldKey(x)===k).length; },   // copies of this stroke on that page now (moved: still there)
       // Answers the page ids it could not find (kept by the host; .added = strokes taken now), or null while a copy shows.
+      hasReceipt:(pid,rk)=>{ if(previewing||!NB) return false; const pg=NB.pages.find(p=>p.id===pid); return !!(pg&&Array.isArray(pg.hd)&&pg.hd.includes(rk)); },   // this page took that held stroke once
       addInk:(pages)=>{ if(previewing||!NB) return null; let n=0; const missing=new Set();
-        const byPage=new Map(); for(const [pid,,s] of pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg){ missing.add(pid); continue; } (byPage.get(pg)||byPage.set(pg,[]).get(pg)).push(s); }
+        const byPage=new Map(); let rcpt=false;
+        for(const [pid,,s,rk] of pages){ const pg=NB.pages.find(p=>p.id===pid); if(!pg){ missing.add(pid); continue; } (byPage.get(pg)||byPage.set(pg,[]).get(pg)).push(s); if(takeReceipt(pg,rk)) rcpt=true; }
         for(const [pg,list] of byPage) n+=addCopies(pg,list);
+        if(rcpt&&!n){ guard.touch(); scheduleSave(); }   // only receipts are new: they are saved too
         if(n){ guard.touch(); scheduleSave(); rebuildCommitted(); redrawPage(); if(scrollView&&scrollView.repaint) scrollView.repaint(); } missing.added=n; return missing; },   // .added: strokes it took now
       // For an app whose load() returned something that is NOT what is on disk. Without this the
       // extra strokes sit in memory marked clean and the next flush short-circuits.

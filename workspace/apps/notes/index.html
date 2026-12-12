@@ -932,9 +932,9 @@ const OPENING=new Set();     // notes an open is under way for: a background mer
 const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; const busy=new Map();
   const sid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,10);
   const fail=(e)=>paNotice(PANote.NOT_SAVED+' — '+((e&&e.message)||e),'',HELD_PATH_KEY);
-  async function flushInbox(){ if(!inbox.length) return true; const recs=inbox.splice(0);
-    const r=await paHeld('held-put',{recs}); if(r&&r.ok){ paNoticeOk(HELD_PATH_KEY); return true; }
-    inbox=recs.concat(inbox); fail((r&&r.error)||'held ink not kept'); clearTimeout(addT); addT=setTimeout(flushInbox,HELD_ADD_RETRY_MS); return false; }
+  async function flushInbox(retried){ if(!inbox.length) return true; const recs=inbox.splice(0);
+    const r=await paHeld('held-put',{recs}); if(r&&r.ok){ paNoticeOk(HELD_PATH_KEY); if(retried) settle(); return true; }   // a retry's records drain now (GPT r9)
+    inbox=recs.concat(inbox); fail((r&&r.error)||'held ink not kept'); clearTimeout(addT); addT=setTimeout(()=>flushInbox(true),HELD_ADD_RETRY_MS); return false; }
   // A stroke is in the inbox before any await, then in its own record; a failed put is retried (never dropped).
   const add=(note,pages)=>{ for(const [pid,,s] of pages){ const r={note,pid,sid:sid(),stroke:s}; inbox.push(r); sessionRecs.push(r); } return flushInbox(); };
   // The pad put held strokes of the open note on its page itself (PANote replayInk): those records count as given to it,
@@ -947,6 +947,8 @@ const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; cons
   // Identical strokes count one by one (two taps at one spot are two strokes): records match copies on the page.
   // A held stroke is known by its mark (s.h) wherever the user moved it; an older one by its whole JSON (GPT r7).
   const heldKey=(s)=>s&&typeof s.h==='string'?'h:'+s.h:JSON.stringify(s);
+  // A record's receipt on a page (PANote takeReceipt): its stroke's mark, or for an unmarked v5.63.7 stroke its id.
+  const receiptOf=(rec)=>rec.stroke&&typeof rec.stroke.h==='string'?'h:'+rec.stroke.h:rec.sid;
   const countOn=(pg,k)=>pg.strokes.reduce((n,x)=>n+(heldKey(x)===k?1:0),0);
   const sessionRecs=[];   // records this tab made this session: a replay in the pad marks them as given to it
   // One note: read the NODE copy; strokes already in it are confirmed (their records may go). The rest is added (the
@@ -958,29 +960,35 @@ const HELD=(()=>{ let inbox=[], schain=Promise.resolve(), retryT=0, addT=0; cons
     // answers this device's copy, and a record left waiting could later put back ink the user erased (GPT r8).
     // The pad must hold EVERY stroke (a confirmed one too: the pad's page may predate it and would
     // save over it, GPT review r2); a record goes once the pad holds its stroke and has saved it (below).
-    if(id===curId){ if(!NODE_READ.get(id)) return {done:[],wrote:false};
+    if(id===curId){
+      // A receipt on the pad's page: that page took the stroke once (it may be erased since); once the pad's save
+      // holds the receipt the record goes, and is never put back (GPT review r9).
+      const rcpt=recs.filter(rec=>pad.hasReceipt(rec.pid,receiptOf(rec)));
+      if(rcpt.length){ const f=await pad.flush(); return {done:f&&f.ok?rcpt:[],wrote:false}; }
+      if(!NODE_READ.get(id)) return {done:[],wrote:false};
       // A stroke this drain already gave the pad that the pad no longer holds was moved or erased by the user: its
       // record goes, it is never put back (GPT review r4).
       const gone=[], seen=new Map();
       for(const rec of recs){ if(applied.get(recKey(rec))!==OPEN_SEQ.n) continue; const g=rec.pid+'\n'+heldKey(rec.stroke);
         const used=(seen.get(g)||0)+1; seen.set(g,used); if(used>pad.countInk(rec.pid,rec.stroke)) gone.push(rec); }
       if(gone.length) return {done:gone,wrote:false};
-      const left=pad.addInk(recs.map(rec=>[rec.pid,0,rec.stroke])); if(!left) return {done:[],wrote:false};
+      const left=pad.addInk(recs.map(rec=>[rec.pid,0,rec.stroke,receiptOf(rec)])); if(!left) return {done:[],wrote:false};
       const given=recs.filter(rec=>!left.has(rec.pid)); for(const rec of given) applied.set(recKey(rec),OPEN_SEQ.n);   // a page the pad lacks: not given, kept (GPT r5)
       // Once the pad's save holds them, the strokes live in the note's own local-first save (PALocalSave, as durable
       // as this store, and it reaches the node by itself), so their records go NOW: none is left to put back a
       // stroke the user moves or erases later, in this tab or after a switch or a reload (GPT review r6).
       const f=await pad.flush(); if(!f||!f.ok) return {done:[],wrote:!!left.added};
-      return {done:given.filter(rec=>pad.countInk(rec.pid,rec.stroke)>0),wrote:!!left.added}; }
+      return {done:given.filter(rec=>pad.hasReceipt(rec.pid,receiptOf(rec))),wrote:!!left.added}; }
     const r=await DATA.read(entryPath(id)); if(r.status!==DATA.ST.loaded||r.local||!r.data||r.data.deleted===true) return {done:[],wrote:false};   // only a NODE copy
     const nb=migrateEntry(r.data); if(!nb) return {done:[],wrote:false};
     const done=[], missing=[], avail=new Map();
     for(const rec of recs){ const pg=nb.pages.find(p=>p.id===rec.pid); if(!pg) continue;   // a page the node lacks: the record stays
+      if(Array.isArray(pg.hd)&&pg.hd.includes(receiptOf(rec))){ done.push(rec); continue; }   // taken once (maybe erased since): never again (r9)
       const k=heldKey(rec.stroke), ak=rec.pid+'\n'+k; if(!avail.has(ak)) avail.set(ak,countOn(pg,k));
       if(avail.get(ak)>0){ avail.set(ak,avail.get(ak)-1); done.push(rec); } else missing.push([rec,pg]); }
     if(!missing.length) return {done,wrote:false};
     if(OPENING.has(id)) return {done,wrote:false};   // being opened: its own open takes the ink (never two writers)
-    for(const [rec,pg] of missing) pg.strokes.push(rec.stroke);
+    for(const [rec,pg] of missing){ pg.strokes.push(rec.stroke); const rk=receiptOf(rec), a=Array.isArray(pg.hd)?pg.hd:(pg.hd=[]); if(!a.includes(rk)) a.push(rk); }   // the receipt rides in the same write
     // Once the note's local-first save holds them (committed, web/offline-client.js update), the records go: none is
     // left to put back a stroke the user then moves or erases in that note (GPT review r7).
     const w=await writeNote(id,nb); return {done:w.ok?done.concat(missing.map(([rec])=>rec)):done,wrote:!!w.ok}; }
