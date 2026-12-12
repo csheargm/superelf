@@ -1,4 +1,13 @@
 {
+  "v5.62.1": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T01:02:57.338Z",
+    "features": [],
+    "fixes": [
+      "合并: 本机优先保存的修复（CI、竞态、删除） · Local-first save fixes: CI, races, deletes"
+    ],
+    "through": "8b554af9fb16bbc7ff003435a93650c2e30e973c"
+  },
   "v5.62.0": {
     "date": "2026-12-11",
     "time": "2026-12-12T00:03:07.069Z",
