@@ -119,6 +119,7 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
     add(c.host,'pointerdown',e=>{ down=onPage(e.target)?{id:e.pointerId,x:e.clientX,y:e.clientY,t:Date.now()}:null; },true);
     add(c.host,'pointerup',e=>{ const d=down; down=null;
       if(!d||d.id!==e.pointerId||moving||isOpen()||!c.active()) return;
+      if(doc.querySelector('.pac-drawerhost.on')) return;   // the docked note list is beside the page: the first tap puts it away, nothing else (PAChat's drawer)
       if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>TAP_SLOP_PX||Date.now()-d.t>TAP_MAX_MS) return;   // a drag or a long press: not a tap
       // Phones only (PANotePhone: narrow AND touch). A desktop window or an iPad shrunk below the page width keeps
       // typing on the page, where its pointer and keyboard already work at any size.
