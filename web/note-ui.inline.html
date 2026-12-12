@@ -3391,6 +3391,9 @@
         const s={c:colorFor(curTool),w:round4(base/W),p:curPts.map(pt=>[round4(pt.x/W),round4(pt.y/W),round2(pt.p)])};
         if(curTool!=='pen') s.t=curTool;                        // pen stays v1-shaped (lean + back-compat)
         if(curTool==='highlighter') s.a=HILITE_ALPHA;
+        // A stroke drawn on a shown (held) copy carries a one-off mark, so it never equals a stroke already on the
+        // page: two dots at one spot stay two through the merge and the held-ink store (GPT review r6).
+        if(previewing) s.h=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
         page().strokes.push(s);
         if(previewing&&opts.onHeldInk) try{ opts.onHeldInk([[page().id,cur,s]]); }catch(_){ /* the in-memory hold still merges it at this open; the host reports its own store failure */ }   // the host keeps it on this device at once (survives a switch, a reload, offline)
         if(curTool==='highlighter'){ rebuildCommitted(); redrawPage(); }   // HL goes behind pen: rebuild+blit

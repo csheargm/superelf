@@ -91,3 +91,14 @@ test('identical held strokes stay as many as were drawn; one already on the page
   assert.equal(addCopies(pg, [dot, dot, dot]), 1, 'a third tap: one more');
   assert.equal(pg.strokes.length, 3);
 });
+
+// GPT review r6: a stroke drawn on a shown copy carries a one-off mark (s.h), so a dot drawn on top of an identical
+// dot already on the page is a different stroke: addCopies keeps both.
+test('a held dot on top of an identical saved dot is kept: the held mark tells them apart', () => {
+  assert.match(NOTE_UI, /if\(previewing\) s\.h=/, 'strokes drawn during a preview carry the held mark');
+  const saved = S(0.5), held = { ...S(0.5), h: 'k1' }, pg = { strokes: [saved] };
+  assert.equal(addCopies(pg, [held]), 1, 'the held dot joins the page');
+  assert.equal(pg.strokes.length, 2);
+  // control: without the mark the two are one stroke, and the held dot would be lost
+  assert.equal(addCopies({ strokes: [saved] }, [S(0.5)]), 0);
+});
