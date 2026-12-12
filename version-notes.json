@@ -1,4 +1,13 @@
 {
+  "v5.64.2": {
+    "date": "2026-12-12",
+    "time": "2026-12-12T12:29:06.801Z",
+    "features": [],
+    "fixes": [
+      "合并：夜间复查的 8 个问题已修复（已删除的笔记不再留下内容，离线显示最新副本，最后点的笔记生效） · Merge: the 8 nightly review findings fixed (deleted notes leave nothing, newest copy offline, last click wins)"
+    ],
+    "through": "ea9adcac5402375843333d4b2e5b2ae111794be0"
+  },
   "v5.64.1": {
     "date": "2026-12-12",
     "time": "2026-12-12T10:17:55.273Z",
