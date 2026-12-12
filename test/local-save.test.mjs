@@ -220,3 +220,34 @@ test('a closed tab\'s unsynced save, synced by a later tab, is still what an off
     assert.equal(f.rows('pa-local-save', 'rows').filter((r) => r.path === p).length, 0, 'the row is gone after a node read');
   } finally { Date.now = realNow; }
 });
+
+// GPT review 2026-12-12 r2: a read that was in flight while another tab saved and synced a newer revision must not
+// retire that newer row (it read the older text).
+test('a slow read does not retire a row another tab saved and synced while the read was in flight', async () => {
+  const f = fakeIndexedDB(), mirror = fakeIndexedDB().idb, deadPort = await freePort(), p = 'entry-slow.json';
+  const open = (tab, at = base) => loadShellBroker(at, { token: OWNER_TOKEN, timers: fakeClock(), offline: { lsIdb: f.idb, idb: mirror, tab } });
+  let release, heldReads = 0; const gate = new Promise((r) => { release = r; });
+  const proxy = http.createServer((req, res) => {   // a read of the note is fetched at once, and its answer held
+    const up = http.request({ port, path: req.url, method: req.method, headers: req.headers }, (r) => {
+      const hold = req.method === 'GET' && req.url.includes('entry-slow'); const chunks = [];
+      r.on('data', (c) => chunks.push(c)); r.on('end', async () => { if (hold) { heldReads++; await gate; } res.writeHead(r.statusCode, r.headers); res.end(Buffer.concat(chunks)); });
+    });
+    req.pipe(up);
+  });
+  await new Promise((r) => proxy.listen(0, '127.0.0.1', r));
+  const realNow = Date.now;
+  try {
+    const tA = open('tA'), v1 = notebook(1);
+    await save(tA, p, v1); assert.equal(await tA.localSave.syncNow(), 'ok');
+    const tB = open('tB', `http://127.0.0.1:${proxy.address().port}`);
+    const slow = read(tB, p);
+    const t0 = realNow(); while (!heldReads && realNow() - t0 < 5000) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(heldReads, 1, 'CONTROL (R14): the read is in flight, holding the V1 answer');
+    const v2 = structuredClone(v1); v2.pages[0].pageHtml = 'V2 while the read was in flight';
+    await save(tA, p, v2); assert.equal(await tA.localSave.syncNow(), 'ok');
+    Date.now = () => realNow() + 120000;   // tab A is closed: its row an orphan
+    release(); await slow; await settle();
+    Date.now = () => realNow() + 240000;
+    assert.equal((await read(open('tC', `http://127.0.0.1:${deadPort}`), p)).pages[0].pageHtml, 'V2 while the read was in flight', 'offline: V2');
+  } finally { Date.now = realNow; proxy.close(); }
+});

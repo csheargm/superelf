@@ -1115,3 +1115,6 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   array that is not split (duplicate ids) of a document that also has a split `pages` array is read as a page ref
   (web/page-store.js psIsRef). A stroke record whose own `k` has the packing shape `<n>:<2|3>:` and no `p` is read
   as packed. Fix idea: a reserved-key escape at split time.
+- GPT review 2026-12-12 r2 (rare, parked): a node read retires this device's synced row of a note even when the
+  mirror write for that read failed (quota; web/offline-client.js warm() says nothing), so an offline reopen can
+  show the mirror's older copy. Fix idea: warm() answers whether it wrote, and readRows retires rows only then.

@@ -267,7 +267,9 @@ function makeLocalSave(d){
     if(r&&r.ok){
       readBase.set(pathKey(slug,path),r.text);
       let orphan=()=>false; try{ orphan=await orphanTest(); }catch(_){ /* no lock answer: only this tab's rows go, as before */ }
-      for(const row of rows) if(row.tab===d.tab||orphan(row)) await d.db.update(LS_ROWS,row.key,(cur)=>cur&&!cur.dirty?null:undefined).catch(()=>{ /* a clean row kept: its base is replaced by readBase anyway */ });
+      // A row saved and synced while this read was in flight is newer than the text just read: kept, and stamped after
+      // the mirror's write so an offline reopen still picks it (GPT review 2026-12-12 r2).
+      for(const row of rows){ const mayGo=row.tab===d.tab||orphan(row); await d.db.update(LS_ROWS,row.key,(cur)=>!cur||cur.dirty?undefined:cur.rev!==row.rev?{...cur,ts:d.now()}:mayGo?null:undefined).catch(()=>{ /* a clean row kept: its base is replaced by readBase anyway */ }); }
       return r;
     }
     if(newest&&r&&(r.code==='network'||r.code==='offline')) return {ok:true,text:newest.text,local:true};
