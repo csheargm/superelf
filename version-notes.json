@@ -1,4 +1,13 @@
 {
+  "v5.65.0": {
+    "date": "2026-12-12",
+    "time": "2026-12-12T20:40:00.753Z",
+    "features": [
+      "Merge fix/scroll-flicker: no flicker at page changes; 50/50 hold; read-ahead counts"
+    ],
+    "fixes": [],
+    "through": "77b0a69b52d58cda6cc2720302da503cf59fa9f4"
+  },
   "v5.64.4": {
     "date": "2026-12-12",
     "time": "2026-12-12T18:27:12.013Z",
