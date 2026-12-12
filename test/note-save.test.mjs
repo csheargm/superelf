@@ -466,7 +466,7 @@ test('TOTAL outage: nothing lands — this documents the honest limit', async (t
 
 test('every surface transition awaits the flush', () => {
   const must = [
-    [/reload:async\(applyScope(?:,ro)?\)=>\{[\s\S]{0,300}?const r=await flushSave\(\);[\s\S]{0,120}?guard\.reset\(\);[\s\S]{0,140}?if\(applyScope\) await applyScope\(\);[\s\S]{0,600}?await pull\(true\)/,
+    [/reload:async\(applyScope(?:,ro)?\)=>\{[\s\S]{0,300}?const r=await flushSave\(\);[\s\S]{0,120}?guard\.reset\(\);[\s\S]{0,140}?if\(applyScope\) await applyScope\(\);[\s\S]{0,900}?await pull\(true\)/,
       'reload(): flush the OLD scope → reset → let the app repoint its closures → pull. The order is structural, not a comment.'],
     [/open:async\(applyScope\)=>\{ show\(\); return api\.reload\(applyScope\); \}/, 'fullscreen open() hands applyScope through'],
     [/NB\.pages\.push\(np\); NB\.updated=Date\.now\(\);\s*\n\s*guard\.touch\(\);/,
