@@ -39,3 +39,4 @@ test('scroll view, slow network: a fast fling over 20+ pages never waits and no 
   assert.ok(r.max <= FRAME_MAX_MS, `no frame over ${FRAME_MAX_MS} ms (longest ${Math.round(r.max)} ms)`);
   await ctx.close();
 });
+
