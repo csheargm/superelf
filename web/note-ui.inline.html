@@ -4158,7 +4158,7 @@
     // Phone typing view（手机输入视图, web/note-phonetype.inline.html）: the pad lends its text layer, its scale and its commit.
     // TODO(R4 seam): note-ui is over budget; this hook belongs with the text-layer block in a web/note-textlayer.inline.html.
     if(window.PANotePhoneType) window.PANotePhoneType.attach({host,textLayer,listen:listenG,scale:()=>pageK(),
-      active:()=>!!txtEdit,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }});
+      active:()=>!!txtEdit,fmtBar:()=>fmtBar,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }});
     function onDown(e){
       // SPREAD_TURN_GUARD: a spread leaf still settling (300 ms after the finger lifts) moves the live page at its end,
       // so a nib landing then would write on the page that is leaving (GPT review v5574).

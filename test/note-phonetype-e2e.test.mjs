@@ -18,7 +18,7 @@ const HTML = '<div><b>Bold</b> and <span style="color: rgb(200, 30, 30);">red</s
 // A page with handwriting fits the phone's width with no floor (PANotePhone.fitK), the case where 18 px shows at ~7 px.
 // A text-only page keeps its readable floor and needs no editor.
 const INK = { p: [[0.1, 0.004, 0.5], [0.4, 0.008, 0.5]], c: '#1c1e1d', w: 0.004, t: 'pen' };
-const IDS = ['typePhone', 'typePad'];
+const IDS = ['typePhone', 'typePad', 'typeText'];   // typeText: no ink, so its page keeps the readable floor (~15 px at 390)
 const ADDED = ' typed here';
 const notePath = (id) => path.join(notesDir(), `entry-${id}.json`);
 const stored = (id) => { try { return String(readNoteJson(notePath(id)).pages[0].pageHtml || ''); } catch { return ''; /* mid-write */ } };
@@ -27,7 +27,7 @@ function seed() {
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   const t = Date.now();
   IDS.forEach((id) => fs.writeFileSync(notePath(id), JSON.stringify({ v: 2, id, created: t, updated: t, template: 'plain',
-    pages: [{ id: 'p' + id, created: t, updated: t, strokes: [INK], pageHtml: HTML, images: [] }] })));
+    pages: [{ id: 'p' + id, created: t, updated: t, strokes: id === 'typeText' ? [] : [INK], pageHtml: HTML, images: [] }] })));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: IDS.map((id, i) => ({ id, title: id, created: t - i, updated: t - i, preview: '' })) }));
 }
 before(async () => { await setup({ slugs: ['notes'] }); if (!skip) seed(); });
@@ -97,5 +97,42 @@ test('[webkit-ci] iPhone: the keyboard inset lifts the editor bottom above the k
   const r = await waitFor(() => frame.evaluate((kb) => { const b = document.querySelector('.pnt-edit').getBoundingClientRect();
     return b.bottom <= innerHeight - kb + 1 ? { bottom: b.bottom, ih: innerHeight } : null; }, KB), 'the editor ends above the keyboard');
   assert.ok(r.bottom > 0);
+  await ctx.close();
+});
+
+test('[webkit-ci] iPhone: the ONE formatting bar works in the editor: a word made red and bold is stored', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext(PHONE); const page = await ctx.newPage();
+  const frame = await openJournal(page, { touch: true });
+  await openNote(page, frame, IDS[0]); await textMode(frame);
+  const at = await wordAt(page, frame, 'two'); await page.touchscreen.tap(at.x, at.y);
+  await waitFor(async () => (await editor(frame)).open, 'the editor opens');
+  const bars = await frame.evaluate(() => ({ n: document.querySelectorAll('.pan-fmt').length, inEditor: !!document.querySelector('.pnt-edit .pan-fmt') }));
+  assert.deepEqual(bars, { n: 1, inEditor: true }, 'the pad\'s own bar, docked in the editor, never a copy');
+  await frame.evaluate(() => { const tl = document.querySelector('.pan-textlayer'), w = document.createTreeWalker(tl, NodeFilter.SHOW_TEXT);
+    for (let n; (n = w.nextNode());) if (n.nodeValue === 'two') { const r = document.createRange(); r.selectNodeContents(n); const s = getSelection(); s.removeAllRanges(); s.addRange(r); } });
+  await frame.locator('.pnt-edit .pan-fmtbtn[data-cmd=bold]').click();
+  await frame.locator('.pnt-edit .pan-ftc').click();
+  const red = await frame.evaluate(() => { const b = [...document.querySelectorAll('.pan-tcpop [data-tc]')].find((x) => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})/i.exec(x.dataset.tc); return m && parseInt(m[1], 16) > 180 && parseInt(m[2], 16) < 110; }); return b && b.dataset.tc; });
+  assert.ok(red, 'a red swatch exists');
+  await frame.locator(`.pan-tcpop [data-tc="${red}"]`).click();
+  assert.equal((await editor(frame)).open, true, 'picking a colour keeps the editor open');
+  await frame.locator('.pnt-done').click();
+  await waitFor(async () => { const s = await editor(frame); return !s.open && s.onPage; }, 'back on the page');
+  assert.equal(await frame.evaluate(() => !!document.querySelector('.pnt-edit .pan-fmt')), false, 'the bar went home with the text');
+  const html = await waitFor(() => { const h = stored(IDS[0]); const li = (h.match(/<li>(?:(?!<\/li>).)*two(?:(?!<\/li>).)*<\/li>/) || [''])[0];
+    return /<b[ >]|font-weight/.test(li) && /color/.test(li) ? li : null; }, 'the bold red word is stored', { timeoutMs: 15000 });
+  assert.ok(html.includes('two'));
+  await ctx.close();
+});
+
+test('[webkit-ci] iPhone: a text-only page (shown ~15 px, under the 16 px line) opens the editor too', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext(PHONE); const page = await ctx.newPage();
+  const frame = await openJournal(page, { touch: true });
+  await openNote(page, frame, IDS[2]); await textMode(frame);
+  const shown = await frame.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.pan-textlayer')).fontSize) * Number(document.querySelector('.pan-pageInner').style.zoom || 1));
+  assert.ok(shown >= 13 && shown < 16, `CONTROL (R14): the text-only page shows between 13 and 16 px (${shown})`);
+  const at = await wordAt(page, frame, 'red'); await page.touchscreen.tap(at.x, at.y);
+  const ed = await waitFor(async () => { const s = await editor(frame); return s.open ? s : null; }, 'the editor opens');
+  assert.ok(ed.font >= MIN_EDIT_PX);
   await ctx.close();
 });

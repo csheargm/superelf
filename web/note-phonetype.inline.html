@@ -6,10 +6,11 @@
      wrapping to the screen. Done or blur puts the element back in the page, which lays it out exactly as before.
      Because it is the same element, the pad's own input, paste and save paths run unchanged: the stored note is
      byte for byte what the iPad path stores, and colour, bold, lists and highlight are simply the same HTML.
-     On a wide screen (the page shows its text at 13 px or more: iPad, desktop) nothing here acts.
+     Off a phone (PANotePhone.isPhone: iPad, desktop), or when the text shows at 16 px or more, nothing here acts.
      The keyboard: PAKeyboard.inset() (the shell's {pa:'kb',inset}) lifts the editor's bottom above it.
      API: PANotePhoneType.attach(c) -> {open(), close(), isOpen()}
-       c = {host, textLayer, scale() (screen px per page px), active() (the T tool is on), flush() (commit the text
+       c = {host, textLayer, scale() (screen px per page px), fmtBar() (the pad's formatting bar, docked
+            into the editor while it is open), active() (the T tool is on), flush() (commit the text
             now), relayout() (re-fit the page after the layer returns), listen(target,type,fn,opts)}
      Driven by test/note-phonetype-e2e.test.mjs (WebKit at 390x844 and 1024x1366). -->
 <style id="pnt-style">
@@ -22,6 +23,12 @@
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pnt-done{min-width:64px;min-height:44px;border:0;border-radius:10px;background:var(--accent,#0f6355);color:#fff;
   font:600 16px system-ui,-apple-system,"PingFang SC","Hiragino Sans GB",sans-serif}
+.pnt-fmtslot{flex:none}
+/* The pad's ONE formatting bar, docked here while the editor is open (never a copy): in the flow, wrapping. */
+.pnt-edit .pan-fmt{position:static!important;left:auto!important;top:auto!important;transform:none!important;
+  flex-wrap:wrap;max-width:100%;box-sizing:border-box;border-radius:0;box-shadow:none;border-bottom:1px solid rgba(0,0,0,.12)}
+/* Its pop-ups (colour, highlight, link, the size list) open above the editor. */
+.pnt-on .pan-hlpop,.pnt-on .pan-linkpop,.pnt-on .pan-pop{z-index:62!important}
 .pnt-slot{position:relative;flex:1;min-height:0}
 /* The page's own layer at real size. !important beats the pad's inline page metrics (applyMetricsTo writes the
    ruled font size, line height and paddings inline); those inline values stay untouched for the trip back. */
@@ -30,9 +37,10 @@
 </style>
 <script>
 window.PANotePhoneType = window.PANotePhoneType || (function(){
-  // Below this SHOWN text size typing moves to the editor. 13 px: guessed (iOS body text is 17, footnote 13;
-  // under 13 a phone reader squints). An iPad shows the 18 px page at about 18 px, a 390 px iPhone at about 7.
-  const MIN_SHOWN_PX=13;
+  // Below this SHOWN text size typing moves to the editor. 16 px: iOS zooms the page into any input whose text is
+  // under 16 px, its own line for "too small to type in"; the owner also found 15 px too small (2026-12-11).
+  // An iPad shows the 18 px page at about 18 px; a 390 px iPhone at about 7 (ink page) or 15 (text-only page).
+  const MIN_SHOWN_PX=16;
   // The editor's text size floor: 17 px is iOS body text; 16 px or more also keeps iOS from zooming on focus.
   const MIN_EDIT_PX=17;
   // A caret within this many px of the editor's bottom edge is scrolled up into view (guessed: one line of room).
@@ -54,7 +62,11 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
     const done=doc.createElement('button'); done.type='button'; done.className='pnt-done'; done.textContent=TXT.done;
     head.append(title,done);
     const slot=doc.createElement('div'); slot.className='pnt-slot';
-    el.append(head,slot); c.host.appendChild(el);
+    const fmtSlot=doc.createElement('div'); fmtSlot.className='pnt-fmtslot';
+    el.append(head,fmtSlot,slot);
+    let fmtHome=null;
+    // Focus that stays with the editor: inside it, or on one of the formatting bar's pop-ups.
+    const staysIn=n=>!!(n&&(el.contains(n)||(n.closest&&n.closest('.pan-hlpop,.pan-linkpop,.pan-pop')))); c.host.appendChild(el);
     let home=null, moving=false;
     const isOpen=()=>!el.hidden;
     const fitKeyboard=()=>{ const kb=window.PAKeyboard?PAKeyboard.inset():0; el.style.bottom=(kb>0?kb:0)+'px'; revealCaret(); };
@@ -80,6 +92,9 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
         if(at){ r.setStart(at[0],at[1]); r.setEnd(at[2],at[3]); } else { r.selectNodeContents(layer); r.collapse(false); }
         s.removeAllRanges(); s.addRange(r); }
       catch(_){ /* the saved caret no longer exists: the layer is still focused and editable, the caret defaults */ }
+      const bar=c.fmtBar&&c.fmtBar();
+      if(bar){ fmtHome={bar,parent:bar.parentNode,next:bar.nextSibling}; fmtSlot.appendChild(bar); }
+      c.host.classList.add('pnt-on');
       fitKeyboard();
       if(window.PATips) setTimeout(()=>window.PATips.check(),300);
     }
@@ -87,6 +102,8 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
       if(!isOpen()||!home) return;
       if(c.flush) c.flush();                       // the typed text is committed before the layer moves
       moving=true; home.parent.insertBefore(layer,home.next&&home.next.parentNode===home.parent?home.next:null); moving=false;
+      if(fmtHome){ const f=fmtHome; fmtHome=null; if(f.parent) f.parent.insertBefore(f.bar,f.next&&f.next.parentNode===f.parent?f.next:null); }
+      c.host.classList.remove('pnt-on');
       home=null; el.hidden=true; el.style.bottom='0px';
       try{ layer.blur(); }catch(_){ /* already blurred: nothing to give up */ }
       if(c.relayout) c.relayout();                 // the page lays the text out at its own width and size again
@@ -101,13 +118,15 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
     add(c.host,'pointerup',e=>{ const d=down; down=null;
       if(!d||d.id!==e.pointerId||moving||isOpen()||!c.active()) return;
       if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>TAP_SLOP_PX||Date.now()-d.t>TAP_MAX_MS) return;   // a drag or a long press: not a tap
-      if(shownPx(c)>=MIN_SHOWN_PX) return;
+      // Phones only (PANotePhone: narrow AND touch). A desktop window or an iPad shrunk below the page width keeps
+      // typing on the page, where its pointer and keyboard already work at any size.
+      if(!(window.PANotePhone&&PANotePhone.isPhone())||shownPx(c)>=MIN_SHOWN_PX) return;
       let at=null; try{ at=doc.caretRangeFromPoint?doc.caretRangeFromPoint(e.clientX,e.clientY):null; }catch(_){ at=null; /* no caret API: the caret goes where the pad put it */ }
       if(!(at&&layer.contains(at.startContainer))) at=null;
       setTimeout(()=>{ if(!isOpen()&&c.active()) open(at); },0); },true);   // after the pad's own tap handling (a gutter places the caret)
     // Blur (the keyboard's own hide key, a tap outside) returns the text, unless focus stays in the editor.
     add(layer,'focusout',()=>{ if(moving||!isOpen()) return;
-      setTimeout(()=>{ if(isOpen()&&!el.contains(doc.activeElement)) close(); },0); });
+      setTimeout(()=>{ if(isOpen()&&!staysIn(doc.activeElement)) close(); },0); });
     // pointerdown keeps the caret: a button tap must not blur the layer before Done closes it cleanly.
     done.addEventListener('pointerdown',e=>e.preventDefault());
     done.addEventListener('click',close);
