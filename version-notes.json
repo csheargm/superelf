@@ -1,4 +1,13 @@
 {
+  "v5.64.0": {
+    "date": "2026-12-12",
+    "time": "2026-12-12T09:34:10.644Z",
+    "features": [
+      "合并：笔画逐条合并，两台设备同改一页都保留 · Merge: stroke-by-stroke merge, no edit lost"
+    ],
+    "fixes": [],
+    "through": "26d8e1fe54a76f4a90fd3ead9a1e82422c3fb6b9"
+  },
   "v5.63.8": {
     "date": "2026-12-11",
     "time": "2026-12-12T07:07:46.444Z",
