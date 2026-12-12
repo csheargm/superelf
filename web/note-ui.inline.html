@@ -3940,6 +3940,7 @@
     // stroke (a stray line to the palm), and a palm that landed first then lifted killed the stroke
     // the nib had taken over. One owner model, consulted by every touch path below.
     let strokePtr=null, strokeKind='';
+    let fingerEraser=null;   // pointerId of the finger erasing in finger-draw mode (it owns its drag, like strokePtr)
     function inkStart(e){ strokePtr=e.pointerId; strokeKind=e.pointerType; startStroke(e); }
     function inkEnd(){ strokePtr=null; strokeKind=''; endStroke(); }
     // Let the pen go as a lift would: guard 3's clock (when an event is given), capture released, the open stroke SAVED.
@@ -4237,6 +4238,8 @@
         // A pen actually ON the surface still rejects touch in both modes; that is the palm case
         // that matters, and it is what penId!==null says.
         if(fingerDraw ? penId!==null : penNear()){ pdec('palm-pen-near',e); return; }
+        // Finger draw mode: the finger is the selected tool, never a forced pen. With the eraser it erases.
+        if(fingerDraw&&tool==='erase'){ e.preventDefault(); fingerEraser=e.pointerId; pdec('finger-erase',e); eraseAt(e); return; }
         if(fingerDraw){ e.preventDefault(); pdec('finger-draw',e); inkStart(e); return; }  // finger draw mode: draw instead of flip
         // Double-tap on an image → switch to select tool and select it (works in any drawing tool).
         if(isDoubleTap(e)&&selectImageAt(e)){ pdec('dbltap-image',e); return; }
@@ -4261,6 +4264,7 @@
       // guard so the drag keeps updating once it has begun (select mode keeps its own finger path).
       if(e.pointerType==='touch' && tool!=='select'){
         if(phoneGest&&phoneGest.move(e)) return;
+        if(fingerEraser===e.pointerId){ if(tool==='erase') eraseAt(e); return; }   // the finger that started erasing keeps erasing
         if(fingerDraw){                                         // finger draw mode: extend the stroke this finger OWNS
           if(drawing&&strokePtr===e.pointerId){ pdec('finger-extend',e); extendStroke(e); } else pdec('touch-not-owner',e);
           return; }
@@ -4302,6 +4306,7 @@
       }
       if(e.pointerType==='touch'){                              // settle/snap the edge-swipe (pointercancel → snap back)
         if(gestUp) return;
+        if(fingerEraser===e.pointerId){ fingerEraser=null; pdec('finger-erase-end',e); return; }
         if(fingerDraw){ if(strokePtr===e.pointerId){ pdec('finger-end',e); inkEnd(); } else pdec('touch-not-owner',e); return; }
         fingerFlipEnd(e); return; }
       if(penId!==null && e.pointerId!==penId && e.pointerType==='pen'){ pdec('other-pen',e); return; }
