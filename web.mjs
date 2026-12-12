@@ -858,6 +858,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_CURL_UI-->', file: 'note-curl.inline.html' },
   // PANoteVisits, the Journal's copies of recently opened notes (display only, LRU, two caps): note-ui carries its marker. Appended last.
   { marker: '<!--PA_NOTE_VISITS_UI-->', file: 'note-visits.inline.html' },
+  // PANotePhoneType, the phone typing view（手机输入视图）: note-ui carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_PHONETYPE_UI-->', file: 'note-phonetype.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

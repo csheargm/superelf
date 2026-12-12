@@ -4155,6 +4155,10 @@
       onSize:readSize=>{ try{ parent.postMessage({pa:'req',id:'panreadpref',kind:'pref',readSize},'*'); }catch(_){ /* no shell (standalone/harness): the size holds this session */ } }}):null;
     if(readView) listenG(window,'message',e=>{ const m=e.data; if(e.source===parent&&m&&m.pa==='prefs'&&Number.isFinite(m.readSize)) readView.setSize(m.readSize); });
     if(window.PATips&&readView) window.PATips.register({id:'note-read-view',anchor:()=>(q('.pan-top')&&window.matchMedia(OVF_MQ).matches?paperBtn:q('.pan-readbtn')),text:READ_TXT.tip,when:phoneOn});
+    // Phone typing view（手机输入视图, web/note-phonetype.inline.html）: the pad lends its text layer, its scale and its commit.
+    // TODO(R4 seam): note-ui is over budget; this hook belongs with the text-layer block in a web/note-textlayer.inline.html.
+    if(window.PANotePhoneType) window.PANotePhoneType.attach({host,textLayer,listen:listenG,scale:()=>pageK(),
+      active:()=>!!txtEdit,fmtBar:()=>fmtBar,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }});
     function onDown(e){
       // SPREAD_TURN_GUARD: a spread leaf still settling (300 ms after the finger lifts) moves the live page at its end,
       // so a nib landing then would write on the page that is leaving (GPT review v5574).
@@ -5650,6 +5654,7 @@
 <!--PA_KEYBOARD_UI-->
 <!--PA_NOTE_SCROLL_UI-->
 <!--PA_NOTE_PHONE_UI-->
+<!--PA_NOTE_PHONETYPE_UI-->
 <!--PA_NOTE_TEXT_UI-->
 <!--PA_NOTE_BOOK_UI-->
 <!--PA_NOTE_SPREAD_UI-->
