@@ -157,3 +157,14 @@ test('pending adds (ADR 0057): kept on the device, joined on read, synced once; 
   assert.equal(pg.strokes.some((s) => s.id === 'held1'), false, 'the undo won'); assert.ok('held1' in pg.del);
   assert.equal(await sh.localSave.pending(), 0);
 });
+
+test('pending adds refuse a page id that is a prototype name only if invalid, and never jam the queue', async () => {
+  const sh = shell(fakeIndexedDB().idb), nb = { pages: [{ id: '__proto__', strokes: [], images: [], pageHtml: '' }] };
+  await save(sh, 'entry-pr.json', nb); assert.equal(await sh.localSave.syncNow(), 'ok');
+  const h = { id: 'h2', c: '#000', w: 0.002, p: [[0.1, 0.1, 0.5], [0.2, 0.2, 0.5]] };
+  assert.equal((await ask(sh, { kind: 'ink-add', path: 'entry-pr.json', page: '__proto__', items: [h] })).ok, true);
+  assert.equal((await ask(sh, { kind: 'ink-add', path: 'entry-pr.json', page: '', items: [h] })).ok, false, 'an empty page id is refused');
+  assert.equal(await sh.localSave.syncNow(), 'ok');
+  assert.equal(await sh.localSave.pending(), 0, 'synced, nothing stuck');
+  assert.equal(JSON.parse(await onNode('entry-pr.json')).pages[0].strokes.length, 1);
+});

@@ -144,7 +144,7 @@ function makeLocalSave(d){
       for(const r of rows){ const n=offBytes(JSON.stringify(r.item)); if(cur.length&&(cur.length>=LS_ADDS_PER_POST||bytes+n>cfg.sync_batch_bytes)){ chunks.push(cur); cur=[]; bytes=0; } cur.push(r); bytes+=n; }
       if(cur.length) chunks.push(cur); }
     for(const rows of chunks){
-      const adds={}; for(const r of rows) (adds[r.page]||(adds[r.page]=[])).push(r.item);
+      const adds=Object.create(null); for(const r of rows) (adds[r.page]||(adds[r.page]=[])).push(r.item);   // no prototype: a page id is data (GPT r3)
       const r=await postBody({path:offDataPath(rows[0].slug,rows[0].path),adds},opt);
       if(r&&(r.ok||r.code==='note_deleted')){ for(const row of rows) await d.db.update(LS_ADDS,row.key,(cur)=>cur&&cur.ts===row.ts&&JSON.stringify(cur.item)===JSON.stringify(row.item)?null:undefined); continue; }   // a row replaced meanwhile (an undo's tombstone) stays for the next sync (GPT r2)
       if(r&&r.code==='no_note') continue;   // kept; the note's own first sync brings it, then these join
@@ -183,10 +183,14 @@ function makeLocalSave(d){
   const addsOf=async(pred)=>(await d.db.all(LS_ADDS)).filter((r)=>r.uid===d.uid()&&pred(r));
   // kind 'ink-add': strokes for one page of one note, kept on this device at once (one record each), then synced.
   async function addInk(slug,path,page,items){
-    if(!d.db) return {ok:false,code:'no-store',error:'本机存储不可用 · this device cannot keep it'};
+    if(!imValidId(page)) return {ok:false,code:'bad-request',error:'页面编号错误 · bad page id'};
     const list=(Array.isArray(items)?items:[]).filter((s)=>s&&typeof s==='object'&&imValidId(s.id));
-    for(const item of list){ const key=lsAddKey(d.uid(),slug,path,page,item.id), del=item.del===true;
-      await d.db.update(LS_ADDS,key,(cur)=>cur&&!del?undefined:{key,uid:d.uid(),slug,path,page,item,ts:d.now()}); }   // written once; an undo's {id,del} replaces its own stroke's record
+    const direct=async()=>{ const r=await postBody({path:offDataPath(slug,path),adds:{[page]:list}},opts(false));   // no store: straight to the node (GPT r3)
+      return r&&r.ok?{ok:true,kept:list.length}:(r||{ok:false,code:'network',error:'未保存 · not saved'}); };
+    if(!d.db) return direct();
+    try{ for(const item of list){ const key=lsAddKey(d.uid(),slug,path,page,item.id), del=item.del===true;
+      await d.db.update(LS_ADDS,key,(cur)=>cur&&!del?undefined:{key,uid:d.uid(),slug,path,page,item,ts:d.now()}); } }   // written once; an undo's {id,del} replaces its own stroke's record
+    catch(_){ return direct(); }   // the store refused (blocked upgrade, full): the node now, or a visible failure
     schedule();
     return {ok:true,local:true,kept:list.length};
   }
@@ -227,7 +231,7 @@ function makeLocalSave(d){
       if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); }catch(_){ base=null; /* no base: the node keeps every page it has */ } }
       let got=null; try{ got=await pushText(slug,path,text,base,opts(false)); }catch(_){ got=null; /* unparsable: the whole-file path reports it */ }
       if(got&&got.r&&got.r.ok) return {ok:true,bytes:offBytes(text)};
-      if(got&&got.r&&got.r.code!=='network') return got.r;
+      if(got&&got.r) return got.r;   // unreachable too: the pad keeps it unsaved and retries; never a whole-file overwrite (GPT r3)
       return direct(); }
     schedule();
     return {ok:true,local:true,bytes:offBytes(text)};

@@ -66,10 +66,11 @@ function imTextEdited(pg){ const h=Array.isArray(pg[IM_HH])?pg[IM_HH]:[]; pg[IM_
 function imApplyAdds(pg,kind,items){
   if(!Array.isArray(pg[kind])) pg[kind]=[];
   imAssignIds(pg);
-  const have=new Set(pg[kind].map((it)=>it&&it.id)), del=imDelOf(pg); let n=0;
+  const have=new Set(pg[kind].map((it)=>it&&it.id)); let n=0;
   for(const it of items){
     if(imIsObj(it)&&it.del===true&&imValidId(it.id)){ imTombstone(pg,it.id); pg[kind]=pg[kind].filter((x)=>!x||x.id!==it.id); have.delete(it.id); n++; continue; }   // a held stroke undone before its read landed
-    if(!imIsObj(it)||!imValidId(it.id)||have.has(it.id)||Object.prototype.hasOwnProperty.call(del,it.id)) continue; pg[kind].push(it); have.add(it.id); n++; }
+    if(!imIsObj(it)||!imValidId(it.id)||have.has(it.id)||imIsDead(pg,it.id)) continue;   // read each time: a tombstone earlier in this batch counts (GPT r3)
+    pg[kind].push(it); have.add(it.id); n++; }
   return n;
 }
 
@@ -80,8 +81,9 @@ function imMergeText(a,b){
   const hist=(p)=>Array.isArray(p[IM_HH])?p[IM_HH]:[];
   const both=()=>[...new Set(hist(a).concat(hist(b)))].slice(-IM_HIST_MAX);
   if(ta===tb) return {pageHtml:ta,hv:ha>=hb?ha:hb,hh:both()};
-  if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:both()};   // a was edited on top of b
-  if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:both()};
+  // An unversioned copy ('0') that differs was edited by a shell older than ids: never taken as an ancestor (GPT r3).
+  if(ha!==hb&&hb!==IM_LEGACY_HV&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:both()};   // a was edited on top of b
+  if(ha!==hb&&ha!==IM_LEGACY_HV&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:both()};
   const [win,lose]=ha>=hb?[ta,tb]:[tb,ta];                                   // concurrent: the larger version leads, deterministic
   const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
   const extra=imBlocks(lose).filter((blk)=>!have.has(blk.trim()));   // whole paragraphs, never a substring (GPT r2)

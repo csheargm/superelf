@@ -204,3 +204,15 @@ test('r2: the legacy import of more strokes than one request takes is done in pa
   fs.writeFileSync(path.join(dir, 'held-ink.json'), JSON.stringify({ pages: [{ id: 'n::p0::t', strokes: many }] }));
   assert.equal(importLegacyHeldInk(dir).added, 5003);
 });
+
+// ── GPT review round 3 ──────────────────────────────────────────────────────────────────────────────────────
+test('r3: text an older shell edited (no version) is kept beside a new edit, not taken as its ancestor', () => {
+  const old = pg([], { pageHtml: '<div>BASE</div><div>OLD-SHELL</div>' });
+  const neu = pg([], { pageHtml: '<div>BASE</div><div>NEW</div>', hv: 'n1', hh: ['0'] });
+  const t = imMergePage(old, neu).pageHtml;
+  assert.ok(t.includes('OLD-SHELL') && t.includes('NEW'), t);
+});
+test('r3: a tombstone then an add of the same id in one batch keeps it gone', () => {
+  const p = pg([]); imApplyAdds(p, 'strokes', [{ id: 'q', del: true }, st(0.1, 'q')]);
+  assert.equal(p.strokes.length, 0);
+});
