@@ -198,7 +198,7 @@ function makeLocalSave(d){
   // a note switch shows them before the node has them. A page the text lacks: left to the node (it makes it again).
   async function withAdds(slug,path,r){
     if(!r||!r.ok||typeof r.text!=='string') return r;
-    let rows=[]; try{ rows=await addsOf((x)=>x.slug===slug&&x.path===path); }catch(_){ return r; /* the store failed: the node's copy is the answer */ }
+    let rows=[]; try{ rows=await addsOf((x)=>slug===x.slug&&path===x.path); }catch(_){ return r; /* the store failed: the node's copy is the answer */ }
     if(!rows.length) return r;
     let doc; try{ doc=JSON.parse(r.text); }catch(_){ return r; }
     if(!doc||!Array.isArray(doc.pages)) return r;

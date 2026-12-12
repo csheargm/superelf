@@ -727,6 +727,7 @@ const PA_TOUCH_FILE = 'touch-base.css';
 // APPEND-ONLY, and order matters: the loop below re-tests the ALREADY-INLINED html on each pass,
 // so a component listed BEFORE another can have that other's marker inlined into it. Adding new
 // entries last keeps an existing component's content out of the substitution path.
+const PA_INK_MERGE_MARKER = '/* PA_INK_MERGE_JS */', PA_INK_MERGE_FILE = 'ink-merge.js';
 const PA_COMPONENTS = [
   { marker: PA_CHAT_MARKER, file: 'chat-ui.inline.html' },
   { marker: PA_NOTE_MARKER, file: 'note-ui.inline.html' },
@@ -860,9 +861,6 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_VISITS_UI-->', file: 'note-visits.inline.html' },
   // PANotePhoneType, the phone typing view（手机输入视图）: note-ui carries its marker. Appended last.
   { marker: '<!--PA_NOTE_PHONETYPE_UI-->', file: 'note-phonetype.inline.html' },
-  // The stroke-by-stroke page merge (docs/adr/0057), pure JS: note-ui carries its marker inside a script tag above its own.
-  // The shell inlines the same file (web/shell-parts.json) and lib/page-store.mjs runs it (R3). Appended last.
-  { marker: '/* PA_INK_MERGE_JS */', file: 'ink-merge.js' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,
@@ -900,7 +898,7 @@ function appStamp(file) {
   let k;
   try { const st = fs.statSync(file); k = file + ':' + st.mtimeMs + ':' + st.size; }
   catch { return null; }                                  // unreadable: fall through to the live path
-  for (const c of [...PA_COMPONENTS, { file: PA_THEME_FILE }, { file: PA_TOUCH_FILE }, { file: PA_REPLY_CLEAN_FILE }, { file: PA_LANG_JS_FILE }]) {
+  for (const c of [...PA_COMPONENTS, { file: PA_THEME_FILE }, { file: PA_TOUCH_FILE }, { file: PA_REPLY_CLEAN_FILE }, { file: PA_LANG_JS_FILE }, { file: PA_INK_MERGE_FILE }]) {
     try { const st = fs.statSync(path.join(ROOT, 'web', c.file)); k += '|' + c.file + ':' + st.mtimeMs + ':' + st.size; }
     catch { return null; }
   }
@@ -944,6 +942,13 @@ function sendAppHtml(res, file, type, extra, bilingual = false) {
       let lj; try { lj = fs.readFileSync(path.join(ROOT, 'web', PA_LANG_JS_FILE), 'utf8'); }
       catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5)
       html = html.split(PA_LANG_MARKER).join('<script id="pa-lang-script">' + lj + '</script>');
+    }
+    // web/ink-merge.js, the stroke-by-stroke page merge (docs/adr/0057): note-ui carries its marker inside a script tag
+    // above its own; the shell (web/shell-parts.json) and lib/page-store.mjs run the same file (R3). Not a PA_COMPONENTS entry.
+    if (html.includes(PA_INK_MERGE_MARKER)) {
+      let im; try { im = fs.readFileSync(path.join(ROOT, 'web', PA_INK_MERGE_FILE), 'utf8'); }
+      catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5)
+      html = html.split(PA_INK_MERGE_MARKER).join(im);
     }
     if (html.includes(PA_REPLY_CLEAN_MARKER)) {
       let rc; try { rc = fs.readFileSync(path.join(ROOT, 'web', PA_REPLY_CLEAN_FILE), 'utf8'); }
