@@ -1,4 +1,13 @@
 {
+  "v5.63.1": {
+    "date": "2026-12-11",
+    "time": "2026-12-12T01:55:31.729Z",
+    "features": [],
+    "fixes": [
+      "合并: 滚动不等服务器、下方页面可用笔书写、笔迹日志含滚动计时 · Scroll never waits on the node; Pencil writes on the lower page; scroll timing in the Pencil log"
+    ],
+    "through": "795cf75a15ead98feb51d961451e6cbbf33b6251"
+  },
   "v5.63.0": {
     "date": "2026-12-11",
     "time": "2026-12-12T01:53:23.496Z",
