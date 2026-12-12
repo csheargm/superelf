@@ -5029,13 +5029,19 @@
       // A locked guard means the page is a read-only copy (read-ahead or not yet loaded): typing there would be
       // thrown away silently when the server copy replaces it, so text mode is refused with a message (R5).
       if(t==='text'&&guard.state().locked){ flash(LOAD_TXT.pending); return; }
-      if(t!==tool){ if(tool==='text') exitTextMode(); if(t!=='select') clearSelection(); await flushSave(); }
+      // The tool changes AT ONCE, the write is awaited after: input that arrives while the save is in flight goes to the
+      // tool the user picked. It used to await the save first, so a stroke drawn right after tapping Pen was taken by
+      // the OLD tool (Select: a lasso that dropped the selection, CI 2026-12-12 note-merge-e2e, read in the Pencil log).
+      const changed=t!==tool;
+      if(changed){ if(tool==='text') exitTextMode(); if(t!=='select') clearSelection(); }
+      const flushed=changed?flushSave():null;
       tool=t; closePops();
       if(INKS[t]) lastDraw=t;              // where the Draw tab returns you to — inking tools only
       syncMode();                          // the tabs follow the TOOL, never a second copy of it
       toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
       syncInkUi(); redrawPage();
-      if(t==='text') enterTextMode();                          // T → whole page becomes an editable word-processor surface
+      if(flushed) await flushed;                               // the write still completes before setTool resolves (Issue 3)
+      if(t==='text'&&tool==='text') enterTextMode();           // T → whole page becomes an editable word-processor surface
     }
     // A NOTE OPENED: put the pad on the tool its opening page calls for. Synchronous on purpose —
     // the callers (boot after its pull, reload after its pull) have already left text mode and
