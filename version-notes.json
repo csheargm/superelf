@@ -1,4 +1,13 @@
 {
+  "v5.64.3": {
+    "date": "2026-12-12",
+    "time": "2026-12-12T17:56:49.910Z",
+    "features": [],
+    "fixes": [
+      "合并：手指停在页缝不再让滚动视图跳动 · Merge: a finger resting on the page border no longer makes the Scroll view jump"
+    ],
+    "through": "5c1c5a3b8ce892e13c7a714072a6df97b1cb3e51"
+  },
   "v5.64.2": {
     "date": "2026-12-12",
     "time": "2026-12-12T12:29:06.801Z",
