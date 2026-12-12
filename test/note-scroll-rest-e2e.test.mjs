@@ -23,6 +23,7 @@ before(async () => { if (skip || tooEarly) return; await setup({ from: path.join
 after(teardown);
 
 const LIFT_PX = 3;   // after the lift (no finger), the new live page may settle by zoom rounding: CI WebKit moved 2 px (run 49006874854); a jump is hundreds
+const OPEN_WAIT_MS = 30000;   // CI macOS WebKit took over 10 s to open day 3 (run 49024906061)
 const IDLE_WAIT_MS = 600;   // 5x the scroll view's IDLE_MS (120): long enough for a follow() to have run if it was going to
 // The finger as iOS delivers it: touchstart + a touch pointerdown on the target, then, once its jitter starts a native pan,
 // a pointercancel while the TOUCH stays down. The pan itself is modelled by moving scrollTop by the finger's own travel.
@@ -42,13 +43,13 @@ const state = (f) => f.evaluate(() => ({ st: document.querySelector('.pan-stage'
 async function open(p) {
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
   const f = await openJournal(p);
-  await f.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on') && document.querySelector('.pans-col'), null, { timeout: 15000 });
+  await f.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on') && document.querySelector('.pans-col'), null, { timeout: OPEN_WAIT_MS });
   // Day 3 (the latest seeded day, above today's page) opened by scrolling its first page to the middle.
   const pic = `canvas.pans-pg[data-key="${NOTES[2].created}:0"]`;
-  await f.waitForSelector(pic, { state: 'attached', timeout: 15000 });
+  await f.waitForSelector(pic, { state: 'attached', timeout: OPEN_WAIT_MS });
   await f.evaluate((s) => { const st = document.querySelector('.pan-stage'), r = document.querySelector(s).getBoundingClientRect(), sr = st.getBoundingClientRect();
     st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, pic);
-  await f.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2' && /DAY3-A/.test(document.querySelector('.pan-textlayer').textContent), null, { timeout: 10000 });
+  await f.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2' && /DAY3-A/.test(document.querySelector('.pan-textlayer').textContent), null, { timeout: OPEN_WAIT_MS });
   return f;
 }
 // The border between page 1 (live) and page 2 (a picture) a fifth of the view above the middle: past the scroll view's hold
@@ -129,7 +130,7 @@ test('scroll view: a fling started while a day opens is never written over (no s
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
   const f = await open(p);
   const pic = `canvas.pans-pg[data-key="${NOTES[1].created}:1"]`;   // day 2's last page
-  await f.waitForSelector(pic, { state: 'attached', timeout: 15000 });
+  await f.waitForSelector(pic, { state: 'attached', timeout: OPEN_WAIT_MS });
   const pt = await f.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect(); return { x: sr.left + sr.width / 2, y: sr.top + sr.height / 2 }; });
   await f.evaluate(ARM, { ms: FLING_MS, px: FLING_STEP_PX, lift: FLICK_MS, pt, FINGER: '(' + FINGER.toString() + ')' });
   // Day 2's last page to the middle, then a pause: the view opens day 2, and the armed flick starts with it.
