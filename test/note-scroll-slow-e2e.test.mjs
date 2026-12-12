@@ -27,15 +27,20 @@ test('scroll view, slow network: a fast fling over 20+ pages never waits and no 
   await p.route((u) => /entry-day\d+/.test(decodeURIComponent(u.href)), async (route) => { await new Promise((r) => setTimeout(r, NET_DELAY_MS)); await route.continue(); });
   const f = await openJournal(p);
   await f.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on') && document.querySelector('.pans-col'), null, { timeout: 60000 });
-  const r = await f.evaluate(async ({ n, px }) => { const st = document.querySelector('.pan-stage'); const gaps = []; let stuck = 0, want = st.scrollTop; const start = want;
+  const r = await f.evaluate(async ({ n, px }) => { const st = document.querySelector('.pan-stage'); const gaps = [];
+    // Every scrollTop write the PAGE makes during the fling is kept with its caller, so a failure names what moved the view.
+    const d = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop'), writes = [];
+    Object.defineProperty(st, 'scrollTop', { configurable: true, get() { return d.get.call(this); },
+      set(v) { writes.push([Math.round(d.get.call(this)), Math.round(v), String(new Error().stack).split('\n').slice(1, 4).join(' | ')]); d.set.call(this, v); } });
+    const set = (v) => d.set.call(st, v); let stuck = 0, want = st.scrollTop; const start = want;
     const pageH = Math.max(...[...document.querySelectorAll('canvas.pans-pg')].map((c) => c.getBoundingClientRect().height));   // one page on screen
     let t = performance.now();
-    for (let i = 0; i < n; i++) { want = Math.max(0, want - px); st.scrollTop = want; await new Promise((res) => requestAnimationFrame(res));
+    for (let i = 0; i < n; i++) { want = Math.max(0, want - px); set(want); await new Promise((res) => requestAnimationFrame(res));
       const now = performance.now(); gaps.push(now - t); t = now; if (Math.abs(st.scrollTop - want) > 1) { stuck++; want = st.scrollTop; }
       if (want === 0) break; }
-    return { max: Math.max(...gaps.slice(2)), stuck, pages: Math.floor((start - st.scrollTop) / pageH), frames: gaps.length }; }, { n: FLING_FRAMES, px: FLING_PX });
+    delete st.scrollTop; return { writes, max: Math.max(...gaps.slice(2)), stuck, pages: Math.floor((start - st.scrollTop) / pageH), frames: gaps.length }; }, { n: FLING_FRAMES, px: FLING_PX });
   assert.ok(r.pages >= 20, `CONTROL (R14): the fling crossed 20+ pages (${r.pages} in ${r.frames} frames)`);
-  assert.equal(r.stuck, 0, 'nothing stopped or moved the view but the fling');
+  assert.equal(r.stuck, 0, `nothing stopped or moved the view but the fling (page writes: ${JSON.stringify(r.writes)})`);
   assert.ok(r.max <= FRAME_MAX_MS, `no frame over ${FRAME_MAX_MS} ms (longest ${Math.round(r.max)} ms)`);
   await ctx.close();
 });
