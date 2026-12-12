@@ -13,7 +13,9 @@
 // One row per tab and path: two tabs on two pages each send only their own changes, against the
 // base each one read. A row left by a closed or crashed tab (no live `pa-tab-*` lock, or older than
 // LS_ORPHAN_MS where locks are missing) is synced by the next tab that runs, oldest first.
-const LS_DB='pa-local-save', LS_DB_VERSION=1, LS_ROWS='rows';
+// LS_ADDS (v2, docs/adr/0057): pending adds — strokes drawn on a copy shown before its read landed (held ink), one
+// record per stroke, written once and deleted once the node has it. Never rewritten, so two tabs cannot clobber them.
+const LS_DB='pa-local-save', LS_DB_VERSION=2, LS_ROWS='rows', LS_ADDS='adds';
 const LS_TAB_LOCK='pa-tab-';
 // GUESSED: twelve 5 s ticks. Only used where navigator.locks is missing (it is in iPadOS 15.4+).
 const LS_ORPHAN_MS=60000;
@@ -33,7 +35,8 @@ const LS_TXT_REFUSED='同步被拒绝 · Sync refused — 笔记仍在本机，�
 const LS_NODE_READS=new Set(['note-search','note-text','summary-followup','note-page-image']);   // page texts remembered with their hash; cleared past this (a few notebooks' worth)
 const lsIsNotebook=(path,text)=>/\.json$/.test(path)&&text.includes('"pages":[');
 const lsKey=(uid,slug,path,tab)=>offKey(uid,slug,path)+'#'+tab;
-const lsUpgrade=(db)=>{ if(!db.objectStoreNames.contains(LS_ROWS)) db.createObjectStore(LS_ROWS,{keyPath:'key'}); };
+const lsUpgrade=(db)=>{ for(const st of [LS_ROWS,LS_ADDS]) if(!db.objectStoreNames.contains(st)) db.createObjectStore(st,{keyPath:'key'}); };
+const lsAddKey=(uid,slug,path,page,id)=>offKey(uid,slug,path)+'|'+page+'|'+id;
 const lsTabId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 
 // deps: db (offDb over LS_DB) or null; uid(); tab; now(); post(body,{keepalive,timeout}) → relay reply;
@@ -121,6 +124,22 @@ function makeLocalSave(d){
   }
   // Sync the rows `pred` picks, oldest first; a path stops at its first failure (a later row of
   // the same path must not overtake an earlier one).
+  // Pending adds go first, one request per note: the node joins each stroke unless it holds its id or a tombstone
+  // for it (lib/page-store.mjs applyAdds), so sending one twice — a retry, two tabs — changes nothing. A note not
+  // on the node yet keeps its strokes here; a deleted note drops them (it was deleted on purpose).
+  async function syncAdds(pred,opt){
+    const all=(await d.db.all(LS_ADDS)).filter((r)=>r.uid===d.uid()&&pred(r)), byPath=new Map();
+    for(const r of all){ const k=r.slug+'/'+r.path; (byPath.get(k)||byPath.set(k,[]).get(k)).push(r); }
+    let res='ok';
+    for(const rows of byPath.values()){
+      const adds={}; for(const r of rows) (adds[r.page]||(adds[r.page]=[])).push(r.item);
+      const r=await postBody({path:offDataPath(rows[0].slug,rows[0].path),adds},opt);
+      if(r&&(r.ok||r.code==='note_deleted')){ for(const row of rows) await d.db.del(LS_ADDS,row.key); continue; }
+      if(r&&r.code==='no_note') continue;   // kept; the note's own first sync brings it, then these join
+      res=fail(r); if(res==='unreachable') break;
+    }
+    return res;
+  }
   async function syncWhere(pred,opt){
     const rows=await syncable(pred), stopped=new Set(); let res='ok';
     for(const row of rows){
@@ -128,6 +147,8 @@ function makeLocalSave(d){
       let one; try{ one=await syncRow(row,opt); }catch(err){ one=fail({code:'error',error:offMsg(err)}); }
       if(one!=='ok'){ stopped.add(row.path); res=one; if(one==='unreachable') break; }
     }
+    if(res!=='unreachable'){ let addRes='ok'; try{ addRes=await syncAdds(pred,opt); }catch(err){ addRes=fail({code:'error',error:offMsg(err)}); }   // the pending adds, after the rows (order does not matter: an id joins once)
+      if(res==='ok') res=addRes; }
     if(res==='ok') failingSince=0;
     if(res==='ok'&&rows.length){ d.noteNet(true); if(failMine){ failMine=false; d.state({fail:''}); } }
     return res;
@@ -142,9 +163,31 @@ function makeLocalSave(d){
   }
   async function schedule(){
     if(timer||!d.db) return;
-    let rows; try{ rows=await syncable(()=>true); }catch(_){ return; /* the store failed: the next save reschedules */ }
+    let rows; try{ rows=(await syncable(()=>true)).concat(await addsOf(()=>true)); }catch(_){ return; /* the store failed: the next save reschedules */ }
     if(!rows.length||timer) return;
     timer=later(()=>{ timer=null; syncNow(); },cfg.sync_ms);
+  }
+
+  const addsOf=async(pred)=>(await d.db.all(LS_ADDS)).filter((r)=>r.uid===d.uid()&&pred(r));
+  // kind 'ink-add': strokes for one page of one note, kept on this device at once (one record each), then synced.
+  async function addInk(slug,path,page,items){
+    if(!d.db) return {ok:false,code:'no-store',error:'本机存储不可用 · this device cannot keep it'};
+    const list=(Array.isArray(items)?items:[]).filter((s)=>s&&typeof s==='object'&&imValidId(s.id));
+    for(const item of list){ const key=lsAddKey(d.uid(),slug,path,page,item.id);
+      await d.db.update(LS_ADDS,key,(cur)=>cur?undefined:{key,uid:d.uid(),slug,path,page,item,ts:d.now()}); }   // written once
+    schedule();
+    return {ok:true,local:true,kept:list.length};
+  }
+  // The pending adds of one note joined to a text read for it (display and the pad's next save), so a reload or
+  // a note switch shows them before the node has them. A page the text lacks: left to the node (it makes it again).
+  async function withAdds(slug,path,r){
+    if(!r||!r.ok||typeof r.text!=='string') return r;
+    let rows=[]; try{ rows=await addsOf((x)=>x.slug===slug&&x.path===path); }catch(_){ return r; /* the store failed: the node's copy is the answer */ }
+    if(!rows.length) return r;
+    let doc; try{ doc=JSON.parse(r.text); }catch(_){ return r; }
+    if(!doc||!Array.isArray(doc.pages)) return r;
+    let n=0; for(const row of rows){ const pg=doc.pages.find((p)=>p&&p.id===row.page); if(pg) n+=imApplyAdds(pg,'strokes',[row.item]); }
+    return n?{...r,text:JSON.stringify(doc)}:r;
   }
 
   // ── the broker's two hooks ───────────────────────────────────────────────────────────────────
@@ -176,6 +219,9 @@ function makeLocalSave(d){
   // (a key-prefix read, not the whole store), answers a dirty one at once and lets the sync run behind.
   async function read(slug,path,call){
     if(!d.db||!/\.json$/.test(path)) return call();
+    return withAdds(slug,path,await readRows(slug,path,call));
+  }
+  async function readRows(slug,path,call){
     let rows=[];
     try{ const pre=offKey(d.uid(),slug,path)+'#'; rows=(d.db.prefix?await d.db.prefix(LS_ROWS,pre):await d.db.all(LS_ROWS)).filter((r)=>r.key.startsWith(pre)).sort((a,b)=>a.ts-b.ts); }
     catch(_){ /* the store failed: the node's copy is the answer */ }
@@ -200,8 +246,8 @@ function makeLocalSave(d){
     if(reason==='visible'){ refreshConfig(); syncNow(); }
     else syncNow(()=>true,true);   // pagehide / hidden: keepalive where the body fits
   });
-  return { save, read, flushSlug, syncNow, refreshConfig, config:()=>({...cfg}), last:()=>lastSync,
-    pending:async()=>d.db?(await syncable(()=>true)).length:0 };
+  return { save, read, addInk, flushSlug, syncNow, refreshConfig, config:()=>({...cfg}), last:()=>lastSync,
+    pending:async()=>d.db?(await syncable(()=>true)).length+(await addsOf(()=>true)).length:0 };
 }
 const LS_SAVE_PAGES_URL='/api/save-pages';   // lib/page-store.mjs SAVE_PAGES_PATH (pinned by test/local-save.test.mjs)
 // One request with its own deadline (R19). A 409 missing_pages is an answer, not a failure: the node
@@ -210,7 +256,7 @@ async function lsPost(text,{keepalive,timeout}){
   const ac=new AbortController(), t=setTimeout(()=>ac.abort(),timeout);
   try{
     const r=await api(LS_SAVE_PAGES_URL,{method:'POST',headers:{'content-type':'application/json'},body:text,signal:ac.signal,keepalive:!!keepalive&&text.length<=LS_KEEPALIVE_MAX});
-    if(r.status===409){ const j=await r.clone().json().catch(()=>null); if(j&&(j.code==='missing_pages'||j.code==='note_deleted')) return j; }
+    if(r.status===409){ const j=await r.clone().json().catch(()=>null); if(j&&(j.code==='missing_pages'||j.code==='note_deleted'||j.code==='no_note')) return j; }
     if(!r.ok) return await relayHttpFail(r);
     return await r.json();
   }catch(err){ return relayNetFail(err,'save-pages'); }   // a timeout aborts: a network failure, retried next tick

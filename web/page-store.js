@@ -10,9 +10,10 @@
 // PACK (versioned): a stroke {…, p:[[x,y,pressure],…]} whose numbers are exactly round4/round4/round2
 // (what PANote writes) is stored as {…, k:'1:<dims>:<base-36 deltas>'} — LOSSLESS: a stroke that
 // would not come back byte-equal is left as it was. An old page (plain `p`) reads unchanged.
-// MERGE (per-page last-writer-wins): a page the sender changed since its base is the sender's; a
-// page it did not change keeps the node's current version (another tab or device); a page only the
-// node has is kept unless the sender's base had it (then the sender deleted it).
+// MERGE (per page, then per item): a page the sender did not change since its base keeps the node's
+// current version (another tab or device); a page only the node has is kept unless the sender's base had
+// it (then the sender deleted it); a page BOTH changed is merged stroke by stroke (mergeRef, web/ink-merge.js,
+// docs/adr/0057) — before that release the sender's copy replaced it whole.
 const PS_MARK='$ps', PS_VERSION=1, PS_REF='$pg', PS_PAGES_KEY='pages';
 const PK_KEY='k', PK_VERSION='1';
 const PS_HASH_RE=/^[0-9a-f]{64}$/;
@@ -109,9 +110,11 @@ function psAssemble(skel,pageText){
     return o; };
   const o=walk(skel); delete o[PS_MARK]; return o;
 }
-// Per-page LWW. cur: the node's skeleton (or null), mine: the sender's, base: its {at:{id:hash}}.
-function psMerge(cur,mine,base){
-  if(!psIsSkeleton(cur)||!psIsSkeleton(mine)||!base) return mine;   // nothing to keep from the node: the sender's text stands
+// cur: the node's skeleton (or null), mine: the sender's, base: its {at:{id:hash}} (null: it read nothing, so it
+// deleted nothing). mergeRef(curHash,mineHash) → the hash of the two pages merged; absent: the sender's page.
+function psMerge(cur,mine,base,mergeRef){
+  if(!psIsSkeleton(cur)||!psIsSkeleton(mine)) return mine;   // nothing to keep from the node: the sender's text stands
+  if(!base) base={};
   const curMap=psRefMap(cur);
   const walk=(v,at)=>{ if(Array.isArray(v)) return v.map((x,i)=>walk(x,psPath(at,i))); if(!psIsObj(v)) return v;
     const o={};
@@ -123,7 +126,9 @@ function psMerge(cur,mine,base){
         seen.add(pg.id);
         const untouched=b[pg.id]===pg[PS_REF];
         if(untouched&&!(pg.id in c)) continue;                     // another writer deleted a page this sender never touched
-        out.push(untouched?{[PS_REF]:c[pg.id],id:pg.id}:pg);       // untouched here: the node's current version
+        if(untouched){ out.push({[PS_REF]:c[pg.id],id:pg.id}); continue; }   // untouched here: the node's current version
+        const both=mergeRef&&(pg.id in c)&&c[pg.id]!==pg[PS_REF]&&c[pg.id]!==b[pg.id];   // changed here AND on the node since the base: both kept
+        out.push(both?{[PS_REF]:mergeRef(c[pg.id],pg[PS_REF]),id:pg.id}:pg);
       }
       for(const id of Object.keys(c)) if(!seen.has(id)&&!(id in b)) out.push({[PS_REF]:c[id],id});   // added by another writer
       o[key]=out;

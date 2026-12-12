@@ -65,7 +65,8 @@ test('disk: an old whole note opens, migrates on its first commit, reads back ex
   const s = psSplit(edited);
   const miss = (() => { try { commitPages(f, { skel: psSkeletonText(s, hashes(s)), base: null, pages: {} }); } catch (e) { return e; } })();
   assert.equal(miss.code, 'missing_pages', 'a ref with no page on disk is refused, by name');
-  commitPages(f, { skel: psSkeletonText(s, hashes(s)), base: null, pages: pagesOf(s) });
+  const read = psSplit(old), base = psRefMap(JSON.parse(psSkeletonText(read, hashes(read))));   // the sender read the old note (its base)
+  commitPages(f, { skel: psSkeletonText(s, hashes(s)), base, pages: pagesOf(s) });
   assert.equal(assembledText(f), JSON.stringify(edited));
   assert.ok(fs.statSync(f).size < 1000, 'the skeleton is small');
   assert.equal(JSON.parse(fs.readFileSync(f + '.bak', 'utf8')).pages.length, 3, 'the old whole note is the .bak');

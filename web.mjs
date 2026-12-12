@@ -43,7 +43,7 @@ import { readJsonState, readJsonForUpdate, FILE_OK, FILE_ABSENT, FILE_UNREADABLE
 // 2026-09-02: app data (handwriting notebooks!) inherited the 64KB default,
 // five real notes hit it, one lost a page of Apple Pencil strokes.
 import { saveAppData, restoreAppData, appDataFile, noLinkOnTheWay, APP_DATA_DIR, UPLOADS_DIR, DATA_ABSENT_QUERY } from './lib/appdata.mjs';
-import { SAVE_PAGES_PATH, storePages, commitPages, assembledText, afterWholeSave } from './lib/page-store.mjs';
+import { SAVE_PAGES_PATH, storePages, commitPages, assembledText, afterWholeSave, applyAdds, importHeldBeside } from './lib/page-store.mjs';
 import { loadProfile, loadProfileForUpdate, saveProfile, displayName, ageFromYear, sanitizeHealthThresholds, effectiveHealthThresholds, emailOk } from './lib/users.mjs';
 import { updateBuiltinApps, updateVisitorApps } from './lib/builtin-app-update.mjs';
 import { promote, rollback, unshare, listShared, fork, copyNoLinks, LINKED_SOURCE, FORK_REFUSED } from './lib/sharedapps.mjs';
@@ -860,6 +860,9 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_VISITS_UI-->', file: 'note-visits.inline.html' },
   // PANotePhoneType, the phone typing view（手机输入视图）: note-ui carries its marker. Appended last.
   { marker: '<!--PA_NOTE_PHONETYPE_UI-->', file: 'note-phonetype.inline.html' },
+  // The stroke-by-stroke page merge (docs/adr/0057), pure JS: note-ui carries its marker inside a script tag above its own.
+  // The shell inlines the same file (web/shell-parts.json) and lib/page-store.mjs runs it (R3). Appended last.
+  { marker: '/* PA_INK_MERGE_JS */', file: 'ink-merge.js' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,
@@ -2203,12 +2206,16 @@ const server = http.createServer(async (req, res) => {
       dropAppHistory(wsDir(user), slug);   // a new app under this name must not undo into the deleted one (ADR 0040)
       return send(res, 200, 'application/json', '{"ok":true}');
     }
+    // v5.63.7 held ink (held-ink.json beside a note) joins its notes once, before the note is read or saved (ADR 0057).
+    const heldImport = (f, rel) => { const r = importHeldBeside(f, { keepDays: cfg.offline.tombstone_days });
+      if (r) audit(r.error ? 'held-ink-import-failed' : 'held-ink-imported', { who: user.id, path: rel, ...(r.error ? { error: r.error.slice(0, 200) } : r) }); };
     if (req.method === 'GET' && p.startsWith('/api/data/')) {
       const f = safeJoin(wsDir(user), p.slice('/api/data/'.length));
       if (!f) return send(res, 400, 'text/plain', 'bad path');
       if (usageDataPath(wsDir(user), f)) return send(res, 403, 'text/plain', 'not app data');   // the owner's usage counter: read only through /api/admin/usage
       if (url.search === `?${DATA_ABSENT_QUERY}` && !fs.existsSync(f)) return send(res, 204, 'text/plain', '');   // an expected-maybe-absent read (lib/appdata.mjs)
       // A note saved by pages (lib/page-store.mjs) is served assembled, exactly as the app wrote it.
+      if (/\.json$/.test(f)) heldImport(f, p);   // v5.63.7 held ink joins its notes first, once (docs/adr/0057)
       if (/\.json(\.bak)?$/.test(f) && fs.existsSync(f)) {
         let text; try { text = assembledText(f); }
         catch (e) { audit('page-store-read-failed', { who: user.id, path: p, error: String(e.message || e).slice(0, 200) }); return send(res, 500, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code || 'read_failed' })); }
@@ -3080,16 +3087,18 @@ const server = http.createServer(async (req, res) => {
       const f = appDataPath(rel);
       if (!f || !rel.endsWith('.json')) return send(res, 400, 'application/json', '{"ok":false,"error":"bad path","code":"bad_path"}');
       let r;
-      try { r = b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b); }
+      const keep = { keepDays: cfg.offline.tombstone_days };   // read at use time (lib/offline.mjs)
+      heldImport(f, rel);
+      try { r = b.adds != null ? applyAdds(f, b.adds, keep) : b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b, keep); }
       catch (e) {
         if (e.code === 'bad_data') return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'bad_data' }));
-        if (e.code === 'note_deleted' || e.code === 'bad_path') return send(res, e.code === 'bad_path' ? 400 : 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code }));
+        if (e.code === 'note_deleted' || e.code === 'bad_path' || e.code === 'no_note') return send(res, e.code === 'bad_path' ? 400 : 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code }));
         if (e.code === 'missing_pages') return send(res, 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'missing_pages', missing: e.missing }));
         audit('save-pages-failed', { who: user.id, path: rel, error: String(e.message || e).slice(0, 200) });
         return send(res, 500, 'application/json', JSON.stringify({ ok: false, error: 'save failed · 保存失败', code: 'write_failed' }));
       }
       if (r.gc && r.gc.error) audit('page-store-gc-failed', { who: user.id, path: rel, error: r.gc.error.slice(0, 200) });
-      if (b.skel != null) reindexAfterSave(rel);
+      if (b.skel != null || (r.added > 0)) reindexAfterSave(rel);
       return send(res, 200, 'application/json', JSON.stringify({ ...r, gc: undefined }));
     }
     // Recover the previous version of an app-data file（恢复上一版本）: puts

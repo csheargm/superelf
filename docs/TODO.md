@@ -1091,14 +1091,9 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - The mirror's revision is its ts: two warms in one millisecond share it. The late answer then replaces a same-text
   row with the node's own text (no data lost). Fix idea: a per-write counter as the revision.
 
-## Held ink: residual edges after GPT round 4 (2026-12-12)
-- Two tabs holding ink at once each write the whole held-ink.json; rows carry the tab in their id, so the node's page
-  merge keeps both unless a tab removes rows it settled while the other's newer write is in flight. Fix idea: one
-  IndexedDB record per stroke via a dedicated broker kind.
-- A note opened while the node is unreachable reads this device's copy (pre-existing behaviour); held ink waits for a
-  node read (NODE_READ), but the open note's own edits still save from that copy as before.
-- GPT round 6 (cap reached, multi-tab only): two tabs that both read held-ink.json as absent write it with no merge
-  base, so the second sync can replace the first tab's rows; and a held row is retired on the local-save
-  acknowledgement of the note write, so another tab syncing an older copy of the same page could drop the stroke.
-  Fix idea: retire held rows only after the node confirms the note (a node read showing the strokes), and give
-  held ink its own per-stroke IndexedDB records.
+## Stroke merge known limits (docs/adr/0057, 2026-12-12)
+- A shell older than v5.64 still open during the upgrade erases without a tombstone; the merge can bring such a
+  stroke back once. Ends when every tab has reloaded the new build.
+- A v5.63.7 held stroke pixel-identical to one already on its page counts as that stroke (policy since v5.63.7).
+- Pending adds for a note not on the node yet ('no_note') are retried on every sync tick until it is there.
+- Two devices typing in ONE paragraph at once keep both versions of that paragraph (no character-level merge).

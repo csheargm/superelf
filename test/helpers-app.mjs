@@ -26,6 +26,9 @@ import { settle, until, deferred } from './helpers-timing.mjs';   // re-exported
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const ENGINE = read('web', 'note-ui.inline.html');
+// web/ink-merge.js, which PANote's page inlines above its script (docs/adr/0057): a harness that evals a slice of the
+// engine prepends it, as the served page does.
+const INK_MERGE = read('web', 'ink-merge.js');
 // SHELL is the shell AS SERVED (helpers-shell-broker.mjs, via lib/shellhtml.mjs readShell): index
 // .html with the settings dialog and settings JS inlined. Reading the raw index.html instead would
 // silently stop guarding everything that has been extracted out of it.
@@ -579,6 +582,6 @@ function runApp(appKey, relay, exports, { clampTimers = false, mutate = null, vi
   });
 }
 
-export { ROOT, ENGINE, SHELL, CHAT, SPLIT, PRINT, APPS, APP_SRC, between, stripComments, scriptOf, servedScriptOf, mediaMatches,
+export { ROOT, ENGINE, INK_MERGE, SHELL, CHAT, SPLIT, PRINT, APPS, APP_SRC, between, stripComments, scriptOf, servedScriptOf, mediaMatches,
   ENG, ENG_INK, ENG_PALETTE, engineModule, inkModule, mutated, TITLE_API, GUARD, guardModule, coreModule, startServer, makeRelay, startHarness, settle, until, deferred, runApp,
   fakeEl, scopeProxy };

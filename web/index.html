@@ -2068,6 +2068,11 @@ window.addEventListener('message',async(e)=>{
       // m.fresh: a notebook this device holds answers at once; the node's differing copy is announced afterwards (offline-client read).
       const fresh=m.fresh===true?{fresh:()=>{ try{ e.source.postMessage({pa:'data-fresh',path:m.path},'*'); }catch(_){ /* the frame went away: its next open reads again */ } }}:undefined;
       reply(await PALocalSave.read(appSlug,m.path,()=>PAOffline.read(appSlug,m.path,()=>relayCall(dataReadUrl(appData(m.path)),undefined,'text','text'),fresh)));
+    } else if(m.kind==='ink-add'){
+      // Pending adds (docs/adr/0057): strokes drawn on a copy shown before its read landed, kept on this device at
+      // once and synced; the node joins each by its id, so none is lost or doubled (web/local-save.js addInk).
+      if(typeof m.path!=='string'||m.path.includes('..')||!/\.json$/.test(m.path)||typeof m.page!=='string'||!Array.isArray(m.items)) return reply(relayBadPath());
+      reply(await PALocalSave.addInk(appSlug,m.path,m.page,m.items));
     } else if(m.kind==='attach-url'){
       // Return an uploaded attachment as a data URL so a sandboxed app can re-display it on
       // reload (apps can't fetch; blob URLs don't cross origins). Same source as renderAtts.
@@ -2845,6 +2850,7 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
 /* PA_MERGE_JS */
 /* PA_ORIGIN_JS */
 /* PA_SYNC_JS */
+/* PA_INK_MERGE_JS */
 /* PA_PAGE_STORE_JS */
 /* PA_LOCAL_SAVE_JS */
 /* PA_LAST_APP_JS */

@@ -1,0 +1,157 @@
+// Stroke merge（笔画合并）, docs/adr/0057: web/ink-merge.js (pure) and the node's merge on save (lib/page-store.mjs).
+// Two writers on one page keep the union of their items; an erase (tombstone) always wins; pending adds join once.
+// The "GPT rN" tests pin the data-loss cases found on the parked fix/held-ink-records branch (its commit messages):
+// each is replayed against this design and must keep (or drop) exactly the ink the user meant.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { psSplit, psSkeletonText, psSha256, psRefMap, commitPages, assembledText, applyAdds, importLegacyHeldInk,
+  imMergePage, imApplyAdds, imAssignIds, imTombstone, imNewId, LEGACY_HELD_DONE } from '../lib/page-store.mjs';
+
+const r4 = (n) => Math.round(n * 1e4) / 1e4;
+const st = (x, id) => ({ c: '#222', w: 0.002, p: [[r4(x), 0.1, 0.5], [r4(x + 0.01), 0.12, 0.5]], ...(id ? { id } : {}) });
+const pg = (strokes, extra = {}) => ({ id: 'p0', created: 1, updated: 1, strokes, pageHtml: '', images: [], ...extra });
+const ids = (p) => p.strokes.map((s) => s.id).sort();
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pa-im-'));
+const hashes = (s) => s.pages.map((p) => psSha256(p.text));
+const pagesOf = (s) => Object.fromEntries(s.pages.map((p) => [psSha256(p.text), p.text]));
+const skelOf = (nb) => { const s = psSplit(nb); return { skel: psSkeletonText(s, hashes(s)), pages: pagesOf(s), map: psRefMap(JSON.parse(psSkeletonText(s, hashes(s)))) }; };
+// A device: what it read (base) and its copy; save() commits its copy against that base, then reads back.
+function device(file) {
+  const d = { nb: null, base: null };
+  d.read = () => { d.nb = JSON.parse(assembledText(file) || fs.readFileSync(file, 'utf8')); for (const p of d.nb.pages) imAssignIds(p); d.base = skelOf(JSON.parse(assembledText(file) || fs.readFileSync(file, 'utf8'))).map; return d; };
+  d.save = () => { const k = skelOf(d.nb); commitPages(file, { skel: k.skel, base: d.base, pages: k.pages }); d.base = k.map; return d; };
+  d.page = (i = 0) => d.nb.pages[i];
+  return d;
+}
+const node = (file) => JSON.parse(assembledText(file) || fs.readFileSync(file, 'utf8'));
+function start(strokes = [st(0.1, 'a')]) { const f = path.join(tmp(), 'entry-n.json'); fs.writeFileSync(f, JSON.stringify({ v: 2, pages: [pg(strokes)] })); return f; }
+
+test('union: two devices each add a stroke to one page; both are kept', () => {
+  const f = start(), A = device(f).read(), B = device(f).read();
+  A.page().strokes.push(st(0.2, 'b')); B.page().strokes.push(st(0.3, 'c'));
+  A.save(); B.save();
+  assert.deepEqual(ids(node(f).pages[0]), ['a', 'b', 'c']);
+});
+
+test('erase wins: one device erases while another adds; the erased stroke stays gone, the add stays', () => {
+  const f = start(), A = device(f).read(), B = device(f).read();
+  A.page().strokes = []; imTombstone(A.page(), 'a'); B.page().strokes.push(st(0.3, 'c'));
+  B.save(); A.save();
+  assert.deepEqual(ids(node(f).pages[0]), ['c']);
+  const B2 = device(f).read(); B2.page().strokes.push(st(0.4, 'd')); B2.save();   // a later save from a copy that never saw a
+  assert.deepEqual(ids(node(f).pages[0]), ['c', 'd']);
+});
+
+test('control: without a tombstone the stroke a device dropped comes back (the merge, not luck, does the erase)', () => {
+  const f = start(), A = device(f).read(), B = device(f).read();
+  A.page().strokes = []; B.page().strokes.push(st(0.3, 'c'));
+  B.save(); A.save();
+  assert.deepEqual(ids(node(f).pages[0]), ['a', 'c']);
+});
+
+test('lasso move = tombstone + new id: the moved stroke is once, at its new place, on both devices', () => {
+  const f = start(), A = device(f).read(), B = device(f).read();
+  const s = A.page().strokes[0]; imTombstone(A.page(), s.id); s.id = 'a2'; s.p[0][0] = 0.9;
+  B.page().strokes.push(st(0.3, 'c'));
+  A.save(); B.save();
+  const p = node(f).pages[0];
+  assert.deepEqual(ids(p), ['a2', 'c']); assert.equal(p.strokes.find((x) => x.id === 'a2').p[0][0], 0.9);
+});
+
+test('images merge by id like strokes; text: an edit on top of the other wins, two concurrent edits keep both', () => {
+  const a = pg([], { images: [{ path: 'u/1', x: 0, y: 0, w: 1, h: 1, id: 'i1' }], pageHtml: '<div>one</div>', hv: 'v1', hh: ['0'] });
+  const b = pg([], { images: [{ path: 'u/2', x: 0, y: 0, w: 1, h: 1, id: 'i2' }], pageHtml: '<div>one</div><div>two</div>', hv: 'v2', hh: ['0', 'v1'] });
+  const m = imMergePage(a, b);
+  assert.deepEqual(m.images.map((i) => i.id).sort(), ['i1', 'i2']);
+  assert.equal(m.pageHtml, '<div>one</div><div>two</div>', 'b was written on top of a');
+  const c = pg([], { pageHtml: '<div>one</div><div>three</div>', hv: 'v3', hh: ['0', 'v1'] });
+  const both = imMergePage(b, c).pageHtml;
+  assert.ok(both.includes('two') && both.includes('three') && both.split('one').length === 2, both);
+});
+
+test('legacy: an old note gets the same content ids on two devices; two identical strokes are two', () => {
+  const dot = st(0.5), A = pg([{ ...dot }, { ...dot }, st(0.6)]), B = pg([{ ...dot }, { ...dot }, st(0.6)]);
+  imAssignIds(A); imAssignIds(B);
+  assert.deepEqual(ids(A), ids(B)); assert.equal(new Set(ids(A)).size, 3);
+  const f = start([{ ...dot }, { ...dot }]), D = device(f).read(), E = device(f).read();
+  D.page().strokes.push(st(0.7, 'x')); E.page().strokes.push(st(0.8, 'y'));
+  D.save(); E.save();
+  assert.equal(node(f).pages[0].strokes.length, 4, 'no stroke doubled or lost');
+});
+
+test('tombstones older than keepDays are dropped only when no copy holds the id', () => {
+  const now = Date.now(), old = Math.floor(now / 864e5) - 500;
+  const m = imMergePage(pg([], { del: { gone: old, kept: old } }), pg([st(0.1, 'kept')]), { keepDays: 400, now });
+  assert.deepEqual(Object.keys(m.del || {}), [], 'kept is not tombstoned anyway (dead wins), gone is past keep');
+  const fresh = imMergePage(pg([], { del: { gone: Math.floor(now / 864e5) } }), pg([]), { keepDays: 400, now });
+  assert.ok('gone' in fresh.del);
+});
+
+test('pending adds join once, in any order, after any erase; a page gone on the node is made again', () => {
+  const f = start(), add = { p0: [st(0.2, 'h1')] };
+  applyAdds(f, add); applyAdds(f, add);
+  assert.deepEqual(ids(node(f).pages[0]), ['a', 'h1'], 'a retry or a second tab doubles nothing');
+  const A = device(f).read(); A.page().strokes = A.page().strokes.filter((s) => s.id !== 'h1'); imTombstone(A.page(), 'h1'); A.save();
+  assert.equal(applyAdds(f, add).added, 0, 'an erased held stroke never returns');
+  applyAdds(f, { gone: [st(0.3, 'h2')] });
+  const p = node(f).pages.find((x) => x.id === 'gone'); assert.deepEqual(ids(p), ['h2']);
+  assert.throws(() => applyAdds(f, { p0: [{ p: [] }] }), /bad stroke/, 'a stroke with no id is refused');
+  assert.throws(() => applyAdds(path.join(tmp(), 'none.json'), add), (e) => e.code === 'no_note');
+});
+
+// ── The parked branch's GPT findings (fix/held-ink-records, rounds 1-10), replayed ──────────────────────────────
+test('GPT r1: a held stroke is never dropped because a local save answered (the node has it only by its add)', () => {
+  const f = start(); applyAdds(f, { p0: [st(0.2, 'h')] });
+  const A = device(f); A.nb = { v: 2, pages: [pg([st(0.1, 'a')])] }; A.base = null; A.save();   // a stale copy without h saves
+  assert.ok(ids(node(f).pages[0]).includes('h'));
+});
+test('GPT r2: v5.63.7 held-ink.json is imported once, recorded, and a stroke already merged is not doubled', () => {
+  const f = start([st(0.1), st(0.2)]), dir = path.dirname(f);
+  fs.writeFileSync(path.join(dir, 'held-ink.json'), JSON.stringify({ v: 1, id: 'held-ink', pages: [{ id: 'n::p0::t1', strokes: [st(0.2), st(0.9)] }] }));
+  const r = importLegacyHeldInk(dir);
+  assert.equal(r.added, 1); assert.equal(node(f).pages[0].strokes.length, 3);
+  assert.equal(fs.existsSync(path.join(dir, 'held-ink.json')), false); assert.ok(fs.existsSync(path.join(dir, LEGACY_HELD_DONE)));
+  assert.equal(importLegacyHeldInk(dir), null, 'once');
+});
+test('GPT r3/r4: replay after erase does not resurrect; a stroke on a page the node lacks is kept on its own page', () => {
+  const f = start(), A = device(f).read(); A.page().strokes.push(st(0.2, 'h')); A.save();
+  A.page().strokes.pop(); imTombstone(A.page(), 'h'); A.save();
+  applyAdds(f, { p0: [st(0.2, 'h')] });
+  assert.deepEqual(ids(node(f).pages[0]), ['a']);
+});
+test('GPT r5/r6: two identical held taps are two strokes; a dot on an identical saved dot is kept', () => {
+  const dot = st(0.5), f = start([{ ...dot }]);
+  applyAdds(f, { p0: [{ ...dot, id: imNewId() }, { ...dot, id: imNewId() }] });
+  assert.equal(node(f).pages[0].strokes.length, 3);
+});
+test('GPT r7/r9: a held stroke the user moved is kept once (at its new place), never put back beside it', () => {
+  const f = start(); applyAdds(f, { p0: [st(0.2, 'h')] });
+  const A = device(f).read(), s = A.page().strokes.find((x) => x.id === 'h'); imTombstone(A.page(), 'h'); s.id = 'h2'; s.p[0][0] = 0.8; A.save();
+  applyAdds(f, { p0: [st(0.2, 'h')] });   // the held record sent again (a retry, another tab)
+  assert.deepEqual(ids(node(f).pages[0]), ['a', 'h2']);
+});
+test('GPT r8/r10: a second device re-importing or re-sending old held ink cannot bring back an erase', () => {
+  const f = start([st(0.1), st(0.2)]), dir = path.dirname(f);
+  const A = device(f).read(), gone = A.page().strokes[1]; A.page().strokes.pop(); imTombstone(A.page(), gone.id); A.save();
+  fs.writeFileSync(path.join(dir, 'held-ink.json'), JSON.stringify({ v: 1, pages: [{ id: 'n::p0::t2', strokes: [st(0.2)] }] }));
+  importLegacyHeldInk(dir);
+  assert.equal(node(f).pages[0].strokes.length, 1);
+});
+test('GPT r3 (two tabs, one page, older copy): the older tab\'s save keeps the newer tab\'s strokes', () => {
+  const f = start(), old = device(f).read(), A = device(f).read();
+  A.page().strokes.push(st(0.2, 'new')); A.save();
+  old.page().strokes.push(st(0.3, 'mine')); old.save();
+  assert.deepEqual(ids(node(f).pages[0]), ['a', 'mine', 'new']);
+});
+test('undo-by-id (pad rule): undoing my own stroke does not remove ink merged from elsewhere', () => {
+  const p = pg([st(0.1, 'a'), st(0.2, 'mine'), st(0.3, 'theirs')]), snap = [st(0.1, 'a')], own = new Set(['mine']);
+  // the pad's applySnap rule, restated: not in the snapshot + own → tombstoned; not own → kept
+  const keep = p.strokes.filter((s) => snap.some((x) => x.id === s.id) || !own.has(s.id));
+  for (const s of p.strokes) if (!keep.includes(s)) imTombstone(p, s.id);
+  p.strokes = keep;
+  assert.deepEqual(ids(p), ['a', 'theirs']); assert.ok('mine' in p.del);
+  assert.equal(imApplyAdds(p, 'strokes', [st(0.2, 'mine')]), 0, 'and a late copy of it does not return');
+});
