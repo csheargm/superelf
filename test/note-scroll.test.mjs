@@ -40,10 +40,14 @@ test('days come through the book\'s edge and the host\'s read-ahead, not a copy 
   assert.match(SRC, /S\.edgeGo\(d\)/);
   assert.match(read('workspace/apps/notes/index.html'), /nb:e\?seen\(t\.id\):null/);
 });
-test('a day that cannot open is said (R5), and a pen on a picture is handed on to the live page', () => {
+test('a day that cannot open is said (R5); a pen goes to the page under it through the router, never a handed-on press', () => {
   assert.match(SRC, /function openDay\(d,asked\)\{ return crossDay\(d,asked\)\.catch\(e=>\{ S\.flash\(/);
   assert.doesNotMatch(SRC.replace(/function openDay[^\n]*/, '').replace(/async function crossDay/, ''), /[^.\w]crossDay\(/, 'every caller goes through openDay');
-  assert.match(SRC, /under\.dispatchEvent\(c\)[\s\S]*send\('pointerdown',e\)/);
+  assert.doesNotMatch(SRC, /dispatchEvent/, 'no press is re-sent: a resting touch beside it made the hand-on fail (owner iPad 2026-12-12)');
+  assert.match(SRC, /\.pans-pg\{[^}]*pointer-events:none/, 'pictures take no press');
+  assert.match(SRC, /function route\(e\)\{[^\n]*e\.pointerType==='touch'\) return;/, 'a finger is never routed (a T-tool click is)');
+  assert.match(UI, /press:\(e\)=>\{ if\(tool==='text'\|\|txtEdit\) return tapTextAt\(e\.clientX,e\.clientY\); onDown\(e\); return true; \}/, 'the one start path (R3)');
+  assert.doesNotMatch(SRC.slice(SRC.indexOf('function follow(')), /^\s*if\(b\.kind==='page'\) live1/m, 'a settle never makes another page live');
   assert.match(UI, /edgeGo:\(d\)=>opts\.edge\.go\(d\), flash,/);
 });
 test('a malformed point on any page cannot stop the column being measured', () => {
@@ -102,15 +106,27 @@ test('GPT r1: a pen press keeps native scroll off for the whole contact and stop
   assert.match(UI, /if\(scrollView\) stage\.classList\.add\('pan-penhold'\)/);
   assert.match(UI, /\.pan-stage\.pan-penhold\{overflow:hidden\}/);
   assert.match(UI, /function noteArrived\(raw\)\{ whenPenQuiet\(\(\)=>\{ if\(!scrollView\) warmPeek\(raw\);/, 'no flip previews while the column paints');
-  assert.match(SRC, /const pd=penDown; penDown=false; try\{ live1\(b\.i\); \} finally\{ penDown=pd; \}/);
+  assert.match(SRC, /const k0=L\.I\.k, pd=penDown; penDown=false; try\{ live1\(b\.i\); \} finally\{ penDown=pd; \}/);
   assert.match(SRC, /s\.push\(n\.created\+':'\+\(n\.nb\?idOf\(n\.nb\):0\)\)/);
 });
 
 test('GPT r2: a palm-sized touch never pans natively; a hidden page drops the pen hold; the blank page has its own key', () => {
   assert.match(UI, /t\.touchType==='stylus'\|\|Math\.max\(\+t\.radiusX\|\|0,\+t\.radiusY\|\|0\)\*2>PALM_CONTACT_PX/);
   assert.match(UI, /penPress=false; stage\.classList\.remove\('pan-penhold'\);   \/\/ no lift arrives on a hidden page/);
-  assert.match(SRC, /const onHide=\(\)=>\{ if\(document\.visibilityState!=='hidden'\) return; pointerDown=0; fingers=0; penDown=false; if\(endPress\) endPress\(\); if\(held\) layout\(\); \};/);
+  assert.match(SRC, /const onHide=\(\)=>\{ if\(document\.visibilityState!=='hidden'\) return; pointerDown=0; fingers=0; penDown=false; if\(held\) layout\(\); \};/);
   const info = { W: 816, sheet: 1056, tail: 48, n: 1, cur: 0, H: 1056, created: 5, extent: () => 0 };
   const keys = [...S.order((d) => (d === 1 ? { created: 5, blank: true, pages: null } : null), info).map((b) => b.key)];
   assert.deepEqual(keys, ['5:0', 'blank:5:0'], 'a blank page with the same time as the note keeps its own key');
+});
+
+test('GPT review r1 (router): delete acts on the page in view; a stale column or an off-page refit starts nothing; typing keeps its day', () => {
+  assert.match(UI, /if\(scrollView&&scrollView\.liveView&&scrollView\.liveView\(\)===false\)\{ flash\([^\n]*\n\s*delArmed=page\(\)\.id;/);
+  assert.match(SRC, /function liveView\(\)\{ if\(!L\|\|crossing\) return false;/);
+  assert.match(SRC, /const r=live\.getBoundingClientRect\(\); if\(e\.clientY<r\.top/);
+  assert.match(SRC.slice(SRC.indexOf('function follow(')), /pan-textlayer\.pan-txted'\)&&lb\.y<v1/);
+});
+test('GPT review r2 (router): a refused press stops there; a zoom refit starts nothing; a page count change repaints the open note', () => {
+  assert.match(SRC, /if\(L\.I\.created!==c\.created\(\)\|\|L\.I\.n!==S\.info\(\)\.n\)\{ e\.preventDefault\(\); e\.stopPropagation\(\); return; \}/);
+  assert.match(SRC, /if\(L\.I\.k!==k0\)\{ e\.stopPropagation\(\); return; \}/);
+  assert.match(SRC, /\+'\|'\+\(b\.d===0\?I\.n:''\)/);
 });

@@ -31,10 +31,11 @@ test('phone: a long note scrolls up from its last page to page 1 and the day bef
   const seen = new Set(); let stuck = 0, last = -1, day = false;
   for (let step = 0; step < 600 && stuck < 6; step++) {
     const s = await f.evaluate(() => { const st = document.querySelector('.pan-stage'); const before = st.scrollTop; st.scrollTop -= st.clientHeight * 0.6;
-      return { top: st.scrollTop, moved: st.scrollTop !== before, txt: document.querySelector('.pan-textlayer').textContent }; });
-    await p.waitForTimeout(250);   // the live page follows the view after IDLE_MS
+      return { top: st.scrollTop, moved: st.scrollTop !== before, n: document.querySelector('.pan-lbl').textContent }; });
+    await p.waitForTimeout(250);   // the follow (a day opening) runs after IDLE_MS
     const t = await f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
-    for (const m of (s.txt + ' ' + t).matchAll(/LONG-P(\d+)/g)) seen.add(Number(m[1]));
+    // The counter names the page in view (the live page does not follow the view, owner plan 2026-12-12).
+    if (!day && new RegExp(` / ${PAGES}$`).test(s.n)) seen.add(Number(s.n.split(' / ')[0]));
     if (/DAY-BEFORE/.test(t)) { day = true; break; }
     stuck = s.moved || s.top !== last ? 0 : stuck + 1; last = s.top;
   }

@@ -54,13 +54,15 @@ test('scroll view runs straight across three notes: text and ink on each, far pa
   await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
   assert.equal(await frame.evaluate(() => getComputedStyle(document.querySelector('.pan-stage')).touchAction), 'pan-y', 'native finger scroll');
 
-  // Page 1 of the open note becomes live where it stands once the view settles on it.
+  // Page 1 of the open note in the middle: the counter names it (a label; the live page stays where it was).
   await frame.evaluate((s) => { const st = document.querySelector('.pan-stage'), r = document.querySelector(s).getBoundingClientRect(), sr = st.getBoundingClientRect();
     st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, pic(3, 0));
-  await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2', null, { timeout: 10000 });
-  // A pen on the PICTURE of page 2 (a trusted press: the mouse) makes it live and the stroke lands on page 2.
-  await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
-    st.scrollTop += li.bottom - (sr.top + sr.height * 0.6); });   // page 1 (live) ends at 60% of the view; page 2's picture below it
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '1 / 2' && document.querySelector('canvas.pans-pg[data-d="0"][data-i="1"]'), null, { timeout: 10000 });
+  await frame.evaluate(() => pad.goPage(0));   // page 1 live, so the press below is on a page that is not
+  await p.waitForTimeout(400);   // its layout (brought to the top of the view) runs once the view is still
+  // A pen on page 2 (a trusted press: the mouse) makes it live and the stroke lands on page 2.
+  await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('canvas.pans-pg[data-d="0"][data-i="0"]').getBoundingClientRect();
+    st.scrollTop += li.bottom - (sr.top + sr.height * 0.6); });   // page 1 ends at 60% of the view; page 2 below it
   await p.waitForTimeout(400);
   const box = await p.locator('#fr').boundingBox();
   const pt = await frame.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect(), r = document.querySelector('canvas.pans-pg[data-d="0"][data-i="1"]').getBoundingClientRect();

@@ -1121,3 +1121,7 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - Reviewer 2026-12-12 (parked): the newest synced row of each note now stays on the device until a node read of
   that note (one extra copy of the note's text per note); the row store has no size cap. Fix idea: the sync
   updates the mirror itself, and the clean row goes at once.
+
+## Scroll view router (2026-12-12, GPT review r1 leftovers)
+- A T-tool palm that lifts as a tap (a click) on another page can move the caret there: route() does not check pen proximity for clicks (web/note-scroll.inline.html route).
+- Page commands other than Delete (page paper, transcript, reveal) still act on the live page, not the page in view; call scroll.liveView() first as Delete does.

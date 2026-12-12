@@ -51,16 +51,16 @@ test('iPad portrait: the switch flips the view and the ⚙ row follows; ⋯ turn
 
   // ⋯ rows: 加一页, then 上一页 / 下一页, each labelled with where you are.
   assert.equal(await counter(frame), '1 / 1');
-  await pageCmd(frame, 'add'); await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '2 / 2', null, { timeout: 10000 });
+  await pageCmd(frame, 'add'); await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '2 / 2', null, { timeout: 10000 });
   await frame.waitForTimeout(500);
   await frame.locator('.panf-more').click();
   assert.match(await frame.locator('.panf-menu [data-panf=prev]').textContent(), /^上一页.*2 \/ 2$/);
   assert.match(await frame.locator('.panf-menu [data-panf=next]').textContent(), /^下一页.*2 \/ 2$/);
   await frame.locator('.panf-menu [data-panf=prev]').click();
-  await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '1 / 2', null, { timeout: 10000 });
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '1 / 2', null, { timeout: 10000 });
   await frame.waitForTimeout(500);
   await pageCmd(frame, 'next');
-  await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '2 / 2', null, { timeout: 10000 });
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '2 / 2', null, { timeout: 10000 });
   await ctx.close();
 });
 
