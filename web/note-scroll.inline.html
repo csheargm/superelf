@@ -48,11 +48,15 @@
   const IDLE_MS=120;        // guessed: the live page follows the view once scrolling pauses this long, so a fling is not re-laid out every frame
   const KEEP_SCREENS=1;     // pictures within 1 screen above / below are painted ahead, the rest released. Was 2: at 2x a page picture is
                             // ~22 MB, and 2 screens each way plus the live page neared the iPad's canvas memory cap (owner iPad 2026-12-12)
-  const DAYS_EACH_WAY=4;    // was 2: in the iPhone 18 Pro Simulator (45 one-page days, 2026-12-12) each fling ran into the column's top
+  const DAYS_EACH_WAY=30;   // was 4: a fling no longer opens days on the way (DAY_IDLE_MS), so the column itself must reach far enough;
+                            // with the whole journal held in memory (the Journal's fill) its pictures are drawn lazily near the view.
+                            // before that 2: in the iPhone 18 Pro Simulator (45 one-page days, 2026-12-12) each fling ran into the column's top
                             // after one day and stopped there (it read as a jump); 4 one-page days is about four phone screens each way
+  const DAY_IDLE_MS=400;    // measured: opening a day costs up to ~100 ms of main thread (iPad Simulator 2026-12-12); a pause shorter than
+                            // this between flicks is still flicking, so the open waits (the day's picture is already shown)
   const HOLD_FRAC=0.1;      // guessed: a tenth of the view past the border before the live page follows (no swapping at 50/50)
   const SAME_PX=1;          // a scrollTop within 1 px is the place already kept: not written (sub-pixel zoom rounding)
-  const LONG_TASK_MS=50;   // the owner's bar for a pause
+  const LONG_TASK_MS=33;   // the owner's bar for a pause: two 60 Hz frames (coordinator 2026-12-12: no frame over 33 ms)
   const perf=(k,f)=>{ if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf(k,f); };
   const timed=(name,fn)=>function(...a){ const t=performance.now(); try{ return fn.apply(this,a); } finally{ if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work(name,performance.now()-t); } };   // the Pencil log's `ran`
   const PAINT_RETRY_MS=500;   // guessed: a picture that could not be drawn (canvas memory) is tried again this much later
@@ -242,6 +246,7 @@
       // half on each page does not swap back and forth (owner iPad video 2026-12-12, two pages each half in view).
       const m=(v1-v0)*HOLD_FRAC; if(b.kind==='page'&&mid>=lb.y-m&&mid<lb.y+lb.h+m) return;
       if(b.kind==='page') live1(b.i);
+      else if(b.d&&performance.now()-scrollAt<DAY_IDLE_MS){ idleT=setTimeout(follow,DAY_IDLE_MS); }   // a day opens only once the flicking stops
       else if(b.d) openDay(Math.sign(b.d)).then(ok=>{ if(ok){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } });   // one day per step; the next step decides again
     }
     // The host's read-ahead landed: draw it NOW, not at the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
