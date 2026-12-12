@@ -165,3 +165,19 @@ test('[webkit-ci] iPhone: a bar collapsed on the page opens expanded in the edit
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-fmt').classList.contains('collapsed')), true, 'collapsed again on the page');
   await ctx.close();
 });
+
+test('[webkit-ci] iPhone: the keyboard while the editor is open does not scroll the page under it', { skip, timeout: 120000 }, async () => {
+  const ctx = await newContext(PHONE); const page = await ctx.newPage();
+  const frame = await openJournal(page, { touch: true });
+  await openNote(page, frame, IDS[2]); await textMode(frame);
+  const top0 = await frame.evaluate(() => document.querySelector('.pan-stage').scrollTop);
+  const at = await wordAt(page, frame, 'two'); await page.touchscreen.tap(at.x, at.y);
+  await waitFor(async () => (await editor(frame)).open, 'the editor opens');
+  await page.evaluate(() => document.querySelector('#fr').contentWindow.postMessage({ pa: 'kb', inset: 500 }, '*'));
+  await caretToEnd(frame); await page.keyboard.type(' x');
+  await page.waitForTimeout(400);
+  await frame.locator('.pnt-done').click();
+  await waitFor(async () => !(await editor(frame)).open, 'closed');
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-stage').scrollTop), top0, 'the page is where it was');
+  await ctx.close();
+});

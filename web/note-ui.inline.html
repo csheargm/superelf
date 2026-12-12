@@ -3279,6 +3279,7 @@
       const n=rg.endContainer, el=n&&(n.nodeType===1?n:n.parentElement);   // an empty line has no text rect: its block's
       return el&&el.getBoundingClientRect?el.getBoundingClientRect():null; }
     function revealCaret(){
+      if(phoneType&&phoneType.isOpen()) return;                 // the phone editor keeps its own caret in view; lifting the page under it left it scrolled after Done (Simulator 2026-12-11)
       const ins=window.PAKeyboard?PAKeyboard.inset():0;
       if(!kbSpacer){ kbSpacer=document.createElement('div'); kbSpacer.className='pan-kbspace'; kbSpacer.setAttribute('aria-hidden','true');
         kbSpacer.style.cssText='position:absolute;left:0;width:1px;height:0;pointer-events:none;visibility:hidden'; stage.appendChild(kbSpacer); }
