@@ -140,7 +140,7 @@
       // Pictures are KEPT across layouts by key; a kept one is repainted only if its size or source changed.
       const keep=new Set();
       for(const b of L.blocks){ keep.add(b.key);
-        let cv=pics.get(b.key); const sig=b.h+'|'+I.W+'|'+I.k+'|'+(b.v||0);   // not d: a day crossing moves pictures, it does not change them
+        let cv=pics.get(b.key); const sig=b.h+'|'+I.W+'|'+I.k+'|'+(b.v||0)+'|'+(b.d===0?I.n:'');   // the open note's page count: a deleted page shifts the rest (GPT review r2)   // not d: a day crossing moves pictures, it does not change them
         if(!cv){ cv=document.createElement('canvas'); cv.className='pans-pg'; pics.set(b.key,cv); col.appendChild(cv); }
         // Repainted when its size changed, or when it leaves the open note (pages there may have been edited). A day that
         // only moved in a crossing keeps its picture: repainting every page on each crossing froze flings (owner 2026-12-11).
@@ -284,12 +284,13 @@
       if(e.clientY>=r.top&&e.clientY<r.bottom&&e.clientX>=r.left&&e.clientX<r.right) return cv._b; } return null; }
     // A finger TAP (a click, never a scroll) in the T tool is routed too: the caret goes on the page tapped.
     function route(e){ if(e.type==='click'?!(S.typing&&S.typing()):e.pointerType==='touch') return; if(!L||crossing||e.button>0) return;
-      if(L.I.created!==c.created()){ e.preventDefault(); return; }   // the pad holds another note than the column shows (a deferred relayout): refused, never written there (GPT review r1)
+      if(L.I.created!==c.created()){ e.preventDefault(); e.stopPropagation(); return; }   // the pad holds another note than the column shows (a deferred relayout): refused, never written there (GPT review r1)
       const b=blockAt(e); if(!b||b.kind==='live') return;
       if(b.d){ openDay(Math.sign(b.d)).then(ok=>{ if(ok) follow(); }); return; }
       if(live.contains(e.target)) return;   // already on the live page's own layers
       e.preventDefault();
-      const pd=penDown; penDown=false; try{ live1(b.i); } finally{ penDown=pd; }   // this one relayout puts the live page under the nib
+      const k0=L.I.k, pd=penDown; penDown=false; try{ live1(b.i); } finally{ penDown=pd; }   // this one relayout puts the live page under the nib
+      if(L.I.k!==k0){ e.stopPropagation(); return; }   // a phone refit this page's zoom: the nib's point moved on it, so nothing starts (the next press writes; GPT review r2)
       // A phone refits the zoom per page: if the live page no longer lies under the nib, nothing starts off the page (GPT review r1).
       const r=live.getBoundingClientRect(); if(e.clientY<r.top||e.clientY>=r.bottom||e.clientX<r.left||e.clientX>=r.right) return;
       if(S.press) S.press(e); }

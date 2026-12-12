@@ -125,3 +125,8 @@ test('GPT review r1 (router): delete acts on the page in view; a stale column or
   assert.match(SRC, /const r=live\.getBoundingClientRect\(\); if\(e\.clientY<r\.top/);
   assert.match(SRC.slice(SRC.indexOf('function follow(')), /pan-textlayer\.pan-txted'\)&&lb\.y<v1/);
 });
+test('GPT review r2 (router): a refused press stops there; a zoom refit starts nothing; a page count change repaints the open note', () => {
+  assert.match(SRC, /if\(L\.I\.created!==c\.created\(\)\)\{ e\.preventDefault\(\); e\.stopPropagation\(\); return; \}/);
+  assert.match(SRC, /if\(L\.I\.k!==k0\)\{ e\.stopPropagation\(\); return; \}/);
+  assert.match(SRC, /\+'\|'\+\(b\.d===0\?I\.n:''\)/);
+});
