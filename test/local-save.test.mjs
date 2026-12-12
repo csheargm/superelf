@@ -197,3 +197,26 @@ test('reopening the shell offline after a sync shows the newest copy; a later no
     assert.equal((await read(open('t4', `http://127.0.0.1:${deadPort}`), p)).pages[0].pageHtml, 'from another device', 'offline again: the old row does not come back over the newer read');
   } finally { Date.now = realNow; }
 });
+
+// GPT review 2026-12-12: a closed tab's UNSYNCED save, synced later by another tab, was deleted once synced, and
+// the mirror still held the copy from before: offline showed that old copy although the newest had synced.
+test('a closed tab\'s unsynced save, synced by a later tab, is still what an offline reopen shows', async () => {
+  const f = fakeIndexedDB(), mirror = fakeIndexedDB().idb, deadPort = await freePort(), dead = `http://127.0.0.1:${deadPort}`;
+  const open = (tab, at = base) => loadShellBroker(at, { token: OWNER_TOKEN, timers: fakeClock(), offline: { lsIdb: f.idb, idb: mirror, tab } });
+  const v1 = notebook(1), p = 'entry-orphan.json';
+  fs.mkdirSync(DATA(), { recursive: true }); fs.writeFileSync(path.join(DATA(), p), JSON.stringify(v1));
+  assert.deepEqual(await read(open('t1'), p), v1, 'the mirror holds V1');
+  const v3 = structuredClone(v1); v3.pages[0].pageHtml = 'V3, saved offline, tab closed';
+  await save(open('t1', dead), p, v3);
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 120000;   // past LS_ORPHAN_MS
+    assert.equal(await open('t2').localSave.syncNow(), 'ok', 'a later tab syncs the orphan');
+    assert.match(JSON.parse(await onNode(p)).pages[0].pageHtml, /^V3, saved offline/, 'CONTROL: V3 reached the node (merged there with V1: this tab had read nothing)');
+    Date.now = () => realNow() + 240000;
+    assert.match((await read(open('t3', dead), p)).pages[0].pageHtml, /^V3, saved offline/, 'offline: V3, not the mirror\'s V1');
+    Date.now = () => realNow() + 360000;
+    await read(open('t4'), p);   // a node read retires the row
+    assert.equal(f.rows('pa-local-save', 'rows').filter((r) => r.path === p).length, 0, 'the row is gone after a node read');
+  } finally { Date.now = realNow; }
+});

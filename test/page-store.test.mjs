@@ -99,6 +99,9 @@ test('a stale save after a delete is refused and leaves no page text on disk (co
   assert.throws(() => storePages(f, pagesOf(s)), (e) => e.code === 'note_deleted');
   assert.deepEqual(pageFiles(f), [], 'nor did a stale pages-only batch');
   assert.equal(fs.readFileSync(f, 'utf8'), '{"v":1,"deleted":true}', 'the tombstone stands');
+  fs.writeFileSync(f, '{"v":1,"deleted":true}' + ' '.repeat(300));   // a padded tombstone is one too (GPT review)
+  assert.throws(() => storePages(f, pagesOf(s)), (e) => e.code === 'note_deleted');
+  assert.deepEqual(pageFiles(f), [], 'no page beside a padded tombstone');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

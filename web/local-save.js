@@ -130,8 +130,9 @@ function makeLocalSave(d){
     if(!r||!r.ok) return fail(r);
     const sent=mapOf(split,hashes);
     // One transaction, keyed on the row's revision: a save that landed under the POST keeps its text
-    // and stays dirty (only its base advances); an untouched orphan row is done and goes.
-    await d.db.update(LS_ROWS,row.key,(cur)=>!cur?undefined:(cur.tab!==d.tab&&cur.rev===row.rev)?null:{...cur,sent,base:null,dirty:cur.rev!==row.rev});
+    // and stays dirty (only its base advances). A synced orphan row stays, clean: it is this device's newest copy
+    // for an offline reopen until a node read or a newer row retires it (syncable, readRows; GPT review 2026-12-12).
+    await d.db.update(LS_ROWS,row.key,(cur)=>!cur?undefined:{...cur,sent,base:null,dirty:cur.rev!==row.rev});
     lastSync={path:row.path,bytes:sentBytes,pages:all.length};   // what this sync put on the wire (the ADR's measurement)
     return 'ok';
   }

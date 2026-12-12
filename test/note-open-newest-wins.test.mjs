@@ -41,6 +41,33 @@ test('click note A (slow preview lookup), then quickly note B: B stays open', as
   });
 });
 
+// GPT review 2026-12-12: an open that already passed its preview lookup and is waiting on its READ must not retitle
+// (or reveal in) the note a later open has shown meanwhile.
+test('note A\'s read lands after note B is open: A does not retitle B', async () => {
+  await withNotes(async (h) => {
+    let hold = false, held = 0, release; const gate = new Promise((r) => { release = r; });
+    const relay = async (m) => { const out = await h.relay(m);
+      if (hold && m && m.kind === 'data' && String(m.path || '').includes('entry-e0')) { held++; await gate; }
+      return out; };
+    const A = runApp('notes (live)', relay, ['S', 'openEntry', 'entryPath', 'outgoingPath', 'boot'], { clampTimers: true });
+    await until(() => A.S.entries.length === 2, 'boot read the index');
+    await settle(6);
+    const titles = []; A.captured.pads[0].setTitle = (t) => titles.push(t);
+    hold = true;
+    const first = A.openEntry('e0');
+    await new Promise((r) => setTimeout(r, SLOW_MS));   // past the clamped preview wait: A is now inside its read
+    assert.notEqual(await A.openEntry('e1'), false, 'B opened');
+    const n = titles.length;
+    assert.ok(n >= 1 && held >= 1, `CONTROL (R14): B set its title (${n}) while A's read was held (${held})`);
+    release();
+    assert.equal(await first, false, 'A reports it was superseded');
+    await settle(6);
+    assert.equal(titles.length, n, 'A set no title after B');
+    assert.equal(A.outgoingPath(), A.entryPath('e1'), 'B is still the open note');
+    A.stopPads();
+  });
+});
+
 test('ink this device did not keep is sent again, the same strokes, until it is kept', async () => {
   await withNotes(async (h) => {
     const adds = [];

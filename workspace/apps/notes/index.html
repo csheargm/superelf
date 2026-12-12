@@ -964,16 +964,17 @@ async function openNow(id,at,o){
   const tr=performance.now(), r=await pad.reload(()=>{ curId=id; },{preview,page:o&&o.page});
   if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('open',performance.now()-tr);   // wall time incl. the read: an upper bound on its main-thread share
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);       // sticky: an unlanded note is a data-loss report
+  if(seq!==openSeq) return false;                 // a later open took the pad while this read ran: its title, reveal and rail stand
   pad.setTitle(displayTitle(entryById(id)));
   if(at&&pad.reveal) pad.reveal(at);              // a search hit: its page and the matched lines (PANote owns the overlay)
   syncDrawer(); if(!(o&&o.keepRail)) syncAsk();
   readAhead();
 }
 async function newEntry(){
-  openSeq++;
-  const from=outgoingPath();
+  const seq=++openSeq, from=outgoingPath();
   const r=await pad.reload(()=>{ curId=null; });   // blank page — promoted on first save
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);
+  if(seq!==openSeq) return;
   blankAt=Date.now(); pad.setTitle(blankTitle()); syncDrawer(); syncAsk(); readAhead();
 }
 async function deleteById(id){
