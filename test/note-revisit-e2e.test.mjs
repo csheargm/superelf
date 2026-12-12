@@ -34,20 +34,22 @@ after(teardown);
 
 const IPAD13 = { viewport: { width: 1032, height: 1376 } };
 // Watch one turn: frame gaps, whether the ink canvas has ink on each frame, and whether the pill shows.
-const ARM = () => { const w = window.__rv = { gaps: [], blank: 0, pill: 0, frames: 0, t: performance.now(), run: true };
+const ARM = (want) => { const w = window.__rv = { gaps: [], blank: 0, pill: 0, frames: 0, t: performance.now(), run: true, clickAt: 0, shownAt: 0 };
+  document.addEventListener('click', () => { if (!w.clickAt) w.clickAt = performance.now(); }, { capture: true, once: true });
   const ink = () => { const c = document.querySelector('.pan-ink'); if (!c || !c.width) return false;
     const d = c.getContext('2d').getImageData(0, 0, c.width, Math.min(c.height, 400)).data; for (let i = 3; i < d.length; i += 64) if (d[i] > 0) return true; return false; };
   const tick = (ts) => { if (!w.run) return; w.gaps.push(ts - w.t); w.t = ts; w.frames++;
+    if (!w.shownAt && w.clickAt && document.querySelector('.pan-textlayer').textContent.includes(want)) w.shownAt = performance.now();
     if (!ink()) w.blank++; if (document.querySelector('.pan-lock.on:not(.quiet)')) w.pill++; requestAnimationFrame(tick); };
   requestAnimationFrame(tick);
   // Task gaps: a message loop runs between tasks, so its longest wait is the longest main-thread task (rendering included).
   const ch = new MessageChannel(); w.task = 0; let last = performance.now();
   ch.port1.onmessage = () => { const n = performance.now(); w.task = Math.max(w.task, n - last); last = n; if (w.run) ch.port2.postMessage(0); }; ch.port2.postMessage(0); };
-const DONE = () => { const w = window.__rv; w.run = false; return { maxTask: Math.round(w.task), maxGap: Math.round(Math.max(...w.gaps.slice(1))), blank: w.blank, pill: w.pill, frames: w.frames }; };
+const DONE = () => { const w = window.__rv; w.run = false; return { shownMs: Math.round(w.shownAt - w.clickAt), maxTask: Math.round(w.task), maxGap: Math.round(Math.max(...w.gaps.slice(1))), blank: w.blank, pill: w.pill, frames: w.frames }; };
 
 async function turn(p, frame, k, want, reads) {
   const n0 = reads.length;
-  await frame.evaluate(ARM);
+  await frame.evaluate(ARM, want);
   await pageCmd(frame, k);
   await frame.waitForFunction((w) => document.querySelector('.pan-textlayer').textContent.includes(w), want, { timeout: 15000 });
   await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 15000 });
@@ -83,8 +85,12 @@ for (const scroll of [false, true]) {
     if (process.env.PA_REVISIT_LOG || process.env.CI) console.log('REVISIT', scroll ? 'scroll' : 'flip', JSON.stringify({ base: Math.round(base), bound: Math.round(bound), out }));
     // Time: the MEDIAN turn, since a shared runner stalls a single turn now and then for reasons of its own (CI 2026-12-12:
     // 177-200 ms on one turn of four, the others well under the bound).
-    const med = out.map((m) => m.maxTask).sort((a, b) => a - b)[Math.floor(out.length / 2)];
-    assert.ok(med <= bound, `the median revisit has no task over ${Math.round(bound)} ms (${REDRAW_FACTOR} x one full redraw, ${Math.round(base)} ms, + two frames) (${JSON.stringify(out)})`);
+    // TIME: from the tap to the first frame that shows the other note, the median of the four. Not the longest task over
+    // the whole turn: on the shared macOS runner that window (3 s, a held read in it) had stalls of 150-340 ms whatever
+    // the page did, even when one redraw took 116 ms there (CI 2026-12-12). The tap-to-shown time is what the owner sees.
+    const med = out.map((m) => m.shownMs).sort((a, b) => a - b)[Math.floor(out.length / 2)];
+    assert.ok(out.every((m) => m.shownMs >= 0), `every revisit was seen to show (${JSON.stringify(out)})`);
+    assert.ok(med <= bound, `the median revisit shows within ${Math.round(bound)} ms of the tap (${REDRAW_FACTOR} x one full redraw, ${Math.round(base)} ms, + two frames) (${JSON.stringify(out)})`);
     for (const [i, m] of out.entries()) {
       assert.equal(m.pill, 0, `revisit ${i}: no "Opening…" pill (${JSON.stringify(m)})`);
       assert.equal(m.blank, 0, `revisit ${i}: never a blank page (${JSON.stringify(m)})`);
