@@ -63,7 +63,11 @@ function makeLocalSave(d){
   // The rows this tab may sync now: its own, and those no live tab owns.
   async function syncable(pred){
     const orphan=await orphanTest(), mine=await rowsOf(()=>true);
-    for(const r of mine) if(!r.dirty&&orphan(r)) await d.db.update(LS_ROWS,r.key,(cur)=>cur&&!cur.dirty?null:undefined);   // a closed tab's synced copy: the node has it
+    // A closed tab's synced copy goes only when this device holds a newer row of the same note: the newest one is what
+    // an offline reopen shows, and the mirror may be older (nightly review 2026-12-12). A node read retires it (readRows).
+    // TODO(R4 seam): this file is over budget; the row store (rowsOf, syncable, readRows) can move to its own part.
+    const newer=(r)=>mine.some((x)=>x!==r&&x.slug===r.slug&&x.path===r.path&&x.ts>r.ts);
+    for(const r of mine) if(!r.dirty&&orphan(r)&&newer(r)) await d.db.update(LS_ROWS,r.key,(cur)=>cur&&!cur.dirty?null:undefined);
     return mine.filter((r)=>r.dirty&&pred(r)&&(r.tab===d.tab||orphan(r)));
   }
 
@@ -255,13 +259,14 @@ function makeLocalSave(d){
     const dirty=rows.filter((r)=>r.dirty), newest=rows[rows.length-1];
     if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); syncNow((r)=>slug===r.slug&&r.path===path); return {ok:true,text:t,local:true}; }
     const r=await call();
-    if(r&&r.ok&&r.offline&&newest) return {ok:true,text:newest.text,local:true};
+    if(r&&r.ok&&r.offline&&newest&&!(r.ts>newest.ts)) return {ok:true,text:newest.text,local:true};   // unless the mirror's copy is the newer one
     // From the mirror (a read-ahead's fresh read): a synced row of this device is newer than the mirror, which no
     // local-first save updates (GPT review 2026-12-12). Display only: the rows stay until a node read replaces them.
     if(r&&r.ok&&r.local&&newest&&newest.ts>(r.ts||0)) return {ok:true,text:newest.text,local:true};   // only when newer than the mirror's row: a refreshed mirror wins (GPT r2)   // offline: this device's synced copy is newer than the old warm mirror
     if(r&&r.ok){
       readBase.set(pathKey(slug,path),r.text);
-      for(const row of rows) if(row.tab===d.tab) await d.db.update(LS_ROWS,row.key,(cur)=>cur&&!cur.dirty?null:undefined).catch(()=>{ /* a clean row kept: its base is replaced by readBase anyway */ });
+      let orphan=()=>false; try{ orphan=await orphanTest(); }catch(_){ /* no lock answer: only this tab's rows go, as before */ }
+      for(const row of rows) if(row.tab===d.tab||orphan(row)) await d.db.update(LS_ROWS,row.key,(cur)=>cur&&!cur.dirty?null:undefined).catch(()=>{ /* a clean row kept: its base is replaced by readBase anyway */ });
       return r;
     }
     if(newest&&r&&(r.code==='network'||r.code==='offline')) return {ok:true,text:newest.text,local:true};

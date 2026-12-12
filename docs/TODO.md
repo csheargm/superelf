@@ -1111,3 +1111,7 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   offline edits to a note another device deleted are dropped with it (ADR 0056 policy: a delete is deliberate).
 - GPT r3 minor: an add whose reply was lost, retried after the user deleted its page, makes the page again with
   that stroke (no-loss bias). Fix idea: page tombstones in the skeleton.
+- Nightly review 2026-12-12 (parked, not seen in real data): an app object with a STRING `$pg` inside a `pages`
+  array that is not split (duplicate ids) of a document that also has a split `pages` array is read as a page ref
+  (web/page-store.js psIsRef). A stroke record whose own `k` has the packing shape `<n>:<2|3>:` and no `p` is read
+  as packed. Fix idea: a reserved-key escape at split time.

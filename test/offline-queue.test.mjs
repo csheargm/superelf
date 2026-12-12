@@ -63,7 +63,8 @@ test('reads: the node first; with no network a warm path is served from the mirr
   const online = { ok: true, text: '{"v":1,"entries":[]}' };
   assert.equal(await h.o.read('notes', 'journal.json', async () => online), online, 'an online read is handed back as it came');
   assert.equal(h.files().length, 1, 'and warms the mirror');
-  assert.deepEqual(await h.o.read('notes', 'journal.json', async () => NET), { ok: true, text: '{"v":1,"entries":[]}', offline: true });
+  const { ts: warmTs, ...warmRead } = await h.o.read('notes', 'journal.json', async () => NET);   // ts: the mirror row's time (web/local-save.js compares it)
+  assert.deepEqual(warmRead, { ok: true, text: '{"v":1,"entries":[]}', offline: true }); assert.equal(typeof warmTs, 'number');
   const cold = await h.o.read('notes', 'entry-never.json', async () => NET);
   assert.equal(cold.ok, false); assert.equal(cold.code, 'offline');
   assert.match(cold.error, /本设备上没有 · Not on this device/);
@@ -181,9 +182,11 @@ test('broker flow: save with the node gone → queued ok; read it back from this
   assert.equal(f.rows(OFF_DB, 'writes').length, 1);
   assert.equal(line.textContent, OFF_TXT_OFFLINE + OFF_TXT_CHECK_VPN + ' · 待同步 1 · 1 to sync');
   await gone.post({ id: 4, kind: 'data', path: 'entry-e1.json' }); await settle();
-  assert.deepEqual(gone.reply(4), { pa: 'res', id: 4, ok: true, text: '{"v":3,"pages":[]}', offline: true }, 'read back from the mirror');
+  const { ts: backTs, ...back } = gone.reply(4);
+  assert.deepEqual(back, { pa: 'res', id: 4, ok: true, text: '{"v":3,"pages":[]}', offline: true }, 'read back from the mirror'); assert.equal(typeof backTs, 'number');
   await gone.post({ id: 5, kind: 'data', path: 'journal.json' }); await settle();
-  assert.deepEqual(gone.reply(5), { pa: 'res', id: 5, ok: true, text: '{"live":1}', offline: true }, 'the warm set from the online session');
+  const { ts: warmSetTs, ...warmSet } = gone.reply(5);
+  assert.deepEqual(warmSet, { pa: 'res', id: 5, ok: true, text: '{"live":1}', offline: true }, 'the warm set from the online session'); assert.equal(typeof warmSetTs, 'number');
   await gone.post({ id: 6, kind: 'data', path: 'entry-cold.json' }); await settle();
   assert.equal(gone.reply(6).ok, false); assert.equal(gone.reply(6).code, 'offline');
   assert.match(gone.reply(6).text, /本设备上没有 · Not on this device/, 'relayFail rendered the reason');

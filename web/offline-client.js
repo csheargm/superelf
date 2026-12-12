@@ -150,14 +150,14 @@ function makeOffline(d){
     const uid=d.uid(), r=await call();
     if(r&&r.ok){
       noteNet(true); const got=await mirrorRow(uid,slug,path), prev=got&&got.row;
-      if(prev&&prev.queued) return {ok:true,text:prev.text,offline:true};
+      if(prev&&prev.queued) return {ok:true,text:prev.text,offline:true,ts:prev.ts};
       if(got) await warm(uid,slug,path,r.text);
       return r;
     }
     if(!r||r.code!=='network') return r;
     noteNet(false);
     let row; try{ row=await d.db.get(OFF_FILES,offKey(uid,slug,path)); }catch(err){ return {ok:false,code:'offline',error:OFF_TXT_NOT_HERE+' ('+offMsg(err)+')'}; }
-    return row?{ok:true,text:row.text,offline:true}:{ok:false,code:'offline',error:OFF_TXT_NOT_HERE};
+    return row?{ok:true,text:row.text,offline:true,ts:row.ts}:{ok:false,code:'offline',error:OFF_TXT_NOT_HERE};
   }
   // The node's answer behind a local one: network down → the line says offline; a refusal (signed out, 5xx) changes
   // nothing here (the next open asks again); a proven absence drops the copy and tells the app, which re-reads.

@@ -168,3 +168,32 @@ test('pending adds refuse a page id that is a prototype name only if invalid, an
   assert.equal(await sh.localSave.pending(), 0, 'synced, nothing stuck');
   assert.equal(JSON.parse(await onNode('entry-pr.json')).pages[0].strokes.length, 1);
 });
+
+// ── Nightly review 2026-12-12 ──────────────────────────────────────────────────────────────────
+// A closed tab's synced row was deleted by the next tab's first sync, so reopening the shell OFFLINE showed the
+// mirror's older copy. The newest row of a note now stays until a node read replaces it.
+test('reopening the shell offline after a sync shows the newest copy; a later node read retires that row', async () => {
+  const lsIdb = fakeIndexedDB().idb, mirror = fakeIndexedDB().idb, deadPort = await freePort();
+  const open = (tab, at = base) => loadShellBroker(at, { token: OWNER_TOKEN, timers: fakeClock(), offline: { lsIdb, idb: mirror, tab } });
+  const old = notebook(2), p = 'entry-reopen.json';
+  fs.mkdirSync(DATA(), { recursive: true }); fs.writeFileSync(path.join(DATA(), p), JSON.stringify(old));
+  const t1 = open('t1');
+  assert.deepEqual(await read(t1, p), old, 'the first tab read the node (the mirror holds this copy)');
+  const newer = structuredClone(old); newer.pages[1].pageHtml = 'written before closing';
+  await save(t1, p, newer); assert.equal(await t1.localSave.syncNow(), 'ok');
+  assert.equal(JSON.parse(await onNode(p)).pages[1].pageHtml, 'written before closing', 'CONTROL: the sync reached the node');
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 120000;   // past LS_ORPHAN_MS: the first tab is closed, its row an orphan
+    const off = open('t2', `http://127.0.0.1:${deadPort}`);
+    await off.localSave.syncNow();   // the reopened shell's first sync, which used to delete the row
+    assert.equal((await read(off, p)).pages[1].pageHtml, 'written before closing', 'offline: the newest copy, not the mirror\'s older one');
+    // Another device changes the note; this device reads it online: the mirror now holds the newer text.
+    const other = structuredClone(newer); other.pages[0].pageHtml = 'from another device';
+    fs.writeFileSync(path.join(DATA(), p), JSON.stringify(other));
+    Date.now = () => realNow() + 240000;
+    assert.equal((await read(open('t3'), p)).pages[0].pageHtml, 'from another device', 'online: the node\'s copy');
+    Date.now = () => realNow() + 360000;
+    assert.equal((await read(open('t4', `http://127.0.0.1:${deadPort}`), p)).pages[0].pageHtml, 'from another device', 'offline again: the old row does not come back over the newer read');
+  } finally { Date.now = realNow; }
+});

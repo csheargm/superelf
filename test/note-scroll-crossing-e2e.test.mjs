@@ -38,22 +38,28 @@ test('phone 390: a two-finger scroll past the last page opens no page and adds n
   const { ctx, p, f } = await open();
   try {
     // Two touch pointers on the live page move up together (the content scrolls down), well past the end, several times.
+    // A two-finger pan is the BROWSER's own scroll: script-made pointer events move nothing (measured 2026-12-12: scrollTop
+    // stayed 2019 of 2524 and the test passed without scrolling, nightly review). So each step also moves the stage by the
+    // fingers' step, as the browser does, and the test asserts the view really went down to the end of the column.
     const r = await f.evaluate(async () => { const host = document.querySelector('.pan-pageInner'), st = document.querySelector('.pan-stage'), b = host.getBoundingClientRect();
       const ev = (type, id, x, y, primary) => host.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: primary, clientX: x, clientY: y, bubbles: true, cancelable: true }));
-      const tops = []; const x1 = b.left + 120, x2 = b.left + 220; let y = Math.min(b.bottom, innerHeight) - 60;
+      const tops = [], start = st.scrollTop; const x1 = b.left + 120, x2 = b.left + 220; let y = Math.min(b.bottom, innerHeight) - 60;
       for (let round = 0; round < 3; round++) {
         ev('pointerdown', 11, x1, y, true); ev('pointerdown', 12, x2, y, false);
-        for (let k = 0; k < 20; k++) { y -= 20; ev('pointermove', 11, x1, y, true); ev('pointermove', 12, x2, y, false);
+        for (let k = 0; k < 20; k++) { y -= 20; ev('pointermove', 11, x1, y, true); ev('pointermove', 12, x2, y, false); st.scrollTop += 20;
           await new Promise((res) => requestAnimationFrame(res)); tops.push(st.scrollTop); }
         ev('pointerup', 12, x2, y, false); ev('pointerup', 11, x1, y, true); y += 400;
         await new Promise((res) => setTimeout(res, 600)); tops.push(st.scrollTop); }
-      return { tops, pages: pad.inkBoxes().pages };   // eslint-disable-line no-undef -- the Journal's pad
+      return { tops, start, end: st.scrollTop, max: st.scrollHeight - st.clientHeight, pages: pad.inkBoxes().pages };   // eslint-disable-line no-undef -- the Journal's pad
     });
     await p.waitForTimeout(1500);   // several settles (follow): a day would open here if a scroll could open one
+    assert.ok(r.end > r.start + 100, `CONTROL (R14): the view really scrolled down (${r.start} -> ${r.end})`);
+    assert.ok(r.max - r.end <= 2, `CONTROL (R14): and reached the end of the column, past the last page (${r.end} of ${r.max})`);
     assert.match(await liveText(f), new RegExp(`CROSS-${DAYS}`), 'still the last written day: no blank page opened');
     assert.equal(r.pages, 1, 'the open note still has one page: none added');
     assert.equal(await f.evaluate(() => document.querySelectorAll('canvas.pans-pg[data-key^="blank:"]').length), 0, "no blank day in the column (today's page opens only from the list)");
     assert.equal(fs.readdirSync(notesDir()).filter((n) => /^entry-.*\.json$/.test(n)).length, DAYS, 'no note file created');
+    if (process.env.PA_SCROLL_CROSS_LOG) console.log('TWOFINGER', JSON.stringify(r));
     const back = r.tops.slice(1).map((t, i) => t - r.tops[i]).filter((d) => d < -1);
     assert.deepEqual(back, [], `scrolling down never moved the view back up (${JSON.stringify(r.tops)})`);
   } finally { await ctx.close(); }
