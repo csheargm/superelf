@@ -32,6 +32,11 @@ export const MERGE_BLOCK = whole('/* ══ PA_MERGE_BEGIN', 'PA_MERGE_END ═�
 export const SYNC_BLOCK = whole('/* ══ PA_SYNC_BEGIN', 'PA_SYNC_END ══ */');
 export const SYNC_CORE = SYNC_BLOCK.slice(0, SYNC_BLOCK.indexOf('const PASync=makeSync('));
 assert.ok(SYNC_CORE.includes('function makeSync('), 'the sync core is findable');
+// web/page-store.js (pure) and web/local-save.js as inlined, up to the shell's own PALocalSave (ADR 0056).
+export const PAGE_STORE_BLOCK = whole('/* ══ PA_PAGE_STORE_BEGIN', 'PA_PAGE_STORE_END ══ */');
+const LOCAL_SAVE_BLOCK = whole('/* ══ PA_LOCAL_SAVE_BEGIN', 'PA_LOCAL_SAVE_END ══ */');
+export const LOCAL_SAVE_CORE = LOCAL_SAVE_BLOCK.slice(0, LOCAL_SAVE_BLOCK.indexOf('const PALocalSave=(()=>{'));
+assert.ok(LOCAL_SAVE_CORE.includes('function makeLocalSave(') && LOCAL_SAVE_CORE.includes('async function lsPost('), 'the local-save core is findable');
 // web/offline-origin.js as inlined: the home-node fallback PASync asks (offline-first §6). Its shipped
 // wiring (fetch on the public name, then the remembered local one; API_BASE; the footer's build) runs here.
 export const ORIGIN_BLOCK = whole('/* ══ PA_ORIGIN_BEGIN', 'PA_ORIGIN_END ══ */');
@@ -82,9 +87,13 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
     '  onLine:()=>(offlineDeps.onLine==null?true:offlineDeps.onLine), line:()=>offlineDeps.line||null, fetchJson:async()=>{ throw new Error("no config in the broker harness"); },',
     '  remember:offlineDeps.remember||(()=>{}), recall:offlineDeps.recall||(()=>null), onNet:null });',
     'const PASW={ recall:offlineDeps.recall||(()=>null) };',   // what PAOrigin's wiring borrows from web/sw-client.js
+    PAGE_STORE_BLOCK, LOCAL_SAVE_CORE,
+    // `offline.lsIdb` turns local-first on (its own IndexedDB); without it every save takes the node path, as before.
+    'const PALocalSave=makeLocalSave({ db:offlineDeps.lsIdb?offDb(offlineDeps.lsIdb,LS_DB,LS_DB_VERSION,lsUpgrade):null, tab:offlineDeps.tab||"t1", uid:()=>offlineDeps.uid||"u1", now:()=>Date.now(),',
+    '  post:lsPost, fetchConfig:async()=>{ throw new Error("no config in the broker harness"); }, state:PAOffline.syncState, noteNet:PAOffline.noteNet, liveTabs:null, setTimeout, clearTimeout, onTrigger:null });',
     cut('/* ── Broker (for sandboxed apps) ── */', '/* ── Chat log helpers ── */'),
     MERGE_BLOCK, ORIGIN_BLOCK, SYNC_BLOCK,
-    'return { appFrameLeave, held: appFramesHeld, offline: PAOffline, sync: PASync, origin: PAOrigin, base:()=>API_BASE };'].join('\n');
+    'return { appFrameLeave, held: appFramesHeld, offline: PAOffline, sync: PASync, origin: PAOrigin, localSave: PALocalSave, base:()=>API_BASE };'].join('\n');
   const out = [], routes = new Map(), listeners = [], frames = [];
   const frameEl = (url) => {
     const el = { id: 'fr', src: url, style: {}, onload: null, onfocus: null, removed: false, got: [] };
@@ -114,7 +123,7 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
   // A message as the shell's window receives it, to every listener (a browser delivers it to all).
   const deliver = (source, data) => Promise.all(listeners.map((fn) => fn({ source, data })));
   const post = (m, from = live()) => deliver(from ? from.win : null, { pa: 'req', ...m });
-  return { out, post, deliver, frames, live, leave: shell.appFrameLeave, held: shell.held, offline: shell.offline, sync: shell.sync, origin: shell.origin, base: shell.base, triggers,
+  return { out, post, deliver, frames, live, leave: shell.appFrameLeave, held: shell.held, offline: shell.offline, sync: shell.sync, origin: shell.origin, localSave: shell.localSave, base: shell.base, triggers,
     route: (m, reply) => { routes.set(m.id, reply); return post(m); },
     reply: (id) => out.find((x) => x.id === id && !x.ev && !x.done),
     done: (id) => out.find((x) => x.id === id && x.done),

@@ -1055,6 +1055,11 @@
   //      every later flush (hide, close, note switch) was a guaranteed no-op       → flush() gates on the write CHAIN, never on a timer
   //   4. an emptier notebook could overwrite a good file and answer 200 ok         → regression()
   //
+  // LOCAL-FIRST (2026-12-11, docs/adr/0056): this pad still hands the shell ONE whole notebook per
+  // save, and that stays the contract. The shell keeps it on the device (web/local-save.js) and syncs
+  // it by pages with ONE writer per tab and an atomic skeleton commit on the node (lib/page-store.mjs):
+  // the concurrency design the note below asked for. The split lives in the shell, never here.
+  // TODO(R4 seam): this file is over budget — the save durability core below is the seam to move out.
   // ── ONE ATOMIC WHOLE-NOTEBOOK WRITE PER NOTE. Read this before splitting it again. ──────────
   // DELETED HERE (2026-09-02, round 5): the DRAFT mechanism (parkDraft / cutDraft / draftDelta /
   // draftCovers / loadDraft …) and, after it, the PER-PAGE store (savePages / writeScope /
