@@ -33,11 +33,17 @@ function seed() {
 before(async () => { await setup({ slugs: ['notes'] }); if (!skip) seed(); });
 after(teardown);
 
-const openNote = async (page, frame, id) => { await frame.evaluate((i) => openEntry(i), id); await page.waitForTimeout(500); };
+// Opening a note can dock the note list beside the page (CI), over the mode buttons, and its first tap only puts the
+// list away: put it away as a user does, by one tap on empty paper (touch on the phone, the mouse at 1024).
+const openNote = async (page, frame, id) => { await frame.evaluate((i) => openEntry(i), id); await page.waitForTimeout(500);
+  const touch = (page.viewportSize() || {}).width < 600; await putListAway(page, frame, touch); };
 const editor = (frame) => frame.evaluate(() => { const e = document.querySelector('.pnt-edit'), tl = document.querySelector('.pan-textlayer');
   const r = tl.getBoundingClientRect();
   return { open: !!e && !e.hidden, inEditor: !!e && e.contains(tl), font: parseFloat(getComputedStyle(tl).fontSize), w: r.width, iw: innerWidth,
     min: window.PANotePhoneType && PANotePhoneType.MIN_EDIT_PX, onPage: !!tl.closest('.pan-pageInner') }; });
+// A first-use tip left on screen by an earlier test can sit over the word a test taps: dismiss it as a user does (✕).
+const tapWord = async (page, frame, word) => { if (await frame.evaluate(() => !!document.querySelector('.pat-x'))) await frame.locator('.pat-x').click();
+  const at = await wordAt(page, frame, word); await page.touchscreen.tap(at.x, at.y); };
 const caretToEnd = (frame) => frame.evaluate(() => { const tl = document.querySelector('.pan-textlayer');
   const w = document.createTreeWalker(tl, NodeFilter.SHOW_TEXT); let last = null; for (let n; (n = w.nextNode());) if (n.nodeValue.includes('lit')) last = n;
   const r = document.createRange(); r.setStart(last, last.length); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); });
@@ -49,8 +55,7 @@ test('[webkit-ci] iPhone 390x844: tap the text, edit at real size, Done puts it 
   await openNote(page, frame, IDS[0]); await textMode(frame);
   const before = await editor(frame);
   assert.equal(before.open, false, 'the editor is shut until the text is tapped');
-  const at = await wordAt(page, frame, 'red');
-  await page.touchscreen.tap(at.x, at.y);
+  await tapWord(page, frame, 'red');
   const ed = await waitFor(async () => { const s = await editor(frame); return s.open ? s : null; }, 'tapping the tiny text opens the editor');
   assert.equal(ed.min, MIN_EDIT_PX);
   assert.ok(ed.inEditor, 'the page\'s own text layer is in the editor (the same element, so the same save path)');
@@ -66,10 +71,8 @@ test('[webkit-ci] iPhone 390x844: tap the text, edit at real size, Done puts it 
   // second device, and the note's edit lock (held by the first) would open it read only.
   await page.setViewportSize(IPAD.viewport);
   frame = await openJournal(page);
-  // At 1024 opening a note can dock the list beside the page, over the mode buttons (CI WebKit): put it away as a user does.
-  await openNote(page, frame, IDS[1]); await putListAway(page, frame); await textMode(frame);
-  const p2 = await wordAt(page, frame, 'red');
-  await page.touchscreen.tap(p2.x, p2.y); await page.waitForTimeout(400);
+  await openNote(page, frame, IDS[1]); await textMode(frame);
+  await tapWord(page, frame, 'red'); await page.waitForTimeout(400);
   assert.equal((await editor(frame)).open, false, 'at 1024 px the editor does not open');
   await caretToEnd(frame); await page.keyboard.type(ADDED);
   await frame.evaluate(() => document.querySelector('.pan-textlayer').blur());
@@ -92,7 +95,7 @@ test('[webkit-ci] iPhone: the keyboard inset lifts the editor bottom above the k
   const ctx = await newContext(PHONE); const page = await ctx.newPage();
   const frame = await openJournal(page, { touch: true });
   await openNote(page, frame, IDS[0]); await textMode(frame);
-  const at = await wordAt(page, frame, 'red'); await page.touchscreen.tap(at.x, at.y);
+  await tapWord(page, frame, 'red');
   await waitFor(async () => (await editor(frame)).open, 'the editor opens');
   await page.evaluate((n) => document.querySelector('#fr').contentWindow.postMessage({ pa: 'kb', inset: n }, '*'), KB);
   const r = await waitFor(() => frame.evaluate((kb) => { const b = document.querySelector('.pnt-edit').getBoundingClientRect();
@@ -105,7 +108,7 @@ test('[webkit-ci] iPhone: the ONE formatting bar works in the editor: a word mad
   const ctx = await newContext(PHONE); const page = await ctx.newPage();
   const frame = await openJournal(page, { touch: true });
   await openNote(page, frame, IDS[0]); await textMode(frame);
-  const at = await wordAt(page, frame, 'two'); await page.touchscreen.tap(at.x, at.y);
+  await tapWord(page, frame, 'two');
   await waitFor(async () => (await editor(frame)).open, 'the editor opens');
   const bars = await frame.evaluate(() => ({ n: document.querySelectorAll('.pan-fmt').length, inEditor: !!document.querySelector('.pnt-edit .pan-fmt') }));
   assert.deepEqual(bars, { n: 1, inEditor: true }, 'the pad\'s own bar, docked in the editor, never a copy');
@@ -132,7 +135,7 @@ test('[webkit-ci] iPhone: a text-only page (shown ~15 px, under the 16 px line) 
   await openNote(page, frame, IDS[2]); await textMode(frame);
   const shown = await frame.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.pan-textlayer')).fontSize) * Number(document.querySelector('.pan-pageInner').style.zoom || 1));
   assert.ok(shown >= 13 && shown < 16, `CONTROL (R14): the text-only page shows between 13 and 16 px (${shown})`);
-  const at = await wordAt(page, frame, 'red'); await page.touchscreen.tap(at.x, at.y);
+  await tapWord(page, frame, 'red');
   const ed = await waitFor(async () => { const s = await editor(frame); return s.open ? s : null; }, 'the editor opens');
   assert.ok(ed.font >= MIN_EDIT_PX);
   await ctx.close();
@@ -142,7 +145,7 @@ test('[webkit-ci] iPhone: leaving Text while the editor is open (a lock, a tool 
   const ctx = await newContext(PHONE); const page = await ctx.newPage();
   const frame = await openJournal(page, { touch: true });
   await openNote(page, frame, IDS[2]); await textMode(frame);
-  const at = await wordAt(page, frame, 'red'); await page.touchscreen.tap(at.x, at.y);
+  await tapWord(page, frame, 'red');
   await waitFor(async () => (await editor(frame)).open, 'the editor opens');
   await caretToEnd(frame); await page.keyboard.type(' kept');
   // The mode button sits behind the editor; a lock or the shell leaves Text the same way, by code.
@@ -157,7 +160,7 @@ test('[webkit-ci] iPhone: a bar collapsed on the page opens expanded in the edit
   const frame = await openJournal(page, { touch: true });
   await openNote(page, frame, IDS[2]); await textMode(frame);
   await frame.evaluate(() => document.querySelector('.pan-fmt').classList.add('collapsed'));
-  const at = await wordAt(page, frame, 'red'); await page.touchscreen.tap(at.x, at.y);
+  await tapWord(page, frame, 'red');
   await waitFor(async () => (await editor(frame)).open, 'the editor opens');
   assert.equal(await frame.evaluate(() => document.querySelector('.pnt-edit .pan-fmt').classList.contains('collapsed')), false, 'expanded in the editor');
   assert.ok(await frame.evaluate(() => document.querySelector('.pnt-edit .pan-ftc').getBoundingClientRect().width > 0), 'the colour control shows');
@@ -172,7 +175,7 @@ test('[webkit-ci] iPhone: the keyboard while the editor is open does not scroll 
   const frame = await openJournal(page, { touch: true });
   await openNote(page, frame, IDS[2]); await textMode(frame);
   const top0 = await frame.evaluate(() => document.querySelector('.pan-stage').scrollTop);
-  const at = await wordAt(page, frame, 'two'); await page.touchscreen.tap(at.x, at.y);
+  await tapWord(page, frame, 'two');
   await waitFor(async () => (await editor(frame)).open, 'the editor opens');
   await page.evaluate(() => document.querySelector('#fr').contentWindow.postMessage({ pa: 'kb', inset: 500 }, '*'));
   await caretToEnd(frame); await page.keyboard.type(' x');
