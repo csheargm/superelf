@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, textMode, wordAt, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, putListAway, textMode, wordAt, notesDir } from './helpers-note-link.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 import { waitFor } from './helpers-web.mjs';
 
@@ -66,7 +66,8 @@ test('[webkit-ci] iPhone 390x844: tap the text, edit at real size, Done puts it 
   // second device, and the note's edit lock (held by the first) would open it read only.
   await page.setViewportSize(IPAD.viewport);
   frame = await openJournal(page);
-  await openNote(page, frame, IDS[1]); await textMode(frame);
+  // At 1024 opening a note can dock the list beside the page, over the mode buttons (CI WebKit): put it away as a user does.
+  await openNote(page, frame, IDS[1]); await putListAway(page, frame); await textMode(frame);
   const p2 = await wordAt(page, frame, 'red');
   await page.touchscreen.tap(p2.x, p2.y); await page.waitForTimeout(400);
   assert.equal((await editor(frame)).open, false, 'at 1024 px the editor does not open');
