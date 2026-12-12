@@ -893,7 +893,8 @@ const AHEAD_TIMEOUT_MS=LOAD_TIMEOUT_MS;           // the same fail-closed deadli
 const AHEAD_REQ=new Map();                        // id -> the token of the read in flight: only THAT read may fill its slot (GPT r2)
 // Each note read goes to the Pencil log's scroll timing (web/pencil-log.inline.html PERF_KEYS): how long, and from where.
 function readPerf(why,t0,r){ if(!(window.PAPencilLog&&PAPencilLog.perf)) return;
-  PAPencilLog.perf('read',{why,ms:performance.now()-t0,src:!r?'fail':(r.local||r.offline)?'local':'net'}); }
+  const bad=!r||r.ok===false||(r.status&&DATA.ST&&r.status===DATA.ST.failed);   // a failed read is an object too: by its status (GPT review)
+  PAPencilLog.perf('read',{why,ms:performance.now()-t0,src:bad?'fail':(r.local||r.offline)?'local':'net'}); }
 function readAhead(){
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
   // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.

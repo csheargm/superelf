@@ -49,9 +49,14 @@
     src:'ink: mem (a kept copy), live (the open note), paper (no copy yet: lines only), fail (the picture could not be drawn: canvas memory); read: net (the node), local (this device), fail',
     d:'days from the open note (0 = the open note)',i:'page index in its note',why:'read: open (the note opened), ahead (read-ahead)'};
   const perfRing=new Array(PERF_MAX); let perfN=0;
-  function perf(k,f){ const o=Object.assign({t:Math.round(performance.now()),k},f||{}); for(const key of Object.keys(o)) if(!(key in PERF_KEYS)) delete o[key];
-    if(Number.isFinite(o.ms)) o.ms=Math.round(o.ms); perfRing[perfN++%PERF_MAX]=o; }
-  function perfLog(){ const out=[]; for(let i=Math.max(0,perfN-PERF_MAX);i<perfN;i++) out.push(perfRing[i%PERF_MAX]); return out; }
+  // Built field by field from fixed words and finite numbers, so nothing else (text, a stroke) can ride along (GPT review).
+  const PERF_ENUM={k:['task','ink','read'],src:['mem','live','paper','fail','net','local'],why:['open','ahead']};
+  function perf(k,f){ f=f||{}; const o={t:Math.round(performance.now())};
+    if(!PERF_ENUM.k.includes(k)) return; o.k=k;
+    for(const key of ['src','why']){ const v=f[key]; if(PERF_ENUM[key].includes(v)) o[key]=v; }   // each read once
+    for(const key of ['ms','d','i']){ const v=f[key]; if(typeof v==='number'&&Number.isFinite(v)) o[key]=Math.round(v); }
+    perfRing[perfN++%PERF_MAX]=o; }
+  function perfLog(){ const out=[]; for(let i=Math.max(0,perfN-PERF_MAX);i<perfN;i++) out.push(Object.assign({},perfRing[i%PERF_MAX])); return out; }
   const TYPES=['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture','touchstart','touchend','touchcancel'];
   const OPT={capture:true,passive:true};
   // A move that draws: a pen/mouse contact move, or a finger's when finger drawing extends with it.

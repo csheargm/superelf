@@ -1076,3 +1076,10 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - Keyboard Tab from a formatting control to a control behind the editor fires no focusout on the text layer, so the editor stays open (web/note-phonetype.inline.html, blur close). Phones rarely have Tab.
 - PATips keeps the first registration of `note-phone-type`; after a pad is destroyed and remounted the tip anchors to the old Done button.
 - A tap on a blank line below the text puts the caret at the end of the nearest paragraph (caretRangeFromPoint snaps), not on a new line.
+
+## Scroll view: GPT review 2026-12-12 (v5.61.0..v5.63.x), parked at the round cap
+- The scroll column's pointer count is per event, not per accepted pointer id; a lift of a press that began outside the stage can release a layout hold early.
+- A picture whose paint fails is retried every 500 ms with no per-canvas deadline; a nearest failing page can use the frame budget each time.
+- Batched pen segments composite overlapping caps once (one path), not per segment: antialiased edges at segment joins are a shade lighter than before.
+- A paper change does not change picture signatures: other pages of the open note keep the old paper until repainted.
+- Pencil log `read` entries: a read-ahead with an unreadable reply logs net/local, a rejected one logs nothing; opens cannot tell local from net (DATA.read drops the flag).

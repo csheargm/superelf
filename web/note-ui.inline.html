@@ -3921,7 +3921,10 @@
     // NATIVE SCROLL: a finger (never a stylus) passes the touch guards while the stage carries .pan-native (syncPan).
     // A palm-sized contact (radius doubled = the pointer width PALM_CONTACT_PX measures) is guarded too: it never starts a pan (GPT r2).
     const nativeFinger=e=>stage.classList.contains(NATIVE_CLS)&&!Array.prototype.some.call(e.touches||[],t=>t.touchType==='stylus'||Math.max(+t.radiusX||0,+t.radiusY||0)*2>PALM_CONTACT_PX);
-    listenG(window,'pointerdown',e=>{ if(e.pointerType!=='pen') return; penPress=true; stage.classList.remove(NATIVE_CLS);   // before any handler: the pen owns the surface now
+    // No ink may start while the scroll view opens a day (.pans-busy) or shows a copy whose read is in flight (previewing):
+    // such a pen takes no hold either, so a finger keeps scrolling (GPT review 2026-12-12, round 3).
+    const inkBlocked=()=>previewing||!!stage.closest('.pans-busy');
+    listenG(window,'pointerdown',e=>{ if(e.pointerType!=='pen'||inkBlocked()) return; penPress=true; stage.classList.remove(NATIVE_CLS);   // before any handler: the pen owns the surface now
       if(scrollView) stage.classList.add('pan-penhold'); },{capture:true});
     const penPressEnds=e=>{ if(e.pointerType!=='pen') return; penPress=false; stage.classList.remove('pan-penhold'); syncPanAfterGrace(); };   // re-armed even for a pen lifted off the pad (GPT r3)
     listenG(window,'pointerup',penPressEnds,{capture:true});
@@ -3999,7 +4002,7 @@
     const POPS_OPEN='.pan-pop.on,.pan-hlpop.on';   // "a popover is open" — onPopOutside's too (R3)
     const popsOpen=()=>!!host.querySelector(POPS_OPEN);
     let penContact=null;   // {id,ok}: the last pen pointerdown / lift seen, and whether that contact may still start ink
-    listenG(window,'pointerdown',e=>{ if(e.pointerType==='pen') penContact={id:e.pointerId,ok:stage.contains(e.target)&&!popsOpen()}; },{capture:true});
+    listenG(window,'pointerdown',e=>{ if(e.pointerType==='pen') penContact={id:e.pointerId,ok:stage.contains(e.target)&&!popsOpen()&&!inkBlocked()}; },{capture:true});
     const penContactEnds=e=>{ if(e.pointerType==='pen') penContact={id:e.pointerId,ok:false}; };
     listenG(window,'pointerup',penContactEnds,{capture:true});
     listenG(window,'pointercancel',penContactEnds,{capture:true});
@@ -4238,6 +4241,7 @@
         if(!(e.buttons>0)){ pdec('hover-ends-stroke',e); penLetGo(e); return; }
         if(penId!==null&&e.pointerId!==penId){ pdec('new-pen-id',e); penLetGo(e); }
       }
+      if(inkBlocked()&&!drawing){ pdec('ink-blocked',e); return; }   // no late start and no erase while a day opens or a copy shows
       if(lateStart(e)) return;                                  // LAYER 3: a nib on the glass whose start was lost
       if(!drawing && tool!=='erase'){ pdec('no-stroke',e); return; }
       if(penId!==null && e.pointerId!==penId){ pdec('other-pointer',e); return; }
@@ -4854,8 +4858,15 @@
     }
     // Two copies of one note with the same pages: same stamp, page ids, typed text, and stroke / photo counts. Cheap on
     // purpose (no stringify of a 3 MB note); a difference this misses is in strokes edited in place, which bump `updated`.
+    // EXACT (GPT review: a fingerprint let a moved stroke tail through): every stroke point compared, and everything else
+    // of a page by its JSON. Linear in the points, a few ms for a heavy note, and no string of the strokes is built.
     function samePages(a,b){ if(!a||!b||a.id!==b.id||a.updated!==b.updated||a.pages.length!==b.pages.length) return false;
-      return a.pages.every((p,i)=>{ const q=b.pages[i]; return p.id===q.id&&p.pageHtml===q.pageHtml&&(p.strokes||[]).length===(q.strokes||[]).length&&(p.images||[]).length===(q.images||[]).length; }); }
+      const sameStroke=(s,t)=>{ if(s.t!==t.t||s.c!==t.c||s.w!==t.w||!s.p!==!t.p||(s.p&&s.p.length!==t.p.length)) return false;
+        if(s.p) for(let i=0;i<s.p.length;i++){ const u=s.p[i], v=t.p[i]; if(u.length!==v.length) return false; for(let j=0;j<u.length;j++) if(u[j]!==v[j]) return false; }
+        const rest=(x)=>JSON.stringify(Object.assign({},x,{p:0})); return rest(s)===rest(t); };
+      return a.pages.every((p,i)=>{ const q=b.pages[i], ps=p.strokes||[], qs=q.strokes||[];
+        if(ps.length!==qs.length||!ps.every((s,k)=>sameStroke(s,qs[k]))) return false;
+        return JSON.stringify(Object.assign({},p,{strokes:0}))===JSON.stringify(Object.assign({},q,{strokes:0})); }); }
     async function pull(reset){
       const seq=++pullSeq;
       lastReset=!!reset;
@@ -5369,19 +5380,22 @@
         if(applyScope) await applyScope();                      // …only now does the app repoint its closures
         const wasId=NB.id, last=!!(ro&&ro.page<0);
         let pv=null; try{ pv=ro&&ro.preview?sanitize(ro.preview):null; }catch(_){ pv=null; /* bad copy: no preview (GPT r3) */ }
-        if(pv){ try{ previewing=true; NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
+        const panEl=stage.closest('.pan');   // .pans-ro: the scroll view's ink takes no contact while the copy shows (note-scroll CSS)
+        if(pv){ try{ previewing=true; if(panEl) panEl.classList.add('pans-ro'); NB=pv; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection();
           setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn();
           if(scrollView&&scrollView.arrived) scrollView.arrived(); }   // the scroll column follows the copy now, not after the read
           catch(_){ /* undrawable copy: pull() replaces NB; edgeGo runs the turn (GPT r3) */ } }
         const pvCur=cur;
-        try{ await pull(true); } finally{ previewing=false; }
+        try{ await pull(true); } finally{ previewing=false; if(panEl) panEl.classList.remove('pans-ro'); }
         // The fresh read equals the copy on screen (the usual revisit): keep the drawn copy, so the refresh costs no
         // second full redraw on the main thread (owner iPad video 2026-12-11: flips froze while a revisit refreshed).
-        if(pv&&NB!==pv&&samePages(NB,pv)){ NB=pv; cur=pvCur; guard.seed(NB,true); syncToolsTop(); updateUndo(); updatePageLabel(); }
+        if(pv&&NB!==pv&&samePages(NB,pv)){ NB=pv; cur=pvCur; guard.seed(NB,true); syncToolsTop(); updateUndo(); updatePageLabel();
+          if(scrollView) scrollView.layout(); }   // the column learns the copy is the note now (no longer read-only)
         else {
         if(last) cur=NB.pages.length-1;
         if(!flipping) setupCanvases();                          // else a read-ahead slide is running: its settle re-sizes (a resize now would blank its flip canvas)
-        syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo(); }
+        syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo();
+        if(pv&&scrollView&&scrollView.repaint) scrollView.repaint(); }   // the copy shown was not the note: its other pages' pictures are repainted too (GPT review)
         // A DIFFERENT notebook id = another note opened: choose its tool. The same id = a refresh, and
         // the tool the user chose stays. TODO(R4 seam): the open-tool rules could move to their own file.
         const rule=NB.id!==wasId&&!userPicked;   // a new note with no tap during the switch: the content picks
@@ -5504,7 +5518,12 @@
   // window.PANote.ink instead of re-implementing it (R3). Pure: canvas ctx + CSS-px points in, no
   // instance state. Hoisted out of Note() unchanged. TODO(R4 seam): this block + guardInk are the
   // first lines of a web/ink-core.inline.html that note-ui would carry above its own script.
-  const segWidth=(base,p)=>base*(0.45+1.25*(p||0.5));        // pressure modulates thickness
+  // Pressure modulates thickness, in WIDTH_STEPS steps of the pen's range: segments of one step share one path and one
+  // stroke() call (drawStroke). Unquantized, every segment was its own stroke(): ~48,000 calls for a full heavy page,
+  // 32 ms in WebKit and 130 ms in Chromium on a Mac (2026-12-12), which an iPad multiplies. Live and committed ink both
+  // go through here, so a stroke drawn live still matches its re-render exactly.
+  const WIDTH_STEPS=12;   // guessed: a step is under 0.15 px at the thinnest pen, below what the eye sees
+  const segWidth=(base,p)=>base*(0.45+1.25*Math.round(Math.min(1,Math.max(0,Math.round((p||0.5)*100)/100))*WIDTH_STEPS)/WIDTH_STEPS);   // at the stored precision (hundredths), so live and re-rendered ink pick the same step
   // One smoothed, pressure-weighted segment shared by the committed renderer and the live
   // renderer, so a stroke drawn live matches its committed re-render exactly (no drift).
   function segTo(ctx,base,prev,a,b){
@@ -5520,9 +5539,15 @@
     if(t==='highlighter'){ drawFlat(ctx,pts,col,base,alpha==null?HILITE_ALPHA:alpha); return; }
     ctx.save(); ctx.strokeStyle=col; ctx.fillStyle=col;
     if(pts.length===1){ ctx.beginPath(); ctx.arc(pts[0].x,pts[0].y,segWidth(base,pts[0].p)/2,0,TAU); ctx.fill(); ctx.restore(); return; }
-    for(let i=1;i<pts.length;i++) segTo(ctx,base,i>=2?pts[i-2]:null,pts[i-1],pts[i]);
-    const last=pts[pts.length-1], prev=pts[pts.length-2];    // reach the final point
-    ctx.lineWidth=segWidth(base,last.p); ctx.beginPath(); ctx.moveTo(mid(prev,last).x,mid(prev,last).y); ctx.lineTo(last.x,last.y); ctx.stroke();
+    // One path per run of segments with the same width: the same pixels as one stroke() per segment (opaque ink, round
+    // caps, each segment its own subpath), far fewer calls.
+    let w=-1;
+    for(let i=1;i<pts.length;i++){ const prev=i>=2?pts[i-2]:null, a=pts[i-1], b=pts[i], sw=segWidth(base,(a.p+b.p)/2);
+      if(sw!==w){ if(w>=0) ctx.stroke(); w=sw; ctx.lineWidth=sw; ctx.beginPath(); }
+      const m0=prev?mid(prev,a):a, m1=mid(a,b); ctx.moveTo(m0.x,m0.y); ctx.quadraticCurveTo(a.x,a.y,m1.x,m1.y); }
+    const last=pts[pts.length-1], prev=pts[pts.length-2], lw=segWidth(base,last.p);    // reach the final point
+    if(lw!==w){ ctx.stroke(); ctx.lineWidth=lw; ctx.beginPath(); }
+    ctx.moveTo(mid(prev,last).x,mid(prev,last).y); ctx.lineTo(last.x,last.y); ctx.stroke();
     ctx.restore();
   }
   // Highlighter: the WHOLE stroke is ONE path stroked ONCE at globalAlpha<1, so self-overlap
