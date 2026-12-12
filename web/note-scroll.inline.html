@@ -50,6 +50,7 @@
                             // ~22 MB, and 2 screens each way plus the live page neared the iPad's canvas memory cap (owner iPad 2026-12-12)
   const DAYS_EACH_WAY=4;    // was 2: in the iPhone 18 Pro Simulator (45 one-page days, 2026-12-12) each fling ran into the column's top
                             // after one day and stopped there (it read as a jump); 4 one-page days is about four phone screens each way
+  const SAME_PX=1;          // a scrollTop within 1 px is the place already kept: not written (sub-pixel zoom rounding)
   const LONG_TASK_MS=50;   // the owner's bar for a pause
   const perf=(k,f)=>{ if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf(k,f); };
   const timed=(name,fn)=>function(...a){ const t=performance.now(); try{ return fn.apply(this,a); } finally{ if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work(name,performance.now()-t); } };   // the Pencil log's `ran`
@@ -90,7 +91,7 @@
     const pad=c.pad, S=pad.scroll, root=pad.el.querySelector('.pan')||pad.el;
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
     if(!S||!stage||!live) throw new Error('PANoteScroll.attach: not a PANote pad with scroll hooks');
-    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0, seen=null;
+    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, fingers=0, penDown=false, held=false, dayKey=null, selfMove=false, pinAt=null, rafT=0, seen=null;
     const pfCache=new WeakMap(), pics=new Map(), nbIds=new WeakMap(); let nbSeq=0;
     const idOf=(nb)=>{ let n=nbIds.get(nb); if(!n){ n=++nbSeq; nbIds.set(nb,n); } return n; };   // a replaced copy is a new picture (GPT r1)   // a neighbour's printFor per read-ahead copy; key → its kept canvas
     // The switch: in the page's ⋯ menu like the book's, hidden on the Journal; ⚙ shows it (PANoteDevice.noteScroll).
@@ -105,7 +106,7 @@
       if(e.source===parent&&m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on&&PICKED===null){ cb.checked=m[PREF_KEY]; set(m[PREF_KEY]); } };
     window.addEventListener('message',onMsg);
     // Hidden mid-stroke: no lift arrives, so the pen hold and the press count go, and a held layout runs (GPT r2).
-    const onHide=()=>{ if(document.visibilityState!=='hidden') return; pointerDown=0; penDown=false; if(endPress) endPress(); if(held) layout(); };
+    const onHide=()=>{ if(document.visibilityState!=='hidden') return; pointerDown=0; fingers=0; penDown=false; if(endPress) endPress(); if(held) layout(); };
     document.addEventListener('visibilitychange',onHide);
 
     function printerOf(nb){ let pf=pfCache.get(nb); if(!pf){ pf=pad.printFor(nb); if(pf) pfCache.set(nb,pf); } return pf; }
@@ -154,7 +155,10 @@
       dayKey=key; seen=place();
       if(!rafT) rafT=requestAnimationFrame(paintNear);   // painted in the next frame, within its budget: a relayout (a day opening) is not also a paint
     }
-    function restore(a){ const b=L.blocks.find(x=>x.key===a.key); if(!b) return false; stage.scrollTop=(colTop()+b.y+a.off)*L.I.k; return true; }
+    // Written only when it differs: iOS scrolls on its own thread, and a write of the "same" value from a stale read
+    // throws a finger's pan back to where JS last saw it (owner iPad 2026-12-12: a pinky resting on a page border).
+    function restore(a){ const b=L.blocks.find(x=>x.key===a.key); if(!b) return false; const y=(colTop()+b.y+a.off)*L.I.k;
+      if(Math.abs(stage.scrollTop-y)>=SAME_PX) stage.scrollTop=y; return true; }
     // One date per day at the left of its first page; "n / m" at the right of every page, both kept on screen (a phone pans).
     function drawSeps(){
       for(const s of col.querySelectorAll('.pans-sep')) s.remove();
@@ -203,7 +207,7 @@
     function watchGaps(ts){ if(gapAt&&ts-gapAt>LONG_TASK_MS) perf('task',{ms:ts-gapAt}); else if(window.PAPencilLog&&PAPencilLog.workClear) PAPencilLog.workClear(); gapAt=ts; gapT=idleT?requestAnimationFrame(watchGaps):0; if(!gapT) gapAt=0; }
     function onScroll(){ seen=place(); if(!gapT) gapT=requestAnimationFrame(watchGaps); if(!rafT) rafT=requestAnimationFrame(paintNear); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
     function follow(){ idleT=0;
-      if(!on||!L||crossing||pointerDown>0||L.I.readOnly) return;
+      if(!on||!L||crossing||pointerDown>0||fingers>0||L.I.readOnly) return;
       if(L.sig!==nearSig()) layout();   // a neighbour copy arrived (or went) since the last layout: draw it now
       if(pinAt!==null&&Math.abs(stage.scrollTop-pinAt)<1) return;   // a page pressed on stays live until the view moves
       pinAt=null;
@@ -219,7 +223,7 @@
     // column follows at once instead of after the node answers (owner iPad video 2026-12-12).
     // While a finger is down or the view still moves (a scroll within IDLE_MS: a fling's momentum), nothing here writes
     // scrollTop: follow() lays the copy out once the view is still (owner iPhone 2026-12-12: the page jumped in a fling).
-    function arrived(){ if(!on||!L) return; if(crossing){ if(pad.info().readOnly&&!pointerDown) layout(); return; } if(idleT||pointerDown>0) return; if(L.sig!==nearSig()) layout(); }
+    function arrived(){ if(!on||!L) return; if(crossing){ if(pad.info().readOnly&&!pointerDown&&!fingers) layout(); return; } if(idleT||pointerDown>0||fingers>0) return; if(L.sig!==nearSig()) layout(); }
     // A picture's stationery finished decoding: paint the pictures in view again.
     function repaint(){ for(const cv of pics.values()) cv._painted=false; paintNear(); }
     // A day that could not open is SAID (R5): the pad's own flash, and the view stays where it is.
@@ -278,7 +282,15 @@
       if(e.pointerType!=='touch'&&crossing&&!S.info().readOnly){ e.preventDefault(); e.stopPropagation(); return; }
       pointerDown++; if(e.pointerType==='pen') penDown=true; };
     const up=(e)=>{ if(!e.isTrusted) return; pointerDown=Math.max(0,pointerDown-1); if(e.pointerType==='pen'||!pointerDown){ penDown=false; if(held) layout(); }
-      if(!pointerDown){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
+      if(!pointerDown&&!fingers){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
+    // FINGERS ON THE GLASS, by the touch list: when a resting finger's jitter starts a native pan, the browser CANCELS its
+    // pointer (pointercancel) while the finger stays down. Counted by pointers alone, the view then thought no one was
+    // touching, made another page live and rewrote scrollTop under the finger: the page jumped (owner iPad 2026-12-12,
+    // a pinky on the border between two pages; iPhone scrolling up and down). The touch list holds until the real lift.
+    const touches=(e)=>{ const was=fingers;   // any touch list: nothing here forwards touches (only pointers, see SENT)
+      fingers=e.touches?e.touches.length:0;
+      if(was&&!fingers&&!pointerDown){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
+    const TOUCH_TYPES=['touchstart','touchend','touchcancel'];   // TODO(R4 seam): the press bookkeeping (down, up, touches) splits into its own module
 
     function set(v){
       v=!!v; if(v===on) return; cb.checked=v;
@@ -287,11 +299,13 @@
       if(on){ dayKey=c.created()+':'+S.info().cur;   // switching on is not a new day: the reader keeps their place
         stage.addEventListener('scroll',onScroll,{passive:true});
         stage.addEventListener('pointerdown',down,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true);
+        for(const t of TOUCH_TYPES) window.addEventListener(t,touches,{capture:true,passive:true});
         S.set({layout,arrived,repaint,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);
-        clearTimeout(idleT); idleT=0; cancelAnimationFrame(rafT); rafT=0; pointerDown=0; penDown=held=false; if(endPress) endPress();
+        for(const t of TOUCH_TYPES) window.removeEventListener(t,touches,{capture:true});
+        clearTimeout(idleT); idleT=0; cancelAnimationFrame(rafT); rafT=0; pointerDown=0; fingers=0; penDown=held=false; if(endPress) endPress();
         for(const cv of pics.values()){ cv.width=0; cv.height=0; } pics.clear(); if(col){ col.remove(); col=null; } L=null; seen=null; S.set(null); stage.scrollTop=Math.max(0,inPage*k); }
       if(c.changed) c.changed();
     }
