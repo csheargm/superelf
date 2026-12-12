@@ -63,7 +63,8 @@ test('a guest from before a release: a new 3-page note prints all 3 pages from p
     await page.waitForTimeout(1500);
     await f.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) }));
     const fb = await page.locator('#fr').boundingBox();
-    const tap = async (sel) => { const r = await f.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, sel);
+    const tap = async (sel) => { await f.waitForSelector(sel, { state: 'visible', timeout: 10000 });   // a menu opens a frame later on a slow runner (CI 2026-12-12)
+      const r = await f.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, sel);
       await page.touchscreen.tap(fb.x + r.x, fb.y + r.y); };
     const ink = () => f.evaluate(() => { const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect();
       const ev = (t, x, y) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 5, isPrimary: true, pressure: 0.5, clientX: x, clientY: y });

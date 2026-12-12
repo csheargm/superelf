@@ -116,6 +116,9 @@ test('the owner double-taps Send and presses Enter: one email request, then Sent
   await page.waitForSelector('#shTo');
   await page.fill('#shTo', TO);
   await page.fill('#shNote', 'See you Friday');
+  // A first-use tip of the main screen can open over the sheet's Send at any moment (CI 2026-12-12: its ✕ took the tap).
+  // Every shown tip is dismissed first, as a user's tap would; the tips are not what this test is about.
+  await page.evaluate(async () => { if (!window.PATips) return; await PATips.whenIdle(); for (let i = 0; i < 10 && PATips.current(); i++) { PATips.dismiss(); await PATips.whenIdle(); } });
   await tap(page, '#shSend'); await tap(page, '#shSend').catch(() => {}); await page.press('#shTo', 'Enter');
   await waitFor(async () => (await page.textContent('#shSend')).includes('已发送'), 'Sent').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(keys) + ' ' + await page.textContent('#pubSheet')); });
   await page.waitForTimeout(800);
