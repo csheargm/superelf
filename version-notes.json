@@ -1,4 +1,13 @@
 {
+  "v5.66.3": {
+    "date": "2026-12-12",
+    "time": "2026-12-12T23:48:59.187Z",
+    "features": [],
+    "fixes": [
+      "合并: 上下滚动按笔所在页书写，页码只是标签 · Scroll view: the pen writes on the page under it; the page number is a label"
+    ],
+    "through": "5422c14b656e434adfaa6279056d4a077da45035"
+  },
   "v5.66.2": {
     "date": "2026-12-12",
     "time": "2026-12-12T21:41:22.910Z",
