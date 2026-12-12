@@ -1,4 +1,13 @@
 {
+  "v5.66.2": {
+    "date": "2026-12-12",
+    "time": "2026-12-12T21:41:22.910Z",
+    "features": [],
+    "fixes": [
+      "Merge perf/flick: settle keeps the picture on top for two frames"
+    ],
+    "through": "9034406dee1e8fd1b17dc2134f1335142f1e0571"
+  },
   "v5.66.1": {
     "date": "2026-12-12",
     "time": "2026-12-12T21:33:06.262Z",
