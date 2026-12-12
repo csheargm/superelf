@@ -277,7 +277,7 @@ test('a chat stream that outlives the leave keeps going to the page that asked, 
 test('the broker posts only to the window that asked: nothing goes to #fr by name', () => {
   const block = SHELL.slice(SHELL.indexOf('/* ── Broker (for sandboxed apps) ── */'), SHELL.indexOf('/* ── Chat log helpers ── */'));
   assert.equal((block.match(/\$\('#fr'\)/g) || []).length, 0, 'no reply, stream or lookup through #fr inside the broker');
-  assert.equal((block.match(/e\.source\.postMessage\(/g) || []).length, 2, "reply() and the chat stream's send()");
+  assert.equal((block.match(/e\.source\.postMessage\(/g) || []).length, 3, "reply(), the chat stream's send() and a data read's fresh notice ({pa:'data-fresh'}, to the frame that read)");
 });
 
 test('openApp and goHome leave through appFrameLeave, and nothing else loads or blanks #fr', () => {

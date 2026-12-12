@@ -58,7 +58,8 @@ test('Ask AI renders the selection to ink on white, not a screenshot', () => {
   // Images inside the selection go through the pad's own renderer, given a fake page carrying
   // only them, rather than a second copy of that drawing code (R3).
   assert.match(fn[0], /drawImages\(\{images:sel\.filter/, 'images reuse drawImages');
-  assert.match(fn[0], /s\.t==='highlighter'[\s\S]*?s\.t!=='highlighter'/, 'highlighter behind the ink, as on screen');
+  assert.match(fn[0], /s\.t==='highlighter'[\s\S]*?drawPens\(ctx,strokes,/, 'highlighter behind the ink, as on screen (drawPens draws the pens after it)');
+  assert.match(/function drawPens\([\s\S]*?\n  \}/.exec(E)[0], /s\.t==='highlighter'\) continue/, 'drawPens leaves highlighters to the pass before it');
 });
 
 test('Ask AI uploads once and hands over a PATH', () => {
