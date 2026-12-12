@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skip, setup, teardown, newContext, openJournal, notesDir, pageCmd } from './helpers-note-link.mjs';
+import { noteSynced } from './helpers-timing.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
@@ -59,7 +60,7 @@ async function run(book, go) {
   // A real edit after unlock (the ＋ page button's own call), saved: it lands on the SERVER copy, never the stale one.
   await frame.evaluate(() => pad.addPage());   // eslint-disable-line no-undef
   await frame.evaluate(() => pad.flush());   // eslint-disable-line no-undef
-  const saved = JSON.parse(fs.readFileSync(entryFile('visA'), 'utf8'));
+  const saved = await noteSynced(entryFile('visA'), (n) => n.pages.length === 2);
   assert.equal(saved.pages.length, 2, 'the edit was saved');
   assert.match(saved.pages[0].pageHtml, /NOTE-A-NEWER/, 'on top of the other device\'s save');
   assert.equal(saved.pages[0].strokes.length, 4, 'with its 4 strokes, not the stale copy\'s 3');
@@ -116,7 +117,7 @@ test('a NEW note: its first save keeps a copy for the way back', { skip: skip ||
     await frame.evaluate(() => pad.flush());     // eslint-disable-line no-undef
     const id = await frame.evaluate(() => curId);   // eslint-disable-line no-undef
     assert.ok(id, 'the first save gave the note its id');
-    assert.ok(fs.existsSync(entryFile(id)), 'and wrote it');
+    assert.ok(await noteSynced(entryFile(id), () => true, 'and wrote it'), 'and wrote it');
     assert.equal(await kept(frame, id), true, 'a copy of the new note is kept at its first save');
     assert.equal(await frame.evaluate((i) => VISITS.get(i).pages.length, id), 2, 'the note as the user left it (2 pages)');   // eslint-disable-line no-undef
   } finally { await ctx.close(); }

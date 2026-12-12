@@ -173,6 +173,9 @@ export function mkWebRoot({ port, extraConfig = {} }) {
     // (lib/note-ocr-queue.mjs), which on a Mac would compile and run tools/panote-ocr in the
     // background of every harness server. The fake answers the same contract deterministically.
     note_ocr_cmd: FAKE_OCR_CMD,
+    // Local-first save (ADR 0056): a harness node syncs a page every 150 ms instead of every 5 s, so a
+    // suite that reads the note on disk after a save waits on its own waitFor, not on the owner's cadence.
+    offline: { sync_ms: 150 },
     ...extraConfig,
   }, null, 2));
   return root;

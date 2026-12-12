@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skip, setup, teardown, newContext as ctx0, openJournal as open0, notesDir } from './helpers-note-link.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 // These tests pin the single-page Slide turn: portrait (no two-page spread) and the Slide style picked, as a user can.
 const newContext = (o = {}) => ctx0({ viewport: { width: 850, height: 1100 }, ...o });
 const openJournal = async (p) => { const f = await open0(p); await f.evaluate(() => { const b = document.querySelector('.pnb-curlcb'); if (b && b.checked) { b.checked = false; b.dispatchEvent(new Event('change')); } }); return f; };
@@ -102,7 +103,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
   await frame.evaluate(() => document.querySelector('.pan-prev').click());
   await frame.evaluate(() => { const d = window.__pen; d.c.dispatchEvent(d.ev('pointermove', 80)); d.c.dispatchEvent(d.ev('pointerup', 80)); });
   await has(frame, 'JAN-ONE-B');
-  const ink = (id) => JSON.parse(fs.readFileSync(path.join(notesDir(), `entry-${id}.json`), 'utf8')).pages.reduce((n, pg) => n + (pg.strokes || []).length, 0);
+  const ink = (id) => readNoteJson(path.join(notesDir(), `entry-${id}.json`)).pages.reduce((n, pg) => n + (pg.strokes || []).length, 0);
   for (let i = 0; i < 50 && ink('jan2note') < 1; i++) await new Promise((x) => setTimeout(x, 100));
   await new Promise((x) => setTimeout(x, 1500));                  // past the autosave debounce on the new day
   assert.equal(ink('jan2note'), 1, 'the stroke was saved on the day it was drawn on');

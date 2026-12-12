@@ -3081,6 +3081,7 @@ const server = http.createServer(async (req, res) => {
       try { r = b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b); }
       catch (e) {
         if (e.code === 'bad_data') return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'bad_data' }));
+        if (e.code === 'note_deleted' || e.code === 'bad_path') return send(res, e.code === 'bad_path' ? 400 : 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code }));
         if (e.code === 'missing_pages') return send(res, 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'missing_pages', missing: e.missing }));
         audit('save-pages-failed', { who: user.id, path: rel, error: String(e.message || e).slice(0, 200) });
         return send(res, 500, 'application/json', JSON.stringify({ ok: false, error: 'save failed · 保存失败', code: 'write_failed' }));

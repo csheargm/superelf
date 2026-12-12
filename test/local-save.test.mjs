@@ -112,3 +112,34 @@ test('one failed sync shows no red error; the note stays on the device and the n
   assert.equal(await onNode('entry-f.json'), JSON.stringify(nb));
   proxy.close();
 });
+
+// ── GPT review 2026-12-11 ──────────────────────────────────────────────────────────────────────
+test('a save that lands while a sync is in flight stays dirty and syncs next', async () => {
+  const sh = shell(fakeIndexedDB().idb), nb = notebook(2);
+  await save(sh, 'entry-race.json', nb);
+  const syncing = sh.localSave.syncNow();
+  nb.pages[1].pageHtml = 'later'; await save(sh, 'entry-race.json', nb);
+  assert.equal(await syncing, 'ok');
+  assert.equal(await sh.localSave.pending(), 1, 'the newer save is still owed');
+  assert.equal(await sh.localSave.syncNow(), 'ok');
+  assert.equal(JSON.parse(await onNode('entry-race.json')).pages[1].pageHtml, 'later');
+});
+
+test('a refused whole-file save keeps the notebook rows; a delete that lands retires them for good', async () => {
+  const idb = fakeIndexedDB().idb, deadPort = await freePort(), nb = notebook(1);
+  const away = shell(idb, { at: `http://127.0.0.1:${deadPort}` });
+  await save(away, 'entry-del.json', nb);
+  const back = shell(idb, { tab: 't1' });
+  assert.equal(await back.localSave.syncNow(), 'ok');
+  nb.pages[0].pageHtml = 'stale edit'; await save(away, 'entry-del.json', nb);   // a row still owed
+  assert.equal((await ask(back, { kind: 'save-data', path: 'entry-del.json', data: '{"deleted":true}' })).ok, true);
+  assert.equal(await back.localSave.pending(), 0, 'the delete retired the rows');
+  assert.equal(await onNode('entry-del.json'), '{"deleted":true}', 'not resurrected');
+});
+
+test('every inline script of the shell as served parses (a comment must not swallow a line)', async () => {
+  const vm = await import('node:vm');
+  const re = /<script>([\s\S]*?)<\/script>/g; let m, n = 0;
+  while ((m = re.exec(SHELL))) { n++; assert.doesNotThrow(() => new vm.Script(m[1]), `script block ${n}`); }
+  assert.ok(n > 0);
+});

@@ -1065,3 +1065,8 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - First-use tips (web/tips.inline.html onScreen) check the viewport, not occlusion: on a phone the note-book-ribbon tip can show over the open note list (its anchor is under the list) and the first tap on a row only closes the tip (seen on the macOS CI runner, run 48723018993). Seam: drop the tip when elementFromPoint at the anchor's centre is outside the anchor.
 
 - Nightly 2026-12-11 follow-ups (reviewer nits, parked): (1) Bible notes-list row onClick (all three copies) still decides by bookIdx/chapter only, so a tap on a row of the chapter that is still loading opens the note but skips the scroll to its verse; use VERSES_AT as openPassageLink does. (2) Redo of a pasted new page brings back the paste, not strokes drawn on that page after it (its own redo stack is dropped). (3) redo() -> restorePastedPage and undo() -> dropPastedPage are not awaited; a throw inside loses the entry with no message.
+
+## Local-first save (ADR 0056), open edge cases from the GPT review of 2026-12-11
+- A sender that removes a whole nested notebook (a Bible scope) while another tab adds pages under it drops those pages: give subtree deletion an explicit marker and merge over the union of base, current and sent paths.
+- A commit whose reply was lost is replayed; if another tab edited the same page in between, the replay wins. Deduplicate by row revision on the node.
+- test/offline-sync.test.mjs "broker flow ..." fails under a loaded parallel run only (settle-timed); passes alone.

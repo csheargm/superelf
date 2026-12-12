@@ -10,6 +10,7 @@ import { ROOT } from './helpers-app.mjs';
 import { drawMode, showTopBar } from './helpers-note-link.mjs';
 import { missingReason, resolveSkip } from './helpers-e2e-gate.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 async function loadWebkit() {
   const spec = process.env.PA_PLAYWRIGHT;
@@ -73,7 +74,7 @@ async function open(opts) {
 const lbl = (frame) => frame.evaluate(() => document.querySelector('.pan-lbl').dataset.page);
 const rect = (frame, sel) => frame.evaluate((s) => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); const cs = getComputedStyle(e);
   return { x: r.left, y: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, shown: cs.display !== 'none' && r.width > 0, vw: innerWidth, vh: innerHeight }; }, sel);
-const onDisk = () => JSON.parse(fs.readFileSync(path.join(dataDir(), 'entry-a.json'), 'utf8'));
+const onDisk = () => readNoteJson(path.join(dataDir(), 'entry-a.json'));
 // The frame's own offset in the page, so page.mouse / touchscreen hit frame coordinates.
 const at = async (page, frame, x, y) => { const b = await page.locator('#fr').boundingBox(); return [b.x + x, b.y + y]; };
 

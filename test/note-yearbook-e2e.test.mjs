@@ -11,6 +11,7 @@ import { skip, setup, teardown, newContext as ctx0, openJournal as open0, drawMo
 const newContext = (o = {}) => ctx0({ viewport: { width: 850, height: 1100 }, ...o });
 const openJournal = async (p) => { const f = await open0(p); await f.evaluate(() => { const b = document.querySelector('.pnb-curlcb'); if (b && b.checked) { b.checked = false; b.dispatchEvent(new Event('change')); } }); return f; };
 import { waitFor } from './helpers-web.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 // The seeded days must be BEFORE today in this year: on Jan 1-2 there is no such day, so the suite says so.
@@ -26,7 +27,7 @@ function seed() {
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
-const index = () => JSON.parse(fs.readFileSync(path.join(notesDir(), 'journal.json'), 'utf8')).entries;
+const index = () => readNoteJson(path.join(notesDir(), 'journal.json')).entries;
 
 before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);

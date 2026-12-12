@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import { skip, setup, teardown, newContext, openJournal, port } from './helpers-note-link.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const serverRoot = () => { const pid = execSync(`lsof -nP -iTCP:${port} -sTCP:LISTEN -Fp | head -1`).toString().trim().slice(1);
   return execSync(`lsof -a -p ${pid} -d cwd -Fn | tail -1`).toString().trim().slice(1); };
@@ -26,7 +27,7 @@ const PAN_TRAVEL = 295;   // the two-finger centre moves 595 → 300 while both 
 const IDS = ['phoneA', 'phoneB'];
 let root;
 const notePath = (id) => path.join(root, 'workspace', 'data', 'notes', `entry-${id}.json`);
-const strokesOnDisk = (id) => { try { return JSON.parse(fs.readFileSync(notePath(id), 'utf8')).pages[0].strokes.length; } catch { return -1; /* mid-write: read again */ } };
+const strokesOnDisk = (id) => { try { return readNoteJson(notePath(id)).pages[0].strokes.length; } catch { return -1; /* mid-write: read again */ } };
 
 function seed() {
   const d = path.join(root, 'workspace', 'data', 'notes'); fs.mkdirSync(d, { recursive: true });

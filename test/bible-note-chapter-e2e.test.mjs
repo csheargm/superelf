@@ -12,6 +12,7 @@ import path from 'node:path';
 import { ROOT } from './helpers-app.mjs';
 import { skip, chromium, textMode } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 let port, web, browser, root;
 // Both shipped Bibles: the owner's copy (also the shelf's) and the member template, installed side by side.
@@ -49,8 +50,8 @@ async function open(slug) {
   await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5);
   return { ctx, page, frame };
 }
-const others = (slug) => Object.fromEntries(fs.readdirSync(NOTES(slug)).filter((f) => f.endsWith('.json') && f !== HOME_FILE).map((f) => [f, fs.readFileSync(path.join(NOTES(slug), f), 'utf8')]));
-const homeText = (slug) => { try { return fs.readFileSync(path.join(NOTES(slug), HOME_FILE), 'utf8'); } catch { return ''; } };
+const others = (slug) => Object.fromEntries(fs.readdirSync(NOTES(slug)).filter((f) => f.endsWith('.json') && f !== HOME_FILE).map((f) => [f, JSON.stringify(readNoteJson(path.join(NOTES(slug), f)))]));
+const homeText = (slug) => { try { return JSON.stringify(readNoteJson(path.join(NOTES(slug), HOME_FILE))); } catch { return ''; } };
 const swipeLeft = (frame) => frame.evaluate(() => {
   const el = document.querySelector('#verses .verse') || document.getElementById('verses');   // the text, wherever the rail puts it
   const r = el.getBoundingClientRect(), y = r.top + 5, x0 = r.left + Math.min(400, r.width - 5);
