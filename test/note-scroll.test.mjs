@@ -106,7 +106,7 @@ test('GPT r1: a pen press keeps native scroll off for the whole contact and stop
   assert.match(UI, /if\(scrollView\) stage\.classList\.add\('pan-penhold'\)/);
   assert.match(UI, /\.pan-stage\.pan-penhold\{overflow:hidden\}/);
   assert.match(UI, /function noteArrived\(raw\)\{ whenPenQuiet\(\(\)=>\{ if\(!scrollView\) warmPeek\(raw\);/, 'no flip previews while the column paints');
-  assert.match(SRC, /const pd=penDown; penDown=false; try\{ live1\(b\.i\); \} finally\{ penDown=pd; \}/);
+  assert.match(SRC, /const k0=L\.I\.k, pd=penDown; penDown=false; try\{ live1\(b\.i\); \} finally\{ penDown=pd; \}/);
   assert.match(SRC, /s\.push\(n\.created\+':'\+\(n\.nb\?idOf\(n\.nb\):0\)\)/);
 });
 
@@ -120,13 +120,13 @@ test('GPT r2: a palm-sized touch never pans natively; a hidden page drops the pe
 });
 
 test('GPT review r1 (router): delete acts on the page in view; a stale column or an off-page refit starts nothing; typing keeps its day', () => {
-  assert.match(UI, /if\(scrollView&&scrollView\.liveView\) scrollView\.liveView\(\);[^\n]*\n\s*delArmed=page\(\)\.id;/);
-  assert.match(SRC, /if\(L\.I\.created!==c\.created\(\)\)\{ e\.preventDefault\(\); return; \}/);
+  assert.match(UI, /if\(scrollView&&scrollView\.liveView&&scrollView\.liveView\(\)===false\)\{ flash\([^\n]*\n\s*delArmed=page\(\)\.id;/);
+  assert.match(SRC, /function liveView\(\)\{ if\(!L\|\|crossing\) return false;/);
   assert.match(SRC, /const r=live\.getBoundingClientRect\(\); if\(e\.clientY<r\.top/);
   assert.match(SRC.slice(SRC.indexOf('function follow(')), /pan-textlayer\.pan-txted'\)&&lb\.y<v1/);
 });
 test('GPT review r2 (router): a refused press stops there; a zoom refit starts nothing; a page count change repaints the open note', () => {
-  assert.match(SRC, /if\(L\.I\.created!==c\.created\(\)\)\{ e\.preventDefault\(\); e\.stopPropagation\(\); return; \}/);
+  assert.match(SRC, /if\(L\.I\.created!==c\.created\(\)\|\|L\.I\.n!==S\.info\(\)\.n\)\{ e\.preventDefault\(\); e\.stopPropagation\(\); return; \}/);
   assert.match(SRC, /if\(L\.I\.k!==k0\)\{ e\.stopPropagation\(\); return; \}/);
   assert.match(SRC, /\+'\|'\+\(b\.d===0\?I\.n:''\)/);
 });
