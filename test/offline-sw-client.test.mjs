@@ -32,7 +32,7 @@ function harness({ sw = 'yes', waiting = false, controlled = true, config = null
   const clock = fakeClock(), log = { posted: [], probes: [], fetched: [] }, fr = frameStub();
   let pageListener = null, msgListeners = [], answer = (m) => m;
   const worker = { postMessage: (m) => { log.posted.push(m); const a = answer(m); if (a) Promise.resolve().then(() => pageListener && pageListener({ data: a })); } };
-  const reg = { active: worker, waiting: waiting ? { postMessage: (m) => log.posted.push({ to: 'waiting', ...m }) } : null };
+  const reg = { active: worker, waiting: waiting ? { state: 'installed', postMessage(m) { log.posted.push({ to: 'waiting', ...m }); if (m.kind === 'pa-skip') this.state = 'activated'; } } : null };   // a real worker activates on skip
   const fakeSw = sw === 'yes' ? { register: async (u, o) => { log.registered = [u, o]; return reg; }, ready: Promise.resolve(reg), controller: controlled ? {} : null,
     addEventListener: (t, fn) => { if (t === 'message') pageListener = fn; if (t === 'controllerchange') log.onControl = fn; } } : null;
   const d = { sw: fakeSw, loaded: () => FOOTER, frame: () => fr, loadDoc: (f, html) => { f.srcdoc = html; }, loadSrc: (f, url) => { f.src = url; },   // the shell swaps in a fresh frame (web/app-frame.js appFrameLoadDoc): pinned in app-back-e2e
@@ -389,3 +389,20 @@ test('gpt-review: an update still loading after SW_REPLY_MS defers the build han
   h.probeArrives(); await p;
   assert.equal(c.route(), 'src', 'the probe ran');
 });
+for (const [why, reg0] of [
+  ['the new script fails to load', () => ({ waiting: null, installing: null, update: () => Promise.reject(new Error('offline')) })],
+  ['the new worker fails to install (redundant)', () => ({ waiting: null, installing: { state: 'redundant', addEventListener() {}, removeEventListener() {} }, update: async () => {} })],
+  ['the new worker is still installing past SW_REPLY_MS', () => ({ waiting: null, installing: { state: 'installing', addEventListener() {}, removeEventListener() {} }, update: async () => {} })],
+]) {
+  test(`gpt-review r2: ${why}: no build hand-off to the old worker this boot`, async () => {
+    const h = harness(); const posted = [];
+    const reg = { active: { postMessage: (m) => posted.push(m) }, ...reg0() };
+    h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+    const c = makeSwClient(h.d);
+    const p = c.start(); await settle();
+    h.clock.advance(3000); await settle(); h.clock.advance(3000); await settle();
+    assert.deepEqual(posted.filter((m) => m.kind === 'pa-bundle'), []);
+    assert.equal(c.status().bundle, 'deferred');
+    h.probeArrives(); await p;
+  });
+}

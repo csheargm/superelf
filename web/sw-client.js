@@ -173,17 +173,21 @@ function swWorkerState(d,w,states){
 async function swLetNewWorkerIn(d,reg){
   // Asked now: WebKit looks for a new script by itself only after the page loaded (iPad Simulator 2026-12-13: /sw.js
   // fetched 2 s after the shell, after the hand-off), so an older worker took the build and dropped the chapters.
-  // → false while an update is still being fetched past SW_REPLY_MS: the hand-off then waits for a later boot, as the
-  // worker that would take it may be the old one, which deletes the chapters with its cache (gpt-review).
-  if(reg.update){ let t, late=false; try{ await Promise.race([reg.update(),new Promise((r)=>{ t=d.setTimeout(()=>{ late=true; r(); },SW_REPLY_MS); })]); }
-    catch(_){ /* offline, or the new script failed to load: the installed worker stands and serves as before */ }
+  // → true only when no newer worker is on its way: none was found, or the one found is now active. Otherwise
+  // (the script still loading or installing past SW_REPLY_MS, it failed to load or install, or it did not
+  // activate) false: the hand-off waits for a later boot, as the worker that would take it may be the old one,
+  // which deletes the chapters with its cache (gpt-review r1, r2).
+  if(reg.update){ let t, late=false;
+    try{ await Promise.race([reg.update(),new Promise((r)=>{ t=d.setTimeout(()=>{ late=true; r(); },SW_REPLY_MS); })]); }
+    catch(_){ return false; /* offline, or the new script failed to load: the installed worker stands and serves as before; no hand-off this boot */ }
     finally{ d.clearTimeout(t); }
     if(late&&!reg.installing&&!reg.waiting) return false; }
+  const next=reg.installing||reg.waiting;
   if(reg.installing) await swWorkerState(d,reg.installing,['installed','activated','redundant']);
-  const w=reg.waiting; if(!w) return true;
-  w.postMessage({kind:SW_SKIP_KIND});
-  await swWorkerState(d,w,['activated','redundant']);
-  return true;
+  if(reg.installing) return false;
+  const w=reg.waiting;
+  if(w){ w.postMessage({kind:SW_SKIP_KIND}); await swWorkerState(d,w,['activated','redundant']); }
+  return !next||next.state==='activated';
 }
 function makeSwClient(d){
   let route=SW_ROUTE_SRC, reg=null;

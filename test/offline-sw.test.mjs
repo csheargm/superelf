@@ -180,6 +180,16 @@ test('gpt-review: a move the device has no room for keeps the old cache, which s
   assert.ok(!h.names().includes('pa-old'), 'a later hand-off finishes the move and drops it');
   assert.deepEqual((await h.message({ kind: 'pa-bible-status' }))[0].have, ['2:1']);
 });
+test('gpt-review r2: a move that fails in the first old cache keeps every old cache not yet emptied', async () => {
+  const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
+  h.stores.set('pa-a', new Map([[ORIGIN + '/api/bible?book=3&chapter=1', json({ chapter: '1', verses: [1] })]]));
+  h.stores.set('pa-b', new Map([[ORIGIN + '/api/bible?book=4&chapter=1', json({ chapter: '1', verses: [2] })]]));
+  h.state.full = true;
+  await h.message({ kind: PA_BUNDLE_KIND, build: 'new' });
+  assert.ok(h.names().includes('pa-a') && h.names().includes('pa-b'), 'both kept');
+  h.state.online = false;
+  assert.deepEqual(await (await h.request('/api/bible?book=4&chapter=1')).json(), { chapter: '1', verses: [2] });
+});
 test('gpt-review: storage that cannot be opened: the chapter still comes from the network, marked not stored', async () => {
   const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
   h.state.broken = true;

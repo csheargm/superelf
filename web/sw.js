@@ -87,7 +87,8 @@ async function legacyChapter(url){
 // kept (with their chapters) until a later hand-off finishes the move (gpt-review: a full device lost them).
 async function moveChapters(){
   let bible=null; const kept=new Set();   // opened at the first chapter found: a boot with nothing to move creates no cache
-  for(const name of await paCaches()){
+  const names=await paCaches();
+  for(const [i,name] of names.entries()){
     const c=await caches.open(name);
     try{
       for(const req of await c.keys()){
@@ -96,7 +97,7 @@ async function moveChapters(){
         if(!await bible.match(req.url,{ignoreVary:true})){ const res=await c.match(req,{ignoreVary:true}); if(res) await bible.put(req.url,res); }
         await c.delete(req);
       }
-    }catch(err){ kept.add(name); throw Object.assign(err,{kept}); }
+    }catch(err){ for(const n of names.slice(i)) kept.add(n); throw Object.assign(err,{kept}); }   // this cache and every one not reached yet (gpt-review r2)
   }
   return kept;
 }
