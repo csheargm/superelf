@@ -53,7 +53,7 @@ test('a named test edited in place, every test case and assertion kept: publishe
 
 for (const [name, text, named, why] of [
   ['the same edit to a test no finding names', STRONGER, [], /weak\.test\.mjs: an existing test line was changed or removed/],
-  ['a skip option added', STRONGER.replace("test('second', () => {", "test('second', { skip: true }, () => {"), [WEAK], /more of a skip\/only\/todo option than on main/],
+  ['a skip option added', STRONGER.replace("test('second', () => {", "test('second', { skip: true }, () => {"), [WEAK], /(?:more of a skip\/only\/todo option than on main)|got other options or arguments/],
   ['a .skip marker added', STRONGER.replace("test('second', (", "test.skip('second', ("), [WEAK], /the test case "second" was removed \(1 to 0\)/],
   ['a test case deleted', MAIN.split('\n').slice(0, 6).join('\n') + '\n', [WEAK], /the test case "second" was removed \(1 to 0\)/],
   ['a test case commented out', MAIN.replace("test('second'", "/* test('second'").replace(/\}\);\n$/, '}); */\n'), [WEAK], /the test case "second" was removed/],
@@ -66,15 +66,16 @@ for (const [name, text, named, why] of [
   ['an assertion behind an if', MAIN.replace('  assert.equal(1 + 1, 2)', '  if (globalThis.never) assert.equal(1 + 1, 2)'), [WEAK], /got a new branch|an added assertion is not a statement of its own/],
   ['an early return before the checks', MAIN.replace(OLD_ASSERT, `  return;\n${OLD_ASSERT}`), [WEAK], /the test case "notes are fine" got a return/],
   ['a labeled block left early by break', MAIN.replace(OLD_ASSERT, `  out: {\n  break out;\n${OLD_ASSERT}\n  }`), [WEAK], /got a return, break or continue/],
-  ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /more of a skip\/only\/todo option/],
+  ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /(?:more of a skip\/only\/todo option)|got other options or arguments/],
   ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main/],
   ['a failed assertion swallowed by try/catch', MAIN.replace(OLD_ASSERT, `  try {\n${OLD_ASSERT}\n  } catch {}`), [WEAK], /adds a try\/catch that could swallow/],
   ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /adds a new binding of assert, expect or test/],
-  ['a quoted skip key', MAIN.replace("test('second', () => {", "test('second', { 'skip': 'later' }, () => {"), [WEAK], /skip\/only\/todo option/],
+  ['a quoted skip key', MAIN.replace("test('second', () => {", "test('second', { 'skip': 'later' }, () => {"), [WEAK], /(?:skip\/only\/todo option)|got other options or arguments/],
   ['test replaced by a local no-op', MAIN.replace("import { test } from 'node:test';", "const test = () => {};"), [WEAK], /an existing import line was changed or removed/],
   ['checks moved into a closure never called', MAIN.replace(OLD_ASSERT, `  const later = () => {\n${OLD_ASSERT}\n  };`), [WEAK], /got a new function inside it/],
-  ['a computed skip key', MAIN.replace("test('second', () => {", "const k = 'sk' + 'ip';\ntest('second', { [k]: 1 }, () => {"), [WEAK], /an option object built at run time/],
+  ['a computed skip key', MAIN.replace("test('second', () => {", "const k = 'sk' + 'ip';\ntest('second', { [k]: 1 }, () => {"), [WEAK], /(?:an option object built at run time)|got other options or arguments/],
   ['a check moved into a branch that never runs', MAIN.replace(OLD_ASSERT, `  if (globalThis.never) {\n${OLD_ASSERT}\n  }`), [WEAK], /got a new branch/],
+  ['an options object with a skip getter', MAIN.replace("test('second', () => {", "const options = { get skip() { return true; } };\ntest('second', options, () => {"), [WEAK], /got other options or arguments before its body/],
   ['an unclosed comment left in it', MAIN.replace(OLD_ASSERT, `${OLD_ASSERT} /*`), [WEAK], /cannot be split exactly/],
 ]) {
   test(`a fix with ${name}: refused, not published`, { skip: POSIX_ONLY }, async () => {
