@@ -1,4 +1,13 @@
 {
+  "v5.68.3": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T17:57:21.208Z",
+    "features": [],
+    "fixes": [
+      "Merge fix/gpt-review-5682: Scroll view survives a bad page count and a shorter page; every whole AI call on a log line counts"
+    ],
+    "through": "20f13d1360013aea22b898b99f4bf0009bd1f23a"
+  },
   "v5.68.2": {
     "date": "2026-12-13",
     "time": "2026-12-13T17:17:31.191Z",
