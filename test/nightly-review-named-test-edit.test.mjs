@@ -76,6 +76,7 @@ for (const [name, text, named, why] of [
   ['a computed skip key', MAIN.replace("test('second', () => {", "const k = 'sk' + 'ip';\ntest('second', { [k]: 1 }, () => {"), [WEAK], /(?:an option object built at run time)|got other options or arguments/],
   ['a check moved into a branch that never runs', MAIN.replace(OLD_ASSERT, `  if (globalThis.never) {\n${OLD_ASSERT}\n  }`), [WEAK], /got a new branch/],
   ['an options object with a skip getter', MAIN.replace("test('second', () => {", "const options = { get skip() { return true; } };\ntest('second', options, () => {"), [WEAK], /got other options or arguments before its body/],
+  ['process exited by a computed name', MAIN.replace(OLD_ASSERT, `  process['exit'](0);\n${OLD_ASSERT}`), [WEAK], /process\.exit|a use of process or a global object/],
   ['an unclosed comment left in it', MAIN.replace(OLD_ASSERT, `${OLD_ASSERT} /*`), [WEAK], /cannot be split exactly/],
 ]) {
   test(`a fix with ${name}: refused, not published`, { skip: POSIX_ONLY }, async () => {
