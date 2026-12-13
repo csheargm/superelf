@@ -1,4 +1,13 @@
 {
+  "v5.68.7": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T20:00:10.560Z",
+    "features": [],
+    "fixes": [
+      "Merge fix/model-work-undo: model review and model check are on by default again; the Ask AI model list shows every model again"
+    ],
+    "through": "f8f0f640b00655d95d7ca7bd1b48e38fd501b7ca"
+  },
   "v5.68.6": {
     "date": "2026-12-13",
     "time": "2026-12-13T19:48:26.403Z",
