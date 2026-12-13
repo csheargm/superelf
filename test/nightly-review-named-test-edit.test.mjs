@@ -252,3 +252,9 @@ test('optional chaining that can skip a call is refused (GPT review round 26)', 
   const main = "test('a', async () => {\n  await checkWhole(send());\n});\n";
   assert.match(namedTestEdit(main, main.replace('await checkWhole(send())', 'await (null)?.checkWhole(send())'), (t) => t.split('\n')).problem, /branch/);
 });
+
+test('a call moved to another receiver (a stub) is refused (GPT review round 27)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "test('a', () => {\n  validator.checkWhole(result());\n});\n";
+  assert.match(namedTestEdit(main, main.replace('validator.', 'stubValidator.'), (t) => t.split('\n')).problem, /no longer calls validator\.checkWhole\(\)/);
+});
