@@ -152,6 +152,16 @@ test('the text renderer transcribes the browser layout rather than re-laying it 
   assert.doesNotMatch(fn[0], /measureText\([^)]*\)\.width/, 'it never measures its own wrapping');
 });
 
+test('a screen picture draws each word to the width the browser gave it; print draws it as laid out', () => {
+  // iPad Air 13 Simulator 2026-12-12: canvas text at page size ran narrower than the zoomed DOM text, so words moved
+  // sideways when a scroll-view page went live. Only the glyphs are fitted; the position stays the browser's.
+  const fn = /function drawText\(ctx,html,lay\)\{[\s\S]*?return drew; \}/.exec(E)[0];
+  assert.match(fn, /if\(screenPic\) fillToWidth\(ctx,txt,x,yb,rc\.width\); else ctx\.fillText\(txt,x,yb\);/);
+  const fit = /function fillToWidth\(ctx,txt,x,yb,w\)\{[\s\S]*?ctx\.restore\(\); \}/.exec(E);
+  assert.ok(fit, 'fillToWidth exists');
+  assert.match(fit[0], /ctx\.scale\(w\/cw,1\)/, 'it scales the glyphs horizontally only');
+});
+
 test('a run with no spaces (Chinese) is drawn one piece per line the browser made, never as one line', () => {
   // Owner video 2026-12-11: a CJK paragraph is one \S+ "word"; drawn at its first line's box it ran off the right
   // edge of the scroll view's picture. Every word in drawText goes through lineRuns, which splits at line breaks.

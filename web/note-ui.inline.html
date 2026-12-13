@@ -1932,7 +1932,9 @@
       if(!phoneOn()||!window.PANotePhone) return Math.max(MIN_PAGE_W/PAGE_W, rw/PAGE_W);
       const pg=page(), key=(NB&&NB.id)+'\n'+(pg&&pg.id)+'\n'+cur;
       if(key!==fitKey||fitNB!==NB){ fitKey=key; fitNB=NB; fitWide=!!(pg&&(hasRealInk(pg)||(pg.images||[]).length)); }
-      return window.PANotePhone.fitK(rw,PAGE_W,MIN_PAGE_W,fitWide);
+      // Scroll view: ONE zoom for the whole column, whatever page is live. A per-page fit re-zoomed every page in view
+      // each time a settle opened a day whose page had no ink (owner iPhone v5.66.3: the settle flicker).
+      return window.PANotePhone.fitK(rw,PAGE_W,MIN_PAGE_W,fitWide||!!scrollView);
     }
     function fitTextToView(){
       const pg=page(), bare=!(pg&&(hasRealInk(pg)||(pg.images||[]).length));
@@ -2085,7 +2087,7 @@
       // Stationery FIRST, over the ground and under every line — and on paper too, even on white:
       // it is part of the page, not a tint. `fit` is print's content transform, so the design
       // shrinks WITH the ink and stays aligned. Unknown or still decoding: nothing (plain paper).
-      if(STN&&NB.stationery) STN.paint(ctx,NB.stationery,{w:W,h,sheets:live&&seamless?0:1,fit,zoom:live?pageK():1,
+      if(STN&&NB.stationery) STN.paint(ctx,NB.stationery,{w:W,h,sheets:live&&seamless?0:1,fit,zoom:pitchK(live),
         onReady:live?()=>{ if(bgCtx) drawPaper(); }:()=>{ if(spreadView) spreadView.repaint(); if(scrollView&&scrollView.repaint) scrollView.repaint(); }});   // the facing page's / the scroll view's pictures too, or they stay plain paper (print primes first)
       if(live) syncPaperPickers();                              // picker chrome is screen-only; a print render must not touch the DOM
       const t=NB.template||DEFAULT_TPL;
@@ -2177,13 +2179,18 @@
     // The rules the typed text sits on, in page px: {gap, first}. A lined stationery design wins (its own rules,
     // PAStationery.lines), else a ruled template (ruleGap / firstRuleY), else null (no rules: CSS defaults). ONE source (R3).
     // live: the on-screen layer (pitch snapped to the page zoom, see PAStationery.snapPitch); else print (zoom 1).
+    // A SCREEN picture (scroll view, spread: printPage with no paper and no fit) is drawn with the live layer's snapped
+    // pitch, or its rules and text sit a few px off the live page and jump when it becomes live (owner iPhone v5.66.3).
+    // TODO(R4 seam): the rule-metrics block (ruleMetrics, livePitch, pitchK, applyMetricsTo) moves to its own part when note-ui is split.
+    let screenPic=false;
+    const pitchK=(live)=>(live||screenPic)?pageK():1;
     function ruleMetrics(live){
-      const z=live?pageK():1;
+      const z=pitchK(live);
       const sl=STN&&NB.stationery&&STN.lines?STN.lines(NB.stationery,W,z):null; if(sl) return sl;
       if(!RULED_TPL[NB.template]) return null;
       const gap=livePitch(live); return {gap,first:firstRuleY(H,gap)+0.5};   // +0.5: drawPaper strokes a rule at y+0.5
     }
-    function livePitch(live){ const g=ruleGap(); return STN&&STN.snapPitch?STN.snapPitch(g,live?pageK():1):g; }
+    function livePitch(live){ const g=ruleGap(); return STN&&STN.snapPitch?STN.snapPitch(g,pitchK(live)):g; }
     // The font's box at size F px in el's family: ascent a and descent d (the line box's content area), and the INK of a CJK
     // glyph, ga above and gd below the baseline (canvas metrics; without them the ink is taken as the content area: a guess).
     let fontCtx=null;
@@ -2307,7 +2314,8 @@
       // is drawn out to the sheet edge in the scaled space, so a shrunk note still fills the page.
       const k=(fit&&fit.k)||1;
       if(k!==1) ctx.scale(k,k);
-      drawPaper(ctx,hCss/k,paper,null,W/k);
+      screenPic=!paper&&!fit;
+      try{ drawPaper(ctx,hCss/k,paper,null,W/k);
       // A picture for the SCREEN (no paper: the scroll view, the spread) wraps typed text where the live page does:
       // fitTextToView narrows a bare page to the view on a phone, and the page is CSS-zoomed to fit (WebKit lays text
       // out at the zoomed size, so an unzoomed copy can fit one more character per line). Print keeps the full page.
@@ -2317,8 +2325,8 @@
       // Same back-to-front order as rebuildCommitted: highlighter sits BEHIND pen and marker.
       // filter(Boolean): a malformed point must not stop a picture (the scroll view paints pages that are not open).
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(ctx,s.p.filter(Boolean).map(denorm),s.c,s.w*W,s.t,s.a);
-      drawPens(ctx,pg.strokes,s=>s.p.filter(Boolean).map(denorm),s=>s.w*W);
-      ctx.restore();
+      drawPens(ctx,pg.strokes,s=>s.p.filter(Boolean).map(denorm),s=>s.w*W); }
+      finally{ screenPic=false; ctx.restore(); }
       return true; }
 
     // ── Typed text, on paper ─────────────────────────────────────────────────────────────────
@@ -2368,6 +2376,13 @@
         cur=[String.fromCodePoint(cp),rc]; out.push(cur); }
       return out; }
     const TRANSPARENT=/^rgba\(0, *0, *0, *0\)$|^transparent$/;
+    // A SCREEN picture draws each word to the width the browser gave it (the word's place is still the browser's, never
+    // re-wrapped): the canvas font at page size runs a few px narrower than the zoomed DOM text on iPad, so words moved
+    // sideways as the page went live (iPad Air 13 Simulator, 2026-12-12).
+    function fillToWidth(ctx,txt,x,yb,w){
+      const cw=w>0?ctx.measureText(txt).width:0;
+      if(!(cw>0)){ ctx.fillText(txt,x,yb); return; }
+      ctx.save(); ctx.translate(x,yb); ctx.scale(w/cw,1); ctx.fillText(txt,0,0); ctx.restore(); }
     function drawText(ctx,html,lay){
       if(!html) return false;
       const el=textMeasureEl(lay); el.innerHTML=html;
@@ -2391,7 +2406,7 @@
           // Highlight first: it is a marker UNDER the words, not a box over them.
           if(bg&&!TRANSPARENT.test(bg)){ ctx.fillStyle=bg; ctx.fillRect(x,rc.top,rc.width,rc.height); }
           ctx.fillStyle=cs.color||'#141414';
-          ctx.fillText(txt,x,yb);
+          if(screenPic) fillToWidth(ctx,txt,x,yb,rc.width); else ctx.fillText(txt,x,yb);
           if(ul) ctx.fillRect(x,yb+Math.max(1,fsz*0.09),rc.width,Math.max(1,fsz*0.06));
           drew=true;
         }
