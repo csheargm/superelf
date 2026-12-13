@@ -222,3 +222,10 @@ test('emptying an assertion helper the tests call is refused (GPT review round 2
   const main = "function checkWhole(x) {\n  assert.equal(x.length, 3);\n}\ntest('a', () => {\n  checkWhole(f());\n});\n";
   assert.match(namedTestEdit(main, main.replace('  assert.equal(x.length, 3);\n', ''), (t) => t.split('\n')).problem, /"<the whole file>" lost assertions/);
 });
+
+test('an assertion helper turned generator or async is refused (GPT review round 23)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "function checkWhole(x) {\n  assert.equal(x.length, 3);\n}\ntest('a', () => {\n  checkWhole(f());\n});\n";
+  for (const kind of ['function* checkWhole', 'async function checkWhole'])
+    assert.match(namedTestEdit(main, main.replace('function checkWhole', kind), (t) => t.split('\n')).problem, /a generator or async function/, kind);
+});

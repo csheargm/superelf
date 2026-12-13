@@ -65,6 +65,8 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    a fix may change arguments and add calls, never drop one.
    Round 22 added: the whole file is held by the same per-test rules (assertions, their depth and order, calls),
    so an assertion helper outside the tests cannot be emptied.
+   Round 23 added: no more generators, `yield` or `async` in the file than on main (a helper turned generator
+   never runs for a caller that drops its result).
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).
