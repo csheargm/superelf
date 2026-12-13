@@ -953,7 +953,7 @@ function renderDots(){
   const av=annotatedVerses();
   document.querySelectorAll('#verses .verse').forEach(el=>{
     const n=+el.dataset.n, vnum=el.querySelector('.vnum');
-    if(vnum) vnum.innerHTML=`${n} ${hasAnnotation(n,av)?'<span class="ndot"></span>':''}`;
+    const h=`${n} ${hasAnnotation(n,av)?'<span class="ndot"></span>':''}`; if(vnum&&vnum.innerHTML!==h) vnum.innerHTML=h;   // only a CHANGED dot is written: rewriting every verse's relaid the whole chapter at each pen stroke
     el.classList.toggle('selected', selV.has(n));
   });
 }
