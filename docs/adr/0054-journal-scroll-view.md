@@ -67,3 +67,12 @@ editor per page, a rewrite of the engine (web/note-ui.inline.html, already 5000 
   duplicating them per page is the note-ui split (R8), not this fix. The router gives the same result for the user:
   the page under the pen gets the ink, with one engine retargeted at pen-down.
 - Cost: a phone's zoom (ink page vs text page) changes only when a press makes another page live, not on scroll.
+
+## Revision 2026-12-12 (v5.66.4): a settle changes no pixel on a phone (owner iPhone v5.66.3)
+
+- Why: on a phone a settle on another day still opened it, its page became live, and (1) the phone's per-page fit
+  re-zoomed the whole column when that page had no ink, and (2) pictures laid text and rules out on the unsnapped
+  rule pitch while the live layer used the pitch snapped to the zoom, so typed text jumped ~4 px when a page went live.
+- Decided: in scroll view the phone fits every page to the screen width (one zoom for the column, whatever is live),
+  and a screen picture (printPage with no paper and no fit) uses the live layer's snapped pitch. Print is unchanged.
+- Checked with three pages in view (390 px): test/note-scroll-phone-settle-e2e.test.mjs.
