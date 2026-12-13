@@ -7,7 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, textMode, wordAt, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, putListAway, textMode, wordAt, notesDir } from './helpers-note-link.mjs';
 
 const SIZES = [['iphone', 390, 844], ['ipad', 820, 1180]];
 // A page with handwriting fits the phone's width with no floor, so its 18 px text shows tiny and a tap opens the
@@ -46,6 +46,8 @@ for (const [id, w, h] of SIZES) {
     const page = await ctx.newPage();
     const frame = await openJournal(page, { touch: w < 600 });   // the iPad's docked list: put away by a click, as note-phonetype-e2e does at 1024
     await frame.evaluate((i) => openEntry(i), id); await page.waitForTimeout(400);
+    // Opening a note can dock the list beside the page again (CI webkit run 49064334187: it covered the Text button).
+    await putListAway(page, frame, w < 600);
     await textMode(frame);
     const p = await wordAt(page, frame, 'Test'); await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(200);
     await selectLine(frame, 'Test format');
