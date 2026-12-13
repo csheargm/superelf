@@ -157,3 +157,11 @@ test('a shorthand skip, or an options object a test call names, may not change (
   assert.match(namedTestEdit(main, main.replace('timeout: 5', 'timeout: 5, only: true'), lines).problem, /a changed line holds (OPTS|only)/);
   assert.deepEqual(namedTestEdit(main, main.replace('f()', 'f(1)'), lines).added, ['  assert.ok(f(1));'], 'control: a body line may change');
 });
+
+test('a function, parameter or destructured name that shadows test or assert is refused (GPT review round 15)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const lines = (t) => t.split('\n');
+  const main = "import { test } from 'node:test';\nfor (const n of [1, 2]) {\n  test(`t${n}`, () => {\n    assert.ok(f(n));\n  });\n}\n";
+  for (const shadow of ['  function test() {}', '  const { test } = {};', '  [1].map((assert) => assert);'])
+    assert.match(namedTestEdit(main, main.replace('\n}\n', `\n${shadow}\n}\n`), lines).problem || '', /shadow|rewire/, shadow);
+});
