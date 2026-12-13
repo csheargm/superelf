@@ -65,3 +65,23 @@ test('the Today row carries its one-time tip, 中文 first, beside the row while
   assert.match(F.TXT.todayTip, /^新功能：[^·]+ · New: /);
   assert.match(SRC, /register\(\{id:'note-today',anchor:\(\)=>menu\.classList\.contains\('on'\)\?menu\.querySelector\('\[data-panf=today\]'\):null,text:TXT\.todayTip,beside:true\}\)/);
 });
+
+// TWO_TAP_ROW (owner iPhone 2026-12-13: "Delete page does not work"). A ⋯ row presses a pad control ONCE and used to
+// close the menu; a control that waits for a second tap was then armed out of sight. Scan: every pad control whose
+// handler arms a "tap again" look, and that a ⋯ row presses, has a row that declares `armed` (it stays open and is the
+// confirm). Known limits: it finds a confirm only by the `<name>.classList.add('pan-…confirm')` shape and a control
+// only by its `<name>=q('<selector>')` declaration in web/note-ui; note-delpage-e2e proves the real taps.
+test('a ⋯ row whose pad control asks for a second tap stays open and is the confirm', () => {
+  const UI = read('web', 'note-ui.inline.html');
+  const vars = [...new Set([...UI.matchAll(/(\w+)\.classList\.add\('pan-\w*confirm'\)/g)].map((m) => m[1]))];
+  assert.ok(vars.includes('delBtn'), 'the scan finds the trash (else it proves nothing)');
+  const cls = /const ARMED_CLS='([\w-]+)'/.exec(JS)[1];
+  assert.ok(UI.includes(`.${cls}{`) && UI.includes(`classList.add('${cls}')`), 'the row wears the class the pad arms and styles');
+  for (const v of vars) {
+    const sel = (new RegExp(`\\b${v}=q\\('([^']+)'\\)`).exec(UI) || [])[1];
+    assert.ok(sel, `${v}: its selector is declared as ${v}=q('…')`);
+    const rows = JS.split('\n').filter((l) => /\{k:'/.test(l) && l.includes(`press('${sel}')`));
+    for (const l of rows) assert.match(l, /armed:armed\('/, `the ⋯ row pressing ${sel} declares armed: ${l.trim().slice(0, 60)}`);
+  }
+  assert.doesNotMatch(UI, /Tap ✕/, 'no message names a ✕ the pad does not show');
+});

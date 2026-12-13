@@ -1167,3 +1167,7 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   commit and was withdrawn: on CI's WebKit the slow-network fling test (test/note-scroll-slow-e2e.test.mjs) was thrown
   back one page by a relayout, twice in two runs (run 49143811179); not reproduced on the Mac. Find that cause first.
 
+- (13) Delete page, parked from the 2026-12-13 phone fix (read in the code, not seen on a device): in Scroll view, when the
+  middle of the screen is a NEIGHBOUR day's page, the trash asks about the open day's live page, which may be off screen
+  (web/note-scroll liveView returns true without moving). Also the ⋯ rows 删除此页 on a one-page note and 上一页 on page 1
+  stay enabled and only answer with a message; disable the pad twin so the row greys out.
