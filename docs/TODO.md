@@ -3,6 +3,16 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Single WebKit CI failures, not analysed · 未分析的 WebKit 单次失败 (2026-12-13, IME swipe flake fix)
+Each failed once in a webkit shard today and passed on rerun; nobody has read its log yet. Reproduce with repeats under load.
+- note-scroll-rest-e2e "a fling started while a day opens": setup timed out at 30 s.
+- note-scroll-evict-e2e line 45 (the view/counter helper): timed out waiting for the day to open.
+- note-scroll-evict-e2e "a memory full by BYTES is left alone too…".
+- note-spread-keep-e2e "a zoom to one page ends when the page turns…".
+- note-phone-e2e "iPhone: the pen toggle…".
+- "three notes" Scroll view case (note-scroll-days-e2e or note-scroll-paper-e2e; check the run log for which).
+- note-text-style-touch-e2e "iPhone Body to Title".
+
 ## Phone typing view after a pop-up · 手机输入视图 (reviewer, 2026-12-12) — known limit
 - A finger tap that only opens a bar pop-up (style list, colour, link) and is then dismissed leaves the typing view open with no keyboard until Done or a tap on the text (web/note-phonetype.inline.html focusout). Before the fix it closed and lost the selection, which was the bug.
 
