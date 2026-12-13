@@ -76,3 +76,11 @@ editor per page, a rewrite of the engine (web/note-ui.inline.html, already 5000 
 - Decided: in scroll view the phone fits every page to the screen width (one zoom for the column, whatever is live),
   and a screen picture (printPage with no paper and no fit) uses the live layer's snapped pitch. Print is unchanged.
 - Checked with three pages in view (390 px): test/note-scroll-phone-settle-e2e.test.mjs.
+
+## Revision 2026-12-13 (v5.66.7): a Pencil press and a settle move nothing (iPad)
+- A pen or mouse press since the last scroll picks its page itself: follow() opens no day after it. A Pencil tap on
+  the lower page (another day) used to open that day, and the lift's follow() opened the day in the middle again, so
+  the pages swapped at every tap.
+- Neighbour heights come from the INK extent, as the live page sizes itself. Print's extent floors a stationery page
+  at one sheet, so pictures stood 48 page px taller than live and the pages below moved up at each settle.
+- A day that leaves keeps its page heights and its pixels until its copy is back (paint 'keep'), never a blank sheet.

@@ -52,7 +52,16 @@ test('scroll view, iPad Pencil on the LOWER page of two: the stroke lands there 
     st.scrollTop += li.bottom - (sr.top + sr.height * 0.6); });
   await new Promise((r) => setTimeout(r, 400));
   const y = await frame.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect(); return sr.top + sr.height * 0.8; });
+  // The page ABOVE the nib must not change at all (owner iPad video 2026-12-13: a Pencil tap on the lower page showed
+  // the lower page's content in the upper page's place). Its pixels and scrollTop are compared across the stroke.
+  const clip = await frame.evaluate(() => { const sr = document.querySelector('.pan-stage').getBoundingClientRect(),
+    li = document.querySelector('canvas.pans-pg[data-d="0"][data-i="1"]').getBoundingClientRect();
+    return { x: sr.left, y: sr.top, width: sr.width, height: Math.floor(li.top - sr.top) - 2 }; });
+  const top0 = await frame.evaluate(() => document.querySelector('.pan-stage').scrollTop), shot0 = await p.screenshot({ clip });
   await frame.evaluate(IPAD_PEN, { sel: 'canvas.pans-pg[data-d="0"][data-i="1"]', y });
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await frame.evaluate(() => document.querySelector('.pan-stage').scrollTop), top0, 'the view did not move under the Pencil');
+  assert.ok(shot0.equals(await p.screenshot({ clip })), 'the upper page shows exactly what it showed before the Pencil touched the lower page');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-lbl').dataset.page), '2 / 2', 'the lower page became live');
   await waitFor(() => { const n = onDiskNote('day3'); return n && n.pages[1].strokes.length === 1; }, 'the Pencil stroke saved to the LOWER page (day 3 page 2)', { timeoutMs: 10000 });
   assert.equal(onDiskNote('day3').pages[0].strokes.length, 1, 'the upper page keeps only its own stroke');
