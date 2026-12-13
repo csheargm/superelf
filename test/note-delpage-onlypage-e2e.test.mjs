@@ -110,3 +110,35 @@ async function run(size, tag) {
 
 test('iPad 820 touch, Scroll view: the page in view is the one deleted; an only page deletes its note, today\'s is cleared', { skip: skip || tooEarly, timeout: 240000 }, () => run(IPAD, 'ipad'));
 test('phone 390 touch, Scroll view: the same through the ⋯ row', { skip: skip || tooEarly, timeout: 240000 }, () => run(PHONE, 'phone'));
+
+// GPT review r1: a scroll between the two taps, a page added on another device, and the blank room below the last page
+// each delete NOTHING, and say so.
+test('iPad 820 touch: a scroll between the taps, a page added elsewhere, or no page in the middle deletes nothing', { skip: skip || tooEarly, timeout: 240000 }, async () => {
+  const list = notes('guard'), [, , d3, t] = list; seed(list);
+  const ctx = await newContext(IPAD); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
+  const f = await openJournal(p, { touch: true }); await allTipsSeen(f);
+  await waitFor(async () => (await sheets(f)) === 5, 'the column holds every page', { timeoutMs: 15000 });
+  // Armed on d3, then today's page scrolled to the middle before the second tap: refused, d3 stays.
+  await toMiddle(f, `${d3.created}:0`); await firstTap(f, false);
+  await toMiddle(f, `${t.created}:0`); await p.waitForTimeout(150); await secondTap(f, false);
+  await flashed(f, /页面已变|The page changed/);
+  await p.waitForTimeout(1500);
+  assert.ok(indexIds().includes(d3.id) && disk(d3.id).pages.length === 1, 'a page that left the screen is not deleted');
+  // Armed on d3, then another device gives d3 a second page: the node's copy decides, nothing is deleted.
+  await p.waitForTimeout(2500);
+  await toMiddle(f, `${d3.created}:0`); await firstTap(f, false);
+  fs.writeFileSync(path.join(notesDir(), `entry-${d3.id}.json`), JSON.stringify({ pages: [...d3.pages, pg(`guardp3b`, 'ADDED ELSEWHERE')] }));
+  await secondTap(f, false);
+  await flashed(f, /已在别处改变|changed elsewhere/);
+  await p.waitForTimeout(1000);
+  assert.ok(indexIds().includes(d3.id), 'still listed');
+  assert.deepEqual(disk(d3.id).pages.map((x) => x.id), [`guardp3`, 'guardp3b'], 'both pages kept on disk');
+  // The blank room below the last page in the middle: no page is armed.
+  await p.waitForTimeout(2500);
+  await f.evaluate(() => { const st = document.querySelector('.pan-stage'); st.scrollTop = st.scrollHeight; });
+  await f.locator('.panf .pan-delpage').tap();
+  await flashed(f, /屏幕中间没有页面|No page in the middle/);
+  assert.equal(await armed(f), false, 'nothing armed');
+  await ctx.close();
+});

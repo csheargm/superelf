@@ -252,7 +252,7 @@
         // TWO_TAP_ROW: the trash asks for a second tap, and on a phone this row is the only trash there is. The row stays open
         // and IS the confirm (the pad twin's armed look and its "tap again" title); one tap that closed the menu armed a
         // hidden button, so delete seemed to do nothing (owner iPhone 2026-12-13). A row whose twin confirms needs `armed`.
-        {k:'delpage',txt:()=>armedNow('.pan-delpage')()?label('.pan-delpage')():TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow,off:off('.pan-delpage'),armed:armed('.pan-delpage'),twin:()=>q('.pan-delpage')},
+        {k:'delpage',txt:()=>armedNow('.pan-delpage')()?label('.pan-delpage')():TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow,off:off('.pan-delpage'),armed:armed('.pan-delpage'),armedNow:armedNow('.pan-delpage'),twin:()=>q('.pan-delpage')},
         {k:'top',txt:()=>x.top.shown()?TXT.hideTop:TXT.showTop,icon:()=>ico('menu'),run:()=>x.top.showTop(!x.top.shown())},
         {k:'transcript',sep:true,txt:()=>TXT.transcript,icon:()=>ico('list'),run:()=>pad.transcript(),when:()=>typeof pad.transcript==='function'},   // sep: rarely used rows sit last under a divider (owner 2026-12-09)
         {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},
@@ -265,7 +265,7 @@
       if(r.off&&r.off()) b.disabled=true;
       b.innerHTML=r.icon(); const s=document.createElement('span'); s.textContent=r.txt(); b.appendChild(s);
       if(r.note){ const n=document.createElement('span'); n.className='panf-note'; n.textContent=r.note(); b.appendChild(n); }   // its own span: PALang's one-language view keeps the n / m
-      if(r.armed){ b.classList.toggle(ARMED_CLS,r.armed());   // TWO_TAP_ROW: the first tap keeps the menu open, the row follows its twin (armed, timed out, done)
+      if(r.armed){ b.classList.toggle(ARMED_CLS,!!(r.armedNow?r.armedNow():r.armed()));   // still arming: the menu stays open, the row not red yet   // TWO_TAP_ROW: the first tap keeps the menu open, the row follows its twin (armed, timed out, done)
         b.addEventListener('click',()=>{ r.run(); if(!r.armed()) onPick(); });
         const t=r.twin(); if(t&&refill){ menu._armMo=new MutationObserver(()=>{ if(menu.classList.contains('on')) refill(); }); menu._armMo.observe(t,{attributes:true,attributeFilter:['class']}); }
       } else b.addEventListener('click',()=>{ onPick(); r.run(); });

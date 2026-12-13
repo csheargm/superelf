@@ -121,8 +121,11 @@ test('GPT r2: a palm-sized touch never pans natively; a hidden page drops the pe
 
 test('GPT review r1 (router): delete acts on the page in view; a stale column or an off-page refit starts nothing; typing keeps its day', () => {
   // Delete arms the page IN VIEW: another day's page in the middle opens first (showView), never an off-screen page (TODO 13).
-  assert.match(UI, /if\(scrollView&&scrollView\.showView&&!await scrollView\.showView\(\)\)\{ flash\(DEL_TXT\.opening\); return; \}\n\s*const mode=delMode\(\);\n\s*delArmed=\{id:page\(\)\.id,nb:NB,mode\};/);
-  assert.match(SRC, /async function showView\(\)\{[^]*?if\(!await openDay\(Math\.sign\(b\.d\)\)\) return false;/);
+  assert.match(UI, /const shown=scrollView&&scrollView\.showView\?await scrollView\.showView\(\):true;\n\s*if\(shown!==true\)\{ flash\([^\n]*\n\s*const mode=delMode\(\);\n\s*delArmed=\{id:page\(\)\.id,nb:NB,mode\};/);
+  assert.match(SRC, /async function showView\(\)\{[^]*?if\(!await openDay\(Math\.sign\(b\.d\)\)\) return 'opening';/);
+  // The second tap confirms only while the armed page is still the page in view (GPT review r1: a scroll between the taps).
+  assert.match(UI, /if\(scrollView&&scrollView\.liveInView&&!scrollView\.liveInView\(\)\)\{ flash\(DEL_TXT\.changed\); return; \}\n\s*await delPage\(delArmed\);/);
+  assert.match(SRC, /function midIn\(\)\{[^\n]*\n[^\n]*mid>=b\.y&&mid<b\.y\+b\.h\?b:null; \}/, 'the blank room below the last page is no page');
   assert.match(SRC, /function liveView\(\)\{ if\(!L\|\|crossing\) return false;/);
   assert.match(SRC, /const r=live\.getBoundingClientRect\(\); if\(e\.clientY<r\.top/);
   assert.match(SRC.slice(SRC.indexOf('function follow(')), /pan-textlayer\.pan-txted'\)&&lb\.y<v1/);

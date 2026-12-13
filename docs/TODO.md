@@ -1170,3 +1170,11 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - (13) The ⋯ row 上一页 on page 1 stays enabled and only answers with a message; disable the pad twin so the row greys
   out. (The delete half was fixed on 2026-12-13: the trash opens the day in view first, and a note's only page deletes
   the note or clears today's page; test/note-delpage-onlypage-e2e.test.mjs.)
+- (14) GPT review 2026-12-13 (delete a note's only page), parked, both older than this change (the drawer's delete has
+  them too): (a) another tab or device still holding the old index can write the deleted row back (a save in flight
+  re-adds it through SAVE_RELOOKUP, or its next index write lists it); the file stays a tombstone, so the row opens
+  blank. Needs an index tombstone (deleted ids) the merge and the save respect. (b) A read of the note that started
+  before its delete and lands after VISITS.drop puts the old copy back in the visited cache (display only; never
+  written back). loadNote should drop a copy whose id is no longer in the index.
+  Rejected: an edit on another device while this one deleted offline brings the note back; edit beats delete is the
+  merge's rule (web/offline-merge.js) for every delete.

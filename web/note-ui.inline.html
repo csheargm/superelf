@@ -1220,6 +1220,7 @@
     armClear:'这一页不能删除：再点一次清空此页 · This page stays: tap again to clear it', titleClear:'再点一次清空此页 · Tap again to clear this page',
     cleared:'此页已清空 · Page cleared', deleted:'笔记已删除 · Note deleted',
     changed:'页面已变，未删除 · The page changed; nothing deleted', opening:'正在打开另一天，未删除 · Another day is opening; nothing deleted',
+    nopage:'屏幕中间没有页面，未删除 · No page in the middle of the screen; nothing deleted',
     unsaved:'此页未保存，未删除 · This page is not saved yet; nothing deleted', failed:'删除失败 · Delete failed',
     idle:'Delete page' };
   const DEL_ARMING_CLS='pan-delarming';   // the trash's first tap is still working (the scroll view opening the day in view)
@@ -4853,7 +4854,8 @@
     function clearPage(){
       commitPageHtml(); pushUndo(); const pg=page();
       for(const k of ['strokes','images']){ for(const it of pg[k]||[]) imTombstone(pg,it.id); pg[k]=[]; }
-      pg.pageHtml=''; guard.allowShrink(); guard.touch(); touchPage();
+      const was=pg.pageHtml||''; pg.pageHtml=''; if(was) imTextEdited(pg,was);   // a new text version: a merge with an older copy keeps it empty (GPT review r1)
+      guard.allowShrink(); guard.touch(); touchPage();
       clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo();
       if(scrollView) setupCanvases();
       flash(DEL_TXT.cleared);
@@ -5320,7 +5322,8 @@
           if(arming) return; arming=true; delBtn.classList.add(DEL_ARMING_CLS);   // at once: a phone's ⋯ row reads it to stay open (PANoteFloat ARMING_CLS)
           try{
             // First tap. Scroll view: the page IN VIEW is the one asked about; another day's page there opens first (TODO 13).
-            if(scrollView&&scrollView.showView&&!await scrollView.showView()){ flash(DEL_TXT.opening); return; }
+            const shown=scrollView&&scrollView.showView?await scrollView.showView():true;
+            if(shown!==true){ flash(shown==='nopage'?DEL_TXT.nopage:DEL_TXT.opening); return; }
             const mode=delMode();
             delArmed={id:page().id,nb:NB,mode};
             delBtn.title=mode==='page'?DEL_TXT.titlePage:mode==='note'?DEL_TXT.titleNote:DEL_TXT.titleClear;
@@ -5330,7 +5333,8 @@
             delConfirmTimer=setTimeout(disarm,DEL_ARM_MS);
           } finally{ arming=false; delBtn.classList.remove(DEL_ARMING_CLS); }
         } else {
-          disarm();   // second tap: act on the page armed
+          disarm();   // second tap: act on the page armed, and only while it is still the page in view (scroll view)
+          if(scrollView&&scrollView.liveInView&&!scrollView.liveInView()){ flash(DEL_TXT.changed); return; }
           await delPage(delArmed);
         }
       });
