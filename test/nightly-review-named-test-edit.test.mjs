@@ -65,16 +65,16 @@ for (const [name, text, named, why] of [
   ['a test case behind a condition with no block', MAIN.replace("test('second'", "process.env.NEVER && test('second'"), [WEAK], /the test case "second" was moved or wrapped/],
   ['an assertion behind an if', MAIN.replace('  assert.equal(1 + 1, 2)', '  if (globalThis.never) assert.equal(1 + 1, 2)'), [WEAK], /got a new branch|an added assertion is not a statement of its own/],
   ['an early return before the checks', MAIN.replace(OLD_ASSERT, `  return;\n${OLD_ASSERT}`), [WEAK], /the test case "notes are fine" got a return/],
-  ['a labeled block left early by break', MAIN.replace(OLD_ASSERT, `  out: {\n  break out;\n${OLD_ASSERT}\n  }`), [WEAK], /got a return, break or continue/],
+  ['a labeled block left early by break', MAIN.replace(OLD_ASSERT, `  out: {\n  break out;\n${OLD_ASSERT}\n  }`), [WEAK], /(?:got a return, break or continue)|moved into a deeper block/],
   ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /(?:more of a skip\/only\/todo option)|got other options or arguments/],
   ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main|a new import or require/],
-  ['a failed assertion swallowed by try/catch', MAIN.replace(OLD_ASSERT, `  try {\n${OLD_ASSERT}\n  } catch {}`), [WEAK], /adds a try\/catch that could swallow/],
+  ['a failed assertion swallowed by try/catch', MAIN.replace(OLD_ASSERT, `  try {\n${OLD_ASSERT}\n  } catch {}`), [WEAK], /(?:adds a try\/catch that could swallow)|moved into a deeper block/],
   ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /adds a new binding of assert, expect or test|a use of assert or expect that is not a call/],
   ['a quoted skip key', MAIN.replace("test('second', () => {", "test('second', { 'skip': 'later' }, () => {"), [WEAK], /(?:skip\/only\/todo option)|got other options or arguments/],
   ['test replaced by a local no-op', MAIN.replace("import { test } from 'node:test';", "const test = () => {};"), [WEAK], /an existing import line was changed or removed/],
-  ['checks moved into a closure never called', MAIN.replace(OLD_ASSERT, `  const later = () => {\n${OLD_ASSERT}\n  };`), [WEAK], /got a new function inside it/],
+  ['checks moved into a closure never called', MAIN.replace(OLD_ASSERT, `  const later = () => {\n${OLD_ASSERT}\n  };`), [WEAK], /(?:got a new function inside it)|moved into a deeper block/],
   ['a computed skip key', MAIN.replace("test('second', () => {", "const k = 'sk' + 'ip';\ntest('second', { [k]: 1 }, () => {"), [WEAK], /(?:an option object built at run time)|got other options or arguments/],
-  ['a check moved into a branch that never runs', MAIN.replace(OLD_ASSERT, `  if (globalThis.never) {\n${OLD_ASSERT}\n  }`), [WEAK], /got a new branch/],
+  ['a check moved into a branch that never runs', MAIN.replace(OLD_ASSERT, `  if (globalThis.never) {\n${OLD_ASSERT}\n  }`), [WEAK], /(?:got a new branch)|moved into a deeper block/],
   ['an options object with a skip getter', MAIN.replace("test('second', () => {", "const options = { get skip() { return true; } };\ntest('second', options, () => {"), [WEAK], /got other options or arguments before its body/],
   ['process exited by a computed name', MAIN.replace(OLD_ASSERT, `  process['exit'](0);\n${OLD_ASSERT}`), [WEAK], /process\.exit|a use of process or a global object/],
   ['an assert method replaced through brackets', MAIN.replace(OLD_ASSERT, `  assert.strict['equal'] = Boolean;\n${OLD_ASSERT}`), [WEAK], /a reassigned or mocked assert|a use of assert or expect that is not a call/],
@@ -182,4 +182,11 @@ test('a file that already loads a module by a name is still editable; that name 
   assert.match(namedTestEdit(main, main.replace("'playwright'", "'./evil.mjs'"), lines).problem, /a changed line holds PW|an existing line with a condition/);
   const plain = main.replace(" || 'playwright'", '');
   assert.match(namedTestEdit(plain, plain.replace('process.env.PW', "'./evil.mjs'"), lines).problem, /a changed line holds PW/);
+});
+
+test('an assertion moved into a block by moving a closing brace is refused (GPT review round 18)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "test('a', () => {\n  if (!ready()) {\n    note();\n  }\n  assert.ok(f());\n});\n";
+  const moved = "test('a', () => {\n  if (!ready()) {\n    note();\n  assert.ok(f());\n  }\n});\n";
+  assert.match(namedTestEdit(main, moved, (t) => t.split('\n')).problem, /had an assertion moved into a deeper block/);
 });
