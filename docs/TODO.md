@@ -1167,10 +1167,9 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   commit and was withdrawn: on CI's WebKit the slow-network fling test (test/note-scroll-slow-e2e.test.mjs) was thrown
   back one page by a relayout, twice in two runs (run 49143811179); not reproduced on the Mac. Find that cause first.
 
-- (13) Delete page, parked from the 2026-12-13 phone fix (read in the code, not seen on a device): in Scroll view, when the
-  middle of the screen is a NEIGHBOUR day's page, the trash asks about the open day's live page, which may be off screen
-  (web/note-scroll liveView returns true without moving). Also the ⋯ rows 删除此页 on a one-page note and 上一页 on page 1
-  stay enabled and only answer with a message; disable the pad twin so the row greys out.
+- (13) The ⋯ row 上一页 on page 1 stays enabled and only answers with a message; disable the pad twin so the row greys
+  out. (The delete half was fixed on 2026-12-13: the trash opens the day in view first, and a note's only page deletes
+  the note or clears today's page; test/note-delpage-onlypage-e2e.test.mjs.)
 
 - (14) Verse ink, parked from the 2026-12-13 Pencil-lag fix (a pen lift now repaints only the changed box):
   (a) placements() still re-measures EVERY ink group at each pen lift (lineEl() scans all verses per group), so the lift
@@ -1182,3 +1181,16 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   timing for this report. Attach the recorder to the verse ink too.
   (d) The verse scroll report of the same day ("only scroll one verse line at a time", later "works again") was not
   reproduced (20 s scroll in the iPad Simulator: 1 to 2 frame gaps of 50 ms on John 4 and on Romans 7). Unexplained.
+
+- (15) GPT review 2026-12-13 (delete a note's only page), parked, both older than this change (the drawer's delete has
+  them too): (a) another tab or device still holding the old index can write the deleted row back (a save in flight
+  re-adds it through SAVE_RELOOKUP, or its next index write lists it); the file stays a tombstone, so the row opens
+  blank. Needs an index tombstone (deleted ids) the merge and the save respect. (b) A read of the note that started
+  before its delete and lands after VISITS.drop puts the old copy back in the visited cache (display only; never
+  written back). loadNote should drop a copy whose id is no longer in the index.
+  Rejected: an edit on another device while this one deleted offline brings the note back; edit beats delete is the
+  merge's rule (web/offline-merge.js) for every delete.
+  (c) GPT r2: the node-copy check before a whole-note delete reads this device's copy when it has unsynced edits, and
+  a page added elsewhere between that read and the tombstone is not seen. No bytes are lost (the tombstone is a synced
+  write: web/offline-sync.js merges it with the node's file and an edit beats a delete), but the note then has no
+  index row. A revision-checked tombstone on the node (lib/appdata.mjs) would close both.

@@ -1210,6 +1210,21 @@
   const UPLOAD_ENVELOPE_BYTES=1024;                         // the shell's JSON wrapper around {name,data}
   const UPLOAD_MAX_BYTES=Math.floor((UPLOAD_BODY_LIMIT-UPLOAD_ENVELOPE_BYTES)*3/4);
   const photoMB=(n)=>{ const m=n/1048576; return (m>=10?Math.round(m):Math.round(m*10)/10)+' MB'; };
+  // DEL_TXT (owner iPad 2026-12-13): the trash says what it WILL do. A note's only page is never a dead end ("Last page"):
+  // the host deletes the whole note (opts.deleteNote, the Journal's own delete path), or, where it cannot (today's note,
+  // the Bible note), the page is cleared. arm*: the first tap's message; title*: the armed button (the phone ⋯ row reads it).
+  const DEL_TXT={
+    armPage:'再点一次删除此页 · Tap again to delete this page', titlePage:'再点一次确认删除 · Tap again to delete',
+    armNote:'这篇笔记只有这一页：再点一次删除整篇笔记 · The note has only this page: tap again to delete the note',
+    titleNote:'再点一次删除这篇笔记 · Tap again to delete the note',
+    armClear:'这一页不能删除：再点一次清空此页 · This page stays: tap again to clear it', titleClear:'再点一次清空此页 · Tap again to clear this page',
+    cleared:'此页已清空 · Page cleared', deleted:'笔记已删除 · Note deleted',
+    changed:'页面已变，未删除 · The page changed; nothing deleted', opening:'正在打开另一天，未删除 · Another day is opening; nothing deleted',
+    nopage:'屏幕中间没有页面，未删除 · No page in the middle of the screen; nothing deleted',
+    unsaved:'此页未保存，未删除 · This page is not saved yet; nothing deleted', failed:'删除失败 · Delete failed',
+    idle:'Delete page' };
+  const DEL_ARMING_CLS='pan-delarming';   // the trash's first tap is still working (the scroll view opening the day in view)
+  const DEL_ARM_MS=3000;   // the confirm window, unchanged since the first release (guessed: long enough to find the same control again)
   const PHOTO_TXT={
     // Identical wording to the shell's RELAY_NOUNS.photo.head (web/index.html), pinned by test —
     // the same refusal must not read as two different things depending on which half caught it.
@@ -4805,18 +4820,45 @@
       }
       return flushSave();                                       // the new page is on disk before anything else can happen
     }
+    // What the trash does to the page live now (the page in view: the scroll view made it live first). 'page': the note
+    // has other pages; 'note': its only page, and the host can delete the note; 'clear': its only page, no such host
+    // (the Bible note) or the host keeps it (today's note in the Journal).
+    function delMode(){ if(NB.pages.length>1) return 'page';
+      try{ return opts.deleteNote&&opts.deleteNote.can()?'note':'clear'; }catch(_){ return 'clear'; /* a broken host check: the safe answer, nothing removed */ } }
+    // armed: {id, nb, mode} from the first tap. The page CONFIRMED is the one acted on: the scroll view can make another
+    // page live between the taps or during the save.
     async function delPage(armed){
-      if(NB.pages.length<=1){ flash('最后一页 · Last page'); return; }
-      const nb0=NB, want=armed||page().id;
-      await flushSave();
-      // The page CONFIRMED is the one deleted: the scroll view can make another page live between the taps or during the save.
-      if(NB!==nb0||page().id!==want){ flash('页面已变，未删除 · The page changed; nothing deleted'); return; }
+      const want=armed||{id:page().id,nb:NB,mode:delMode()};
+      const nb0=NB, saved=await flushSave();
+      if(NB!==nb0||NB!==want.nb||page().id!==want.id||delMode()!==want.mode){ flash(DEL_TXT.changed); return saved; }
+      if(want.mode==='note') return delNote(saved);
+      if(want.mode==='clear') return clearPage();
       const delId=page().id; delete undoStacks[delId]; delete redoStacks[delId];
       NB.pages.splice(cur,1); NB.updated=Date.now();
       guard.allowShrink(); guard.touch();
       cur=Math.min(cur,NB.pages.length-1);
       clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
       if(scrollView) setupCanvases();                          // scroll view: the column loses that page's picture too
+      return flushSave();
+    }
+    // The note's only page: the HOST deletes the note (its index row, its file's tombstone, its visited copy) and opens
+    // the neighbouring page. Only from a clean pad: an unsaved write landing after the tombstone would bring it back.
+    async function delNote(saved){
+      if(!(saved&&saved.ok)||guard.state().unsaved){ flash(DEL_TXT.unsaved); return saved; }
+      let r; try{ r=await opts.deleteNote.go(); }catch(e){ r={ok:false,error:String((e&&e.message)||e)}; }
+      if(r&&r.ok) flash(DEL_TXT.deleted); else flash(DEL_TXT.failed+((r&&r.error)?' — '+r.error:''));   // the host also posts its own notice (R5)
+      return r||{ok:false};
+    }
+    // The only page that stays: everything on it goes (ink and photos tombstoned so a merge never brings them back, text
+    // emptied), its paper stays. Undo brings the ink back (applySnap), like the eraser.
+    function clearPage(){
+      commitPageHtml(); pushUndo(); const pg=page();
+      for(const k of ['strokes','images']){ for(const it of pg[k]||[]) imTombstone(pg,it.id); pg[k]=[]; }
+      const was=pg.pageHtml||''; pg.pageHtml=''; if(was) imTextEdited(pg,was);   // a new text version: a merge with an older copy keeps it empty (GPT review r1)
+      guard.allowShrink(); guard.touch(); touchPage();
+      clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo();
+      if(scrollView) setupCanvases();
+      flash(DEL_TXT.cleared);
       return flushSave();
     }
 
@@ -5273,19 +5315,26 @@
     addBtn.addEventListener('click',async()=>{ await addPage(); });
     if(PAGES&&delBtn){
       let delConfirmTimer=0;
-      let delArmed=null;   // the page the first tap armed (its id), so the second tap cannot delete another
+      let delArmed=null, arming=false;   // the page the first tap armed ({id, nb, mode}), so the second tap cannot act on another
+      const disarm=()=>{ clearTimeout(delConfirmTimer); delBtn.classList.remove('pan-delconfirm'); delBtn.title=DEL_TXT.idle; };
       delBtn.addEventListener('click',async()=>{
-        if(NB.pages.length<=1){ flash('最后一页 · Last page'); return; }
         if(!delBtn.classList.contains('pan-delconfirm')){
-          // First tap: arm the confirmation
-          if(scrollView&&scrollView.liveView&&scrollView.liveView()===false){ flash('正在打开另一天，未删除 · Another day is opening; nothing deleted'); return; }   // scroll view: the page IN VIEW is the one asked about (GPT review r1, r3)
-          delArmed=page().id; delBtn.classList.add('pan-delconfirm'); delBtn.title='再点一次确认删除 · Tap again to delete';
-          flash('再点一次删除此页 · Tap again to delete this page');   // no ✕: the control is a trash can, or a ⋯ row on a phone
-          clearTimeout(delConfirmTimer);
-          delConfirmTimer=setTimeout(()=>{ delBtn.classList.remove('pan-delconfirm'); delBtn.title='Delete page'; }, 3000);
+          if(arming) return; arming=true; delBtn.classList.add(DEL_ARMING_CLS);   // at once: a phone's ⋯ row reads it to stay open (PANoteFloat ARMING_CLS)
+          try{
+            // First tap. Scroll view: the page IN VIEW is the one asked about; another day's page there opens first (TODO 13).
+            const shown=scrollView&&scrollView.showView?await scrollView.showView():true;
+            if(shown!==true){ flash(shown==='nopage'?DEL_TXT.nopage:DEL_TXT.opening); return; }
+            const mode=delMode();
+            delArmed={id:page().id,nb:NB,mode};
+            delBtn.title=mode==='page'?DEL_TXT.titlePage:mode==='note'?DEL_TXT.titleNote:DEL_TXT.titleClear;
+            delBtn.classList.add('pan-delconfirm');
+            flash(mode==='page'?DEL_TXT.armPage:mode==='note'?DEL_TXT.armNote:DEL_TXT.armClear);   // no ✕: the control is a trash can, or a ⋯ row on a phone
+            clearTimeout(delConfirmTimer);
+            delConfirmTimer=setTimeout(disarm,DEL_ARM_MS);
+          } finally{ arming=false; delBtn.classList.remove(DEL_ARMING_CLS); }
         } else {
-          // Second tap: actually delete
-          clearTimeout(delConfirmTimer); delBtn.classList.remove('pan-delconfirm'); delBtn.title='Delete page';
+          disarm();   // second tap: act on the page armed, and only while it is still the page in view (scroll view)
+          if(scrollView&&scrollView.liveInView&&!scrollView.liveInView()){ flash(DEL_TXT.changed); return; }
           await delPage(delArmed);
         }
       });
@@ -5740,7 +5789,7 @@
     // The photo pre-flight, exported so an app can state the SAME cap in its own surface (R3) —
     // UPLOAD_MAX_BYTES is the file size the store's body cap actually admits, and PHOTO_TXT.big
     // is the one bilingual sentence that names it.
-    UPLOAD_MAX_BYTES, PHOTO_TXT,
+    UPLOAD_MAX_BYTES, PHOTO_TXT, DEL_TXT, DEL_ARM_MS,
     // The markdown→allow-listed-HTML converter behind PANote's paste (V3), exported so any other
     // surface that accepts a pasted AI answer (e.g. the Bible note pane) formats it the SAME way
     // instead of growing a second dialect. mdToHtml's output is a fixpoint of sanitizeHtml.

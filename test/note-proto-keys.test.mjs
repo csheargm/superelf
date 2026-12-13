@@ -40,7 +40,7 @@ const PAD = [
   cut('    function startStroke(e){', '\n    // ── Eraser'),
   cut('    let undoStacks', '\n\n    // ── Pointer routing'),
   cut('    const touchPage=', '\n'),
-  `${cut('    async function delPage(armed){', '\n    }\n')}\n    }`,
+  `${cut('    function delMode(){', '\n    }\n')}\n    }`,   // delMode + delPage (the only-page paths are the Journal e2e's: note-delpage-onlypage-e2e)
   cut('    const guard=makeSaveGuard({', '\n    const flushDurable='),
   cut('    let loadOut=LOAD.absent()', '\n    // Retry the SAME load'),
 ].join('\n');

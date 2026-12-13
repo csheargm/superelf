@@ -33,7 +33,7 @@ test('mounted like the other note parts: note-ui carries the marker, web.mjs reg
 test('in scroll view note-ui neither starts a finger flip nor runs the slide', () => {
   assert.match(UI, /const canFlip=!scrollView&&PAGES&&/, 'a finger is still armed, but only to scroll');
   assert.match(UI, /async function flipTo\(target\)\{\n\s+if\(scrollView\)\{ commitPageHtml\(\); await flushSave\(\); return scrollView\?scrollView\.goTo\(target\):false; \}/);
-  assert.match(UI, /if\(NB!==nb0\|\|page\(\)\.id!==want\)\{ flash\(/, 'delete removes only the page its first tap armed');
+  assert.match(UI, /if\(NB!==nb0\|\|NB!==want\.nb\|\|page\(\)\.id!==want\.id\|\|delMode\(\)!==want\.mode\)\{ flash\(DEL_TXT\.changed\)/, 'delete acts only on the page (and in the way) its first tap armed');
 });
 test('days come through the book\'s edge and the host\'s read-ahead, not a copy of either', () => {
   assert.doesNotMatch(SRC, /paLoad|DATA\.read|pad\.flush\(/, 'no read or save of its own');
@@ -120,7 +120,12 @@ test('GPT r2: a palm-sized touch never pans natively; a hidden page drops the pe
 });
 
 test('GPT review r1 (router): delete acts on the page in view; a stale column or an off-page refit starts nothing; typing keeps its day', () => {
-  assert.match(UI, /if\(scrollView&&scrollView\.liveView&&scrollView\.liveView\(\)===false\)\{ flash\([^\n]*\n\s*delArmed=page\(\)\.id;/);
+  // Delete arms the page IN VIEW: another day's page in the middle opens first (showView), never an off-screen page (TODO 13).
+  assert.match(UI, /const shown=scrollView&&scrollView\.showView\?await scrollView\.showView\(\):true;\n\s*if\(shown!==true\)\{ flash\([^\n]*\n\s*const mode=delMode\(\);\n\s*delArmed=\{id:page\(\)\.id,nb:NB,mode\};/);
+  assert.match(SRC, /async function showView\(\)\{[^]*?if\(!await openDay\(Math\.sign\(b\.d\)\)\) return 'opening';/);
+  // The second tap confirms only while the armed page is still the page in view (GPT review r1: a scroll between the taps).
+  assert.match(UI, /if\(scrollView&&scrollView\.liveInView&&!scrollView\.liveInView\(\)\)\{ flash\(DEL_TXT\.changed\); return; \}\n\s*await delPage\(delArmed\);/);
+  assert.match(SRC, /function midIn\(\)\{[^\n]*\n[^\n]*mid>=b\.y&&mid<b\.y\+b\.h\?b:null; \}/, 'the blank room below the last page is no page');
   assert.match(SRC, /function liveView\(\)\{ if\(!L\|\|crossing\) return false;/);
   assert.match(SRC, /const r=live\.getBoundingClientRect\(\); if\(e\.clientY<r\.top/);
   assert.match(SRC.slice(SRC.indexOf('function follow(')), /pan-textlayer\.pan-txted'\)&&lb\.y<v1/);
