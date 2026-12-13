@@ -26,7 +26,9 @@ import { handleActivityRoute, refuseStaleUndo, newestEditVersion } from './lib/a
 import { makeUsageRoutes, usageDataPath, ownerAppExists } from './lib/usage-routes.mjs';
 import { langOf, appIsBilingual, replyLanguageRule, turnLang } from './lib/ui-lang.mjs';
 import { loadConfig, configPath, fastLaneGuard, GUARD_DEFAULT_SURFACE, agentCapabilities, appContract, OVERRIDABLE_PROMPT_MAX } from './lib/config.mjs';
-import { runClaude, APPEND_SYSTEM_PROMPT_MAX } from './lib/runner.mjs';
+import { AsyncResource } from 'node:async_hooks';
+import { runClaude as runClaudeRaw, APPEND_SYSTEM_PROMPT_MAX } from './lib/runner.mjs';
+import { createAiCallLog, withAiFeature, markAiFeature, currentAiFeature, featureForPath, featureForJob, summarizeAiCalls, AI_CALL_LOG_FILENAME } from './lib/ai-call-log.mjs';
 import { agentAllowed, lanesFor, memberLane, NO_PLAIN_LANE_TEXT, AGENT_OFF_TEXT, PLAIN_LANE_STATUS } from './lib/member-lanes.mjs';
 import { cancelOnClose, createTurnCancel, createTurnStops, CANCELLED_TEXT } from './lib/turn-stop.mjs';
 import { watchConfig } from './lib/config-watch.mjs';
@@ -60,7 +62,7 @@ import { localDateStr } from './lib/schedule.mjs';
 import { jobsTick, readJobRuns, recordJobRun } from './lib/jobruns.mjs';
 import { jobsView, readAuditTail, humanSchedule } from './lib/jobstatus.mjs';
 import { adminConfigView, applyConfigWrite } from './lib/adminconfig.mjs';
-import { runCodex } from './lib/codex.mjs';
+import { runCodex as runCodexRaw } from './lib/codex.mjs';
 import { laneRunner } from './lib/model-review-agent.mjs';
 import { appOriginated, agentConfined, convoTag, convoReachable, laneArgs, appJailArgs, appReadArgs, ownerCodeDenies } from './lib/agent-origin.mjs';
 import { makeJailWatch } from './lib/app-edit-jail.mjs';
@@ -261,7 +263,7 @@ const deliverReminder = async (u, rem, now) => {
 // only this store-time gate stops them stacking duplicate proposals.
 async function runJobSerialized(u, job, opts) {
   await withUserLock(u.id, () => { const t = Date.now(); expireStaleActions(u, t); sweepStrandedApprovals(u, t, audit); });
-  const result = await job.run(u, opts);
+  const result = await withAiFeature(featureForJob(job.name), () => job.run(u, opts));   // lib/ai-call-log.mjs
   return withUserLock(u.id, async () => {
     const filtered = result && Array.isArray(result.actions)
       ? { ...result, actions: result.actions.filter((a) => !(a.payload && a.payload.flag && isFlagSuppressed(u, a.payload.flag))) }
@@ -294,7 +296,9 @@ const JOBS = {
   // models. ownerOnly: the models are the node's, so ONE owner runs it (lib/owner.mjs nodeOwnerId).
   'model-check': {
     name: 'model-check', title: '模型检查 · Model check', type: 'digest', ownerOnly: true,
-    get schedule() { return { time: cfg.model_check_time }; },   // config, read at every tick
+    // config, read at every tick; model_check_enabled false (the default) = no schedule, Run now only
+    get schedule() { return cfg.model_check_enabled ? { time: cfg.model_check_time } : null; },
+    get onDemand() { return !cfg.model_check_enabled; },
     // Plus ONE cheap Claude probe (lib/claude-auth.mjs checkClaudeAuth): an expired sign-in is
     // briefed once per episode, through this job's briefing — no new channel. The probe runs FIRST:
     // runModelCheck throws when Ollama is down, and the sign-in report must not wait on Ollama.
@@ -568,7 +572,9 @@ const MAX_CONCURRENT = cfg.max_concurrent || 3;
 let active = 0; const waiters = [];
 const enqueue = (fn) => new Promise((resolve, reject) => {
   const run = () => { active++; Promise.resolve().then(fn).then(resolve, reject).finally(() => { active--; const w = waiters.shift(); if (w) w(); }); };
-  if (active < MAX_CONCURRENT) run(); else waiters.push(run);
+  // A waiter is bound to ITS caller's async context: started from another call's .finally, it would
+  // otherwise log its AI call under that call's feature (lib/ai-call-log.mjs).
+  if (active < MAX_CONCURRENT) run(); else waiters.push(AsyncResource.bind(run));
 });
 
 // Resolve which user a request belongs to (constant-time token match). Apps
@@ -1190,7 +1196,15 @@ const turnStops = createTurnStops();
 // Ollama's hosted API (https://ollama.com) wants a key; a local daemon does not. From the
 // environment only (the demo's .env), so the key is never in config.json or a backup.
 const ollamaAuth = () => (process.env.OLLAMA_API_KEY ? { authorization: `Bearer ${process.env.OLLAMA_API_KEY}` } : {});
-async function streamOllama({ url, model, messages, onDelta, signal, requireDone = false }) {
+// Every AI call is timed and logged by provider + model + feature, never content (lib/ai-call-log.mjs).
+// TODO(R4 seam): these three wrappers move out with the lane code (see the note above streamOllama).
+const aiLog = createAiCallLog({ file: path.join(ROOT, AI_CALL_LOG_FILENAME),
+  onError: (e) => audit('ai-call-log-error', { error: String((e && e.message) || e) }) });
+const argValue = (args, flag) => { const i = (args || []).indexOf(flag); return i >= 0 ? args[i + 1] : null; };
+function runClaude(o) { return aiLog.timed('claude', argValue(o.extraArgs, '--model'), () => runClaudeRaw(o), (r) => !!r && r.ok !== false); }
+function runCodex(o) { return aiLog.timed('codex', o.model, () => runCodexRaw(o), (r) => !!r && r.ok !== false); }
+function streamOllama(a) { return aiLog.timed('ollama', a.model, () => streamOllamaRaw(a), (t) => !!String(t || '').trim()); }   // blank = error (R14)
+async function streamOllamaRaw({ url, model, messages, onDelta, signal, requireDone = false }) {
   const r = await fetch(url + '/api/chat', { method: 'POST', signal,
     headers: { 'content-type': 'application/json', ...ollamaAuth() },
     body: JSON.stringify({ model, messages, stream: true }) });
@@ -1457,6 +1471,7 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
   // and handed to every lane below — the job resolver, Claude, Codex and the Verify panel.
   const origin = edit ? { fromApp: false, edit: edit.slug } : { fromApp: appOriginated(req.headers, { app }), app: typeof app === 'string' ? app : '' };
   const tag = convoTag(origin);
+  if (origin.fromApp && currentAiFeature().feature === 'chat') markAiFeature('app');   // an app's turn counts as 'app' in lib/ai-call-log.mjs
   // Read-before-write, three-state (empty-overwrite class, 2026-09-02 round 2):
   // "the chat file is damaged" used to look exactly like "there is no such
   // chat", so this turn silently started a NEW conversation under a NEW id. The
@@ -1709,6 +1724,7 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
     if (!isBlankAnswer(r) || !agentAllowed(user) || !shouldFallBackToAgent({ lane: chosen, fromApp: origin.fromApp, alreadyFellBack: fellBack })) break;
     console.log(chatTurnLogLine({ app: tag, lane: chosen, ok: false, textLen: 0, ms: Date.now() - startedAt, code: 'empty' }));
     line({ type: 'status', text: fallbackStatusText(chosen) });
+    markAiFeature(currentAiFeature().feature, { fallback: true });   // the Claude retry logs as 'fallback'
     chosen = null; fellBack = true;   // null = the Claude agent lane (PA_CHAT_LANE); confined exactly as any app turn there
     }
     const turnMs = Date.now() - startedAt;
@@ -1827,7 +1843,9 @@ const demoRoutes = makeDemoRoutes({ cfg, root: ROOT, send, readBody, BODY_LIMITS
   resolveSystemPrompts, chatHead: CHAT_HEAD, appContract: APP_CONTRACT });
 // 演示管理 on the owner's private node: the demo's admin data over the host-local peer socket (lib/demo-admin-remote.mjs).
 const remoteAdmin = makeRemoteAdmin({ cfg, userFor, apiKeyBlocked, send, readBody, audit });
-const server = http.createServer(async (req, res) => {
+// Each request runs in its AI feature context, so a model call it makes is logged under it (lib/ai-call-log.mjs).
+const server = http.createServer((req, res) => withAiFeature(featureForPath(String(req.url || '').split('?')[0], demoOn(cfg)), () => handleRequest(req, res)));
+async function handleRequest(req, res) {
   // send() and sendHtml() are called from ~120 places that have no `req` in scope; carrying the two
   // headers they need on `res` avoids changing every one of those signatures.
   res._paAccept = req.headers['accept-encoding'] || '';
@@ -2592,6 +2610,11 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, 'application/json',
         JSON.stringify(jobsView({ jobs: jobsForUser(user), reminders, marks, audit: readAuditTail(cfg.auditFile), who: user.id })));
     }
+    // AI calls per provider, last 7 days (lib/ai-call-log.mjs): owner only, counts and ms, no content.
+    if (req.method === 'GET' && p === '/api/ai-calls') {
+      if (user.id !== nodeOwnerId(cfg.users)) return send(res, 404, 'application/json', '{"error":"not found"}');
+      return send(res, 200, 'application/json', JSON.stringify(summarizeAiCalls(aiLog.file)));
+    }
     // The tool catalogue the job editor offers. Manifests only — no secrets, and `runnable`
     // is what the UI must offer, since a tool with no runner would create a job that can
     // never do anything (the silent-failure mode the engine guards hardest against).
@@ -3158,7 +3181,7 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) { const r = bodyErrorResponse(e); send(res, r.status, 'application/json', r.body); }
     else if (!res.writableEnded) res.end();
   }
-});
+}
 
 // ── Minimal schedule trigger (docs/JOB_ENGINE_PLAN.md "schedules first"; the
 // fuller trigger runtime — webhooks, on-change — stays deferred). Once a minute,

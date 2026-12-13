@@ -145,6 +145,15 @@ async function loadJobs(){
         ?`<button type="button" class="plain" style="font-size:12px;padding:3px 8px;flex-shrink:0" data-runjob="${esc(r.name)}" data-jlabel="${esc(r.label)}">立即运行 · Run now</button>`
         :`<button type="button" class="plain" style="font-size:12px;padding:3px 8px;flex-shrink:0" data-remrem="${esc(r.id)}" data-jlabel="${esc(r.label)}">移除 · Remove</button>`}
     </div>`).join('')||'<div style="color:var(--muted)">暂无任务 · No jobs</div>';
+  aiCallsLine(box);
+}
+// AI calls per provider, last 7 days (GET /api/ai-calls, owner only; a member gets 404 and sees nothing).
+// TODO(R4 seam): this file is over budget; the Jobs panel (loadJobs + editor) is the seam to split.
+async function aiCallsLine(box){
+  let rows=null; try{ const r=await api('/api/ai-calls'); if(r.ok) rows=await r.json(); }catch{ /* no line: the Jobs list above is the panel's content */ }
+  if(!Array.isArray(rows)) return;
+  const txt=rows.length?rows.map(r=>`${r.provider} ${r.calls} (ok ${r.ok} · fallback ${r.fallback} · error ${r.error} · ${r.avgMs} ms)`).join(' · '):'none 无';
+  box.insertAdjacentHTML('beforeend',`<div data-aicalls style="color:var(--muted);font-size:12px;padding-top:8px">AI 调用 · AI calls, 7 days 7天: ${esc(txt)}</div>`);
 }
 $('#jobsWrap').addEventListener('toggle',()=>{ if($('#jobsWrap').open) loadJobs(); });
 /* ── Job editor（任务编辑）— create and edit a job WITHOUT touching a file or restarting.
