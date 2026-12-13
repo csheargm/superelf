@@ -2182,6 +2182,7 @@
     // live: the on-screen layer (pitch snapped to the page zoom, see PAStationery.snapPitch); else print (zoom 1).
     // A SCREEN picture (scroll view, spread: printPage with no paper and no fit) is drawn with the live layer's snapped
     // pitch, or its rules and text sit a few px off the live page and jump when it becomes live (owner iPhone v5.66.3).
+    // TODO(R4 seam): the rule-metrics block (ruleMetrics, livePitch, pitchK, applyMetricsTo) moves to its own part when note-ui is split.
     let screenPic=false;
     const pitchK=(live)=>(live||screenPic)?pageK():1;
     function ruleMetrics(live){
