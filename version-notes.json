@@ -1,4 +1,13 @@
 {
+  "v5.68.4": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T18:29:46.415Z",
+    "features": [],
+    "fixes": [
+      "Merge fix/scroll-clamp-withdraw: Scroll view keeps its place rule of v5.68.2 (a clamp added in v5.68.3 is withdrawn)"
+    ],
+    "through": "6fce698506036f6f74c2ae854dd9ef6474de5d7d"
+  },
   "v5.68.3": {
     "date": "2026-12-13",
     "time": "2026-12-13T17:57:21.208Z",
