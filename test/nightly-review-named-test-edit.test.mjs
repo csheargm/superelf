@@ -112,7 +112,7 @@ test('a changed value that an unchanged skip option reads is refused (the option
   const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
   const lines = (t) => t.split('\n');
   const main = "const SK = false;\ntest('a', { skip: SK }, () => {\n  assert.equal(f(), 2);\n});\n";
-  assert.match(namedTestEdit(main, main.replace('false', 'true'), lines).problem, /a changed line holds SK, which a skip\/only\/todo option reads/);
+  assert.match(namedTestEdit(main, main.replace('false', 'true'), lines).problem, /a changed line holds SK, which a test's options or a skip\/only\/todo option reads/);
   const twin = "test('a', () => {\n  assert.ok(f());\n});\ntest('a', () => {\n  g();\n});\n";
   assert.match(namedTestEdit(twin, twin.replace('assert.ok(f());', 'f();').replace('g();', 'assert.ok(g());'), lines).problem, /the test case "a" lost assertions \(1 to 0\)/, 'same-named tests do not share one budget');
   assert.deepEqual(namedTestEdit(main, main.replace('f(), 2', 'g(), 3'), lines), { added: ['  assert.equal(g(), 3);'], removed: ['  assert.equal(f(), 2);'] }, 'control: a real fix passes');
@@ -147,4 +147,13 @@ test('a test that can skip itself is frozen whole (GPT review round 11)', async 
   const main = "test('a', (t) => {\n  const pid = 999999;\n  if (alive(pid)) return t.skip('[env-moot]');\n  assert.ok(f(pid));\n});\n";
   assert.match(namedTestEdit(main, main.replace('999999', 'process.pid'), (t) => t.split('\n')).problem, /can skip itself, so it may not be changed|process/);
   assert.match(namedTestEdit(main, main.replace('999999', '1'), (t) => t.split('\n')).problem, /the test case "a" can skip itself, so it may not be changed/);
+});
+
+test('a shorthand skip, or an options object a test call names, may not change (GPT review round 14)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const lines = (t) => t.split('\n');
+  const main = "const skip = !globalThis.ok;\nconst OPTS = { timeout: 5 };\ntest('a', { skip }, async (t) => {\n  assert.ok(f());\n});\ntest('b', OPTS, () => {\n  assert.ok(g());\n});\n";
+  assert.match(namedTestEdit(main, main.replace('!globalThis.ok', "'later'"), lines).problem, /a changed line holds skip/);
+  assert.match(namedTestEdit(main, main.replace('timeout: 5', 'timeout: 5, only: true'), lines).problem, /a changed line holds (OPTS|only)/);
+  assert.deepEqual(namedTestEdit(main, main.replace('f()', 'f(1)'), lines).added, ['  assert.ok(f(1));'], 'control: a body line may change');
 });
