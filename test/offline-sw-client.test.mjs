@@ -406,3 +406,16 @@ for (const [why, reg0] of [
     h.probeArrives(); await p;
   });
 }
+test('gpt-review r4: a deferred hand-off is tried again, and goes to the new worker once it has installed', async () => {
+  const h = harness(); const posted = [];
+  const fresh = { state: 'installing', postMessage(m) { posted.push(['new', m]); if (m.kind === 'pa-skip') { this.state = 'activated'; reg.active = this; reg.waiting = null; } }, addEventListener() {}, removeEventListener() {} };
+  const reg = { active: { postMessage: (m) => posted.push(['old', m]) }, waiting: null, installing: fresh, update: async () => {} };
+  h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle(); h.clock.advance(3000); await settle();
+  assert.equal(c.status().bundle, 'deferred');
+  h.probeArrives(); await p;
+  fresh.state = 'installed'; reg.installing = null; reg.waiting = fresh;
+  h.clock.advance(30000); await settle();
+  assert.deepEqual(posted.map(([w, m]) => w + ':' + m.kind), ['new:pa-skip', 'new:pa-bundle'], 'never the old worker');
+});

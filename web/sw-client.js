@@ -68,6 +68,9 @@ const SW_IDLE_MS=30000;                      // no requestIdleCallback (Safari):
 // through PABusy, web/busy.inline.html), SW_BATCH at a time with SW_GAP_MS between. All three GUESSED, not measured:
 // a reader's pause between scrolls is longer than 3 s, and 3 small reads then a pause keep each step short.
 const SW_QUIET_MS=3000, SW_BATCH=3, SW_GAP_MS=300;
+// A deferred hand-off (a new worker still loading) is tried again this often, this many times, so an open page
+// does not stay on the old worker until a reload (gpt-review r4). Guessed: a slow phone installs well within 2 min.
+const SW_RETRY_MS=30000, SW_RETRIES=4;
 const SW_NOT_STORED_HEADER='x-pa-not-stored';   // == web/sw.js BIBLE_NOT_STORED_HEADER
 const SW_INPUT_KIND='pa-input';              // == web/busy.inline.html INPUT: an app page saw the reader's input
 const swSleep=(d,ms)=>d.sleep?d.sleep(ms):Promise.resolve();
@@ -213,6 +216,12 @@ function makeSwClient(d){
   // moving chapters, would answer for the wrong cache.
   let handOff=null;
   const start=()=>handOff||(handOff=startNow());
+  function retryHandOff(build,n){
+    d.setTimeout(async()=>{
+      try{ if(await swLetNewWorkerIn(d,reg)) await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); else if(n<SW_RETRIES) retryHandOff(build,n+1); }
+      catch(err){ status.error=String(err&&err.message||err); }   // shown on the state line (R5); the next boot tries again
+    },SW_RETRY_MS);
+  }
   async function startNow(){
     if(!d.sw){ status.worker='unsupported'; return status.worker; }
     try{
@@ -223,7 +232,7 @@ function makeSwClient(d){
       const handOff=await swLetNewWorkerIn(d,reg);
       const build=swBuildOf(d.loaded());
       if(!build){ status.bundle='no-build'; return status.worker; }
-      if(handOff) await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); else status.bundle='deferred';
+      if(handOff) await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); else { status.bundle='deferred'; retryHandOff(build,1); }
       if(d.sw.controller) await probe(); else d.sw.addEventListener('controllerchange',()=>{ probe(); });
     }catch(err){ status.worker='failed'; status.error=String(err&&err.message||err); }   // kept for the state line (session 2); the page works as before without a worker
     return status.worker;
