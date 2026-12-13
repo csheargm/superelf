@@ -1898,7 +1898,7 @@
     // TODO(R4 seam): these hooks are the whole surface; the column, separators and day loading live in note-scroll.
     let scrollView=null;
     let viewKey='';   // the last page the counter named in the scroll view (day:page), so a scroll event that stays on it writes nothing
-    let viewI=-1;   // scroll view: the page under the middle of the view, which the counter and ‹ › name (the live page is the one written on; owner plan 2026-12-12)
+    let viewI=-1, viewNb=null;   // scroll view: the page under the middle of the view, which the counter and ‹ › name (the live page is the one written on; owner plan 2026-12-12)
     let penPress=false;   // a pen contact is down (window capture, before any handler): syncPan keeps native scroll off for all of it
     const NATIVE_CLS='pan-native';   // the stage class for native finger scroll in scroll view (syncPan, docs/plans/journal-native-scroll.md)
     // TWO-PAGE SPREAD（横屏双页, web/note-spread.inline.html）: PANoteSpread's layout hooks, set for a book host; null = none.
@@ -4563,7 +4563,7 @@
     // one page and ‹ looked broken there (iPad check 2026-12-10). The spread calls this after every layout (a rotation).
     function relabel(){ viewKey='';
       const n=NB.pages.length, spr=!!(spreadView&&spreadView.on());
-      const shown=scrollView&&viewI>=0?Math.min(viewI,n-1):cur;
+      const shown=scrollView&&viewI>=0&&viewNb===NB?Math.min(viewI,n-1):cur;   // viewI of another note (a day just opened) names nothing here
       pageLbl.textContent=spr?window.PANoteSpread.labelOf(cur,n):(shown+1)+' / '+n;
       pageLbl.dataset.page=(cur+1)+' / '+n;                     // the LIVE page, whatever the counter shows (tests, a screen reader's title)
       const back=spr?spreadView.stepTarget(-1):shown-1, fwd=spr?spreadView.stepTarget(1):shown+1;
@@ -5256,7 +5256,7 @@
       if(window.PATips) window.PATips.register({id:'note-tool-more',anchor:()=>toolMore,text:window.PANotePhone.SHEET_TXT.tip,when:phoneOn}); }
     undoBtn.addEventListener('click',undo);
     redoBtn.addEventListener('click',redo);
-    const stepOf=d=>(spreadView&&spreadView.on())?spreadView.stepTarget(d):(scrollView&&viewI>=0?viewI:cur)+d;   // two pages: ‹ › move by the spread
+    const stepOf=d=>(spreadView&&spreadView.on())?spreadView.stepTarget(d):(scrollView&&viewI>=0&&viewNb===NB?viewI:cur)+d;   // two pages: ‹ › move by the spread
     prevBtn.addEventListener('click',async()=>{ await flipTo(stepOf(-1)); });
     nextBtn.addEventListener('click',async()=>{ await flipTo(stepOf(1)); });
     addBtn.addEventListener('click',async()=>{ await addPage(); });
@@ -5510,7 +5510,7 @@
         edgeCan, edgeGo:(d)=>opts.edge.go(d), flash,
         // The page in view, of the open day or of another (o.d): labels only, the live page stays. Text only, no layer moves.
         view:(i,o)=>{ const other=!!(o&&o.d), key=(other?o.created:'')+':'+i; if(key===viewKey) return;
-          if(other) pageLbl.textContent=(i+1)+' / '+o.n; else { viewI=i; relabel(); }
+          if(other) pageLbl.textContent=(i+1)+' / '+o.n; else { viewI=i; viewNb=NB; relabel(); }
           viewKey=key; if(book&&book.viewAt) book.viewAt(other?o.created:null,i); },
         typing:()=>tool==='text'||!!txtEdit,
         press:(e)=>{ if(tool==='text'||txtEdit) return tapTextAt(e.clientX,e.clientY); onDown(e); return true; },   // a page made live under a press: the same press starts there (one start path, R3); in T the caret goes on the tapped line
