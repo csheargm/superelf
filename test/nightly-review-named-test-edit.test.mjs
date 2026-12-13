@@ -139,7 +139,7 @@ test('an existing condition steering a skip or return may not be changed (GPT re
 test('a guard added before a loop that registers tests is refused (GPT review round 10)', async () => {
   const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
   const main = "for (const n of [1, 2]) {\n  test(`t${n}`, () => {\n    assert.ok(f(n));\n  });\n}\n";
-  assert.match(namedTestEdit(main, `if (false)\n${main}`, (t) => t.split('\n')).problem, /the edit adds a branch/);
+  assert.match(namedTestEdit(main, `if (false)\n${main}`, (t) => t.split('\n')).problem, /the edit adds a branch|got a new branch/);
 });
 
 test('a test that can skip itself is frozen whole (GPT review round 11)', async () => {
@@ -215,4 +215,10 @@ test('removing a call to an assertion helper is refused (GPT review round 21)', 
   const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
   const main = "test('a', async () => {\n  await checkWhole(send());\n});\n";
   assert.match(namedTestEdit(main, main.replace('  await checkWhole(send());\n', ''), (t) => t.split('\n')).problem, /no longer calls (checkWhole|send)\(\)/);
+});
+
+test('emptying an assertion helper the tests call is refused (GPT review round 22)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "function checkWhole(x) {\n  assert.equal(x.length, 3);\n}\ntest('a', () => {\n  checkWhole(f());\n});\n";
+  assert.match(namedTestEdit(main, main.replace('  assert.equal(x.length, 3);\n', ''), (t) => t.split('\n')).problem, /"<the whole file>" lost assertions/);
 });

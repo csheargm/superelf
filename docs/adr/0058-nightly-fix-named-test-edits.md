@@ -63,6 +63,8 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    Round 20 added: no assertion of a kept test may move below one of its `return`, `break`, `continue` or `throw`.
    Round 21 added: a kept test keeps every call it makes (a helper such as `assertConfinedWhole(...)` holds checks);
    a fix may change arguments and add calls, never drop one.
+   Round 22 added: the whole file is held by the same per-test rules (assertions, their depth and order, calls),
+   so an assertion helper outside the tests cannot be emptied.
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).
