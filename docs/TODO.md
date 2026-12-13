@@ -13,6 +13,17 @@ Each failed once in a webkit shard today and passed on rerun; nobody has read it
 - "three notes" Scroll view case (note-scroll-days-e2e or note-scroll-paper-e2e; check the run log for which).
 - note-text-style-touch-e2e "iPhone Body to Title".
 
+## Background work after an open · 打开后的后台工作 (2026-12-13, Bible chapter cache + Journal leave fix)
+- Local-save index: web/local-save.js rowsOf() does a getAll of EVERY row (every note's text) per save. Measured
+  2026-12-13 on a 110 MB store: about 300 ms per read under 4x CPU slowdown in Chromium, 11 to 21 ms main-thread in
+  iOS Simulator WebKit. Read only the app's (or the note's) rows by a key range, as readRows() already does.
+- The Journal's idle fill still reads from the node every note the device's warm set (offline.warm_files, 40) does not
+  hold, on every Journal open (a fill read no longer re-downloads a note it holds, and no longer churns the warm set).
+- Every online boot re-fetches the configured app pages (Notes, Bible) through the worker, release or not
+  (web/sw-client.js swPrefetch); they change only with a build.
+- Not proven: the owner's "Bible verses sluggish for a while after open" was not reproduced on the Mac or the Simulator.
+  Ask for a Pencil/perf log from the iPad after this release before changing more.
+
 ## Phone typing view after a pop-up · 手机输入视图 (reviewer, 2026-12-12) — known limit
 - A finger tap that only opens a bar pop-up (style list, colour, link) and is then dismissed leaves the typing view open with no keyboard until Done or a tap on the text (web/note-phonetype.inline.html focusout). Before the fix it closed and lost the selection, which was the bug.
 
