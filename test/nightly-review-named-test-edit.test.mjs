@@ -165,3 +165,11 @@ test('a function, parameter or destructured name that shadows test or assert is 
   for (const shadow of ['  function test() {}', '  const { test } = {};', '  [1].map((assert) => assert);'])
     assert.match(namedTestEdit(main, main.replace('\n}\n', `\n${shadow}\n}\n`), lines).problem || '', /shadow|rewire/, shadow);
 });
+
+test('a callback turned into a generator, or made async, is refused (GPT review round 16)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "test('a', function () {\n  assert.ok(f());\n});\n";
+  const lines = (t) => t.split('\n');
+  assert.match(namedTestEdit(main, main.replace('function ()', 'function* ()'), lines).problem, /got another kind of callback/);
+  assert.match(namedTestEdit(main, main.replace('function ()', 'async function ()'), lines).problem, /got another kind of callback|options or arguments/);
+});
