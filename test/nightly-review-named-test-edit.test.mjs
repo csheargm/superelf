@@ -68,8 +68,11 @@ for (const [name, text, named, why] of [
   ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /more of a skip\/only\/todo option/],
   ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main/],
   ['a failed assertion swallowed by try/catch', MAIN.replace(OLD_ASSERT, `  try {\n${OLD_ASSERT}\n  } catch {}`), [WEAK], /adds a try\/catch that could swallow/],
-  ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /adds a new binding of assert or expect/],
+  ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /adds a new binding of assert, expect or test/],
   ['a quoted skip key', MAIN.replace("test('second', () => {", "test('second', { 'skip': 'later' }, () => {"), [WEAK], /skip\/only\/todo option/],
+  ['test replaced by a local no-op', MAIN.replace("import { test } from 'node:test';", "const test = () => {};"), [WEAK], /an existing import line was changed or removed/],
+  ['checks moved into a closure never called', MAIN.replace(OLD_ASSERT, `  const later = () => {\n${OLD_ASSERT}\n  };`), [WEAK], /got a new function inside it/],
+  ['a computed skip key', MAIN.replace("test('second', () => {", "const k = 'sk' + 'ip';\ntest('second', { [k]: 1 }, () => {"), [WEAK], /an option object built at run time/],
   ['an unclosed comment left in it', MAIN.replace(OLD_ASSERT, `${OLD_ASSERT} /*`), [WEAK], /cannot be split exactly/],
 ]) {
   test(`a fix with ${name}: refused, not published`, { skip: POSIX_ONLY }, async () => {

@@ -27,6 +27,11 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    wrapping blocks are refused); its own assertion count may not go down and it may get no new `return`; no
    assertion that cannot fail (`assert.ok(true)`, `assert.equal(x, x)`) and no assertion that is not its own
    statement (`if (x) assert(...)`) may be added.
+   GPT review rounds 2 and 3 added: same-named tests are paired one by one; a test may get no new function inside
+   it (checks moved into a closure never called); the file may get no more try/catch, no more bare bindings of
+   `assert`/`expect`/`test`/`it`/`describe` (a no-op shadow), no computed keys, spreads, `Object.assign`-style
+   builders, `Reflect` or `Proxy` (an option object that says skip at run time); quoted skip keys are refused;
+   an existing import line may not be changed or removed.
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).
