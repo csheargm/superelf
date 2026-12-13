@@ -1,4 +1,13 @@
 {
+  "v5.66.6": {
+    "date": "2026-12-12",
+    "time": "2026-12-13T03:52:02.270Z",
+    "features": [],
+    "fixes": [
+      "合并: 手机上选段落样式（标题）生效 · Phone: picking Title (or B/I/U) from the toolbar now styles the selected text"
+    ],
+    "through": "ec139bb63280901903de27b8c8814cb26f80f2df"
+  },
   "v5.66.5": {
     "date": "2026-12-12",
     "time": "2026-12-13T03:36:58.671Z",
