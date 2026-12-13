@@ -1,0 +1,88 @@
+// 指名的测试可以改 · A test file a finding names may be edited in place (docs/adr/0058, owner 2026-12-13): the real core
+// lane over a throwaway checkout and a FAKE GitHub. A named edit that keeps every test case and assertion is published
+// and listed under "Test lines changed"; the same edit to a test no finding names, an added skip, a deleted test case,
+// a test wrapped in a block, or assertions removed or made constant are refused.
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { rmTemp } from './helpers-tmp.mjs';
+import { startFakeGitHub } from './helpers-fake-github.mjs';
+import { forgetTries } from '../lib/selfpub/try.mjs';
+import { advanceMain } from './helpers-selfpub.mjs';
+import { runSelfpubFix } from '../lib/nightly-review/fix.mjs';
+import { fixPlan } from '../lib/nightly-review/prompt.mjs';
+import { technicalDetails, TEST_EDITS_HEADING } from '../lib/nightly-review/email.mjs';
+import { codeOf, lineDiff } from '../lib/nightly-review/named-test-edit.mjs';
+import { POSIX_ONLY, NOTES, setup, deps, opts } from './helpers-nightly-autofix.mjs';
+
+beforeEach(() => forgetTries());
+
+const WEAK = 'test/weak.test.mjs';
+const OLD_ASSERT = "  assert.ok(fs.existsSync('web/notes.md'));";
+const MAIN = ["import { test } from 'node:test';", "import assert from 'node:assert/strict';", "import fs from 'node:fs';",
+  "test('notes are fine', () => {", OLD_ASSERT, '});', "test('second', () => {", '  assert.equal(1 + 1, 2);', '});', ''].join('\n');
+const STRONGER = MAIN.replace(OLD_ASSERT, "  assert.match(fs.readFileSync('web/notes.md', 'utf8'), /fine/);");
+
+function agentWriting(perTurn) {
+  let n = 0;
+  return async ({ cwd }) => {
+    const files = { [NOTES]: 'fine notes\n', ...perTurn[Math.min(n++, perTurn.length - 1)] };
+    for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(cwd, rel), text);
+    return { reply: `I changed ${Object.keys(files).join(' and ')}.`, toolCalls: Object.keys(files).map((rel) => ({ name: 'Edit', input: { file_path: path.join(cwd, rel) } })) };
+  };
+}
+
+async function run(text, named) {
+  const fx = setup(); advanceMain(fx, { [WEAK]: MAIN });
+  const gh = await startFakeGitHub({ onMerge: (pr) => fx.doMerge(pr) });
+  try {
+    const { d, published } = deps(fx, gh, agentWriting([{ [WEAK]: text }]));
+    return { out: await runSelfpubFix(opts({ retries: 0, named }), d), published };
+  } finally { await gh.close(); rmTemp(fx.d); }
+}
+
+test('a named test edited in place, every test case and assertion kept: published and listed under "Test lines changed"', { skip: POSIX_ONLY }, async () => {
+  const { out, published } = await run(STRONGER, [WEAK]);
+  assert.equal(out.state, 'released', JSON.stringify(out));
+  assert.equal(published.length, 1);
+  assert.deepEqual(out.testEdits, [{ path: WEAK, removed: [OLD_ASSERT], added: ["  assert.match(fs.readFileSync('web/notes.md', 'utf8'), /fine/);"] }]);
+  const details = technicalDetails([{ name: 'superelf', base: 'a', tip: 'b', commits: ['c'], status: 'reviewed', confirmed: [], rejected: [], unverified: [], fix: out.text, fixTestEdits: out.testEdits }]);
+  assert.ok(details.includes(`${TEST_EDITS_HEADING}\n- ${WEAK} (1 old, 1 new)\n  - ${OLD_ASSERT}\n  + `), details);
+});
+
+for (const [name, text, named, why] of [
+  ['the same edit to a test no finding names', STRONGER, [], /weak\.test\.mjs: an existing test line was changed or removed/],
+  ['a skip option added', STRONGER.replace("test('second', () => {", "test('second', { skip: true }, () => {"), [WEAK], /an added line has a skip\/only\/todo option/],
+  ['a .skip marker added', STRONGER.replace("test('second', (", "test.skip('second', ("), [WEAK], /the number of test cases went down|a \.skip\/\.only\/\.todo marker/],
+  ['a test case deleted', MAIN.split('\n').slice(0, 6).join('\n') + '\n', [WEAK], /the number of test cases went down \(2 to 1\)/],
+  ['a test case commented out', MAIN.replace("test('second'", "/* test('second'").replace(/\}\);\n$/, '}); */\n'), [WEAK], /the number of test cases went down/],
+  ['a test case wrapped in if (0)', MAIN.replace("test('second'", "if (0) {\ntest('second'") + '}\n', [WEAK], /a test case was moved inside a block/],
+  ['its assertion removed so it passes trivially', MAIN.replace(`${OLD_ASSERT}\n`, ''), [WEAK], /the number of assertions went down \(2 to 1\)/],
+  ['its assertion made constant', MAIN.replace(OLD_ASSERT, '  assert.ok(true);'), [WEAK], /an added line asserts a constant, so it passes trivially/],
+  ['an equal on the same value', MAIN.replace('assert.equal(1 + 1, 2)', 'assert.equal(2, 2)'), [WEAK], /asserts a constant/],
+  ['an unclosed comment left in it', MAIN.replace(OLD_ASSERT, `${OLD_ASSERT} /*`), [WEAK], /cannot be split exactly/],
+]) {
+  test(`a fix with ${name}: refused, not published`, { skip: POSIX_ONLY }, async () => {
+    const { out, published } = await run(text, named);
+    assert.equal(out.state, 'failed', JSON.stringify(out));
+    assert.equal(published.length, 0);
+    assert.match(out.text, /weakens the checks that approve it/); assert.match(out.text, why);
+  });
+}
+
+test('fixPlan names only test files the request holds whole, and says the exception', () => {
+  const f = (file) => ({ file, line: 3, severity: 'low', claim: 'c', reason: 'r' });
+  const plan = fixPlan([f('test/a.test.mjs'), f('web/x.js'), f('test/helpers-x.mjs'), f('test/sub/b.test.mjs')], '2026-12-13');
+  assert.deepEqual(plan.named, ['test/a.test.mjs']);
+  assert.match(plan.request, /may be fixed by editing that file in place/);
+  const big = fixPlan([f('web/y.js'), { ...f('test/late.test.mjs'), claim: 'x'.repeat(5000) }], '2026-12-13');
+  assert.deepEqual(big.named, [], 'a finding cut off by the cap grants nothing');
+});
+
+test('the code scanner: comments, strings, templates and regexes are taken out; an open one fails closed', () => {
+  assert.equal(codeOf("a('x // y'); // test(\nb(/\\/test\\(/g, `t ${c('}')} test(`) /* it( */"), "a('');  \nb(/r/, ``)  ");
+  assert.equal(codeOf('x = a / b / c;'), 'x = a / b / c;', 'a division is not a regex');
+  for (const open of ["'abc", '`abc', '/* abc', 'x = /ab', '`${ a `']) assert.equal(codeOf(open), null, open);
+  assert.deepEqual(lineDiff(['a', 'b', 'c'], ['a', 'B', 'c', 'd']), { added: ['B', 'd'], removed: ['b'] });
+});
