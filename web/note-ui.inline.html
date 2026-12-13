@@ -2373,6 +2373,13 @@
         cur=[String.fromCodePoint(cp),rc]; out.push(cur); }
       return out; }
     const TRANSPARENT=/^rgba\(0, *0, *0, *0\)$|^transparent$/;
+    // A SCREEN picture draws each word to the width the browser gave it (the word's place is still the browser's, never
+    // re-wrapped): the canvas font at page size runs a few px narrower than the zoomed DOM text on iPad, so words moved
+    // sideways as the page went live (iPad Air 13 Simulator, 2026-12-12).
+    function fillToWidth(ctx,txt,x,yb,w){
+      const cw=w>0?ctx.measureText(txt).width:0;
+      if(!(cw>0)){ ctx.fillText(txt,x,yb); return; }
+      ctx.save(); ctx.translate(x,yb); ctx.scale(w/cw,1); ctx.fillText(txt,0,0); ctx.restore(); }
     function drawText(ctx,html,lay){
       if(!html) return false;
       const el=textMeasureEl(lay); el.innerHTML=html;
@@ -2396,7 +2403,7 @@
           // Highlight first: it is a marker UNDER the words, not a box over them.
           if(bg&&!TRANSPARENT.test(bg)){ ctx.fillStyle=bg; ctx.fillRect(x,rc.top,rc.width,rc.height); }
           ctx.fillStyle=cs.color||'#141414';
-          ctx.fillText(txt,x,yb);
+          if(screenPic) fillToWidth(ctx,txt,x,yb,rc.width); else ctx.fillText(txt,x,yb);
           if(ul) ctx.fillRect(x,yb+Math.max(1,fsz*0.09),rc.width,Math.max(1,fsz*0.06));
           drew=true;
         }
