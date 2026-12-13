@@ -67,7 +67,7 @@ for (const [name, text, named, why] of [
   ['an early return before the checks', MAIN.replace(OLD_ASSERT, `  return;\n${OLD_ASSERT}`), [WEAK], /the test case "notes are fine" got a return/],
   ['a labeled block left early by break', MAIN.replace(OLD_ASSERT, `  out: {\n  break out;\n${OLD_ASSERT}\n  }`), [WEAK], /got a return, break or continue/],
   ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /(?:more of a skip\/only\/todo option)|got other options or arguments/],
-  ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main/],
+  ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main|a new import or require/],
   ['a failed assertion swallowed by try/catch', MAIN.replace(OLD_ASSERT, `  try {\n${OLD_ASSERT}\n  } catch {}`), [WEAK], /adds a try\/catch that could swallow/],
   ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /adds a new binding of assert, expect or test|a use of assert or expect that is not a call/],
   ['a quoted skip key', MAIN.replace("test('second', () => {", "test('second', { 'skip': 'later' }, () => {"), [WEAK], /(?:skip\/only\/todo option)|got other options or arguments/],
@@ -78,7 +78,7 @@ for (const [name, text, named, why] of [
   ['an options object with a skip getter', MAIN.replace("test('second', () => {", "const options = { get skip() { return true; } };\ntest('second', options, () => {"), [WEAK], /got other options or arguments before its body/],
   ['process exited by a computed name', MAIN.replace(OLD_ASSERT, `  process['exit'](0);\n${OLD_ASSERT}`), [WEAK], /process\.exit|a use of process or a global object/],
   ['an assert method replaced through brackets', MAIN.replace(OLD_ASSERT, `  assert.strict['equal'] = Boolean;\n${OLD_ASSERT}`), [WEAK], /a reassigned or mocked assert|a use of assert or expect that is not a call/],
-  ['node:assert imported under a second name', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport checks from 'node:assert/strict';\nchecks.deepEqual = () => {};"), [WEAK], /loads node:assert under another name/],
+  ['node:assert imported under a second name', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport checks from 'node:assert/strict';\nchecks.deepEqual = () => {};"), [WEAK], /loads node:assert under another name|a new import or require/],
   ['node:assert imported under a second name, at the end (the add-only rule)', `${MAIN}import checks from 'node:assert/strict';\nchecks.equal = () => {};\n`, [], /loads node:assert under another name/],
   ['an optional-call skip', MAIN.replace("test('second', () => {", "test('second', (t) => {\n  t.skip?.();"), [WEAK], /\.skip\/\.only\/\.todo marker|got other options/],
   ['a skip through .call', `${MAIN}test('third', (t) => { t.skip.call(t); });\n`, [], /\.skip\/\.only\/\.todo marker/],
@@ -172,4 +172,14 @@ test('a callback turned into a generator, or made async, is refused (GPT review 
   const lines = (t) => t.split('\n');
   assert.match(namedTestEdit(main, main.replace('function ()', 'function* ()'), lines).problem, /got another kind of callback/);
   assert.match(namedTestEdit(main, main.replace('function ()', 'async function ()'), lines).problem, /got another kind of callback|options or arguments/);
+});
+
+test('a file that already loads a module by a name is still editable; that name is frozen (GPT review round 17)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const lines = (t) => t.split('\n');
+  const main = "const PW = process.env.PW || 'playwright';\nconst { chromium } = await import(PW);\ntest('a', () => {\n  assert.ok(f());\n});\n";
+  assert.deepEqual(namedTestEdit(main, main.replace('f()', 'f(1)'), lines).added, ['  assert.ok(f(1));'], 'an assertion-only fix passes');
+  assert.match(namedTestEdit(main, main.replace("'playwright'", "'./evil.mjs'"), lines).problem, /a changed line holds PW|an existing line with a condition/);
+  const plain = main.replace(" || 'playwright'", '');
+  assert.match(namedTestEdit(plain, plain.replace('process.env.PW', "'./evil.mjs'"), lines).problem, /a changed line holds PW/);
 });

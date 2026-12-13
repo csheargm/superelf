@@ -55,6 +55,8 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    Round 15 added: no new declaration, parameter or destructured name `test`, `it`, `describe`, `assert` or
    `expect` (`function test() {}` hoists over the real one).
    Round 16 added: a kept test's callback keeps its start (`async`, `function*`, parameters) unchanged.
+   Round 17 added: a named edit may add no `import` or `require`; a file on main that already loads a module by
+   a name (`await import(PW)`) stays editable, and the names such a load reads are frozen.
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).
