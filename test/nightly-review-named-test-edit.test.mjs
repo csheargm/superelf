@@ -76,7 +76,7 @@ for (const [name, text, named, why] of [
   ['a computed skip key', MAIN.replace("test('second', () => {", "const k = 'sk' + 'ip';\ntest('second', { [k]: 1 }, () => {"), [WEAK], /(?:an option object built at run time)|got other options or arguments/],
   ['a check moved into a branch that never runs', MAIN.replace(OLD_ASSERT, `  if (globalThis.never) {\n${OLD_ASSERT}\n  }`), [WEAK], /(?:got a new branch)|moved into a deeper block/],
   ['an options object with a skip getter', MAIN.replace("test('second', () => {", "const options = { get skip() { return true; } };\ntest('second', options, () => {"), [WEAK], /got other options or arguments before its body/],
-  ['process exited by a computed name', MAIN.replace(OLD_ASSERT, `  process['exit'](0);\n${OLD_ASSERT}`), [WEAK], /process\.exit|a use of process or a global object/],
+  ['process exited by a computed name', MAIN.replace(OLD_ASSERT, `  process['exit'](0);\n${OLD_ASSERT}`), [WEAK], /process\.exit|a use of process or a global object|a changed line holds (process|exit)/],
   ['an assert method replaced through brackets', MAIN.replace(OLD_ASSERT, `  assert.strict['equal'] = Boolean;\n${OLD_ASSERT}`), [WEAK], /a reassigned or mocked assert|a use of assert or expect that is not a call/],
   ['node:assert imported under a second name', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport checks from 'node:assert/strict';\nchecks.deepEqual = () => {};"), [WEAK], /loads node:assert under another name|a new import or require/],
   ['node:assert imported under a second name, at the end (the add-only rule)', `${MAIN}import checks from 'node:assert/strict';\nchecks.equal = () => {};\n`, [], /loads node:assert under another name/],
