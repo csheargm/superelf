@@ -1,4 +1,13 @@
 {
+  "v5.68.2": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T17:17:31.191Z",
+    "features": [],
+    "fixes": [
+      "Merge fix/scroll-settle-jump: Scroll view keeps its place when a scroll settles; top bar stays hidden on pull-down"
+    ],
+    "through": "e305472cb956b59332feec3bdbeb6895004f8ae2"
+  },
   "v5.68.1": {
     "date": "2026-12-13",
     "time": "2026-12-13T12:28:22.125Z",
