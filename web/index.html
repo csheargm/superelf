@@ -2074,7 +2074,7 @@ window.addEventListener('message',async(e)=>{
       // Offline-first: the node first, the on-device mirror when the network fails (web/offline-client.js). TODO(R4 seam): the broker to its own file.
       // Local-first (web/local-save.js): a notebook still only on this device answers from here.
       // m.fresh: a notebook this device holds answers at once; the node's differing copy is announced afterwards (offline-client read).
-      // m.local (the Journal's idle fill): the copy on this device answers and the node is not asked behind it.
+      // m.local (the Journal's idle fill): the copy on this device answers and the node is not asked behind it. TODO(R4 seam): the data broker → web/broker.inline.html.
       const fresh=m.fresh===true?{local:m.local===true,fresh:()=>{ try{ e.source.postMessage({pa:'data-fresh',path:m.path},'*'); }catch(_){ /* the frame went away: its next open reads again */ } }}:undefined;
       reply(await PALocalSave.read(appSlug,m.path,()=>PAOffline.read(appSlug,m.path,()=>relayCall(dataReadUrl(appData(m.path)),undefined,'text','text'),fresh)));
     } else if(m.kind==='ink-add'){

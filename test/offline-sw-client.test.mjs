@@ -3,6 +3,8 @@
 // registration, a stepped clock, a frame stub); then the wiring is pinned in the composed shell:
 // the shell part, openApp's one call, frameRef under frameSlug/frameUid/frameApp/frameWin, the
 // clone that drops a srcdoc page, the boot hand-off, the offline sign-in and app list.
+// TODO(R4 seam): over budget; the Bible prefetch cases (resume, quiet gate) and the worker hand-off cases
+// split into offline-sw-prefetch.test.mjs and offline-sw-handoff.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
