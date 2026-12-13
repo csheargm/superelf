@@ -1897,6 +1897,7 @@
     // SCROLL VIEW（上下滚动, web/note-scroll.inline.html, ADR 0054): set by PANoteScroll through pad.scroll; null = flip view.
     // TODO(R4 seam): these hooks are the whole surface; the column, separators and day loading live in note-scroll.
     let scrollView=null;
+    let viewKey='';   // the last page the counter named in the scroll view (day:page), so a scroll event that stays on it writes nothing
     let viewI=-1;   // scroll view: the page under the middle of the view, which the counter and ‹ › name (the live page is the one written on; owner plan 2026-12-12)
     let penPress=false;   // a pen contact is down (window capture, before any handler): syncPan keeps native scroll off for all of it
     const NATIVE_CLS='pan-native';   // the stage class for native finger scroll in scroll view (syncPan, docs/plans/journal-native-scroll.md)
@@ -4560,7 +4561,7 @@
     // The counter and ‹ › follow what a turn does: in the two-page spread both pages are named ("1–2 / 3") and ‹ › are off
     // when no spread lies that way. Before v5.58.1 it read "2 / 3" on the first spread, so a full-spread turn looked like
     // one page and ‹ looked broken there (iPad check 2026-12-10). The spread calls this after every layout (a rotation).
-    function relabel(){
+    function relabel(){ viewKey='';
       const n=NB.pages.length, spr=!!(spreadView&&spreadView.on());
       const shown=scrollView&&viewI>=0?Math.min(viewI,n-1):cur;
       pageLbl.textContent=spr?window.PANoteSpread.labelOf(cur,n):(shown+1)+' / '+n;
@@ -5507,11 +5508,14 @@
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
         edgeCan, edgeGo:(d)=>opts.edge.go(d), flash,
-        view:(i)=>{ if(i!==viewI){ viewI=i; relabel(); } },   // the page in view: a label only, the live page stays
+        // The page in view, of the open day or of another (o.d): labels only, the live page stays. Text only, no layer moves.
+        view:(i,o)=>{ const other=!!(o&&o.d), key=(other?o.created:'')+':'+i; if(key===viewKey) return;
+          if(other) pageLbl.textContent=(i+1)+' / '+o.n; else { viewI=i; relabel(); }
+          viewKey=key; if(book&&book.viewAt) book.viewAt(other?o.created:null,i); },
         typing:()=>tool==='text'||!!txtEdit,
         press:(e)=>{ if(tool==='text'||txtEdit) return tapTextAt(e.clientX,e.clientY); onDown(e); return true; },   // a page made live under a press: the same press starts there (one start path, R3); in T the caret goes on the tapped line
         // The open note's own paper (colour, lines, stationery) for a neighbour not read yet: never a blank white sheet.
-        paper:(ctx,scale,hCss)=>{ ctx.save(); ctx.setTransform(scale,0,0,scale,0,0); drawPaper(ctx,hCss); ctx.restore(); } },
+        paper:(ctx,scale,hCss)=>{ ctx.save(); ctx.setTransform(scale,0,0,scale,0,0); screenPic=true; try{ drawPaper(ctx,hCss); } finally{ screenPic=false; ctx.restore(); } } },   // a screen picture: the live rule pitch (pitchK), or its rules drift from the page once it opens
       redraw:redrawPage,
       reveal:(at)=>reveal?reveal.show(at):Promise.resolve(false),   // a search hit: {page,boxes,terms} after reload (phase 3)
       transcript:()=>textPanel?textPanel.open():(flash(NO_TEXT_PANEL),Promise.resolve(false)),   // the Transcript panel, as the page-settings row opens it

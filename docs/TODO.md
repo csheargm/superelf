@@ -1128,3 +1128,9 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 ## Scroll view router (2026-12-12, GPT review r1 leftovers)
 - A T-tool palm that lifts as a tap (a click) on another page can move the caret there: route() does not check pen proximity for clicks (web/note-scroll.inline.html route).
 - Page commands other than Delete (page paper, transcript, reveal) still act on the live page, not the page in view; call scroll.liveView() first as Delete does.
+
+## Scroll view (2026-12-13, v5.66.7)
+- The FIRST Pencil press on another day's page opens that day and draws nothing; the next press writes (route, ADR 0054).
+  Starting the same press on the opened day needs the stroke handed over mid-press; test: note-scroll-pen-still-e2e.
+- Chromium draws a picture's stationery rules up to 2 device px from the live page's, low on a page (DPR 2); WebKit
+  (iPad) matches. note-scroll-settle-still-e2e checks pixels in WebKit only until Chromium matches.

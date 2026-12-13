@@ -72,7 +72,7 @@
   function order(near,I){
     const out=[], walk=(dir)=>{ const r=[]; for(let d=dir;Math.abs(d)<=DAYS_EACH_WAY;d+=dir){ const n=near(d); if(!n) break; r.push([d,n]); } return r; };
     const add=(d,n)=>{ const pages=n.pages&&n.pages.length?n.pages:[null];
-      pages.forEach((p,i)=>out.push({kind:d<0?'prev':'next',d,i,n:pages.length,created:n.created,pf:n.pf||null,v:n.v||0,key:(n.blank?'blank:':'')+n.created+':'+i,h:heightOf(p?p.extent:0,I)})); };
+      pages.forEach((p,i)=>out.push({kind:d<0?'prev':'next',d,i,n:pages.length,created:n.created,pf:n.pf||null,v:n.v||0,key:(n.blank?'blank:':'')+n.created+':'+i,h:p&&p.h?p.h:heightOf(p?p.extent:0,I)})); };
     for(const [d,n] of walk(-1).reverse()) add(d,n);
     for(let i=0;i<I.n;i++) out.push({kind:i===I.cur?'live':'page',d:0,i,n:I.n,created:I.created,key:(I.blank?'blank:':'')+I.created+':'+i,h:i===I.cur?I.H:heightOf(I.extent(i),I)});
     for(const [d,n] of walk(1)) add(d,n);
@@ -94,7 +94,7 @@
     const pad=c.pad, S=pad.scroll, root=pad.el.querySelector('.pan')||pad.el;
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
     if(!S||!stage||!live) throw new Error('PANoteScroll.attach: not a PANote pad with scroll hooks');
-    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, fingers=0, penDown=false, held=false, dayKey=null, selfMove=false, rafT=0, scratch=null, seen=null, deferred=false, scrollAt=0, wroteTop=-1;
+    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, fingers=0, penDown=false, pressAt=0, held=false, dayKey=null, selfMove=false, rafT=0, scratch=null, seen=null, deferred=false, scrollAt=0, wroteTop=-1;
     const moving=()=>fingers>0||performance.now()-scrollAt<IDLE_MS;   // a finger down, or a scroll event within IDLE_MS (a fling's momentum)
     const pfCache=new WeakMap(), pics=new Map(), nbIds=new WeakMap(); let nbSeq=0;
     const idOf=(nb)=>{ let n=nbIds.get(nb); if(!n){ n=++nbSeq; nbIds.set(nb,n); } return n; };   // a replaced copy is a new picture (GPT r1)   // a neighbour's printFor per read-ahead copy; key → its kept canvas
@@ -115,7 +115,16 @@
 
     function printerOf(nb){ let pf=pfCache.get(nb); if(!pf){ pf=pad.printFor(nb); if(pf) pfCache.set(nb,pf); } return pf; }
     const nearOf=(d)=>{ const n=c.near(d); if(!n) return null; const pf=n.nb?printerOf(n.nb):null;
-      return {created:n.created,blank:!!n.blank,pf,v:n.nb?idOf(n.nb):0,pages:pf?pf.printInfo().pages:null}; };
+      // A day that was just open and whose copy is not back yet keeps the page heights it had open: without them it
+      // stood as one placeholder sheet, so the pages below it moved up as the next day opened (owner iPad video
+      // 2026-12-13: the border jumped and the page under it went blank for half a second at the settle).
+      // Heights from the INK extent, as the live page sizes itself: print's extent floors a stationery page at a full
+      // sheet, and with the tail added the picture stood 48 page px taller than the same page live (owner iPad video
+      // 2026-12-13: the pages below moved up as a stationery day opened at the settle).
+      const kh=!pf&&known.get(n.created);
+      return {created:n.created,blank:!!n.blank,pf,v:n.nb?idOf(n.nb):0,pages:pf?pf.printInfo().pages.map(p=>({extent:p.inkExtent!=null?p.inkExtent:p.extent})):kh?kh.map(h=>({h})):null}; };
+    // TODO(R4 seam): this file is over budget; the picture store (paint, keep, known heights) moves to its own part.
+    const known=new Map(), KNOWN_DAYS=8;   // guessed: a few days either way of the reader; heights only, a few numbers each
     // What the neighbours look like now: a layout is stale when this differs (a copy arrived, a day was added).
     const nearSig=()=>{ const s=[]; for(const dir of [-1,1]) for(let d=dir;Math.abs(d)<=DAYS_EACH_WAY;d+=dir){ const n=c.near(d); if(!n) break; s.push(n.created+':'+(n.nb?idOf(n.nb):0)); } return s.join(','); };
     const colTop=()=>L?Math.round(L.I.clear/L.I.k):0;
@@ -135,6 +144,7 @@
       // jump and jump back at each crossing (owner iPhone log 2026-12-11: 1091 -> 4302 -> 2140).
       const was=(crossing&&seen)||place(), I=Object.assign(S.info(),{created:c.created(),blank:!!(c.blank&&c.blank()),extent:S.extent});
       L={I,blocks:order(nearOf,I),sig:nearSig()}; L.total=L.blocks.reduce((a,b)=>a+b.h,0);
+      known.delete(I.created); known.set(I.created,L.blocks.filter(b=>b.d===0).map(b=>b.h)); if(known.size>KNOWN_DAYS) known.delete(known.keys().next().value);
       if(!col){ col=document.createElement('div'); col.className='pans-col'; stage.appendChild(col); }
       Object.assign(col.style,{zoom:I.k,left:I.left+'px',top:colTop()+'px',width:I.W+'px',height:(L.total+stage.clientHeight/I.k)+'px'});   // + one screen of room below the last page (where today's blank page stood): without it a relayout above clamped scrollTop at the end (a jump)
       // Pictures are KEPT across layouts by key; a kept one is repainted only if its size or source changed.
@@ -157,7 +167,7 @@
         if(isLive&&!wasLive){ cv.style.visibility=''; const me=cv;
           requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(me.dataset.kind==='live') me.style.visibility='hidden'; })); }
         else cv.style.visibility=isLive?'hidden':'';
-        if(wasLive&&!isLive){ cv._b=b; try{ paint(cv,b); cv._painted=true; }catch(_){ cv._painted=false; /* no canvas memory: paintNear tries again next frame */ } }
+        if(wasLive&&!isLive){ cv._b=b; try{ cv._painted=paint(cv,b)!=='keep'; }catch(_){ cv._painted=false; /* no canvas memory: paintNear tries again next frame */ } }
         cv.dataset.i=b.i; cv.dataset.kind=b.kind; cv.dataset.d=b.d; cv.dataset.key=b.key; cv.dataset.ready=b.d===0||b.pf?'1':'0'; cv._b=b;
         cv.style.top=b.y+'px'; cv.style.width=I.W+'px'; cv.style.height=b.h+'px'; }
       for(const [k,cv] of pics) if(!keep.has(k)){ cv.width=0; cv.height=0; pics.delete(k); cv.remove(); }
@@ -203,7 +213,7 @@
       todo.sort((a,b)=>(inView(b._b)-inView(a._b))||(Math.abs(a._b.y+a._b.h/2-mid)-Math.abs(b._b.y+b._b.h/2-mid)));
       const t0=performance.now();
       for(const cv of todo){ if(performance.now()-t0>PAINT_BUDGET_MS){ rafT=requestAnimationFrame(paintNear); break; } cv._painted=true; let src; try{ src=paint(cv,cv._b); }catch(_){ src='fail'; if(scratch){ scratch.width=0; scratch.height=0; } /* no canvas memory left (iPad caps it): logged, and the next frame tries again */ cv._painted=false; }
-        cv._inked=src==='live'||src==='mem';
+        cv._inked=src==='live'||src==='mem'; if(src==='keep') cv._painted=false;   // its copy is on the way: the arrival relayout paints it
         if(src==='fail'){ cv._painted=false; perf('ink',{src,d:cv._b.d,i:cv._b.i}); if(!retryT) retryT=setTimeout(()=>{ retryT=0; if(!rafT) rafT=requestAnimationFrame(paintNear); },PAINT_RETRY_MS); }
         if(cv._seenAt&&cv._inked){ perf('ink',{ms:performance.now()-cv._seenAt,src,d:cv._b.d,i:cv._b.i}); cv._seenAt=0; } } }
     function paint(cv,b){
@@ -213,6 +223,9 @@
       // iPad videos 2026-12-12: the page's ink flickered at each page number change and while still). On failure the
       // picture on screen stays as it was.
       const w=Math.round(I.W*dpr), h=Math.round(b.h*dpr);
+      // No copy of this day yet, but the canvas already shows this page (drawn while its day was open): keep it. Paper
+      // over it blanked the page for as long as the copy took to come back (owner iPad video 2026-12-13).
+      if(b.d!==0&&!b.pf&&cv._real&&cv.width===w&&cv.height===h) return 'keep';
       if(!scratch) scratch=document.createElement('canvas');
       scratch.width=w; scratch.height=h;
       const ctx=scratch.getContext('2d');
@@ -222,7 +235,7 @@
       else if(b.pf) src=b.pf.printPage(b.i,ctx,dpr,b.h,null,null)===false?'fail':'mem';
       else { S.paper(ctx,dpr,b.h); src='paper'; }   // a neighbour not read yet: the open note's paper, lines and all; its ink follows on arrival
       if(src!=='fail'){ if(cv.width!==w||cv.height!==h){ cv.width=w; cv.height=h; } const c2=cv.getContext('2d');
-        if(!c2) src='fail'; else { c2.clearRect(0,0,w,h); c2.drawImage(scratch,0,0); } }
+        if(!c2) src='fail'; else { c2.clearRect(0,0,w,h); c2.drawImage(scratch,0,0); cv._real=src!=='paper'; } }
       scratch.width=0; scratch.height=0;   // its pixels go back at once (iPad Safari caps canvas memory in total)
       return src;
     }
@@ -237,7 +250,7 @@
     function midBlock(){ const k=L.I.k, mid=stage.scrollTop/k-colTop()+stage.clientHeight/k/2;
       return L.blocks.find(x=>mid>=x.y&&mid<x.y+x.h)||(mid<0?L.blocks[0]:L.blocks[L.blocks.length-1]); }
     function liveView(){ if(!L||crossing) return false; const b=midBlock(); if(b&&b.d===0&&b.kind!=='live') live1(b.i); return true; }   // a command about "this page" acts on the page in view
-    function label(){ if(!L||!S.view) return; const b=midBlock(); if(b&&b.d===0) S.view(b.i); }
+    function label(){ if(!L||!S.view) return; const b=midBlock(); if(b) S.view(b.i,b); }   // every scroll event, any day: the counter names the page in the middle as it passes (owner iPhone 2026-12-13: it moved only at each settle)
     // Once the view is still: a relayout that waited runs, and a neighbour day in the middle opens. The live page does NOT
     // follow the view: every page in view takes the pen where it is (route), so a settle swaps no layer and moves nothing
     // (owner iPad 2026-12-12: a flicker and a shift each time the page number changed as a swipe settled).
@@ -249,6 +262,10 @@
       // Typing: the open day stays while any of its live page is on screen (the caret scrolls the view; GPT review r1).
       const lb=L.blocks.find(x=>x.kind==='live'), v0=stage.scrollTop/L.I.k-colTop(), v1=v0+stage.clientHeight/L.I.k;
       if(root.querySelector('.pan-textlayer.pan-txted')&&lb.y<v1&&lb.y+lb.h>v0) return;
+      // A pen or mouse press since the last scroll picked its page itself (route): the view did not move, so no day opens
+      // here. Without this a Pencil tap on the lower page (another day) opened that day and this follow opened the day
+      // under the middle again: the pages swapped at every tap (owner iPad video 2026-12-13).
+      if(pressAt>=scrollAt) return;
       if(performance.now()-scrollAt<DAY_IDLE_MS){ idleT=setTimeout(follow,DAY_IDLE_MS); }   // a day opens only once the flicking stops
       else openDay(Math.sign(b.d)).then(ok=>{ if(ok){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } });   // one day per step; the next step decides again
     }
@@ -270,6 +287,10 @@
       // Pictures take no press while the day opens, but the STAGE keeps scrolling: blocking it held the finger until the
       // node answered the open's read (owner iPad video 2026-12-12). The opened note's own curtain guards its writes.
       root.classList.add('pans-busy');
+      // The open day's pages in reach are drawn from the pad first: once the day leaves they keep showing (paint 'keep')
+      // until its copy comes back, never a blank sheet.
+      { const v0=stage.scrollTop/L.I.k-colTop(), vh=stage.clientHeight/L.I.k;
+        for(const cv of pics.values()){ const b=cv._b; if(b&&b.d===0&&b.y+b.h>=v0-vh&&b.y<=v0+2*vh) try{ paint(cv,b); }catch(_){ /* no canvas memory: that page shows paper until its copy is back */ } } }
       try{ moved=await S.edgeGo(d); layout(); if(moved===true&&c.changed) c.changed(); }   // layout keeps the place either way (refused: nothing moved)
       catch(e){ throw new Error('上下滚动：打开另一天失败 · Scroll view: could not open the next day: '+((e&&e.message)||e)); }
       finally{ crossing=false; root.classList.remove('pans-busy'); if(deferred){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } }
@@ -307,7 +328,7 @@
     // strokes and adds them to the fresh copy (heldInk; coordinator 2026-12-12: a seen page never waits). A finger scrolls.
     const down=(e)=>{ if(!e.isTrusted) return;
       if(e.pointerType!=='touch'&&crossing&&!S.info().readOnly){ e.preventDefault(); e.stopPropagation(); return; }
-      pointerDown++; if(e.pointerType==='pen') penDown=true; };
+      pointerDown++; if(e.pointerType==='pen') penDown=true; if(e.pointerType!=='touch') pressAt=performance.now(); };
     const up=(e)=>{ if(!e.isTrusted) return; pointerDown=Math.max(0,pointerDown-1); if(e.pointerType==='pen'||!pointerDown){ penDown=false; if(held) layout(); }
       if(!pointerDown&&!fingers){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
     // FINGERS ON THE GLASS, by the touch list: when a resting finger's jitter starts a native pan, the browser CANCELS its
