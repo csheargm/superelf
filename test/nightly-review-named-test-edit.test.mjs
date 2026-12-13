@@ -132,7 +132,7 @@ test('an existing condition steering a skip or return may not be changed (GPT re
   const main = "test('a', (t) => {\n  if (process.platform === 'aix') { t.skip(); return; }\n  assert.equal(f(), 2);\n});\n";
   assert.match(namedTestEdit(main, main.replace("=== 'aix'", "!== 'aix'"), lines).problem, /an existing line with a condition, loop, return or skip was changed|can skip itself/);
   const plain = "test('a', () => {\n  if (!ready()) throw new Error('not ready');\n  assert.equal(f(), 2);\n});\n";
-  assert.match(namedTestEdit(plain, plain.replace('!ready()', 'false'), lines).problem, /an existing line with a condition/);
+  assert.match(namedTestEdit(plain, plain.replace('!ready()', 'false'), lines).problem, /an existing line with a condition|no longer calls ready/);
   assert.deepEqual(namedTestEdit(plain, plain.replace('f(), 2', 'g(), 3'), lines).removed, ['  assert.equal(f(), 2);'], 'control: the assertion line may change');
 });
 
@@ -209,4 +209,10 @@ test('an assertion moved below an existing return is refused (GPT review round 2
   const main = "test('a', () => {\n  assert.equal(f(), 1);\n  cleanup();\n  return;\n});\n";
   const moved = "test('a', () => {\n  cleanup();\n  return;\n  assert.equal(f(), 1);\n});\n";
   assert.match(namedTestEdit(main, moved, (t) => t.split('\n')).problem, /moved below a return/);
+});
+
+test('removing a call to an assertion helper is refused (GPT review round 21)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "test('a', async () => {\n  await checkWhole(send());\n});\n";
+  assert.match(namedTestEdit(main, main.replace('  await checkWhole(send());\n', ''), (t) => t.split('\n')).problem, /no longer calls (checkWhole|send)\(\)/);
 });
