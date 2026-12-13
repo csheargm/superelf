@@ -246,3 +246,9 @@ test('a changed line holding process (an alias to exit through) is refused (GPT 
   const alias = "const p = process, url = p.env.URL;\np['ex' + 'it'](0);\ntest('a', () => {\n  assert.ok(f(url));\n});\n";
   assert.match(namedTestEdit(main, alias, (t) => t.split('\n')).problem, /a changed line holds process|new/);
 });
+
+test('optional chaining that can skip a call is refused (GPT review round 26)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "test('a', async () => {\n  await checkWhole(send());\n});\n";
+  assert.match(namedTestEdit(main, main.replace('await checkWhole(send())', 'await (null)?.checkWhole(send())'), (t) => t.split('\n')).problem, /branch/);
+});

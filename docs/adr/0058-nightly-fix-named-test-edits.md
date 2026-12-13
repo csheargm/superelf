@@ -70,6 +70,7 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    Round 24 added: each assertion keeps the blocks around it (by their headers: `if (...)` vs `else`), and a
    regex inside a frozen condition is compared by its text.
    Round 25 added: no changed line may hold `process`, a global object name, or `exit`/`abort`/`kill`.
+   Round 26 added: `?.` and `??` count as branches (`(null)?.check()` skips the call).
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).
