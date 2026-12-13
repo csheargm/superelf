@@ -303,7 +303,7 @@
       return b&&mid>=b.y&&mid<b.y+b.h?b:null; }
     // The live page IS the page in the middle of the view, of the note the pad holds: the second tap of Delete checks
     // it again, so a scroll between the taps can never confirm a page that left the screen (GPT review r1).
-    function liveInView(){ if(!L||crossing||stale()||L.I.n!==S.info().n||S.info().readOnly) return false; const b=midIn(); return !!b&&b.d===0&&b.kind==='live'; }
+    function liveInView(){ if(!L||crossing||stale()||L.I.n!==S.info().n||S.info().readOnly) return false; const b=midIn(); return !!b&&b.d===0&&b.kind==='live'&&b.i===S.info().cur; }   // the pad's own live page too (GPT r2: a layout held under the pen)
     function label(){ if(!L||!S.view) return; const b=midBlock(); if(b) S.view(b.i,b); }   // every scroll event, any day: the counter names the page in the middle as it passes (owner iPhone 2026-12-13: it moved only at each settle)
     // Once the view is still: a relayout that waited runs, and a neighbour day in the middle opens. The live page does NOT
     // follow the view: every page in view takes the pen where it is (route), so a settle swaps no layer and moves nothing

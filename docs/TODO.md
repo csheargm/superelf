@@ -1178,3 +1178,7 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   written back). loadNote should drop a copy whose id is no longer in the index.
   Rejected: an edit on another device while this one deleted offline brings the note back; edit beats delete is the
   merge's rule (web/offline-merge.js) for every delete.
+  (c) GPT r2: the node-copy check before a whole-note delete reads this device's copy when it has unsynced edits, and
+  a page added elsewhere between that read and the tombstone is not seen. No bytes are lost (the tombstone is a synced
+  write: web/offline-sync.js merges it with the node's file and an edit beats a delete), but the note then has no
+  index row. A revision-checked tombstone on the node (lib/appdata.mjs) would close both.
