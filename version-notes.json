@@ -1,4 +1,13 @@
 {
+  "v5.68.0": {
+    "date": "2026-12-12",
+    "time": "2026-12-13T07:54:41.631Z",
+    "features": [
+      "合并: 夜间自动修复可改发现所指的测试文件 · Nightly fix may edit a test file that a finding names"
+    ],
+    "fixes": [],
+    "through": "dc28d920f9b28aae1d428df4a1e970f53d806582"
+  },
   "v5.67.1": {
     "date": "2026-12-12",
     "time": "2026-12-13T06:32:58.297Z",
