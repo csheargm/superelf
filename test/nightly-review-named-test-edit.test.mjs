@@ -280,3 +280,11 @@ test('a called helper reassigned is refused (GPT review round 30)', async () => 
   assert.match(namedTestEdit(main, `${main}checkWhole = Boolean;\n`, lines).problem, /assigns to checkWhole/);
   assert.match(namedTestEdit(main, `${main}v.check = Boolean;\n`, lines).problem, /assigns to v(\.check)?,/);
 });
+
+test('every test file on main splits into code and strings (else its named fix is always refused; GPT review round 31)', async () => {
+  const { codeOf } = await import('../lib/nightly-review/js-code-scan.mjs');
+  const files = fs.readdirSync('test').filter((f) => f.endsWith('.test.mjs'));
+  assert.ok(files.length > 10);
+  assert.deepEqual(files.filter((f) => codeOf(fs.readFileSync(path.join('test', f), 'utf8')) === null), []);
+  assert.equal(codeOf('x = [...s.matchAll(/a"b/g)];'), 'x = [...s.matchAll(/r/)];', 'a regex right after a spread');
+});
