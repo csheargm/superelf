@@ -272,3 +272,11 @@ test('every shape field is counted (a field lost to a comment would switch its r
   const moved = "test('a', () => {\n  check(1) && 0;\n  assert.ok(f());\n});\nconst x = ready() ? 1 : 2;\n".replace('const x = ready() ? 1 : 2;', 'const x = ready() || 2;');
   assert.match(namedTestEdit(main, moved, (t) => t.split('\n')).problem, /the test case "a" got a new branch/);
 });
+
+test('a called helper reassigned is refused (GPT review round 30)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const lines = (t) => t.split('\n');
+  const main = "let checkWhole = (x) => {\n  assert.equal(x.length, 3);\n};\ntest('a', () => {\n  checkWhole(f());\n  v.check(f());\n});\n";
+  assert.match(namedTestEdit(main, `${main}checkWhole = Boolean;\n`, lines).problem, /assigns to checkWhole/);
+  assert.match(namedTestEdit(main, `${main}v.check = Boolean;\n`, lines).problem, /assigns to v(\.check)?,/);
+});
