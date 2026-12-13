@@ -35,6 +35,19 @@ test('no watcher → busy:false; a watcher that says so → busy:true; a watcher
   assert.equal(p.api.busy(), true);
 });
 
+test('the reader\'s input (touch, scroll, wheel, keys) is posted to the shell as pa-input, at most once a second', () => {
+  const listeners = {}, sent = []; let now = 5000;
+  const win = { parent: { postMessage: (m) => sent.push(JSON.parse(JSON.stringify(m))) }, addEventListener: (t, fn, o) => { (listeners[t] ||= []).push([fn, o]); },
+    Date: { now: () => now } };
+  vm.runInContext(BUSY, vm.createContext(win));
+  for (const t of ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll']) {
+    assert.equal(listeners[t].length, 1, t); assert.deepEqual(JSON.parse(JSON.stringify(listeners[t][0][1])), { capture: true, passive: true }, `${t}: passive, never slows a scroll`); }
+  listeners.scroll[0][0](); listeners.touchstart[0][0](); now += 999; listeners.wheel[0][0]();
+  assert.deepEqual(sent, [{ kind: 'pa-input' }], 'one post within the second');
+  now += 1; listeners.scroll[0][0]();
+  assert.deepEqual(sent, [{ kind: 'pa-input' }, { kind: 'pa-input' }]);
+});
+
 test('answers only the parent\'s pa-busy? — not another window, not another kind', () => {
   const p = page();
   p.ask({ postMessage() {} });
