@@ -142,5 +142,9 @@ test('two whole calls on one line (only the newline was cut) are both counted', 
   log.record({ provider: 'claude', model: 'm', outcome: 'error', ms: 300 });
   assert.equal(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length, 1, 'CONTROL: both calls share one line');
   assert.deepEqual(summarizeAiCalls(file, { now }), [{ provider: 'claude', calls: 2, ok: 1, fallback: 0, error: 1, avgMs: 200 }]);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\n$/, ''));   // cut again: a third call joins the line
+  log.record({ provider: 'claude', model: 'm', outcome: 'ok', ms: 200 });
+  assert.equal(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length, 1, 'CONTROL: three calls share one line');
+  assert.deepEqual(summarizeAiCalls(file, { now }), [{ provider: 'claude', calls: 3, ok: 2, fallback: 0, error: 1, avgMs: 200 }]);
   rmTemp(dir);
 });

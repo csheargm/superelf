@@ -1154,3 +1154,8 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - (9) GPT review 2026-12-13 (v5.68.2): `fillNeed` in workspace/apps/notes/index.html keeps the size of the note that did
   not fit even after that note is deleted or shrinks, so the idle fill stays stopped until that much room is free
   (same seam as (7): skip the note that does not fit, by id and revision).
+- (10) GPT review 2026-12-13 (v5.68.2), not fixed on purpose: a tab still on v5.68.0 merges nested lists by the old block
+  rule and gives the same merge id as v5.68.1+ for another text. Putting the text in the id was tried and withdrawn: it
+  made a delete on any older copy come back (round 2). Rule for later: a change to the block rule ships with a reload of
+  old tabs, never with a new id scheme.
+
