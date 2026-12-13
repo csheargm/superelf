@@ -74,8 +74,12 @@ for (const offline of [false, true]) test(`two devices edit one page with pen, e
     assert.ok(html.includes('FROM-A') && html.includes('FROM-B') && html.split('BASE').length === 2, 'both typed paragraphs kept, the shared one once: ' + html);
     for (const d of [A, B]) {   // a reload on each device shows the node's union
       const f = await openJournal(d.p); await drawMode(f);
+      // The open reads the node after the frame boots; openJournal only waits a guessed 300 ms (its PANotesBoot wait
+      // is a no-op), so wait for the read itself, bounded. CI run 49169973127 (webkit 2/3) read the text before it.
+      const both = () => { const t = document.querySelector('.pan-textlayer').textContent; return t.includes('FROM-A') && t.includes('FROM-B'); };
+      await f.waitForFunction(both, null, { timeout: 15000 }).catch(() => { /* reported by the assert below, with the text */ });
       const n = await f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
-      assert.ok(n.includes('FROM-A') && n.includes('FROM-B'), 'reloaded page shows both texts');
+      assert.ok(n.includes('FROM-A') && n.includes('FROM-B'), 'reloaded page shows both texts: ' + n);
     }
   } finally { await A.ctx.close(); await B.ctx.close(); }
 });

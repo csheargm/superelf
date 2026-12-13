@@ -12,6 +12,7 @@ Each failed once in a webkit shard today and passed on rerun; nobody has read it
 - note-phone-e2e "iPhone: the pen toggle…".
 - "three notes" Scroll view case (note-scroll-days-e2e or note-scroll-paper-e2e; check the run log for which).
 - note-text-style-touch-e2e "iPhone Body to Title".
+- test/helpers-note-link.mjs openJournal: `await window.PANotesBoot` waits on nothing (no code sets it; 6 suites use it), so a note's open is only a guessed 300 ms; give the Journal a real "open done" signal and wait on it.
 
 ## Phone typing view after a pop-up · 手机输入视图 (reviewer, 2026-12-12) — known limit
 - A finger tap that only opens a bar pop-up (style list, colour, link) and is then dismissed leaves the typing view open with no keyboard until Done or a tap on the text (web/note-phonetype.inline.html focusout). Before the fix it closed and lost the selection, which was the bug.
