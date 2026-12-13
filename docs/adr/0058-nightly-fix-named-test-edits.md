@@ -24,7 +24,7 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
 3. No test is deleted or made trivial. Each test case is known by its name (its first argument); scanning the code
    with comments, strings and regexes taken out (`js-code-scan.mjs`, fail closed): every name keeps at least as
    many calls; a kept test keeps its nesting depth and the token before it (so `if (0) test(`, `x && test(` and
-   wrapping blocks are refused); its own assertion count may not go down and it may get no new `return`; no
+   wrapping blocks are refused); its own assertion count may not go down and it may get no new `return`, `break` or `continue`; no
    assertion that cannot fail (`assert.ok(true)`, `assert.equal(x, x)`) and no assertion that is not its own
    statement (`if (x) assert(...)`) may be added.
    GPT review rounds 2 and 3 added: same-named tests are paired one by one; a test may get no new function inside
