@@ -203,3 +203,10 @@ test('an operand of && changed on its own line is refused (GPT review round 19)'
   const main = "const run =\n  enabled\n  && ready();\ntest('a', () => {\n  assert.ok(run);\n});\n";
   assert.match(namedTestEdit(main, main.replace('  enabled', '  false'), (t) => t.split('\n')).problem, /an existing condition/);
 });
+
+test('an assertion moved below an existing return is refused (GPT review round 20)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "test('a', () => {\n  assert.equal(f(), 1);\n  cleanup();\n  return;\n});\n";
+  const moved = "test('a', () => {\n  cleanup();\n  return;\n  assert.equal(f(), 1);\n});\n";
+  assert.match(namedTestEdit(main, moved, (t) => t.split('\n')).problem, /moved below a return/);
+});
