@@ -1,4 +1,13 @@
 {
+  "v5.68.5": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T18:44:50.602Z",
+    "features": [],
+    "fixes": [
+      "Merge fix/delpage-phone: Delete page works by touch on a phone (the menu row is the confirm); the pad's messages are readable"
+    ],
+    "through": "e1d7e0c7b6c2007fb3d18035340fa2694753cf1f"
+  },
   "v5.68.4": {
     "date": "2026-12-13",
     "time": "2026-12-13T18:29:46.415Z",
