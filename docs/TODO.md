@@ -1159,3 +1159,6 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   made a delete on any older copy come back (round 2). Rule for later: a change to the block rule ships with a reload of
   old tabs, never with a new id scheme.
 
+- (11) GPT review 2026-12-13 (round 3, capped): a day of more than PC_MAX (500) pages whose copy is not in memory stands as
+  500 sheets in the Scroll view until its copy is read (the growth is anchored). Draw only the sheets near the view
+  instead of capping the count.
