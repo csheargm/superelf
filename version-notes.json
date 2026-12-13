@@ -1,4 +1,13 @@
 {
+  "v5.68.6": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T19:48:26.403Z",
+    "features": [],
+    "fixes": [
+      "Merge fix/verse-ink-lift: a Pencil stroke on a long Bible chapter no longer stalls at each pen lift"
+    ],
+    "through": "531a9f18ca215221dc6ae17dcf7085ecca7fb53f"
+  },
   "v5.68.5": {
     "date": "2026-12-13",
     "time": "2026-12-13T18:44:50.602Z",
