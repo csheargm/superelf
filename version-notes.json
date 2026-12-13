@@ -1,4 +1,13 @@
 {
+  "v5.68.9": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T21:03:54.312Z",
+    "features": [],
+    "fixes": [
+      "Merge fix/scroll-slow-flake: a main-thread stall in a Scroll view fling no longer throws the view back (WebKit CI flake, docs/TODO.md 12)"
+    ],
+    "through": "8ec2e5e706445a4251e3632bba3bd948e4bf24a1"
+  },
   "v5.68.8": {
     "date": "2026-12-13",
     "time": "2026-12-13T20:04:31.819Z",
