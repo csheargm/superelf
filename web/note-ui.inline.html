@@ -439,7 +439,7 @@
 .pan-hlnone{background:linear-gradient(135deg,var(--card,#fff) 45%,#e5484d 45%,#e5484d 55%,var(--card,#fff) 55%)}
 /* Transient status (e.g. an upload failure) — R5: surface errors, don't swallow them. */
 .pan-flash{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 64px);transform:translateX(-50%);
-  background:rgba(0,0,0,.82);color:#fff;padding:8px 12px;border-radius:8px;font-size:13px;z-index:8;
+  background:rgba(0,0,0,.82);color:#fff;padding:8px 12px;border-radius:8px;font-size:13px;z-index:14;   /* over the floating toolbar (9) and its ⋯ menu (13): a message under them is a silent failure (R5) */
   opacity:0;transition:opacity .2s;pointer-events:none;max-width:80%;text-align:center}
 .pan-flash.on{opacity:1}
 /* Save-status pill — R5 made permanent. A rejected write is LOUD and STAYS until a write is
@@ -5042,8 +5042,19 @@
     const onPopEsc=(e)=>{ if(e.key!=='Escape') return; const open=[...host.querySelectorAll(POPS_OPEN)]; if(!open.length) return;
       open.forEach(p=>p.classList.remove('on')); syncPopBtns(); e.preventDefault(); e.stopPropagation(); };
     document.addEventListener('keydown',onPopEsc,true);
+    // FLASH_CLEAR: the message sits clear of the floating toolbar and its open ⋯ menu. At its default spot it was exactly
+    // behind the toolbar, so "tap again to delete", "Last page" and every refusal were unreadable (owner iPhone 2026-12-13).
+    // Above them when there is room, else below, else the default spot (z-index keeps it on top). TODO(R4 seam): flash + its placing → its own part.
+    const FLASH_GAP=8;   // px between the message and the toolbar (guessed: the pad's popover gap)
+    function clearOfBar(el){ el.style.bottom='';
+      const obs=[q('.panf'),q('.panf-menu.on')].filter(o=>o&&o.getClientRects().length).map(o=>o.getBoundingClientRect()); if(!obs.length) return;
+      const hr=host.getBoundingClientRect(), fr=el.getBoundingClientRect(), top=Math.min(...obs.map(o=>o.top)), bot=Math.max(...obs.map(o=>o.bottom));
+      if(fr.bottom<=top-FLASH_GAP||fr.top>=bot+FLASH_GAP) return;
+      const need=fr.height+2*FLASH_GAP;
+      if(top-hr.top>=need) el.style.bottom=(hr.bottom-top+FLASH_GAP)+'px';
+      else if(hr.bottom-bot>=need) el.style.bottom=(hr.bottom-bot-FLASH_GAP-fr.height)+'px'; }
     function flash(msg){ let el=q('.pan-flash'); if(!el){ el=document.createElement('div'); el.className='pan-flash'; host.appendChild(el); }
-      el.textContent=msg; el.classList.add('on'); clearTimeout(flash._t); flash._t=setTimeout(()=>el.classList.remove('on'),2200); }
+      el.textContent=msg; clearOfBar(el); el.classList.add('on'); clearTimeout(flash._t); flash._t=setTimeout(()=>el.classList.remove('on'),2200); }
     // AWAITS the write on every tool change — exitTextMode() commits the typed page first, so
     // leaving the T tool is exactly when a page of text is most at risk (Issue 3).
     async function setTool(t){
@@ -5269,7 +5280,7 @@
           // First tap: arm the confirmation
           if(scrollView&&scrollView.liveView&&scrollView.liveView()===false){ flash('正在打开另一天，未删除 · Another day is opening; nothing deleted'); return; }   // scroll view: the page IN VIEW is the one asked about (GPT review r1, r3)
           delArmed=page().id; delBtn.classList.add('pan-delconfirm'); delBtn.title='再点一次确认删除 · Tap again to delete';
-          flash('再点一次删除此页 · Tap ✕ again to delete this page');
+          flash('再点一次删除此页 · Tap again to delete this page');   // no ✕: the control is a trash can, or a ⋯ row on a phone
           clearTimeout(delConfirmTimer);
           delConfirmTimer=setTimeout(()=>{ delBtn.classList.remove('pan-delconfirm'); delBtn.title='Delete page'; }, 3000);
         } else {
