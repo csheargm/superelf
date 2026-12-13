@@ -118,6 +118,9 @@ function imMergeText(a,b){
   const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
   const extra=imBlocks(lose).filter((blk)=>!have.has(blk.trim()));   // whole paragraphs, never a substring (GPT r2)
   const hh=[...new Set(both().concat([lo,hi]))].slice(-IM_HIST_MAX);
+  // The id names the two versions only, NOT the merged text, on purpose: every copy that merges these two versions
+  // (the node, each device, a tab still on the last release) must get the same id, or an edit made on one copy reads
+  // as concurrent on another and a paragraph the user deleted comes back (GPT review 2026-12-13, round 2).
   return {pageHtml:win+(extra.length?extra.join(''):''),hv:'m'+imHash(lo+'|'+hi),hh};
 }
 
