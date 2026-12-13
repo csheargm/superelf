@@ -131,7 +131,7 @@ async function adoptBuild(b,client){
   // reported beside the bundle's answer (R5); the chapters it left are read again by the prefetch, never lost.
   let moveError='', kept=new Set();
   try{ kept=await moveChapters(); }catch(err){ moveError=String(err&&err.message||err); kept=err&&err.kept||new Set(await paCaches()); }
-  for(const n of await paCaches()) if(n!==name&&!kept.has(n)) await caches.delete(n);
+  if(!error) for(const n of await paCaches()) if(n!==name&&!kept.has(n)) await caches.delete(n);   // a shell not stored keeps the old one for offline opens (gpt-review r3)
   tell(client,{kind:BUNDLE_KIND,ok:!error,build:b,error,moveError});
 }
 // Whether the corpus is complete, and if not which chapters this device holds ('book:chapter'), so the

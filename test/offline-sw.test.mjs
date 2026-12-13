@@ -190,6 +190,15 @@ test('gpt-review r2: a move that fails in the first old cache keeps every old ca
   h.state.online = false;
   assert.deepEqual(await (await h.request('/api/bible?book=4&chapter=1')).json(), { chapter: '1', verses: [2] });
 });
+test('gpt-review r3: a new build whose shell could not be stored keeps the old bundle, which still opens offline', async () => {
+  const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
+  await h.message({ kind: PA_BUNDLE_KIND, build: 'old' });
+  h.state.online = false;
+  const told = await h.message({ kind: PA_BUNDLE_KIND, build: 'new' });
+  assert.ok(told[0].error, 'reported (R5)');
+  assert.ok(h.names().includes('pa-old'), 'the old bundle stays');
+  assert.equal((await h.request('/')).status, 200, 'an offline open still gets the shell');
+});
 test('gpt-review: storage that cannot be opened: the chapter still comes from the network, marked not stored', async () => {
   const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
   h.state.broken = true;
