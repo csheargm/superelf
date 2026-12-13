@@ -18,14 +18,18 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
 
 1. A confirmed finding of this run names that exact file (`test/<name>.test.mjs`), and the fix request holds that
    finding whole (`fixPlan` returns `named`). The edit stays inside that file; helpers and fixtures stay refused.
-2. No skip, only or todo is added (the existing scans run on every added or changed line, raw), and no test case
-   is removed: the count of `test(` / `it(` / `t.test(` calls in code (comments, strings, templates and regexes
-   taken out) may not go down, and at every nesting depth the tests at that depth or shallower may not go down
-   (so wrapping a test in `if (0) {` is refused).
-3. The assertion count may not go down, and no added line asserts a constant (`assert.ok(true)`,
-   `assert.equal(2, 2)`): an edit that makes a test pass trivially is refused.
+2. No skip, only or todo is added: the added and changed lines get the old raw scans, the whole new file may hold
+   no more skip/only/todo markers, loader hooks or eval/vm names than on main, every module it loads must be on
+   main, and no changed line may hold a name that a skip option reads (`const SKIP = ...`).
+3. No test is deleted or made trivial. Each test case is known by its name (its first argument); scanning the code
+   with comments, strings and regexes taken out (`js-code-scan.mjs`, fail closed): every name keeps at least as
+   many calls; a kept test keeps its nesting depth and the token before it (so `if (0) test(`, `x && test(` and
+   wrapping blocks are refused); its own assertion count may not go down and it may get no new `return`; no
+   assertion that cannot fail (`assert.ok(true)`, `assert.equal(x, x)`) and no assertion that is not its own
+   statement (`if (x) assert(...)`) may be added.
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
-5. Every changed line is listed in the morning email's technical details under "Test lines changed:".
+5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
+   the first 40 lines per file, the PR has the rest).
 
 Everything else is as strict as before: a test no finding names keeps the add-only rule; `.github/`,
 `package.json`, deletes and renames stay refused. Text the scanner cannot split exactly fails closed.
@@ -37,8 +41,10 @@ test (findings about the test); a test edited for an app-code finding still keep
 ## Consequences
 
 - Test-quality findings can now be fixed unattended; the fix no longer fails as a whole because of them.
-- Known limits (static counts): a test body emptied while its assert calls stay (moved into a function never
-  called, or after an early `return`) is not seen. It shows in "Test lines changed" and is reviewed the next night.
+- Known limits (static): an assertion moved into a helper the test never calls, or a check weakened inside one
+  assert call (`assert.ok(n >= 0)`), is not seen. It shows in "Test lines changed" and the next night's review
+  reads it. GPT review round 1 (2026-12-13) found the first, count-only version bypassable; the per-test rules
+  above are its fixes.
 - The other failure seen on 2026-12-08 and 2026-12-12, "Change undone: it touched files outside the checkout",
   is the jail backstop (`lanePathProblems`): any file tool call on a path outside the checkout or with a dot
   segment (`.github/...`) undoes the turn. It is unchanged here; it cost one of three tries, not the night.

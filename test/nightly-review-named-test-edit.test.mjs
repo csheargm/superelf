@@ -53,14 +53,20 @@ test('a named test edited in place, every test case and assertion kept: publishe
 
 for (const [name, text, named, why] of [
   ['the same edit to a test no finding names', STRONGER, [], /weak\.test\.mjs: an existing test line was changed or removed/],
-  ['a skip option added', STRONGER.replace("test('second', () => {", "test('second', { skip: true }, () => {"), [WEAK], /an added line has a skip\/only\/todo option/],
-  ['a .skip marker added', STRONGER.replace("test('second', (", "test.skip('second', ("), [WEAK], /the number of test cases went down|a \.skip\/\.only\/\.todo marker/],
-  ['a test case deleted', MAIN.split('\n').slice(0, 6).join('\n') + '\n', [WEAK], /the number of test cases went down \(2 to 1\)/],
-  ['a test case commented out', MAIN.replace("test('second'", "/* test('second'").replace(/\}\);\n$/, '}); */\n'), [WEAK], /the number of test cases went down/],
-  ['a test case wrapped in if (0)', MAIN.replace("test('second'", "if (0) {\ntest('second'") + '}\n', [WEAK], /a test case was moved inside a block/],
-  ['its assertion removed so it passes trivially', MAIN.replace(`${OLD_ASSERT}\n`, ''), [WEAK], /the number of assertions went down \(2 to 1\)/],
-  ['its assertion made constant', MAIN.replace(OLD_ASSERT, '  assert.ok(true);'), [WEAK], /an added line asserts a constant, so it passes trivially/],
-  ['an equal on the same value', MAIN.replace('assert.equal(1 + 1, 2)', 'assert.equal(2, 2)'), [WEAK], /asserts a constant/],
+  ['a skip option added', STRONGER.replace("test('second', () => {", "test('second', { skip: true }, () => {"), [WEAK], /more of a skip\/only\/todo option than on main/],
+  ['a .skip marker added', STRONGER.replace("test('second', (", "test.skip('second', ("), [WEAK], /the test case "second" was removed \(1 to 0\)/],
+  ['a test case deleted', MAIN.split('\n').slice(0, 6).join('\n') + '\n', [WEAK], /the test case "second" was removed \(1 to 0\)/],
+  ['a test case commented out', MAIN.replace("test('second'", "/* test('second'").replace(/\}\);\n$/, '}); */\n'), [WEAK], /the test case "second" was removed/],
+  ['a test case wrapped in if (0)', MAIN.replace("test('second'", "if (0) {\ntest('second'") + '}\n', [WEAK], /the test case "second" was moved or wrapped/],
+  ['its assertion removed so it passes trivially', MAIN.replace(`${OLD_ASSERT}\n`, ''), [WEAK], /the test case "notes are fine" lost assertions \(1 to 0\)/],
+  ['its assertion made constant', MAIN.replace(OLD_ASSERT, '  assert.ok(true);'), [WEAK], /an added assertion cannot fail/],
+  ['an equal on the same value', MAIN.replace('assert.equal(1 + 1, 2)', 'assert.equal(2, 2)'), [WEAK], /an added assertion cannot fail/],
+  ['a test case swapped for a new one (count kept)', MAIN.replace("test('second'", "test('third'"), [WEAK], /the test case "second" was removed/],
+  ['a test case behind a condition with no block', MAIN.replace("test('second'", "process.env.NEVER && test('second'"), [WEAK], /the test case "second" was moved or wrapped/],
+  ['an assertion behind an if', MAIN.replace('  assert.equal(1 + 1, 2)', '  if (globalThis.never) assert.equal(1 + 1, 2)'), [WEAK], /an added assertion is not a statement of its own/],
+  ['an early return before the checks', MAIN.replace(OLD_ASSERT, `  return;\n${OLD_ASSERT}`), [WEAK], /the test case "notes are fine" got a return/],
+  ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /more of a skip\/only\/todo option/],
+  ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main/],
   ['an unclosed comment left in it', MAIN.replace(OLD_ASSERT, `${OLD_ASSERT} /*`), [WEAK], /cannot be split exactly/],
 ]) {
   test(`a fix with ${name}: refused, not published`, { skip: POSIX_ONLY }, async () => {
@@ -81,8 +87,16 @@ test('fixPlan names only test files the request holds whole, and says the except
 });
 
 test('the code scanner: comments, strings, templates and regexes are taken out; an open one fails closed', () => {
-  assert.equal(codeOf("a('x // y'); // test(\nb(/\\/test\\(/g, `t ${c('}')} test(`) /* it( */"), "a('');  \nb(/r/, ``)  ");
+  assert.equal(codeOf("a('x // y'); // test(\nb(/\\/test\\(/g, `t ${c('}')} test(`) /* it( */"), "a('');  \nb(/r/, `` (c('')) )  ");
   assert.equal(codeOf('x = a / b / c;'), 'x = a / b / c;', 'a division is not a regex');
   for (const open of ["'abc", '`abc', '/* abc', 'x = /ab', '`${ a `']) assert.equal(codeOf(open), null, open);
   assert.deepEqual(lineDiff(['a', 'b', 'c'], ['a', 'B', 'c', 'd']), { added: ['B', 'd'], removed: ['b'] });
+});
+
+test('a changed value that an unchanged skip option reads is refused (the option line itself is not touched)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const lines = (t) => t.split('\n');
+  const main = "const SK = false;\ntest('a', { skip: SK }, () => {\n  assert.equal(f(), 2);\n});\n";
+  assert.match(namedTestEdit(main, main.replace('false', 'true'), lines).problem, /a changed line holds SK, which a skip\/only\/todo option reads/);
+  assert.deepEqual(namedTestEdit(main, main.replace('f(), 2', 'g(), 3'), lines), { added: ['  assert.equal(g(), 3);'], removed: ['  assert.equal(f(), 2);'] }, 'control: a real fix passes');
 });
