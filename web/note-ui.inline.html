@@ -652,9 +652,8 @@
   const TEMPLATES=[['plain','Plain','▢','basic'],['ruled','Rule','☰','basic'],['grid','Grid','▦','basic'],
                    ['dot','Dot','⣿','basic'],['notebook','Notebook','📓','pad'],['college','College','📔','pad']];
   const VALID_TPL=Object.assign(Object.create(null),{plain:1,ruled:1,grid:1,dot:1,notebook:1,college:1});   // no prototype, a string only: 'constructor' is not a template (ADR 0015)
-  const RULED_TPL=Object.assign(Object.create(null),{ruled:1,notebook:1,college:1});   // templates whose lines the text baselines snap to (NEW 2)
-  // How far down its line box a glyph must move for its BASELINE to meet the rule below it,
-  // as a fraction of the rule gap. See applyTextMetrics for the derivation.
+  const RULED_TPL=Object.assign(Object.create(null),{ruled:1,notebook:1,college:1});   // templates whose rules typed text lines up with (NEW 2)
+  const INK_PROBE='\u4e2d';   // 中: the glyph whose ink is centred between two rules (the owner writes Chinese)
   const MARGIN_TPL=Object.assign(Object.create(null),{notebook:1,college:1});   // templates that draw a vertical margin line
   const PRINT_PRIME_MS=4000;                       // cap on waiting for a page's photos before printing
   // Background colours (label → hex). White is the current look ⇒ the default (existing notebooks unchanged).
@@ -2185,13 +2184,16 @@
       const gap=livePitch(live); return {gap,first:firstRuleY(H,gap)+0.5};   // +0.5: drawPaper strokes a rule at y+0.5
     }
     function livePitch(live){ const g=ruleGap(); return STN&&STN.snapPitch?STN.snapPitch(g,live?pageK():1):g; }
-    // The font's ascent and descent at size F px in el's family (canvas metrics; a guess of 0.8 / 0.2 F without them).
+    // The font's box at size F px in el's family: ascent a and descent d (the line box's content area), and the INK of a CJK
+    // glyph, ga above and gd below the baseline (canvas metrics; without them the ink is taken as the content area: a guess).
     let fontCtx=null;
     function fontBox(el,F){
       try{ fontCtx=fontCtx||document.createElement('canvas').getContext('2d'); fontCtx.font=F+'px '+getComputedStyle(el).fontFamily;
-        const m=fontCtx.measureText('Hg'); if(m.fontBoundingBoxAscent>0) return {a:m.fontBoundingBoxAscent,d:m.fontBoundingBoxDescent||0}; }
+        const m=fontCtx.measureText('Hg'), g=fontCtx.measureText(INK_PROBE);
+        if(m.fontBoundingBoxAscent>0){ const a=m.fontBoundingBoxAscent, d=m.fontBoundingBoxDescent||0;
+          return g.actualBoundingBoxAscent>0?{a,d,ga:g.actualBoundingBoxAscent,gd:g.actualBoundingBoxDescent||0}:{a,d,ga:a,gd:d}; } }
       catch(_){ /* no canvas metrics: the guess below */ }
-      return {a:0.8*F,d:0.2*F};
+      return {a:0.8*F,d:0.2*F,ga:0.8*F,gd:0.2*F};
     }
     // The text metrics of the note in NB, on any text element: the live layer, or print's measuring element, so a
     // note printed from the date-range sheet is laid out on ITS OWN rule gap, not the open note's.
@@ -2200,10 +2202,11 @@
       if(rm){ const gap=rm.gap;
         const F=Math.max(12,Math.round(gap*0.6)), fb=fontBox(el,F);
         el.style.lineHeight=gap+'px'; el.style.fontSize=F+'px';
-        // BASELINE ON THE RULE（基线压线）. A line box of `gap` puts the baseline half the leading plus the ascent below its
-        // top; the top padding moves line 1's baseline onto rule 1 (rm.first, the rule's centre), and every next row is
-        // one `gap` down, as are the rules. Measured from the font, not guessed: the old fixed 0.2*gap drop sat 3-5 px off.
-        el.style.paddingTop=Math.max(0,rm.first-(gap-(fb.a+fb.d))/2-fb.a)+'px'; el.style.paddingLeft=marginPx()+'px';
+        // TEXT CENTRED BETWEEN TWO RULES（文字居中于两线之间）, owner 2026-12-12: a baseline on the rule let the rule cut
+        // through the foot of every Chinese character. A line box of `gap` puts the baseline (gap-(a+d))/2+a below its top;
+        // the ink's centre is (ga-gd)/2 above the baseline. The top padding puts that centre at rm.first+gap/2, half way
+        // between rule 1 and rule 2, and every next row is one `gap` down, as are the rules. Measured from the font.
+        el.style.paddingTop=Math.max(0,rm.first+(fb.ga-fb.gd+fb.d-fb.a)/2)+'px'; el.style.paddingLeft=marginPx()+'px';
       } else { el.style.lineHeight=''; el.style.fontSize=''; el.style.paddingTop=''; el.style.paddingLeft=''; }
       if(STN) STN.inset(el,NB.stationery,W);            // TODO(R4) seam: typed text inside the design's safe area (PAStationery owns the numbers)
     }
