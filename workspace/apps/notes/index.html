@@ -417,6 +417,17 @@ const seen=(id)=>VISITS&&VISITS.get(id)||null;
 function fillBookRow(id,nb){ const e=entryById(id);
   if(!e||e.pc>0||!nb||!Array.isArray(nb.pages)||!nb.pages.length) return false;
   e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex(); return true; }   // the same two fields a save writes
+// 整本预读补页数 · The idle fill's copies count too (nightly 2026-12-10, last open finding): a row with no pc whose note the
+// fill (or the read-ahead) holds counts its real pages in the scrubber, IN MEMORY ONLY. Kept apart from S.entries on purpose:
+// the copy may come from this device's mirror and be older than the node's, so it must never be written to the index
+// (the withdrawn 8a3d5b49 pass wrote the index at start). No read of its own: it rides on reads the fill already makes, and
+// the page count refreshes once, when the fill stops, not at boot. Opening the note still fills and saves the row (above).
+const BOOK_PC=new Map(); let bookPcNew=false;
+function holdBookPc(id,nb){ const e=entryById(id);
+  if(!e||e.pc>0||!nb||!Array.isArray(nb.pages)||nb.pages.length<2) return;
+  BOOK_PC.set(id,{pc:nb.pages.length,bms:window.PANoteBook?PANoteBook.marksOf(nb):[]}); bookPcNew=true; }
+const bookRows=()=>BOOK_PC.size?S.entries.map(e=>e&&!(e.pc>0)&&BOOK_PC.has(e.id)?Object.assign({},e,BOOK_PC.get(e.id)):e):S.entries;
+function showBookPc(){ if(bookPcNew&&pad&&pad.navChanged){ bookPcNew=false; pad.navChanged(); } }
 // ── READ one note: its ONE file (design: whole-file, atomic) ───────────────────────────────
 // Returns the LOAD OUTCOME. There is exactly one path a note can live at, so there is nothing to
 // decide here and nothing to remember for later: no layout map, no index, no guess. That is the
@@ -477,7 +488,7 @@ pad=PANote.fullscreen({
   title:blankTitle(),
   onHistory:()=>drawer.open(),           // ☰ in PANote's top bar opens the shared Notes drawer
   // The book (web/note-book): curl turn, the two-page spread, year page count and bookmarks. Same key in all three Journal copies (test/journal-book-option.test.mjs).
-  book:{ entries:()=>S.entries, current:()=>({id:curId||'blank-page',created:curId?((entryById(curId)||{}).created||blankAt):blankAt}),
+  book:{ entries:bookRows, current:()=>({id:curId||'blank-page',created:curId?((entryById(curId)||{}).created||blankAt):blankAt}),
     open:async(id,page)=>{ if(await openEntry(id)!==false) await pad.goPage(page); } },
   // Returns a LOAD OUTCOME (PANote.LOAD / PA_LOAD), never data-or-null — that collapse is V1.
   // A blank page (curId===null) has nothing on disk by definition: there is no second store any
@@ -947,7 +958,7 @@ function readAhead(){
         if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('parse',performance.now()-tp);
         AHEAD_REQ.delete(id);                     // released only after the answer is handled, so no failure leaves the slot claimed (GPT r3)
         // A copy the note's own read or save put there meanwhile is newer: never replaced by this one.
-        if(d&&!VISITS.has(id)&&entryById(id)&&VISITS.put(id,d)&&pad.warmPeek) pad.warmPeek(d); })
+        if(d&&!VISITS.has(id)&&entryById(id)&&VISITS.put(id,d)){ holdBookPc(id,d); if(pad.warmPeek) pad.warmPeek(d); } })
       .catch(()=>{ if(mine()) AHEAD_REQ.delete(id); /* silent on purpose: a failed read-ahead only loses the instant flip; the open's own read reports any error (R5) */ })
       .finally(()=>clearTimeout(t));
   }
@@ -963,12 +974,12 @@ function fillNext(){ fillT=0;
   if(!VISITS||fillBusy||document.visibilityState==='hidden') return;
   if(performance.now()-fillAt<FILL_IDLE_MS){ fillSoon(FILL_IDLE_MS); return; }   // a scroll is moving: no read, no decode now
   const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id));
-  if(!e){ if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
+  if(!e){ showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
   fillBusy=true; const t0=performance.now();
   let to; Promise.race([paLoad(entryPath(e.id),true),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); readPerf('ahead',t0,m); const d=decodeEntry(m);
-      if(d&&!VISITS.has(e.id)&&entryById(e.id)&&!VISITS.put(e.id,d)) return 'full'; })
+      if(d&&!VISITS.has(e.id)&&entryById(e.id)){ if(!VISITS.put(e.id,d)) return 'full'; holdBookPc(e.id,d); } })
     .catch(()=>{ /* silent on purpose: a missed fill only costs that day's instant scroll; its own open reads and reports (R5) */ })
-    .then(r=>{ fillBusy=false; if(r!=='full') fillSoon(); else if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });
+    .then(r=>{ fillBusy=false; if(r!=='full'){ fillSoon(); return; } showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });
 }
 // A read-ahead copy came from this device and the node's differs: drop it and read ahead again (the shell's mirror now
 // holds the node's copy). The open note is never refreshed from here: its own read asked the node.
