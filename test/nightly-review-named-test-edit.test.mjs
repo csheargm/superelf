@@ -181,7 +181,7 @@ test('a file that already loads a module by a name is still editable; that name 
   assert.deepEqual(namedTestEdit(main, main.replace('f()', 'f(1)'), lines).added, ['  assert.ok(f(1));'], 'an assertion-only fix passes');
   assert.match(namedTestEdit(main, main.replace("'playwright'", "'./evil.mjs'"), lines).problem, /a changed line holds PW|an existing line with a condition/);
   const plain = main.replace(" || 'playwright'", '');
-  assert.match(namedTestEdit(plain, plain.replace('process.env.PW', "'./evil.mjs'"), lines).problem, /a changed line holds PW/);
+  assert.match(namedTestEdit(plain, plain.replace('process.env.PW', "'./evil.mjs'"), lines).problem, /a changed line holds (PW|process)/);
 });
 
 test('an assertion moved into a block by moving a closing brace is refused (GPT review round 18)', async () => {
@@ -238,4 +238,11 @@ test('an assertion moved to a sibling branch, or a regex in a condition changed,
   assert.match(namedTestEdit(main, moved, lines).problem, /moved to another block/);
   const rx = "test('b', () => {\n  if (\n    /^win/.test(os())\n  ) return;\n  assert.ok(g());\n});\n";
   assert.match(namedTestEdit(rx, rx.replace('/^win/', '/./'), lines).problem, /an existing condition/);
+});
+
+test('a changed line holding process (an alias to exit through) is refused (GPT review round 25)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "const url = process.env.URL;\ntest('a', () => {\n  assert.ok(f(url));\n});\n";
+  const alias = "const p = process, url = p.env.URL;\np['ex' + 'it'](0);\ntest('a', () => {\n  assert.ok(f(url));\n});\n";
+  assert.match(namedTestEdit(main, alias, (t) => t.split('\n')).problem, /a changed line holds process|new/);
 });
