@@ -136,8 +136,16 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
     add(c.host,'touchend',e=>{ const p=pending; pending=null; if(!p||isOpen()||!c.active()) return;
       if(e.cancelable) e.preventDefault(); open(p.at); },{capture:true,passive:false});
     // Blur (the keyboard's own hide key, a tap outside) returns the text, unless focus stays in the editor.
+    // SCAR (owner iPhone 2026-12-12): a finger tap on a bar button (Body, B, I, U) blurs the layer even though the
+    // button's pointerdown is prevented: touch moves focus on the tap's late mouse events. activeElement is then the
+    // body, so the editor shut, the layer went back to the page, the selection collapsed and Title styled nothing.
+    // So the element the finger last pressed counts too: a press inside the editor or on one of its pop-ups stays.
+    // Only a fresh press: the keyboard's hide key later (no press) must still close. PRESS_MS is guessed: the tap's
+    // late mouse events land within about 300 ms of its pointerdown.
+    const PRESS_MS=1000; let pressed=null, pressedAt=0;
+    add(doc,'pointerdown',e=>{ pressed=e.target; pressedAt=Date.now(); },true);
     add(layer,'focusout',()=>{ if(moving||!isOpen()) return;
-      setTimeout(()=>{ if(isOpen()&&!staysIn(doc.activeElement)) close(); },0); });
+      setTimeout(()=>{ if(isOpen()&&!staysIn(doc.activeElement)&&!(Date.now()-pressedAt<PRESS_MS&&staysIn(pressed))) close(); },0); });
     // pointerdown keeps the caret: a button tap must not blur the layer before Done closes it cleanly.
     done.addEventListener('pointerdown',e=>e.preventDefault());
     done.addEventListener('click',close);

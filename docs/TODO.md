@@ -3,6 +3,9 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Phone typing view after a pop-up · 手机输入视图 (reviewer, 2026-12-12) — known limit
+- A finger tap that only opens a bar pop-up (style list, colour, link) and is then dismissed leaves the typing view open with no keyboard until Done or a tap on the text (web/note-phonetype.inline.html focusout). Before the fix it closed and lost the selection, which was the bug.
+
 ## Ink latency · 笔迹延迟 (ink plan release 1, 2026-12-11) — deferred
 - Predicted tail（预测笔尖）: getPredictedEvents exists in WebKit (checked in Playwright WebKit), but a predicted segment must be erased on the next event and the live ink canvas is incremental. Needs a small overlay canvas for the tail only; measure on the iPad first (Pencil log `il`).
 
