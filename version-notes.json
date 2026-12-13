@@ -1,4 +1,13 @@
 {
+  "v5.68.1": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T12:28:22.125Z",
+    "features": [],
+    "fixes": [
+      "合并: 夜间检查的九个问题 · Nine findings of the nightly review (2026-12-13)"
+    ],
+    "through": "43dce13dfe64a7f5a32bfe7a2f736d0882097d92"
+  },
   "v5.68.0": {
     "date": "2026-12-12",
     "time": "2026-12-13T07:54:41.631Z",
