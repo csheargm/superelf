@@ -250,7 +250,7 @@
     function midBlock(){ const k=L.I.k, mid=stage.scrollTop/k-colTop()+stage.clientHeight/k/2;
       return L.blocks.find(x=>mid>=x.y&&mid<x.y+x.h)||(mid<0?L.blocks[0]:L.blocks[L.blocks.length-1]); }
     function liveView(){ if(!L||crossing) return false; const b=midBlock(); if(b&&b.d===0&&b.kind!=='live') live1(b.i); return true; }   // a command about "this page" acts on the page in view
-    function label(){ if(!L||!S.view) return; const b=midBlock(); if(b&&b.d===0) S.view(b.i); }
+    function label(){ if(!L||!S.view) return; const b=midBlock(); if(b) S.view(b.i,b); }   // every scroll event, any day: the counter names the page in the middle as it passes (owner iPhone 2026-12-13: it moved only at each settle)
     // Once the view is still: a relayout that waited runs, and a neighbour day in the middle opens. The live page does NOT
     // follow the view: every page in view takes the pen where it is (route), so a settle swaps no layer and moves nothing
     // (owner iPad 2026-12-12: a flicker and a shift each time the page number changed as a swipe settled).

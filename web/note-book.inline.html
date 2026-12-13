@@ -1,7 +1,7 @@
 <!-- PANoteBook — the Journal feels like a book（书本感）: page-curl turn, year page count + scrubber,
      bookmarks. Inlined by web.mjs into any page carrying the PA_NOTE_BOOK_UI marker (note-ui carries it).
      PANote attaches it ONLY for a host that passes opts.book (the Journal); the Bible stays as it was.
-       PANoteBook.attach(c) → {curl(), pose(dir,p,flipText,o), ease(ms), unpose(), refresh()}
+       PANoteBook.attach(c) → {curl(), pose(dir,p,flipText,o), ease(ms), unpose(), refresh(), viewAt(created,i)}
          c = {host, stage, pageInner, flip, bg, ink, nb(), cur(), flipTo(i), changed(), book}
          book = {entries() → index rows {id,created,pc,bms}, current() → {id,created}, open(id,page)}
        PANoteBook.marksOf(nb)  → [{p,at,th}] the bookmarked pages, for the host's index row
@@ -202,6 +202,10 @@
     // Left edge (host px) of the leftmost page on screen: the live page or the spread's picture of its partner.
     function pageLeft(hr){ let l=Infinity; c.host.querySelectorAll(".pan-pageInner,.pnsp-pic").forEach(el=>{ const r=el.getBoundingClientRect();
       if(r.width>0&&el.offsetParent!==null) l=Math.min(l,r.left-hr.left); }); return l===Infinity?0:l; }
+    // The scroll view's page in the middle (created: another day's note, null: the open one): the count names it as it
+    // passes, from the year book of the last refresh. Text only.
+    function viewAt(created,i){ if(!yb) yb=book(); let k=0;
+      for(const e of yb.list){ if(created==null?e.live:e.created===Number(created)){ count.textContent=label(k+Math.min(i,e.pc-1)+1,yb); return; } k+=e.pc; } }
     function refresh(){
       const nb=c.nb(); if(!nb||!nb.pages) return;
       const pg=nb.pages[c.cur()]; rib.classList.toggle('on',!!(pg&&pg.bm)); rib.setAttribute('aria-pressed',pg&&pg.bm?'true':'false');
@@ -223,7 +227,7 @@
     if(window.PATips){ window.PATips.register({id:'note-book-ribbon',anchor:()=>rib,text:TXT.tipRib});
       window.PATips.register({id:'note-book-count',anchor:()=>count,text:TXT.tipCount}); }
     syncTurn(); refresh();
-    return {curl,pose,ease,unpose,refresh};
+    return {curl,pose,ease,unpose,refresh,viewAt};
   }
   window.PANoteBook={attach,yearBook,locate,groupTicks,marksOf,cleanMark,TXT,TICK_GAP_PX};
 })();

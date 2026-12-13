@@ -84,3 +84,5 @@ editor per page, a rewrite of the engine (web/note-ui.inline.html, already 5000 
 - Neighbour heights come from the INK extent, as the live page sizes itself. Print's extent floors a stationery page
   at one sheet, so pictures stood 48 page px taller than live and the pages below moved up at each settle.
 - A day that leaves keeps its page heights and its pixels until its copy is back (paint 'keep'), never a blank sheet.
+- The counter (the note's page label and the year count) names the page in the middle of the view on every scroll
+  event, on any day, as text only. It used to follow the open day only, so it moved at each settle and seemed to skip pages.
