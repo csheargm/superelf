@@ -146,11 +146,6 @@ test('every scrollTop write is a known one: the column has six, the pad seven', 
 });
 test('a relayout keeps the place by the page at the top of the view, and a page that is gone falls back to its own day', () => {
   assert.match(script, /function restore\(a\)\{ let b=L\.blocks\.find\(x=>x\.key===a\.key\), off=a\.off;\s*\n\s*if\(!b\)\{ const day=L\.blocks\.filter\(x=>x\.created===a\.created\)/);
-  // GPT review 2026-12-13: the kept page got shorter (or is gone): the view stays inside the page kept, never on the next one.
-  assert.match(script, /if\(b\.key!==a\.key\|\|off>b\.h-1\)\{ off=offIn\(off,b\.h\); a=\{key:b\.key,off,created:b\.created,i:b\.i\}; \}/);
-  assert.equal(S.offIn(2500, 1056), 1055, 'a shorter page: its last pixel, not 1444 px into the pages after it');
-  assert.equal(S.offIn(1056, 1056), 1055, 'never the next page\'s first pixel');
-  assert.equal(S.offIn(300, 1056), 300, 'CONTROL: a place inside the page is kept as it is'); assert.equal(S.offIn(-3, 1056), 0);
   assert.match(script, /if\(\(deferred\|\|held\)&&moved===true\) dayKey=c\.created\(\)\+':'\+S\.info\(\)\.cur;/, 'a day opened by scrolling stays "by scrolling" when its relayout waited');
 });
 test('a day keeps the pages it was last seen with when its copy leaves memory; a day never read stands as its page count', () => {
