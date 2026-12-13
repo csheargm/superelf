@@ -816,7 +816,8 @@ async function newEntry(){
 // through deleteById (the drawer's own path: index first, then the tombstone, then the visited copy) and opens the page
 // next to it in the book. Today's note is kept (the pad clears its page instead): the book ends on today.
 // TODO(R4 seam): this file is over budget; the delete path (deleteById + these two) moves to a notes/delete part.
-const sameDay=(a,b)=>new Date(Number(a)).toDateString()===new Date(Number(b)).toDateString();
+const dayNum=t=>{ const d=new Date(Number(t)); return d.getFullYear()*10000+d.getMonth()*100+d.getDate(); };
+const sameDay=(a,b)=>dayNum(a)===dayNum(b);
 function canDeleteOpen(){ const e=curId&&entryById(curId); return !!e&&!sameDay(e.created,Date.now()); }
 async function deleteOpenNote(){ const id=curId;
   if(!canDeleteOpen()) return {ok:false,error:'不能删除这篇笔记 · This note cannot be deleted here'};
