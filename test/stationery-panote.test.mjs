@@ -85,7 +85,7 @@ function drawPaperWith({ nb, stn, seamless = false, spreadView = null, scrollVie
   const bgCtx = recordingCtx();
   // eslint-disable-next-line no-new-func
   const f = new Function('S', `let {bgCtx,spreadView,scrollView,W,H,NB,STN,seamless,PAGE_H,PAPER_WHITE,DEFAULT_TPL,RULE_INK,MARGIN_TPL}=S;
-    const syncPaperPickers=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, drawDots=()=>{}, drawMargin=()=>{}, pageK=()=>1, livePitch=()=>40;
+    const syncPaperPickers=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, drawDots=()=>{}, drawMargin=()=>{}, pageK=()=>1, pitchK=()=>1, livePitch=()=>40;
     ${src.replace(/\n    function drawDots\($/, '')}\nreturn drawPaper;`);
   const drawPaper = f({ bgCtx, spreadView, scrollView, W: 816, H: 1056, NB: nb, STN: stn, seamless, PAGE_H: 1056, PAPER_WHITE: '#fdfdfb',
     DEFAULT_TPL: 'plain', RULE_INK: '#e7e6e1', MARGIN_TPL: {} });

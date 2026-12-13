@@ -38,7 +38,10 @@ const liveLines = (f) => f.evaluate(() => {
 const pictureLines = (f) => f.evaluate(() => {
   const cv = document.createElement('canvas'); cv.width = 10; cv.height = 10; const ctx = cv.getContext('2d'), calls = [];
   const real = ctx.fillText.bind(ctx);
-  ctx.fillText = (t, x, y) => { calls.push({ t, x, y, w: ctx.measureText(t).width }); real(t, x, y); };
+  // In page px: a screen picture scales each word to its live width (fillToWidth), so read the call through the transform.
+  const T0 = ctx.getTransform().inverse();
+  ctx.fillText = (t, x, y) => { const m = T0.multiply(ctx.getTransform()), p = m.transformPoint({ x, y });
+    calls.push({ t, x: p.x, y: p.y, w: ctx.measureText(t).width * m.a }); real(t, x, y); };
   pad.printPage(0, ctx, 1, 2000, null, null);   // eslint-disable-line no-undef -- the Journal's top-level pad
   const out = [];
   for (const c of calls.sort((a, b) => a.y - b.y || a.x - b.x)) {
