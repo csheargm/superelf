@@ -32,6 +32,8 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    `assert`/`expect`/`test`/`it`/`describe` (a no-op shadow), no computed keys, spreads, `Object.assign`-style
    builders, `Reflect` or `Proxy` (an option object that says skip at run time); quoted skip keys are refused;
    an existing import line may not be changed or removed.
+   Round 4 added: a test may get no new branch (`if`, `?:`, `&&`, `||`, a loop) that could skip its checks; the
+   whole-file import scan reads only real import places, not fixture text in strings.
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).
@@ -47,9 +49,11 @@ test (findings about the test); a test edited for an app-code finding still keep
 
 - Test-quality findings can now be fixed unattended; the fix no longer fails as a whole because of them.
 - Known limits (static): an assertion moved into a helper the test never calls, or a check weakened inside one
-  assert call (`assert.ok(n >= 0)`), is not seen. It shows in "Test lines changed" and the next night's review
-  reads it. GPT review round 1 (2026-12-13) found the first, count-only version bypassable; the per-test rules
-  above are its fixes.
+  assert call (`assert.ok(n >= 0)`), or a test whose inputs shrink (a path filter that finds no files, so its loop
+  checks nothing), is not seen. It shows in "Test lines changed" and the next night's review
+  reads it. GPT review rounds 1 to 4 (2026-12-13) found the count-only first version bypassable; the rules above
+  are their fixes. Round 4's input-coverage point is the limit above (R15: edge cases stop after 3 fix rounds).
+  GPT's advice to keep in-place edits for human review was weighed against the owner's decision to fix unattended.
 - The other failure seen on 2026-12-08 and 2026-12-12, "Change undone: it touched files outside the checkout",
   is the jail backstop (`lanePathProblems`): any file tool call on a path outside the checkout or with a dot
   segment (`.github/...`) undoes the turn. It is unchanged here; it cost one of three tries, not the night.

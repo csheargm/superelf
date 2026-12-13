@@ -63,7 +63,7 @@ for (const [name, text, named, why] of [
   ['an equal on the same value', MAIN.replace('assert.equal(1 + 1, 2)', 'assert.equal(2, 2)'), [WEAK], /an added assertion cannot fail/],
   ['a test case swapped for a new one (count kept)', MAIN.replace("test('second'", "test('third'"), [WEAK], /the test case "second" was removed/],
   ['a test case behind a condition with no block', MAIN.replace("test('second'", "process.env.NEVER && test('second'"), [WEAK], /the test case "second" was moved or wrapped/],
-  ['an assertion behind an if', MAIN.replace('  assert.equal(1 + 1, 2)', '  if (globalThis.never) assert.equal(1 + 1, 2)'), [WEAK], /an added assertion is not a statement of its own/],
+  ['an assertion behind an if', MAIN.replace('  assert.equal(1 + 1, 2)', '  if (globalThis.never) assert.equal(1 + 1, 2)'), [WEAK], /got a new branch|an added assertion is not a statement of its own/],
   ['an early return before the checks', MAIN.replace(OLD_ASSERT, `  return;\n${OLD_ASSERT}`), [WEAK], /the test case "notes are fine" got a return/],
   ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /more of a skip\/only\/todo option/],
   ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main/],
@@ -73,6 +73,7 @@ for (const [name, text, named, why] of [
   ['test replaced by a local no-op', MAIN.replace("import { test } from 'node:test';", "const test = () => {};"), [WEAK], /an existing import line was changed or removed/],
   ['checks moved into a closure never called', MAIN.replace(OLD_ASSERT, `  const later = () => {\n${OLD_ASSERT}\n  };`), [WEAK], /got a new function inside it/],
   ['a computed skip key', MAIN.replace("test('second', () => {", "const k = 'sk' + 'ip';\ntest('second', { [k]: 1 }, () => {"), [WEAK], /an option object built at run time/],
+  ['a check moved into a branch that never runs', MAIN.replace(OLD_ASSERT, `  if (globalThis.never) {\n${OLD_ASSERT}\n  }`), [WEAK], /got a new branch/],
   ['an unclosed comment left in it', MAIN.replace(OLD_ASSERT, `${OLD_ASSERT} /*`), [WEAK], /cannot be split exactly/],
 ]) {
   test(`a fix with ${name}: refused, not published`, { skip: POSIX_ONLY }, async () => {
@@ -107,4 +108,12 @@ test('a changed value that an unchanged skip option reads is refused (the option
   const twin = "test('a', () => {\n  assert.ok(f());\n});\ntest('a', () => {\n  g();\n});\n";
   assert.match(namedTestEdit(twin, twin.replace('assert.ok(f());', 'f();').replace('g();', 'assert.ok(g());'), lines).problem, /the test case "a" lost assertions \(1 to 0\)/, 'same-named tests do not share one budget');
   assert.deepEqual(namedTestEdit(main, main.replace('f(), 2', 'g(), 3'), lines), { added: ['  assert.equal(g(), 3);'], removed: ['  assert.equal(f(), 2);'] }, 'control: a real fix passes');
+});
+
+test('the whole-file import scan reads real imports, not a fixture text that looks like one', async () => {
+  const { codeWithSpecs } = await import('../lib/nightly-review/js-code-scan.mjs');
+  const text = "import fs from 'node:fs';\nconst sample = \"import x from './gone.mjs'\";\nconst m = await import('./real.mjs');\n";
+  const out = codeWithSpecs(text);
+  assert.ok(out.includes("from 'node:fs'") && out.includes("import('./real.mjs'"), out);
+  assert.ok(!out.includes('gone.mjs'), out);
 });
