@@ -1,4 +1,13 @@
 {
+  "v5.68.11": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T23:52:05.976Z",
+    "features": [],
+    "fixes": [
+      "Merge branch 'perf/bible-cache-idle': Bible chapters survive releases; idle-gated missing-only prefetch; the Journal fill stops on leave"
+    ],
+    "through": "41f312f1136dddcfb33a6ae1e4fdc977a0aadb7e"
+  },
   "v5.68.10": {
     "date": "2026-12-13",
     "time": "2026-12-13T22:03:31.757Z",
