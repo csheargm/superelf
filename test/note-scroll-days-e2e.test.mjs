@@ -37,7 +37,7 @@ const drawn = (f, sel) => f.evaluate(async (s) => { const st = document.querySel
   const c = document.querySelector(s); if (!c || !c.width) return null;
   const k = c.width / parseFloat(c.style.width), band = (a, b) => { const d = c.getContext('2d').getImageData(0, Math.round(a * k), c.width, Math.round((b - a) * k)).data;
     let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 100 && d[i + 1] < 100 && d[i + 2] < 100) n++; return n; };
-  return { text: band(8, 60), ink: band(90, 250) }; }, sel);
+  return { text: band(8, 88), ink: band(90, 250) }; }, sel);   // text band: line 1 is centred between rules 1 and 2 (owner 2026-12-12), lower than the old baseline-on-rule row
 const liveTop = (f) => f.evaluate(() => document.querySelector('.pan-pageInner').getBoundingClientRect().top);
 
 test('scroll view runs straight across three notes: text and ink on each, far pages released, pen lands on page 2, no jump', { skip: skip || tooEarly, timeout: 240000 }, async () => {
