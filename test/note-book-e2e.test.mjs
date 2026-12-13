@@ -235,7 +235,7 @@ test('WebKit iPad portrait: close bookmarks group into one marker, every one rea
 // Nightly review 2026-12-10: an index row got pc (its page count) only at a save, so a multi-page note last saved
 // before the book existed counted as ONE page and the scrubber could not reach its later pages until it was saved again.
 // Two such notes in their own year (rows with no pc, no bms): d has 4 pages, e has 2 and opens. Nothing is saved here.
-// A row is filled when its note is OPENED (no extra read); a note not opened yet still counts one page (docs/TODO.md).
+// A row is filled and SAVED when its note is OPENED (no extra read); the idle fill counts the rest in memory (next test).
 test('WebKit: notes saved before the book (index rows with no pc) count every page, and the scrubber reaches their later pages', { skip, timeout: 120000 }, async () => {
   const d = dataDir(), Y = YEAR - 1;
   const mk = (id, month, n, upd) => { const created = new Date(Y, month, 1).getTime();
@@ -248,8 +248,6 @@ test('WebKit: notes saved before the book (index rows with no pc) count every pa
   const { ctx, page, frame } = await open(PHONE);
   try {
     await frame.waitForFunction(() => curId === 'e');
-    await frame.waitForFunction((t) => document.querySelector('.pnb-count').textContent === t, `2 / 3 · ${Y}`, { timeout: 30000 }).catch(() => { /* the assert below reports what the count says */ });
-    assert.equal(await count(frame), `2 / 3 · ${Y}`, 'control: e is open and filled (2 pages); d, not opened yet, still counts one');
     await frame.evaluate(() => openEntry('d')); await frame.waitForFunction(() => curId === 'd'); await settle(page);   // opening d fills its row
     await frame.evaluate(() => openEntry('e')); await frame.waitForFunction(() => curId === 'e'); await settle(page);
     const want = `5 / 6 · ${Y}`;   // d's 4 pages, then e's first of 2
@@ -264,4 +262,35 @@ test('WebKit: notes saved before the book (index rows with no pc) count every pa
     assert.match(await frame.evaluate(() => document.querySelector('.pan-lbl').textContent), /^3 \/ 4/, 'the pad is on page 3 of d\'s 4');
     assert.match(await frame.evaluate(() => document.querySelector('.pan-pageInner').textContent), /d page 3/, 'page 3\'s own text is on screen');
   } finally { await ctx.close(); for (const id of ['d', 'e']) fs.rmSync(path.join(d, `entry-${id}.json`), { force: true }); seed(); }
+});
+
+// The last open nightly finding (2026-12-10): an old note NOBODY opens still counted one page. The Journal's idle fill
+// (it reads every note into memory) now lends its copy's page count to the scrubber, in memory only. f has 3 pages and a
+// row with no pc, g (1 page) opens, the Continuous book on. Before the fill the year reads "2 / 2"; after it "4 / 4", f never opened,
+// and f's row on disk still has no pc (a copy from this device's mirror may be stale, so it is never written).
+test('WebKit: an old 3-page note with no pc counts 3 pages after the idle fill, without being opened', { skip, timeout: 120000 }, async () => {
+  const d = dataDir(), Y = YEAR - 2;
+  const mk = (id, month, n, upd) => { const created = new Date(Y, month, 1).getTime();
+    fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created, updated: 3, template: 'plain', pages: [...Array(n)].map((_, i) => pg(id, i)) }));
+    return { id, title: id, created, updated: upd, preview: '' }; };
+  const idx = readNoteJson(path.join(d, 'journal.json'));
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [...idx.entries.filter((e) => !['f', 'g'].includes(e.id)), mk('f', 0, 3, 5), mk('g', 1, 1, Date.now() + 3e6)] }));
+  const row = (id) => { try { return readNoteJson(path.join(d, 'journal.json')).entries.find((e) => e.id === id) || {}; } catch { return {}; /* mid-write: the caller polls again */ } };
+  const { ctx, frame } = await open(PHONE);
+  let cleanup = async () => {};
+  try {
+    await frame.waitForFunction(() => curId === 'g');
+    // The idle fill runs while the Continuous book (or the scroll view) is on: the owner's mode. Turned on as a user does.
+    const setBook = (on) => frame.evaluate((v) => { const cb = document.querySelector('.payb-cb'); cb.checked = v; cb.dispatchEvent(new Event('change')); }, on);
+    await setBook(true); cleanup = () => setBook(false);
+    await frame.evaluate(() => { window.__opened = []; const o = window.openEntry; window.openEntry = (id, ...a) => { window.__opened.push(id); return o(id, ...a); }; });
+    const want = `4 / 4 · ${Y}`;   // f's 3 pages, then g's only page
+    await frame.waitForFunction((t) => document.querySelector('.pnb-count').textContent === t, want, { timeout: 30000 }).catch(() => { /* the assert below reports what the count says */ });
+    assert.equal(await count(frame), want, 'the year count has all 3 pages of f, a note whose row has no pc and that was never opened');
+    assert.equal(await frame.evaluate(() => curId), 'g', 'g is still the open note');
+    assert.deepEqual(await frame.evaluate(() => window.__opened), [], 'f was not opened to count it');
+    await frame.locator('.pnb-count').click();
+    assert.equal(await frame.evaluate(() => document.querySelector('.pnb-range').max), '4', 'the scrubber spans all four pages');
+    assert.equal(row('f').pc, undefined, 'f\'s row on disk is not written from the in-memory copy');
+  } finally { await cleanup(); await ctx.close(); for (const id of ['f', 'g']) fs.rmSync(path.join(d, `entry-${id}.json`), { force: true }); seed(); }
 });
