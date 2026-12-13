@@ -102,7 +102,8 @@ test('a memory full by BYTES is left alone too, and the fill reads again once ro
   assert.equal(await f.evaluate(() => VISITS.ids().slice().sort().join(',')), h0, 'and no copy was dropped');
   const gone = await f.evaluate((keep) => { const id = VISITS.ids().find((x) => !keep.includes(x)); VISITS.drop(id); fillSoon(0); return id; }, [1, 2, 3, 4].map((d) => 'ev' + (DAYS - d)).concat('ev' + DAYS));
   await f.waitForFunction((n) => VISITS.ids().length === n, CACHE_NOTES, { timeout: 15000 });
-  assert.ok(gone && reads > r0, `room was freed (${gone} dropped): the fill read a note again`);
+  // Proven by the copies held, not by a network request: the shell may answer the read from its own mirror (CI WebKit, run 49139514569).
+  assert.ok(gone, 'room was freed, and the wait above saw the fill hold a note again');
   await ctx.close();
 });
 
