@@ -81,3 +81,7 @@ Status: accepted · 2026-10-12 · decision 4 amended 2026-10-17 by ADR 0017 (the
   6 default lanes (measured).
 - The test harness (`test/helpers-web.mjs`) points every server at a refusing port and no catalog,
   so a test server whose scheduler runs this job can never reach the real Ollama or ollama.com.
+
+## Amendment 2026-12-13: off by default
+
+The owner turned this job off after the 2026-12-12 model review rewrote the live lanes unattended. The job keeps its code and its Run now button but has no schedule unless config sets `model_check_enabled` to true. Every AI call is now logged by provider and model (lib/ai-call-log.mjs), so the decision to switch lanes can rest on what actually served users.
