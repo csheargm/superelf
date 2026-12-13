@@ -117,3 +117,11 @@ test('the whole-file import scan reads real imports, not a fixture text that loo
   assert.ok(out.includes("from 'node:fs'") && out.includes("import('./real.mjs'"), out);
   assert.ok(!out.includes('gone.mjs'), out);
 });
+
+test('an existing condition steering a skip or return may not be changed (GPT review round 5)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const lines = (t) => t.split('\n');
+  const main = "test('a', (t) => {\n  if (process.platform === 'aix') { t.skip(); return; }\n  assert.equal(f(), 2);\n});\n";
+  assert.match(namedTestEdit(main, main.replace("=== 'aix'", "!== 'aix'"), lines).problem, /an existing line with a condition, loop, return or skip was changed/);
+  assert.deepEqual(namedTestEdit(main, main.replace('f(), 2', 'g(), 3'), lines).removed, ['  assert.equal(f(), 2);'], 'control: the assertion line may change');
+});

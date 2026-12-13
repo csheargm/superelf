@@ -34,6 +34,8 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    an existing import line may not be changed or removed.
    Round 4 added: a test may get no new branch (`if`, `?:`, `&&`, `||`, a loop) that could skip its checks; the
    whole-file import scan reads only real import places, not fixture text in strings.
+   Round 5 added: an existing line holding a condition, loop, return, throw or skip may not be changed or removed
+   (flipping a condition could route a test into its old skip path).
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).
