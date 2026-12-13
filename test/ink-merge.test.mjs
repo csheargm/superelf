@@ -279,3 +279,18 @@ test('nightly: pending adds with no ink to add never make a deleted page again',
   assert.equal(applyAdds(f, { gone: [st(0.3, 'h2'), st(0.4, 'h3'), { id: 'h3', del: true }] }).added, 1, 'CONTROL: real ink on a page the node lacks still makes it');
   assert.deepEqual(ids(node(f).pages.find((p) => p.id === 'gone')), ['h2']);
 });
+
+test('nightly (review): a merge met again with its own input stays itself; a long history never cuts the ancestor', () => {
+  const a = pg([], { pageHtml: '<div>one</div><div>two</div>', hv: 't1', hh: ['v0'] }), b = pg([], { pageHtml: '<div>one</div>', hv: 'k0', hh: ['v0', 'u9'] });
+  const M = imMergePage(b, a);
+  assert.ok(M.hv > 'm' && M.hv < 't1', 'CONTROL: the input\'s version sorts above the merged one');
+  for (const again of [imMergePage(M, a), imMergePage(a, M), imMergePage(M, M)]) assert.deepEqual([again.hv, again.pageHtml], [M.hv, M.pageHtml]);
+  const x = Array.from({ length: 50 }, (_, i) => 'x' + String(i).padStart(2, '0')), e = Array.from({ length: 25 }, (_, i) => 'e' + String(i).padStart(2, '0'));
+  const base = pg([], { pageHtml: '<div>base</div><div>gone</div>', hv: 'zz', hh: x });
+  const dev = pg([], { pageHtml: '<div>base</div>', hv: 'a1', hh: x.slice(26).concat(['zz'], e) });   // 26 edits on top of base; its version sorts lower
+  for (const m of [imMergePage(base, dev), imMergePage(dev, base)]) {
+    assert.ok(m.hh.includes('zz'), 'the ancestor\'s version stays in the history');
+    const late = imMergePage(m, { ...base, strokes: [st(0.1, 's')] });   // a second device still on base commits a stroke
+    assert.equal(late.pageHtml, '<div>base</div>', 'the deleted paragraph stays deleted'); assert.deepEqual(ids(late), ['s']);
+  }
+});

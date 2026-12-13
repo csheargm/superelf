@@ -104,10 +104,13 @@ function imMergeText(a,b){
   const ha=imHvOf(a), hb=imHvOf(b), ta=a.pageHtml||'', tb=b.pageHtml||'';
   const hist=(p)=>Array.isArray(p[IM_HH])?p[IM_HH]:[];
   const [older,newer]=ha<=hb?[a,b]:[b,a];   // by version, not by argument: the same history in both merge orders
-  const both=()=>[...new Set(hist(older).concat(hist(newer)))].slice(-IM_HIST_MAX);
-  if(ta===tb) return {pageHtml:ta,hv:ha>=hb?ha:hb,hh:both()};
-  if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:both()};   // a was edited on top of b
-  if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:both()};
+  const cap=(list)=>[...new Set(list)].slice(-IM_HIST_MAX);
+  const both=()=>cap(hist(older).concat(hist(newer)));
+  // An edit on top of the other wins, equal text or not (so a merge result met again with one of its own inputs stays
+  // itself). The history is the ancestor's, then the descendant's: the cap cuts the oldest, never the ancestor's version.
+  if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))};   // a was edited on top of b
+  if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
+  if(ta===tb) return ha===hb?{pageHtml:ta,hv:ha,hh:both()}:{pageHtml:ta,hv:ha>hb?ha:hb,hh:cap(both().concat([ha>hb?hb:ha]))};   // the same text reached twice: the other version is history
   // Concurrent: the larger version leads (equal versions: the larger text), whichever copy is `a` — so both orders
   // of one merge give the same text AND the same version id (nightly review 2026-12-13: 'm'+hash(ha|hb) differed by
   // order, the two results looked concurrent again, and a paragraph the user deleted came back).
