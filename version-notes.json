@@ -1,4 +1,13 @@
 {
+  "v5.66.7": {
+    "date": "2026-12-12",
+    "time": "2026-12-13T06:05:18.136Z",
+    "features": [],
+    "fixes": [
+      "合并: 年度页数拖条计入未打开的旧笔记的全部页 · Year scrubber: an old multi-page note counts all its pages once the idle fill holds it, without being opened"
+    ],
+    "through": "2cb6a392025ff2b1f708a12daaf2b5d9c1045429"
+  },
   "v5.66.6": {
     "date": "2026-12-12",
     "time": "2026-12-13T03:52:02.270Z",
