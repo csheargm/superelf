@@ -968,17 +968,22 @@ function readAhead(){
 // copy cost a few ms; the node is asked only for a note this device lacks. Stops when the budget is full (VISITS refuses).
 const FILL_IDLE_MS=1000, FILL_GAP_MS=150;   // guessed: a second without a scroll counts as idle; 150 ms between reads leaves the main thread free
 let fillT=0, fillAt=0, fillBusy=false;
+// Notes whose fill read gave nothing in this pass (unreadable, timed out): passed over so the notes after them are still
+// read, and tried once more in the next pass (nightly review 2026-12-13: the fill asked for the same note for ever).
+// TODO(R4 seam): the read-ahead and this fill move to notes/read-ahead.js when this file is split.
+const FILL_MISS=new Set();
 window.addEventListener('scroll',()=>{ fillAt=performance.now(); },{capture:true,passive:true});
 function fillSoon(ms){ clearTimeout(fillT); fillT=setTimeout(fillNext,ms==null?FILL_GAP_MS:ms); }
 function fillNext(){ fillT=0;
   if(!VISITS||fillBusy||document.visibilityState==='hidden') return;
   if(performance.now()-fillAt<FILL_IDLE_MS){ fillSoon(FILL_IDLE_MS); return; }   // a scroll is moving: no read, no decode now
-  const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id));
-  if(!e){ showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
+  const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id)&&!FILL_MISS.has(x.id));
+  if(!e){ FILL_MISS.clear(); showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
   fillBusy=true; const t0=performance.now();
   let to; Promise.race([paLoad(entryPath(e.id),true),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); readPerf('ahead',t0,m); const d=decodeEntry(m);
-      if(d&&!VISITS.has(e.id)&&entryById(e.id)){ if(!VISITS.put(e.id,d)) return 'full'; holdBookPc(e.id,d); } })
-    .catch(()=>{ /* silent on purpose: a missed fill only costs that day's instant scroll; its own open reads and reports (R5) */ })
+      if(!d){ FILL_MISS.add(e.id); return; }
+      if(!VISITS.has(e.id)&&entryById(e.id)){ if(!VISITS.put(e.id,d)) return 'full'; holdBookPc(e.id,d); } })
+    .catch(()=>{ FILL_MISS.add(e.id); /* silent on purpose: a missed fill only costs that day's instant scroll; its own open reads and reports (R5) */ })
     .then(r=>{ fillBusy=false; if(r!=='full'){ fillSoon(); return; } showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });
 }
 // A read-ahead copy came from this device and the node's differs: drop it and read ahead again (the shell's mirror now

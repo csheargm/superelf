@@ -51,7 +51,10 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   const open=()=>dbp||(dbp=new Promise((resolve,reject)=>{
     const r=idb.open(name,version);
     r.onupgradeneeded=()=>upgrade(r.result);
-    r.onsuccess=()=>{ const db=r.result; db.onversionchange=()=>db.close(); resolve(db); };   // a newer tab's upgrade is never blocked by this one
+    // A newer tab's upgrade is never blocked by this one; and a closed connection is never used again: the next call
+    // opens anew (or fails loudly at the open, where the caller's fallback runs) instead of throwing on every
+    // transaction until a reload (nightly review 2026-12-13).
+    r.onsuccess=()=>{ const db=r.result, drop=()=>{ dbp=null; }; db.onversionchange=()=>{ drop(); db.close(); }; db.onclose=drop; resolve(db); };
     r.onblocked=()=>{ dbp=null; reject(new Error('IndexedDB upgrade blocked by another open tab')); };   // an older tab holds it: the caller's fallback runs now, a later call retries (GPT r1)
     r.onerror=()=>{ dbp=null; reject(r.error||new Error('IndexedDB open failed')); };
   }));
