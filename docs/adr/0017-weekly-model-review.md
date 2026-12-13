@@ -223,7 +223,3 @@ Now `lib/model-health.mjs` `isDirectCloud(url)` decides the name form in ONE pla
 url)` builds a newcomer's model string, and `catalogName(model, url)` treats `x` and `x:cloud` as the
 same model on such a node. The review's calls carry web.mjs `ollamaAuth()`, as the daily model check
 already did. A local daemon is unchanged. Test: test/model-review-direct-cloud.test.mjs.
-
-## Amendment 2026-12-13: off by default
-
-The owner turned this job off after the 2026-12-12 model review rewrote the live lanes unattended. The job keeps its code and its Run now button but has no schedule unless config sets `model_review.enabled` to true. Every AI call is now logged by provider and model (lib/ai-call-log.mjs), so the decision to switch lanes can rest on what actually served users.

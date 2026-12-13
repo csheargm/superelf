@@ -72,7 +72,7 @@ before(async () => {
     chat_models: MODELS,
     ollama_url: `http://127.0.0.1:${ollama.port}`,
     ollama_catalog_url: `http://127.0.0.1:${ollama.port}/catalog`,
-    model_check_time: '05:30', model_check_enabled: true,   // off by default since 2026-12-13; this file tests the scheduled job
+    model_check_time: '05:30',
     users: [
       { id: 'owner', name: 'Owner', role: 'owner', token: OWNER_TOKEN, workspace: 'workspace' },
       { id: 'kid', name: 'Kid', role: 'member', token: MEMBER_TOKEN, workspace: 'workspace-kid' },
