@@ -1,4 +1,13 @@
 {
+  "v5.67.0": {
+    "date": "2026-12-12",
+    "time": "2026-12-13T06:22:32.220Z",
+    "features": [
+      "合并: 模型评测与模型检查默认关闭；每次 AI 调用记一行 · Model review and model check off by default; one log line per AI call"
+    ],
+    "fixes": [],
+    "through": "715fb540eaded942d2844749091b9752d0d1cf33"
+  },
   "v5.66.8": {
     "date": "2026-12-12",
     "time": "2026-12-13T06:20:41.760Z",
