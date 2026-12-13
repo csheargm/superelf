@@ -1,4 +1,13 @@
 {
+  "v5.68.8": {
+    "date": "2026-12-13",
+    "time": "2026-12-13T20:04:31.819Z",
+    "features": [],
+    "fixes": [
+      "Merge fix/delpage-onlypage: Delete acts on the page in view; a note's only page deletes the note (today's is cleared), never \"Last page\""
+    ],
+    "through": "d6baefb596b312337a7668f025960d236519a5f6"
+  },
   "v5.68.7": {
     "date": "2026-12-13",
     "time": "2026-12-13T20:00:10.560Z",
