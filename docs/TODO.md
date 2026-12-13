@@ -1134,3 +1134,16 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   Starting the same press on the opened day needs the stroke handed over mid-press; test: note-scroll-pen-still-e2e.
 - Chromium draws a picture's stationery rules up to 2 device px from the live page's, low on a page (DPR 2); WebKit
   (iPad) matches. note-scroll-settle-still-e2e checks pixels in WebKit only until Chromium matches.
+- Journal Scroll view, known limits left by the 2026-12-13 settle-jump fix (web/note-scroll.inline.html, workspace/apps/notes/index.html):
+  (1) the view still opens one day per step once it rests, so a long flick across many days is followed by a chain of day opens
+  (the 2026-12-13 iPhone log shows 7 to 9 opens in about 3 s, single opens up to 1759 ms) and the pen is refused while one runs;
+  open the day the view rests on directly. (2) A day that was never read on this device and has a page longer than one sheet
+  still grows when its copy arrives (the index knows the page count `pc`, not the heights); the growth is anchored, so the page
+  in view stays, but the scrollbar length changes. (3) An index row with no `pc` stands as one sheet until the idle fill reads it.
+  (4) The idle fill stops when the note cache is full; days beyond what the cache holds are read when the view comes near them.
+  (5) test/try-scroll-hud.js could not post its lines to the log listener from iPad Safari (lines stay on screen only).
+- (6) Reviewer 2026-12-13: the open day's pages are remembered as heights in px at the current width (`remember(...{h})`
+  in web/note-scroll.inline.html); after a rotation a day with no copy stands at the old heights until its copy is
+  back. Store the page extent instead.
+- (7) Reviewer 2026-12-13: the idle fill always asks for the first note not held, so one large note at the head keeps
+  smaller notes that would fit from being read.

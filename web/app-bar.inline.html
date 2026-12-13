@@ -4,7 +4,7 @@
      NOT note-ui, so the Bible's Note pane (also PANote) never gets a second Home.
      OFF BY DEFAULT: nothing is drawn until the shell's {pa:'prefs'} says ownBar:true (meta.json
      "ownBar": true). Then the app answers {pa:'shell',type:'ready'} and the shell hides its own bar.
-       PAAppBar.attach({bar, homeSlot?, sizeBefore?, narrowSizeSlot?, scroller?, keepOpen?})
+       PAAppBar.attach({bar, homeSlot?, sizeBefore?, narrowSizeSlot?, scroller?, keepOpen?, pullShows?})
          bar        the app's top row (element or () => element)
          homeSlot   where ← Home goes first (default: bar); sizeBefore: A-/A+ go before it (default: end)
          narrowSizeSlot  on a phone (<=600px) A-/A+ move to the top of this existing menu instead
@@ -12,6 +12,7 @@
          keepOpen   () => true while a menu/sheet/pane from the bar is open: never hide then
          tip        the first-use tip's text instead of TIP (a host whose bar does not hide by itself)
          autoHide   () => false: the bar never hides by itself (it stays shown); absent = hides as below
+         pullShows  () => false: a finger pull down / wheel up does NOT show the bar (the page scrolls there); handle still does
      GESTURES (owner 2026-11-13, ADR 0035 + 0036): a finger swipe up / forward scroll hides at once; a finger pull down (also an overscroll
      pull at the top) or the top handle shows it; shown, it hides itself after IDLE_MS with no action.
      TOUCH ONLY (owner 2026-11-23, F2-06): it hides by itself (idle, forward scroll) only while the reader is
@@ -181,6 +182,9 @@
   function releasePick(t){ if(!S.picked||(S.bar&&t&&t.nodeType===1&&S.bar.contains(t))) return; S.picked=false; arm(); }
   // A finger pulled down PULL_PX (more down than across) shows the bar — also at the very top, where
   // nothing scrolls. Passive capture listeners: a stroke or a scroll is never taken, only watched.
+  // pullShows (optional host hook): false = a finger pull or wheel up is the page scrolling, not a call for the bar
+  // (owner iPad 2026-12-13: the bar slid in while scrolling the Journal's Scroll view). The top handle always shows it.
+  const pullShows=()=>{ try{ return !S.cfg||!S.cfg.pullShows||S.cfg.pullShows()!==false; }catch(_){ return true; /* a broken hook keeps the old behaviour: the bar still comes back */ } };
   function bindPull(){
     const o={passive:true,capture:true};
     // Touch pointers are counted by the touch events below, not here (pointercancel ≠ finger lifted).
@@ -199,14 +203,14 @@
     addEventListener('touchmove',(e)=>{
       const t=e.touches&&e.touches[0]; if(!S.t0||!t) return;
       const dy=t.clientY-S.t0.y, dx=Math.abs(t.clientX-S.t0.x);
-      if(dy>PULL_PX&&dy>dx){ S.t0=null; setHidden(false); }
+      if(dy>PULL_PX&&dy>dx){ S.t0=null; if(pullShows()) setHidden(false); }   // a host whose page scrolls under the finger (Journal Scroll view) may refuse
       else if(-dy>PULL_PX&&-dy>dx){ S.t0=null; setHidden(true); }   // a finger swipe up hides at once (keepOpen still wins)
       else if(dx>PULL_PX) S.t0=null;   // a swipe across: neither, stop watching
     },o);
     for(const ev of ['touchend','touchcancel']) addEventListener(ev,(e)=>{ S.t0=null; S.touches=e.touches?e.touches.length:0; },o);
     // Desktop: a wheel / trackpad scroll up is the same "pull down" (also over a page that cannot scroll).
     // A wheel is a mouse / trackpad: the reader is not on touch now, so it only ever shows (F2-06).
-    addEventListener('wheel',(e)=>{ S.inputAt=Date.now(); S.touch=false; if(e.deltaY<-PULL_PX/2) setHidden(false); },o);
+    addEventListener('wheel',(e)=>{ S.inputAt=Date.now(); S.touch=false; if(e.deltaY<-PULL_PX/2&&pullShows()) setHidden(false); },o);
     addEventListener('keydown',()=>{ S.inputAt=Date.now(); },o);
   }
   addEventListener('message',(e)=>{

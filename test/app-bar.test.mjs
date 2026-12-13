@@ -32,7 +32,7 @@ function fakeClock() {
       if (!next) break; due.delete(next[0]); now = next[1].at; next[1].f(); } now = end; } };
 }
 function document_hidden(docL) { docL.__doc.hidden = true; (docL.visibilitychange || []).forEach((f) => f({})); }
-function run({ scroller, hoverNone = true } = {}) {
+function run({ scroller, hoverNone = true, pullShows } = {}) {
   const docL = {}, winL = {}, clock = fakeClock();
   const body = fakeEl('body');
   const document = { body, activeElement: null, createElement: fakeEl, addEventListener(t, f) { (docL[t] ||= []).push(f); } };
@@ -42,7 +42,7 @@ function run({ scroller, hoverNone = true } = {}) {
   win.parent = { postMessage() {} }; win.window = win;
   vm.runInNewContext(SCRIPT, win);
   const bar = fakeEl('div');
-  win.PAAppBar.attach({ bar, scroller, keepOpen: () => win.keep === true });
+  win.PAAppBar.attach({ bar, scroller, keepOpen: () => win.keep === true, pullShows });
   winL.message.forEach((f) => f({ data: { pa: 'prefs', ownBar: true }, source: win.parent }));
   const emit = (t, e) => (winL[t] || []).forEach((f) => f(e));
   const touch = (x, y, extra = {}) => ({ clientX: x, clientY: y, ...extra });
@@ -178,6 +178,21 @@ test('Apple Pencil never pulls the bar (pointerType pen, touchType stylus); list
   drag(100, 500); assert.equal(win.PAAppBar.state().hidden, false, 'control: the same pull with a finger shows it');
   for (const t of ['pointerdown', 'touchstart', 'touchmove', 'wheel']) assert.equal(win.opts[t].passive, true, `${t} passive`);
   assert.doesNotMatch(SCRIPT, /preventDefault\(/, 'the component never prevents default');
+});
+
+// Owner iPad 2026-12-13: in the Journal's Scroll view a finger pull down scrolls back to earlier pages; the bar came in
+// over the page each time. The host says when a pull is the page's own scroll (pullShows false); the top handle still shows it.
+test('pullShows: a host whose page scrolls under the finger refuses the pull and the wheel; the handle still shows the bar', () => {
+  let scrolling = true; const { win, drag, emit, handle } = run({ pullShows: () => !scrolling });
+  drag(400, 100); assert.equal(win.PAAppBar.state().hidden, true, 'CONTROL: the swipe up hid it');
+  drag(100, 400); assert.equal(win.PAAppBar.state().hidden, true, 'a pull down while the page scrolls: the bar stays away');
+  emit('wheel', { deltaY: -40 }); assert.equal(win.PAAppBar.state().hidden, true, 'a wheel up while the page scrolls: the bar stays away');
+  (handle.listeners.click || []).forEach((f) => f({})); assert.equal(win.PAAppBar.state().hidden, false, 'the top handle shows it');
+  win.PAAppBar.hide(); scrolling = false; drag(100, 400); assert.equal(win.PAAppBar.state().hidden, false, 'at the very top (the host allows it) a pull shows it');
+  const broken = run({ pullShows: () => { throw new Error('host hook broke'); } }); broken.drag(400, 100); broken.drag(100, 400);
+  assert.equal(broken.win.PAAppBar.state().hidden, false, 'a broken hook never strands the reader without the bar');
+  for (const p of ['workspace/apps/notes/index.html', 'workspace.example/apps/notes/index.html'])
+    assert.match(read(p), /pullShows:\(\)=>\{ const st=pad\.el\.querySelector\('\.pans-on \.pan-stage'\); return !st\|\|st\.scrollTop<=0; \}/, p + ': the Journal refuses the pull in Scroll view, except at the very top');
 });
 
 test('wheel up shows; wheel down never hides (a wheel is a mouse, F2-06); no page-touch hide or handle "stays" state left', () => {

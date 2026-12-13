@@ -519,6 +519,8 @@ if(window.PAAppBar) PAAppBar.attach({bar:()=>pad.el.querySelector('.pan-top'),
   homeSlot:()=>pad.el.querySelector('.pan-top'), sizeBefore:()=>pad.el.querySelector('.pan-top .pan-hask'),
   narrowSizeSlot:()=>pad.el.querySelector('.pan-paperpop'),
   autoHide:()=>autoHideBar,
+  // Scroll view: a finger pull scrolls the column up, it does not call the bar (owner iPad 2026-12-13); at the very top it still does.
+  pullShows:()=>{ const st=pad.el.querySelector('.pans-on .pan-stage'); return !st||st.scrollTop<=0; },   // .pans-on: PANoteScroll's own mark on the pad
   tip:'主页和字号在这里 · Home and text size live here',   // the default tip promises a bar that hides: here it stays unless ticked in ⚙
   keepOpen:()=>pad.popsOpen()||!!document.querySelector('.pac-drawerhost.on,dialog[open],.pag-ov.on')});   // PANote's own popover check (R3)
 // Auto-hide top bar, per device: ticked in ⚙ Settings (PASettingsRows' device row reads this host).

@@ -74,13 +74,14 @@ test('scroll view runs straight across three notes: text and ink on each, far pa
   await waitFor(() => { const n = onDiskNote('day3'); return n && n.pages[1].strokes.length === 1; }, 'the stroke saved to day 3 page 2', { timeoutMs: 10000 });
   assert.equal(onDiskNote('day3').pages[0].strokes.length, 1, 'page 1 keeps only its own stroke');
 
-  // A note above arriving does not move the view: day 1's copy goes, its placeholder (one sheet) stands in, the copy
-  // comes back with another height (two pages), and the live page stays put on screen each time.
+  // A note above losing its copy does not move the view: day 1's copy goes, the column keeps the two sheets it
+  // measured for that day (it remembers every day's pages), the copy comes back, and the live page stays put each time.
   await p.waitForTimeout(400);
   const t0 = await liveTop(frame);   // "no jump" = within 1.5 px: scrollTop is a whole pixel, the place a fraction of one
   await frame.evaluate(() => { window.__d1 = VISITS.get('day1'); VISITS.drop('day1'); document.querySelector('.pan-stage').dispatchEvent(new Event('scroll')); });
-  await frame.waitForFunction(() => document.querySelectorAll('canvas.pans-pg[data-d="-2"]').length === 1, null, { timeout: 5000 });
-  { const t1 = await liveTop(frame); assert.ok(Math.abs(t1 - t0) < 1.5, `placeholder above: no jump (${t0} -> ${t1}) ${await frame.evaluate(() => JSON.stringify([document.querySelector('.pan-stage').scrollTop, document.querySelector('.pan-pageInner').style.top, document.querySelector('.pans-col').style.zoom]))}`); }
+  await p.waitForTimeout(600);   // longer than the settle wait (120 ms) plus one layout; nothing to wait on, the column must NOT change
+  assert.equal(await frame.evaluate(() => document.querySelectorAll('canvas.pans-pg[data-d="-2"]').length), 2, 'the day without a copy keeps both its sheets');
+  { const t1 = await liveTop(frame); assert.ok(Math.abs(t1 - t0) < 1.5, `copy gone above: no jump (${t0} -> ${t1}) ${await frame.evaluate(() => JSON.stringify([document.querySelector('.pan-stage').scrollTop, document.querySelector('.pan-pageInner').style.top, document.querySelector('.pans-col').style.zoom]))}`); }
   await frame.evaluate(() => { VISITS.put('day1', window.__d1); pad.warmPeek(window.__d1); });
   await frame.waitForFunction(() => document.querySelectorAll('canvas.pans-pg[data-d="-2"]').length === 2, null, { timeout: 5000 });
   { const t1 = await liveTop(frame); assert.ok(Math.abs(t1 - t0) < 1.5, `copy arrived above: no jump (${t0} -> ${t1}) ${await frame.evaluate(() => JSON.stringify([document.querySelector('.pan-stage').scrollTop, document.querySelector('.pan-pageInner').style.top, document.querySelector('.pan-lbl').dataset.page]))}`); }
