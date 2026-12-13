@@ -1400,7 +1400,10 @@
         // already applied in this session, so a failed write costs the memory, not the turn.
         try{ parent.postMessage({pa:'req',id:'sm'+Date.now(),kind:'set-model',model:PAC_CURMODEL},'*'); }catch(e){}
       };
-      el.row.appendChild(menu);
+      // In the chat (.pac), not the composer row: .pac-row is position:absolute and only ~100px tall, so the
+      // menu's max-height (a % of its containing block) came to zero there and showed an empty box (v5.53.0 to v5.68.6).
+      // bottom:var(--pac-pill) still sets it just above the composer, which sits at the chat's bottom.
+      el.row.parentElement.appendChild(menu);
       setTimeout(()=>{ const off=(ev)=>{ if(!menu.contains(ev.target)&&ev.target!==el.model){ menu.remove(); document.removeEventListener('click',off); } }; document.addEventListener('click',off); },0);
     };
     el.vfy.onclick=()=>{ verifyOn=!verifyOn; renderVerify(); saveVerify(); };   // per-app: applies to every thread in this app until toggled again

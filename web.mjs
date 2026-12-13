@@ -296,9 +296,7 @@ const JOBS = {
   // models. ownerOnly: the models are the node's, so ONE owner runs it (lib/owner.mjs nodeOwnerId).
   'model-check': {
     name: 'model-check', title: '模型检查 · Model check', type: 'digest', ownerOnly: true,
-    // config, read at every tick; model_check_enabled false (the default) = no schedule, Run now only
-    get schedule() { return cfg.model_check_enabled ? { time: cfg.model_check_time } : null; },
-    get onDemand() { return !cfg.model_check_enabled; },
+    get schedule() { return { time: cfg.model_check_time }; },   // config, read at every tick
     // Plus ONE cheap Claude probe (lib/claude-auth.mjs checkClaudeAuth): an expired sign-in is
     // briefed once per episode, through this job's briefing — no new channel. The probe runs FIRST:
     // runModelCheck throws when Ollama is down, and the sign-in report must not wait on Ollama.

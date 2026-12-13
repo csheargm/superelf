@@ -111,7 +111,7 @@ before(async () => {
     web_token: 'test-web-token-abcdefgh', claude_cmd: FAKE_CLAUDE, chat_models: LANES, ollama_url: `http://127.0.0.1:${ollama.address().port}`,
     users: [{ id: 'owner', name: 'Owner', role: 'owner', token: 'test-owner-token-mr-0123456789', workspace: 'workspace' },
       { id: 'kid', name: 'Kid', role: 'member', token: 'test-member-token-mr-012345678', workspace: 'workspace-kid' }],
-    model_review: { enabled: true, concurrency: 4, call_timeout_s: 10, tests: path.join(REPO, 'model-review', 'tests.json') }, kept_for_the_owner: { untouched: [1, 2, 3] } }, null, 2));
+    model_review: { concurrency: 4, call_timeout_s: 10, tests: path.join(REPO, 'model-review', 'tests.json') }, kept_for_the_owner: { untouched: [1, 2, 3] } }, null, 2));
   setCatalog(CATALOG);
   cfg = await loadConfig(root, { readOnly: true });
   users = cfg.users;

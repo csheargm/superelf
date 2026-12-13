@@ -26,7 +26,7 @@ const RELOAD_MS = 15000;   // a poll (1 s) + the settle (2 polls), with a loaded
 
 let L, cfgPath, pid;
 before(async () => {
-  L = await startLaneServer({ extraConfig: { one_shot_args: ['--settings', BOOT], model_check_enabled: true } });
+  L = await startLaneServer({ extraConfig: { one_shot_args: ['--settings', BOOT] } });
   cfgPath = path.join(L.root, 'config.json');
   pid = L.web.child.pid;
 });
