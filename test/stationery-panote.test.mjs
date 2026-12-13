@@ -159,7 +159,7 @@ test('typed text is padded into the design\'s safe area, scaled to the page widt
   const S = withDesigns(loadStationery());
   for (const t of S.list()) {
     const st = applyTextMetricsWith({ nb: NB({ template: 'plain', stationery: { id: t.id, source: 'bundled' } }), stn: S, W: 408 });
-    // A LINED design places line 1 on its first rule (test/note-text-on-rules-e2e.test.mjs measures it); the rest start at the safe area's top.
+    // A LINED design centres line 1 between its first two rules (test/note-text-between-rules-e2e.test.mjs measures it); the rest start at the safe area's top.
     const top = t.lines ? st.paddingTop : Math.round(t.safe.y / 2) + 'px';
     assert.deepEqual([st.paddingLeft, st.paddingTop, st.paddingRight],
       [Math.round(t.safe.x / 2) + 'px', top, Math.round((816 - t.safe.x - t.safe.w) / 2) + 'px'], t.id);

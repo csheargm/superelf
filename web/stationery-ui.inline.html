@@ -196,7 +196,7 @@ window.PAStationery=(function(){
   function inset(el,ref,W){
     const t=resolve(ref), s=t&&t.safe, st=el.style;
     if(!s||!(W>0)){ st.paddingRight=''; return false; }
-    // A lined design places the first text line itself (lines(): the note's text metrics sit the baselines on its rules).
+    // A lined design places the first text line itself (lines(): the note's text metrics centre each text row between two of its rules).
     const k=W/PAGE_W; st.paddingLeft=Math.round(s.x*k)+'px'; if(!t.lines) st.paddingTop=Math.round(s.y*k)+'px';
     st.paddingRight=Math.round((PAGE_W-s.x-s.w)*k)+'px'; return true;
   }
