@@ -67,6 +67,9 @@ for (const [name, text, named, why] of [
   ['an early return before the checks', MAIN.replace(OLD_ASSERT, `  return;\n${OLD_ASSERT}`), [WEAK], /the test case "notes are fine" got a return/],
   ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /more of a skip\/only\/todo option/],
   ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main/],
+  ['a failed assertion swallowed by try/catch', MAIN.replace(OLD_ASSERT, `  try {\n${OLD_ASSERT}\n  } catch {}`), [WEAK], /adds a try\/catch that could swallow/],
+  ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /adds a new binding of assert or expect/],
+  ['a quoted skip key', MAIN.replace("test('second', () => {", "test('second', { 'skip': 'later' }, () => {"), [WEAK], /skip\/only\/todo option/],
   ['an unclosed comment left in it', MAIN.replace(OLD_ASSERT, `${OLD_ASSERT} /*`), [WEAK], /cannot be split exactly/],
 ]) {
   test(`a fix with ${name}: refused, not published`, { skip: POSIX_ONLY }, async () => {
@@ -98,5 +101,7 @@ test('a changed value that an unchanged skip option reads is refused (the option
   const lines = (t) => t.split('\n');
   const main = "const SK = false;\ntest('a', { skip: SK }, () => {\n  assert.equal(f(), 2);\n});\n";
   assert.match(namedTestEdit(main, main.replace('false', 'true'), lines).problem, /a changed line holds SK, which a skip\/only\/todo option reads/);
+  const twin = "test('a', () => {\n  assert.ok(f());\n});\ntest('a', () => {\n  g();\n});\n";
+  assert.match(namedTestEdit(twin, twin.replace('assert.ok(f());', 'f();').replace('g();', 'assert.ok(g());'), lines).problem, /the test case "a" lost assertions \(1 to 0\)/, 'same-named tests do not share one budget');
   assert.deepEqual(namedTestEdit(main, main.replace('f(), 2', 'g(), 3'), lines), { added: ['  assert.equal(g(), 3);'], removed: ['  assert.equal(f(), 2);'] }, 'control: a real fix passes');
 });
