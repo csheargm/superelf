@@ -63,6 +63,22 @@ function swFrameLoad(d,route,uid,slug){
 const SW_BIBLE_BOOK_KEY='pa_bible_book';     // localStorage: the 1-based book the Bible app last opened (broker kind 'bible')
 const SW_DEFAULT_BOOK=43;                    // John: the Bible app's first-ever chapter is John 3
 const SW_IDLE_MS=30000;                      // no requestIdleCallback (Safari): wait this long before the bulk pass
+// The reader comes first (owner iPad 2026-12-13: verses scrolled sluggishly for a while after an open). A chapter is
+// fetched only when nobody touched, scrolled or typed in the shell or any app for SW_QUIET_MS (apps report input
+// through PABusy, web/busy.inline.html), SW_BATCH at a time with SW_GAP_MS between. All three GUESSED, not measured:
+// a reader's pause between scrolls is longer than 3 s, and 3 small reads then a pause keep each step short.
+const SW_QUIET_MS=3000, SW_BATCH=3, SW_GAP_MS=300;
+// A deferred hand-off (a new worker still loading) is tried again this often, this many times, so an open page
+// does not stay on the old worker until a reload (gpt-review r4). Guessed: a slow phone installs well within 2 min.
+const SW_RETRY_MS=30000, SW_RETRIES=4;
+const SW_NOT_STORED_HEADER='x-pa-not-stored';   // == web/sw.js BIBLE_NOT_STORED_HEADER
+const SW_INPUT_KIND='pa-input';              // == web/busy.inline.html INPUT: an app page saw the reader's input
+const swSleep=(d,ms)=>d.sleep?d.sleep(ms):Promise.resolve();
+// Resolves once the last input is SW_QUIET_MS old; waits again while input keeps coming (pause, then resume).
+async function swQuiet(d){
+  if(!d.lastInput) return;
+  for(let since=d.now()-d.lastInput();since<SW_QUIET_MS;since=d.now()-d.lastInput()) await swSleep(d,SW_QUIET_MS-since);
+}
 const SW_DAY_MS=86400000;
 // Today's daily reading, 1-based [book, chapter]: the SAME rule as the Bible app's dailyRead()
 // (workspace/apps/bible/index.html — one chapter per day by day index since the epoch); test/offline-sw-client.test.mjs pins both.
@@ -78,10 +94,11 @@ function swFirstChapters(counts,book,now){
   const day=swDailyChapter(counts,now); if(day&&!out.some(([x,y])=>x===day[0]&&y===day[1])) out.push(day);
   return out;
 }
-// After an online boot: the app pages, then the Bible corpus, chapter by chapter, under the byte
-// cap the node's config sets — read now, not at load. The worker remembers a finished corpus for
-// this build, so a later boot asks once and moves on. A stop short of the end is never reported
-// as done (R14). ctx: status (shared), ask(msg,kind) → the worker's reply or null, worker() → active or null.
+// After an online boot: the app pages, then the Bible chapters this device does not hold yet, under the byte
+// cap the node's config sets — read now, not at load. The worker keeps the chapters across releases and
+// remembers a finished corpus, so a later boot asks once and moves on; a boot after a stop asks only for what
+// is still missing. A stop short of the end is never reported as done (R14). The cap counts this pass's bytes.
+// ctx: status (shared), ask(msg,kind) → the worker's reply or null, worker() → active or null.
 async function swPrefetch(d,ctx,uid){
   const {status}=ctx;
   if(status.worker!=='ready'||!uid) return status.bible='skipped';
@@ -95,23 +112,34 @@ async function swPrefetch(d,ctx,uid){
   const counts=Array.isArray(cfg.bible)?cfg.bible:[];
   if(!counts.some((n)=>n>0)) return status.bible='no-corpus';
   let bytes=0;
-  const first=swFirstChapters(counts,Number(ctx.recall(SW_BIBLE_BOOK_KEY)),d.now?d.now():Date.now()), got=new Set();
+  const got=new Set(st&&Array.isArray(st.have)?st.have:[]);   // an older worker sends no list: every chapter is asked (its cache answers the ones it holds)
+  const missing=(list)=>list.filter(([b,c])=>!got.has(b+':'+c)&&got.add(b+':'+c));
+  const first=missing(swFirstChapters(counts,Number(ctx.recall(SW_BIBLE_BOOK_KEY)),d.now?d.now():Date.now())), rest=[];
+  for(let b=1;b<=counts.length;b++) for(let c=1;c<=counts[b-1];c++) rest.push([b,c]);
   const fetchOne=async(b,c)=>{
-    try{ bytes+=await d.fetchBytes(swBibleUrl(b,c)); got.add(b+':'+c); }
+    try{ bytes+=await d.fetchBytes(swBibleUrl(b,c)); }
     catch(err){ status.error=String(err&&err.message||err); return status.bible='failed'; }
     if(bytes>cfg.bible_cap_bytes){ status.error='圣经预取已达字节上限 · Bible prefetch stopped at the byte cap'; return status.bible='capped'; }
     return '';
   };
-  for(const [b,c] of first){ const stop=await fetchOne(b,c); if(stop) return stop; }
+  const run=async(list)=>{
+    for(let i=0;i<list.length;i+=SW_BATCH){
+      if(i) await swSleep(d,SW_GAP_MS);
+      await swQuiet(d);
+      for(const [b,c] of list.slice(i,i+SW_BATCH)){ const stop=await fetchOne(b,c); if(stop) return stop; }
+    }
+    return '';
+  };
+  let stop=await run(first); if(stop) return stop;
   const metered=()=>!!(d.metered&&d.metered());
-  if(metered()) return status.bible='partial';
-  if(d.idle) await d.idle();
-  if(metered()) return status.bible='partial';
-  for(let b=1;b<=counts.length;b++) for(let c=1;c<=counts[b-1];c++){
-    if(got.has(b+':'+c)) continue;
-    const stop=await fetchOne(b,c); if(stop) return stop;
+  const todo=missing(rest);
+  if(todo.length){
+    if(metered()) return status.bible='partial';
+    if(d.idle) await d.idle();
+    if(metered()) return status.bible='partial';
+    stop=await run(todo); if(stop) return stop;
   }
-  const w=ctx.worker(); if(w) w.postMessage({kind:SW_BIBLE_DONE_KIND,bytes});
+  const w=ctx.worker(); if(w) w.postMessage({kind:SW_BIBLE_DONE_KIND,bytes,chapters:counts.reduce((a,n)=>a+n,0)});   // the worker checks it holds them all
   return status.bible='done';
 }
 // Sign-out: drop every stored app page from the offline bundle, so an unshared app (ADR 0037) cannot
@@ -133,6 +161,37 @@ async function swSignedOut(cachesApi,post){
   const [a,b]=await Promise.allSettled([swForgetAppPages(cachesApi),post('/app/-/signout')]);
   const bad=[a,b].find((r)=>r.status==='rejected'); if(bad) throw bad.reason;
 }
+// A newer worker script found at this load is let through BEFORE the build hand-off, so the NEW worker adopts
+// the build (an older one would delete every pa-* cache but the new build's, and the chapters an older worker kept
+// there with it). Each wait is capped at SW_REPLY_MS; a worker that does not move by then is left as it is.
+function swWorkerState(d,w,states){
+  return new Promise((resolve)=>{
+    if(!w||!w.addEventListener||states.includes(w.state)) return resolve();
+    const t=d.setTimeout(done,SW_REPLY_MS);
+    function done(){ d.clearTimeout(t); w.removeEventListener('statechange',on); resolve(); }
+    function on(){ if(states.includes(w.state)) done(); }
+    w.addEventListener('statechange',on);
+  });
+}
+async function swLetNewWorkerIn(d,reg){
+  // Asked now: WebKit looks for a new script by itself only after the page loaded (iPad Simulator 2026-12-13: /sw.js
+  // fetched 2 s after the shell, after the hand-off), so an older worker took the build and dropped the chapters.
+  // → true only when no newer worker is on its way: none was found, or the one found is now active. Otherwise
+  // (the script still loading or installing past SW_REPLY_MS, it failed to load or install, or it did not
+  // activate) false: the hand-off waits for a later boot, as the worker that would take it may be the old one,
+  // which deletes the chapters with its cache (gpt-review r1, r2).
+  if(reg.update){ let t, late=false;
+    try{ await Promise.race([reg.update(),new Promise((r)=>{ t=d.setTimeout(()=>{ late=true; r(); },SW_REPLY_MS); })]); }
+    catch(_){ return false; /* offline, or the new script failed to load: the installed worker stands and serves as before; no hand-off this boot */ }
+    finally{ d.clearTimeout(t); }
+    if(late&&!reg.installing&&!reg.waiting) return false; }
+  const next=reg.installing||reg.waiting;
+  if(reg.installing) await swWorkerState(d,reg.installing,['installed','activated','redundant']);
+  if(reg.installing) return false;
+  const w=reg.waiting;
+  if(w){ w.postMessage({kind:SW_SKIP_KIND}); await swWorkerState(d,w,['activated','redundant']); }
+  return !next||next.state==='activated';
+}
 function makeSwClient(d){
   let route=SW_ROUTE_SRC, reg=null;
   const status={worker:'',bundle:'',probe:'',bible:'',error:''};
@@ -140,7 +199,7 @@ function makeSwClient(d){
   const worker=()=>reg&&reg.active||null;
   const onWorkerMessage=(m)=>{
     if(!m||!m.kind) return;
-    if(m.kind===SW_BUNDLE_KIND){ status.bundle=m.ok?'ok':'failed'; if(!m.ok) status.error=m.error||'bundle failed'; }
+    if(m.kind===SW_BUNDLE_KIND){ status.bundle=m.ok?'ok':'failed'; if(!m.ok) status.error=m.error||'bundle failed'; else if(m.moveError) status.error='bible move: '+m.moveError; }
     const w=waiters.get(m.kind); if(w){ waiters.delete(m.kind); w(m); }
   };
   // A question to the worker; null when there is none or it does not answer in time (never assumed).
@@ -153,17 +212,27 @@ function makeSwClient(d){
   const probe=async()=>{ route=await swProbe(d); status.probe=route; return route; };
   // Registration, then the hand-off: the build this page loaded with names the cache. A waiting
   // (newer) worker script is let through here — after the page's own update, never on its own.
-  async function start(){
+  // The prefetch asks the worker what it holds only after the hand-off: a worker still being replaced, or one still
+  // moving chapters, would answer for the wrong cache.
+  let handOff=null;
+  const start=()=>handOff||(handOff=startNow());
+  function retryHandOff(build,n){
+    d.setTimeout(async()=>{
+      try{ if(await swLetNewWorkerIn(d,reg)) await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); else if(n<SW_RETRIES) retryHandOff(build,n+1); }
+      catch(err){ status.error=String(err&&err.message||err); }   // shown on the state line (R5); the next boot tries again
+    },SW_RETRY_MS);
+  }
+  async function startNow(){
     if(!d.sw){ status.worker='unsupported'; return status.worker; }
     try{
       reg=await d.sw.register(SW_URL,{scope:'/'});
       d.sw.addEventListener('message',(e)=>onWorkerMessage(e.data));
       reg=await d.sw.ready;
       status.worker='ready';
-      if(reg.waiting) reg.waiting.postMessage({kind:SW_SKIP_KIND});
+      const handOff=await swLetNewWorkerIn(d,reg);
       const build=swBuildOf(d.loaded());
       if(!build){ status.bundle='no-build'; return status.worker; }
-      await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND);
+      if(handOff) await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); else { status.bundle='deferred'; retryHandOff(build,1); }
       if(d.sw.controller) await probe(); else d.sw.addEventListener('controllerchange',()=>{ probe(); });
     }catch(err){ status.worker='failed'; status.error=String(err&&err.message||err); }   // kept for the state line (session 2); the page works as before without a worker
     return status.worker;
@@ -171,7 +240,7 @@ function makeSwClient(d){
   // Per-device memory for a boot with no node: the last sign-in and app list (JSON, localStorage).
   const remember=(k,v)=>{ try{ d.storage&&d.storage.setItem(k,JSON.stringify(v)); }catch(_){ /* private mode or full: the next online boot remembers again */ } };
   const recall=(k)=>{ try{ return d.storage?JSON.parse(d.storage.getItem(k)||'null'):null; }catch(_){ return null; /* an unreadable entry reads as nothing remembered */ } };
-  return { start, probe, frameLoad:(uid,slug)=>swFrameLoad(d,route,uid,slug), prefetch:(uid)=>swPrefetch(d,{status,ask,worker,recall},uid),
+  return { start, probe, frameLoad:(uid,slug)=>swFrameLoad(d,route,uid,slug), prefetch:async(uid)=>{ if(handOff) await handOff; return swPrefetch(d,{status,ask,worker,recall},uid); },
     noteBook:(b)=>{ if(Number.isInteger(b)&&b>0) remember(SW_BIBLE_BOOK_KEY,b); },
     remember, recall, route:()=>route, status:()=>({...status}) };
 }
@@ -184,7 +253,9 @@ const PASW=makeSwClient({
   fetchText:async(u)=>{ const r=await fetch(u,{credentials:'same-origin'});   // the Path=/app/ cookie: an unshared app page is its author's only (ADR 0037)
   if(!/^text\/html/.test(r.headers.get('content-type')||'')) throw new Error('HTTP '+r.status); return r.text(); },
   fetchJson:async(u)=>{ const r=await api(u); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
-  fetchBytes:async(u)=>{ const r=await api(u); if(!r.ok) throw new Error('HTTP '+r.status); return (await r.arrayBuffer()).byteLength; },
+  fetchBytes:async(u)=>{ const r=await api(u); if(!r.ok) throw new Error('HTTP '+r.status);
+    const kept=r.headers.get(SW_NOT_STORED_HEADER); if(kept) throw new Error('本机存储已满，圣经未能保存 · This device did not keep the chapter ('+kept+')');
+    return (await r.arrayBuffer()).byteLength; },
   probeFrame:(u)=>{ const f=document.createElement('iframe'); f.setAttribute('sandbox','allow-scripts'); f.style.display='none'; f.src=u; document.body.appendChild(f); return f; },
   onMessage:(fn)=>{ const h=(e)=>fn(e.data,e.source); window.addEventListener('message',h); return ()=>window.removeEventListener('message',h); },
   storage:(()=>{ try{ return window.localStorage; }catch(_){ return null; /* storage blocked: nothing remembered, nothing breaks */ } })(),
@@ -192,5 +263,11 @@ const PASW=makeSwClient({
   // F3-15: the bulk corpus pass waits for an idle page and skips a metered link (Save-Data / cellular / 2g).
   metered:()=>{ const c=navigator.connection; return !!(c&&(c.saveData||c.type==='cellular'||/2g/.test(c.effectiveType||''))); },
   idle:()=>new Promise((res)=>{ if(typeof requestIdleCallback==='function') requestIdleCallback(()=>res(),{timeout:SW_IDLE_MS}); else setTimeout(res,SW_IDLE_MS); }),
+  sleep:(ms)=>new Promise((res)=>setTimeout(res,ms)), now:()=>Date.now(), lastInput:()=>swLastInput,
 });
+// The reader's last input: the shell's own (capture: every control), and each app page's (PABusy posts SW_INPUT_KIND;
+// an app's events never reach this window). Read by the chapter prefetch only.
+let swLastInput=0;
+for(const t of ['pointerdown','touchstart','wheel','keydown','scroll']) window.addEventListener(t,()=>{ swLastInput=Date.now(); },{capture:true,passive:true});
+window.addEventListener('message',(e)=>{ const fr=$('#fr'); if(e.data&&e.data.kind===SW_INPUT_KIND&&fr&&e.source===fr.contentWindow) swLastInput=Date.now(); });   // the app in front only
 /* ══ PA_SW_CLIENT_END ══ */

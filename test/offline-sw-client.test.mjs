@@ -3,6 +3,8 @@
 // registration, a stepped clock, a frame stub); then the wiring is pinned in the composed shell:
 // the shell part, openApp's one call, frameRef under frameSlug/frameUid/frameApp/frameWin, the
 // clone that drops a srcdoc page, the boot hand-off, the offline sign-in and app list.
+// TODO(R4 seam): over budget; the Bible prefetch cases (resume, quiet gate) and the worker hand-off cases
+// split into offline-sw-prefetch.test.mjs and offline-sw-handoff.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,7 +19,7 @@ const BLOCK = between(SHELL, '/* ══ PA_SW_CLIENT_BEGIN', 'PA_SW_CLIENT_END �
 assert.ok(BLOCK, 'the PA_SW_CLIENT block is in the composed shell');
 const CORE = BLOCK.slice(0, BLOCK.indexOf('const PASW=makeSwClient('));
 // eslint-disable-next-line no-new-func
-const { makeSwClient, swBuildOf, SW_PROBE_MS, swForgetAppPages, swSignedOut } = new Function(`${CORE}\nreturn { makeSwClient, swBuildOf, SW_PROBE_MS, swForgetAppPages, swSignedOut };`)();
+const { makeSwClient, swBuildOf, SW_PROBE_MS, swForgetAppPages, swSignedOut, SW_QUIET_MS, SW_BATCH } = new Function(`${CORE}\nreturn { makeSwClient, swBuildOf, SW_PROBE_MS, swForgetAppPages, swSignedOut, SW_QUIET_MS, SW_BATCH };`)();
 const FOOTER = '管家 · v5.0.0+3 · abc1234 · note deadbeef';
 
 function frameStub() {
@@ -32,7 +34,7 @@ function harness({ sw = 'yes', waiting = false, controlled = true, config = null
   const clock = fakeClock(), log = { posted: [], probes: [], fetched: [] }, fr = frameStub();
   let pageListener = null, msgListeners = [], answer = (m) => m;
   const worker = { postMessage: (m) => { log.posted.push(m); const a = answer(m); if (a) Promise.resolve().then(() => pageListener && pageListener({ data: a })); } };
-  const reg = { active: worker, waiting: waiting ? { postMessage: (m) => log.posted.push({ to: 'waiting', ...m }) } : null };
+  const reg = { active: worker, waiting: waiting ? { state: 'installed', postMessage(m) { log.posted.push({ to: 'waiting', ...m }); if (m.kind === 'pa-skip') this.state = 'activated'; } } : null };   // a real worker activates on skip
   const fakeSw = sw === 'yes' ? { register: async (u, o) => { log.registered = [u, o]; return reg; }, ready: Promise.resolve(reg), controller: controlled ? {} : null,
     addEventListener: (t, fn) => { if (t === 'message') pageListener = fn; if (t === 'controllerchange') log.onControl = fn; } } : null;
   const d = { sw: fakeSw, loaded: () => FOOTER, frame: () => fr, loadDoc: (f, html) => { f.srcdoc = html; }, loadSrc: (f, url) => { f.src = url; },   // the shell swaps in a fresh frame (web/app-frame.js appFrameLoadDoc): pinned in app-back-e2e
@@ -156,7 +158,7 @@ test('prefetch: config read at the call, the app pages, then every chapter of th
   await started(h);
   assert.equal(await h.c.prefetch('u1'), 'done');
   assert.deepEqual(h.log.fetched, ['/api/offline-config', '/app/u1/notes/', '/app/u1/bible/', '/api/bible?book=1&chapter=1', '/api/bible?book=1&chapter=2', '/api/bible?book=3&chapter=1']);
-  assert.deepEqual(h.log.posted.at(-1), { kind: 'pa-bible-done', bytes: 300 });
+  assert.deepEqual(h.log.posted.at(-1), { kind: 'pa-bible-done', bytes: 300, chapters: 3 });
   h.log.fetched.length = 0;
   assert.equal(await h.c.prefetch('u1'), 'done');
   assert.deepEqual(h.log.fetched, ['/api/offline-config', '/app/u1/notes/', '/app/u1/bible/'], 'the corpus is complete for this build: no chapter is asked again');
@@ -316,4 +318,106 @@ test('F3-15: the shell\'s daily chapter is the Bible app\'s dailyRead rule; the 
   assert.match(shell, /m\.kind==='bible'\)\{\n\s+if\(typeof PASW!=='undefined'&&PASW\.noteBook\) PASW\.noteBook\(m\.book\);/);
   const h = harness(); h.c.noteBook(5); h.c.noteBook('x'); h.c.noteBook(0);
   assert.equal(h.c.recall('pa_bible_book'), 5, 'only a real book number is remembered');
+});
+
+// ── The reader first, and no read twice (owner iPad 2026-12-13: verses scrolled sluggishly for a while after an open) ──
+const statusSays = (h, have) => h.setAnswer((m) => (m.kind === 'pa-bible-status' ? { kind: 'pa-bible-status', done: false, have } : { kind: 'pa-bundle', ok: true }));
+const chaptersOf = (h) => h.log.fetched.filter((u) => u.startsWith('/api/bible?')).map((u) => u.replace(/.*book=(\d+)&chapter=(\d+)/, '$1:$2'));
+test('resume: only the chapters the worker does not hold are fetched; nothing missing → done with no chapter read', async () => {
+  const h = harness({ config: { apps: [], bible_cap_bytes: 1e9, bible: [2, 0, 1] } });
+  statusSays(h, ['1:1', '3:1']);
+  await started(h);
+  assert.equal(await h.c.prefetch('u1'), 'done');
+  assert.deepEqual(chaptersOf(h), ['1:2'], 'the one chapter this device lacks');
+  const all = harness({ config: { apps: [], bible_cap_bytes: 1e9, bible: [2, 0, 1] } });
+  statusSays(all, ['1:1', '1:2', '3:1']);
+  await started(all);
+  assert.equal(await all.c.prefetch('u1'), 'done');
+  assert.deepEqual(chaptersOf(all), [], 'every chapter held (a release moved them, or an earlier open fetched them): zero reads');
+  assert.deepEqual(all.log.posted.at(-1), { kind: 'pa-bible-done', bytes: 0, chapters: 3 }, 'and the corpus is marked complete (the worker checks the count)');
+});
+test('the prefetch waits while the reader touches or scrolls, a few chapters at a time, and resumes once quiet', async () => {
+  let t = 100000, last = t;   // input right now
+  const events = [];
+  const h = harness({ config: { apps: [], bible_cap_bytes: 1e9, bible: [8] } });
+  statusSays(h, []);
+  Object.assign(h.d, { now: () => t, lastInput: () => last, sleep: async (ms) => { events.push('sleep ' + ms); t += ms; } });
+  const fetchBytes = h.d.fetchBytes;
+  h.d.fetchBytes = async (u) => { events.push(u.replace(/.*book=(\d+)&chapter=(\d+)/, '$1:$2'));
+    if (u.endsWith('chapter=3')) last = t;   // the reader scrolls again while chapter 3 loads
+    return fetchBytes(u); };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle(); h.probeArrives(); await p;
+  assert.equal(await c.prefetch('u1'), 'done');
+  const i3 = events.indexOf('1:3');
+  assert.ok(events.indexOf('1:1') > events.indexOf('sleep ' + SW_QUIET_MS), `nothing is fetched until ${SW_QUIET_MS} ms after the last input: ${events}`);
+  const i5 = events.indexOf('1:5'), slept = events.slice(i3 + 1, i5).filter((e) => e.startsWith('sleep')).reduce((n, e) => n + Number(e.slice(6)), 0);
+  assert.ok(slept >= SW_QUIET_MS, `input during the pass: the next batch waits ${SW_QUIET_MS} ms from it (${events})`);
+  assert.deepEqual(events.slice(i3 + 1, i5).filter((e) => /^\d/.test(e)), ['1:4'], 'the batch under way ends; no new one starts');
+  assert.equal(SW_BATCH, 3);
+  assert.deepEqual(events.filter((e) => /^\d/.test(e)), ['1:1', '1:2', '1:3', '1:4', '1:5', '1:6', '1:7', '1:8'], 'every chapter, once');
+});
+test('a newer worker script is let in BEFORE the build hand-off, so the new worker adopts the build', async () => {
+  const h = harness();
+  const posted = [], on = {};
+  const fresh = { state: 'installed', postMessage: (m) => posted.push(['new', m]), addEventListener: (k, fn) => { on[k] = fn; }, removeEventListener: () => {} };
+  const reg = { active: { postMessage: (m) => posted.push(['old', m]) }, waiting: fresh };
+  h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle();
+  assert.deepEqual(posted, [['new', { kind: 'pa-skip' }]], 'the hand-off waits for the new worker');
+  fresh.state = 'activated'; reg.active = fresh; reg.waiting = null; on.statechange(); await settle();
+  assert.deepEqual(posted[1], ['new', { kind: 'pa-bundle', build: 'abc1234 · note deadbeef' }], 'the NEW worker gets the build: the old one never deletes the caches');
+  h.clock.advance(3000); await settle(); h.probeArrives(); await p;
+});
+test('the shell wires the quiet gate: its own input and each app page\'s (PABusy) count; a chapter not kept stops the pass', () => {
+  assert.match(BLOCK, /for\(const t of \['pointerdown','touchstart','wheel','keydown','scroll'\]\) window\.addEventListener\(t,\(\)=>\{ swLastInput=Date\.now\(\); \},\{capture:true,passive:true\}\);/);
+  assert.match(BLOCK, /if\(e\.data&&e\.data\.kind===SW_INPUT_KIND&&fr&&e\.source===fr\.contentWindow\) swLastInput=Date\.now\(\);/, 'only the app in front');
+  assert.match(BLOCK, /lastInput:\(\)=>swLastInput/);
+  assert.match(BLOCK, /const kept=r\.headers\.get\(SW_NOT_STORED_HEADER\); if\(kept\) throw new Error\(/);
+  const busy = fs.readFileSync(path.join(ROOT, 'web', 'busy.inline.html'), 'utf8');
+  assert.match(busy, /const INPUT = 'pa-input'/); assert.match(BLOCK, /const SW_INPUT_KIND='pa-input';/);
+});
+test('gpt-review: an update still loading after SW_REPLY_MS defers the build hand-off (the old worker would drop the chapters); the probe still runs', async () => {
+  const h = harness();
+  const posted = [];
+  const reg = { active: { postMessage: (m) => posted.push(m) }, waiting: null, installing: null, update: () => new Promise(() => {}) };
+  h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle();
+  h.clock.advance(3000); await settle();
+  assert.deepEqual(posted, [], 'no pa-bundle to a worker that may be the old one');
+  assert.equal(c.status().bundle, 'deferred');
+  h.probeArrives(); await p;
+  assert.equal(c.route(), 'src', 'the probe ran');
+});
+for (const [why, reg0] of [
+  ['the new script fails to load', () => ({ waiting: null, installing: null, update: () => Promise.reject(new Error('offline')) })],
+  ['the new worker fails to install (redundant)', () => ({ waiting: null, installing: { state: 'redundant', addEventListener() {}, removeEventListener() {} }, update: async () => {} })],
+  ['the new worker is still installing past SW_REPLY_MS', () => ({ waiting: null, installing: { state: 'installing', addEventListener() {}, removeEventListener() {} }, update: async () => {} })],
+]) {
+  test(`gpt-review r2: ${why}: no build hand-off to the old worker this boot`, async () => {
+    const h = harness(); const posted = [];
+    const reg = { active: { postMessage: (m) => posted.push(m) }, ...reg0() };
+    h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+    const c = makeSwClient(h.d);
+    const p = c.start(); await settle();
+    h.clock.advance(3000); await settle(); h.clock.advance(3000); await settle();
+    assert.deepEqual(posted.filter((m) => m.kind === 'pa-bundle'), []);
+    assert.equal(c.status().bundle, 'deferred');
+    h.probeArrives(); await p;
+  });
+}
+test('gpt-review r4: a deferred hand-off is tried again, and goes to the new worker once it has installed', async () => {
+  const h = harness(); const posted = [];
+  const fresh = { state: 'installing', postMessage(m) { posted.push(['new', m]); if (m.kind === 'pa-skip') { this.state = 'activated'; reg.active = this; reg.waiting = null; } }, addEventListener() {}, removeEventListener() {} };
+  const reg = { active: { postMessage: (m) => posted.push(['old', m]) }, waiting: null, installing: fresh, update: async () => {} };
+  h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle(); h.clock.advance(3000); await settle();
+  assert.equal(c.status().bundle, 'deferred');
+  h.probeArrives(); await p;
+  fresh.state = 'installed'; reg.installing = null; reg.waiting = fresh;
+  h.clock.advance(30000); await settle();
+  assert.deepEqual(posted.map(([w, m]) => w + ':' + m.kind), ['new:pa-skip', 'new:pa-bundle'], 'never the old worker');
 });

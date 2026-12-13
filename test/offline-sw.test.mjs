@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './helpers-app.mjs';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, api, OWNER_TOKEN } from './helpers-web.mjs';
+import { TRANSLATIONS } from '../lib/bible.mjs';
 import { SW_PATH, SW_PROBE_PATH, OFFLINE_CONFIG_PATH, PA_BUNDLE_KIND, PA_SW_PROBE_KIND, OFFLINE_DEFAULTS } from '../lib/offline.mjs';
 
 const SW_SRC = fs.readFileSync(path.join(ROOT, 'web', 'sw.js'), 'utf8');
@@ -19,7 +20,7 @@ const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'c
 // throws (offline); every call is logged so a test can prove what never reached the network.
 function swHarness() {
   const stores = new Map(), log = { net: [], claimed: 0, skipped: 0 }, listeners = {};
-  const state = { online: true, routes: {} };
+  const state = { online: true, routes: {}, full: false, broken: false };   // broken: CacheStorage cannot be opened at all   // full: the device refuses every cache write (quota)
   const fetchFn = async (req) => {
     const url = typeof req === 'string' ? req : req.url;
     log.net.push(url);
@@ -31,11 +32,14 @@ function swHarness() {
     keys: async () => [...stores.keys()],
     delete: async (n) => stores.delete(n),
     open: async (n) => {
+      if (state.broken) throw new Error('storage broken');
       if (!stores.has(n)) stores.set(n, new Map());
       const m = stores.get(n);
       return {
         match: async (k) => { const r = m.get(typeof k === 'string' ? k : k.url); return r ? r.clone() : undefined; },
-        put: async (k, res) => { m.set(k, res); },
+        put: async (k, res) => { if (state.full) throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' }); m.set(typeof k === 'string' ? k : k.url, res); },
+        keys: async () => [...m.keys()].map((url) => new Request(url)),
+        delete: async (k) => m.delete(typeof k === 'string' ? k : k.url),
         addAll: async (urls) => { for (const u of urls) { const res = await fetchFn(ORIGIN + u); if (!res.ok) throw new TypeError('addAll: ' + u); m.set(ORIGIN + u, res); } },
       };
     },
@@ -56,7 +60,7 @@ function swHarness() {
   };
   const activate = async () => { const waits = []; for (const fn of listeners.activate) fn({ waitUntil: (p) => waits.push(p) }); await Promise.all(waits); };
   const cached = (name, p) => (stores.get(name) || new Map()).get(ORIGIN + p);
-  return { state, log, request, message, activate, cached, names: () => [...stores.keys()], listeners };
+  return { state, log, request, message, activate, cached, names: () => [...stores.keys()], listeners, stores };
 }
 const shellRoutes = { '/': () => html('<!doctype html><title>shell</title>'), '/manifest.webmanifest': () => json({ start_url: '/' }),
   '/app/u1/bible/': () => html('<!doctype html><title>bible</title>'), '/api/bible': (u) => json({ chapter: new URL(u).searchParams.get('chapter'), verses: [1] }),
@@ -64,7 +68,7 @@ const shellRoutes = { '/': () => html('<!doctype html><title>shell</title>'), '/
 
 test('the bundle: a 200 is stored under pa-<build>; a network failure is answered from it; nothing stored → the bilingual offline page', async () => {
   const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
-  assert.deepEqual(await h.message({ kind: PA_BUNDLE_KIND, build: 'abc1234' }), [{ kind: PA_BUNDLE_KIND, ok: true, build: 'abc1234', error: '' }]);
+  assert.deepEqual(await h.message({ kind: PA_BUNDLE_KIND, build: 'abc1234' }), [{ kind: PA_BUNDLE_KIND, ok: true, build: 'abc1234', error: '', moveError: '' }]);
   assert.deepEqual(h.names(), ['pa-abc1234']);
   assert.ok(h.cached('pa-abc1234', '/') && h.cached('pa-abc1234', '/manifest.webmanifest'), 'the shell and the manifest are fetched into the bundle at the hand-off (the page that registered the worker was not loaded through it)');
   const r = await h.request('/app/u1/bible/');
@@ -118,11 +122,99 @@ test('Bible chapters are cache-first: one network read per URL per build; a miss
   assert.deepEqual(h.log.net, [ORIGIN + '/api/bible?book=1&chapter=1'], 'ONE fetch for two reads');
   h.state.online = false;
   await assert.rejects(h.request('/api/bible?book=1&chapter=2'), /Load failed/, 'a chapter never read on this device is not invented');
-  assert.deepEqual(await h.message({ kind: 'pa-bible-status' }), [{ kind: 'pa-bible-status', done: false, build: 'b1' }]);
-  await h.message({ kind: 'pa-bible-done', bytes: 7850756 });
-  assert.deepEqual(await h.message({ kind: 'pa-bible-status' }), [{ kind: 'pa-bible-status', done: true, build: 'b1' }]);
+  assert.deepEqual(await h.message({ kind: 'pa-bible-status' }), [{ kind: 'pa-bible-status', done: false, build: 'b1', version: BIBLE_VERSION, have: ['1:1'] }]);
+  await h.message({ kind: 'pa-bible-done', bytes: 7850756, chapters: 2 });
+  assert.equal((await h.message({ kind: 'pa-bible-status' }))[0].done, false, 'gpt-review: "done" with fewer chapters held than counted is refused');
+  await h.message({ kind: 'pa-bible-done', bytes: 7850756, chapters: 1 });
+  assert.deepEqual(await h.message({ kind: 'pa-bible-status' }), [{ kind: 'pa-bible-status', done: true, build: 'b1', version: BIBLE_VERSION, have: [] }]);
+});
+
+// ── The chapters outlive a release (owner iPad 2026-12-13: after each release the prefetch read all 1,189 again) ──
+const BIBLE_VERSION = (SW_SRC.match(/const BIBLE_DATA_VERSION='([^']+)'/) || [])[1];
+const BIBLE_CACHE = 'pa_bible-' + BIBLE_VERSION;
+test('a new build keeps every chapter and the finished mark: zero /api/bible reads after it; offline still serves them', async () => {
+  const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
+  await h.message({ kind: PA_BUNDLE_KIND, build: 'b1' });
+  for (const c of [1, 2]) await h.request(`/api/bible?book=1&chapter=${c}`);
+  await h.message({ kind: 'pa-bible-done', bytes: 2, chapters: 2 });
   await h.message({ kind: PA_BUNDLE_KIND, build: 'b2' });
-  assert.equal((await h.message({ kind: 'pa-bible-status' }))[0].done, false, 'a new build refreshes the corpus');
+  assert.deepEqual(h.names().filter((n) => n.startsWith('pa-')), ['pa-b2'], 'the app shell cache is still replaced by the new build');
+  h.log.net.length = 0;
+  assert.equal((await h.message({ kind: 'pa-bible-status' }))[0].done, true, 'the corpus stays complete across a build');
+  for (const c of [1, 2]) assert.equal((await h.request(`/api/bible?book=1&chapter=${c}`)).status, 200);
+  assert.deepEqual(h.log.net.filter((u) => u.includes('/api/bible')), [], 'no chapter is read from the network again');
+  h.state.online = false;
+  await h.message({ kind: PA_BUNDLE_KIND, build: 'b3' });   // one more update, then an offline open
+  assert.deepEqual(await (await h.request('/api/bible?book=1&chapter=2')).json(), { chapter: '2', verses: [1] }, 'offline after an update: the cached chapter');
+});
+test('the update from an older worker: chapters it kept in pa-<build> move to the Bible cache before that cache goes', async () => {
+  const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
+  const old = new Map([[ORIGIN + '/', html('old shell')], [ORIGIN + '/api/bible?book=2&chapter=1', json({ chapter: '1', verses: [9] })]]);
+  h.stores.set('pa-old', old);
+  const told = await h.message({ kind: PA_BUNDLE_KIND, build: 'new' });
+  assert.equal(told[0].ok, true); assert.equal(told[0].moveError, '');
+  assert.deepEqual(h.names().sort(), [BIBLE_CACHE, 'pa-new'].sort());
+  h.state.online = false; h.log.net.length = 0;
+  assert.deepEqual(await (await h.request('/api/bible?book=2&chapter=1')).json(), { chapter: '1', verses: [9] }, 'kept, and served offline');
+  assert.deepEqual((await h.message({ kind: 'pa-bible-status' }))[0].have, ['2:1'], 'the prefetch is told what this device holds');
+});
+test('a new corpus version: the new worker drops the old version\'s chapters at activation, never the current ones', async () => {
+  const h = swHarness();
+  h.stores.set('pa_bible-old.0', new Map([[ORIGIN + '/api/bible?book=1&chapter=1', json({})]]));
+  h.stores.set(BIBLE_CACHE, new Map([[ORIGIN + '/api/bible?book=1&chapter=1', json({})]]));
+  await h.activate();
+  assert.deepEqual(h.names(), [BIBLE_CACHE]);
+  assert.ok(BIBLE_VERSION.startsWith(`${TRANSLATIONS.en}+${TRANSLATIONS.zh}.`), `the version names the translation set (lib/bible.mjs): ${BIBLE_VERSION}`);
+});
+test('gpt-review: a move the device has no room for keeps the old cache, which still serves its chapters offline', async () => {
+  const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
+  h.stores.set('pa-old', new Map([[ORIGIN + '/api/bible?book=2&chapter=1', json({ chapter: '1', verses: [9] })]]));
+  h.state.full = true;
+  const told = await h.message({ kind: PA_BUNDLE_KIND, build: 'new' });
+  assert.match(told[0].moveError, /quota/, 'reported (R5)');
+  assert.ok(h.names().includes('pa-old'), 'the cache holding the chapter is kept');
+  h.state.online = false;
+  assert.deepEqual(await (await h.request('/api/bible?book=2&chapter=1')).json(), { chapter: '1', verses: [9] });
+  h.state.full = false; h.state.online = true;
+  await h.message({ kind: PA_BUNDLE_KIND, build: 'new' });
+  assert.ok(!h.names().includes('pa-old'), 'a later hand-off finishes the move and drops it');
+  assert.deepEqual((await h.message({ kind: 'pa-bible-status' }))[0].have, ['2:1']);
+});
+test('gpt-review r2: a move that fails in the first old cache keeps every old cache not yet emptied', async () => {
+  const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
+  h.stores.set('pa-a', new Map([[ORIGIN + '/api/bible?book=3&chapter=1', json({ chapter: '1', verses: [1] })]]));
+  h.stores.set('pa-b', new Map([[ORIGIN + '/api/bible?book=4&chapter=1', json({ chapter: '1', verses: [2] })]]));
+  h.state.full = true;
+  await h.message({ kind: PA_BUNDLE_KIND, build: 'new' });
+  assert.ok(h.names().includes('pa-a') && h.names().includes('pa-b'), 'both kept');
+  h.state.online = false;
+  assert.deepEqual(await (await h.request('/api/bible?book=4&chapter=1')).json(), { chapter: '1', verses: [2] });
+});
+test('gpt-review r3: a new build whose shell could not be stored keeps the old bundle, which still opens offline', async () => {
+  const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
+  await h.message({ kind: PA_BUNDLE_KIND, build: 'old' });
+  h.state.online = false;
+  const told = await h.message({ kind: PA_BUNDLE_KIND, build: 'new' });
+  assert.ok(told[0].error, 'reported (R5)');
+  assert.ok(h.names().includes('pa-old'), 'the old bundle stays');
+  assert.equal((await h.request('/')).status, 200, 'an offline open still gets the shell');
+});
+test('gpt-review: storage that cannot be opened: the chapter still comes from the network, marked not stored', async () => {
+  const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
+  h.state.broken = true;
+  const r = await h.request('/api/bible?book=1&chapter=4');
+  assert.equal(r.status, 200); assert.ok(r.headers.get('x-pa-not-stored'));
+});
+test('a full device: the chapter is still served, marked not stored, so the prefetch stops (R5)', async () => {
+  const h = swHarness(); Object.assign(h.state.routes, shellRoutes);
+  await h.message({ kind: PA_BUNDLE_KIND, build: 'b1' });
+  h.state.full = true;
+  const r = await h.request('/api/bible?book=1&chapter=3');
+  assert.equal(r.status, 200); assert.deepEqual(await r.json(), { chapter: '3', verses: [1] });
+  assert.equal(r.headers.get('x-pa-not-stored'), 'QuotaExceededError');
+  assert.match(SW_SRC, /const BIBLE_NOT_STORED_HEADER='x-pa-not-stored';/);
+  const client = fs.readFileSync(path.join(ROOT, 'web', 'sw-client.js'), 'utf8');
+  assert.match(client, /const SW_NOT_STORED_HEADER='x-pa-not-stored';/, 'the shell reads the same header');
 });
 
 test('after a worker restart the one cache left names the build (no message yet); the probe path is answered by the worker alone', async () => {

@@ -61,3 +61,27 @@ test('a late answer never rolls back a newer one, nor a write queued meanwhile',
   assert.equal(h.files().find((r) => r.path === 'entry-r.json').text, NB2, 'the late answer did not replace the newer one');
   assert.deepEqual(fresh, [NB2]);
 });
+
+// The Journal's idle fill (owner iPad 2026-12-13): each fill read was a fresh read, so the shell downloaded every note
+// it already held again behind the copy. o.local: the copy answers and the node is NOT asked; a note this device lacks
+// is read from the node once, and is not written into the warm set (the notes kept for offline stay).
+test('o.local (the idle fill): a held notebook answers with NO node read behind it; a missing one reads the node and is not warmed', async () => {
+  const h = harness(); let calls = 0; const node = async () => { calls++; return { ok: true, text: NB2 }; };
+  const fresh = [];
+  await h.o.read('notes', 'entry-l.json', async () => ({ ok: true, text: NB1 }), { fresh: (t) => fresh.push(t) });   // the note was opened once: held here
+  const r = await h.o.read('notes', 'entry-l.json', node, { local: true, fresh: (t) => fresh.push(t) });
+  assert.equal(r.text, NB1); assert.equal(r.local, true);
+  await settle();
+  assert.equal(calls, 0, 'no revalidate download for a fill read'); assert.deepEqual(fresh, []);
+  const m = await h.o.read('notes', 'entry-new.json', node, { local: true, fresh: () => {} });
+  assert.equal(m.text, NB2); assert.equal(calls, 1, 'a note this device lacks is read from the node');
+  assert.equal(h.files().some((x) => x.path === 'entry-new.json'), false, 'and not pushed into the warm set');
+  assert.match(SHELL, /fresh=m\.fresh===true\?\{local:m\.local===true,fresh:/, 'the broker passes the Journal\'s local flag');
+});
+test('gpt-review: o.local answers from the device while offline too, and a queued copy counts (display only)', async () => {
+  const h = harness(); let calls = 0;
+  await h.o.read('notes', 'entry-o.json', async () => ({ ok: true, text: NB1 }), { fresh: () => {} });
+  h.o.noteNet(false);
+  const r = await h.o.read('notes', 'entry-o.json', async () => { calls++; return { ok: false, code: 'network' }; }, { local: true, fresh: () => {} });
+  assert.equal(r.text, NB1); assert.equal(calls, 0, 'no network try per fill read while offline');
+});

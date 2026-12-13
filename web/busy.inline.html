@@ -19,6 +19,14 @@ var PABusy = PABusy || (function () {
     if (e.source !== parent || !m || m.kind !== QUERY) return;
     parent.postMessage({ kind: ANSWER, busy: busy() }, '*');
   });
+  // The reader is at work here: touch, scroll, wheel or keys. The shell holds its own background work (the Bible
+  // chapter prefetch, web/sw-client.js SW_INPUT_KIND) while this keeps coming; an app's events never reach it
+  // otherwise. At most one message per INPUT_EVERY_MS (GUESSED: well under the shell's 3 s quiet wait, and one small
+  // post a second costs a scroll nothing).
+  const INPUT = 'pa-input', INPUT_EVERY_MS = 1000;
+  let inputAt = -Infinity;
+  const onInput = function () { const t = Date.now(); if (t - inputAt < INPUT_EVERY_MS) return; inputAt = t; parent.postMessage({ kind: INPUT }, '*'); };
+  for (const t of ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll']) addEventListener(t, onInput, { capture: true, passive: true });
   return Object.freeze({ watch: (fn) => { if (typeof fn === 'function') watchers.push(fn); }, busy });
 })();
 </script>

@@ -146,15 +146,20 @@ function makeOffline(d){
   // called, so the app re-reads and repaints; an equal answer costs nothing. Opt-in per request (the Journal's note
   // reads): an app that never re-reads keeps node-first. A mirror copy is the node's text as last read or saved
   // here, so it is the right merge base for an edit made before the answer (web/local-save.js, per-page merge).
+  // o.local too (the Journal's idle fill): that copy answers and the node is NOT asked behind it; the fill only fills
+  // memory for fast scrolling, and the note opened is read from the node (owner iPad 2026-12-13: each fill read
+  // downloaded the whole note again).
   async function read(slug,path,call,o){
     if(!d.db) return call();
+    if(o&&o.local){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;   // the fill: any copy here answers, online or not, queued included (display only)
+      if(row&&offIsNotebook(row.text)) return {ok:true,text:row.text,local:true,ts:row.ts}; }
     if(o&&o.fresh&&!offline()){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;
       if(row&&!row.queued&&offIsNotebook(row.text)){ revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
     const uid=d.uid(), r=await call();
     if(r&&r.ok){
       noteNet(true); const got=await mirrorRow(uid,slug,path), prev=got&&got.row;
       if(prev&&prev.queued) return {ok:true,text:prev.text,offline:true,ts:prev.ts};
-      if(got) await warm(uid,slug,path,r.text);
+      if(got&&!(o&&o.local)) await warm(uid,slug,path,r.text);   // a fill read does not push the notes this device keeps for offline out of the warm set
       return r;
     }
     if(!r||r.code!=='network') return r;
