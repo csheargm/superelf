@@ -40,6 +40,8 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    callback (name, options) unchanged, so an options object (even one with a `get skip()`) cannot be passed in.
    Round 8 added: no more uses of `process`, `globalThis`, `global`, `self` or `window` than on main, and
    `process['exit']` is refused everywhere (the add-only rule too).
+   Round 9 added: no more non-call uses of `assert`/`expect` (aliases, property writes) than on main; bracket
+   writes and Object/Reflect helpers on assert are refused everywhere.
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).

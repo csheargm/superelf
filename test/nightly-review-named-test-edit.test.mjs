@@ -69,7 +69,7 @@ for (const [name, text, named, why] of [
   ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /(?:more of a skip\/only\/todo option)|got other options or arguments/],
   ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main/],
   ['a failed assertion swallowed by try/catch', MAIN.replace(OLD_ASSERT, `  try {\n${OLD_ASSERT}\n  } catch {}`), [WEAK], /adds a try\/catch that could swallow/],
-  ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /adds a new binding of assert, expect or test/],
+  ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /adds a new binding of assert, expect or test|a use of assert or expect that is not a call/],
   ['a quoted skip key', MAIN.replace("test('second', () => {", "test('second', { 'skip': 'later' }, () => {"), [WEAK], /(?:skip\/only\/todo option)|got other options or arguments/],
   ['test replaced by a local no-op', MAIN.replace("import { test } from 'node:test';", "const test = () => {};"), [WEAK], /an existing import line was changed or removed/],
   ['checks moved into a closure never called', MAIN.replace(OLD_ASSERT, `  const later = () => {\n${OLD_ASSERT}\n  };`), [WEAK], /got a new function inside it/],
@@ -77,6 +77,7 @@ for (const [name, text, named, why] of [
   ['a check moved into a branch that never runs', MAIN.replace(OLD_ASSERT, `  if (globalThis.never) {\n${OLD_ASSERT}\n  }`), [WEAK], /got a new branch/],
   ['an options object with a skip getter', MAIN.replace("test('second', () => {", "const options = { get skip() { return true; } };\ntest('second', options, () => {"), [WEAK], /got other options or arguments before its body/],
   ['process exited by a computed name', MAIN.replace(OLD_ASSERT, `  process['exit'](0);\n${OLD_ASSERT}`), [WEAK], /process\.exit|a use of process or a global object/],
+  ['an assert method replaced through brackets', MAIN.replace(OLD_ASSERT, `  assert.strict['equal'] = Boolean;\n${OLD_ASSERT}`), [WEAK], /a reassigned or mocked assert|a use of assert or expect that is not a call/],
   ['an unclosed comment left in it', MAIN.replace(OLD_ASSERT, `${OLD_ASSERT} /*`), [WEAK], /cannot be split exactly/],
 ]) {
   test(`a fix with ${name}: refused, not published`, { skip: POSIX_ONLY }, async () => {
