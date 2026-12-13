@@ -38,7 +38,7 @@ test('in scroll view note-ui neither starts a finger flip nor runs the slide', (
 test('days come through the book\'s edge and the host\'s read-ahead, not a copy of either', () => {
   assert.doesNotMatch(SRC, /paLoad|DATA\.read|pad\.flush\(/, 'no read or save of its own');
   assert.match(SRC, /S\.edgeGo\(d\)/);
-  assert.match(read('workspace/apps/notes/index.html'), /nb:e\?seen\(t\.id\):null/);
+  assert.match(read('workspace/apps/notes/index.html'), /nb:e\?held\(t\.id\):null/);
 });
 test('a day that cannot open is said (R5); a pen goes to the page under it through the router, never a handed-on press', () => {
   assert.match(SRC, /function openDay\(d,asked\)\{ return crossDay\(d,asked\)\.catch\(e=>\{ S\.flash\(/);
@@ -71,7 +71,7 @@ test('the column: notes above (farthest first), the open note, notes below; a no
 });
 test('the place is kept by key on every relayout; a layout waits for the pen lift; far pictures are released', () => {
   assert.match(SRC, /if\(penDown\)\{ held=true; return; \}/);
-  assert.match(SRC, /else if\(!\(was&&restore\(was\)\)\)/);
+  assert.match(SRC, /else if\(!\(was&&\(kept=restore\(was\)\)\)\)/);
   assert.match(SRC, /if\(!near\)\{ if\(cv\.width\)\{ cv\.width=0; cv\.height=0; \}/);
   assert.equal(S.KEEP_SCREENS, 1);   // iPad canvas memory (owner 2026-12-12)
   assert.doesNotMatch(SRC, /applyAnchor|boundaryY|col\.textContent=''/, 'the old special cases and the rebuild-every-layout are gone');
@@ -129,4 +129,34 @@ test('GPT review r2 (router): a refused press stops there; a zoom refit starts n
   assert.match(SRC, /if\(L\.I\.created!==c\.created\(\)\|\|L\.I\.n!==S\.info\(\)\.n\)\{ e\.preventDefault\(\); e\.stopPropagation\(\); return; \}/);
   assert.match(SRC, /if\(L\.I\.k!==k0\)\{ e\.stopPropagation\(\); return; \}/);
   assert.match(SRC, /\+'\|'\+\(b\.d===0\?I\.n:''\)/);
+});
+
+// ── The reader's place (owner 2026-12-13: "the page and the page number jump several pages when a scroll settles") ──
+// A heuristic source scan with KNOWN LIMITS: it counts the writes it can see by text (`stage.scrollTop =`, `+=`, `-=`);
+// a write through another name or a scrollTo() call is not seen. What each write is for is listed here, so a new one
+// has to be looked at (does it keep the place?) before this count is changed. The real flows: note-scroll-evict-e2e.
+const WRITE = /stage\.scrollTop\s*[-+]?=(?!=)/g;
+test('every scrollTop write is a known one: the column has six, the pad seven', () => {
+  // The column: (1) a day opened from the list / boot goes to its live page, (2) the kept page's day left the column,
+  // (3) restore(): the kept place, (4) goTo(): the ‹ › buttons, (5) and (6) the switch on / off keeps the place in the page.
+  assert.equal((script.match(WRITE) || []).length, 6, 'web/note-scroll.inline.html');
+  // The pad: the keyboard lift and its two undos (typing), the flip view's own finger scroll, the pinch zoom (two: the
+  // live one and its commit) and the two-finger pan. A zoom or a keyboard lift then relays the column out from the place it reads.
+  assert.equal((UI.match(WRITE) || []).length, 7, 'web/note-ui.inline.html');
+});
+test('a relayout keeps the place by the page at the top of the view, and a page that is gone falls back to its own day', () => {
+  assert.match(script, /function restore\(a\)\{ let b=L\.blocks\.find\(x=>x\.key===a\.key\), off=a\.off;\s*\n\s*if\(!b\)\{ const day=L\.blocks\.filter\(x=>x\.created===a\.created\)/);
+  assert.match(script, /if\(\(deferred\|\|held\)&&moved===true\) dayKey=c\.created\(\)\+':'\+S\.info\(\)\.cur;/, 'a day opened by scrolling stays "by scrolling" when its relayout waited');
+});
+test('a day keeps the pages it was last seen with when its copy leaves memory; a day never read stands as its page count', () => {
+  assert.match(script, /if\(pf\) remember\(n\.created,pages\);/, 'every day drawn from a copy is remembered');
+  assert.match(script, /:known\.get\(n\.created\)\|\|\(n\.pc>1\?Array\.from\(\{length:n\.pc\},\(\)=>null\):null\);/);
+  // order(): the remembered pages lay out exactly as the copy did; a row's page count gives that many plain sheets.
+  const info = { W: 816, sheet: 1056, tail: 48, n: 1, cur: 0, H: 1056, created: 5, extent: () => 0 };
+  const withCopy = S.order((d) => (d === -1 ? { created: 4, pf: {}, pages: [{ extent: 2 }, { extent: 0 }, { extent: 1.5 }] } : null), info);
+  const copyGone = S.order((d) => (d === -1 ? { created: 4, pf: null, pages: [{ extent: 2 }, { extent: 0 }, { extent: 1.5 }] } : null), info);
+  const at = (bs) => JSON.stringify(bs.map((b) => [b.key, b.y, b.h]));   // by text: the blocks come from the vm's own realm
+  assert.equal(at(copyGone), at(withCopy), 'the same pages at the same places'); assert.equal(copyGone.length, 4, 'CONTROL: three pages and the open one');
+  const counted = S.order((d) => (d === -1 ? { created: 4, pages: [null, null, null] } : null), info);
+  assert.equal(JSON.stringify(counted.map((b) => [b.key, b.h])), JSON.stringify([['4:0', 1056], ['4:1', 1056], ['4:2', 1056], ['5:0', 1056]]));
 });

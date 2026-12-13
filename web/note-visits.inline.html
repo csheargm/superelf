@@ -6,8 +6,11 @@
      cross-day peek and the scroll view), shown read-only under the "Opening…" curtain, and REPLACED by the note's
      real read before editing unlocks, so a copy made stale by another device is never saved back.
      BOUNDED twice, least recently used out first: a note count AND an estimated byte total (a 3 MB note is normal).
-       PANoteVisits.create({maxNotes?, maxBytes?, sizeOf?}) → {get(id), has(id), put(id,nb), drop(id), clear(), bytes(), ids()}
-         get() marks the note most recently used; put() of a note larger than maxBytes stores nothing (and drops an older copy)
+       PANoteVisits.create({maxNotes?, maxBytes?, sizeOf?}) → {get(id), peek(id), has(id), put(id,nb,spare?), room(n), drop(id), clear(), bytes(), ids()}
+         get() marks the note most recently used; peek() reads it and marks nothing (a view that walks many notes must
+         not reorder them); put() of a note larger than maxBytes stores nothing (and drops an older copy);
+         put(id,nb,true) (spare) stores only if NO other copy has to go for it, else returns false and leaves a copy
+         already held as it is (a background fill); room(n): one more note of n bytes fits with nothing dropped
        PANoteVisits.sizeOf(nb): a cheap byte estimate (no JSON.stringify of a 3 MB note on every save)
      Pinned by test/note-visits.test.mjs (caps, order) and test/note-visits-e2e.test.mjs (real shell, both engines). -->
 <script id="pnv-script">
@@ -30,12 +33,15 @@
     let total=0;
     const drop=(id)=>{ const v=M.get(id); if(!v) return false; total-=v.n; M.delete(id); return true; };
     const get=(id)=>{ const v=M.get(id); if(!v) return null; M.delete(id); M.set(id,v); return v.nb; };
-    function put(id,nb){ if(id==null) return false; drop(id); if(!nb) return false;
+    const room=(n)=>M.size+1<=maxNotes&&total+n<=maxBytes;   // one more note of n bytes fits with nothing dropped
+    function put(id,nb,spare){ if(id==null) return false;
+      if(spare&&nb&&!M.has(id)&&!room(size(nb))) return false;   // spare: a copy already held is left as it is
+      drop(id); if(!nb) return false;
       const n=size(nb); if(n>maxBytes) return false;
       M.set(id,{nb,n}); total+=n;
       while(M.size>maxNotes||total>maxBytes) drop(M.keys().next().value);
       return true; }
-    return {get, has:(id)=>M.has(id), put, drop, clear:()=>{ M.clear(); total=0; }, bytes:()=>total, ids:()=>[...M.keys()]};
+    return {get, peek:(id)=>{ const v=M.get(id); return v?v.nb:null; }, has:(id)=>M.has(id), put, room, drop, clear:()=>{ M.clear(); total=0; }, bytes:()=>total, ids:()=>[...M.keys()]};
   }
   window.PANoteVisits={create, sizeOf, MAX_NOTES, MAX_BYTES};
 })();

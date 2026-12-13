@@ -407,6 +407,9 @@ let book=null, autoHideBar=false, scroller=null;
 // 最近笔记 · VISITS (see readAhead below). Declared before the pad: its boot pull calls load(), which fills it.
 const VISITS=window.PANoteVisits?PANoteVisits.create():null;
 const seen=(id)=>VISITS&&VISITS.get(id)||null;
+// The scroll view's read of a copy: it marks nothing as used. The column asks for every day in reach, nearest first, at
+// each relayout; counted as uses, that made the day next to the open one the OLDEST and the first to be dropped.
+const held=(id)=>VISITS&&VISITS.peek(id)||null;
 // ── The year book's row for a note saved BEFORE the book existed (nightly review 2026-12-10) ──
 // A row got pc + bms only at a save, so a multi-page note last saved before that counted as ONE page
 // and the scrubber could not reach its later pages until it was saved again. loadNote now fills a row
@@ -571,6 +574,8 @@ if(window.PAAppBar) PAAppBar.attach({bar:()=>pad.el.querySelector('.pan-top'),
   homeSlot:()=>pad.el.querySelector('.pan-top'), sizeBefore:()=>pad.el.querySelector('.pan-top .pan-hask'),
   narrowSizeSlot:()=>pad.el.querySelector('.pan-paperpop'),
   autoHide:()=>autoHideBar,
+  // Scroll view: a finger pull scrolls the column up, it does not call the bar (owner iPad 2026-12-13); at the very top it still does.
+  pullShows:()=>{ const st=pad.el.querySelector('.pans-on .pan-stage'); return !st||st.scrollTop<=0; },   // .pans-on: PANoteScroll's own mark on the pad
   tip:'主页和字号在这里 · Home and text size live here',   // the default tip promises a bar that hides: here it stays unless ticked in ⚙
   keepOpen:()=>pad.popsOpen()||!!document.querySelector('.pac-drawerhost.on,dialog[open],.pag-ov.on')});   // PANote's own popover check (R3)
 // Auto-hide top bar, per device: ticked in ⚙ Settings (PASettingsRows' device row reads this host).
@@ -713,7 +718,7 @@ if(window.PANoteScroll&&book) scroller=PANoteScroll.attach({pad,
   // Today's blank page is NOT in the column: a scroll (one finger or two) past the last written page must never open a
   // new page (owner iPhone 2026-12-12: a two-finger scroll down showed a fresh page, then snapped back). The list's ＋ opens it.
   near:(d)=>{ const t=dayAt(d); if(!t||t.blank) return null;
-    const e=!t.blank&&entryById(t.id); return {created:e?e.created:blankAt,blank:!!t.blank,nb:e?seen(t.id):null}; },   // blank: its own key, never the promoted note's (GPT r2)
+    const e=!t.blank&&entryById(t.id); return {created:e?e.created:blankAt,blank:!!t.blank,nb:e?held(t.id):null,pc:e?(e.pc>0?e.pc:(BOOK_PC.get(e.id)||{}).pc)||0:0}; },   // pc: the row's page count, so a day not read yet stands as that many sheets   // blank: its own key, never the promoted note's (GPT r2)
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; }, blank:()=>!curId,
   changed:()=>readAhead()});
 
@@ -944,6 +949,8 @@ function readAhead(){
   const far=(scroller&&scroller.on()&&window.PANoteScroll)?Math.min(AHEAD_EAGER,PANoteScroll.DAYS_EACH_WAY):1, ds=[];
   for(let d=1;d<=far;d++) ds.push(-d,d);
   const ids=ds.map(dayAt).filter(t=>t&&!t.blank).map(t=>t.id);
+  // The days next to the reader are the ones used now, the nearest last: when memory is full, a far day goes first.
+  for(const id of ids.slice().reverse()) VISITS.get(id);
   // The Pencil log's cache count (owner 2026-12-12: measure the read-ahead): notes kept in memory, and how far each way it reads.
   if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:far,ms:ids.filter(id=>!VISITS.has(id)).length});
   fillSoon(FILL_IDLE_MS);   // then the rest of the journal, once idle
@@ -972,17 +979,23 @@ let fillT=0, fillAt=0, fillBusy=false;
 // read, and tried once more in the next pass (nightly review 2026-12-13: the fill asked for the same note for ever).
 // TODO(R4 seam): the read-ahead and this fill move to notes/read-ahead.js when this file is split.
 const FILL_MISS=new Set();
+// The fill only ever takes FREE room: the bytes the note it last could not keep needs. While less is free it reads
+// nothing. It used to keep reading: each copy it stored pushed another day out, that day was read again, and so on for
+// ever, so days near the reader lost their copies while they were on screen (owner iPhone log 2026-12-13: 190
+// read-ahead reads for under 60 notes, the count of copies held going up and down).
+let fillNeed=0;
 window.addEventListener('scroll',()=>{ fillAt=performance.now(); },{capture:true,passive:true});
 function fillSoon(ms){ clearTimeout(fillT); fillT=setTimeout(fillNext,ms==null?FILL_GAP_MS:ms); }
 function fillNext(){ fillT=0;
   if(!VISITS||fillBusy||document.visibilityState==='hidden') return;
   if(performance.now()-fillAt<FILL_IDLE_MS){ fillSoon(FILL_IDLE_MS); return; }   // a scroll is moving: no read, no decode now
+  if(fillNeed&&!VISITS.room(fillNeed)) return;   // memory is full: nothing is read until room is free again
   const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id)&&!FILL_MISS.has(x.id));
   if(!e){ FILL_MISS.clear(); showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
   fillBusy=true; const t0=performance.now();
   let to; Promise.race([paLoad(entryPath(e.id),true),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); readPerf('ahead',t0,m); const d=decodeEntry(m);
       if(!d){ FILL_MISS.add(e.id); return; }
-      if(!VISITS.has(e.id)&&entryById(e.id)){ if(!VISITS.put(e.id,d)) return 'full'; holdBookPc(e.id,d); } })
+      if(!VISITS.has(e.id)&&entryById(e.id)){ holdBookPc(e.id,d); if(!VISITS.put(e.id,d,true)){ fillNeed=PANoteVisits.sizeOf(d); return 'full'; } fillNeed=0; } })
     .catch(()=>{ FILL_MISS.add(e.id); /* silent on purpose: a missed fill only costs that day's instant scroll; its own open reads and reports (R5) */ })
     .then(r=>{ fillBusy=false; if(r!=='full'){ fillSoon(); return; } showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });
 }

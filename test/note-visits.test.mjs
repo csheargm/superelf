@@ -48,3 +48,24 @@ test('the default caps are both set, and sizeOf grows with the ink', () => {
   assert.ok(big - small >= 999 * 10, `${big} vs ${small}`);
   assert.ok(V.sizeOf(null) > 0);
 });
+
+// The scroll view walks every day in reach at each relayout, nearest first. Counted as uses, that made the day next to
+// the open one the oldest, so a full cache dropped it first (owner 2026-12-13: the page jumped when a scroll settled).
+test('peek() reads a copy and does not count as a use', () => {
+  const c = V.create({ maxNotes: 3 });
+  c.put('a', nb(1)); c.put('b', nb(2)); c.put('c', nb(3));
+  assert.deepEqual(c.peek('a'), nb(1)); assert.equal(c.peek('zz'), null);
+  c.put('d', nb(4));
+  assert.deepEqual([...c.ids()], ['b', 'c', 'd'], 'a was only looked at: it is still the least recently used, and went');
+});
+test('put(id, nb, true) takes free room only: when another copy would have to go it stores nothing and says so', () => {
+  const c = sized({ maxBytes: 100 });
+  assert.equal(c.put('a', { n: 40 }, true), true); assert.equal(c.put('b', { n: 40 }, true), true);
+  assert.equal(c.put('c', { n: 40 }, true), false, 'no room without dropping a copy');
+  assert.deepEqual([...c.ids()], ['a', 'b'], 'nothing was dropped'); assert.equal(c.bytes(), 80);
+  assert.equal(c.room(20), true); assert.equal(c.room(21), false, 'room() answers before a read is spent');
+  assert.equal(c.put('c', { n: 40 }), true, 'CONTROL: a plain put does drop the oldest'); assert.deepEqual([...c.ids()], ['b', 'c']);
+  const n = V.create({ maxNotes: 2 }); n.put('a', nb(1)); n.put('b', nb(2));
+  assert.equal(n.put('c', nb(3), true), false, 'the note cap counts too'); assert.equal(n.room(1), false, 'and room() knows it'); assert.deepEqual([...n.ids()], ['a', 'b']);
+  assert.equal(n.put('a', nb(9), true), true, 'a spare put for a note already held replaces that copy'); assert.deepEqual(n.peek('a'), nb(9)); assert.equal(n.ids().length, 2);
+});
