@@ -93,8 +93,14 @@ test('a zoom to one page ends when the page turns to another spread or another d
     await f.waitForFunction(() => { const x = document.querySelector('.pnsp-pic'); return x && x.style.display !== 'none'; }, null, { timeout: SHOW_MS });
     await f.evaluate(() => { if (window.PATips) PATips.dismiss(); });
     const zoom = async () => { const b = await p.locator('#fr').boundingBox(), r = await f.evaluate(() => { const q = document.querySelector('.pan-ink').getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + 200 }; });
-      await p.touchscreen.tap(b.x + r.x, b.y + r.y); await p.waitForTimeout(80); await p.touchscreen.tap(b.x + r.x, b.y + r.y);
-      await f.waitForFunction(() => document.querySelector('.pnsp-pill.on'), null, { timeout: 3000 });
+      // The double-tap is a wall-clock gesture: on a loaded CI runner the second tap can arrive too late to pair with
+      // the first (CI webkit 1/3 on v5.68.1; 3 of 3 pass locally). A person taps twice again; so does the test, at most
+      // 3 times, and the zoom itself is still required below.
+      for (let i = 0; i < 3; i++) {
+        await p.touchscreen.tap(b.x + r.x, b.y + r.y); await p.waitForTimeout(80); await p.touchscreen.tap(b.x + r.x, b.y + r.y);
+        if (await f.waitForFunction(() => document.querySelector('.pnsp-pill.on'), null, { timeout: 3000 }).then(() => true, () => false)) break;
+      }
+      assert.ok(await f.evaluate(() => !!document.querySelector('.pnsp-pill.on')), 'the double-tap zoomed the page');
       assert.equal(await spreadOn(f), false, 'control: zoomed to one page'); };
     for (const [how, turn] of [['button', button], ['swipe', swipe]]) {
       for (const dir of [-1, 1]) {
