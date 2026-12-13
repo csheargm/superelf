@@ -8,6 +8,7 @@ import { ROOT, scriptOf } from './helpers-app.mjs';
 
 export const COMPONENT = fs.readFileSync(path.join(ROOT, 'web', 'ink-anchor.inline.html'), 'utf8');
 export const FRAME = fs.readFileSync(path.join(ROOT, 'web', 'ink-frame.inline.html'), 'utf8');   // runs first, as served
+export const PAINT = fs.readFileSync(path.join(ROOT, 'web', 'ink-paint.inline.html'), 'utf8');   // PAInkPaint, in front of the component too (an older `src` ignores it)
 // ── a DOM with a layout: CW px per character, RH px per row, rows wrap at the list's width ──────
 export const CW = 10, RH = 24, PADL = 12;
 const VNUM = 20, GAP = 6, PADT = 8;
@@ -65,7 +66,7 @@ export function makeDom({ width = 400, childrenCount = false, src = COMPONENT, f
   const ownerLine = (node) => [...verses.flatMap((v) => [v.en, v.zh]), ...clones].find((l) => l.childNodes.includes(node) || l.childNodes.some((c) => c.nodeType === 1 && c.childNodes.includes(node)));
   const offsetIn = (line, node, off) => { let k = 0; for (const c of line.childNodes) { const kids = c.nodeType === 3 ? [c] : c.childNodes; for (const t of kids) { if (t === node) return k + off; k += t.data.length; } } throw new Error('node not in line'); };
   const document = {
-    createElement: (tag) => { const ctx = { ops: [], stroke() { this.ops.push('stroke'); }, clearRect() { this.ops.push('clear'); }, setTransform() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, arc() {}, fill() {} };
+    createElement: (tag) => { const ctx = { ops: [], stroke() { this.ops.push('stroke'); }, clearRect() { this.ops.push('clear'); }, setTransform() {}, save() {}, restore() {}, rect() {}, clip(...a) { this.ops.push('clip'); }, beginPath() {}, moveTo() {}, lineTo() {}, quadraticCurveTo() {}, arc() {}, fill() {} };
       const e = { tag, style: {}, parentNode: null, className: '', textContent: '', children: [], getContext: () => ctx, ctx,
         appendChild(c) { c.parentNode = e; e.children.push(c); return c; },
         // an in-flow block appended after the verses: the bucket sits under the content, as wide as the list
@@ -84,7 +85,7 @@ export function makeDom({ width = 400, childrenCount = false, src = COMPONENT, f
   const window = { devicePixelRatio: 2, innerWidth: width, innerHeight: 600, addEventListener: (t, f) => L.listeners.set('w:' + t, f), removeEventListener() {}, requestAnimationFrame: (f) => L.raf.push(f) };
   const setTimeout = (f) => L.timers.push(f);
   // eslint-disable-next-line no-new-func
-  new Function('window', 'document', 'setTimeout', scriptOf(frame) + '\n' + scriptOf(src))(window, document, setTimeout);
+  new Function('window', 'document', 'setTimeout', scriptOf(frame) + '\n' + scriptOf(PAINT) + '\n' + scriptOf(src))(window, document, setTimeout);
   const ev = (type, extra) => Object.assign({ type, preventDefault() { L.prevented.push(type); }, stopPropagation() { L.stopped++; }, stopImmediatePropagation() { L.stopped++; } }, extra);
   const fire = (key, e) => { const f = L.listeners.get(key); if (!f) throw new Error('no listener ' + key); return f(e); };
   const flush = () => { while (L.raf.length || L.timers.length) { (L.raf.shift() || L.timers.shift())(); } };

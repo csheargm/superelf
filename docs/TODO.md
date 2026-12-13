@@ -1171,3 +1171,14 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   middle of the screen is a NEIGHBOUR day's page, the trash asks about the open day's live page, which may be off screen
   (web/note-scroll liveView returns true without moving). Also the ⋯ rows 删除此页 on a one-page note and 上一页 on page 1
   stay enabled and only answer with a message; disable the pad twin so the row greys out.
+
+- (14) Verse ink, parked from the 2026-12-13 Pencil-lag fix (a pen lift now repaints only the changed box):
+  (a) placements() still re-measures EVERY ink group at each pen lift (lineEl() scans all verses per group), so the lift
+  handler grows with the ink in the chapter: 20 ms at 100 groups, 39 ms at 300 (Playwright WebKit on a Mac; an iPad is
+  slower). Cache the line elements per reflow and re-measure only groups on lines that moved.
+  (b) web/local-save.js schedule() -> syncable() -> rowsOf() reads the whole row store (every note's text) at each save,
+  each verse stroke included: 16 to 46 ms per read with a 47 MB store on a Mac. Read the keys of one app instead.
+  (c) The verse layer has no Pencil recorder (PAPencilLog attaches only to a note pad), so the owner's iPad left no
+  timing for this report. Attach the recorder to the verse ink too.
+  (d) The verse scroll report of the same day ("only scroll one verse line at a time", later "works again") was not
+  reproduced (20 s scroll in the iPad Simulator: 1 to 2 frame gaps of 50 ms on John 4 and on Romans 7). Unexplained.

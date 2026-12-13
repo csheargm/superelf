@@ -22,7 +22,7 @@ const ZH4 = '你们藉着基督的身体，在律法上也是死了，叫你们�
 const show = (rev, f) => execFileSync('git', ['show', `${rev}:${f}`], { cwd: ROOT, encoding: 'utf8' });
 const here = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const ENGINES = {
-  now: here('web/ink-frame.inline.html') + here('web/ink-anchor.inline.html'),
+  now: here('web/ink-frame.inline.html') + here('web/ink-paint.inline.html') + here('web/ink-anchor.inline.html'),
   ref: show(REF, 'web/ink-frame.inline.html') + show(REF, 'web/ink-anchor.inline.html'),
   old: show(OLD, 'web/ink-frame.inline.html') + show(OLD, 'web/ink-anchor.inline.html'),
 };

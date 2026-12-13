@@ -23,13 +23,14 @@
      goes to the ORPHAN BUCKET: one labelled row appended under the last verse, the ink stacked inside
      at scale 1 — shown, never dropped (BSB wording changes, renumbering).
      API: PAInkAnchor.attach({container, ink?, pen?, enabled?, onChange?}) returns
-       {render(), reflow(), groups(), placements(), load(packedOrList), clear(), destroy(), canvas, isDrawing(), readout(),
+       {render(), reflow(), painted(), groups(), placements(), load(packedOrList), clear(), destroy(), canvas, isDrawing(), readout(),
       undo(), redo(), canUndo(), canRedo(), onHistory(fn)}; undo/redo step back through this chapter's stroke/erase/clear
      actions (HISTORY_MAX deep, reset by load(), redo cleared by a new action) and save like any action (onChange).
      readout() is the device line for a host's settings sheet (READOUT, label READOUT_LABEL), phase 3.
      onChange(packed, groups) after every stroke, erase or clear — never after a load (no write without
      the user's hand). Driven by test/ink-anchor.test.mjs. -->
 <!--PA_INK_FRAME_UI-->
+<!--PA_INK_PAINT_UI-->
 <style id="pia-style">
 .pia-ink{position:absolute;left:0;top:0;pointer-events:none;z-index:3;touch-action:none;
   -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
@@ -49,7 +50,6 @@
   const READOUT=m=>'Device 设备: '+m.w+'×'+m.h+' px · dpr '+m.dpr+' · A '+(Math.round(m.fs*100)/100)+' · text '+Math.round(m.textW)+'px · ink 笔迹 '+m.n+' · orphan 孤立 '+m.orphans;
   const PAD=4, MIN_COVER=0.3;                                     // px above/below a stroke box, and how much of a character it must cover, to count the character
   const round2=n=>Math.round(n*100)/100;
-  // Moved to web/ink-frame.inline.html (R4: this file was at its 300-line budget), re-exported below unchanged.
   const {bboxOf,isScrub,hitGroups,extentOf,SCRUB,ERASE_HIT}=window.PAInkFrame||{};
 
   // ── DOM-free geometry (the part that goes wrong, so it is pure and tested on numbers) ─────────
@@ -158,6 +158,8 @@
     const step=(from,to)=>{ if(!from.length||cur||!enabled()) return false; to.push(groups); groups=from.pop(); reflow(); changed(); hist(); return true; };
     let last=null, swap=null; const Frame=window.PAInkFrame;   // last: the latest pen stroke {g,t,ext}, for a burst
     if(!Frame) throw new Error('PAInkAnchor.attach: PAInkFrame missing — web/ink-frame.inline.html must be inlined first');
+    const Paint=window.PAInkPaint; if(!Paint) throw new Error('PAInkAnchor.attach: PAInkPaint missing — web/ink-paint.inline.html must be inlined first');
+    const paint=Paint.surface({canvas,container,maxPx:ink.MAX_CANVAS_PX}), relaid=()=>{ paint.reset(); schedule(); }, whole=()=>{ paint.reset(); reflow(); };   // the layout may have changed (a resize; the host's render()/load()): redo the whole canvas
     let ctx=null, cur=null, swallowClick=false, groups=[], scheduled=false, dead=false, fs=1;   // fs: the shell's last fontScale, for the readout
     // First-use tip (ADR 0030), beside the first VERSE (not the list, taller than the screen; not the ink
     // canvas or the orphan bucket, which are also children of the container).
@@ -167,16 +169,6 @@
     // The list's content space: a client rect → px from the list's scrolled content origin.
     const local=r=>{ const c=container.getBoundingClientRect(); return {left:r.left-c.left-(container.clientLeft||0)+(container.scrollLeft||0),top:r.top-c.top-(container.clientTop||0)+(container.scrollTop||0),width:r.width,height:r.height}; };
     const point=e=>{ const c=container.getBoundingClientRect(); return {x:e.clientX-c.left-(container.clientLeft||0)+(container.scrollLeft||0),y:e.clientY-c.top-(container.clientTop||0)+(container.scrollTop||0),p:e.pressure>0?e.pressure:0.5}; };
-    function size(){
-      // The canvas sits INSIDE the scroller, so its own height counts in scrollHeight: zero it first or a
-      // tall chapter's canvas ratchets scrollHeight up forever (phantom blank space under short chapters).
-      canvas.style.width='0px'; canvas.style.height='0px';
-      const w=Math.max(1,Math.round(container.scrollWidth||container.clientWidth||1)), h=Math.max(1,Math.round(container.scrollHeight||container.clientHeight||1));
-      const dpr=Math.max(1,window.devicePixelRatio||1), f=Math.min(dpr,Math.sqrt(ink.MAX_CANVAS_PX/(w*h)));   // backing store capped by area, as the pad's is
-      canvas.style.width=w+'px'; canvas.style.height=h+'px'; canvas.width=Math.round(w*f); canvas.height=Math.round(h*f);
-      ctx=canvas.getContext('2d'); ctx.setTransform(f,0,0,f,0,0);
-      return {w,h};
-    }
     const lineEls=()=>{ const out=[]; for(const v of container.querySelectorAll('.verse')){ const n=+v.dataset.n; for(const [lang,sel] of LINES){ const el=v.querySelector(sel); if(el) out.push({n,lang,el}); } } return out; };
     const lineEl=(n,lang)=>{ for(const L of lineEls()) if(L.n===n&&L.lang===lang) return L.el; return null; };
 
@@ -238,17 +230,16 @@
       if(!at) return;
       for(const s of g.strokes) if(isHl(s)===hl) ink.drawStroke(ctx,s.p.map(p=>({x:at.ox+p[0]*at.s,y:at.oy+p[1]*at.s,p:p[2]})),s.c,s.w*at.s,s.t||'pen',s.a);
     }
-    // Re-measure every anchor and repaint. Called after any layout change; the canvas is re-appended
-    // when the host rebuilt the list (innerHTML='' took it away).
+    // Re-measure every anchor and repaint only the box that changed (PAInkPaint): a pen lift on a long chapter
+    // must not redo the whole 16-megapixel canvas. The canvas is re-appended when the host rebuilt the list.
     function reflow(){
-      if(dead) return;
-      if(canvas.parentNode!==container) container.appendChild(canvas);
-      const placed=placements();                       // lays the bucket out first: the canvas must cover it
-      const {w,h}=size(); ctx.clearRect(0,0,w,h);
-      for(const {g,at} of placed) drawGroup(g,at,true);
+      if(dead) return; if(canvas.parentNode!==container){ container.appendChild(canvas); paint.reset(); }
+      const placed=placements(), p=paint.begin(placed); ctx=p.ctx;   // placements() lays the bucket out first: the canvas must cover it
+      for(const {g,at} of placed) if(p.hit(g)) drawGroup(g,at,true);
       if(cur&&pen.t==='highlighter') ink.drawStroke(ctx,cur.pts,pen.c,pen.w,pen.t,pen.a);   // live highlighter: behind the ink too
-      for(const {g,at} of placed) drawGroup(g,at,false);
+      for(const {g,at} of placed) if(p.hit(g)) drawGroup(g,at,false);
       if(cur&&pen.t==='pen') drawLive(cur.pts,0);
+      paint.end(!!cur);
     }
     function schedule(){ if(scheduled||dead) return; scheduled=true; const raf=window.requestAnimationFrame||(f=>setTimeout(f,0)); raf(()=>{ scheduled=false; reflow(); }); }
     // segTo sets only the width: the live stroke takes the chosen colour here, or it paints canvas-default black until lift.
@@ -261,10 +252,9 @@
       if(e.pointerType!=='pen'||cur||!enabled()) return;
       e.preventDefault(); e.stopPropagation();
       try{ container.setPointerCapture(e.pointerId); }catch(_){ /* best-effort: window listeners below still follow the pointer */ }
-      cur={id:e.pointerId,pts:[point(e)],t0:Date.now()};
-      if(!ctx) size();
+      cur={id:e.pointerId,pts:[point(e)],t0:Date.now()}; paint.inked(cur.pts[0],pen.w);
     }
-    function onMove(e){ if(!cur||e.pointerId!==cur.id) return; e.preventDefault(); cur.pts.push(point(e)); if(pen.t==='pen') drawLive(cur.pts,cur.pts.length-1); else if(pen.t==='highlighter') schedule(); }
+    function onMove(e){ if(!cur||e.pointerId!==cur.id) return; e.preventDefault(); cur.pts.push(point(e)); paint.inked(cur.pts[cur.pts.length-1],pen.w); if(pen.t==='pen') drawLive(cur.pts,cur.pts.length-1); else if(pen.t==='highlighter') schedule(); }
     function onUp(e){
       if(!cur||e.pointerId!==cur.id) return;
       const pts=cur.pts, t0=cur.t0; cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);
@@ -282,22 +272,22 @@
     // A cancelled pointer (palm, system gesture) is not a finished stroke: drop the live ink, keep nothing.
     function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }
     const onClick=e=>{ if(swallowClick){ swallowClick=false; e.stopImmediatePropagation(); e.preventDefault(); } };
-    const onMsg=e=>{ const m=e&&e.data; if(m&&m.pa==='prefs'&&typeof m.fontScale==='number'){ fs=m.fontScale; schedule(); } };
+    const onMsg=e=>{ const m=e&&e.data; if(m&&m.pa==='prefs'&&typeof m.fontScale==='number'){ fs=m.fontScale; relaid(); } };
     const offs=[], listen=(t,type,fn,opt)=>{ t.addEventListener(type,fn,opt); offs.push(()=>t.removeEventListener(type,fn,opt)); };
     listen(container,'pointerdown',onDown,{capture:true,passive:false}); listen(container,'click',onClick,true);
     listen(window,'pointermove',onMove,{passive:false}); listen(window,'pointerup',onUp); listen(window,'pointercancel',onCancel);
-    listen(window,'resize',schedule); listen(window,'orientationchange',schedule); listen(window,'message',onMsg);
+    listen(window,'resize',relaid); listen(window,'orientationchange',relaid); listen(window,'message',onMsg);
     // The Pencil guard set from the pad (R3), narrowed to the STYLUS: a finger touch still scrolls and
     // selects the list natively; a selection start is stopped only while a stroke is in progress.
     const stylus=e=>e.type==='selectstart'?!!cur:[...(e.touches||[])].some(t=>t.touchType==='stylus');
     ink.guardInk(container,stylus);
-    const ro=typeof ResizeObserver==='function'?new ResizeObserver(schedule):null; if(ro) ro.observe(container);
+    const ro=typeof ResizeObserver==='function'?new ResizeObserver(relaid):null; if(ro) ro.observe(container);
 
     reflow();
     return {
-      render:reflow, reflow, canvas, isDrawing:()=>!!cur,
+      render:whole, reflow:whole, canvas, painted:paint.last, isDrawing:()=>!!cur,
       setPen:p=>{ pen=Object.assign({},DEFAULT_PEN,p||{}); }, pen:()=>Object.assign({},pen), onPen:f=>{ onPen=typeof f==='function'?f:null; },
-      groups:()=>groups.slice(), load:x=>{ groups=unpack(x); undoS=[]; redoS=[]; reflow(); hist(); }, clear:()=>commit([]),
+      groups:()=>groups.slice(), load:x=>{ groups=unpack(x); undoS=[]; redoS=[]; whole(); hist(); }, clear:()=>commit([]),
       undo:()=>step(undoS,redoS), redo:()=>step(redoS,undoS), canUndo:()=>undoS.length>0, canRedo:()=>redoS.length>0, onHistory:f=>{ onHist=typeof f==='function'?f:null; },
       placements, bucket,
       readout:()=>READOUT({w:window.innerWidth,h:window.innerHeight,dpr:window.devicePixelRatio||1,fs,textW:container.getBoundingClientRect().width,n:groups.length,orphans:placements().filter(p=>p.orphan).length}),
