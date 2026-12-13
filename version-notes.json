@@ -1,4 +1,13 @@
 {
+  "v5.66.5": {
+    "date": "2026-12-12",
+    "time": "2026-12-13T03:36:58.671Z",
+    "features": [],
+    "fixes": [
+      "合并: 手机滚动停下时页面不再闪动 · Scroll view: a settle no longer flickers on a phone or shifts words on an iPad"
+    ],
+    "through": "d62c81727218e650f1699ab9ed760272c54dc1f5"
+  },
   "v5.66.4": {
     "date": "2026-12-12",
     "time": "2026-12-13T03:10:04.880Z",
