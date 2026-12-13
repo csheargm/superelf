@@ -48,6 +48,8 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    included. Known limit: a file-scope value such a test reads can still change.
    Round 12 added (for the add-only rule too): an added line may load `node:assert` only as
    `import assert from 'node:assert/strict'`; a second name for the same object is refused.
+   Round 13 added (both rules): any property access `.skip`, `.only` or `.todo` is refused (`t.skip?.()`,
+   `t.skip.call(t)`).
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).
