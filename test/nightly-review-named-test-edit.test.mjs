@@ -190,3 +190,16 @@ test('an assertion moved into a block by moving a closing brace is refused (GPT 
   const moved = "test('a', () => {\n  if (!ready()) {\n    note();\n  assert.ok(f());\n  }\n});\n";
   assert.match(namedTestEdit(main, moved, (t) => t.split('\n')).problem, /had an assertion moved into a deeper block/);
 });
+
+test('a condition changed on a continuation line is refused (GPT review round 19)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "test('a', () => {\n  if (\n    enabled\n  ) {\n    assert.equal(actual(), 1);\n  }\n});\n";
+  assert.match(namedTestEdit(main, main.replace('    enabled', '    false'), (t) => t.split('\n')).problem, /an existing condition .* was changed/);
+  assert.match(namedTestEdit(main, main.replace('if (', "if ('x' ===").replace('    enabled', "    'y'"), (t) => t.split('\n')).problem, /an existing condition|an existing line with a condition/);
+});
+
+test('an operand of && changed on its own line is refused (GPT review round 19)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "const run =\n  enabled\n  && ready();\ntest('a', () => {\n  assert.ok(run);\n});\n";
+  assert.match(namedTestEdit(main, main.replace('  enabled', '  false'), (t) => t.split('\n')).problem, /an existing condition/);
+});
