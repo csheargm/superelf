@@ -1,4 +1,13 @@
 {
+  "v5.66.8": {
+    "date": "2026-12-12",
+    "time": "2026-12-13T06:20:41.760Z",
+    "features": [],
+    "fixes": [
+      "合并: 笔点、停下不动，页码实时更新 · Scroll view: a Pencil tap and a settle move nothing; the page count follows the scroll"
+    ],
+    "through": "fa148bd2f462277f19444be36be384ec00672ecd"
+  },
   "v5.66.7": {
     "date": "2026-12-12",
     "time": "2026-12-13T06:05:18.136Z",

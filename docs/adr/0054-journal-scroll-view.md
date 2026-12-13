@@ -77,7 +77,7 @@ editor per page, a rewrite of the engine (web/note-ui.inline.html, already 5000 
   and a screen picture (printPage with no paper and no fit) uses the live layer's snapped pitch. Print is unchanged.
 - Checked with three pages in view (390 px): test/note-scroll-phone-settle-e2e.test.mjs.
 
-## Revision 2026-12-13 (v5.66.7): a Pencil press and a settle move nothing (iPad)
+## Revision 2026-12-13 (v5.66.8): a Pencil press and a settle move nothing (iPad)
 - A pen or mouse press since the last scroll picks its page itself: follow() opens no day after it. A Pencil tap on
   the lower page (another day) used to open that day, and the lift's follow() opened the day in the middle again, so
   the pages swapped at every tap.
