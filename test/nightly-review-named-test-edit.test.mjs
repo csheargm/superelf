@@ -129,3 +129,9 @@ test('an existing condition steering a skip or return may not be changed (GPT re
   assert.match(namedTestEdit(main, main.replace("=== 'aix'", "!== 'aix'"), lines).problem, /an existing line with a condition, loop, return or skip was changed/);
   assert.deepEqual(namedTestEdit(main, main.replace('f(), 2', 'g(), 3'), lines).removed, ['  assert.equal(f(), 2);'], 'control: the assertion line may change');
 });
+
+test('a guard added before a loop that registers tests is refused (GPT review round 10)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "for (const n of [1, 2]) {\n  test(`t${n}`, () => {\n    assert.ok(f(n));\n  });\n}\n";
+  assert.match(namedTestEdit(main, `if (false)\n${main}`, (t) => t.split('\n')).problem, /the edit adds a branch/);
+});
