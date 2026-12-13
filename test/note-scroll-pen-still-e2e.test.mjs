@@ -53,11 +53,15 @@ test('iPad: Pencil strokes on the lower page (another day) change nothing above 
   const pen = (type, x) => cdp.send('Input.dispatchMouseEvent', { type, x: geo.ox + x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, pointerType: 'pen', force: 0.5 });
   for (let k = 0; k < 3; k++) {   // stroke 1 opens day 3; strokes 2 and 3 write on it
     const x0 = 200 + k * 150;
-    await pen('mousePressed', x0); for (const dx of [10, 20, 30, 40, 50, 60]) await pen('mouseMoved', x0 + dx); await pen('mouseReleased', x0 + 60);
+    const full = { x: clip.x, y: clip.y, width: clip.width, height: geo.h };
+    if (k === 1 && process.env.PEN_SHOTS) fs.writeFileSync(process.env.PEN_SHOTS + '-before.png', await p.screenshot({ clip: full }));
+    await pen('mousePressed', x0); for (const dx of [10, 20, 30, 40, 50, 60]) await pen('mouseMoved', x0 + dx);
+    if (k === 1 && process.env.PEN_SHOTS) fs.writeFileSync(process.env.PEN_SHOTS + '-during.png', await p.screenshot({ clip: full }));
+    await pen('mouseReleased', x0 + 60);
     await new Promise((r) => setTimeout(r, FOLLOW_MS));
     assert.match(await f.evaluate(() => document.querySelector('.pan-textlayer').textContent), /DAY3-TEXT/, `stroke ${k + 1}: the day written on stays open (no swap back)`);
     assert.equal(await f.evaluate(() => document.querySelector('.pan-stage').scrollTop), top0, `stroke ${k + 1}: the view did not move`);
-    const sh = await p.screenshot({ clip }); if (process.env.PEN_SHOTS) { fs.writeFileSync(process.env.PEN_SHOTS + '.a.png', shot0); fs.writeFileSync(process.env.PEN_SHOTS + '.' + k + '.png', sh); }
+    const sh = await p.screenshot({ clip }); if (k === 1 && process.env.PEN_SHOTS) fs.writeFileSync(process.env.PEN_SHOTS + '-after.png', await p.screenshot({ clip: { ...clip, height: geo.h } }));
     const share = await changedShare(f, shot0, sh);
     assert.ok(share < MAX_CHANGED, `stroke ${k + 1}: the page above the nib shows what it showed (${(share * 100).toFixed(3)}% changed)`);
   }
