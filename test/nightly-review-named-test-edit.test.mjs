@@ -139,7 +139,7 @@ test('an existing condition steering a skip or return may not be changed (GPT re
 test('a guard added before a loop that registers tests is refused (GPT review round 10)', async () => {
   const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
   const main = "for (const n of [1, 2]) {\n  test(`t${n}`, () => {\n    assert.ok(f(n));\n  });\n}\n";
-  assert.match(namedTestEdit(main, `if (false)\n${main}`, (t) => t.split('\n')).problem, /the edit adds a branch|got a new branch/);
+  assert.match(namedTestEdit(main, `if (false)\n${main}`, (t) => t.split('\n')).problem, /the edit adds a branch|got a new branch|moved to another block/);
 });
 
 test('a test that can skip itself is frozen whole (GPT review round 11)', async () => {
@@ -194,8 +194,8 @@ test('an assertion moved into a block by moving a closing brace is refused (GPT 
 test('a condition changed on a continuation line is refused (GPT review round 19)', async () => {
   const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
   const main = "test('a', () => {\n  if (\n    enabled\n  ) {\n    assert.equal(actual(), 1);\n  }\n});\n";
-  assert.match(namedTestEdit(main, main.replace('    enabled', '    false'), (t) => t.split('\n')).problem, /an existing condition .* was changed/);
-  assert.match(namedTestEdit(main, main.replace('if (', "if ('x' ===").replace('    enabled', "    'y'"), (t) => t.split('\n')).problem, /an existing condition|an existing line with a condition/);
+  assert.match(namedTestEdit(main, main.replace('    enabled', '    false'), (t) => t.split('\n')).problem, /an existing condition .* was changed|moved to another block/);
+  assert.match(namedTestEdit(main, main.replace('if (', "if ('x' ===").replace('    enabled', "    'y'"), (t) => t.split('\n')).problem, /an existing condition|an existing line with a condition|moved to another block/);
 });
 
 test('an operand of && changed on its own line is refused (GPT review round 19)', async () => {
@@ -227,5 +227,15 @@ test('an assertion helper turned generator or async is refused (GPT review round
   const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
   const main = "function checkWhole(x) {\n  assert.equal(x.length, 3);\n}\ntest('a', () => {\n  checkWhole(f());\n});\n";
   for (const kind of ['function* checkWhole', 'async function checkWhole'])
-    assert.match(namedTestEdit(main, main.replace('function checkWhole', kind), (t) => t.split('\n')).problem, /a generator or async function/, kind);
+    assert.match(namedTestEdit(main, main.replace('function checkWhole', kind), (t) => t.split('\n')).problem, /a generator or async function|moved to another block/, kind);
+});
+
+test('an assertion moved to a sibling branch, or a regex in a condition changed, is refused (GPT review round 24)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const lines = (t) => t.split('\n');
+  const main = "test('a', () => {\n  if (ci()) {\n    note();\n  } else {\n    assert.ok(f());\n  }\n});\n";
+  const moved = "test('a', () => {\n  if (ci()) {\n    note();\n    assert.ok(f());\n  } else {\n  }\n});\n";
+  assert.match(namedTestEdit(main, moved, lines).problem, /moved to another block/);
+  const rx = "test('b', () => {\n  if (\n    /^win/.test(os())\n  ) return;\n  assert.ok(g());\n});\n";
+  assert.match(namedTestEdit(rx, rx.replace('/^win/', '/./'), lines).problem, /an existing condition/);
 });
