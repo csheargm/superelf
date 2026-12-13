@@ -131,3 +131,16 @@ test('the first call logged after a torn append is counted (only the torn text i
   assert.deepEqual(summarizeAiCalls(file, { now }), [{ provider: 'claude', calls: 3, ok: 2, fallback: 0, error: 1, avgMs: 200 }]);
   rmTemp(dir);
 });
+
+// GPT review 2026-12-13: a crash that cut only the newline leaves two whole calls on one line; both count.
+test('two whole calls on one line (only the newline was cut) are both counted', () => {
+  const dir = tmp(); const file = path.join(dir, AI_CALL_LOG_FILENAME);
+  const clock = new Date('2026-12-10T00:00:00Z'), now = Date.parse('2026-12-11T00:00:00Z');
+  const log = createAiCallLog({ file, now: () => clock });
+  log.record({ provider: 'claude', model: 'm', outcome: 'ok', ms: 100 });
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\n$/, ''));   // the newline never reached the disk
+  log.record({ provider: 'claude', model: 'm', outcome: 'error', ms: 300 });
+  assert.equal(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length, 1, 'CONTROL: both calls share one line');
+  assert.deepEqual(summarizeAiCalls(file, { now }), [{ provider: 'claude', calls: 2, ok: 1, fallback: 0, error: 1, avgMs: 200 }]);
+  rmTemp(dir);
+});

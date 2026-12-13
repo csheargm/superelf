@@ -118,7 +118,11 @@ function imMergeText(a,b){
   const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
   const extra=imBlocks(lose).filter((blk)=>!have.has(blk.trim()));   // whole paragraphs, never a substring (GPT r2)
   const hh=[...new Set(both().concat([lo,hi]))].slice(-IM_HIST_MAX);
-  return {pageHtml:win+(extra.length?extra.join(''):''),hv:'m'+imHash(lo+'|'+hi),hh};
+  // The id names the merged TEXT too: a copy of this page merged by an older release (other block rules, so another
+  // text from the same two versions) must never carry the same id, or an edit on top of that copy would read as an
+  // edit on top of this one and replace it (GPT review 2026-12-13).
+  const html=win+(extra.length?extra.join(''):'');
+  return {pageHtml:html,hv:'m'+imHash(lo+'|'+hi+'|'+html),hh};
 }
 
 // Merge two copies of one page (objects as the app wrote them). `mine` leads the order; items only `cur` has

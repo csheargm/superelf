@@ -1147,3 +1147,10 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   back. Store the page extent instead.
 - (7) Reviewer 2026-12-13: the idle fill always asks for the first note not held, so one large note at the head keeps
   smaller notes that would fit from being read.
+- (8) GPT review 2026-12-13 (v5.68.2): web/offline-client.js opens the offline DB at a fixed version; when a later release
+  raises OFF_DB_VERSION, a tab still on the old page gets VersionError at each reopen until it reloads. Version is 1
+  today, so nothing fails yet: when it is raised, the old tab must ask for a reload, and the test's fake IndexedDB must
+  enforce version checks.
+- (9) GPT review 2026-12-13 (v5.68.2): `fillNeed` in workspace/apps/notes/index.html keeps the size of the note that did
+  not fit even after that note is deleted or shrinks, so the idle fill stays stopped until that much room is free
+  (same seam as (7): skip the note that does not fit, by id and revision).

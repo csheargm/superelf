@@ -294,3 +294,23 @@ test('nightly (review): a merge met again with its own input stays itself; a lon
     assert.equal(late.pageHtml, '<div>base</div>', 'the deleted paragraph stays deleted'); assert.deepEqual(ids(late), ['s']);
   }
 });
+
+// GPT review 2026-12-13: v5.68.0 cut blocks at every tag, v5.68.1 only at depth 0, and both named the merge by its
+// two versions alone: one id for two different texts, so an edit on the old copy replaced the corrected one.
+test('GPT review: a merge id names its text, so another text from the same two versions is never the same id', () => {
+  const a = pg([], { pageHtml: '<ul><li>one</li><li>two</li></ul>', hv: 'k1', hh: ['v0'] });
+  const b = pg([], { pageHtml: '<ul><li>one</li><li>three</li></ul>', hv: 't1', hh: ['v0'] });
+  const M = imMergePage(a, b), R = imMergePage(b, a);
+  assert.deepEqual([R.hv, R.pageHtml], [M.hv, M.pageHtml], 'CONTROL: both orders still give one id and one text');
+  assert.notEqual(M.hv, 'm' + imHash('k1|t1'), 'not the id an older release gave its own (different) text');
+  const b2 = pg([], { pageHtml: '<ul><li>one</li><li>four</li></ul>', hv: 't1', hh: ['v0'] });
+  assert.notEqual(imMergePage(a, b2).hv, M.hv, 'the same two versions with another text: another id');
+  // The old release's copy, edited on top: concurrent with the new merge, so the corrected list is kept, not replaced.
+  const oldCopy = pg([], { pageHtml: '<ul><li>one</li><li>three</li></ul><li>two</li><div>more</div>', hv: 'e9', hh: ['v0', 'k1', 't1', 'm' + imHash('k1|t1')] });
+  for (const met of [imMergePage(M, oldCopy), imMergePage(oldCopy, M)]) {
+    assert.ok(met.pageHtml.startsWith(M.pageHtml), 'the corrected list survives whole');
+    assert.ok(met.pageHtml.includes('<div>more</div>'), 'and the edit made on the old copy is kept');
+  }
+  const onTop = { ...oldCopy, hh: oldCopy.hh.concat([M.hv]) };   // CONTROL: a copy that really was edited on top of M replaces it
+  assert.equal(imMergePage(M, onTop).pageHtml, oldCopy.pageHtml);
+});

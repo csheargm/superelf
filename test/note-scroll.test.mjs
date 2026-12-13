@@ -146,11 +146,16 @@ test('every scrollTop write is a known one: the column has six, the pad seven', 
 });
 test('a relayout keeps the place by the page at the top of the view, and a page that is gone falls back to its own day', () => {
   assert.match(script, /function restore\(a\)\{ let b=L\.blocks\.find\(x=>x\.key===a\.key\), off=a\.off;\s*\n\s*if\(!b\)\{ const day=L\.blocks\.filter\(x=>x\.created===a\.created\)/);
+  // GPT review 2026-12-13: the kept page got shorter (or is gone): the view stays inside the page kept, never on the next one.
+  assert.match(script, /if\(b\.key!==a\.key\|\|off>b\.h-1\)\{ off=offIn\(off,b\.h\); a=\{key:b\.key,off,created:b\.created,i:b\.i\}; \}/);
+  assert.equal(S.offIn(2500, 1056), 1055, 'a shorter page: its last pixel, not 1444 px into the pages after it');
+  assert.equal(S.offIn(1056, 1056), 1055, 'never the next page\'s first pixel');
+  assert.equal(S.offIn(300, 1056), 300, 'CONTROL: a place inside the page is kept as it is'); assert.equal(S.offIn(-3, 1056), 0);
   assert.match(script, /if\(\(deferred\|\|held\)&&moved===true\) dayKey=c\.created\(\)\+':'\+S\.info\(\)\.cur;/, 'a day opened by scrolling stays "by scrolling" when its relayout waited');
 });
 test('a day keeps the pages it was last seen with when its copy leaves memory; a day never read stands as its page count', () => {
   assert.match(script, /if\(pf\) remember\(n\.created,pages\);/, 'every day drawn from a copy is remembered');
-  assert.match(script, /:known\.get\(n\.created\)\|\|\(n\.pc>1\?Array\.from\(\{length:n\.pc\},\(\)=>null\):null\);/);
+  assert.match(script, /:known\.get\(n\.created\)\|\|sheetsOf\(n\.pc\);/);
   // order(): the remembered pages lay out exactly as the copy did; a row's page count gives that many plain sheets.
   const info = { W: 816, sheet: 1056, tail: 48, n: 1, cur: 0, H: 1056, created: 5, extent: () => 0 };
   const withCopy = S.order((d) => (d === -1 ? { created: 4, pf: {}, pages: [{ extent: 2 }, { extent: 0 }, { extent: 1.5 }] } : null), info);
@@ -159,4 +164,13 @@ test('a day keeps the pages it was last seen with when its copy leaves memory; a
   assert.equal(at(copyGone), at(withCopy), 'the same pages at the same places'); assert.equal(copyGone.length, 4, 'CONTROL: three pages and the open one');
   const counted = S.order((d) => (d === -1 ? { created: 4, pages: [null, null, null] } : null), info);
   assert.equal(JSON.stringify(counted.map((b) => [b.key, b.h])), JSON.stringify([['4:0', 1056], ['4:1', 1056], ['4:2', 1056], ['5:0', 1056]]));
+});
+test('GPT review 2026-12-13: a bad page count in the index never throws or floods the column', () => {
+  for (const bad of [4294967296, 1e12, Infinity, NaN, -3, 2.5, '7', null, undefined, 0, 1]) {
+    let got; assert.doesNotThrow(() => { got = S.sheetsOf(bad); }, String(bad));
+    assert.ok(got === null || got.length <= S.PC_MAX, String(bad));
+  }
+  assert.equal(S.sheetsOf(4294967296).length, S.PC_MAX, 'a huge count is cut, not thrown on');
+  assert.equal(S.sheetsOf(2.5), null); assert.equal(S.sheetsOf('7'), null);
+  assert.equal(S.sheetsOf(3).length, 3, 'CONTROL: a real count gives that many sheets');
 });
