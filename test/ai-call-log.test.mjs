@@ -117,3 +117,17 @@ test('e2e: a chat turn and an app turn each write one line; the owner sees the s
   const kid = await api(port, '/api/ai-calls', { headers: { authorization: `Bearer ${MEMBER_TOKEN}` } });
   assert.equal(kid.status, 404, 'owner only');
 });
+
+// Nightly review 2026-12-13: a crash mid-append leaves text with no newline, and the next call is appended to it.
+test('the first call logged after a torn append is counted (only the torn text is skipped)', () => {
+  const dir = tmp(); const file = path.join(dir, AI_CALL_LOG_FILENAME);
+  const clock = new Date('2026-12-10T00:00:00Z'), now = Date.parse('2026-12-11T00:00:00Z');
+  const log = createAiCallLog({ file, now: () => clock });
+  log.record({ provider: 'claude', model: 'm', outcome: 'ok', ms: 100 });
+  fs.appendFileSync(file, '{"t":"2026-12-10T00:00:00.000Z","feature":"ch');   // cut by a crash: no newline
+  log.record({ provider: 'claude', model: 'm', outcome: 'ok', ms: 300 });
+  log.record({ provider: 'claude', model: 'm', outcome: 'error', ms: 200 });
+  assert.equal(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length, 3, 'CONTROL: the torn text and the next call share one line');
+  assert.deepEqual(summarizeAiCalls(file, { now }), [{ provider: 'claude', calls: 3, ok: 2, fallback: 0, error: 1, avgMs: 200 }]);
+  rmTemp(dir);
+});

@@ -259,3 +259,26 @@ test('offline strings never name one kind of device', () => {
   for (const t of texts) assert.doesNotMatch(t, /iPad|iPhone|Mac\b/, t);
   assert.match(OFFLINE_CORE, /const OFF_TXT_OFFLINE='离线 · Offline — 保存在本设备 · saving on this device'/);
 });
+
+// Nightly review 2026-12-13: the app updated in another tab (an IndexedDB version change) closes this tab's
+// connection. A connection here is as strict as the browser's: closed, its transaction() throws InvalidStateError.
+test('after another tab changes the database version, this tab opens it again instead of using the closed connection', async () => {
+  const f = fakeIndexedDB(), conns = [];
+  const idb = { open: (name, version) => { const r = f.idb.open(name, version), req = { onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null, result: null };
+    r.onupgradeneeded = () => { req.result = r.result; req.onupgradeneeded(); };
+    r.onsuccess = () => { const real = r.result, c = { closed: false, onversionchange: null, onclose: null, close: () => { c.closed = true; },
+      transaction: (n, mode) => { if (c.closed) throw Object.assign(new Error('The database connection is closing.'), { name: 'InvalidStateError' }); return real.transaction(n, mode); } };
+      conns.push(c); req.result = c; req.onsuccess(); };
+    return req; } };
+  const db = offDb(idb);
+  await db.put('files', { key: 'k1', text: 'one' });
+  assert.equal(conns.length, 1);
+  conns[0].onversionchange();   // the newer tab asks; this tab lets go
+  assert.equal(conns[0].closed, true, 'CONTROL: the old connection was closed for the other tab\'s upgrade');
+  assert.throws(() => conns[0].transaction('files', 'readonly'), { name: 'InvalidStateError' }, 'CONTROL: a closed connection refuses, as the browser\'s does');
+  assert.deepEqual(await db.get('files', 'k1'), { key: 'k1', text: 'one' }, 'the read after it works, on a new connection');
+  await db.put('files', { key: 'k2', text: 'two' });
+  assert.equal(conns.length, 2, 'opened once more, then kept');
+  conns[1].onclose();           // the browser closed it (storage pressure): also opened again
+  assert.equal((await db.all('files')).length, 2); assert.equal(conns.length, 3);
+});

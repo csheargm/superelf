@@ -37,7 +37,11 @@ const state = (f) => f.evaluate(() => { const st = document.querySelector('.pan-
   const inView = [...document.querySelectorAll('canvas.pans-pg')].filter((c) => { const r = c.getBoundingClientRect(); return r.bottom > sr.top && r.top < sr.bottom; });
   const live = document.querySelector('.pan-pageInner').getBoundingClientRect();
   return { top: st.scrollTop, zoom: getComputedStyle(document.querySelector('.pans-col')).zoom, text: document.querySelector('.pan-textlayer').textContent,
-    pages: inView.length + (live.bottom > sr.top && live.top < sr.bottom ? 1 : 0), unpainted: inView.filter((c) => c.style.visibility !== 'hidden' && !c.width).length }; });
+    // DISTINCT pages on screen: a picture hidden under the live page (or two boxes at one place) is one page, not two
+    // (nightly review 2026-12-13: the plain count reached three with only two different pages in view).
+    pages: new Set(inView.filter((c) => c.style.visibility !== 'hidden' && c.width).map((c) => Math.round(c.getBoundingClientRect().top))
+      .concat(live.bottom > sr.top && live.top < sr.bottom ? [Math.round(live.top)] : [])).size,
+    boxes: inView.map((c) => [Math.round(c.getBoundingClientRect().top), c.style.visibility, c.width, c.dataset.d, c.dataset.i].join('/')).concat(['live/' + Math.round(live.top)]), unpainted: inView.filter((c) => c.style.visibility !== 'hidden' && !c.width).length }; });
 
 test('phone: a settle that opens another day changes no pixel and no layout, with three pages in view', { skip: skip || tooEarly, timeout: 180000 }, async () => {
   const ctx = await newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }); const p = await ctx.newPage();
@@ -58,7 +62,7 @@ test('phone: a settle that opens another day changes no pixel and no layout, wit
     const s0 = await state(f), shot0 = await p.screenshot({ clip });
     await p.waitForTimeout(SETTLE_MS);
     const s1 = await state(f), shot1 = await p.screenshot({ clip });
-    assert.ok(s0.pages >= 3, `CONTROL: three pages in view on a phone (saw ${s0.pages})`);
+    assert.ok(s0.pages >= 3, `CONTROL: three DIFFERENT pages in view on a phone (saw ${s0.pages}: ${s0.boxes})`);
     assert.notEqual(s1.text, s0.text, 'CONTROL (R14): the settle really opened another day');
     assert.equal(s1.zoom, s0.zoom, 'the column zoom did not change at the settle');
     assert.equal(s1.top, s0.top, 'the view did not move at the settle');

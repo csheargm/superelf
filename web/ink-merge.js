@@ -56,7 +56,9 @@ function imAssignIds(pg){
 const imDelOf=(pg)=>imIsObj(pg)&&imIsObj(pg[IM_DEL])?pg[IM_DEL]:{};
 const imToday=(now)=>Math.floor((now==null?Date.now():now)/IM_DAY_MS);
 // Tombstone an id on a page (an erase, a delete, a move's old place).
-function imTombstone(pg,id,now){ if(!imValidId(id)) return; if(!imIsObj(pg[IM_DEL])) pg[IM_DEL]={}; pg[IM_DEL][id]=imToday(now); }
+// imOwnSet: an OWN property whatever the id is. A plain `o[id]=v` loses the id '__proto__' (it sets the prototype instead).
+const imOwnSet=(o,id,v)=>{ Object.defineProperty(o,id,{value:v,enumerable:true,writable:true,configurable:true}); };
+function imTombstone(pg,id,now){ if(!imValidId(id)) return; if(!imIsObj(pg[IM_DEL])) pg[IM_DEL]={}; imOwnSet(pg[IM_DEL],id,imToday(now)); }
 const imIsDead=(pg,id)=>Object.prototype.hasOwnProperty.call(imDelOf(pg),id);
 // A text edit: a new version, the old one into the history.
 // A page with no version (saved before ids, or by an older shell) has its CONTENT as its version: 'h'+hash of its text.
@@ -81,19 +83,42 @@ function imApplyAdds(pg,kind,items){
 }
 
 // Two edits of one page's text from one version: the newer text, then each paragraph of the other not in it.
-const imBlocks=(html)=>String(html||'').split(/(?=<(?:div|p|ul|ol|h[1-6]|blockquote)\b)/i).filter((b)=>b.trim());
+// A block is a TOP-LEVEL paragraph, list, heading or quote with everything nested in it: a cut is made only at depth 0,
+// so a list's items or a quote's inner paragraphs are never split off, re-ordered or repeated on their own (nightly
+// review 2026-12-13). Markup whose tags do not balance stays one block: kept whole, never cut in the middle.
+const IM_BLOCK_TAG=/^(?:div|p|ul|ol|h[1-6]|blockquote)$/;
+const IM_VOID_TAG=/^(?:br|hr|img|input|wbr|col|area|base|embed|link|meta|source|track)$/;
+function imBlocks(html){
+  const s=String(html||''), out=[], re=/<(\/?)([a-zA-Z][a-zA-Z0-9]*)\b[^>]*?(\/?)>/g; let depth=0, start=0, m;
+  while((m=re.exec(s))){
+    const name=m[2].toLowerCase();
+    if(IM_VOID_TAG.test(name)||m[3]) continue;
+    if(m[1]){ if(depth>0) depth--; continue; }
+    if(depth===0&&IM_BLOCK_TAG.test(name)&&m.index>start){ out.push(s.slice(start,m.index)); start=m.index; }
+    depth++;
+  }
+  out.push(s.slice(start));
+  return out.filter((b)=>b.trim());
+}
 function imMergeText(a,b){
   const ha=imHvOf(a), hb=imHvOf(b), ta=a.pageHtml||'', tb=b.pageHtml||'';
   const hist=(p)=>Array.isArray(p[IM_HH])?p[IM_HH]:[];
-  const both=()=>[...new Set(hist(a).concat(hist(b)))].slice(-IM_HIST_MAX);
-  if(ta===tb) return {pageHtml:ta,hv:ha>=hb?ha:hb,hh:both()};
-  if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:both()};   // a was edited on top of b
-  if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:both()};
-  const [win,lose]=ha>=hb?[ta,tb]:[tb,ta];                                   // concurrent: the larger version leads, deterministic
+  const [older,newer]=ha<=hb?[a,b]:[b,a];   // by version, not by argument: the same history in both merge orders
+  const cap=(list)=>[...new Set(list)].slice(-IM_HIST_MAX);
+  const both=()=>cap(hist(older).concat(hist(newer)));
+  // An edit on top of the other wins, equal text or not (so a merge result met again with one of its own inputs stays
+  // itself). The history is the ancestor's, then the descendant's: the cap cuts the oldest, never the ancestor's version.
+  if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))};   // a was edited on top of b
+  if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
+  if(ta===tb) return ha===hb?{pageHtml:ta,hv:ha,hh:both()}:{pageHtml:ta,hv:ha>hb?ha:hb,hh:cap(both().concat([ha>hb?hb:ha]))};   // the same text reached twice: the other version is history
+  // Concurrent: the larger version leads (equal versions: the larger text), whichever copy is `a` — so both orders
+  // of one merge give the same text AND the same version id (nightly review 2026-12-13: 'm'+hash(ha|hb) differed by
+  // order, the two results looked concurrent again, and a paragraph the user deleted came back).
+  const aLeads=ha!==hb?ha>hb:ta>=tb, [win,lose]=aLeads?[ta,tb]:[tb,ta], [hi,lo]=ha>=hb?[ha,hb]:[hb,ha];
   const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
   const extra=imBlocks(lose).filter((blk)=>!have.has(blk.trim()));   // whole paragraphs, never a substring (GPT r2)
-  const hh=[...new Set(both().concat([ha,hb]))].slice(-IM_HIST_MAX);
-  return {pageHtml:win+(extra.length?extra.join(''):''),hv:'m'+imHash(ha+'|'+hb),hh};
+  const hh=[...new Set(both().concat([lo,hi]))].slice(-IM_HIST_MAX);
+  return {pageHtml:win+(extra.length?extra.join(''):''),hv:'m'+imHash(lo+'|'+hi),hh};
 }
 
 // Merge two copies of one page (objects as the app wrote them). `mine` leads the order; items only `cur` has
@@ -104,7 +129,9 @@ function imMergePage(cur,mine,o){
   if(!imIsObj(mine)) return cur;
   const a=JSON.parse(JSON.stringify(cur)), b=JSON.parse(JSON.stringify(mine));
   imAssignIds(a); imAssignIds(b);
-  const del={}, da=imDelOf(a), db=imDelOf(b);
+  // No prototype: an id such as 'constructor' or '__proto__' is a tombstone like any other, never an inherited
+  // property that hides it (nightly review 2026-12-13: `id in del` was true for those, so the erased item came back).
+  const del=Object.create(null), da=imDelOf(a), db=imDelOf(b);
   for(const d of [da,db]) for(const id of Object.keys(d)) if(imValidId(id)){ const v=Number(d[id])||0; if(!(id in del)||v>del[id]) del[id]=v; }
   const out={...a,...b};
   const live=new Set();   // every id either copy holds, dead or not: a tombstone it still answers is never dropped (GPT r1)
@@ -114,14 +141,14 @@ function imMergePage(cur,mine,o){
     const list=[], seen=new Set();
     for(const it of (b[kind]||[]).concat(a[kind]||[])){
       if(!imIsObj(it)) continue;
-      if(seen.has(it.id)||Object.prototype.hasOwnProperty.call(del,it.id)) continue;
+      if(seen.has(it.id)||(it.id in del)) continue;
       seen.add(it.id); list.push(it);
     }
     out[kind]=list;
   }
   const keep=o&&Number.isFinite(o.keepDays)?o.keepDays:Infinity, today=imToday(o&&o.now);
   for(const id of Object.keys(del)) if(today-del[id]>keep&&!live.has(id)) delete del[id];
-  if(Object.keys(del).length) out[IM_DEL]=del; else delete out[IM_DEL];
+  if(Object.keys(del).length){ out[IM_DEL]={}; for(const id of Object.keys(del)) imOwnSet(out[IM_DEL],id,del[id]); } else delete out[IM_DEL];
   if('pageHtml' in a||'pageHtml' in b){ const t=imMergeText(a,b); out.pageHtml=t.pageHtml;
     out[IM_HV]=t.hv;
     if(t.hh.length) out[IM_HH]=t.hh; else delete out[IM_HH]; }
