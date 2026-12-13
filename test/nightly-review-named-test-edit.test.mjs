@@ -53,7 +53,7 @@ test('a named test edited in place, every test case and assertion kept: publishe
 
 for (const [name, text, named, why] of [
   ['the same edit to a test no finding names', STRONGER, [], /weak\.test\.mjs: an existing test line was changed or removed/],
-  ['a skip option added', STRONGER.replace("test('second', () => {", "test('second', { skip: true }, () => {"), [WEAK], /(?:more of a skip\/only\/todo option than on main)|got other options or arguments/],
+  ['a skip option added', STRONGER.replace("test('second', () => {", "test('second', { skip: 1 }, () => {"), [WEAK], /(?:more of a skip\/only\/todo option than on main)|got other options or arguments/],
   ['a .skip marker added', STRONGER.replace("test('second', (", "test.skip('second', ("), [WEAK], /the test case "second" was removed \(1 to 0\)/],
   ['a test case deleted', MAIN.split('\n').slice(0, 6).join('\n') + '\n', [WEAK], /the test case "second" was removed \(1 to 0\)/],
   ['a test case commented out', MAIN.replace("test('second'", "/* test('second'").replace(/\}\);\n$/, '}); */\n'), [WEAK], /the test case "second" was removed/],
@@ -144,7 +144,7 @@ test('a guard added before a loop that registers tests is refused (GPT review ro
 
 test('a test that can skip itself is frozen whole (GPT review round 11)', async () => {
   const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
-  const main = "test('a', (t) => {\n  const pid = 999999;\n  if (alive(pid)) return t.skip('[env-moot]');\n  assert.ok(f(pid));\n});\n";
+  const main = "test('a', (t) => {\n  const pid = 999999;\n  if (alive(pid)) return t.skip(why);\n  assert.ok(f(pid));\n});\n";
   assert.match(namedTestEdit(main, main.replace('999999', 'process.pid'), (t) => t.split('\n')).problem, /can skip itself, so it may not be changed|process/);
   assert.match(namedTestEdit(main, main.replace('999999', '1'), (t) => t.split('\n')).problem, /the test case "a" can skip itself, so it may not be changed/);
 });
