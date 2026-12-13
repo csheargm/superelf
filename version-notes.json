@@ -1,4 +1,13 @@
 {
+  "v5.66.4": {
+    "date": "2026-12-12",
+    "time": "2026-12-13T03:10:04.880Z",
+    "features": [],
+    "fixes": [
+      "合并: 打字文字居中于两条横线之间 · Typed text centred between two ruled lines"
+    ],
+    "through": "8bef59f97417073a2d7cb57aacc4dca0ec1736e9"
+  },
   "v5.66.3": {
     "date": "2026-12-12",
     "time": "2026-12-12T23:48:59.187Z",
