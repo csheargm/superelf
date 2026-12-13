@@ -72,6 +72,7 @@ A test file MAY be edited in place only when ALL of these hold (`lib/nightly-rev
    Round 25 added: no changed line may hold `process`, a global object name, or `exit`/`abort`/`kill`.
    Round 26 added: `?.` and `??` count as branches (`(null)?.check()` skips the call).
    Round 27 added: calls are held by their whole callee (`validator.checkWhole`), so a stub receiver is refused.
+   Round 28 added: a method definition (`name(...) {`) is not a call, and counts as a new function.
 4. The edited test still runs and passes: the fix is a PR that merges only on green CI, as before.
 5. The edit is listed in the morning email's technical details under "Test lines changed:" (old lines, then new;
    the first 40 lines per file, the PR has the rest).

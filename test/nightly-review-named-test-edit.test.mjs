@@ -63,13 +63,13 @@ for (const [name, text, named, why] of [
   ['an equal on the same value', MAIN.replace('assert.equal(1 + 1, 2)', 'assert.equal(2, 2)'), [WEAK], /an added assertion cannot fail/],
   ['a test case swapped for a new one (count kept)', MAIN.replace("test('second'", "test('third'"), [WEAK], /the test case "second" was removed/],
   ['a test case behind a condition with no block', MAIN.replace("test('second'", "process.env.NEVER && test('second'"), [WEAK], /the test case "second" was moved or wrapped/],
-  ['an assertion behind an if', MAIN.replace('  assert.equal(1 + 1, 2)', '  if (globalThis.never) assert.equal(1 + 1, 2)'), [WEAK], /got a new branch|an added assertion is not a statement of its own/],
+  ['an assertion behind an if', MAIN.replace('  assert.equal(1 + 1, 2)', '  if (globalThis.never) assert.equal(1 + 1, 2)'), [WEAK], /(?:got a new branch|an added assertion is not a statement of its own)|adds a branch|new function inside/],
   ['an early return before the checks', MAIN.replace(OLD_ASSERT, `  return;\n${OLD_ASSERT}`), [WEAK], /the test case "notes are fine" got a return/],
   ['a labeled block left early by break', MAIN.replace(OLD_ASSERT, `  out: {\n  break out;\n${OLD_ASSERT}\n  }`), [WEAK], /(?:got a return, break or continue)|moved into a deeper block/],
   ['a value a skip option reads, changed', MAIN.replace("test('second', () => {", "const SKIP = false;\ntest('second', { skip: SKIP }, () => {"), [WEAK], /(?:more of a skip\/only\/todo option)|got other options or arguments/],
   ['an import of a module not on main', MAIN.replace("import fs from 'node:fs';", "import fs from 'node:fs';\nimport './sneaky.mjs';"), [WEAK], /imports a module that is not on main|a new import or require/],
   ['a failed assertion swallowed by try/catch', MAIN.replace(OLD_ASSERT, `  try {\n${OLD_ASSERT}\n  } catch {}`), [WEAK], /(?:adds a try\/catch that could swallow)|moved into a deeper block/],
-  ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /adds a new binding of assert, expect or test|a use of assert or expect that is not a call/],
+  ['assert shadowed by a no-op', MAIN.replace("test('notes are fine', () => {", "test('notes are fine', () => {\n  const assert = { ok() {} };"), [WEAK], /(?:adds a new binding of assert, expect or test|a use of assert or expect that is not a call)|adds a branch|new function inside/],
   ['a quoted skip key', MAIN.replace("test('second', () => {", "test('second', { 'skip': 'later' }, () => {"), [WEAK], /(?:skip\/only\/todo option)|got other options or arguments/],
   ['test replaced by a local no-op', MAIN.replace("import { test } from 'node:test';", "const test = () => {};"), [WEAK], /an existing import line was changed or removed/],
   ['checks moved into a closure never called', MAIN.replace(OLD_ASSERT, `  const later = () => {\n${OLD_ASSERT}\n  };`), [WEAK], /(?:got a new function inside it)|moved into a deeper block/],
@@ -257,4 +257,11 @@ test('a call moved to another receiver (a stub) is refused (GPT review round 27)
   const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
   const main = "test('a', () => {\n  validator.checkWhole(result());\n});\n";
   assert.match(namedTestEdit(main, main.replace('validator.', 'stubValidator.'), (t) => t.split('\n')).problem, /no longer calls validator\.checkWhole\(\)/);
+});
+
+test('a check replaced by an unused method of the same name is refused (GPT review round 28)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "test('a', async () => {\n  const p = await promptFor();\n  assertConfinedWhole(p);\n});\n";
+  const stub = "test('a', async () => {\n  const p = await promptFor();\n  const o = { assertConfinedWhole(p) { } };\n});\n";
+  assert.match(namedTestEdit(main, stub, (t) => t.split('\n')).problem, /no longer calls assertConfinedWhole|new function/);
 });
