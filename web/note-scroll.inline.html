@@ -53,6 +53,7 @@
                             // after one day and stopped there (it read as a jump); 4 one-page days is about four phone screens each way
   const DAY_IDLE_MS=400;    // measured: opening a day costs up to ~100 ms of main thread (iPad Simulator 2026-12-12); a pause shorter than
                             // this between flicks is still flicking, so the open waits (the day's picture is already shown)
+  const SHOW_WAIT_MS=5000;  // guessed: a command about the page in view waits this long for a day already opening (a slow read), then says so
   const SAME_PX=1;          // a scrollTop within 1 px is the place already kept: not written (sub-pixel zoom rounding)
   const LONG_TASK_MS=33;   // the owner's bar for a pause: two 60 Hz frames (coordinator 2026-12-12: no frame over 33 ms)
   const perf=(k,f)=>{ if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf(k,f); };
@@ -283,6 +284,18 @@
     function midBlock(){ const k=L.I.k, mid=stage.scrollTop/k-colTop()+stage.clientHeight/k/2;
       return L.blocks.find(x=>mid>=x.y&&mid<x.y+x.h)||(mid<0?L.blocks[0]:L.blocks[L.blocks.length-1]); }
     function liveView(){ if(!L||crossing) return false; const b=midBlock(); if(b&&b.d===0&&b.kind!=='live') live1(b.i); return true; }   // a command about "this page" acts on the page in view
+    // SHOW_VIEW (owner iPad 2026-12-13, TODO 13): a command about "this page" (Delete) when the page in the middle is ANOTHER
+    // day's: that day opens first (the same one-day-per-step path a settle takes), then its page in view goes live. Resolves
+    // true only when the live page IS the page in view; never arms an off-screen page. The relayout after each open runs at
+    // once (selfMove): the reader asked for this page, so the place is kept, not deferred to a still view.
+    async function showView(){
+      for(let t0=performance.now();crossing&&performance.now()-t0<SHOW_WAIT_MS;) await new Promise(r=>setTimeout(r,50));   // a settle's open in flight: its day first
+      for(let n=0;n<=DAYS_EACH_WAY;n++){ if(!L||crossing) return false;
+        const b=midBlock(); if(!b) return false;
+        if(!b.d){ if(b.kind!=='live') live1(b.i); return !S.info().readOnly&&midBlock().kind==='live'; }
+        if(!await openDay(Math.sign(b.d))) return false;
+        if(deferred||held){ selfMove=true; try{ layoutNow(); } finally{ selfMove=false; } } }
+      return false; }
     function label(){ if(!L||!S.view) return; const b=midBlock(); if(b) S.view(b.i,b); }   // every scroll event, any day: the counter names the page in the middle as it passes (owner iPhone 2026-12-13: it moved only at each settle)
     // Once the view is still: a relayout that waited runs, and a neighbour day in the middle opens. The live page does NOT
     // follow the view: every page in view takes the pen where it is (route), so a settle swaps no layer and moves nothing
@@ -385,7 +398,7 @@
         stage.addEventListener('scroll',onScroll,{passive:true});
         stage.addEventListener('pointerdown',down,true); stage.addEventListener('pointerdown',route,true); stage.addEventListener('click',route,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true);
         for(const t of TOUCH_TYPES) window.addEventListener(t,touches,{capture:true,passive:true});
-        S.set({layout,arrived,repaint,liveView,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
+        S.set({layout,arrived,repaint,liveView,showView,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true); stage.removeEventListener('pointerdown',route,true); stage.removeEventListener('click',route,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);

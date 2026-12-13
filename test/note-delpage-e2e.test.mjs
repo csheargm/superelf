@@ -70,9 +70,12 @@ test('phone 390 touch: ⋯ → Delete page, tap the SAME row again, the page is 
   const ctx = await newContext(PHONE); const p = await ctx.newPage(); const f = await openJournal(p, { touch: true }); await allTipsSeen(f);
   assert.equal(await f.evaluate(() => document.querySelector('.panf .pan-delpage').getClientRects().length), 0, 'a phone has no trash on the toolbar: the ⋯ row is the only way');
 
-  // One page: the message says why, where the user can read it.
+  // Today's one page: the row says what a second tap does (clear it), where the user can read it; no "Last page" dead end.
   assert.equal(await counter(f), '1 / 1');
-  await menuTap(f, 'delpage'); await flashSeen(f, /最后一页|Last page/);
+  await menuTap(f, 'delpage'); await flashSeen(f, /这一页不能删除|This page stays/);
+  assert.match((await row(f)).text, /再点一次清空此页|Tap again to clear this page/, 'the armed row says it will clear the page');
+  await f.locator('.panf-menu [data-panf=delpage]').tap(); await flashSeen(f, /此页已清空|Page cleared/);
+  assert.equal(await counter(f), '1 / 1', 'today\'s page stays');
   await f.waitForTimeout(2400);
 
   for (const scroll of [false, true]) {
@@ -111,11 +114,14 @@ test('iPad 820 touch: the trash turns red, the message is readable, a second tap
     await counts(f, '2 / 2'); await diskHas(2);
     assert.deepEqual(diskIds(), [ids[0], ids[2]], `${scroll ? 'scroll' : 'flip'} view: the middle page (2 / 3) is the one deleted`);
   }
-  // Down to one page: the trash says why it does nothing, where the user can read it.
+  // Down to one page (today's note): the trash says it will CLEAR the page; left alone, it clears nothing.
   await f.waitForTimeout(2400);   // the last message has gone
   await trash.tap(); await f.waitForFunction(() => document.querySelector('.panf .pan-delpage').classList.contains('pan-delconfirm'));
   await trash.tap(); await counts(f, '1 / 1'); await diskHas(1); await f.waitForTimeout(2400);
-  await trash.tap(); await flashSeen(f, /最后一页|Last page/);
-  assert.equal(await f.evaluate(() => document.querySelector('.panf .pan-delpage').classList.contains('pan-delconfirm')), false, 'one page: nothing is armed');
+  await trash.tap(); await flashSeen(f, /这一页不能删除|This page stays/);
+  assert.match(await f.evaluate(() => document.querySelector('.panf .pan-delpage').title), /再点一次清空此页|Tap again to clear this page/, 'armed to clear (the device shows one language)');
+  await f.waitForTimeout(ARM_MS + 500);
+  assert.equal(await f.evaluate(() => document.querySelector('.panf .pan-delpage').classList.contains('pan-delconfirm')), false, 'a slow confirm goes back');
+  await diskHas(1);
   await ctx.close();
 });

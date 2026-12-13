@@ -111,6 +111,7 @@
     return a+(on?'<path d="M12 2.5v19M8.5 6L12 2.5 15.5 6M8.5 18l3.5 3.5 3.5-3.5"/><path d="M4 8.5h4M4 12h4M4 15.5h4M16 8.5h4M16 12h4M16 15.5h4" stroke-width="1.2"/>'
       :'<path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4"/><path d="M9 13h6m-2-2l2 2-2 2" stroke-width="1.3"/>')+'</svg>'; }
   const ARMED_CLS='pan-delconfirm';   // the pad's "tap again to confirm" look (web/note-ui's CSS and its trash handler): a ⋯ row wears the same class
+  const ARMING_CLS='pan-delarming';   // the pad's first tap still working (Scroll view opens the day in view first): the menu stays open for the confirm
   const NARROW_MQ='(max-width:600px)';   // the same width the CSS @media uses for the one-row phone bar
   const POP_MIN_PX=120;     // a popover beside the bar is never squeezed below this (guessed: about three menu rows)
   function parsePos(s){ const m=POS_RE.exec(String(s||'')); if(!m) return null;
@@ -218,7 +219,8 @@
     const press=(sel)=>()=>{ const b=q(sel); if(b) b.click(); };
     const label=(sel)=>()=>{ const b=q(sel); return (b&&(b.title||(b.querySelector('.pan-optlbl')||{}).textContent||b.getAttribute('aria-label')))||''; };
     const off=(sel)=>()=>{ const b=q(sel); return !!(b&&b.disabled); };   // a moved control keeps its pad twin's disabled state
-    const armed=(sel)=>()=>{ const b=q(sel); return !!(b&&b.classList.contains(ARMED_CLS)); };   // the twin waits for its second tap
+    const armed=(sel)=>()=>{ const b=q(sel); return !!(b&&(b.classList.contains(ARMED_CLS)||b.classList.contains(ARMING_CLS))); };   // the twin waits for its second tap (or is still arming)
+    const armedNow=(sel)=>()=>{ const b=q(sel); return !!(b&&b.classList.contains(ARMED_CLS)); };
     const shown=(sel)=>()=>{ const b=q(sel); return !!b&&getComputedStyle(b).display!=='none'; };
     const narrow=()=>window.matchMedia(NARROW_MQ).matches, pagesNarrow=()=>narrow()&&!!x.pages;
     // SETTINGS_ANY_GEAR: the ONE ⚙ (PASettings) the page has, in the pad's bar (the Journal) or the host's own header (the
@@ -250,7 +252,7 @@
         // TWO_TAP_ROW: the trash asks for a second tap, and on a phone this row is the only trash there is. The row stays open
         // and IS the confirm (the pad twin's armed look and its "tap again" title); one tap that closed the menu armed a
         // hidden button, so delete seemed to do nothing (owner iPhone 2026-12-13). A row whose twin confirms needs `armed`.
-        {k:'delpage',txt:()=>armed('.pan-delpage')()?label('.pan-delpage')():TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow,off:off('.pan-delpage'),armed:armed('.pan-delpage'),twin:()=>q('.pan-delpage')},
+        {k:'delpage',txt:()=>armedNow('.pan-delpage')()?label('.pan-delpage')():TXT.del,icon:()=>ico('trash'),run:press('.pan-delpage'),when:pagesNarrow,off:off('.pan-delpage'),armed:armed('.pan-delpage'),twin:()=>q('.pan-delpage')},
         {k:'top',txt:()=>x.top.shown()?TXT.hideTop:TXT.showTop,icon:()=>ico('menu'),run:()=>x.top.showTop(!x.top.shown())},
         {k:'transcript',sep:true,txt:()=>TXT.transcript,icon:()=>ico('list'),run:()=>pad.transcript(),when:()=>typeof pad.transcript==='function'},   // sep: rarely used rows sit last under a divider (owner 2026-12-09)
         {k:'log',txt:label('.pan-sendlog'),icon:()=>ico('pen'),run:press('.pan-sendlog'),when:()=>!!q('.pan-sendlog')},

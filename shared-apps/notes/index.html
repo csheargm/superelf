@@ -458,6 +458,7 @@ pad=PANote.fullscreen({
   onAskImage:(im)=>askAboutImage(im),    // ✨ in a selected image's ⋯ menu — ask about THAT picture
   title:blankTitle(),
   onHistory:()=>drawer.open(),           // ☰ in PANote's top bar opens the shared Notes drawer
+  deleteNote:{can:()=>canDeleteOpen(), go:()=>deleteOpenNote()},   // the trash on a note's only page: this note goes (deleteById), not "Last page"
   // The book (web/note-book): every note of the year counts toward "38 / 412 · 2026"; a jump opens that note at that page.
   book:{ entries:()=>S.entries, current:()=>({id:curId||'blank-page',created:curId?((entryById(curId)||{}).created||blankAt):blankAt}),
     open:async(id,page)=>{ await openEntry(id); await pad.goPage(page); } },
@@ -729,8 +730,21 @@ async function newEntry(){
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);
   blankAt=Date.now(); pad.setTitle(blankTitle()); syncDrawer(); syncAsk();
 }
-async function deleteById(id){
-  const e=entryById(id); if(!e) return;
+// THE TRASH ON A NOTE'S ONLY PAGE (owner iPad 2026-12-13): the Journal's book shows every note as pages of one run, and
+// since the book most notes have one page, so the trash said "Last page" and deleted nothing. It now deletes the NOTE
+// through deleteById (the drawer's own path: index first, then the tombstone, then the visited copy) and opens the page
+// next to it in the book. Today's note is kept (the pad clears its page instead): the book ends on today.
+// TODO(R4 seam): this file is over budget; the delete path (deleteById + these two) moves to a notes/delete part.
+const sameDay=(a,b)=>new Date(Number(a)).toDateString()===new Date(Number(b)).toDateString();
+function canDeleteOpen(){ const e=curId&&entryById(curId); return !!e&&!sameDay(e.created,Date.now()); }
+async function deleteOpenNote(){ const id=curId;
+  if(!canDeleteOpen()) return {ok:false,error:'不能删除这篇笔记 · This note cannot be deleted here'};
+  const step=(d)=>window.PAYearBook?PAYearBook.step(S.entries,id,d,Date.now()):null;   // read BEFORE the row goes
+  const nx=[step(1),step(-1)].find(t=>t&&!t.blank&&t.id);
+  return deleteById(id,()=>nx?openEntry(nx.id,null,{page:nx.page}):newEntry()); }
+// then: what opens when the deleted note is the open one (default: a blank page). → {ok} | {ok:false,error}
+async function deleteById(id,then){
+  const e=entryById(id); if(!e) return {ok:false,error:'无此笔记 · no such note'};
   // No broker delete-kind exists; the index is the source of truth. ORDER MATTERS and used to be
   // backwards: the strokes were overwritten with a tombstone FIRST, result unchecked, so a failed
   // index write left a note whose handwriting was already destroyed still listed in the drawer.
@@ -739,7 +753,7 @@ async function deleteById(id){
   const keep=S.entries;
   S.entries=S.entries.filter(x=>x.id!==id);
   const idx=await writeIndexNow();
-  if(!idx.ok){ S.entries=keep; syncDrawer(); paNotice('Delete failed · 删除失败 — '+idx.error,'',IDX_PATH); return; }
+  if(!idx.ok){ S.entries=keep; syncDrawer(); paNotice('Delete failed · 删除失败 — '+idx.error,'',IDX_PATH); return idx; }
   // THE TOMBSTONE GOES ON THE NOTE'S OWN FILE — the only file it has (F3). It is derived from the
   // id, not from any session-local map, so deleting a note this session has never opened writes to
   // exactly the same path as deleting one that is open. That was the bug: `isLegacyNote(id)` read a
@@ -753,7 +767,8 @@ async function deleteById(id){
   // intact), but the user is told so a stale file is never a silent surprise.
   if(!wiped.ok) paNotice('Removed from the list; file not cleared · 已从列表移除，文件未清除','',tp);
   else paNoticeOk(tp);
-  if(curId===id) await newEntry(); else syncDrawer();
+  if(curId===id) await (then?then():newEntry()); else syncDrawer();
+  return {ok:true};
 }
 
 // Flush the pad (in-progress strokes/text) + the index when the app is hidden/closed. Nothing can
