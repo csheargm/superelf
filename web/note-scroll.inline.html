@@ -72,9 +72,6 @@
   // row can never throw in Array.from or fill the column with sheets (GPT review 2026-12-13).
   const PC_MAX=500;   // guessed: far above any real day (printing stops at 200 pages); the day's real pages show once its copy is read
   function sheetsOf(pc){ return Number.isInteger(pc)&&pc>1?Array.from({length:Math.min(pc,PC_MAX)},()=>null):null; }
-  // How far into a kept page the view stands after a relayout: never past the page's last pixel, so a page that got
-  // shorter keeps the view on ITSELF, not on the page after it (GPT review 2026-12-13).
-  function offIn(off,h){ return Math.max(0,Math.min(off,h-1)); }
   // The column, top to bottom: the notes above (farthest first), the open note's pages, the notes below. Pure.
   // near(d) → {created, pages:[{extent}]|null}: null pages = not read yet, one placeholder sheet. Stops at the first gap.
   function order(near,I){
@@ -213,8 +210,7 @@
     // The page kept is gone (its day lost pages, or today's blank page became a note): the nearest page of the SAME day
     // is kept instead, at its end. Only a day that left the column altogether sends the view to the live page.
     function restore(a){ let b=L.blocks.find(x=>x.key===a.key), off=a.off;
-      if(!b){ const day=L.blocks.filter(x=>x.created===a.created); b=day.filter(x=>x.i<=a.i).pop()||day[0]; if(!b) return null; }
-      if(b.key!==a.key||off>b.h-1){ off=offIn(off,b.h); a={key:b.key,off,created:b.created,i:b.i}; }
+      if(!b){ const day=L.blocks.filter(x=>x.created===a.created); b=day.filter(x=>x.i<=a.i).pop()||day[0]; if(!b) return null; off=Math.min(a.off,b.h); a={key:b.key,off,created:b.created,i:b.i}; }
       const y=(colTop()+b.y+off)*L.I.k;
       if(Math.abs(stage.scrollTop-y)>=SAME_PX) stage.scrollTop=y; return a; }
     // One date per day at the left of its first page; "n / m" at the right of every page, both kept on screen (a phone pans).
@@ -401,6 +397,6 @@
     if(LAST===true) set(true);
     return {on:()=>on,set,detach:()=>{ set(false); window.removeEventListener('message',onMsg); document.removeEventListener('visibilitychange',onHide); row.remove(); }};
   }
-  window.PANoteScroll={attach,dayLabel,heightOf,order,sheetsOf,offIn,PC_MAX,TXT,PREF_KEY,KEEP_SCREENS,DAYS_EACH_WAY};
+  window.PANoteScroll={attach,dayLabel,heightOf,order,sheetsOf,PC_MAX,TXT,PREF_KEY,KEEP_SCREENS,DAYS_EACH_WAY};
 })();
 </script>

@@ -1162,3 +1162,8 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
 - (11) GPT review 2026-12-13 (round 3, capped): a day of more than PC_MAX (500) pages whose copy is not in memory stands as
   500 sheets in the Scroll view until its copy is read (the growth is anchored). Draw only the sheets near the view
   instead of capping the count.
+- (12) GPT review 2026-12-13 (v5.68.2): when the page kept at the top of the Scroll view gets shorter than the kept offset,
+  restore() carries the rest of the offset into the pages after it. A clamp inside the page shipped in v5.68.3's first
+  commit and was withdrawn: on CI's WebKit the slow-network fling test (test/note-scroll-slow-e2e.test.mjs) was thrown
+  back one page by a relayout, twice in two runs (run 49143811179); not reproduced on the Mac. Find that cause first.
+
