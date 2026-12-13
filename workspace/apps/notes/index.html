@@ -967,7 +967,7 @@ function readAhead(){
     if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again
     const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
     let t; const t0=performance.now(); Promise.race([paLoad(entryPath(id),true),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
-      .then(m=>{ if(!mine()) return; readPerf('ahead',t0,m); let d=null; const tp=performance.now();
+      .then(m=>{ if(!mine()||paAway()) return; readPerf('ahead',t0,m); let d=null; const tp=performance.now();
         // Any miss (timeout, failure, absence, a reply that will not convert) just means no instant flip: the open's own read decides and reports.
         d=decodeEntry(m);
         if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('parse',performance.now()-tp);
@@ -1001,11 +1001,11 @@ function fillNext(){ fillT=0;
   const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id)&&!FILL_MISS.has(x.id));
   if(!e){ FILL_MISS.clear(); showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
   fillBusy=true; const t0=performance.now();
-  let to; Promise.race([paLoad(entryPath(e.id),'local'),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); readPerf('ahead',t0,m); const d=decodeEntry(m);
+  let to; Promise.race([paLoad(entryPath(e.id),'local'),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); if(paAway()) return 'away'; readPerf('ahead',t0,m); const d=decodeEntry(m);
       if(!d){ FILL_MISS.add(e.id); return; }
       if(!VISITS.has(e.id)&&entryById(e.id)){ holdBookPc(e.id,d); if(!VISITS.put(e.id,d,true)){ fillNeed=PANoteVisits.sizeOf(d); return 'full'; } fillNeed=0; } })
     .catch(()=>{ FILL_MISS.add(e.id); /* silent on purpose: a missed fill only costs that day's instant scroll; its own open reads and reports (R5) */ })
-    .then(r=>{ fillBusy=false; if(r!=='full'){ fillSoon(); return; } showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });
+    .then(r=>{ fillBusy=false; if(r==='away') return; if(r!=='full'){ fillSoon(); return; } showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });
 }
 // A read-ahead copy came from this device and the node's differs: drop it and read ahead again (the shell's mirror now
 // holds the node's copy). The open note is never refreshed from here: its own read asked the node.

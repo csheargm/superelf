@@ -78,3 +78,10 @@ test('o.local (the idle fill): a held notebook answers with NO node read behind 
   assert.equal(h.files().some((x) => x.path === 'entry-new.json'), false, 'and not pushed into the warm set');
   assert.match(SHELL, /fresh=m\.fresh===true\?\{local:m\.local===true,fresh:/, 'the broker passes the Journal\'s local flag');
 });
+test('gpt-review: o.local answers from the device while offline too, and a queued copy counts (display only)', async () => {
+  const h = harness(); let calls = 0;
+  await h.o.read('notes', 'entry-o.json', async () => ({ ok: true, text: NB1 }), { fresh: () => {} });
+  h.o.noteNet(false);
+  const r = await h.o.read('notes', 'entry-o.json', async () => { calls++; return { ok: false, code: 'network' }; }, { local: true, fresh: () => {} });
+  assert.equal(r.text, NB1); assert.equal(calls, 0, 'no network try per fill read while offline');
+});

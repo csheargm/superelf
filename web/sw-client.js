@@ -136,7 +136,7 @@ async function swPrefetch(d,ctx,uid){
     if(metered()) return status.bible='partial';
     stop=await run(todo); if(stop) return stop;
   }
-  const w=ctx.worker(); if(w) w.postMessage({kind:SW_BIBLE_DONE_KIND,bytes});
+  const w=ctx.worker(); if(w) w.postMessage({kind:SW_BIBLE_DONE_KIND,bytes,chapters:counts.reduce((a,n)=>a+n,0)});   // the worker checks it holds them all
   return status.bible='done';
 }
 // Sign-out: drop every stored app page from the offline bundle, so an unshared app (ADR 0037) cannot
@@ -173,13 +173,17 @@ function swWorkerState(d,w,states){
 async function swLetNewWorkerIn(d,reg){
   // Asked now: WebKit looks for a new script by itself only after the page loaded (iPad Simulator 2026-12-13: /sw.js
   // fetched 2 s after the shell, after the hand-off), so an older worker took the build and dropped the chapters.
-  if(reg.update){ let t; try{ await Promise.race([reg.update(),new Promise((r)=>{ t=d.setTimeout(r,SW_REPLY_MS); })]); }
+  // → false while an update is still being fetched past SW_REPLY_MS: the hand-off then waits for a later boot, as the
+  // worker that would take it may be the old one, which deletes the chapters with its cache (gpt-review).
+  if(reg.update){ let t, late=false; try{ await Promise.race([reg.update(),new Promise((r)=>{ t=d.setTimeout(()=>{ late=true; r(); },SW_REPLY_MS); })]); }
     catch(_){ /* offline, or the new script failed to load: the installed worker stands and serves as before */ }
-    finally{ d.clearTimeout(t); } }
+    finally{ d.clearTimeout(t); }
+    if(late&&!reg.installing&&!reg.waiting) return false; }
   if(reg.installing) await swWorkerState(d,reg.installing,['installed','activated','redundant']);
-  const w=reg.waiting; if(!w) return;
+  const w=reg.waiting; if(!w) return true;
   w.postMessage({kind:SW_SKIP_KIND});
   await swWorkerState(d,w,['activated','redundant']);
+  return true;
 }
 function makeSwClient(d){
   let route=SW_ROUTE_SRC, reg=null;
@@ -212,10 +216,10 @@ function makeSwClient(d){
       d.sw.addEventListener('message',(e)=>onWorkerMessage(e.data));
       reg=await d.sw.ready;
       status.worker='ready';
-      await swLetNewWorkerIn(d,reg);
+      const handOff=await swLetNewWorkerIn(d,reg);
       const build=swBuildOf(d.loaded());
       if(!build){ status.bundle='no-build'; return status.worker; }
-      await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND);
+      if(handOff) await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); else status.bundle='deferred';
       if(d.sw.controller) await probe(); else d.sw.addEventListener('controllerchange',()=>{ probe(); });
     }catch(err){ status.worker='failed'; status.error=String(err&&err.message||err); }   // kept for the state line (session 2); the page works as before without a worker
     return status.worker;
@@ -252,5 +256,5 @@ const PASW=makeSwClient({
 // an app's events never reach this window). Read by the chapter prefetch only.
 let swLastInput=0;
 for(const t of ['pointerdown','touchstart','wheel','keydown','scroll']) window.addEventListener(t,()=>{ swLastInput=Date.now(); },{capture:true,passive:true});
-window.addEventListener('message',(e)=>{ if(e.data&&e.data.kind===SW_INPUT_KIND) swLastInput=Date.now(); });
+window.addEventListener('message',(e)=>{ const fr=$('#fr'); if(e.data&&e.data.kind===SW_INPUT_KIND&&fr&&e.source===fr.contentWindow) swLastInput=Date.now(); });   // the app in front only
 /* ══ PA_SW_CLIENT_END ══ */

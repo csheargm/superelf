@@ -151,8 +151,10 @@ function makeOffline(d){
   // downloaded the whole note again).
   async function read(slug,path,call,o){
     if(!d.db) return call();
+    if(o&&o.local){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;   // the fill: any copy here answers, online or not, queued included (display only)
+      if(row&&offIsNotebook(row.text)) return {ok:true,text:row.text,local:true,ts:row.ts}; }
     if(o&&o.fresh&&!offline()){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;
-      if(row&&!row.queued&&offIsNotebook(row.text)){ if(!o.local) revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
+      if(row&&!row.queued&&offIsNotebook(row.text)){ revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
     const uid=d.uid(), r=await call();
     if(r&&r.ok){
       noteNet(true); const got=await mirrorRow(uid,slug,path), prev=got&&got.row;

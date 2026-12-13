@@ -69,28 +69,36 @@ async function bundleFetch(req){
 // that fails (the device is full, the browser evicting) still serves the chapter; the answer then
 // carries BIBLE_NOT_STORED_HEADER, so the shell's prefetch stops instead of reading on for nothing (R5).
 async function bibleFetch(req){
-  const c=await caches.open(BIBLE_CACHE);
-  const hit=await c.match(req.url,{ignoreVary:true});
-  if(hit) return hit;
+  let c=null;
+  try{ c=await caches.open(BIBLE_CACHE); const hit=await c.match(req.url,{ignoreVary:true})||await legacyChapter(req.url); if(hit) return hit; }
+  catch(_){ c=null; /* the cache cannot be read (storage evicted or broken): the network answers, and the answer is marked not stored below */ }
   const res=await fetch(req);
   if(res.status!==200) return res;
-  try{ await c.put(req.url,res.clone()); return res; }
+  try{ if(!c) throw new Error('cache unavailable'); await c.put(req.url,res.clone()); return res; }
   catch(err){ const h=new Headers(res.headers); h.set(BIBLE_NOT_STORED_HEADER,String(err&&err.name||err)); return new Response(res.body,{status:res.status,headers:h}); }
 }
+// A chapter still in a pa-<build> cache a move could not finish (the device full): served from there meanwhile.
+async function legacyChapter(url){
+  for(const n of await paCaches()){ const h=await (await caches.open(n)).match(url,{ignoreVary:true}); if(h) return h; }
+  return null;
+}
 // Chapters an older worker stored in a pa-<build> cache move into BIBLE_CACHE before that cache goes, so the
-// update to this worker reads none of them again. → the number moved.
+// update to this worker reads none of them again. → the names of the caches a move could not empty: they are
+// kept (with their chapters) until a later hand-off finishes the move (gpt-review: a full device lost them).
 async function moveChapters(){
-  let bible=null, n=0;   // opened at the first chapter found: a boot with nothing to move creates no cache
+  let bible=null; const kept=new Set();   // opened at the first chapter found: a boot with nothing to move creates no cache
   for(const name of await paCaches()){
     const c=await caches.open(name);
-    for(const req of await c.keys()){
-      if(new URL(req.url).pathname!==BIBLE_PATH) continue;
-      bible=bible||await caches.open(BIBLE_CACHE);
-      if(!await bible.match(req.url,{ignoreVary:true})){ const res=await c.match(req,{ignoreVary:true}); if(res){ await bible.put(req.url,res); n++; } }
-      await c.delete(req);
-    }
+    try{
+      for(const req of await c.keys()){
+        if(new URL(req.url).pathname!==BIBLE_PATH) continue;
+        bible=bible||await caches.open(BIBLE_CACHE);
+        if(!await bible.match(req.url,{ignoreVary:true})){ const res=await c.match(req,{ignoreVary:true}); if(res) await bible.put(req.url,res); }
+        await c.delete(req);
+      }
+    }catch(err){ kept.add(name); throw Object.assign(err,{kept}); }
   }
-  return n;
+  return kept;
 }
 // The feature probe (web/sw-client.js): a sandboxed iframe navigates here. Only this worker
 // answers (the node 404s the path), and the page it gets tells the shell it arrived.
@@ -120,9 +128,9 @@ async function adoptBuild(b,client){
   catch(err){ error=String(err&&err.message||err); }   // offline with the same build: the cache already holds the shell; reported, never swallowed (R5)
   // Only the app shell goes with the build: the Bible chapters move to their own cache first. A failed move is
   // reported beside the bundle's answer (R5); the chapters it left are read again by the prefetch, never lost.
-  let moveError='';
-  try{ await moveChapters(); }catch(err){ moveError=String(err&&err.message||err); }
-  for(const n of await paCaches()) if(n!==name) await caches.delete(n);
+  let moveError='', kept=new Set();
+  try{ kept=await moveChapters(); }catch(err){ moveError=String(err&&err.message||err); kept=err&&err.kept||new Set(await paCaches()); }
+  for(const n of await paCaches()) if(n!==name&&!kept.has(n)) await caches.delete(n);
   tell(client,{kind:BUNDLE_KIND,ok:!error,build:b,error,moveError});
 }
 // Whether the corpus is complete, and if not which chapters this device holds ('book:chapter'), so the
@@ -134,8 +142,12 @@ async function bibleStatus(client){
     .map((u)=>u.searchParams.get('book')+':'+u.searchParams.get('chapter'));
   tell(client,{kind:BIBLE_STATUS_KIND,done,build,version:BIBLE_DATA_VERSION,have});
 }
-async function markBibleDone(bytes){
+// Only when this worker's cache holds every chapter the shell counted (`chapters`): a pass that began under another
+// corpus version, or lost chapters to eviction, is not marked complete on the strength of an old inventory.
+async function markBibleDone(bytes,chapters){
   const c=await caches.open(BIBLE_CACHE);
+  const held=(await c.keys()).filter((r)=>new URL(r.url).pathname===BIBLE_PATH).length;
+  if(!(Number(chapters)>0)||held<Number(chapters)) return;
   await c.put(abs(BIBLE_DONE_PATH),new Response(JSON.stringify({bytes:Number(bytes)||0,at:Date.now()}),{headers:{'content-type':'application/json'}}));
 }
 // A worker of a new corpus version drops the old version's chapters; the current version's stay.
@@ -146,7 +158,7 @@ self.addEventListener('message',(e)=>{
   const m=e.data||{};
   if(m.kind===BUNDLE_KIND&&typeof m.build==='string'&&m.build) e.waitUntil(adoptBuild(m.build,e.source));
   else if(m.kind===BIBLE_STATUS_KIND) e.waitUntil(bibleStatus(e.source));
-  else if(m.kind===BIBLE_DONE_KIND) e.waitUntil(markBibleDone(m.bytes));
+  else if(m.kind===BIBLE_DONE_KIND) e.waitUntil(markBibleDone(m.bytes,m.chapters));
   else if(m.kind===SKIP_KIND) e.waitUntil(self.skipWaiting());   // the shell's decision, after its own hand-off — never ours
 });
 self.addEventListener('activate',(e)=>e.waitUntil(Promise.all([self.clients.claim(),dropOldBible()])));

@@ -156,7 +156,7 @@ test('prefetch: config read at the call, the app pages, then every chapter of th
   await started(h);
   assert.equal(await h.c.prefetch('u1'), 'done');
   assert.deepEqual(h.log.fetched, ['/api/offline-config', '/app/u1/notes/', '/app/u1/bible/', '/api/bible?book=1&chapter=1', '/api/bible?book=1&chapter=2', '/api/bible?book=3&chapter=1']);
-  assert.deepEqual(h.log.posted.at(-1), { kind: 'pa-bible-done', bytes: 300 });
+  assert.deepEqual(h.log.posted.at(-1), { kind: 'pa-bible-done', bytes: 300, chapters: 3 });
   h.log.fetched.length = 0;
   assert.equal(await h.c.prefetch('u1'), 'done');
   assert.deepEqual(h.log.fetched, ['/api/offline-config', '/app/u1/notes/', '/app/u1/bible/'], 'the corpus is complete for this build: no chapter is asked again');
@@ -332,7 +332,7 @@ test('resume: only the chapters the worker does not hold are fetched; nothing mi
   await started(all);
   assert.equal(await all.c.prefetch('u1'), 'done');
   assert.deepEqual(chaptersOf(all), [], 'every chapter held (a release moved them, or an earlier open fetched them): zero reads');
-  assert.deepEqual(all.log.posted.at(-1), { kind: 'pa-bible-done', bytes: 0 }, 'and the corpus is marked complete');
+  assert.deepEqual(all.log.posted.at(-1), { kind: 'pa-bible-done', bytes: 0, chapters: 3 }, 'and the corpus is marked complete (the worker checks the count)');
 });
 test('the prefetch waits while the reader touches or scrolls, a few chapters at a time, and resumes once quiet', async () => {
   let t = 100000, last = t;   // input right now
@@ -370,9 +370,22 @@ test('a newer worker script is let in BEFORE the build hand-off, so the new work
 });
 test('the shell wires the quiet gate: its own input and each app page\'s (PABusy) count; a chapter not kept stops the pass', () => {
   assert.match(BLOCK, /for\(const t of \['pointerdown','touchstart','wheel','keydown','scroll'\]\) window\.addEventListener\(t,\(\)=>\{ swLastInput=Date\.now\(\); \},\{capture:true,passive:true\}\);/);
-  assert.match(BLOCK, /if\(e\.data&&e\.data\.kind===SW_INPUT_KIND\) swLastInput=Date\.now\(\);/);
+  assert.match(BLOCK, /if\(e\.data&&e\.data\.kind===SW_INPUT_KIND&&fr&&e\.source===fr\.contentWindow\) swLastInput=Date\.now\(\);/, 'only the app in front');
   assert.match(BLOCK, /lastInput:\(\)=>swLastInput/);
   assert.match(BLOCK, /const kept=r\.headers\.get\(SW_NOT_STORED_HEADER\); if\(kept\) throw new Error\(/);
   const busy = fs.readFileSync(path.join(ROOT, 'web', 'busy.inline.html'), 'utf8');
   assert.match(busy, /const INPUT = 'pa-input'/); assert.match(BLOCK, /const SW_INPUT_KIND='pa-input';/);
+});
+test('gpt-review: an update still loading after SW_REPLY_MS defers the build hand-off (the old worker would drop the chapters); the probe still runs', async () => {
+  const h = harness();
+  const posted = [];
+  const reg = { active: { postMessage: (m) => posted.push(m) }, waiting: null, installing: null, update: () => new Promise(() => {}) };
+  h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle();
+  h.clock.advance(3000); await settle();
+  assert.deepEqual(posted, [], 'no pa-bundle to a worker that may be the old one');
+  assert.equal(c.status().bundle, 'deferred');
+  h.probeArrives(); await p;
+  assert.equal(c.route(), 'src', 'the probe ran');
 });
