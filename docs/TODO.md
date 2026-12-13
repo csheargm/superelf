@@ -1163,9 +1163,8 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   500 sheets in the Scroll view until its copy is read (the growth is anchored). Draw only the sheets near the view
   instead of capping the count.
 - (12) GPT review 2026-12-13 (v5.68.2): when the page kept at the top of the Scroll view gets shorter than the kept offset,
-  restore() carries the rest of the offset into the pages after it. A clamp inside the page shipped in v5.68.3's first
-  commit and was withdrawn: on CI's WebKit the slow-network fling test (test/note-scroll-slow-e2e.test.mjs) was thrown
-  back one page by a relayout, twice in two runs (run 49143811179); not reproduced on the Mac. Find that cause first.
+  restore() carries the rest of the offset into the pages after it. The clamp withdrawn in v5.68.3 (commit 32b09057) was
+  not what threw the CI fling back (a main-thread stall was, fixed with its own test); it can be tried again.
 
 - (13) The ⋯ row 上一页 on page 1 stays enabled and only answers with a message; disable the pad twin so the row greys
   out. (The delete half was fixed on 2026-12-13: the trash opens the day in view first, and a note's only page deletes

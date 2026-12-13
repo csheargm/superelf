@@ -100,8 +100,13 @@
     const pad=c.pad, S=pad.scroll, root=pad.el.querySelector('.pan')||pad.el;
     const stage=root.querySelector('.pan-stage'), live=root.querySelector('.pan-pageInner'), pop=root.querySelector('.pan-paperpop');
     if(!S||!stage||!live) throw new Error('PANoteScroll.attach: not a PANote pad with scroll hooks');
-    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, fingers=0, penDown=false, pressAt=0, held=false, dayKey=null, selfMove=false, rafT=0, scratch=null, seen=null, deferred=false, scrollAt=0, wroteTop=-1;
-    const moving=()=>fingers>0||performance.now()-scrollAt<IDLE_MS;   // a finger down, or a scroll event within IDLE_MS (a fling's momentum)
+    let on=false, col=null, L=null, idleT=0, crossing=false, pointerDown=0, fingers=0, penDown=false, pressAt=0, held=false, dayKey=null, selfMove=false, rafT=0, scratch=null, seen=null, deferred=false, scrollAt=0, wroteTop=-1, sawTop=-1;
+    // The view moved since the page last saw it (its scroll event not dispatched yet: a main-thread stall). Not at the end
+    // of the column, where the browser clamps scrollTop when a page shrinks (that place is kept, see layoutNow). Without
+    // this a stall in a fling counted as a still view: a day opened and its relayout threw the view back to the place last
+    // seen (WebKit CI runs 49143811179, 49148802458: "restore@layoutNow" wrote one page back mid-fling).
+    const unseen=()=>sawTop>=0&&Math.abs(stage.scrollTop-sawTop)>=SAME_PX&&stage.scrollTop<stage.scrollHeight-stage.clientHeight-SAME_PX;
+    const moving=()=>fingers>0||performance.now()-scrollAt<IDLE_MS||unseen();   // a finger down, a scroll event within IDLE_MS (a fling's momentum), or one still to come
     const pfCache=new WeakMap(), pics=new Map(), nbIds=new WeakMap(); let nbSeq=0;
     const idOf=(nb)=>{ let n=nbIds.get(nb); if(!n){ n=++nbSeq; nbIds.set(nb,n); } return n; };   // a replaced copy is a new picture (GPT r1)   // a neighbour's printFor per read-ahead copy; key → its kept canvas
     // The switch: in the page's ⋯ menu like the book's, hidden on the Journal; ⚙ shows it (PANoteDevice.noteScroll).
@@ -203,7 +208,7 @@
       let kept=null;
       if(key!==dayKey&&!selfMove&&!crossing) stage.scrollTop=liveY*I.k-I.clear;
       else if(!(was&&(kept=restore(was)))) stage.scrollTop=liveY*I.k-I.clear;
-      wroteTop=stage.scrollTop; dayKey=key; seen=kept?Object.assign(kept,{top:wroteTop}):place(); label();
+      wroteTop=sawTop=stage.scrollTop; dayKey=key; seen=kept?Object.assign(kept,{top:wroteTop}):place(); label();
       if(!rafT) rafT=requestAnimationFrame(paintNear);   // painted in the next frame, within its budget: a relayout (a day opening) is not also a paint
     }
     // Written only when it differs: iOS scrolls on its own thread, and a write of the "same" value from a stale read
@@ -276,7 +281,7 @@
     // While the view moves, each frame gap over LONG_TASK_MS goes to the Pencil log (task): the iPad's own measure of a pause.
     let gapT=0, gapAt=0;
     function watchGaps(ts){ if(gapAt&&ts-gapAt>LONG_TASK_MS) perf('task',{ms:ts-gapAt}); else if(window.PAPencilLog&&PAPencilLog.workClear) PAPencilLog.workClear(); gapAt=ts; gapT=idleT?requestAnimationFrame(watchGaps):0; if(!gapT) gapAt=0; }
-    function onScroll(){ if(Math.abs(stage.scrollTop-wroteTop)>=SAME_PX){ scrollAt=performance.now(); seen=place(); }   // our own write is not the reader scrolling
+    function onScroll(){ sawTop=stage.scrollTop; if(Math.abs(stage.scrollTop-wroteTop)>=SAME_PX){ scrollAt=performance.now(); seen=place(); }   // our own write is not the reader scrolling
       else if(seen&&Math.abs(stage.scrollTop-seen.top)>=SAME_PX) seen=place();   // the reader came back to the exact place we last wrote: the record is of somewhere else
       label();
       if(!gapT) gapT=requestAnimationFrame(watchGaps); if(!rafT) rafT=requestAnimationFrame(paintNear); clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); }
@@ -310,6 +315,7 @@
     // (owner iPad 2026-12-12: a flicker and a shift each time the page number changed as a swipe settled).
     function follow(){ idleT=0;
       if(!on||!L||crossing||pointerDown>0||fingers>0) return;
+      if(unseen()) return onScroll();   // the view moved and its scroll event is still to come: that is scrolling, not a pause
       if(deferred||L.sig!==nearSig()) layout();   // a neighbour copy arrived (or went), or a relayout waited for the view to stop
       label(); if(L.I.readOnly) return;
       const b=midBlock(); if(!b.d) return;
@@ -418,6 +424,6 @@
     if(LAST===true) set(true);
     return {on:()=>on,set,detach:()=>{ set(false); window.removeEventListener('message',onMsg); document.removeEventListener('visibilitychange',onHide); row.remove(); }};
   }
-  window.PANoteScroll={attach,dayLabel,heightOf,order,sheetsOf,PC_MAX,TXT,PREF_KEY,KEEP_SCREENS,DAYS_EACH_WAY};
+  window.PANoteScroll={attach,dayLabel,heightOf,order,sheetsOf,PC_MAX,TXT,PREF_KEY,KEEP_SCREENS,DAYS_EACH_WAY,IDLE_MS};
 })();
 </script>
