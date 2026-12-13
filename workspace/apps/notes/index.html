@@ -75,7 +75,9 @@ window.addEventListener('message',e=>{ const m=e.data; if(m&&m.pa==='res'&&_wait
 // at once; the shell asks the node behind it and posts {pa:'data-fresh',path} only when the node's copy differs
 // (web/offline-client.js read o.fresh). Every read that can lead to a save (the open, a summary update) asks the node
 // first, so no edit is ever made on a stale copy (GPT review 2026-12-12).
-function paLoad(path,fresh){ return new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:'data',path,fresh:fresh===true},'*'); }); }
+// fresh 'local' (the idle fill only): the same, but the node is NOT asked behind a copy this device holds, so filling
+// the journal never downloads every note again (owner iPad 2026-12-13). The note opened is still read from the node.
+function paLoad(path,fresh){ return new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:'data',path,fresh:fresh===true||fresh==='local',local:fresh==='local'},'*'); }); }
 // paSave RESOLVES THE OUTCOME — {ok:true} or {ok:false,error} — and every caller below checks it.
 // SCAR 2026-09-02: this used to resolve the raw broker reply and never reject, so the try/catch
 // around it was dead code, a 413 {ok:false} was discarded, and a page of Pencil strokes was lost
@@ -943,7 +945,12 @@ function heldAdd(path,pages){
 const HELD_TIMEOUT='本机未能保存笔画 · this device did not keep the strokes';
 const HELD_RETRY_MS=5000;   // GUESSED: the shell's own sync tick; the strokes are only in memory until one try lands
 const AHEAD_EAGER=4;   // was the scroll view's DAYS_EACH_WAY (4), now 30: the nearest 4 each way stay eager reads
+// Background reads stop the moment the shell says the Journal is leaving (PALeave.away, web/leave.inline.html): a held
+// page still reads 'visible', and each read it sent kept the shell holding it (owner iPad 2026-12-13). A fresh open
+// of the Journal is a fresh page, and its reads start again.
+const paAway=()=>window.PALeave&&PALeave.away?PALeave.away():document.visibilityState==='hidden';
 function readAhead(){
+  if(paAway()) return;
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
   // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.
   // At most AHEAD_EAGER each way at once (reads in parallel); the idle fill (fillNext) reads the rest one at a time.
@@ -988,13 +995,13 @@ let fillNeed=0;
 window.addEventListener('scroll',()=>{ fillAt=performance.now(); },{capture:true,passive:true});
 function fillSoon(ms){ clearTimeout(fillT); fillT=setTimeout(fillNext,ms==null?FILL_GAP_MS:ms); }
 function fillNext(){ fillT=0;
-  if(!VISITS||fillBusy||document.visibilityState==='hidden') return;
+  if(!VISITS||fillBusy||paAway()) return;
   if(performance.now()-fillAt<FILL_IDLE_MS){ fillSoon(FILL_IDLE_MS); return; }   // a scroll is moving: no read, no decode now
   if(fillNeed&&!VISITS.room(fillNeed)) return;   // memory is full: nothing is read until room is free again
   const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id)&&!FILL_MISS.has(x.id));
   if(!e){ FILL_MISS.clear(); showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
   fillBusy=true; const t0=performance.now();
-  let to; Promise.race([paLoad(entryPath(e.id),true),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); readPerf('ahead',t0,m); const d=decodeEntry(m);
+  let to; Promise.race([paLoad(entryPath(e.id),'local'),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); readPerf('ahead',t0,m); const d=decodeEntry(m);
       if(!d){ FILL_MISS.add(e.id); return; }
       if(!VISITS.has(e.id)&&entryById(e.id)){ holdBookPc(e.id,d); if(!VISITS.put(e.id,d,true)){ fillNeed=PANoteVisits.sizeOf(d); return 'full'; } fillNeed=0; } })
     .catch(()=>{ FILL_MISS.add(e.id); /* silent on purpose: a missed fill only costs that day's instant scroll; its own open reads and reports (R5) */ })
@@ -1091,7 +1098,7 @@ async function flushAll(){
   await flushIndex();
 }
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') flushAll(); });
-window.addEventListener('pagehide',()=>{ flushAll(); });
+window.addEventListener('pagehide',()=>{ clearTimeout(fillT); fillT=0; flushAll(); });   // PALeave dispatches it on {pa:'leaving'}: no fill read is started after it
 
 // ── Boot + one-time migration of the pre-Tier-2 single notebook ──
 async function boot(){

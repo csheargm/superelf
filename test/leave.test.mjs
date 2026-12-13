@@ -67,6 +67,16 @@ test('PALeave: only the shell\'s "leaving" counts, and only once', () => {
   assert.deepEqual(sentOf(p), [HERE, { pa: 'left' }]);
 });
 
+test('PALeave.away(): false while the page is in front, true from "leaving" on, and while hidden (a held iframe still reads visible)', () => {
+  const p = page();
+  p.ctx.document = { visibilityState: 'visible' };
+  assert.equal(p.ctx.PALeave.away(), false); assert.equal(p.ctx.PALeave.leaving(), false);
+  p.ctx.document.visibilityState = 'hidden'; assert.equal(p.ctx.PALeave.away(), true, 'hidden: away');
+  p.ctx.document.visibilityState = 'visible';
+  p.msg({ pa: 'leaving' });
+  assert.equal(p.ctx.PALeave.leaving(), true); assert.equal(p.ctx.PALeave.away(), true, 'leaving while the frame still reads visible: away');
+});
+
 test('PALeave: where the engine has PageTransitionEvent, the event is a pagehide that does not persist', () => {
   class PTE extends Event { constructor(type, o) { super(type); this.persisted = o.persisted; } }
   const p = page({ PageTransitionEvent: PTE });

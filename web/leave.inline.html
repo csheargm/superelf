@@ -13,7 +13,11 @@
 // there is nothing left to write; anything a handler posts then is dropped by the shell.
 // It says {pa:'here'} as soon as it runs, ahead of every script of the page's own. Until then none of
 // the page's own code has run, so the shell removes a page it has not heard from at once.
-// Nothing to call. `var`, and kept if already present, so the page listens once even if the marker
+// PALeave.away(): true once the page is leaving, or while it is hidden. A page's own background work (an idle
+// fill, a read-ahead) asks THIS, never document.visibilityState alone: a held page's iframe still reads 'visible'
+// while it leaves, and every request it sends then keeps the shell holding it (web/app-frame.js, up to 20 s; owner
+// iPad 2026-12-13: the Journal kept reading notes after the Bible was opened). test/app-idle-gate.test.mjs scans
+// for the bare pattern. `var`, and kept if already present, so the page listens once even if the marker
 // appears twice.
 // Unit-tested by test/leave.test.mjs; the shell's side by test/app-leave.test.mjs.
 var PALeave = PALeave || (function () {
@@ -32,6 +36,9 @@ var PALeave = PALeave || (function () {
     // After the handlers: a page posts in order, so every save they sent synchronously is ahead of this.
     parent.postMessage({ pa: 'left' }, '*');
   });
-  return Object.freeze({});
+  return Object.freeze({
+    leaving: function () { return leaving; },
+    away: function () { return leaving || (typeof document !== 'undefined' && document.visibilityState === 'hidden'); },
+  });
 })();
 </script>
