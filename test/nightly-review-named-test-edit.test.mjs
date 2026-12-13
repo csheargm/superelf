@@ -265,3 +265,10 @@ test('a check replaced by an unused method of the same name is refused (GPT revi
   const stub = "test('a', async () => {\n  const p = await promptFor();\n  const o = { assertConfinedWhole(p) { } };\n});\n";
   assert.match(namedTestEdit(main, stub, (t) => t.split('\n')).problem, /no longer calls assertConfinedWhole|new function/);
 });
+
+test('every shape field is counted (a field lost to a comment would switch its rule off; GPT review round 29)', async () => {
+  const { namedTestEdit } = await import('../lib/nightly-review/named-test-edit.mjs');
+  const main = "test('a', () => {\n  check(1);\n  assert.ok(f());\n});\nconst x = ready() ? 1 : 2;\n";
+  const moved = "test('a', () => {\n  check(1) && 0;\n  assert.ok(f());\n});\nconst x = ready() ? 1 : 2;\n".replace('const x = ready() ? 1 : 2;', 'const x = ready() || 2;');
+  assert.match(namedTestEdit(main, moved, (t) => t.split('\n')).problem, /the test case "a" got a new branch/);
+});
