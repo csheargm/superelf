@@ -32,7 +32,7 @@ test('the early-return that drops a hidden resize still exists (the reason show(
 });
 
 test('resize path redraws, so a re-measure cannot blank the page', () => {
-  const setup = code.slice(code.indexOf('function setupCanvases()'));
+  const setup = code.slice(code.indexOf('function setupCanvases('));
   const body = setup.slice(0, setup.indexOf('\n    }') + 6);
   assert.match(body, /redrawPage\(\)/, 'setupCanvases clears the backing store; it must redraw or content is lost');
 });
@@ -111,7 +111,7 @@ test('the page is sized to its content, and the stage can scroll to it', () => {
 test('REGRESSION: the hidden-pad guard runs BEFORE the page is sized', () => {
   // A closed pad measures 0x0. Sizing from that wrote height:48px — the tail padding alone —
   // over a real note, because the guard that used to catch it had moved below the sizing.
-  const fn = code.slice(code.indexOf('function setupCanvases()'));
+  const fn = code.slice(code.indexOf('function setupCanvases('));
   const body = fn.slice(0, fn.indexOf('\n    }'));
   const guard = body.indexOf('if(r.width<=0||r.height<=0) return;');
   const sized = body.indexOf("el.style.height=H+'px'");

@@ -247,6 +247,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
   S.setTool = (t) => { calls.setTool.push(t); S.tool = t; };
   S.commitPageHtml = S.commitPageHtml || (() => {});
   S.redrawPage = () => {}; S.renderTextLayer = () => {}; S.updateUndo = () => {};
+  S.requestAnimationFrame = () => 0;   // the turn draws the incoming page a frame late (beginFlipDrag); the routing under test never waits for it
   S.exitTextMode = () => {}; S.toolBtns = []; S.guardInk = ENG_INK.guardInk;   // the engine's own hoisted guard the block calls (never a retype)
 
   // The recorder component runs first, exactly as the page does: it defines window.PAPencilLog.

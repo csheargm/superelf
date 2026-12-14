@@ -56,7 +56,7 @@
 
   function attach(c){
     const stage=c.stage, host=c.host;
-    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1;
+    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, lastK=0;
     let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
     const prefs=()=>window.PAAppPrefs||null;
     // setupCanvases redraws, the redraw relabels, the label syncs here: one relayout at a time, or it recurses.
@@ -83,7 +83,7 @@
     function layout(on){
       // The stage changed size (a rotation) under a live turn: drop it, the page stays (a rotation never turns a page).
       if(live){ const q=stage.getBoundingClientRect(); if(!on||Math.abs(q.width-live.rw)>0.5||Math.abs(q.height-live.rh)>0.5) cleanup(live,false); }
-      lastOn=!!on; const I=c.info(); lastKey=keyOf(I);
+      lastOn=!!on; const I=c.info(); lastKey=keyOf(I); lastK=I.k;
       pill.classList.toggle('on',focused&&fits(stage.getBoundingClientRect()));
       if(c.relabel) c.relabel();                               // the counter and ‹ › follow the mode (a rotation re-lays out)
       if(!on){ if(pic) pic.style.display='none'; picI=-1; return; }
@@ -94,6 +94,14 @@
       Object.assign(pic.style,{display:'block',left:g.xs[1-side]+'px',top:(I.top*I.k)+'px',width:(I.W*I.k)+'px',height:(h*I.k)+'px'});
       paintInto(pic,j,I.k);
     }
+    // ONE DRAW PER PAGE（双页翻页每页只画一次, owner iPad 2026-12-14）: the turning leaf is the facing page on screen, so its
+    // picture is copied, not painted again. Only the picture on screen is copied: layout() and repaint() keep it current
+    // (a late photo, a sync). The page a turn uncovers is NOT reused at landing (review 2026-12-14: a photo that decoded
+    // during the turn stayed a grey placeholder there; a sync during a held drag would be shown stale).
+    function copyInto(cv,i,s){ const src=pic&&cv!==pic&&picI===i&&lastK===s?pic:null;
+      if(!src||!src.width) return false;
+      const ctx=(cv.width=src.width,cv.height=src.height,cv.getContext('2d')); cv.style.background='#fff'; if(!ctx) return true;   // no canvas memory: plain paper, as paintInto
+      ctx.drawImage(src,0,0); return true; }
     // Another page became live (any path): re-lay out when the pair or the side moved.
     // A zoom to one page is for writing on THAT page: a turn to another spread or note brings the two pages back
     // (owner iPad 13-inch 2026-12-10: "two pages should not be disabled when I flip the page").
@@ -185,15 +193,19 @@
       const hpx=i=>hOf(Math.max(0,Math.min(i,I.n-1)))*I.k;
       const box=(el,side,i)=>Object.assign(el.style,{left:g.xs[side]+'px',top:top+'px',width:g.pw+'px',height:hpx(i)+'px'});
       const leaf=document.createElement('div'); leaf.className='pnsp-leaf'; box(leaf,outSide,outI);
-      const front=document.createElement('canvas'); paintInto(front,outI,I.k); leaf.append(front);
-      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,outSide,inI); paintInto(under,inI,I.k);
+      const front=document.createElement('canvas'); if(!copyInto(front,outI,I.k)) paintInto(front,outI,I.k); leaf.append(front);
+      // MOVE FIRST, DRAW NEXT（先动后画, as note-ui's beginFlipDrag）: the page the leaf uncovers is painted in the frame after
+      // the turn starts (plain paper until then), so the leaf moves in the frame the swipe is decided.
+      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,outSide,inI); under.style.background='#fff';
       stage.append(under,leaf);
       // The finger's grab in the leaf's own px (forward space: measured from the spine side); a ‹ › turn grabs the outer corner.
       const W=g.pw, H=hpx(outI), lx=r.left+g.xs[outSide]-stage.scrollLeft, ly=r.top+top-stage.scrollTop;
       const y0=at?at.y0-ly:Math.min(H,BUTTON_Y*W), gx=at?(dir>0?at.x0-lx:W-(at.x0-lx)):W;
       // The back is the leaf's OWN page seen through thin paper (mirrored, faint), as Apple Books and the portrait turn.
       const cl=window.PANoteCurl.make({into:leaf,copyBox:null,front:[front],src:front,mirrorSrc:false,seeThrough:true,W,H,dir,y0,gx});
-      return (live={cl,leaf,under,target,W,top:ly,rw:r.width,rh:r.height,gone:false});
+      const t=(live={cl,leaf,under,target,W,top:ly,rw:r.width,rh:r.height,gone:false});
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(!t.gone) paintInto(under,inI,I.k); }));   // two frames: one rAF from an input handler runs before this frame's paint
+      return t;
     }
     // Commit: the target spread goes live FIRST (it lays out beneath), then the overlays go. Idempotent (a dropped turn).
     function cleanup(t,commit){ if(t.gone) return; t.gone=true; if(live===t) live=null; if(commit) c.goPage(t.target);

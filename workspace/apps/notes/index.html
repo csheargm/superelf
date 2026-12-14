@@ -964,7 +964,10 @@ function readAhead(){
   fillSoon(FILL_IDLE_MS);   // then the rest of the journal, once idle
   for(const k of [...AHEAD_REQ.keys()]) if(!ids.includes(k)) AHEAD_REQ.delete(k);
   for(const id of ids){
-    if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again
+    // A copy already held (the idle fill read it) is not read again, but its preview is still drawn, at idle, so the first
+    // drag to that day only shows it (owner iPad 2026-12-14; since v5.65.0 the fill's days were drawn inside the drag).
+    if(VISITS.has(id)){ if(pad.warmPeek&&!(scroller&&scroller.on())) pad.warmPeek(VISITS.peek(id)); continue; }
+    if(AHEAD_REQ.has(id)) continue;   // one read per neighbour
     const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
     let t; const t0=performance.now(); Promise.race([paLoad(entryPath(id),true),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
       .then(m=>{ if(!mine()) return; if(paAway()){ AHEAD_REQ.delete(id); return; } readPerf('ahead',t0,m); let d=null; const tp=performance.now();
@@ -981,8 +984,12 @@ function readAhead(){
 // 整本预读 · FILL: once the journal is open and nobody is scrolling, every other note of the journal is read into memory,
 // one at a time, so a fast scroll finds each day already held (owner 2026-12-12). Reads that answer from this device's
 // copy cost a few ms; the node is asked only for a note this device lacks. Stops when the budget is full (VISITS refuses).
-const FILL_IDLE_MS=1000, FILL_GAP_MS=150;   // guessed: a second without a scroll counts as idle; 150 ms between reads leaves the main thread free
-let fillT=0, fillAt=0, fillBusy=false;
+const FILL_IDLE_MS=1000, FILL_GAP_MS=150;   // guessed: a second without input counts as idle; 150 ms between reads leaves the main thread free
+let fillT=0, fillBusy=false;
+// Idle: no input on this page for FILL_IDLE_MS (PABusy's last input: a scroll, a finger or pen down, moving or lifting, a
+// key) and no page turn running. It held off only for a scroll, so a finger turning pages met a whole note's decode
+// mid-swipe (owner iPad 2026-12-14, flips sluggish).
+const fillIdle=()=>Date.now()-(typeof PABusy!=='undefined'&&PABusy.inputAt?PABusy.inputAt():-Infinity)>=FILL_IDLE_MS&&!(pad&&pad.turning&&pad.turning());
 // Notes whose fill read gave nothing in this pass (unreadable, timed out): passed over so the notes after them are still
 // read, and tried once more in the next pass (nightly review 2026-12-13: the fill asked for the same note for ever).
 // TODO(R4 seam): the read-ahead and this fill move to notes/read-ahead.js when this file is split.
@@ -992,20 +999,21 @@ const FILL_MISS=new Set();
 // ever, so days near the reader lost their copies while they were on screen (owner iPhone log 2026-12-13: 190
 // read-ahead reads for under 60 notes, the count of copies held going up and down).
 let fillNeed=0;
-window.addEventListener('scroll',()=>{ fillAt=performance.now(); },{capture:true,passive:true});
 function fillSoon(ms){ clearTimeout(fillT); fillT=setTimeout(fillNext,ms==null?FILL_GAP_MS:ms); }
 function fillNext(){ fillT=0;
   if(!VISITS||fillBusy||paAway()) return;
-  if(performance.now()-fillAt<FILL_IDLE_MS){ fillSoon(FILL_IDLE_MS); return; }   // a scroll is moving: no read, no decode now
+  if(!fillIdle()){ fillSoon(FILL_IDLE_MS); return; }   // the reader is at work: no read, no decode now
   if(fillNeed&&!VISITS.room(fillNeed)) return;   // memory is full: nothing is read until room is free again
   const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id)&&!FILL_MISS.has(x.id));
   if(!e){ FILL_MISS.clear(); showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
   fillBusy=true; const t0=performance.now();
-  let to; Promise.race([paLoad(entryPath(e.id),'local'),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); if(paAway()) return 'away'; readPerf('ahead',t0,m); const d=decodeEntry(m);
+  let to; Promise.race([paLoad(entryPath(e.id),'local'),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); if(paAway()) return 'away';
+      if(!fillIdle()) return 'busy';   // a turn began while it read: the decode waits for the next idle (read again then)
+      readPerf('ahead',t0,m); const d=decodeEntry(m);
       if(!d){ FILL_MISS.add(e.id); return; }
       if(!VISITS.has(e.id)&&entryById(e.id)){ holdBookPc(e.id,d); if(!VISITS.put(e.id,d,true)){ fillNeed=PANoteVisits.sizeOf(d); return 'full'; } fillNeed=0; } })
     .catch(()=>{ FILL_MISS.add(e.id); /* silent on purpose: a missed fill only costs that day's instant scroll; its own open reads and reports (R5) */ })
-    .then(r=>{ fillBusy=false; if(r==='away') return; if(r!=='full'){ fillSoon(); return; } showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });
+    .then(r=>{ fillBusy=false; if(r==='away') return; if(r==='busy'){ fillSoon(FILL_IDLE_MS); return; } if(r!=='full'){ fillSoon(); return; } showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });
 }
 // A read-ahead copy came from this device and the node's differs: drop it and read ahead again (the shell's mirror now
 // holds the node's copy). The open note is never refreshed from here: its own read asked the node.

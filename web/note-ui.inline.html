@@ -1944,6 +1944,7 @@
     window.addEventListener('message',onPrefs);
     const prevBtn=q('.pan-prev'), nextBtn=q('.pan-next'), addBtn=q('.pan-add'), delBtn=q('.pan-delpage'), pageLbl=q('.pan-lbl');
     let bgCtx, inkCtx, flipCtx, dpr=1, W=0, H=0;   // W,H = CSS px; canvases are backed at *dpr
+    let builtKey=null, drawnKey=null;   // what the offscreen ink copy and the ink canvas hold (paintKey, setupCanvases)
     let viewW=0;   // the page px the stage shows across (r.width/k); under W only below MIN_PAGE_W (a phone)
     // A PHONE (stage narrower than MIN_PAGE_W, so the page pans): a page with NO ink and NO photos
     // wraps its typed text at the visible width (owner 2026-11-13: an AI summary ran off the right
@@ -2018,7 +2019,13 @@
       if(!backed(committedCtx)){ committed.width=0; committed.height=0; committedCtx=null; }
       return backed(bgCtx)&&backed(inkCtx);
     }
-    function setupCanvases(){
+    // ONE DRAW PER TURN（翻页只画一次, owner iPad 2026-12-14: heavy pages felt sluggish）. A turn draws the incoming page
+    // when it starts; the settle (and the spread's relayout after a turn) used to draw it all again at the same size.
+    // drawnKey names what the ink canvas holds: the note, the page, its ink and photo counts, its paper and the backing.
+    // setupCanvases(true) skips the redraw only when that is still exactly what it would draw; anything else redraws.
+    function paintKey(){ const pg=NB&&NB.pages&&NB.pages[cur]; return pg?[NB,pg,(pg.strokes||[]).length,(pg.images||[]).length,pg.updated,NB.template,NB.stationery,NB.bgColor,seamless,bg.width,bg.height,dpr,W,H]:null; }
+    function sameKey(a,b){ return !!a&&!!b&&a.length===b.length&&a.every((v,i)=>v===b[i]); }
+    function setupCanvases(reuse){
       const r=stage.getBoundingClientRect();
       if(r.width<=0||r.height<=0) return;                      // hidden/unsized (e.g. overlay closed) — skip
       // H is the PAGE height, which is the viewport only when the content fits. Sized from the
@@ -2090,17 +2097,20 @@
       dpr=Math.min(window.devicePixelRatio||1,2)*k;
       const area=(W*dpr)*(H*dpr);
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
+      const keep=reuse===true&&!!bgCtx&&!!inkCtx&&sameKey(drawnKey,paintKey());   // same backing, same ink: nothing to draw again
+      if(!keep) drawnKey=null;
       // No willReadFrequently: nothing reads ink pixels in drawing (backed() reads ONE pixel per relayout), so the
       // CPU-readback hint would only force a software canvas and slow the fast-pen path.
       // Refused (CANVAS BACKSTOP): the scroll view's pictures are let go first, then the page is backed at half the
       // resolution (a quarter of the memory); refused again, the page draws nowhere and SAYS so, and nothing is lost.
+      if(!keep){
       let backedOk=backPage(dpr), halved=false;
-      if(!backedOk){ if(scrollView&&scrollView.release) scrollView.release(); dpr/=2; halved=true; backedOk=backPage(dpr); }
+      if(!backedOk){ dropPeeks(); if(scrollView&&scrollView.release) scrollView.release(); dpr/=2; halved=true; backedOk=backPage(dpr); }
       if(!backedOk){ if(!bgCtx) bgCtx=sinkCtx(); if(!inkCtx) inkCtx=sinkCtx(); flash(CANVAS_TXT.none); }
       else if(halved) flash(CANVAS_TXT.low);
       if(!flipCtx) flipCtx=sinkCtx();                           // the page-turn layer only animates: without pixels a turn shows a plain sheet
       for(const ctx of [bgCtx,inkCtx,committedCtx]) if(ctx){ ctx.setTransform(dpr,0,0,dpr,0,0); ctx.lineCap='round'; ctx.lineJoin='round'; }
-      rebuildCommitted(); redrawPage();
+      rebuildCommitted(); redrawPage(); }
       applyTextMetrics();                                      // rule spacing depends on W → recompute text metrics on resize
       // The text region reflows itself via CSS (inset:0), so no manual re-layout is needed.
       if(txtEdit) positionFmt();                               // keep the formatting bar tracking the page after a resize
@@ -2303,6 +2313,7 @@
       // live highlighter repaints the whole page each frame already (renderLive).
       if(drawing&&curTool!=='highlighter'&&curPts.length){ drawnUpto=0; if(isDot(curPts)) drawStroke(inkCtx,curPts,colorFor(curTool),baseFor(curTool),curTool); else renderLive(); }
       drawOverlay();
+      drawnKey=committedCtx?(sameKey(builtKey,paintKey())?builtKey:null):paintKey();   // the blit shows the page only if the offscreen copy is of it
       updatePageLabel(); if(pillReady) syncPastePill();   // the Paste pill follows the tool, the clipboard and text mode
     }
     // Rebuild the offscreen committed canvas from scratch (images + HL behind pen/marker).
@@ -2314,6 +2325,7 @@
       drawImages(pg, committedCtx);
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
       drawPens(committedCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W);
+      builtKey=paintKey();
     }
 
     // ── Print · 打印 (PAPrint drives these — web/print-ui.inline.html) ──
@@ -3957,7 +3969,7 @@
     book=(PAGES&&opts.book&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
       changed:()=>{ touchPage(); scheduleSave(); },book:opts.book}):null;
     // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
-    spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(),relabel:()=>relabel(),flipTo,
+    spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(true),relabel:()=>relabel(),flipTo,
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y)}):null;
@@ -4613,6 +4625,9 @@
     /* ══ PA_POINTER_ROUTING_END ══ */
     // The pen is down, a pen stroke is open, or the pen was seen (contact or hover) within PEN_QUIET_MS.
     const penBusy=()=>penId!==null||drawing||(penSeenAt>0&&Date.now()-penSeenAt<PEN_QUIET_MS);
+    // A finger turn is under way: a finger down that may yet swipe, a drag, a turn animating, or the spread's curl. Background
+    // paints and saves wait for it like for the pen (owner iPad 2026-12-14: a preview paint or an autosave landed mid-swipe).
+    const flipBusy=()=>flipping||!!flipDrag||!!flipTouch||!!(spreadView&&spreadView.turning());
     // Run fn once the pen is quiet (or `busy` says false), held at most PEN_HOLD_MAX_MS; the Pencil log notes how long it waited (sv).
     function whenPenQuiet(fn,busy=penBusy){
       if(!busy()){ fn(); return; }
@@ -4689,10 +4704,10 @@
     // A held drag whose turn did not happen (host refused, save failed, a list open won): back where it started.
     function dropHeld(t){ const h=t.held, ft=h.flipText, same=NB===t.nb0&&cur===t.cur0;
       const done=()=>{ flip.style.display='none'; if(book) book.unpose(); if(ft) ft.remove(); hidePeek(); pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
-      if(!same){ done(); setupCanvases(); return; }             // another note is open now: no slide back over it
+      if(!same){ done(); setupCanvases(true); return; }             // another note is open now: no slide back over it
       flipping=true; const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
       flip.style.transition=ease; flip.style.transform='translateX(0)'; if(ft){ ft.style.transition=ease; ft.style.transform='translateX(0)'; }
-      scheduleSettle(()=>{ done(); setupCanvases(); }); }
+      scheduleSettle(()=>{ done(); setupCanvases(true); }); }
     let flipping=false;
     // Snapshot the outgoing page (paper+ink bitmap + a static clone of its rich text) into the
     // flip layer, covering the page at translateX(0). Shared by the button flip (flipTo) and the
@@ -4762,7 +4777,7 @@
       const ease=flipEase();
       pageInner.style.transition=ease; flip.style.transition=ease; if(flipText) flipText.style.transition=ease;
       pose(dir,1,flipText,{anim:FLIP_MS});
-      scheduleSettle(()=>{ flip.style.display='none'; if(book) book.unpose(); pageInner.style.transition='none'; if(flipText) flipText.remove(); flipping=false; setupCanvases(); });
+      scheduleSettle(()=>{ flip.style.display='none'; if(book) book.unpose(); pageInner.style.transition='none'; if(flipText) flipText.remove(); flipping=false; setupCanvases(true); });   // the incoming page is drawn: the settle only re-sizes
     }
     // ── Live finger-drag flip (Issue 1/2) — the page follows the finger, then settles or snaps
     //    back. Reuses the same snapshot infra as flipTo, driven by updateFlipDrag(progress). ──
@@ -4778,16 +4793,26 @@
       clearSelection(); redrawPage();
       flipping=true;
       const flipText=snapshotOutgoing();
-      const from=cur; cur=cur+dir; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo();   // incoming page renders under the snapshot
+      const from=cur; cur=cur+dir; pruneOtherPageHistory(); renderTextLayer(); updateUndo();
+      // MOVE FIRST, DRAW NEXT（先动后画, owner iPad 2026-12-14）: a page of dense ink takes 40-110 ms to draw (measured, Mac,
+      // headless WebKit and Chromium), and drawn here the page under the finger only moved after it. The page moves in this
+      // frame; the incoming page's ink is drawn in the next, its paper and text show until then. The settle draws it if the
+      // turn ended first (drawnKey is cleared here). The offscreen copy is cleared too: a redraw in between (a late photo,
+      // a relabel) must not blit the outgoing page's ink onto the incoming one.
+      if(inkCtx) inkCtx.clearRect(0,0,W,H); if(committedCtx) committedCtx.clearRect(0,0,W,H); drawnKey=builtKey=null;
       pageInner.style.transition='none';
       flipDrag={dir,from,flipText}; updateFlipDrag(0);
+      const to=cur; requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(flipping&&cur===to&&!drawnKey){ rebuildCommitted(); redrawPage(); } }));   // two frames: one rAF from an input handler still runs before this frame's paint
     }
     // ── PEEK（邻日预览）── a cross-day drag shows the REAL neighbour page (owner iPad 2026-12-08), as an in-note
     // drag does. The host's read-ahead copy (opts.edge.peek(dir) → raw note) is sanitized and its EDGE page (first
     // page going forward, last going back) drawn into an offscreen canvas; warmPeek does it when the copy arrives,
     // so the drag only blits. DISPLAY ONLY: it never becomes NB, so the fresh-server-copy-before-save rule is untouched.
     // The paper "Opening…" (pan-edgeblank) stays as the fallback when no copy is ready.
-    const peekCache=new WeakMap();                             // raw copy -> {f: shot forward, b: shot back}
+    // Only the two shots a drag from here can show are kept: the next day's first page, the day before's last page. Each is a
+    // page-sized canvas: kept per copy (a WeakMap), a journal held whole in memory kept two for every day ever warmed
+    // (CANVAS BACKSTOP: they count in canvasRoom and go first when the page cannot be backed).
+    const peekShots={f:null,b:null};                           // direction -> {raw, shot}
     function renderPeek(raw,dir){
       const nb=sanitize(raw); if(!nb||!bg.width) return null;
       const pg=nb.pages[dir<0?nb.pages.length-1:0], img=document.createElement('canvas'); img.width=bg.width; img.height=bg.height;
@@ -4805,15 +4830,21 @@
     }
     function peekShotFor(raw,dir){
       if(!raw||typeof raw!=='object') return null;
-      const pk=peekCache.get(raw)||{f:null,b:null}, old=dir<0?pk.b:pk.f;
-      if(old&&old.ready&&old.w===bg.width) return old;          // a photo still decoding, or a resize: draw again
-      const shot=renderPeek(raw,dir); if(shot){ if(dir<0) pk.b=shot; else pk.f=shot; peekCache.set(raw,pk); } return shot;
+      const k=dir<0?'b':'f', old=peekShots[k];
+      if(old&&old.raw===raw&&old.shot.ready&&old.shot.w===bg.width) return old.shot;   // a photo still decoding, or a resize: draw again
+      const shot=renderPeek(raw,dir); dropShot(k); if(shot) peekShots[k]={raw,shot}; return shot;
     }
-    function warmPeek(raw){ try{ peekShotFor(raw,1); peekShotFor(raw,-1); }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
+    function dropShot(k){ const o=peekShots[k]; peekShots[k]=null; if(o&&!o.shot.img.isConnected){ o.shot.img.width=0; o.shot.img.height=0; } }   // zeroed: iOS frees canvas memory late
+    function dropPeeks(){ dropShot('f'); dropShot('b'); }
+    const peekPx=()=>['f','b'].reduce((n,k)=>n+(peekShots[k]?peekShots[k].shot.img.width*peekShots[k].shot.img.height:0),0);
+    // Warms what a drag from here can show, and only that: the host's neighbour copy each way, when it is this copy (a copy
+    // the reader has moved away from meanwhile is not painted at all, and a day's other edge page never was used).
+    // The two-page spread's day turn never shows a preview: none is painted or kept there (review 2026-12-14).
+    function warmPeek(raw){ if(spreadView&&spreadView.on()){ dropPeeks(); return; } try{ for(const dir of [1,-1]){ const n=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; if(n&&n===raw) peekShotFor(n,dir); } }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
     // The scroll view draws the same copy above / below the live page: it must not wait for the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
     // TODO(R4 seam): grows this over-budget file; the read-ahead hand-off moves with the flip code when note-ui is split.
     // Held while the pen writes: the paint takes ~100 ms and the scroll view re-lays-out the stack under the nib.
-    function noteArrived(raw){ whenPenQuiet(()=>{ if(!scrollView) warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); }); }   // no flip previews in scroll view (GPT r1)
+    function noteArrived(raw){ whenPenQuiet(()=>{ if(!scrollView) warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); },()=>penBusy()||flipBusy()); }   // no flip previews in scroll view (GPT r1)
     function showPeek(dir){
       let raw=null; try{ raw=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; }catch(_){ raw=null; /* a broken host hook: paper fallback, never a trapped drag */ }
       let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }
@@ -4821,8 +4852,7 @@
       if(!shot){ if(!bg.width) return; const el=document.createElement('div'), cv=document.createElement('canvas'); el.className='pan-peek pan-peekpaper';
         cv.width=bg.width; cv.height=bg.height; const x=cv.getContext('2d'); if(x) x.drawImage(bg,0,0); el.appendChild(cv); pageInner.appendChild(el); return; }   // no pixels: a bare sheet (CANVAS BACKSTOP)
       const el=document.createElement('div'); el.className='pan-peek';
-      const cv=document.createElement('canvas'); cv.width=shot.img.width; cv.height=shot.img.height; const x=cv.getContext('2d'); if(x) x.drawImage(shot.img,0,0);   // CANVAS BACKSTOP
-      el.appendChild(cv);
+      el.appendChild(shot.img);                                  // the shot itself, not a copy: no page-sized canvas and blit in the move
       if(shot.html){ const t=document.createElement('div'); t.className='pan-textlayer pan-peektext'; t.innerHTML=shot.html; el.appendChild(t); }
       pageInner.appendChild(el); pageInner.classList.add('pan-haspeek');
     }
@@ -4858,7 +4888,7 @@
         flip.style.display='none'; if(book) book.unpose(); pageInner.style.transition='none'; if(flipText) flipText.remove();
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); }
         pageInner.style.transform='translateX(0)';
-        flipping=false; setupCanvases();
+        flipping=false; setupCanvases(true);
         return;
       }
       const ease=flipEase();
@@ -4866,7 +4896,7 @@
       pose(dir,commit?1:0,flipText,{anim:FLIP_MS});             // commit → incoming in place; snap-back → outgoing covers again
       scheduleSettle(()=>{ flip.style.display='none'; if(book) book.unpose(); pageInner.style.transition='none'; if(flipText) flipText.remove(); hidePeek();   // a cross-day snap-back keeps its peek until the slide is over (GPT r2)
         if(!commit){ cur=from; rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); pageInner.style.transform='translateX(0)'; }   // restore the original page
-        flipping=false; setupCanvases(); });
+        flipping=false; setupCanvases(true); });
     }
     async function addPage(){
       await flushSave();                                        // land the OUTGOING page before the notebook grows
@@ -4972,7 +5002,7 @@
       // Committing the live text region here means a save can never persist a stale page, and
       // it happens synchronously so the census baseline matches exactly what is written.
       serialize:()=>{ commitPageHtml(); return NB; },
-      busy:()=>penBusy(),
+      busy:()=>penBusy()||flipBusy(),   // an autosave waits out a writing pen or a finger turn (capped at PEN_HOLD_MAX_MS)
       // ONE atomic write of the WHOLE notebook. No plan, no page list, no index: the store gets
       // exactly what the pad holds and either takes all of it or takes none of it.
       write:(nb)=>{ nb.updated=Date.now(); return opts.save?opts.save(nb):{ok:true}; },
@@ -5591,6 +5621,7 @@
       // pointer, so nothing can be drawn on or saved from it; pull(true) then REPLACES it with what the server
       // holds now, so a copy made stale by another device is never the one written back. ro.page<0: land on
       // the last page (a backward turn).
+      turning:()=>flipBusy(),                                   // a finger turn is under way: the host's idle work waits (the Journal's fill)
       warmPeek:noteArrived,                                     // the host hands each read-ahead copy here so a cross-day drag (and the scroll view) paints at once
       // composing=false: no IME word carries into another note, and WebKit's focusout for the left Text mode comes late.
       reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); dropFlip('flip-reload'); clearSwipeGuards(); composing=false; userPicked=false;   // reset at the START: a tool tapped during the switch wins
@@ -5638,11 +5669,11 @@
         updatePageLabel(); return cur; },
       navChanged:()=>updatePageLabel(),
       // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
-      scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null; viewI=-1;   // a swipe armed in the other mode does not carry over
+      scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null; viewI=-1; if(v) dropPeeks();   // a swipe armed in the other mode does not carry over; the scroll view has no day previews
         setupCanvases(); syncToolsTop(); syncPan(); relabel(); },   // the counter and ‹ › name the live page again in flip view
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         // Canvas pixels the pictures may still take: TOTAL_CANVAS_PX less what the live page holds (CANVAS BACKSTOP).
-        canvasRoom:()=>TOTAL_CANVAS_PX-[bg,ink,flip,committed].reduce((n,c)=>n+(c?c.width*c.height:0),0),
+        canvasRoom:()=>TOTAL_CANVAS_PX-peekPx()-[bg,ink,flip,committed].reduce((n,c)=>n+(c?c.width*c.height:0),0),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
         edgeCan, edgeGo:(d)=>opts.edge.go(d), flash,
         // The page in view, of the open day or of another (o.d): labels only, the live page stays. Text only, no layer moves.

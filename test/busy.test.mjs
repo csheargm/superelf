@@ -40,12 +40,22 @@ test('the reader\'s input (touch, scroll, wheel, keys) is posted to the shell as
   const win = { parent: { postMessage: (m) => sent.push(JSON.parse(JSON.stringify(m))) }, addEventListener: (t, fn, o) => { (listeners[t] ||= []).push([fn, o]); },
     Date: { now: () => now } };
   vm.runInContext(BUSY, vm.createContext(win));
-  for (const t of ['pointerdown', 'touchstart', 'wheel', 'keydown', 'scroll']) {
+  for (const t of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'wheel', 'keydown', 'scroll']) {
     assert.equal(listeners[t].length, 1, t); assert.deepEqual(JSON.parse(JSON.stringify(listeners[t][0][1])), { capture: true, passive: true }, `${t}: passive, never slows a scroll`); }
   listeners.scroll[0][0](); listeners.touchstart[0][0](); now += 999; listeners.wheel[0][0]();
   assert.deepEqual(sent, [{ kind: 'pa-input' }], 'one post within the second');
   now += 1; listeners.scroll[0][0]();
   assert.deepEqual(sent, [{ kind: 'pa-input' }, { kind: 'pa-input' }]);
+});
+
+test('inputAt() is the last input on the page, every event, though the posts to the shell are one a second', () => {
+  const listeners = {}; let now = 5000;
+  const win = { parent: { postMessage() {} }, addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); }, Date: { now: () => now } };
+  const ctx = vm.createContext(win); vm.runInContext(BUSY, ctx);
+  assert.equal(ctx.PABusy.inputAt(), -Infinity, 'no input yet');
+  listeners.pointerdown[0](); assert.equal(ctx.PABusy.inputAt(), 5000);
+  now += 300; listeners.pointermove[0](); assert.equal(ctx.PABusy.inputAt(), 5300, 'a finger moving within the second still counts');
+  now += 300; listeners.pointerup[0](); assert.equal(ctx.PABusy.inputAt(), 5600, 'and its lift');
 });
 
 test('answers only the parent\'s pa-busy? — not another window, not another kind', () => {
