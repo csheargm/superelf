@@ -1,4 +1,13 @@
 {
+  "v5.69.3": {
+    "date": "2026-12-14",
+    "time": "2026-12-14T10:32:35.118Z",
+    "features": [],
+    "fixes": [
+      "翻页更跟手 · Page turns move at once on heavy pages"
+    ],
+    "through": "3e8a0485c8fc52d23b9728c5c993ced670469a9f"
+  },
   "v5.69.2": {
     "date": "2026-12-14",
     "time": "2026-12-14T08:29:17.380Z",
