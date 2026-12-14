@@ -91,12 +91,13 @@ test('a second tab beside a live tab that shows an app: no crash line, the app o
   await b.waitForFunction(() => $('#frame').style.display === 'flex' && frameSlug() === 'notes', null, { timeout: 15000 });
   assert.equal(await toastOn(b), false, 'no "closed unexpectedly" line in the second tab');
   await b.close(); await a.close();
-  // A page that died leaves its mark and frees its lock: a mark no living page holds.
-  const seed = await launch(ctx); await seed.evaluate(() => localStorage.setItem('pa_last_app_run', 'gone-page')); await seed.close();
+  // A page that died leaves its mark and frees its lock: a mark no living page holds, in storage before this page boots.
+  // Not written from a seed page: the seed's own launch could read it (or clear the key after asking about a page a/b
+  // left behind) before this page booted (CI webkit 2/3, run 49301774282).
   // Every toast the page shows, recorded from before boot: the line stays up LAST_APP_NOTICE_MS (5 s) from restore, so
   // looking for it only after settled() missed it on a slow runner (CI webkit 2/3, run 49295535688).
   const c = await ctx.newPage();
-  await c.addInitScript(() => { const seen = window.__toasts = [];
+  await c.addInitScript(() => { if (window === top) localStorage.setItem('pa_last_app_run', 'gone-page'); const seen = window.__toasts = [];
     new MutationObserver((ms) => { for (const m of ms) if (m.target.id === 'fsToast' && m.target.classList.contains('on')) seen.push(m.target.textContent); })
       .observe(document, { attributes: true, attributeFilter: ['class'], subtree: true }); });
   await c.goto(`http://127.0.0.1:${port}/`);
