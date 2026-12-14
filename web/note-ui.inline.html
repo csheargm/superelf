@@ -4362,7 +4362,7 @@
       }
       // A STROKE ALWAYS ENDS ON LIFT OR HOVER（抬笔即收笔）. A lost pointerup left drawing=true, and the next
       // hover (buttons 0) or the next contact drew a connector line from the old stroke's end: the phantom stroke.
-      //   · the OWNING pen with NO contact (buttons 0) twice in a row, or HOVER_END_MS after its last contact sample,
+      //   · the OWNING pen with NO contact (buttons 0) twice in a row, or ANY pen HOVER_END_MS after its last contact sample,
       //     while it owns the surface or a pen stroke is open: the nib is up, so the stroke is saved and the pen let
       //     go, exactly as its lift would have done (see HOVER_END_MS: one stray sample inside a contact ends nothing);
       //   · a pen IN contact under a NEW pointerId while another owns the surface: the old contact is gone (one
@@ -4370,7 +4370,11 @@
       // Only `buttons` is read: the first sample of a real contact can report pressure 0 (pressureOf).
       if(e.pointerType==='pen'&&(penId!==null||(drawing&&strokeKind==='pen'))){
         if(!(e.buttons>0)){
-          if(e.pointerId!==penId&&e.pointerId!==strokePtr){ pdec('hover-other-id',e); return; }   // not the contact's pointer: it ends nothing
+          // Another id: a stray sample inside a live contact ends nothing, but HOVER_END_MS after the last contact
+          // sample the nib is up (WebKit may hover under another id), so the lost-lift backstop still lets the pen go.
+          if(e.pointerId!==penId&&e.pointerId!==strokePtr){
+            if(performance.now()-penContactAt<HOVER_END_MS){ pdec('hover-other-id',e); return; }
+            pdec('hover-ends-stroke',e); penLetGo(e); return; }
           if(++penHoverRun<2&&performance.now()-penContactAt<HOVER_END_MS){ pdec('hover-in-contact',e); return; }   // one stray sample: the nib may still be down
           pdec('hover-ends-stroke',e); penLetGo(e); return; }
         penHoverRun=0; penContactAt=performance.now();

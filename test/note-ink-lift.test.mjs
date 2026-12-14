@@ -97,6 +97,24 @@ test('CONTROL one buttons-0 sample from the owner long after its last contact sa
   assert.equal(pad.calls.committed, 1);
 });
 
+test('REPRO lost pointerup, then hover under ANOTHER pointerId: the stroke is saved, the pen let go, a finger flips again', () => {
+  // Review of fix 1: the foreign-id hover returned before the time check, so with a lost lift the stroke stayed open and
+  // the pen held (finger flip and scroll refused as palm) until the next Pencil touch. Red before: drawing true, penId 2.
+  const pad = runPad();
+  write(pad, PEN, 200);                                   // the lift never arrives
+  const mark = pad.calls.extendStroke;
+  for (let x = 300; x <= 500; x += 8) { pad.move(pad.ink, { id: 1, pt: 'pen', x, y: 300, buttons: 0, pressure: 0 }); pad.at(8); }
+  assert.equal(pad.calls.extendStroke, mark, 'the hover draws nothing');
+  assert.equal(pad.S.drawing, false, 'the stroke is ended');
+  assert.equal(pad.S.penId, null, 'the pen is let go');
+  assert.equal(pad.calls.committed, 1, 'the stroke written before the lost lift is kept');
+  pad.at(3000);
+  pad.down(pad.ink, { id: 5, pt: 'touch', x: 620, y: 700 }); pad.at(16);
+  for (const x of [600, 560, 500, 420, 300]) { pad.move(pad.ink, { id: 5, pt: 'touch', x, y: 700 }); pad.at(16); }
+  pad.up(pad.ink, { id: 5, pt: 'touch', x: 300, y: 700 });
+  assert.equal(pad.calls.begin.length, 1, 'a finger swipe after it flips the page');
+});
+
 // THE LIFT POINT（抬笔点）: the pad's onUp never added the pointerup position, so a flick's tail past its last move was
 // lost. The owning pen's pointerup now goes to tailStroke (liftTail: test/ink-stroke-ends.test.mjs) before the stroke ends.
 test('REPRO the owning pen\'s pointerup reaches the stroke before it ends; a cancel and another pen do not', () => {
