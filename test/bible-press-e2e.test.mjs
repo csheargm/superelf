@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './helpers-app.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 import { skip, chromium } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
 
@@ -98,3 +99,43 @@ test('iPad: an open note stays open across the split gate and back', { skip, tim
     await shot(page, 'gate-wide');
   } finally { await ctx.close(); }
 });
+
+// (3) iPhone: a #bible= passage link in the note did nothing on a finger tap. In Text mode the phone's typing view
+// took the tap and only a note link opened on a plain tap (an app's place link wanted ⌘/Ctrl); in Draw mode the
+// phone's finger-draw default turned the tap into ink. The tap must open the passage in the reader.
+for (const mode of ['text', 'draw']) {
+  test(`iPhone, ${mode} mode: a finger tap on a #bible= link opens the passage`, { skip, timeout: 120000 }, async () => {
+    const { ctx, page, frame } = await open(PHONE);
+    try {
+      await gotoChapter(frame, 42, 14);
+      await frame.locator('#top-note').tap();
+      await frame.waitForFunction(() => drawPad.isOpen());
+      assert.equal(await frame.evaluate(() => insertPassage('John 15:5').then((r) => r.ok)), true, 'the passage is in the note');
+      const link = frame.locator('.pan-textlayer a[href="#bible=42.15.5"]');
+      await link.waitFor();
+      assert.match(await link.innerText(), /约翰福音 15:5 · John 15:5/);
+      if (mode === 'draw') {
+        await frame.locator('.panf-mode').tap();
+        await frame.waitForFunction(() => getComputedStyle(document.querySelector('.pan-textlayer')).pointerEvents === 'none');   // Draw: ink takes the finger
+        assert.equal(await frame.locator('.pan-fingerbtn').first().getAttribute('aria-pressed'), 'true', 'the phone draws with the finger (its default)');
+      }
+      const bb = await link.boundingBox();
+      assert.ok(bb && bb.width > 0 && bb.y >= 0 && bb.y + bb.height <= PHONE.height, `the link is on screen: ${JSON.stringify(bb)}`);
+      await page.touchscreen.tap(bb.x + Math.min(bb.width / 2, 30), bb.y + bb.height / 2);
+      await frame.waitForFunction(() => bookIdx === 42 && chapter === 15 && document.querySelector('#verses .verse[data-n="5"].pbp-flash'), null, { timeout: 8000 });
+      assert.equal(await frame.evaluate(() => drawPad.isOpen()), false, 'the phone note steps aside to show the text');
+      assert.equal(await frame.locator('.pnt-edit:not([hidden])').count(), 0, 'the typing view did not open');
+      const v = await frame.locator('#verses .verse[data-n="5"]').boundingBox();
+      assert.ok(v && v.y >= 0 && v.y < PHONE.height, 'verse 5 is on screen');
+      await shot(page, `link-${mode}`);
+      if (mode === 'draw') {   // the tap's finger-draw dot is dropped, never saved
+        const f = path.join(NOTES(), '43-14.json'), read = () => { try { return readNoteJson(f); } catch { return null; /* not synced yet */ } };
+        await frame.evaluate(() => drawPad.flush());
+        for (let i = 0; i < 150 && !JSON.stringify(read() || '').includes('#bible=42.15.5'); i++) await page.waitForTimeout(100);
+        await page.waitForTimeout(1000);   // a harness node syncs a page every 150 ms: a later sync would carry a dot too
+        const pages = read().draws.general.pages;
+        assert.deepEqual(pages.map((p) => p.strokes.length), [0], 'no ink was left by the tap');
+      }
+    } finally { await ctx.close(); }
+  });
+}

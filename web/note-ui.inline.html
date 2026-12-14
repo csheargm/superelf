@@ -3272,15 +3272,22 @@
       if(!href) return flash(LINK_TXT.bad);
       if(window.parent===window) return flash(LINK_TXT.noShell);
       try{ parent.postMessage({pa:'req',id:LINK_REQ,kind:'open-url',url:href},'*'); }catch(_){ flash(LINK_TXT.noShell); } }
-    ink.addEventListener('pointerdown',e=>{ linkTap=(!txtEdit&&!penNear()&&(e.pointerType==='touch'?!fingerDraw:e.pointerType==='mouse'&&tool==='select'))
+    // A finger in finger-draw mode (a phone's default) taps links too (press-every-control 2026-12-14: on an iPhone a
+    // #bible= link could not be opened at all): the tap's dot is dropped, never saved. Not with the eraser, which erased.
+    // TODO(R4 seam): grows this over-budget file for a fix; the link block (safeLinkHref … tapOpens) → its own inline file.
+    ink.addEventListener('pointerdown',e=>{ linkTap=(!txtEdit&&!penNear()&&(e.pointerType==='touch'?!(fingerDraw&&tool==='erase'):e.pointerType==='mouse'&&tool==='select'))
       ?{id:e.pointerId,x:e.clientX,y:e.clientY,t:Date.now()}:null; },{capture:true});
     ink.addEventListener('pointerup',e=>{ const d=linkTap; linkTap=null;
       if(!d||d.id!==e.pointerId||penNear()||Date.now()-d.t>LINK_TAP_MS||Math.hypot(e.clientX-d.x,e.clientY-d.y)>LINK_TAP_PX) return;
-      const a=linkAt(e.clientX,e.clientY); if(a) openLink(a.getAttribute('href')); });
+      const a=linkAt(e.clientX,e.clientY); if(!a) return;
+      if(drawing&&strokePtr===e.pointerId) cancelStroke();   // runs before onUp (registered first), which then owns no stroke
+      openLink(a.getAttribute('href')); });
     // A note link (a summary's [n] → its source note) opens on a plain click or tap, even while editing: it is a
     // reference inside this app, not a web address to edit (F3-04). A web link still wants ⌘/Ctrl while editing.
+    // So does an app's own place link (the Bible's #bible=, ADR 0055): a place in this app, not a web address to edit.
     const isNoteLink=a=>!!(a&&window.PASummaryRefs&&window.PASummaryRefs.parseLink(a.getAttribute('href')));
-    textLayer.addEventListener('click',e=>{ const l=txtEdit&&linkIn(e.target); const a=l&&((e.metaKey||e.ctrlKey)||isNoteLink(l))?l:null;
+    const tapOpens=a=>!!a&&(isNoteLink(a)||!!ownLink(String(a.getAttribute('href')||'').trim()));   // ONE rule, also the phone typing view's
+    textLayer.addEventListener('click',e=>{ const l=txtEdit&&linkIn(e.target); const a=l&&((e.metaKey||e.ctrlKey)||tapOpens(l))?l:null;
       if(a){ e.preventDefault(); openLink(a.getAttribute('href')); } });
     // ── Tap-to-line（点按空白处到那一行）── owner iPad 2026-12-08, like Notability: in the T tool a tap
     // on the EMPTY page below the text puts the caret on the ruled line under the tap (blank lines are
@@ -4302,7 +4309,7 @@
     // Phone typing view（手机输入视图, web/note-phonetype.inline.html）: the pad lends its text layer, its scale and its commit.
     // TODO(R4 seam): note-ui is over budget; this hook belongs with the text-layer block in a web/note-textlayer.inline.html.
     phoneType=window.PANotePhoneType?window.PANotePhoneType.attach({host,textLayer,listen:listenG,scale:()=>pageK(),
-      active:()=>!!txtEdit,fmtBar:()=>fmtBar,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }}):null;
+      active:()=>!!txtEdit,tapOpens:t=>tapOpens(linkIn(t)),fmtBar:()=>fmtBar,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }}):null;
     function onDown(e){
       // SPREAD_TURN_GUARD: a spread leaf still settling (300 ms after the finger lifts) moves the live page at its end,
       // so a nib landing then would write on the page that is leaving (GPT review v5574).
