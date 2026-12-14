@@ -36,13 +36,18 @@ function seed() {
 before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
-// The counted painters: each is wrapped where it is declared in the served page, so every call is seen.
-const COUNTED = ['rebuildCommitted', 'printPage', 'renderPeek', 'decodeEntry', 'warmPeek'];
+// The counted painters: each is wrapped where it is declared in the served page, so every call is seen. noteArrived is the
+// pad's warmPeek hook (it queues the preview paint until no turn runs); warmPeek is that paint running.
+const COUNTED = ['rebuildCommitted', 'printPage', 'renderPeek', 'decodeEntry', 'warmPeek', 'noteArrived'];
+// Each call counts in window.__N (zeroed per turn), in window.__T (never zeroed: queued against run), and, made while a turn
+// is under way (the pad's own turning(), the gate its idle work waits on), as `<name>@turn` too.
+const COUNT = `(window.__cnt||(window.__cnt=function(k){const N=window.__N||(window.__N={}),T=window.__T||(window.__T={});N[k]=(N[k]||0)+1;T[k]=(T[k]||0)+1;
+  if(window.__turning&&window.__turning())N[k+'@turn']=(N[k+'@turn']||0)+1;}))`;
 function instrument(html) {
   html = html.replace('function rebuildCommitted(){', 'window.__nb=()=>NB; function rebuildCommitted(){');   // the open note, for a test to add a photo to
   for (const n of COUNTED) {
     const re = new RegExp(`(^|[\\n;{}])([ \\t]*)function[ \\t]+${n}\\(`, 'g');
-    html = html.replace(re, (m, a, ws) => `${a}${ws}function ${n}(...__a){(window.__N||(window.__N={}))['${n}']=(window.__N['${n}']||0)+1;return ${n}__o.apply(this,__a);}\n${ws}function ${n}__o(`);
+    html = html.replace(re, (m, a, ws) => `${a}${ws}function ${n}(...__a){${COUNT}('${n}');return ${n}__o.apply(this,__a);}\n${ws}function ${n}__o(`);
   }
   return html;
 }
@@ -57,11 +62,14 @@ async function openCounted({ viewport }) {
   const frame = await openJournal(p, { touch: true });
   await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) })).catch(() => { /* no tips module: nothing to dismiss */ });
   await frame.evaluate(() => { const b = document.querySelector('.pan-tool[data-tool=pen]'); if (b) b.click(); });
+  await frame.evaluate(() => { window.__turning = () => !!(pad && pad.turning && pad.turning()); });   // the Journal's pad (a page-level binding)
   return { ctx, frame };
 }
 const counts = (f) => f.evaluate(() => ({ ...(window.__N || {}) }));
 const zero = (f) => f.evaluate(() => { window.__N = {}; });
 const draws = (n) => (n.rebuildCommitted || 0) + (n.printPage || 0) + (n.renderPeek || 0);
+// Every day preview the pad was handed has been painted (or found warm): its idle work is done, not merely likely done.
+const warmsDone = (f) => f.waitForFunction(() => { const T = window.__T || {}; return !pad.turning() && (T.noteArrived || 0) === (T.warmPeek || 0); }, null, { timeout: 30000 });
 const where = (f) => f.evaluate(() => ({ id: curId, lbl: document.querySelector('.pan-lbl').dataset.page }));
 
 // One finger swipe, one pointermove per frame (as iOS delivers touches), then wait until the turn has settled.
@@ -123,16 +131,25 @@ test('[webkit-ci] a turn to another day draws that day\'s page once, and it is c
     for (const [day, back] of [['d2', 3], ['d1', 3]]) {
       for (let i = 0; i < back; i++) await swipe(frame, -1);   // to this day's first page
       assert.equal((await where(frame)).lbl, '1 / 4');
-      await frame.waitForTimeout(1500);                        // a pause, as between reading two days
+      // Between reading two days the pad paints the day before's preview at idle. Waited for as such (CI chromium
+      // 2026-12-14: a fixed pause raced it on a loaded runner): a preview still unpainted here is a bug the turn shows.
+      await warmsDone(frame);
       await zero(frame);
-      const settled = await swipe(frame, -1);
+      await swipe(frame, -1);
       await frame.waitForFunction((d) => curId === d && !document.querySelector('.pan-lock.on'), day, { timeout: 10000 });
+      await warmsDone(frame);                                  // the previews for the NEXT turn, painted at idle after this one
       await frame.waitForTimeout(600);                         // a fresh read landing late would draw the page again: counted
-      const n = await counts(frame), turn = { rebuildCommitted: n.rebuildCommitted || 0, printPage: n.printPage || 0, renderPeek: (settled || {}).renderPeek || 0 };
-      assert.equal((await where(frame)).lbl, '4 / 4', 'the turn back lands on the last page of the day before');
-      assert.equal(draws(turn), 1, `${day}: one full draw of the incoming day\'s page, got ${JSON.stringify(turn)} (all: ${JSON.stringify(n)})`);
+      // The turn's own draws: the incoming page, and any day preview painted WHILE the turn ran (inside the drag). The
+      // previews painted at idle after it are not part of the turn: on a loaded runner they ran before the swipe
+      // helper's next frame and were counted as the turn's (CI chromium 2026-12-14, renderPeek 2 = both new neighbours).
+      const n = await counts(frame), turn = { rebuildCommitted: n.rebuildCommitted || 0, printPage: n.printPage || 0, renderPeek: n['renderPeek@turn'] || 0 };
+      const lbl = (await where(frame)).lbl;
+      // The page is checked whatever the count says (a failed count must not hide a wrong page).
       const after = await shown(frame); await full(frame);
-      assert.equal(after, await shown(frame), `${day}: the page after the turn is the page a full redraw gives`);
+      const complete = after === await shown(frame);
+      assert.equal(lbl, '4 / 4', 'the turn back lands on the last page of the day before');
+      assert.ok(complete, `${day}: the page after the turn is the page a full redraw gives`);
+      assert.equal(draws(turn), 1, `${day}: one full draw of the incoming day\'s page, got ${JSON.stringify(turn)} (all: ${JSON.stringify(n)})`);
     }
   } finally { await ctx.close(); }
 });
