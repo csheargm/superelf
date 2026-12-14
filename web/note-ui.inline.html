@@ -4800,6 +4800,7 @@
       // turn ended first (drawnKey is cleared here). The offscreen copy is cleared too: a redraw in between (a late photo,
       // a relabel) must not blit the outgoing page's ink onto the incoming one.
       if(inkCtx) inkCtx.clearRect(0,0,W,H); if(committedCtx) committedCtx.clearRect(0,0,W,H); drawnKey=builtKey=null;
+      updatePageLabel();   // the spread hears of the new page NOW, as before (a zoom ends here); told first inside the settle's relayout, it laid out one page (CI webkit, v5.69.3)
       pageInner.style.transition='none';
       flipDrag={dir,from,flipText}; updateFlipDrag(0);
       const to=cur; requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(flipping&&cur===to&&!drawnKey){ rebuildCommitted(); redrawPage(); } }));   // two frames: one rAF from an input handler still runs before this frame's paint
@@ -4812,7 +4813,7 @@
     // Only the two shots a drag from here can show are kept: the next day's first page, the day before's last page. Each is a
     // page-sized canvas: kept per copy (a WeakMap), a journal held whole in memory kept two for every day ever warmed
     // (CANVAS BACKSTOP: they count in canvasRoom and go first when the page cannot be backed).
-    const peekShots={f:null,b:null};                           // direction -> {raw, shot}
+    const peekShots=Object.assign(Object.create(null),{f:null,b:null});   // direction -> {raw, shot}; no prototype (ADR 0015 invariant)
     function renderPeek(raw,dir){
       const nb=sanitize(raw); if(!nb||!bg.width) return null;
       const pg=nb.pages[dir<0?nb.pages.length-1:0], img=document.createElement('canvas'); img.width=bg.width; img.height=bg.height;

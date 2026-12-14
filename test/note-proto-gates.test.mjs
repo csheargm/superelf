@@ -6,7 +6,7 @@
 //   · the rich-text sanitizer's tag tables (HTML_DROP, HTML_TAGS), keyed by an element's tagName;
 //   · the invariant: no plain-object table is indexed with [ ] or tested with `in`, anywhere in
 //     web/note-ui.inline.html. Tables that no input reaches (ICON, ICON_FILL, INKS, RULED_TPL,
-//     MARGIN_TPL, STYLE_OK, byKind) are pinned by the invariant alone.
+//     MARGIN_TPL, STYLE_OK, byKind, peekShots) are pinned by the invariant alone.
 // Each gate is mutation-tested: the old plain table is put back and the same value gets through.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -72,7 +72,7 @@ test('mutation: with the old HTML_DROP its text is dropped; with only the old HT
 // test/stationery-proto-keys.test.mjs. Comments are stripped first (codeOnly), so prose is not code.
 const NOTE_UI = codeOnly(ENGINE);
 const TABLES = ['ICON', 'ICON_FILL', 'INKS', 'VALID_TOOL', 'VALID_TPL', 'RULED_TPL', 'MARGIN_TPL', 'STATIONERY_SRC', 'HTML_TAGS',
-  'HTML_DROP', 'STYLE_OK', 'LINK_PAIR', 'LOAD_NOT_FOUND', 'pages', 'toolInk', 'imgCache', 'byKind', 'undoStacks', 'redoStacks'];
+  'HTML_DROP', 'STYLE_OK', 'LINK_PAIR', 'LOAD_NOT_FOUND', 'pages', 'toolInk', 'imgCache', 'byKind', 'undoStacks', 'redoStacks', 'peekShots'];
 test('invariant: no plain-object table is indexed with [ ] or tested with `in`, anywhere in note-ui', () => {
   assert.deepEqual(plainIndexed(NOTE_UI), []);
 });

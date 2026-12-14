@@ -84,6 +84,20 @@ for (const how of ['swipe', 'button']) {
   });
 }
 
+// A double-tap on the live page zooms it to full width (the pill shows), as a finger does.
+async function zoomIn(p, f) {
+  const b = await p.locator('#fr').boundingBox(), r = await f.evaluate(() => { const q = document.querySelector('.pan-ink').getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + 200 }; });
+  // The double-tap is a wall-clock gesture: on a loaded CI runner the second tap can arrive too late to pair with
+  // the first (CI webkit 1/3 on v5.68.1; 3 of 3 pass locally). A person taps twice again; so does the test, at most
+  // 3 times, and the zoom itself is still required below.
+  for (let i = 0; i < 3; i++) {
+    await p.touchscreen.tap(b.x + r.x, b.y + r.y); await p.waitForTimeout(80); await p.touchscreen.tap(b.x + r.x, b.y + r.y);
+    if (await f.waitForFunction(() => document.querySelector('.pnsp-pill.on'), null, { timeout: 3000 }).then(() => true, () => false)) break;
+  }
+  assert.ok(await f.evaluate(() => !!document.querySelector('.pnsp-pill.on')), 'the double-tap zoomed the page');
+  assert.equal(await spreadOn(f), false, 'control: zoomed to one page');
+}
+
 // A double-tap zooms one page to full width for writing; turning to another spread or day brings the two pages back.
 test('a zoom to one page ends when the page turns to another spread or another day', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const ctx = await newContext(IPAD13); const p = await ctx.newPage();
@@ -92,16 +106,7 @@ test('a zoom to one page ends when the page turns to another spread or another d
     const f = await openJournal(p, { touch: true });
     await f.waitForFunction(() => { const x = document.querySelector('.pnsp-pic'); return x && x.style.display !== 'none'; }, null, { timeout: SHOW_MS });
     await f.evaluate(() => { if (window.PATips) PATips.dismiss(); });
-    const zoom = async () => { const b = await p.locator('#fr').boundingBox(), r = await f.evaluate(() => { const q = document.querySelector('.pan-ink').getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + 200 }; });
-      // The double-tap is a wall-clock gesture: on a loaded CI runner the second tap can arrive too late to pair with
-      // the first (CI webkit 1/3 on v5.68.1; 3 of 3 pass locally). A person taps twice again; so does the test, at most
-      // 3 times, and the zoom itself is still required below.
-      for (let i = 0; i < 3; i++) {
-        await p.touchscreen.tap(b.x + r.x, b.y + r.y); await p.waitForTimeout(80); await p.touchscreen.tap(b.x + r.x, b.y + r.y);
-        if (await f.waitForFunction(() => document.querySelector('.pnsp-pill.on'), null, { timeout: 3000 }).then(() => true, () => false)) break;
-      }
-      assert.ok(await f.evaluate(() => !!document.querySelector('.pnsp-pill.on')), 'the double-tap zoomed the page');
-      assert.equal(await spreadOn(f), false, 'control: zoomed to one page'); };
+    const zoom = () => zoomIn(p, f);
     for (const [how, turn] of [['button', button], ['swipe', swipe]]) {
       for (const dir of [-1, 1]) {
         await zoom(); const was = await where(f);
@@ -109,5 +114,28 @@ test('a zoom to one page ends when the page turns to another spread or another d
         assert.ok(await spreadOn(f), `two pages again after a ${how} ${dir > 0 ? 'forward' : 'back'} from the zoom (${was} -> ${await where(f)})`);
       }
     }
+  } finally { await ctx.close(); }
+});
+
+// CI webkit 3/3 on v5.69.3's first push: a swipe out of the zoom whose turn settled before the incoming page was drawn
+// (the draw waits two frames, and a loaded runner gave none in time) left ONE page. The page change reached the spread
+// only from inside the settle's relayout, which then laid the spread out again as one page. Frames are held here so the
+// settle always comes first; the swipe out of the zoomed spread must still bring two pages back.
+test('a swipe out of a zoom brings two pages back even when the turn settles before the next frame', { skip: skip || tooEarly, timeout: 60000 }, async () => {
+  const ctx = await newContext(IPAD13); const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
+  try {
+    const f = await openJournal(p, { touch: true });
+    await f.waitForFunction(() => { const x = document.querySelector('.pnsp-pic'); return x && x.style.display !== 'none'; }, null, { timeout: SHOW_MS });
+    await f.evaluate(() => { if (window.PATips) PATips.dismiss(); });
+    for (let k = 0; k < 4 && !(await where(f)).startsWith('D3-3'); k++) { const was = await where(f); await button(f, 1); await settle(f, p, was); }
+    assert.ok((await where(f)).startsWith('D3-3'), `control: on the lone last page of D3 (${await where(f)})`);
+    await zoomIn(p, f); const was = await where(f);
+    await f.evaluate(() => { window.__raf = window.requestAnimationFrame; window.requestAnimationFrame = () => 0; });   // no frame until the settle has run
+    await swipe(f, -1); await p.waitForTimeout(800);
+    await f.evaluate(() => { window.requestAnimationFrame = window.__raf; });
+    await settle(f, p, was);
+    assert.ok((await where(f)).startsWith('D3-2'), `control: the swipe turned one page back (${was} -> ${await where(f)})`);
+    assert.ok(await spreadOn(f), `two pages again after the swipe out of the zoom (${was} -> ${await where(f)})`);
   } finally { await ctx.close(); }
 });
