@@ -19,6 +19,10 @@
 <style id="pdt-style">
 .pac-ltag{font-size:11px;color:var(--accent,#0a7a5a);background:color-mix(in srgb,var(--accent,#0a7a5a) 12%,transparent);border-radius:5px;padding:1px 6px;font-weight:600;border:none;cursor:pointer;font-family:inherit;line-height:inherit}
 .pac-ltags{display:flex;flex-wrap:wrap;gap:6px;padding:7px 0 0}.pac-ltags:empty{display:none}
+/* A ROW's chip stays chip-sized on touch: the 44px button floor (web/touch-base.css) made it fill the middle of the row, so
+   a tap meant to open the row ran a tag search instead (press check 2026-12-14). The row itself is the 44px target; a
+   missed chip opens the row. The strip's chips keep the floor (they are the tag entry point). */
+@media (pointer:coarse){.pac-lmeta .pac-ltag{min-height:0!important;min-width:0!important}}
 </style>
 <script id="pdt-script">
 (function(){
@@ -79,6 +83,7 @@
     // tap must not be eaten), and a row chip never consults it (a row chip is a tap, whatever the strip did).
     let _held=null;
     const onChip=(e,strip)=>{ const b=e&&e.target&&e.target.closest&&e.target.closest('.pac-ltag'); if(!b) return;
+      if(!strip&&typeof b.closest==='function'&&b.closest('.pac-multi')) return;   // Select mode: a tap anywhere on a row ticks it (the drawer's row handler), a chip included
       if(e.stopImmediatePropagation) e.stopImmediatePropagation(); if(e.preventDefault) e.preventDefault();
       const t=String((b.dataset&&b.dataset.tag)||''); if(strip&&_held!==null){ const was=_held; _held=null; if(was===t) return; }
       c.box.value='#'+t; c.search(); };

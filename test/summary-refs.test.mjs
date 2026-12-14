@@ -171,6 +171,30 @@ test('the ONE click interception: install takes the host\'s onLink; a tap on a n
   assert.equal(fresh.open('?note=b&page=0'), false, 'no host hook installed: not handled (PANote then refuses it as a bad link)');
 });
 
+// Press report 2026-12-14: a summary note opened from the list (no noteSaved in this page session) showed no pill.
+test('the back pill from a link INSIDE a note returns to that note (the host\'s current() hook), with nothing saved this session; a broken hook falls back', async () => {
+  const body = { kids: [], appendChild(k) { this.kids.push(k); return k; } };
+  const mk = () => { const o = { cls: new Set(), classList: { add: (c) => o.cls.add(c), remove: (c) => o.cls.delete(c), contains: (c) => o.cls.has(c) } }; return o; };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  let here = 's9'; const opened = [];
+  const S = loadRefs({}, { body, createElement: mk, addEventListener() {} });
+  S.install({ onLink: (l) => { opened.push(l); }, current: () => here });
+  assert.equal(S.open('?note=b2&page=2'), true); await flush();
+  assert.deepEqual(opened.at(-1), { id: 'b2', page: 2 });
+  assert.equal(S.backTarget(), 's9', 'the note the link sits in is the way back');
+  assert.equal(body.kids[0].classList.contains('show'), true, 'the pill shows');
+  S.noteSaved('summary:2026-11', 'n-nov'); here = 's7'; S.open('?note=b2&page=0'); await flush();
+  assert.equal(S.backTarget(), 's7', 'the note on screen wins over the last summary saved elsewhere');
+  here = 'b2'; S.open('?note=b2&page=1'); await flush();
+  assert.equal(body.kids[0].classList.contains('show'), false, 'a link to the note on screen itself needs no pill');
+  here = null; S.open('?note=a&page=0'); await flush(); assert.equal(S.backTarget(), 'n-nov', 'no note on screen: the last saved summary, as before');
+  const broken = loadRefs({}, { body: { appendChild: (k) => k }, createElement: mk, addEventListener() {} });
+  broken.install({ onLink() {}, current: () => { throw new Error('host'); } }); broken.noteSaved('summary:x', 'q');
+  assert.equal(broken.open('?note=a&page=0'), true, 'a throwing hook never breaks the tap'); assert.equal(broken.backTarget(), 'q');
+  const none = loadRefs({}, { body: { appendChild: (k) => k }, createElement: mk, addEventListener() {} }); none.install({ onLink() {} });
+  none.open('?note=a&page=0'); assert.equal(none.backTarget(), null, 'CONTROL: no hook and nothing saved: no pill (the old gap stays visible without the hook)');
+});
+
 test('pins: drawer-summary carries the marker above its script; web.mjs registers the file last; chat-ui, note-ui and both copies of both hosts carry the one-line hooks', () => {
   const SUM = read('web/drawer-summary.inline.html'), WEB = read('web.mjs'), CHAT = read('web/chat-ui.inline.html'), ENGINE = read('web/note-ui.inline.html');
   assert.ok(SUM.indexOf('<!--PA_SUMMARY_REFS_UI-->') > 0 && SUM.indexOf('<!--PA_SUMMARY_REFS_UI-->') < SUM.indexOf('<script id="pds-script">'), 'the marker sits before drawer-summary\'s script, so PASummaryRefs exists when it runs');
@@ -182,7 +206,7 @@ test('pins: drawer-summary carries the marker above its script; web.mjs register
   assert.match(ENGINE, /if\(typeof window!=='undefined'&&window\.PASummaryRefs&&window\.PASummaryRefs\.parseLink\(s\)\) return s;/, 'the sanitizer keeps a note link (and only through parseLink)');
   assert.match(SUM, /R\(\)\.install\(c\.hooks\);/); assert.match(SUM, /R\(\)\.install\(x\.hooks\);/, 'attach and decorate hand the host hooks to install');
   assert.match(SUM, /fields:\['src','important'\]/, 'the local ask carries the important lines');
-  const hook = { notes: "  onLink:({id,page})=>openEntry(id,{page},{keepRail:true}),", bible: "  onLink:async({id,page})=>{ const row=(await chatData.listAugment()).find(r=>r.id===id); if(row) row.onClick(id,{page}); }," };
+  const hook = { notes: "  onLink:({id,page})=>openEntry(id,{page},{keepRail:true}), current:()=>curId,", bible: "  onLink:async({id,page})=>{ const row=(await chatData.listAugment()).find(r=>r.id===id); if(row) row.onClick(id,{page}); }, current:()=>currentNoteId()," };   // current: the note on screen, the back pill's target from a link inside it
   for (const app of ['notes', 'bible']) {
     const live = read(`workspace/apps/${app}/index.html`), tpl = read(`workspace.example/apps/${app}/index.html`);
     for (const [name, src] of [['live', live], ['template', tpl]]) {

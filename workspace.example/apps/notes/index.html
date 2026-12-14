@@ -604,7 +604,7 @@ const SUMMARY_HOOKS={
     const e={id,title,created:now,updated:now,preview:previewOf(nb)}; if(convoId) e.chat=convoId; if(period) e.summary=period;
     S.entries.unshift(e); const r=await writeIndexNow(); if(!r.ok){ S.entries=S.entries.filter(x=>x.id!==id); return r; }
     if(!quiet) await openEntry(id,null,{keepRail:true}); return {ok:true,id}; },
-  onLink:({id,page})=>openEntry(id,{page},{keepRail:true}),      // a [n] link in a summary (note-features.md F): open that note on that page (the reveal path flips to it); the rail keeps the summary
+  onLink:({id,page})=>openEntry(id,{page},{keepRail:true}), current:()=>curId,      // a [n] link in a summary (note-features.md F): open that note on that page (the reveal path flips to it); the rail keeps the summary
 };
 const drawer=PAChat.listDrawer({
   title:'Journal 手写',
