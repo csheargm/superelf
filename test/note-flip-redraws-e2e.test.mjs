@@ -64,18 +64,22 @@ const draws = (n) => (n.rebuildCommitted || 0) + (n.printPage || 0) + (n.renderP
 const where = (f) => f.evaluate(() => ({ id: curId, lbl: document.querySelector('.pan-lbl').dataset.page }));
 
 // One finger swipe, one pointermove per frame (as iOS delivers touches), then wait until the turn has settled.
+// Resolves with the counts at the moment it settled: the previews painted at idle AFTER a turn (for the next one) are not
+// part of the turn.
 const swipe = (f, dir, frac = 0.55) => f.evaluate(({ dir, frac }) => new Promise((done) => {
   const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height * 0.45;
   const vw = Math.min(r.width, document.querySelector('.pan-stage').clientWidth), x0 = r.left + vw * (dir > 0 ? 0.85 : 0.15);
   const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 71, isPrimary: true, clientX: x, clientY: y, width: 40, height: 40 });
-  const N = 12; let i = 0;
-  const still = () => !document.querySelector('.pnsp-leaf') && document.querySelector('.pan-flip').style.display !== 'block' && !document.querySelector('.pan-lock.on');
+  const N = 12; let i = 0, at = null;
+  const landed = () => !document.querySelector('.pnsp-leaf') && document.querySelector('.pan-flip').style.display !== 'block';
+  const still = () => landed() && !document.querySelector('.pan-lock.on');
   const tick = () => {
     if (i === 0) c.dispatchEvent(ev('pointerdown', x0));
     else if (i <= N) c.dispatchEvent(ev('pointermove', x0 - dir * vw * frac * (i / N)));
     else if (i === N + 1) c.dispatchEvent(ev('pointerup', x0 - dir * vw * frac));
-    else if (i > N + 40 && still()) { setTimeout(done, 400); return; }
-    else if (i > N + 600) { done(); return; }
+    else if (i > N + 1 && !at && landed()) { at = { ...(window.__N || {}) }; i++; requestAnimationFrame(tick); return; }   // the turn's overlay is down: the turn is over
+    else if (i > N + 40 && still()) { setTimeout(() => done(at), 400); return; }
+    else if (i > N + 600) { done(null); return; }
     i++; requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
@@ -106,6 +110,29 @@ test('[webkit-ci] a page turn draws the incoming page once, and it is complete',
     assert.ok(draws(await counts(frame)) <= 2, 'a snap-back draws at most the incoming page and the page it returns to');
     const back = await shown(frame); await full(frame);
     assert.equal(back, await shown(frame), 'the page after a snap-back is complete');
+  } finally { await ctx.close(); }
+});
+
+test('[webkit-ci] a turn to another day draws that day\'s page once, and it is complete', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openCounted({ viewport: { width: 820, height: 1180 } });
+  try {
+    // The idle fill holds every other day first, so the read-ahead finds the next days already held (owner's case:
+    // a whole journal in memory); their previews must still be ready before the finger reaches them.
+    await frame.waitForFunction(() => VISITS && VISITS.ids().length >= 2, null, { timeout: 30000 });
+    for (const [day, back] of [['d2', 3], ['d1', 3]]) {
+      for (let i = 0; i < back; i++) await swipe(frame, -1);   // to this day's first page
+      assert.equal((await where(frame)).lbl, '1 / 4');
+      await frame.waitForTimeout(1500);                        // a pause, as between reading two days
+      await zero(frame);
+      const settled = await swipe(frame, -1);
+      await frame.waitForFunction((d) => curId === d && !document.querySelector('.pan-lock.on'), day, { timeout: 10000 });
+      await frame.waitForTimeout(600);                         // a fresh read landing late would draw the page again: counted
+      const n = await counts(frame), turn = { rebuildCommitted: n.rebuildCommitted || 0, printPage: n.printPage || 0, renderPeek: (settled || {}).renderPeek || 0 };
+      assert.equal((await where(frame)).lbl, '4 / 4', 'the turn back lands on the last page of the day before');
+      assert.equal(draws(turn), 1, `${day}: one full draw of the incoming day\'s page, got ${JSON.stringify(turn)} (all: ${JSON.stringify(n)})`);
+      const after = await shown(frame); await full(frame);
+      assert.equal(after, await shown(frame), `${day}: the page after the turn is the page a full redraw gives`);
+    }
   } finally { await ctx.close(); }
 });
 

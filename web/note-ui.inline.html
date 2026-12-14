@@ -2105,7 +2105,7 @@
       // resolution (a quarter of the memory); refused again, the page draws nowhere and SAYS so, and nothing is lost.
       if(!keep){
       let backedOk=backPage(dpr), halved=false;
-      if(!backedOk){ if(scrollView&&scrollView.release) scrollView.release(); dpr/=2; halved=true; backedOk=backPage(dpr); }
+      if(!backedOk){ dropPeeks(); if(scrollView&&scrollView.release) scrollView.release(); dpr/=2; halved=true; backedOk=backPage(dpr); }
       if(!backedOk){ if(!bgCtx) bgCtx=sinkCtx(); if(!inkCtx) inkCtx=sinkCtx(); flash(CANVAS_TXT.none); }
       else if(halved) flash(CANVAS_TXT.low);
       if(!flipCtx) flipCtx=sinkCtx();                           // the page-turn layer only animates: without pixels a turn shows a plain sheet
@@ -4802,7 +4802,10 @@
     // page going forward, last going back) drawn into an offscreen canvas; warmPeek does it when the copy arrives,
     // so the drag only blits. DISPLAY ONLY: it never becomes NB, so the fresh-server-copy-before-save rule is untouched.
     // The paper "Opening…" (pan-edgeblank) stays as the fallback when no copy is ready.
-    const peekCache=new WeakMap();                             // raw copy -> {f: shot forward, b: shot back}
+    // Only the two shots a drag from here can show are kept: the next day's first page, the day before's last page. Each is a
+    // page-sized canvas: kept per copy (a WeakMap), a journal held whole in memory kept two for every day ever warmed
+    // (CANVAS BACKSTOP: they count in canvasRoom and go first when the page cannot be backed).
+    const peekShots={f:null,b:null};                           // direction -> {raw, shot}
     function renderPeek(raw,dir){
       const nb=sanitize(raw); if(!nb||!bg.width) return null;
       const pg=nb.pages[dir<0?nb.pages.length-1:0], img=document.createElement('canvas'); img.width=bg.width; img.height=bg.height;
@@ -4820,11 +4823,16 @@
     }
     function peekShotFor(raw,dir){
       if(!raw||typeof raw!=='object') return null;
-      const pk=peekCache.get(raw)||{f:null,b:null}, old=dir<0?pk.b:pk.f;
-      if(old&&old.ready&&old.w===bg.width) return old;          // a photo still decoding, or a resize: draw again
-      const shot=renderPeek(raw,dir); if(shot){ if(dir<0) pk.b=shot; else pk.f=shot; peekCache.set(raw,pk); } return shot;
+      const k=dir<0?'b':'f', old=peekShots[k];
+      if(old&&old.raw===raw&&old.shot.ready&&old.shot.w===bg.width) return old.shot;   // a photo still decoding, or a resize: draw again
+      const shot=renderPeek(raw,dir); dropShot(k); if(shot) peekShots[k]={raw,shot}; return shot;
     }
-    function warmPeek(raw){ try{ peekShotFor(raw,1); peekShotFor(raw,-1); }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
+    function dropShot(k){ const o=peekShots[k]; peekShots[k]=null; if(o&&!o.shot.img.isConnected){ o.shot.img.width=0; o.shot.img.height=0; } }   // zeroed: iOS frees canvas memory late
+    function dropPeeks(){ dropShot('f'); dropShot('b'); }
+    const peekPx=()=>['f','b'].reduce((n,k)=>n+(peekShots[k]?peekShots[k].shot.img.width*peekShots[k].shot.img.height:0),0);
+    // Warms what a drag from here can show, and only that: the host's neighbour copy each way, when it is this copy (a copy
+    // the reader has moved away from meanwhile is not painted at all, and a day's other edge page never was used).
+    function warmPeek(raw){ try{ for(const dir of [1,-1]){ const n=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; if(n&&n===raw) peekShotFor(n,dir); } }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
     // The scroll view draws the same copy above / below the live page: it must not wait for the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
     // TODO(R4 seam): grows this over-budget file; the read-ahead hand-off moves with the flip code when note-ui is split.
     // Held while the pen writes: the paint takes ~100 ms and the scroll view re-lays-out the stack under the nib.
@@ -4836,8 +4844,7 @@
       if(!shot){ if(!bg.width) return; const el=document.createElement('div'), cv=document.createElement('canvas'); el.className='pan-peek pan-peekpaper';
         cv.width=bg.width; cv.height=bg.height; const x=cv.getContext('2d'); if(x) x.drawImage(bg,0,0); el.appendChild(cv); pageInner.appendChild(el); return; }   // no pixels: a bare sheet (CANVAS BACKSTOP)
       const el=document.createElement('div'); el.className='pan-peek';
-      const cv=document.createElement('canvas'); cv.width=shot.img.width; cv.height=shot.img.height; const x=cv.getContext('2d'); if(x) x.drawImage(shot.img,0,0);   // CANVAS BACKSTOP
-      el.appendChild(cv);
+      el.appendChild(shot.img);                                  // the shot itself, not a copy: no page-sized canvas and blit in the move
       if(shot.html){ const t=document.createElement('div'); t.className='pan-textlayer pan-peektext'; t.innerHTML=shot.html; el.appendChild(t); }
       pageInner.appendChild(el); pageInner.classList.add('pan-haspeek');
     }
@@ -5654,11 +5661,11 @@
         updatePageLabel(); return cur; },
       navChanged:()=>updatePageLabel(),
       // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
-      scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null; viewI=-1;   // a swipe armed in the other mode does not carry over
+      scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null; viewI=-1; if(v) dropPeeks();   // a swipe armed in the other mode does not carry over; the scroll view has no day previews
         setupCanvases(); syncToolsTop(); syncPan(); relabel(); },   // the counter and ‹ › name the live page again in flip view
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         // Canvas pixels the pictures may still take: TOTAL_CANVAS_PX less what the live page holds (CANVAS BACKSTOP).
-        canvasRoom:()=>TOTAL_CANVAS_PX-[bg,ink,flip,committed].reduce((n,c)=>n+(c?c.width*c.height:0),0),
+        canvasRoom:()=>TOTAL_CANVAS_PX-peekPx()-[bg,ink,flip,committed].reduce((n,c)=>n+(c?c.width*c.height:0),0),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
         edgeCan, edgeGo:(d)=>opts.edge.go(d), flash,
         // The page in view, of the open day or of another (o.d): labels only, the live page stays. Text only, no layer moves.

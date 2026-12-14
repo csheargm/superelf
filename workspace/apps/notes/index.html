@@ -964,7 +964,10 @@ function readAhead(){
   fillSoon(FILL_IDLE_MS);   // then the rest of the journal, once idle
   for(const k of [...AHEAD_REQ.keys()]) if(!ids.includes(k)) AHEAD_REQ.delete(k);
   for(const id of ids){
-    if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again
+    // A copy already held (the idle fill read it) is not read again, but its preview is still drawn, at idle, so the first
+    // drag to that day only shows it (owner iPad 2026-12-14; since v5.65.0 the fill's days were drawn inside the drag).
+    if(VISITS.has(id)){ if(pad.warmPeek&&!(scroller&&scroller.on())) pad.warmPeek(VISITS.peek(id)); continue; }
+    if(AHEAD_REQ.has(id)) continue;   // one read per neighbour
     const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
     let t; const t0=performance.now(); Promise.race([paLoad(entryPath(id),true),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
       .then(m=>{ if(!mine()) return; if(paAway()){ AHEAD_REQ.delete(id); return; } readPerf('ahead',t0,m); let d=null; const tp=performance.now();
