@@ -93,9 +93,17 @@ test('a second tab beside a live tab that shows an app: no crash line, the app o
   await b.close(); await a.close();
   // A page that died leaves its mark and frees its lock: a mark no living page holds.
   const seed = await launch(ctx); await seed.evaluate(() => localStorage.setItem('pa_last_app_run', 'gone-page')); await seed.close();
-  const c = await launch(ctx); await settled(c);
-  await c.waitForFunction(() => document.getElementById('fsToast').classList.contains('on'), null, { timeout: 5000 });
-  assert.match(await c.textContent('#fsToast'), /意外关闭|closed unexpectedly/, 'the line, in the language the shell shows');
+  // Every toast the page shows, recorded from before boot: the line stays up LAST_APP_NOTICE_MS (5 s) from restore, so
+  // looking for it only after settled() missed it on a slow runner (CI webkit 2/3, run 49295535688).
+  const c = await ctx.newPage();
+  await c.addInitScript(() => { const seen = window.__toasts = [];
+    new MutationObserver((ms) => { for (const m of ms) if (m.target.id === 'fsToast' && m.target.classList.contains('on')) seen.push(m.target.textContent); })
+      .observe(document, { attributes: true, attributeFilter: ['class'], subtree: true }); });
+  await c.goto(`http://127.0.0.1:${port}/`);
+  await c.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'));
+  await settled(c);
+  await c.waitForFunction(() => window.__toasts.length > 0, null, { timeout: 15000 });
+  assert.match(await c.evaluate(() => window.__toasts[0]), /意外关闭|closed unexpectedly/, 'the line, in the language the shell shows');
   assert.equal(await appOpen(c), '', 'CONTROL (R14): the crash guard still holds: this launch stays Home');
   await ctx.close();
 });
