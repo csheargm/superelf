@@ -75,3 +75,27 @@ test('ticked in Settings: relaunch opens the last app; Home still goes Home', { 
   assert.equal(await page.evaluate(() => localStorage.getItem('pa_last_app')), null, 'and it is forgotten');
   await ctx.close();
 });
+
+// ANOTHER TAB IS NOT A CRASH (nightly review 2026-12-14), with the browser's real Web Locks: a second page of the same
+// browser launches while the first shows the Journal. The mark in the shared localStorage is the first page's and that
+// page lives, so the second opens the Journal with no crash line. The same mark from a page that is gone is a crash.
+test('a second tab beside a live tab that shows an app: no crash line, the app opens; a mark from a page that is gone: Home and the line', { skip, timeout: 90000 }, async () => {
+  const ctx = await browser.newContext(PHONE);
+  await ctx.addInitScript((tok) => { try { localStorage.setItem('pa_session', tok); localStorage.setItem('pa_lastapp_on', '1'); } catch { /* app frame: no storage */ } }, OWNER_TOKEN);
+  const a = await launch(ctx); await settled(a);
+  await a.evaluate(() => openApp('owner', 'notes', 'Journal'));
+  const mark = await a.evaluate(() => localStorage.getItem('pa_last_app_run'));
+  assert.ok(mark && mark !== '1', 'CONTROL: the first page left its own mark');
+  const toastOn = (p) => p.evaluate(() => document.getElementById('fsToast').classList.contains('on'));
+  const b = await launch(ctx);
+  await b.waitForFunction(() => $('#frame').style.display === 'flex' && frameSlug() === 'notes', null, { timeout: 15000 });
+  assert.equal(await toastOn(b), false, 'no "closed unexpectedly" line in the second tab');
+  await b.close(); await a.close();
+  // A page that died leaves its mark and frees its lock: a mark no living page holds.
+  const seed = await launch(ctx); await seed.evaluate(() => localStorage.setItem('pa_last_app_run', 'gone-page')); await seed.close();
+  const c = await launch(ctx); await settled(c);
+  await c.waitForFunction(() => document.getElementById('fsToast').classList.contains('on'), null, { timeout: 5000 });
+  assert.match(await c.textContent('#fsToast'), /意外关闭|closed unexpectedly/, 'the line, in the language the shell shows');
+  assert.equal(await appOpen(c), '', 'CONTROL (R14): the crash guard still holds: this launch stays Home');
+  await ctx.close();
+});

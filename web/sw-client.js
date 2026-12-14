@@ -214,12 +214,15 @@ function makeSwClient(d){
   // (newer) worker script is let through here — after the page's own update, never on its own.
   // The prefetch asks the worker what it holds only after the hand-off: a worker still being replaced, or one still
   // moving chapters, would answer for the wrong cache.
-  let handOff=null, late=null;   // late: a deferred hand-off's outcome (true once the new worker took the build)
+  let handOff=null, late=null;   // late: a deferred hand-off's outcome (true: the prefetch may run)
   const start=()=>handOff||(handOff=startNow());
   function retryHandOff(build,n,done){
     d.setTimeout(async()=>{
-      try{ if(await swLetNewWorkerIn(d,reg)){ await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); done(true); } else if(n<SW_RETRIES) retryHandOff(build,n+1,done); else done(false); }
-      catch(err){ status.error=String(err&&err.message||err); done(false); }   // shown on the state line (R5); the next boot tries again
+      // done(true): the new worker confirmed the build, or the tries ended with no newer worker on its way (a slow update
+      // check, not an update): the worker in place is the right one. A silent or refusing worker is not a confirmation.
+      const none=()=>!(reg&&(reg.installing||reg.waiting));
+      try{ if(await swLetNewWorkerIn(d,reg)){ const r=await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); done(!!(r&&r.ok)); } else if(n<SW_RETRIES) retryHandOff(build,n+1,done); else done(none()); }
+      catch(err){ status.error=String(err&&err.message||err); done(none()); }   // shown on the state line (R5); the next boot tries again
     },SW_RETRY_MS);
   }
   async function startNow(){
