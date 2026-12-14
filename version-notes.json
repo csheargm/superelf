@@ -1,4 +1,13 @@
 {
+  "v5.69.10": {
+    "date": "2026-12-14",
+    "time": "2026-12-14T17:09:58.992Z",
+    "features": [],
+    "fixes": [
+      "重新登记共享日记的文件指纹 · re-pin the shared Journal's file fingerprints"
+    ],
+    "through": "6635d9c21776be60b8fec8d336c7099469824659"
+  },
   "v5.69.9": {
     "date": "2026-12-14",
     "time": "2026-12-14T16:43:02.058Z",
