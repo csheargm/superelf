@@ -100,7 +100,8 @@ export async function openJournal(page, { touch = false, slug = 'notes' } = {}) 
   await page.evaluate((s) => openApp('owner', s, 'Journal'), slug);
   let frame = null;
   await page.waitForFunction((s) => document.querySelector('#fr').src.includes(`/app/owner/${s}/`), slug);
-  for (let i = 0; i < 100 && !frame; i++) { frame = page.frames().find((f) => f.url().includes(`/app/owner/${slug}/`)) || null; if (!frame) await page.waitForTimeout(50); }
+  // 15 s, as the waits around it (was 5 s: a loaded run with a routed app page ran out, chromium local, load ~60).
+  for (let i = 0; i < 300 && !frame; i++) { frame = page.frames().find((f) => f.url().includes(`/app/owner/${slug}/`)) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'the Journal frame loaded');
   await frame.waitForFunction(() => window.PANote && document.querySelector('.pan-mtext') && !document.querySelector('.pan-lock.on'));
   await frame.evaluate(() => window.PANotesBoot);                            // boot done, the docked list included: it used to dock AFTER the check below and cover the strip (CI webkit)
