@@ -27,7 +27,7 @@ export function useBibleServer() {
 }
 
 export const DESK = { width: 1230, height: 1056 };
-export async function open({ viewport = DESK, touch = false, ctx = null } = {}) {
+export async function open({ viewport = DESK, touch = false, ctx = null, keepTip = false } = {}) {   // keepTip: leave a first-use tip up, to measure it
   ctx = ctx || await ctxNew({ viewport, hasTouch: touch, isMobile: touch && viewport.width < 600 });
   await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
   const page = await ctx.newPage();
@@ -40,7 +40,7 @@ export async function open({ viewport = DESK, touch = false, ctx = null } = {}) 
   await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5);
   await frame.evaluate(() => goChapter(42, 3));   // John 3
   await frame.waitForFunction(() => chapter === 3 && document.querySelectorAll('.verse').length > 30);
-  await frame.evaluate(() => { if (window.PATips && PATips.current()) PATips.dismiss(PATips.current()); });
+  if (!keepTip) await frame.evaluate(() => { if (window.PATips && PATips.current()) PATips.dismiss(PATips.current()); });
   const off = await (await frame.frameElement()).boundingBox();
   return { ctx, page, frame, off };
 }

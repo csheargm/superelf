@@ -12,7 +12,7 @@ const PAHome=(function(){
   const L=(p)=>(window.PALang?PALang.t(p):(p[0]&&p[1]?p[0]+' · '+p[1]:p[0]||p[1]));
   const T={
     // A guest (signed out) can open and use the apps; AI — asking and building apps — needs sign-in (lib/demo-auth.mjs DEMO_SIGNIN).
-    guestHi:['嗨，','欢迎试用！','Hi — welcome to the demo'],
+    guestHi:['嗨，','欢迎来到 superelf！','Hi — welcome to superelf'],
     welcome:['这是演示版 · 点任一应用就能试用','This is the demo — open any app to try it.'],   // what works now; the sign-in line (keep) says what signing in adds
     keep:['登录后可做自己的应用并保存','Sign in to build your own apps and keep your work'],
     phGuest:['登录后可以问我，或让我做应用','Sign in to ask me or build an app'], phGuestShort:['登录后问我或做应用','Sign in to ask or build'],

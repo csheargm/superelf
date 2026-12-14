@@ -201,6 +201,8 @@ test('guest copy: every line that mentions building also says Sign in; signed-in
     const [zh, en] = T[k]; assert.match(zh, /登录/, `${k} 中文`); assert.match(en, /Sign in/, `${k} English`);
   }
   assert.doesNotMatch(T.guestHi.join(' '), /make|做/i);
+  // Owner 2026-12-13 "Should say welcome to superelf": the headline names the product in both languages, not "the demo".
+  assert.match(T.guestHi[2], /^Hi — welcome to superelf$/); assert.match(T.guestHi[1], /superelf/); assert.doesNotMatch(T.guestHi.join(' '), /demo|试用/i);
   assert.deepEqual([...T.make], ['做个应用', 'Make an app']); assert.deepEqual([...T.starter], ['帮我做一个应用，它能', 'Make me an app that ']);
   assert.deepEqual(names(PAHome.layout([], [], { guest: false }).start), ['+make'], 'a signed-in visitor keeps Make an app');
 });

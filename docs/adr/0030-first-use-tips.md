@@ -55,3 +55,30 @@ at the top of the shell script. Decision (supersedes 2 and 3 above where they di
    `[inert]`/`[hidden]` layer gets no tip; an anchor in an open modal dialog gets its tip inside that dialog.
 5. One tip at a time; app pages keep one per open, the long-lived shell may show the next after a dismissal.
 Tested: test/tips-close.test.mjs (unit) and test/tips-close-e2e.test.mjs (chromium + webkit, iPhone + iPad).
+
+## Amendment 2026-12-13: readable text is kept clear; a ring can make room
+Owner iPhone v5.68.12 (try.superelf.app, signed out): the 📷 tip sat on the demo's privacy line, 85px from the camera,
+because placement counted only controls and headers, and a plain `<p>` was "free". Decision:
+1. Placement also counts every on-screen line of text (one rect per text node line box, bounded); a control
+   outweighs any number of text lines, so the least-covering fallback still protects controls first.
+2. `[data-tip-room]` on a bar (the home's ask ring): its tips go right under it; when something is there, the
+   bar's bottom margin grows by the tip's height while it shows and is given back when it goes.
+   `[data-tip-room="last"]` (the home header) makes that room only when every other spot covers something: on a
+   short phone (390x664, 375x560, landscape) each spot near the ⋯ cost the same, and the ⋯ tip sat on the greeting
+   (R13 review 2026-12-13). Rejected: skipping the tip when no spot is clear (on a short phone it would never show)
+   and a narrower tip (it grows taller and still covers a tile).
+3. A tip whose feature cannot work on a node is not registered there: the demo refuses uploads, so it has no
+   📷 and no 📷 tip (web/shell-cam.js), as the app-edit camera already did.
+Tested: test/home-fit-e2e.test.mjs (every home tip covers no text and no control at 390/820/1280/1920, owner and
+demo guest, and on short screens 390x664/375x560/844x390/667x375/1024x600; WebKit at 390x844 and 390x664).
+4. Only what the user can SEE counts: each text and control rect is cut to its clipping (scrolling) ancestors.
+   Range.getClientRects does not apply an overflow clip, so text scrolled up under the home header (clipped by
+   #emptyState) counted as covered; the header gave its room back mid-scroll and the content jumped 64px (R13 review
+   2026-12-13, 390x664 and 320x568). A position:fixed element escapes its ancestors' clip.
+5. Text alone never moves a tip far from its anchor: past TEXT_NEAR_PX (56px, guessed: one two-line tip) from the bar,
+   only a control in the way sends it further. On an iPad Bible page (820x1180, John 3) every spot by Search covered a
+   verse, and the history tip went 290px down into the chapter, where it read like a note on a verse. A text line
+   covered next to the button beats a tip detached from it.
+Tested: test/home-fit-e2e.test.mjs (a 30px wheel scroll and a scroll to the end keep the header's room and the
+scroller's top, and the tip covers nothing visible; Chromium 390x664 and 320x568, WebKit 390x664) and
+test/panel-window-e2e.test.mjs (the Bible history tip within 60px of Search at 820x1180).

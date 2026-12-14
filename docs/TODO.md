@@ -3,6 +3,10 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Demo composer ＋ · 演示版的 ＋ (2026-12-13, home camera tip fix)
+- The demo refuses /api/upload (lib/demo.mjs), so the home ＋ (photo/file attach, web/index.html relayCall('/api/upload'))
+  only ever errors there too. The 📷 is now hidden on the demo; decide for ＋ (hide it, or allow uploads with caps).
+
 ## Single WebKit CI failures, not analysed · 未分析的 WebKit 单次失败 (2026-12-13, IME swipe flake fix)
 Each failed once in a webkit shard today and passed on rerun; nobody has read its log yet. Reproduce with repeats under load.
 - note-scroll-rest-e2e "a fling started while a day opens": setup timed out at 30 s.

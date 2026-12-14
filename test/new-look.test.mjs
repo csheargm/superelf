@@ -63,7 +63,7 @@ test('every app gets a coloured icon; known apps by name, others a stable colour
 test('the shell carries the one palette and no emoji buttons in its header, drawer head or composer', () => {
   assert.ok(SHELL.includes(read('web/theme-tokens.css')), 'theme tokens inlined');
   assert.ok(SHELL.includes(read('web/shell-look.css')), 'shell look inlined');
-  const header = SHELL.slice(SHELL.indexOf('<header>'), SHELL.indexOf('</header>'));
+  const header = SHELL.slice(SHELL.search(/<header[\s>]/), SHELL.indexOf('</header>'));   // the tag carries attributes (data-tip-room)
   const dhead = SHELL.slice(SHELL.indexOf('<div class="dhead">'), SHELL.indexOf('</div>', SHELL.indexOf('<div class="dhead">')));
   const form = SHELL.slice(SHELL.indexOf('<div id="frow">'), SHELL.indexOf('</form>', SHELL.indexOf('<div id="frow">')));
   for (const [where, s] of [['header', header], ['drawer head', dhead], ['composer', form]]) {

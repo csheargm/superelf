@@ -69,9 +69,15 @@ var PAShellCam=(function(){
       ph.style.left=Math.round(r.left-a.left+pad)+'px';
       ph.style.right=Math.round(a.right-r.right)+'px'; };   // up to the send button: the input's right padding only guards a caret
     new ResizeObserver(fit).observe(box); fit();
+    // The row docking into the ring (web/home-v2.js dockInput) can leave the input's size unchanged, so no resize fires and
+    // the hint kept its CSS left, on the camera (WebKit e2e 2026-12-13): the ring's children changing re-fits it too.
+    if(typeof MutationObserver==='function'&&ph.parentElement) new MutationObserver(fit).observe(ph.parentElement,{childList:true});
   }
   function bind(h){
     const b=document.getElementById('cam'); if(!b) return;
+    // The public demo refuses /api/upload (lib/demo.mjs: no uploads), so a capture there only ever ends in an error, signed in
+    // or out: no camera and no camera tip, the same rule as the app-edit camera (web/app-edit.js). Owner iPhone v5.68.12.
+    if(window.PADemoAuth){ b.remove(); alignHint(); return; }
     b.title=T.cam; b.setAttribute('aria-label',T.cam);
     const st=document.createElement('style'); st.id='shellCamCss'; st.textContent=CSS; document.head.appendChild(st);
     b.onclick=()=>take(h);

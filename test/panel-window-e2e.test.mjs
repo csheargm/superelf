@@ -7,9 +7,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { tipCovers } from './helpers-visual.mjs';
 import { skip, useBibleServer, ctxNew, rootDir, SHOTS, DESK, open, win, vis, drag, barOf, shot } from './helpers-panel-window.mjs';
 
 useBibleServer();
+const NEAR_BAR_PX = 60;   // the ☰ row + GAP_PX, with slack: a text line covered beside the bar beats a tip detached from it
 test('first-use tip: 拖动标题栏可移动或停靠 · Drag the title bar to move or dock, beside a window title', { skip, timeout: 240000 }, async () => {
   const ctx = await ctxNew({ viewport: DESK });
   try {
@@ -22,14 +24,43 @@ test('first-use tip: 拖动标题栏可移动或停靠 · Drag the title bar to 
       const cur = await frame.evaluate(() => PATips.current());
       if (cur === 'panel-window-drag') {
         got = await frame.evaluate(() => { const t = document.querySelector('.pat-tip'), b = rail.win('chat').el.querySelector('.paw-bar').getBoundingClientRect(), r = t.getBoundingClientRect();
-          return { text: t.textContent, near: Math.abs(r.top - b.bottom) < 60 || Math.abs(r.bottom - b.top) < 60 }; });
+          return { text: t.textContent, gap: Math.min(Math.abs(r.top - b.bottom), Math.abs(r.bottom - b.top)) }; });
+        got.covers = await tipCovers(frame);
         await page.screenshot({ path: SHOTS ? path.join(SHOTS, 'after-desktop-tip.png') : path.join(rootDir(), 'tip.png') });
       } else if (cur) { await frame.evaluate((c) => PATips.dismiss(c), cur); await frame.evaluate(() => PATips.whenIdle()); }
       await page.close();
     }
     assert.ok(got, 'the panel tip showed');
     assert.match(got.text, /拖动标题栏可移动或停靠 · Drag the title bar to move or dock/);
-    assert.ok(got.near, 'beside the title bar');
+    // Under the bar sit the ☰ row and the window's first message. A tip keeps text clear only within TEXT_NEAR_PX of its bar
+    // (web/tips.inline.html, R13 2026-12-13): it may sit on that message, never on a control and never far from the bar.
+    assert.deepEqual(got.covers.filter((x) => / covers control /.test(x)), [], 'the tip covers no control');
+    assert.ok(got.gap < NEAR_BAR_PX, `near the title bar: ${got.gap}px`);
+  } finally { await ctx.close(); }
+});
+
+// R13 review 2026-12-13, iPad 820x1180, John 3: once tips kept text clear, every spot by Search covered a verse line and the
+// "reading history" tip jumped 290px down into the chapter, between verses 2 and 3, where it read like a note on the verse.
+// Near its button, covering a verse line beats detaching from it.
+const TIP_NEAR_PX = 60;   // the tip's edge to the Search button's: GAP_PX 6 in web/tips.inline.html + a bar's height, with slack
+test('iPad 820x1180: the reading-history tip sits by its Search button, not out in the chapter', { skip, timeout: 240000 }, async () => {
+  const ctx = await ctxNew({ viewport: { width: 820, height: 1180 } });
+  try {
+    let got = null;
+    { const { page, frame } = await open({ ctx }); await frame.evaluate(async () => { await PATips.whenIdle(); await PAAppPrefs.patch({ tipsSeen: [] }); }); await page.close(); }   // an earlier test may have closed it
+    for (let i = 0; i < 6 && !got; i++) {   // one tip per open: the ones ahead of it are dismissed, open by open
+      const { page, frame } = await open({ ctx, keepTip: true });
+      const cur = await frame.waitForFunction(() => window.PATips && PATips.current(), null, { timeout: 8000 }).then((x) => x.jsonValue(), () => null);
+      if (cur === 'bible-history') {
+        await frame.waitForTimeout(300);   // its fade, and any re-place
+        got = await frame.evaluate(() => { const t = document.querySelector('.pat-tip').getBoundingClientRect(), a = document.getElementById('search-btn').getBoundingClientRect();
+          return { gap: Math.round(Math.max(t.top - a.bottom, a.top - t.bottom)), top: Math.round(t.top) }; });
+        await shot(page, 'ipad-bible-history');
+      } else if (cur) await frame.evaluate(async () => { PATips.dismiss(); await PATips.whenIdle(); });
+      await page.close();
+    }
+    assert.ok(got, 'CONTROL: the reading-history tip showed within a few opens');
+    assert.ok(got.gap >= 0 && got.gap < TIP_NEAR_PX, `by the Search button: ${JSON.stringify(got)}`);
   } finally { await ctx.close(); }
 });
 

@@ -55,7 +55,9 @@ for (const [name, opts] of SIZES) {
     await cam.waitFor();
     await page.waitForFunction(() => document.querySelector('#homeForm #cam') && document.querySelector('#cam svg'));   // the composer row sits in the home ask box
     assert.equal(await cam.getAttribute('aria-label'), '截取当前画面');
-    const plus = await page.locator('#plus').boundingBox(), c = await cam.boundingBox(), send = await page.locator('#send').boundingBox(), box = await page.locator('#box').boundingBox();
+    // One read of all four: the 📷 tip's room under the ring (web/tips.inline.html) can move the ring between separate reads.
+    const { plus, c, send, box } = await page.evaluate(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
+      return { plus: r('#plus'), c: r('#cam'), send: r('#send'), box: r('#box') }; });
     assert.ok(c.width >= 44 && c.height >= 44, `44px tap target: ${c.width}x${c.height}`);
     assert.ok(Math.abs(c.y - plus.y) < 6 && c.x > plus.x && c.x < box.x, `the camera sits between ＋ and the input: ${JSON.stringify({ plus, c, box })}`);
     assert.ok(send.x + send.width <= opts.viewport.width, 'send stays on screen');

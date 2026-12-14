@@ -178,7 +178,7 @@ test('the wiring in the composed shell: polls while visible, lights ↺, one bar
   assert.match(BLOCK, /sessionStorage\.setItem\('pa_refreshing','1'\)/, 'reloads the way ↺ does: the spinner carries across');
   const raw = fs.readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8');
   assert.match(raw, /const status=add\('status',''\);/, 'the status row submitSend adds is the in-flight marker shellBusy reads');
-  const header = between(raw, '<header>', '</header>');
+  const header = raw.slice(raw.search(/<header[\s>]/), raw.indexOf('</header>'));   // the tag carries attributes (data-tip-room)
   assert.ok(!header.includes('id="updBar"') && raw.includes('<span id="updBar" class="fs-toast"></span>'), 'the line sits outside the inert header, like the toast');
   assert.match(raw, /#reload\.upd\{ color:var\(--accent\); \}/);
   assert.match(raw, /#updBar\.on\{ pointer-events:auto; cursor:pointer; \}/, 'tappable while shown, unlike the toast');
