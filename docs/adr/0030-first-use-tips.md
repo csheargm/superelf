@@ -71,3 +71,14 @@ because placement counted only controls and headers, and a plain `<p>` was "free
    📷 and no 📷 tip (web/shell-cam.js), as the app-edit camera already did.
 Tested: test/home-fit-e2e.test.mjs (every home tip covers no text and no control at 390/820/1280/1920, owner and
 demo guest, and on short screens 390x664/375x560/844x390/667x375/1024x600; WebKit at 390x844 and 390x664).
+4. Only what the user can SEE counts: each text and control rect is cut to its clipping (scrolling) ancestors.
+   Range.getClientRects does not apply an overflow clip, so text scrolled up under the home header (clipped by
+   #emptyState) counted as covered; the header gave its room back mid-scroll and the content jumped 64px (R13 review
+   2026-12-13, 390x664 and 320x568). A position:fixed element escapes its ancestors' clip.
+5. Text alone never moves a tip far from its anchor: past TEXT_NEAR_PX (56px, guessed: one two-line tip) from the bar,
+   only a control in the way sends it further. On an iPad Bible page (820x1180, John 3) every spot by Search covered a
+   verse, and the history tip went 290px down into the chapter, where it read like a note on a verse. A text line
+   covered next to the button beats a tip detached from it.
+Tested: test/home-fit-e2e.test.mjs (a 30px wheel scroll and a scroll to the end keep the header's room and the
+scroller's top, and the tip covers nothing visible; Chromium 390x664 and 320x568, WebKit 390x664) and
+test/panel-window-e2e.test.mjs (the Bible history tip within 60px of Search at 820x1180).

@@ -148,3 +148,50 @@ for (const [engine, w, h] of COVER) for (const who of ['guest', 'owner']) {
     } finally { await c.close(); }
   });
 }
+
+// 滚动时提示不挡字 · R13 review 2026-12-13: scrolling the home gave the header's room back (text scrolled up under the header
+// is clipped by #emptyState and invisible, yet it was counted as covered), the content jumped 64px and the ⋯ tip sat on the
+// greeting, the demo line or the privacy line. While a header-room tip shows, a 30px wheel scroll and a scroll to the end keep
+// the room, keep the scroller where it was, and the tip covers no visible text or control.
+const SCROLL = (ENGINE === 'webkit' ? [[390, 664]] : [[390, 664], [320, 568]]).map(([w, h]) => [ENGINE, w, h]);
+for (const [engine, w, h] of SCROLL) for (const who of ['guest', 'owner']) {
+  test(`${engine} ${w}x${h} ${who}: scrolling the home keeps the header's room and the tip off visible text`, { skip, timeout: 90000 }, async () => {
+    const c = await browsers[engine].newContext({ viewport: { width: w, height: h }, locale: 'en-US', hasTouch: false });
+    try {
+      if (who === 'owner') {
+        const sess = await ownerSession();
+        await fetch(`http://127.0.0.1:${oport}/api/profile`, { method: 'PUT', headers: { authorization: 'Bearer ' + sess, 'content-type': 'application/json' }, body: JSON.stringify({ tipsSeen: [] }) });
+        await c.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* no storage: no session, the room count below fails */ } }, sess);
+      }
+      const page = await c.newPage(); await page.goto(`http://127.0.0.1:${who === 'owner' ? oport : port}/`);
+      await page.waitForSelector('#hStart .st');
+      const state = () => page.evaluate(() => ({ room: document.querySelector('header').style.marginBottom,
+        top: Math.round(document.querySelector('#emptyState').getBoundingClientRect().top), id: PATips.current() }));
+      const settle = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100)))));
+      let roomed = 0;
+      for (let i = 0; i < 6; i++) {
+        const id = await page.waitForFunction(() => window.PATips && PATips.current(), null, { timeout: 6000 }).then((x) => x.jsonValue(), () => null);
+        if (!id) break;
+        await page.waitForTimeout(300);
+        const s0 = await state();
+        if (s0.room) {
+          roomed++;
+          const box = await page.locator('#emptyState').boundingBox();
+          await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height - 2, 40));
+          await page.mouse.wheel(0, 30); await settle();
+          assert.ok(await page.evaluate(() => document.querySelector('#emptyState').scrollTop) > 0, `CONTROL: the home scrolled at ${w}x${h}`);
+          assert.deepEqual(await state(), s0, `${id}: a 30px scroll keeps the header's room and the scroller's top`);
+          assert.deepEqual(await tipCovers(page), [], `${id}: after a 30px scroll the tip covers nothing visible`);
+          await page.evaluate(() => { const e = document.querySelector('#emptyState'); e.scrollTop = e.scrollHeight; }); await settle();
+          assert.deepEqual(await state(), s0, `${id}: a scroll to the end keeps the room and the scroller's top`);
+          assert.deepEqual(await tipCovers(page), [], `${id}: at the end the tip covers nothing visible`);
+          if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `scroll-${engine}-${w}x${h}-${who}-${id.replace(/[^a-z0-9-]/gi, '_')}.png`) }); }
+          await page.evaluate(() => { document.querySelector('#emptyState').scrollTop = 0; }); await settle();
+          assert.deepEqual(await state(), s0, `${id}: back at the top nothing moved`);
+        }
+        await page.evaluate(async () => { PATips.dismiss(); await PATips.whenIdle(); });
+      }
+      assert.ok(roomed > 0, `CONTROL: at ${w}x${h} a ${who} tip did make room under the header`);
+    } finally { await c.close(); }
+  });
+}
