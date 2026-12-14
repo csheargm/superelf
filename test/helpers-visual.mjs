@@ -44,3 +44,33 @@ export function fitProblems(page, sel = OVERLAY_SEL) {
 export async function assertFits(page, label, sel) {
   assert.deepEqual(await fitProblems(page, sel), [], `${label}: overlays fit the screen`);
 }
+
+// 提示不挡字 · A tip covers no other text and no control (owner iPhone v5.68.12: the camera tip sat on the demo's privacy
+// line). tipCovers(page) lists, for every VISIBLE first-use tip, each visible line of text (measured per text node, by
+// its line boxes) and each visible control it overlaps by more than 1px, outside the tip itself. An empty list is the pass.
+export const TIP_CTRL_SEL = 'button,a[href],input,select,textarea,summary,[role=button]';   // = CTRL_SEL in web/tips.inline.html
+export function tipCovers(page) {
+  return page.evaluate((ctrlSel) => {
+    const out = [], H = window.innerHeight, W = document.documentElement.clientWidth;
+    const shown = (e) => { for (let n = e; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0 || n.hidden || n.inert) return false; } return true; };
+    const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+    const on = (r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < H && r.left < W;
+    const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '');
+    for (const tip of document.querySelectorAll('.pat-tip')) {
+      if (!shown(tip)) continue;
+      const t = tip.getBoundingClientRect(), id = tip.dataset.tip;
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        if (!n.nodeValue.trim() || tip.contains(n) || !shown(n.parentElement)) continue;
+        const rg = document.createRange(); rg.selectNodeContents(n);
+        for (const r of rg.getClientRects()) if (on(r) && over(r, t)) { out.push(`${id} covers text in ${name(n.parentElement)}: "${n.nodeValue.trim().slice(0, 40)}"`); break; }
+      }
+      for (const c of document.querySelectorAll(ctrlSel)) {
+        const r = c.getBoundingClientRect();
+        if (!tip.contains(c) && on(r) && shown(c) && over(r, t)) out.push(`${id} covers control ${name(c)}`);
+      }
+    }
+    return [...new Set(out)];
+  }, TIP_CTRL_SEL);
+}

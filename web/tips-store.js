@@ -5,7 +5,8 @@
    falls back to this device's copy. Shell tips register here too: PATipsShell.tip(id, anchor, text). */
 const PATipsShell=(()=>{
   const READY_MS=15000;
-  // Pending until boot calls ready() after sign-in (a signed-out page shows no shell tip); then bounded by READY_MS.
+  // Pending until boot calls ready() after sign-in; then bounded by READY_MS. The demo's signed-out guest has a node session
+  // too (lib/demo.mjs), so it DOES get shell tips: a tip whose feature a guest cannot use is gated in its own code.
   let resolveReady=null, timer=0; const ready=new Promise((r)=>{ resolveReady=r; });
   const list=()=>(ME&&Array.isArray(ME.tipsSeen))?ME.tipsSeen.filter((x)=>typeof x==='string'):[];
   // A thrown or refused write answers {ok:false}: PATips has already closed the tip and kept it in tab/device copies (R5 c).

@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { skip, chromium } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
-import { assertFits } from './helpers-visual.mjs';
+import { assertFits, tipCovers } from './helpers-visual.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = process.env.PA_SHOTS || '';
@@ -40,6 +40,10 @@ before(async () => {
   browsers[ENGINE] = await chromium.launch();
 });
 after(async () => { for (const b of Object.values(browsers)) await b.close(); if (web) await stopWeb(web); if (root) rmTemp(root); if (oweb) await stopWeb(oweb); if (oroot) rmTemp(oroot); });
+
+const CAM_TIP = 'tip:main-chat-camera';   // web/shell-cam.js
+const CAM_NEAR_PX = 24;   // the tip's top below 📷's bottom: the ring's own padding (about 7px) + GAP_PX 6 in web/tips.inline.html, with slack
+const ownerSession = async () => (await (await fetch(`http://127.0.0.1:${oport}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: OWNER_TOKEN }) })).json()).token;
 
 // Dismiss the tips ahead of the language tip (one shows at a time), so the ⋯ tip itself is measured.
 async function toLangTip(page) {
@@ -80,7 +84,7 @@ for (const [engine, w, h] of WIDTHS) for (const locale of ['en-US', 'zh-CN']) {
 
 for (const [engine, w, h] of WIDTHS.filter(([, w]) => w === 390 || w === 1280)) for (const [locale, want] of [['en-US', `, ${YEAR}`], ['zh-CN', `${YEAR}年`]]) {
   test(`${engine} ${w}px ${locale}: a signed-in home's date line carries the year; the ⋯ tip fits`, { skip, timeout: 90000 }, async () => {
-    const sess = (await (await fetch(`http://127.0.0.1:${oport}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: OWNER_TOKEN }) })).json()).token;
+    const sess = await ownerSession();
     const c = await browsers[engine].newContext({ viewport: { width: w, height: h }, locale, hasTouch: w < 500 });
     try {
       await c.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* no storage: the test fails on the date below */ } }, sess);
@@ -92,6 +96,47 @@ for (const [engine, w, h] of WIDTHS.filter(([, w]) => w === 390 || w === 1280)) 
       await toLangTip(page);
       await assertFits(page, `owner ${engine} ${w} ${locale}`);
       if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `owner-${engine}-${w}-${locale}.png`) });
+    } finally { await c.close(); }
+  });
+}
+
+// 提示不挡字，贴着它的按钮 · Owner iPhone v5.68.12 (try.superelf.app, signed out): the 📷 tip sat on the demo's privacy line, 85px
+// from the camera, touching the tiles. Every home tip, one at a time, covers no other text and no control; the 📷 tip shows
+// right under 📷 for a signed-in owner (the ring makes room) and not at all on the demo, whose node refuses uploads.
+for (const [engine, w, h] of WIDTHS.filter(([, w]) => w !== 2000)) for (const who of ['guest', 'owner']) {
+  test(`${engine} ${w}px ${who}: no home tip covers text or a control; the 📷 tip sits under 📷 (owner) or is absent (demo)`, { skip, timeout: 90000 }, async () => {
+    const c = await browsers[engine].newContext({ viewport: { width: w, height: h }, locale: 'en-US', colorScheme: 'dark', hasTouch: w < 500 });
+    try {
+      if (who === 'owner') {
+        const sess = await ownerSession();
+        await fetch(`http://127.0.0.1:${oport}/api/profile`, { method: 'PUT', headers: { authorization: 'Bearer ' + sess, 'content-type': 'application/json' }, body: JSON.stringify({ tipsSeen: [] }) });
+        await c.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* no storage: no session, the tip count below fails */ } }, sess);
+      }
+      const page = await c.newPage(); await page.goto(`http://127.0.0.1:${who === 'owner' ? oport : port}/`);
+      await page.waitForSelector('#hStart .st');
+      const ids = [];
+      for (let i = 0; i < 6; i++) {
+        const id = await page.waitForFunction(() => window.PATips && PATips.current(), null, { timeout: 6000 }).then((x) => x.jsonValue(), () => null);
+        if (!id) break;
+        ids.push(id); await page.waitForTimeout(300);   // its fade, and any re-place
+        assert.deepEqual(await tipCovers(page), [], `${engine} ${w} ${who}: ${id} covers nothing`);
+        if (id === CAM_TIP) {
+          const g = await page.evaluate(() => { const t = document.querySelector('.pat-tip').getBoundingClientRect(), a = document.querySelector('#cam').getBoundingClientRect();
+            return { below: t.top - a.bottom, overX: Math.min(t.right, a.right) - Math.max(t.left, a.left) }; });
+          assert.ok(g.below >= 0 && g.below <= CAM_NEAR_PX, `the 📷 tip is right under the camera: ${JSON.stringify(g)}`);
+          assert.ok(g.overX > 0, `the 📷 tip sits under the camera, not off to its side: ${JSON.stringify(g)}`);
+          if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `cam-tip-${engine}-${w}-${who}.png`) }); }
+        }
+        await page.evaluate(async () => { PATips.dismiss(); await PATips.whenIdle(); });
+        if (id === CAM_TIP) assert.equal(await page.evaluate(() => document.querySelector('#homeForm').style.marginBottom), '', 'the room is given back once the tip goes');
+      }
+      if (who === 'guest') {
+        assert.ok(!ids.includes(CAM_TIP), `no 📷 tip on the demo: ${ids}`);
+        assert.equal(await page.locator('#cam').count(), 0, 'no camera on the demo: its node refuses /api/upload');
+        assert.ok(ids.length > 0, 'CONTROL: the demo home did show its other tips');
+      } else {
+        assert.equal(ids[0], CAM_TIP, `the owner sees the 📷 tip first: ${ids}`);
+      }
     } finally { await c.close(); }
   });
 }

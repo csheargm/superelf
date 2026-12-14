@@ -55,3 +55,15 @@ at the top of the shell script. Decision (supersedes 2 and 3 above where they di
    `[inert]`/`[hidden]` layer gets no tip; an anchor in an open modal dialog gets its tip inside that dialog.
 5. One tip at a time; app pages keep one per open, the long-lived shell may show the next after a dismissal.
 Tested: test/tips-close.test.mjs (unit) and test/tips-close-e2e.test.mjs (chromium + webkit, iPhone + iPad).
+
+## Amendment 2026-12-13: readable text is kept clear; a ring can make room
+Owner iPhone v5.68.12 (try.superelf.app, signed out): the 📷 tip sat on the demo's privacy line, 85px from the camera,
+because placement counted only controls and headers, and a plain `<p>` was "free". Decision:
+1. Placement also counts every on-screen line of text (one rect per text node line box, bounded); a control
+   outweighs any number of text lines, so the least-covering fallback still protects controls first.
+2. `[data-tip-room]` on a bar (the home's ask ring): its tips go right under it; when something is there, the
+   bar's bottom margin grows by the tip's height while it shows and is given back when it goes.
+3. A tip whose feature cannot work on a node is not registered there: the demo refuses uploads, so it has no
+   📷 and no 📷 tip (web/shell-cam.js), as the app-edit camera already did.
+Tested: test/home-fit-e2e.test.mjs (every home tip covers no text and no control at 390/820/1280/1920, owner and
+demo guest; WebKit at 390).

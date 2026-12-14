@@ -7,9 +7,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { tipCovers } from './helpers-visual.mjs';
 import { skip, useBibleServer, ctxNew, rootDir, SHOTS, DESK, open, win, vis, drag, barOf, shot } from './helpers-panel-window.mjs';
 
 useBibleServer();
+const NEAR_BAR_PX = 160;   // the ☰ row + a two-line first message + GAP_PX, with slack (measured 111px at DESK)
 test('first-use tip: 拖动标题栏可移动或停靠 · Drag the title bar to move or dock, beside a window title', { skip, timeout: 240000 }, async () => {
   const ctx = await ctxNew({ viewport: DESK });
   try {
@@ -22,14 +24,18 @@ test('first-use tip: 拖动标题栏可移动或停靠 · Drag the title bar to 
       const cur = await frame.evaluate(() => PATips.current());
       if (cur === 'panel-window-drag') {
         got = await frame.evaluate(() => { const t = document.querySelector('.pat-tip'), b = rail.win('chat').el.querySelector('.paw-bar').getBoundingClientRect(), r = t.getBoundingClientRect();
-          return { text: t.textContent, near: Math.abs(r.top - b.bottom) < 60 || Math.abs(r.bottom - b.top) < 60 }; });
+          return { text: t.textContent, gap: Math.min(Math.abs(r.top - b.bottom), Math.abs(r.bottom - b.top)) }; });
+        got.covers = await tipCovers(frame);
         await page.screenshot({ path: SHOTS ? path.join(SHOTS, 'after-desktop-tip.png') : path.join(rootDir(), 'tip.png') });
       } else if (cur) { await frame.evaluate((c) => PATips.dismiss(c), cur); await frame.evaluate(() => PATips.whenIdle()); }
       await page.close();
     }
     assert.ok(got, 'the panel tip showed');
     assert.match(got.text, /拖动标题栏可移动或停靠 · Drag the title bar to move or dock/);
-    assert.ok(got.near, 'beside the title bar');
+    // Under the bar sit the ☰ row and the window's first message: since 2026-12-13 a tip keeps readable text clear too
+    // (web/tips.inline.html), so it takes the nearest free spot, just below that message (measured 111px at DESK).
+    assert.deepEqual(got.covers, [], 'the tip covers no text and no control');
+    assert.ok(got.gap < NEAR_BAR_PX, `near the title bar: ${got.gap}px`);
   } finally { await ctx.close(); }
 });
 

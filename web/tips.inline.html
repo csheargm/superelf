@@ -12,8 +12,10 @@
          web/tips-store.js) or PAAppPrefs (appPrefs[slug].tipsSeen; a sandboxed app's opaque-origin storage
          never persists, so its prefs go through the shell). Also kept in localStorage and sessionStorage when
          they work: a refused account write still keeps the tip closed for this session (memory at least);
-       - never over its control's bar, nor over another control (measured: below, above, then the least-covering
-         spot); an anchor inside an [inert] or [hidden] layer is not on screen;
+       - never over its control's bar, nor over another control, nor over readable text (measured: below, above, then the
+         least-covering spot; a control weighs more than any number of text lines); an anchor in an [inert] or [hidden] layer is not on screen;
+       - [data-tip-room] on a bar (the home's ask ring): its tips go right under it, and the bar's bottom margin grows by the
+         tip's height while it shows, so the content below moves down instead of being covered (owner iPhone v5.68.12);
        - placed below the anchor, else above it (beside:true: else beside it, narrowed), clamped inside the viewport; never on top of a small anchor;
        - a short fade only, none under prefers-reduced-motion; colours from the page's tokens (dark mode).
        PATips.register({id, anchor, text, when?, priority?}) anchor = element | selector | () => element; when() → bool
@@ -63,6 +65,7 @@
   // The control's whole BAR: a tip clears it, so it never covers the bar's other controls or a wrapped second row (F3-06).
   const BAR_MAX_FRAC=1/3;   // a "bar" taller than this share of the viewport is a sheet: its controls are anchors on their own
   const BAR_SEL='.pan-top,.pac-dhead,.pac-lsearch,.paab-bar,.cmenu-pop,[data-tip-bar]';   // .cmenu-pop: a shell pop-up menu, so a tip never covers its other items
+  const ROOM_SEL='[data-tip-room]';
   const muted=new Set();
   let penSeen=false;
   let seen=null, failed=false, loading=null, cur=null, shown=false, waiting=false, chain=Promise.resolve();
@@ -162,6 +165,8 @@
   // lives on <html> (outside that selector), has an explicit width, and any remaining offset of its containing
   // block is read back from a probe position and subtracted.
   function place(tip,el,beside){
+    const room=typeof el.closest==='function'?el.closest(ROOM_SEL):null;
+    if(tip._room&&tip._room.el!==room) unroom(tip);   // the anchor left its ring (the composer moved into a chat)
     // W: the layout viewport WITHOUT a desktop scrollbar (innerWidth counts it: a right-edge tip ran under it).
     const W=(document.documentElement&&document.documentElement.clientWidth)||window.innerWidth||0, H=window.innerHeight||0, w=Math.max(0,Math.min(MAX_W_PX,W-2*EDGE_PX));
     tip.style.width=w+'px'; tip.style.maxWidth=w+'px'; tip.style.left=EDGE_PX+'px'; tip.style.top=EDGE_PX+'px';
@@ -177,14 +182,22 @@
     if(!tops.length) tops.push(H-v.bottom>v.top?H-EDGE_PX-h:EDGE_PX);
     // An anchor in the right third (the home ⋯) aligns the tip's RIGHT edge with it, so the box grows inward, not off the page.
     const RIGHT_THIRD=2/3, lefts=(a.left+a.right)/2>W*RIGHT_THIRD?[clampL(a.right-w),clampL(a.left)]:[clampL(a.left),clampL(a.right-w)];
-    const ctrls=controls(tip,el);
+    if(room){   // under the ring, below the anchor; else the ring makes room once, and only then the usual spots
+      const under=()=>{ const r=room.getBoundingClientRect(), T=r.bottom+GAP_PX, l=clampL(el.getBoundingClientRect().left), box={left:l,top:T,right:l+w,bottom:T+h};
+        return fits(T)&&cost(obstacles(tip,el),box)===0?{t:T,l}:null; };
+      let u=under(); if(!u&&tip._room){ unroom(tip); return place(tip,el,beside); }   // the old room no longer helps: measured afresh without it
+      if(!u){ grow(tip,room,h+2*GAP_PX); u=under(); }
+      if(u){ tip.style.top=Math.round(u.t-dy)+'px'; tip.style.left=Math.round(u.l-dx)+'px'; return; }
+      unroom(tip);   // no room helps (a short landscape phone): back to the layout measured above
+    }
+    const ctrls=obstacles(tip,el);
     let best=null;
     // Then, if every spot beside the bar covers something, the nearest free band in the viewport (SCAN_PX steps).
     const band=[]; for(let y=EDGE_PX;y+h<=H-EDGE_PX;y+=SCAN_PX) band.push(y);
     band.sort((p,q)=>Math.abs(p-v.bottom)-Math.abs(q-v.bottom));
     // Its own (small) anchor outweighs any other control: a crowded phone home put the tip on the pill (CI 2026-11-27).
-    const own=a.height<H?CTRL_MAX+1:0;
-    const scan=(ts)=>{ for(const t of ts) for(const l of lefts){ const T=clampT(t), box={left:l,top:T,right:l+w,bottom:T+h}, n=covers(ctrls,box)+(hit(a,box)?own:0);
+    const own=a.height<H?(CTRL_MAX+1)*TEXT_W:0;
+    const scan=(ts)=>{ for(const t of ts) for(const l of lefts){ const T=clampT(t), box={left:l,top:T,right:l+w,bottom:T+h}, n=cost(ctrls,box)+(hit(a,box)?own:0);
       if(!best||n<best.n) best={t:T,l,n}; if(n===0) return; } };
     scan(tops);
     // beside:true, and below and above both cover a control (a row in a menu list: the next row is right under it): BESIDE the anchor,
@@ -198,7 +211,7 @@
         const ww=Math.min(w,room); tip.style.width=ww+'px'; tip.style.maxWidth=ww+'px';
         const hh=tip.getBoundingClientRect().height||0, T=Math.max(EDGE_PX,Math.min(a.top,H-EDGE_PX-hh)), l=at(ww);
         const box={left:l,top:T,right:l+ww,bottom:T+hh};
-        if(covers(ctrls,box)===0&&!hit(a,box)){ best={t:T,l,n:0}; break; }
+        if(cost(ctrls,box)===0&&!hit(a,box)){ best={t:T,l,n:0}; break; }
         tip.style.width=w+'px'; tip.style.maxWidth=w+'px'; }
     }
     if(best.n>0) scan(band);
@@ -217,8 +230,27 @@
     if(el&&!out.length) out.push(el.getBoundingClientRect());
     return out;
   }
+  // Readable text is kept clear too, ranked below controls (owner iPhone v5.68.12: the camera tip sat on the demo's privacy
+  // line, a plain <p>). One rect per line box of each text node on screen. Bounded, both guessed: a long Bible chapter is
+  // about 2,000 text nodes; past the caps the tip may cover text it did not count, never a control.
+  const TEXT_NODE_MAX=5000, TEXT_MAX=400, TEXT_W=TEXT_MAX+1;   // TEXT_W: one control outweighs every text line
+  function texts(tip){
+    const out=[], H=window.innerHeight||0, W=window.innerWidth||0; let tw=null;
+    try{ tw=document.createTreeWalker(document.body,4); }catch(_){ return out; }   // a stub document (unit tests): no text to keep clear
+    for(let n=tw.nextNode(),i=0;n&&i<TEXT_NODE_MAX&&out.length<TEXT_MAX;n=tw.nextNode(),i++){
+      const p=n.parentElement; if(!p||!/\S/.test(n.nodeValue)||(tip.contains&&tip.contains(n))||layerOff(p)) continue;
+      let rs=[]; try{ const rg=document.createRange(); rg.selectNodeContents(n); rs=rg.getClientRects(); }catch(_){ continue; }   // no Range: that node is not counted
+      for(const r of rs) if(r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<H&&r.left<W) out.push(r);
+    }
+    return out;
+  }
+  const obstacles=(tip,el)=>({c:controls(tip,el),t:texts(tip)});
   const hit=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
-  const covers=(ctrls,box)=>ctrls.reduce((n,r)=>n+(hit(r,box)?1:0),0);
+  const covers=(rects,box)=>rects.reduce((n,r)=>n+(hit(r,box)?1:0),0);
+  const cost=(o,box)=>covers(o.c,box)*TEXT_W+covers(o.t,box);
+  // The ring's room (ROOM_SEL): its own inline margin is kept and given back when the tip goes or moves.
+  function grow(tip,room,px){ tip._room={el:room,prev:room.style.marginBottom}; room.style.marginBottom=((parseFloat(getComputedStyle(room).marginBottom)||0)+px)+'px'; }
+  function unroom(tip){ const r=tip&&tip._room; if(!r) return; r.el.style.marginBottom=r.prev; tip._room=null; }
   // An anchor inside an open modal <dialog> (the top layer): the tip goes INTO that dialog, or it would sit under
   // it, unseen and unclosable. Else <html>, outside the docked-drawer body margin (see place()).
   function hostOf(el){ let d=null; try{ d=typeof el.closest==='function'?el.closest('dialog[open]'):null; }catch(_){ d=null; } return d||document.documentElement||document.body; }
@@ -232,7 +264,7 @@
     x.addEventListener('pointerdown',()=>dismiss());   // a host's capture click handler (a pop-up menu's outside-close) may swallow the click
     // A PEN landing on the tip is writing, not tapping (v5.49.0 follow-up b: the toolbar tip sits over the page and ate the
     // first stroke). The tip goes, and the same pointerdown is handed to what lies under it, so the stroke starts there.
-    // TODO(R4 seam): this file is over budget; split placement (place/controls/covers) into its own component.
+    // TODO(R4 seam): this file is over budget; split placement (place/controls/texts/covers/grow) into its own component.
     tip.addEventListener('pointerdown',e=>{ if(e.pointerType!=='pen'||x.contains(e.target)) return;
       e.preventDefault(); e.stopPropagation(); dismiss();
       const under=typeof document.elementFromPoint==='function'?document.elementFromPoint(e.clientX,e.clientY):null;
@@ -304,7 +336,7 @@
     try{ const mo=new MO(onScroll); mo.observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['inert','hidden']}); return mo; }
     catch(_){ return null; }   // old engine: the click/scroll/resize re-checks remain (R5 c)
   }
-  function drop(){ if(cur&&cur.ro) cur.ro.disconnect(); if(cur&&cur.mo) cur.mo.disconnect(); cur=null; }
+  function drop(){ if(cur) unroom(cur.tip); if(cur&&cur.ro) cur.ro.disconnect(); if(cur&&cur.mo) cur.mo.disconnect(); cur=null; }
   if(typeof document.addEventListener==='function'){
     document.addEventListener('transitionend',onScroll,true);   // an ancestor's slide finished: re-place
     document.addEventListener('click',()=>{ follow(); later(check); },true);

@@ -109,7 +109,7 @@ test('placement: the tip never covers another control when there is a free spot'
   const r = p.tip().getBoundingClientRect(), b = below.getBoundingClientRect(), a = { top: 400, bottom: 430, left: 20, right: 60 };
   const hit = (x, y) => x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom;
   assert.equal(hit(r, b), false, 'not over the control row'); assert.equal(hit(r, a), false, 'not over its own control');
-  const NO_AVOID = TIPS.replace('const covers=(ctrls,box)=>ctrls.reduce((n,r)=>n+(hit(r,box)?1:0),0);', 'const covers=()=>0;');
+  const NO_AVOID = TIPS.replace('const covers=(rects,box)=>rects.reduce((n,r)=>n+(hit(r,box)?1:0),0);', 'const covers=()=>0;');
   assert.notEqual(NO_AVOID, TIPS, 'the R14 mutation matched');
   const q = page({ src: NO_AVOID, ctrls: [below] }); q.T.register({ id: 'c', anchor: anchor(400), text: 'C' }); await flush();
   assert.equal(hit(q.tip().getBoundingClientRect(), b), true, 'CONTROL (R14): without the scan it lands on the row');
