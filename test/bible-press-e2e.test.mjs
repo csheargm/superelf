@@ -136,7 +136,10 @@ for (const mode of ['text', 'draw']) {
   test(`iPhone, ${mode} mode: a finger tap on a #bible= link opens the passage`, { skip, timeout: 120000 }, async () => {
     const { ctx, page, frame } = await open(PHONE);
     try {
-      await gotoChapter(frame, 42, 14);
+      // Its own chapter per mode: the text run saved John 14, and that file deleted under the running node left the
+      // draw run's John 14 note "Could not open", so the tap hit the lock (integration 2026-12-14, failed 2 in 3).
+      const ch = mode === 'text' ? 14 : 13;
+      await gotoChapter(frame, 42, ch);
       await frame.locator('#top-note').tap();
       await frame.waitForFunction(() => drawPad.isOpen());
       assert.equal(await frame.evaluate(() => insertPassage('John 15:5').then((r) => r.ok)), true, 'the passage is in the note');
@@ -158,7 +161,7 @@ for (const mode of ['text', 'draw']) {
       assert.ok(v && v.y >= 0 && v.y < PHONE.height, 'verse 5 is on screen');
       await shot(page, `link-${mode}`);
       if (mode === 'draw') {   // the tap's finger-draw dot is dropped, never saved
-        const f = path.join(NOTES(), '43-14.json'), read = () => { try { return readNoteJson(f); } catch { return null; /* not synced yet */ } };
+        const f = path.join(NOTES(), `43-${ch}.json`), read = () => { try { return readNoteJson(f); } catch { return null; /* not synced yet */ } };
         await frame.evaluate(() => drawPad.flush());
         for (let i = 0; i < 150 && !JSON.stringify(read() || '').includes('#bible=42.15.5'); i++) await page.waitForTimeout(100);
         await page.waitForTimeout(1000);   // a harness node syncs a page every 150 ms: a later sync would carry a dot too
