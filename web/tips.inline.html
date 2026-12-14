@@ -305,7 +305,7 @@
     tip.appendChild(txt); tip.appendChild(x); hostOf(el).appendChild(tip);
     place(tip,el,t.beside); cur={t,el,tip,ro:observe(el)}; cur.mo=layerWatch(); shown=true; unwatch();
     tip.addEventListener('click',e=>{ if(e&&e.stopPropagation) e.stopPropagation(); dismiss(); });
-    x.addEventListener('pointerdown',()=>dismiss());   // a host's capture click handler (a pop-up menu's outside-close) may swallow the click
+    x.addEventListener('pointerdown',()=>{ eatTapClick(); dismiss(); });   // a host's capture click handler (a pop-up menu's outside-close) may swallow the click
     // A PEN landing on the tip is writing, not tapping (v5.49.0 follow-up b: the toolbar tip sits over the page and ate the
     // first stroke). The tip goes, and the same pointerdown is handed to what lies under it, so the stroke starts there.
     // TODO(R4 seam): this file is over budget; split placement (place/inRoom/sideOf/controls/texts/clipper/covers/grow) into its own component.
@@ -315,6 +315,18 @@
       if(under&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); });
     later(()=>tip.classList.add('on'));
   }
+  // X_TAP_ONLY: the ✕ goes at pointerdown, so that tap's click then landed on whatever lay under it (press audit 2026-12-14:
+  // a Bible verse got selected). The next click of this press is eaten; a press that ends with no click (iOS dropped it,
+  // pointercancel) stops waiting TAP_SETTLE_MS after it ends, so a later tap is never eaten.
+  function eatTapClick(){
+    const w=window; if(typeof w.addEventListener!=='function'||typeof w.removeEventListener!=='function') return;   // a stub window (unit tests): nothing to eat
+    const eat=e=>{ if(e){ e.preventDefault(); e.stopImmediatePropagation(); } off(); };
+    const end=()=>setTimeout(off,TAP_SETTLE_MS);
+    const off=()=>{ w.removeEventListener('click',eat,true); w.removeEventListener('pointerup',end,true); w.removeEventListener('pointercancel',end,true); };
+    w.addEventListener('click',eat,true); w.addEventListener('pointerup',end,true); w.addEventListener('pointercancel',end,true);
+    setTimeout(off,X_TAP_MAX_MS);   // backstop: a pointerup that never reaches this window cannot leave a later tap eaten
+  }
+  const X_TAP_MAX_MS=3000;   // guessed: far longer than any tap on the ✕, short enough that a missed pointerup costs one tap at most
   function dismiss(){
     if(!cur) return chain;
     const {t,tip}=cur; drop(); if(tip.parentNode) tip.parentNode.removeChild(tip);   // gone FIRST, whatever the stores do
