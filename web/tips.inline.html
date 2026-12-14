@@ -207,9 +207,13 @@
     if(best.n>0) scan(band.filter(t=>off(t)<=TEXT_NEAR_PX));
     // A control in the way moves it on, but never far either (press audit 2026-12-14: at 390x664 every spot by the home ⋯
     // covered a tile, and the tip went 520px down to the screen's foot, where it explained nothing): past CTRL_NEAR_PX
-    // the header's room (data-tip-room=last) is tried next, else the least-covering spot near the bar stands.
+    // the header's room (data-tip-room=last) is tried next.
     if(best.n>=TEXT_W) scan(band.filter(t=>off(t)<=CTRL_NEAR_PX));
     if(best.n>0&&last&&inRoom(tip,el,room,g,false)) return;
+    // Still over a control (or a failure notice, WARN_SEL) with no room to use: a free spot farther away beats it, since a
+    // tip over a control takes that control's tap (press-fixes merge 2026-12-14: the language tip sat on the open drawer's
+    // rows and on the demo sign-in ✕, and the iPhone Bible tip on its save-failure notice).
+    if(best.n>=TEXT_W) scan(band);
     tip.style.top=Math.round(best.t-dy)+'px'; tip.style.left=Math.round(best.l-dx)+'px';
   }
   // Guessed, not measured: about one two-line tip's height (53px on the Bible page), so the tip stays next to its control.
@@ -293,10 +297,13 @@
   }
   const meet=(a,b)=>{ const left=Math.max(a.left,b.left), top=Math.max(a.top,b.top), right=Math.min(a.right,b.right), bottom=Math.min(a.bottom,b.bottom);
     return {left,top,right,bottom,width:Math.max(0,right-left),height:Math.max(0,bottom-top)}; };
-  const obstacles=(tip,el)=>({c:controls(tip,el),t:texts(tip)});
+  // w: the failure notices on screen; each weighs more than every control together, so no spot over one wins.
+  const WARN_SEL='.pa-notice.on', WARN_W=(CTRL_MAX+2)*TEXT_W;
+  const warns=()=>{ try{ return document.querySelectorAll?[...document.querySelectorAll(WARN_SEL)].map(e=>e.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0):[]; }catch(_){ return []; } };   // a stub document: none
+  const obstacles=(tip,el)=>({c:controls(tip,el),t:texts(tip),w:warns()});
   const hit=(a,b)=>a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
   const covers=(rects,box)=>rects.reduce((n,r)=>n+(hit(r,box)?1:0),0);
-  const cost=(o,box)=>covers(o.c,box)*TEXT_W+covers(o.t,box);
+  const cost=(o,box)=>covers(o.w||[],box)*WARN_W+covers(o.c,box)*TEXT_W+covers(o.t,box);
   // The ring's room (ROOM_SEL): its own inline margin is kept and given back when the tip goes or moves.
   function grow(tip,room,px){ tip._room={el:room,prev:room.style.marginBottom}; room.style.marginBottom=((parseFloat(getComputedStyle(room).marginBottom)||0)+px)+'px'; }
   function unroom(tip){ const r=tip&&tip._room; if(!r) return; r.el.style.marginBottom=r.prev; tip._room=null; }
@@ -325,7 +332,8 @@
   // the wait, and so does TAP_SETTLE_MS after this press ends with no click (a mouse press on a ✕ already removed may send none).
   function eatTapClick(){
     const w=window; if(typeof w.addEventListener!=='function'||typeof w.removeEventListener!=='function') return;   // a stub window (unit tests): nothing to eat
-    const eat=e=>{ if(e){ e.preventDefault(); e.stopImmediatePropagation(); } off(); };
+    // Only a trusted click is the press's own: a page's el.click() in the wait (the Journal's Print) is never eaten (merge 2026-12-14).
+    const eat=e=>{ if(e&&e.isTrusted===false) return; if(e){ e.preventDefault(); e.stopImmediatePropagation(); } off(); };
     const end=()=>setTimeout(off,TAP_SETTLE_MS);
     const evs=[['click',eat],['pointerdown',()=>off()],['pointerup',end],['pointercancel',end]];
     const off=()=>evs.forEach(([t,f])=>w.removeEventListener(t,f,true));
