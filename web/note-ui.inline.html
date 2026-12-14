@@ -691,6 +691,16 @@
   // Total backing-store budget for the page canvases. iOS refuses a canvas past roughly this and
   // hands back a blank one WITHOUT throwing, so this is a silent-data-loss guard, not tuning.
   const MAX_CANVAS_PX=16e6;
+  // ALL the pad's canvases together: the live page's and the scroll view's pictures (web/note-scroll.inline.html reads the
+  // room left through pad.scroll.canvasRoom). Per canvas the cap above held, but the sum had none, and on the owner's 13"
+  // iPad the scroll view summed past it: the ink vanished, a black canvas showed and Safari said "A problem repeatedly
+  // occurred" (owner iPad video 2026-12-14). Guessed, not measured on the device: iOS WebKit logs "Total canvas memory use
+  // exceeds the maximum limit (224 MB)" on iPads, so 40M px (160 MB at 4 bytes a pixel) leaves room for the shell's own.
+  const TOTAL_CANVAS_PX=40e6;
+  const CANVAS_TXT={   // the CANVAS BACKSTOP's words (setupCanvases)
+    low:'内存紧张：本页暂以较低清晰度显示，笔迹完好 · Low memory: this page is drawn at a lower resolution for now; your ink is safe',
+    none:'内存不足：笔迹已保存但现在画不出来。请关闭其他标签页或改用翻页视图后重新打开 · Out of drawing memory: your ink is saved but cannot be drawn now. Close other tabs or switch to flip view, then reopen',
+  };
   const MIN_PAGE_W=700;
   const RULE_DIV=22;                                // base rule/grid spacing = round(W/RULE_DIV); single source for lines AND text (NEW 2)
   const RULE_TOP_MIN=1.4;                          // least space above the first rule, in rule gaps (the old fixed top offset)
@@ -1984,7 +1994,30 @@
     // store (four page-sized ones here), which on a heavy note's open cost ~14 ms per call (owner iPad video 2026-12-11).
     // The context is put back to its defaults, as a width assignment would leave it; callers set transforms after.
     function fitCanvas(c,w,h){ if(c.width!==w||c.height!==h){ c.width=w; c.height=h; return; }
-      const x=c.getContext('2d'); x.setTransform(1,0,0,1,0,0); x.globalAlpha=1; x.globalCompositeOperation='source-over'; x.clearRect(0,0,w,h); }
+      const x=c.getContext('2d'); if(!x) return; x.setTransform(1,0,0,1,0,0); x.globalAlpha=1; x.globalCompositeOperation='source-over'; x.clearRect(0,0,w,h); }
+    // CANVAS BACKSTOP（画布内存兜底, owner iPad video 2026-12-14）. Past its canvas memory iOS hands back a canvas with no
+    // pixels behind it: getContext gives null, or a context whose drawing goes nowhere. Nothing threw, so the page went
+    // blank (it looked like the ink was gone) or a later null threw and the page died. backed() asks the canvas itself:
+    // one pixel drawn and read back (a single readback per relayout, never per frame).
+    function backed(x){ if(!x) return false;
+      try{ x.setTransform(1,0,0,1,0,0); x.fillStyle='#000'; x.fillRect(0,0,1,1); const ok=x.getImageData(0,0,1,1).data[3]>0; x.clearRect(0,0,1,1); return ok; }
+      catch(_){ return true; /* a canvas tainted by a cross-origin picture refuses the read: it HAS pixels, so it counts as backed */ } }
+    // A context to draw into when the page's own has no pixels: the page stays alive (no null to throw on), its strokes
+    // still go to the note and are saved, and the user is told why nothing shows (CANVAS_TXT).
+    const sinkCtx=()=>document.createElement('canvas').getContext('2d');
+    // TODO(R4 seam): grows this over-budget file; backed/backPage move with setupCanvases into a web/note-canvas.inline.html.
+    // Backs the page's canvases at d; → true when the paper and the ink canvas really hold pixels.
+    function backPage(d){
+      const w=Math.round(W*d), h=Math.round(H*d);
+      for(const c of [bg,ink]) fitCanvas(c,w,h);
+      fitCanvas(flip,scrollView?0:w,scrollView?0:h);          // the scroll view never turns a page: its hidden flip layer held a whole page (~22 MB on a 13" iPad) for nothing
+      if(!committed) committed=document.createElement('canvas');
+      fitCanvas(committed,w,h);
+      bgCtx=bg.getContext('2d'); inkCtx=ink.getContext('2d'); flipCtx=flip.getContext('2d'); committedCtx=committed.getContext('2d');
+      // No offscreen copy: the ink is drawn straight onto the ink canvas (redrawPage's other branch), slower but never blank.
+      if(!backed(committedCtx)){ committed.width=0; committed.height=0; committedCtx=null; }
+      return backed(bgCtx)&&backed(inkCtx);
+    }
     function setupCanvases(){
       const r=stage.getBoundingClientRect();
       if(r.width<=0||r.height<=0) return;                      // hidden/unsized (e.g. overlay closed) — skip
@@ -2057,15 +2090,16 @@
       dpr=Math.min(window.devicePixelRatio||1,2)*k;
       const area=(W*dpr)*(H*dpr);
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
-      for(const c of [bg,ink,flip]) fitCanvas(c,Math.round(W*dpr),Math.round(H*dpr));
-      // No willReadFrequently: nothing reads ink pixels (getImageData/toDataURL), so the
+      // No willReadFrequently: nothing reads ink pixels in drawing (backed() reads ONE pixel per relayout), so the
       // CPU-readback hint would only force a software canvas and slow the fast-pen path.
-      bgCtx=bg.getContext('2d'); inkCtx=ink.getContext('2d'); flipCtx=flip.getContext('2d');
-      for(const ctx of [bgCtx,inkCtx]){ ctx.setTransform(dpr,0,0,dpr,0,0); ctx.lineCap='round'; ctx.lineJoin='round'; }
-      if(!committed) committed=document.createElement('canvas');
-      fitCanvas(committed,Math.round(W*dpr),Math.round(H*dpr));
-      committedCtx=committed.getContext('2d');
-      committedCtx.setTransform(dpr,0,0,dpr,0,0); committedCtx.lineCap='round'; committedCtx.lineJoin='round';
+      // Refused (CANVAS BACKSTOP): the scroll view's pictures are let go first, then the page is backed at half the
+      // resolution (a quarter of the memory); refused again, the page draws nowhere and SAYS so, and nothing is lost.
+      let backedOk=backPage(dpr), halved=false;
+      if(!backedOk){ if(scrollView&&scrollView.release) scrollView.release(); dpr/=2; halved=true; backedOk=backPage(dpr); }
+      if(!backedOk){ if(!bgCtx) bgCtx=sinkCtx(); if(!inkCtx) inkCtx=sinkCtx(); flash(CANVAS_TXT.none); }
+      else if(halved) flash(CANVAS_TXT.low);
+      if(!flipCtx) flipCtx=sinkCtx();                           // the page-turn layer only animates: without pixels a turn shows a plain sheet
+      for(const ctx of [bgCtx,inkCtx,committedCtx]) if(ctx){ ctx.setTransform(dpr,0,0,dpr,0,0); ctx.lineCap='round'; ctx.lineJoin='round'; }
       rebuildCommitted(); redrawPage();
       applyTextMetrics();                                      // rule spacing depends on W → recompute text metrics on resize
       // The text region reflows itself via CSS (inset:0), so no manual re-layout is needed.
@@ -4007,7 +4041,10 @@
     const penPressEnds=e=>{ if(e.pointerType!=='pen') return; penPress=false; stage.classList.remove('pan-penhold'); syncPanAfterGrace(); };   // re-armed even for a pen lifted off the pad (GPT r3)
     listenG(window,'pointerup',penPressEnds,{capture:true});
     listenG(window,'pointercancel',penPressEnds,{capture:true});
-    function syncPan(){ panOn=!fingerDraw && !penNear() && !penPress; ink.classList.toggle('pan-canpan', panOn); stage.classList.toggle(NATIVE_CLS, panOn&&!!scrollView); }
+    // SELECT OWNS THE FINGER (owner iPad video 2026-12-14): in the scroll view a finger moving a selection ALSO scrolled the
+    // column natively (pan-y), so one drag both moved the ink and scrolled, iOS cancelled the pointer mid-move, and the
+    // scroll painted new pictures under the drag. In Select a finger selects and moves, as it does in flip view.
+    function syncPan(){ panOn=!fingerDraw && !penNear() && !penPress; ink.classList.toggle('pan-canpan', panOn); stage.classList.toggle(NATIVE_CLS, panOn&&!!scrollView&&tool!=='select'); }
     function syncPanAfterGrace(){ clearTimeout(panGraceT); panGraceT=setTimeout(syncPan,PEN_GRACE_MS+40); }
     // Guard 1. Whatever finger contact is on the surface when a nib lands is a palm: drop the
     // armed gesture, and if it had already begun dragging snap the page back through the EXISTING
@@ -4494,7 +4531,7 @@
       const hit=imageAt(nX(e),nY(e)); if(hit<0) return false;
       e.preventDefault(); lastTap={t:0,x:0,y:0};
       if(tool==='text') exitTextMode();
-      tool='select'; syncMode(); toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool==='select')); closePops();
+      tool='select'; syncMode(); syncPan(); toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool==='select')); closePops();
       sel=[{kind:'image',i:hit}]; redrawPage(); return true;
     }
     ink.addEventListener('dblclick',selectImageAt);
@@ -4643,7 +4680,7 @@
     // cross-note turn (edgeGo) can capture BEFORE the reload and show AFTER it.
     function captureOutgoing(){
       const img=document.createElement('canvas'); img.width=bg.width; img.height=bg.height;
-      const c=img.getContext('2d'); c.drawImage(bg,0,0); c.drawImage(ink,0,0);
+      const c=img.getContext('2d'); if(c){ c.drawImage(bg,0,0); c.drawImage(ink,0,0); }   // no canvas memory (CANVAS BACKSTOP): the turn slides a plain sheet, never a throw mid-turn
       return {img, html:textLayer.childNodes.length?textLayer.innerHTML:''};
     }
     function snapshotOutgoing(){ return showOutgoing(captureOutgoing()); }
@@ -4733,7 +4770,8 @@
     function renderPeek(raw,dir){
       const nb=sanitize(raw); if(!nb||!bg.width) return null;
       const pg=nb.pages[dir<0?nb.pages.length-1:0], img=document.createElement('canvas'); img.width=bg.width; img.height=bg.height;
-      const c=img.getContext('2d'), k=bg.width/W; c.setTransform(k,0,0,k,0,0); c.lineCap='round'; c.lineJoin='round';
+      const c=img.getContext('2d'), k=bg.width/W; if(!c) return null;   // no canvas memory (CANVAS BACKSTOP): the paper fallback
+      c.setTransform(k,0,0,k,0,0); c.lineCap='round'; c.lineJoin='round';
       let ready=true; const was=NB;
       try{ NB=nb; drawPaper(c,H); }                            // the neighbour's own paper, template and stationery (sync: NB is back before any other code runs)
       finally{ NB=was; }
@@ -4760,9 +4798,9 @@
       let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }
       // No copy yet: the open note's own paper (the bg canvas holds paper, lines and stationery, no ink), never a bare sheet (owner iPad 2026-12-10).
       if(!shot){ if(!bg.width) return; const el=document.createElement('div'), cv=document.createElement('canvas'); el.className='pan-peek pan-peekpaper';
-        cv.width=bg.width; cv.height=bg.height; cv.getContext('2d').drawImage(bg,0,0); el.appendChild(cv); pageInner.appendChild(el); return; }
+        cv.width=bg.width; cv.height=bg.height; const x=cv.getContext('2d'); if(x) x.drawImage(bg,0,0); el.appendChild(cv); pageInner.appendChild(el); return; }   // no pixels: a bare sheet (CANVAS BACKSTOP)
       const el=document.createElement('div'); el.className='pan-peek';
-      const cv=document.createElement('canvas'); cv.width=shot.img.width; cv.height=shot.img.height; cv.getContext('2d').drawImage(shot.img,0,0);
+      const cv=document.createElement('canvas'); cv.width=shot.img.width; cv.height=shot.img.height; const x=cv.getContext('2d'); if(x) x.drawImage(shot.img,0,0);   // CANVAS BACKSTOP
       el.appendChild(cv);
       if(shot.html){ const t=document.createElement('div'); t.className='pan-textlayer pan-peektext'; t.innerHTML=shot.html; el.appendChild(t); }
       pageInner.appendChild(el); pageInner.classList.add('pan-haspeek');
@@ -5111,7 +5149,7 @@
       const changed=t!==tool;
       if(changed){ if(tool==='text') exitTextMode(); if(t!=='select') clearSelection(); }
       const flushed=changed?flushSave():null;
-      tool=t; closePops();
+      tool=t; closePops(); syncPan();                         // Select takes the finger from the native scroll (SELECT OWNS THE FINGER)
       if(INKS[t]) lastDraw=t;              // where the Draw tab returns you to — inking tools only
       syncMode();                          // the tabs follow the TOOL, never a second copy of it
       toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
@@ -5573,6 +5611,8 @@
       scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null; viewI=-1;   // a swipe armed in the other mode does not carry over
         setupCanvases(); syncToolsTop(); syncPan(); relabel(); },   // the counter and ‹ › name the live page again in flip view
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
+        // Canvas pixels the pictures may still take: TOTAL_CANVAS_PX less what the live page holds (CANVAS BACKSTOP).
+        canvasRoom:()=>TOTAL_CANVAS_PX-[bg,ink,flip,committed].reduce((n,c)=>n+(c?c.width*c.height:0),0),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
         edgeCan, edgeGo:(d)=>opts.edge.go(d), flash,
         // The page in view, of the open day or of another (o.d): labels only, the live page stays. Text only, no layer moves.
@@ -5753,7 +5793,7 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
-    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
+    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
     registerLink:(h)=>{ if(h&&typeof h.test==='function'&&typeof h.open==='function'&&!OWN_LINKS.includes(h)) OWN_LINKS.push(h); },   // ADR 0055
