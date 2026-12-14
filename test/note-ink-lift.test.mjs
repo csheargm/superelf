@@ -96,3 +96,18 @@ test('CONTROL one buttons-0 sample from the owner long after its last contact sa
   assert.equal(pad.S.drawing, false);
   assert.equal(pad.calls.committed, 1);
 });
+
+// THE LIFT POINT（抬笔点）: the pad's onUp never added the pointerup position, so a flick's tail past its last move was
+// lost. The owning pen's pointerup now goes to tailStroke (liftTail: test/ink-stroke-ends.test.mjs) before the stroke ends.
+test('REPRO the owning pen\'s pointerup reaches the stroke before it ends; a cancel and another pen do not', () => {
+  const pad = runPad();
+  write(pad, PEN, 200);
+  pad.up(pad.ink, { ...PEN, x: 215, y: 205 });
+  assert.deepEqual(pad.calls.tail, [{ id: PEN.id, x: 215, drawing: true }], 'the lift point is offered to the open stroke');
+  assert.equal(pad.calls.committed, 1);
+  write(pad, PEN, 300);
+  pad.up(pad.ink, { id: 9, pt: 'pen', x: 400, y: 300 });                 // another pen's lift: not this stroke's
+  pad.cancel(pad.ink, { ...PEN, x: 500, y: 300 });                       // a cancel carries no trusted position
+  assert.equal(pad.calls.tail.length, 1, 'neither reaches the stroke');
+  assert.equal(pad.calls.committed, 2, 'the cancelled stroke is still kept');
+});

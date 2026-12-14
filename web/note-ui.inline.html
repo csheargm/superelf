@@ -3462,6 +3462,7 @@
       inkCtx.restore();
       drawnUpto=curPts.length;
     }
+    function tailStroke(e){ if(drawing) liftTail(curPts,pointAt(e)); }   // the lift point joins the open stroke; endStroke draws and saves it
     function endStroke(){
       if(!drawing) return;
       drawing=false;
@@ -4400,6 +4401,7 @@
         fingerFlipEnd(e); return; }
       if(penId!==null && e.pointerId!==penId && e.pointerType==='pen'){ pdec('other-pen',e); return; }
       if(e.pointerType==='pen'){ try{ ink.releasePointerCapture(e.pointerId); }catch(_){ /* penId is reset regardless; a failed release is harmless */ } penId=null; }
+      if(e.type==='pointerup'&&strokePtr===e.pointerId) tailStroke(e);   // a flick's tail: the lift point (a cancel's position is not the nib's)
       pdec('end',e); inkEnd();
     }
     // A PEN CONTACT THAT ENDED WHERE THE INK SURFACE COULD NOT SEE IT. penId and the live stroke
@@ -5751,6 +5753,11 @@
   // coincide showed live and vanished at the next whole redraw (owner iPad 2026-12-13); verse ink never showed it.
   const DOT_PX=0.5;   // CSS px; guessed, not measured on a device: below what the eye sees as a line, above the stored rounding (~0.08 px)
   const isDot=pts=>pts.every(q=>(q.x-pts[0].x)**2+(q.y-pts[0].y)**2<=DOT_PX*DOT_PX);
+  // THE LIFT POINT（抬笔点）: pointerup carries where the nib left the glass, and a flick's tail (撇 提 钩) lies past its last
+  // move; it was never added (owner iPad 2026-12-13). liftTail adds q to pts when it is more than UP_TAIL_PX from the last
+  // sample, at that sample's pressure (a lift reports 0), and says whether it did. The pad and verse ink share it (R3).
+  const UP_TAIL_PX=0.5;   // CSS px; guessed, not measured on a device: a lift on the last sample adds no point
+  function liftTail(pts,q){ const l=pts[pts.length-1]; if(!l||(q.x-l.x)**2+(q.y-l.y)**2<=UP_TAIL_PX*UP_TAIL_PX) return false; pts.push({x:q.x,y:q.y,p:l.p}); return true; }
   // One smoothed, pressure-weighted segment shared by the committed renderer and the live
   // renderer, so a stroke drawn live matches its committed re-render exactly (no drift).
   function segTo(ctx,base,prev,a,b){
@@ -5817,7 +5824,7 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
-    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
+    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,liftTail,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
     registerLink:(h)=>{ if(h&&typeof h.test==='function'&&typeof h.open==='function'&&!OWN_LINKS.includes(h)) OWN_LINKS.push(h); },   // ADR 0055

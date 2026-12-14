@@ -29,3 +29,16 @@ test('CONTROL a stroke that moves more than the dot threshold is drawn as a line
   const b = rec(); ENG_INK.drawPens(b, [{ c: '#123456', p: pts }], (s) => s.p, () => 2);
   assert.equal(count(b, 'arc'), 0); assert.ok(count(b, 'stroke') > 0);
 });
+
+// THE LIFT POINT（抬笔点）: the pointerup position was never added to a stroke (pad onUp, verse ink onUp), so the tail of a
+// flick (撇, 提, 钩) past the last move was lost (probe out-upfar.json: 20 of 20 strokes stored 4 of 5 points, no ink at
+// the lift point). liftTail(pts, q) adds q when it lies more than UP_TAIL_PX from the last sample, at that pressure.
+test('liftTail adds the lift point past the last sample, and nothing for a lift on it', () => {
+  assert.equal(typeof ENG_INK.liftTail, 'function', 'the shared renderer exports liftTail (pad and verse ink use one rule)');
+  const pts = [P(10, 10, 0.4), P(14, 12, 0.7)];
+  assert.equal(ENG_INK.liftTail(pts, P(26, 18, 0.5)), true);
+  assert.deepEqual(pts[2], { x: 26, y: 18, p: 0.7 }, 'the lift point, at the last sample\'s pressure (a lift reports 0)');
+  assert.equal(ENG_INK.liftTail(pts, P(26.2, 18.1, 0.5)), false, 'a lift on the last sample adds nothing');
+  assert.equal(pts.length, 3);
+  assert.equal(ENG_INK.liftTail([], P(1, 1)), false, 'no stroke: nothing');
+});
