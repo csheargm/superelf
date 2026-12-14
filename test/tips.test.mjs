@@ -231,7 +231,7 @@ test('the Bible pencil tip anchors on the first .verse, not the ink canvas or or
 
 // Browser bug 2026-11-12 (Chrome 1160px, Journal): the note-open-mode tip was placed while the drawer slid,
 // off the right edge and squeezed tall and narrow. Each test below fails with its part of the fix reverted.
-const NO_RO = TIPS_SRC.replace('cur={t,el,tip,ro:observe(el)}', 'cur={t,el,tip,ro:null}');
+const NO_RO = TIPS_SRC.replace('cur={t,el,tip,ro:observe(el),', 'cur={t,el,tip,ro:null,');
 test('anchor moved by a layout change (no resize event): the observer re-places the tip under it, in the viewport', async () => {
   assert.notEqual(NO_RO, TIPS_SRC, 'the R14 mutation matched');
   for (const src of [TIPS_SRC, NO_RO]) {

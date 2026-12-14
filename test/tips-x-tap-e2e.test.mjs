@@ -26,6 +26,8 @@ const DEVICES = {
   ipad: { viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, userAgent: UA_IOS.replace('iPhone; CPU iPhone OS', 'iPad; CPU OS') },
 };
 const TIP_WAIT_MS = 6000, OPENS_MAX = 8;
+// A tip sits near its control (press audit 2026-12-14; the same bound as test/home-fit-e2e.test.mjs): tip box to anchor box.
+const TIP_NEAR_PX = 96;
 const SETTLE_MS = 700;   // past the tips' TAP_SETTLE_MS (350) and the Bible's own click handling: a late click would be in
 const READY_MS = 60000;   // a loaded machine (parallel suites) took over 10 s to start the node: measured 2026-12-14
 let port, root, web;
@@ -48,6 +50,9 @@ async function context(engine, dev) {
     try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ }
     // Every click that reaches the page (bubble phase on the document) is recorded with its target.
     window.__clicks = []; document.addEventListener('click', (e) => window.__clicks.push(e.target && (e.target.className || e.target.tagName)));
+    // Each tip's registered anchor, recorded by wrapping PATips.register as the page defines it (test-only, no product hook).
+    let real; Object.defineProperty(window, 'PATips', { configurable: true, get: () => real, set(v) {
+      real = v; window.__tipAnchors = {}; const reg = v.register; v.register = (o) => { if (o && o.id) window.__tipAnchors[o.id] = o.anchor; return reg(o); }; } });
   }, OWNER_TOKEN);
   return ctx;
 }
@@ -69,8 +74,11 @@ const xSpot = (f) => f.waitForSelector('.pat-tip.on', { timeout: TIP_WAIT_MS }).
   await f.waitForTimeout(250);   // a re-place after a slide
   return f.evaluate(() => { const t = document.querySelector('.pat-tip'); const r = t.querySelector('.pat-x').getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2; t.style.visibility = 'hidden'; const u = document.elementFromPoint(x, y); t.style.visibility = '';
+    const a0 = (window.__tipAnchors || {})[t.dataset.tip], ae = typeof a0 === 'function' ? a0() : typeof a0 === 'string' ? document.querySelector(a0) : a0;
+    const tb = t.getBoundingClientRect(), ab = ae && ae.getBoundingClientRect();
+    const gap = ab ? Math.round(Math.max(tb.top - ab.bottom, ab.top - tb.bottom, tb.left - ab.right, ab.left - tb.right, 0)) : null;
     window.__clicks.length = 0;
-    return { id: t.dataset.tip, x, y, under: u && (u.className || u.tagName), verses: document.querySelectorAll('.verse').length, overVerse: !!(u && u.closest && u.closest('.verse')) }; }); }, () => null);
+    return { id: t.dataset.tip, gap, x, y, under: u && (u.className || u.tagName), verses: document.querySelectorAll('.verse').length, overVerse: !!(u && u.closest && u.closest('.verse')) }; }); }, () => null);
 // THIS tip is gone (the shell hands its one slot to the next queued tip at once).
 const after1 = (f, id) => f.evaluate((id) => ({ clicks: [...window.__clicks], tip: [...document.querySelectorAll('.pat-tip')].some((t) => t.dataset.tip === id), selected: document.querySelectorAll('.verse.selected').length }), id);
 
@@ -101,6 +109,7 @@ for (const engine of ['chromium', 'webkit']) for (const dev of ['iphone', 'ipad'
       assert.equal(p.tip, false, `${p.host} ${p.id}: the ✕ closed the tip`);
       assert.deepEqual(p.clicks, [], `${p.host} ${p.id}: the ✕ tap's click reached the page (${p.clicks})`);
       assert.equal(p.selected, 0, `${p.host} ${p.id}: a verse got selected through the ✕`);
+      assert.ok(p.gap !== null && p.gap <= TIP_NEAR_PX, `${p.host} ${p.id}: the tip sits near its control (gap ${p.gap} px)`);
     }
     assert.ok(pressed.some((p) => p.host === 'bible' && p.overVerse), `CONTROL: a Bible tip's ✕ sat over a verse (${JSON.stringify(pressed.map((p) => [p.host, p.id, p.under, p.verses, p.overVerse]))})`);
   });

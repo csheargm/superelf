@@ -48,6 +48,17 @@ after(async () => { for (const b of Object.values(browsers)) await b.close(); if
 
 const CAM_TIP = 'tip:main-chat-camera';   // web/shell-cam.js
 const CAM_NEAR_PX = 24;   // the tip's top below 📷's bottom: the ring's own padding (about 7px) + GAP_PX 6 in web/tips.inline.html, with slack
+// A tip sits NEAR its control (press audit 2026-12-14: at 390x844 the ⋯ tip sat at the bottom of the screen, about 640 px
+// from ⋯). The gap between the tip's box and its anchor's box: the header's room (header bottom − ⋯ bottom, ~10 px) + GAP_PX
+// 6 + slack; TEXT_NEAR_PX (56) in web/tips.inline.html is the most text alone may push it, so 96 leaves both with room.
+const TIP_NEAR_PX = 96;
+// Each tip's registered anchor, recorded by wrapping PATips.register as the page defines it (a test-only trap, no product hook).
+const recordAnchors = () => { let real; Object.defineProperty(window, 'PATips', { configurable: true, get: () => real, set(v) {
+  real = v; window.__tipAnchors = {}; const reg = v.register; v.register = (o) => { if (o && o.id) window.__tipAnchors[o.id] = o.anchor; return reg(o); }; } }); };
+const tipGap = (page, id) => page.evaluate((id) => { const a0 = window.__tipAnchors && window.__tipAnchors[id];
+  const el = typeof a0 === 'function' ? a0() : typeof a0 === 'string' ? document.querySelector(a0) : a0; if (!el) return null;
+  const t = document.querySelector('.pat-tip').getBoundingClientRect(), a = el.getBoundingClientRect();
+  return { gap: Math.round(Math.max(t.top - a.bottom, a.top - t.bottom, t.left - a.right, a.left - t.right, 0)), tip: Math.round(t.top), anchor: Math.round(a.bottom) }; }, id);
 const ownerSession = async () => (await (await fetch(`http://127.0.0.1:${oport}/api/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: OWNER_TOKEN }) })).json()).token;
 
 // Dismiss the tips ahead of the language tip (one shows at a time), so the ⋯ tip itself is measured.
@@ -117,6 +128,7 @@ for (const [engine, w, h] of COVER) for (const who of ['guest', 'owner']) {
         await fetch(`http://127.0.0.1:${oport}/api/profile`, { method: 'PUT', headers: { authorization: 'Bearer ' + sess, 'content-type': 'application/json' }, body: JSON.stringify({ tipsSeen: [] }) });
         await c.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* no storage: no session, the tip count below fails */ } }, sess);
       }
+      await c.addInitScript(recordAnchors);
       const page = await c.newPage(); await page.goto(`http://127.0.0.1:${who === 'owner' ? oport : port}/`);
       await page.waitForSelector('#hStart .st');
       const ids = [];
@@ -126,6 +138,8 @@ for (const [engine, w, h] of COVER) for (const who of ['guest', 'owner']) {
         ids.push(id); await page.waitForTimeout(300);   // its fade, and any re-place
         if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `tip-${engine}-${w}x${h}-${who}-${id.replace(/[^a-z0-9-]/gi, '_')}.png`) }); }
         assert.deepEqual(await tipCovers(page), [], `${engine} ${w} ${who}: ${id} covers nothing`);
+        const g = await tipGap(page, id); assert.ok(g, `${id}: its anchor was recorded and is on the page`);
+        assert.ok(g.gap <= TIP_NEAR_PX, `${engine} ${w}x${h} ${who}: ${id} sits near its control (gap ${g.gap} px > ${TIP_NEAR_PX}: ${JSON.stringify(g)})`);
         if (id === CAM_TIP) {
           const g = await page.evaluate(() => { const t = document.querySelector('.pat-tip').getBoundingClientRect(), a = document.querySelector('#cam').getBoundingClientRect();
             return { below: t.top - a.bottom, overX: Math.min(t.right, a.right) - Math.max(t.left, a.left) }; });
@@ -195,3 +209,26 @@ for (const [engine, w, h] of SCROLL) for (const who of ['guest', 'owner']) {
     } finally { await c.close(); }
   });
 }
+
+// 控件移动时提示跟着走 · ANCHOR_MOVED (press audit 2026-12-14): the home docks the composer row (📷 in it) into its ask ring by
+// moving the node, at the same size, so no resize fires; the 📷 tip stayed by the old spot, 431px from 📷 on an iPad. Here the
+// row is moved by hand while the tip shows (to just under the header), and the tip must follow it. CONTROL (R14): 📷 really moved.
+test(`${ENGINE} 390x844 owner: a tip follows its control when the page moves the control (no resize)`, { skip, timeout: 90000 }, async () => {
+  const c = await browsers[ENGINE].newContext({ viewport: { width: 390, height: 844 }, locale: 'en-US', hasTouch: true });
+  try {
+    const sess = await ownerSession();
+    await fetch(`http://127.0.0.1:${oport}/api/profile`, { method: 'PUT', headers: { authorization: 'Bearer ' + sess, 'content-type': 'application/json' }, body: JSON.stringify({ tipsSeen: [] }) });
+    await c.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* no storage: no session, the tip wait below fails */ } }, sess);
+    await c.addInitScript(recordAnchors);
+    const page = await c.newPage(); await page.goto(`http://127.0.0.1:${oport}/`);
+    await page.waitForSelector('#hStart .st');
+    await page.waitForFunction((id) => window.PATips && PATips.current() === id, CAM_TIP, { timeout: 6000 });
+    await page.waitForTimeout(300);
+    const g0 = await tipGap(page, CAM_TIP); assert.ok(g0 && g0.gap <= TIP_NEAR_PX, `first placed by 📷: ${JSON.stringify(g0)}`);
+    await page.evaluate(() => document.querySelector('header').after(document.querySelector('#frow')));   // moved, same size
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 100)))));
+    const g1 = await tipGap(page, CAM_TIP);
+    assert.ok(Math.abs(g1.anchor - g0.anchor) > 100, `CONTROL: 📷 moved (${g0.anchor} -> ${g1.anchor})`);
+    assert.ok(g1.gap <= TIP_NEAR_PX, `the 📷 tip followed 📷: ${JSON.stringify(g1)}`);
+  } finally { await c.close(); }
+});
