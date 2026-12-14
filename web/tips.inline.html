@@ -316,14 +316,15 @@
     later(()=>tip.classList.add('on'));
   }
   // X_TAP_ONLY: the ✕ goes at pointerdown, so that tap's click then landed on whatever lay under it (press audit 2026-12-14:
-  // a Bible verse got selected). The next click of this press is eaten; a press that ends with no click (iOS dropped it,
-  // pointercancel) stops waiting TAP_SETTLE_MS after it ends, so a later tap is never eaten.
+  // a Bible verse got selected). The click of THIS press is eaten, and nothing after it: the next press (pointerdown) ends
+  // the wait, and so does TAP_SETTLE_MS after this press ends with no click (a mouse press on a ✕ already removed may send none).
   function eatTapClick(){
     const w=window; if(typeof w.addEventListener!=='function'||typeof w.removeEventListener!=='function') return;   // a stub window (unit tests): nothing to eat
     const eat=e=>{ if(e){ e.preventDefault(); e.stopImmediatePropagation(); } off(); };
     const end=()=>setTimeout(off,TAP_SETTLE_MS);
-    const off=()=>{ w.removeEventListener('click',eat,true); w.removeEventListener('pointerup',end,true); w.removeEventListener('pointercancel',end,true); };
-    w.addEventListener('click',eat,true); w.addEventListener('pointerup',end,true); w.addEventListener('pointercancel',end,true);
+    const evs=[['click',eat],['pointerdown',()=>off()],['pointerup',end],['pointercancel',end]];
+    const off=()=>evs.forEach(([t,f])=>w.removeEventListener(t,f,true));
+    evs.forEach(([t,f])=>w.addEventListener(t,f,true));   // added during this pointerdown's dispatch: its window capture has passed
     setTimeout(off,X_TAP_MAX_MS);   // backstop: a pointerup that never reaches this window cannot leave a later tap eaten
   }
   const X_TAP_MAX_MS=3000;   // guessed: far longer than any tap on the ✕, short enough that a missed pointerup costs one tap at most
