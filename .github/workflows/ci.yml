@@ -5,6 +5,7 @@
 #   windows-latest  every trigger. Windows nodes exist, and nobody runs the suite on one by hand.
 #   macos-latest    ONLY when started by hand: gh workflow run ci.yml (or "Run workflow" on the
 #                   Actions tab). The owner's Mac already runs `npm test` before every push.
+#   WebKit e2e      a push to main: the owner's self-hosted Mac mini; a pull request, anything else: macos-latest (ADR 0059).
 #
 # Billing, as checked on docs.github.com on 2026-10-11 ("GitHub Actions billing" and "Actions runner
 # pricing"): the repo is PRIVATE, so minutes count. GitHub Free includes 2,000 minutes per month for
@@ -103,6 +104,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.c.outputs.code }}
+      webkit: ${{ steps.w.outputs.webkit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,6 +119,14 @@ jobs:
           fi
           git diff --name-only "$BASE" HEAD | tee "$RUNNER_TEMP/changed.txt"
           if grep -qvE '^docs/|^[^/]+\.md$' "$RUNNER_TEMP/changed.txt"; then echo "code=true"; else echo "code=false"; fi >> "$GITHUB_OUTPUT"
+      # Where the WebKit suites run, decided in ONE place (R3): the mini on a push to main, macos-latest otherwise.
+      - id: w
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SWITCH: ${{ vars.WEBKIT_RUNNER }}
+        run: bash .github/ci-webkit-where.sh | tee -a "$GITHUB_OUTPUT"
 
   # Real-browser suites · 真实浏览器测试. Owner 2026-11-26: Chromium on Linux, WebKit (iPhone Safari's
   # engine) on macOS. Playwright is not a dependency of the repo, so each job installs one pinned copy
@@ -193,32 +203,49 @@ jobs:
           [ "$SHARDS" = success ] || { [ "$CODE" = false ] && [ "$SHARDS" = skipped ]; }
 
   e2e-webkit-shard:
-    name: e2e shard (webkit ${{ matrix.shard }}/3)
+    name: e2e shard (webkit ${{ matrix.shard }}/${{ fromJSON(needs.changes.outputs.webkit).total }})
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ fromJSON(needs.changes.outputs.webkit).runs_on }}
+    # Queue time is not counted (ADR 0059). The mini's one job ran every file in ~7.5 min (2026-12-14): a 3x margin.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: ${{ fromJSON(needs.changes.outputs.webkit).shards }}
     env:
       PLAYWRIGHT_VERSION: 1.58.2
       PA_E2E_ONLY: webkit
       PA_E2E_ENGINE: webkit   # the shared harness (test/helpers-note-link.mjs) launches WebKit too
+      SHARD_TOTAL: ${{ fromJSON(needs.changes.outputs.webkit).total }}
+      TEST_CONCURRENCY: ${{ fromJSON(needs.changes.outputs.webkit).concurrency }}
       # Measured 2026-11-26 on the owner's Mac: the iPhone WebKit suites pass 17 (2 skip); 2026-11-28: 51 pass; 2026-12-12
       # ~190 in CI. Over 3 shards a slice passes ~60; 15 per shard is a floor that a selection or shard bug that finds
-      # none or a handful must fail.
-      MIN_TESTS: 15
+      # none or a handful must fail. The mini's one job runs every file: 45, the same floor (.github/ci-webkit-where.sh).
+      MIN_TESTS: ${{ fromJSON(needs.changes.outputs.webkit).min_tests }}
       CI_FORBID_SKIP: no-browser
     steps:
+      # The mini persists: checkout cleans the workspace, the runner empties $RUNNER_TEMP at each job start, and
+      # .github/ci-reap.sh stops what an earlier, cancelled job left running (only processes a CI job started).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # print-demo-guest-e2e reads an old Journal with git show
+          clean: true
+      - name: Stop what an earlier job left running (mini)
+        if: fromJSON(needs.changes.outputs.webkit).mini
+        shell: bash
+        run: bash .github/ci-reap.sh
+      # Test temp dirs under $RUNNER_TEMP (emptied at the next job start), not piling up in the mini's /var/folders.
+      - name: Temp files inside the job's own temp (mini)
+        if: fromJSON(needs.changes.outputs.webkit).mini
+        shell: bash
+        run: mkdir -p "$RUNNER_TEMP/tmp" && echo "TMPDIR=$RUNNER_TEMP/tmp" >> "$GITHUB_ENV"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # GitHub-hosted only: the mini keeps its browsers between jobs; the install step fetches a missing build there.
+      - if: ${{ !fromJSON(needs.changes.outputs.webkit).mini }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/Library/Caches/ms-playwright
           key: pw-${{ runner.os }}-${{ env.PLAYWRIGHT_VERSION }}-webkit
@@ -242,12 +269,17 @@ jobs:
           # ONE file at a time: the macos-latest runner has 3 cores, and two WebKit browsers plus two web.mjs servers
           # starved it, so the Journal's wall-clock gestures (a 300 ms turn, the 350 ms resting-finger rule) ran out
           # between test steps and a different test failed on each release (2026-12-09, runs 48442558205, 48472777912).
-          # Shards run on separate runners, so one file at a time still holds on each.
-          node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/3 $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+          # Shards run on separate runners, so one file at a time still holds on each. The mini (12 cores) runs every
+          # file in one job, 3 at a time (measured: .github/ci-webkit-where.sh).
+          node --test --test-concurrency=$TEST_CONCURRENCY --test-shard=${{ matrix.shard }}/$SHARD_TOTAL $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
       - name: Guard against a vacuous run (R14)
         if: always()
         shell: bash
         run: node .github/ci-guard.mjs "$RUNNER_TEMP/test-output.txt"
+      - name: Stop what this job left running (mini)
+        if: always() && fromJSON(needs.changes.outputs.webkit).mini
+        shell: bash
+        run: bash .github/ci-reap.sh
 
   e2e-webkit:
     name: e2e (webkit iPhone, macos)
