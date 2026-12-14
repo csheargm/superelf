@@ -129,3 +129,14 @@ test('REPRO the owning pen\'s pointerup reaches the stroke before it ends; a can
   assert.equal(pad.calls.tail.length, 1, 'neither reaches the stroke');
   assert.equal(pad.calls.committed, 2, 'the cancelled stroke is still kept');
 });
+
+// A lift seen OFF ink (onPenGone: capture lost, e.g. the nib lifted over the toolbar) has missed the moves between, so
+// its far position must not join the stroke: it drew a straight phantom line to the toolbar (review 2026-12-14).
+test('REPRO the owning pen\'s lift hit-tested off ink is not added to the stroke; the stroke is still saved', () => {
+  const pad = runPad();
+  write(pad, PEN, 200);
+  pad.up(pad.toolbar, { ...PEN, x: 700, y: 20 });
+  assert.deepEqual(pad.calls.tail, [], 'the far lift point is not offered to the stroke');
+  assert.equal(pad.calls.committed, 1, 'the stroke is saved');
+  assert.equal(pad.S.drawing, false);
+});

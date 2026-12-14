@@ -4405,7 +4405,7 @@
         fingerFlipEnd(e); return; }
       if(penId!==null && e.pointerId!==penId && e.pointerType==='pen'){ pdec('other-pen',e); return; }
       if(e.pointerType==='pen'){ try{ ink.releasePointerCapture(e.pointerId); }catch(_){ /* penId is reset regardless; a failed release is harmless */ } penId=null; }
-      if(e.type==='pointerup'&&strokePtr===e.pointerId) tailStroke(e);   // a flick's tail: the lift point (a cancel's position is not the nib's)
+      if(e.type==='pointerup'&&strokePtr===e.pointerId&&e.target===ink) tailStroke(e);   // a flick's tail: the lift point (not a cancel's, nor a lift seen off ink by onPenGone: its moves were missed)
       pdec('end',e); inkEnd();
     }
     // A PEN CONTACT THAT ENDED WHERE THE INK SURFACE COULD NOT SEE IT. penId and the live stroke
