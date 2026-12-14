@@ -4625,6 +4625,9 @@
     /* ══ PA_POINTER_ROUTING_END ══ */
     // The pen is down, a pen stroke is open, or the pen was seen (contact or hover) within PEN_QUIET_MS.
     const penBusy=()=>penId!==null||drawing||(penSeenAt>0&&Date.now()-penSeenAt<PEN_QUIET_MS);
+    // A finger turn is under way: a finger down that may yet swipe, a drag, a turn animating, or the spread's curl. Background
+    // paints and saves wait for it like for the pen (owner iPad 2026-12-14: a preview paint or an autosave landed mid-swipe).
+    const flipBusy=()=>flipping||!!flipDrag||!!flipTouch||!!(spreadView&&spreadView.turning());
     // Run fn once the pen is quiet (or `busy` says false), held at most PEN_HOLD_MAX_MS; the Pencil log notes how long it waited (sv).
     function whenPenQuiet(fn,busy=penBusy){
       if(!busy()){ fn(); return; }
@@ -4825,7 +4828,7 @@
     // The scroll view draws the same copy above / below the live page: it must not wait for the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
     // TODO(R4 seam): grows this over-budget file; the read-ahead hand-off moves with the flip code when note-ui is split.
     // Held while the pen writes: the paint takes ~100 ms and the scroll view re-lays-out the stack under the nib.
-    function noteArrived(raw){ whenPenQuiet(()=>{ if(!scrollView) warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); }); }   // no flip previews in scroll view (GPT r1)
+    function noteArrived(raw){ whenPenQuiet(()=>{ if(!scrollView) warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); },()=>penBusy()||flipBusy()); }   // no flip previews in scroll view (GPT r1)
     function showPeek(dir){
       let raw=null; try{ raw=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; }catch(_){ raw=null; /* a broken host hook: paper fallback, never a trapped drag */ }
       let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }
@@ -4984,7 +4987,7 @@
       // Committing the live text region here means a save can never persist a stale page, and
       // it happens synchronously so the census baseline matches exactly what is written.
       serialize:()=>{ commitPageHtml(); return NB; },
-      busy:()=>penBusy(),
+      busy:()=>penBusy()||flipBusy(),   // an autosave waits out a writing pen or a finger turn (capped at PEN_HOLD_MAX_MS)
       // ONE atomic write of the WHOLE notebook. No plan, no page list, no index: the store gets
       // exactly what the pad holds and either takes all of it or takes none of it.
       write:(nb)=>{ nb.updated=Date.now(); return opts.save?opts.save(nb):{ok:true}; },
@@ -5603,6 +5606,7 @@
       // pointer, so nothing can be drawn on or saved from it; pull(true) then REPLACES it with what the server
       // holds now, so a copy made stale by another device is never the one written back. ro.page<0: land on
       // the last page (a backward turn).
+      turning:()=>flipBusy(),                                   // a finger turn is under way: the host's idle work waits (the Journal's fill)
       warmPeek:noteArrived,                                     // the host hands each read-ahead copy here so a cross-day drag (and the scroll view) paints at once
       // composing=false: no IME word carries into another note, and WebKit's focusout for the left Text mode comes late.
       reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); dropFlip('flip-reload'); clearSwipeGuards(); composing=false; userPicked=false;   // reset at the START: a tool tapped during the switch wins
