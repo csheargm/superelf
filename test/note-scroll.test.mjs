@@ -78,7 +78,9 @@ test('the place is kept by key on every relayout; a layout waits for the pen lif
 });
 test('native finger scroll in scroll view: the stage class, the guards let a finger (not a stylus) through, no manual scroll', () => {
   assert.match(UI, /\.pan-stage\.pan-guarded\.pan-native\{touch-action:pan-y\}/);
-  assert.match(UI, /stage\.classList\.toggle\(NATIVE_CLS, panOn&&!!scrollView\)/);
+  // Select owns the finger (owner iPad video 2026-12-14): never a native scroll in Select, so a drag moves the selection only.
+  assert.match(UI, /stage\.classList\.toggle\(NATIVE_CLS, panOn&&!!scrollView&&tool!=='select'\)/);
+  assert.match(UI, /tool=t; closePops\(\); syncPan\(\);/, 'a tool change re-decides the native scroll at once');
   assert.match(UI, /t\.touchType==='stylus'/);
   assert.match(UI, /if\(v==='scroll'&&stage\.classList\.contains\(NATIVE_CLS\)\)\{ flipTouch=null;/);
   assert.match(UI, /if\(e\.pointerType!=='pen'\|\|inkBlocked\(\)\) return; penPress=true; stage\.classList\.remove\(NATIVE_CLS\);/, 'a pen down takes the native scroll away before anything else');

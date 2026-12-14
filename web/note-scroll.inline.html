@@ -40,6 +40,7 @@
   const TXT={
     label:'上下滚动（不翻页） · Scroll up and down instead of flipping',
     tip:'新功能：打开后，各页和各天连成一列，上下滚动 · New: turn on to scroll pages and days as one column',
+    room:'内存紧张：有的页面暂不显示，笔迹完好 · Low memory: some pages are not drawn for now; your ink is safe',
   };
   const PREF_KEY='noteScroll';
   const SEP_EDGE_PX=12;     // the labels' gap from the left / right edge of the view, on screen
@@ -61,6 +62,9 @@
   const PAINT_RETRY_MS=500;   // guessed: a picture that could not be drawn (canvas memory) is tried again this much later
   let retryT=0;
   const PAINT_BUDGET_MS=8;   // guessed: half a 60 Hz frame for page pictures, the rest left for the scroll itself
+  // A picture short of canvas room is drawn at down to this linear scale of its full resolution (a quarter of the pixels)
+  // before it waits as a plain card. Guessed, not measured: at 2x a half-scale page still reads; below it the ink blurs.
+  const PIC_MIN_SCALE=0.5;
   const MAX_CANVAS_PX=16e6; // a picture's backing store cap by area (iPad Safari blanks bigger canvases); the same order as note-ui's
   const WEEK_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], two=n=>String(n).padStart(2,'0');
   // "Wed · 2026-12-09": the owner's format (2026-12-08), the same as the page's date line (PAYearBook.dateLine, English side).
@@ -196,7 +200,7 @@
         if(isLive&&!wasLive){ cv.style.visibility=''; const me=cv;
           requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(me.dataset.kind==='live') me.style.visibility='hidden'; })); }
         else cv.style.visibility=isLive?'hidden':'';
-        if(wasLive&&!isLive){ cv._b=b; try{ cv._painted=paint(cv,b)!=='keep'; }catch(_){ cv._painted=false; /* no canvas memory: paintNear tries again next frame */ } }
+        if(wasLive&&!isLive){ cv._b=b; try{ const r=paint(cv,b); cv._painted=r!=='keep'&&r!=='room'; }catch(_){ cv._painted=false; /* no canvas memory: paintNear tries again next frame */ } }
         cv.dataset.i=b.i; cv.dataset.kind=b.kind; cv.dataset.d=b.d; cv.dataset.key=b.key; cv.dataset.ready=b.d===0||b.pf?'1':'0'; cv._b=b;
         cv.style.top=b.y+'px'; cv.style.width=I.W+'px'; cv.style.height=b.h+'px'; }
       for(const [k,cv] of pics) if(!keep.has(k)){ cv.width=0; cv.height=0; pics.delete(k); cv.remove(); }
@@ -248,21 +252,48 @@
       const t0=performance.now();
       for(const cv of todo){ if(performance.now()-t0>PAINT_BUDGET_MS){ rafT=requestAnimationFrame(paintNear); break; } cv._painted=true; let src; try{ src=paint(cv,cv._b); }catch(_){ src='fail'; if(scratch){ scratch.width=0; scratch.height=0; } /* no canvas memory left (iPad caps it): logged, and the next frame tries again */ cv._painted=false; }
         cv._inked=src==='live'||src==='mem'; if(src==='keep') cv._painted=false;   // its copy is on the way: the arrival relayout paints it
+        if(src==='room'){ cv._painted=false; if(!roomSaid&&cv.dataset.kind!=='live'&&inView(cv._b)){ roomSaid=true; S.flash(TXT.room); } }   // tried again at the next scroll; said once (R5)
         if(src==='fail'){ cv._painted=false; perf('ink',{src,d:cv._b.d,i:cv._b.i}); if(!retryT) retryT=setTimeout(()=>{ retryT=0; if(!rafT) rafT=requestAnimationFrame(paintNear); },PAINT_RETRY_MS); }
         if(cv._seenAt&&cv._inked){ perf('ink',{ms:performance.now()-cv._seenAt,src,d:cv._b.d,i:cv._b.i}); cv._seenAt=0; } } }
+    // CANVAS BACKSTOP（画布内存兜底, owner iPad video 2026-12-14: ink vanished, a black canvas, then Safari's "A problem
+    // repeatedly occurred"). Each picture was capped, the SUM was not: the live page plus the pictures plus the scratch
+    // passed iPad Safari's total canvas memory. A picture is now drawn only inside the room the live page leaves
+    // (pad.scroll.canvasRoom, note-ui TOTAL_CANVAS_PX). Out-of-view pictures (the live page's hidden one too) are let go
+    // first, farthest first; one out of view never pushes out a nearer one. Still no room: it waits as plain card ('room').
+    // TODO(R4 seam): grows this over-budget file; roomScale/release move with the picture store (paint, keep, known heights).
+    let roomSaid=false;
+    // → the linear scale (0..1] the picture may be drawn at, or 0: no room even at PIC_MIN_SCALE.
+    function roomScale(cv,px){ if(!S.canvasRoom) return 1;
+      const need=px*2;   // the picture and the scratch it is drawn in, both at once
+      const room=()=>{ let n=S.canvasRoom(); for(const c of pics.values()) if(c!==cv) n-=c.width*c.height; return n; };
+      const scale=()=>{ const r=room(); return r>=need?1:r>0?Math.sqrt(r/need):0; };
+      let k0=scale(); if(k0===1) return 1;
+      const k=L.I.k, mid=stage.scrollTop/k-colTop()+stage.clientHeight/k/2, dist=(c)=>Math.abs(c._b.y+c._b.h/2-mid);
+      const seen=(c)=>c.dataset.kind!=='live'&&inView(c._b), mine=seen(cv);
+      const spare=[...pics.values()].filter(c=>c!==cv&&c.width&&!seen(c)&&(mine||dist(c)>dist(cv))).sort((a,b)=>dist(b)-dist(a));
+      for(const c of spare){ c.width=0; c.height=0; c._painted=false; c._inked=false; if((k0=scale())===1) return 1; }
+      // Still short: a smaller picture, not a blank card (reviewer, iPad 13" landscape: the live page leaves ~10.6M px, a
+      // full picture with its scratch needs ~19.6M, so the page above stayed blank with a false low-memory message).
+      return k0>=PIC_MIN_SCALE?k0*0.98:0; }   // 0.98: the rounding of w and h never tips it past the room
+    function inView(b){ if(!L) return false; const k=L.I.k, v0=stage.scrollTop/k-colTop(), vh=stage.clientHeight/k; return b.y+b.h>v0&&b.y<v0+vh; }
+    // Every picture's pixels go at once (note-ui's CANVAS BACKSTOP, before it backs the live page again); repainted near the view within the room.
+    function release(){ for(const cv of pics.values()){ cv.width=0; cv.height=0; cv._painted=false; cv._inked=false; } if(scratch){ scratch.width=0; scratch.height=0; } }
     function paint(cv,b){
       const I=L.I; let dpr=Math.min(window.devicePixelRatio||1,2)*I.k; const area=I.W*b.h*dpr*dpr;   // at most 2x, the live page's own rule
       if(area>MAX_CANVAS_PX) dpr*=Math.sqrt(MAX_CANVAS_PX/area);
       // Drawn OFF screen, then copied in one step: a repaint never shows a cleared or half-drawn sheet for a frame (owner
       // iPad videos 2026-12-12: the page's ink flickered at each page number change and while still). On failure the
       // picture on screen stays as it was.
-      const w=Math.round(I.W*dpr), h=Math.round(b.h*dpr);
+      let w=Math.round(I.W*dpr), h=Math.round(b.h*dpr);
       // No copy of this day yet, but the canvas already shows this page (drawn while its day was open): keep it. Paper
       // over it blanked the page for as long as the copy took to come back (owner iPad video 2026-12-13).
       // The same for the column's open day while the pad already holds another note (a relayout is waiting): the pad
       // would draw the OTHER note's page here.
       const none=b.d===0?stale():!b.pf;
-      if(none&&cv._real&&cv.width===w&&cv.height===h) return 'keep';
+      // A picture drawn smaller for want of room (roomScale) keeps its own size: the same page at its own scale.
+      if(none&&cv._real&&cv.width&&cv.width<=w&&Math.abs(cv.height-Math.round(cv.width*h/w))<=1) return 'keep';
+      const fit=roomScale(cv,w*h); if(!fit) return 'room';
+      if(fit<1){ dpr*=fit; w=Math.round(I.W*dpr); h=Math.round(b.h*dpr); }
       if(!scratch) scratch=document.createElement('canvas');
       scratch.width=w; scratch.height=h;
       const ctx=scratch.getContext('2d');
@@ -412,7 +443,7 @@
         stage.addEventListener('scroll',onScroll,{passive:true});
         stage.addEventListener('pointerdown',down,true); stage.addEventListener('pointerdown',route,true); stage.addEventListener('click',route,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true);
         for(const t of TOUCH_TYPES) window.addEventListener(t,touches,{capture:true,passive:true});
-        S.set({layout,arrived,repaint,liveView,showView,liveInView,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
+        S.set({layout,arrived,repaint,release,liveView,showView,liveInView,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true); stage.removeEventListener('pointerdown',route,true); stage.removeEventListener('click',route,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);
