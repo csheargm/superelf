@@ -568,6 +568,7 @@ function paintsAbove(a, b, domOrder) {
 
 test('bible: the save-failure notice paints ABOVE the chat overlay, the draw pad and every other layer', () => {
   const engineRules = cssRules(ENGINE), chatRules = cssRules(CHAT), splitRules = cssRules(SPLIT);
+  const tipRules = cssRules(fs.readFileSync(path.join(import.meta.dirname, '..', 'web', 'tips.inline.html'), 'utf8'));
   for (const app of ['bible (template)', 'bible (live)', 'notes (template)', 'notes (live)']) {
     const src = APP_SRC[app];
     const rules = cssRules(src);
@@ -586,6 +587,7 @@ test('bible: the save-failure notice paints ABOVE the chat overlay, the draw pad
       boxOf(engineRules, '.pan-fs', {}),          // PANote fullscreen
       boxOf(engineRules, '.pan-lock', {}),        // the locked-note curtain
       boxOf(splitRules, '.paw-win', {}),           // PAWin's panel windows
+      boxOf(tipRules, '.pat-tip', {}),             // a first-use tip (press-every-control 2026-12-14: it hid the notice on a phone)
       ...['#panel', '#search-overlay', '#back-chat', '#fab'].map((s) => boxOf(rules, s, vars)).filter((b) => b.decls),
     ];
     // Each overlay must RESOLVE, or paintsAbove compares against a phantom. A misspelled
