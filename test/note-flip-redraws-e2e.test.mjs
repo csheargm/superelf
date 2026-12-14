@@ -39,6 +39,7 @@ after(teardown);
 // The counted painters: each is wrapped where it is declared in the served page, so every call is seen.
 const COUNTED = ['rebuildCommitted', 'printPage', 'renderPeek', 'decodeEntry', 'warmPeek'];
 function instrument(html) {
+  html = html.replace('function rebuildCommitted(){', 'window.__nb=()=>NB; function rebuildCommitted(){');   // the open note, for a test to add a photo to
   for (const n of COUNTED) {
     const re = new RegExp(`(^|[\\n;{}])([ \\t]*)function[ \\t]+${n}\\(`, 'g');
     html = html.replace(re, (m, a, ws) => `${a}${ws}function ${n}(...__a){(window.__N||(window.__N={}))['${n}']=(window.__N['${n}']||0)+1;return ${n}__o.apply(this,__a);}\n${ws}function ${n}__o(`);
@@ -153,10 +154,92 @@ test('[webkit-ci] a two-page spread turn draws each new page once, and both are 
     await swipe(frame, 1);
     const fwd = await counts(frame);
     assert.equal(await frame.evaluate(() => document.querySelector('.pan-lbl').textContent), '3–4 / 4', 'a swipe forward turns the spread');
-    // Forward: the leaf is the facing picture (copied), the page it uncovers becomes the facing picture (copied); only the
-    // uncovered page and the new live page are drawn.
-    assert.equal(draws(fwd), 2, `a turn forward draws each new page once, got ${JSON.stringify(fwd)}`);
+    // Forward: the leaf is the facing picture (copied); the page it uncovers, the new live page and the new facing picture
+    // are drawn (the uncovered page is not reused at landing: a photo decoded during the turn would stay a placeholder).
+    assert.equal(draws(fwd), 3, `a turn forward draws three pages, the leaf is copied, got ${JSON.stringify(fwd)}`);
     after = await shown(frame); await full(frame);
     assert.equal(after, await shown(frame), 'both pages after the turn forward are complete');
+  } finally { await ctx.close(); }
+});
+
+test('[webkit-ci] the page moves in the frame the swipe is decided; the incoming page is drawn in a following frame', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openCounted({ viewport: { width: 820, height: 1180 } });
+  try {
+    await zero(frame);
+    const r = await frame.evaluate(() => new Promise((done) => {
+      const c = document.querySelector('.pan-ink'), b = c.getBoundingClientRect(), y = b.top + b.height * 0.45, x0 = b.left + b.width * 0.15;
+      const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 72, isPrimary: true, clientX: x, clientY: y, width: 40, height: 40 });
+      const fl = document.querySelector('.pan-flip'); let k = 0, decided = null;
+      const draws = () => (window.__N.rebuildCommitted || 0);
+      const tick = () => {
+        if (k === 0) c.dispatchEvent(ev('pointerdown', x0));
+        else if (!decided) { c.dispatchEvent(ev('pointermove', x0 + k * 15)); if (fl.style.display === 'block') decided = { k, drawsInMove: draws() }; }
+        else if (k - decided.k === 4) { const after = draws(); c.dispatchEvent(ev('pointerup', x0 + k * 15)); done({ ...decided, drawsAfter: after }); return; }
+        else c.dispatchEvent(ev('pointermove', x0 + k * 15));
+        k++; requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }));
+    assert.equal(r.drawsInMove, 0, 'the move that decides the swipe does not draw the incoming page');
+    assert.equal(r.drawsAfter, 1, 'the incoming page is drawn within the next frames, once');
+    await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display !== 'block', null, { timeout: 5000 });
+    await frame.waitForTimeout(400);
+    const after = await shown(frame); await full(frame);
+    assert.equal(after, await shown(frame), 'the page after the turn is complete');
+  } finally { await ctx.close(); }
+});
+
+// Photos answer after `ms` (the shell's attach-url answer), as a red picture generated here.
+const slowPhotos = (f, ms) => f.evaluate((ms) => {
+  const cv = document.createElement('canvas'); cv.width = 40; cv.height = 40; const x = cv.getContext('2d'); x.fillStyle = '#f00'; x.fillRect(0, 0, 40, 40);
+  const url = cv.toDataURL('image/png'); window.paAttachUrl = () => new Promise((r) => setTimeout(() => r({ ok: true, dataUrl: url }), ms));
+}, ms);
+const label = (f) => f.evaluate(() => document.querySelector('.pan-lbl').textContent);
+const openSpread = async () => { const o = await openCounted({ viewport: { width: 1180, height: 820 } });
+  await o.frame.waitForFunction(() => !!document.querySelector('.pnsp-pic') && document.querySelector('.pnsp-pic').style.display === 'block', null, { timeout: 15000 }); return o; };
+
+// Review 2026-12-14: a forward spread turn copied the page it uncovered into the facing picture at landing; a photo that
+// decoded during the turn stayed a grey placeholder there until some later relayout.
+for (const [how, ms] of [['a swipe held half a second', 120], ['the next-page button', 60]]) {
+  test(`[webkit-ci] a spread turn by ${how} onto a photo that decodes during the turn shows the photo`, { skip: skip || tooEarly, timeout: 120000 }, async () => {
+    const { ctx, frame } = await openSpread();
+    try {
+      await swipe(frame, -1);
+      assert.equal(await label(frame), '1–2 / 4');
+      await slowPhotos(frame, ms);
+      // A photo on page 4 this device has not drawn yet (added on another device, or first seen today).
+      await frame.evaluate((id) => { window.__nb().pages[3].images.push({ id, path: `uploads/flip-${id}.png`, x: 0.1, y: 0.5, w: 0.5, h: 0.3 }); }, `ph${ms}`);
+      if (ms === 120) await frame.evaluate(() => new Promise((done) => {
+        const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height * 0.45, vw = document.querySelector('.pan-stage').clientWidth, x0 = r.left + vw * 0.85;
+        const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 73, isPrimary: true, clientX: x, clientY: y, width: 40, height: 40 });
+        let i = 0; const tick = () => { const x = x0 - vw * 0.55 * Math.min(1, i / 12);
+          c.dispatchEvent(ev(i === 0 ? 'pointerdown' : i < 42 ? 'pointermove' : 'pointerup', x)); if (i++ < 42) requestAnimationFrame(tick); else done(); };
+        requestAnimationFrame(tick);
+      }));
+      else await frame.evaluate(() => document.querySelector('.pan-next').click());
+      await frame.waitForFunction(() => !document.querySelector('.pnsp-leaf'), null, { timeout: 5000 });
+      await frame.waitForTimeout(500);
+      assert.equal(await label(frame), '3–4 / 4');
+      const px = await frame.evaluate(() => { const c = document.querySelector('.pnsp-pic'); return [...c.getContext('2d').getImageData(Math.round(c.width * 0.35), Math.round(c.width * 0.65), 1, 1).data]; });
+      assert.deepEqual(px.slice(0, 3), [255, 0, 0], 'the facing page shows the photo, not its placeholder');
+      const after = await shown(frame); await full(frame);
+      assert.equal(after, await shown(frame), 'both pages after the turn are complete');
+    } finally { await ctx.close(); }
+  });
+}
+
+// Review 2026-12-14: the spread's day turn never shows a day preview, yet each landscape day turn painted two and kept them
+// (page-sized canvases). In the spread no preview is painted.
+test('[webkit-ci] a spread turn to another day paints no day previews', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openSpread();
+  try {
+    await frame.waitForFunction(() => VISITS && VISITS.ids().length >= 2, null, { timeout: 30000 });
+    await swipe(frame, -1);
+    assert.equal(await label(frame), '1–2 / 4');
+    await zero(frame);
+    await swipe(frame, -1);   // to the day before
+    await frame.waitForFunction(() => curId === 'd2' && !document.querySelector('.pan-lock.on'), null, { timeout: 10000 });
+    await frame.waitForTimeout(1500);   // the read-ahead after the turn and its idle work
+    assert.equal((await counts(frame)).renderPeek || 0, 0, 'no preview painted in the spread');
   } finally { await ctx.close(); }
 });

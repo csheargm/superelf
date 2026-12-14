@@ -92,13 +92,13 @@
       // The last page of an odd note: blank paper beside it (picI -1: a tap there makes no page live), never the bare stage.
       const h=hOf(Math.min(j,I.n-1)); picI=j<I.n?j:-1;
       Object.assign(pic.style,{display:'block',left:g.xs[1-side]+'px',top:(I.top*I.k)+'px',width:(I.W*I.k)+'px',height:(h*I.k)+'px'});
-      if(!copyInto(pic,j,I.k)) paintInto(pic,j,I.k);
+      paintInto(pic,j,I.k);
     }
-    // ONE DRAW PER PAGE（双页翻页每页只画一次, owner iPad 2026-12-14）: a picture of page i at scale s already painted (the
-    // page the turn uncovered, or the facing page on screen) is copied, not painted again. `spare` lives only inside a
-    // turn's commit (cleanup), so the note cannot change between the paint and the copy.
-    let spare=null;   // {cv,i,s}: the turn's incoming picture, during its commit
-    function copyInto(cv,i,s){ const src=spare&&spare.i===i&&spare.s===s?spare.cv:(pic&&cv!==pic&&picI===i&&lastK===s?pic:null);
+    // ONE DRAW PER PAGE（双页翻页每页只画一次, owner iPad 2026-12-14）: the turning leaf is the facing page on screen, so its
+    // picture is copied, not painted again. Only the picture on screen is copied: layout() and repaint() keep it current
+    // (a late photo, a sync). The page a turn uncovers is NOT reused at landing (review 2026-12-14: a photo that decoded
+    // during the turn stayed a grey placeholder there; a sync during a held drag would be shown stale).
+    function copyInto(cv,i,s){ const src=pic&&cv!==pic&&picI===i&&lastK===s?pic:null;
       if(!src||!src.width) return false;
       const ctx=(cv.width=src.width,cv.height=src.height,cv.getContext('2d')); cv.style.background='#fff'; if(!ctx) return true;   // no canvas memory: plain paper, as paintInto
       ctx.drawImage(src,0,0); return true; }
@@ -194,18 +194,21 @@
       const box=(el,side,i)=>Object.assign(el.style,{left:g.xs[side]+'px',top:top+'px',width:g.pw+'px',height:hpx(i)+'px'});
       const leaf=document.createElement('div'); leaf.className='pnsp-leaf'; box(leaf,outSide,outI);
       const front=document.createElement('canvas'); if(!copyInto(front,outI,I.k)) paintInto(front,outI,I.k); leaf.append(front);
-      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,outSide,inI); paintInto(under,inI,I.k);
+      // MOVE FIRST, DRAW NEXT（先动后画, as note-ui's beginFlipDrag）: the page the leaf uncovers is painted in the frame after
+      // the turn starts (plain paper until then), so the leaf moves in the frame the swipe is decided.
+      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,outSide,inI); under.style.background='#fff';
       stage.append(under,leaf);
       // The finger's grab in the leaf's own px (forward space: measured from the spine side); a ‹ › turn grabs the outer corner.
       const W=g.pw, H=hpx(outI), lx=r.left+g.xs[outSide]-stage.scrollLeft, ly=r.top+top-stage.scrollTop;
       const y0=at?at.y0-ly:Math.min(H,BUTTON_Y*W), gx=at?(dir>0?at.x0-lx:W-(at.x0-lx)):W;
       // The back is the leaf's OWN page seen through thin paper (mirrored, faint), as Apple Books and the portrait turn.
       const cl=window.PANoteCurl.make({into:leaf,copyBox:null,front:[front],src:front,mirrorSrc:false,seeThrough:true,W,H,dir,y0,gx});
-      return (live={cl,leaf,under,inI,k:I.k,target,W,top:ly,rw:r.width,rh:r.height,gone:false});
+      const t=(live={cl,leaf,under,target,W,top:ly,rw:r.width,rh:r.height,gone:false});
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(!t.gone) paintInto(under,inI,I.k); }));   // two frames: one rAF from an input handler runs before this frame's paint
+      return t;
     }
     // Commit: the target spread goes live FIRST (it lays out beneath), then the overlays go. Idempotent (a dropped turn).
-    function cleanup(t,commit){ if(t.gone) return; t.gone=true; if(live===t) live=null;
-      if(commit){ spare={cv:t.under,i:t.inI,s:t.k}; try{ c.goPage(t.target); } finally{ spare=null; } }   // the uncovered page becomes the picture: copied
+    function cleanup(t,commit){ if(t.gone) return; t.gone=true; if(live===t) live=null; if(commit) c.goPage(t.target);
       t.cl.remove(); t.leaf.remove(); t.under.remove(); for(const cv of t.leaf.querySelectorAll("canvas")) cv.width=cv.height=0; t.under.width=t.under.height=0; }   // zero the canvases: iOS frees canvas memory late and caps the total
 
     // ── The switch: ⚙ Settings shows it (PANoteDevice.spread, web/note-float), hidden here (owner 2026-12-09) ──

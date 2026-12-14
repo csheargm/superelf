@@ -4793,9 +4793,16 @@
       clearSelection(); redrawPage();
       flipping=true;
       const flipText=snapshotOutgoing();
-      const from=cur; cur=cur+dir; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo();   // incoming page renders under the snapshot
+      const from=cur; cur=cur+dir; pruneOtherPageHistory(); renderTextLayer(); updateUndo();
+      // MOVE FIRST, DRAW NEXT（先动后画, owner iPad 2026-12-14）: a page of dense ink takes 40-110 ms to draw (measured, Mac,
+      // headless WebKit and Chromium), and drawn here the page under the finger only moved after it. The page moves in this
+      // frame; the incoming page's ink is drawn in the next, its paper and text show until then. The settle draws it if the
+      // turn ended first (drawnKey is cleared here). The offscreen copy is cleared too: a redraw in between (a late photo,
+      // a relabel) must not blit the outgoing page's ink onto the incoming one.
+      if(inkCtx) inkCtx.clearRect(0,0,W,H); if(committedCtx) committedCtx.clearRect(0,0,W,H); drawnKey=builtKey=null;
       pageInner.style.transition='none';
       flipDrag={dir,from,flipText}; updateFlipDrag(0);
+      const to=cur; requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(flipping&&cur===to&&!drawnKey){ rebuildCommitted(); redrawPage(); } }));   // two frames: one rAF from an input handler still runs before this frame's paint
     }
     // ── PEEK（邻日预览）── a cross-day drag shows the REAL neighbour page (owner iPad 2026-12-08), as an in-note
     // drag does. The host's read-ahead copy (opts.edge.peek(dir) → raw note) is sanitized and its EDGE page (first
@@ -4832,7 +4839,8 @@
     const peekPx=()=>['f','b'].reduce((n,k)=>n+(peekShots[k]?peekShots[k].shot.img.width*peekShots[k].shot.img.height:0),0);
     // Warms what a drag from here can show, and only that: the host's neighbour copy each way, when it is this copy (a copy
     // the reader has moved away from meanwhile is not painted at all, and a day's other edge page never was used).
-    function warmPeek(raw){ try{ for(const dir of [1,-1]){ const n=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; if(n&&n===raw) peekShotFor(n,dir); } }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
+    // The two-page spread's day turn never shows a preview: none is painted or kept there (review 2026-12-14).
+    function warmPeek(raw){ if(spreadView&&spreadView.on()){ dropPeeks(); return; } try{ for(const dir of [1,-1]){ const n=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; if(n&&n===raw) peekShotFor(n,dir); } }catch(_){ /* silent on purpose: a failed warm-up only means the drag draws later or shows the paper fallback */ } }
     // The scroll view draws the same copy above / below the live page: it must not wait for the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
     // TODO(R4 seam): grows this over-budget file; the read-ahead hand-off moves with the flip code when note-ui is split.
     // Held while the pen writes: the paint takes ~100 ms and the scroll view re-lays-out the stack under the nib.
