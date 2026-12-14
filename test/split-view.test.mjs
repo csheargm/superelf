@@ -547,7 +547,7 @@ test('the live Bible rebuilds its host on a gate crossing instead of deciding on
   assert.match(code, /PASplit\.onGate\(/, 'it subscribes to the component gate');
   // Not a second matchMedia: GATE is a critical string and two readers of it can disagree (R3).
   assert.ok(!/matchMedia/.test(code), 'and opens no media query of its own');
-  assert.match(code, /function swapHost\(wide\)\{/, 'the crossing is a named, reviewable unit');
+  assert.match(code, /function swapHost\(wide,shown\)\{/, 'the crossing is a named, reviewable unit');
   assert.match(code, /if\(wide===_wide\) return;/,
     'a media query can fire without the gate actually crossing — re-swapping would rebuild the pad for nothing');
 });
@@ -570,7 +570,7 @@ test('a gate crossing FLUSHES the pad, then destroys it, before the next one is 
     'the RAIL comes down last: when it is the host the pad lives inside it, so destroying it first would take the pad DOM away mid-write');
   assert.match(body, /railChat=null;/, 'railChat is cleared too, or chatUI() keeps addressing a chat that is gone');
   // And the rebuild happens only after the teardown resolves.
-  const swap = /async function swapHost\(wide\)\{([\s\S]*?)\n\}/.exec(LIVE_BIBLE)[1];
+  const swap = /async function swapHost\(wide,shown\)\{([\s\S]*?)\n\}/.exec(LIVE_BIBLE)[1];
   const un = swap.indexOf('await unmountHost()');
   assert.ok(un > 0 && swap.indexOf('mountHost(wide)') > un,
     'the incoming host is built only after the outgoing one is fully down');
@@ -580,7 +580,7 @@ test('two fast rotations cannot run two swaps at once, and a failed swap is repo
   if (!LIVE_BIBLE) return;
   // Concurrency is how a second pad gets constructed while the first is still flushing — the
   // "exactly one PANote" invariant is a promise about instants, not about source lines.
-  assert.match(LIVE_BIBLE, /_swapping=_swapping\.then\(\(\)=>swapHost\(on\)\)/,
+  assert.match(LIVE_BIBLE, /_swapping=_swapping\.then\(\(\)=>swapHost\(on,shown\)\)/,
     'crossings are serialised on one chain');
   assert.match(LIVE_BIBLE, /\.catch\(e=>\{\s*\n\s*annNotice\('布局切换失败 · Layout change failed/,
     'and a swap that fails is REPORTED — the screen is then in a state no later rotation repairs (R5)');

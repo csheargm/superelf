@@ -9,7 +9,7 @@
      Off a phone (PANotePhone.isPhone: iPad, desktop), or when the text shows at 16 px or more, nothing here acts.
      The keyboard: PAKeyboard.inset() (the shell's {pa:'kb',inset}) lifts the editor's bottom above it.
      API: PANotePhoneType.attach(c) -> {open(), close(), isOpen()}
-       c = {host, textLayer, scale() (screen px per page px), fmtBar() (the pad's formatting bar, docked
+       c = {host, textLayer, scale() (screen px per page px), tapOpens(target) (a tap there opens a link instead), fmtBar() (the pad's formatting bar, docked
             into the editor while it is open), active() (the T tool is on), flush() (commit the text
             now), relayout() (re-fit the page after the layer returns), listen(target,type,fn,opts)}
      Driven by test/note-phonetype-e2e.test.mjs (WebKit at 390x844 and 1024x1366). -->
@@ -120,6 +120,7 @@ window.PANotePhoneType = window.PANotePhoneType || (function(){
     add(c.host,'pointerup',e=>{ const d=down; down=null;
       if(!d||d.id!==e.pointerId||moving||isOpen()||!c.active()) return;
       if(doc.querySelector('.pac-drawerhost.on')) return;   // the docked note list is beside the page: the first tap puts it away, nothing else (PAChat's drawer)
+      if(c.tapOpens&&c.tapOpens(e.target)) return;   // a link that opens on a tap (a note link, the Bible's #bible=): the pad opens it
       if(Math.hypot(e.clientX-d.x,e.clientY-d.y)>TAP_SLOP_PX||Date.now()-d.t>TAP_MAX_MS) return;   // a drag or a long press: not a tap
       // Phones only (PANotePhone: narrow AND touch). A desktop window or an iPad shrunk below the page width keeps
       // typing on the page, where its pointer and keyboard already work at any size.

@@ -46,6 +46,11 @@ const flashSeen = async (f, re) => {
   assert.match(r.text, re, 'the message');
   assert.deepEqual([r.inView, r.underBar, r.underMenu, r.covered], [true, false, false, false], `the message can be read: in view, clear of the toolbar and the menu (${JSON.stringify(r)})`);
 };
+// Press report 2026-12-14: after the second tap the page was gone but the message still read "tap again to delete this page"
+// (the arm message's own timer outlived the delete). The message the user sees now says what happened.
+const deletedSaid = async (f) => { await flashSeen(f, /此页已删除|Page deleted/);
+  assert.doesNotMatch(await f.evaluate(() => document.querySelector('.pan-flash').textContent), /再点一次|Tap again/, 'no stale "tap again" after the page is gone');
+  if (process.env.PA_SHOT_DIR) await f.page().screenshot({ path: path.join(process.env.PA_SHOT_DIR, `delpage-${f.page().viewportSize().width}.png`) }); };   // looked at by hand: not part of the pass
 const scrollView = async (f, on) => { if ((await f.evaluate(() => document.querySelector('.pan').classList.contains('pans-on'))) === on) return;
   if (await f.evaluate(() => !!document.querySelector('.panf-scroll').getClientRects().length)) await f.locator('.panf-scroll').tap(); else await menuTap(f, 'scroll');
   await f.waitForFunction((o) => document.querySelector('.pan').classList.contains('pans-on') === o, on, { timeout: 10000 }); await f.waitForTimeout(600); };
@@ -91,6 +96,7 @@ test('phone 390 touch: ⋯ → Delete page, tap the SAME row again, the page is 
     assert.equal(await counter(f), '3 / 3', 'nothing deleted');
     await phoneDelete(f);   // the menu is still open: the same row, two taps; the last page (3 / 3)
     await counts(f, '2 / 2'); await diskHas(2);
+    await deletedSaid(f);
     assert.deepEqual(diskIds(), ids.slice(0, 2), `${scroll ? 'scroll' : 'flip'} view: the page the counter named (3 / 3) is the one deleted`);
     assert.equal(await f.evaluate(() => !!document.querySelector('.panf-menu.on')), false, 'the menu closes once the page is deleted');
   }
@@ -112,6 +118,7 @@ test('iPad 820 touch: the trash turns red, the message is readable, a second tap
     assert.doesNotMatch(await f.evaluate(() => document.querySelector('.pan-flash').textContent), /✕/, 'the message names no ✕: the control is a trash can');
     await trash.tap();
     await counts(f, '2 / 2'); await diskHas(2);
+    await deletedSaid(f);
     assert.deepEqual(diskIds(), [ids[0], ids[2]], `${scroll ? 'scroll' : 'flip'} view: the middle page (2 / 3) is the one deleted`);
   }
   // Down to one page (today's note): the trash says it will CLEAR the page; left alone, it clears nothing.

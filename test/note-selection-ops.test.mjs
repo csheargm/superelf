@@ -84,7 +84,11 @@ test('the ⋯ handle means the same thing whatever is selected', () => {
 test('the selection menu is placed in SCREEN px and joins the one-at-a-time set', () => {
   const fn = /function openSelMenu\(at\)\{[\s\S]*?\n    \}/.exec(E)[0];
   assert.match(fn, /k=pageK\(r\)/, 'scaled — the same unit bug the image menu had');
-  assert.match(fn, /Math\.max\(8,Math\.min\(at\?hx:hx-pw\+12,hr\.width-pw-8\)\)/, 'and clamped inside the host');
+  assert.match(fn, /placeHandleMenu\(selPop,hx,hy,at\)/, 'placed by the one handle-menu placement the image menu shares (R3)');
+  const place = /function placeHandleMenu\(pop,hx,hy,at\)\{[\s\S]*?\n    \}/.exec(E)[0];
+  assert.match(place, /Math\.max\(8,Math\.min\(at\?hx:hx-pw\+12,hr\.width-pw-8\)\)/, 'and clamped inside the host');
+  // Press audit 2026-12-14: no bottom clamp put 删除 · Delete under the floating toolbar or off screen (see note-selmenu-room-e2e).
+  assert.match(place, /t\+ph<=floor&&!onBar\(t\)/, 'kept above the view bottom and off the floating toolbar');
   assert.match(E, /for\(const s2 of \['\.pan-imgpop','\.pan-selpop'\]\)/, 'closePops closes it');
   // Its own class: sharing .pan-imgpop made q() ambiguous between the two popovers.
   assert.doesNotMatch(E, /pan-imgpop pan-selpop/, 'it does not borrow the image menu class');

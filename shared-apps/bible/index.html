@@ -77,8 +77,9 @@ body{display:flex;flex-direction:column}
    use z-index at all, which is why the fix is position:fixed FIRST and z-index second.
    --pa-notice-z must beat every layer that can be on screen in these apps:
        #panel 10 · #back-chat 12 · #search-overlay 30 · .pac-fs 50 · .pan-fs 50 ·
-       .pac-drawerhost 60 · .pac-lb 1000 (the chat's image lightbox)
-   2000 clears all of them with room for a future overlay, and test/app-load.test.mjs recomputes
+       .pac-drawerhost 60 · .pac-lb 1000 (the chat's image lightbox) · .pat-tip 2147483000 (a first-use tip)
+   2147483001 clears all of them (2000 did not clear the tip: on a phone a tip hid this notice, press-every-control
+   2026-12-14), and test/app-load.test.mjs recomputes
    this ladder from the real component files — a new overlay that outranks the notice fails the
    build instead of hiding it.
    --pa-notice-top is the vertical slot: BELOW every surface's top control row (this app's #nav
@@ -87,7 +88,7 @@ body{display:flex;flex-direction:column}
    (top 78px, ~32px tall) so the two failure surfaces never overlap.
    V6 (round 3): the surface now holds ONE message PER PATH and a tap dismisses the one on
    screen (the next takes the slot), so it is a control, not a label — hence cursor:pointer. */
-:root{--pa-notice-z:2000;--pa-notice-top:118px}
+:root{--pa-notice-z:2147483001;--pa-notice-top:118px}
 .pa-notice{position:fixed;top:calc(var(--pa-notice-top) + env(safe-area-inset-top,0px));
   left:50%;transform:translateX(-50%);z-index:var(--pa-notice-z);
   max-width:calc(100vw - 24px);width:max-content;display:none;cursor:pointer;
@@ -976,9 +977,12 @@ async function openDrawFull(forceKey,forceTitle,rowId,at){
   const from=annPath();                  // the file the OUTGOING flush belongs to — the notice key
   // In the rail the pad lives in a slot that starts collapsed, so opening a note has to REVEAL it.
   // expand() re-measures unconditionally, which a collapsed pad needs: it measured 0 while hidden.
-  // Only the NOTE slot: the chat stays as it was (PANote.prefs().openAi, default off — a bound
-  // thread is reopened by the ☰ chat row or Ask AI, never by opening the note). Pinned by test.
-  if(rail){ rail.open(); rail.expand('note'); }
+  // The chat stays as it was unless PANote.prefs().openAi (⚙ Settings, default off) is on and this note's scope has a
+  // conversation: then it opens with the note, as the Journal's syncAsk does (test/note-open-ai-pref.test.mjs).
+  // Off, a bound thread is reopened by the ☰ chat row or Ask AI. The scope is read before any await.
+  // TODO(R4 seam): this fix grows the over-budget host by two lines; the rail/pane block (openDrawFull, followSelection) is the seam.
+  const ck=forceKey||scopeKey();
+  if(rail){ rail.open(); rail.expand('note'); if(PANote.prefs().openAi&&convoIdFor(ck)){ rail.expand('chat'); chatUI().open(ck); } }
   // _drawScope is repointed INSIDE the callback, which the pad runs after flushing the OUTGOING
   // verse under its OLD key and before pulling the new one.
   const r=await drawPad.open(()=>{ _drawScope=forceKey||scopeKey(); _drawPath=annPath();
@@ -1017,6 +1021,9 @@ async function openNewDrawNote(key){               // key: a note the caller alr
   // freeStamp), so several notes on one chapter are distinguishable. Storing a fixed
   // placeholder here is what made six notes all read "New Note". Format mirrors freeStamp
   // and is pinned by test/bible-note-title.test.mjs.
+  // Revealed like openDrawFull does: the rail's note slot starts collapsed, so without this ☰ → New note on an
+  // iPad made the note and showed nothing (press-every-control 2026-12-14, test/bible-press-e2e.test.mjs).
+  if(rail){ rail.open(); rail.expand('note'); }
   const r=await drawPad.open(()=>{ _drawScope=freeKey; _drawPath=annPath(); drawPad.setTitle(freeNoteTitle(freeKey)); });
   if(r&&!r.ok) annNotice('上一幅未保存 · Previous drawing not saved — reopen it to retry 请重新打开重试','',from);
   // Use the explicit note ID so the drawer highlights this new entry, not the general slot.
@@ -1162,7 +1169,7 @@ const BIBLE_SUMMARY={
     ANN.draws[k]=prev?Object.assign({},prev,{updated:now,pages:[page0].concat(prev.pages.slice(1))}):{v:2,id:k,created:now,updated:now,template:'plain',summary:period||undefined,pages:[page0]};
     const r=await saveAnn(); if(!r||!r.ok){ if(prev) ANN.draws[k]=prev; else delete ANN.draws[k]; return r||{ok:false,error:'not saved'}; }
     renderDots(); if(!quiet) await openNewDrawNote(k); return {ok:true,key:k,id:`file:${bookIdx}:${chapter}:${k}`}; },
-  onLink:async({id,page})=>{ const row=(await chatData.listAugment()).find(r=>r.id===id); if(row) row.onClick(id,{page}); },   // a [n] link in a summary (note-features.md F): the ☰ row's own open path, on that page
+  onLink:async({id,page})=>{ const row=(await chatData.listAugment()).find(r=>r.id===id); if(row) row.onClick(id,{page}); }, current:()=>currentNoteId(),   // a [n] link in a summary (note-features.md F): the ☰ row's own open path, on that page
 };
 const chatData={
   summary:BIBLE_SUMMARY,               // the Summarize · 总结 button in the ☰ multi-select bar and Save as note (plan E)
@@ -1615,12 +1622,14 @@ async function unmountHost(){
   }
   if(rail){ rail.destroy(); rail=null; railChat=null; }   // chatUI() falls back to aiChat again
 }
-async function swapHost(wide){
+// Asked differently per host: a panel pad's isOpen() is always true (it has no overlay to hide), so in
+// the rail the real question is whether its slot is expanded.
+const noteShown=()=>rail?!rail.isCollapsed('note'):!!(drawPad&&drawPad.isOpen&&drawPad.isOpen());
+// shown: whether the note was open AT THE CROSSING, read by the gate subscriber below; undefined = ask now.
+async function swapHost(wide,shown){
   if(wide===_wide) return;                         // a media query can fire without crossing
   _wide=wide;
-  // Asked BEFORE the teardown, and differently per host: a panel pad's isOpen() is always true
-  // (it has no overlay to hide), so in the rail the real question is whether its slot is expanded.
-  const wasOpen=rail?!rail.isCollapsed('note'):!!(drawPad&&drawPad.isOpen&&drawPad.isOpen());
+  const wasOpen=shown!==undefined?shown:noteShown();   // asked BEFORE the teardown
   const scope=_drawScope;
   await unmountHost();
   mountHost(wide);
@@ -1629,18 +1638,24 @@ async function swapHost(wide){
   if(wasOpen) await openDrawFull(scope===scopeKey()?undefined:scope);
   syncTopBtns();                                   // the new host's panes, not the old one's
 }
-_wide=splitOn();
-mountHost(_wide);                                  // boot stays SYNCHRONOUS: drawPad is assigned
-                                                   // before any later top-level code reads it
 // Serialised on one chain: two quick rotations must not run two swaps at once, which is precisely
 // how a second pad gets built while the first is still flushing. A failure is REPORTED, never
 // swallowed — the screen is now in a state no later rotation will repair on its own (R5).
-let _swapping=Promise.resolve();
+// Subscribed BEFORE the first mountHost, so this runs ahead of the rail's own gate watcher, which
+// closes every window when the gate shuts. The note's state is read HERE, synchronously, before that
+// close: read later in swapHost, an open note read as closed and was lost at the crossing
+// (press-every-control 2026-12-14, test/bible-press-e2e.test.mjs). A crossing while an earlier swap
+// is still queued reads nothing (undefined): its swap then asks the host the queued swap built.
+let _swapping=Promise.resolve(), _swapsQueued=0;
 if(window.PASplit&&PASplit.onGate) PASplit.onGate(function(on){
-  _swapping=_swapping.then(()=>swapHost(on)).catch(e=>{
+  const shown=_swapsQueued?undefined:noteShown(); _swapsQueued++;
+  _swapping=_swapping.then(()=>swapHost(on,shown)).catch(e=>{
     annNotice('布局切换失败 · Layout change failed — '+((e&&e.message)||e)+' — reload to recover 请重新加载','',GEN_PATH);
-  });
+  }).finally(()=>{ _swapsQueued--; });
 });
+_wide=splitOn();
+mountHost(_wide);                                  // boot stays SYNCHRONOUS: drawPad is assigned
+                                                   // before any later top-level code reads it
 
 // ── Paste an AI answer into a note as RICH TEXT ────────────────────────────────────────────
 // DELETED HERE (leftover f, round 3): this app's own markdown-paste converter — paRenderMd via

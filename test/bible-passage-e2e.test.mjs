@@ -53,12 +53,15 @@ for (const [name, viewport] of Object.entries({ desktop: { width: 1280, height: 
     try {
       await frame.locator('#verses .verse[data-n="16"]').click();
       await frame.locator('#top-note').click();
-      const book = frame.locator('.pan-happ[data-tool="bible-passage"]');
-      await book.waitFor({ state: 'visible' });
-      const bb = await book.boundingBox();
+      // A phone keeps its toolbar ONE row, so 📖 is a ⋯ row there (press audit 2026-12-14: as a ninth button it wrapped ⋯).
+      const phone = name === 'phone', bar = frame.locator('.pan-happ[data-tool="bible-passage"]'), row = frame.locator('.panf-menu [data-panf="app-bible-passage"]');
+      const book = { click: async () => { if (phone) { await frame.locator('.panf-more').click(); await row.click(); } else await bar.click(); } };
+      if (phone) { await frame.locator('.panf-more').waitFor({ state: 'visible' }); await frame.locator('.panf-more').click(); await row.waitFor({ state: 'visible' }); }
+      else await bar.waitFor({ state: 'visible' });
+      const bb = await (phone ? row : bar).boundingBox();
       assert.ok(bb.width >= 44 && bb.height >= 44, `📖 is a finger target: ${bb.width}x${bb.height}`);
       assert.ok(bb.x >= 0 && bb.x + bb.width <= viewport.width, `📖 is inside the ${viewport.width}px screen`);
-      await book.click();
+      if (phone) await row.click(); else await bar.click();
       const inp = frame.locator('.pbp-in');
       assert.equal(await inp.inputValue(), 'John 3:16', 'the sheet offers the verse being read');
       await frame.locator('.pbp-go').click();

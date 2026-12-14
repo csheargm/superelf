@@ -8,7 +8,8 @@
      (e.g. .mab{height:26px}) would otherwise win over these element selectors. min-height does not
      touch inline links inside text (it does not apply to inline boxes). A drag strip (role=separator, the split
      view's resize bars, web/split-ui.inline.html) is exempt: it is a full-length edge, and 44px wide it covered
-     the rail chat's ☰ (phone check, phase 2);
+     the rail chat's ☰ (phone check, phase 2). A drawer ROW's #tag chip is exempt too (web/drawer-tags.inline.html): 44px
+     tall it filled the middle of the row and took the row's own tap (press check 2026-12-14);
    - small text ≥13px (audit #16 #18);
    - wide content scrolls inside its own box; images never wider than their column (audit #24). A table in a
      chat answer (.pac-m = PAChat, .msg = the shell's chat) scrolls in its bubble at EVERY width;

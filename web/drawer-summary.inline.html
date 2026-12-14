@@ -25,7 +25,8 @@
      Important lines and source links（重点与链接, note-features.md F): the turn asks the `important` field too, numbers
      each note [n] with an `重点 · Important` block, and PASummaryRefs (web/summary-refs.inline.html, carried by the
      marker below) remembers [n] → note per scope, links the [n] in a rendered answer and in the saved note, and
-     opens a tapped link through the host's onLink({id,page}) hook (summary hooks).
+     opens a tapped link through the host's onLink({id,page}) hook (summary hooks); current() → the id of the note on
+     screen, in onLink's ids, is where the back pill returns after a tap on a link inside that note.
      API: PADrawerSummary.attach({host, bar, picked, items, done, hooks}) → {open, choose, togglePhoto, send, cancel, state}
           PADrawerSummary.decorate(bar, answer, {key, convo, hooks}) → button | null
      Driven for real by test/drawer-summary.test.mjs and test/drawer-summary-review.test.mjs. -->

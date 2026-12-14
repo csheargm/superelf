@@ -1236,7 +1236,7 @@
     armNote:'这篇笔记只有这一页：再点一次删除整篇笔记 · The note has only this page: tap again to delete the note',
     titleNote:'再点一次删除这篇笔记 · Tap again to delete the note',
     armClear:'这一页不能删除：再点一次清空此页 · This page stays: tap again to clear it', titleClear:'再点一次清空此页 · Tap again to clear this page',
-    cleared:'此页已清空 · Page cleared', deleted:'笔记已删除 · Note deleted',
+    cleared:'此页已清空 · Page cleared', pageDeleted:'此页已删除 · Page deleted', deleted:'笔记已删除 · Note deleted',
     changed:'页面已变，未删除 · The page changed; nothing deleted', opening:'正在打开另一天，未删除 · Another day is opening; nothing deleted',
     nopage:'屏幕中间没有页面，未删除 · No page in the middle of the screen; nothing deleted',
     unsaved:'此页未保存，未删除 · This page is not saved yet; nothing deleted', failed:'删除失败 · Delete failed',
@@ -2729,9 +2729,23 @@
       // Hangs LEFT from the handle rather than centring on it: the handle sits at the image's
       // top-RIGHT, so a centred menu puts half of itself past the right edge of a full-width
       // photo. Clamped into the host either way, like positionPop does for button-anchored ones.
-      const pw=pop.offsetWidth||200;
-      pop.style.left=Math.round(Math.max(8,Math.min(at?hx:hx-pw+12,hr.width-pw-8)))+'px';
-      pop.style.top=Math.round(Math.max(8,hy+16))+'px';
+      placeHandleMenu(pop,hx,hy,at);
+    }
+    // A menu hung off a ⋯ handle or a right-click point (the image and selection menus): under the point, else above it,
+    // else above (then below) the floating toolbar; always inside the visible host and never on the toolbar. It opened at
+    // the point + 16 px with no bottom clamp, so near the bottom of the view 删除 · Delete sat under the toolbar or off
+    // screen and a tap on it did nothing (press audit 2026-12-14). Last resort: clamped inside the view.
+    // TODO(R4 seam): the handle menus (openImgMenu, openSelMenu, placeHandleMenu) → their own component.
+    function placeHandleMenu(pop,hx,hy,at){
+      const hr=host.getBoundingClientRect(), pw=pop.offsetWidth||200, ph=pop.offsetHeight||0;
+      const l=Math.max(8,Math.min(at?hx:hx-pw+12,hr.width-pw-8));
+      const kb=window.PAKeyboard?PAKeyboard.cover():0, floor=Math.min(hr.height,window.innerHeight-kb-hr.top)-8;   // host px
+      const bar=host.querySelector('.panf'), b=bar?bar.getBoundingClientRect():null, on=!!b&&b.width>0&&b.height>0;
+      const onBar=t=>on&&l+hr.left<b.right&&b.left<l+hr.left+pw&&t+hr.top<b.bottom&&b.top<t+hr.top+ph;
+      const tops=[hy+16,hy-16-ph]; if(on) tops.push(b.top-hr.top-8-ph,b.bottom-hr.top+8);
+      const t=tops.find(t=>t>=8&&t+ph<=floor&&!onBar(t));
+      pop.style.left=Math.round(l)+'px';
+      pop.style.top=Math.round(t!=null?t:Math.max(8,Math.min(hy+16,floor-ph)))+'px';
       pop.style.transform='none'; pop.style.bottom='auto';
     }
 
@@ -3290,15 +3304,22 @@
       if(!href) return flash(LINK_TXT.bad);
       if(window.parent===window) return flash(LINK_TXT.noShell);
       try{ parent.postMessage({pa:'req',id:LINK_REQ,kind:'open-url',url:href},'*'); }catch(_){ flash(LINK_TXT.noShell); } }
-    ink.addEventListener('pointerdown',e=>{ linkTap=(!txtEdit&&!penNear()&&(e.pointerType==='touch'?!fingerDraw:e.pointerType==='mouse'&&tool==='select'))
+    // A finger in finger-draw mode (a phone's default) taps links too (press-every-control 2026-12-14: on an iPhone a
+    // #bible= link could not be opened at all): the tap's dot is dropped, never saved. Not with the eraser, which erased.
+    // TODO(R4 seam): grows this over-budget file for a fix; the link block (safeLinkHref … tapOpens) → its own inline file.
+    ink.addEventListener('pointerdown',e=>{ linkTap=(!txtEdit&&!penNear()&&(e.pointerType==='touch'?!(fingerDraw&&tool==='erase'):e.pointerType==='mouse'&&tool==='select'))
       ?{id:e.pointerId,x:e.clientX,y:e.clientY,t:Date.now()}:null; },{capture:true});
     ink.addEventListener('pointerup',e=>{ const d=linkTap; linkTap=null;
       if(!d||d.id!==e.pointerId||penNear()||Date.now()-d.t>LINK_TAP_MS||Math.hypot(e.clientX-d.x,e.clientY-d.y)>LINK_TAP_PX) return;
-      const a=linkAt(e.clientX,e.clientY); if(a) openLink(a.getAttribute('href')); });
+      const a=linkAt(e.clientX,e.clientY); if(!a) return;
+      if(drawing&&strokePtr===e.pointerId) cancelStroke();   // runs before onUp (registered first), which then owns no stroke
+      openLink(a.getAttribute('href')); });
     // A note link (a summary's [n] → its source note) opens on a plain click or tap, even while editing: it is a
     // reference inside this app, not a web address to edit (F3-04). A web link still wants ⌘/Ctrl while editing.
+    // So does an app's own place link (the Bible's #bible=, ADR 0055): a place in this app, not a web address to edit.
     const isNoteLink=a=>!!(a&&window.PASummaryRefs&&window.PASummaryRefs.parseLink(a.getAttribute('href')));
-    textLayer.addEventListener('click',e=>{ const l=txtEdit&&linkIn(e.target); const a=l&&((e.metaKey||e.ctrlKey)||isNoteLink(l))?l:null;
+    const tapOpens=a=>!!a&&(isNoteLink(a)||!!ownLink(String(a.getAttribute('href')||'').trim()));   // ONE rule, also the phone typing view's
+    textLayer.addEventListener('click',e=>{ const l=txtEdit&&linkIn(e.target); const a=l&&((e.metaKey||e.ctrlKey)||tapOpens(l))?l:null;
       if(a){ e.preventDefault(); openLink(a.getAttribute('href')); } });
     // ── Tap-to-line（点按空白处到那一行）── owner iPad 2026-12-08, like Notability: in the T tool a tap
     // on the EMPTY page below the text puts the caret on the ruled line under the tap (blank lines are
@@ -3782,10 +3803,7 @@
       const b=selBBox(); if(!b) return;
       const r=ink.getBoundingClientRect(), hr=host.getBoundingClientRect(), k=pageK(r);
       const hx=at?at.x:((b.x+b.w)*W*k + r.left - hr.left), hy=at?at.y:(b.y*W*k + r.top - hr.top);
-      const pw=selPop.offsetWidth||200;
-      selPop.style.left=Math.round(Math.max(8,Math.min(at?hx:hx-pw+12,hr.width-pw-8)))+'px';
-      selPop.style.top=Math.round(Math.max(8,hy+16))+'px';
-      selPop.style.transform='none'; selPop.style.bottom='auto';
+      placeHandleMenu(selPop,hx,hy,at);
     }
     host.querySelectorAll('[data-pg]').forEach(b=>b.addEventListener('click',()=>{
       const a=b.dataset.pg; closePops();
@@ -4339,7 +4357,7 @@
     // Phone typing view（手机输入视图, web/note-phonetype.inline.html）: the pad lends its text layer, its scale and its commit.
     // TODO(R4 seam): note-ui is over budget; this hook belongs with the text-layer block in a web/note-textlayer.inline.html.
     phoneType=window.PANotePhoneType?window.PANotePhoneType.attach({host,textLayer,listen:listenG,scale:()=>pageK(),
-      active:()=>!!txtEdit,fmtBar:()=>fmtBar,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }}):null;
+      active:()=>!!txtEdit,tapOpens:t=>tapOpens(linkIn(t)),fmtBar:()=>fmtBar,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }}):null;
     function onDown(e){
       // SPREAD_TURN_GUARD: a spread leaf still settling (300 ms after the finger lifts) moves the live page at its end,
       // so a nib landing then would write on the page that is leaving (GPT review v5574).
@@ -5024,6 +5042,7 @@
       cur=Math.min(cur,NB.pages.length-1);
       clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
       if(scrollView) setupCanvases();                          // scroll view: the column loses that page's picture too
+      flash(DEL_TXT.pageDeleted);   // replaces the arm message, whose own timer would still say "tap again" (press check 2026-12-14). TODO(R4 seam): delete-page block (DEL_TXT, delPage/delNote/clearPage, the trash handler) → its own inline file
       return flushSave();
     }
     // The note's only page: the HOST deletes the note (its index row, its file's tombstone, its visited copy) and opens
