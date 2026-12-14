@@ -7,7 +7,8 @@
        Draw: grip · mode · pen · highlighter · eraser · select · colour · undo · redo · scroll/flip · trash · ⋯ (owner 2026-12-08, 12-10)
        Text: grip · mode · B · I · U · S · link · Aa · undo · redo · scroll/flip · trash · ⋯
        ‹ › and ＋ are ⋯ rows on every width (owner 2026-12-10). A phone (≤600 px) keeps ONE row: select, redo, S,
-       link, scroll/flip and trash wait in ⋯ too.
+       link, scroll/flip, trash, Paste and an app's tool (the Bible's 📖) wait in ⋯ too: each, as a ninth button, wrapped ⋯
+       onto a second row (press audit 2026-12-14).
      ONE PANEL: the pad's page bar (‹ n/m › + trash) is MOVED in too; the grip (⠿) minimises the panel to a dot,
      and a tap on the dot brings it back (ADR 0053).
      NOTHING IS COPIED (R3): the pad's own tool row (.pan-tools) and format row (.pan-fmt) are MOVED in here and
@@ -63,7 +64,7 @@
 .panf .pan-fmt>.pan-fmtundo{order:20}.panf .pan-fmt>.pan-fmtredo{order:21}
 /* A phone: ten 44 px buttons cannot fit 390 px, so S and link wait in ⋯ → 更多格式 and the Text row stays ONE row. */
 @media(max-width:600px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
-  .panf[data-mode=draw]>.pan-tools>[data-tool=select],.panf[data-mode=draw]>.pan-tools>.pan-redo,.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fmtredo,.panf>.pan-pages>*,.panf>.panf-scroll{display:none!important}}   /* the Scroll / Flip switch: a ninth 44 px button does not fit 390 px, so a phone has it in ⋯ */
+  .panf[data-mode=draw]>.pan-tools>[data-tool=select],.panf[data-mode=draw]>.pan-tools>.pan-pastebtn.pan-has,.panf[data-mode=draw]>.pan-tools>.pan-redo,.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fmtredo,.panf>.pan-pages>*,.panf>.panf-scroll,.panf>.panf-app{display:none!important}}   /* the Scroll / Flip switch: a ninth 44 px button does not fit 390 px, so a phone has it in ⋯ */
 /* Minimised: one dot (the grip). */
 .panf.panf-min{padding:2px;border-radius:50%}
 .panf.panf-min>*:not(.panf-grip){display:none!important}
@@ -231,12 +232,15 @@
     return {
       draw:[
         {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
+        {k:'paste',txt:label('.pan-pastebtn'),icon:()=>ico('paste'),run:press('.pan-pastebtn'),when:()=>narrow()&&!!q('.pan-pastebtn.pan-has')},   // a phone: no room in the bar (one row)
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow,off:off('.pan-redo')},
         {k:'read',txt:label('.pan-top .pan-readbtn'),icon:()=>ico('read'),run:press('.pan-top .pan-readbtn'),when:shown('.pan-top .pan-readbtn')},
       ],
       text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); x.save(); }},
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow,off:off('.pan-fmtredo')}],
       both:[
+        // An app's own tools (the Bible's 📖), moved into the bar: a phone has them here (one row). Its icon is the app's text, escaped.
+        ...(x.apps||[]).map((b,i)=>({k:'app-'+(b.dataset.tool||i),txt:()=>b.title,icon:()=>'<span aria-hidden="true">'+b.textContent.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')+'</span>',run:()=>b.click(),when:narrow})),
         {k:'home',txt:()=>TXT.home,icon:()=>ico('prev'),run:press('.paab-home'),when:()=>!!q('.paab-home')},
         {k:'today',txt:()=>TXT.today,icon:()=>ico('next'),run:()=>x.onToday(),when:()=>!!x.onToday},   // the host's own open path (the Journal: its newest note)
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
@@ -337,7 +341,7 @@
     scrollBtn.addEventListener('click',()=>{ scroll.toggle(); sync(); });
     gripBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     gripBtn.addEventListener('click',()=>minimise(!st.min));          // the grip tucks the panel into a dot; the dot opens it again
-    const rows=menuRows({q,ico,pad,st,sync,save,near,minimise,top,more:moreBtn,onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages,scroll});
+    const rows=menuRows({q,ico,pad,st,sync,save,near,minimise,top,more:moreBtn,apps:[...el.querySelectorAll('.panf-app')],onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages,scroll});
     const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
     const fillMenu=()=>{ const y=menu.scrollTop; buildMenu(menu,[...rows[mode()],...rows.both],closeMenu,fillMenu); menu.scrollTop=y; };   // a refill keeps the list where it was
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
