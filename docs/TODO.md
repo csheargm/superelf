@@ -1215,3 +1215,22 @@ for the whole reload (try/finally). Pre-existing race, rare; deferred under the 
   a page added elsewhere between that read and the tombstone is not seen. No bytes are lost (the tombstone is a synced
   write: web/offline-sync.js merges it with the node's file and an edit beats a delete), but the note then has no
   index row. A revision-checked tombstone on the node (lib/appdata.mjs) would close both.
+
+## Offline worker hand-off: GPT review round 5 of v5.68.10..v5.68.12 (2026-12-13), parked
+None loses data or leaves a client stuck past its next shell boot; each needs a release-time window or a stall.
+- (a) Round-4 point, narrowed but not closed: when /sw.js still loads or installs after the 4th retry (SW_RETRIES x
+  SW_RETRY_MS in web/sw-client.js, ~2 min), the new worker reaches `waiting` with no page left to send pa-skip; the
+  open page stays on the old worker until its next boot. The old worker gets no hand-off, so it deletes nothing.
+  Fix idea: after the timed retries, keep one reg `updatefound` + statechange listener that runs the hand-off when a
+  worker reaches `installed`. Also swLetNewWorkerIn returns false when reg.update() rejects (offline) without
+  checking an already-waiting worker; let a waiting worker in even when the update check fails.
+- (b) adoptBuild (web/sw.js) deletes the old pa-<build> cache, with its /app/ pages, before the boot prefetch stores
+  them again; offline in that window, an app page (the Journal) does not open offline until the next online boot
+  (its IndexedDB notes are intact). Older than v5.68.10; the deferred retry adds a second window (prefetch saved the
+  pages into the old cache, then the retried hand-off deletes it). Fix idea: carry /app/ entries into the new cache
+  like moveChapters does for chapters.
+- (c) A BIBLE_DATA_VERSION bump drops the old corpus at activate (dropOldBible) before the new one is fetched, so a
+  device offline right after that update has fewer chapters; a prefetch that saw `done` before a retried activation
+  does not run again that boot. No bump is planned; keep the old cache until the new one is marked done.
+- Rejected: "reload loop on a stale shell" needs /api/build to answer while every navigation fails at the network;
+  PAUpdate checks on visibility or every 15 min, never in a tight loop.
