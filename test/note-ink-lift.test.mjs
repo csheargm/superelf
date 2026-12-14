@@ -49,3 +49,50 @@ test('CONTROL a normal stroke with its lift: one stroke, hover after it draws no
   assert.equal(pad.calls.extendStroke, mark);
   assert.equal(pad.calls.committed, 1);
 });
+
+// A HOVER SAMPLE INSIDE A CONTACT（书写中的悬停采样）. Owner iPad, 2026-12-13: Chinese handwriting lost small pieces.
+// 34d6173c (v5.60.7) ended the live stroke on ANY pen move with buttons 0, before reading its pointerId, so one
+// buttons-0 sample landing inside a contact split the stroke in two and dropped the segment between the halves.
+// Each REPRO was red on main 567cce38 (startStroke 2, committed 2: the stroke was split).
+const strokeWithHover = (pad, hover) => {
+  pad.down(pad.ink, { ...PEN, x: 100, y: 200 });
+  for (let i = 1; i <= 8; i++) {
+    pad.at(8);
+    if (i === 3) { pad.move(pad.ink, { ...hover, x: 100 + i * 10 - 5, y: 200, buttons: 0, pressure: 0 }); pad.at(2); }
+    pad.move(pad.ink, { ...PEN, x: 100 + i * 10, y: 200 });
+  }
+  pad.up(pad.ink, { ...PEN, x: 180, y: 200 });
+};
+test('REPRO a buttons-0 sample from ANOTHER pointerId inside a contact: one stroke, every contact sample extends it', () => {
+  const pad = runPad();
+  strokeWithHover(pad, { id: 1, pt: 'pen' });
+  assert.equal(pad.calls.startStroke, 1, 'the stroke was not split');
+  assert.equal(pad.calls.committed, 1, 'one stroke saved');
+  assert.equal(pad.calls.extendBy.filter((i) => i === PEN.id).length, 8, 'all 8 contact samples are in the stroke');
+  assert.equal(pad.calls.extendBy.filter((i) => i === 1).length, 0, 'the hover sample adds no point');
+});
+test('REPRO ONE buttons-0 sample from the OWNING pointerId inside a contact: one stroke, no gap', () => {
+  const pad = runPad();
+  strokeWithHover(pad, PEN);
+  assert.equal(pad.calls.startStroke, 1, 'the stroke was not split');
+  assert.equal(pad.calls.committed, 1);
+  assert.equal(pad.calls.extendBy.length, 8, 'the 8 contact samples extend it; the hover sample does not');
+});
+test('CONTROL two buttons-0 samples in a row from the owner end the stroke (the lost-pointerup backstop)', () => {
+  const pad = runPad();
+  write(pad, PEN, 200);
+  pad.move(pad.ink, { ...PEN, x: 210, y: 200, buttons: 0, pressure: 0 }); pad.at(4);
+  assert.equal(pad.S.drawing, true, 'one hover sample alone does not end a stroke the nib may still be drawing');
+  pad.move(pad.ink, { ...PEN, x: 212, y: 200, buttons: 0, pressure: 0 });
+  assert.equal(pad.S.drawing, false, 'the second ends it');
+  assert.equal(pad.S.penId, null);
+  assert.equal(pad.calls.committed, 1);
+});
+test('CONTROL one buttons-0 sample from the owner long after its last contact sample ends the stroke', () => {
+  const pad = runPad();
+  write(pad, PEN, 200);
+  pad.at(60);                                             // no contact sample for 60 ms: the nib is up, its lift was lost
+  pad.move(pad.ink, { ...PEN, x: 300, y: 300, buttons: 0, pressure: 0 });
+  assert.equal(pad.S.drawing, false);
+  assert.equal(pad.calls.committed, 1);
+});

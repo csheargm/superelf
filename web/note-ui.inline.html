@@ -4011,6 +4011,12 @@
     // stroke (a stray line to the palm), and a palm that landed first then lifted killed the stroke
     // the nib had taken over. One owner model, consulted by every touch path below.
     let strokePtr=null, strokeKind='';
+    // A HOVER SAMPLE INSIDE A CONTACT（书写中的悬停采样）. 34d6173c (v5.60.7) ended the stroke on ANY pen move with
+    // buttons 0, before reading its id: one stray hover sample inside a contact split the stroke and lost the piece
+    // between (owner iPad 2026-12-13, Chinese writing). Now only the OWNING pointer ends it, and only on a SECOND
+    // buttons-0 sample in a row or one that comes HOVER_END_MS after the last contact sample (the lost-lift backstop).
+    const HOVER_END_MS=30;   // guessed, not measured on a device: ~4 Pencil samples at 120 Hz, far above one sample gap
+    let penContactAt=0, penHoverRun=0;   // the owner's last contact sample (performance.now) and its buttons-0 run since
     let fingerEraser=null;   // pointerId of the finger erasing in finger-draw mode (it owns its drag, like strokePtr)
     function inkStart(e){ strokePtr=e.pointerId; strokeKind=e.pointerType; startStroke(e); }
     function inkEnd(){ strokePtr=null; strokeKind=''; endStroke(); }
@@ -4328,7 +4334,7 @@
       // stroke first. startStroke would otherwise replace its points and the word written before was lost.
       if(drawing&&e.pointerType!=='touch'){ pdec('flush-open-stroke',e); penLetGo(); }
       if(e.pointerType==='pen'){
-        penId=e.pointerId;
+        penId=e.pointerId; penContactAt=performance.now(); penHoverRun=0;
         try{ ink.setPointerCapture(e.pointerId); }catch(_){ /* capture is a best-effort optimization; drawing works without it */ }
       }
       if(tool==='erase'){ pdec('erase',e); eraseAt(e); } else { pdec('draw',e); inkStart(e); }
@@ -4351,13 +4357,18 @@
       }
       // A STROKE ALWAYS ENDS ON LIFT OR HOVER（抬笔即收笔）. A lost pointerup left drawing=true, and the next
       // hover (buttons 0) or the next contact drew a connector line from the old stroke's end: the phantom stroke.
-      //   · a pen with NO contact (buttons 0) while a pen owns the surface or a pen stroke is open: the nib is up,
-      //     so the stroke is saved and the pen let go, exactly as its lift would have done;
+      //   · the OWNING pen with NO contact (buttons 0) twice in a row, or HOVER_END_MS after its last contact sample,
+      //     while it owns the surface or a pen stroke is open: the nib is up, so the stroke is saved and the pen let
+      //     go, exactly as its lift would have done (see HOVER_END_MS: one stray sample inside a contact ends nothing);
       //   · a pen IN contact under a NEW pointerId while another owns the surface: the old contact is gone (one
       //     Pencil), so its stroke is saved and this contact starts fresh through lateStart.
       // Only `buttons` is read: the first sample of a real contact can report pressure 0 (pressureOf).
       if(e.pointerType==='pen'&&(penId!==null||(drawing&&strokeKind==='pen'))){
-        if(!(e.buttons>0)){ pdec('hover-ends-stroke',e); penLetGo(e); return; }
+        if(!(e.buttons>0)){
+          if(e.pointerId!==penId&&e.pointerId!==strokePtr){ pdec('hover-other-id',e); return; }   // not the contact's pointer: it ends nothing
+          if(++penHoverRun<2&&performance.now()-penContactAt<HOVER_END_MS){ pdec('hover-in-contact',e); return; }   // one stray sample: the nib may still be down
+          pdec('hover-ends-stroke',e); penLetGo(e); return; }
+        penHoverRun=0; penContactAt=performance.now();
         if(penId!==null&&e.pointerId!==penId){ pdec('new-pen-id',e); penLetGo(e); }
       }
       if(inkBlocked()&&!drawing){ pdec('ink-blocked',e); return; }   // no late start and no erase while a day opens or a copy shows
