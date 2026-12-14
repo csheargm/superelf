@@ -1,4 +1,13 @@
 {
+  "v5.69.0": {
+    "date": "2026-12-13",
+    "time": "2026-12-14T06:57:47.946Z",
+    "features": [
+      "Merge branch 'fix/home-camera-tip': home tips cover no text, demo says welcome to superelf"
+    ],
+    "fixes": [],
+    "through": "3c0264d2626cf57ff096aa5b9fe576e18c97a07a"
+  },
   "v5.68.12": {
     "date": "2026-12-13",
     "time": "2026-12-14T00:01:48.168Z",
