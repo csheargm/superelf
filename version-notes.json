@@ -1,4 +1,13 @@
 {
+  "v5.68.12": {
+    "date": "2026-12-13",
+    "time": "2026-12-14T00:01:48.168Z",
+    "features": [],
+    "fixes": [
+      "Merge branch 'perf/bible-cache-idle': the read-ahead slot is freed after a leave (CI fix)"
+    ],
+    "through": "039f80c864e7bf4e7d52c1b6b23d9ef4cbfd8e18"
+  },
   "v5.68.11": {
     "date": "2026-12-13",
     "time": "2026-12-13T23:52:05.976Z",
