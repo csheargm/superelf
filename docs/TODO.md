@@ -19,10 +19,6 @@ Fixed on that branch: findings 1-7 of the 2026-12-13 ink-loss investigation. Not
 - WebKit, pre-existing on main 567cce38: ink-enclosure-e2e and ink-font-reflow-e2e fail 6 tests each (Chromium-only suites,
   not in the webkit-ci job). ink-paint-e2e failed twice in WebKit (painted box null), each the first run after an edit, then passed every rerun; not analysed.
 
-## Demo composer ＋ · 演示版的 ＋ (2026-12-13, home camera tip fix)
-- The demo refuses /api/upload (lib/demo.mjs), so the home ＋ (photo/file attach, web/index.html relayCall('/api/upload'))
-  only ever errors there too. The 📷 is now hidden on the demo; decide for ＋ (hide it, or allow uploads with caps).
-
 ## Single WebKit CI failures, not analysed · 未分析的 WebKit 单次失败 (2026-12-13, IME swipe flake fix)
 Each failed once in a webkit shard today and passed on rerun; nobody has read its log yet. Reproduce with repeats under load.
 - note-scroll-rest-e2e "a fling started while a day opens": setup timed out at 30 s.

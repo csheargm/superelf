@@ -977,9 +977,12 @@ async function openDrawFull(forceKey,forceTitle,rowId,at){
   const from=annPath();                  // the file the OUTGOING flush belongs to — the notice key
   // In the rail the pad lives in a slot that starts collapsed, so opening a note has to REVEAL it.
   // expand() re-measures unconditionally, which a collapsed pad needs: it measured 0 while hidden.
-  // Only the NOTE slot: the chat stays as it was (PANote.prefs().openAi, default off — a bound
-  // thread is reopened by the ☰ chat row or Ask AI, never by opening the note). Pinned by test.
-  if(rail){ rail.open(); rail.expand('note'); }
+  // The chat stays as it was unless PANote.prefs().openAi (⚙ Settings, default off) is on and this note's scope has a
+  // conversation: then it opens with the note, as the Journal's syncAsk does (test/note-open-ai-pref.test.mjs).
+  // Off, a bound thread is reopened by the ☰ chat row or Ask AI. The scope is read before any await.
+  // TODO(R4 seam): this fix grows the over-budget host by two lines; the rail/pane block (openDrawFull, followSelection) is the seam.
+  const ck=forceKey||scopeKey();
+  if(rail){ rail.open(); rail.expand('note'); if(PANote.prefs().openAi&&convoIdFor(ck)){ rail.expand('chat'); chatUI().open(ck); } }
   // _drawScope is repointed INSIDE the callback, which the pad runs after flushing the OUTGOING
   // verse under its OLD key and before pulling the new one.
   const r=await drawPad.open(()=>{ _drawScope=forceKey||scopeKey(); _drawPath=annPath();

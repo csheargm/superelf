@@ -113,14 +113,46 @@ test('journal host: syncAsk reads PANote.prefs() at the moment of the open (pinn
   }
 });
 
-test('bible host: opening a note expands the NOTE slot only — the chat is never opened by a note open (both copies)', () => {
+// Press-every-control 2026-12-13: the ⚙ row was offered in the Bible and did nothing there (openDrawFull expanded the
+// note only and never read the pref). Now the Bible does what the Journal's syncAsk does, on the real host source.
+const WIDE = (src) => src.replace('const splitOn=()=>!!(window.PASplit&&PASplit.available&&PASplit.gateOpen());', 'const splitOn=()=>true;');
+const bibleVerse = () => ({ classList: { add() {}, remove() {}, toggle() {}, contains: () => false } });
+for (const app of ['bible (template)', 'bible (live)']) {
+  test(`${app}: the Note button opens a verse's conversation with its note only when the pref is on`, async () => {
+    const h = await startHarness('bible');
+    try {
+      const A = runApp(app, h.relay, ['TOP', 'selectVerse', 'get ANN(){return ANN}', '_booted:()=>_booted'],
+        { clampTimers: true, globals: { PATips: { register() {} } }, mutate: WIDE });
+      await until(() => A._booted(), 'boot'); await settle();
+      const rail = A.captured.splits[0], chat = A.captured.panels.find((p) => p.kind === 'chat').chat;
+      A.ANN.chat.v5 = 'press-thread-1'; A.ANN.draws.v5 = { v: 1 };
+      A.selectVerse(5, bibleVerse());
+      await A.TOP.note.onclick(); await settle();
+      assert.equal(rail.isCollapsed('note'), false, 'the note opens');
+      assert.equal(rail.isCollapsed('chat'), true, 'pref off (default): the chat stays as it was');
+      assert.equal(chat.openedKey, undefined, 'and no thread was loaded');
+      rail.collapse('note');
+      A.captured.prefs.openAi = shellPush({ appPrefs: { bible: { openAi: true } } }, 'bible').openAi;
+      await A.TOP.note.onclick(); await settle();
+      assert.equal(rail.isCollapsed('note'), false, 'pref on: the note opens');
+      assert.equal(rail.isCollapsed('chat'), false, 'with its conversation');
+      assert.equal(chat.openedKey, 'v5', 'on the verse\'s scope, which getConvoId binds to the thread');
+      assert.equal(A.TOP.chat.classList.contains('on'), true, 'and the top Ask AI shows it open');
+      rail.collapse('note'); rail.collapse('chat');
+      A.selectVerse(5, bibleVerse()); A.selectVerse(7, bibleVerse());   // a verse with no thread: nothing to open
+      await A.TOP.note.onclick(); await settle();
+      assert.equal(rail.isCollapsed('chat'), true, 'pref on, no thread: the note opens alone');
+      A.stopPads();
+    } finally { await h.stop(); }
+  });
+}
+
+test('bible host: openDrawFull names the pref where the rule is (both copies)', () => {
   for (const app of ['bible (template)', 'bible (live)']) {
     const raw = between(APP_SRC[app], 'async function openDrawFull(', '\nasync function openNewDrawNote(');
     assert.ok(raw, `${app}: openDrawFull found`);
-    const body = stripComments(raw);
-    assert.match(body, /rail\.expand\('note'\)/, `${app}: the note slot`);
-    assert.doesNotMatch(body, /expand\('chat'\)|railChat\.open|openConvo/, `${app}: no chat opened with the note`);
-    assert.match(raw, /PANote\.prefs\(\)\.openAi/, `${app}: the pref is named where the rule is`);
+    assert.match(stripComments(raw), /rail\.expand\('note'\)/, `${app}: the note slot`);
+    assert.match(stripComments(raw), /PANote\.prefs\(\)\.openAi&&convoIdFor\(/, `${app}: the chat only with the pref and a bound thread`);
   }
 });
 
