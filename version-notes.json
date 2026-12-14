@@ -1,4 +1,13 @@
 {
+  "v5.69.10": {
+    "date": "2026-12-14",
+    "time": "2026-12-14T18:37:46.015Z",
+    "features": [],
+    "fixes": [
+      "翻页时下面的页先画好；每次有意的滑动都翻页 · the page under a turn is drawn before it shows; every deliberate swipe turns"
+    ],
+    "through": "d27906ad4818a7760de08235e2f95ad44bede8ef"
+  },
   "v5.69.9": {
     "date": "2026-12-14",
     "time": "2026-12-14T16:43:02.058Z",
