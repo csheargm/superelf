@@ -50,7 +50,8 @@ function makeLastApp(d){
     const mark=read(LAST_APP_RUN_KEY), seen=opens;
     const died=!!mark&&!(mark!==d.tab&&await d.alive(mark));   // another page that still lives: its mark, not a crash
     if(opens!==seen) return false;   // the user opened an app while the question was out: that app stays
-    if(died||!mark) write(LAST_APP_RUN_KEY,null);
+    // Only the mark this launch read: another page may have written its own while alive() was out (CI webkit 2/3, run 49301774282).
+    if(died&&read(LAST_APP_RUN_KEY)===mark) write(LAST_APP_RUN_KEY,null);
     const a=last(); if(!a) return false;
     const list=d.apps()||[];
     if(!list.some(x=>x&&x.uid===a.u&&x.name===a.s)){ write(LAST_APP_KEY,null); return false; }   // gone: Home stays

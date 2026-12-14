@@ -167,3 +167,15 @@ test('wiring: each page holds a lock named after its id, and the question about 
   assert.match(BLOCK, /l\.name===LAST_APP_LOCK\+id/);
   assert.match(BLOCK, /setTimeout\(\(\)=>res\(false\),LAST_APP_ALIVE_MS\)/);
 });
+
+// A launch that finds a dead page's mark asks alive() and waits; a page that opens an app meanwhile writes its own mark.
+// The launch cleared the key after the answer, so it erased a mark it never read (CI webkit 2/3, run 49301774282).
+test('a launch clears only the dead mark it read, never a mark another page wrote while it asked', async () => {
+  const store = { pa_lastapp_on: '1', pa_last_app: JSON.stringify({ u: 'u1', s: 'notes', t: 'Journal' }), pa_last_app_run: 'gone' };
+  const b = harness({ store, tab: 'tabB' });
+  const r = b.la.restore(); store.pa_last_app_run = 'tabC';                  // tab C opens an app before the answer
+  assert.equal(await r, false); assert.deepEqual(b.log.notices, [LAST_APP_DIED_TXT], 'the dead mark is still a crash');
+  assert.equal(store.pa_last_app_run, 'tabC', "tab C's mark stands");
+  const c = harness({ store: { ...store, pa_last_app_run: 'gone' }, tab: 'tabC' });
+  await c.la.restore(); assert.equal('pa_last_app_run' in c.store, false, 'CONTROL (R14): an unchanged dead mark is cleared');
+});
