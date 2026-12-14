@@ -1,4 +1,13 @@
 {
+  "v5.69.9": {
+    "date": "2026-12-14",
+    "time": "2026-12-14T16:43:02.058Z",
+    "features": [],
+    "fixes": [
+      "共享日记报告启动完成；笔迹回放的离笔样本紧跟落笔 · shared Journal signals boot done; pen replay stray sample follows its contact"
+    ],
+    "through": "0f2cf6a75961538f65be6228c7fd15913941e5f3"
+  },
   "v5.69.8": {
     "date": "2026-12-14",
     "time": "2026-12-14T15:36:33.178Z",
