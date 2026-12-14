@@ -1,6 +1,6 @@
 # ADR 0059: WebKit CI on the owner's Mac mini for pushes to main, never for pull requests
 
-Date: 2026-12-14 · Status: proposed (branch ci/webkit-on-mini)
+Date: 2026-12-14 · Status: accepted (branch ci/webkit-on-mini, merged 2026-12-14)
 
 ## Context
 
@@ -52,19 +52,36 @@ both runs. A third run at 3, with `TMPDIR` under a path as long as the runner's 
 job sets it so on the mini): 444 s, 0 failures. That one passing run left 65 entries (68 MB) in `TMPDIR`, which
 is why the job points it at `$RUNNER_TEMP`.
 
-## Remaining risk
+## Who the runner runs as, and the control
+
+The runner on the mini runs as the owner's own login, which is an admin account on that Mac. A job on the mini can
+read and change everything that login can: the owner's files, keychain items the login can unlock, ssh keys, and
+the network the mini sits on. Nothing in the job's setup (step 3) is a sandbox; it only cleans up after the job.
 
 A fork's pull request can edit `ci.yml` itself and write `runs-on: [self-hosted, mini]` in any job. The decision
-step (1) does not stop that: the workflow file of the pull request is the one that runs. The control is the repo
-setting Settings, Actions, General, "Fork pull request workflows from outside collaborators": "Require approval for
-all outside collaborators", so no fork workflow runs until the owner approves it after reading the diff. Read on
-2026-12-14 (`gh api repos/csheargm/superelf/actions/permissions/fork-pr-contributor-approval`): the repo already has
-`"approval_policy": "all_external_contributors"`. Keeping it is the owner's decision, still pending. A weaker
-option ("first-time contributors", or "first-time contributors who are new to GitHub") would let anyone who once
-had a pull request merged here run a workflow on the mini without the owner reading it first; an approval given
-without reading the ci.yml diff has the same effect.
+step (1) does not stop that: the workflow file of the pull request is the one that runs. So the control is not in
+the workflow; it is two repo settings, which together keep code from anyone but the owner off the mini:
+
+1. `pull_request_creation_policy: collaborators_only` (owner's decision 2026-12-14: outside pull requests are OFF
+   for now). Only collaborators can open a pull request; the only collaborator is the owner. Read back on
+   2026-12-14 with `gh api repos/csheargm/superelf --jq .pull_request_creation_policy`.
+2. Fork pull request workflows from outside collaborators: `approval_policy: all_external_contributors` ("Require
+   approval for all outside collaborators"), a second wall should the first be opened. Read back on 2026-12-14 with
+   `gh api repos/csheargm/superelf/actions/permissions/fork-pr-contributor-approval`.
+
+With both, only the owner's own pushes and pull requests can run a job on the mini.
+
+Re-enabling outside pull requests REQUIRES first moving the runner to a dedicated non-admin user on the mini (its
+own login, no admin rights, no access to the owner's home folder, keychain or ssh keys), and re-reading this ADR.
+An approval click is not a substitute: an approval given without reading the `ci.yml` diff runs the fork's code as
+the owner's admin login. Recorded in docs/TODO.md. Only after that move, the switch back is:
+
+    gh api -X PATCH repos/csheargm/superelf -f pull_request_creation_policy=all   # not run yet; value from the API docs
+
+and keep `approval_policy: all_external_contributors`.
+
 `test/ci-webkit-runner.test.mjs` pins that only the decision script names the self-hosted runner in this repo's own
-workflow; it cannot pin a fork's copy.
+workflow; it cannot pin a fork's copy, and no test reads the repo settings.
 
 ## When the mini is offline
 

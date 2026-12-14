@@ -3,6 +3,11 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Self-hosted runner on the mini · 迷你机上的自托管运行器 (2026-12-14, ci/webkit-on-mini, ADR 0059)
+- The runner runs as the owner's admin login. Outside pull requests are OFF (pull_request_creation_policy=collaborators_only)
+  for that reason. BEFORE re-enabling them: move the runner to a dedicated non-admin user on the mini (no admin rights, no
+  access to the owner's home, keychain or ssh keys), re-read ADR 0059, then switch back per its "Who the runner runs as" section.
+
 ## Ink pieces still open · 笔迹缺块的余项 (2026-12-14, fix/ink-missing-strokes)
 Fixed on that branch: findings 1-7 of the 2026-12-13 ink-loss investigation. Not fixed (feature freeze: each needs its own fix):
 - Not proven on a device: whether iPadOS sends a buttons-0 pen move inside a contact (finding 1), a lift past the last move
