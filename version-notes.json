@@ -1,4 +1,13 @@
 {
+  "v5.69.2": {
+    "date": "2026-12-14",
+    "time": "2026-12-14T08:29:17.380Z",
+    "features": [],
+    "fixes": [
+      "抬笔不丢笔画 · Handwriting no longer loses small pieces of strokes"
+    ],
+    "through": "03d592e8d94e3529d5bed6b4b7dbc66a94c39216"
+  },
   "v5.69.1": {
     "date": "2026-12-13",
     "time": "2026-12-14T07:13:11.355Z",
