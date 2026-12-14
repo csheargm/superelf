@@ -112,6 +112,38 @@ test('a stroke held down across the read of a day landing is stored whole and st
   } finally { await ctx.close(); }
 });
 
+// Review of the held-stroke fix: when the read of the opening day FAILED, the stroke left open past the cap was lifted
+// into the locked blank page that replaces the copy (previewing over, saves refused) and the curtain's Retry dropped it:
+// all 131 points lost. Main ended it on the copy at the cap, so it was held (pending add) and kept. Red before this fix.
+test('a stroke held down while the read of a day FAILS is kept after the curtain\'s retry', { skip, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openPad();
+  try {
+    await play(frame, [{ rel: [[0, 0], [20, 0], [40, 0]], dt: 10 }]);
+    const before = await stored(frame);
+    const res = await frame.evaluate(async () => {
+      const id = curId, orig = DATA.read;
+      DATA.read = async (...a) => { await new Promise((r) => setTimeout(r, 600)); throw new Error('node down (test)'); };
+      const copy = JSON.parse(JSON.stringify((await orig(entryPath(id))).data)); copy.pages[0].strokes = [];
+      pad.reload(() => { curId = id; }, { preview: copy }).then(() => { DATA.read = orig; });
+      await __pen.sleep(150);
+      const ink = document.querySelector('.pan-ink'), R = ink.getBoundingClientRect(), sent = [];
+      const x = R.left + 100, y = R.top + 560, pid = 400;
+      const tgt = __pen.send('pointerdown', x, y, { id: pid }); sent.push([(x - R.left) / R.width, (y - R.top) / R.width]);
+      for (let i = 1; i <= 130; i++) { await __pen.sleep(50); __pen.send('pointermove', x + i * 3, y, { id: pid, target: tgt }); sent.push([(x + i * 3 - R.left) / R.width, (y - R.top) / R.width]); }
+      __pen.send('pointerup', x + 390, y, { id: pid, target: tgt }); await __pen.sleep(100);
+      return { sent, locked: !!document.querySelector('.pan-lock.on') };
+    });
+    assert.equal(res.locked, true, 'precondition: the failed read put the curtain up');
+    await frame.evaluate(async () => { const b = document.querySelector('.pan-lock button, .pan-lockbtn'); if (b) b.click(); });
+    await frame.waitForTimeout(3000);
+    const after = await stored(frame);
+    assert.equal(after.length - before.length, 1, `the held stroke is kept after the retry (${before.length} -> ${after.length} strokes)`);
+    const last = after[after.length - 1];
+    assert.ok(near(last[0], res.sent[0]) && last.length >= res.sent.length / 2,
+      `the kept stroke is the held one, at most its tail past the cap lost: ${last.length} of ${res.sent.length} points`);
+  } finally { await ctx.close(); }
+});
+
 // A dot whose samples all coincide (a Pencil tap, a 丶) showed live (startStroke's arc) and vanished at the next whole
 // redraw (a page turn, a reopen, an erase): WebKit paints nothing for a zero-length curve. Red on main in WebKit.
 test('a dot whose samples all lie on one spot is still on the page after a redraw', { skip, timeout: 120000 }, async () => {

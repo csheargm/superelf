@@ -5068,13 +5068,18 @@
       // hovering Pencil kept penBusy() true. A stroke still under the nib at the cap is NOT ended (it used to be, and the
       // rest of that contact was refused: the tail was lost, owner iPad 2026-12-13): it stays open, its points (curPts)
       // are redrawn by the reload's redrawPage, and its lift commits it into the fresh copy.
-      if(previewing){ await new Promise(r=>whenPenQuiet(r,()=>drawing||penId!==null)); holdInk(); }
-      if(seq!==pullSeq) return out;                            // a newer pull (retry / note switch) owns the pad now
       const clean=(out.status===LOAD_STATUS.loaded&&out.data)?sanitize(out.data):null;
       // Read, but unusable: "cannot be parsed" is not "is empty" either. A deliberate tombstone
       // ({deleted:true}, written by the Journal's delete) IS a proven absence and opens fresh.
       if(out.status===LOAD_STATUS.loaded&&out.data&&!clean&&out.data.deleted!==true)
         out=LOAD.failed(LOAD_TXT.unreadable,'unreadable');
+      // EXCEPT when the read FAILED (or a newer pull owns the pad): the page is about to become a locked blank, where a
+      // later lift would save nothing. Then the stroke ends on the copy at the cap, as before, so it is held (pvHeld and
+      // opts.onHeldInk: the device's pending add) and survives the curtain's retry; only its tail past the cap is lost.
+      if(previewing){ await new Promise(r=>whenPenQuiet(r,()=>drawing||penId!==null));
+        if(drawing&&(out.status===LOAD_STATUS.failed||seq!==pullSeq)) inkEnd();
+        holdInk(); }
+      if(seq!==pullSeq) return out;                            // a newer pull (retry / note switch) owns the pad now
       loadOut=out;
       if(out.status===LOAD_STATUS.failed){
         // Never show one note's content under another note's key — that is its own scar — but
