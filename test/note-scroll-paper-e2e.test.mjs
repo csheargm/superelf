@@ -58,6 +58,8 @@ test('scroll view: the note just left keeps its paper and ink while its copy is 
   await frame.evaluate(() => VISITS.drop('n3'));   // eslint-disable-line no-undef -- the Journal's own cache
   fs.writeFileSync(path.join(notesDir(), 'entry-n3.json'), entryText(NOTES[2], [RED]));   // what the read will bring: the same note with a red stroke
   hold = true; await inFrames(p, () => { window.__hold = true; });
+  // The column may not have laid out note 2's last page yet (CI run 49245173206, chromium: the canvas was null here).
+  await frame.waitForFunction(() => !!document.querySelector('canvas.pans-pg[data-d="-1"][data-i="1"]'), null, { timeout: 10000 });
   await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), el = document.querySelector('canvas.pans-pg[data-d="-1"][data-i="1"]');   // note 2's last page: every page of a note stands in the column
     const r = el.getBoundingClientRect(), sr = st.getBoundingClientRect(); st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); });
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('N2-B'), null, { timeout: 15000 });
