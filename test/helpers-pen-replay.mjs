@@ -62,8 +62,11 @@ export async function installPen(frame) {
       const sent = [], at = (x, y) => sent.push(toLocal(x, y));
       const tgt = send('pointerdown', s.pts[0][0], s.pts[0][1], { id: s.id }); at(...s.pts[0]);
       for (let i = 1; i < s.pts.length; i++) {
-        await sleep(s.dt);
+        // The stray sample comes right after the contact sample before it, not after the gap: the pad lets the pen go on a
+        // buttons-0 sample HOVER_END_MS (30 ms) past the last contact, so a timer late by 20 ms on a loaded runner made it a
+        // real lift and split the stroke (CI webkit 3/3, run 49324148314: the first stroke stored as a dot plus the rest).
         if (s.hoverAt === i) send('pointermove', (s.pts[i - 1][0] + s.pts[i][0]) / 2, (s.pts[i - 1][1] + s.pts[i][1]) / 2, { id: s.hoverId, buttons: 0, pressure: 0, target: tgt });
+        await sleep(s.dt);
         send('pointermove', s.pts[i][0], s.pts[i][1], { id: s.id, target: tgt }); at(...s.pts[i]);
       }
       const up = s.up || s.pts[s.pts.length - 1];
