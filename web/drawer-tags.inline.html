@@ -22,7 +22,16 @@
 /* A ROW's chip stays chip-sized on touch: the 44px button floor (web/touch-base.css) made it fill the middle of the row, so
    a tap meant to open the row ran a tag search instead (press check 2026-12-14). The row itself is the 44px target; a
    missed chip opens the row. The strip's chips keep the floor (they are the tag entry point). */
-@media (pointer:coarse){.pac-lmeta .pac-ltag{min-height:0!important;min-width:0!important}}
+@media (pointer:coarse){.pac-lmeta .pac-ltag{min-height:0!important;min-width:0!important}
+/* ...and a row's chips keep to ONE line: with the type chip and 3+ tags they wrapped onto a 2nd line that filled the row's
+   middle band, so a finger tap at the row's centre still searched (review 2026-12-14). The tags sit in .pac-ltagrow,
+   one fixed-height line (18px chip, measured 15-19px before); a tag that does not fit wraps out of sight, whole
+   (a lone tag wider than the room ends in an ellipsis). The
+   type chip, "+n" and the time keep their full width (F3-13). Off touch the group is display:contents (no change). */
+.pac-ltagrow{display:flex;flex-wrap:wrap;gap:3px 7px;min-width:0;height:18px;overflow:hidden}
+.pac-lmeta .pac-ltag{height:18px;line-height:16px;box-sizing:border-box;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pac-lmeta:has(.pac-ltagrow){flex-wrap:nowrap}}
+@media not (pointer:coarse){.pac-ltagrow{display:contents}}
 </style>
 <script id="pdt-script">
 (function(){
@@ -51,7 +60,7 @@
     // Up to TAG_MAX_PER_ROW chips, then "+n" in the drawer's own chip style.
     function chips(it){ const t=tagsOf(it); if(!t.length) return '';
       const shown=t.slice(0,TAG_MAX_PER_ROW);
-      return shown.map(chip).join('')+(t.length>shown.length?'<span class="pac-lchip">+'+(t.length-shown.length)+'</span>':''); }
+      return '<span class="pac-ltagrow">'+shown.map(chip).join('')+'</span>'+(t.length>shown.length?'<span class="pac-lchip">+'+(t.length-shown.length)+'</span>':''); }
     // The strip: the STRIP_TOP typed tags by page count (ties by name), the hidden ones left out, only while the box is empty.
     function top(){ const n=new Map(), hide=new Set(hidden());
       for(const r of recs||[]) for(const t of r.typed) if(!hide.has(t)) n.set(t,(n.get(t)||0)+1);
