@@ -21,13 +21,15 @@ function strokes(tag) {
   }
   return out;
 }
-const page = (id) => ({ id, strokes: strokes(id), images: [], pageHtml: `<div>${id}</div>` });
+// Saved as the app saves a note: ids and stamps on the note and each page (a copy without them is re-stamped at every read).
+const page = (id, t) => ({ id, created: t, updated: t, strokes: strokes(id), images: [], pageHtml: `<div>${id}</div>` });
 const DAYS = ['d1', 'd2', 'd3'];
 function seed() {
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   const rows = DAYS.map((id, i) => {
-    fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ pages: [0, 1, 2, 3].map((j) => page(`${id}p${j}`)) }));
-    return { id, title: '', created: at(1, 1 + i, 9), updated: at(1, 1 + i, 10), preview: '', pc: 4 };
+    const created = at(1, 1 + i, 9), updated = at(1, 1 + i, 10);
+    fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created, updated, pages: [0, 1, 2, 3].map((j) => page(`${id}p${j}`, created)) }));
+    return { id, title: '', created, updated, preview: '', pc: 4 };
   });
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
 }
@@ -78,10 +80,10 @@ const swipe = (f, dir, frac = 0.55) => f.evaluate(({ dir, frac }) => new Promise
   };
   requestAnimationFrame(tick);
 }), { dir, frac });
-// What the live page's canvases show, as one string: paper and ink. The bottom device-pixel row is left out: the paper's
+// What the live page's canvases (paper and ink) and the spread's facing picture show, as one string. The bottom device-pixel row is left out: the paper's
 // fill ends at a fractional height there, and a paper drawn over an earlier one leaves a different partial alpha in that
 // one row than a paper drawn on a cleared canvas (measured in WebKit: alpha 172 against 132), with nothing else changed.
-const shown = (f) => f.evaluate(() => [...document.querySelectorAll('.pan-pageInner canvas')].filter((c) => c.width && c.offsetParent)
+const shown = (f) => f.evaluate(() => [...document.querySelectorAll('.pan-pageInner canvas, .pnsp-pic')].filter((c) => c.width && c.offsetParent)
   .map((c) => { const x = c.getContext('2d'), d = x.getImageData(0, 0, c.width, c.height - 1).data; let h = 0; for (let i = 0; i < d.length; i += 97) h = (h * 31 + d[i]) | 0; return `${c.width}x${c.height}:${h}`; }).join('|'));
 // The page drawn again in full (the resize path), to compare the turn's result with.
 const full = (f) => f.evaluate(() => pad.resize());
@@ -104,5 +106,30 @@ test('[webkit-ci] a page turn draws the incoming page once, and it is complete',
     assert.ok(draws(await counts(frame)) <= 2, 'a snap-back draws at most the incoming page and the page it returns to');
     const back = await shown(frame); await full(frame);
     assert.equal(back, await shown(frame), 'the page after a snap-back is complete');
+  } finally { await ctx.close(); }
+});
+
+test('[webkit-ci] a two-page spread turn draws each new page once, and both are complete', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openCounted({ viewport: { width: 1180, height: 820 } });
+  try {
+    await frame.waitForFunction(() => !!document.querySelector('.pnsp-pic') && document.querySelector('.pnsp-pic').style.display === 'block', null, { timeout: 15000 });
+    assert.equal(await frame.evaluate(() => document.querySelector('.pan-lbl').textContent), '3–4 / 4', 'the book opens on the last spread');
+    await zero(frame);
+    await swipe(frame, -1);
+    const back = await counts(frame);
+    assert.equal(await frame.evaluate(() => document.querySelector('.pan-lbl').textContent), '1–2 / 4', 'a swipe back turns the spread');
+    // Back: the leaf (the live page going away), the page under it, then the new live page and its facing picture.
+    assert.ok(draws(back) <= 4, `a turn back draws at most four pages, got ${JSON.stringify(back)}`);
+    let after = await shown(frame); await full(frame);
+    assert.equal(after, await shown(frame), 'both pages after the turn back are complete');
+    await zero(frame);
+    await swipe(frame, 1);
+    const fwd = await counts(frame);
+    assert.equal(await frame.evaluate(() => document.querySelector('.pan-lbl').textContent), '3–4 / 4', 'a swipe forward turns the spread');
+    // Forward: the leaf is the facing picture (copied), the page it uncovers becomes the facing picture (copied); only the
+    // uncovered page and the new live page are drawn.
+    assert.equal(draws(fwd), 2, `a turn forward draws each new page once, got ${JSON.stringify(fwd)}`);
+    after = await shown(frame); await full(frame);
+    assert.equal(after, await shown(frame), 'both pages after the turn forward are complete');
   } finally { await ctx.close(); }
 });
