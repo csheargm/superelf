@@ -1585,12 +1585,14 @@ async function unmountHost(){
   }
   if(rail){ rail.destroy(); rail=null; railChat=null; }   // chatUI() falls back to aiChat again
 }
-async function swapHost(wide){
+// Asked differently per host: a panel pad's isOpen() is always true (it has no overlay to hide), so in
+// the rail the real question is whether its slot is expanded.
+const noteShown=()=>rail?!rail.isCollapsed('note'):!!(drawPad&&drawPad.isOpen&&drawPad.isOpen());
+// shown: whether the note was open AT THE CROSSING, read by the gate subscriber below; undefined = ask now.
+async function swapHost(wide,shown){
   if(wide===_wide) return;                         // a media query can fire without crossing
   _wide=wide;
-  // Asked BEFORE the teardown, and differently per host: a panel pad's isOpen() is always true
-  // (it has no overlay to hide), so in the rail the real question is whether its slot is expanded.
-  const wasOpen=rail?!rail.isCollapsed('note'):!!(drawPad&&drawPad.isOpen&&drawPad.isOpen());
+  const wasOpen=shown!==undefined?shown:noteShown();   // asked BEFORE the teardown
   const scope=_drawScope;
   await unmountHost();
   mountHost(wide);
@@ -1599,18 +1601,24 @@ async function swapHost(wide){
   if(wasOpen) await openDrawFull(scope===scopeKey()?undefined:scope);
   syncTopBtns();                                   // the new host's panes, not the old one's
 }
-_wide=splitOn();
-mountHost(_wide);                                  // boot stays SYNCHRONOUS: drawPad is assigned
-                                                   // before any later top-level code reads it
 // Serialised on one chain: two quick rotations must not run two swaps at once, which is precisely
 // how a second pad gets built while the first is still flushing. A failure is REPORTED, never
 // swallowed — the screen is now in a state no later rotation will repair on its own (R5).
-let _swapping=Promise.resolve();
+// Subscribed BEFORE the first mountHost, so this runs ahead of the rail's own gate watcher, which
+// closes every window when the gate shuts. The note's state is read HERE, synchronously, before that
+// close: read later in swapHost, an open note read as closed and was lost at the crossing
+// (press-every-control 2026-12-14, test/bible-press-e2e.test.mjs). A crossing while an earlier swap
+// is still queued reads nothing (undefined): its swap then asks the host the queued swap built.
+let _swapping=Promise.resolve(), _swapsQueued=0;
 if(window.PASplit&&PASplit.onGate) PASplit.onGate(function(on){
-  _swapping=_swapping.then(()=>swapHost(on)).catch(e=>{
+  const shown=_swapsQueued?undefined:noteShown(); _swapsQueued++;
+  _swapping=_swapping.then(()=>swapHost(on,shown)).catch(e=>{
     annNotice('布局切换失败 · Layout change failed — '+((e&&e.message)||e)+' — reload to recover 请重新加载','',GEN_PATH);
-  });
+  }).finally(()=>{ _swapsQueued--; });
 });
+_wide=splitOn();
+mountHost(_wide);                                  // boot stays SYNCHRONOUS: drawPad is assigned
+                                                   // before any later top-level code reads it
 
 // ── Paste an AI answer into a note as RICH TEXT ────────────────────────────────────────────
 // DELETED HERE (leftover f, round 3): this app's own markdown-paste converter — paRenderMd via

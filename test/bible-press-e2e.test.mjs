@@ -75,3 +75,26 @@ for (const [name, viewport] of Object.entries(IPAD)) {
     } finally { await ctx.close(); }
   });
 }
+
+// (2) A note open in the iPad's rail survives a resize across the split gate (Split View, a rotation into a narrow
+// window) and back. The rail's own gate watcher closed its windows in the same fan-out, before the app's swap read
+// whether the note was open, so the swap saw it closed and did not reopen it.
+test('iPad: an open note stays open across the split gate and back', { skip, timeout: 120000 }, async () => {
+  const { ctx, page, frame } = await open(IPAD.landscape);
+  try {
+    await gotoChapter(frame, 42, 3);
+    await frame.locator('#top-note').tap();
+    await frame.waitForFunction(() => rail.isOpen() && !rail.isCollapsed('note'));
+    const settled = async (wide) => { await frame.waitForFunction((w) => _wide === w, wide, { timeout: 15000 }); await frame.evaluate(() => _swapping); };
+    await page.setViewportSize({ width: 700, height: 1000 });   // under the gate: no rail, the note is full screen
+    await settled(false);
+    assert.equal(await frame.evaluate(() => !!rail), false, 'no rail under the gate');
+    assert.equal(await frame.evaluate(() => drawPad.isOpen()), true, 'the note is still open, full screen');
+    await shot(page, 'gate-narrow');
+    await page.setViewportSize(IPAD.portrait);                  // back over the gate: the rail again, the note in it
+    await settled(true);
+    const w = await noteWin(frame);
+    assert.ok(w.open && w.w > 100 && w.h > 100, `the note is open in its window again: ${JSON.stringify(w)}`);
+    await shot(page, 'gate-wide');
+  } finally { await ctx.close(); }
+});
