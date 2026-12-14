@@ -103,3 +103,14 @@ test('no whole-canvas work at a pen lift, in the source: the component has no si
     assert.match(s, /if\(vnum&&vnum\.innerHTML!==h\) vnum\.innerHTML=h;/, `${app}: only a changed dot is written`);
   }
 });
+
+// Owner iPad 2026-12-13: verse ink lost a little at every lift. A new backing store starts with butt caps and back() set
+// only the transform, so the repaint after the lift drew every stroke with flat ends (a 丶 dot fell to ~20% of its live
+// size); the live stroke (drawLive) and the pad (setupCanvases) use round ends. The real pixels: test/ink-verse-pieces-e2e.
+test('the verse ink canvas draws with round caps and joins after every re-allocation (the live stroke\'s shape)', () => {
+  const { dom, I } = mount();
+  assert.deepEqual([I.canvas.ctx.lineCap, I.canvas.ctx.lineJoin], ['round', 'round'], 'the first backing store');
+  I.canvas.ctx.lineCap = 'butt'; dom.L.width = 300; I.reflow();   // a narrower list: a new backing store (assigning width resets a real context)
+  assert.equal(I.painted().full, true, 'precondition: a whole repaint on a new size');
+  assert.deepEqual([I.canvas.ctx.lineCap, I.canvas.ctx.lineJoin], ['round', 'round'], 'set again on the new one');
+});

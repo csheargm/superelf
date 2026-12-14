@@ -5,14 +5,46 @@
 // 2026-12-13 ink-loss investigation did, and reads the canvas back. What it CANNOT stand in for (R14, said plainly):
 // real Apple Pencil timing, iPadOS's own hover / pressure / coalesced samples and Scribble. The event SHAPES are the
 // ones the investigation suspected on the device; whether iPadOS sends them is not proven here.
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { notesDir } from './helpers-note-link.mjs';
+import { notesDir, chromium } from './helpers-note-link.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
+import { ROOT } from './helpers-app.mjs';
+import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
+
+// ── The Bible (verse ink) on a throwaway web root: the real web.mjs, the shipped Bible, empty data, never the live node.
+// TODO(R3): test/ink-paint-e2e.test.mjs carries its own copy of this boot (it came first); move it here in a
+// refactor-only session (R8), recorded in docs/TODO.md.
+export async function startBible() {
+  const port = await freePort(), root = mkWebRoot({ port });
+  fs.symlinkSync(path.join(ROOT, 'bible-data'), path.join(root, 'bible-data'));
+  const d = path.join(root, 'workspace', 'apps', 'bible'); fs.mkdirSync(d, { recursive: true });
+  for (const f of ['index.html', 'meta.json']) { const s = path.join(ROOT, 'shared-apps', 'bible', f); if (fs.existsSync(s)) fs.copyFileSync(s, path.join(d, f)); }
+  const web = startWeb(root); await waitReady(port);
+  const browser = await chromium.launch();
+  return { port, browser, stop: async () => { await browser.close(); await stopWeb(web); } };
+}
+// The Bible open at John 3 (its first chapter) in an iPad-sized page, tips dismissed, the pen driver installed.
+export async function openBible(bib, ctxIn) {
+  const ctx = ctxIn || await bib.browser.newContext({ viewport: { width: 1024, height: 1366 }, deviceScaleFactor: 2 });
+  await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
+  const page = await ctx.newPage();
+  await page.goto(`http://127.0.0.1:${bib.port}/`);
+  await page.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'));
+  await page.evaluate(() => openApp(UID, 'bible', 'bible'));
+  let frame = null;
+  for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/app/owner/bible/')) || null; if (!frame) await page.waitForTimeout(50); }
+  assert.ok(frame, 'bible frame loaded');
+  await frame.waitForFunction(() => typeof INK === 'object' && document.querySelectorAll('.verse').length > 30, null, { timeout: 90000 });
+  await frame.evaluate(() => PATips.dismiss());
+  await installPen(frame);
+  return { ctx, page, frame };
+}
 
 // Installs window.__pen in the frame: send(type, x, y, o) dispatches one PointerEvent at client (x, y); stroke(s, toLocal)
 // plays one stroke and returns its sent points in the surface's own units (toLocal: client x, y -> [u, v]); inked(canvas,
-// dx, dy) says whether the canvas holds ink within PIX_BOX device px of (dx, dy); count(canvas, box) counts inked pixels.
+// dx, dy, b) says whether the canvas holds ink within b (default PIX_BOX) device px of (dx, dy); count(canvas, box) counts inked pixels.
 export const PIX_BOX = 3;   // device px around a sent point (1.5 CSS px at dpr 2); guessed: the thinnest pen line is ~2 CSS px wide
 export const HOVER_ID = 1;  // the pointerId of a stray hover sample inside a contact (the probe's case a: another id)
 export async function installPen(frame) {
@@ -39,7 +71,7 @@ export async function installPen(frame) {
       return sent;
     }
     const pixels = (canvas, l, t, w, h) => canvas.getContext('2d').getImageData(Math.max(0, Math.round(l)), Math.max(0, Math.round(t)), Math.max(1, Math.round(w)), Math.max(1, Math.round(h))).data;
-    const inked = (canvas, dx, dy) => { const d = pixels(canvas, dx - BOX, dy - BOX, 2 * BOX + 1, 2 * BOX + 1); for (let i = 3; i < d.length; i += 4) if (d[i] > 40) return true; return false; };
+    const inked = (canvas, dx, dy, b = BOX) => { const d = pixels(canvas, dx - b, dy - b, 2 * b + 1, 2 * b + 1); for (let i = 3; i < d.length; i += 4) if (d[i] > 40) return true; return false; };
     const count = (canvas, b) => { const d = pixels(canvas, b.l, b.t, b.r - b.l, b.b - b.t); let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 40) n++; return n; };
     window.__pen = { send, stroke, sleep, inked, count };
   }, PIX_BOX);

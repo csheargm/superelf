@@ -73,6 +73,9 @@
       const dpr=Math.max(1,window.devicePixelRatio||1); f=Math.min(dpr,Math.sqrt(o.maxPx/(w*h)));
       canvas.width=Math.round(w*f); canvas.height=Math.round(h*f);
       ctx=canvas.getContext('2d'); ctx.setTransform(f,0,0,f,0,0);
+      // Round ends and joins, as the pad's setupCanvases and the live stroke (drawLive) use. A new backing store starts
+      // with butt caps: every stroke's ends pulled back at the lift and a short Chinese dot shrank to ~20% (owner iPad 2026-12-13).
+      ctx.lineCap='round'; ctx.lineJoin='round';
     }
     function begin(placed){
       const {w,h}=measure(), whole=!ctx||!shown||shown.w!==w||shown.h!==h;
