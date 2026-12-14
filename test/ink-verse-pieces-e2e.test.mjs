@@ -49,3 +49,31 @@ test('a verse dot whose samples all lie on one spot shows after the lift', { ski
     assert.ok(r.after.probe && r.after.n > 0, `the dot is on the canvas after the lift: ${JSON.stringify(r)}`);
   } finally { await ctx.close(); }
 });
+
+// Review of fd8e6c38 (verse ink reads coalesced samples): a dot held still ~40 ms, each move carrying 2 coalesced samples
+// with +-0.2 px jitter, passed isScrub and erased itself and the stroke 6 px away. Red before the isScrub jitter guard:
+// groups 1 -> 0. getCoalescedEvents is set on each event, so both engines see the same samples.
+test('a still-nib verse dot with jittered coalesced samples is ink, not a scrub that erases the stroke beside it', { skip, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openBible(bib);
+  try {
+    const r = await frame.evaluate(async () => {
+      INK.clear();
+      const el = document.querySelectorAll('#verses .verse')[10].querySelector('.vzh'); el.scrollIntoView({ block: 'center' }); await __pen.sleep(100);
+      const b = el.getBoundingClientRect(), x0 = b.left + 40, y0 = b.top + b.height / 2, id = 31;
+      const tgt = __pen.send('pointerdown', x0, y0, { id, target: el });
+      for (let i = 1; i <= 6; i++) { await __pen.sleep(8); __pen.send('pointermove', x0 + i * 3, y0, { id, target: tgt }); }
+      __pen.send('pointerup', x0 + 18, y0, { id, target: tgt }); await __pen.sleep(100);
+      const n1 = INK.groups().length;
+      let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5) * 0.4;   // +-0.2 px jitter
+      const dx = x0 + 9, dy = y0 + 6, mk = (x, y) => new PointerEvent('pointermove', { pointerId: id, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y, buttons: 1, pressure: 0.5, bubbles: true, cancelable: true, composed: true });
+      const t2 = __pen.send('pointerdown', dx, dy, { id, target: el });
+      for (let i = 0; i < 5; i++) { await __pen.sleep(8);
+        const c1 = mk(dx + rnd(), dy + rnd()), c2 = mk(dx + rnd(), dy + rnd()), e = mk(c2.clientX, c2.clientY);
+        Object.defineProperty(e, 'getCoalescedEvents', { value: () => [c1, c2] }); t2.dispatchEvent(e); }
+      __pen.send('pointerup', dx, dy, { id, target: t2 }); await __pen.sleep(150);
+      return { n1, after: INK.groups().length };
+    });
+    assert.equal(r.n1, 1, 'precondition: the stroke is kept');
+    assert.equal(r.after, 2, `the dot is kept and the stroke beside it is not erased: ${JSON.stringify(r)}`);
+  } finally { await ctx.close(); }
+});

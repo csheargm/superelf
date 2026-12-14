@@ -10,8 +10,6 @@ Fixed on that branch: findings 1-7 of the 2026-12-13 ink-loss investigation. Not
   'new-pen-id' and 'late-start' from one writing session would confirm or clear them.
 - Finding 8: the Journal Scroll view refuses a pen press while the column is stale or a day opens (web/note-scroll.inline.html
   route()); lay out on the pen's pointerdown instead, and say so (bilingual) if a press is still refused.
-- Finding 9: verse ink can class a nib held still ~100 ms with sub-pixel jitter as a scrub and erase nearby ink (isScrub in
-  web/ink-frame.inline.html); ignore direction changes under ~2 px and require a box over ~6 px.
 - Finding 10: verse ink drops a whole stroke on pointercancel (ink-anchor onCancel); keep it when it has 2+ points.
 - Finding 11: the app-bar handle (.paab-handle, top 120x44 px) takes strokes that start there; shrink it to its pill.
 - Verse ink shows nothing for a dot until the lift (onDown draws no live dot), and appends a SAME-id buttons-0 move to the

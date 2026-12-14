@@ -32,12 +32,16 @@
   // ── Scrub-out eraser: a stroke that goes back and forth over one spot (SCRUB.turns reversals in x
   //    and a path SCRUB.density times longer than its box's diagonal). An underline turns 0 times, a
   //    circle once, a "w" three; a scrub many. ERASE_HIT px: how near a scrub point must pass a
-  //    group's placed point to take that group.
-  const SCRUB=Object.freeze({turns:4,density:3,minPts:8}), ERASE_HIT=12;
+  //    group's placed point to take that group. A still nib's jitter is no scrub (it erased a dot and the ink beside it
+  //    once coalesced samples doubled the rate): a turn counts only after SCRUB.step px back from the furthest x, and a
+  //    box under SCRUB.minBox px is never a scrub. step 2 and minBox 6 are guessed, not measured on a device.
+  const SCRUB=Object.freeze({turns:4,density:3,minPts:8,step:2,minBox:6}), ERASE_HIT=12;
   function isScrub(pts,opt){
     const t=Object.assign({},SCRUB,opt||{}); if(pts.length<t.minPts) return false;
-    const b=bboxOf(pts), diag=Math.hypot(b.r-b.l,b.b-b.t)||1; let len=0,turns=0,dir=0;
-    for(let i=1;i<pts.length;i++){ const dx=pts[i].x-pts[i-1].x; len+=Math.hypot(dx,pts[i].y-pts[i-1].y); const d=dx>0?1:dx<0?-1:0; if(d&&dir&&d!==dir) turns++; if(d) dir=d; }
+    const b=bboxOf(pts), diag=Math.hypot(b.r-b.l,b.b-b.t)||1; if(Math.max(b.r-b.l,b.b-b.t)<t.minBox) return false;
+    let len=0,turns=0,dir=0,ext=pts[0].x;   // ext: the furthest x in the current direction
+    for(let i=1;i<pts.length;i++){ const x=pts[i].x; len+=Math.hypot(x-pts[i-1].x,pts[i].y-pts[i-1].y);
+      if(!dir){ if(Math.abs(x-ext)>=t.step){ dir=Math.sign(x-ext); ext=x; } } else if((x-ext)*dir>0) ext=x; else if((ext-x)*dir>=t.step){ turns++; dir=-dir; ext=x; } }
     return turns>=t.turns&&len/diag>=t.density;
   }
   // The groups a scrub crosses, given where each group draws now ({g,at}); a group with no place is never hit.

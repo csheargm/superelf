@@ -253,7 +253,21 @@ test('isScrub: an underline, a circle and a "w" are ink; a back-and-forth over o
   assert.equal(M.isScrub(scrub), true, 'eleven reversals over a 50px box');
   assert.equal(M.isScrub(scrub, { turns: 20 }), false, 'a host may raise the bar');
   assert.equal(M.isScrub(scrub.slice(0, 6)), false, 'too few points to judge');
-  assert.deepEqual(M.SCRUB, { turns: 4, density: 3, minPts: 8 }); assert.equal(M.ERASE_HIT, 12);
+  assert.deepEqual(M.SCRUB, { turns: 4, density: 3, minPts: 8, step: 2, minBox: 6 }); assert.equal(M.ERASE_HIT, 12);
+});
+
+// Review of fd8e6c38 (verse ink reads coalesced samples): a nib held still for a dot, ~40 ms at 240 samples/s with
+// +-0.2 px jitter, passed isScrub (many sub-pixel x turns, long path over a tiny box) and erased the dot and the ink
+// beside it. Red before: true. A real scrub with dense samples (1 px steps, 240/s) still counts.
+test('isScrub: a still nib\'s jitter is not a scrub; a dense, slow real scrub still is', () => {
+  const { PAInkAnchor: M } = makeDom();
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5) * 0.4;
+  const dot = Array.from({ length: 11 }, () => ({ x: 100 + rnd(), y: 100 + rnd() }));
+  assert.equal(M.isScrub(dot), false, 'a jittering dot');
+  const zig = Array.from({ length: 30 }, (_, i) => ({ x: 100 + (i % 2) * 1.5, y: 100 + (i % 3) }));
+  assert.equal(M.isScrub(zig), false, 'turns under 2 px are jitter, not reversals');
+  const dense = []; for (let k = 0; k < 6; k++) for (let i = 0; i <= 30; i++) dense.push({ x: k % 2 ? 30 - i : i, y: 10 + (i % 2) * 0.3 });
+  assert.equal(M.isScrub(dense), true, 'five reversals over 30 px in 1 px steps');
 });
 
 test('scrub-out over one of two groups erases exactly that group (the scrub is not kept); a scrub over nothing is ink', () => {
