@@ -1474,6 +1474,7 @@ async function relayReminderRemove(m,deps){
      {ok:false, code:'bad-request',  error, status}                  other 4xx, or a path this shell refuses
      {ok:false, code:'relay-error',  error}                          a fault inside this shell — still NOT 'not-found'
      {ok:false, code:'cancelled',    error}                          the app withdrew it (chat-cancel) — NOT 'network' */
+const DEMO_REFUSED_CODE='demo_refused';   // R3: = lib/demo.mjs DEMO_REFUSED_CODE (test/demo-plus-e2e.test.mjs)
 const DEMO_SIGNIN_CODE='demo_signin', DEMO_SIGNIN_EVENT='pa-demo-signin', DEMO_SIGNIN_ANSWER='登录后获得回答 · Sign in to get an answer';   // R3: = SIGNIN_CODE (lib/demo-auth.mjs) and SIGNIN_EVENT (lib/demo-boot.mjs), pinned by test/demo-signin-prompt.test.mjs
 const RELAY_NOT_FOUND='not found';                              // the legacy error string, pinned once (R3)
 const RELAY_CANCELLED='已取消 · Cancelled';                      // == PAC_CANCELLED in web/chat-ui.inline.html (test/chat-cancel.test.mjs)
@@ -1551,6 +1552,8 @@ async function relayHttpFail(r){
   // TODO(R4 seam): grows this over-budget shell by four lines; moves with the broker split (see appAgentInit).
   if(r.status===401&&j&&j.code===DEMO_SIGNIN_CODE){ if(typeof dispatchEvent==='function'&&typeof Event==='function') dispatchEvent(new Event(DEMO_SIGNIN_EVENT));
     return {ok:false,code:'unauthorized',signin:true,status:401,error:msg||'登录后使用 AI · Sign in to use AI'}; }
+  // A route the public demo refuses (lib/demo.mjs) is not an expired session: the server's own reason, as any other refusal.
+  if(r.status===403&&j&&j.code===DEMO_REFUSED_CODE) return {ok:false,code:'bad-request',status:403,error:msg};
   if(r.status===401||r.status===403) return {ok:false,code:'unauthorized',status:r.status,error:msg||'登录已过期 · signed out'};
   if(r.status===404) return {ok:false,code:'not-found',status:404,error:RELAY_NOT_FOUND};
   if(r.status>=500) return {ok:false,code:'server-error',status:r.status,error:msg||'服务器错误 · server error'};
@@ -2547,7 +2550,10 @@ $('#lightbox-close').onclick=closeLightbox;
 lb.addEventListener('click',(e)=>{ if(e.target===lb) closeLightbox(); });
 document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') closeLightbox(); });
 
-$('#plus').onclick=()=>$('#filein-photo').click();
+// The public demo refuses /api/upload (lib/demo.mjs) and the ＋ only picks photos: no ＋ there, as the 📷 (web/shell-cam.js).
+// TODO(R4 seam): this fix grows the over-budget shell by five lines; the file-attachment block (renderChips..buildMessage) is the split seam.
+if(window.PADemoAuth) $('#plus').remove();
+else $('#plus').onclick=()=>$('#filein-photo').click();
 
 async function handleFiles(e){
   const files=[...e.target.files]; e.target.value='';
