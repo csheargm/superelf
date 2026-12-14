@@ -182,21 +182,29 @@ test('[webkit-ci] a two-page spread turn draws each new page once, and both are 
 test('[webkit-ci] the page moves in the frame the swipe is decided; the incoming page is drawn in a following frame', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const { ctx, frame } = await openCounted({ viewport: { width: 820, height: 1180 } });
   try {
+    // The opening draws are over (none for 20 frames): on a loaded runner one landed after zero() and was counted as the
+    // decide move's (WebKit, load ~400: drawsInMove 2).
+    await frame.waitForFunction(() => { const n = (window.__T || {}).rebuildCommitted || 0, q = window.__q || (window.__q = { n, f: 0 });
+      if (q.n !== n) { q.n = n; q.f = 0; } return ++q.f > 20; }, null, { polling: 'raf', timeout: 15000 });
     await zero(frame);
     const r = await frame.evaluate(() => new Promise((done) => {
       const c = document.querySelector('.pan-ink'), b = c.getBoundingClientRect(), y = b.top + b.height * 0.45, x0 = b.left + b.width * 0.15;
       const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 72, isPrimary: true, clientX: x, clientY: y, width: 40, height: 40 });
       const fl = document.querySelector('.pan-flip'); let k = 0, decided = null;
       const draws = () => (window.__N.rebuildCommitted || 0);
+      // Down and the deciding move (past FLIP_ARM_PX) in one frame: the classifier times the swipe with Date.now(), so a
+      // decision spread over two frames read as a slow slide when one frame took >100 ms (CI webkit 2/3, run 49310399916),
+      // was refused (correctly: a slow slide is a hand), and this loop moved on until the 120 s test timeout.
       const tick = () => {
-        if (k === 0) c.dispatchEvent(ev('pointerdown', x0));
-        else if (!decided) { c.dispatchEvent(ev('pointermove', x0 + k * 15)); if (fl.style.display === 'block') decided = { k, drawsInMove: draws() }; }
-        else if (k - decided.k === 4) { const after = draws(); c.dispatchEvent(ev('pointerup', x0 + k * 15)); done({ ...decided, drawsAfter: after }); return; }
-        else c.dispatchEvent(ev('pointermove', x0 + k * 15));
+        if (k === 0) { c.dispatchEvent(ev('pointerdown', x0)); c.dispatchEvent(ev('pointermove', x0 + 40));
+          if (fl.style.display !== 'block') { done({ refused: true }); return; } decided = { k, drawsInMove: draws() }; }
+        else if (k - decided.k === 4) { const after = draws(); c.dispatchEvent(ev('pointerup', x0 + 40 + k * 15)); done({ ...decided, drawsAfter: after }); return; }
+        else c.dispatchEvent(ev('pointermove', x0 + 40 + k * 15));
         k++; requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     }));
+    assert.ok(!r.refused, 'a quick swipe is decided at its first move past the arm distance');
     assert.equal(r.drawsInMove, 0, 'the move that decides the swipe does not draw the incoming page');
     assert.equal(r.drawsAfter, 1, 'the incoming page is drawn within the next frames, once');
     await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display !== 'block', null, { timeout: 5000 });
