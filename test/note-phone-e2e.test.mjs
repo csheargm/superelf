@@ -86,6 +86,24 @@ test('iPhone: the pen toggle has its one-time bilingual tip, 中文 first', { sk
   await ctx.close();
 });
 
+// The Journal says when its boot is done, the list it opens included (CI webkit 3/3, run 49324148314): without it openJournal's
+// wait was a no-op, the list opened after the helper put it away, and it covered the pen toggle for the next tap.
+test('the Journal says when its boot is done, and the list it opens is on screen by then', { skip }, async () => {
+  const ctx = await newContext(PHONE); const page = await ctx.newPage();
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'));
+  await page.evaluate(() => openApp('owner', 'notes', 'Journal'));
+  await page.waitForFunction(() => document.querySelector('#fr').src.includes('/app/owner/notes/'), null, { timeout: 15000 });
+  let frame = null;
+  for (let i = 0; i < 300 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/app/owner/notes/')) || null; if (!frame) await page.waitForTimeout(50); }
+  assert.ok(frame, 'the Journal frame loaded');
+  await frame.waitForFunction(() => document.readyState !== 'loading', null, { timeout: 15000 });
+  const r = await frame.evaluate(async () => { const p = window.PANotesBoot; if (!(p instanceof Promise)) return 'no signal'; await p;
+    return document.querySelector('.pac-drawerhost.on') ? 'list on' : 'list off'; });
+  assert.equal(r, 'list on', 'boot settles with the list of the seeded notes on screen');
+  await ctx.close();
+});
+
 test('iPhone: the pen toggle replaces the checkbox, is 44px and in the Journal OFF by default (a swipe turns the page); on, one finger inks', { skip }, async () => {
   const ctx = await newContext(PHONE); const page = await ctx.newPage();
   const frame = await openJournal(page, { touch: true });

@@ -862,11 +862,16 @@ async function boot(){
   // Land with the list OPEN and that note marked, so the journal opens on "here is everything
   // you have written, and here is where you were" rather than on a single page with no context.
   // Only when there is something to show: an empty drawer over an empty pad is two empty things.
-  if(last) drawer.open();
+  // Awaited, so boot is done only once the list is on screen (PANotesBoot below), as workspace.example's Journal does. A
+  // list that cannot open is told, never a boot failure: the note itself loaded, so writes must not be blocked for it.
+  if(last) try{ await drawer.open(); }catch(err){ paNotice('列表打不开 · Could not open the list — '+((err&&err.message)||err),'','drawer'); }
 }
 // A throw here must not white-screen the app — but it must not look healthy either: writes stay
 // blocked until a read succeeds, and the reason is on the notice (R5: never a bare catch).
-(async()=>{ try{ await boot(); }
+// window.PANotesBoot settles when boot has finished, the list included: a test that taps the page waits on it, or the list
+// opens after the test looked and covers the tool strip (CI webkit 3/3, run 49324148314: the pen toggle's tap was blocked).
+// TODO(R4): this file is over budget; boot() is the seam to split into a notes-boot part.
+window.PANotesBoot=(async()=>{ try{ await boot(); }
   catch(err){ DATA.blockAll('boot failed · 启动失败');
     paNotice('Could not start · 无法启动 — '+((err&&err.message)||err)+WRITES_BLOCKED,'','boot');
     try{ await pad.open(); }catch(_){ /* the pad itself is gone; the notice above is the only surface left */ } } })();
