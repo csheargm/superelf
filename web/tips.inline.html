@@ -182,12 +182,17 @@
     if(!tops.length) tops.push(H-v.bottom>v.top?H-EDGE_PX-h:EDGE_PX);
     // An anchor in the right third (the home ⋯) aligns the tip's RIGHT edge with it, so the box grows inward, not off the page.
     const RIGHT_THIRD=2/3, lefts=(a.left+a.right)/2>W*RIGHT_THIRD?[clampL(a.right-w),clampL(a.left)]:[clampL(a.left),clampL(a.right-w)];
-    if(room){   // under the ring, below the anchor; else the ring makes room once, and only then the usual spots
-      const under=()=>{ const r=room.getBoundingClientRect(), T=r.bottom+GAP_PX, l=clampL(el.getBoundingClientRect().left), box={left:l,top:T,right:l+w,bottom:T+h};
-        return fits(T)&&cost(obstacles(tip,el),box)===0?{t:T,l}:null; };
-      let u=under(); if(!u&&tip._room){ unroom(tip); return place(tip,el,beside); }   // the old room no longer helps: measured afresh without it
+    // [data-tip-room]: right under the room (the home ask ring), which grows by the tip's height while it shows.
+    // [data-tip-room=last] (the home header): only when every other spot covers something (a short phone, R13 2026-12-13:
+    // the ⋯ tip sat on the greeting). A room that no longer helps is given back and the tip measured afresh without it.
+    const last=!!room&&room.getAttribute('data-tip-room')==='last';
+    const under=()=>{ const r=room.getBoundingClientRect(), e=el.getBoundingClientRect(), T=r.bottom+GAP_PX, l=(e.left+e.right)/2>W*RIGHT_THIRD?clampL(e.right-w):clampL(e.left), box={left:l,top:T,right:l+w,bottom:T+h};
+      return fits(T)&&cost(obstacles(tip,el),box)===0?{t:T,l}:null; };
+    const put=u=>{ tip.style.top=Math.round(u.t-dy)+'px'; tip.style.left=Math.round(u.l-dx)+'px'; };
+    if(room&&(!last||tip._room)){
+      let u=under(); if(!u&&tip._room){ unroom(tip); return place(tip,el,beside); }
       if(!u){ grow(tip,room,h+2*GAP_PX); u=under(); }
-      if(u){ tip.style.top=Math.round(u.t-dy)+'px'; tip.style.left=Math.round(u.l-dx)+'px'; return; }
+      if(u){ put(u); return; }
       unroom(tip);   // no room helps (a short landscape phone): back to the layout measured above
     }
     const ctrls=obstacles(tip,el);
@@ -215,6 +220,7 @@
         tip.style.width=w+'px'; tip.style.maxWidth=w+'px'; }
     }
     if(best.n>0) scan(band);
+    if(best.n>0&&last){ grow(tip,room,h+2*GAP_PX); const u=under(); if(u){ put(u); return; } unroom(tip); }
     tip.style.top=Math.round(best.t-dy)+'px'; tip.style.left=Math.round(best.l-dx)+'px';
   }
   // The visible controls a tip must not cover (its own anchor included). Bounded: the scan stops at CTRL_MAX.

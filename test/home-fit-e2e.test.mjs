@@ -25,6 +25,11 @@ const DEMO = { enabled: true, auth: { required: false }, ai_calls_per_user_per_d
 const ENGINE = chromium && typeof chromium.name === 'function' ? chromium.name() : 'chromium';
 const ALL = [[390, 844], [820, 1180], [1280, 800], [1920, 1080], [2000, 1100]];
 const WIDTHS = (ENGINE === 'webkit' ? ALL.slice(0, 1) : ALL).map(([w, h]) => [ENGINE, w, h]);
+// Short screens (R13 review 2026-12-13): an iPhone in-app browser with its toolbars (390x664), a small phone (375x560),
+// landscape phones (844x390, 667x375), a short laptop (1024x600). There every spot near the ⋯ covered a tile or the
+// greeting, and the ⋯ tip sat on "Hi — welcome to ...". WebKit (iPhone Safari's engine) runs 390x844 and 390x664.
+const SHORT = [[390, 664], [375, 560], [844, 390], [667, 375], [1024, 600]];
+const COVER = (ENGINE === 'webkit' ? [[390, 844], [390, 664]] : [...ALL.filter(([w]) => w !== 2000), ...SHORT]).map(([w, h]) => [ENGINE, w, h]);
 const YEAR = String(new Date().getFullYear());
 let port, root, web, oport, oroot, oweb; const browsers = {};
 
@@ -103,8 +108,8 @@ for (const [engine, w, h] of WIDTHS.filter(([, w]) => w === 390 || w === 1280)) 
 // 提示不挡字，贴着它的按钮 · Owner iPhone v5.68.12 (try.superelf.app, signed out): the 📷 tip sat on the demo's privacy line, 85px
 // from the camera, touching the tiles. Every home tip, one at a time, covers no other text and no control; the 📷 tip shows
 // right under 📷 for a signed-in owner (the ring makes room) and not at all on the demo, whose node refuses uploads.
-for (const [engine, w, h] of WIDTHS.filter(([, w]) => w !== 2000)) for (const who of ['guest', 'owner']) {
-  test(`${engine} ${w}px ${who}: no home tip covers text or a control; the 📷 tip sits under 📷 (owner) or is absent (demo)`, { skip, timeout: 90000 }, async () => {
+for (const [engine, w, h] of COVER) for (const who of ['guest', 'owner']) {
+  test(`${engine} ${w}x${h} ${who}: no home tip covers text or a control; the 📷 tip sits under 📷 (owner) or is absent (demo)`, { skip, timeout: 90000 }, async () => {
     const c = await browsers[engine].newContext({ viewport: { width: w, height: h }, locale: 'en-US', colorScheme: 'dark', hasTouch: w < 500 });
     try {
       if (who === 'owner') {
@@ -119,6 +124,7 @@ for (const [engine, w, h] of WIDTHS.filter(([, w]) => w !== 2000)) for (const wh
         const id = await page.waitForFunction(() => window.PATips && PATips.current(), null, { timeout: 6000 }).then((x) => x.jsonValue(), () => null);
         if (!id) break;
         ids.push(id); await page.waitForTimeout(300);   // its fade, and any re-place
+        if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `tip-${engine}-${w}x${h}-${who}-${id.replace(/[^a-z0-9-]/gi, '_')}.png`) }); }
         assert.deepEqual(await tipCovers(page), [], `${engine} ${w} ${who}: ${id} covers nothing`);
         if (id === CAM_TIP) {
           const g = await page.evaluate(() => { const t = document.querySelector('.pat-tip').getBoundingClientRect(), a = document.querySelector('#cam').getBoundingClientRect();
@@ -127,13 +133,15 @@ for (const [engine, w, h] of WIDTHS.filter(([, w]) => w !== 2000)) for (const wh
           assert.ok(g.overX > 0, `the 📷 tip sits under the camera, not off to its side: ${JSON.stringify(g)}`);
           if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `cam-tip-${engine}-${w}-${who}.png`) }); }
         }
-        await page.evaluate(async () => { PATips.dismiss(); await PATips.whenIdle(); });
-        if (id === CAM_TIP) assert.equal(await page.evaluate(() => document.querySelector('#homeForm').style.marginBottom), '', 'the room is given back once the tip goes');
+        // Read in the same task as the dismissal: the next tip (one frame later) may make room again.
+        const kept = await page.evaluate(async () => { PATips.dismiss(); const m = [document.querySelector('#homeForm').style.marginBottom, document.querySelector('header').style.marginBottom];
+          await PATips.whenIdle(); return m; });
+        assert.deepEqual(kept, ['', ''], `${id}: the ring's and the header's room are given back once the tip goes`);
       }
       if (who === 'guest') {
         assert.ok(!ids.includes(CAM_TIP), `no 📷 tip on the demo: ${ids}`);
         assert.equal(await page.locator('#cam').count(), 0, 'no camera on the demo: its node refuses /api/upload');
-        assert.ok(ids.length > 0, 'CONTROL: the demo home did show its other tips');
+        assert.ok(ids.includes('tip:home-more'), `CONTROL: the demo home did show its ⋯ tip, however short the screen: ${ids}`);
       } else {
         assert.equal(ids[0], CAM_TIP, `the owner sees the 📷 tip first: ${ids}`);
       }

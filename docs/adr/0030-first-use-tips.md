@@ -63,7 +63,11 @@ because placement counted only controls and headers, and a plain `<p>` was "free
    outweighs any number of text lines, so the least-covering fallback still protects controls first.
 2. `[data-tip-room]` on a bar (the home's ask ring): its tips go right under it; when something is there, the
    bar's bottom margin grows by the tip's height while it shows and is given back when it goes.
+   `[data-tip-room="last"]` (the home header) makes that room only when every other spot covers something: on a
+   short phone (390x664, 375x560, landscape) each spot near the ⋯ cost the same, and the ⋯ tip sat on the greeting
+   (R13 review 2026-12-13). Rejected: skipping the tip when no spot is clear (on a short phone it would never show)
+   and a narrower tip (it grows taller and still covers a tile).
 3. A tip whose feature cannot work on a node is not registered there: the demo refuses uploads, so it has no
    📷 and no 📷 tip (web/shell-cam.js), as the app-edit camera already did.
 Tested: test/home-fit-e2e.test.mjs (every home tip covers no text and no control at 390/820/1280/1920, owner and
-demo guest; WebKit at 390).
+demo guest, and on short screens 390x664/375x560/844x390/667x375/1024x600; WebKit at 390x844 and 390x664).
