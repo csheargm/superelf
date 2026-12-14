@@ -1228,7 +1228,7 @@
     armNote:'这篇笔记只有这一页：再点一次删除整篇笔记 · The note has only this page: tap again to delete the note',
     titleNote:'再点一次删除这篇笔记 · Tap again to delete the note',
     armClear:'这一页不能删除：再点一次清空此页 · This page stays: tap again to clear it', titleClear:'再点一次清空此页 · Tap again to clear this page',
-    cleared:'此页已清空 · Page cleared', deleted:'笔记已删除 · Note deleted',
+    cleared:'此页已清空 · Page cleared', pageDeleted:'此页已删除 · Page deleted', deleted:'笔记已删除 · Note deleted',
     changed:'页面已变，未删除 · The page changed; nothing deleted', opening:'正在打开另一天，未删除 · Another day is opening; nothing deleted',
     nopage:'屏幕中间没有页面，未删除 · No page in the middle of the screen; nothing deleted',
     unsaved:'此页未保存，未删除 · This page is not saved yet; nothing deleted', failed:'删除失败 · Delete failed',
@@ -4931,6 +4931,7 @@
       cur=Math.min(cur,NB.pages.length-1);
       clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
       if(scrollView) setupCanvases();                          // scroll view: the column loses that page's picture too
+      flash(DEL_TXT.pageDeleted);   // replaces the arm message, whose own timer would still say "tap again" (press check 2026-12-14). TODO(R4 seam): delete-page block (DEL_TXT, delPage/delNote/clearPage, the trash handler) → its own inline file
       return flushSave();
     }
     // The note's only page: the HOST deletes the note (its index row, its file's tombstone, its visited copy) and opens
