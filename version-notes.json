@@ -1,4 +1,13 @@
 {
+  "v5.69.7": {
+    "date": "2026-12-14",
+    "time": "2026-12-14T14:33:26.300Z",
+    "features": [],
+    "fixes": [
+      "启动只清除自己读到的崩溃标记 · a launch clears only the crash mark it read (second-tab test seeds before boot)"
+    ],
+    "through": "0a56cb64cb2b698e4a12e0a61a68277e282cf2f0"
+  },
   "v5.69.6": {
     "date": "2026-12-14",
     "time": "2026-12-14T13:50:52.450Z",
