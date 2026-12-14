@@ -421,3 +421,62 @@ test('gpt-review r4: a deferred hand-off is tried again, and goes to the new wor
   h.clock.advance(30000); await settle();
   assert.deepEqual(posted.map(([w, m]) => w + ':' + m.kind), ['new:pa-skip', 'new:pa-bundle'], 'never the old worker');
 });
+
+// Nightly review 2026-12-14: prefetch() waited only for start(), which ends while the build hand-off is still deferred.
+// The old worker then answered "what do you hold" for the old build's cache and the chapters were fetched through it.
+test('the Bible prefetch waits for a deferred hand-off: nothing is fetched through the old worker; it runs once the new worker has the build', async () => {
+  const h = harness({ config: { apps: [], bible: [2], bible_cap_bytes: 1000 } }); const posted = [];
+  let listener = null;   // the page's message listener: the new worker confirms the build through it, as a real one does
+  const fresh = { state: 'installing', postMessage(m) { posted.push(['new', m]); if (m.kind === 'pa-skip') { this.state = 'activated'; reg.active = this; reg.waiting = null; }
+    if (m.kind === 'pa-bundle') Promise.resolve().then(() => listener({ data: { kind: 'pa-bundle', ok: true } })); }, addEventListener() {}, removeEventListener() {} };
+  const reg = { active: { postMessage: (m) => posted.push(['old', m]) }, waiting: null, installing: fresh, update: async () => {} };
+  h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: (t, fn) => { if (t === 'message') listener = fn; } };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle(); h.clock.advance(3000); await settle();
+  assert.equal(c.status().bundle, 'deferred');
+  h.probeArrives(); await p;
+  let out = null; const pre = c.prefetch('u1').then((r) => { out = r; });
+  await settle(40);
+  assert.deepEqual(h.log.fetched, [], 'no config, page or chapter is read while the old worker still serves');
+  assert.deepEqual(posted.filter(([w]) => w === 'old'), [], 'and the old worker is asked nothing');
+  fresh.state = 'installed'; reg.installing = null; reg.waiting = fresh;
+  h.clock.advance(30000); await settle();   // the retry lets the new worker in and it confirms the build; its Bible status stays silent (SW_REPLY_MS)
+  for (let i = 0; i < 20 && out === null; i++) { await settle(40); h.clock.advance(3000); }
+  await pre;
+  assert.ok(h.log.fetched.some((u) => /bible/.test(u)), 'the chapters are fetched after the hand-off');
+  assert.deepEqual(posted.filter(([w]) => w === 'old'), [], 'never through the old worker');
+});
+test('a deferred hand-off that never completes this session: the prefetch fetches nothing and says "deferred", never "done" (R14)', async () => {
+  const h = harness({ config: { apps: [], bible: [2], bible_cap_bytes: 1000 } });
+  const reg = { active: { postMessage() {} }, waiting: null, installing: { state: 'installing', addEventListener() {}, removeEventListener() {} }, update: async () => {} };
+  h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle(); h.clock.advance(3000); await settle(); h.probeArrives(); await p;
+  let out = null; const pre = c.prefetch('u1').then((r) => { out = r; });
+  for (let i = 0; i < 40 && out === null; i++) { h.clock.advance(30000); await settle(40); h.clock.advance(3000); await settle(40); }
+  await pre;
+  assert.equal(out, 'deferred'); assert.equal(c.status().bible, 'deferred'); assert.deepEqual(h.log.fetched, []);
+});
+
+// Reviewer 2026-12-14: a deferred hand-off also happens when the update CHECK is slow and no newer worker exists; and a
+// new worker that never confirms the build is not a hand-off.
+test('deferred with no newer worker on its way: the prefetch runs once the tries end; a new worker that never confirms: it does not', async () => {
+  const run = async (reg) => {
+    const h = harness({ config: { apps: [], bible: [2], bible_cap_bytes: 1000 } });
+    h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+    const c = makeSwClient(h.d);
+    const p = c.start(); await settle(); h.clock.advance(3000); await settle(); h.probeArrives(); await p;
+    assert.equal(c.status().bundle, 'deferred');
+    let out = null; const pre = c.prefetch('u1').then((r) => { out = r; });
+    await settle(40); assert.deepEqual(h.log.fetched, [], 'nothing while the hand-off is open');
+    for (let i = 0; i < 40 && out === null; i++) { if (reg.late) reg.late(); h.clock.advance(30000); await settle(40); h.clock.advance(3000); await settle(40); }
+    await pre; return { out, fetched: h.log.fetched };
+  };
+  const slow = await run({ active: { postMessage() {} }, waiting: null, installing: null, update: () => new Promise(() => {}) });   // the check never answers
+  assert.ok(slow.fetched.some((u) => /bible/.test(u)), 'no newer worker: the one in place is asked and the chapters are fetched');
+  const silentNew = { state: 'installing', postMessage(m) { if (m.kind === 'pa-skip') this.state = 'activated'; }, addEventListener() {}, removeEventListener() {} };
+  const reg = { active: { postMessage() {} }, waiting: null, installing: silentNew, update: async () => {},
+    late() { if (silentNew.state === 'installing') { silentNew.state = 'installed'; reg.installing = null; reg.waiting = silentNew; reg.late = null; } } };
+  const silent = await run(reg);
+  assert.equal(silent.out, 'deferred'); assert.deepEqual(silent.fetched, [], 'a worker that never confirmed the build is asked for nothing');
+});
