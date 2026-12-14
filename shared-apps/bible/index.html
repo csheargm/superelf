@@ -77,8 +77,9 @@ body{display:flex;flex-direction:column}
    use z-index at all, which is why the fix is position:fixed FIRST and z-index second.
    --pa-notice-z must beat every layer that can be on screen in these apps:
        #panel 10 · #back-chat 12 · #search-overlay 30 · .pac-fs 50 · .pan-fs 50 ·
-       .pac-drawerhost 60 · .pac-lb 1000 (the chat's image lightbox)
-   2000 clears all of them with room for a future overlay, and test/app-load.test.mjs recomputes
+       .pac-drawerhost 60 · .pac-lb 1000 (the chat's image lightbox) · .pat-tip 2147483000 (a first-use tip)
+   2147483001 clears all of them (2000 did not clear the tip: on a phone a tip hid this notice, press-every-control
+   2026-12-14), and test/app-load.test.mjs recomputes
    this ladder from the real component files — a new overlay that outranks the notice fails the
    build instead of hiding it.
    --pa-notice-top is the vertical slot: BELOW every surface's top control row (this app's #nav
@@ -87,7 +88,7 @@ body{display:flex;flex-direction:column}
    (top 78px, ~32px tall) so the two failure surfaces never overlap.
    V6 (round 3): the surface now holds ONE message PER PATH and a tap dismisses the one on
    screen (the next takes the slot), so it is a control, not a label — hence cursor:pointer. */
-:root{--pa-notice-z:2000;--pa-notice-top:118px}
+:root{--pa-notice-z:2147483001;--pa-notice-top:118px}
 .pa-notice{position:fixed;top:calc(var(--pa-notice-top) + env(safe-area-inset-top,0px));
   left:50%;transform:translateX(-50%);z-index:var(--pa-notice-z);
   max-width:calc(100vw - 24px);width:max-content;display:none;cursor:pointer;

@@ -55,7 +55,8 @@
   const EDGE_PX=8, GAP_PX=6, SCAN_PX=8;                  // viewport margin; space between anchor and tip
   const CLOSE='关闭提示 · Dismiss tip';
   const LOCAL_KEY='pa_tips_seen';             // localStorage + sessionStorage fallback (per device / per tab)
-  const CTRL_SEL='button,a[href],input,select,textarea,summary,[role=button]';
+  // .pa-notice.on: an app's save/load-failure notice (tap to dismiss) is a control too; a tip over it hid the warning.
+  const CTRL_SEL='button,a[href],input,select,textarea,summary,[role=button],.pa-notice.on';
   // Also kept clear: a page's title and header bar (phone audit #2: the tip sat on every app's title and on the
   // app-chat panel's ☰ row). Not controls, so a tip may still cover them when nothing else is free.
   // [data-tip-clear]: any other block a page wants left readable (the home greeting).

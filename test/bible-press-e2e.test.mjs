@@ -54,6 +54,35 @@ const shot = (page, name) => process.env.PA_SHOT_DIR ? page.screenshot({ path: p
 const noteWin = (frame) => frame.evaluate(() => { const w = rail && rail.win('note'), el = w && w.el, r = el && el.getBoundingClientRect();
   return { open: !!(rail && rail.isOpen() && !rail.isCollapsed('note')), w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0, scope: _drawScope }; });
 
+// (4) iPhone: a first-use tip (z 2147483000) painted over the save/load-failure notice (z 2000), whose CSS says it must
+// beat every layer; a tap on the notice closed the tip and left the warning up. FIRST in this file: the other tests mark
+// every tip seen, and tipsSeen lives on this throwaway server.
+test('iPhone: a first-use tip never covers the failure notice; a tap on the notice dismisses it', { skip, timeout: 120000 }, async () => {
+  const broken = () => fs.writeFileSync(path.join(NOTES(), '43-3.json'), '{"notes":{"v1":');   // John 3 (the boot chapter) unreadable
+  const { ctx, page, frame } = await open(PHONE, { tips: true, setup: broken });
+  try {
+    await frame.waitForFunction(() => document.querySelector('#pa-notice.on') && document.querySelector('.pat-tip.on'), null, { timeout: 15000 });
+    await frame.evaluate(() => PATips.whenIdle());
+    // The tip may be placed before the chapter's load fails; it is re-placed off the notice once that shows.
+    await frame.waitForFunction(() => { const r = document.getElementById('pa-notice').getBoundingClientRect(), tip = document.querySelector('.pat-tip.on'), t = tip && tip.getBoundingClientRect();
+      return !t || t.right <= r.left || t.left >= r.right || t.bottom <= r.top || t.top >= r.bottom; }, null, { timeout: 5000 }).catch(() => { /* measured and reported just below */ });
+    const seen = await frame.evaluate(() => { const n = document.getElementById('pa-notice'), r = n.getBoundingClientRect();
+      const tip = document.querySelector('.pat-tip.on'), t = tip.getBoundingClientRect();
+      const pts = [[0.5, 0.5], [0.1, 0.5], [0.9, 0.5]].map(([fx, fy]) => document.elementFromPoint(r.left + r.width * fx, r.top + r.height * fy));
+      return { text: n.textContent, tip: tip.textContent, inView: r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight,
+        onTop: pts.every((e) => e && n.contains(e)), overlap: !(t.right <= r.left || t.left >= r.right || t.bottom <= r.top || t.top >= r.bottom) }; });
+    assert.match(seen.text, /[\u4e00-\u9fff]/, `the notice is in 中文: ${seen.text}`);
+    assert.match(seen.text, /[A-Za-z]{3}/, `and in English: ${seen.text}`);
+    assert.ok(seen.inView, 'the notice is inside the phone screen');
+    assert.ok(seen.onTop, `nothing paints over the notice (the tip "${seen.tip}" is ${seen.overlap ? 'over it' : 'beside it'})`);
+    assert.equal(seen.overlap, false, 'the tip is placed off the notice, so both can be read');
+    await shot(page, 'notice-tip-phone');
+    const nb = await frame.locator('#pa-notice').boundingBox();
+    await page.touchscreen.tap(nb.x + nb.width / 2, nb.y + nb.height / 2);
+    await frame.waitForFunction(() => !document.querySelector('#pa-notice.on'), null, { timeout: 5000 });
+  } finally { await ctx.close(); }
+});
+
 // (1, HIGH) iPad: ☰ → 新笔记 · New note set a new note's key but never revealed the rail's note window (it starts
 // collapsed), so the tap showed nothing. openDrawFull reveals it; openNewDrawNote did not.
 for (const [name, viewport] of Object.entries(IPAD)) {
