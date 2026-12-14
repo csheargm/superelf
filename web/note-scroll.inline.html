@@ -62,6 +62,9 @@
   const PAINT_RETRY_MS=500;   // guessed: a picture that could not be drawn (canvas memory) is tried again this much later
   let retryT=0;
   const PAINT_BUDGET_MS=8;   // guessed: half a 60 Hz frame for page pictures, the rest left for the scroll itself
+  // A picture short of canvas room is drawn at down to this linear scale of its full resolution (a quarter of the pixels)
+  // before it waits as a plain card. Guessed, not measured: at 2x a half-scale page still reads; below it the ink blurs.
+  const PIC_MIN_SCALE=0.5;
   const MAX_CANVAS_PX=16e6; // a picture's backing store cap by area (iPad Safari blanks bigger canvases); the same order as note-ui's
   const WEEK_EN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'], two=n=>String(n).padStart(2,'0');
   // "Wed · 2026-12-09": the owner's format (2026-12-08), the same as the page's date line (PAYearBook.dateLine, English side).
@@ -257,17 +260,21 @@
     // passed iPad Safari's total canvas memory. A picture is now drawn only inside the room the live page leaves
     // (pad.scroll.canvasRoom, note-ui TOTAL_CANVAS_PX). Out-of-view pictures (the live page's hidden one too) are let go
     // first, farthest first; one out of view never pushes out a nearer one. Still no room: it waits as plain card ('room').
-    // TODO(R4 seam): grows this over-budget file; fits/release move with the picture store (paint, keep, known heights).
+    // TODO(R4 seam): grows this over-budget file; roomScale/release move with the picture store (paint, keep, known heights).
     let roomSaid=false;
-    function fits(cv,px){ if(!S.canvasRoom) return true;
+    // → the linear scale (0..1] the picture may be drawn at, or 0: no room even at PIC_MIN_SCALE.
+    function roomScale(cv,px){ if(!S.canvasRoom) return 1;
       const need=px*2;   // the picture and the scratch it is drawn in, both at once
       const room=()=>{ let n=S.canvasRoom(); for(const c of pics.values()) if(c!==cv) n-=c.width*c.height; return n; };
-      if(room()>=need) return true;
+      const scale=()=>{ const r=room(); return r>=need?1:r>0?Math.sqrt(r/need):0; };
+      let k0=scale(); if(k0===1) return 1;
       const k=L.I.k, mid=stage.scrollTop/k-colTop()+stage.clientHeight/k/2, dist=(c)=>Math.abs(c._b.y+c._b.h/2-mid);
       const seen=(c)=>c.dataset.kind!=='live'&&inView(c._b), mine=seen(cv);
       const spare=[...pics.values()].filter(c=>c!==cv&&c.width&&!seen(c)&&(mine||dist(c)>dist(cv))).sort((a,b)=>dist(b)-dist(a));
-      for(const c of spare){ c.width=0; c.height=0; c._painted=false; c._inked=false; if(room()>=need) return true; }
-      return false; }
+      for(const c of spare){ c.width=0; c.height=0; c._painted=false; c._inked=false; if((k0=scale())===1) return 1; }
+      // Still short: a smaller picture, not a blank card (reviewer, iPad 13" landscape: the live page leaves ~10.6M px, a
+      // full picture with its scratch needs ~19.6M, so the page above stayed blank with a false low-memory message).
+      return k0>=PIC_MIN_SCALE?k0*0.98:0; }   // 0.98: the rounding of w and h never tips it past the room
     function inView(b){ if(!L) return false; const k=L.I.k, v0=stage.scrollTop/k-colTop(), vh=stage.clientHeight/k; return b.y+b.h>v0&&b.y<v0+vh; }
     // Every picture's pixels go at once (note-ui's CANVAS BACKSTOP, before it backs the live page again); repainted near the view within the room.
     function release(){ for(const cv of pics.values()){ cv.width=0; cv.height=0; cv._painted=false; cv._inked=false; } if(scratch){ scratch.width=0; scratch.height=0; } }
@@ -277,14 +284,16 @@
       // Drawn OFF screen, then copied in one step: a repaint never shows a cleared or half-drawn sheet for a frame (owner
       // iPad videos 2026-12-12: the page's ink flickered at each page number change and while still). On failure the
       // picture on screen stays as it was.
-      const w=Math.round(I.W*dpr), h=Math.round(b.h*dpr);
+      let w=Math.round(I.W*dpr), h=Math.round(b.h*dpr);
       // No copy of this day yet, but the canvas already shows this page (drawn while its day was open): keep it. Paper
       // over it blanked the page for as long as the copy took to come back (owner iPad video 2026-12-13).
       // The same for the column's open day while the pad already holds another note (a relayout is waiting): the pad
       // would draw the OTHER note's page here.
       const none=b.d===0?stale():!b.pf;
-      if(none&&cv._real&&cv.width===w&&cv.height===h) return 'keep';
-      if(!fits(cv,w*h)) return 'room';
+      // A picture drawn smaller for want of room (roomScale) keeps its own size: the same page at its own scale.
+      if(none&&cv._real&&cv.width&&cv.width<=w&&Math.abs(cv.height-Math.round(cv.width*h/w))<=1) return 'keep';
+      const fit=roomScale(cv,w*h); if(!fit) return 'room';
+      if(fit<1){ dpr*=fit; w=Math.round(I.W*dpr); h=Math.round(b.h*dpr); }
       if(!scratch) scratch=document.createElement('canvas');
       scratch.width=w; scratch.height=h;
       const ctx=scratch.getContext('2d');

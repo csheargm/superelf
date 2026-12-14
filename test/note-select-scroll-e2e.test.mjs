@@ -118,3 +118,29 @@ test('canvas memory refused (as iOS does past its limit): a message, a live page
   assert.deepEqual(await frame.evaluate(() => window.__errs), [], 'still no uncaught error');
   await ctx.close();
 });
+
+// Reviewer finding (fix branch, iPad 13" landscape): the live page's own canvases left about 10.6M px of the budget, a
+// full-resolution picture needs about 19.6M (it and its scratch), so the day above stayed an empty card in view and a
+// false "Low memory" message showed. Short of room a picture is drawn at a lower resolution instead (never refused).
+test('iPad 13" landscape: the neighbour page in view is drawn, inside the budget, with no low-memory message', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  const ctx = await newContext({ ...IPAD13, viewport: { width: 1376, height: 1032 } }); await ctx.addInitScript(PROBE);
+  const { frame } = await openScroll(ctx);
+  await frame.evaluate(() => { window.__flashes = [];   // every message shown, however short (the flash element is made on first use)
+    new MutationObserver(() => { const f = document.querySelector('.pan-flash.on'); if (f) window.__flashes.push(f.textContent); })
+      .observe(document.querySelector('.pan'), { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true }); });
+  // The top of the live page (day 3) at 40% of the view: day 2's last page fills the view above it, the middle stays on day 3.
+  await frame.evaluate(() => { const st = document.querySelector('.pan-stage'), r = document.querySelector('.pan-pageInner').getBoundingClientRect(), sr = st.getBoundingClientRect();
+    st.scrollTop += r.top - sr.top - st.clientHeight * 0.4; });
+  const above = () => frame.evaluate(() => { const st = document.querySelector('.pan-stage').getBoundingClientRect();
+    const c = [...document.querySelectorAll('.pans-pg')].find((x) => x.dataset.d === '-1' && x.getBoundingClientRect().bottom > st.top + 10);
+    if (!c || !c.width) return { px: 0 };
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let ink = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 0 && d[i + 1] > d[i] + 40) ink++;   // the green ink, not the paper
+    return { px: c.width * c.height, ink }; });
+  await waitFor(async () => (await above()).ink > 100, 'the day above the live page is drawn with its ink while in view', { timeoutMs: 10000 });
+  const mem = await frame.evaluate(() => ({ px: window.__canvasPx(), cap: window.PANote.ink.TOTAL_CANVAS_PX }));
+  assert.ok(mem.px <= mem.cap, `all canvases together stay inside the budget (${mem.px} px of ${mem.cap})`);
+  assert.deepEqual((await frame.evaluate(() => window.__flashes)).filter((t) => /内存/.test(t)), [], 'no low-memory message: the picture was drawn smaller instead');
+  assert.deepEqual(await frame.evaluate(() => window.__errs), [], 'no uncaught error');
+  await ctx.close();
+});
