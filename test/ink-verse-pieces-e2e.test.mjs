@@ -38,3 +38,14 @@ test('a short verse stroke keeps its round ends at the lift (the repaint used bu
     assert.ok(r.after.n >= r.live.n, `after the lift the stroke is no smaller than it was live: ${r.after.n} vs ${r.live.n} px`);
   } finally { await ctx.close(); }
 });
+
+// A dot whose samples all coincide paints nothing in WebKit (a zero-length curve) once the lift repaints it, yet an
+// invisible group is saved. Red on main in WebKit.
+test('a verse dot whose samples all lie on one spot shows after the lift', { skip, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openBible(bib);
+  try {
+    const r = await strokeAt(frame, [[0, 0], [0, 0], [0, 0]], [0, 0]);
+    assert.equal(r.groups, 1, 'precondition: the dot is kept');
+    assert.ok(r.after.probe && r.after.n > 0, `the dot is on the canvas after the lift: ${JSON.stringify(r)}`);
+  } finally { await ctx.close(); }
+});

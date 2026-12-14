@@ -111,3 +111,15 @@ test('a stroke held down across the read of a day landing is stored whole and st
     assert.deepEqual({ headWhileDown: res.headWhileDown, tail: res.tail }, { headWhileDown: true, tail: true }, 'on screen while down after the read, and to its end');
   } finally { await ctx.close(); }
 });
+
+// A dot whose samples all coincide (a Pencil tap, a 丶) showed live (startStroke's arc) and vanished at the next whole
+// redraw (a page turn, a reopen, an erase): WebKit paints nothing for a zero-length curve. Red on main in WebKit.
+test('a dot whose samples all lie on one spot is still on the page after a redraw', { skip, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openPad();
+  try {
+    const sent = await play(frame, [{ rel: [[0, 0], [0, 0], [0, 0]], dt: 12 }, { rel: [[0, 0], [0.2, 0.1]], dt: 12 }]);
+    assert.deepEqual(await pixMiss(frame, sent), [], 'precondition: both dots show live');
+    await frame.evaluate(() => pad.redraw());
+    assert.deepEqual(await pixMiss(frame, sent), [], 'both dots are on the page after a whole redraw');
+  } finally { await ctx.close(); }
+});

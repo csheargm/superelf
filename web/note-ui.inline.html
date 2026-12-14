@@ -2301,7 +2301,7 @@
       // A STROKE UNDER THE NIB SURVIVES A RE-RENDER（重绘不擦掉正在写的笔画）: the clear above wiped the live stroke's drawn
       // part until the lift (a resize, a late picture, the read of a day landing). Pen and marker redraw it here; the
       // live highlighter repaints the whole page each frame already (renderLive).
-      if(drawing&&curTool!=='highlighter'&&curPts.length){ drawnUpto=0; if(curPts.length===1) drawStroke(inkCtx,curPts,colorFor(curTool),baseFor(curTool),curTool); else renderLive(); }
+      if(drawing&&curTool!=='highlighter'&&curPts.length){ drawnUpto=0; if(isDot(curPts)) drawStroke(inkCtx,curPts,colorFor(curTool),baseFor(curTool),curTool); else renderLive(); }
       drawOverlay();
       updatePageLabel(); if(pillReady) syncPastePill();   // the Paste pill follows the tool, the clipboard and text mode
     }
@@ -5746,6 +5746,11 @@
   // go through here, so a stroke drawn live still matches its re-render exactly.
   const WIDTH_STEPS=12;   // guessed: a step is under 0.15 px at the thinnest pen, below what the eye sees
   const segWidth=(base,p)=>base*(0.45+1.25*Math.round(Math.min(1,Math.max(0,Math.round((p||0.5)*100)/100))*WIDTH_STEPS)/WIDTH_STEPS);   // at the stored precision (hundredths), so live and re-rendered ink pick the same step
+  // A DOT（点）: a stroke whose samples all lie within DOT_PX of its first is drawn as a filled dot. WebKit paints NOTHING
+  // for a zero-length line or curve, even with round caps (Chromium paints a cap), so a Pencil tap or a 丶 whose samples
+  // coincide showed live and vanished at the next whole redraw (owner iPad 2026-12-13); verse ink never showed it.
+  const DOT_PX=0.5;   // CSS px; guessed, not measured on a device: below what the eye sees as a line, above the stored rounding (~0.08 px)
+  const isDot=pts=>pts.every(q=>(q.x-pts[0].x)**2+(q.y-pts[0].y)**2<=DOT_PX*DOT_PX);
   // One smoothed, pressure-weighted segment shared by the committed renderer and the live
   // renderer, so a stroke drawn live matches its committed re-render exactly (no drift).
   function segTo(ctx,base,prev,a,b){
@@ -5760,7 +5765,7 @@
     if(!pts.length) return;
     if(t==='highlighter'){ drawFlat(ctx,pts,col,base,alpha==null?HILITE_ALPHA:alpha); return; }
     ctx.save(); ctx.strokeStyle=col; ctx.fillStyle=col;
-    if(pts.length===1){ ctx.beginPath(); ctx.arc(pts[0].x,pts[0].y,segWidth(base,pts[0].p)/2,0,TAU); ctx.fill(); ctx.restore(); return; }
+    if(isDot(pts)){ ctx.beginPath(); ctx.arc(pts[0].x,pts[0].y,segWidth(base,pts[0].p)/2,0,TAU); ctx.fill(); ctx.restore(); return; }   // one sample, or all on one spot
     // One path per run of segments with the same width: the same pixels as one stroke() per segment (opaque ink, round
     // caps, each segment its own subpath), far fewer calls.
     let w=-1;
@@ -5794,7 +5799,7 @@
     for(const s of strokes){ if(s.t==='highlighter') continue; const pts=ptsOf(s), b=base(s); if(!pts.length) continue;
       if(!PEN_OPAQUE.test(s.c||'')){ flush(); col=null; drawStroke(ctx,pts,s.c,b,s.t); continue; }   // a colour that may be see-through composites per stroke, as before
       if(s.c!==col){ flush(); col=s.c; }
-      if(pts.length===1){ dots.push(pts[0].x,pts[0].y,segWidth(b,pts[0].p)/2); continue; }
+      if(isDot(pts)){ dots.push(pts[0].x,pts[0].y,segWidth(b,pts[0].p)/2); continue; }
       for(let i=1;i<pts.length;i++){ const prev=i>=2?pts[i-2]:null, a=pts[i-1], c=pts[i], m0=prev?mid(prev,a):a, m1=mid(a,c);
         at(segWidth(b,(a.p+c.p)/2)).push(m0.x,m0.y,a.x,a.y,m1.x,m1.y); }
       const last=pts[pts.length-1], m=mid(pts[pts.length-2],last); at(segWidth(b,last.p)).push(m.x,m.y,NaN,NaN,last.x,last.y); }
@@ -5805,7 +5810,7 @@
   function drawFlat(ctx,pts,col,base,alpha){
     ctx.save(); ctx.globalAlpha=alpha; ctx.strokeStyle=col; ctx.fillStyle=col; ctx.lineWidth=base;
     ctx.beginPath();
-    if(pts.length===1){ ctx.arc(pts[0].x,pts[0].y,base/2,0,TAU); ctx.fill(); ctx.restore(); return; }
+    if(isDot(pts)){ ctx.arc(pts[0].x,pts[0].y,base/2,0,TAU); ctx.fill(); ctx.restore(); return; }
     ctx.moveTo(pts[0].x,pts[0].y);
     for(let i=1;i<pts.length-1;i++){ const m=mid(pts[i],pts[i+1]); ctx.quadraticCurveTo(pts[i].x,pts[i].y,m.x,m.y); }
     const last=pts[pts.length-1]; ctx.lineTo(last.x,last.y);

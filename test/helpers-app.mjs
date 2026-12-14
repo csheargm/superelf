@@ -135,7 +135,7 @@ function inkModule() {
   assert.ok(block && block.includes('function drawStroke') && block.includes('function guardInk'), 'the engine still carries the hoisted stroke renderer + guard');
   const src = block.replace(/\n\s*window\.PANote=\{$/, '');
   // eslint-disable-next-line no-new-func
-  return new Function(`const TAU=Math.PI*2, HILITE_ALPHA=0.30, MAX_CANVAS_PX=16e6, mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});\n${src}\nreturn Object.freeze({drawStroke,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA});`)();
+  return new Function(`const TAU=Math.PI*2, HILITE_ALPHA=0.30, MAX_CANVAS_PX=16e6, mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});\n${src}\nreturn Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,HILITE_ALPHA});`)();
 }
 const ENG_INK = inkModule();
 // PANote.palette (colours, tools, icons, sizes, swatch markup), lifted VERBATIM from the engine: the slice
