@@ -127,6 +127,18 @@ export async function journalSettled(frame, slug = 'notes') {
   return got;
 }
 
+// Each sent stroke's stored stroke, found by where it starts (never by index: a split stroke or a reload's own order would
+// shift every later pair): of the unused stored strokes whose first point is `near` the sent one, the one whose points
+// lie closest to the sent points (two strokes of one character can start a pixel apart), else [] (lost).
+// sentAt/storedAt are the points used to pair (the same unit); storedOut what is returned for each pair.
+export function pairByFirst(sentAt, storedAt, near, storedOut = storedAt) {
+  const used = new Set();
+  const gap = (s, q) => { const n = Math.min(s.length, q.length); let d = 0; for (let i = 0; i < n; i++) d += Math.hypot(s[i][0] - q[i][0], s[i][1] - q[i][1]); return d / n; };
+  return sentAt.map((s) => { let j = -1, best = Infinity;
+    storedAt.forEach((q, k) => { if (used.has(k) || !q.length || !near(q[0], s[0])) return; const d = gap(s, q); if (d < best) { best = d; j = k; } });
+    if (j < 0) return []; used.add(j); return storedOut[j]; });
+}
+
 // Sent vs stored, stroke by stroke in order: how many strokes and points went missing. near(a, b) compares one point.
 export function compareStrokes(sent, stored, near) {
   const res = { sent: sent.length, stored: stored.length, short: 0, missingPoints: 0, firstBad: null };
