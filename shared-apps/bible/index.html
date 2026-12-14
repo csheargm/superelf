@@ -1162,7 +1162,7 @@ const BIBLE_SUMMARY={
     ANN.draws[k]=prev?Object.assign({},prev,{updated:now,pages:[page0].concat(prev.pages.slice(1))}):{v:2,id:k,created:now,updated:now,template:'plain',summary:period||undefined,pages:[page0]};
     const r=await saveAnn(); if(!r||!r.ok){ if(prev) ANN.draws[k]=prev; else delete ANN.draws[k]; return r||{ok:false,error:'not saved'}; }
     renderDots(); if(!quiet) await openNewDrawNote(k); return {ok:true,key:k,id:`file:${bookIdx}:${chapter}:${k}`}; },
-  onLink:async({id,page})=>{ const row=(await chatData.listAugment()).find(r=>r.id===id); if(row) row.onClick(id,{page}); },   // a [n] link in a summary (note-features.md F): the ☰ row's own open path, on that page
+  onLink:async({id,page})=>{ const row=(await chatData.listAugment()).find(r=>r.id===id); if(row) row.onClick(id,{page}); }, current:()=>currentNoteId(),   // a [n] link in a summary (note-features.md F): the ☰ row's own open path, on that page
 };
 const chatData={
   summary:BIBLE_SUMMARY,               // the Summarize · 总结 button in the ☰ multi-select bar and Save as note (plan E)
