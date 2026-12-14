@@ -1085,13 +1085,20 @@
     // Stored under the RESERVED '_verify' key in the same per-app {scope:convoId} map
     // (opts.persist JSON, broker-namespaced to data/<slug>/), so each app keeps its own
     // setting, one app's toggle never leaks into another, and a fresh app starts OFF.
-    // ('_verify' is reserved: apps must not use it as a thread scope key.) Apps without
-    // opts.persist degrade to session-only — the toggle resets when the app reloads.
+    // ('_verify' is reserved: apps must not use it as a thread scope key.) An app without opts.persist (the Bible and the
+    // Journal keep their own pointers through getConvoId) keeps it in its account prefs instead, appPrefs[slug].verify
+    // (PAAppPrefs, on every PAChat page). It used to be session-only there: back to ☐ at every reload (press 2026-12-13).
+    // TODO(R4 seam): grows this over-budget file by five lines; the seam is this Verify block → its own inlined part.
     let verifyOn=false;
     const renderVerify=()=>{ el.vfy.textContent=(verifyOn?'☑':'☐')+' 校验 · Verify'; el.vfy.classList.toggle('on',verifyOn); };
     window.PANewDot.mark(el.vfy,'verify-toggle');   // buffered if the shell's prefs push hasn't arrived yet
-    loadMap().then(mp=>{ if(mp&&mp._verify===true){ verifyOn=true; renderVerify(); } });
-    async function saveVerify(){ if(!opts.persist) return; await loadMap();   // never write before the read finished (a racing save would drop the stored map)
+    if(opts.persist) loadMap().then(mp=>{ if(mp&&mp._verify===true){ verifyOn=true; renderVerify(); } });
+    else window.PAAppPrefs.read().then(r=>{ if(r.ok&&r.prefs.verify===true){ verifyOn=true; renderVerify(); } });   // a refused read: off, as a fresh app
+    async function saveVerify(){
+      if(!opts.persist){ const was=!verifyOn, r=await window.PAAppPrefs.patch({verify:verifyOn});
+        if(r&&r.ok===false){ verifyOn=was; renderVerify(); addMsg('status','⚠ 校验 · Verify 未保存 · Not saved'+(r.error?' — '+r.error:'')); }   // R5: revert, said in the log
+        return; }
+      await loadMap();   // never write before the read finished (a racing save would drop the stored map)
       convoMap=convoMap||{}; if(verifyOn) convoMap._verify=true; else delete convoMap._verify;
       req({kind:'save-data',path:opts.persist+'.json',data:JSON.stringify(convoMap)}); }
 
