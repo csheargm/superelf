@@ -28,3 +28,19 @@ test('CONTROL a lift on the last move adds no point', () => {
   pen('pointerdown', 20); pen('pointermove', 24); pen('pointermove', 28); pen('pointerup', 28.2);
   assert.deepEqual(xs(I), [0, 4, 8]);
 });
+
+// Verse ink read only the event's own position, never getCoalescedEvents(): iPadOS batches a fast Pencil's samples
+// (240 Hz) into one pointermove, so every batched sample was dropped and the stroke's corners were cut. The pad reads them.
+test('REPRO a pointermove carrying coalesced samples adds every one of them', () => {
+  const { dom, I, pen, y } = mount();
+  const sample = (x) => dom.ev('pointermove', { pointerType: 'pen', pointerId: 7, clientX: x, clientY: y, pressure: 0.6 });
+  pen('pointerdown', 20);
+  pen('pointermove', 32, { getCoalescedEvents: () => [sample(24), sample(28), sample(32)] });
+  pen('pointerup', 32);
+  assert.deepEqual(xs(I), [0, 4, 8, 12], 'the batched samples at 24 and 28 are in the stroke');
+});
+test('CONTROL a pointermove with no coalesced samples adds its own point', () => {
+  const { I, pen } = mount();
+  pen('pointerdown', 20); pen('pointermove', 32, { getCoalescedEvents: () => [] }); pen('pointerup', 32);
+  assert.deepEqual(xs(I), [0, 12]);
+});

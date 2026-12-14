@@ -254,10 +254,10 @@
       try{ container.setPointerCapture(e.pointerId); }catch(_){ /* best-effort: window listeners below still follow the pointer */ }
       cur={id:e.pointerId,pts:[point(e)],t0:Date.now()}; paint.inked(cur.pts[0],pen.w);
     }
-    function onMove(e){ if(!cur||e.pointerId!==cur.id) return; e.preventDefault(); cur.pts.push(point(e)); paint.inked(cur.pts[cur.pts.length-1],pen.w); if(pen.t==='pen') drawLive(cur.pts,cur.pts.length-1); else if(pen.t==='highlighter') schedule(); }
+    function onMove(e){ if(!cur||e.pointerId!==cur.id) return; e.preventDefault(); const n0=cur.pts.length, co=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[]; for(const ev of co.length?co:[e]){ cur.pts.push(point(ev)); paint.inked(cur.pts[cur.pts.length-1],pen.w); } if(pen.t==='pen') drawLive(cur.pts,n0); else if(pen.t==='highlighter') schedule(); }   // co: every sample iPadOS batched into this move (the pad's extendStroke reads them too)
     function onUp(e){
       if(!cur||e.pointerId!==cur.id) return;
-      ink.liftTail(cur.pts,point(e)); const pts=cur.pts, t0=cur.t0; cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink)
+      if(ink.liftTail) ink.liftTail(cur.pts,point(e)); const pts=cur.pts, t0=cur.t0; cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink; a host's own older ink may lack it)
       try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless: the pointer is up either way */ }
       // Re-check the gate at the END too: a chapter read that started while the pen was down has already
       // reset the host's store, and saving this stroke would write that empty store over the chapter file.
