@@ -120,7 +120,9 @@
     };
     async function goTo(t){
       if(t.blank) await c.blank();
-      else { await c.open(t.id,t.page); if(t.page<0&&c.curId()===t.id) pad.goPage(-1); }   // another open (the list) won meanwhile: leave its page alone
+      // t.page<0 (a backward turn): the pad lands on the day's last page itself (reload ro.page). A pad.goPage(-1) here
+      // also pulled back a reader who had turned pages on the shown copy while the day was read (swipe review 2026-12-14).
+      else await c.open(t.id,t.page);
       sync();
     }
     function sync(){

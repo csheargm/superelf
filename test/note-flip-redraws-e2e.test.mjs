@@ -38,7 +38,8 @@ after(teardown);
 
 // The counted painters: each is wrapped where it is declared in the served page, so every call is seen. noteArrived is the
 // pad's warmPeek hook (it queues the preview paint until no turn runs); warmPeek is that paint running.
-const COUNTED = ['rebuildCommitted', 'printPage', 'renderPeek', 'decodeEntry', 'warmPeek', 'noteArrived'];
+// drawCommitted: any draw of a page's ink (the live page's, or a neighbour's drawn ahead at idle); not a turn's draw by itself.
+const COUNTED = ['rebuildCommitted', 'printPage', 'renderPeek', 'decodeEntry', 'warmPeek', 'noteArrived', 'drawCommitted'];
 // Each call counts in window.__N (zeroed per turn), in window.__T (never zeroed: queued against run), and, made while a turn
 // is under way (the pad's own turning(), the gate its idle work waits on), as `<name>@turn` too.
 const COUNT = `(window.__cnt||(window.__cnt=function(k){const N=window.__N||(window.__N={}),T=window.__T||(window.__T={});N[k]=(N[k]||0)+1;T[k]=(T[k]||0)+1;
@@ -101,15 +102,22 @@ const shown = (f) => f.evaluate(() => [...document.querySelectorAll('.pan-pageIn
 // The page drawn again in full (the resize path), to compare the turn's result with.
 const full = (f) => f.evaluate(() => pad.resize());
 
-test('[webkit-ci] a page turn draws the incoming page once, and it is complete', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+// The pad's idle draws (the open's, the neighbours drawn ahead) are over: no page drawn for 20 frames.
+const drawsOver = (f) => f.waitForFunction(() => { const n = (window.__T || {}).drawCommitted || 0, q = window.__q || (window.__q = { n, f: 0 });
+  if (q.n !== n) { q.n = n; q.f = 0; } return ++q.f > 20; }, null, { polling: 'raf', timeout: 15000 }).then(() => f.evaluate(() => { window.__q = null; }));
+
+// Since v5.69.9 the page a turn uncovers is drawn ahead at idle (owner iPad 2026-12-14, the flicker): the turn itself draws
+// it only when no such copy is ready, so at most once.
+test('[webkit-ci] a page turn draws the incoming page at most once, and it is complete', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const { ctx, frame } = await openCounted({ viewport: { width: 820, height: 1180 } });
   try {
     const a = await where(frame);
+    await drawsOver(frame);
     await zero(frame);
     await swipe(frame, -1);   // the book opens the newest day at its last page: the page before is in the same note
     const b = await where(frame), n = await counts(frame);
     assert.equal(b.id, a.id, 'the turn stayed in the note'); assert.notEqual(b.lbl, a.lbl, 'the page turned');
-    assert.equal(draws(n), 1, `one full draw of the incoming page per turn, got ${JSON.stringify(n)}`);
+    assert.equal(draws(n), 0, `the page drawn ahead at idle is shown, not drawn again in the turn, got ${JSON.stringify(n)}`);
     const after = await shown(frame); await full(frame);
     assert.equal(after, await shown(frame), 'the page after the turn is the page a full redraw gives');
     // A short drag that springs back: the outgoing page is drawn back once (the turn drew the incoming one).
@@ -179,13 +187,14 @@ test('[webkit-ci] a two-page spread turn draws each new page once, and both are 
   } finally { await ctx.close(); }
 });
 
-test('[webkit-ci] the page moves in the frame the swipe is decided; the incoming page is drawn in a following frame', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+// The page moves in the frame the swipe is decided, and nothing is drawn in the turn: the incoming page was drawn ahead.
+// (v5.69.3 drew it two frames later instead, and those frames showed bare paper under the leaf: test/note-flip-under-e2e.)
+test('[webkit-ci] the page moves in the frame the swipe is decided, over the incoming page drawn ahead', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   const { ctx, frame } = await openCounted({ viewport: { width: 820, height: 1180 } });
   try {
-    // The opening draws are over (none for 20 frames): on a loaded runner one landed after zero() and was counted as the
-    // decide move's (WebKit, load ~400: drawsInMove 2).
-    await frame.waitForFunction(() => { const n = (window.__T || {}).rebuildCommitted || 0, q = window.__q || (window.__q = { n, f: 0 });
-      if (q.n !== n) { q.n = n; q.f = 0; } return ++q.f > 20; }, null, { polling: 'raf', timeout: 15000 });
+    // The opening draws and the pages drawn ahead are over (none for 20 frames): on a loaded runner one landed after zero()
+    // and was counted as the decide move's (WebKit, load ~400: drawsInMove 2).
+    await drawsOver(frame);
     await zero(frame);
     const r = await frame.evaluate(() => new Promise((done) => {
       const c = document.querySelector('.pan-ink'), b = c.getBoundingClientRect(), y = b.top + b.height * 0.45, x0 = b.left + b.width * 0.15;
@@ -206,7 +215,7 @@ test('[webkit-ci] the page moves in the frame the swipe is decided; the incoming
     }));
     assert.ok(!r.refused, 'a quick swipe is decided at its first move past the arm distance');
     assert.equal(r.drawsInMove, 0, 'the move that decides the swipe does not draw the incoming page');
-    assert.equal(r.drawsAfter, 1, 'the incoming page is drawn within the next frames, once');
+    assert.equal(r.drawsAfter, 0, 'nor do the frames after it: the page drawn ahead is shown');
     await frame.waitForFunction(() => document.querySelector('.pan-flip').style.display !== 'block', null, { timeout: 5000 });
     await frame.waitForTimeout(400);
     const after = await shown(frame); await full(frame);
