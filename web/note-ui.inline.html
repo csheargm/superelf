@@ -4607,11 +4607,11 @@
     /* ══ PA_POINTER_ROUTING_END ══ */
     // The pen is down, a pen stroke is open, or the pen was seen (contact or hover) within PEN_QUIET_MS.
     const penBusy=()=>penId!==null||drawing||(penSeenAt>0&&Date.now()-penSeenAt<PEN_QUIET_MS);
-    // Run fn once the pen is quiet, held at most PEN_HOLD_MAX_MS; the Pencil log notes how long it waited (sv).
-    function whenPenQuiet(fn){
-      if(!penBusy()){ fn(); return; }
+    // Run fn once the pen is quiet (or `busy` says false), held at most PEN_HOLD_MAX_MS; the Pencil log notes how long it waited (sv).
+    function whenPenQuiet(fn,busy=penBusy){
+      if(!busy()){ fn(); return; }
       const t0=Date.now();
-      const tick=()=>{ if(penBusy()&&Date.now()-t0<PEN_HOLD_MAX_MS){ setTimeout(tick,PEN_QUIET_MS); return; } ptm('sv',Date.now()-t0); fn(); };
+      const tick=()=>{ if(busy()&&Date.now()-t0<PEN_HOLD_MAX_MS){ setTimeout(tick,PEN_QUIET_MS); return; } ptm('sv',Date.now()-t0); fn(); };
       setTimeout(tick,PEN_QUIET_MS);
     }
     // Delete/Backspace removes the current box-selection (desktop / hardware keyboard).
@@ -5058,7 +5058,11 @@
       let out;
       try{ out=opts.load?LOAD.normalize(await opts.load()):LOAD.absent(); }
       catch(e){ out=LOAD.failed(e,'load_threw'); }
-      if(previewing){ await new Promise(r=>whenPenQuiet(r)); if(drawing) inkEnd(); holdInk(); }   // a nib still down past the wait: its stroke ends on the shown copy first (GPT r4)   // never swap the page under a pen; keep what it wrote on the copy
+      // Never swap the page under a pen; keep what it wrote on the copy. Wait for NO OPEN STROKE, not for pen quiet: a
+      // hovering Pencil kept penBusy() true. A stroke still under the nib at the cap is NOT ended (it used to be, and the
+      // rest of that contact was refused: the tail was lost, owner iPad 2026-12-13): it stays open, its points (curPts)
+      // are redrawn by the reload's redrawPage, and its lift commits it into the fresh copy.
+      if(previewing){ await new Promise(r=>whenPenQuiet(r,()=>drawing||penId!==null)); holdInk(); }
       if(seq!==pullSeq) return out;                            // a newer pull (retry / note switch) owns the pad now
       const clean=(out.status===LOAD_STATUS.loaded&&out.data)?sanitize(out.data):null;
       // Read, but unusable: "cannot be parsed" is not "is empty" either. A deliberate tombstone

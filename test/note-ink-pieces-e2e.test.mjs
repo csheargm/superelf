@@ -72,3 +72,42 @@ test('a re-render while the nib is down keeps the part of the stroke already dra
     assert.deepEqual(res, [{ how: 'redraw', during: true }, { how: 'resize', during: true }], 'the written part stays while the nib is down');
   } finally { await ctx.close(); }
 });
+
+// A day this device already holds opens from its read-ahead copy while the node read is in flight. When the read
+// landed, pull() waited for "pen quiet" at most PEN_HOLD_MAX_MS (5 s), then ENDED a stroke still under the nib and
+// refused the rest of that contact (penId stayed set): the tail of the stroke was lost. Here the copy is stale (the
+// read differs), so the page is redrawn under the nib too. Red on main: 131 points sent, ~100 stored. Run in WebKit
+// AND Chromium (PA_E2E_ENGINE).
+test('a stroke held down across the read of a day landing is stored whole and stays on screen', { skip, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openPad();
+  try {
+    await play(frame, [{ rel: [[0, 0], [20, 0], [40, 0]], dt: 10 }]);   // the note exists on the node
+    const before = await stored(frame);
+    assert.ok(before.length >= 1, 'precondition: the note is saved (the suite shares one day: earlier tests\' strokes are on it)');
+    await frame.evaluate(async () => {
+      const id = curId, orig = DATA.read; window.__done = false;
+      DATA.read = async (...a) => { await new Promise((r) => setTimeout(r, 600)); return orig(...a); };   // the node read is slow
+      const copy = JSON.parse(JSON.stringify((await orig(entryPath(id))).data)); copy.pages[0].strokes = [];   // a stale copy
+      pad.reload(() => { curId = id; }, { preview: copy }).then(() => { window.__done = true; DATA.read = orig; });
+    });
+    await frame.waitForTimeout(150);                                      // the copy shows; its read is in flight
+    const res = await frame.evaluate(async () => {
+      const ink = document.querySelector('.pan-ink'), R = ink.getBoundingClientRect(), k = ink.width / R.width, sent = [];
+      const x = R.left + 100, y = R.top + 500, id = 400, at = (px) => __pen.inked(ink, (px - R.left) * k, (y - R.top) * k);
+      const tgt = __pen.send('pointerdown', x, y, { id }); sent.push([(x - R.left) / R.width, (y - R.top) / R.width]);
+      let landedUnderNib = false, headWhileDown = null;
+      for (let i = 1; i <= 130; i++) {                                    // 6.5 s: past the 5 s cap
+        await __pen.sleep(50); __pen.send('pointermove', x + i * 3, y, { id, target: tgt }); sent.push([(x + i * 3 - R.left) / R.width, (y - R.top) / R.width]);
+        if (window.__done && !landedUnderNib) { landedUnderNib = true; await __pen.sleep(60); headWhileDown = at(x + 6); }
+      }
+      __pen.send('pointerup', x + 390, y, { id, target: tgt }); await __pen.sleep(100);
+      return { sent, landedUnderNib, headWhileDown, tail: at(x + 388) };
+    });
+    assert.equal(res.landedUnderNib, true, 'precondition: the read landed while the nib was down');
+    const after = await stored(frame);
+    const got = compareStrokes([res.sent], after.slice(-1), near);
+    assert.deepEqual({ added: after.length - before.length, short: got.short, missingPoints: got.missingPoints }, { added: 1, short: 0, missingPoints: 0 },
+      `the held stroke is stored whole: ${after.length} strokes, last has ${(after[after.length - 1] || []).length} of ${res.sent.length} points`);
+    assert.deepEqual({ headWhileDown: res.headWhileDown, tail: res.tail }, { headWhileDown: true, tail: true }, 'on screen while down after the read, and to its end');
+  } finally { await ctx.close(); }
+});
