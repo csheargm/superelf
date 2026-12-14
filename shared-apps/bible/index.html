@@ -1017,6 +1017,9 @@ async function openNewDrawNote(key){               // key: a note the caller alr
   // freeStamp), so several notes on one chapter are distinguishable. Storing a fixed
   // placeholder here is what made six notes all read "New Note". Format mirrors freeStamp
   // and is pinned by test/bible-note-title.test.mjs.
+  // Revealed like openDrawFull does: the rail's note slot starts collapsed, so without this ☰ → New note on an
+  // iPad made the note and showed nothing (press-every-control 2026-12-14, test/bible-press-e2e.test.mjs).
+  if(rail){ rail.open(); rail.expand('note'); }
   const r=await drawPad.open(()=>{ _drawScope=freeKey; _drawPath=annPath(); drawPad.setTitle(freeNoteTitle(freeKey)); });
   if(r&&!r.ok) annNotice('上一幅未保存 · Previous drawing not saved — reopen it to retry 请重新打开重试','',from);
   // Use the explicit note ID so the drawer highlights this new entry, not the general slot.

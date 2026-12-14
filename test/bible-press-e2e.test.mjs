@@ -1,0 +1,77 @@
+// Bible controls found broken by the press-every-control run (2026-12-14), end to end in a REAL browser (R6): the
+// real web.mjs on a throwaway root (never the live node), the real shell and the SHIPPED Bible (shared-apps/bible).
+// Each test presses the control the way a user does at the viewport where it failed, and checks what the user sees.
+// PA_E2E_ENGINE=webkit runs it in WebKit (iPad / iPhone Safari's engine). [webkit-ci]
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT } from './helpers-app.mjs';
+import { skip, chromium } from './helpers-note-link.mjs';
+import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
+
+let port, web, browser, root;
+const SLUG = 'bible';
+const NOTES = () => path.join(root, 'workspace', 'data', SLUG, 'notes');
+const IPAD = { portrait: { width: 820, height: 1180 }, landscape: { width: 1180, height: 820 } };
+const PHONE = { width: 390, height: 844 };
+before(async () => {
+  if (skip) return;
+  port = await freePort(); root = mkWebRoot({ port });
+  fs.symlinkSync(path.join(ROOT, 'bible-data'), path.join(root, 'bible-data'));
+  const d = path.join(root, 'workspace', 'apps', SLUG); fs.mkdirSync(d, { recursive: true });
+  for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'shared-apps', 'bible', f), path.join(d, f));
+  fs.mkdirSync(NOTES(), { recursive: true });
+  web = startWeb(root); await waitReady(port, { timeoutMs: 60000 });   // a loaded CI or dev machine boots slowly; still bounded (R19)
+  browser = await chromium.launch();
+});
+after(async () => { if (browser) await browser.close(); if (web) await stopWeb(web); });
+
+// tips:false marks every first-use tip seen (tipsSeen lives on this throwaway server, so the tip test runs FIRST).
+async function open(viewport, { touch = true, tips = false, setup } = {}) {
+  for (const f of fs.readdirSync(NOTES())) fs.rmSync(path.join(NOTES(), f), { force: true, recursive: true });   // each run starts with no notes
+  if (setup) setup();
+  const ctx = await browser.newContext({ viewport, hasTouch: touch });
+  await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
+  const page = await ctx.newPage();
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'));
+  await page.evaluate((s) => openApp(UID, s, s), SLUG);
+  let frame = null;
+  for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes(`/app/owner/${SLUG}/`)) || null; if (!frame) await page.waitForTimeout(50); }
+  assert.ok(frame, 'bible frame loaded');
+  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof drawPad !== 'undefined' && drawPad);
+  if (!tips) await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: [...new Set(['app-own-bar', 'settings-openAi', ...PATips.registered().map((t) => t.id)])] }));
+  return { ctx, page, frame };
+}
+async function gotoChapter(frame, b, c) {
+  await frame.evaluate(([bi, ch]) => { bookIdx = bi; chapter = ch; document.getElementById('book-sel').value = bi; return load(); }, [b, c]);
+  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
+}
+const shot = (page, name) => process.env.PA_SHOT_DIR ? page.screenshot({ path: path.join(process.env.PA_SHOT_DIR, `press-${name}.png`) }) : null;   // for a person to look at (R17)
+// The note window as the user sees it: the rail's slot is visible and has a real size.
+const noteWin = (frame) => frame.evaluate(() => { const w = rail && rail.win('note'), el = w && w.el, r = el && el.getBoundingClientRect();
+  return { open: !!(rail && rail.isOpen() && !rail.isCollapsed('note')), w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0, scope: _drawScope }; });
+
+// (1, HIGH) iPad: ☰ → 新笔记 · New note set a new note's key but never revealed the rail's note window (it starts
+// collapsed), so the tap showed nothing. openDrawFull reveals it; openNewDrawNote did not.
+for (const [name, viewport] of Object.entries(IPAD)) {
+  test(`iPad ${name}: ☰ → 新笔记 · New note opens a new note in a visible window`, { skip, timeout: 120000 }, async () => {
+    const { ctx, page, frame } = await open(viewport);
+    try {
+      await gotoChapter(frame, 42, 3);
+      assert.equal(await frame.evaluate(() => !!rail), true, 'the iPad has the rail');
+      await frame.locator('#log-btn').evaluate((b) => b.click());   // ☰ (the bar may be tucked away; its handler is the control)
+      const nw = frame.locator('.pac-dnew2:visible');
+      await nw.waitFor({ state: 'visible' });
+      assert.match(await nw.getAttribute('title'), /新笔记 · New note/);
+      await nw.tap();
+      await frame.waitForFunction(() => rail.isOpen() && !rail.isCollapsed('note'), null, { timeout: 5000 });
+      const w = await noteWin(frame);
+      assert.ok(w.open && w.w > 100 && w.h > 100, `the note window shows: ${JSON.stringify(w)}`);
+      assert.match(w.scope, /^free-\d{10,}$/, 'it is a NEW note, not the chapter note');
+      assert.equal(await frame.locator('#top-note').getAttribute('aria-pressed'), 'true', 'the top-bar Note shows pressed');
+      await shot(page, `newnote-${name}`);
+    } finally { await ctx.close(); }
+  });
+}
