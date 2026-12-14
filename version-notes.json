@@ -1,4 +1,13 @@
 {
+  "v5.69.1": {
+    "date": "2026-12-13",
+    "time": "2026-12-14T07:13:11.355Z",
+    "features": [],
+    "fixes": [
+      "Merge branch 'fix/journal-select-crash': Journal Select no longer scrolls the page in scroll view; one total canvas budget; no crash loop after a crash"
+    ],
+    "through": "26ca485bbbfdb57479285cbb779359454a88e946"
+  },
   "v5.69.0": {
     "date": "2026-12-13",
     "time": "2026-12-14T06:57:47.946Z",
