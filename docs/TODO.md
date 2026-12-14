@@ -1250,3 +1250,11 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
   does not run again that boot. No bump is planned; keep the old cache until the new one is marked done.
 - Rejected: "reload loop on a stale shell" needs /api/build to answer while every navigation fails at the network;
   PAUpdate checks on visibility or every 15 min, never in a tight loop.
+
+## Journal list row tag chips on touch (v5.69.11, cb7a22b)
+- On a narrow touch row (390 phone, 820 iPad drawer) only about 1 tag chip shows, since the tag group is one
+  18 px line with overflow hidden. '+n' still counts only the tags past the 3-chip cap, not the clipped ones;
+  fix idea: count the chips that wrapped out of sight into '+n'. The search strip still lists every tag.
+- The centre tap clears the chip line by about 13 px when the row has a preview line. A row with tags but no
+  preview line would have a smaller margin; not seen in practice (tags come from the note text). Fix idea: pin
+  the e2e with a tags-only note.
