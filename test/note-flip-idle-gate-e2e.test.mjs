@@ -47,6 +47,11 @@ test('[webkit-ci] the idle fill and the day previews wait while a finger drags a
     const p = await ctx.newPage();
     await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* the app's sandboxed frame has no storage */ } });   // the Continuous book
     const frame = await openJournal(p, { touch: true });
+    // Boot done before the drag. openJournal's PANotesBoot wait is a no-op on this copy (docs/TODO.md), so on a slow
+    // runner the drag began while boot was still running: boot's own first read-ahead of the day before then decoded
+    // inside the drag (CI webkit 1/3, run 49285782030). That read-ahead is not the idle fill this test is about; wait for
+    // it to hold the day before, with no read-ahead left in flight.
+    await frame.waitForFunction(() => { const n = PAYearBook.step(S.entries, curId, -1, Date.now()); return !!n && VISITS.has(n.id) && AHEAD_REQ.size === 0; }, null, { timeout: 15000 });
     await frame.evaluate(() => { const b = document.querySelector('.pan-tool[data-tool=pen]'); if (b) b.click(); });
     // A finger drag held on the page for 3 s (the book opens the newest day at its last page: back is the page before).
     const r = await frame.evaluate(() => new Promise((done) => {
