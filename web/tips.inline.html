@@ -14,7 +14,7 @@
          they work: a refused account write still keeps the tip closed for this session (memory at least);
        - never over its control's bar, nor over another control, nor over readable text (measured: below, above, then the
          least-covering spot; a control weighs more than any number of text lines); only what is VISIBLE counts (rects cut to
-         their scrolling ancestors), and text alone never moves a tip past TEXT_NEAR_PX from its bar; an anchor in an [inert]
+         their scrolling ancestors), and text alone never moves a tip past TEXT_NEAR_PX from its bar, a control never past CTRL_NEAR_PX; an anchor in an [inert]
          or [hidden] layer is not on screen;
        - [data-tip-room] on a bar (the home's ask ring): its tips go right under it, and the bar's bottom margin grows by the
          tip's height while it shows, so the content below moves down instead of being covered (owner iPhone v5.68.12);
@@ -205,12 +205,16 @@
     // the bar, only a control in the way moves it on. A text line covered near its button beats a tip that has detached.
     const off=t=>Math.max(t-v.bottom,v.top-(t+h),0);
     if(best.n>0) scan(band.filter(t=>off(t)<=TEXT_NEAR_PX));
-    if(best.n>=TEXT_W) scan(band);
+    // A control in the way moves it on, but never far either (press audit 2026-12-14: at 390x664 every spot by the home ⋯
+    // covered a tile, and the tip went 520px down to the screen's foot, where it explained nothing): past CTRL_NEAR_PX
+    // the header's room (data-tip-room=last) is tried next, else the least-covering spot near the bar stands.
+    if(best.n>=TEXT_W) scan(band.filter(t=>off(t)<=CTRL_NEAR_PX));
     if(best.n>0&&last&&inRoom(tip,el,room,g,false)) return;
     tip.style.top=Math.round(best.t-dy)+'px'; tip.style.left=Math.round(best.l-dx)+'px';
   }
   // Guessed, not measured: about one two-line tip's height (53px on the Bible page), so the tip stays next to its control.
   const TEXT_NEAR_PX=56;
+  const CTRL_NEAR_PX=80;   // guessed: one tip's height and a half; the most a control in the way may push a tip from its bar
   // [data-tip-room]: right under the room (the home ask ring), which grows by the tip's height while it shows.
   // [data-tip-room=last] (the home header): only when every other spot covers something (a short phone, R13 2026-12-13:
   // the ⋯ tip sat on the greeting). A room that no longer helps is given back: 'again' asks place() to measure afresh
@@ -304,9 +308,9 @@
     const txt=document.createElement('span'); txt.textContent=t.text;
     const x=document.createElement('button'); x.className='pat-x'; x.type='button'; x.textContent='✕'; x.setAttribute('aria-label',CLOSE);
     tip.appendChild(txt); tip.appendChild(x); hostOf(el).appendChild(tip);
-    place(tip,el,t.beside); cur={t,el,tip,ro:observe(el)}; cur.mo=layerWatch(); shown=true; unwatch();
+    place(tip,el,t.beside); cur={t,el,tip,ro:observe(el),at:el.getBoundingClientRect()}; cur.mo=layerWatch(); shown=true; unwatch();
     tip.addEventListener('click',e=>{ if(e&&e.stopPropagation) e.stopPropagation(); dismiss(); });
-    x.addEventListener('pointerdown',()=>dismiss());   // a host's capture click handler (a pop-up menu's outside-close) may swallow the click
+    x.addEventListener('pointerdown',()=>{ eatTapClick(); dismiss(); });   // a host's capture click handler (a pop-up menu's outside-close) may swallow the click
     // A PEN landing on the tip is writing, not tapping (v5.49.0 follow-up b: the toolbar tip sits over the page and ate the
     // first stroke). The tip goes, and the same pointerdown is handed to what lies under it, so the stroke starts there.
     // TODO(R4 seam): this file is over budget; split placement (place/inRoom/sideOf/controls/texts/clipper/covers/grow) into its own component.
@@ -316,6 +320,19 @@
       if(under&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); });
     later(()=>tip.classList.add('on'));
   }
+  // X_TAP_ONLY: the ✕ goes at pointerdown, so that tap's click then landed on whatever lay under it (press audit 2026-12-14:
+  // a Bible verse got selected). The click of THIS press is eaten, and nothing after it: the next press (pointerdown) ends
+  // the wait, and so does TAP_SETTLE_MS after this press ends with no click (a mouse press on a ✕ already removed may send none).
+  function eatTapClick(){
+    const w=window; if(typeof w.addEventListener!=='function'||typeof w.removeEventListener!=='function') return;   // a stub window (unit tests): nothing to eat
+    const eat=e=>{ if(e){ e.preventDefault(); e.stopImmediatePropagation(); } off(); };
+    const end=()=>setTimeout(off,TAP_SETTLE_MS);
+    const evs=[['click',eat],['pointerdown',()=>off()],['pointerup',end],['pointercancel',end]];
+    const off=()=>evs.forEach(([t,f])=>w.removeEventListener(t,f,true));
+    evs.forEach(([t,f])=>w.addEventListener(t,f,true));   // added during this pointerdown's dispatch: its window capture has passed
+    setTimeout(off,X_TAP_MAX_MS);   // backstop: a pointerup that never reaches this window cannot leave a later tap eaten
+  }
+  const X_TAP_MAX_MS=3000;   // guessed: far longer than any tap on the ✕, short enough that a missed pointerup costs one tap at most
   function dismiss(){
     if(!cur) return chain;
     const {t,tip}=cur; drop(); if(tip.parentNode) tip.parentNode.removeChild(tip);   // gone FIRST, whatever the stores do
@@ -362,7 +379,7 @@
   function follow(){
     if(!cur) return;
     if(!onScreen(cur.el)){ const {tip}=cur; drop(); shown=false; if(tip.parentNode) tip.parentNode.removeChild(tip); return; }
-    place(cur.tip,cur.el,cur.t.beside);
+    place(cur.tip,cur.el,cur.t.beside); cur.at=cur.el.getBoundingClientRect();   // where it was placed by (ANCHOR_MOVED)
   }
   let pending=false;
   const onScroll=()=>{ if(pending) return; pending=true; later(()=>{ pending=false; follow(); }); };
@@ -376,9 +393,16 @@
   }
   // A layer turning [inert]/[hidden] fires no scroll, click or resize: the shell opening an app over the home made the
   // header inert and the home ⋯ tip stayed on top of every app's title bar (phone audit #2). Watch exactly those two.
+  // ANCHOR_MOVED: nodes moved in the page can carry the anchor elsewhere at the same size (the home docks the composer row,
+  // 📷 included, into its ask ring), which fires no resize either; the 📷 tip stayed by the old spot, 431px away (press
+  // audit 2026-12-14). On a childList change the tip is re-placed only if its anchor really moved (one rect read).
+  const MOVED_PX=1;   // sub-pixel layout jitter is not a move
+  const anchorMoved=()=>{ if(!cur||!cur.at) return false; const r=cur.el.getBoundingClientRect();
+    return Math.abs(r.top-cur.at.top)>MOVED_PX||Math.abs(r.left-cur.at.left)>MOVED_PX; };
   function layerWatch(){
     const MO=window.MutationObserver; if(typeof MO!=='function'||!document.documentElement) return null;
-    try{ const mo=new MO(onScroll); mo.observe(document.documentElement,{subtree:true,attributes:true,attributeFilter:['inert','hidden']}); return mo; }
+    try{ const mo=new MO(recs=>{ if(!(recs&&recs.length)||recs.some(r=>r.type!=='childList')||anchorMoved()) onScroll(); });   // no records said: re-place
+      mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['inert','hidden']}); return mo; }
     catch(_){ return null; }   // old engine: the click/scroll/resize re-checks remain (R5 c)
   }
   function drop(){ if(cur) unroom(cur.tip); if(cur&&cur.ro) cur.ro.disconnect(); if(cur&&cur.mo) cur.mo.disconnect(); cur=null; }

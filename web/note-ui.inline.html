@@ -2711,9 +2711,23 @@
       // Hangs LEFT from the handle rather than centring on it: the handle sits at the image's
       // top-RIGHT, so a centred menu puts half of itself past the right edge of a full-width
       // photo. Clamped into the host either way, like positionPop does for button-anchored ones.
-      const pw=pop.offsetWidth||200;
-      pop.style.left=Math.round(Math.max(8,Math.min(at?hx:hx-pw+12,hr.width-pw-8)))+'px';
-      pop.style.top=Math.round(Math.max(8,hy+16))+'px';
+      placeHandleMenu(pop,hx,hy,at);
+    }
+    // A menu hung off a ⋯ handle or a right-click point (the image and selection menus): under the point, else above it,
+    // else above (then below) the floating toolbar; always inside the visible host and never on the toolbar. It opened at
+    // the point + 16 px with no bottom clamp, so near the bottom of the view 删除 · Delete sat under the toolbar or off
+    // screen and a tap on it did nothing (press audit 2026-12-14). Last resort: clamped inside the view.
+    // TODO(R4 seam): the handle menus (openImgMenu, openSelMenu, placeHandleMenu) → their own component.
+    function placeHandleMenu(pop,hx,hy,at){
+      const hr=host.getBoundingClientRect(), pw=pop.offsetWidth||200, ph=pop.offsetHeight||0;
+      const l=Math.max(8,Math.min(at?hx:hx-pw+12,hr.width-pw-8));
+      const kb=window.PAKeyboard?PAKeyboard.cover():0, floor=Math.min(hr.height,window.innerHeight-kb-hr.top)-8;   // host px
+      const bar=host.querySelector('.panf'), b=bar?bar.getBoundingClientRect():null, on=!!b&&b.width>0&&b.height>0;
+      const onBar=t=>on&&l+hr.left<b.right&&b.left<l+hr.left+pw&&t+hr.top<b.bottom&&b.top<t+hr.top+ph;
+      const tops=[hy+16,hy-16-ph]; if(on) tops.push(b.top-hr.top-8-ph,b.bottom-hr.top+8);
+      const t=tops.find(t=>t>=8&&t+ph<=floor&&!onBar(t));
+      pop.style.left=Math.round(l)+'px';
+      pop.style.top=Math.round(t!=null?t:Math.max(8,Math.min(hy+16,floor-ph)))+'px';
       pop.style.transform='none'; pop.style.bottom='auto';
     }
 
@@ -3771,10 +3785,7 @@
       const b=selBBox(); if(!b) return;
       const r=ink.getBoundingClientRect(), hr=host.getBoundingClientRect(), k=pageK(r);
       const hx=at?at.x:((b.x+b.w)*W*k + r.left - hr.left), hy=at?at.y:(b.y*W*k + r.top - hr.top);
-      const pw=selPop.offsetWidth||200;
-      selPop.style.left=Math.round(Math.max(8,Math.min(at?hx:hx-pw+12,hr.width-pw-8)))+'px';
-      selPop.style.top=Math.round(Math.max(8,hy+16))+'px';
-      selPop.style.transform='none'; selPop.style.bottom='auto';
+      placeHandleMenu(selPop,hx,hy,at);
     }
     host.querySelectorAll('[data-pg]').forEach(b=>b.addEventListener('click',()=>{
       const a=b.dataset.pg; closePops();
