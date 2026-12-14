@@ -967,7 +967,7 @@ function readAhead(){
     if(VISITS.has(id)||AHEAD_REQ.has(id)) continue;   // one read per neighbour; a copy already held is not read again
     const tok={}, mine=()=>AHEAD_REQ.get(id)===tok; AHEAD_REQ.set(id,tok);   // a late answer from a dropped claim changes nothing
     let t; const t0=performance.now(); Promise.race([paLoad(entryPath(id),true),new Promise(r=>{ t=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })])
-      .then(m=>{ if(!mine()||paAway()) return; readPerf('ahead',t0,m); let d=null; const tp=performance.now();
+      .then(m=>{ if(!mine()) return; if(paAway()){ AHEAD_REQ.delete(id); return; } readPerf('ahead',t0,m); let d=null; const tp=performance.now();
         // Any miss (timeout, failure, absence, a reply that will not convert) just means no instant flip: the open's own read decides and reports.
         d=decodeEntry(m);
         if(window.PAPencilLog&&PAPencilLog.work) PAPencilLog.work('parse',performance.now()-tp);

@@ -82,6 +82,7 @@ test('GPT r1: an IME word opened after finger-down still stops the flip from beg
 test('GPT r2: a read-ahead answer fills or drops its slot only if it is still the read in flight', () => {
   assert.match(app, /const tok=\{\}, mine=\(\)=>AHEAD_REQ\.get\(id\)===tok; AHEAD_REQ\.set\(id,tok\);/);
   assert.match(app, /\.then\(m=>\{ if\(!mine\(\)\) return;/, 'a late answer changes nothing');
+  assert.match(app, /if\(paAway\(\)\)\{ AHEAD_REQ\.delete\(id\); return; \}/, 'an answer after a leave or hide is dropped, and its slot freed so a return reads ahead again');
   assert.match(app, /\.catch\(\(\)=>\{ if\(mine\(\)\) AHEAD_REQ\.delete\(id\);/, 'a late failure drops nothing');
   assert.match(app, /\{ AHEAD_REQ\.clear\(\); return; \}/, 'turning the book off forgets the reads in flight');
   assert.match(app, /if\(d&&!VISITS\.has\(id\)&&entryById\(id\)&&VISITS\.put\(id,d\)/, 'a read-ahead never replaces a newer copy the note\'s own read or save kept');
