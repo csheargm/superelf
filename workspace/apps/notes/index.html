@@ -999,18 +999,22 @@ const FILL_MISS=new Set();
 // ever, so days near the reader lost their copies while they were on screen (owner iPhone log 2026-12-13: 190
 // read-ahead reads for under 60 notes, the count of copies held going up and down).
 let fillNeed=0;
+// A note larger than the whole cache can never be kept: passed over for the session. It used to set fillNeed to a
+// size no free room ever reaches, so the fill read nothing more until the next launch (nightly review 2026-12-14).
+const FILL_BIG=new Set();
 function fillSoon(ms){ clearTimeout(fillT); fillT=setTimeout(fillNext,ms==null?FILL_GAP_MS:ms); }
 function fillNext(){ fillT=0;
   if(!VISITS||fillBusy||paAway()) return;
   if(!fillIdle()){ fillSoon(FILL_IDLE_MS); return; }   // the reader is at work: no read, no decode now
   if(fillNeed&&!VISITS.room(fillNeed)) return;   // memory is full: nothing is read until room is free again
-  const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id)&&!FILL_MISS.has(x.id));
+  const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id)&&!FILL_MISS.has(x.id)&&!FILL_BIG.has(x.id));
   if(!e){ FILL_MISS.clear(); showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
   fillBusy=true; const t0=performance.now();
   let to; Promise.race([paLoad(entryPath(e.id),'local'),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); if(paAway()) return 'away';
       if(!fillIdle()) return 'busy';   // a turn began while it read: the decode waits for the next idle (read again then)
       readPerf('ahead',t0,m); const d=decodeEntry(m);
       if(!d){ FILL_MISS.add(e.id); return; }
+      if(PANoteVisits.sizeOf(d)>VISITS.max){ FILL_BIG.add(e.id); return; }
       if(!VISITS.has(e.id)&&entryById(e.id)){ holdBookPc(e.id,d); if(!VISITS.put(e.id,d,true)){ fillNeed=PANoteVisits.sizeOf(d); return 'full'; } fillNeed=0; } })
     .catch(()=>{ FILL_MISS.add(e.id); /* silent on purpose: a missed fill only costs that day's instant scroll; its own open reads and reports (R5) */ })
     .then(r=>{ fillBusy=false; if(r==='away') return; if(r==='busy'){ fillSoon(FILL_IDLE_MS); return; } if(r!=='full'){ fillSoon(); return; } showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); });

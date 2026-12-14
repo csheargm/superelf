@@ -307,3 +307,22 @@ test('GPT review: one id for one pair of versions, so a delete made on another c
   for (const met of [imMergePage(M, edited), imMergePage(edited, M)]) assert.equal(met.pageHtml, edited.pageHtml, 'the deleted paragraph does not come back');
   assert.ok(M.pageHtml.includes('<div>two</div>'), 'CONTROL: the merge itself held the paragraph');
 });
+
+// Nightly review 2026-12-14: the merge id has had three formulas. A merge of versions x and y made BEFORE an update
+// (id mOLD) and the same merge made after it (id 'm'+hash(x|y)) are one text under two ids. An edit made on top of the
+// first (the user deleted a paragraph) read as concurrent with the second, and the paragraph came back.
+test('an edit on a merge made before the update is on top of the same merge made after it: a deleted paragraph stays deleted', () => {
+  const A = '<div>A</div>', B = '<div>B</div>', C = '<div>C</div>';
+  const x = pg([], { pageHtml: A + B, hv: 'x1' }), y = pg([], { pageHtml: A + C, hv: 'y1' });
+  const after = imMergePage(x, y);                                   // the node, updated, merges x and y itself
+  assert.match(after.hv, /^m/); assert.ok(after.pageHtml.includes(B) && after.pageHtml.includes(C), 'CONTROL: the new merge holds both paragraphs');
+  const edit = pg([], { pageHtml: A + C, hv: 'e1', hh: ['x1', 'y1', 'mOLD'] });   // the device: merged before the update, then deleted B
+  for (const [cur, mine] of [[after, edit], [edit, after]]) {
+    const m = imMergePage(cur, mine);
+    assert.equal(m.pageHtml, A + C, 'B stays deleted, whichever copy is the stored one');
+    assert.equal(m.hv, 'e1'); assert.ok(m.hh.includes(after.hv), 'and the new merge id is now history, so the next merge sees it at once');
+  }
+  // CONTROL (R14): an edit that descends from only ONE of the two versions is concurrent with their merge, as before.
+  const side = pg([], { pageHtml: A, hv: 'e2', hh: ['x1'] });
+  assert.ok(imMergePage(after, side).pageHtml.includes(C), 'a truly concurrent edit still merges');
+});

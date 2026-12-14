@@ -214,12 +214,12 @@ function makeSwClient(d){
   // (newer) worker script is let through here — after the page's own update, never on its own.
   // The prefetch asks the worker what it holds only after the hand-off: a worker still being replaced, or one still
   // moving chapters, would answer for the wrong cache.
-  let handOff=null;
+  let handOff=null, late=null;   // late: a deferred hand-off's outcome (true once the new worker took the build)
   const start=()=>handOff||(handOff=startNow());
-  function retryHandOff(build,n){
+  function retryHandOff(build,n,done){
     d.setTimeout(async()=>{
-      try{ if(await swLetNewWorkerIn(d,reg)) await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); else if(n<SW_RETRIES) retryHandOff(build,n+1); }
-      catch(err){ status.error=String(err&&err.message||err); }   // shown on the state line (R5); the next boot tries again
+      try{ if(await swLetNewWorkerIn(d,reg)){ await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); done(true); } else if(n<SW_RETRIES) retryHandOff(build,n+1,done); else done(false); }
+      catch(err){ status.error=String(err&&err.message||err); done(false); }   // shown on the state line (R5); the next boot tries again
     },SW_RETRY_MS);
   }
   async function startNow(){
@@ -232,7 +232,7 @@ function makeSwClient(d){
       const handOff=await swLetNewWorkerIn(d,reg);
       const build=swBuildOf(d.loaded());
       if(!build){ status.bundle='no-build'; return status.worker; }
-      if(handOff) await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); else { status.bundle='deferred'; retryHandOff(build,1); }
+      if(handOff) await ask({kind:SW_BUNDLE_KIND,build},SW_BUNDLE_KIND); else { status.bundle='deferred'; late=new Promise((res)=>retryHandOff(build,1,res)); }
       if(d.sw.controller) await probe(); else d.sw.addEventListener('controllerchange',()=>{ probe(); });
     }catch(err){ status.worker='failed'; status.error=String(err&&err.message||err); }   // kept for the state line (session 2); the page works as before without a worker
     return status.worker;
@@ -240,7 +240,11 @@ function makeSwClient(d){
   // Per-device memory for a boot with no node: the last sign-in and app list (JSON, localStorage).
   const remember=(k,v)=>{ try{ d.storage&&d.storage.setItem(k,JSON.stringify(v)); }catch(_){ /* private mode or full: the next online boot remembers again */ } };
   const recall=(k)=>{ try{ return d.storage?JSON.parse(d.storage.getItem(k)||'null'):null; }catch(_){ return null; /* an unreadable entry reads as nothing remembered */ } };
-  return { start, probe, frameLoad:(uid,slug)=>swFrameLoad(d,route,uid,slug), prefetch:async(uid)=>{ if(handOff) await handOff; return swPrefetch(d,{status,ask,worker,recall},uid); },
+  return { start, probe, frameLoad:(uid,slug)=>swFrameLoad(d,route,uid,slug), prefetch:async(uid)=>{ if(handOff) await handOff;
+      // A deferred hand-off: the old worker still answers, for the old build's cache. The prefetch waits for the new
+      // worker; if it never comes this session, nothing is fetched and the next boot tries (nightly review 2026-12-14).
+      if(late&&!(await late)) return status.bible='deferred';
+      return swPrefetch(d,{status,ask,worker,recall},uid); },
     noteBook:(b)=>{ if(Number.isInteger(b)&&b>0) remember(SW_BIBLE_BOOK_KEY,b); },
     remember, recall, route:()=>route, status:()=>({...status}) };
 }

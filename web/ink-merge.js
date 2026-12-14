@@ -111,6 +111,13 @@ function imMergeText(a,b){
   if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))};   // a was edited on top of b
   if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
   if(ta===tb) return ha===hb?{pageHtml:ta,hv:ha,hh:both()}:{pageHtml:ta,hv:ha>hb?ha:hb,hh:cap(both().concat([ha>hb?hb:ha]))};   // the same text reached twice: the other version is history
+  // One copy is the merge of two versions the other already descends from: the other was edited on top of that merge.
+  // The merge id has had three formulas (argument order, with the text, lo|hi), so a merge made before an update and
+  // the same merge made after it carry different ids; an edit on the first read as concurrent with the second and a
+  // paragraph the user deleted came back (nightly review 2026-12-14). True in both directions: concurrent, as before.
+  const atop=(p,hv)=>{ const h=hist(p); return hv[0]==='m'&&h.some((x)=>h.some((y)=>x<=y&&'m'+imHash(x+'|'+y)===hv)); };
+  const aTop=atop(a,hb), bTop=atop(b,ha);
+  if(aTop!==bTop) return aTop?{pageHtml:ta,hv:ha,hh:cap(hist(b).concat([hb],hist(a)))}:{pageHtml:tb,hv:hb,hh:cap(hist(a).concat([ha],hist(b)))};
   // Concurrent: the larger version leads (equal versions: the larger text), whichever copy is `a` — so both orders
   // of one merge give the same text AND the same version id (nightly review 2026-12-13: 'm'+hash(ha|hb) differed by
   // order, the two results looked concurrent again, and a paragraph the user deleted came back).

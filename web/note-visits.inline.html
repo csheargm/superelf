@@ -9,8 +9,8 @@
        PANoteVisits.create({maxNotes?, maxBytes?, sizeOf?}) → {get(id), peek(id), has(id), put(id,nb,spare?), room(n), drop(id), clear(), bytes(), ids()}
          get() marks the note most recently used; peek() reads it and marks nothing (a view that walks many notes must
          not reorder them); put() of a note larger than maxBytes stores nothing (and drops an older copy);
-         put(id,nb,true) (spare) stores only if NO other copy has to go for it, else returns false and leaves a copy
-         already held as it is (a background fill); room(n): one more note of n bytes fits with nothing dropped
+         put(id,nb,true) (spare) stores only if NO other copy has to go for it (a new note, or a larger copy of
+         one already held), else returns false and leaves a copy already held as it is (a background fill); max: the byte cap; room(n): one more note of n bytes fits with nothing dropped
        PANoteVisits.sizeOf(nb): a cheap byte estimate (no JSON.stringify of a 3 MB note on every save)
      Pinned by test/note-visits.test.mjs (caps, order) and test/note-visits-e2e.test.mjs (real shell, both engines). -->
 <script id="pnv-script">
@@ -35,13 +35,15 @@
     const get=(id)=>{ const v=M.get(id); if(!v) return null; M.delete(id); M.set(id,v); return v.nb; };
     const room=(n)=>M.size+1<=maxNotes&&total+n<=maxBytes;   // one more note of n bytes fits with nothing dropped
     function put(id,nb,spare){ if(id==null) return false;
-      if(spare&&nb&&!M.has(id)&&!room(size(nb))) return false;   // spare: a copy already held is left as it is
+      // spare: nothing else ever leaves for it. A copy already held is replaced only when the new one fits in its
+      // place; it used to be replaced whatever its size, and a larger one pushed other notes out (nightly review 2026-12-14).
+      if(spare&&nb){ const old=M.get(id), n=size(nb); if(old?total-old.n+n>maxBytes:!room(n)) return false; }
       drop(id); if(!nb) return false;
       const n=size(nb); if(n>maxBytes) return false;
       M.set(id,{nb,n}); total+=n;
       while(M.size>maxNotes||total>maxBytes) drop(M.keys().next().value);
       return true; }
-    return {get, peek:(id)=>{ const v=M.get(id); return v?v.nb:null; }, has:(id)=>M.has(id), put, room, drop, clear:()=>{ M.clear(); total=0; }, bytes:()=>total, ids:()=>[...M.keys()]};
+    return {max:maxBytes, get, peek:(id)=>{ const v=M.get(id); return v?v.nb:null; }, has:(id)=>M.has(id), put, room, drop, clear:()=>{ M.clear(); total=0; }, bytes:()=>total, ids:()=>[...M.keys()]};
   }
   window.PANoteVisits={create, sizeOf, MAX_NOTES, MAX_BYTES};
 })();

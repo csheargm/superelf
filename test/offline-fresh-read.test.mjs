@@ -52,7 +52,7 @@ test('not a notebook, or no opt-in: node first as before', async () => {
   assert.equal((await h.o.read('notes', 'entry-z.json', async () => ({ ok: true, text: NB2 }))).text, NB2, 'no o.fresh: the node answers');
 });
 
-test('a late answer never rolls back a newer one, nor a write queued meanwhile', async () => {
+test('a late answer never rolls back a newer one', async () => {
   const h = harness(); const fresh = []; const o = { fresh: (t) => fresh.push(t) };
   await h.o.read('notes', 'entry-r.json', async () => ({ ok: true, text: NB1 }), o);
   let late; await h.o.read('notes', 'entry-r.json', () => new Promise((r) => { late = r; }), o);   // asked from NB1, answers later
@@ -84,4 +84,19 @@ test('gpt-review: o.local answers from the device while offline too, and a queue
   h.o.noteNet(false);
   const r = await h.o.read('notes', 'entry-o.json', async () => { calls++; return { ok: false, code: 'network' }; }, { local: true, fresh: () => {} });
   assert.equal(r.text, NB1); assert.equal(calls, 0, 'no network try per fill read while offline');
+});
+
+// Nightly review 2026-12-14: the test above claimed to cover a write queued meanwhile and never queued one.
+test('a late answer never rolls back a write queued meanwhile: the queued text stays, still queued, and the app is not told', async () => {
+  const h = harness(); const fresh = []; const o = { fresh: (t) => fresh.push(t) };
+  await h.o.read('notes', 'entry-q.json', async () => ({ ok: true, text: NB1 }), o);
+  let late; const r = await h.o.read('notes', 'entry-q.json', () => new Promise((res) => { late = res; }), o);   // asked from NB1, answers later
+  assert.equal(r.local, true, 'CONTROL: the read answered from this device, so a node answer is still on its way');
+  const w = await h.o.write('notes', 'entry-q.json', NB2, async () => ({ ok: false, code: 'network' }));   // no network: the save is queued
+  assert.equal(w.ok, true); assert.equal(w.offline, true, 'CONTROL (R14): the write really went to the queue');
+  const row = () => h.files().find((x) => x.path === 'entry-q.json');
+  assert.equal(row().queued, true);
+  late({ ok: true, text: '{"pages":[{"id":"old"}]}' }); await settle();
+  assert.equal(row().text, NB2, 'the queued edit is still the text here'); assert.equal(row().queued, true, 'and still waits to be sent');
+  assert.deepEqual(fresh, [], 'the app is not handed the node\'s older copy over the edit');
 });

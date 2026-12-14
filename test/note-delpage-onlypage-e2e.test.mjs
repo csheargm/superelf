@@ -20,11 +20,14 @@ const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h
 const tooEarly = Date.now() < at(Y, 1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const ink = [{ id: 'k1', t: 'pen', c: '#000', w: 0.006, p: [[0.1, 0.12, 0.6], [0.5, 0.2, 0.6], [0.9, 0.3, 0.6]] }];
 const pg = (id, text) => ({ id, strokes: ink.map((s) => ({ ...s, id: id + s.id })), images: [], pageHtml: `<div>${text}</div>` });
+// Today's note was made a minute ago, but never before today began: in the first minute after local midnight
+// `now - 60 s` is yesterday, and the note the tests call today's was not (nightly review 2026-12-14).
+const todayStamp = (now) => Math.max(now - 60000, new Date(now).setHours(0, 0, 0, 0));
 // d1 one page, d2 two pages, d3 one page, then today's one-page note (the open note: the book's end).
 function notes(tag) {
   const n = (k, created, pages) => ({ id: `${tag}${k}`, created, pages });
   return [n('d1', at(Y, 1, 1, 8), [pg(`${tag}p1`, 'D1')]), n('d2', at(Y, 1, 2, 8), [pg(`${tag}p2a`, 'D2A'), pg(`${tag}p2b`, 'D2B')]),
-    n('d3', at(Y, 1, 3, 8), [pg(`${tag}p3`, 'D3')]), n('t', Date.now() - 60000, [pg(`${tag}pt`, 'TODAY')])];
+    n('d3', at(Y, 1, 3, 8), [pg(`${tag}p3`, 'D3')]), n('t', todayStamp(Date.now()), [pg(`${tag}pt`, 'TODAY')])];
 }
 // Each test has its own ids: the index names only its notes, so nothing a test before cached can stand in for them.
 function seed(list) {
@@ -141,4 +144,14 @@ test('iPad 820 touch: a scroll between the taps, a page added elsewhere, or no p
   await flashed(f, /屏幕中间没有页面|No page in the middle/);
   assert.equal(await armed(f), false, 'nothing armed');
   await ctx.close();
+});
+
+// Needs no browser: the fixture's own date rule.
+test('the fixture\'s "today" note is dated today at every minute of the day, the first one after midnight included', () => {
+  const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
+  for (const [h, m, sec] of [[0, 0, 0], [0, 0, 30], [0, 0, 59], [0, 1, 0], [12, 0, 0], [23, 59, 59]]) {
+    const now = new Date(Y, 5, 15, h, m, sec).getTime(), t = todayStamp(now);
+    assert.ok(sameDay(t, now) && t <= now, `${h}:${m}:${sec} → ${new Date(t).toString()}`);
+  }
+  assert.equal(sameDay(new Date(Y, 5, 15, 0, 0, 30).getTime() - 60000, new Date(Y, 5, 15, 0, 0, 30).getTime()), false, 'CONTROL (R14): the old rule gave yesterday');
 });

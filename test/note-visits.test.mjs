@@ -69,3 +69,15 @@ test('put(id, nb, true) takes free room only: when another copy would have to go
   assert.equal(n.put('c', nb(3), true), false, 'the note cap counts too'); assert.equal(n.room(1), false, 'and room() knows it'); assert.deepEqual([...n.ids()], ['a', 'b']);
   assert.equal(n.put('a', nb(9), true), true, 'a spare put for a note already held replaces that copy'); assert.deepEqual(n.peek('a'), nb(9)); assert.equal(n.ids().length, 2);
 });
+
+// Nightly review 2026-12-14: a spare put for a note ALREADY held skipped the room check, so a larger copy of it went in
+// and the least recently used notes were pushed out: the one thing a spare put promises never to do.
+test('a spare put of a larger copy of a held note pushes nothing out: it is refused and the held copy stays', () => {
+  const c = sized({ maxNotes: 10, maxBytes: 100 });
+  c.put('a', { n: 40 }); c.put('b', { n: 40 });
+  assert.equal(c.put('b', { n: 70 }, true), false, 'a would have to go for it');
+  assert.deepEqual([...c.ids()], ['a', 'b']); assert.deepEqual(c.peek('b'), { n: 40 }, 'the held copy is as it was'); assert.equal(c.bytes(), 80);
+  assert.equal(c.put('b', { n: 60 }, true), true, 'a copy that fits in its place replaces it'); assert.equal(c.bytes(), 100); assert.deepEqual([...c.ids()], ['a', 'b']);
+  assert.equal(c.max, 100, 'the byte cap is readable (the idle fill passes over a note larger than it)');
+  assert.equal(c.put('b', { n: 70 }), true, 'CONTROL: a put that is not spare still makes room'); assert.deepEqual([...c.ids()], ['b']);
+});

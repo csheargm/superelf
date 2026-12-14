@@ -421,3 +421,37 @@ test('gpt-review r4: a deferred hand-off is tried again, and goes to the new wor
   h.clock.advance(30000); await settle();
   assert.deepEqual(posted.map(([w, m]) => w + ':' + m.kind), ['new:pa-skip', 'new:pa-bundle'], 'never the old worker');
 });
+
+// Nightly review 2026-12-14: prefetch() waited only for start(), which ends while the build hand-off is still deferred.
+// The old worker then answered "what do you hold" for the old build's cache and the chapters were fetched through it.
+test('the Bible prefetch waits for a deferred hand-off: nothing is fetched through the old worker; it runs once the new worker has the build', async () => {
+  const h = harness({ config: { apps: [], bible: [2], bible_cap_bytes: 1000 } }); const posted = [];
+  const fresh = { state: 'installing', postMessage(m) { posted.push(['new', m]); if (m.kind === 'pa-skip') { this.state = 'activated'; reg.active = this; reg.waiting = null; } }, addEventListener() {}, removeEventListener() {} };
+  const reg = { active: { postMessage: (m) => posted.push(['old', m]) }, waiting: null, installing: fresh, update: async () => {} };
+  h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle(); h.clock.advance(3000); await settle();
+  assert.equal(c.status().bundle, 'deferred');
+  h.probeArrives(); await p;
+  let out = null; const pre = c.prefetch('u1').then((r) => { out = r; });
+  await settle(40);
+  assert.deepEqual(h.log.fetched, [], 'no config, page or chapter is read while the old worker still serves');
+  assert.deepEqual(posted.filter(([w]) => w === 'old'), [], 'and the old worker is asked nothing');
+  fresh.state = 'installed'; reg.installing = null; reg.waiting = fresh;
+  h.clock.advance(30000); await settle(); h.clock.advance(3000);   // the retry lets the new worker in; its silent replies time out (SW_REPLY_MS)
+  for (let i = 0; i < 20 && out === null; i++) { await settle(40); h.clock.advance(3000); }
+  await pre;
+  assert.ok(h.log.fetched.some((u) => /bible/.test(u)), 'the chapters are fetched after the hand-off');
+  assert.deepEqual(posted.filter(([w]) => w === 'old'), [], 'never through the old worker');
+});
+test('a deferred hand-off that never completes this session: the prefetch fetches nothing and says "deferred", never "done" (R14)', async () => {
+  const h = harness({ config: { apps: [], bible: [2], bible_cap_bytes: 1000 } });
+  const reg = { active: { postMessage() {} }, waiting: null, installing: { state: 'installing', addEventListener() {}, removeEventListener() {} }, update: async () => {} };
+  h.d.sw = { register: async () => reg, ready: Promise.resolve(reg), controller: {}, addEventListener: () => {} };
+  const c = makeSwClient(h.d);
+  const p = c.start(); await settle(); h.clock.advance(3000); await settle(); h.probeArrives(); await p;
+  let out = null; const pre = c.prefetch('u1').then((r) => { out = r; });
+  for (let i = 0; i < 40 && out === null; i++) { h.clock.advance(30000); await settle(40); h.clock.advance(3000); await settle(40); }
+  await pre;
+  assert.equal(out, 'deferred'); assert.equal(c.status().bible, 'deferred'); assert.deepEqual(h.log.fetched, []);
+});
