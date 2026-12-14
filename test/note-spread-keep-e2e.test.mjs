@@ -85,8 +85,10 @@ for (const how of ['swipe', 'button']) {
 }
 
 // A double-tap on the live page zooms it to full width (the pill shows), as a finger does.
+// Tapped right of D2's photo (x 0.1-0.6): a double-tap on a photo selects it, never zooms. Since a swipe right after a
+// turn also turns (v5.69.9), the swipes below can end on that day.
 async function zoomIn(p, f) {
-  const b = await p.locator('#fr').boundingBox(), r = await f.evaluate(() => { const q = document.querySelector('.pan-ink').getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + 200 }; });
+  const b = await p.locator('#fr').boundingBox(), r = await f.evaluate(() => { const q = document.querySelector('.pan-ink').getBoundingClientRect(); return { x: q.left + q.width * 0.85, y: q.top + 200 }; });
   // The double-tap is a wall-clock gesture: on a loaded CI runner the second tap can arrive too late to pair with
   // the first (CI webkit 1/3 on v5.68.1; 3 of 3 pass locally). A person taps twice again; so does the test, at most
   // 3 times, and the zoom itself is still required below.

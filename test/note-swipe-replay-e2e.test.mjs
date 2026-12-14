@@ -1,0 +1,152 @@
+// 每次有意的翻页都翻 · Every deliberate swipe turns the page (owner iPad 2026-12-14: "sometimes swiping does not flip the
+// page, not sure if it is loading content or not"). Replayed in the browser, as iOS delivers touches (one move per frame,
+// timed from the real clock), the swipes the review found lost:
+//   · a fast, short swipe after the finger rested a moment (221 px in 160 ms after 100 ms down): it slid back, because the
+//     flick rule counted time from touch-down;
+//   · a swipe begun 100 ms after the previous one lifted: refused while the last turn settled (FLIP_MS+40 ms);
+//   · a swipe to another day while the day just turned to is still being read: it slid back with no word.
+// And what turning pages on a day's shown copy must not do: when the day's read lands, the reader stays on the page turned
+// to, and the next stroke lands on THAT page (it went to the day's last page).
+// Throwaway root (helpers-note-link), generated data, never the live node. PA_E2E_ENGINE=webkit runs iPad Safari's engine.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+
+const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
+const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
+const DAYS = ['d1', 'd2', 'd3'], PAGES = 4;
+const strokes = (tag) => Array.from({ length: 80 }, (_, i) => { const x = 0.06 + (i % 10) * 0.085, y = 0.08 + Math.floor(i / 10) * 0.12;
+  return { id: `${tag}s${i}`, t: 'pen', c: '#222222', w: 0.004, p: [[x, y, 0.5], [x + 0.04, y + 0.02, 0.5]] }; });
+function seed() {
+  const d = notesDir(); fs.mkdirSync(d, { recursive: true });
+  const rows = DAYS.map((id, i) => {
+    const created = at(1, 1 + i, 9), updated = at(1, 1 + i, 10);
+    const pages = Array.from({ length: PAGES }, (_, j) => ({ id: `${id}p${j}`, created, updated: created, strokes: strokes(`${id}p${j}`), images: [], pageHtml: `<div>${id.toUpperCase()}-P${j + 1}</div>` }));
+    fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created, updated, pages }));
+    return { id, title: '', created, updated, preview: '', pc: PAGES };
+  });
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
+}
+before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+after(teardown);
+
+// Test-only hook in the served page (the product file is not changed): the open note, to count strokes per page.
+// And a hold on the Journal's reads (window.__hold(path) → a promise to wait for, or null): its reader keeps the function
+// it was given, so the function itself waits.
+const instrument = (html) => html.replace('function rebuildCommitted(){', 'window.__nb=()=>NB; function rebuildCommitted(){')
+  .replace('function paLoad(path,fresh){', 'function paLoad(path,fresh){ const h=window.__hold&&window.__hold(path); return h?h.then(()=>paLoad0(path,fresh)):paLoad0(path,fresh); }\nfunction paLoad0(path,fresh){');
+async function open() {
+  const ctx = await newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, hasTouch: true });
+  await ctx.route(/\/app\/owner\/notes\/(index\.html)?(\?.*)?$/, async (route) => {
+    const resp = await route.fetch(); const body = instrument(await resp.text());
+    await route.fulfill({ response: resp, body, headers: { ...resp.headers(), 'content-length': String(Buffer.byteLength(body)) } });
+  });
+  const p = await ctx.newPage();
+  await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* the app's sandboxed frame has no storage */ } });   // the Continuous book
+  const frame = await openJournal(p, { touch: true });
+  await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) })).catch(() => { /* no tips module */ });
+  await frame.evaluate(() => { const b = document.querySelector('.pan-tool[data-tool=pen]'); if (b) b.click(); });
+  await frame.evaluate(DRIVER);
+  await frame.waitForFunction(() => VISITS && VISITS.ids().length >= 2, null, { timeout: 30000 });   // the days before are read ahead
+  await frame.waitForTimeout(800);
+  return { ctx, frame };
+}
+// In the page. __swipe(o): one finger swipe, o = {dir (+1 next, -1 back), dwell ms still after down, len px, dur ms},
+// a move every frame along a straight line at even speed, timed by the clock. __swipes(list, gaps): several, the next one
+// starting gaps[i] ms after the previous lift. __pen(): a short Pencil stroke on the page.
+const DRIVER = () => {
+  const q = (s) => document.querySelector(s);
+  let sw = 0;
+  window.__swipe = (o) => new Promise((done) => {
+    const c = q('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height * 0.4, x0 = r.left + r.width * (o.dir > 0 ? 0.8 : 0.2);
+    const id = 600 + (++sw), ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id, isPrimary: true, clientX: x, clientY: y, width: 40, height: 40 });
+    const tgt = document.elementFromPoint(x0, y) || c, t0 = performance.now();
+    tgt.dispatchEvent(ev('pointerdown', x0));
+    const tick = () => { const t = performance.now() - t0, u = Math.max(0, Math.min(1, (t - o.dwell) / o.dur)), x = x0 - o.dir * o.len * u;
+      if (t < o.dwell + o.dur) { tgt.dispatchEvent(ev('pointermove', x)); requestAnimationFrame(tick); return; }
+      tgt.dispatchEvent(ev('pointermove', x)); tgt.dispatchEvent(ev('pointerup', x)); done(); };
+    requestAnimationFrame(tick);
+  });
+  window.__swipes = async (list, gaps) => { for (let i = 0; i < list.length; i++) { if (i) await new Promise((r) => setTimeout(r, gaps[i - 1])); await __swipe(list[i]); } };
+  window.__pen = () => { const c = q('.pan-ink'), r = c.getBoundingClientRect(), x = r.left + r.width * 0.5, y = r.top + r.height * 0.3;
+    const ev = (t, xx) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 91, isPrimary: true, clientX: xx, clientY: y, pressure: t === 'pointerup' ? 0 : 0.5, buttons: t === 'pointerup' ? 0 : 1 });
+    const el = document.elementFromPoint(x, y) || c; el.dispatchEvent(ev('pointerdown', x)); for (let k = 1; k <= 8; k++) el.dispatchEvent(ev('pointermove', x + k * 6)); el.dispatchEvent(ev('pointerup', x + 48)); };
+  window.__quiet = () => !q('.pnsp-leaf') && q('.pan-flip').style.display !== 'block' && !q('.pan-lock.on') && !(pad.turning && pad.turning());
+};
+const where = (f) => f.evaluate(() => ({ id: curId, lbl: document.querySelector('.pan-lbl').dataset.page, text: document.querySelector('.pan-textlayer').textContent }));
+const quiet = (f) => f.waitForFunction(() => __quiet(), null, { timeout: 30000 }).then(() => f.waitForTimeout(500));
+// The swipes (px and ms at 820 px wide). FAST_SHORT: 27% of the width, under the 35% a slow drag needs.
+const FAST_SHORT = { dwell: 100, len: 220, dur: 160 }, QUICK = { dwell: 20, len: 330, dur: 140 }, LONG = { dwell: 30, len: 420, dur: 500 };
+
+test('[webkit-ci] every deliberate swipe turns the page: fast and short, back to back, slow and long', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  const { ctx, frame } = await open();
+  try {
+    const lost = [];
+    const expect = async (what, want) => { const w = await where(frame); if (w.id !== want.id || w.lbl !== want.lbl) lost.push(`${what}: on ${w.id} ${w.lbl}, wanted ${want.id} ${want.lbl}`); };
+    assert.deepEqual(await where(frame).then((w) => [w.id, w.lbl]), ['d3', '4 / 4'], 'the book opens the newest day at its last page');
+    await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), FAST_SHORT); await quiet(frame);
+    await expect('fast short swipe back after a rest', { id: 'd3', lbl: '3 / 4' });
+    await frame.evaluate((o) => __swipes([{ ...o, dir: -1 }, { ...o, dir: -1 }], [100]), QUICK); await quiet(frame);
+    await expect('two quick swipes back, the second 100 ms after the first lifted', { id: 'd3', lbl: '1 / 4' });
+    await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), LONG); await quiet(frame);
+    await expect('a slow long swipe back to the day before', { id: 'd2', lbl: '4 / 4' });
+    await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK); await quiet(frame);
+    await frame.evaluate((o) => __swipe({ ...o, dir: 1 }), FAST_SHORT); await quiet(frame);
+    await expect('fast short swipe forward after a rest', { id: 'd2', lbl: '4 / 4' });
+    await frame.evaluate((o) => __swipe({ ...o, dir: 1 }), QUICK);
+    await frame.waitForFunction(() => curId === 'd3', null, { timeout: 10000 });   // the next day shows; its turn may still be settling
+    await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK); await quiet(frame);
+    await expect('forward to the next day, then straight back as it shows', { id: 'd2', lbl: '4 / 4' });
+    assert.deepEqual(lost, [], 'no deliberate swipe is lost');
+  } finally { await ctx.close(); }
+});
+
+// The day before's read is held in the page (its read-ahead copy shows at once), then let go.
+const holdRead = (f, id) => f.evaluate((id) => { let open; const gate = new Promise((x) => { open = x; });
+  window.__letRead = () => { window.__hold = null; open(); }; window.__hold = (p) => (String(p).includes(`entry-${id}`) ? gate : null); }, id);
+// Control: the day's shown copy is on screen and its read has not landed (the pad marks the copy read-only).
+const reading = (f) => f.evaluate(() => !!document.querySelector('.pan.pans-ro'));
+
+test('[webkit-ci] pages turned on a day\'s shown copy stay turned when its read lands, and a stroke lands on the page shown', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  const { ctx, frame } = await open();
+  try {
+    for (let i = 0; i < 3; i++) { await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK); await quiet(frame); }
+    assert.equal((await where(frame)).lbl, '1 / 4');
+    await holdRead(frame, 'd2');
+    await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK);   // to the day before: its copy shows, its read is held
+    await frame.waitForFunction(() => curId === 'd2' && document.querySelector('.pan-flip').style.display !== 'block', null, { timeout: 10000 });
+    await frame.waitForTimeout(500);
+    for (let i = 0; i < 2; i++) { await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK); await frame.waitForTimeout(700); }
+    const mid = await where(frame);
+    assert.equal(mid.lbl, '2 / 4', `two pages turned on the shown copy (${JSON.stringify(mid)})`);
+    assert.ok(await reading(frame), 'control: the read of the day has not landed yet');
+    await frame.evaluate(() => __letRead());
+    await quiet(frame);
+    const w = await where(frame);
+    assert.deepEqual([w.id, w.lbl, w.text], ['d2', '2 / 4', 'D2-P2'], 'the read landed: still on the page turned to, label and text agree');
+    const before = await frame.evaluate(() => __nb().pages.map((p) => p.strokes.length));
+    await frame.evaluate(() => __pen()); await frame.waitForTimeout(300);
+    const afterPen = await frame.evaluate(() => __nb().pages.map((p) => p.strokes.length));
+    assert.deepEqual(afterPen, before.map((n, i) => (i === 1 ? n + 1 : n)), `the stroke went onto page 2, the page shown (${before} -> ${afterPen})`);
+  } finally { await ctx.close(); }
+});
+
+test('[webkit-ci] a swipe to another day while the day just turned to is still read waits, then turns', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  const { ctx, frame } = await open();
+  try {
+    for (let i = 0; i < 3; i++) { await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK); await quiet(frame); }
+    await holdRead(frame, 'd2');
+    await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK);   // to the day before (shown copy, read held)
+    await frame.waitForFunction(() => curId === 'd2' && document.querySelector('.pan-flip').style.display !== 'block', null, { timeout: 10000 });
+    await frame.waitForTimeout(500);
+    await frame.evaluate((o) => __swipe({ ...o, dir: 1 }), QUICK);    // straight back to the next day, while d2 is still read
+    await frame.waitForTimeout(800);
+    assert.ok(await reading(frame), 'control: the read of the day has not landed yet');
+    assert.equal(await frame.evaluate(() => document.querySelector('.pan-flip').style.display), 'block', 'the page waits where the finger left it (not slid back)');
+    await frame.evaluate(() => __letRead());
+    await quiet(frame);
+    assert.deepEqual(await where(frame).then((w) => [w.id, w.lbl]), ['d3', '1 / 4'], 'once the read landed, the swipe turned to the next day');
+  } finally { await ctx.close(); }
+});

@@ -9,9 +9,9 @@
      writing; a pinch in, a double-tap again, the "Two pages" pill or a turn to another spread or note returns to the spread.
      TURN: ‹ › and a swipe move by the spread (two pages); with Curl the outer page folds over the spine (web/note-curl), following the finger.
      PREF: PAAppPrefs key `spread` (default on), the ⚙ Settings row "横屏双页 · Two pages in landscape"; read at use time.
-       PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), stepTarget(dir), turn(target), drag(dir,x0,y0)→{move(x,y),end(commit)}|null}
+       PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), warm()→bool, stepTarget(dir), turn(target), drag(dir,x0,y0)→{move(x,y),end(commit)}|null}
          c = {host, stage, pageInner, printPage, relayout(), flipTo, info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
-              extent(i), goPage(i), tail, sheet, curl(), photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point)}
+              extent(i), goPage(i), tail, sheet, curl(), pageKey(i)→array|null, pageReady(i)→bool, photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point)}
        PANoteSpread.geom / fitK / pairOf / stepOf / labelOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
@@ -86,7 +86,7 @@
       lastOn=!!on; const I=c.info(); lastKey=keyOf(I); lastK=I.k;
       pill.classList.toggle('on',focused&&fits(stage.getBoundingClientRect()));
       if(c.relabel) c.relabel();                               // the counter and ‹ › follow the mode (a rotation re-lays out)
-      if(!on){ if(pic) pic.style.display='none'; picI=-1; return; }
+      if(!on){ if(pic) pic.style.display='none'; picI=-1; dropAhead(); return; }
       const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=I.cur%2, j=pairOf(I.cur)+(1-side);
       if(!pic){ pic=document.createElement('canvas'); pic.className='pnsp-pic'; stage.appendChild(pic); wirePicture(pic); }
       // The last page of an odd note: blank paper beside it (picI -1: a tap there makes no page live), never the bare stage.
@@ -196,17 +196,41 @@
       const front=document.createElement('canvas'); if(!copyInto(front,outI,I.k)) paintInto(front,outI,I.k); leaf.append(front);
       // MOVE FIRST, DRAW NEXT（先动后画, as note-ui's beginFlipDrag）: the page the leaf uncovers is painted in the frame after
       // the turn starts (plain paper until then), so the leaf moves in the frame the swipe is decided.
-      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,outSide,inI); under.style.background='#fff';
+      // THE PAGE UNDER THE LEAF IS PAINTED BEFORE THE LEAF MOVES（翻开的页先画好, owner iPad 2026-12-14: "the background page
+      // flickers"）. v5.69.3 painted it two frames after the turn began, so every turn showed a white sheet under the leaf
+      // first (measured, headless WebKit). It is the copy painted at idle (warm) when one is ready, else painted here.
+      const under=document.createElement('canvas'); under.className='pnsp-under'; box(under,outSide,inI);
+      if(!copyAhead(under,inI,I.k)) paintInto(under,inI,I.k);
       stage.append(under,leaf);
       // The finger's grab in the leaf's own px (forward space: measured from the spine side); a ‹ › turn grabs the outer corner.
       const W=g.pw, H=hpx(outI), lx=r.left+g.xs[outSide]-stage.scrollLeft, ly=r.top+top-stage.scrollTop;
       const y0=at?at.y0-ly:Math.min(H,BUTTON_Y*W), gx=at?(dir>0?at.x0-lx:W-(at.x0-lx)):W;
       // The back is the leaf's OWN page seen through thin paper (mirrored, faint), as Apple Books and the portrait turn.
       const cl=window.PANoteCurl.make({into:leaf,copyBox:null,front:[front],src:front,mirrorSrc:false,seeThrough:true,W,H,dir,y0,gx});
-      const t=(live={cl,leaf,under,target,W,top:ly,rw:r.width,rh:r.height,gone:false});
-      requestAnimationFrame(()=>requestAnimationFrame(()=>{ if(!t.gone) paintInto(under,inI,I.k); }));   // two frames: one rAF from an input handler runs before this frame's paint
-      return t;
+      return (live={cl,leaf,under,target,W,top:ly,rw:r.width,rh:r.height,gone:false});
     }
+    // ── PAGES DRAWN AHEAD（预画翻开的页）── the page each turn from here uncovers (the next spread's right page, the previous
+    // spread's left page), painted at idle by note-ui's warm (never while the pen writes or a finger turns) and copied into
+    // the under canvas when the turn starts. Keyed by the page's content (c.pageKey), its scale and the screen's density.
+    // ready: no photo or stationery still decoding when it was painted; one that was is painted again, never shown.
+    const ahead=Object.create(null);   // dir -> {i,key,cv,ready}; no prototype (ADR 0015)
+    const sameKey=(a,b)=>!!a&&!!b&&a.length===b.length&&a.every((v,j)=>v===b[j]);
+    const aheadKey=(i,s)=>{ const k=c.pageKey?c.pageKey(i):null; return k?k.concat([s,window.devicePixelRatio||1,hOf(i)]):null; };
+    function dropAhead(){ for(const d of [1,-1]){ const e=ahead[d]; if(e){ e.cv.width=e.cv.height=0; } ahead[d]=null; } }   // zeroed: iOS frees canvas memory late
+    function copyAhead(cv,i,s){ const key=aheadKey(i,s);
+      for(const d of [1,-1]){ const e=ahead[d]; if(!e||e.i!==i||!e.ready||!sameKey(e.key,key)||!e.cv.width) continue;
+        cv.width=e.cv.width; cv.height=e.cv.height; cv.style.background='#fff'; const ctx=cv.getContext('2d'); if(ctx) ctx.drawImage(e.cv,0,0); return true; }
+      return false; }
+    // Paints at most ONE page per call (the idle warm yields between pages); → true when it painted one.
+    function warm(){ if(turning) return false;
+      if(!lastOn||!c.pageKey){ dropAhead(); return false; }
+      const I=c.info();
+      for(const d of [1,-1]){ const t=stepOf(I.cur,d), i=t+(d>0?1:0), key=t>=0&&t<I.n&&i<I.n?aheadKey(i,I.k):null, e=ahead[d];
+        if(!key){ if(e){ e.cv.width=e.cv.height=0; ahead[d]=null; } continue; }
+        if(e&&e.i===i&&sameKey(e.key,key)&&(e.ready||!c.pageReady(i))) continue;   // current (a photo still loading: painted again once it is in)
+        const cv=e?e.cv:document.createElement('canvas'); paintInto(cv,i,I.k);
+        ahead[d]={i,key,cv,ready:c.pageReady(i)}; return true; }
+      return false; }
     // Commit: the target spread goes live FIRST (it lays out beneath), then the overlays go. Idempotent (a dropped turn).
     function cleanup(t,commit){ if(t.gone) return; t.gone=true; if(live===t) live=null; if(commit) c.goPage(t.target);
       t.cl.remove(); t.leaf.remove(); t.under.remove(); for(const cv of t.leaf.querySelectorAll("canvas")) cv.width=cv.height=0; t.under.width=t.under.height=0; }   // zero the canvases: iOS frees canvas memory late and caps the total
@@ -225,7 +249,7 @@
     if(window.PATips) window.PATips.register({id:'note-spread',anchor:()=>(lastOn&&pic&&pic.style.display!=='none')?pic:null,
       when:()=>lastOn,text:TXT.tip});
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
-    return {on:()=>lastOn,active,k,left,layout,sync,repaint:()=>{ if(lastOn&&pic&&picI>=0) paintInto(pic,picI,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
+    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picI>=0) paintInto(pic,picI,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
   }
   window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,labelOf,TXT,PREF_KEY,MIN_PAGE_PX};
 })();
