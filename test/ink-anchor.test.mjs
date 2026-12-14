@@ -253,7 +253,21 @@ test('isScrub: an underline, a circle and a "w" are ink; a back-and-forth over o
   assert.equal(M.isScrub(scrub), true, 'eleven reversals over a 50px box');
   assert.equal(M.isScrub(scrub, { turns: 20 }), false, 'a host may raise the bar');
   assert.equal(M.isScrub(scrub.slice(0, 6)), false, 'too few points to judge');
-  assert.deepEqual(M.SCRUB, { turns: 4, density: 3, minPts: 8 }); assert.equal(M.ERASE_HIT, 12);
+  assert.deepEqual(M.SCRUB, { turns: 4, density: 3, minPts: 8, step: 2, minBox: 6 }); assert.equal(M.ERASE_HIT, 12);
+});
+
+// Review of fd8e6c38 (verse ink reads coalesced samples): a nib held still for a dot, ~40 ms at 240 samples/s with
+// +-0.2 px jitter, passed isScrub (many sub-pixel x turns, long path over a tiny box) and erased the dot and the ink
+// beside it. Red before: true. A real scrub with dense samples (1 px steps, 240/s) still counts.
+test('isScrub: a still nib\'s jitter is not a scrub; a dense, slow real scrub still is', () => {
+  const { PAInkAnchor: M } = makeDom();
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5) * 0.4;
+  const dot = Array.from({ length: 11 }, () => ({ x: 100 + rnd(), y: 100 + rnd() }));
+  assert.equal(M.isScrub(dot), false, 'a jittering dot');
+  const zig = Array.from({ length: 30 }, (_, i) => ({ x: 100 + (i % 2) * 1.5, y: 100 + (i % 3) }));
+  assert.equal(M.isScrub(zig), false, 'turns under 2 px are jitter, not reversals');
+  const dense = []; for (let k = 0; k < 6; k++) for (let i = 0; i <= 30; i++) dense.push({ x: k % 2 ? 30 - i : i, y: 10 + (i % 2) * 0.3 });
+  assert.equal(M.isScrub(dense), true, 'five reversals over 30 px in 1 px steps');
 });
 
 test('scrub-out over one of two groups erases exactly that group (the scrub is not kept); a scrub over nothing is ink', () => {
@@ -324,7 +338,7 @@ test('web.mjs registers PAInkAnchor then its pen sheet, then PAAppPrefs (only la
   assert.deepEqual(files.slice(-21), ['settings-rows.inline.html', 'tips.inline.html', 'panel-window.inline.html', 'app-bar.inline.html', 'bar-handle.css', 'reading-history.inline.html', 'ink-frame.inline.html', 'snap.inline.html', 'note-phone.inline.html', 'phone-ui.inline.html', 'note-yearbook.inline.html', 'note-float.inline.html', 'keyboard-inset.inline.html', 'note-scroll.inline.html', 'note-book.inline.html', 'bible-passage.inline.html', 'note-spread.inline.html', 'note-curl.inline.html', 'note-visits.inline.html', 'note-phonetype.inline.html', 'ink-paint.inline.html'], 'the ⚙ tick-box rows, PATips, PAPaneChrome, PAAppBar, PAReadingHistory, PAInkFrame, PASnap (ADR 0040), then PANotePhone, appended last since');
   assert.ok(files.indexOf('ink-frame.inline.html') > at, 'PAInkFrame after PAInkAnchor: its marker is inside ink-anchor, so the in-order loop finds it only then');
   assert.ok(files.indexOf('note-ui.inline.html') < files.indexOf('ink-anchor.inline.html'));
-  assert.match(ENGINE, /ink:Object\.freeze\(\{drawStroke,drawPens,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA\}\)/, 'PANote.ink');
+  assert.match(ENGINE, /ink:Object\.freeze\(\{drawStroke,drawPens,drawFlat,segTo,segWidth,liftTail,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA\}\)/, 'PANote.ink');
   for (const sym of ['function drawStroke', 'function drawPens', 'function drawFlat', 'function segTo', 'const segWidth', 'function guardInk']) assert.equal(ENGINE.split(sym).length, 2, `${sym} is defined once`);
   assert.match(ENGINE, /\n    guardInk\(ink,e=>!nativeFinger\(e\)\);/, 'the pad\'s ink surface uses the shared guard (a finger passes only in scroll view\'s native scroll)');
   // REGRESSION: guardInk is hoisted OUTSIDE the PA_POINTER_ROUTING block the routing harness runs verbatim,

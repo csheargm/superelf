@@ -2298,6 +2298,10 @@
       inkCtx.clearRect(0,0,W,H);
       if(committedCtx) inkCtx.drawImage(committed,0,0,W,H);   // O(1) blit of committed strokes
       else { const pg=page(); drawImages(pg); for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a); drawPens(inkCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W); }
+      // A STROKE UNDER THE NIB SURVIVES A RE-RENDER（重绘不擦掉正在写的笔画）: the clear above wiped the live stroke's drawn
+      // part until the lift (a resize, a late picture, the read of a day landing). Pen and marker redraw it here; the
+      // live highlighter repaints the whole page each frame already (renderLive).
+      if(drawing&&curTool!=='highlighter'&&curPts.length){ drawnUpto=0; if(isDot(curPts)) drawStroke(inkCtx,curPts,colorFor(curTool),baseFor(curTool),curTool); else renderLive(); }
       drawOverlay();
       updatePageLabel(); if(pillReady) syncPastePill();   // the Paste pill follows the tool, the clipboard and text mode
     }
@@ -3458,6 +3462,7 @@
       inkCtx.restore();
       drawnUpto=curPts.length;
     }
+    function tailStroke(e){ if(drawing) liftTail(curPts,pointAt(e)); }   // the lift point joins the open stroke; endStroke draws and saves it
     function endStroke(){
       if(!drawing) return;
       drawing=false;
@@ -4011,6 +4016,12 @@
     // stroke (a stray line to the palm), and a palm that landed first then lifted killed the stroke
     // the nib had taken over. One owner model, consulted by every touch path below.
     let strokePtr=null, strokeKind='';
+    // A HOVER SAMPLE INSIDE A CONTACT（书写中的悬停采样）. 34d6173c (v5.60.7) ended the stroke on ANY pen move with
+    // buttons 0, before reading its id: one stray hover sample inside a contact split the stroke and lost the piece
+    // between (owner iPad 2026-12-13, Chinese writing). Now only the OWNING pointer ends it, and only on a SECOND
+    // buttons-0 sample in a row or one that comes HOVER_END_MS after the last contact sample (the lost-lift backstop).
+    const HOVER_END_MS=30;   // guessed, not measured on a device: ~4 Pencil samples at 120 Hz, far above one sample gap
+    let penContactAt=0, penHoverRun=0;   // the owner's last contact sample (performance.now) and its buttons-0 run since
     let fingerEraser=null;   // pointerId of the finger erasing in finger-draw mode (it owns its drag, like strokePtr)
     function inkStart(e){ strokePtr=e.pointerId; strokeKind=e.pointerType; startStroke(e); }
     function inkEnd(){ strokePtr=null; strokeKind=''; endStroke(); }
@@ -4328,7 +4339,7 @@
       // stroke first. startStroke would otherwise replace its points and the word written before was lost.
       if(drawing&&e.pointerType!=='touch'){ pdec('flush-open-stroke',e); penLetGo(); }
       if(e.pointerType==='pen'){
-        penId=e.pointerId;
+        penId=e.pointerId; penContactAt=performance.now(); penHoverRun=0;
         try{ ink.setPointerCapture(e.pointerId); }catch(_){ /* capture is a best-effort optimization; drawing works without it */ }
       }
       if(tool==='erase'){ pdec('erase',e); eraseAt(e); } else { pdec('draw',e); inkStart(e); }
@@ -4351,13 +4362,22 @@
       }
       // A STROKE ALWAYS ENDS ON LIFT OR HOVER（抬笔即收笔）. A lost pointerup left drawing=true, and the next
       // hover (buttons 0) or the next contact drew a connector line from the old stroke's end: the phantom stroke.
-      //   · a pen with NO contact (buttons 0) while a pen owns the surface or a pen stroke is open: the nib is up,
-      //     so the stroke is saved and the pen let go, exactly as its lift would have done;
+      //   · the OWNING pen with NO contact (buttons 0) twice in a row, or ANY pen HOVER_END_MS after its last contact sample,
+      //     while it owns the surface or a pen stroke is open: the nib is up, so the stroke is saved and the pen let
+      //     go, exactly as its lift would have done (see HOVER_END_MS: one stray sample inside a contact ends nothing);
       //   · a pen IN contact under a NEW pointerId while another owns the surface: the old contact is gone (one
       //     Pencil), so its stroke is saved and this contact starts fresh through lateStart.
       // Only `buttons` is read: the first sample of a real contact can report pressure 0 (pressureOf).
       if(e.pointerType==='pen'&&(penId!==null||(drawing&&strokeKind==='pen'))){
-        if(!(e.buttons>0)){ pdec('hover-ends-stroke',e); penLetGo(e); return; }
+        if(!(e.buttons>0)){
+          // Another id: a stray sample inside a live contact ends nothing, but HOVER_END_MS after the last contact
+          // sample the nib is up (WebKit may hover under another id), so the lost-lift backstop still lets the pen go.
+          if(e.pointerId!==penId&&e.pointerId!==strokePtr){
+            if(performance.now()-penContactAt<HOVER_END_MS){ pdec('hover-other-id',e); return; }
+            pdec('hover-ends-stroke',e); penLetGo(e); return; }
+          if(++penHoverRun<2&&performance.now()-penContactAt<HOVER_END_MS){ pdec('hover-in-contact',e); return; }   // one stray sample: the nib may still be down
+          pdec('hover-ends-stroke',e); penLetGo(e); return; }
+        penHoverRun=0; penContactAt=performance.now();
         if(penId!==null&&e.pointerId!==penId){ pdec('new-pen-id',e); penLetGo(e); }
       }
       if(inkBlocked()&&!drawing){ pdec('ink-blocked',e); return; }   // no late start and no erase while a day opens or a copy shows
@@ -4385,6 +4405,7 @@
         fingerFlipEnd(e); return; }
       if(penId!==null && e.pointerId!==penId && e.pointerType==='pen'){ pdec('other-pen',e); return; }
       if(e.pointerType==='pen'){ try{ ink.releasePointerCapture(e.pointerId); }catch(_){ /* penId is reset regardless; a failed release is harmless */ } penId=null; }
+      if(e.type==='pointerup'&&strokePtr===e.pointerId&&e.target===ink) tailStroke(e);   // a flick's tail: the lift point (not a cancel's, nor a lift seen off ink by onPenGone: its moves were missed)
       pdec('end',e); inkEnd();
     }
     // A PEN CONTACT THAT ENDED WHERE THE INK SURFACE COULD NOT SEE IT. penId and the live stroke
@@ -4592,11 +4613,11 @@
     /* ══ PA_POINTER_ROUTING_END ══ */
     // The pen is down, a pen stroke is open, or the pen was seen (contact or hover) within PEN_QUIET_MS.
     const penBusy=()=>penId!==null||drawing||(penSeenAt>0&&Date.now()-penSeenAt<PEN_QUIET_MS);
-    // Run fn once the pen is quiet, held at most PEN_HOLD_MAX_MS; the Pencil log notes how long it waited (sv).
-    function whenPenQuiet(fn){
-      if(!penBusy()){ fn(); return; }
+    // Run fn once the pen is quiet (or `busy` says false), held at most PEN_HOLD_MAX_MS; the Pencil log notes how long it waited (sv).
+    function whenPenQuiet(fn,busy=penBusy){
+      if(!busy()){ fn(); return; }
       const t0=Date.now();
-      const tick=()=>{ if(penBusy()&&Date.now()-t0<PEN_HOLD_MAX_MS){ setTimeout(tick,PEN_QUIET_MS); return; } ptm('sv',Date.now()-t0); fn(); };
+      const tick=()=>{ if(busy()&&Date.now()-t0<PEN_HOLD_MAX_MS){ setTimeout(tick,PEN_QUIET_MS); return; } ptm('sv',Date.now()-t0); fn(); };
       setTimeout(tick,PEN_QUIET_MS);
     }
     // Delete/Backspace removes the current box-selection (desktop / hardware keyboard).
@@ -5043,13 +5064,22 @@
       let out;
       try{ out=opts.load?LOAD.normalize(await opts.load()):LOAD.absent(); }
       catch(e){ out=LOAD.failed(e,'load_threw'); }
-      if(previewing){ await new Promise(r=>whenPenQuiet(r)); if(drawing) inkEnd(); holdInk(); }   // a nib still down past the wait: its stroke ends on the shown copy first (GPT r4)   // never swap the page under a pen; keep what it wrote on the copy
-      if(seq!==pullSeq) return out;                            // a newer pull (retry / note switch) owns the pad now
+      // Never swap the page under a pen; keep what it wrote on the copy. Wait for NO OPEN STROKE, not for pen quiet: a
+      // hovering Pencil kept penBusy() true. A stroke still under the nib at the cap is NOT ended (it used to be, and the
+      // rest of that contact was refused: the tail was lost, owner iPad 2026-12-13): it stays open, its points (curPts)
+      // are redrawn by the reload's redrawPage, and its lift commits it into the fresh copy.
       const clean=(out.status===LOAD_STATUS.loaded&&out.data)?sanitize(out.data):null;
       // Read, but unusable: "cannot be parsed" is not "is empty" either. A deliberate tombstone
       // ({deleted:true}, written by the Journal's delete) IS a proven absence and opens fresh.
       if(out.status===LOAD_STATUS.loaded&&out.data&&!clean&&out.data.deleted!==true)
         out=LOAD.failed(LOAD_TXT.unreadable,'unreadable');
+      // EXCEPT when the read FAILED (or a newer pull owns the pad): the page is about to become a locked blank, where a
+      // later lift would save nothing. Then the stroke ends on the copy at the cap, as before, so it is held (pvHeld and
+      // opts.onHeldInk: the device's pending add) and survives the curtain's retry; only its tail past the cap is lost.
+      if(previewing){ await new Promise(r=>whenPenQuiet(r,()=>drawing||penId!==null));
+        if(drawing&&(out.status===LOAD_STATUS.failed||seq!==pullSeq)) inkEnd();
+        holdInk(); }
+      if(seq!==pullSeq) return out;                            // a newer pull (retry / note switch) owns the pad now
       loadOut=out;
       if(out.status===LOAD_STATUS.failed){
         // Never show one note's content under another note's key — that is its own scar — but
@@ -5727,6 +5757,16 @@
   // go through here, so a stroke drawn live still matches its re-render exactly.
   const WIDTH_STEPS=12;   // guessed: a step is under 0.15 px at the thinnest pen, below what the eye sees
   const segWidth=(base,p)=>base*(0.45+1.25*Math.round(Math.min(1,Math.max(0,Math.round((p||0.5)*100)/100))*WIDTH_STEPS)/WIDTH_STEPS);   // at the stored precision (hundredths), so live and re-rendered ink pick the same step
+  // A DOT（点）: a stroke whose samples all lie within DOT_PX of its first is drawn as a filled dot. WebKit paints NOTHING
+  // for a zero-length line or curve, even with round caps (Chromium paints a cap), so a Pencil tap or a 丶 whose samples
+  // coincide showed live and vanished at the next whole redraw (owner iPad 2026-12-13); verse ink never showed it.
+  const DOT_PX=0.5;   // CSS px; guessed, not measured on a device: below what the eye sees as a line, above the stored rounding (~0.08 px)
+  const isDot=pts=>pts.every(q=>(q.x-pts[0].x)**2+(q.y-pts[0].y)**2<=DOT_PX*DOT_PX);
+  // THE LIFT POINT（抬笔点）: pointerup carries where the nib left the glass, and a flick's tail (撇 提 钩) lies past its last
+  // move; it was never added (owner iPad 2026-12-13). liftTail adds q to pts when it is more than UP_TAIL_PX from the last
+  // sample, at that sample's pressure (a lift reports 0), and says whether it did. The pad and verse ink share it (R3).
+  const UP_TAIL_PX=0.5;   // CSS px; guessed, not measured on a device: a lift on the last sample adds no point
+  function liftTail(pts,q){ const l=pts[pts.length-1]; if(!l||(q.x-l.x)**2+(q.y-l.y)**2<=UP_TAIL_PX*UP_TAIL_PX) return false; pts.push({x:q.x,y:q.y,p:l.p}); return true; }
   // One smoothed, pressure-weighted segment shared by the committed renderer and the live
   // renderer, so a stroke drawn live matches its committed re-render exactly (no drift).
   function segTo(ctx,base,prev,a,b){
@@ -5741,7 +5781,7 @@
     if(!pts.length) return;
     if(t==='highlighter'){ drawFlat(ctx,pts,col,base,alpha==null?HILITE_ALPHA:alpha); return; }
     ctx.save(); ctx.strokeStyle=col; ctx.fillStyle=col;
-    if(pts.length===1){ ctx.beginPath(); ctx.arc(pts[0].x,pts[0].y,segWidth(base,pts[0].p)/2,0,TAU); ctx.fill(); ctx.restore(); return; }
+    if(isDot(pts)){ ctx.beginPath(); ctx.arc(pts[0].x,pts[0].y,segWidth(base,pts[0].p)/2,0,TAU); ctx.fill(); ctx.restore(); return; }   // one sample, or all on one spot
     // One path per run of segments with the same width: the same pixels as one stroke() per segment (opaque ink, round
     // caps, each segment its own subpath), far fewer calls.
     let w=-1;
@@ -5775,7 +5815,7 @@
     for(const s of strokes){ if(s.t==='highlighter') continue; const pts=ptsOf(s), b=base(s); if(!pts.length) continue;
       if(!PEN_OPAQUE.test(s.c||'')){ flush(); col=null; drawStroke(ctx,pts,s.c,b,s.t); continue; }   // a colour that may be see-through composites per stroke, as before
       if(s.c!==col){ flush(); col=s.c; }
-      if(pts.length===1){ dots.push(pts[0].x,pts[0].y,segWidth(b,pts[0].p)/2); continue; }
+      if(isDot(pts)){ dots.push(pts[0].x,pts[0].y,segWidth(b,pts[0].p)/2); continue; }
       for(let i=1;i<pts.length;i++){ const prev=i>=2?pts[i-2]:null, a=pts[i-1], c=pts[i], m0=prev?mid(prev,a):a, m1=mid(a,c);
         at(segWidth(b,(a.p+c.p)/2)).push(m0.x,m0.y,a.x,a.y,m1.x,m1.y); }
       const last=pts[pts.length-1], m=mid(pts[pts.length-2],last); at(segWidth(b,last.p)).push(m.x,m.y,NaN,NaN,last.x,last.y); }
@@ -5786,14 +5826,14 @@
   function drawFlat(ctx,pts,col,base,alpha){
     ctx.save(); ctx.globalAlpha=alpha; ctx.strokeStyle=col; ctx.fillStyle=col; ctx.lineWidth=base;
     ctx.beginPath();
-    if(pts.length===1){ ctx.arc(pts[0].x,pts[0].y,base/2,0,TAU); ctx.fill(); ctx.restore(); return; }
+    if(isDot(pts)){ ctx.arc(pts[0].x,pts[0].y,base/2,0,TAU); ctx.fill(); ctx.restore(); return; }
     ctx.moveTo(pts[0].x,pts[0].y);
     for(let i=1;i<pts.length-1;i++){ const m=mid(pts[i],pts[i+1]); ctx.quadraticCurveTo(pts[i].x,pts[i].y,m.x,m.y); }
     const last=pts[pts.length-1]; ctx.lineTo(last.x,last.y);
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
-    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
+    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,liftTail,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
     registerLink:(h)=>{ if(h&&typeof h.test==='function'&&typeof h.open==='function'&&!OWN_LINKS.includes(h)) OWN_LINKS.push(h); },   // ADR 0055

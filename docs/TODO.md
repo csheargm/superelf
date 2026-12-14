@@ -3,6 +3,22 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Ink pieces still open · 笔迹缺块的余项 (2026-12-14, fix/ink-missing-strokes)
+Fixed on that branch: findings 1-7 of the 2026-12-13 ink-loss investigation. Not fixed (feature freeze: each needs its own fix):
+- Not proven on a device: whether iPadOS sends a buttons-0 pen move inside a contact (finding 1), a lift past the last move
+  (5), coinciding dot samples (4). The owner's Pencil log counts of 'hover-in-contact', 'hover-other-id', 'hover-ends-stroke',
+  'new-pen-id' and 'late-start' from one writing session would confirm or clear them.
+- Finding 8: the Journal Scroll view refuses a pen press while the column is stale or a day opens (web/note-scroll.inline.html
+  route()); lay out on the pen's pointerdown instead, and say so (bilingual) if a press is still refused.
+- Finding 10: verse ink drops a whole stroke on pointercancel (ink-anchor onCancel); keep it when it has 2+ points.
+- Finding 11: the app-bar handle (.paab-handle, top 120x44 px) takes strokes that start there; shrink it to its pill.
+- Verse ink shows nothing for a dot until the lift (onDown draws no live dot), and appends a SAME-id buttons-0 move to the
+  stroke as a point (onMove reads no buttons). The pad does neither. ink-anchor.inline.html is at its 300-line budget: split first.
+- R3: test/ink-paint-e2e.test.mjs and test/reading-history-e2e.test.mjs boot the Bible with their own copies; move them to
+  test/helpers-pen-replay.mjs startBible/openBible in a refactor-only session.
+- WebKit, pre-existing on main 567cce38: ink-enclosure-e2e and ink-font-reflow-e2e fail 6 tests each (Chromium-only suites,
+  not in the webkit-ci job). ink-paint-e2e failed twice in WebKit (painted box null), each the first run after an edit, then passed every rerun; not analysed.
+
 ## Demo composer ＋ · 演示版的 ＋ (2026-12-13, home camera tip fix)
 - The demo refuses /api/upload (lib/demo.mjs), so the home ＋ (photo/file attach, web/index.html relayCall('/api/upload'))
   only ever errors there too. The 📷 is now hidden on the demo; decide for ＋ (hide it, or allow uploads with caps).

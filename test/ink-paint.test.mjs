@@ -8,11 +8,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from './helpers-app.mjs';
+import { ROOT, ENG_INK } from './helpers-app.mjs';
 import { makeDom, VERSES, penStroke, PAINT, COMPONENT } from './helpers-ink-dom.mjs';
 
 // A renderer that records which strokes were drawn (by their first point), with the real one's surface.
-function recorder() { const drawn = []; return { drawn, ink: { MAX_CANVAS_PX: 16e6, drawStroke: (ctx, pts) => drawn.push(pts[0]), segTo() {}, guardInk() {} } }; }
+// liftTail is the shipped one: the lift point changes what is stored, so a fake would be a more lenient mock (R14).
+function recorder() { const drawn = []; return { drawn, ink: { MAX_CANVAS_PX: 16e6, drawStroke: (ctx, pts) => drawn.push(pts[0]), segTo() {}, guardInk() {}, liftTail: ENG_INK.liftTail } }; }
 function mount() {
   const dom = makeDom({ width: 400 }), rec = recorder();
   for (const v of VERSES) dom.addVerse(...v);
@@ -102,4 +103,15 @@ test('no whole-canvas work at a pen lift, in the source: the component has no si
     assert.doesNotMatch(s, /if\(vnum\) vnum\.innerHTML=/, `${app}: renderDots rewrote every verse number at each stroke`);
     assert.match(s, /if\(vnum&&vnum\.innerHTML!==h\) vnum\.innerHTML=h;/, `${app}: only a changed dot is written`);
   }
+});
+
+// Owner iPad 2026-12-13: verse ink lost a little at every lift. A new backing store starts with butt caps and back() set
+// only the transform, so the repaint after the lift drew every stroke with flat ends (a 丶 dot fell to ~20% of its live
+// size); the live stroke (drawLive) and the pad (setupCanvases) use round ends. The real pixels: test/ink-verse-pieces-e2e.
+test('the verse ink canvas draws with round caps and joins after every re-allocation (the live stroke\'s shape)', () => {
+  const { dom, I } = mount();
+  assert.deepEqual([I.canvas.ctx.lineCap, I.canvas.ctx.lineJoin], ['round', 'round'], 'the first backing store');
+  I.canvas.ctx.lineCap = 'butt'; dom.L.width = 300; I.reflow();   // a narrower list: a new backing store (assigning width resets a real context)
+  assert.equal(I.painted().full, true, 'precondition: a whole repaint on a new size');
+  assert.deepEqual([I.canvas.ctx.lineCap, I.canvas.ctx.lineJoin], ['round', 'round'], 'set again on the new one');
 });

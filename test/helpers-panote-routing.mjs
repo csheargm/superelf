@@ -173,7 +173,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
 
   let clock = 1_000_000; let timers = []; let tid = 0;
   const calls = { begin: [], update: [], end: [], startStroke: 0, extendStroke: 0, endStroke: 0, committed: 0, lostStrokes: 0,
-    extendBy: [], erase: 0, setTool: [], flash: [], saveLog: [], closePops: 0 };
+    extendBy: [], tail: [], erase: 0, setTool: [], flash: [], saveLog: [], closePops: 0 };
 
   const S = {
     PAGES: true, flipping: false, penId: null, cur, W: 800,
@@ -230,6 +230,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
   }
   S.startStroke = (e) => { calls.startStroke++; if (S.drawing && S._pts > 0) calls.lostStrokes++; S.drawing = true; S._pts = 1; S.strokePage = S.cur; S._by = e && e.pointerId; };
   S.extendStroke = (e) => { calls.extendStroke++; calls.extendBy.push(e && e.pointerId); S._pts++; };
+  S.tailStroke = (e) => { calls.tail.push({ id: e.pointerId, x: e.clientX, drawing: S.drawing }); };   // the lift point offered to the open stroke (pipeline, outside the block)
   S.endStroke = () => { calls.endStroke++; if (!S.drawing) return; S.drawing = false; if (S._pts) calls.committed++; S._pts = 0; };
   S.eraseAt = () => { calls.erase++; };
   S.selDown = () => {}; S.selMove = () => {}; S.selUp = () => {};
