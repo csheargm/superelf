@@ -50,3 +50,25 @@ test('a stray buttons-0 sample inside a contact (another pointerId, or ONE from 
     assert.deepEqual(await pixMiss(frame, sent), [], 'ink at every sent point');
   } finally { await ctx.close(); }
 });
+
+// A re-render while the nib is down (a resize, a page redraw) cleared the canvas and drew only the SAVED strokes: the part
+// of the live stroke already written vanished until the lift. Red on main: ink before, none after the re-render.
+test('a re-render while the nib is down keeps the part of the stroke already drawn on screen', { skip, timeout: 120000 }, async () => {
+  const { ctx, frame } = await openPad();
+  try {
+    const res = await frame.evaluate(async () => {
+      const ink = document.querySelector('.pan-ink'), R = ink.getBoundingClientRect(), k = ink.width / R.width, out = [];
+      const at = (x, y) => __pen.inked(ink, (x - R.left) * k, (y - R.top) * k);
+      for (const [i, how] of ['redraw', 'resize'].entries()) {
+        const x = R.left + 120 + i * 200, y = R.top + 300, id = 300 + i, tgt = __pen.send('pointerdown', x, y, { id });
+        for (let m = 1; m <= 5; m++) { await __pen.sleep(10); __pen.send('pointermove', x + m * 6, y + m * 3, { id, target: tgt }); }
+        if (how === 'redraw') pad.redraw(); else window.dispatchEvent(new Event('resize'));
+        await __pen.sleep(60);
+        out.push({ how, during: at(x + 12, y + 6) });
+        __pen.send('pointerup', x + 30, y + 15, { id, target: tgt });
+      }
+      return out;
+    });
+    assert.deepEqual(res, [{ how: 'redraw', during: true }, { how: 'resize', during: true }], 'the written part stays while the nib is down');
+  } finally { await ctx.close(); }
+});

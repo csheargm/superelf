@@ -2298,6 +2298,10 @@
       inkCtx.clearRect(0,0,W,H);
       if(committedCtx) inkCtx.drawImage(committed,0,0,W,H);   // O(1) blit of committed strokes
       else { const pg=page(); drawImages(pg); for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a); drawPens(inkCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W); }
+      // A STROKE UNDER THE NIB SURVIVES A RE-RENDER（重绘不擦掉正在写的笔画）: the clear above wiped the live stroke's drawn
+      // part until the lift (a resize, a late picture, the read of a day landing). Pen and marker redraw it here; the
+      // live highlighter repaints the whole page each frame already (renderLive).
+      if(drawing&&curTool!=='highlighter'&&curPts.length){ drawnUpto=0; if(curPts.length===1) drawStroke(inkCtx,curPts,colorFor(curTool),baseFor(curTool),curTool); else renderLive(); }
       drawOverlay();
       updatePageLabel(); if(pillReady) syncPastePill();   // the Paste pill follows the tool, the clipboard and text mode
     }
