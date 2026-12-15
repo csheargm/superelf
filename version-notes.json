@@ -1,4 +1,13 @@
 {
+  "v5.69.17": {
+    "date": "2026-12-15",
+    "time": "2026-12-15T22:07:17.172Z",
+    "features": [],
+    "fixes": [
+      "打字的行在页面图片里不再挤成一团 · Typed lines no longer draw squeezed in page pictures"
+    ],
+    "through": "1e88ca86c13067fcba885f31fed439f673605146"
+  },
   "v5.69.16": {
     "date": "2026-12-15",
     "time": "2026-12-15T21:08:26.978Z",
