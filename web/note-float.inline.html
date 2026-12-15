@@ -283,6 +283,17 @@
       get label(){ const b=q(sel), l=b&&b.closest('label'); return l?l.textContent.trim():''; }});
     return {yearBook:cbHost('.payb-cb'),fingerDraw:cbHost('.pan-fingercb'),printInk:cbHost('.pan-inkcb'),noteScroll:cbHost('.pans-cb'),pageTurn:cbHost('.pnb-curlcb'),spread:cbHost('.pnsp-cb')};   // pageTurn: web/note-book; spread: web/note-spread
   }
+  // ⚙ sheet only (owner iPad 2026-12-15): Scroll excludes "Page turn: Curl" and "Two pages"; both act only in the flip view,
+  // and stored on together the note scrolls (Scroll wins: no turn, no spread). The sheet shows that winner (get hides the
+  // loser, writes nothing); a tick on one side unticks the other at once; a change to Scroll also stores the hidden ones off,
+  // so a box shown off stays off. The toolbar's Scroll / Flip switch keeps the raw hosts: Flip brings Curl back.
+  // TODO(R4 seam): deviceHosts and this move out with menuRows.
+  function exclusiveHosts(h){ const s=h.noteScroll, flip=[h.pageTurn,h.spread];
+    const host=(x,get,set)=>({get,set,get label(){ return x.label; }});
+    const wrap=(x)=>host(x,()=>!s.get()&&x.get(),(v)=>{ if(v) s.set(false); x.set(v); });
+    return Object.assign({},h,{pageTurn:wrap(h.pageTurn),spread:wrap(h.spread),
+      noteScroll:host(s,s.get,(v)=>{ if(v||s.get()) flip.forEach(x=>x.set(false)); s.set(v); })});
+  }
 
   function attach(c){
     const pad=c.pad, host=pad.el.querySelector('.pan')||pad.el, q=s=>host.querySelector(s);   // .pan: the pad root (it carries .pan-float / .pan-editing)
@@ -358,7 +369,7 @@
     if(window.PATips&&typeof c.onToday==='function') window.PATips.register({id:'note-today',anchor:()=>menu.classList.contains('on')?menu.querySelector('[data-panf=today]'):null,text:TXT.todayTip,beside:true});
     // The Scroll / Flip switch's tip: beside the button, or (a phone) beside its ⋯ row while the menu is open.
     if(window.PATips) window.PATips.register({id:'note-scroll-toggle',anchor:()=>scrollBtn.offsetParent?scrollBtn:(menu.classList.contains('on')?menu.querySelector('[data-panf=scroll]'):null),text:TXT.scrollTip,beside:true});
-    window.PANoteDevice=dev;
+    window.PANoteDevice=exclusiveHosts(dev);
     const detach=()=>{ while(offs.length) offs.pop()(); pl.stop(); mo.disconnect(); if(menu._armMo) menu._armMo.disconnect(); };
     return {el,mode,topShown:top.shown,showTop:top.showTop,minimise,place:pl.place,detach};
   }
