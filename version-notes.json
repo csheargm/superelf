@@ -1,4 +1,13 @@
 {
+  "v5.69.16": {
+    "date": "2026-12-15",
+    "time": "2026-12-15T21:08:26.978Z",
+    "features": [],
+    "fixes": [
+      "笔记设置里“上下滚动”与“卷页”“横屏双页”互斥 · In note Settings, Scroll and Curl / Two pages exclude each other"
+    ],
+    "through": "af86bc4a2fc0b7afb541901c536343ccdad82515"
+  },
   "v5.69.15": {
     "date": "2026-12-15",
     "time": "2026-12-15T15:06:59.522Z",
