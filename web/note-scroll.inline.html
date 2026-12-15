@@ -421,6 +421,9 @@
       const I=L.I;   // live1: the page asked for takes ink and typing at once; the follow no longer makes a page live (the settle swaps no layer)
       if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d,true); if(ok&&L) goTo(d<0?L.I.cur:0); return ok; }
       const b=L.blocks.find(x=>x.d===0&&x.i===i); if(!b) return false;
+      // A fling or smooth scroll still running is stopped first: WebKit keeps it running after a scrollTop write, and it carried the
+      // column one page past the page asked for (whole-build test 2026-12-14: Add page mid-scroll, view "5 / 6"). Overflow off/on stops it.
+      if(moving()){ stage.style.overflow='hidden'; void stage.offsetHeight; stage.style.overflow=''; }
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; label(); return true;
     }
     // A press handed on (onPictureDown) is not a second finger: only trusted presses count. A pen down holds the layout.

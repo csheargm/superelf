@@ -112,3 +112,26 @@ test('scroll view: ‹ › on a settled column draws no page; Add page there sti
     assert.ok(await liveInView(frame), 'the new page is scrolled into view');
   } finally { await ctx.close(); }
 });
+
+// Whole-build test 2026-12-14 (momentum): Add page pressed 40 ms into a smooth scroll (a fling's stand-in) left the view
+// one page ABOVE the new page in WebKit ("5 / 6", new page live but out of view), on the build and on the baseline: WebKit
+// keeps a running smooth scroll going after goTo's scrollTop write. goTo now stops it first. Five presses, each must show
+// the new page in view and live. Runs after the tests above: day two has 4 or more pages.
+test('scroll view: Add page during a smooth scroll shows the new page in view, every time', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  const { ctx, frame } = await open(true);
+  try {
+    await frame.waitForFunction(() => /^(\d+) \/ \1$/.test(document.querySelector('.pan-lbl').dataset.page || ''), null, { timeout: 10000 });
+    await frame.waitForTimeout(800);
+    const log = [];
+    for (let k = 0; k < 5; k++) {
+      const n = Number((await lbl(frame)).live.split(' / ')[1]), want = `${n + 1} / ${n + 1}`;
+      await frame.evaluate(() => { const s = document.querySelector('.pan-stage'); s.scrollTop = s.scrollHeight; }); await frame.waitForTimeout(500);
+      await frame.evaluate(() => document.querySelector('.pan-stage').scrollBy({ top: -1500, behavior: 'smooth' })); await frame.waitForTimeout(40);
+      await frame.evaluate(() => document.querySelector('.pan-add').click());
+      await frame.waitForFunction((v) => document.querySelector('.pan-lbl').dataset.page === v, want, { timeout: 10000 });
+      await frame.waitForTimeout(1200);   // the smooth scroll's own end and the idle wait have passed
+      const got = await lbl(frame), inView = await liveInView(frame); log.push(`${got.view}|${got.live}|${inView}`);
+      assert.ok(got.view === want && got.live === want && inView, `press ${k + 1}: the new page ${want} is in view and live (${log.join(' ; ')})`);
+    }
+  } finally { await ctx.close(); }
+});
