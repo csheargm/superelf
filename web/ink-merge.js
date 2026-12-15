@@ -118,8 +118,9 @@ function imMergeText(a,b){
   // ALL three are tried (nightly review 2026-12-15: only lo|hi was, so a copy still carrying an argument-order or
   // with-the-text id, met by an edit made on the same merge under today's id, brought the deleted paragraph back):
   // x|y in either order, and lo|hi|<the merge's own text>, which is the text of the copy that carries the id.
+  // x may equal y: two copies of ONE version with different text merge under the id of v|v.
   const atop=(p,q,hv)=>{ if(hv[0]!=='m') return false; const h=hist(p), tq=q.pageHtml||'';
-    return h.some((x)=>h.some((y)=>x!==y&&('m'+imHash(x+'|'+y)===hv||(x<y&&'m'+imHash(x+'|'+y+'|'+tq)===hv)))); };
+    return h.some((x)=>h.some((y)=>'m'+imHash(x+'|'+y)===hv||(x<=y&&'m'+imHash(x+'|'+y+'|'+tq)===hv))); };
   const aTop=atop(a,b,hb), bTop=atop(b,a,ha);
   if(aTop!==bTop) return aTop?{pageHtml:ta,hv:ha,hh:cap(hist(b).concat([hb],hist(a)))}:{pageHtml:tb,hv:hb,hh:cap(hist(a).concat([ha],hist(b)))};
   // Concurrent: the larger version leads (equal versions: the larger text), whichever copy is `a` — so both orders

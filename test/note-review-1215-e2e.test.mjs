@@ -123,7 +123,8 @@ test('[webkit-ci] turning the iPad to the two-page view keeps no single-page day
     await frame.waitForFunction(() => window.__held().b === true, null, { timeout: 30000 });
     await p.setViewportSize(LANDSCAPE);
     await frame.waitForFunction(() => { const c = document.querySelector('.pnsp-pic'); return !!c && c.style.display === 'block'; }, null, { timeout: 15000 });
-    await idle(frame);
+    // Polled, not a fixed wait: the idle warm puts itself off while a turn or the pen is busy.
+    await frame.waitForFunction(() => { const h = window.__held(); return !h.f && !h.b && !h.shots; }, null, { timeout: 15000 }).catch(() => { /* the assert below reports what stayed */ });
     assert.deepEqual(await held(frame), { f: false, b: false, shots: 0 }, 'the spread draws its own pages ahead: no day preview and no single page stays in memory');
   } finally { await ctx.close(); }
 });

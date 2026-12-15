@@ -352,3 +352,17 @@ test('a stored merge under an OLDER id formula is still the merge an edit was ma
     assert.ok(imMergePage(other, edit).pageHtml.includes(B), 'a truly concurrent copy still merges');
   }
 });
+
+// Reviewer 2026-12-15: two copies of ONE version with different text merge under the id of v|v (x equals y); that
+// pair must be tried too, under today's formula and the with-the-text one, whichever copy carries which.
+test('a merge of two copies of one version is recognised under both id formulas: a deleted paragraph stays deleted', () => {
+  const A = '<div>A</div>', B = '<div>B</div>', C = '<div>C</div>';
+  const now = imMergePage(pg([], { pageHtml: A + B, hv: 'v1' }), pg([], { pageHtml: A + C, hv: 'v1' }));
+  assert.equal(now.hv, 'm' + imHash('v1|v1'), 'CONTROL: the id of a same-version merge');
+  const withText = 'm' + imHash('v1|v1|' + now.pageHtml);
+  for (const [storedHv, editOn] of [[now.hv, withText], [withText, now.hv]]) {
+    const stored = pg([], { pageHtml: now.pageHtml, hv: storedHv, hh: ['v1'] });
+    const edit = pg([], { pageHtml: A + C, hv: 'e1', hh: ['v1', editOn] });
+    for (const [cur, mine] of [[stored, edit], [edit, stored]]) assert.equal(imMergePage(cur, mine).pageHtml, A + C, 'B stays deleted');
+  }
+});

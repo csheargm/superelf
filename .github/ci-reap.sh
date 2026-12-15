@@ -28,7 +28,9 @@ keep=" $$ "
 p=$PPID
 while [ "${p:-0}" -gt 1 ]; do
   keep="$keep$p "
-  p=$(ps -o ppid= -p "$p" | tr -d ' ')
+  # A parent that cannot be read would leave this chain short, and the reap would stop its own shell.
+  p=$(ps -o ppid= -p "$p") || { echo "ci-reap: could not list the running processes (ps failed), so nothing was cleaned up" >&2; exit 1; }
+  p=${p// /}
 done
 
 # -E appends each process's environment to its command (own user only); -ww stops it being cut short.
