@@ -65,7 +65,6 @@ async function run(size, tag) {
   assert.equal(m.onChip, false, `the row's middle is the row, not a chip (${JSON.stringify(m)})`);
   const m2 = await middle(f, n2.id);
   assert.ok(m2.chips.length && [...m.chips, ...m2.chips].every((h) => h < 30), `a row chip is chip-sized, not the 44px button floor (${JSON.stringify([m.chips, m2.chips])})`);
-  assert.ok(m.lines <= 1, `a row's chips stay on one line, out of the row's middle (${JSON.stringify(m)})`);
   assert.ok(m.gap >= FINGER_MARGIN, `the row's centre clears every chip by ${FINGER_MARGIN}px (${JSON.stringify(m)})`);
   await f.locator(`.pac-lrow[data-id="${n1.id}"]`).tap({ position: m.centre });
   await p.waitForTimeout(1500);
@@ -99,21 +98,32 @@ async function run(size, tag) {
   await ctx.close();
 }
 
-// Per row: the chips seen WHOLE (shown, on the group's one line, not cut to an ellipsis) and the "+n" count.
+// Per row: the chips seen WHOLE (shown, inside the group's right edge, not cut to an ellipsis), the "+n" count, the
+// tags that WOULD fit (a hidden chip measured at its natural width against the group's line) and the centre's clearance.
 const seenAndCounted = (f, id) => f.evaluate((i) => { const row = document.querySelector(`.pac-lrow[data-id="${i}"]`), g = row.querySelector('.pac-ltagrow');
-  const gr = g.getBoundingClientRect(), gb = gr.bottom;
-  // Whole = shown, on the group's one line, inside its right edge, and its text no wider than its box (no ellipsis cut):
-  // measured with a Range, as WebKit reports no scrollWidth overflow on a clipped <button>.
+  const gr = g.getBoundingClientRect(), rr = row.getBoundingClientRect(), cx = rr.left + rr.width / 2, cy = rr.top + rr.height / 2;
+  // Whole = shown, inside the group, and its text no wider than its box (no ellipsis cut): measured with a Range, as
+  // WebKit reports no scrollWidth overflow on a clipped <button>.
   const whole = (c) => { const b = c.getBoundingClientRect(), rg = document.createRange(); rg.selectNodeContents(c); const cs = getComputedStyle(c);
     const room = b.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
-    return b.width > 0 && b.top < gb - 1 && b.right <= gr.right + 0.5 && rg.getBoundingClientRect().width <= room + 0.5; };
-  const seen = [...g.querySelectorAll('.pac-ltag')].filter(whole).map((c) => c.dataset.tag);
+    return b.width > 0 && b.top >= gr.top - 0.5 && b.bottom <= gr.bottom + 0.5 && b.right <= gr.right + 0.5 && rg.getBoundingClientRect().width <= room + 0.5; };
+  const chips = [...g.querySelectorAll('.pac-ltag')], seenEls = chips.filter(whole), seen = seenEls.map((c) => c.dataset.tag);
+  const fits = chips.filter((c) => { const was = c.style.display; c.style.display = ''; const w = c.getBoundingClientRect().width; c.style.display = was; return w <= gr.width + 0.5; }).length;
   const more = [...row.querySelectorAll('.pac-lmeta .pac-lchip')].map((c) => /^\+(\d+)$/.exec(c.textContent)).find(Boolean);
-  return { seen, more: more ? Number(more[1]) : 0, lines: new Set([...g.querySelectorAll('.pac-ltag')].filter((c) => c.getBoundingClientRect().width > 0 && c.getBoundingClientRect().top < gb - 1).map((c) => Math.round(c.getBoundingClientRect().top))).size }; }, id);
+  const shownNotWhole = chips.filter((c) => c.getBoundingClientRect().width > 0 && !whole(c)).length;
+  const gap = Math.min(...seenEls.map((c) => c.getBoundingClientRect()).map((c) => Math.max(c.top - cy, cy - c.bottom, c.left - cx, cx - c.right)));
+  return { seen, more: more ? Number(more[1]) : 0, fits, shownNotWhole, gap: Math.round(gap * 10) / 10 }; }, id);
+
+// Tag names of two widths in both scripts: short ones fit three to a line; a long one takes most of a line on a narrow drawer.
+const NAMES = { 'en-short': ['hope', 'love', 'grace', 'faith', 'peace'],
+  'en-long': ['thanksgiving_journey', 'family_devotion', 'morning_prayer_walk', 'scripture_memory', 'gratitude_list'],
+  'zh-short': ['感恩', '盼望', '恩典', '信心', '平安'],
+  'zh-long': ['感恩与盼望的旅程', '家庭灵修时间', '清晨祷告散步', '背诵经文计划', '每日感恩清单'] };
+const ROWS = Object.values(NAMES).flatMap((names) => [1, 2, 3, 5].map((n) => names.slice(0, n).map((t) => '#' + t).join(' ')));
+const TAG_MAX_PER_ROW = 3;   // web/drawer-tags.inline.html: chips on a row before "+n"
 
 async function counted(size, tag) {
-  const texts = ['#prayer', '#prayer #family', '#hope #grace #love', FIVE];
-  const list = seed(tag, texts);
+  const list = seed(tag, ROWS);
   const ctx = await newContext(size); const p = await ctx.newPage();
   const f = await openJournal(p, { touch: true }); await allTipsSeen(f);
   await openList(f, p);
@@ -121,17 +131,20 @@ async function counted(size, tag) {
   await p.waitForTimeout(300);
   if (process.env.PA_SHOT_DIR) await p.screenshot({ path: path.join(process.env.PA_SHOT_DIR, `chips-counted-${tag}.png`) });   // looked at by hand
   for (const n of list) {
-    const total = n.text.split(' ').length, r = await seenAndCounted(f, n.id);
-    assert.equal(r.seen.length + r.more, total, `${JSON.stringify(n.text)}: every tag is seen whole or counted in +n (${JSON.stringify(r)})`);
-    assert.ok(r.seen.length >= 1 || r.more === total, `a row shows its first tag or counts them all (${JSON.stringify(r)})`);
-    assert.ok(r.lines <= 1, `the seen chips keep to one line (${JSON.stringify(r)})`);
+    const total = n.text.split(' ').length, r = await seenAndCounted(f, n.id), why = `${JSON.stringify(n.text)} ${JSON.stringify(r)}`;
+    assert.equal(r.seen.length + r.more, total, `every tag is seen whole or counted in +n: ${why}`);
+    assert.equal(r.shownNotWhole, 0, `no tag is shown clipped: ${why}`);
+    // Before the one-line rule (ebd1153) every row showed min(tags, 3) chips. Pin: every rendered tag that fits the row's
+    // tag line shows; and the line is wide enough for each generated tag, so that is min(tags, 3) again. On 7163e5c the
+    // tags shared one line with the type chip and the time, 0-60px were left, and 14 of these 16 rows showed fewer.
+    assert.equal(r.seen.length, r.fits, `every tag that fits the row's line shows: ${why}`);
+    assert.equal(r.fits, Math.min(total, TAG_MAX_PER_ROW), `each tag fits the row's tag line, so it shows as many as before (min(tags, ${TAG_MAX_PER_ROW})): ${why}`);
+    assert.ok(r.gap >= FINGER_MARGIN, `the row's centre clears its chips by ${FINGER_MARGIN}px: ${why}`);
   }
-  const m = await middle(f, list[3].id);
-  assert.equal(m.onChip, false, `with +n, the row's middle is still the row (${JSON.stringify(m)})`);
   await ctx.close();
 }
 
 test('iPad 820 touch: a tap in a row\'s middle opens the note; a chip tap searches; in Select mode a chip tap ticks', { skip, timeout: 120000 }, () => run(IPAD, 'ip'));
 test('phone 390 touch: the same', { skip, timeout: 120000 }, () => run(PHONE, 'ph'));
-test('iPad 820, 1180 landscape and phone 390 touch: every row tag is seen whole or counted in +n', { skip, timeout: 180000 }, async () => {
+test('iPad 820, 1180 landscape and phone 390 touch: a row shows every tag that fits (up to 3), the rest in +n, none clipped', { skip, timeout: 180000 }, async () => {
   await counted(IPAD, 'ci'); await counted({ viewport: { width: 1180, height: 820 }, hasTouch: true }, 'cl'); await counted(PHONE, 'cp'); });
