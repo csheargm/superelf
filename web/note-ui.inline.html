@@ -1347,15 +1347,16 @@
       // can CHANGE, or it is a data-loss device. hashStr is one pass, so this stays linear.
       strokes+=sl; images+=il; html+=tx.length;
       if(tx) h=(h*31+hashStr(tx))|0;
-      for(const s of (p.strokes||[])) if(s.p&&s.p[0]) h=(h*31+Math.round(s.p[0][0]*1e4)+Math.round(s.p[0][1]*1e4))|0;
+      // X and Y mixed in as SEPARATE steps, and the item's id too (GPT review 2026-12-14): summed, a diagonal move
+      // (+d,-d) fingerprinted as unchanged and the guard skipped the write; a move re-ids what it moves (ADR 0057).
+      for(const s of (p.strokes||[])){ h=(h*31+hashStr(String(s.id||'')))|0; if(s.p&&s.p[0]){ h=(h*31+Math.round(s.p[0][0]*1e4))|0; h=(h*31+Math.round(s.p[0][1]*1e4))|0; } }
       // Images by IDENTITY and PLACE, not merely by count. Counting them meant every edit that
       // keeps the count — cropping a photo (path changes), moving it, resizing it — produced a
       // fingerprint identical to the last confirmed write, so the guard skipped the save as
       // "nothing to send" and the change never reached disk. Reported as "I cropped it and the
       // old image came back"; move and resize had been silently unsaved the same way all along.
-      for(const im of (p.images||[])) h=(h*31+hashStr(String(im.path||''))
-        +Math.round((im.x||0)*1e4)+Math.round((im.y||0)*1e4)
-        +Math.round((im.w||0)*1e4)+Math.round((im.h||0)*1e4))|0;
+      for(const im of (p.images||[])){ h=(h*31+hashStr(String(im.id||'')))|0; h=(h*31+hashStr(String(im.path||'')))|0;
+        for(const v of [im.x,im.y,im.w,im.h]) h=(h*31+Math.round((v||0)*1e4))|0; }
       h=(h*31+(p.id?hashStr(p.id):0))|0;
       // A bookmark (web/note-book) is a user CHANGE too: left out, a ribbon tap on an already-saved
       // note fingerprinted as "nothing to send" and the bookmark was dropped (GPT review 2026-12-09).
