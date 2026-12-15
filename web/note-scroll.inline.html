@@ -411,6 +411,11 @@
       if(S.press) S.press(e); }
     // ‹ › and the page counter (and Add page): that page goes live and the column scrolls to its top; past an edge, the day opens.
     async function goTo(i){
+      // A stroke under the nib is never cut (GPT review 2026-12-14: Add page or ‹ › pressed while the Pencil writes ran
+      // pad.goPage mid-stroke, and the rest of the stroke was dropped): the move waits for the lift. Asked of the pad (its
+      // open stroke), not of penDown here, which can be stale; a stale flag still moves at once (the Add page fix above).
+      let free=false; const lift=new Promise(r=>S.afterStroke(()=>{ free=true; r(); }));   // runs at once when no stroke is open
+      if(!free) await lift;   // only a writing pen yields here: a plain ‹ › stays in the press's own task, as before
       if(!L) return false;   // TODO(R4 seam): grows this over-budget file; goTo/showView/liveView (the "page in view" commands) move to their own part
       // Laid out NOW, never deferred (column still moving) or held (pen): Add page grew the note just before this, and a stale
       // layout kept the old count, so the new page counted as past the end and the next day opened (owner 2026-12-14).

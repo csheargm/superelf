@@ -178,3 +178,16 @@ for (const [name, src, kept] of [['shipped', APP_PREFS_SRC, true], ['mutation co
     assert.equal(st.a === 2 && p.me.systemPrompts.apps[SLUG] === 'New prompt', kept, JSON.stringify(st) + ' ' + p.me.systemPrompts.apps[SLUG]);
   });
 }
+
+// ═══ 7. keys named like Object.prototype members (GPT review 2026-12-14) ═════════════════════════════════════════
+// "k in box" saw inherited keys: a 'constructor' or 'toString' removed from the box was not deleted (the box inherits one)
+// and its inherited function was written instead; a '__proto__' typed in the box set the prototype of the write, so it was lost.
+test('⚙ Save: keys named constructor, toString and __proto__ are removed and added like any other key', async () => {
+  const p = page({ me: meWith({ a: 1, constructor: 'c', toString: 't' }) });
+  const prefs = loadPrefs(p); await prefs.read();
+  const was = prefs.get(), box = JSON.parse('{"a":2,"__proto__":{"x":1}}');   // the box as typed: two keys removed, one added
+  assert.equal((await prefs.save(was, box, { systemPrompt: PROMPT })).ok, true);
+  const st = p.me.appPrefs[SLUG], d = Object.getOwnPropertyDescriptor(st, '__proto__');
+  assert.deepEqual([st.a, Object.hasOwn(st, 'constructor'), Object.hasOwn(st, 'toString')], [2, false, false], 'the removed keys are gone, no function written');
+  assert.deepEqual(d && d.value, { x: 1 }, 'the added __proto__ key is stored as a key');
+});

@@ -116,7 +116,8 @@
     // tap's click onto a chip up to ~10px away (Chromium: measured 9px yes, 11px no, 2026-12-14; CI's Linux fonts put the
     // row's centre 8-10px from its chips), so a click on a chip whose press began off it is the ROW's tap: it opens the row.
     let _down=null;
-    const onChip=(e,strip)=>{ const b=e&&e.target&&e.target.closest&&e.target.closest('.pac-ltag'); const d=_down; if(!strip) _down=null; if(!b) return;
+    const onChip=(e,strip)=>{ const b=e&&e.target&&e.target.closest&&e.target.closest('.pac-ltag'); const d=e&&e.detail===0?null:_down;   // detail 0: a keyboard Enter/Space on the chip, no press of its own (GPT review 2026-12-14)
+      if(!strip) _down=null; if(!b) return;
       if(!strip&&d&&d.chip!==b) return;                    // the press began off this chip: the row's own handler opens the row
       if(!strip&&typeof b.closest==='function'&&b.closest('.pac-multi')) return;   // Select mode: a tap anywhere on a row ticks it (the drawer's row handler), a chip included
       if(e.stopImmediatePropagation) e.stopImmediatePropagation(); if(e.preventDefault) e.preventDefault();
@@ -131,6 +132,7 @@
     const chipAt=e=>{ const d=e&&e.target&&e.target.ownerDocument, h=d&&d.elementFromPoint&&typeof e.clientX==='number'?d.elementFromPoint(e.clientX,e.clientY):e&&e.target;
       return (h&&h.closest&&h.closest('.pac-ltag'))||null; };
     c.rows.addEventListener('pointerdown',e=>{ _down={chip:chipAt(e)}; });
+    c.rows.addEventListener('pointercancel',()=>{ _down=null; });   // a press the browser took for a scroll gives no click: it must not judge the next one (GPT review 2026-12-14)
     c.rows.addEventListener('click',e=>onChip(e,false)); strip.addEventListener('click',e=>onChip(e,true));
     strip.addEventListener('pointerdown',press); for(const ev of ['pointerup','pointercancel','pointerleave']) strip.addEventListener(ev,release);
     return {chips,tagsOf,refresh,sync,menu,hide,hidden};

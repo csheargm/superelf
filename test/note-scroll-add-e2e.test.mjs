@@ -135,3 +135,55 @@ test('scroll view: Add page during a smooth scroll shows the new page in view, e
     }
   } finally { await ctx.close(); }
 });
+
+// GPT review 2026-12-14 (pen race): flipTo awaits the save and then calls goTo; a Pencil that went down in that window had
+// its stroke cut by pad.goPage (endStroke), and the rest of the pen movement was dropped. A stroke really under the nib now
+// holds the move until its lift. Pins: Add page, then ‹ and ›, each pressed mid-stroke: every point of the stroke is saved
+// on the page where it began; after the lift Add page still shows the new page, live and in view. Runs after the tests above.
+const PEN_ID = 73, STEP = 12;   // STEP: px per move, small enough that a dozen moves stay on a 390 px page
+const penDown = (f) => f.evaluate(({ id }) => { const c = document.querySelector('.pan-ink'), st = document.querySelector('.pan-stage').getBoundingClientRect(), r = c.getBoundingClientRect();
+  window.__pen = { x: r.left + 40, y: st.top + st.height / 2, left: r.left, width: r.width, moves: 0 };
+  c.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: id, isPrimary: true, clientX: window.__pen.x, clientY: window.__pen.y, pressure: 0.6, buttons: 1 })); }, { id: PEN_ID });
+const penMoves = (f, k, up = false) => f.evaluate(({ id, k, step, up }) => { const c = document.querySelector('.pan-ink'), P = window.__pen;
+  const ev = (t) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: id, isPrimary: true, clientX: P.x, clientY: P.y, pressure: 0.6, buttons: t === 'pointerup' ? 0 : 1 });
+  for (let j = 0; j < k; j++) { P.x += step; P.moves++; c.dispatchEvent(ev('pointermove')); }
+  if (up) c.dispatchEvent(ev('pointerup'));
+  return { lastX: (P.x - P.left) / P.width, moves: P.moves }; }, { id: PEN_ID, k, step: STEP, up });
+const MOVE_WAIT_MS = 700;   // guessed: past the save flipTo awaits and the goTo after it (the cut showed within this before the fix)
+
+test('scroll view: Add page and ‹ › pressed under a writing pen never cut the stroke', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  const { ctx, frame } = await open(true);
+  try {
+    await frame.waitForFunction(() => /^(\d+) \/ \1$/.test(document.querySelector('.pan-lbl').dataset.page || ''), null, { timeout: 10000 });
+    await frame.waitForTimeout(800);
+    await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
+    const strokesOn = (i) => { const n = onDiskNote('add2'); return n && n.pages[i] ? n.pages[i].strokes : null; };
+    const wholeStroke = async (i, c0, end, what) => {
+      await waitFor(() => { const s = strokesOn(i); return s && s.length === c0 + 1; }, `${what}: the stroke saved on page ${i + 1}`, { timeoutMs: 10000 });
+      const p = strokesOn(i)[c0].p, maxX = Math.max(...p.map((q) => q[0]));
+      assert.ok(p.length >= end.moves + 1, `${what}: every point is saved (${p.length} of ${end.moves + 1})`);
+      assert.ok(Math.abs(maxX - end.lastX) < 0.01, `${what}: the stroke reaches the lift point (x ${maxX} vs ${end.lastX.toFixed(4)})`);
+    };
+    // Stroke 1: Add page mid-stroke.
+    let n = Number((await lbl(frame)).live.split(' / ')[1]); const c1 = strokesOn(n - 1).length;
+    await penDown(frame); await penMoves(frame, 3);
+    await frame.evaluate(() => document.querySelector('.pan-add').click());
+    await frame.waitForTimeout(MOVE_WAIT_MS); await penMoves(frame, 3);
+    await frame.waitForTimeout(MOVE_WAIT_MS); const e1 = await penMoves(frame, 3, true);
+    await wholeStroke(n - 1, c1, e1, 'Add page mid-stroke');
+    const want = `${n + 1} / ${n + 1}`;
+    await frame.waitForFunction((v) => document.querySelector('.pan-lbl').dataset.page === v, want, { timeout: 10000 });
+    await frame.waitForTimeout(800);
+    assert.deepEqual(await lbl(frame), { view: want, live: want }, 'after the lift the new page is in view and live');
+    assert.ok(await liveInView(frame), 'the new page is scrolled into view');
+    // Stroke 2: ‹ then › mid-stroke, on the new page.
+    n += 1; const c2 = strokesOn(n - 1).length;
+    await penDown(frame); await penMoves(frame, 3);
+    await frame.evaluate(() => document.querySelector('.pan-prev').click());
+    await frame.waitForTimeout(MOVE_WAIT_MS); await penMoves(frame, 3);
+    await frame.evaluate(() => document.querySelector('.pan-next').click());
+    await frame.waitForTimeout(MOVE_WAIT_MS); const e2 = await penMoves(frame, 3, true);
+    await wholeStroke(n - 1, c2, e2, '‹ › mid-stroke');
+    assert.equal(strokesOn(n - 2).length, c1 + 1, 'the page before holds only stroke 1');
+  } finally { await ctx.close(); }
+});

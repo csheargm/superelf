@@ -203,3 +203,23 @@ test('pins: chat-ui carries the marker (the groups marker is appended after it),
   assert.ok(CHAT.indexOf('window.PADrawerTags.attach({host,rows,') < CHAT.indexOf("rows.addEventListener('click',e=>{"), 'attach (and its rows click listener) comes first');
   assert.match(CHAT, /\(tags\?tags\.chips\(it\):''\)/, 'the row html asks the component for its chips');
 });
+
+// GPT review 2026-12-14: _down (what a row press began on) was cleared only by a rows click. A press the browser took for a
+// scroll (pointercancel, no click) left "began off the chip" behind, and the next chip click opened the row; a keyboard
+// Enter/Space on a chip (a click with detail 0, no press of its own) was judged by the old press the same way.
+test('a cancelled row press and a keyboard Enter on a chip do not turn the chip click into a row open', async () => {
+  const D = await drawer(), rows = D.el('.pac-lrows');
+  const offChip = { target: { closest: () => null } };   // a press on the row's text, not on a chip
+  const fire = (t, ev) => { for (const fn of rows.on[t] || []) fn(ev); };
+  fire('pointerdown', offChip); fire('pointercancel', offChip);
+  assert.equal(D.tap('todo').stopped, true, 'after a cancelled press, the chip click is the chip\'s');
+  assert.equal(D.box(), '#todo', 'and it runs the tag search');
+  fire('pointerdown', offChip);   // a press off the chip whose click lands on it (touch adjustment): still the row's
+  assert.equal(D.tap('ores').stopped, false, 'sanity: a pointer click after an off-chip press is the row\'s (touch adjustment)');
+  assert.equal(D.box(), '#todo', 'no search');
+  fire('pointerdown', offChip);
+  const ev = { target: { closest: (s) => (s === '.pac-ltag' ? { dataset: { tag: '灵修' } } : null) }, detail: 0, stopped: false, stopImmediatePropagation() { this.stopped = true; }, preventDefault() {} };
+  for (const fn of rows.on.click || []) { if (ev.stopped) break; fn(ev); }
+  assert.equal(ev.stopped, true, 'a keyboard click (detail 0) on a chip is the chip\'s');
+  assert.equal(D.box(), '#灵修', 'and it runs the tag search');
+});
