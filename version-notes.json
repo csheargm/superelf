@@ -1,4 +1,13 @@
 {
+  "v5.69.13": {
+    "date": "2026-12-15",
+    "time": "2026-12-15T09:49:43.547Z",
+    "features": [],
+    "fixes": [
+      "双页设置保存后不再被还原；滚动视图里新建页面会显示新页；日记列表标签修复 · the two-page setting stays after Save; Add page in Scroll view shows the new page; Journal list tag fixes"
+    ],
+    "through": "4823277f228c39f95f2436eec4181fed43b43833"
+  },
   "v5.69.12": {
     "date": "2026-12-14",
     "time": "2026-12-14T20:44:19.885Z",
