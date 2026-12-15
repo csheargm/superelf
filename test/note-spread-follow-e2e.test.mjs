@@ -164,3 +164,58 @@ test(`[webkit-ci] ${ENGINE} spread 1180x820: the leaf follows a slow finger on e
     assert.equal(stored.length, seeded + written, `every pen stroke written after a turn is saved (${stored.length - seeded} of ${written})`);
   } finally { await ctx.close(); }
 });
+
+// GPT review 2026-12-15: the scroll-view pref arriving (or toggled) while a finger drags a spread leaf. scroll.set() used to
+// drop the swipe bare: the leaf went, but the spread's `turning` stayed true, so every later pen stroke and swipe was
+// refused until a reload. Now a cross-day swipe (most Journal swipes) holds a live leaf, so this got common. pad.scroll.set
+// is the hook web/note-scroll calls; here it is called mid-drag with null (flip view stays), as a pref that arrives does.
+test(`[webkit-ci] ${ENGINE} spread: the scroll-view switch mid-swipe ends the leaf; the pen writes and the next swipe turns`, { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const ctx = await newContext({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true });
+  try {
+    const page = await ctx.newPage();
+    seed(Buffer.from(await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 64; c.height = 48; return c.toDataURL('image/jpeg').split(',')[1]; }), 'base64'));
+    await page.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* the app's sandboxed frame has no storage */ } });
+    const frame = await openJournal(page, { touch: true });
+    await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) })).catch(() => { /* no tips module */ });
+    await frame.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+    await frame.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); return p && p.style.display === 'block'; }, null, { timeout: 15000 });
+    await installPen(frame);
+    const quiet = () => frame.waitForFunction(() => !document.querySelector('.pnsp-leaf') && !pad.turning() && !document.querySelector('.pan-lock.on'), null, { timeout: 15000, polling: 20 });
+    await frame.evaluate(async () => { await openEntry('d1'); await pad.goPage(0); });
+    await quiet();
+    const cdp = ENGINE === 'chromium' ? await ctx.newCDPSession(page) : null;
+    const off = await page.evaluate(() => { const r = document.querySelector('#fr').getBoundingClientRect(); return { x: r.left, y: r.top }; });
+    const s = await frame.evaluate(() => { const a = document.querySelector('.pan-ink').getBoundingClientRect(), b = document.querySelector('.pnsp-pic').getBoundingClientRect();
+      const R = a.left > b.left ? a : b; return { x: R.left + R.width * 0.85, y: R.top + R.width * 0.75 }; });   // near the right page's outer edge: room for a long swipe
+    // A finger: real CDP touches on Chromium; in-page PointerEvents on WebKit (no touch injection in Playwright).
+    const touch = async (type, x) => {
+      if (cdp) return cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: x + off.x, y: s.y + off.y, radiusX: 20, radiusY: 20, force: 0.5, id: 1 }] });
+      return frame.evaluate(([type, x, y]) => { const ty = { touchStart: 'pointerdown', touchMove: 'pointermove', touchEnd: 'pointerup' }[type];
+        window.__ftT = window.__ftT || document.elementFromPoint(x, y);
+        window.__ftT.dispatchEvent(new PointerEvent(ty, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 78, isPrimary: true, clientX: x, clientY: y, width: 40, height: 40, pressure: ty === 'pointerup' ? 0 : 0.5, buttons: ty === 'pointerup' ? 0 : 1 }));
+        if (ty === 'pointerup') window.__ftT = null; }, [type, x, s.y]);
+    };
+    const swipe = async (n, mid) => {   // n moves of 12 px, ~16 ms apart: about 0.5-0.7 px/ms, above FLIP_MIN_SPEED (0.25)
+      await touch('touchStart', s.x);
+      for (let i = 1; i <= n; i++) { await touch('touchMove', s.x - i * 12); await page.waitForTimeout(16); }
+      if (mid) await mid();
+      await touch('touchEnd', s.x - n * 12);
+    };
+    let held = null;
+    await swipe(16, async () => {   // 192 px: the leaf is live, the turn not yet decided
+      held = await frame.evaluate(() => ({ leaf: !!document.querySelector('.pnsp-leaf'), turning: pad.turning() }));
+      await frame.evaluate(() => pad.scroll.set(null));
+    });
+    assert.deepEqual(held, { leaf: true, turning: true }, 'control (R14): a cross-day leaf was live when the switch came');
+    await quiet();
+    assert.equal(await frame.evaluate(() => curId), 'd1', 'the dropped swipe turns nothing');
+    const seeded = journalStored().length;
+    const box = await frame.evaluate(() => { const r = document.querySelector('.pan-ink').getBoundingClientRect(); return { l: r.left, t: r.top, w: r.width }; });
+    await frame.evaluate(([x, y]) => __pen.stroke({ pts: [[x, y], [x + 8, y + 3], [x + 16, y + 6], [x + 24, y + 4]], id: 400, dt: 12 }, (a, b) => [a, b]), [box.l + box.w * 0.3, box.t + box.w * 0.45]);
+    assert.equal((await journalSettled(frame)).length, seeded + 1, 'a pen stroke after the switch is kept (not refused as mid-turn)');
+    await page.waitForTimeout(1100);   // note-ui FLIP_PEN_RECENT_MS (1000) plus a margin
+    await swipe(40, null);   // 480 px, past the fold: the turn commits
+    await frame.waitForFunction(() => curId === 'd2', null, { timeout: 15000 }).catch(() => { /* asserted below */ });
+    assert.equal(await frame.evaluate(() => curId), 'd2', 'the next swipe turns to the next day');
+  } finally { await ctx.close(); }
+});

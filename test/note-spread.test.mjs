@@ -47,3 +47,10 @@ test('one turn at a time: a turn while one runs is refused; the picture ignores 
   assert.match(SRC, /!\(pageAt\(e\.clientX\)===c\.info\(\)\.cur&&c\.photoAt&&c\.photoAt\(e\)\)/, 'the zoom double-tap skips a photo on the live page');
   assert.match(UI, /photoAt:\(e\)=>imageAt\(nX\(e\),nY\(e\)\)>=0/, 'note-ui lends its photo hit test');
 });
+test('leaving or entering the scroll view mid-swipe ends a live spread leaf, so turning() clears and the pen is not refused', () => {
+  // GPT review 2026-12-15: scroll.set() used to drop flipTouch bare. The leaf went with the spread's layout (cleanup), but
+  // `turning` is reset only in end()/finish(), so every later pen stroke and swipe was refused until a reload.
+  assert.match(UI, /scroll:\{ set:\(v\)=>\{ settleFlipNow\(\); dropFlip\('flip-scroll-mode'\);/, 'scroll.set() drops the swipe through dropFlip');
+  assert.doesNotMatch(UI.match(/scroll:\{ set:\(v\)=>\{[^\n]*/)[0], /flipTouch=null/, 'never a bare flipTouch=null there');
+  assert.match(UI, /function dropFlip\(why,e\)\{[\s\S]{0,300}?if\(sp\)\{ sp\.end\(false,true\); return; \}/, 'dropFlip ends a spread handle at once (end() clears turning)');
+});

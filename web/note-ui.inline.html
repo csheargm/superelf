@@ -5810,7 +5810,7 @@
         updatePageLabel(); return cur; },
       navChanged:()=>updatePageLabel(),
       // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
-      scroll:{ set:(v)=>{ settleFlipNow(); flipTouch=null; scrollView=v||null; viewI=-1; if(v) dropPeeks();   // a swipe armed in the other mode does not carry over; the scroll view has no day previews
+      scroll:{ set:(v)=>{ settleFlipNow(); dropFlip('flip-scroll-mode'); scrollView=v||null; viewI=-1; if(v) dropPeeks();   // a swipe armed in the other mode does not carry over; the scroll view has no day previews
         setupCanvases(); syncToolsTop(); syncPan(); relabel(); },   // the counter and ‹ › name the live page again in flip view
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         // Canvas pixels the pictures may still take: TOTAL_CANVAS_PX less what the live page holds (CANVAS BACKSTOP).
