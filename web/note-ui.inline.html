@@ -2455,10 +2455,16 @@
       const out=[]; let cur=null;
       for(let i=0;i<word.length;){
         const cp=word.codePointAt(i), len=cp>0xffff?2:1;
-        r.setStart(n,at+i); r.setEnd(n,at+i+len); const rc=r.getClientRects()[0]; i+=len;
+        // WebKit gives the first character of a wrapped line an empty box at the END of the line before, then its real
+        // box: take the first box with width, or that character joins the line above (measured on the mini, WebKit).
+        r.setStart(n,at+i); r.setEnd(n,at+i+len); const rc=[...r.getClientRects()].find(x=>x.width>0); i+=len;
         if(!rc||!rc.width){ if(cur) cur[0]+=String.fromCodePoint(cp); continue; }
-        if(cur&&Math.abs(rc.top-cur[1].top)<rc.height/2){ cur[0]+=String.fromCodePoint(cp); continue; }
-        cur=[String.fromCodePoint(cp),rc]; out.push(cur); }
+        if(cur&&Math.abs(rc.top-cur[1].top)<rc.height/2){ cur[0]+=String.fromCodePoint(cp); const b=cur[1];
+          b.right=Math.max(b.right,rc.right); b.width=b.right-b.left; continue; }
+        // The piece's box spans ALL its characters: it used to keep the first character's box, and a screen
+        // picture fits the glyphs to that width (fillToWidth), so each wrapped line drew squeezed to one character
+        // (owner iPad 2026-12-14, scroll view and the spread's facing page; worst scale 1/37 measured on the mini).
+        cur=[String.fromCodePoint(cp),{left:rc.left,right:rc.right,top:rc.top,bottom:rc.bottom,width:rc.width,height:rc.height}]; out.push(cur); }
       return out; }
     const TRANSPARENT=/^rgba\(0, *0, *0, *0\)$|^transparent$/;
     // A SCREEN picture draws each word to the width the browser gave it (the word's place is still the browser's, never
@@ -2466,7 +2472,9 @@
     // sideways as the page went live (iPad Air 13 Simulator, 2026-12-12).
     function fillToWidth(ctx,txt,x,yb,w){
       const cw=w>0?ctx.measureText(txt).width:0;
-      if(!(cw>0)){ ctx.fillText(txt,x,yb); return; }
+      // Backstop: the canvas-vs-DOM font gap is a few percent; a fit outside 0.5x..2x means a wrong box, and drawing
+      // at the natural width is readable where a squeeze is not. (Bounds guessed, not measured.)
+      if(!(cw>0)||w/cw<0.5||w/cw>2){ ctx.fillText(txt,x,yb); return; }
       ctx.save(); ctx.translate(x,yb); ctx.scale(w/cw,1); ctx.fillText(txt,0,0); ctx.restore(); }
     function drawText(ctx,html,lay){
       if(!html) return false;
