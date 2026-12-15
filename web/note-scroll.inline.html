@@ -414,8 +414,11 @@
       if(!L) return false;   // TODO(R4 seam): grows this over-budget file; goTo/showView/liveView (the "page in view" commands) move to their own part
       // Laid out NOW, never deferred (column still moving) or held (pen): Add page grew the note just before this, and a stale
       // layout kept the old count, so the new page counted as past the end and the next day opened (owner 2026-12-14).
-      const pd=penDown; penDown=false; selfMove=true; try{ layoutNow(); if(i>=0&&i<L.I.n) live1(i); } finally{ selfMove=false; penDown=pd; } const I=L.I;   // as showView (selfMove) and route (penDown)
-      // live1: the page asked for takes ink and typing at once; the follow no longer makes a page live (the settle swaps no layer)
+      // Only a layout that is BEHIND takes that path: a plain ‹ › on a fresh layout scrolls as before, with no page drawn in
+      // the press's own frame (whole-build test 2026-12-14: the first frame after ‹ › came 58-140 ms late, baseline 28-76).
+      if(!(stale()||deferred||held||L.I.n!==S.info().n)) layout();
+      else{ const pd=penDown; penDown=false; selfMove=true; try{ layoutNow(); if(i>=0&&i<L.I.n) live1(i); } finally{ selfMove=false; penDown=pd; } }   // as showView (selfMove) and route (penDown)
+      const I=L.I;   // live1: the page asked for takes ink and typing at once; the follow no longer makes a page live (the settle swaps no layer)
       if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d,true); if(ok&&L) goTo(d<0?L.I.cur:0); return ok; }
       const b=L.blocks.find(x=>x.d===0&&x.i===i); if(!b) return false;
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; label(); return true;

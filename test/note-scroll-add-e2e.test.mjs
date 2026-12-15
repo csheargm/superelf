@@ -87,3 +87,28 @@ test('scroll view: Add page while the column still moves shows the new page; ink
   assert.equal(onDiskNote('add2').pages[2].strokes.length, 1, 'page 3 keeps its stroke');
   await ctx.close();
 });
+
+// Whole-build test 2026-12-14 (B2): a plain ‹ › on a settled column scrolls only. Making the page live in the press's own
+// frame drew a page there (pad.goPage), and the first frame after ‹ › came 58-140 ms late (baseline 28-76 ms). Pins: ‹ ›
+// draws no page (no goPage) and keeps the live page; Add page on a settled column (not only mid-scroll) still makes the new
+// page live and in view. Runs after the test above: day two has 3 or more pages.
+test('scroll view: ‹ › on a settled column draws no page; Add page there still makes the new page live', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const { ctx, frame } = await open(true);
+  try {
+    await frame.waitForFunction(() => /^(\d+) \/ \1$/.test(document.querySelector('.pan-lbl').dataset.page || ''), null, { timeout: 10000 });   // day two, its last page
+    const n = Number((await lbl(frame)).live.split(' / ')[1]), of = (k, m) => `${k} / ${m}`;
+    assert.ok(n >= 3, `day two has the pages the test above added (${n})`);
+    await frame.waitForTimeout(800);   // past the idle wait: the column is settled and laid out
+    await frame.evaluate(() => { window.__goPages = 0; const g = pad.goPage; pad.goPage = (...a) => { window.__goPages++; return g.apply(pad, a); }; });
+    await frame.evaluate(() => document.querySelector('.pan-prev').click());   // the toolbar's ‹ (hidden at phone width, so pressed in the page)
+    await frame.waitForFunction((v) => document.querySelector('.pan-lbl').textContent.includes(v), of(n - 1, n), { timeout: 10000 });
+    await frame.waitForTimeout(800);
+    assert.deepEqual(await frame.evaluate(() => ({ goPages: window.__goPages, live: document.querySelector('.pan-lbl').dataset.page })), { goPages: 0, live: of(n, n) },
+      '‹ › scrolled the column and drew no page in the press (the live page stays)');
+    await frame.evaluate(() => document.querySelector('.pan-add').click());
+    await frame.waitForFunction((v) => document.querySelector('.pan-lbl').dataset.page === v, of(n + 1, n + 1), { timeout: 10000 });
+    await frame.waitForTimeout(800);
+    assert.deepEqual(await lbl(frame), { view: of(n + 1, n + 1), live: of(n + 1, n + 1) }, 'Add page on a settled column: the new page is in view and live');
+    assert.ok(await liveInView(frame), 'the new page is scrolled into view');
+  } finally { await ctx.close(); }
+});
