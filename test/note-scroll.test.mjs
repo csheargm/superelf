@@ -176,3 +176,11 @@ test('GPT review 2026-12-13: a bad page count in the index never throws or flood
   assert.equal(S.sheetsOf(2.5), null); assert.equal(S.sheetsOf('7'), null);
   assert.equal(S.sheetsOf(3).length, 3, 'CONTROL: a real count gives that many sheets');
 });
+// Add page in scroll view (owner 2026-12-14): goTo lays the column out NOW (never deferred while the view moves, never
+// held under a pen) and makes the page asked for live, so a page just added is in the column, in view and takes ink.
+// The real flow, mid-scroll, in WebKit and Chromium: test/note-scroll-add-e2e.test.mjs.
+test('goTo lays out at once and makes its page live (Add page while the column still moves)', () => {
+  const body = script.slice(script.indexOf('async function goTo(i){'), script.indexOf('async function goTo(i){') + 900);
+  assert.match(body, /const pd=penDown; penDown=false; selfMove=true; try\{ layoutNow\(\); if\(i>=0&&i<L\.I\.n\) live1\(i\); \} finally\{ selfMove=false; penDown=pd; \}/);
+  assert.doesNotMatch(body.split('\n').slice(0, 6).join('\n'), /[^w]layout\(\)/, 'not the deferring layout()');
+});

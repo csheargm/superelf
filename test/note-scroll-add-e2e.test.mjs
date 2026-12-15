@@ -1,0 +1,89 @@
+// 加一页 · Add page in Scroll view (owner 2026-12-14: "Allow creating new page when scrolling up and down mode enabled"),
+// in a REAL browser at phone width: the owner's Journal on a throwaway root (helpers-note-link: never the live node), two
+// seeded days. The SAME control as in flipping (⋯ → 加一页, which presses .pan-add) adds a page while the column still
+// moves (the tail of a scroll: goTo read a deferred, stale layout and opened the next day instead, so the new page never
+// came into view). The new page is in view, takes a pen stroke, and both persist across a reload; flipping still adds.
+// PA_E2E_ENGINE=webkit runs it in Safari's engine.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { skip, setup, teardown, newContext, openJournal, drawMode, notesDir, pageCmd } from './helpers-note-link.mjs';
+import { waitFor } from './helpers-web.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
+
+const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
+const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
+const page = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>` });
+const NOTES = [
+  { id: 'add1', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [page('a1', 'ADD-ONE-A')] },
+  { id: 'add2', created: at(Y, 1, 2, 8), updated: at(Y, 1, 2, 9), pages: [page('b1', 'ADD-TWO-A'), page('b2', 'ADD-TWO-B')] },
+];
+function seed() {
+  const d = notesDir(); fs.mkdirSync(d, { recursive: true });
+  for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
+}
+const onDiskNote = (id) => { try { return readNoteJson(path.join(notesDir(), `entry-${id}.json`)); } catch { return null; /* mid-write: the next poll reads it */ } };
+const PHONE = { viewport: { width: 390, height: 844 } };   // phone-first (R18): the narrowest width the app serves
+
+before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+after(teardown);
+
+async function open(scroll) {
+  const ctx = await newContext(PHONE), p = await ctx.newPage();
+  await p.addInitScript((v) => { try { localStorage.setItem('pa_notescroll', v); } catch { /* app frame: no storage */ } }, scroll ? '1' : '0');
+  const frame = await openJournal(p);
+  if (scroll) await frame.waitForFunction(() => document.querySelector('.pans-col') && document.querySelector('.pan').classList.contains('pans-on'));
+  await frame.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 10000 });
+  return { ctx, p, frame };
+}
+// The counter names the page in the middle of the view (.pan-lbl text) and the live page (data-page).
+const lbl = (f) => f.evaluate(() => { const l = document.querySelector('.pan-lbl'); return { view: l.textContent, live: l.dataset.page }; });
+const liveInView = (f) => f.evaluate(() => { const r = document.querySelector('.pan-pageInner').getBoundingClientRect(), s = document.querySelector('.pan-stage').getBoundingClientRect();
+  return r.top < s.top + s.height / 2 && r.bottom > s.top + s.height / 2; });   // the live page lies under the middle of the view
+const penStroke = (f, pid) => f.evaluate((id) => { const c = document.querySelector('.pan-ink'), st = document.querySelector('.pan-stage').getBoundingClientRect(), r = c.getBoundingClientRect();
+  const y = st.top + st.height / 2;   // the middle of the VIEW: on the live page, wherever the column is scrolled
+  const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: id, isPrimary: true, clientX: x, clientY: y, pressure: 0.6 });
+  c.dispatchEvent(ev('pointerdown', r.left + 60)); for (const dx of [90, 130, 170]) c.dispatchEvent(ev('pointermove', r.left + dx)); c.dispatchEvent(ev('pointerup', r.left + 170)); }, pid);
+
+test('scroll view: Add page while the column still moves shows the new page; ink on it persists; flipping still adds', { skip: skip || tooEarly, timeout: 240000 }, async () => {
+  let { ctx, frame } = await open(true);
+  assert.equal((await lbl(frame)).live, '2 / 2', 'opens on day two, its last page');
+  // The same control as flipping: ⋯ lists 加一页 in scroll view too, and it is enabled.
+  await frame.locator('.panf-more').click();
+  assert.ok(await frame.evaluate(() => { const r = document.querySelector('.panf-menu [data-panf=add]'); if (!r) return false; const b = r.getBoundingClientRect();
+    return !r.disabled && b.height >= 44 && b.left >= 0 && b.right <= innerWidth; }), '⋯ → 加一页 is there, enabled, a 44 px row on screen');
+  await frame.locator('.panf-more').click();   // closed again: the press below is the menu row's own action (it presses .pan-add)
+  // The tail of a scroll (a nudge within the 120 ms idle wait) and the press in the same tick: the column has not settled.
+  await frame.evaluate(() => { const s = document.querySelector('.pan-stage'); s.scrollTop -= 30; document.querySelector('.pan-add').click(); });
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '3 / 3', null, { timeout: 10000 }).catch(async (e) => { throw new Error(`the new page became live (now ${JSON.stringify(await lbl(frame))}, on disk ${(onDiskNote("add2") || { pages: [] }).pages.length} pages): ${e.message}`); });
+  await frame.waitForTimeout(800);   // past the idle wait: any settle that would move the view has run
+  assert.deepEqual(await lbl(frame), { view: '3 / 3', live: '3 / 3' }, 'the new page is the one in view, and the live one');
+  assert.ok(await liveInView(frame), 'the new page is scrolled into view');
+  assert.match(await frame.evaluate(() => document.querySelector('.pans-sep span') && [...document.querySelectorAll('.pans-sep span')].map((s) => s.textContent).join('|')), /3 \/ 3/, 'its line reads "3 / 3"');
+  await waitFor(() => { const n = onDiskNote('add2'); return n && n.pages.length === 3; }, 'the new page saved to day two', { timeoutMs: 10000 });
+  assert.equal(onDiskNote('add1').pages.length, 1, 'day one untouched');
+
+  // Ink at once on the new page.
+  await drawMode(frame); await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
+  await penStroke(frame, 71);
+  await waitFor(() => { const n = onDiskNote('add2'); return n && n.pages.length === 3 && n.pages[2].strokes.length === 1; }, 'the stroke saved to the new page 3', { timeoutMs: 10000 });
+  assert.ok(onDiskNote('add2').pages.slice(0, 2).every((pg) => !pg.strokes.length), 'pages 1 and 2 untouched');
+  await ctx.close();
+
+  // Reload in scroll view: day two has three pages, the stroke is on page 3.
+  ({ ctx, frame } = await open(true));
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '3 / 3', null, { timeout: 10000 });
+  assert.equal(await frame.evaluate(() => pad.inkBoxes().strokes.length), 1, 'the stroke is on the new page after a reload');
+  await ctx.close();
+
+  // Flipping (paged) mode: the same ⋯ → 加一页 still adds a page and shows it.
+  ({ ctx, frame } = await open(false));
+  assert.equal(await frame.evaluate(() => !!document.querySelector('.pans-col')), false, 'no column in flip view');
+  await pageCmd(frame, 'add');
+  await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '4 / 4', null, { timeout: 10000 });
+  await waitFor(() => { const n = onDiskNote('add2'); return n && n.pages.length === 4; }, 'flipping: the fourth page saved', { timeoutMs: 10000 });
+  assert.equal(onDiskNote('add2').pages[2].strokes.length, 1, 'page 3 keeps its stroke');
+  await ctx.close();
+});
