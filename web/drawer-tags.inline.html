@@ -23,14 +23,16 @@
    a tap meant to open the row ran a tag search instead (press check 2026-12-14). The row itself is the 44px target; a
    missed chip opens the row. The strip's chips keep the floor (they are the tag entry point). */
 @media (pointer:coarse){.pac-lmeta .pac-ltag{min-height:0!important;min-width:0!important}
-/* ...and a row's chips keep to ONE line: with the type chip and 3+ tags they wrapped onto a 2nd line that filled the row's
-   middle band, so a finger tap at the row's centre still searched (review 2026-12-14). The tags sit in .pac-ltagrow,
-   one fixed-height line (18px chip, measured 15-19px before); a tag never shrinks: one that does not fit whole is
-   hidden and counted in "+n" (fitRow below). The
-   type chip, "+n" and the time keep their full width (F3-13). Off touch the group is display:contents (no change). */
-.pac-ltagrow{display:flex;flex-wrap:wrap;gap:3px 7px;min-width:0;height:18px;overflow:hidden}
-.pac-lmeta .pac-ltag{height:18px;line-height:16px;box-sizing:border-box;white-space:nowrap;flex-shrink:0}
-.pac-lmeta:has(.pac-ltagrow){flex-wrap:nowrap}}
+/* ...and a row's chips sit on their OWN line(s) under the type chip and the time, at the row's foot, away from its centre
+   (cb7a22b, review 2026-12-14: chips mixed into the meta line wrapped into the row's middle band). They wrap there freely
+   (the 3-chip cap keeps it to 1-3 lines), so a row shows as many whole tags as before the one-line rule (ebd1153): one
+   line of meta left at most 45-60px for tags, so every long tag folded into "+n" (tags check 2026-12-15). A tag that fits
+   the line never shrinks: it moves whole to the next line. One LONGER than the whole line (a 31-Han tag, review
+   2026-12-15) is capped at the line and wraps its text inside the chip, as the baseline did, so it is seen whole, not
+   hidden in "+n" (anywhere: a Latin tag is one word with no break point). fitRow below stays the guard. The type chip,
+   "+n" and the time keep their full width on the meta line (F3-13). Off touch the group is display:contents (no change). */
+.pac-ltagrow{order:1;flex:1 0 100%;display:flex;flex-wrap:wrap;gap:3px 7px;min-width:0;overflow:hidden}
+.pac-lmeta .pac-ltag{line-height:16px;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:start;flex-shrink:0}}
 @media not (pointer:coarse){.pac-ltagrow{display:contents}}
 </style>
 <script id="pdt-script">
@@ -39,7 +41,7 @@
   const TAG_MAX_PER_ROW=3;   // chips on a row; the rest fold into "+n"
   const STRIP_TOP=8;         // most-used tags under the empty box
   const LONG_PRESS_MS=500;   // a held strip chip hides its tag
-  const FIT_PASSES=3;        // "+n" takes room from the line and can push one more tag out: re-measured until steady (2 seen; 3 is a guessed margin)
+  const CENTRE_CLEAR=8;      // px a row's centre keeps from its chips: a finger aimed at the row (the test's FINGER_MARGIN; chosen, Chromium snapped a tap 2px off a chip)
   const PREF='hiddenTags';   // the app pref: the tags hidden from the strip, in the order they were hidden
   const TXT=Object.freeze({ showHidden:'显示隐藏 · Show hidden' });
   const TIP='点按 #标签 查找相关笔记；长按可隐藏该标签 · Tap a #tag to find its notes; hold a tag to hide it';
@@ -63,21 +65,24 @@
       const shown=t.slice(0,TAG_MAX_PER_ROW);
       fitSoon();
       return '<span class="pac-ltagrow" data-n="'+t.length+'">'+shown.map(chip).join('')+'</span>'+(t.length>shown.length?'<span class="pac-lchip">+'+(t.length-shown.length)+'</span>':''); }
-    // Touch only: a row's tags keep to ONE line (.pac-ltagrow above), so a tag that wrapped out of sight, or one cut to an
-    // clipped at its right edge, folds into "+n" with those past TAG_MAX_PER_ROW: every tag is seen whole or counted (whole-build test
-    // 2026-12-14: '#prayer #family' showed '#prayer' and no +n). Seen = the leading chips whole on the line; the rest hide.
+    // Touch only: a row's tags sit in their own wrapping group (.pac-ltagrow above); a chip is capped at the line and wraps
+    // inside itself, so none should overflow; one that still would be clipped at its right edge hides and folds into "+n"
+    // with those past TAG_MAX_PER_ROW: every tag is seen whole or counted (whole-build test 2026-12-14: '#prayer #family' showed '#prayer' and no +n). Each chip is judged on its own box.
     function fitRow(g){ if(getComputedStyle(g).display==='contents'||!g.getClientRects().length) return;   // off touch: wraps freely; closed: re-fit on show
       const n=Number(g.dataset.n)||0, cs=[...g.children]; let more=g.nextElementSibling;
       if(!(more&&more.className==='pac-lchip'&&/^\+\d+$/.test(more.textContent))) more=null;
       for(const x of cs) x.style.display='';
-      let k=n-cs.length;
-      for(let pass=0;pass<FIT_PASSES;pass++){
-        if(k>0){ if(!more){ more=document.createElement('span'); more.className='pac-lchip'; g.after(more); } more.textContent='+'+k; }
-        else if(more){ more.remove(); more=null; }
-        const gr=g.getBoundingClientRect(); let seen=0;   // by box, not scrollWidth: WebKit reports no overflow on a clipped <button>
-        while(seen<cs.length){ const x=cs[seen], b=x.getBoundingClientRect(); if(x.style.display==='none'||b.top>=gr.bottom-1||b.right>gr.right+0.5) break; seen++; }
-        cs.forEach((x,i)=>{ x.style.display=i<seen?'':'none'; });
-        if(n-seen===k) return; k=n-seen; } }
+      const gr=g.getBoundingClientRect();   // by box, not scrollWidth: WebKit reports no overflow on a clipped <button>
+      const whole=cs.map(x=>{ const b=x.getBoundingClientRect(); return b.width>0&&b.right<=gr.right+0.5; });
+      cs.forEach((x,i)=>{ x.style.display=whole[i]?'':'none'; });
+      const k=n-whole.filter(Boolean).length;   // "+n" sits on the meta line, not in the group: it takes no room from the tags
+      if(k>0){ if(!more){ more=document.createElement('span'); more.className='pac-lchip'; g.after(more); } more.textContent='+'+k; }
+      else if(more) more.remove();
+      // Three lines of long tags reach the row's centre (measured 0-4px): space above the group moves the chips down by
+      // m and the centre by m/2, so 2x the shortfall keeps the centre the row's (tags check 2026-12-15).
+      const row=g.closest('.pac-lrow'); if(!row) return; g.style.marginTop='';
+      const rr=row.getBoundingClientRect(), short=CENTRE_CLEAR-(g.getBoundingClientRect().top-(rr.top+rr.height/2));
+      if(short>0) g.style.marginTop=Math.ceil(2*short)+'px'; }
     let _fitting=0;
     function fitSoon(){ if(_fitting||typeof requestAnimationFrame!=='function') return;
       _fitting=requestAnimationFrame(()=>{ _fitting=0; for(const g of c.rows.querySelectorAll('.pac-ltagrow')) fitRow(g); }); }
