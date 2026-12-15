@@ -6,6 +6,8 @@
 // the script reads other processes' environment with BSD `ps -E`, and only the mini runs it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -43,4 +45,23 @@ test('ci-reap fails when the runner does not mark processes, so cleanup is never
   const r = spawnSync('bash', [REAP], { env, encoding: 'utf8', timeout: 20_000 });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /RUNNER_TRACKING_ID is not set/);
+});
+
+// Nightly review 2026-12-15: `list=$(ps ...)` was not checked, so a `ps` that failed left an empty list and the script
+// printed "no leftover job processes" and exited 0. A fake `ps` first on PATH fails here, as a broken runner's would.
+test('ci-reap fails when the process list cannot be read, and never reports a clean machine', { skip: notMac, timeout: 30_000 }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-reap-ps-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'ps'), '#!/bin/bash\necho "ps: cannot list processes" >&2\nexit 1\n', { mode: 0o755 });
+    const mark = `pa-reap-test-${process.pid}-${Date.now()}`;
+    const env = { ...process.env, RUNNER_TRACKING_ID: mark, CI_REAP_MARK: mark };
+    const r = spawnSync('bash', [REAP], { env: { ...env, PATH: `${dir}:${process.env.PATH}` }, encoding: 'utf8', timeout: 20_000 });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /could not list the running processes/);
+    assert.doesNotMatch(r.stdout, /no leftover job processes/, 'a failed look is not a clean result');
+    // CONTROL (R14): with the real `ps` the same call reads the list and finds nothing of this mark.
+    const ok = spawnSync('bash', [REAP], { env, encoding: 'utf8', timeout: 20_000 });
+    assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+    assert.match(ok.stdout, /no leftover job processes/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

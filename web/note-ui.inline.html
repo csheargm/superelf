@@ -3310,6 +3310,9 @@
     // TODO(R4 seam): grows this over-budget file for a fix; the link block (safeLinkHref … tapOpens) → its own inline file.
     ink.addEventListener('pointerdown',e=>{ linkTap=(!txtEdit&&!penNear()&&(e.pointerType==='touch'?!(fingerDraw&&tool==='erase'):e.pointerType==='mouse'&&tool==='select'))
       ?{id:e.pointerId,x:e.clientX,y:e.clientY,t:Date.now()}:null; },{capture:true});
+    // A tap never leaves its reach: a quick loop that ends where it began is a stroke, not a tap (nightly review
+    // 2026-12-15: it was dropped and the link opened, because only the lift's distance was measured).
+    ink.addEventListener('pointermove',e=>{ const d=linkTap; if(d&&d.id===e.pointerId&&Math.hypot(e.clientX-d.x,e.clientY-d.y)>LINK_TAP_PX) linkTap=null; },{capture:true});
     ink.addEventListener('pointerup',e=>{ const d=linkTap; linkTap=null;
       if(!d||d.id!==e.pointerId||penNear()||Date.now()-d.t>LINK_TAP_MS||Math.hypot(e.clientX-d.x,e.clientY-d.y)>LINK_TAP_PX) return;
       const a=linkAt(e.clientX,e.clientY); if(!a) return;
@@ -4931,17 +4934,21 @@
     // drawing in the turn), and the page it leaves becomes the shot the other way, so turning back is free too.
     // MEMORY (CANVAS BACKSTOP): each way holds ONE spare page canvas, this page shot or the day preview (peekShots), never
     // both; they count in canvasRoom and go first when the page cannot be backed (dropPeeks).
-    // ready: every photo was decoded when it was drawn. A shot with a placeholder is not shown while its photo is in;
-    // it is drawn again at idle (the photo's onload warms), so a turn never shows a placeholder base would not.
+    // ready: how many of the page's photos were decoded when it was drawn. A shot with a placeholder is not shown once
+    // its photo is in; it is drawn again at idle (the photo's onload warms), so a turn never shows a placeholder base would not.
     // TODO(R4): grows this over-budget file; the split seam is the flip code (snapshotOutgoing → endFlipDrag, with these shots).
     const zeroCanvas=cv=>{ cv.width=0; cv.height=0; };   // iOS frees canvas memory late
     function dropPageShots(){ for(const x of pageShots) zeroCanvas(x.cv); pageShots=[]; }
-    const shotUsable=(x,key)=>sameKey(x.key,key)&&(x.ready||!imagesReady(key[1]));   // a photo still loading: the shot is what a draw now would show
+    // A shot is current while as many of its photos are decoded as when it was drawn: a draw now would show the same.
+    // Counted, not all-or-nothing (nightly review 2026-12-15: with one photo that never loads the page was never "ready",
+    // so a shot drawn early kept its grey placeholders for photos that had decoded since).
+    const readyCount=pg=>(pg.images||[]).reduce((n,im)=>n+(ensureImage(im.path).ready?1:0),0);
+    const shotUsable=(x,key)=>sameKey(x.key,key)&&x.ready===readyCount(key[1]);
     function takeShot(i){
       if(!committedCtx) return false;
       const key=paintKeyFor(i), j=pageShots.findIndex(x=>shotUsable(x,key)); if(j<0) return false;
       const x=pageShots[j], left=builtKey&&builtKey[0]===NB?builtKey:null;   // what `committed` holds now: the page being left
-      if(left&&committed.width===x.cv.width&&committed.height===x.cv.height) pageShots[j]={key:left,cv:committed,ctx:committedCtx,ready:imagesReady(left[1])};
+      if(left&&committed.width===x.cv.width&&committed.height===x.cv.height) pageShots[j]={key:left,cv:committed,ctx:committedCtx,ready:readyCount(left[1])};
       else { pageShots.splice(j,1); zeroCanvas(committed); }
       committed=x.cv; committedCtx=x.ctx; builtKey=key; return true;
     }
@@ -4954,7 +4961,7 @@
       if(miss&&committed&&committed.width){ const cv=spare.length?spare.pop().cv:document.createElement('canvas');
         fitCanvas(cv,committed.width,committed.height); const ctx=cv.getContext('2d');
         if(backed(ctx)){ ctx.setTransform(dpr,0,0,dpr,0,0); ctx.lineCap='round'; ctx.lineJoin='round';
-          drawCommitted(ctx,miss.pg); keep.push({key:miss.key,cv,ctx,ready:imagesReady(miss.pg)}); drew=true; }
+          drawCommitted(ctx,miss.pg); keep.push({key:miss.key,cv,ctx,ready:readyCount(miss.pg)}); drew=true; }
         else zeroCanvas(cv); }                                  // no memory for it: the turn draws the page itself
       for(const x of spare) zeroCanvas(x.cv);
       pageShots=keep; return drew;
@@ -4962,7 +4969,7 @@
     // → true when there is more to draw. The spread draws its own pages ahead (web/note-spread warm); the scroll view turns none.
     function warmNeighbours(){
       if(scrollView||!PAGES||!bgCtx){ dropPageShots(); return false; }
-      if(spreadView&&spreadView.on()){ dropPageShots(); return !!(spreadView.warm&&spreadView.warm()); }
+      if(spreadView&&spreadView.on()){ dropPeeks(); return !!(spreadView.warm&&spreadView.warm()); }   // the day previews too (nightly review 2026-12-15: both stayed beside the spread's own)
       for(const dir of [1,-1]) if(cur+dir>=0&&cur+dir<NB.pages.length) dropShot(dir<0?'b':'f');   // its memory goes to the page first
       if(warmPageShot()) return true;
       warmDays(null); return false;

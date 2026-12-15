@@ -67,6 +67,15 @@ const SAMPLER = () => {
     else { put(q('.pan-bg')); put(q('.pan-ink')); }
     return tx.getImageData(0, 0, TW, TH).data;
   }
+  // The spread's LEFT page as the spread itself shows it once the turn is over (a backward turn uncovers the left side):
+  // the facing picture when the live page is the right one, else the live page.
+  function leftPage() {
+    tx.fillStyle = '#ffffff'; tx.fillRect(0, 0, TW, TH);
+    const pic = q('.pnsp-pic'), ink = q('.pan-ink');
+    if (pic.getBoundingClientRect().left < ink.getBoundingClientRect().left) put(pic); else { put(q('.pan-bg')); put(ink); }
+    return tx.getImageData(0, 0, TW, TH).data;
+  }
+  const spread = () => { const pic = q('.pnsp-pic'); return !!pic && pic.style.display === 'block'; };
   const diff = (a, b) => { let s = 0; for (let i = 0; i < a.length; i += 4) s += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); return s / (a.length / 4) / 3; };
   const turning = () => !!q('.pnsp-leaf') || q('.pan-flip').style.display === 'block';
   window.__turnBack = (how) => new Promise((done) => {
@@ -85,9 +94,10 @@ const SAMPLER = () => {
       f++;
       if (end >= 0) quiet = turning() || q('.pan-lock.on') ? 0 : quiet + 1;
       if ((end >= 0 && quiet > 15) || f > 900) {
-        const ref = thumb(), white = new Uint8ClampedArray(ref.length).fill(255);
-        // The spread's under canvas is gone after the turn: its own last frame is the page it showed.
-        const last = q('.pnsp-pic') && S.length && typeof S[S.length - 1] !== 'string' ? S[S.length - 1] : ref;
+        // The spread's under canvas is gone after the turn: every frame is compared with the page the turn landed on, as
+        // the spread shows it now. Never with the under canvas's own last frame: a wrong page shown in every frame
+        // equals itself, and the test passed (nightly review 2026-12-15).
+        const last = spread() ? leftPage() : thumb(), white = new Uint8ClampedArray(last.length).fill(255);
         done({ frames: S.length, ink: Math.round(diff(last, white)), labels: S.map((s) => typeof s === 'string' ? s : diff(s, last) <= 6 ? 'I' : 'X').join('') });
         return;
       }
