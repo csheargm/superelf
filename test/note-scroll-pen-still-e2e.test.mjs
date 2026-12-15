@@ -10,9 +10,13 @@ import path from 'node:path';
 import { skip, setup, teardown, newContext, openJournal, notesDir, drawMode } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
+import { skipIf } from './helpers-skip.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d) => new Date(Y, m - 1, d, 8).getTime();
 const tooEarly = Date.now() < at(1, 4) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
+// The trusted pen is a CDP session, which only Chromium has: a WebKit run (PA_E2E_ENGINE=webkit) skips this, never fails it.
+const eng = process.env.PA_E2E_ENGINE || 'chromium';
+const noCdp = skipIf(eng !== 'chromium', 'other-engine', `the trusted pen needs a Chromium CDP session; this run is PA_E2E_ENGINE=${eng}`);
 const ink = [{ t: 'pen', c: '#000', w: 0.006, p: [[0.1, 0.12, 0.6], [0.5, 0.2, 0.6], [0.9, 0.3, 0.6]] }];
 const NOTES = [1, 2, 3].map((n) => ({ id: 'still' + n, created: at(1, n), updated: at(1, n) + 1,
   pages: [{ id: 'sp' + n, strokes: ink, images: [], pageHtml: `<div>DAY${n}-TEXT</div>` }] }));
@@ -27,13 +31,13 @@ const changedShare = (f, a, b) => f.evaluate(async ([a, b, lim]) => {
   for (let i = 0; i < A.length; i += 4) if (Math.max(Math.abs(A[i] - B[i]), Math.abs(A[i + 1] - B[i + 1]), Math.abs(A[i + 2] - B[i + 2])) > lim) n++;
   return n / (A.length / 4); }, [a.toString('base64'), b.toString('base64'), PIXEL_DIFF]);
 const onDisk = (id) => { try { return readNoteJson(path.join(notesDir(), `entry-${id}.json`)); } catch { return null; /* mid-write */ } };
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip || noCdp || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
 after(teardown);
 
-test('iPad: Pencil strokes on the lower page (another day) change nothing above them, and no day swaps back', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('iPad: Pencil strokes on the lower page (another day) change nothing above them, and no day swaps back', { skip: skip || noCdp || tooEarly, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
   const f = await openJournal(p);

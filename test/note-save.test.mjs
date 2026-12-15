@@ -475,7 +475,10 @@ test('every surface transition awaits the flush', () => {
       'touchPage stamps the page mtime and nothing else — there is no per-page write to aim'],
     [/markDirty:\(\)=>guard\.touch\(\)/, 'an app whose load returned more than the file holds can mark the pad dirty'],
     [/async function flipTo\(target\)\{[\s\S]{0,400}?await flushSave\(\);/, 'flipTo awaits the outgoing page write'],
-    [/async function addPage\(\)\{\s*\n\s*await flushSave\(\);/, 'addPage lands the outgoing page first'],
+    // The outgoing page is saved before the page list changes, and an open stroke is not cut: in scroll view the wait for
+    // the pen's lift may come first (ed02e8b), then flushSave, and only then NB.pages grows. Nothing else sits before the push.
+    [/async function addPage\(\)\{\s*\n(?:\s*if\(scrollView\) await strokeDone\(\);[^\n]*\n)?\s*await flushSave\(\);[^\n]*\n\s*const np=freshPage\(\); NB\.pages\.push\(np\);/,
+      'addPage: (scroll view) the open stroke ends, then the outgoing page lands, and only then the notebook grows'],
     // The tool switches at once and the write is awaited before setTool resolves (2026-12-12: awaiting it FIRST gave a
     // stroke drawn right after tapping Pen to the old tool; test/note-tool-switch-e2e.test.mjs).
     [/async function setTool\(t\)\{[\s\S]{0,1200}?const flushed=changed\?flushSave\(\):null;[\s\S]{0,900}?if\(flushed\) await flushed;/, 'a tool change (incl. leaving the T tool) awaits'],

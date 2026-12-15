@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { waitFor } from './helpers-web.mjs';
 
 before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
@@ -44,7 +45,9 @@ async function run(size, tag) {
   if (await f.evaluate(() => !!document.querySelector('.pac-drawerhost.on'))) { await f.evaluate(() => drawer.close()); await p.waitForTimeout(400); }
   // A finger on the link: the text layer lets ink through (pointer-events:none), so the pad matches the tap to the link's box.
   await f.waitForFunction(() => { const a = document.querySelector('.pan-textlayer a[href^="?note="]'); return !!a && a.getClientRects().length > 0; }, null, { timeout: 10000 });
-  const bb = await f.locator('.pan-textlayer a[href^="?note="]').boundingBox();
+  // Polled: WebKit's boundingBox() came back null for a moment on a 390 phone (4 of 15 runs at ed02e8b, 2 of 15 at cbacaab,
+  // mini 2026-12-15) while the page itself showed the link connected, visible, with its rect; 600 ms later the same box.
+  const bb = await waitFor(() => f.locator('.pan-textlayer a[href^="?note="]').boundingBox(), 'the [1] link to have a box', { timeoutMs: 5000 });
   await p.touchscreen.tap(bb.x + bb.width / 2, bb.y + bb.height / 2);
   await f.waitForFunction((id) => curId === id, b.id, { timeout: 15000 });
   await f.waitForFunction(() => /3 \/ 3/.test(document.querySelector('.pan-lbl').textContent), null, { timeout: 10000 });
