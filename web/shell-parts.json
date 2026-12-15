@@ -12,6 +12,7 @@
   {"marker":"/* PA_HOME_V2_JS */","file":"home-v2.js","why":"PAHome: the ask-first home + the header's ⋯ menu"},
   {"marker":"/* PA_LANG_SWITCH_JS */","file":"lang-switch.js","why":"PALangSwitch: the home ⋯ menu's language row, kept on the account (profile.lang)"},
   {"marker":"/* PA_SKINS_JS */","file":"skins.js","why":"PASkin: the Settings skin picker (classic/kids/teen/young/pro); the palettes are in theme-tokens.css"},
+  {"marker":"/* PA_CACHE_FIRST_JS */","file":"cache-first.js","why":"PACacheFirst: the read time limits and the shell race setting (ADR 0060); before api(), which calls it"},
   {"marker":"<!--PA_SETTINGS_DIALOG-->","file":"settings-dialog.html"},
   {"marker":"/* PA_VERSION_TIME_JS */","file":"version-time.js","why":"PAVerTime: the release time in the viewer's local time (footer + release notes)"},
   {"marker":"/* PA_HOME_VER_JS */","file":"home-ver.js","why":"PAHomeVer: the home's last line, version + release time, after PAVerTime (it calls it)"},

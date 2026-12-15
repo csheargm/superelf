@@ -63,7 +63,7 @@ test('a server failure keeps its code through the relay', async () => {
 test('the websearch relay uses raw, because its route answers an envelope', () => {
   const branch = /\} else if\(m\.kind==='websearch'\)\{[\s\S]*?\n    \}/.exec(SHELL);
   assert.ok(branch, 'the websearch branch must be findable');
-  assert.match(branch[0], /undefined,'raw'\)\)/, "relayed raw");
+  assert.match(branch[0], /\{\[CF_LONG_READ\]:true\},'raw'\)\)/, "relayed raw, with no read limit (the node's search has its own, web/cache-first.js)");
   assert.ok(!/'json','results'/.test(branch[0]), 'and never re-wrapped under a second results key');
 });
 

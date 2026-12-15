@@ -516,7 +516,7 @@ test('the shell relay this harness copies is still AT LEAST as harsh as the shel
   assert.match(OFFLINE_CLIENT, /async function write\(slug,path,data,call\)\{\s*if\(!d\.db\) return call\(\);[\s\S]{0,200}?if\(!r\|\|r\.code!=='network'\) return r;/,
     'the offline queue is reached ONLY on code:network — a 4xx/5xx answer is relayed as the failure it is');
   assert.equal((SHELL.match(/return \{ok:false,code:'network'/g) || []).length, 1, "code:'network' has ONE producer in the shell (the reply-contract comment is not one)");
-  assert.match(SHELL, /function relayNetFail\(err,where,signal\)\{[\s\S]{0,200}?code:'network'/, 'that producer is relayNetFail — the thrown-fetch path, never an HTTP status');
+  assert.match(SHELL, /function relayNetFail\(err,where,signal\)\{[\s\S]{0,500}?code:'network'/, 'that producer is relayNetFail — the thrown-fetch path, never an HTTP status');
   assert.doesNotMatch(SHELL.slice(SHELL.indexOf('async function relayHttpFail'), SHELL.indexOf('async function relayHttpFail') + 1500), /code:'network'/, 'relayHttpFail never answers code:network');
   assert.match(SHELL, /code:'relay-error'/, 'the broker catch-all answers a code — never a bare {ok:false}');
   // "no kind may answer a bare not-found again" is audited in ONE place, over code with

@@ -34,7 +34,7 @@ test('every HTML answer says no-cache (revalidate each load); JSON stays no-stor
   }
   assert.equal((await api(port, '/api/setup-status')).headers.get('cache-control'), 'no-store', 'CONTROL: JSON is unchanged');
   const web = fs.readFileSync(new URL('../web.mjs', import.meta.url), 'utf8');
-  assert.match(web, /const head = \{ 'cache-control': 'no-cache', etag, \.\.\.extra \};/, 'sendHtml() is the ONE source of the header (R3)');
+  assert.match(web, /const head = \{ 'cache-control': 'no-cache', etag, \.\.\.buildHeader\(\), \.\.\.extra \};/, 'sendHtml() is the ONE source of the header (R3), and of the build it names (ADR 0060)');
   const direct = web.match(/\bsend\(res, \d+, 'text\/html[^\n]*/g) || [];
   assert.deepEqual(direct.map((l) => l.trim()), ["send(res, 200, 'text/html; charset=utf-8', html, head);"], 'the only direct text/html send() is sendHtml\'s own, so no HTML path can skip the header');
 });

@@ -1,0 +1,101 @@
+/* ══ PA_CACHE_FIRST_BEGIN ══ */
+// PACacheFirst: time limits on reads, and the setting of the worker's timed shell race (ADR 0060, phase P1).
+// Cache-first / 缓存优先 = show this device's copy at once, then ask the node. Time limit / 时间上限 = the most
+// time a call may take before it gives up.
+// The ONE reader of the offline.* cache-first switches in web/ (ADR 0060 §4). Until the node answers, the
+// reads use the node's LAST answer, remembered on this device; with none, the OFF values (today's behaviour).
+// Rules (ADR 0060 §2): only a READ (GET or HEAD) gets a time limit; a write is never aborted by one. A read
+// that runs out of time is aborted (no request left running) and rejects with code 'timeout' (relayNetFail
+// turns it into a visible error, R5); it holds nothing else back (R19). The limit runs until the answer
+// STARTS (the fetch resolves): a big photo on a slow link is not cut off half way.
+// Deps come in so test/cache-first.test.mjs runs makeCacheFirst on fakes.
+const CF_OFF=Object.freeze({shell_timeout_ms:0,read_timeout_ms:0,persist_storage:false});   // the switch off; its keys == lib/offline.mjs CACHE_FIRST_DEFAULTS (test pins)
+const CF_REMEMBER_KEY='pa_cache_first';   // localStorage: the node's last answer, for the reads of a boot before the node answers
+const CF_CFG_KIND='pa-cfg';               // == web/sw.js CFG_KIND: the shell hands the worker its time limits
+const CF_FRESH_KIND='pa-fresh';           // == web/sw.js FRESH_KIND: the next shell load waits for the node (an update reload)
+// PAUpdate's reload waits this long for the worker to confirm the next load goes to the node. GUESSED: a worker
+// answers a message in a few ms; past this the reload goes ahead (the update line simply shows again).
+const CF_FRESH_ACK_MS=500;
+const CF_FRESH_KEY='pa_cf_fresh';         // sessionStorage: this load follows an update reload (the loop breaker below)
+const CF_TIMEOUT_CODE='timeout';
+const CF_TIMEOUT_TXT='读取超时 · Read timed out';
+const CF_LONG_READ='longRead';            // an init flag: this read does its own long work on the node (web search) and keeps no limit here
+const cfMs=(v)=>Number.isInteger(v)&&v>=0?v:null;
+// The node's config (or a remembered copy) → the three settings; anything missing or malformed is the OFF value.
+function cfClean(raw){
+  const o={...CF_OFF}; if(!raw||typeof raw!=='object') return o;
+  for(const k of ['shell_timeout_ms','read_timeout_ms']) if(cfMs(raw[k])!=null) o[k]=raw[k];
+  if(typeof raw.persist_storage==='boolean') o.persist_storage=raw.persist_storage;
+  return o;
+}
+const cfIsRead=(opt)=>{ const m=String(opt&&opt.method||'GET').toUpperCase(); return m==='GET'||m==='HEAD'; };
+// deps: recall(key) / remember(key,value) → per-device JSON memory; session → sessionStorage or null; post(msg) → to the active worker (or nothing);
+// ask(msg,ms) → the worker's reply or null by ms; standalone() → a home-screen app; storage → navigator.storage or null;
+// setTimeout/clearTimeout.
+function makeCacheFirst(d){
+  let cfg=cfClean(d.recall(CF_REMEMBER_KEY)), persistAsked=false;
+  const status={persist:'',error:'',timeouts:0};
+  // One read under the limit. fetchFn(url,init) is the browser's fetch; the init object is passed through
+  // untouched when no limit applies (switch off, a write, a long read): exactly today's call.
+  async function read(fetchFn,url,opt){
+    const ms=cfg.read_timeout_ms;
+    if(!ms||!cfIsRead(opt)||(opt&&opt[CF_LONG_READ])) return fetchFn(url,opt);
+    const ac=new AbortController(), outer=opt&&opt.signal;
+    let late=false;
+    const t=d.setTimeout(()=>{ late=true; ac.abort(); },ms);
+    const onOuter=()=>ac.abort();
+    if(outer){ if(outer.aborted) ac.abort(); else outer.addEventListener('abort',onOuter,{once:true}); }   // the caller's own cancel still cancels
+    try{ return await fetchFn(url,{...(opt||{}),signal:ac.signal}); }
+    catch(err){
+      if(!late) throw err;
+      status.timeouts++;
+      throw Object.assign(new Error(CF_TIMEOUT_TXT+' ('+ms+' ms)'),{code:CF_TIMEOUT_CODE});
+    }
+    finally{ d.clearTimeout(t); if(outer) outer.removeEventListener('abort',onOuter); }
+  }
+  // The node's offline config, from a read the shell already makes (PAOffline at boot, PALocalSave at boot and on
+  // each return to the page): no request of its own, so the switch off adds none.
+  function take(raw){
+    cfg=cfClean(raw); d.remember(CF_REMEMBER_KEY,cfg.shell_timeout_ms||cfg.read_timeout_ms||cfg.persist_storage?cfg:null);   // off: nothing kept, as today
+    d.post({kind:CF_CFG_KIND,shell_timeout_ms:cfg.shell_timeout_ms,read_timeout_ms:cfg.read_timeout_ms});
+    persist();
+  }
+  // navigator.storage.persist() once per load in the home-screen app: WebKit spares a persisted origin from eviction.
+  function persist(){
+    if(!cfg.persist_storage||persistAsked||!d.standalone()||!d.storage||typeof d.storage.persist!=='function') return;
+    persistAsked=true;
+    Promise.resolve().then(()=>d.storage.persisted?d.storage.persisted():false)
+      .then((p)=>p?true:d.storage.persist()).then((ok)=>{ status.persist=ok?'yes':'refused'; })
+      .catch((err)=>{ status.persist='failed'; status.error='persist: '+String(err&&err.message||err); });   // kept for the state (R5): storage stays as it was, nothing breaks
+  }
+  // Before an update reload with the race on: the next shell load waits for the node (no stale shell, no reload loop).
+  async function beforeReload(){
+    if(!cfg.shell_timeout_ms) return false;
+    try{ if(d.session) d.session.setItem(CF_FRESH_KEY,'1'); }catch(_){ /* not kept: the next boot may reload once more, then this tries again */ }
+    return !!(await d.ask({kind:CF_FRESH_KIND},CF_FRESH_ACK_MS));
+  }
+  // Read once at boot, then cleared: true when this load followed an update reload. If the node was slower than even
+  // the read limit, the shell came from the cache again; the boot check then shows the update line instead of
+  // reloading, so a very slow link never reloads in a loop.
+  function afterReload(){
+    let v=false; try{ v=!!(d.session&&d.session.getItem(CF_FRESH_KEY)); if(v) d.session.removeItem(CF_FRESH_KEY); }catch(_){ v=false; /* storage blocked: treated as a first load */ }
+    return v;
+  }
+  return { read, take, beforeReload, afterReload, raceOn:()=>cfg.shell_timeout_ms>0, settings:()=>({...cfg}), status:()=>({...status}) };
+}
+const PACacheFirst=makeCacheFirst({
+  recall:(k)=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(_){ return null; /* blocked or unreadable: the OFF values */ } },
+  remember:(k,v)=>{ try{ if(v==null) localStorage.removeItem(k); else localStorage.setItem(k,JSON.stringify(v)); }catch(_){ /* private mode or full: the next answer is taken again */ } },
+  post:(m)=>{ if('serviceWorker' in navigator) navigator.serviceWorker.ready.then((r)=>{ if(r.active) r.active.postMessage(m); }); },
+  ask:(m,ms)=>new Promise((resolve)=>{
+    const sw=('serviceWorker' in navigator)?navigator.serviceWorker:null, w=sw&&sw.controller; if(!w) return resolve(null);
+    let t=null; const on=(e)=>{ if(e.data&&e.data.kind===m.kind){ clearTimeout(t); sw.removeEventListener('message',on); resolve(e.data); } };
+    t=setTimeout(()=>{ sw.removeEventListener('message',on); resolve(null); },ms);
+    sw.addEventListener('message',on); w.postMessage(m);
+  }),
+  standalone:()=>!!(navigator.standalone||(window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)),
+  storage:navigator.storage||null,
+  session:(()=>{ try{ return window.sessionStorage; }catch(_){ return null; /* blocked: no loop breaker memory, see afterReload */ } })(),
+  setTimeout:(fn,ms)=>setTimeout(fn,ms), clearTimeout:(t)=>clearTimeout(t),
+});
+/* ══ PA_CACHE_FIRST_END ══ */

@@ -7,64 +7,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './helpers-app.mjs';
+import { SW_SRC, ORIGIN, html, json, swHarness, shellRoutes } from './helpers-sw-harness.mjs';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, api, OWNER_TOKEN } from './helpers-web.mjs';
 import { TRANSLATIONS } from '../lib/bible.mjs';
 import { SW_PATH, SW_PROBE_PATH, OFFLINE_CONFIG_PATH, PA_BUNDLE_KIND, PA_SW_PROBE_KIND, OFFLINE_DEFAULTS } from '../lib/offline.mjs';
-
-const SW_SRC = fs.readFileSync(path.join(ROOT, 'web', 'sw.js'), 'utf8');
-const ORIGIN = 'https://node.test';
-const html = (s, status = 200) => new Response(s, { status, headers: { 'content-type': 'text/html; charset=utf-8', vary: 'accept-encoding' } });
-const json = (o) => new Response(JSON.stringify(o), { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
-
-// The worker as the browser would run it: listeners, caches, fetch. `net` answers a request or
-// throws (offline); every call is logged so a test can prove what never reached the network.
-function swHarness() {
-  const stores = new Map(), log = { net: [], claimed: 0, skipped: 0 }, listeners = {};
-  const state = { online: true, routes: {}, full: false, broken: false };   // broken: CacheStorage cannot be opened at all   // full: the device refuses every cache write (quota)
-  const fetchFn = async (req) => {
-    const url = typeof req === 'string' ? req : req.url;
-    log.net.push(url);
-    if (!state.online) throw new TypeError('Load failed');
-    const r = state.routes[new URL(url).pathname];
-    return r ? r(url) : new Response('not found', { status: 404 });
-  };
-  const caches = {
-    keys: async () => [...stores.keys()],
-    delete: async (n) => stores.delete(n),
-    open: async (n) => {
-      if (state.broken) throw new Error('storage broken');
-      if (!stores.has(n)) stores.set(n, new Map());
-      const m = stores.get(n);
-      return {
-        match: async (k) => { const r = m.get(typeof k === 'string' ? k : k.url); return r ? r.clone() : undefined; },
-        put: async (k, res) => { if (state.full) throw Object.assign(new Error('quota'), { name: 'QuotaExceededError' }); m.set(typeof k === 'string' ? k : k.url, res); },
-        keys: async () => [...m.keys()].map((url) => new Request(url)),
-        delete: async (k) => m.delete(typeof k === 'string' ? k : k.url),
-        addAll: async (urls) => { for (const u of urls) { const res = await fetchFn(ORIGIN + u); if (!res.ok) throw new TypeError('addAll: ' + u); m.set(ORIGIN + u, res); } },
-      };
-    },
-  };
-  const self = { addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); }, location: { origin: ORIGIN },
-    clients: { claim: async () => { log.claimed++; } }, skipWaiting: async () => { log.skipped++; } };
-  // eslint-disable-next-line no-new-func
-  new Function('self', 'caches', 'fetch', 'Response', 'Request', 'URL', SW_SRC)(self, caches, fetchFn, Response, Request, URL);
-  const request = async (p, init) => {
-    let out; const e = { request: new Request(ORIGIN + p, init), respondWith: (x) => { out = x; } };
-    for (const fn of listeners.fetch) fn(e);
-    return out === undefined ? undefined : out;   // undefined: the worker left it to the browser
-  };
-  const message = async (data, source = { posted: [] }) => {
-    const waits = [];
-    for (const fn of listeners.message) fn({ data, source: { postMessage: (m) => source.posted.push(m) }, waitUntil: (p) => waits.push(p) });
-    await Promise.all(waits); return source.posted;
-  };
-  const activate = async () => { const waits = []; for (const fn of listeners.activate) fn({ waitUntil: (p) => waits.push(p) }); await Promise.all(waits); };
-  const cached = (name, p) => (stores.get(name) || new Map()).get(ORIGIN + p);
-  return { state, log, request, message, activate, cached, names: () => [...stores.keys()], listeners, stores };
-}
-const shellRoutes = { '/': () => html('<!doctype html><title>shell</title>'), '/manifest.webmanifest': () => json({ start_url: '/' }),
-  '/app/u1/bible/': () => html('<!doctype html><title>bible</title>'), '/api/bible': (u) => json({ chapter: new URL(u).searchParams.get('chapter'), verses: [1] }),
-  '/api/apps': () => json([{ name: 'bible' }]) };
 
 test('the bundle: a 200 is stored under pa-<build>; a network failure is answered from it; nothing stored → the bilingual offline page', async () => {
   const h = swHarness(); Object.assign(h.state.routes, shellRoutes);

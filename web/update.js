@@ -33,8 +33,8 @@ function makeUpdate(d){
     off=d.onReply((m)=>{ if(m&&m.kind==='pa-busy') settle(!!m.busy); });
     try{ w.postMessage(BUSY_QUERY,'*'); }catch(_){ settle(true); /* a window that cannot be asked cannot prove idle */ }
   });
-  // → 'same' | 'reloaded' | 'ready' | 'unknown' | 'error' | 'busy-checking'
-  async function check(){
+  // → 'same' | 'reloaded' | 'ready' | 'unknown' | 'error' | 'busy-checking'. o.prompt: show the line, never reload (web/cache-first.js afterReload).
+  async function check(o){
     if(checking) return 'busy-checking';
     checking=true;
     try{
@@ -42,7 +42,7 @@ function makeUpdate(d){
       if(!j||typeof j.version!=='string'||!j.version) return 'unknown';
       if(d.loaded().endsWith(j.version)) return 'same';
       // shellBusy is read AGAIN after the app answered: a draft typed during the BUSY_REPLY_MS wait counts too.
-      if(d.shellBusy()||await appBusy()||d.shellBusy()){ ready=true; d.markReady(); return 'ready'; }
+      if((o&&o.prompt)||d.shellBusy()||await appBusy()||d.shellBusy()){ ready=true; d.markReady(); return 'ready'; }
       d.reload(); return 'reloaded';
     } finally{ checking=false; }
   }
@@ -57,7 +57,10 @@ const frameApp=()=>{ const m=frameRef().match(/\/app\/([^/]+)\/([^/]+)(?:\/|$)/)
 function updateReload(){
   if(typeof PASync!=='undefined'&&PASync.inFlight()){ setTimeout(updateReload,RELOAD_RETRY_MS); return false; }
   try{ sessionStorage.setItem('pa_refreshing','1'); const a=frameApp(); if(a) sessionStorage.setItem(REOPEN_KEY,JSON.stringify(a)); }catch(_){ /* private mode: a plain reload, the user reopens the app */ }
-  location.reload(); return true;
+  // The timed shell race (web/cache-first.js, ADR 0060): the worker is told first that this load waits for the node,
+  // or a slow link would answer the old shell from the cache again and reload for ever. Switch off: at once, as before.
+  if(!PACacheFirst.raceOn()){ location.reload(); return true; }
+  PACacheFirst.beforeReload().then(()=>location.reload(),()=>location.reload()); return true;
 }
 // After boot: the app that was open when the page reloaded itself.
 function reopenAfterUpdate(){
@@ -77,7 +80,7 @@ function openFromLink(){
 const PAUpdate=makeUpdate({
   // The footer is '<app name> · <appVersion()>' (web/settings-dialog.html); the version is its tail.
   loaded:()=>{ const vl=$('#ver-lbl'); return vl?vl.textContent.trim():''; },
-  fetchJson:async(p)=>{ const r=await fetch(p,{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
+  fetchJson:async(p)=>{ const r=await PACacheFirst.read(fetch,p,{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
   frameWin:()=>{ const u=frameRef(); return u&&u!=='about:blank'?$('#fr').contentWindow:null; },   // src, or data-app on the srcdoc route (web/sw-client.js)
   heldPages:()=>appFramesHeld.size>0,   // web/app-frame.js: a page that is leaving and not yet removed is mid-save
   // The composer with text, or a turn in flight: the status row (add('status') in submitSend) lives only until the reply settles.

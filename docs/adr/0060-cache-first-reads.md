@@ -100,12 +100,17 @@ it. Until the node answers, the shell uses the OFF value, so no client copy of a
 - `shell_timeout_ms`: how long `bundleFetch` waits for the node before the cache of the same build
   answers. 2000 is GUESSED (the plan's 1.5 to 2 s, the high end so a fast link always wins; the shell
   took 35 to 40 ms on a fast loopback link, measured). The worker cannot fetch the config itself: the
-  shell hands the value over in its `pa-bundle` message, and the worker reads its stored value on
-  each navigation; a worker holding no value uses 0. A change therefore applies from the next load.
+  shell hands both limits over in a separate `pa-cfg` message (riding on the config reads the shell
+  already makes, so the switch off adds no request), and the worker stores them in its own cache
+  `pa_cfg` (`/__pa/cfg`) so a worker that stops and starts keeps them; a worker holding no value
+  uses 0 and never creates `pa_cfg`. A change therefore applies from the next load.
 - `read_timeout_ms`: the limit on reads with no device copy (`api()` reads, `relayCall` reads,
   `fetchText`, `fetchJson`, `fetchBytes`, `bibleFetch` misses, PAUpdate's `/api/build`,
   `fetchBuild`). 10000 is GUESSED; it MUST stay below the app's 20 s read deadline (section 2).
-  Writes never use it.
+  Writes never use it. It covers GET and HEAD until the answer STARTS (the headers), not the body.
+  A read past it is aborted and fails with code `timeout`, never `network`, so it never falls back
+  to a mirror copy and no cached copy becomes a save base. `websearch` opts out (the node's own
+  search runs up to 15 s).
 - `persist_storage`: call `navigator.storage.persist()` once in the home-screen app (plan "Also").
 - `boot_last_app_first`: open the last app before the boot loaders, on the `srcdoc` route while the
   route probe is undecided or the device is offline (fixes the offline launch bug, plan case e).
@@ -128,6 +133,21 @@ answers within the limit. On a link slower than the limit, the last build's shel
 next open; that load's app pages then come from the same build's cache, and PAUpdate (now under
 `offline.read_timeout_ms`) prompts a reload once it sees a different build. Section 4 (HTML is
 `no-cache`) is unchanged.
+
+### 5a. How P1 keeps an old shell off a new app page (plan attack 1)
+
+- `sendHtml` (web.mjs) sends the header `x-pa-build` (the URI-encoded build id) on every HTML page.
+  The worker stores a late answer only in the cache of the build that header names.
+- After a cached shell the worker records `run={build,cached:true}` in `pa_cfg`; app pages then come
+  from that build (the node's answer when it carries the same build, else the cache, else a
+  "a new version is out, reopen the app" page). A cached shell carries the mark
+  `<meta name="pa-shell" content="cache">` (not stored), and such a shell loads app pages through the
+  worker (the `srcdoc` route): Chromium sends a sandboxed frame's own navigation past the worker.
+- PAUpdate checks at boot when the switch is on. Its reload first sends `pa-fresh`: the next shell
+  load waits for the node under `read_timeout_ms` instead of `shell_timeout_ms`, reusing the shell
+  request still in flight (Chromium's cache lock serializes two requests for `/`). After such a
+  reload the boot check only shows the update line, so a link that misses even the read limit
+  cannot loop on reloads.
 
 ### 6. Amendment to ADR 0029 section 1 ("network-first for HTML")
 

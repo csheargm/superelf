@@ -74,7 +74,7 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
 }
 // The warm cap: the node's config while it answers (read at use time), remembered for a boot with no node.
 async function offWarmCapRefresh(d,status){
-  try{ const cfg=await d.fetchJson(SW_OFFLINE_CONFIG_URL);
+  try{ const cfg=await d.fetchJson(SW_OFFLINE_CONFIG_URL); if(d.onConfig) d.onConfig(cfg);   // the cache-first switches ride this read (web/cache-first.js)
     if(Number.isInteger(cfg.warm_files)&&cfg.warm_files>0){ status.warm=cfg.warm_files; d.remember(OFF_WARM_KEY,cfg.warm_files); }
     if(typeof cfg.local_origin==='string') d.remember(OFF_LOCAL_ORIGIN_KEY,cfg.local_origin); }   // '' clears a name the config dropped
   catch(err){ status.error='config: '+offMsg(err); }   // the remembered cap (or none) stands; shown in status()
@@ -213,7 +213,7 @@ const PAOffline=makeOffline({
   db:(()=>{ try{ return window.indexedDB?offDb(window.indexedDB):null; }catch(_){ return null; /* storage blocked (private mode): no queue, the broker works as before */ } })(),
   uid:()=>UID, now:()=>Date.now(), onLine:()=>navigator.onLine, line:()=>$('#offLine'),
   fetchJson:async(u)=>{ const r=await api(u); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
-  remember:PASW.remember, recall:PASW.recall,
+  remember:PASW.remember, recall:PASW.recall, onConfig:(c)=>PACacheFirst.take(c),
   onNet:(fn)=>{ window.addEventListener('online',()=>fn(true)); window.addEventListener('offline',()=>fn(false)); },
 });
 /* ══ PA_OFFLINE_END ══ */

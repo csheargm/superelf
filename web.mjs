@@ -82,7 +82,7 @@ import { notifyBriefingEmail } from './lib/notify.mjs';
 import { readShell, fillShellMarkers } from './lib/shellhtml.mjs';
 import { makeBuildId, BUILD_MARKER, readRevision, readRevisionDate } from './lib/buildid.mjs';
 import { releaseTime } from './lib/version-time.mjs';
-import { SW_PATH, SW_PROBE_PATH, OFFLINE_CONFIG_PATH, offlineAppsFor, bibleIndex, withCspMeta, APP_CSP } from './lib/offline.mjs';
+import { SW_PATH, SW_PROBE_PATH, OFFLINE_CONFIG_PATH, BUILD_HEADER, offlineAppsFor, bibleIndex, withCspMeta, APP_CSP } from './lib/offline.mjs';
 import { corsHeaders } from './lib/local-origin.mjs';
 import { loadJobs as loadJobFiles, saveJob, deleteJob, validateJob } from './lib/jobs/store.mjs';
 import { readJobPrefs, setJobEnabled, applyJobPrefs, heldOff, builtinsFor } from './lib/jobs/prefs.mjs';
@@ -667,9 +667,11 @@ function send(res, code, type, body, extra = {}) {
 const etagOf = (html) => '"' + crypto.createHash('sha1').update(html).digest('base64url').slice(0, 27) + '"';
 // `cached` is an already-built {etag, gz} for this exact html. Passing it skips the SHA-1 and the
 // gzip; omitting it behaves exactly as before, so every other caller is unchanged.
+// The build a page was made by (ADR 0060): the worker keeps a page only in its own build's cache. URI-encoded (the id has '·').
+const buildHeader = () => { try { const b = buildId(); return b ? { [BUILD_HEADER]: encodeURIComponent(b) } : {}; } catch { return {}; /* no id: the page names no build, the worker treats it as before */ } };   // TODO(R4 seam): sendHtml + etagOf → lib/html-send.mjs
 function sendHtml(res, html, extra = {}, cached = null) {
   const etag = (cached && cached.etag) || etagOf(html);
-  const head = { 'cache-control': 'no-cache', etag, ...extra };
+  const head = { 'cache-control': 'no-cache', etag, ...buildHeader(), ...extra };
   if (res._paNoneMatch && res._paNoneMatch.split(',').some((t) => t.trim() === etag)) {
     res.writeHead(304, { etag, 'cache-control': 'no-cache' });
     return res.end();

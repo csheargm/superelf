@@ -109,7 +109,7 @@ test('a draft typed into the shell composer WHILE the app was being asked counts
   draft = false; log.shellReads = 0;
   const r = makeUpdate(deps).check(); await Promise.resolve(); await Promise.resolve(); reply({ kind: 'pa-busy', busy: false });
   assert.equal(await r, 'reloaded'); assert.equal(log.reloads, 1); assert.equal(log.shellReads, 2);
-  assert.match(CORE, /if\(d\.shellBusy\(\)\|\|await appBusy\(\)\|\|d\.shellBusy\(\)\)/, 'pinned: the recheck after the await');
+  assert.match(CORE, /if\(\(o&&o\.prompt\)\|\|d\.shellBusy\(\)\|\|await appBusy\(\)\|\|d\.shellBusy\(\)\)/, 'pinned: the recheck after the await');
 });
 
 test('busy query with no answer within BUSY_REPLY_MS → treated busy (fail closed, R14)', async () => {
@@ -169,7 +169,7 @@ test('the wiring in the composed shell: polls while visible, lights ↺, one bar
   const wiring = BLOCK.slice(BLOCK.indexOf('const PAUpdate=makeUpdate('));
   assert.match(wiring, /document\.addEventListener\('visibilitychange',\(\)=>\{ if\(document\.visibilityState==='visible'\) PAUpdate\.check\(\); \}\);/);
   assert.match(wiring, /setInterval\(\(\)=>\{ if\(document\.visibilityState==='visible'\) PAUpdate\.check\(\); \},UPDATE_POLL_MS\);/);
-  assert.match(wiring, /fetch\(p,\{cache:'no-store'\}\)/, 'the question itself is never answered from a cache');
+  assert.match(wiring, /PACacheFirst\.read\(fetch,p,\{cache:'no-store'\}\)/, 'the question itself is never answered from a cache (under the read limit, ADR 0060)');
   assert.match(wiring, /loaded:\(\)=>\{ const vl=\$\('#ver-lbl'\);/, 'the version the page loaded with is read from the footer — the ONE place the server writes it');
   assert.match(wiring, /markReady:\(\)=>\{ \$\('#reload'\)\.classList\.add\('upd'\); \$\('#reload'\)\.onclick=updateReload; const b=\$\('#updBar'\); b\.textContent=UPDATE_READY_TXT; b\.classList\.add\('on'\); b\.onclick=updateReload; \}/, 'the lit ↺ is rebound to updateReload, so it keeps the open app like the bar');
   assert.match(wiring, /heldPages:\(\)=>appFramesHeld\.size>0/, 'a leaving page held for its last save (web/app-frame.js, inlined before this block)');
@@ -198,8 +198,9 @@ test('regression: updateReload refuses while PASync.inFlight() and re-arms; relo
     const log = { reloads: 0, armed: [], stored: {} };
     const PASync = { inFlight: () => inFlight.shift() };
     // eslint-disable-next-line no-new-func
-    const f = new Function('PASync', 'location', 'sessionStorage', 'frameApp', 'setTimeout', 'REOPEN_KEY', 'RELOAD_RETRY_MS', `${src[0]}\nreturn updateReload;`)(
-      PASync, { reload: () => { log.reloads++; } }, { setItem: (k, v) => { log.stored[k] = v; } }, () => ({ u: 'u1', s: 'notes', t: 'Notes' }),
+    const PACacheFirst = { raceOn: () => false };   // switch off: today's plain reload (the switch-on reload: test/cache-first.test.mjs)
+    const f = new Function('PASync', 'PACacheFirst', 'location', 'sessionStorage', 'frameApp', 'setTimeout', 'REOPEN_KEY', 'RELOAD_RETRY_MS', `${src[0]}\nreturn updateReload;`)(
+      PASync, PACacheFirst, { reload: () => { log.reloads++; } }, { setItem: (k, v) => { log.stored[k] = v; } }, () => ({ u: 'u1', s: 'notes', t: 'Notes' }),
       (fn, ms) => { log.armed.push({ fn, ms }); }, REOPEN_KEY, RELOAD_RETRY_MS);
     return { log, first: f() };
   };

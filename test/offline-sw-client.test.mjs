@@ -227,12 +227,13 @@ test('the wiring in the composed shell: the part, openApp\'s one call, frameRef 
   assert.match(raw, /if\(T\)\{ const p=await ping\(\); if\(p===true\|\|\(p==='offline'&&\(UID=PASW\.recall\(SW_UID_KEY\)\)\)\)\{/, 'offline with a remembered sign-in: no login dialog; a 401 online still signs in again');
   assert.match(raw, /if\(Array\.isArray\(apps\)\) PASW\.remember\(SW_APPS_KEY,apps\); \}catch\{ apps=PASW\.recall\(SW_APPS_KEY\)\|\|\[\];/, 'the app list from the last online load');
   assert.match(BLOCK, /probeFrame:\(u\)=>\{ const f=document\.createElement\('iframe'\); f\.setAttribute\('sandbox','allow-scripts'\);/, 'the probe frame is sandboxed like the app frame');
-  assert.match(BLOCK, /fetchText:async\(u\)=>\{ const r=await fetch\(u,\{credentials:'same-origin'\}\);/, 'the Path=/app/ cookie travels: an unshared app page needs its author (ADR 0037)');
+  assert.match(BLOCK, /fetchText:async\(u\)=>\{ const r=await PACacheFirst\.read\(fetch,u,\{credentials:'same-origin'\}\);/, 'the Path=/app/ cookie travels: an unshared app page needs its author (ADR 0037)');
   assert.match(BLOCK, /return \(await r\.arrayBuffer\(\)\)\.byteLength; \}/, 'the cap counts bytes, not characters');
 });
 
 test('lib/offline: the tunables validate and default; the meta CSP drops what a meta tag cannot carry; the corpus index reads the disk', () => {
-  const SYNC_DEFAULTS = { sync_ms: OFFLINE_DEFAULTS.sync_ms, sync_batch_bytes: OFFLINE_DEFAULTS.sync_batch_bytes, sync_timeout_ms: OFFLINE_DEFAULTS.sync_timeout_ms, tombstone_days: OFFLINE_DEFAULTS.tombstone_days };
+  const SYNC_DEFAULTS = { sync_ms: OFFLINE_DEFAULTS.sync_ms, sync_batch_bytes: OFFLINE_DEFAULTS.sync_batch_bytes, sync_timeout_ms: OFFLINE_DEFAULTS.sync_timeout_ms, tombstone_days: OFFLINE_DEFAULTS.tombstone_days,
+    shell_timeout_ms: OFFLINE_DEFAULTS.shell_timeout_ms, read_timeout_ms: OFFLINE_DEFAULTS.read_timeout_ms, persist_storage: OFFLINE_DEFAULTS.persist_storage };   // ADR 0060 (test/cache-first.test.mjs checks those three)
   assert.deepEqual(offlineSettings(undefined), { apps: ['notes', 'bible'], bible_cap_bytes: 20 * 1024 * 1024, bible_prefetch: true, warm_files: 40, ...SYNC_DEFAULTS });
   assert.deepEqual(offlineSettings({ apps: ['x'], bible_cap_bytes: '7', bible_prefetch: false, warm_files: 3 }), { apps: ['x'], bible_cap_bytes: 7, bible_prefetch: false, warm_files: 3, ...SYNC_DEFAULTS });
   assert.throws(() => offlineSettings({ warm_files: 0 }), /warm_files/);
@@ -480,3 +481,18 @@ test('deferred with no newer worker on its way: the prefetch runs once the tries
   const silent = await run(reg);
   assert.equal(silent.out, 'deferred'); assert.deepEqual(silent.fetched, [], 'a worker that never confirmed the build is asked for nothing');
 });
+
+// TODO(R4 seam): over budget; split the route/frame-load cases (swProbe, swFrameLoad) into test/offline-sw-route.test.mjs.
+test('ADR 0060 attack 1: a shell the worker answered from its cache loads apps through the worker (srcdoc), even where the probe chose src', async () => {
+  const h = harness({ pages: { '/app/u1/notes/': '<p>notes of this build' } });
+  await started(h);
+  assert.equal(h.c.route(), 'src', 'the probe chose the frame\'s own src');
+  h.d.cachedShell = () => true;   // the page carries the worker's cache mark (web/sw.js CACHED_MARK)
+  h.c.frameLoad('u1', 'notes'); await settle();
+  assert.equal(h.fr.src, '', 'no direct load: the node would hand this old shell a newer app page');
+  assert.equal(h.fr.srcdoc, '<p>notes of this build', 'the app page came through the worker, which pins it to this shell\'s build');
+  h.d.cachedShell = () => false;
+  h.c.frameLoad('u1', 'notes');
+  assert.equal(h.fr.src, '/app/u1/notes/', 'a shell from the node keeps today\'s src route');
+});
+
