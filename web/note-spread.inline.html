@@ -9,8 +9,8 @@
      writing; a pinch in, a double-tap again, the "Two pages" pill or a turn to another spread or note returns to the spread.
      TURN: ‹ › and a swipe move by the spread (two pages); with Curl the outer page folds over the spine (web/note-curl), following the finger.
      PREF: PAAppPrefs key `spread` (default on), the ⚙ Settings row "横屏双页 · Two pages in landscape"; read at use time.
-       PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), warm()→bool, stepTarget(dir), turn(target), drag(dir,x0,y0)→{move(x,y),end(commit)}|null}
-         c = {host, stage, pageInner, printPage, relayout(), flipTo, info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
+       PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), warm()→bool, stepTarget(dir), turn(target), drag(dir,x0,y0)→{edge,move(x,y),end(commit),land(),finish(turned)}|null}
+         c = {host, stage, pageInner, printPage, relayout(), flipTo, edgeCan(dir), info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
               extent(i), goPage(i), tail, sheet, curl(), pageKey(i)→array|null, pageReady(i)→bool, photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point)}
        PANoteSpread.geom / fitK / pairOf / stepOf / labelOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
@@ -175,16 +175,27 @@
       turning=true;
       try{ const t=prepare(target,null); const done=await t.cl.tween(1,null,TURN_MS,LIFT*t.W); cleanup(t,done!==false); return done!==false; } finally{ turning=false; }
     }
-    // A finger turn: null when there is no curl or no spread that way (note-ui then runs the button turn / the edge).
+    // A finger turn: null when there is no curl or no spread that way (note-ui then runs the button turn at release).
+    // PAST THE NOTE'S EDGE（翻到另一天也跟手, owner iPad video 2026-12-15: "the flipping of the page animation does not follow
+    // the finger most of the time"): a Journal day of 1-2 pages is ONE spread, so most turns go to another day, and those
+    // had no leaf at all; the page stood still under the finger and turned only after the lift. When the host can open
+    // the neighbour (c.edgeCan), the leaf follows the finger the same way; the page it uncovers is plain paper (that day
+    // is not read yet) until the day opens. edge=true: on a committed release note-ui calls land() then finish(turned)
+    // when the day is on the page (turned) or the open failed (back), never end(true): cur stays in this note.
     function drag(dir,x0,y0){
       if(turning||!c.curl()||!lastOn||!window.PANoteCurl) return null;
-      const target=stepOf(c.info().cur,dir); if(target<0||target>=c.info().n) return null;
-      turning=true; let t=null, ended=false;
+      const target=stepOf(c.info().cur,dir), edge=target<0||target>=c.info().n;
+      if(edge&&!(c.edgeCan&&c.edgeCan(dir))) return null;
+      turning=true; let t=null, ended=false, landed=null;
       try{ t=prepare(target,{x0,y0}); } catch(err){ turning=false; throw err; }
-      return { move(x,y){ if(!ended&&!t.gone) t.cl.pose((-dir*(x-x0))/t.W,y-t.top); },   // screen px: the leaf is in stage px, unzoomed
+      return { edge, move(x,y){ if(!ended&&!t.gone) t.cl.pose((-dir*(x-x0))/t.W,y-t.top); },   // screen px: the leaf is in stage px, unzoomed
         // now=true (a pen, a reload): back at once, before the pen's stroke starts, so no ink lands on the target spread.
-        async end(commit,now){ if(ended) return; ended=true;
-          try{ if(!now&&!t.gone) await t.cl.tween(commit?1:0,null,commit?TURN_MS:SNAP_MS,0); } finally{ cleanup(t,commit&&!now); turning=false; } } };
+        async end(commit,now){ if(ended) return; ended=true; const go=commit&&!edge;
+          try{ if(!now&&!t.gone) await t.cl.tween(go?1:0,null,go?TURN_MS:SNAP_MS,0); } finally{ cleanup(t,go&&!now); turning=false; } },
+        // edge only: the leaf turns over and stays there while the host saves this day and opens the next.
+        land(){ if(ended) return; ended=true; landed=t.gone?Promise.resolve(false):t.cl.tween(1,null,TURN_MS,0); },
+        // edge only: turned = the next day is on the page (the overlays go and show it); else the leaf turns back.
+        async finish(turned){ try{ await landed; if(!turned&&!t.gone) await t.cl.tween(0,null,SNAP_MS,0); } finally{ cleanup(t,false); turning=false; } } };
     }
     function prepare(target,at){
       const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target), dir=s1>s0?1:-1, r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), top=I.top*I.k;

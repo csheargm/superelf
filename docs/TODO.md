@@ -3,6 +3,14 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Page turn does not follow the finger, the rest · 翻页不跟手的余项 (2026-12-15, fix/flip-follow)
+Fixed on that branch: a spread swipe to another day now has a live leaf (it waited for the lift). Not changed (feature freeze, palm guard):
+- The swipe classifier refuses a finger that eases in: speed is taken over the first 30 px (FLIP_ARM_PX), where a real finger is
+  slowest, against FLIP_MIN_SPEED 0.25 px/ms (guessed, 2026-12-07). Eased 1-2 s drags were refused 'flip-refused-slow' in 19-22 of
+  30 eased harness drags per landscape config and 21 of 22 in portrait (WebKit and Chromium on the mini; even-speed drags 3 of 45): no leaf, no turn. Measure real fingers in the owner's Pencil log
+  ('flip-refused-slow' with its speed) before changing it; a later decision point (say 60 px) would read an eased finger faster.
+- With Slide, or iOS Reduce Motion and no style picked, a spread swipe still has no live leaf and turns at the lift (spreadWait).
+
 ## Self-hosted runner on the mini · 迷你机上的自托管运行器 (2026-12-14, ci/webkit-on-mini, ADR 0059)
 - The runner runs as the owner's admin login. Outside pull requests are OFF (pull_request_creation_policy=collaborators_only)
   for that reason. BEFORE re-enabling them: move the runner to a dedicated non-admin user on the mini (no admin rights, no

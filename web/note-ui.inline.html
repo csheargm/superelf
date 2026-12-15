@@ -4017,7 +4017,7 @@
     book=(PAGES&&opts.book&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
       changed:()=>{ touchPage(); scheduleSave(); },book:opts.book}):null;
     // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
-    spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(true),relabel:()=>relabel(),flipTo,
+    spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(true),relabel:()=>relabel(),flipTo,edgeCan:(d)=>edgeCan(d),
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
@@ -4248,7 +4248,7 @@
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
         if(spreadView&&spreadView.on()){ e.preventDefault(); pdec('spread-swipe',e);   // two pages: a swipe turns the whole spread (by two)
           const h=spreadView.drag(dir,flipTouch.x0,flipTouch.y0);                     // live: the leaf follows the finger (Curl)
-          // No live leaf (Slide, reduced motion, or past the note's edge): nothing turns yet. The button turn runs at
+          // No live leaf (Slide, reduced motion, or no note past this one's edge): nothing turns yet. The button turn runs at
           // RELEASE, under the same FLIP_THRESH / flick rule as the live drag (fingerFlipEnd); a short swipe turns nothing.
           flipTouch.dir=dir; flipTouch.started=true; if(h) flipTouch.spread=h; else flipTouch.spreadWait=true;
           try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still fire while the finger is over the surface */ } }
@@ -4286,7 +4286,7 @@
       const t=flipTouch; flipTouch=null; if(!t.started&&!t.edge) return;  // an edge TAP (no drag) never flips
       const dx=e.clientX-t.x0, dt=Date.now()-t.t0, prog=(-t.dir*dx)/swipeW();   // a screen distance, measured against the screen width
       const commit=e.type==='pointerup' && !bigContact(e) && (prog>FLIP_THRESH || (prog>FLICK_PROG && (dt<FLICK_MS || flickSpeed(t,e)>=FLICK_SPEED)));   // settle vs snap back
-      if(t.spread){ t.spread.end(commit); return; }
+      if(t.spread){ if(commit&&t.spread.edge){ t.spread.land(); edgeGo(t.dir,{spread:t.spread}); } else t.spread.end(commit); return; }   // past the day's edge: the leaf lands and waits for the next day (edgeGo)
       if(t.spreadWait){ if(commit&&spreadView) flipTo(spreadView.stepTarget(t.dir)); return; }
       endFlipDrag(commit); }
     // The pen's whole footprint in the finger-flip logic, installed ONCE on the pad in the capture
@@ -4773,12 +4773,15 @@
         if(dead){ imTombstone(pg,s.id); pg.strokes=pg.strokes.filter(x=>x.id!==s.id); n++; } else n+=imApplyAdds(pg,'strokes',[s]); }
       heldInk=null; return n>0; }
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
-      edgeTurn=null; flipping=true; hidePeek();
+      edgeTurn=null; if(t.held&&t.held.spread){ t.held.spread.finish(true); return; }   // the spread's leaf already turned with the finger: it lifts off the new day
+      flipping=true; hidePeek();
       if(!t.held){ turnSlide(t.dir,showOutgoing(t.shot)); return; }
       paintShot(t.shot);                                        // the reload re-sized (cleared) the flip canvas: repaint, transform kept
       turnSlide(t.dir,t.held.flipText,t.held.p); }
     // A held drag whose turn did not happen (host refused, save failed, a list open won): back where it started.
-    function dropHeld(t){ const h=t.held, ft=h.flipText, same=NB===t.nb0&&cur===t.cur0;
+    // TODO(R4 seam): the spread's edge turn (held.spread) grew this over-budget file; it moves out with the flip code.
+    function dropHeld(t){ const h=t.held; if(h.spread){ h.spread.finish(t.nb0!==undefined&&(NB!==t.nb0||cur!==t.cur0)); return; }   // the spread's leaf turns back (another note open: it just goes)
+      const ft=h.flipText, same=NB===t.nb0&&cur===t.cur0;
       const done=()=>{ flip.style.display='none'; if(book) book.unpose(); if(ft) ft.remove(); hidePeek(); pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
       if(!same){ done(); setupCanvases(true); return; }             // another note is open now: no slide back over it
       flipping=true; const ease='transform '+FLIP_MS+'ms cubic-bezier(.4,0,.2,1)';
