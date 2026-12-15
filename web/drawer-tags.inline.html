@@ -25,11 +25,11 @@
 @media (pointer:coarse){.pac-lmeta .pac-ltag{min-height:0!important;min-width:0!important}
 /* ...and a row's chips keep to ONE line: with the type chip and 3+ tags they wrapped onto a 2nd line that filled the row's
    middle band, so a finger tap at the row's centre still searched (review 2026-12-14). The tags sit in .pac-ltagrow,
-   one fixed-height line (18px chip, measured 15-19px before); a tag that does not fit wraps out of sight, whole
-   (a lone tag wider than the room ends in an ellipsis). The
+   one fixed-height line (18px chip, measured 15-19px before); a tag never shrinks: one that does not fit whole is
+   hidden and counted in "+n" (fitRow below). The
    type chip, "+n" and the time keep their full width (F3-13). Off touch the group is display:contents (no change). */
 .pac-ltagrow{display:flex;flex-wrap:wrap;gap:3px 7px;min-width:0;height:18px;overflow:hidden}
-.pac-lmeta .pac-ltag{height:18px;line-height:16px;box-sizing:border-box;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.pac-lmeta .pac-ltag{height:18px;line-height:16px;box-sizing:border-box;white-space:nowrap;flex-shrink:0}
 .pac-lmeta:has(.pac-ltagrow){flex-wrap:nowrap}}
 @media not (pointer:coarse){.pac-ltagrow{display:contents}}
 </style>
@@ -39,6 +39,7 @@
   const TAG_MAX_PER_ROW=3;   // chips on a row; the rest fold into "+n"
   const STRIP_TOP=8;         // most-used tags under the empty box
   const LONG_PRESS_MS=500;   // a held strip chip hides its tag
+  const FIT_PASSES=3;        // "+n" takes room from the line and can push one more tag out: re-measured until steady (2 seen; 3 is a guessed margin)
   const PREF='hiddenTags';   // the app pref: the tags hidden from the strip, in the order they were hidden
   const TXT=Object.freeze({ showHidden:'显示隐藏 · Show hidden' });
   const TIP='点按 #标签 查找相关笔记；长按可隐藏该标签 · Tap a #tag to find its notes; hold a tag to hide it';
@@ -60,7 +61,27 @@
     // Up to TAG_MAX_PER_ROW chips, then "+n" in the drawer's own chip style.
     function chips(it){ const t=tagsOf(it); if(!t.length) return '';
       const shown=t.slice(0,TAG_MAX_PER_ROW);
-      return '<span class="pac-ltagrow">'+shown.map(chip).join('')+'</span>'+(t.length>shown.length?'<span class="pac-lchip">+'+(t.length-shown.length)+'</span>':''); }
+      fitSoon();
+      return '<span class="pac-ltagrow" data-n="'+t.length+'">'+shown.map(chip).join('')+'</span>'+(t.length>shown.length?'<span class="pac-lchip">+'+(t.length-shown.length)+'</span>':''); }
+    // Touch only: a row's tags keep to ONE line (.pac-ltagrow above), so a tag that wrapped out of sight, or one cut to an
+    // clipped at its right edge, folds into "+n" with those past TAG_MAX_PER_ROW: every tag is seen whole or counted (whole-build test
+    // 2026-12-14: '#prayer #family' showed '#prayer' and no +n). Seen = the leading chips whole on the line; the rest hide.
+    function fitRow(g){ if(getComputedStyle(g).display==='contents'||!g.getClientRects().length) return;   // off touch: wraps freely; closed: re-fit on show
+      const n=Number(g.dataset.n)||0, cs=[...g.children]; let more=g.nextElementSibling;
+      if(!(more&&more.className==='pac-lchip'&&/^\+\d+$/.test(more.textContent))) more=null;
+      for(const x of cs) x.style.display='';
+      let k=n-cs.length;
+      for(let pass=0;pass<FIT_PASSES;pass++){
+        if(k>0){ if(!more){ more=document.createElement('span'); more.className='pac-lchip'; g.after(more); } more.textContent='+'+k; }
+        else if(more){ more.remove(); more=null; }
+        const gr=g.getBoundingClientRect(); let seen=0;   // by box, not scrollWidth: WebKit reports no overflow on a clipped <button>
+        while(seen<cs.length){ const x=cs[seen], b=x.getBoundingClientRect(); if(x.style.display==='none'||b.top>=gr.bottom-1||b.right>gr.right+0.5) break; seen++; }
+        cs.forEach((x,i)=>{ x.style.display=i<seen?'':'none'; });
+        if(n-seen===k) return; k=n-seen; } }
+    let _fitting=0;
+    function fitSoon(){ if(_fitting||typeof requestAnimationFrame!=='function') return;
+      _fitting=requestAnimationFrame(()=>{ _fitting=0; for(const g of c.rows.querySelectorAll('.pac-ltagrow')) fitRow(g); }); }
+    if(typeof ResizeObserver==='function') new ResizeObserver(fitSoon).observe(c.rows);   // a drawer opened, resized or turned
     // The strip: the STRIP_TOP typed tags by page count (ties by name), the hidden ones left out, only while the box is empty.
     function top(){ const n=new Map(), hide=new Set(hidden());
       for(const r of recs||[]) for(const t of r.typed) if(!hide.has(t)) n.set(t,(n.get(t)||0)+1);
