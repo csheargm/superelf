@@ -98,3 +98,20 @@ test('typed text is fingerprinted by CONTENT, not by length', () => {
   assert.equal(same('<p>cat</p>', '<p>dog</p>'), false, 'a same-length edit registers');
   assert.equal(same('<p>hi</p>', '<p>hi</p>'), true, 'and identical text still matches, or the skip dies');
 });
+
+test('a DIAGONAL move and a re-id change the fingerprint (GPT review 2026-12-14)', () => {
+  // X and Y were SUMMED into the hash, so a move of (+d, -d) left it unchanged and the guard skipped the write: the
+  // moved writing was lost on reload. A move also re-ids what it moves (ADR 0057); the ids are content too.
+  const note = (strokes, images = []) => ({ v: 2, template: 'plain', bgColor: '#fff', pages: [{ id: 'p0', strokes, pageHtml: '', images }] });
+  const st = (id, x, y) => ({ id, p: [[x, y, 0.5], [x + 0.01, y, 0.5]] });
+  const a = G.contentPrint(note([st('s1', 0.2, 0.4)]));
+  assert.notEqual(G.contentPrint(note([st('s1', 0.3, 0.3)])), a, 'a stroke moved (+0.1, -0.1)');
+  assert.notEqual(G.contentPrint(note([st('s1', 0.21, 0.39)])), a, 'a stroke moved (+0.01, -0.01)');
+  assert.notEqual(G.contentPrint(note([st('s2', 0.2, 0.4)])), a, 'the same place under a new id');
+  const im = (id, x, y, w, h) => ({ id, path: 'a.png', x, y, w, h });
+  const b = G.contentPrint(note([], [im('i1', 0.2, 0.4, 0.3, 0.2)]));
+  assert.notEqual(G.contentPrint(note([], [im('i1', 0.21, 0.39, 0.3, 0.2)])), b, 'a picture moved (+0.01, -0.01)');
+  assert.notEqual(G.contentPrint(note([], [im('i1', 0.2, 0.4, 0.31, 0.19)])), b, 'a picture reshaped (+w, -h)');
+  assert.notEqual(G.contentPrint(note([], [im('i2', 0.2, 0.4, 0.3, 0.2)])), b, 'a picture re-id');
+  assert.equal(G.contentPrint(note([st('s1', 0.2, 0.4)])), a, 'CONTROL (R14): the same content still matches, or the skip dies');
+});

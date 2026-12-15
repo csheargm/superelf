@@ -49,7 +49,7 @@ async function open(viewport) {
   // The boot readOrder() reply: wait until the page shows the order the account holds (not a fixed sleep).
   const ef = await frame.evaluate(async () => { const r = await PAAppPrefs.read(); return !!(r && r.ok && r.prefs.englishFirst === true); });
   await frame.waitForFunction((e) => !!document.querySelector(e ? '#verses .verse .vnum + .ven' : '#verses .verse .vnum + .vzh'), ef);
-  await frame.evaluate(() => { if (window.PATips) PATips.dismiss(); return PAAppPrefs.whenIdle(); });   // its tipsSeen write settles first: a pending prefs write racing a ⚙ Save is docs/TODO.md
+  await frame.evaluate(() => { if (window.PATips) PATips.dismiss(); return PAAppPrefs.whenIdle(); });   // its tipsSeen write settles first (Save now queues behind it on the PAAppPrefs chain)
   return { ctx, page, frame };
 }
 // Which line is first in each of the first verses: 'zh' or 'en', by DOM order AND by what is drawn higher.

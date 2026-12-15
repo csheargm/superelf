@@ -409,11 +409,26 @@
       // A phone refits the zoom per page: if the live page no longer lies under the nib, nothing starts off the page (GPT review r1).
       const r=live.getBoundingClientRect(); if(e.clientY<r.top||e.clientY>=r.bottom||e.clientX<r.left||e.clientX>=r.right) return;
       if(S.press) S.press(e); }
-    // ‹ › and the page counter: scroll to that page's top (the follow makes it live); past an edge, open the day.
+    // ‹ › and the page counter (and Add page): that page goes live and the column scrolls to its top; past an edge, the day opens.
     async function goTo(i){
-      if(!L) return false; layout(); const I=L.I;   // fresh: Add page grew the note just before this
+      // A stroke under the nib is never cut (GPT review 2026-12-14: Add page or ‹ › pressed while the Pencil writes ran
+      // pad.goPage mid-stroke, and the rest of the stroke was dropped): the move waits for the lift. Asked of the pad (its
+      // open stroke), not of penDown here, which can be stale; a stale flag still moves at once (the Add page fix above).
+      let free=false; const lift=new Promise(r=>S.afterStroke(()=>{ free=true; r(); }));   // runs at once when no stroke is open
+      if(!free) await lift;   // only a writing pen yields here: a plain ‹ › stays in the press's own task, as before
+      if(!L) return false;   // TODO(R4 seam): grows this over-budget file; goTo/showView/liveView (the "page in view" commands) move to their own part
+      // Laid out NOW, never deferred (column still moving) or held (pen): Add page grew the note just before this, and a stale
+      // layout kept the old count, so the new page counted as past the end and the next day opened (owner 2026-12-14).
+      // Only a layout that is BEHIND takes that path: a plain ‹ › on a fresh layout scrolls as before, with no page drawn in
+      // the press's own frame (whole-build test 2026-12-14: the first frame after ‹ › came 58-140 ms late, baseline 28-76).
+      if(!(stale()||deferred||held||L.I.n!==S.info().n)) layout();
+      else{ const pd=penDown; penDown=false; selfMove=true; try{ layoutNow(); if(i>=0&&i<L.I.n) live1(i); } finally{ selfMove=false; penDown=pd; } }   // as showView (selfMove) and route (penDown)
+      const I=L.I;   // live1: the page asked for takes ink and typing at once; the follow no longer makes a page live (the settle swaps no layer)
       if(i<0||i>=I.n){ const d=i<0?-1:1; const ok=await openDay(d,true); if(ok&&L) goTo(d<0?L.I.cur:0); return ok; }
       const b=L.blocks.find(x=>x.d===0&&x.i===i); if(!b) return false;
+      // A fling or smooth scroll still running is stopped first: WebKit keeps it running after a scrollTop write, and it carried the
+      // column one page past the page asked for (whole-build test 2026-12-14: Add page mid-scroll, view "5 / 6"). Overflow off/on stops it.
+      if(moving()){ stage.style.overflow='hidden'; void stage.offsetHeight; stage.style.overflow=''; }
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; label(); return true;
     }
     // A press handed on (onPictureDown) is not a second finger: only trusted presses count. A pen down holds the layout.

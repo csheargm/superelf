@@ -1347,15 +1347,16 @@
       // can CHANGE, or it is a data-loss device. hashStr is one pass, so this stays linear.
       strokes+=sl; images+=il; html+=tx.length;
       if(tx) h=(h*31+hashStr(tx))|0;
-      for(const s of (p.strokes||[])) if(s.p&&s.p[0]) h=(h*31+Math.round(s.p[0][0]*1e4)+Math.round(s.p[0][1]*1e4))|0;
+      // X and Y mixed in as SEPARATE steps, and the item's id too (GPT review 2026-12-14): summed, a diagonal move
+      // (+d,-d) fingerprinted as unchanged and the guard skipped the write; a move re-ids what it moves (ADR 0057).
+      for(const s of (p.strokes||[])){ h=(h*31+hashStr(String(s.id||'')))|0; if(s.p&&s.p[0]){ h=(h*31+Math.round(s.p[0][0]*1e4))|0; h=(h*31+Math.round(s.p[0][1]*1e4))|0; } }
       // Images by IDENTITY and PLACE, not merely by count. Counting them meant every edit that
       // keeps the count — cropping a photo (path changes), moving it, resizing it — produced a
       // fingerprint identical to the last confirmed write, so the guard skipped the save as
       // "nothing to send" and the change never reached disk. Reported as "I cropped it and the
       // old image came back"; move and resize had been silently unsaved the same way all along.
-      for(const im of (p.images||[])) h=(h*31+hashStr(String(im.path||''))
-        +Math.round((im.x||0)*1e4)+Math.round((im.y||0)*1e4)
-        +Math.round((im.w||0)*1e4)+Math.round((im.h||0)*1e4))|0;
+      for(const im of (p.images||[])){ h=(h*31+hashStr(String(im.id||'')))|0; h=(h*31+hashStr(String(im.path||'')))|0;
+        for(const v of [im.x,im.y,im.w,im.h]) h=(h*31+Math.round((v||0)*1e4))|0; }
       h=(h*31+(p.id?hashStr(p.id):0))|0;
       // A bookmark (web/note-book) is a user CHANGE too: left out, a ribbon tap on an already-saved
       // note fingerprinted as "nothing to send" and the bookmark was dropped (GPT review 2026-12-09).
@@ -4691,6 +4692,9 @@
       const tick=()=>{ if(busy()&&Date.now()-t0<PEN_HOLD_MAX_MS){ setTimeout(tick,PEN_QUIET_MS); return; } ptm('sv',Date.now()-t0); fn(); };
       setTimeout(tick,PEN_QUIET_MS);
     }
+    // Run fn once no stroke is open on the page (the pad's own stroke, not a pen flag), held at most PEN_HOLD_MAX_MS (a lost lift).
+    // The scroll view's moves (Add page, ‹ ›) wait on it: a save or a page change mid-stroke ended the stroke and dropped the rest (GPT review 2026-12-14).
+    const afterStroke=fn=>whenPenQuiet(fn,()=>drawing), strokeDone=()=>drawing?new Promise(r=>afterStroke(r)):null;
     // Delete/Backspace removes the current box-selection (desktop / hardware keyboard).
     const onKey=e=>{ if((e.key==='Delete'||e.key==='Backspace') && tool==='select' && sel.length && !txtEdit){ e.preventDefault(); deleteSel(); } };
     document.addEventListener('keydown',onKey);
@@ -4813,7 +4817,7 @@
     function scheduleSettle(fn){ settleFn=fn; settleT=setTimeout(settleFlipNow,FLIP_MS+40); }
     function settleFlipNow(){ const fn=settleFn; if(!fn) return false; settleFn=null; clearTimeout(settleT); fn(); return true; }
     async function flipTo(target){
-      if(scrollView){ commitPageHtml(); await flushSave(); return scrollView?scrollView.goTo(target):false; }   // scroll view: the page written down, then ‹ › scroll there, no slide
+      if(scrollView){ await strokeDone(); commitPageHtml(); await flushSave(); return scrollView?scrollView.goTo(target):false; }   // scroll view: the page written down, then ‹ › scroll there, no slide
       if(spreadView&&spreadView.on()&&PAGES&&!flipping&&target>=0&&target<NB.pages.length&&target!==cur){   // two pages: the spread turns (curl) or just moves the live side
         if(drawing) endStroke(); commitPageHtml(); await flushSave(); return spreadView.turn(target); }
       if(PAGES&&!flipping&&(target<0||target>=NB.pages.length)){ const d=target<0?-1:1; if(edgeCan(d)){ edgeGo(d); return true; } }
@@ -5011,6 +5015,7 @@
         flipping=false; setupCanvases(true); });
     }
     async function addPage(){
+      if(scrollView) await strokeDone();                        // scroll view: a stroke under the nib ends with its lift, never cut by the save (flipping ends it on the outgoing page)
       await flushSave();                                        // land the OUTGOING page before the notebook grows
       const np=freshPage(); NB.pages.push(np); NB.updated=Date.now();
       guard.touch();                                            // the notebook CHANGED — without this the flushes below short-circuit as "clean"
@@ -5799,6 +5804,7 @@
           if(other) pageLbl.textContent=(i+1)+' / '+o.n; else { viewI=i; viewNb=NB; relabel(); }
           viewKey=key; if(book&&book.viewAt) book.viewAt(other?o.created:null,i); },
         typing:()=>tool==='text'||!!txtEdit,
+        afterStroke,   // the pad's own open stroke, never the view's pen flag. TODO(R4 seam): the scroll hooks move out with PANoteScroll's wiring.
         press:(e)=>{ if(tool==='text'||txtEdit) return tapTextAt(e.clientX,e.clientY); onDown(e); return true; },   // a page made live under a press: the same press starts there (one start path, R3); in T the caret goes on the tapped line
         // The open note's own paper (colour, lines, stationery) for a neighbour not read yet: never a blank white sheet.
         paper:(ctx,scale,hCss)=>{ ctx.save(); ctx.setTransform(scale,0,0,scale,0,0); screenPic=true; try{ drawPaper(ctx,hCss); } finally{ screenPic=false; ctx.restore(); } } },   // a screen picture: the live rule pitch (pitchK), or its rules drift from the page once it opens

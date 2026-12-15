@@ -156,9 +156,7 @@
     // ── the app's system prompt: what is in force, then the box that changes it ──
     var pSec=el('div','pag-sec');
     pSec.appendChild(el('div','pag-lbl',TXT.prompt));
-    var effLbl=el('div','pag-hint',TXT.effective);   // caption, NOT .pag-src — the provenance
-                                                    // line below is the only .pag-src, so tests
-                                                    // and CSS both address exactly one thing
+    var effLbl=el('div','pag-hint',TXT.effective);   // caption, NOT .pag-src: the provenance line below is the only one (tests + CSS)
     var eff=el('div','pag-eff','');
     var src=el('div','pag-src','');
     pSec.appendChild(effLbl); pSec.appendChild(eff); pSec.appendChild(src);
@@ -197,7 +195,7 @@
     dlg.appendChild(hd); dlg.appendChild(bd); dlg.appendChild(ft);
     ov.appendChild(dlg); document.body.appendChild(ov);
 
-    var open=false, busy=false;
+    var open=false, busy=false, base={};   // base: the box's prefs as painted; Save sends only what the box changed since
     function say(text,bad){
       msg.textContent=text||'';
       msg.classList.toggle('pag-err',!!bad);          // classList, never className=: assigning
@@ -231,7 +229,7 @@
       src.textContent=SRC[p.source]||SRC.none;
       pTa.value=p.override||'';
       var pr=(d&&d.prefs&&typeof d.prefs==='object')?d.prefs:{};
-      jTa.value=Object.keys(pr).length?JSON.stringify(pr,null,2):'';
+      base=pr; jTa.value=Object.keys(pr).length?JSON.stringify(pr,null,2):'';
       jTa.classList.remove('pag-bad'); if(rows) rows.sync();
       _extras.forEach(function(x){ if(!x.getValue) return; if(x.readout) x.ta.textContent=x.getValue(); else x.ta.value=x.getValue(); });
       say('');
@@ -264,8 +262,10 @@
       if(busy) return;
       var pr=readPrefs();
       if(!pr.ok){ jTa.classList.add('pag-bad'); say(pr.error,true); return; }
-      setBusy(true); say(TXT.saving); if(window.PAAppPrefs) await window.PAAppPrefs.whenIdle();   // a prefs write in flight (a tip dismissed) lands first, never after: it would undo this Save
-      var r=await req({kind:'set-app-settings',prefs:pr.value,systemPrompt:pTa.value,appPrompt:o.appPrompt||''});
+      setBusy(true); say(TXT.saving);   // a switch (two pages, Curl) or a tip wrote since the box was painted: never send the stale whole box
+      // On the PAAppPrefs chain, read, merge AND write: a switch ticked while this is on the wire waits for it (no PAAppPrefs: no other writer).
+      var ask={systemPrompt:pTa.value,appPrompt:o.appPrompt||''};
+      var r=window.PAAppPrefs?await window.PAAppPrefs.save(base,pr.value,ask):await req(Object.assign({kind:'set-app-settings',prefs:pr.value},ask));
       setBusy(false);
       // The write is the only thing that makes this durable, so a failure closes nothing and
       // keeps every edit on screen to retry (R5).

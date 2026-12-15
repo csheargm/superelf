@@ -32,7 +32,7 @@ test('mounted like the other note parts: note-ui carries the marker, web.mjs reg
 });
 test('in scroll view note-ui neither starts a finger flip nor runs the slide', () => {
   assert.match(UI, /const canFlip=!scrollView&&PAGES&&/, 'a finger is still armed, but only to scroll');
-  assert.match(UI, /async function flipTo\(target\)\{\n\s+if\(scrollView\)\{ commitPageHtml\(\); await flushSave\(\); return scrollView\?scrollView\.goTo\(target\):false; \}/);
+  assert.match(UI, /async function flipTo\(target\)\{\n\s+if\(scrollView\)\{ await strokeDone\(\); commitPageHtml\(\); await flushSave\(\); return scrollView\?scrollView\.goTo\(target\):false; \}/);
   assert.match(UI, /if\(NB!==nb0\|\|NB!==want\.nb\|\|page\(\)\.id!==want\.id\|\|delMode\(\)!==want\.mode\)\{ flash\(DEL_TXT\.changed\)/, 'delete acts only on the page (and in the way) its first tap armed');
 });
 test('days come through the book\'s edge and the host\'s read-ahead, not a copy of either', () => {
@@ -175,4 +175,13 @@ test('GPT review 2026-12-13: a bad page count in the index never throws or flood
   assert.equal(S.sheetsOf(4294967296).length, S.PC_MAX, 'a huge count is cut, not thrown on');
   assert.equal(S.sheetsOf(2.5), null); assert.equal(S.sheetsOf('7'), null);
   assert.equal(S.sheetsOf(3).length, 3, 'CONTROL: a real count gives that many sheets');
+});
+// Add page in scroll view (owner 2026-12-14): goTo lays the column out NOW (never deferred while the view moves, never
+// held under a pen) and makes the page asked for live, so a page just added is in the column, in view and takes ink.
+// The real flow, mid-scroll, in WebKit and Chromium: test/note-scroll-add-e2e.test.mjs.
+test('goTo lays out at once and makes its page live (Add page while the column still moves)', () => {
+  const body = script.slice(script.indexOf('async function goTo(i){'), script.indexOf('async function goTo(i){') + 1600);
+  assert.match(body, /const pd=penDown; penDown=false; selfMove=true; try\{ layoutNow\(\); if\(i>=0&&i<L\.I\.n\) live1\(i\); \} finally\{ selfMove=false; penDown=pd; \}/);
+  assert.doesNotMatch(body.split('\n').slice(0, 10).join('\n'), /[^w]layout\(\)/, 'not the deferring layout()');
+  assert.ok(body.indexOf('S.afterStroke(') >= 0 && body.indexOf('S.afterStroke(') < body.indexOf('layoutNow()'), 'a stroke under the nib is waited out before any layout or goPage (the pen race: test/note-scroll-add-e2e)');
 });
