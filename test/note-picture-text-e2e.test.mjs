@@ -28,7 +28,9 @@ const liveLines = (f) => f.evaluate(() => {
   const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange();
   for (let n; (n = w.nextNode());) for (let i = 0; i < n.nodeValue.length; i++) {
     if (!/\S/.test(n.nodeValue[i])) continue;
-    r.setStart(n, i); r.setEnd(n, i + 1); const rc = r.getClientRects()[0]; if (!rc) continue;
+    r.setStart(n, i); r.setEnd(n, i + 1);
+    // WebKit gives a wrapped line's first character an empty box at the end of the line above first: take the box with width.
+    const rc = [...r.getClientRects()].find((x) => x.width > 0); if (!rc) continue;
     const last = out[out.length - 1];
     if (last && Math.abs((rc.top - base.top) / z - last.top) < rc.height / z / 2) last.text += n.nodeValue[i];
     else out.push({ top: (rc.top - base.top) / z, left: (rc.left - base.left) / z, text: n.nodeValue[i] }); }
