@@ -119,7 +119,12 @@ const NAMES = { 'en-short': ['hope', 'love', 'grace', 'faith', 'peace'],
   'en-long': ['thanksgiving_journey', 'family_devotion', 'morning_prayer_walk', 'scripture_memory', 'gratitude_list'],
   'zh-short': ['感恩', '盼望', '恩典', '信心', '平安'],
   'zh-long': ['感恩与盼望的旅程', '家庭灵修时间', '清晨祷告散步', '背诵经文计划', '每日感恩清单'] };
-const ROWS = Object.values(NAMES).flatMap((names) => [1, 2, 3, 5].map((n) => names.slice(0, n).map((t) => '#' + t).join(' ')));
+// Review 2026-12-15: a tag LONGER than the row's tag line (31 Han characters; the drawer is ~320px at every viewport). The
+// baseline wrapped its text inside the chip and showed it whole; nowrap hid it and counted it in "+n". Pin: it shows whole,
+// wrapped inside its chip, alone and among short tags; a Latin one too (one word, broken anywhere inside the chip).
+const OVERLONG = { zh: '这是一个非常非常长的标签名字它会一直延伸超过任何一行的宽度直到结束', en: 'a_very_long_single_word_tag_that_runs_past_the_end_of_any_row_line' };
+const ROWS = Object.values(NAMES).flatMap((names) => [1, 2, 3, 5].map((n) => names.slice(0, n).map((t) => '#' + t).join(' ')))
+  .concat([`#${OVERLONG.zh}`, `#感恩 #${OVERLONG.zh} #盼望 #恩典`, `#${OVERLONG.en}`, `#hope #${OVERLONG.en} #love`]);
 const TAG_MAX_PER_ROW = 3;   // web/drawer-tags.inline.html: chips on a row before "+n"
 
 async function counted(size, tag) {
@@ -129,7 +134,11 @@ async function counted(size, tag) {
   await openList(f, p);
   await f.waitForFunction((n) => document.querySelectorAll('.pac-lrow .pac-ltagrow').length >= n, list.length, { timeout: 20000 });
   await p.waitForTimeout(300);
-  if (process.env.PA_SHOT_DIR) await p.screenshot({ path: path.join(process.env.PA_SHOT_DIR, `chips-counted-${tag}.png`) });   // looked at by hand
+  if (process.env.PA_SHOT_DIR) {   // looked at by hand: the top rows, then the over-long tags at the end of the list
+    await p.screenshot({ path: path.join(process.env.PA_SHOT_DIR, `chips-counted-${tag}.png`) });
+    await f.evaluate((i) => document.querySelector(`.pac-lrow[data-id="${i}"]`).scrollIntoView({ block: 'end' }), list[list.length - 1].id);
+    await p.screenshot({ path: path.join(process.env.PA_SHOT_DIR, `chips-counted-${tag}-end.png`) });
+  }
   for (const n of list) {
     const total = n.text.split(' ').length, r = await seenAndCounted(f, n.id), why = `${JSON.stringify(n.text)} ${JSON.stringify(r)}`;
     assert.equal(r.seen.length + r.more, total, `every tag is seen whole or counted in +n: ${why}`);
@@ -146,5 +155,6 @@ async function counted(size, tag) {
 
 test('iPad 820 touch: a tap in a row\'s middle opens the note; a chip tap searches; in Select mode a chip tap ticks', { skip, timeout: 120000 }, () => run(IPAD, 'ip'));
 test('phone 390 touch: the same', { skip, timeout: 120000 }, () => run(PHONE, 'ph'));
-test('iPad 820, 1180 landscape and phone 390 touch: a row shows every tag that fits (up to 3), the rest in +n, none clipped', { skip, timeout: 180000 }, async () => {
-  await counted(IPAD, 'ci'); await counted({ viewport: { width: 1180, height: 820 }, hasTouch: true }, 'cl'); await counted(PHONE, 'cp'); });
+test('iPad 820, 1180 landscape, 1920 and phone 390 touch: a row shows every tag (up to 3) whole, a too-long one wrapped in its chip, the rest in +n, none clipped', { skip, timeout: 180000 }, async () => {
+  await counted(IPAD, 'ci'); await counted({ viewport: { width: 1180, height: 820 }, hasTouch: true }, 'cl'); await counted(PHONE, 'cp');
+  await counted({ viewport: { width: 1920, height: 1080 }, hasTouch: true }, 'cw'); });

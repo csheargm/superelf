@@ -26,11 +26,13 @@
 /* ...and a row's chips sit on their OWN line(s) under the type chip and the time, at the row's foot, away from its centre
    (cb7a22b, review 2026-12-14: chips mixed into the meta line wrapped into the row's middle band). They wrap there freely
    (the 3-chip cap keeps it to 1-3 lines), so a row shows as many whole tags as before the one-line rule (ebd1153): one
-   line of meta left at most 45-60px for tags, so every long tag folded into "+n" (tags check 2026-12-15). A tag never
-   shrinks; one wider than the whole line is hidden and counted in "+n" (fitRow below). The type chip, "+n" and the time
-   keep their full width on the meta line (F3-13). Off touch the group is display:contents (no change). */
+   line of meta left at most 45-60px for tags, so every long tag folded into "+n" (tags check 2026-12-15). A tag that fits
+   the line never shrinks: it moves whole to the next line. One LONGER than the whole line (a 31-Han tag, review
+   2026-12-15) is capped at the line and wraps its text inside the chip, as the baseline did, so it is seen whole, not
+   hidden in "+n" (anywhere: a Latin tag is one word with no break point). fitRow below stays the guard. The type chip,
+   "+n" and the time keep their full width on the meta line (F3-13). Off touch the group is display:contents (no change). */
 .pac-ltagrow{order:1;flex:1 0 100%;display:flex;flex-wrap:wrap;gap:3px 7px;min-width:0;overflow:hidden}
-.pac-lmeta .pac-ltag{height:18px;line-height:16px;box-sizing:border-box;white-space:nowrap;flex-shrink:0}}
+.pac-lmeta .pac-ltag{line-height:16px;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:start;flex-shrink:0}}
 @media not (pointer:coarse){.pac-ltagrow{display:contents}}
 </style>
 <script id="pdt-script">
@@ -63,9 +65,9 @@
       const shown=t.slice(0,TAG_MAX_PER_ROW);
       fitSoon();
       return '<span class="pac-ltagrow" data-n="'+t.length+'">'+shown.map(chip).join('')+'</span>'+(t.length>shown.length?'<span class="pac-lchip">+'+(t.length-shown.length)+'</span>':''); }
-    // Touch only: a row's tags sit in their own wrapping group (.pac-ltagrow above); a tag wider than the whole line would be
-    // clipped at its right edge, so it hides and folds into "+n" with those past TAG_MAX_PER_ROW: every tag is seen whole or
-    // counted (whole-build test 2026-12-14: '#prayer #family' showed '#prayer' and no +n). Each chip is judged on its own box.
+    // Touch only: a row's tags sit in their own wrapping group (.pac-ltagrow above); a chip is capped at the line and wraps
+    // inside itself, so none should overflow; one that still would be clipped at its right edge hides and folds into "+n"
+    // with those past TAG_MAX_PER_ROW: every tag is seen whole or counted (whole-build test 2026-12-14: '#prayer #family' showed '#prayer' and no +n). Each chip is judged on its own box.
     function fitRow(g){ if(getComputedStyle(g).display==='contents'||!g.getClientRects().length) return;   // off touch: wraps freely; closed: re-fit on show
       const n=Number(g.dataset.n)||0, cs=[...g.children]; let more=g.nextElementSibling;
       if(!(more&&more.className==='pac-lchip'&&/^\+\d+$/.test(more.textContent))) more=null;
