@@ -10,7 +10,7 @@
 #
 # ci.yml runs this before the tests (an earlier job's leftovers) and after them, even on failure (this job's).
 # It prints what it killed (pid and command, never the environment) and fails when the runner stops marking
-# processes, so the cleanup can never turn into a silent no-op (R5).
+# processes or the process list cannot be read, so the cleanup can never turn into a silent no-op (R5).
 # Known limits: macOS hides the environment of its own platform binaries (/bin/sleep, /bin/bash) from `ps -E`, so
 # a leftover of those is not seen; the leftovers that matter, node (web.mjs, the test runner) and Playwright's
 # WebKit, show it. The runner's own end-of-job orphan cleanup, which uses the same mark, is the other net.
@@ -32,7 +32,12 @@ while [ "${p:-0}" -gt 1 ]; do
 done
 
 # -E appends each process's environment to its command (own user only); -ww stops it being cut short.
-list=$(ps -axwwE -o pid=,command=)
+# A `ps` that fails or lists nothing (it always lists this script) found no leftovers because it could not look:
+# that is an error, never "no leftover job processes" (nightly review 2026-12-15, R5).
+if ! list=$(ps -axwwE -o pid=,command=) || [ -z "$list" ]; then
+  echo "ci-reap: could not list the running processes (ps failed), so nothing was cleaned up" >&2
+  exit 1
+fi
 victims=""
 while read -r pid rest; do
   case "$keep" in *" $pid "*) continue ;; esac

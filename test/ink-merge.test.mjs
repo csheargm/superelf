@@ -326,3 +326,29 @@ test('an edit on a merge made before the update is on top of the same merge made
   const side = pg([], { pageHtml: A, hv: 'e2', hh: ['x1'] });
   assert.ok(imMergePage(after, side).pageHtml.includes(C), 'a truly concurrent edit still merges');
 });
+
+// Nightly review 2026-12-15: the check above knew only today's formula, 'm'+hash(lo|hi). The id has also been
+// 'm'+hash(ha|hb) in ARGUMENT order (to 2026-12-12) and 'm'+hash(lo|hi|<merged text>) (one release, 2026-12-13). A copy
+// still carrying one of those (the node, never re-merged since), met by an edit made on the same merge under today's id,
+// read as concurrent, and the paragraph the user deleted came back.
+test('a stored merge under an OLDER id formula is still the merge an edit was made on: a deleted paragraph stays deleted', () => {
+  const A = '<div>A</div>', B = '<div>B</div>', C = '<div>C</div>';
+  const now = imMergePage(pg([], { pageHtml: A + B, hv: 'x1' }), pg([], { pageHtml: A + C, hv: 'y1' }));   // today's merge of x1 and y1
+  const edit = pg([], { pageHtml: A + C, hv: 'e1', hh: ['x1', 'y1', now.hv] });                             // made on it: B deleted
+  const OLD = { 'argument order, larger first': 'm' + imHash('y1|x1'), 'with the merged text': 'm' + imHash('x1|y1|' + now.pageHtml) };
+  for (const [what, hv] of Object.entries(OLD)) {
+    assert.notEqual(hv, now.hv, `CONTROL: ${what} is another id than today's`);
+    const stored = pg([], { pageHtml: now.pageHtml, hv, hh: ['x1', 'y1'] });
+    for (const [cur, mine] of [[stored, edit], [edit, stored]]) {
+      const m = imMergePage(cur, mine);
+      assert.equal(m.pageHtml, A + C, `${what}: B stays deleted, whichever copy is the stored one`);
+      assert.equal(m.hv, 'e1'); assert.ok(m.hh.includes(hv), `${what}: the old id is now history`);
+    }
+  }
+  // CONTROL (R14): an id that is no merge of two versions the edit descends from stays concurrent, and so does a
+  // with-the-text id over ANOTHER text (it names that text, not the one the edit was made on).
+  for (const hv of ['m' + imHash('x1|zz'), 'm' + imHash('x1|y1|' + A)]) {
+    const other = pg([], { pageHtml: A + B, hv, hh: ['x1'] });
+    assert.ok(imMergePage(other, edit).pageHtml.includes(B), 'a truly concurrent copy still merges');
+  }
+});

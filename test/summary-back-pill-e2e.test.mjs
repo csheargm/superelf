@@ -34,7 +34,10 @@ const pillShown = (f) => f.evaluate(() => { const p = document.querySelector('.p
   const r = p.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   return { text: p.textContent, inView: r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, onTop: top === p }; });
 
-async function run(size, tag) {
+// The pill in the device's ONE language (web/lang.js). Exact per device: a pattern that took either side, or both, could
+// not tell an English device shown 中文 from a right one (nightly review 2026-12-15).
+const PILL = { zh: '← 返回总结', en: '← Back to summary' };
+async function run(size, tag, lang = 'zh') {
   const { b, s } = seed(tag);
   const ctx = await newContext(size); const p = await ctx.newPage();
   const f = await openJournal(p, { touch: true }); await allTipsSeen(f);
@@ -53,7 +56,7 @@ async function run(size, tag) {
   await f.waitForFunction(() => /3 \/ 3/.test(document.querySelector('.pan-lbl').textContent), null, { timeout: 10000 });
   const pill = await pillShown(f);
   assert.ok(pill, 'the Back to summary pill shows after a tap on a summary\'s [n] link');
-  assert.match(pill.text, /^← (返回总结|Back to summary)$|返回总结 · Back to summary/, `the pill names where it goes (${JSON.stringify(pill)})`);
+  assert.equal(pill.text, PILL[lang], `the pill names where it goes, in this device's language only (${JSON.stringify(pill)})`);
   assert.ok(pill.inView && pill.onTop, `the pill is on screen and nothing covers it (the bar's pull handle did on a phone): ${JSON.stringify(pill)}`);
   if (process.env.PA_SHOT_DIR) await p.screenshot({ path: path.join(process.env.PA_SHOT_DIR, `pill-${tag}.png`) });   // looked at by hand: not part of the pass
   await f.locator('.psr-back').tap();
@@ -64,4 +67,4 @@ async function run(size, tag) {
 
 test('iPad 820 touch: list → summary note → tap [1] → the cited page opens and the pill takes the user back', { skip, timeout: 120000 }, () => run(IPAD, 'ip'));
 test('phone 390 touch: the same', { skip, timeout: 120000 }, () => run(PHONE, 'ph'));
-test('iPad 820 touch, an English device: the pill reads in English', { skip, timeout: 120000 }, () => run({ ...IPAD, locale: 'en-US' }, 'en'));
+test('iPad 820 touch, an English device: the pill reads in English', { skip, timeout: 120000 }, () => run({ ...IPAD, locale: 'en-US' }, 'en', 'en'));

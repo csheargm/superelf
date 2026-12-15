@@ -115,8 +115,12 @@ function imMergeText(a,b){
   // The merge id has had three formulas (argument order, with the text, lo|hi), so a merge made before an update and
   // the same merge made after it carry different ids; an edit on the first read as concurrent with the second and a
   // paragraph the user deleted came back (nightly review 2026-12-14). True in both directions: concurrent, as before.
-  const atop=(p,hv)=>{ const h=hist(p); return hv[0]==='m'&&h.some((x)=>h.some((y)=>x<=y&&'m'+imHash(x+'|'+y)===hv)); };
-  const aTop=atop(a,hb), bTop=atop(b,ha);
+  // ALL three are tried (nightly review 2026-12-15: only lo|hi was, so a copy still carrying an argument-order or
+  // with-the-text id, met by an edit made on the same merge under today's id, brought the deleted paragraph back):
+  // x|y in either order, and lo|hi|<the merge's own text>, which is the text of the copy that carries the id.
+  const atop=(p,q,hv)=>{ if(hv[0]!=='m') return false; const h=hist(p), tq=q.pageHtml||'';
+    return h.some((x)=>h.some((y)=>x!==y&&('m'+imHash(x+'|'+y)===hv||(x<y&&'m'+imHash(x+'|'+y+'|'+tq)===hv)))); };
+  const aTop=atop(a,b,hb), bTop=atop(b,a,ha);
   if(aTop!==bTop) return aTop?{pageHtml:ta,hv:ha,hh:cap(hist(b).concat([hb],hist(a)))}:{pageHtml:tb,hv:hb,hh:cap(hist(a).concat([ha],hist(b)))};
   // Concurrent: the larger version leads (equal versions: the larger text), whichever copy is `a` — so both orders
   // of one merge give the same text AND the same version id (nightly review 2026-12-13: 'm'+hash(ha|hb) differed by
