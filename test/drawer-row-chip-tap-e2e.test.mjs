@@ -42,6 +42,7 @@ const middle = (f, id) => f.evaluate((i) => { const row = document.querySelector
   return { onChip: !!(hit && hit.closest('.pac-ltag')), gap, chips: rects.map((c) => c.height), lines: new Set(rects.map((c) => Math.round(c.top))).size,
     centre: { x: cx - r.left, y: cy - r.top } }; }, id);
 const FINGER_MARGIN = 8;   // px a centre tap must clear a chip by: Chromium's touch adjustment snapped a tap 2 px off a chip onto it (measured)
+const NEAR_CHIP = 6;   // px above a row's chips: inside Chromium's touch adjustment (measured 2026-12-14: 9 px snapped onto the chip, 11 px did not)
 
 async function openList(f, p) {
   if (!(await f.evaluate(() => !!document.querySelector('.pac-drawerhost.on')))) await f.evaluate(() => drawer.open());
@@ -50,7 +51,7 @@ async function openList(f, p) {
 }
 
 async function run(size, tag) {
-  const [n1, n2] = seed(tag);
+  const [n1, n2, n3] = seed(tag);
   const ctx = await newContext(size); const p = await ctx.newPage();
   const f = await openJournal(p, { touch: true }); await allTipsSeen(f);
   await f.evaluate((id) => openEntry(id), n2.id); await f.waitForFunction((id) => curId === id, n2.id);
@@ -66,6 +67,17 @@ async function run(size, tag) {
   await p.waitForTimeout(1500);
   const after = await f.evaluate(() => ({ open: curId, box: document.querySelector('.pac-q').value }));
   assert.deepEqual(after, { open: n1.id, box: '' }, 'a tap at the row\'s exact centre opens that note and runs no tag search');
+  // 1b. A tap just ABOVE a row's chips (off them, but inside the browser's touch adjustment) is still the row's: it opens
+  // that note. CI's Linux fonts put the centre 8-10 px from the chips, and Chromium moved that tap's click onto '#prayer'.
+  await openList(f, p);
+  const near = await f.evaluate(([i, d]) => { const r = document.querySelector(`.pac-lrow[data-id="${i}"]`), rb = r.getBoundingClientRect(), g = r.querySelector('.pac-ltagrow').getBoundingClientRect();
+    const pos = { x: g.left + g.width / 2 - rb.left, y: g.top - d - rb.top }, h = document.elementFromPoint(rb.left + pos.x, rb.top + pos.y);
+    return { pos, onChip: !!(h && h.closest('.pac-ltag')) }; }, [n3.id, NEAR_CHIP]);
+  assert.equal(near.onChip, false, `the point ${NEAR_CHIP}px above the chips is off them (${JSON.stringify(near)})`);
+  await f.locator(`.pac-lrow[data-id="${n3.id}"]`).tap({ position: near.pos });
+  await p.waitForTimeout(1500);
+  assert.deepEqual(await f.evaluate(() => ({ open: curId, box: document.querySelector('.pac-q').value })), { open: n3.id, box: '' },
+    'a tap just above a row\'s chips opens that note and runs no tag search');
   // 2. CONTROL: a tap right ON a chip is the chip's own action: the box searches its tag.
   await openList(f, p);
   await f.locator(`.pac-lrow[data-id="${n2.id}"] .pac-ltag[data-tag="prayer"]`).tap();
