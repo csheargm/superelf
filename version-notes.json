@@ -1,4 +1,13 @@
 {
+  "v5.69.15": {
+    "date": "2026-12-15",
+    "time": "2026-12-15T15:06:59.522Z",
+    "features": [],
+    "fixes": [
+      "触屏上的日记列表重新显示完整的 #标签，长标签在标签内换行 · Journal rows on touch show whole #tags again; long tags wrap inside their chip"
+    ],
+    "through": "3d0bdc2d9ec07369f67af2f8df4be10a31aedb8c"
+  },
   "v5.69.14": {
     "date": "2026-12-15",
     "time": "2026-12-15T12:22:21.077Z",
