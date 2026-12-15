@@ -1,0 +1,149 @@
+# ADR 0060: Cache-first reads, with a time limit on every read
+
+Date: 2026-12-15 · Status: accepted (owner, 2026-12-15: decisions 1A, 2A, 3B, 4A as recommended in
+docs/plans/cache-first.md part 4). Amends ADR 0026 section 5 and ADR 0029 section 1.
+
+Terms: cache-first / 缓存优先 = show this device's copy at once, then ask the node. Network-first /
+网络优先 = wait for the node, use the copy only if the node fails. Time limit / 时间上限 = the most
+time a call may take before it gives up. Switch / 开关 = a config key read at use time.
+
+## Context
+
+On a slow or stuck link the app shows nothing for a long time, although the device already holds a
+copy of the note. Measured headless in WebKit and Chromium (plan part 2, conditions there): a note
+API that hangs shows no Journal text by 45 s; a link where everything hangs paints the shell at
+about 30 s; an unreachable node never opens the Journal at launch. The cause is not network-first
+as such: it is network-first with no time limit (`bundleFetch` in web/sw.js, `api()` in
+web/index.html, and the other calls listed in plan part 5). Slack, Notion, Linear, SWR and the
+Offline Cookbook all show the device copy first for user data, and pair it with a version check
+and a safe edit rule (plan part 1, sources there).
+
+## Decision
+
+### 1. The owner's four decisions
+
+1. **Shell: network-first with a short time limit, then the cache of the same build.** An old shell
+   is never paired with a new app page: once the shell came from the cache, the app pages of that
+   load come from the same build's cache. PAUpdate's `/api/build` read gets a time limit and prompts
+   a reload when the build differs.
+2. **Journal read-only preview from the device copy is allowed now** (P4), as an exception to the
+   writing freeze. No other new Journal or ink feature rides on this exception.
+3. **Typed edits on a cached copy (P6) are not in this work.** They come later, after the writing
+   freeze lifts, with their own ADR, bound by the conflict rule in section 3.
+4. **A newer copy never replaces a page the user is touching.** The page stays; one line shows
+   `有新版本，点按显示 · Newer version, tap to show` (Chinese first). A page nobody touches may be
+   swapped quietly. The line's text lives as ONE constant in the web file P4 adds (R3).
+
+### 2. Hard rules for every phase
+
+The phases are P0 to P5 in docs/plans/cache-first.md part 3.
+
+You MUST:
+- put each phase behind its switch (section 4), read at use time;
+- make switch off restore today's behaviour exactly, and pin that with a test that runs the phase's
+  flow with the switch off;
+- give every READ a time limit;
+- on a time limit, show a visible error (R5), leave no request running, and block no later call
+  (R19);
+- keep the shell's read limit shorter than the app's own 20 s read deadline, so the app never gives
+  up first and leaves the shell request running (plan attack 7);
+- treat the copy shown before the node answers as read-only for typed text AND ink;
+- let a dirty local row (PALocalSave, web/local-save.js) and a queued mirror row (web/offline-client.js)
+  always win over a fetched copy;
+- show a cached copy of a note only when the whole note is in the mirror; otherwise read the node
+  under the P1 time limit;
+- give every chosen number a comment saying why and whether it was measured or guessed;
+- keep R4: an over-budget file takes only bug-size additions with a TODO naming its split seam; a
+  new responsibility goes in a new file.
+
+You MAY NOT:
+- abort a write or save because of a time limit. A write that runs out of time means "unknown": the
+  row stays queued or dirty and is sent again (plan attack 2). The existing `offline.sync_timeout_ms`
+  of ADR 0056 already works this way and is unchanged;
+- make a cached copy a save base, or mark a path "known" from a cached copy (makeReader in the
+  notes app);
+- lose or overwrite an edit;
+- swap a page under the pen or under the user's finger (decision 4);
+- store a late network answer in the cache of a different build than the one it carries.
+
+P0 (reproduce the "text drawn wrong, then right" symptom) is a bug fix with no new behaviour, so it
+has no switch; its rollback is a revert.
+
+### 3. The owner's conflict rule (binds the later P6 and its ADR)
+
+When an edit made on an old cached copy conflicts with newer data, the app shows the conflict to the
+user. It offers a merge when a merge is possible. When a merge is not possible, the user chooses
+which version to keep. Today (ADR 0029 section 3) the app keeps both and appends the loser as a
+`冲突副本 · Conflict copy` page without asking. The P6 ADR MUST say what merges by itself (for
+example ink strokes added on both sides) and what needs the user's choice (the same typed line
+changed on both sides). Until P6, typed text on a cached copy stays locked.
+
+### 4. The switches (one location)
+
+All keys live under `offline.*` in `OFFLINE_DEFAULTS` and `offlineSettings()` in lib/offline.mjs,
+the existing home of the offline tunables (R3). The node serves them on `/api/offline-config`, which
+the shell already reads at boot and on each return to the page. In web/ the key names appear in ONE
+reader in the new file P1 adds (`web/cache-first.js`); a test pins that its key list equals the
+switch keys in `OFFLINE_DEFAULTS`. Each key enters `OFFLINE_DEFAULTS` in the phase that first uses
+it. Until the node answers, the shell uses the OFF value, so no client copy of a default exists.
+
+| Key | Phase | Type | ON value when the phase ships | OFF value = today |
+|---|---|---|---|---|
+| `offline.shell_timeout_ms` | P1 | whole ms, 0 allowed | 2000 | 0 |
+| `offline.read_timeout_ms` | P1 | whole ms, 0 allowed | 10000 | 0 |
+| `offline.persist_storage` | P1 | boolean | true | false |
+| `offline.boot_last_app_first` | P2 | boolean | true | false |
+| `offline.bible_verses_first` | P3 | boolean | true | false |
+| `offline.journal_preview` | P4 | boolean | true | false |
+| `offline.data_etag` | P5 | boolean | true | false |
+
+- `shell_timeout_ms`: how long `bundleFetch` waits for the node before the cache of the same build
+  answers. 2000 is GUESSED (the plan's 1.5 to 2 s, the high end so a fast link always wins; the shell
+  took 35 to 40 ms on a fast loopback link, measured). The worker cannot fetch the config itself: the
+  shell hands the value over in its `pa-bundle` message, and the worker reads its stored value on
+  each navigation; a worker holding no value uses 0. A change therefore applies from the next load.
+- `read_timeout_ms`: the limit on reads with no device copy (`api()` reads, `relayCall` reads,
+  `fetchText`, `fetchJson`, `fetchBytes`, `bibleFetch` misses, PAUpdate's `/api/build`,
+  `fetchBuild`). 10000 is GUESSED; it MUST stay below the app's 20 s read deadline (section 2).
+  Writes never use it.
+- `persist_storage`: call `navigator.storage.persist()` once in the home-screen app (plan "Also").
+- `boot_last_app_first`: open the last app before the boot loaders, on the `srcdoc` route while the
+  route probe is undecided or the device is offline (fixes the offline launch bug, plan case e).
+- `bible_verses_first`: draw the cached chapter, then read the verse notes.
+- `journal_preview`: show the mirror copy of the Journal index and last note as a read-only preview.
+- `data_etag`: `/api/data` answers an ETag (a hash of the assembled text it sends) and a 304 on a
+  matching `If-None-Match`; read by the node per request. A client with no tag gets 200 as today.
+
+The two timeout keys accept 0, so their validation differs from the `pos()` helper in
+`offlineSettings()` (which refuses 0); a value below 0 or not whole is refused at config load.
+These names replace the plan's earlier single `offline.net_timeout_ms`, so the shell race and the
+read limits can be rolled back separately.
+
+### 5. Amendment to ADR 0026 section 5 ("No service worker")
+
+ADR 0029 already added a service worker. Section 5 now reads: the shell page is fetched
+network-first with the time limit `offline.shell_timeout_ms`; when the node does not answer in time,
+the cache of the same build answers. "Never a stale shell online" still holds whenever the node
+answers within the limit. On a link slower than the limit, the last build's shell may run until the
+next open; that load's app pages then come from the same build's cache, and PAUpdate (now under
+`offline.read_timeout_ms`) prompts a reload once it sees a different build. Section 4 (HTML is
+`no-cache`) is unchanged.
+
+### 6. Amendment to ADR 0029 section 1 ("network-first for HTML")
+
+"The cache answers only when the network failed" becomes: the cache answers when the network
+failed, or when it did not answer within `offline.shell_timeout_ms` (switch on). The late network
+answer still fills the cache, but only the cache of the build it carries. Reads of user data may be
+answered first from the device copy (P3, P4) under the rules of section 2; the node's answer then
+replaces the copy unless the user is touching the page (decision 4). Writes are unchanged.
+
+## Consequences
+
+- On a stuck or slow link the shell, the last app, Bible verses and the last Journal note open from
+  the device; an error line replaces a blank screen. Estimate, not measured: note text in about 0.3 s.
+- On a link slower than 2 s, a device may run the previous release until its next open.
+- A stale Journal index or note may be on screen until the node answers; typed text and ink stay
+  locked meanwhile, so no edit is built on it.
+- Seven new keys under `offline.*`; each off value is today's behaviour.
+- Left out: typed edits on a cached copy (P6, own ADR); a real iPad run (not available; each phase
+  is tried in WebKit and Chromium headless).
