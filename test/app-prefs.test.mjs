@@ -127,7 +127,8 @@ for (const [name, mutate, cleared] of [['shipped', undefined, true], ['mutation 
   });
 }
 test('every set-app-settings caller: the dialog always sends its textarea\'s string; PAAppPrefs always sends the override it read', () => {
-  assert.match(SETTINGS_UI, /req\(\{kind:'set-app-settings',prefs:cur\.prefs,systemPrompt:pTa\.value,/, 'the dialog: a string, \'\' when emptied (the explicit clear)');
+  assert.match(SETTINGS_UI, /var ask=\{systemPrompt:pTa\.value,/, 'the dialog: a string, \'\' when emptied (the explicit clear)');
+  assert.match(SETTINGS_UI, /window\.PAAppPrefs\.save\(base,pr\.value,ask\)/, 'the dialog writes on the PAAppPrefs chain');
   assert.match(APP_PREFS_SRC, /req\(\{kind:'set-app-settings',prefs,systemPrompt:override\}\)/);
   const writers = ['chat-ui.inline.html', 'ink-pen.inline.html'].filter((f) => /kind:'set-app-settings'/.test(fs.readFileSync(path.join(ROOT, 'web', f), 'utf8')));
   assert.deepEqual(writers, [], 'the drawer and the pen write only through PAAppPrefs');
@@ -135,20 +136,45 @@ test('every set-app-settings caller: the dialog always sends its textarea\'s str
 
 // ═══ 5. ⚙ Save sends only what the box changed (2026-12-14: Save put back spread:false over the two-pages switch) ═══
 // The mutation control is the old Save: the whole box as painted when the dialog opened.
-const OLD_SAVE = async (_prefs, _was, box) => ({ ok: true, prefs: box });
-for (const [name, save, kept] of [['shipped', (prefs, was, box) => prefs.readOver(was, box), true], ['mutation control: the whole stale box', OLD_SAVE, false]]) {
+const OLD_SAVE = async (p, _prefs, _was, box) => { const shell = loadShellAppSettings({ me: p.me }); return shell.saveAppSettings(SLUG, box, PROMPT); };
+for (const [name, save, kept] of [['shipped', (_p, prefs, was, box) => prefs.save(was, box, { systemPrompt: PROMPT }), true], ['mutation control: the whole stale box', OLD_SAVE, false]]) {
   test(`${name}: a switch flipped while ⚙ is open is ${kept ? 'kept' : 'UNDONE'} by Save; the box's own edits apply`, async () => {
     const p = page({ me: meWith({ spread: false, pageTurn: 'slide', drop: 1, keep: 'k' }) });
     const prefs = loadPrefs(p); await prefs.read();
     const was = prefs.get();                                           // the box as painted
     await prefs.patch({ spread: true, pageTurn: 'curl' });             // the switches, while the dialog is open
     const box = Object.assign({}, was, { keep: 'k2', added: [1] }); delete box.drop;   // the user's own edits in the box
-    const r = await save(prefs, was, box);
+    const r = await save(p, prefs, was, box);
     assert.equal(r.ok, true);
-    await shellSave(p, r.prefs);
     const st = p.me.appPrefs[SLUG];
     assert.equal(st.spread === true && st.pageTurn === 'curl', kept, JSON.stringify(st));
     assert.deepEqual([st.keep, st.added, 'drop' in st], ['k2', [1], false], 'the box\'s edit, addition and removal apply');
   });
 }
-async function shellSave(p, prefs) { const shell = loadShellAppSettings({ me: p.me }); assert.equal((await shell.saveAppSettings(SLUG, prefs)).ok, true); }
+
+// ═══ 6. a switch ticked while Save is ON THE WIRE (GPT review 2026-12-14, data loss) ════════════════════════════
+// The device rows stay clickable while Save is busy. Before: Save's read and merge were on the chain, its write was not,
+// so the switch's patch read the pre-save prefs and its write landed after Save's: the old JSON and the old prompt came back.
+// The mutation control is that old Save: the read and merge queued, the write sent outside the chain.
+const WRITE_OFF_CHAIN = (s) => s.replace(/  const save=\(was,box,extra\)=>enqueue\(async\(\)=>\{ const r=await fetchNow\(\); if\(!r\.ok\) return r;\n([^\n]*\n)[^\n]*\n[^\n]*\n[^\n]*\n/,
+  '  const save=(was,box,extra)=>enqueue(async()=>{ const r=await fetchNow(); if(!r.ok) return r;\n$1    return {ok:true,prefs:out}; }).then(c=>c.ok?req(Object.assign({kind:\'set-app-settings\',prefs:c.prefs},extra)):c);\n');
+for (const [name, src, kept] of [['shipped', APP_PREFS_SRC, true], ['mutation control: Save\'s write off the chain', WRITE_OFF_CHAIN(APP_PREFS_SRC), false]]) {
+  test(`${name}: Curl ticked while Save is on the wire ${kept ? 'keeps' : 'UNDOES'} the saved JSON and prompt`, async () => {
+    if (!kept) assert.notEqual(src, APP_PREFS_SRC, 'the mutation matched: it proves something');
+    let holding = true;
+    const p = page({ me: meWith({ a: 1, pageTurn: 'slide' }), hold: (m) => holding && m.kind === 'set-app-settings' });
+    const prefs = loadPrefs(p, src); await prefs.read();
+    const was = prefs.get(), box = Object.assign({}, was, { a: 2 });
+    const saved = prefs.save(was, box, { systemPrompt: 'New prompt' });
+    for (let i = 0; i < 8 && !p.held.length; i++) await tick(1);
+    assert.equal(p.held.length, 1, 'Save\'s write is on the wire');
+    const ticked = prefs.patch({ pageTurn: 'curl' });                  // the user ticks Curl now
+    for (let i = 0; i < 8; i++) await tick(1);
+    holding = false;                                                   // the shell answers the writes in the order sent
+    for (let i = 0; i < 12; i++) { p.release(); await tick(1); }
+    assert.equal((await saved).ok, true); assert.equal((await ticked).ok, true); await prefs.whenIdle();
+    const st = p.me.appPrefs[SLUG];
+    assert.equal(st.pageTurn, 'curl', 'the switch is stored either way: ' + JSON.stringify(st));
+    assert.equal(st.a === 2 && p.me.systemPrompts.apps[SLUG] === 'New prompt', kept, JSON.stringify(st) + ' ' + p.me.systemPrompts.apps[SLUG]);
+  });
+}

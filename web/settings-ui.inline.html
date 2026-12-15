@@ -263,9 +263,9 @@
       var pr=readPrefs();
       if(!pr.ok){ jTa.classList.add('pag-bad'); say(pr.error,true); return; }
       setBusy(true); say(TXT.saving);   // a switch (two pages, Curl) or a tip wrote since the box was painted: never send the stale whole box
-      var cur=window.PAAppPrefs?await window.PAAppPrefs.readOver(base,pr.value):{ok:true,prefs:pr.value};   // no PAAppPrefs: no other writer
-      if(!cur.ok){ setBusy(false); say(TXT.saveFail+(cur.error||'unknown'),true); return; }
-      var r=await req({kind:'set-app-settings',prefs:cur.prefs,systemPrompt:pTa.value,appPrompt:o.appPrompt||''});
+      // On the PAAppPrefs chain, read, merge AND write: a switch ticked while this is on the wire waits for it (no PAAppPrefs: no other writer).
+      var ask={systemPrompt:pTa.value,appPrompt:o.appPrompt||''};
+      var r=window.PAAppPrefs?await window.PAAppPrefs.save(base,pr.value,ask):await req(Object.assign({kind:'set-app-settings',prefs:pr.value},ask));
       setBusy(false);
       // The write is the only thing that makes this durable, so a failure closes nothing and
       // keeps every edit on screen to retry (R5).
