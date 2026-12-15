@@ -2,8 +2,10 @@
 // instead of flipping checkbox should not be selected." and later: Scroll and Page turn "should be mutually exclusive".
 // "Page turn: Curl" and "Two pages" act only in the flip view (note-spread active() needs !scroll; the scroll view turns no
 // page), so each excludes "Scroll up and down instead of flipping" in the ⚙ sheet, at once, before Save: ticking Curl or Two
-// pages unticks Scroll; ticking Scroll unticks both; unticking a box changes no other box. Stored prefs are not migrated:
-// stored on together, the note scrolls (Scroll wins), the sheet shows that winner and writes nothing.
+// pages unticks Scroll; ticking Scroll unticks both; unticking Curl or Two pages changes no other box. Scroll is this
+// device's, Curl and Two pages the account's: a change to Scroll writes only Scroll (a phone that scrolls leaves the iPad's
+// Curl and Two pages alone), so unticking Scroll shows their stored values again, as the toolbar's Flip does. Stored prefs
+// are not migrated: stored on together, the note scrolls (Scroll wins), the sheet shows that winner and writes nothing.
 // Driven by touch and by the keyboard (Space on the box). The Bible note shares the sheet (no book: no Curl, no Two pages).
 // Real web.mjs on a throwaway root, generated notes, never live data. PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. [webkit-ci]
 import { test, before, after } from 'node:test';
@@ -58,12 +60,13 @@ async function setThree(p, f, want) {
   assert.deepEqual(await three(f), want, `control: the sheet reaches ${want}`);
   await closeWith(p, f, CANCEL);
 }
-// The state the owner was in: Scroll on (so Curl and Two pages off), the note scrolling.
+// The state the owner was in: Scroll on (so Curl and Two pages off), the note scrolling. A tick on Scroll writes only Scroll,
+// so Curl and Two pages are first stored off through their own boxes.
 async function scrollOn(p) {
-  let f = await reopen(p); await setThree(p, f, [true, false, false]);
+  let f = await reopen(p); await setThree(p, f, [false, false, false]); await setThree(p, f, [true, false, false]);
   f = await reopen(p);
   await f.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on'), null, { timeout: 8000 });
-  assert.equal(await stored(p, 'spread'), false, 'control: Two pages starts stored off');
+  assert.notEqual(await stored(p, 'spread'), true, 'control: Two pages starts stored off');
   return f;
 }
 // After the tick: Save, reload; Scroll stays off, Two pages on, and the note shows the spread in the flip view.
@@ -123,7 +126,7 @@ test('touch: ticking Page turn: Curl unticks Scroll before Save; Save and a relo
   } finally { await ctx.close(); }
 });
 
-test('touch and keyboard: ticking Scroll unticks Curl and Two pages; Save; the note scrolls', { skip, timeout: 180000 }, async () => {
+test('touch and keyboard: ticking Scroll unticks Curl and Two pages in the sheet, writes only Scroll; Save; the note scrolls', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext(IPAD); const p = await ctx.newPage();
   try {
     for (const how of ['touch', 'keyboard']) {
@@ -134,30 +137,70 @@ test('touch and keyboard: ticking Scroll unticks Curl and Two pages; Save; the n
       assert.deepEqual(await three(f), [true, false, false], `${how}: the tick on Scroll unticks Curl and Two pages at once, before Save`);
       await closeWith(p, f, SAVE);
       await f.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on'), null, { timeout: 8000 });
-      assert.deepEqual(await storedThree(p), [true, 'slide', false], `${how}: stored Scroll on, Slide, one page`);
+      assert.deepEqual(await storedThree(p), [true, 'curl', true], `${how}: stored Scroll on; the account's Curl and Two pages untouched`);
+      if (how === 'keyboard') {   // unticking Scroll brings the stored Curl and Two pages back, as the toolbar's Flip does
+        f = await reopen(p); await openSettings(p, f); await tapBox(p, f, 'noteScroll');
+        assert.deepEqual(await three(f), [false, true, true], 'unticking Scroll shows the stored Curl and Two pages again');
+        await closeWith(p, f, CANCEL);
+      }
     }
   } finally { await ctx.close(); }
 });
 
-// Every order of the three boxes: each of the 27 three-tap sequences from each consistent start never shows Scroll with
-// Curl or Two pages; a tick keeps the ticked box on; an untick changes no other box.
-test('every order of taps on the three boxes ends in a consistent state; an untick changes no other box', { skip, timeout: 300000 }, async () => {
+// Every order of the three boxes: each of the 27 three-tap sequences never shows Scroll with Curl or Two pages; a tick keeps
+// the ticked box on; unticking Curl or Two pages changes no other box; every step matches the model (Scroll shown alone,
+// else the account's Curl and Two pages; a change to Scroll writes only Scroll).
+test('every order of taps on the three boxes ends in a consistent state; an untick of Curl or Two pages changes no other box', { skip, timeout: 300000 }, async () => {
   const ctx = await newContext(IPAD); const p = await ctx.newPage();
   const IDS = ['noteScroll', 'pageTurn', 'spread'];
   try {
-    const f = await reopen(p); await openSettings(p, f);
+    let f = await reopen(p); await setThree(p, f, [false, true, true]);
+    f = await reopen(p); await openSettings(p, f);
+    let scroll = false; const acc = [true, true];   // the model: this device's Scroll, the account's Curl and Two pages
+    const shown = () => (scroll ? [true, false, false] : [false, acc[0], acc[1]]);
     for (const a of IDS) for (const b of IDS) for (const c of IDS) {
       for (const id of [a, b, c]) {
-        const was = await three(f), i = IDS.indexOf(id);
+        const was = await three(f), i = IDS.indexOf(id), seq = `${a}>${b}>${c} at ${id}`;
+        assert.deepEqual(was, shown(), `${seq}: the sheet matches the model before the tap`);
         await tapBox(p, f, id);
-        const now = await three(f), seq = `${a}>${b}>${c} at ${id}`;
+        if (i === 0) scroll = !scroll; else if (was[i]) acc[i - 1] = false; else { scroll = false; acc[i - 1] = true; }
+        const now = await three(f);
         assert.ok(!(now[0] && (now[1] || now[2])), `${seq}: Scroll never shows with Curl or Two pages (${now})`);
         assert.equal(now[i], !was[i], `${seq}: the tapped box flipped`);
-        if (was[i]) assert.deepEqual(now.filter((_, k) => k !== i), was.filter((_, k) => k !== i), `${seq}: an untick changes no other box`);
+        if (i > 0 && was[i]) assert.deepEqual(now.filter((_, k) => k !== i), was.filter((_, k) => k !== i), `${seq}: an untick of Curl or Two pages changes no other box`);
+        assert.deepEqual(now, shown(), `${seq}: the sheet matches the model after the tap`);
       }
     }
     await closeWith(p, f, CANCEL);
+    const st = await storedThree(p);
+    assert.deepEqual(st, [scroll, acc[0] ? 'curl' : 'slide', acc[1]], 'stored: exactly the model');
   } finally { await ctx.close(); }
+});
+
+// Review 2026-12-15 (cross-device): Scroll is per device, Curl and Two pages are on the account. The iPad uses Curl and Two
+// pages; the phone ticks Scroll in its sheet and saves. The server keeps Curl and Two pages; the iPad, reloaded, still
+// shows the spread and its sheet Curl and Two pages on; the phone scrolls.
+test('cross-device: ticking Scroll on a phone leaves the iPad its Curl and Two pages (server, sheet, spread)', { skip, timeout: 240000 }, async () => {
+  const cA = await newContext(IPAD), cB = await newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const a = await cA.newPage(), b = await cB.newPage();
+  const server = (pg) => pg.evaluate(async () => { const r = await api('/api/profile'); const j = await r.json(); const n = (j.appPrefs || {}).notes || {}; return [n.pageTurn, n.spread]; });
+  try {
+    let fa = await reopen(a); await setThree(a, fa, [false, false, false]); await setThree(a, fa, [false, true, true]);   // off, then on: both written
+    assert.deepEqual(await server(a), ['curl', true], 'control: the account holds Curl and Two pages');
+    let fb = await reopen(b); await openSettings(b, fb);
+    assert.deepEqual(await three(fb), [false, true, true], 'control: the phone sheet shows the account\'s Curl and Two pages');
+    await tapBox(b, fb, 'noteScroll');
+    assert.deepEqual(await three(fb), [true, false, false], 'the phone sheet: Scroll alone at once');
+    await closeWith(b, fb, SAVE);
+    await fb.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on'), null, { timeout: 8000 });
+    assert.deepEqual(await server(b), ['curl', true], 'the server still holds Curl and Two pages after the phone saved Scroll');
+    fa = await reopen(a);
+    assert.equal(await scrolling(fa), false, 'the iPad: still the flip view');
+    await spreadShown(fa);
+    await openSettings(a, fa);
+    assert.deepEqual(await three(fa), [false, true, true], 'the iPad sheet: Curl and Two pages still on, Scroll off');
+    await closeWith(a, fa, CANCEL);
+  } finally { await cA.close(); await cB.close(); }
 });
 
 // An existing user whose stored prefs hold Scroll on with Curl and Two pages on (set with the pad's own switches, as the
