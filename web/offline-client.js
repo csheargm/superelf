@@ -7,7 +7,7 @@
 // `files` is also filled by every successful online read and save (the warm set, capped by the
 // node's config `offline.warm_files`, read at use time); a queued row is never trimmed.
 // A failure that is not a network failure (a 4xx/5xx) is a real refusal and passes through
-// untouched. No IndexedDB at all → the broker works exactly as before (nothing is pretended).
+// untouched. No IndexedDB at all → reads pass through; a save the network refused answers the red offline-store (offNotKept).
 // The one state line (§5) lives in #offLine; deps come in so test/offline-queue.test.mjs runs
 // makeOffline on an in-memory IndexedDB and a fake line.
 const OFF_DB='pa-offline', OFF_DB_VERSION=1, OFF_WRITES='writes', OFF_FILES='files';
@@ -36,6 +36,12 @@ const OFF_MINI_OFFLINE='离线 Offline';      // the line, briefly, when the bro
 // attach-url is not here: it answers from this device's copy of a picture when it has one (web/offline-attach.js).
 const OFF_NODE_KINDS=new Set(['note-search','note-text','summary-followup','chat','ask','websearch','bible-search','upload','meal-photo','speech-start','note-page-image']);
 const offKey=(uid,slug,path)=>uid+'/'+slug+'/'+path;
+// A save that reached neither the node nor this device (no store, or not queued): its cause may be the network, but
+// NOTHING was kept, so it must never be quiet (web/net-quiet.js hides these codes; OFF_NET_CODES is pinned to its
+// NET_CODES by test/offline-queue.test.mjs). GPT review 2026-12-16 #5: with no device store the strokes or the note
+// were only in memory and the page said nothing. 'offline-store' stays a red failure; the cause rides in the error.
+const OFF_NET_CODES=Object.freeze(['offline','network','timeout']);
+const offNotKept=(r)=>(!r||(r.ok!==true&&OFF_NET_CODES.includes(String(r.code||''))))?{ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT+' — '+((r&&(r.error||r.code))||'network')}:r;
 const offText=(data)=>typeof data==='string'?data:JSON.stringify(data);
 const offBytes=(text)=>new TextEncoder().encode(text).length;
 const offIsQuota=(err)=>!!(err&&(err.name==='QuotaExceededError'||err.code===22));
@@ -243,10 +249,10 @@ function makeOffline(d){
   // kind 'save-data': the node first; with no network, the queue — and only a row that is really
   // in the queue earns ok:true (a full or broken store answers a failure, never a vacuous ok, R14).
   async function write(slug,path,data,call){
-    if(!d.db) return call();
+    if(!d.db) return offNotKept(await call());   // no store: a network failure kept nothing (never quiet)
     const uid=d.uid(), text=offText(data), r=await call();
     if(r&&r.ok){ noteNet(true); await warm(uid,slug,path,text); return r; }
-    if(!r||r.code!=='network') return r;
+    if(!r||r.code!=='network') return offNotKept(r);   // a timeout or an 'offline' answer is not queued: nothing kept
     noteNet(false);
     const bytes=offBytes(text); let seq=null;
     try{ seq=await d.db.add(OFF_WRITES,{uid,slug,path,text,bytes,ts:d.now(),kind:'save-data'}); await mirror(uid,slug,path,text,true); }

@@ -9,8 +9,31 @@ that found it in brackets. Pick from here; do not open a side session per item.
   the root. Not verified.
 
 ## Quiet offline, the rest · 离线安静提示的余项 (2026-12-16, fix/quiet-offline review round)
-- OWED: GPT review of the released range cce9691..v5.74.2 (v5.74.1 quiet offline + v5.74.2, released before its GPT review per
-  R15); confirmed findings ship in a follow-up release the same day.
+- GPT review of 3e86f00..a75d2d2 (v5.73.1..v5.74.2), 2026-12-16: the serious item (a save that nothing kept was quiet)
+  is fixed in fix/gpt-1216. The rare races and edge cases it found, deferred:
+  - #3 A timed-out settings flush leaves the device copy on an old value: web/offline-prefs.js send() retires a part as
+    soon as its PUT lands, but keep(node) runs only after the loop, and run() returns early when signal.aborted. An
+    offline relaunch shows the old value until the next good read. Fix: keep each landed part in the device copy as it
+    lands. Tried locally on the real makeOfflinePrefs.
+  - #2 A half-kept sheet Save: keepAccount (web/offline-prefs.js) saves the account part, then each app prompt
+    separately. A store that keeps the first and refuses a later one reports "not kept" but leaves name='B' queued;
+    _cfgBase is not updated, so changing back to A gives an empty diff and B is still sent. Needs a nearly full
+    localStorage. Fix: build the whole pending map and write it once. Tried locally on the real core.
+  - #1 A direct app Save can overwrite this app's settings another device changed: saveAppSettings next() (web/index.html)
+    does nextPrefs[slug]=prefs from the sheet and applies the sheet's prompt whenever one is sent. Rule a (send the
+    prompt only when it changed) covers only the queued path. Fix: carry per-key changes and the prompt change into the
+    lane, as queue() does. Pre-existing whole-app write. Read in the code.
+  - #4 A server 500 can be reported as a Save kept on the device: the node sends 500 headers, the error body stalls in
+    r.json(), the lane deadline wins, lateWrite answers 'timeout', and keepHere returns ok:true, offline:true. Retried (at
+    most 6 times) with the slow line shown, so nothing is lost, but the real 500 is hidden. Fix: keep the HTTP status
+    and read the error body under its own time limit. Read in the code.
+  - Privacy on a shared browser: logout (web/index.html) and swSignedOut do not clear the device stores: the 'pa_attach'
+    Cache Storage (data: URLs of private photos and stationery) and the localStorage keys pa_prefs_copy (name, email,
+    postcode, prompts, health thresholds), pa_prefs_pending and pa_data_tags. Each is keyed by uid, so another account
+    cannot see them in the app, but they stay on the device; the warm note copies in IndexedDB already did. Read in the
+    code.
+  - The Journal's held-ink retry (heldAdd, HELD_RETRY_MS 5 s) has no limit; with no device store and no node it now
+    shows "not saved" on each failed try. Pre-existing retry. Tried on the mini (test/not-kept-e2e.test.mjs).
 - The node's profile refusals (web.mjs PUT /api/profile: retain days, email, postcode, country) read English first; the
   device mirror web/offline-prefs.js OPF_FIELD_RULES must keep the same words, so test/zh-first.test.mjs allows those four
   lines. Flip both to 中文 first together (and test/email-ui.test.mjs). Read in the code.

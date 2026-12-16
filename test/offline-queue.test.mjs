@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs';
 import { SHELL, OFFLINE_CORE, loadShellBroker } from './helpers-shell-broker.mjs';
 import { between } from './helpers-app.mjs';
 import { fakeClock } from './helpers-sandbox-app.mjs';
@@ -15,9 +16,16 @@ import { fakeIndexedDB, lineStub } from './helpers-offline.mjs';
 const SW_BLOCK = between(SHELL, '/* ══ PA_SW_CLIENT_BEGIN', 'PA_SW_CLIENT_END ══ */');
 const SW_CORE = SW_BLOCK.slice(0, SW_BLOCK.indexOf('const PASW=makeSwClient('));
 // eslint-disable-next-line no-new-func
-const { makeOffline, offDb, OFF_DB, OFF_NODE_KINDS, OFF_TXT_OFFLINE, OFF_TXT_CHECK_VPN, OFF_NEEDS_NODE } = new Function(`${SW_CORE}\n${OFFLINE_CORE}\nreturn { makeOffline, offDb, OFF_DB, OFF_NODE_KINDS, OFF_TXT_OFFLINE, OFF_TXT_CHECK_VPN, OFF_NEEDS_NODE };`)();
+const { makeOffline, offDb, OFF_DB, OFF_NODE_KINDS, OFF_TXT_OFFLINE, OFF_TXT_CHECK_VPN, OFF_NEEDS_NODE, OFF_NET_CODES } = new Function(`${SW_CORE}\n${OFFLINE_CORE}\nreturn { makeOffline, offDb, OFF_DB, OFF_NODE_KINDS, OFF_TXT_OFFLINE, OFF_TXT_CHECK_VPN, OFF_NEEDS_NODE, OFF_NET_CODES };`)();
 
 const NET = { ok: false, code: 'network', error: 'network unreachable' };
+// The real web/net-quiet.js, set offline so even a 'timeout' would be quiet: the hardest case for the 'not kept' answer.
+// eslint-disable-next-line no-new-func
+const PANET = new Function('addEventListener', 'parent', 'setTimeout', 'navigator', `${fs.readFileSync(new URL('../web/net-quiet.js', import.meta.url), 'utf8')}\nreturn PANet;`)(() => {}, {}, () => {}, { onLine: false });
+
+test('OFF_NET_CODES is the same list as PANet.NET_CODES (R3: a new quiet code must also count as nothing kept)', () => {
+  assert.deepEqual([...OFF_NET_CODES], [...PANET.NET_CODES]);
+});
 function harness({ db = 'yes', onLine = true, config = { warm_files: 3 }, warm = null } = {}) {
   const f = fakeIndexedDB(), clock = fakeClock(), line = lineStub(), mem = new Map();
   if (warm) mem.set('pa_offline_warm', warm);
@@ -44,6 +52,12 @@ test('a save with no network is queued and answered {ok:true,offline:true}; the 
   await h.o.write('notes', 'journal.json', '{"v":1}', async () => NET);
   assert.equal(h.o.status().pending, 2);
   assert.equal(h.line.textContent, OFF_TXT_OFFLINE + OFF_TXT_CHECK_VPN + ' · 待同步 2 · 2 to sync');
+});
+
+test('with a store: a timeout is not queued, so it answers not kept (never quiet); nothing is queued', async () => {
+  const h = harness();
+  const w = await h.o.write('notes', 'a.json', '{}', async () => ({ ok: false, code: 'timeout', error: 'slow' }));
+  assert.equal(w.code, 'offline-store'); assert.equal(PANET.quiet(w), false); assert.equal(h.writes().length, 0);
 });
 
 test('a 4xx/5xx is a real refusal: passed through, nothing queued, the device stays online', async () => {
@@ -142,10 +156,17 @@ test('the browser\'s online/offline events move the line; the count is read back
   assert.equal(o2.status().pending, 1);
 });
 
-test('no IndexedDB: pass-through — the network\'s answer, unchanged, and nothing is refused', async () => {
+test('no IndexedDB: a read passes through; a save the network refused kept NOTHING, so it is never quiet', async () => {
   const h = harness({ db: 'no' });
   assert.equal(await h.o.boot(), 'online');
-  assert.equal(await h.o.write('notes', 'a.json', '{}', async () => NET), NET);
+  // GPT review 2026-12-16 #5: before, the raw {code:'network'} went back and web/net-quiet.js hid the 'not saved' notice.
+  for (const code of ['network', 'timeout', 'offline']) {
+    const w = await h.o.write('notes', 'a.json', '{}', async () => ({ ok: false, code, error: 'x' }));
+    assert.equal(w.ok, false); assert.equal(w.code, 'offline-store', code); assert.match(w.error, /Could not keep it on this device/);
+    assert.equal(PANET.quiet(w), false, 'shown in red');
+  }
+  const refused = { ok: false, code: 'server-error', status: 500, error: 'boom' };
+  assert.equal(await h.o.write('notes', 'a.json', '{}', async () => refused), refused, 'a real refusal passes through unchanged');
   assert.equal(await h.o.read('notes', 'a.json', async () => NET), NET);
   h.o.noteNet(false);
   assert.ok(h.o.refuse('note-search'), 'the refusal needs no store: it still applies');
@@ -195,12 +216,13 @@ test('broker flow: save with the node gone → queued ok; read it back from this
   assert.equal(gone.held.size, 0, 'nothing left in flight');
 });
 
-test('broker without IndexedDB (every other suite): a save-data with no node is still the network failure it always was', async () => {
+test('broker without IndexedDB (every other suite): a save-data with no node kept nothing, so it is the red "not kept" failure (GPT 2026-12-16 #5)', async () => {
   const srv = http.createServer(() => {}); const base = await listen(srv); srv.close();
   const B = loadShellBroker(base, { app: 'notes' });
   await B.post({ id: 1, kind: 'save-data', path: 'a.json', data: {} }); await settle();
-  assert.equal(B.reply(1).code, 'network');
-  assert.match(B.reply(1).text, /连接失败 · Connection failed/);
+  assert.equal(B.reply(1).code, 'offline-store');
+  assert.match(B.reply(1).error, /Could not keep it on this device — .*network unreachable/, 'the cause still rides in the error');
+  console.log('# reply text: ' + B.reply(1).text);
 });
 
 test('wiring in the shell as served: the part last, both broker hooks, the refusal first, the line, boot and ping', () => {

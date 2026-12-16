@@ -265,3 +265,19 @@ test('offline: a mirror copy read after another tab\'s synced row is the one sho
   assert.equal(f.rows('pa-local-save', 'rows').filter((r) => r.path === p).length, 1, 'CONTROL (R14): the open tab\'s V1 row is still there');
   assert.equal((await read(open('tC', `http://127.0.0.1:${deadPort}`), p)).pages[0].pageHtml, 'V2 from another device', 'offline: the newer mirror copy, not the V1 row');
 });
+
+// GPT review 2026-12-16 #5 (R6, the broker as served): no device store at all and the node gone. Before the fix the
+// ink-add and the save answered {code:'network'}, web/net-quiet.js hid the notice, and the strokes lived only in memory.
+test('no device store and no node: ink-add and save-data answer "not kept", which the app shows in red', async () => {
+  // eslint-disable-next-line no-new-func
+  const PANet = new Function('addEventListener', 'parent', 'setTimeout', 'navigator', `${fs.readFileSync(new URL('../web/net-quiet.js', import.meta.url), 'utf8')}\nreturn PANet;`)(() => {}, {}, () => {}, { onLine: true });
+  const gone = `http://127.0.0.1:${await freePort()}`;   // nothing listens: a refused connection, a network cause
+  const sh = shell(null, { at: gone });
+  const h = { id: 'nk1', c: '#000', w: 0.002, p: [[0.1, 0.1, 0.5], [0.2, 0.2, 0.5]] };
+  const ink = await ask(sh, { kind: 'ink-add', path: 'entry-nk.json', page: 'p1', items: [h] });
+  assert.equal(ink.ok, false); assert.equal(ink.code, 'offline-store', JSON.stringify(ink));
+  assert.equal(PANet.quiet(ink), false, 'the Journal\'s heldAdd shows "not saved"');
+  const saved = await ask(sh, { kind: 'save-data', path: 'index.json', data: '{"a":1}' });
+  assert.equal(saved.ok, false); assert.equal(saved.code, 'offline-store', JSON.stringify(saved));
+  assert.equal(PANet.quiet(saved), false, 'writeNote / flushAll show "not saved"');
+});
