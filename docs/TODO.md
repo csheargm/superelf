@@ -54,7 +54,9 @@ Fixed on that branch: findings 1-7 of the 2026-12-13 ink-loss investigation. Not
 - R3: test/ink-paint-e2e.test.mjs and test/reading-history-e2e.test.mjs boot the Bible with their own copies; move them to
   test/helpers-pen-replay.mjs startBible/openBible in a refactor-only session.
 - WebKit, pre-existing on main 567cce38: ink-enclosure-e2e and ink-font-reflow-e2e fail 6 tests each (Chromium-only suites,
-  not in the webkit-ci job). ink-paint-e2e failed twice in WebKit (painted box null), each the first run after an edit, then passed every rerun; not analysed.
+  not in the webkit-ci job). ink-paint-e2e failed twice in WebKit (painted box null), each the first run after an edit, then passed every rerun. Read in the
+  code, not reproduced: the same cause as its '6 !== 0' flake, fixed 2026-12-16 (the shell's second prefs push re-sent the same
+  fontScale; ink-anchor's relaid() for it re-allocated the canvas, and its late frame left an empty repaint, box null).
 
 ## Single WebKit CI failures, not analysed · 未分析的 WebKit 单次失败 (2026-12-13, IME swipe flake fix)
 Each failed once in a webkit shard today and passed on rerun; nobody has read its log yet. Reproduce with repeats under load.

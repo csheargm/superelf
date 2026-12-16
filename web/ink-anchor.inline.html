@@ -272,7 +272,7 @@
     // A cancelled pointer (palm, system gesture) is not a finished stroke: drop the live ink, keep nothing.
     function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }
     const onClick=e=>{ if(swallowClick){ swallowClick=false; e.stopImmediatePropagation(); e.preventDefault(); } };
-    const onMsg=e=>{ const m=e&&e.data; if(m&&m.pa==='prefs'&&typeof m.fontScale==='number'){ fs=m.fontScale; relaid(); } };
+    const onMsg=e=>{ const m=e&&e.data; if(m&&m.pa==='prefs'&&typeof m.fontScale==='number'&&m.fontScale!==fs){ fs=m.fontScale; relaid(); } };   // only a NEW scale moves the text: the shell re-sends the same one (its models push ~3 s after load, every prefs toggle), and a relaid() then re-allocated the 16-megapixel canvas, the stall PAInkPaint removes
     const offs=[], listen=(t,type,fn,opt)=>{ t.addEventListener(type,fn,opt); offs.push(()=>t.removeEventListener(type,fn,opt)); };
     listen(container,'pointerdown',onDown,{capture:true,passive:false}); listen(container,'click',onClick,true);
     listen(window,'pointermove',onMove,{passive:false}); listen(window,'pointerup',onUp); listen(window,'pointercancel',onCancel);
