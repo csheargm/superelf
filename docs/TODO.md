@@ -6,6 +6,11 @@ that found it in brackets. Pick from here; do not open a side session per item.
 ## Quiet offline, the rest · 离线安静提示的余项 (2026-12-16, fix/quiet-offline review round)
 - OWED: GPT review of the released range cce9691..8499afe (v5.74.1, quiet offline, released before its GPT review per
   R15); confirmed findings ship in a follow-up release the same day.
+- The node's profile refusals (web.mjs PUT /api/profile: retain days, email, postcode, country) read English first; the
+  device mirror web/offline-prefs.js OPF_FIELD_RULES must keep the same words, so test/zh-first.test.mjs allows those four
+  lines. Flip both to 中文 first together (and test/email-ui.test.mjs). Read in the code.
+- CI 49914710802 (v5.74.1): webkit phone-friendly-e2e "iPad: shell + every built-in app pass the phone check" timed out
+  on page.goto('/') at 30 s once. Not analysed; reproduce with repeats under load.
 - Journal boot: a failed LEGACY_PATH read (only on a proven-absent index) still opens a blank, blocked pad with a notice;
   only the list's own network failure uses the calm curtain (listAgain). Rare: the list read just succeeded. Not verified.
 - web/offline-prefs.js retry timer also spends its 6 tries while offline (the fetch fails fast); the next reach or boot

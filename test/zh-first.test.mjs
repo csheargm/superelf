@@ -32,6 +32,7 @@ const ALLOW = [
   /English-first "Summary · 总结/,                // web/summary-title: the comment naming that legacy label
   /stationery · 信纸/,                             // web/stationery-studio: a gloss inside an English prompt to the model
   /name:'AI · 科技 · Tesla FSD'/,
+  /^\s*(?:briefingRetainDays|briefingEmail|postcode|country):\(v\)=>/,   // web/offline-prefs.js OPF_FIELD_RULES: the node's own refusal words (web.mjs PUT /api/profile), pinned equal by test/offline-prefs-writer.test.mjs; they flip with the node (docs/TODO.md)
   /const READOUT=/,                                // web/ink-anchor: a debug readout of "word 词" labels, not pairs                  // daily-digest: a topic name, not an EN/中文 pair
 ];
 
