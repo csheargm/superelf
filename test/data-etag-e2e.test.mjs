@@ -7,8 +7,8 @@
 //     text shows, writing unlocks, and a stroke drawn then reaches the node (the 304's text was the node's, no loss).
 //  2. Two devices: A edits page 3; B reopens with its old copy and its old tag: the node answers 200 with A's text, B
 //     shows it, B writes a stroke, and the node holds both (nothing lost, nothing overwritten).
-// CONTROL on a node with the switch off (offline.data_etag = false): the same reopen sends the same requests in the same
-// order; the note's read is a full 200 and the tag is never a reason for a 304.
+// CONTROL on a node with the switch off (offline.data_etag = false): the same reopen sends the same requests (order of
+// the reads sent at once aside); the note's read is a full 200 and the tag is never a reason for a 304.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { skip, chromium } from './helpers-note-link.mjs';
@@ -62,14 +62,17 @@ test('two devices: A edits page 3; B reopens with its old tag, gets A\'s text (a
   await ctx.close();
 });
 
-test('CONTROL, switch off: the same reopen sends the same requests in the same order, and the note\'s read is a full 200', { skip, timeout: 180000 }, async () => {
+test('CONTROL, switch off: the same reopen sends the same requests, and the note\'s read is a full 200', { skip, timeout: 180000 }, async () => {
   const seq = async (n) => { n.reset(); const ctx = await ctxOf(); await warm(n, ctx); const { p } = await reopen(n, ctx);
     // The reads behind the open settle: no new data read for 2 s (at most 15 s). GUESSED: the app's lazy reads (templates)
     // come within a second of the unlock on a loopback link.
     for (let last = -1, t = Date.now(); Date.now() - t < 15000;) { const k = n.proxy.log.seen.length; if (k === last) break; last = k; await p.waitForTimeout(2000); }
     const out = { data: n.proxy.log.seen.filter((k) => k.startsWith('GET /api/data/')), reads: noteReads(n) }; await ctx.close(); return out; };
   const on = await seq(N.on), off = await seq(N.off);
-  assert.deepEqual(off.data, on.data, 'the same data reads in the same order: the tag adds no request');
+  // Sorted: the app sends some reads at once (context-prefix, ocr-prompt, journal), so their arrival order at the proxy
+  // is a race (Chromium on the Mac mini, 1 run of 4, 2026-12-16); the count and the names are the claim.
+  const sorted = (a) => [...a].sort();
+  assert.deepEqual(sorted(off.data), sorted(on.data), 'the same data reads: the tag adds no request and drops none');
   assert.ok(off.reads.length >= 1 && off.reads.every((a) => a.status === 200 && a.bytes > 0), `switch off: full answers (${JSON.stringify(off.reads)})`);
   assert.ok(on.reads.some((a) => a.status === 304), 'switch on: the 304 (the treatment really differs)');
 });
