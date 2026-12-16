@@ -3,9 +3,10 @@
 // cache was full: the idle fill kept reading notes in, each one pushing another day's copy out, and the day next to the
 // open one went first. A day without a copy stood as ONE placeholder sheet whatever its page count, so the pages after
 // it moved up by whole pages, and a view whose top page was one of that day's later pages was sent to the open page.
-// Three cases: (1) the column keeps a day's pages when its copy goes; (2) a full memory is left alone (no read, the
-// days next to the reader keep their copies); (3) a day that finishes opening while the reader scrolls on keeps the
-// place. Throwaway root, never the live node. PA_E2E_ENGINE=webkit runs it in Safari's engine. [webkit-ci]
+// Four cases: (1) the column keeps a day's pages when its copy goes; (2) a full memory is left alone (no read, the
+// days next to the reader keep their copies); (3) a copy landing between a scroll and its scroll event does not
+// swallow the scroll; (4) a day that finishes opening while the reader scrolls on keeps the place.
+// Throwaway root, never the live node. PA_E2E_ENGINE=webkit runs it in Safari's engine. [webkit-ci]
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -119,6 +120,26 @@ test('with memory full, flicks across days settle with every page where it was',
     await p.waitForTimeout(3000);   // every day on the way opens, one per step
     same(a, await marks(f), `flick ${dir}x${frames}x${px}${again ? ' resumed' : ''} from ${a.top}`);
   }
+  await ctx.close();
+});
+
+// The race behind CI run 49156801933 (WebKit, the next test timed out waiting for the day to start opening): a copy
+// lands (the idle fill) after the reader's scroll moved the view but before its scroll event. Without the column's
+// unseen() check that relayout ran at once and took the new place as its own write, so the scroll event counted as
+// no scroll, and the settle never opened the day under the middle. Forced here in one task: scroll, then a copy lands.
+test('a copy that lands between a scroll and its scroll event does not swallow the scroll: the day in the middle opens', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  const { ctx, p, f } = await open();
+  await f.waitForFunction((n) => document.querySelectorAll('canvas.pans-pg[data-d="-1"][data-ready="1"]').length === n, PAGES, { timeout: 15000 });
+  const far = DAYS - 5;   // a day far above the view: its copy going moves no page in view (its heights are remembered)
+  await f.waitForFunction((id) => VISITS.has(id), 'ev' + far, { timeout: 20000 });   // CONTROL: its copy is there to go
+  await p.waitForTimeout(REST_MS);   // the column is still: a copy landing now is laid out at once, not left to a waiting settle
+  const r = await f.evaluate(({ key, id }) => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), c = [...document.querySelectorAll('canvas.pans-pg')].find((x) => x.dataset.key === key), r = c.getBoundingClientRect(), t0 = st.scrollTop;
+    st.scrollTop += r.top + r.height / 2 - (sr.top + sr.height / 2);   // the day before's last page under the middle
+    const moved = st.scrollTop - t0;
+    VISITS.drop(id); pad.warmPeek(null);   // the host's "a copy changed" call, in the same task: before the scroll event
+    return { moved, held: VISITS.has(id) }; }, { key: KEY(DAYS - 1, PAGES - 1), id: 'ev' + far });
+  assert.ok(r.moved < -100 && !r.held, `CONTROL: the view moved up and the copy left in one task (${JSON.stringify(r)})`);
+  await f.waitForFunction((t) => document.querySelector('.pan-textlayer').textContent.includes(t), `D${DAYS - 1}P`, { timeout: 10000 });
   await ctx.close();
 });
 
