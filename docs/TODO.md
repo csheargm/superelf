@@ -4,6 +4,8 @@ Problems found while doing an asked-for task, not needed for that task. One line
 that found it in brackets. Pick from here; do not open a side session per item.
 
 ## Quiet offline, the rest · 离线安静提示的余项 (2026-12-16, fix/quiet-offline review round)
+- OWED: GPT review of the released range cce9691..8499afe (v5.74.1, quiet offline, released before its GPT review per
+  R15); confirmed findings ship in a follow-up release the same day.
 - Journal boot: a failed LEGACY_PATH read (only on a proven-absent index) still opens a blank, blocked pad with a notice;
   only the list's own network failure uses the calm curtain (listAgain). Rare: the list read just succeeded. Not verified.
 - web/offline-prefs.js retry timer also spends its 6 tries while offline (the fetch fails fast); the next reach or boot
