@@ -24,7 +24,7 @@ export function fakeIndexedDB() {
     add: (v) => request(() => { if (state.quota) throw quotaErr(); const k = st.auto ? ++st.seq : v[st.keyPath]; if (st.rows.has(k)) throw Object.assign(new Error('ConstraintError'), { name: 'ConstraintError' }); st.rows.set(k, { ...v, [st.keyPath]: k }); state.ops.push(['add', name, k]); return k; }),
     delete: (k) => request(() => { st.rows.delete(k); state.ops.push(['del', name, k]); }),
     getAll: () => request(() => [...st.rows.values()]),
-    count: () => request(() => st.rows.size),
+    count: (k) => request(() => (k === undefined ? st.rows.size : st.rows.has(k) ? 1 : 0)),
   });
   const idb = { open: (name, version) => {
     const r = { onupgradeneeded: null, onsuccess: null, onerror: null, result: null, error: null };

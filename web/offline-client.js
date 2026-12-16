@@ -38,6 +38,36 @@ const offText=(data)=>typeof data==='string'?data:JSON.stringify(data);
 const offBytes=(text)=>new TextEncoder().encode(text).length;
 const offIsQuota=(err)=>!!(err&&(err.name==='QuotaExceededError'||err.code===22));
 const offMsg=(err)=>String((err&&err.message)||err||'unknown');
+// Data tags (P5, ADR 0060; the switch is read through PACacheFirst.dataTag): a mirror row may hold `etag`, the node's tag for EXACTLY its
+// text (the hash of the bytes, lib/data-etag.mjs). Invariant: a row's text never changes without its tag being set
+// to the new text's tag or removed, so a 304 to that tag proves the node holds the row's text. Only a row read from
+// the node (never queued, never a save) carries one.
+// An older shell sharing this IndexedDB (a second tab or the home-screen app across a deploy, a rollback) knows no
+// tag: its refresh spreads the row and swaps text, bytes and ts, so the etag field would survive beside text it does not
+// name (review r1). So the tag is bound to the row it was given for: etagAt = ts and text length then; every old writer
+// that changes the text stamps a new ts (origin/main revalidate swap) or puts a whole new row, so the binding breaks and
+// the tag is never sent or trusted for that text.
+const offTagAt=(row)=>row.ts+':'+(typeof row.text==='string'?row.text.length:-1);
+const offTagged=(row,etag)=>{ const out={...row}; delete out.etag; delete out.etagAt; if(typeof etag==='string'&&etag){ out.etag=etag; out.etagAt=offTagAt(out); } return out; };
+const offTagOf=(row)=>row&&typeof row.etag==='string'&&row.etagAt===offTagAt(row)?row.etag:'';   // '' = no tag for this text
+// The reply an app gets: the tag stays in the shell (an answer with no tag is returned as is).
+// The tag hints: {key: tag} in localStorage, read before a node read so the request carries the tag with no store
+// row read first (a 530 KB row read cost WebKit 27 ms on an offline launch, measured on the Mac mini); only a key count
+// (hintFor). Only a hint: a 304 is trusted only when the row itself holds that tag (read after the answer, as before).
+// A hint whose row is gone is never sent (hintFor, review r2); one whose row holds other text costs one 304 round trip
+// and then the 200, once: the miss drops it. A row dropped from the warm set drops its hint (review r1).
+const OFF_TAGS_KEY='pa_data_tags';
+const OFF_TAGS_MAX=200;   // GUESSED: 5x the default warm set (40 files); the oldest hints go first past it
+function offHint(d,key,etag){ offHints(d,[[key,etag]]); }
+function offHints(d,pairs){   // [[key, tag or '' to drop]]: one localStorage read and at most one write
+  let m=d.recall(OFF_TAGS_KEY); m=m&&typeof m==='object'&&!Array.isArray(m)?m:{};
+  let changed=false; for(const [key,etag] of pairs){ if(!etag&&!(key in m)) continue; delete m[key]; if(etag) m[key]=etag; changed=true; }
+  if(!changed) return;
+  const ks=Object.keys(m); for(const k of ks.slice(0,Math.max(0,ks.length-OFF_TAGS_MAX))) delete m[k];
+  d.remember(OFF_TAGS_KEY,m);
+}
+const offHintOf=(d,key)=>{ const m=d.recall(OFF_TAGS_KEY); return m&&typeof m==='object'&&typeof m[key]==='string'?m[key]:''; };
+const offPlain=(r)=>{ if(!r||r.etag===undefined) return r; const out={...r}; delete out.etag; return out; };
 const offIsNotebook=(text)=>typeof text==='string'&&text.includes('"pages":[');   // the same test as web/local-save.js lsIsNotebook (R3: one shape)
 // A promise over one IndexedDB request.
 const offReq=(r)=>new Promise((resolve,reject)=>{ r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error||new Error('IndexedDB request failed')); });
@@ -62,7 +92,7 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   return { get:(s,k)=>run(s,'readonly',(o)=>o.get(k)), put:(s,v)=>run(s,'readwrite',(o)=>o.put(v)), add:(s,v)=>run(s,'readwrite',(o)=>o.add(v)),
     del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),
     // Rows whose key starts with `p` only (one note's rows): a read never loads every note's text.
-    prefix:(s,p)=>run(s,'readonly',(o)=>o.getAll(typeof IDBKeyRange==='undefined'?undefined:IDBKeyRange.bound(p,p+'\uffff'))), count:(s)=>run(s,'readonly',(o)=>o.count()),
+    prefix:(s,p)=>run(s,'readonly',(o)=>o.getAll(typeof IDBKeyRange==='undefined'?undefined:IDBKeyRange.bound(p,p+'\uffff'))), count:(s,k)=>run(s,'readonly',(o)=>k===undefined?o.count():o.count(k)),   // k: the rows under that key (0 or 1), the value never read
     // Read-modify-write in ONE readwrite transaction (no save can land between the read and the write):
     // fn(row) → a row to put, null to delete, undefined to leave it. Resolves to what fn returned.
     update:async(s,k,fn)=>{ const db=await open(); const o=db.transaction(s,'readwrite').objectStore(s);
@@ -85,14 +115,17 @@ const offWarmCap=(d,status)=>{ if(!status.warm){ const w=Number(d.recall(OFF_WAR
 // online on this device — the row before the first queued write — carried along by later queued ones.
 const offBaseOf=(prev)=>!prev?null:(prev.queued?(prev.base==null?null:prev.base):prev.text);
 // The warm set: the latest text per path, the oldest non-queued rows dropped past the cap; a queued row never.
-async function offMirror(d,status,uid,slug,path,text,queued){
+// etag (P5): the node's tag for exactly this text, only from a node read; a row put without one holds none.
+async function offMirror(d,status,uid,slug,path,text,queued,etag){
   const key=offKey(uid,slug,path), ts=d.now();
   const base=queued?offBaseOf(await d.db.get(OFF_FILES,key)):null;
-  await d.db.put(OFF_FILES,{key,uid,slug,path,text,bytes:offBytes(text),ts,queued,base});
+  await d.db.put(OFF_FILES,offTagged({key,uid,slug,path,text,bytes:offBytes(text),ts,queued,base},etag));
+  if(etag||(d.tagOn&&d.tagOn())) offHint(d,key,queued?'':etag);   // switch off and no tag: no hint is touched
   const cap=offWarmCap(d,status); if(!cap) return;
   const n=await d.db.count(OFF_FILES); if(n<=cap) return;
   const rows=(await d.db.all(OFF_FILES)).filter((r)=>!r.queued).sort((a,b)=>a.ts-b.ts);
-  for(const r of rows.slice(0,n-cap)) await d.db.del(OFF_FILES,r.key);
+  const gone=rows.slice(0,n-cap); for(const r of gone) await d.db.del(OFF_FILES,r.key);
+  offHints(d,gone.map((r)=>[r.key,'']));   // no copy, no hint: a hint without its row costs a 304 and then the 200 (review r1)
 }
 // The one line (§5): offline → the word and the count; online → the drain's state (syncing, a
 // failure with tap-to-retry) or the count while nothing syncs (never 'Syncing' with no sync running, R14);
@@ -131,8 +164,8 @@ function makeOffline(d){
   const syncState=(patch)=>{ Object.assign(status,patch); render(); };   // the drain (web/offline-sync.js) reports here: sync/fail/pending/net; PAOrigin: home
   const noteNet=(ok)=>{ const was=status.net; status.net=ok?'online':'offline'; if(was!==status.net||!ok) render(); };   // !ok re-renders too: the device's own network may have changed (the Tailscale hint)
   const refuse=(kind)=>(offline()&&OFF_NODE_KINDS.has(kind))?{ok:false,code:'offline',error:OFF_NEEDS_NODE,text:OFF_NEEDS_NODE}:null;
-  const mirror=(uid,slug,path,text,queued)=>offMirror(d,status,uid,slug,path,text,queued);
-  const warm=(uid,slug,path,text)=>mirror(uid,slug,path,text,false).catch((err)=>{ status.error='warm set: '+offMsg(err); });
+  const mirror=(uid,slug,path,text,queued,etag)=>offMirror(d,status,uid,slug,path,text,queued,etag);
+  const warm=(uid,slug,path,text,etag)=>mirror(uid,slug,path,text,false,etag).catch((err)=>{ status.error='warm set: '+offMsg(err); });
   // → {row} (row undefined for a path never mirrored) or null when the store could not answer (R5: the reason in status).
   const mirrorRow=async(uid,slug,path)=>{ try{ return {row:await d.db.get(OFF_FILES,offKey(uid,slug,path))}; }catch(err){ status.error='mirror: '+offMsg(err); return null; } };
   // kind 'data': the node first; with no network, the mirror; a path never read here is 'offline'.
@@ -149,18 +182,36 @@ function makeOffline(d){
   // o.local too (the Journal's idle fill): that copy answers and the node is NOT asked behind it; the fill only fills
   // memory for fast scrolling, and the note opened is read from the node (owner iPad 2026-12-13: each fill read
   // downloaded the whole note again).
+  // The tag a read may send for a row (P5): switch on, a row from the node, not queued (a queued text is this device's).
+  const tagOn=()=>!!(d.tagOn&&d.tagOn());
+  const tagFor=(row)=>tagOn()&&row&&!row.queued?offTagOf(row):'';
+  // The hint, kept only while its row is still here (review r2): a row removed by code that keeps no hints (an older
+  // shell's warm cap or refresh in a second tab, cleared site storage) would cost a 304 round trip and then the 200
+  // (WebKit 390x844 on the mini, slow data link: +1.5 s). A key count reads no text, so the call still goes out with no
+  // row read first; a store that cannot answer sends no tag (its copy could not answer a 304 either).
+  async function hintFor(uid,slug,path){
+    const key=offKey(uid,slug,path), tag=tagOn()?offHintOf(d,key):''; if(!tag) return '';
+    let n=0; try{ n=await d.db.count(OFF_FILES,key); }catch(err){ status.error='mirror: '+offMsg(err); }
+    if(n) return tag;
+    offHint(d,key,''); return '';
+  }
   async function read(slug,path,call,o){
-    if(!d.db) return call();
+    if(!d.db) return offPlain(await call());
     if(o&&o.local){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;   // the fill: any copy here answers, online or not, queued included (display only)
       if(row&&offIsNotebook(row.text)) return {ok:true,text:row.text,local:true,ts:row.ts}; }
     if(o&&o.fresh&&!offline()){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;
       if(row&&!row.queued&&offIsNotebook(row.text)){ revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
-    const uid=d.uid(), r=await call();
+    const uid=d.uid(), tag=await hintFor(uid,slug,path);   // switch off: '' and call() as before
+    let r=tag?await call(tag):await call(), got=null;
+    if(r&&r.ok&&r.unchanged){   // 304: the node holds the bytes of that tag; the row answers only if it holds that tag (or is queued: below)
+      got=await mirrorRow(uid,slug,path); const row=got&&got.row;
+      if(row&&(row.queued||offTagOf(row)===tag)) r={ok:true,text:row.text,etag:tag};
+      else { got=null; offHint(d,offKey(uid,slug,path),''); r=await call(); } }   // a stale hint: dropped, then read again, untagged
     if(r&&r.ok){
-      noteNet(true); const got=await mirrorRow(uid,slug,path), prev=got&&got.row;
+      noteNet(true); if(!got) got=await mirrorRow(uid,slug,path); const prev=got&&got.row;
       if(prev&&prev.queued) return {ok:true,text:prev.text,offline:true,ts:prev.ts};
-      if(got&&!(o&&o.local)) await warm(uid,slug,path,r.text);   // a fill read does not push the notes this device keeps for offline out of the warm set
-      return r;
+      if(got&&!(o&&o.local)) await warm(uid,slug,path,r.text,r.etag);   // a fill read does not push the notes this device keeps for offline out of the warm set
+      return offPlain(r);
     }
     if(!r||r.code!=='network') return r;
     noteNet(false);
@@ -171,14 +222,16 @@ function makeOffline(d){
   // nothing here (the next open asks again); a proven absence drops the copy and tells the app, which re-reads.
   function revalidate(slug,path,call,row,fresh){
     const uid=d.uid();
-    Promise.resolve().then(call).then(async(r)=>{
+    const tag=tagFor(row);
+    Promise.resolve().then(()=>tag?call(tag):call()).then(async(r)=>{
       // One conditional transaction: only the row this answer was asked for (same text, not queued) is replaced, so a
       // write queued meanwhile, or a newer answer already stored, is never rolled back by a late one (GPT review).
       const swap=(next)=>d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>(cur&&!cur.queued&&cur.ts===row.ts&&cur.text===row.text)?next(cur):undefined);   // ts: this row's revision (every warm stamps a new one)
-      if(r&&r.ok){ noteNet(true); if(r.text===row.text) return;
-        if(await swap((cur)=>({...cur,text:r.text,bytes:offBytes(r.text),ts:d.now()}))) fresh(r.text); return; }
+      if(r&&r.ok){ noteNet(true);
+        if(r.unchanged||r.text===row.text){ if(r.etag&&r.etag!==offTagOf(row)&&await swap((cur)=>offTagged(cur,r.etag))) offHint(d,offKey(uid,slug,path),r.etag); return; }   // the same text: only its tag is kept (P5)
+        if(await swap((cur)=>offTagged({...cur,text:r.text,bytes:offBytes(r.text),ts:d.now()},r.etag))){ if(r.etag||tagOn()) offHint(d,offKey(uid,slug,path),r.etag); fresh(r.text); } return; }   // new text: its own tag or none, never the old one
       if(r&&r.code==='network'){ noteNet(false); return; }
-      if(r&&r.code==='not-found'&&(await swap(()=>null))===null) fresh(null);
+      if(r&&r.code==='not-found'&&(await swap(()=>null))===null){ offHint(d,offKey(uid,slug,path),''); fresh(null); }
     }).catch((err)=>{ status.error='refresh: '+offMsg(err); render(); });   // R5: the reason on the line's status; the copy shown stays the last known text
   }
   // kind 'save-data': the node first; with no network, the queue — and only a row that is really
@@ -215,7 +268,7 @@ const PAOffline=makeOffline({
   db:(()=>{ try{ return window.indexedDB?offDb(window.indexedDB):null; }catch(_){ return null; /* storage blocked (private mode): no queue, the broker works as before */ } })(),
   uid:()=>UID, now:()=>Date.now(), onLine:()=>navigator.onLine, line:()=>$('#offLine'),
   fetchJson:async(u)=>{ const r=await api(u); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
-  remember:PASW.remember, recall:PASW.recall, onConfig:(c)=>PACacheFirst.take(c),
+  remember:PASW.remember, recall:PASW.recall, onConfig:(c)=>PACacheFirst.take(c), tagOn:()=>PACacheFirst.dataTag(),   // P5: read at each read
   onNet:(fn)=>{ window.addEventListener('online',()=>fn(true)); window.addEventListener('offline',()=>fn(false)); },
 });
 /* ══ PA_OFFLINE_END ══ */

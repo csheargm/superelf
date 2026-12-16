@@ -2,11 +2,12 @@
 // each request is held, hung or dropped by a rule the test sets. Only loopback, only a throwaway node behind it.
 // rule(path, method) → 0 (pass through), a number of ms to wait first, 'hang' (never answered), 'stall-body' (the
 // node's status, headers and first body byte, then nothing) or 'drop' (the connection is cut, as a node that is down). log: every request in arrival order, and the ones the browser
-// closed before an answer (an aborted read: `closed`).
+// closed before an answer (an aborted read: `closed`); `answers`: each passed-through answer {key, status, bytes, tag}
+// (tag = the request's If-None-Match, ADR 0060 P5; bytes = the body bytes the browser was sent).
 import http from 'node:http';
 
 export async function startShapeProxy(nodePort) {
-  const log = { seen: [], closed: [] }, open = new Set();
+  const log = { seen: [], closed: [], answers: [] }, open = new Set();
   const me = { rule: () => 0, log };
   const srv = http.createServer(async (req, res) => {
     const key = `${req.method} ${req.url}`; log.seen.push(key);
@@ -20,6 +21,8 @@ export async function startShapeProxy(nodePort) {
     if (req.socket.destroyed) return;
     const up = http.request({ host: '127.0.0.1', port: nodePort, method: req.method, path: req.url, headers: req.headers }, (ur) => {
       res.writeHead(ur.statusCode, ur.headers);
+      const ans = { key, status: ur.statusCode, bytes: 0, tag: req.headers['if-none-match'] || '' }; log.answers.push(ans);
+      ur.on('data', (c) => { ans.bytes += c.length; });
       // The answer starts and its body stalls: one byte, then nothing (WebKit holds back fetch() until a body byte arrives).
       if (r === 'stall-body') { open.add(res); ur.once('data', (c) => res.write(c.subarray(0, 1))); ur.resume(); return; }
       ur.pipe(res);
