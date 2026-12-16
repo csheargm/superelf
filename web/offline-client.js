@@ -25,6 +25,7 @@ const OFF_TXT_FULL='本设备存储已满 · This device is full — 未保存 �
 const OFF_TXT_NOT_KEPT='无法保存在本设备 · Could not keep it on this device';
 const OFF_TXT_NOT_HERE='本设备上没有 · Not on this device — 联网后打开一次 · open it once online';
 const OFF_WARM_KEY='pa_offline_warm';          // localStorage (PASW.remember): the warm cap from the last online read of the config
+const OFF_ATTACH_KEY='pa_offline_attach';     // localStorage (PASW.remember): config attach_files from the last online read (web/offline-attach.js)
 const OFF_LOCAL_ORIGIN_KEY='pa_local_origin';  // localStorage (PASW.remember): config local_origin from that same read, for a boot with no public node (web/offline-origin.js)
 const OFF_TXT_HOME='家中节点 · Home node';
 const OFF_FULL_MS=4000;   // the full line shows this long after it changes, then shrinks to a corner pill (tap shows it again)
@@ -32,7 +33,8 @@ const OFF_MINI_OFFLINE='离线 Offline';      // the line, briefly, when the bro
 // Broker kinds that need the node (§5): answered with OFF_NEEDS_NODE while offline, so a component
 // shows one honest sentence instead of a connection failure. Reads, writes, 'bible' (the worker's
 // cache) and the device prefs are not here.
-const OFF_NODE_KINDS=new Set(['note-search','note-text','summary-followup','chat','ask','websearch','bible-search','upload','meal-photo','speech-start','note-page-image','attach-url']);
+// attach-url is not here: it answers from this device's copy of a picture when it has one (web/offline-attach.js).
+const OFF_NODE_KINDS=new Set(['note-search','note-text','summary-followup','chat','ask','websearch','bible-search','upload','meal-photo','speech-start','note-page-image']);
 const offKey=(uid,slug,path)=>uid+'/'+slug+'/'+path;
 const offText=(data)=>typeof data==='string'?data:JSON.stringify(data);
 const offBytes=(text)=>new TextEncoder().encode(text).length;
@@ -106,6 +108,7 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
 async function offWarmCapRefresh(d,status){
   try{ const cfg=await d.fetchJson(SW_OFFLINE_CONFIG_URL); if(d.onConfig) d.onConfig(cfg);   // the cache-first switches ride this read (web/cache-first.js)
     if(Number.isInteger(cfg.warm_files)&&cfg.warm_files>0){ status.warm=cfg.warm_files; d.remember(OFF_WARM_KEY,cfg.warm_files); }
+    if(Number.isInteger(cfg.attach_files)&&cfg.attach_files>0) d.remember(OFF_ATTACH_KEY,cfg.attach_files);
     if(typeof cfg.local_origin==='string') d.remember(OFF_LOCAL_ORIGIN_KEY,cfg.local_origin); }   // '' clears a name the config dropped
   catch(err){ status.error='config: '+offMsg(err); }   // the remembered cap (or none) stands; shown in status()
 }
@@ -136,6 +139,7 @@ function offLineText(status,deviceOnline){   // deviceOnline: navigator.onLine �
   if(status.home) return OFF_TXT_HOME+(n?' · '+count:'');
   if(status.sync==='syncing') return OFF_TXT_SYNCING+(n?' · '+count:'');
   if(status.fail) return OFF_TXT_SYNC_FAIL+status.fail+OFF_TXT_RETRY;
+  if(status.told) return status.told;   // a settings line (web/offline-prefs.js): no "tap to retry", a tap would not re-send it
   return count;
 }
 // The corner pill the line shrinks to: '' hides it (a sync failure never shrinks: it needs a tap).
@@ -148,17 +152,19 @@ function offMiniText(status){
 // onLine() → navigator.onLine; line() → #offLine or null; fetchJson(url) (authenticated) or throws;
 // remember(k,v)/recall(k) → PASW's per-device memory; onNet(fn) → fn(true|false) on online/offline.
 function makeOffline(d){
-  const status={net:'online',pending:0,warm:0,error:'',sync:'',fail:'',home:false};
+  const status={net:'online',pending:0,warm:0,error:'',sync:'',fail:'',told:'',home:false};
   const offline=()=>status.net==='offline';
-  let shown='', timer=null;
+  let shown='', timer=null, toldNet='online';
   const later=d.setTimeout||((fn,ms)=>setTimeout(fn,ms)), cancel=d.clearTimeout||((t)=>clearTimeout(t));
   // Full line first, then the corner pill after OFF_FULL_MS so it never sits over the app (a tap on the pill shows it again).
-  function shrink(el){ const mini=status.fail?'':offMiniText(status); if(status.fail) return;
+  function shrink(el){ const mini=status.fail?'':offMiniText(status); if(status.fail||status.told) return;
     el.dataset.mini=mini; el.classList.add('mini'); el.classList.toggle('on',!!mini); }
   function expand(el){ if(timer) cancel(timer); el.classList.remove('mini'); el.classList.toggle('on',!!el.textContent);
     timer=later(()=>{ timer=null; shrink(el); },OFF_FULL_MS); }
-  function render(){ const el=d.line(); if(!el) return ''; const text=offLineText(status,!!(d.onLine&&d.onLine())); el.textContent=text;
-    if(!el.onclick) el.onclick=()=>{ if(el.classList.contains('mini')) expand(el); };
+  // d.onNetChange(offline): the app frame and the pending settings hear each change of the network state (web/net-quiet.js).
+  function tellNet(){ if(toldNet===status.net) return; toldNet=status.net; if(d.onNetChange) d.onNetChange(offline()); }
+  function render(){ tellNet(); const el=d.line(); if(!el) return ''; const text=offLineText(status,!!(d.onLine&&d.onLine())); el.textContent=text;
+    if(!el.onclick) el.onclick=()=>{ if(el.classList.contains('mini')) expand(el); else if(status.told){ status.told=''; render(); } };   // a settings line stays until read: a tap puts it away
     if(text!==shown){ shown=text; expand(el); } else if(el.classList.contains('mini')) shrink(el); else el.classList.toggle('on',!!text);
     return text; }
   const syncState=(patch)=>{ Object.assign(status,patch); render(); };   // the drain (web/offline-sync.js) reports here: sync/fail/pending/net; PAOrigin: home
@@ -246,7 +252,7 @@ function makeOffline(d){
     try{ seq=await d.db.add(OFF_WRITES,{uid,slug,path,text,bytes,ts:d.now(),kind:'save-data'}); await mirror(uid,slug,path,text,true); }
     catch(err){
       if(seq!=null) await d.db.del(OFF_WRITES,seq).catch(()=>{ /* the log row stays beside a missing mirror row: the reply below already says not saved */ });
-      return offIsQuota(err)?{ok:false,code:'offline-full',error:OFF_TXT_FULL}:{ok:false,code:'offline',error:OFF_TXT_NOT_KEPT+' ('+offMsg(err)+')'};
+      return offIsQuota(err)?{ok:false,code:'offline-full',error:OFF_TXT_FULL}:{ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT+' ('+offMsg(err)+')'};   // a device store fault, not the network: it stays a red failure (web/net-quiet.js)
     }
     status.pending++; render();
     return {ok:true,offline:true,bytes};
@@ -270,5 +276,6 @@ const PAOffline=makeOffline({
   fetchJson:async(u)=>{ const r=await api(u); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
   remember:PASW.remember, recall:PASW.recall, onConfig:(c)=>PACacheFirst.take(c), tagOn:()=>PACacheFirst.dataTag(),   // P5: read at each read
   onNet:(fn)=>{ window.addEventListener('online',()=>fn(true)); window.addEventListener('offline',()=>fn(false)); },
+  onNetChange:(off)=>{ if(typeof paNetChanged==='function') paNetChanged(off); },   // web/offline-prefs.js
 });
 /* ══ PA_OFFLINE_END ══ */

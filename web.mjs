@@ -725,6 +725,8 @@ const PA_BUSY_MARKER = '<!--PA_BUSY_UI-->';
 const PA_SNAP_MARKER = '<!--PA_SNAP_UI-->';
 // PALang (web/lang.js): the ONE 中文/English setting, on every app page ahead of its first script (lib/ui-lang.mjs).
 const PA_LANG_MARKER = '<!--PA_LANG_UI-->', PA_LANG_BOTH = '/*PA_LANG_BOTH*/false', PA_LANG_JS_FILE = 'lang.js';
+// PANet (web/net-quiet.js): the ONE rule that a network failure shows no red notice (the Offline pill is the sign), on every app page.
+const PA_NET_MARKER = '<!--PA_NET_UI-->', PA_NET_JS_FILE = 'net-quiet.js';
 // The shared palette (web/theme-tokens.css, also inlined into the shell): placed at the END of <head>, after the
 // app's own <style>, so every app that names --bg/--card/--text/--accent… gets the one look (no per-app fork).
 // Kept OUT of PA_COMPONENTS (that list is append-only and its order is pinned); it is in appStamp below.
@@ -912,7 +914,7 @@ function appStamp(file) {
   let k;
   try { const st = fs.statSync(file); k = file + ':' + st.mtimeMs + ':' + st.size; }
   catch { return null; }                                  // unreadable: fall through to the live path
-  for (const c of [...PA_COMPONENTS, { file: PA_THEME_FILE }, { file: PA_TOUCH_FILE }, { file: PA_REPLY_CLEAN_FILE }, { file: PA_LANG_JS_FILE }, { file: PA_INK_MERGE_FILE }]) {
+  for (const c of [...PA_COMPONENTS, { file: PA_THEME_FILE }, { file: PA_TOUCH_FILE }, { file: PA_REPLY_CLEAN_FILE }, { file: PA_LANG_JS_FILE }, { file: PA_INK_MERGE_FILE }, { file: PA_NET_JS_FILE }]) {
     try { const st = fs.statSync(path.join(ROOT, 'web', c.file)); k += '|' + c.file + ':' + st.mtimeMs + ':' + st.size; }
     catch { return null; }
   }
@@ -928,7 +930,7 @@ function sendAppHtml(res, file, type, extra, bilingual = false) {
     // Before the first script, or at the end of <head>: whichever comes first. A page with neither
     // has no script element, so it gets none of PATwoTap, PAStore, PALeave and PA (ADR 0018 known gaps).
     html = html.replace(/<\/head>|<script\b/i, (m) => PA_TWO_TAP_MARKER + PA_STORE_MARKER + PA_LEAVE_MARKER + PA_BROKER_MARKER + PA_BUSY_MARKER + PA_SNAP_MARKER + m);
-    html = html.replace(/<\/head>|<script\b/i, (m) => PA_LANG_MARKER + m);   // PALang: after those, still ahead of the app's own first script
+    html = html.replace(/<\/head>|<script\b/i, (m) => PA_LANG_MARKER + PA_NET_MARKER + m);   // PALang: after those, still ahead of the app's own first script
     let theme = '';
     try { theme = [PA_THEME_FILE, PA_TOUCH_FILE].map((f) => fs.readFileSync(path.join(ROOT, 'web', f), 'utf8')).join('\n'); }
     catch (e) { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud, like a missing component (R5)
@@ -956,6 +958,11 @@ function sendAppHtml(res, file, type, extra, bilingual = false) {
       let lj; try { lj = fs.readFileSync(path.join(ROOT, 'web', PA_LANG_JS_FILE), 'utf8'); }
       catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5)
       html = html.split(PA_LANG_MARKER).join('<script id="pa-lang-script">' + lj + '</script>');
+    }
+    if (html.includes(PA_NET_MARKER)) {   // PANet, the same way as PALang
+      let nj; try { nj = fs.readFileSync(path.join(ROOT, 'web', PA_NET_JS_FILE), 'utf8'); }
+      catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5)
+      html = html.split(PA_NET_MARKER).join('<script id="pa-net-script">' + nj + '</script>');
     }
     // web/ink-merge.js, the stroke-by-stroke page merge (docs/adr/0057): note-ui carries its marker inside a script tag
     // above its own; the shell (web/shell-parts.json) and lib/page-store.mjs run the same file (R3). Not a PA_COMPONENTS entry.

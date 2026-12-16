@@ -82,7 +82,7 @@ test('wiring: openApp remembers, boot restores after the update reopen, Settings
   assert.match(SHELL, /id="pLastApp"[^>]*> 启动时打开上次的应用 · Open last app on launch/);
   assert.match(SHELL, /\$\('#pLastApp'\)\.checked=PALastApp\.isOn\(\);/);
   // The value read BEFORE the PUT is the one kept, not a box ticked while Save was pending (GPT review 2026-12-09).
-  assert.match(SHELL, /const lastOn=\$\('#pLastApp'\)\.checked;[^\n]*\n\s*_cfgSaving=true;/);
+  assert.match(SHELL, /const lastOn=\$\('#pLastApp'\)\.checked;[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*_cfgSaving=true;/);   // comment lines only between: no code runs in the gap
   assert.match(SHELL, /if\(!PALastApp\.setOn\(lastOn\)\)\{ alert\(/);
   assert.match(SHELL, /markNewSel\('#pLastAppWrap','last-app'\);/, 'the one-time new-feature dot on the row');
 });

@@ -35,6 +35,8 @@
   {"marker":"/* PA_SHELL_CAM_JS */","file":"shell-cam.js","why":"PAShellCam: the main chat's 📷, after PASnap"},
   {"marker":"/* PA_SW_CLIENT_JS */","file":"sw-client.js","why":"PASW, after PAUpdate: both read the footer line (offline-first)"},
   {"marker":"/* PA_OFFLINE_JS */","file":"offline-client.js","why":"PAOffline, after PASW: it borrows PASW's per-device memory (offline-first §2)"},
+  {"marker":"/* PA_OFFLINE_PREFS_JS */","file":"offline-prefs.js","why":"PAOfflinePrefs, after PAOffline: app settings kept on this device while the node is unreachable, sent on the next reach"},
+  {"marker":"/* PA_ATTACH_COPY_JS */","file":"offline-attach.js","why":"PAAttachCopy, after PAOffline: this device's copy of the pictures attach-url answers"},
   {"marker":"/* PA_MERGE_JS */","file":"offline-merge.js","why":"rule A, pure (offline-first §4); lib/offline-merge.mjs runs the same file in Node"},
   {"marker":"/* PA_ORIGIN_JS */","file":"offline-origin.js","why":"PAOrigin, after PAOffline: the home-node fallback (offline-first §6); PASync asks it"},
   {"marker":"/* PA_SYNC_JS */","file":"offline-sync.js","why":"PASync, after PAOffline and the merge: the drain of the queue (offline-first §3)"},

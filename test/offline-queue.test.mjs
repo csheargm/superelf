@@ -84,7 +84,7 @@ test('quota: {ok:false,code:"offline-full"}, nothing queued, the count unchanged
   h.f.state.quota = false;
   h.d.db = { ...h.d.db, add: async () => { throw new Error('closed'); } };
   const r2 = await h.o.write('notes', 'a.json', '{}', async () => NET);
-  assert.equal(r2.ok, false); assert.equal(r2.code, 'offline'); assert.match(r2.error, /Could not keep it on this device.*closed/);
+  assert.equal(r2.ok, false); assert.equal(r2.code, 'offline-store', 'a device store fault is not a network failure: it stays red (web/net-quiet.js)'); assert.match(r2.error, /Could not keep it on this device.*closed/);
 });
 
 test('the warm set: the latest text per path, the cap from the config (remembered), oldest non-queued rows trimmed, queued rows never', async () => {

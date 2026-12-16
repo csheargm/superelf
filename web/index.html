@@ -919,7 +919,7 @@ async function setAppModel(slug,id){
     const r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({appModels:next})});
     if(!r.ok){ let why=''; try{ why=(await r.json()).error||''; }catch(e){}
       return {ok:false,error:'无法保存 · could not save: '+(why||('HTTP '+r.status))}; }
-  }catch(e){ return {ok:false,error:'无法保存 · could not save: '+((e&&e.message)||'network unavailable')}; }
+  }catch(e){ const f=relayNetFail(e,'request'); return {ok:false,code:f.code,error:'无法保存 · could not save: '+((e&&e.message)||'network unavailable')}; }   // the cause's code (network or timeout): quiet in the app (web/net-quiet.js)
   // Only AFTER the server confirmed. appOrder updates optimistically because it is re-derived
   // from the server on the next boot either way; this must not, or a write the server REFUSED
   // would still read back as remembered — the app would show a lane no reload can reproduce.
@@ -954,23 +954,38 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
   if(!prefs||typeof prefs!=='object'||Array.isArray(prefs)) return {ok:false,error:'偏好必须是 JSON 对象 · preferences must be a JSON object'};
   // FULL-OBJECT replace on both fields, because that is what the route does: sending only this
   // app's entry would drop every other app's preferences and every other app's prompt override.
-  const nextPrefs=Object.assign({},appPrefsMap()); nextPrefs[slug]=prefs;
-  const sp=sysPrompts();
-  const nextApps=Object.assign({},sp.apps||{});
-  // A blank override CLEARS it — the route keeps only non-blank strings, so sending '' is how the
-  // built-in default starts flowing again. Deleting here too keeps ME in step without a re-fetch.
-  // NOT a string (undefined: a prefs-only write) KEEPS the override — only the settings dialog's string, '' included, changes it.
-  // TODO(R4 seam): grows this over-budget file by two lines; the seam is the per-app settings block → its own inlined part.
-  if(typeof systemPrompt==='string'){ if(systemPrompt.trim()) nextApps[slug]=systemPrompt.trim(); else delete nextApps[slug]; }
-  const nextSp={apps:nextApps}; if(sp.global) nextSp.global=sp.global;
-  try{
-    const r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({appPrefs:nextPrefs,systemPrompts:nextSp})});
-    if(!r.ok){ let why=''; try{ why=(await r.json()).error||''; }catch(e){}
+  // Built from ME when the write runs (in the lane below), not before it waited behind a flush.
+  const next=()=>{ const nextPrefs=Object.assign({},appPrefsMap()); nextPrefs[slug]=prefs;
+    const sp=sysPrompts(), nextApps=Object.assign({},sp.apps||{});
+    // A blank override CLEARS it — the route keeps only non-blank strings, so sending '' is how the
+    // built-in default starts flowing again. Deleting here too keeps ME in step without a re-fetch.
+    // NOT a string (undefined: a prefs-only write) KEEPS the override — only the settings dialog's string, '' included, changes it.
+    if(typeof systemPrompt==='string'){ if(systemPrompt.trim()) nextApps[slug]=systemPrompt.trim(); else delete nextApps[slug]; }
+    const nextSp={apps:nextApps}; if(sp.global) nextSp.global=sp.global;
+    return {appPrefs:nextPrefs,systemPrompts:nextSp}; };
+  // Offline, or ME is only this device's copy: kept on the device as a per-key patch and sent on the next reach
+  // (web/offline-prefs.js); a whole-object write from a copy would put back other apps' stale settings.
+  // A store that did not keep it (full, private mode) is a real failure, never "saved" (review 2026-12-16).
+  // The prompt is kept only when it differs from the override ME holds, the one the app's sheet was handed (rule a, G1).
+  const keepHere=()=>{ const n=next(); if(!PAOfflinePrefs.queue(slug,appPrefsMap()[slug]||{},prefs,systemPrompt,(sysPrompts().apps||{})[slug]||'')) return {ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT};
+    ME.appPrefs=n.appPrefs; ME.systemPrompts=n.systemPrompts; return {ok:true,offline:true,settings:appSettingsOf(slug,appSent)}; };
+  if(PAOfflinePrefs.deviceOnly()) return keepHere();
+  // TODO(R4 seam): over-budget file; the per-app settings block is the seam to its own inlined part.
+  // One lane for every profile write (review round 2, F2 to F4): this write never overtakes a settings flush on the
+  // wire, and once it lands this app's older queued value is settled, so it cannot come back.
+  // The lane re-checks "device copy only" (w.device) and cuts a stalled PUT at its deadline (w.code 'timeout'): both
+  // keep this Save on the device (review round 5, B2 and B4); a timeout never flips the shell offline.
+  const w=await PAOfflinePrefs.write({[slug]:'all'},async(signal)=>{ const n=next(); let r;
+    try{ r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(n),signal}); }
+    catch(e){ return {ok:false,net:true,code:PAOfflinePrefs.cause(e)}; }   // api() threw: not reached; the cause kept, a timeout never Offline (round 6)
+    if(!r.ok){ let why=''; try{ why=(await r.json()).error||''; }catch(e){ why=''; /* a text body: the status says it */ }
       return {ok:false,error:why||('HTTP '+r.status)}; }
-  }catch(e){ return {ok:false,error:((e&&e.message)||'network unavailable')}; }
-  // Only after the server confirmed, for the same reason setAppModel waits: a refused write that
-  // still updated ME would reopen the panel on settings the server never accepted.
-  ME.appPrefs=nextPrefs; ME.systemPrompts=nextSp;
+    // Only after the server confirmed, for the same reason setAppModel waits: a refused write that
+    // still updated ME would reopen the panel on settings the server never accepted.
+    ME.appPrefs=n.appPrefs; ME.systemPrompts=n.systemPrompts; return {ok:true,sent:n}; });   // sent: kept in the device copy (review round 3, B1)
+  if(w.device) return keepHere();
+  if(w.net){ if(w.code!=='timeout') PAOffline.noteNet(false); return keepHere(); }
+  if(!w.ok) return w;
   return {ok:true,settings:appSettingsOf(slug,appSent)};
 }
 // The pad prefs (printInk, …; openAi comes from the account's appPrefs[slug]) are read by a host THE MOMENT a note opens — the journal boots
@@ -980,7 +995,7 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
 // app-side handlers are idempotent; newFeatureKeys ride the second push only, so the blue dots are
 // announced once.
 function sendAppPrefs(withModels=true){ const fw=$('#fr').contentWindow; if(!(fw&&$('#fr').src!=='about:blank')) return;
-  const m={pa:'prefs',fontScale:FS_STEPS[fsIdx],fingerDraw:localStorage.getItem('pa_fingerdraw')==='1',fingerDrawSet:localStorage.getItem('pa_fingerdraw')!==null,noteZoom:noteZoomsOf(frameSlug()),readSize:Number(localStorage.getItem('pa_notereadsize'))||0,seamless:localStorage.getItem('pa_seamless')==='1',printInk:localStorage.getItem('pa_printink')!=='0',yearBook:localStorage.getItem('pa_yearbook')==='1',noteScroll:localStorage.getItem('pa_notescroll')==='1',autoHideBar:localStorage.getItem('pa_autohidebar')==='1',settingsAdvanced:localStorage.getItem('pa_settingsadv')==='1',floatBar:localStorage.getItem('pa_floatbar')||'',inkClip:localStorage.getItem(INK_CLIP_KEY)||'',openAi:(appPrefsMap()[frameSlug()]||{}).openAi===true,uploadMaxBytes:RELAY_LIMITS.upload,chatMaxBytes:RELAY_LIMITS.chat,ownBar:frameOwnBar(),lang:typeof frameLang==='function'?frameLang():undefined,skin:typeof PASkin!=='undefined'?PASkin.current():undefined,fsTitles:[fsTitle(-1),fsTitle(1)]};
+  const m={pa:'prefs',fontScale:FS_STEPS[fsIdx],fingerDraw:localStorage.getItem('pa_fingerdraw')==='1',fingerDrawSet:localStorage.getItem('pa_fingerdraw')!==null,noteZoom:noteZoomsOf(frameSlug()),readSize:Number(localStorage.getItem('pa_notereadsize'))||0,seamless:localStorage.getItem('pa_seamless')==='1',printInk:localStorage.getItem('pa_printink')!=='0',yearBook:localStorage.getItem('pa_yearbook')==='1',noteScroll:localStorage.getItem('pa_notescroll')==='1',autoHideBar:localStorage.getItem('pa_autohidebar')==='1',settingsAdvanced:localStorage.getItem('pa_settingsadv')==='1',floatBar:localStorage.getItem('pa_floatbar')||'',inkClip:localStorage.getItem(INK_CLIP_KEY)||'',openAi:(appPrefsMap()[frameSlug()]||{}).openAi===true,uploadMaxBytes:RELAY_LIMITS.upload,chatMaxBytes:RELAY_LIMITS.chat,ownBar:frameOwnBar(),lang:typeof frameLang==='function'?frameLang():undefined,skin:typeof PASkin!=='undefined'?PASkin.current():undefined,fsTitles:[fsTitle(-1),fsTitle(1)],offline:typeof PAOffline!=='undefined'&&PAOffline.offline()};
   if(withModels) Object.assign(m,{models:CHAT_MODELS,wantModel:appModel(frameSlug()),newFeatureKeys:Object.keys(window._PA_NEW_KEYS||{}).filter(k=>!_SEEN.has(k))});
   fw.postMessage(m,'*'); }
 // Per-note pinch zoom, per device: pa_notezoom = {"<slug>\n<note id>": z}, the newest NOTE_ZOOM_MAX kept.
@@ -2102,12 +2117,11 @@ window.addEventListener('message',async(e)=>{
       // Return an uploaded attachment as a data URL so a sandboxed app can re-display it on
       // reload (apps can't fetch; blob URLs don't cross origins). Same source as renderAtts.
       if(typeof m.path!=='string'||m.path.includes('..')) return reply(relayBadPath());
-      const g=await relayCall('/api/data/'+m.path.split('/').map(encodeURIComponent).join('/'),undefined,'blob');
-      if(!g.ok) return reply(g);
-      try{
-        const u=await new Promise((rr,rj)=>{ const fr=new FileReader(); fr.onload=()=>rr(fr.result); fr.onerror=()=>rj(new Error('FileReader failed')); fr.readAsDataURL(g.blob); });
-        reply({ok:true,dataUrl:u});
-      }catch(err){ reply({ok:false,code:'relay-error',error:'附件解码失败 · could not decode the attachment: '+((err&&err.message)||'')}); }
+      // This device's copy first when offline, kept after each online answer (web/offline-attach.js). TODO(R4 seam): broker kinds → their own file.
+      reply(await PAAttachCopy.read(m.path,async()=>{ const g=await relayCall('/api/data/'+m.path.split('/').map(encodeURIComponent).join('/'),undefined,'blob');
+        if(!g.ok) return g;
+        try{ return {ok:true,dataUrl:await new Promise((rr,rj)=>{ const fr=new FileReader(); fr.onload=()=>rr(fr.result); fr.onerror=()=>rj(new Error('FileReader failed')); fr.readAsDataURL(g.blob); })}; }
+        catch(err){ return {ok:false,code:'relay-error',error:'附件解码失败 · could not decode the attachment: '+((err&&err.message)||'')}; } }));
     } else if(m.kind==='websearch'){
       // Web search performed BY THE SERVER（联网搜索）. An app is sandboxed with connect-src
       // 'none' and a member's agent cannot run Bash, so this relay is the only way either of
@@ -2875,6 +2889,8 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
 /* PA_UPDATE_JS */   /* TODO(R4 seam): the boot block below (reload, loaders, new-feature dots) belongs in web/boot.js like app-frame.js */
 /* PA_SW_CLIENT_JS */
 /* PA_OFFLINE_JS */
+/* PA_OFFLINE_PREFS_JS */
+/* PA_ATTACH_COPY_JS */
 /* PA_MERGE_JS */
 /* PA_ORIGIN_JS */
 /* PA_SYNC_JS */

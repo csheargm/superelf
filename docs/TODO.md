@@ -3,6 +3,33 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Quiet offline, the rest · 离线安静提示的余项 (2026-12-16, fix/quiet-offline review round)
+- Journal boot: a failed LEGACY_PATH read (only on a proven-absent index) still opens a blank, blocked pad with a notice;
+  only the list's own network failure uses the calm curtain (listAgain). Rare: the list read just succeeded. Not verified.
+- web/offline-prefs.js retry timer also spends its 6 tries while offline (the fetch fails fast); the next reach or boot
+  still flushes. Could skip the timer while PAOffline.offline(). Read in the code.
+- The shell Settings opened offline on a device with NO profile copy yet still shows role member; Save is safe (only
+  changed fields go). Read in the code.
+- R3 seam: the sheet's field checks exist twice, web.mjs PUT /api/profile and web/offline-prefs.js OPF_FIELD_RULES
+  (the device copy, for an offline Save). test/offline-prefs-writer.test.mjs pins them equal on the real node; one shared
+  module both load would remove the copy. Read in the code.
+- A settings line (PAOffline told) that combined a refusal and a retryable failure is cleared whole when the retry
+  lands; the refusal part was shown once. Read in the code.
+- Cross-tab race (review round 4): the settings lane, `wrote` and `flushing` are per page, but the pending map lives in
+  localStorage and is shared. Two shell tabs, or a PUT that outlives a reload while a newer value is saved, can land the
+  older value last with an empty queue. Needs a server revision check on PUT /api/profile or a cross-tab lock
+  (BroadcastChannel / Web Locks). GPT harness only, not tried in a browser.
+- Settings lane deadline (review round 5, B4): OPF_TASK_MS (15 s, guessed) is a constant in web/offline-prefs.js, not
+  config read at use time. A PUT aborted at the deadline whose body already reached the node may still be written there
+  after a newer write; the kept patch re-sends the same value, but the order is not guaranteed (same fix as the
+  cross-tab race: a revision check on PUT /api/profile). Read in the code.
+- Direct Save 409 / 5xx design gap (review round 4): an app or sheet Save that reaches the node and gets 409 or 5xx is
+  shown as a failure and not queued or retried (a queued flush retries those). The user sees it and the sheet stays
+  open, so nothing is lost silently, but an older queued value of the same part can still flush later over the failed
+  newer one. Read in the code.
+- Journal listAgain() (review round 4 note): a successful re-read returns not_loaded and boots again, and calmTries
+  resets on that render, so on a flaky node the 15 s retry can cycle without bound. Read in the code.
+
 ## CI flakes and speed, the rest · CI 不稳定测试与速度的余项 (2026-12-16, ship of fix/flake-2,3,7 + chore/ci-speed)
 Fixed in v5.71.2: note-swipe-replay (product race: swipe timed by Date.now(), now by the event's timeStamp), routed
 route.fetch() ECONNRESET at the 6 s keep-alive edge (fresh connection), note-scroll-evict (race pinned; product fix 6f8f801).

@@ -16,8 +16,11 @@ const SRC = read('web/reading-history.inline.html');
 const SCRIPT = SRC.slice(SRC.indexOf('<script id="prh-script">') + 24, SRC.lastIndexOf('</script>'));
 const ST = { loaded: 'loaded', absent: 'absent', failed: 'failed' };
 
+// PANet (web/net-quiet.js), which every served app page carries: the real file.
+// eslint-disable-next-line no-new-func
+const PANET = new Function('addEventListener', 'parent', 'setTimeout', 'navigator', `${read('web/net-quiet.js')}\nreturn PANet;`)(() => {}, {}, setTimeout, { onLine: true });
 function load() {
-  const window = {};
+  const window = { PANet: PANET };
   // eslint-disable-next-line no-new-func
   new Function('window', 'document', SCRIPT)(window, {});
   return window.PAReadingHistory;
@@ -211,3 +214,12 @@ for (const f of ['workspace/apps/bible/index.html', 'workspace.example/apps/bibl
     assert.equal(painted, 1);
   });
 }
+
+test('a read that fails for a network cause says nothing (the Offline pill is the sign); a server failure still does', async () => {
+  // 'timeout' while the shell says online is a slow node, said (web/net-quiet.js quiet(), review 2026-12-16 item 7).
+  for (const [code, said] of [['offline', 0], ['network', 0], ['timeout', 1], ['server-error', 1]]) {
+    const { h, notices } = attach(fakeStore({ status: ST.failed, ok: false, code, error: 'x' }));
+    await h.restore();
+    assert.equal(notices.length, said, code);
+  }
+});

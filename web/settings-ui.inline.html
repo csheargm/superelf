@@ -273,7 +273,7 @@
       // Extra sections: save each one; abort on the first failure (R5).
       for(var i=0;i<_extras.length;i++){
         var x=_extras[i];
-        if(!x.onCommit) continue;
+        if(!x.onCommit||(x.getValue&&!x.readout&&x.ta.value.trim()===String(x.getValue()).trim())) continue;   // unchanged: no write (offline its file may be unread here)
         setBusy(true);
         var xr=await x.onCommit(x.ta.value.trim());
         setBusy(false);

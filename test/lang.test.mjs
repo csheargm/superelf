@@ -116,7 +116,7 @@ test('the shell and every app page carry the SAME lang file', () => {
   assert.ok(SHELL_PARTS.some(([m, f]) => m === '/* PA_LANG_JS */' && f === 'lang.js'));
   const web = fs.readFileSync(path.join(REPO, 'web.mjs'), 'utf8');
   assert.match(web, /html\.split\(PA_LANG_MARKER\)\.join\('<script id="pa-lang-script">' \+ lj/, 'app pages get web/lang.js itself');
-  assert.match(web, /\(m\) => PA_LANG_MARKER \+ m\)/, 'on every app page, ahead of its own first script');
+  assert.match(web, /\(m\) => PA_LANG_MARKER \+ PA_NET_MARKER \+ m\)/, 'on every app page, ahead of its own first script (PANet follows it, web/net-quiet.js)');
 });
 
 test('the research job phrases its answer in the owner\'s language: the tool hands the user to the lane, the lane adds the line', async () => {
