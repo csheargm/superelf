@@ -1,4 +1,13 @@
 {
+  "v5.72.0": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T15:50:57.794Z",
+    "features": [
+      "日记打开时先显示本机上次的笔记（只读），网络回答后再更新 · The Journal opens with this device's copy of the last note at once (read-only), then updates when the node answers"
+    ],
+    "fixes": [],
+    "through": "f5e4de8f65a06625059b2529b801a2b5ab50be9c"
+  },
   "v5.71.3": {
     "date": "2026-12-16",
     "time": "2026-12-16T09:49:24.523Z",
