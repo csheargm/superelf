@@ -6,8 +6,9 @@ that found it in brackets. Pick from here; do not open a side session per item.
 ## CI flakes and speed, the rest · CI 不稳定测试与速度的余项 (2026-12-16, ship of fix/flake-2,3,7 + chore/ci-speed)
 Fixed in v5.71.2: note-swipe-replay (product race: swipe timed by Date.now(), now by the event's timeStamp), routed
 route.fetch() ECONNRESET at the 6 s keep-alive edge (fresh connection), note-scroll-evict (race pinned; product fix 6f8f801).
+Fixed in v5.71.3: ink-paint-e2e '6 !== 0' (product: the shell's same-scale prefs push re-allocated the ink canvas; fix/flake-0),
+ink-anchor-host order tests (the clamped 1.5 s save deadline fired on a loaded runner; runApp realDeadlines).
 Flakes NOT fixed (each needs its own root-cause task; never skip, retry or lengthen a sleep):
-- ink-paint-e2e (about line 67): diagnosis only, on side branches (f7e9a6b, 733514d, 529c612).
 - drawer-row-chip-tap-e2e:158 (WebKit under load): fitRow in web/drawer-tags.inline.html likely measures early and never
   re-measures; the test waits a fixed 300 ms. Not verified.
 - revision-update-e2e (boot update check race); note-link test; lazy chat input.
