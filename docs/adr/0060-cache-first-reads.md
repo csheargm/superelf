@@ -194,4 +194,6 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
   page stays and one line offers the new copy ("有新版本，点按显示 · Newer version, tap to show"); the line is not a
   control with its own setting, so no first-use tip.
 - After the read limit the copy stays read-only and says why. The cached copy is never a save base.
+- The copy asks the node for no photo until the note's read settled (placeholders meanwhile): on a 1.5 Mbps link the
+  photos' bytes shared the link with the note's read and the pad unlocked about 0.65 s later than on origin/main.
 - Bible note: not on this path; its first read is P3 (`bible_verses_first`).

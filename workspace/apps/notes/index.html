@@ -1171,7 +1171,6 @@ async function boot(){
       // We cannot tell whether a pre-Tier-2 notebook is sitting there. Writing an empty index
       // now would strand it behind a list that says "no notes".
       DATA.blockAll(lg.error);
-      S.entries=[];
       paNotice('无法确认是否有旧笔记 · Could not check for an older notebook — '+lg.error+
                ' — nothing has been changed 未做任何改动','',LEGACY_PATH);
       if(early) return early.failed();

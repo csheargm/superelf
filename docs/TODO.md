@@ -8,7 +8,8 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - Page turns are refused on the strict copy (the curtain takes every press); turning pages read-only on the copy needs the flip code, which another workflow owns.
 - shared-apps/notes and workspace.example/apps/notes carry the index-write guard (kept identical, test/journal-index-dirty) but not the launch hooks: only the owner Journal previews.
 - test/boot-first-e2e "sign-out opens nothing" flakes on origin/main too (an /app/owner/probe/ request after sign-out, 1 of 3 base runs on the mini).
-- note-ui.inline.html grew for P4 (TODO seam at strictPv): move the preview code (pvHeld, heldInk, strictPv) to its own part in a refactor session.
+- note-ui.inline.html grew for P4 (TODO seam at strictPv): move the preview code (pvHeld, heldInk, strictPv, imgHold) to its own part in a refactor session.
+- Journal = Bible note parity: the Bible note gets no launch copy in P4. Its first read is P3 (`offline.bible_verses_first`, not built yet: verses first, then the chapter's notes with `fresh`); check parity when P3 is built.
 
 ## Page turn does not follow the finger, the rest · 翻页不跟手的余项 (2026-12-15, fix/flip-follow)
 Fixed on that branch: a spread swipe to another day now has a live leaf (it waited for the lift). Not changed (feature freeze, palm guard):

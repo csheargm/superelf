@@ -10,6 +10,8 @@
 //     Touched: B pressed the copy, so the page stays and one line offers the new copy; a tap shows it.
 //  4. A writing replay from launch on loses 0 strokes: none is drawn on the copy, every one drawn after is saved, and the
 //     pen waits no longer than the node's answer.
+//  5. The copy asks the node for no photo while the note is read (the photo's bytes would share a slow link with the
+//     note's read); the photo is asked for, and drawn, once the node answered.
 // CONTROLS on a node with the switch off (offline.journal_preview = false): the text waits for the node (1, 2), and the
 // reads are today's: the list first, the note only after the list answered (same requests, same order).
 import { test, before, after } from 'node:test';
@@ -44,7 +46,7 @@ async function node(offline) {
   const web = startWeb(root); await waitReady(port);
   const proxy = await startShapeProxy(port);
   const disk = () => readNoteJson(path.join(d, 'entry-n0.json'));
-  return { root, web, proxy, url: `http://127.0.0.1:${proxy.port}/`, disk, reset: () => fs.writeFileSync(path.join(d, 'entry-n0.json'), JSON.stringify(NOTE)) };
+  return { root, web, proxy, url: `http://127.0.0.1:${proxy.port}/`, disk, reset: (nb = NOTE) => fs.writeFileSync(path.join(d, 'entry-n0.json'), JSON.stringify(nb)) };
 }
 let browser; const N = {};
 before(async () => { if (skip) return; N.on = await node({}); N.off = await node({ journal_preview: false }); browser = await chromium.launch(); });
@@ -214,4 +216,26 @@ test('switch off = today\'s reads: the note is asked only after the list answere
   assert.ok(off.at.note - off.at.idx >= SLOW_MS - 50, `off: the note read waits for the list (${off.at.note - off.at.idx} ms)`);
   assert.ok(off.seen.indexOf(off.seen.find((k) => k.includes('journal.json'))) < off.seen.indexOf(off.seen.find((k) => k.includes('entry-n0'))), 'off: list first');
   assert.ok(on.at.note - on.at.idx < SLOW_MS - 200, `on: the note read starts beside the list (${on.at.note - on.at.idx} ms)`);
+});
+
+// A 1x1 PNG, uploaded through the node's own route so the note holds a real uploads/ path.
+const PNG1 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+test('photos: the copy asks the node for none while the note is read; after the answer the photo is asked for and drawn', { skip, timeout: 120000 }, async () => {
+  const port = Number(new URL(N.on.url).port);
+  const up = await (await fetch(`http://127.0.0.1:${port}/api/upload`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + OWNER_TOKEN },
+    body: JSON.stringify({ name: 'launch-photo.png', data: PNG1 }) })).json();
+  assert.ok(up.ok && up.path, `CONTROL: the photo is on the node (${JSON.stringify(up)})`);
+  const nb = JSON.parse(JSON.stringify(NOTE)); nb.pages[0].images = [{ id: 'im1', path: up.path, x: 0.6, y: 0.05, w: 0.3, h: 0.2 }];
+  N.on.reset(nb); const ctx = await ctxOf(); await warm(N.on, ctx);
+  const at = {}; const name = up.path.split('/').pop();
+  const { p } = await launch(N.on, ctx, (u) => { if (isData(u)) { const k = u.includes(name) ? 'photo' : /entry-n0/.test(u) ? 'note' : null; if (k && at[k] == null) at[k] = Date.now(); } return isData(u) ? SLOW_MS : 0; });
+  await until(p, (s) => s.text.includes(MARK), 15000, 'the copy');
+  const open = await until(p, (s) => s.text.includes(MARK) && !s.lock && s.locked === false, 20000, 'unlocked');
+  assert.ok(at.note != null, 'CONTROL: the note was read from the node');
+  for (let i = 0; i < 100 && at.photo == null; i++) await p.waitForTimeout(50);
+  assert.ok(at.photo != null, 'the photo is asked for once the note is open');
+  assert.ok(at.photo - at.note >= SLOW_MS - 50, `not before the node answered the note (${at.photo - at.note} ms after the note read began)`);
+  let unresolved = 1; for (let i = 0; i < 100 && unresolved; i++) { unresolved = await open.f.evaluate(() => pad.printInfo().pages[0].unresolved); if (unresolved) await p.waitForTimeout(100); }   // eslint-disable-line no-undef
+  assert.equal(unresolved, 0, 'and it is drawn');
+  N.on.reset(); await ctx.close();
 });

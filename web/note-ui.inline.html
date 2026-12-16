@@ -2555,8 +2555,14 @@
     // ── Images (bytes live outside the notebook; the notebook stores only {path,x,y,w,h}
     //    normalised by width). Resolved to a data: URL via opts.imageUrl and cached. ──
     const imgCache=Object.create(null);                       // path -> {img, ready}; no prototype: a path is the notebook's text (ADR 0015)
+    // A STRICT launch copy (ADR 0060 P4, strictPv) asks the node for no photo: on a slow link the photos' bytes shared the
+    // link with the note's own read and the pad unlocked later (measured 2026-12-16 on the mini, 1.5 Mbps + 400 ms per
+    // request: 3.06 s on origin/main, 3.71 s with the copy). Placeholders show; held paths are asked for once the read settled.
+    let imgHold=null;                                          // null, or the Set of photo paths a strict copy held back
+    function imgRelease(load){ const held=imgHold; imgHold=null; if(load&&held) for(const p of held) ensureImage(p); }
     function ensureImage(path){
       if(imgCache[path]) return imgCache[path];
+      if(imgHold){ imgHold.add(path); return {img:null,ready:false}; }   // not cached: drawImages draws the placeholder
       const rec={img:new Image(), ready:false}; imgCache[path]=rec;
       if(opts.imageUrl){ (async()=>{ try{ const url=await opts.imageUrl(path); if(!url) return;
         rec.img.onload=()=>{ rec.ready=true; rebuildCommitted(); redrawPage(); if(spreadView) spreadView.repaint(); warmSoon(); };   // the facing page's picture too, or its photo stays a placeholder; a neighbour drawn ahead with a placeholder is drawn again
@@ -4773,15 +4779,16 @@
     // STRICT PREVIEW (ADR 0060 P4, the Journal's launch copy from this device; reload ro.strict): nothing at all writes on the
     // copy, and the node's copy never replaces it under a press: {touched, cur0, kept, newer}. kept: the read failed and the
     // copy stays, read-only, with the reason. newer: {out, clean} the node's different copy, shown when the line is tapped.
-    // TODO(R4 seam): note-ui is over budget; strictPv + strictNewer/strictEnd move with the preview code to a note-preview part.
+    // TODO(R4 seam): note-ui is over budget; strictPv + strictNewer/strictEnd (and imgHold/imgRelease) move with the preview code to a note-preview part.
     let strictPv=null;
-    const strictStart=()=>{ strictPv={touched:false,cur0:cur,kept:false,newer:null}; };
+    const strictStart=()=>{ strictPv={touched:false,cur0:cur,kept:false,newer:null}; imgHold=new Set(); };
     // reload() ends a launch copy (kept, or with a newer one waiting) first: it gives way to the note opened now.
-    function strictEnd(){ if(!strictPv) return; strictPv=null; previewing=false; pvHeld=null;
+    // load: the node's read settled for THIS note, so the photos held back are asked for now (reload: another note, dropped).
+    function strictEnd(load){ imgRelease(!!load); if(!strictPv) return; strictPv=null; previewing=false; pvHeld=null;
       const el=stage.closest('.pan'); if(el) el.classList.remove('pans-ro'); lockEl.classList.remove('kept'); lockMsg.style.visibility=''; if(strictLine) strictLine.hide(); }
     let strictLine=null;
     // The node's copy differs from the one shown and the reader touched it: the page stays, one line offers the new one.
-    function strictNewer(out,clean){ strictPv.newer={out,clean}; clearTimeout(lockStallT); lockStallT=0; clearTimeout(lockShowT); lockShowT=0; if(txtEdit) exitTextMode();
+    function strictNewer(out,clean){ strictPv.newer={out,clean}; imgRelease(true); clearTimeout(lockStallT); lockStallT=0; clearTimeout(lockShowT); lockShowT=0; if(txtEdit) exitTextMode();
       lockEl.classList.remove('quiet','kept'); lockEl.classList.add('on','opening');   // see-through, and it still takes every press
       lockMsg.textContent=''; lockMsg.style.visibility='hidden';
       if(!strictLine&&window.PANoteLaunch) strictLine=PANoteLaunch.line(host);
@@ -5276,7 +5283,7 @@
       loadOut=out;
       // A launch copy (P4) is the SAME note: on a failed read it stays on screen, read-only, and the curtain says why.
       const keepCopy=out.status===LOAD_STATUS.failed&&!!strictPv&&previewing;
-      if(keepCopy){ strictPv.kept=true; pvAt=cur; }
+      if(keepCopy){ strictPv.kept=true; pvAt=cur; imgRelease(true); }
       if(out.status===LOAD_STATUS.failed){
         // Never show one note's content under another note's key — that is its own scar — but
         // never write anything either: the curtain is up and the guard is locked.
@@ -5304,7 +5311,7 @@
       guard.seed(NB,(!!clean&&!keptMemory)||(!clean&&!!reset));  // the shrink floor is what we READ, not only what we wrote
       if(keptMemory) guard.touch();                            // memory is not what is on disk
       if(clean&&replayInk()){ guard.touch(); scheduleSave(); }   // ink written on the shown copy joins the fresh one by id, then saves (any copy: an id joins once)
-      if(strictPv&&!strictPv.newer) strictEnd();   // the node answered: writing unlocks on ITS copy
+      if(strictPv&&!strictPv.newer) strictEnd(true);   // the node answered: writing unlocks on ITS copy
       return out;
     }
     // Retry the SAME load (the curtain's button, and anything an app wires to it). Safe to call
