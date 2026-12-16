@@ -40,7 +40,7 @@ async function open(viewport) {
   let frame = null;
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes(`/app/owner/${SLUG}/`)) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'bible frame loaded');
-  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof drawPad !== 'undefined' && drawPad);
+  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING && typeof drawPad !== 'undefined' && drawPad);
   await frame.evaluate(() => { bookIdx = 42; chapter = 3; document.getElementById('book-sel').value = 42; return load(); });
   await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
   return { ctx, page, frame };
@@ -139,7 +139,7 @@ test('an insert while the chapter is loading takes its verses from the reference
     assert.match(q, /In the beginning was the Word/, 'the words of John 1:1');
     assert.doesNotMatch(q, /Nicodemus/, 'never John 3:1 under the John 1:1 link');
     await frame.evaluate(() => window.__release());
-    await frame.waitForFunction(() => VERSES_AT === '42.1' && document.querySelectorAll('.verse').length > 5);
+    await frame.waitForFunction(() => VERSES_AT === '42.1' && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
   } finally { await ctx.close(); }
 });
 

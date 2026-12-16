@@ -49,7 +49,7 @@ const shellBar = (page) => page.evaluate(() => ({ cls: document.querySelector('#
 const barHidden = (frame, sel) => frame.evaluate((s) => document.querySelector(s).getAttribute('data-paab-hidden') === '1', sel);
 
 test('Bible: own bar replaces the shell bar; A+ steps the shell setting; scroll up shows, down does nothing; Home goes home', { skip, timeout: 90000 }, async () => {
-  const { ctx, page, frame } = await open('bible', () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5);
+  const { ctx, page, frame } = await open('bible', () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
   try {
     await page.waitForFunction(() => document.querySelector('#frame').classList.contains('ownbar'));
     assert.deepEqual(await shellBar(page), { cls: 'peek ownbar', bar: 'none', peek: 'none' }, 'no shell bar and no shell handle');
@@ -81,7 +81,7 @@ test('Bible: own bar replaces the shell bar; A+ steps the shell setting; scroll 
 });
 
 test('Bible: an open search keeps the bar (keepOpen)', { skip, timeout: 60000 }, async () => {
-  const { ctx, frame } = await open('bible', () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5);
+  const { ctx, frame } = await open('bible', () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
   try {
     await frame.evaluate(() => { PAAppBar.show(); document.getElementById('search-overlay').classList.add('on'); });
     await frame.waitForTimeout(await frame.evaluate(() => PAAppBar.IDLE_MS + 600));
@@ -92,7 +92,7 @@ test('Bible: an open search keeps the bar (keepOpen)', { skip, timeout: 60000 },
 // R3 review 2026-11-13: Highlight opens the PAVerseMarks sheet, which keepOpen did not see, so a bar the
 // handle brought back hid at once after the tap (and on a tap inside the sheet).
 test('Bible: Highlight on a handle-shown bar keeps the bar while its sheet is open', { skip, timeout: 90000 }, async () => {
-  const { ctx, frame } = await open('bible', () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5);
+  const { ctx, frame } = await open('bible', () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
   try {
     await frame.evaluate(() => PAAppBar.hide());
     await frame.locator('.paab-handle').click();

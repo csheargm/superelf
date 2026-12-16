@@ -41,7 +41,7 @@ async function open() {
   let frame = null;
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/app/owner/bible/')) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'bible frame loaded');
-  await frame.waitForFunction(() => typeof INK === 'object' && document.querySelectorAll('.verse').length > 30, null, { timeout: 90000 });   // John 3, the app's first chapter: 36 verses
+  await frame.waitForFunction(() => typeof INK === 'object' && document.querySelectorAll('.verse').length > 30 && !ANN_LOADING, null, { timeout: 90000 });   // John 3, the app's first chapter: 36 verses
   await frame.evaluate(() => PATips.dismiss());
   return { ctx, page, frame };
 }
