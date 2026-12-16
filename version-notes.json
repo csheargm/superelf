@@ -1,4 +1,13 @@
 {
+  "v5.74.1": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T21:48:04.087Z",
+    "features": [],
+    "fixes": [
+      "离线时安静，设置先存在设备上 · Quiet offline: no red alarm, settings saved on the device and sent later"
+    ],
+    "through": "90dc8a360b3da11742d6473bd1f74cb9611078e7"
+  },
   "v5.74.0": {
     "date": "2026-12-16",
     "time": "2026-12-16T21:07:37.115Z",
