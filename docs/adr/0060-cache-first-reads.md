@@ -180,3 +180,18 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
 - Seven new keys under `offline.*`; each off value is today's behaviour.
 - Left out: typed edits on a cached copy (P6, own ADR); a real iPad run (not available; each phase
   is tried in WebKit and Chromium headless).
+
+## P4 as built · 日记启动预览 (2026-12-15, feat/cache-p4)
+
+- Switch `offline.journal_preview` (boolean, on by default; off = the same reads in the same order as before).
+- The shell answers a `peek:true` data request from the device only (newest unsynced local row, else the mirror),
+  never the node, and never marks a path known in `makeReader` (web/cache-first.js `peek`). It stays behind the P2
+  sign-in gate.
+- The Journal reads the list from the node and, beside it, peeks the list and the last note. A copy is shown only when
+  the whole note is on the device (web/note-launch.inline.html). The copy is strict read-only: no pen, no typing, no
+  list writes (`S.copyIdx`), and the curtain says "Updating…".
+- The node's answer replaces the copy when the pages are the same or the reader did not press the page. Otherwise the
+  page stays and one line offers the new copy ("有新版本，点按显示 · Newer version, tap to show"); the line is not a
+  control with its own setting, so no first-use tip.
+- After the read limit the copy stays read-only and says why. The cached copy is never a save base.
+- Bible note: not on this path; its first read is P3 (`bible_verses_first`).

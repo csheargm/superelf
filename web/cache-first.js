@@ -9,7 +9,7 @@
 // turns it into a visible error, R5); it holds nothing else back (R19). The limit runs until the answer
 // STARTS (the fetch resolves): a big photo on a slow link is not cut off half way.
 // Deps come in so test/cache-first.test.mjs runs makeCacheFirst on fakes.
-const CF_OFF=Object.freeze({shell_timeout_ms:0,read_timeout_ms:0,persist_storage:false,boot_last_app_first:false});   // the switch off; its keys == lib/offline.mjs CACHE_FIRST_DEFAULTS (test pins)
+const CF_OFF=Object.freeze({shell_timeout_ms:0,read_timeout_ms:0,persist_storage:false,boot_last_app_first:false,journal_preview:false});   // the switch off; its keys == lib/offline.mjs CACHE_FIRST_DEFAULTS (test pins)
 const CF_REMEMBER_KEY='pa_cache_first';   // localStorage: the node's last answer, for the reads of a boot before the node answers
 const CF_CFG_KIND='pa-cfg';               // == web/sw.js CFG_KIND: the shell hands the worker its time limits
 const CF_FRESH_KIND='pa-fresh';           // == web/sw.js FRESH_KIND: the next shell load waits for the node (an update reload)
@@ -27,6 +27,14 @@ function cfClean(raw){
   for(const k of ['shell_timeout_ms','read_timeout_ms']) if(cfMs(raw[k])!=null) o[k]=raw[k];
   for(const k of Object.keys(CF_OFF)) if(typeof CF_OFF[k]==='boolean'&&typeof raw[k]==='boolean') o[k]=raw[k];   // the on/off switches
   return o;
+}
+const CF_PEEK_OFF='off', CF_PEEK_MISS='not-here';
+// The device's newest text for a path, as the broker's read would pick it with no node (web/local-save.js readRows):
+// a dirty local row first (an edit not yet on the node), else the newer of the newest local row and the mirror's row.
+// row: {text,ts,dirty} from PALocalSave.peek; m: {text,ts} from PAOffline.peek. Either may be null.
+function cfPeekPick(row,m){
+  const pick=row&&(row.dirty||!m||row.ts>(m.ts||0))?row:m;
+  return pick&&typeof pick.text==='string'?{ok:true,text:pick.text,local:true,peek:true}:{ok:false,code:CF_PEEK_MISS};
 }
 const cfIsRead=(opt)=>{ const m=String(opt&&opt.method||'GET').toUpperCase(); return m==='GET'||m==='HEAD'; };
 // deps: recall(key) / remember(key,value) → per-device JSON memory; session → sessionStorage or null; post(msg) → to the active worker (or nothing);
@@ -85,7 +93,13 @@ function makeCacheFirst(d){
     let v=false; try{ v=!!(d.session&&d.session.getItem(CF_FRESH_KEY)); if(v) d.session.removeItem(CF_FRESH_KEY); }catch(_){ v=false; /* storage blocked: treated as a first load */ }
     return v;
   }
-  return { read, take, beforeReload, afterReload, raceOn:()=>cfg.shell_timeout_ms>0, bootFirst:()=>cfg.boot_last_app_first, settings:()=>({...cfg}), status:()=>({...status}) };
+  // P4 (web/note-launch.inline.html): an app's `peek` read answers from this device only, never the node. ls / off are
+  // PALocalSave / PAOffline, passed at the call (they load after this file). Switch off: no store is read at all.
+  async function peek(slug,path,ls,off){
+    if(!cfg.journal_preview) return {ok:false,code:CF_PEEK_OFF};
+    return cfPeekPick(await ls.peek(slug,path),await off.peek(slug,path));
+  }
+  return { read, take, beforeReload, afterReload, peek, raceOn:()=>cfg.shell_timeout_ms>0, bootFirst:()=>cfg.boot_last_app_first, settings:()=>({...cfg}), status:()=>({...status}) };
 }
 const PACacheFirst=makeCacheFirst({
   recall:(k)=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(_){ return null; /* blocked or unreadable: the OFF values */ } },

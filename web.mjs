@@ -869,6 +869,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_PHONETYPE_UI-->', file: 'note-phonetype.inline.html' },
   // PAInkPaint, the verse ink's canvas and its changed-box repaint: its marker heads ink-anchor.inline.html (as PAInkFrame's does). Appended last.
   { marker: '<!--PA_INK_PAINT_UI-->', file: 'ink-paint.inline.html' },
+  // PANoteLaunch, the Journal's launch preview from this device (ADR 0060 P4): note-ui carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_LAUNCH_UI-->', file: 'note-launch.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

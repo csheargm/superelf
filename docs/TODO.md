@@ -3,6 +3,13 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Journal launch preview, known limits · 日记启动预览的已知限制 (2026-12-16, feat/cache-p4, ADR 0060 P4)
+- The device peek waits behind the P2 sign-in gate (web/boot-first.js): on a link where the ping is slow the copy shows only after it; loosening the gate for device-only reads is its own change.
+- Page turns are refused on the strict copy (the curtain takes every press); turning pages read-only on the copy needs the flip code, which another workflow owns.
+- shared-apps/notes and workspace.example/apps/notes carry the index-write guard (kept identical, test/journal-index-dirty) but not the launch hooks: only the owner Journal previews.
+- test/boot-first-e2e "sign-out opens nothing" flakes on origin/main too (an /app/owner/probe/ request after sign-out, 1 of 3 base runs on the mini).
+- note-ui.inline.html grew for P4 (TODO seam at strictPv): move the preview code (pvHeld, heldInk, strictPv) to its own part in a refactor session.
+
 ## Page turn does not follow the finger, the rest · 翻页不跟手的余项 (2026-12-15, fix/flip-follow)
 Fixed on that branch: a spread swipe to another day now has a live leaf (it waited for the lift). Not changed (feature freeze, palm guard):
 - The swipe classifier refuses a finger that eases in: speed is taken over the first 30 px (FLIP_ARM_PX), where a real finger is

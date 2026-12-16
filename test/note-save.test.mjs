@@ -468,7 +468,7 @@ test('every surface transition awaits the flush', () => {
   const must = [
     [/reload:async\(applyScope(?:,ro)?\)=>\{[\s\S]{0,300}?const r=await flushSave\(\);[\s\S]{0,120}?guard\.reset\(\);[\s\S]{0,140}?if\(applyScope\) await applyScope\(\);[\s\S]{0,1200}?await pull\(true\)/,
       'reload(): flush the OLD scope → reset → let the app repoint its closures → pull. The order is structural, not a comment.'],
-    [/open:async\(applyScope\)=>\{ show\(\); return api\.reload\(applyScope\); \}/, 'fullscreen open() hands applyScope through'],
+    [/open:async\(applyScope(,ro)?\)=>\{ show\(\); return api\.reload\(applyScope\1\); \}/, 'fullscreen open() hands applyScope (and the launch copy, ADR 0060 P4) through'],
     [/NB\.pages\.push\(np\); NB\.updated=Date\.now\(\);\s*\n\s*guard\.touch\(\);/,
       'addPage marks the notebook dirty — without it the flushes that follow short-circuit as clean'],
     [/const touchPage=\(\)=>\{ page\(\)\.updated=Date\.now\(\); \};/,

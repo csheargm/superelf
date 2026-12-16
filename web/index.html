@@ -2081,6 +2081,7 @@ window.addEventListener('message',async(e)=>{
       // THE read path. Its outcome decides whether an app treats a notebook as empty, so
       // it answers a code, never a bare "not found" (see RELAY-CORE above).
       if(typeof m.path!=='string'||m.path.includes('..')) return reply(relayBadPath());
+      if(m.peek===true) return reply(await PACacheFirst.peek(appSlug,m.path,PALocalSave,PAOffline));   // P4: this device's copy only, never the node (web/cache-first.js)
       // Offline-first: the node first, the on-device mirror when the network fails (web/offline-client.js). TODO(R4 seam): the broker to its own file.
       // Local-first (web/local-save.js): a notebook still only on this device answers from here.
       // m.fresh: a notebook this device holds answers at once; the node's differing copy is announced afterwards (offline-client read).

@@ -65,7 +65,7 @@ function makeLocalSave(d){
     const orphan=await orphanTest(), mine=await rowsOf(()=>true);
     // A closed tab's synced copy goes only when this device holds a newer row of the same note: the newest one is what
     // an offline reopen shows, and the mirror may be older (nightly review 2026-12-12). A node read retires it (readRows).
-    // TODO(R4 seam): this file is over budget; the row store (rowsOf, syncable, readRows) can move to its own part.
+    // TODO(R4 seam): this file is over budget; the row store (rowsOf, noteRows, peek, syncable, readRows) can move to its own part.
     const note=(r)=>offKey(r.uid,r.slug,r.path), newer=(r)=>mine.some((x)=>x!==r&&note(x)===note(r)&&x.ts>r.ts);
     for(const r of mine) if(!r.dirty&&orphan(r)&&newer(r)) await d.db.update(LS_ROWS,r.key,(cur)=>cur&&!cur.dirty?null:undefined);
     return mine.filter((r)=>r.dirty&&pred(r)&&(r.tab===d.tab||orphan(r)));
@@ -253,9 +253,18 @@ function makeLocalSave(d){
     if(!d.db||!/\.json$/.test(path)) return call();
     return withAdds(slug,path,await readRows(slug,path,call));
   }
+  // This note's rows on this device, oldest first.
+  const noteRows=async(slug,path)=>{ const pre=offKey(d.uid(),slug,path)+'#';
+    return (d.db.prefix?await d.db.prefix(LS_ROWS,pre):await d.db.all(LS_ROWS)).filter((r)=>r.key.startsWith(pre)).sort((a,b)=>a.ts-b.ts); };
+  // P4 (web/cache-first.js peek): the newest row as {text,ts,dirty}, the last dirty one first, or null. No sync, no read base.
+  async function peek(slug,path){
+    if(!d.db||!/\.json$/.test(path)) return null;
+    let rows=[]; try{ rows=await noteRows(slug,path); }catch(_){ return null; /* the store failed: the mirror's copy (or none) answers */ }
+    const dirty=rows.filter((r)=>r.dirty), r=dirty[dirty.length-1]||rows[rows.length-1];
+    return r?{text:r.text,ts:r.ts,dirty:!!r.dirty}:null;
+  }
   async function readRows(slug,path,call){
-    const pre=offKey(d.uid(),slug,path)+'#';
-    const rowsNow=async()=>(d.db.prefix?await d.db.prefix(LS_ROWS,pre):await d.db.all(LS_ROWS)).filter((r)=>r.key.startsWith(pre)).sort((a,b)=>a.ts-b.ts);
+    const rowsNow=()=>noteRows(slug,path);
     let rows=[];
     try{ rows=await rowsNow(); }catch(_){ /* the store failed: the node's copy is the answer */ }
     const dirty=rows.filter((r)=>r.dirty), newest=rows[rows.length-1];
@@ -286,7 +295,7 @@ function makeLocalSave(d){
     if(reason==='visible'){ refreshConfig(); syncNow(); }
     else syncNow(()=>true,true);   // pagehide / hidden: keepalive where the body fits
   });
-  return { save, read, addInk, flushSlug, syncNow, refreshConfig, config:()=>({...cfg}), last:()=>lastSync,
+  return { save, read, peek, addInk, flushSlug, syncNow, refreshConfig, config:()=>({...cfg}), last:()=>lastSync,
     pending:async()=>d.db?(await syncable(()=>true)).length+(await addsOf(()=>true)).length:0 };
 }
 const LS_SAVE_PAGES_URL='/api/save-pages';   // lib/page-store.mjs SAVE_PAGES_PATH (pinned by test/local-save.test.mjs)

@@ -163,7 +163,7 @@ for (const n of ['on', 'off']) {
   await p.evaluate(() => logout()).catch(() => { /* the page reloads under it */ });
   await loginShown(p); await p.waitForTimeout(1500);
   assert.equal(await frameUp(p), false, 'signed out: no app opens');
-  assert.ok(!seen.some((u) => u.startsWith('after-signout /app/owner/')), 'and no app page is asked for');
+  assert.ok(!seen.some((u) => u.startsWith('after-signout /app/owner/')), `and no app page is asked for: ${JSON.stringify(seen.filter((u) => u.startsWith('after-signout /app/')))}`);
   N[n].proxy.rule = () => 0; await w.close(); await ctx.close();
 });
 }

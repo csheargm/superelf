@@ -349,7 +349,10 @@ const visibleEntries=()=>S.entries.slice().sort((a,b)=>(b.updated||0)-(a.updated
 // ── Index persistence (debounced; flushed on hide) ──
 // The index is metadata only — losing it costs ordering/titles, never handwriting — but a failed
 // index write is still surfaced on the pad's save pill rather than swallowed (R5).
-async function writeIndexNow(){ clearTimeout(S.iTimer); S.iTimer=0; S.iGen=(S.iGen||0)+1; const gen=S.iGen; S.iBusy=(S.iBusy||0)+1;
+async function writeIndexNow(){ clearTimeout(S.iTimer); S.iTimer=0;
+  // The list on screen is this device's launch copy (ADR 0060 P4): it is never written back; the change is reported (R5).
+  if(S.copyIdx){ const why=PANoteLaunch.TXT.wait; paNotice(IDX_NOT_SAVED+' — '+why,'',IDX_PATH); return {ok:false,error:why}; }
+  S.iGen=(S.iGen||0)+1; const gen=S.iGen; S.iBusy=(S.iBusy||0)+1;
   let r; try{ r=await DATA.write(IDX_PATH, JSON.stringify({v:1,entries:S.entries})); } finally { S.iBusy--; }
   // INDEX_DIRTY: memory stays marked unsaved until a write succeeds, so a failed write can never let a disk re-read drop entries.
   if(r.ok){ if(gen===S.iGen) S.iDirty=false; paNoticeOk(IDX_PATH); } else { S.iDirty=true; paNotice(IDX_NOT_SAVED+' — '+r.error,'',IDX_PATH); }
