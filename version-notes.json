@@ -1,4 +1,13 @@
 {
+  "v5.71.2": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T09:19:43.206Z",
+    "features": [],
+    "fixes": [
+      "修复：页面忙时，笔记里的滑动翻页不再丢失 · Fix: a page-turn swipe in a note is no longer lost while the page is busy"
+    ],
+    "through": "32701e2680ab7ff43fcfb96ace808650a3e097a9"
+  },
   "v5.71.1": {
     "date": "2026-12-15",
     "time": "2026-12-16T05:03:24.691Z",
