@@ -36,12 +36,15 @@ test('REVISION changes on the node → the open shell detects new code and reloa
   const footer = () => page.evaluate(() => { const el = document.querySelector('#ver-lbl'); return el.textContent.trim() + (el.dataset.shown ? ' · ' + el.dataset.shown : ''); });
   const before = await footer();
   assert.match(before, /· a1b2c3d · (note [0-9a-f]+ · )?11-22$/, `footer names build A and its date: ${before}`);
-  assert.equal(await page.evaluate(() => PAUpdate.check()), 'same', 'CONTROL: no new code, no reload');
+  // The boot's own check (web/index.html, the timed shell race on, ADR 0060) may still be running: 'busy-checking'
+  // is that one in flight, so ask again until a check of our own answers (seen under load in Chromium on the mini).
+  const ownCheck = () => page.evaluate(async () => { for (let i = 0; i < 100; i++) { const r = await PAUpdate.check(); if (r !== 'busy-checking') return r; await new Promise((ok) => setTimeout(ok, 100)); } return 'busy-checking'; });
+  assert.equal(await ownCheck(), 'same', 'CONTROL: no new code, no reload');
   fs.writeFileSync(path.join(root, 'REVISION'), `${SHA_B}\n2026-11-23\n`);   // the deploy
   const deadline = Date.now() + HEAD_TTL_MS + 20000;
   let result = 'same';
   while (result === 'same' && Date.now() < deadline) {
-    result = await page.evaluate(() => PAUpdate.check()).catch(() => 'reloaded');   // a reload mid-evaluate destroys the context
+    result = await ownCheck().catch(() => 'reloaded');   // a reload mid-evaluate destroys the context
     if (result === 'same') await page.waitForTimeout(1000);
   }
   assert.equal(result, 'reloaded', 'an idle shell reloads itself on new code');
