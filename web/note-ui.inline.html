@@ -2468,7 +2468,7 @@
         r.setStart(n,at+i); r.setEnd(n,at+i+len); const rc=[...r.getClientRects()].find(x=>x.width>0); i+=len;
         if(!rc||!rc.width){ if(cur) cur[0]+=String.fromCodePoint(cp); continue; }
         if(cur&&Math.abs(rc.top-cur[1].top)<rc.height/2){ cur[0]+=String.fromCodePoint(cp); const b=cur[1];
-          b.right=Math.max(b.right,rc.right); b.width=b.right-b.left; continue; }
+          b.left=Math.min(b.left,rc.left); b.right=Math.max(b.right,rc.right); b.width=b.right-b.left; continue; }   // both sides: right-to-left text grows leftward (nightly 2026-12-16)
         // The piece's box spans ALL its characters: it used to keep the first character's box, and a screen
         // picture fits the glyphs to that width (fillToWidth), so each wrapped line drew squeezed to one character
         // (owner iPad 2026-12-14, scroll view and the spread's facing page; worst scale 1/37 measured on the mini).
