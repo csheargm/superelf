@@ -43,7 +43,7 @@ test('the Bible forwards the hit from the ☰ row through openPanel/openDrawFull
     assert.match(src, /goChapter\(n\.bookIdx,n\.chapter\)\.then\(ok=>\{ if\(ok!==false\) doOpen\(at\); \}\); \}\n\s+else doOpen\(at\);/, `${app}: both branches hand it to doOpen (never goChapter()'s own result)`);
     assert.match(src, /const doOpen=\(at\)=>\{/, `${app}: doOpen takes it`);
     assert.match(src, /openPanel\(free\?'draw':\(n\.hasDraws\?'draw':'note'\),free,free\?n\.title:undefined,rowId,at\),120\)/, `${app}: and passes it on`);
-    assert.match(src, /async function openPanel\(pane,forceKey,forceTitle,rowId,at\)\{\n  return openDrawFull\(forceKey,forceTitle,rowId,at\);/, `${app}: openPanel forwards`);
+    assert.match(src, /async function openPanel\(pane,forceKey,forceTitle,rowId,at\)\{\n(?:  if\(notesWait\(\)\) return notesWaitSay\(\);[^\n]*\n)?  return openDrawFull\(forceKey,forceTitle,rowId,at\);/, `${app}: openPanel forwards (after the P3 notes-wait lock)`);
     assert.match(src, /async function openDrawFull\(forceKey,forceTitle,rowId,at\)\{/, `${app}: openDrawFull takes it`);
     const open = src.indexOf('await drawPad.open('), reveal = src.indexOf('if(at&&drawPad.reveal) drawPad.reveal(at);');
     assert.ok(open > 0 && reveal > open && reveal - open < 1500, `${app}: revealed after drawPad.open, feature-detected`);

@@ -960,6 +960,7 @@ const panel=document.getElementById('panel');
 // Text and Draw were two surfaces for one thing — a note. The pad does both (it has a text tool),
 // so `pane` is now only kept for the call sites that still pass it; every value opens the pad.
 async function openPanel(pane,forceKey,forceTitle,rowId,at){
+  if(notesWait()) return notesWaitSay();   // P3: the pad would show this chapter's empty ANN.draws, not its saved note
   return openDrawFull(forceKey,forceTitle,rowId,at);
 }
 
@@ -1795,6 +1796,7 @@ async function askAboutImage(im){
   if(await chat.send(IMAGE_ASK_PROMPT(ref))===false) annNotice('正在回答中 · Still answering — 请稍后再问 · ask again in a moment','',NOTES_LIST_KEY);
 }
 async function askAI(opts){
+  if(notesWait()) return notesWaitSay();   // P3: convoIdFor reads the still-empty ANN.chat, so a new thread would start and never be linked
   const force=!!(opts&&opts.force);
   const k=scopeKey(), ref=scopeRef(), b0=bookIdx, c0=chapter, moved=()=>scopeKey()!==k||bookIdx!==b0||chapter!==c0;   // before any await: thread, passage and prompt stay one
   const msg=explainMsg(ref);   // the whole prompt, verse text included, read now
@@ -1833,7 +1835,8 @@ let _lpTimer=null, _lpX=0, _lpY=0, _lpFired=false;
 function lpCancel(){ if(_lpTimer){ clearTimeout(_lpTimer); _lpTimer=null; } }
 
 function longPressVerse(n,el){
-  _lpFired=true;
+  _lpFired=true;   // also when locked below: the click that follows the hold must not run selectVerse and say it twice
+  if(notesWait()) return notesWaitSay();   // P3: like selectVerse, no verse is picked and nothing is asked until the notes are in
   lpCancel();
   // iOS may still have started a word selection under the finger even with callout suppressed;
   // leaving it behind puts a blue highlight and a handle over the text while the panel opens.

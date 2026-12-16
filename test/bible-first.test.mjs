@@ -181,6 +181,9 @@ test('pins: the three Bible copies carry the marker and the lock on every write 
     const s = read(f);
     assert.equal(s.split('<!--PA_BIBLE_PASSAGE_UI-->\n<!--PA_BIBLE_FIRST_UI-->\n').length, 2, `${f}: the marker`);
     assert.match(s, /function selectVerse\(n,el\)\{\n  if\(notesWait\(\)\) return notesWaitSay\(\);/, `${f}: no verse is picked while locked`);
+    assert.match(s, /function longPressVerse\(n,el\)\{\n  _lpFired=true;[^\n]*\n  if\(notesWait\(\)\) return notesWaitSay\(\);/, `${f}: a long-press picks no verse and asks nothing while locked (its click is still swallowed)`);
+    assert.match(s, /async function askAI\(opts\)\{\n  if\(notesWait\(\)\) return notesWaitSay\(\);/, `${f}: no chat opens on the still-empty ANN.chat (a new thread would never be linked)`);
+    assert.match(s, /async function openPanel\(pane,forceKey,forceTitle,rowId,at\)\{\n  if\(notesWait\(\)\) return notesWaitSay\(\);/, `${f}: no note pad opens on the still-empty ANN.draws`);
     assert.match(s, /async function saveAnn\(\)\{ if\(notesWait\(\)\)\{ notesWaitSay\(\); return \{ok:false/, `${f}: the chapter save refuses while locked`);
     assert.match(s, /set:async\(next\)=>\{ if\(notesWait\(\)\) return saveAnn\(\); ANN\.marks=next;/, `${f}: a mark is refused before ANN changes`);
     assert.match(s, /enabled:\(\)=>!ANN_BLOCKED&&!ANN_LOADING,/, `${f}: the ink layer takes no stroke while the notes load`);

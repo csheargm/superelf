@@ -226,8 +226,9 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
 - The notes are read from the node, not with `fresh`: the Bible writes the whole chapter object from ANN, so a device
   copy in ANN would become a save base (section 2).
 - Lock, not queue, while the verses wait for their notes (`notesWait`): the pen takes no stroke (the ink layer's
-  `enabled()` is already false while ANN_LOADING, so nothing is drawn and nothing drawn is lost), a tap picks no verse,
-  a highlight is refused before ANN changes, and `saveAnn()` refuses; each shows one line,
+  `enabled()` is already false while ANN_LOADING, so nothing is drawn and nothing drawn is lost), a tap or a long-press picks no verse,
+  Ask AI and Note open nothing (review round 1: a long-press opened a new thread on the empty ANN.chat that was never
+  linked to its verse), a highlight is refused before ANN changes, and `saveAnn()` refuses; each shows one line,
   `笔记加载中，稍候再写 · Notes are loading — write in a moment`. A queue would need a merge of each edit kind into the
   chapter file read later; the Bible has none (the Journal has one for ink only, ADR 0057). The wait ends when the read
   lands, at most the read limit; a failed read blocks writes as before.
