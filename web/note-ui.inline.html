@@ -4219,7 +4219,7 @@
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
         if(!canFlip) return false;
         const target=cur+dir; if((target<0||target>=NB.pages.length)&&!edgeCan(dir)) return false; }
-      flipTouch={id:e.pointerId,x0:e.clientX,y0:e.clientY,t0:Date.now(),t1:0,dir:dir||0,started:false,canFlip,big:bigContact(e)}; return true; }
+      flipTouch={id:e.pointerId,x0:e.clientX,y0:e.clientY,t0:evMs(e),t1:0,dir:dir||0,started:false,canFlip,big:bigContact(e)}; return true; }
     // The width a swipe is measured against: the page as SHOWN, never wider than the stage. The live drag used page px
     // (816) and a phone page that pans is wider than its 390 px screen, so a long swipe on an iPhone curled only a sliver.
     const swipeW=()=>Math.max(1,Math.min(W*pageK(),stage.clientWidth||Infinity));
@@ -4233,10 +4233,10 @@
       if(penId!==null){ penTookOver(); return; }                // guard 2: the pen arrived after this gesture was armed — it was a palm all along
       if(bigContact(e)){ if(flipTouch.started||flipTouch.edge){ dropFlip('flip-palm-size',e); return; } flipTouch.canFlip=false; flipTouch.big=true; }   // the contact grew into a palm
       const dx=e.clientX-flipTouch.x0, dy=e.clientY-flipTouch.y0;
-      if(!flipTouch.t1&&Math.abs(dx)+Math.abs(dy)>=FLIP_STILL_PX){ flipTouch.t1=Date.now(); flipTouch.t1e=evMs(e); }   // the real first move (jitter is still "resting"); t1e in event time (flickSpeed)
+      if(!flipTouch.t1&&Math.abs(dx)+Math.abs(dy)>=FLIP_STILL_PX) flipTouch.t1=evMs(e);   // the real first move (jitter is still "resting"), in event time (evMs)
       if(!flipTouch.t1){ pdec('arming',e); return; }
       if(!flipTouch.started){
-        const v=swipeVerdict(dx,dy,flipTouch.t1-flipTouch.t0,Date.now()-flipTouch.t1);
+        const v=swipeVerdict(dx,dy,flipTouch.t1-flipTouch.t0,evMs(e)-flipTouch.t1);
         if(v==='arming'){ pdec('arming',e); return; }
         if(v==='rested'){ flipTouch=null; pdec('palm-rested',e); return; }
         if(v==='scroll'&&flipTouch.big){ flipTouch=null; pdec('palm-no-scroll',e); return; }   // a palm-sized contact scrolls nothing either
@@ -4273,18 +4273,23 @@
       return {gx:t.dir>0?x0:1-x0,y0:(t.y0-r.top)/w,y:(e.clientY-r.top)/w,d:(-t.dir*(e.clientX-t.x0))/w}; }
     // The finger's recent moves (x, event time) and its speed toward the turn at the lift, px/ms (FLICK_SPEED). Event time,
     // not handler time: a busy main thread delivers moves late, the finger moved when it moved.
+    // EVERY CLOCK OF A SWIPE IS EVENT TIME（翻页手势只看事件时间）: the hold before the first move (FLIP_HOLD_MS), the move
+    // time (FLIP_MIN_SPEED) and FLICK_MS were read from Date.now() in the handler. A main-thread task during the rest (a
+    // settle drawn on this very touch's pointerdown, a read-ahead decoded) delivered the first move 300-700 ms late, and a
+    // 100 ms rest read as a resting palm ('palm-rested'): the swipe was lost (CI 2026-12-15, swipe replay, measured on a
+    // loaded runner). t0 and t1 are read through evMs. TODO(R4): grows this over-budget file; split seam: the routing block.
     const evMs=e=>e.timeStamp>0?e.timeStamp:performance.now();
     function trackFlick(t,e){ const v=t.v||(t.v=[]), now=evMs(e); v.push([e.clientX,now]); while(v.length>1&&now-v[0][1]>FLICK_WINDOW_MS) v.shift(); }
     function flickSpeed(t,e){ const now=evMs(e), s=(t.v||[]).find(x=>now-x[1]<=FLICK_WINDOW_MS), toward=x=>-t.dir*(e.clientX-x);
       if(!s||(toward(s[0])<FLIP_STILL_PX&&now-s[1]>=FLICK_WINDOW_MS/2)) return 0;   // held still before the lift: no flick
-      const atLift=s?toward(s[0])/Math.max(FLIP_FRAME_MS,now-s[1]):0, mean=t.t1e?toward(t.x0)/Math.max(FLIP_FRAME_MS,now-t.t1e):0;
+      const atLift=s?toward(s[0])/Math.max(FLIP_FRAME_MS,now-s[1]):0, mean=t.t1?toward(t.x0)/Math.max(FLIP_FRAME_MS,now-t.t1):0;
       return Math.max(atLift,mean); }
     function fingerFlipEnd(e){
       if(scrollTouch&&e.pointerId===scrollTouch.id){ scrollTouch=null; return; }
       if(!flipTouch||e.pointerId!==flipTouch.id) return;
       if(penId!==null){ penTookOver(); return; }                // guard 2 at release: a pen on the surface means this contact was a palm, so snap back rather than settle
       const t=flipTouch; flipTouch=null; if(!t.started&&!t.edge) return;  // an edge TAP (no drag) never flips
-      const dx=e.clientX-t.x0, dt=Date.now()-t.t0, prog=(-t.dir*dx)/swipeW();   // a screen distance, measured against the screen width
+      const dx=e.clientX-t.x0, dt=evMs(e)-t.t0, prog=(-t.dir*dx)/swipeW();   // a screen distance, measured against the screen width
       const commit=e.type==='pointerup' && !bigContact(e) && (prog>FLIP_THRESH || (prog>FLICK_PROG && (dt<FLICK_MS || flickSpeed(t,e)>=FLICK_SPEED)));   // settle vs snap back
       if(t.spread){ if(commit&&t.spread.edge){ t.spread.land(); edgeGo(t.dir,{spread:t.spread}); } else t.spread.end(commit); return; }   // past the day's edge: the leaf lands and waits for the next day (edgeGo)
       if(t.spreadWait){ if(commit&&spreadView) flipTo(spreadView.stepTarget(t.dir)); return; }

@@ -29,6 +29,22 @@ test('a short pause, then a quick swipe, still turns the page', () => {
   assert.ok(flipped(pad, from));
 });
 
+// A task on the main thread holds the moves back: they arrive late, each stamped with the time the finger made it (CI
+// 2026-12-15: a 100 ms rest, the first move handled 376 ms after the down, read as a resting palm).
+test('a swipe whose moves arrive late is judged by their own time, and a real rest is still a palm', () => {
+  const run = (rest) => {
+    const pad = runPad(); const from = pad.S.cur;
+    pad.at(5000); const t0 = pad.now();
+    pad.down(pad.ink, T(pad, 7, 600, 400, { ts: t0 }));
+    pad.at(C.FLIP_HOLD_MS + 150);                                 // the page is busy: nothing is handled meanwhile
+    [590, 560, 480, 380].forEach((x, i) => pad.move(pad.ink, T(pad, 7, x, 400, { ts: t0 + rest + 16 * (i + 1) })));
+    pad.up(pad.ink, T(pad, 7, 380, 400, { ts: t0 + rest + 70 }));
+    return flipped(pad, from);
+  };
+  assert.ok(run(100), 'a 100 ms rest, then a quick swipe, turns the page however late its moves are handled');
+  assert.equal(run(C.FLIP_HOLD_MS + 50), false, 'control: a finger that rested past FLIP_HOLD_MS is still a palm');
+});
+
 test('the SECOND finger of a two-finger contact never arms a flip of its own', () => {
   const pad = runPad(); const from = pad.S.cur;
   pad.at(5000);
