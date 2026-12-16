@@ -54,19 +54,28 @@ async function open() {
   return { ctx, frame };
 }
 // In the page. __swipe(o): one finger swipe, o = {dir (+1 next, -1 back), dwell ms still after down, len px, dur ms},
-// a move every frame along a straight line at even speed, timed by the clock. __swipes(list, gaps): several, the next one
-// starting gaps[i] ms after the previous lift. __pen(): a short Pencil stroke on the page.
+// a sample every SAMPLE_MS along a straight line at even speed, timed by the clock. __swipes(list, gaps): several, the next
+// one starting gaps[i] ms after the previous lift. __pen(): a short Pencil stroke on the page.
+// A STALLED FRAME LOSES NO SAMPLE（卡顿不丢触点）: as a touch screen does, every sample the finger made while the page was
+// busy is delivered when it is free, each stamped (timeStamp) with the time the finger was there; the lift too. The driver
+// used to send one move per frame stamped "now", so a 300 ms task during the rest jumped the finger to its end and made
+// a 100 ms rest look like 400 (CI 2026-12-15: the first swipe lost on a loaded runner).
 const DRIVER = () => {
-  const q = (s) => document.querySelector(s);
+  const q = (s) => document.querySelector(s), SAMPLE_MS = 1000 / 60;   // a 60 Hz touch screen (an iPad's is 120 Hz at most)
   let sw = 0;
   window.__swipe = (o) => new Promise((done) => {
     const c = q('.pan-ink'), r = c.getBoundingClientRect(), y = r.top + r.height * 0.4, x0 = r.left + r.width * (o.dir > 0 ? 0.8 : 0.2);
     const id = 600 + (++sw), ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: id, isPrimary: true, clientX: x, clientY: y, width: 40, height: 40 });
-    const tgt = document.elementFromPoint(x0, y) || c, t0 = performance.now();
-    tgt.dispatchEvent(ev('pointerdown', x0));
-    const tick = () => { const t = performance.now() - t0, u = Math.max(0, Math.min(1, (t - o.dwell) / o.dur)), x = x0 - o.dir * o.len * u;
-      if (t < o.dwell + o.dur) { tgt.dispatchEvent(ev('pointermove', x)); requestAnimationFrame(tick); return; }
-      tgt.dispatchEvent(ev('pointermove', x)); tgt.dispatchEvent(ev('pointerup', x)); done(); };
+    const tgt = document.elementFromPoint(x0, y) || c, t0 = performance.now(), end = o.dwell + o.dur;
+    const at = (t) => x0 - o.dir * o.len * Math.max(0, Math.min(1, (t - o.dwell) / o.dur));
+    const send = (t, type) => { const e = ev(type, at(t)); Object.defineProperty(e, 'timeStamp', { value: t0 + t }); tgt.dispatchEvent(e); };
+    send(0, 'pointerdown');
+    let sent = 0, stalled = !o.stall;   // the finger time of the last sample delivered; o.stall: one main-thread task of that many ms at o.stallAt
+    const tick = () => { if (!stalled && performance.now() - t0 >= o.stallAt) { stalled = true; const e = performance.now() + o.stall; while (performance.now() < e) { /* the page is busy */ } }
+      const now = Math.min(performance.now() - t0, end);
+      while (sent + SAMPLE_MS <= now) { sent += SAMPLE_MS; send(sent, 'pointermove'); }
+      if (now < end) { requestAnimationFrame(tick); return; }
+      send(end, 'pointermove'); send(end, 'pointerup'); done(); };
     requestAnimationFrame(tick);
   });
   window.__swipes = async (list, gaps) => { for (let i = 0; i < list.length; i++) { if (i) await new Promise((r) => setTimeout(r, gaps[i - 1])); await __swipe(list[i]); } };
@@ -99,6 +108,9 @@ test('[webkit-ci] every deliberate swipe turns the page: fast and short, back to
     await frame.waitForFunction(() => curId === 'd3', null, { timeout: 10000 });   // the next day shows; its turn may still be settling
     await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK); await quiet(frame);
     await expect('forward to the next day, then straight back as it shows', { id: 'd2', lbl: '4 / 4' });
+    // A task during the rest (400 ms: past FLIP_HOLD_MS, within the 300-700 ms stalls measured on a loaded runner).
+    await frame.evaluate((o) => __swipe({ ...o, dir: -1, stallAt: 30, stall: 400 }), FAST_SHORT); await quiet(frame);
+    await expect('fast short swipe back while a 400 ms task holds its moves back', { id: 'd2', lbl: '3 / 4' });
     assert.deepEqual(lost, [], 'no deliberate swipe is lost');
   } finally { await ctx.close(); }
 });

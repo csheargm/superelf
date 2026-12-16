@@ -271,7 +271,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
       pressure: o.pressure ?? (up ? 0 : (o.pt === 'pen' ? 0.4 : 0.5)),
       width: o.w ?? (o.pt === 'touch' ? IPAD_TIP : 1), height: o.h ?? (o.pt === 'touch' ? IPAD_TIP : 1),
       buttons: o.buttons ?? (up ? 0 : 1),
-      defaultPrevented: false, currentTarget: null, target: null, _n: ++seq, _stopped: false, _stopCalls: 0,
+      defaultPrevented: false, currentTarget: null, target: null, _n: ++seq, _stopped: false, _stopCalls: 0, timeStamp: o.ts,   // ts: the event's own time (unset: the handler's clock)
       preventDefault() { if (!e._passive) e.defaultPrevented = true; },
       stopPropagation() { e._stopCalls++; e._stopped = true; },
       stopImmediatePropagation() { e._stopCalls++; e._stopped = true; },
