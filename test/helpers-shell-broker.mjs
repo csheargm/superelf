@@ -174,7 +174,7 @@ export function memoryStore() {
   const m = new Map();
   return { map: m, remember: (k, v) => m.set(k, JSON.stringify(v)), recall: (k) => (m.has(k) ? JSON.parse(m.get(k)) : null) };
 }
-export function loadShellAppSettings({ me = {}, respond = async () => ({ ok: true, json: async () => ({ ok: true }) }), mutate, offPrefs, uid = 'u1' } = {}) {
+export function loadShellAppSettings({ me = {}, respond = async () => ({ ok: true, json: async () => ({ ok: true }) }), mutate, offPrefs, uid = 'u1', taskMs } = {}) {
   const from = SHELL.indexOf('const NO_APP_TEXT=');   // the refusal saveAppSettings answers with no slug
   const to = SHELL.indexOf('function sendAppPrefs(');
   assert.ok(from > 0 && to > from, 'the app-settings block is one contiguous block');
@@ -189,8 +189,8 @@ export function loadShellAppSettings({ me = {}, respond = async () => ({ ok: tru
   // install / merge as the shell wires them (ME=p, ME=Object.assign(ME,part)), here on the one `me` object in place.
   const install = (p) => { if (p === me) return; for (const k of Object.keys(me)) delete me[k]; Object.assign(me, p); };
   const prefs = offPrefs || core.makeOfflinePrefs({ remember: store.remember, recall: store.recall, uid: () => uid,
-    fetchProfile: () => core.opfFetchProfile(api), putProfile: (body) => core.opfPutProfile(api, body),
-    install, merge: (part) => Object.assign(me, part) });
+    fetchProfile: (s) => core.opfFetchProfile(api, s), putProfile: (body, s) => core.opfPutProfile(api, body, s),
+    install, merge: (part) => Object.assign(me, part), taskMs });
   const off = { noteNet: (ok) => net.push(ok) };
   const fn = new Function('ME', 'api', 'PAOfflinePrefs', 'PAOffline', 'OFF_TXT_NOT_KEPT', `${src}; return {appSettingsOf, saveAppSettings, appPromptOf};`);
   return { ...fn(me, api, prefs, off, OFF_TXT_NOT_KEPT_REAL), me, calls, offPrefs: prefs, store, net };

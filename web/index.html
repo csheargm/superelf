@@ -973,15 +973,18 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
   // TODO(R4 seam): over-budget file; the per-app settings block is the seam to its own inlined part.
   // One lane for every profile write (review round 2, F2 to F4): this write never overtakes a settings flush on the
   // wire, and once it lands this app's older queued value is settled, so it cannot come back.
-  const w=await PAOfflinePrefs.write({[slug]:'all'},async()=>{ const n=next(); let r;
-    try{ r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(n)}); }
+  // The lane re-checks "device copy only" (w.device) and cuts a stalled PUT at its deadline (w.code 'timeout'): both
+  // keep this Save on the device (review round 5, B2 and B4); a timeout never flips the shell offline.
+  const w=await PAOfflinePrefs.write({[slug]:'all'},async(signal)=>{ const n=next(); let r;
+    try{ r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(n),signal}); }
     catch(e){ return {ok:false,net:true}; }   // api() threw: the node was not reached (a refusal is the !r.ok branch below)
     if(!r.ok){ let why=''; try{ why=(await r.json()).error||''; }catch(e){ why=''; /* a text body: the status says it */ }
       return {ok:false,error:why||('HTTP '+r.status)}; }
     // Only after the server confirmed, for the same reason setAppModel waits: a refused write that
     // still updated ME would reopen the panel on settings the server never accepted.
     ME.appPrefs=n.appPrefs; ME.systemPrompts=n.systemPrompts; return {ok:true,sent:n}; });   // sent: kept in the device copy (review round 3, B1)
-  if(w.net){ PAOffline.noteNet(false); return keepHere(); }
+  if(w.device) return keepHere();
+  if(w.net){ if(w.code!=='timeout') PAOffline.noteNet(false); return keepHere(); }
   if(!w.ok) return w;
   return {ok:true,settings:appSettingsOf(slug,appSent)};
 }

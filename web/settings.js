@@ -547,17 +547,18 @@ $('#pSave').onclick=async(e)=>{
   // One lane for every profile write (web/offline-prefs.js sheetSave): this Save never overtakes a settings flush,
   // and a queued older value of these fields is settled once it lands (review round 2, F2).
   _cfgSaving=true; $('#pSave').disabled=true; let g;
-  try{ g=await PAOfflinePrefs.sheetSave(_cfgBase,body,(b)=>relayJson(api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(b)}),'data'),OFF_TXT_NOT_KEPT); }
+  try{ g=await PAOfflinePrefs.sheetSave(_cfgBase,body,(b,signal)=>relayJson(api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(b),signal}),'data'),OFF_TXT_NOT_KEPT); }
   finally{ _cfgSaving=false; cfgSync(); }
   if(g.net==='network') PAOffline.noteNet(false);
   if(!g.ok){ alert(g.text); return; }
-  // The next base is what this Save SUBMITTED, never the live fields: edits typed while it was on the wire must still
-  // differ from the base, or the next offline Save would queue nothing and close the sheet (review round 4).
-  if(g.offline){ ME=PAOfflinePrefs.overlay(ME); _cfgBase=Object.assign({},body); delete _cfgBase.password;
+  // The next base is what this Save SUBMITTED, after EVERY ok Save, online or offline, never the live fields: edits typed
+  // while it was on the wire must still differ from the base, or the next Save would send nothing and close the sheet
+  // as saved (review rounds 4 and 5, B3).
+  _cfgBase=Object.assign({},body); delete _cfgBase.password;
+  if(g.offline){ ME=PAOfflinePrefs.overlay(ME);
     if(body.password) alert(CFG_PIN_ONLINE); }   // a password is never kept on a device: said, not dropped quietly (R5); cleared below
   // TODO(R4 seam): settings.js is over budget; the profile Save/load pair is the seam to split out.
   if(!PALastApp.setOn(lastOn)){ alert('This device could not keep "Open last app" (private browsing?) · 本设备无法保存“打开上次的应用”'); return; }
-  if(ME.name!==body.name){ ME.name=body.name; }
   if(JSON.stringify(cfgFields())!==sent){ _cfgSnap=sent; cfgSync(); return; }   // edited during the save: stay open, still dirty
   $('#pPin').value='';
   cfgMarkClean(); $('#cfg').close();

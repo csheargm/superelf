@@ -19,6 +19,10 @@ that found it in brackets. Pick from here; do not open a side session per item.
   localStorage and is shared. Two shell tabs, or a PUT that outlives a reload while a newer value is saved, can land the
   older value last with an empty queue. Needs a server revision check on PUT /api/profile or a cross-tab lock
   (BroadcastChannel / Web Locks). GPT harness only, not tried in a browser.
+- Settings lane deadline (review round 5, B4): OPF_TASK_MS (15 s, guessed) is a constant in web/offline-prefs.js, not
+  config read at use time. A PUT aborted at the deadline whose body already reached the node may still be written there
+  after a newer write; the kept patch re-sends the same value, but the order is not guaranteed (same fix as the
+  cross-tab race: a revision check on PUT /api/profile). Read in the code.
 - Direct Save 409 / 5xx design gap (review round 4): an app or sheet Save that reaches the node and gets 409 or 5xx is
   shown as a failure and not queued or retried (a queued flush retries those). The user sees it and the sheet stays
   open, so nothing is lost silently, but an older queued value of the same part can still flush later over the failed
