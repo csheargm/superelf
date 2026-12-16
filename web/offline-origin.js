@@ -40,7 +40,7 @@ function makeOrigin(d){
   return { reachable, base:()=>base, status:()=>({...status}) };
 }
 const PAOrigin=makeOrigin({
-  fetchBuild:async(o)=>{ try{ const r=await fetch(o+ORIGIN_BUILD_URL,{cache:'no-store'}); return r.ok?await r.json():null; }catch(_){ return null; /* no node on that name, or not JSON (a captive portal): reachable() reports it in status().last */ } },
+  fetchBuild:async(o)=>{ try{ const r=await PACacheFirst.read(fetch,o+ORIGIN_BUILD_URL,{cache:'no-store'}); return r.ok?await r.json():null; }catch(_){ return null; /* no node on that name, or not JSON (a captive portal): reachable() reports it in status().last */ } },
   localOrigin:()=>{ const v=PASW.recall(OFF_LOCAL_ORIGIN_KEY); return typeof v==='string'?v:''; },
   loadedBuild:()=>{ const vl=$('#ver-lbl'); return swBuildOf(vl?vl.textContent.trim():''); },   // the same footer line PASW and PAUpdate read
   setBase:(o)=>{ API_BASE=o; }, state:PAOffline.syncState,

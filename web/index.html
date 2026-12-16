@@ -441,9 +441,10 @@ dialog a{ display:inline-block; padding:6px 4px; }        /* the small links wer
 /* PA_SKINS_JS */
 const $=(s)=>document.querySelector(s);
 PAIcons.hydrate(); PAHomeLook.bindAa(); PAHome.bind(); PALangSwitch.mount(); PASkin.mount();
+/* PA_CACHE_FIRST_JS */
 let T=localStorage.getItem('pa_session')||'';
 let API_BASE='';   // '' = this page's origin; the home node's name while the public one is away (web/offline-origin.js PAOrigin). TODO(R4 seam): with api() into web/api.js
-const api=(p,opt={})=>fetch(API_BASE+p,{...opt,headers:{...(opt.headers||{}),authorization:'Bearer '+T}});
+const api=(p,opt={})=>PACacheFirst.read(fetch,API_BASE+p,{...opt,headers:{...(opt.headers||{}),authorization:'Bearer '+T}});   // a read gets the time limit (web/cache-first.js, ADR 0060)
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ── Conversations (server-backed, cross-device) ── */
@@ -798,7 +799,7 @@ async function ensureToken(){
   // Escape must not leave the app live with no account (F5-13): refuse cancel, and since Chrome lets a
   // repeated Escape skip cancel, reopen any close that was not the flow's own close('done').
   for(const d of ['#setup','#login']){ const el=$(d); el.addEventListener('cancel',(ev)=>ev.preventDefault()); el.addEventListener('close',()=>{ if(el.returnValue!=='done'&&!document.querySelector('dialog[open]')) el.showModal(); el.returnValue=''; }); }   // another open modal (the demo card, lib/demo-boot.mjs) owns the screen: leave it
-  let first=false; try{ first=(await (await fetch('/api/setup-status')).json()).needsSetup; }catch{}
+  let first=false; try{ first=(await (await PACacheFirst.read(fetch,'/api/setup-status')).json()).needsSetup; }catch{}
   if(first){
     for(;;){ const done=await new Promise((d)=>{ $('#setup').showModal(); $('#setupBtn').onclick=async(ev)=>{ ev.preventDefault(); if(await doSetup()){ $('#setup').close('done'); d(true); } }; }); if(done && await ping()) break; }
     $('#dot').classList.add('ok'); return;
@@ -1536,6 +1537,7 @@ function relayB64Bytes(fileSize){ return Math.ceil(Number(fileSize||0)/3)*4+RELA
 // user pressed "Connection failed" would send them hunting for a network fault (R14).
 function relayNetFail(err,where,signal){
   if(signal&&signal.aborted) return {ok:false,code:'cancelled',error:RELAY_CANCELLED};
+  if(err&&err.code===CF_TIMEOUT_CODE) return {ok:false,code:CF_TIMEOUT_CODE,error:err.message+' ('+where+')'};   // a read past its limit (web/cache-first.js): a failure, never an 'offline' that would answer from this device's copy
   return {ok:false,code:'network',error:'网络不可达 · network unreachable ('+where+': '+((err&&err.message)||'unknown')+')'};
 }
 // A non-2xx answer → its own code. The body is read ONCE here: a 413 from lib/webutil.mjs
@@ -2104,7 +2106,7 @@ window.addEventListener('message',async(e)=>{
       // An app then sees a non-array and reports "no results found", blaming the user's spelling
       // for a wiring fault. raw also carries the server's own failure code straight through.
       reply(await relayCall('/api/websearch?q='+encodeURIComponent(m.q||m.query||'')
-        +(m.max?'&max='+encodeURIComponent(m.max):''),undefined,'raw'));
+        +(m.max?'&max='+encodeURIComponent(m.max):''),{[CF_LONG_READ]:true},'raw'));   // the node searches for up to research.search_timeout_ms (15 s): no read limit here
     } else if(m.kind==='bible-search'){
       reply(await relayCall('/api/bible-search?q='+encodeURIComponent(m.q||''),undefined,'json','results'));
     } else if(m.kind==='bible'){
@@ -2896,6 +2898,7 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   reopenAfterUpdate();   // the app that was open when PAUpdate reloaded the page (web/update.js)
   openFromLink();        // a direct app link opened while signed out (F2-11, web/update.js)
   if(!frameSlug()) PALastApp.restore();   // Settings: open last app on launch, per device (web/last-app.js); Home if gone or silent
+  if(PACacheFirst.raceOn()) PAUpdate.check({prompt:PACacheFirst.afterReload()});   // the shell may have come from this device's cache (the timed race, web/sw.js): a newer build is offered now, not in 15 min
   PASW.prefetch(UID);    // background: the app pages and the Bible corpus into the bundle (web/sw-client.js)
   // Apply new-feature dots on shell elements after login
   markNewSel('#settings','ver-changelog');

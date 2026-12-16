@@ -309,7 +309,7 @@ const PALocalSave=(()=>{
   return makeLocalSave({ db, tab, uid:()=>UID, now:()=>Date.now(),
     post:lsPost,
     // R19: the config read has its own deadline.
-    fetchConfig:async()=>{ const r=await api(SW_OFFLINE_CONFIG_URL,{signal:AbortSignal.timeout(LS_DEFAULTS.sync_timeout_ms)}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
+    fetchConfig:async()=>{ const r=await api(SW_OFFLINE_CONFIG_URL,{signal:AbortSignal.timeout(LS_DEFAULTS.sync_timeout_ms)}); if(!r.ok) throw new Error('HTTP '+r.status); const c=await r.json(); PACacheFirst.take(c); return c; },   // + the cache-first switches (web/cache-first.js)
     state:PAOffline.syncState, noteNet:PAOffline.noteNet,
     lock:locks?(fn)=>locks.request('pa-local-save-sync',fn):null,
     liveTabs:locks?async()=>{ const q=await locks.query(); return new Set((q.held||[]).map((l)=>String(l.name)).filter((n)=>n.startsWith(LS_TAB_LOCK)).map((n)=>n.slice(LS_TAB_LOCK.length))); }:null,

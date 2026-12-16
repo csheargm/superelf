@@ -8,7 +8,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { SHELL, ORIGIN_CORE, loadShellBroker } from './helpers-shell-broker.mjs';
+import { SHELL, ORIGIN_CORE, CACHE_FIRST_CORE, loadShellBroker } from './helpers-shell-broker.mjs';
 import { fakeIndexedDB, lineStub, standInNode, settle } from './helpers-offline.mjs';
 import { fakeClock } from './helpers-sandbox-app.mjs';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, api, OWNER_TOKEN } from './helpers-web.mjs';
@@ -85,14 +85,16 @@ test('a base on the home name goes back to the public name the moment it answers
 test('the shell as served: api() prefixes API_BASE with the same Bearer; PAOrigin sits before PASync; PAUpdate still asks the public name', () => {
   const API = /^let API_BASE='';[^\n]*\nconst api=[^\n]*$/m.exec(SHELL)[0];
   const calls = [];
+  // api() reads through PACacheFirst (web/cache-first.js): here with the switch off, as served before the node answers.
+  const CF = `${CACHE_FIRST_CORE}\nconst PACacheFirst=makeCacheFirst({ recall:()=>null, remember:()=>{}, post:()=>{}, ask:async()=>null, standalone:()=>false, storage:null, setTimeout, clearTimeout });`;
   // eslint-disable-next-line no-new-func
-  const fn = new Function('fetch', 'T', `${API}\nreturn { api, set:(b)=>{ API_BASE=b; } };`)((u, o) => { calls.push([u, o.headers.authorization]); }, 'tok');
+  const fn = new Function('fetch', 'T', `${CF}\n${API}\nreturn { api, set:(b)=>{ API_BASE=b; } };`)((u, o) => { calls.push([u, o.headers.authorization]); }, 'tok');
   fn.api('/api/build'); fn.set(LOCAL); fn.api('/api/save-data', { headers: { 'content-type': 'application/json' } }); fn.set(''); fn.api('/api/x');
   assert.deepEqual(calls, [['/api/build', 'Bearer tok'], [LOCAL + '/api/save-data', 'Bearer tok'], ['/api/x', 'Bearer tok']]);
   const at = (m) => SHELL.indexOf(m);
   assert.ok(at('/* ══ PA_OFFLINE_END ══ */') < at('/* ══ PA_ORIGIN_BEGIN ══ */') && at('/* ══ PA_ORIGIN_END ══ */') < at('/* ══ PA_SYNC_BEGIN ══ */'), 'PAOffline, PAOrigin, then PASync');
-  assert.match(SHELL, /fetchJson:async\(p\)=>\{ const r=await fetch\(p,\{cache:'no-store'\}\)/, 'PAUpdate fetches /api/build on this page\'s origin, not through api(): a build seen only on the home name must never reload the page');
-  assert.match(SHELL, /fetchBuild:async\(o\)=>\{ try\{ const r=await fetch\(o\+ORIGIN_BUILD_URL,\{cache:'no-store'\}\)/, 'the question is never answered from a cache (web/sw.js hard rule)');
+  assert.match(SHELL, /fetchJson:async\(p,signal\)=>\{ const r=await PACacheFirst\.read\(fetch,p,\{cache:'no-store',signal\}\)/, 'PAUpdate fetches /api/build on this page\'s origin, not through api(): a build seen only on the home name must never reload the page');
+  assert.match(SHELL, /fetchBuild:async\(o\)=>\{ try\{ const r=await PACacheFirst\.read\(fetch,o\+ORIGIN_BUILD_URL,\{cache:'no-store'\}\)/, 'the question is never answered from a cache (web/sw.js hard rule)');
   assert.match(SHELL, /localOrigin:\(\)=>\{ const v=PASW\.recall\(OFF_LOCAL_ORIGIN_KEY\);/, 'the remembered config value');
   assert.match(SHELL, /if\(typeof cfg\.local_origin==='string'\) d\.remember\(OFF_LOCAL_ORIGIN_KEY,cfg\.local_origin\);/, 'remembered on every online read of the config');
   assert.equal(SHELL.split("'家中节点 · Home node'").length, 2, 'the sentence is written once (R3)');

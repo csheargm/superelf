@@ -33,6 +33,24 @@ const SHELL_URLS=['/','/manifest.webmanifest'];   // what a cold open needs befo
 const OFFLINE_HTML='<!doctype html><meta charset="utf-8"><p style="font:15px system-ui;padding:24px">离线 · Offline — 此页尚未保存在本机 · this page is not saved on this device yet</p>';
 const PROBE_CSP="sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'";
 let build='';   // told by the shell; after a worker restart the one cache left names it (currentCache)
+// The timed shell race (ADR 0060, cache-first P1). Switch off (no limits handed over, or 0) = today's network-first.
+const CFG_KIND='pa-cfg';                  // == web/cache-first.js CF_CFG_KIND: the shell hands over its time limits
+const FRESH_KIND='pa-fresh';              // == web/cache-first.js CF_FRESH_KIND: the next shell load waits for the node
+const BUILD_HEADER='x-pa-build';          // == web.mjs BUILD_HEADER: the build an HTML answer was made by (URI-encoded)
+// NOT 'pa-': adoptBuild deletes every pa-* cache but its build's, and the limits must outlive a release.
+const CFG_CACHE='pa_cfg';
+const CFG_PATH='/__pa/cfg';               // a synthetic entry: {shell_timeout_ms, read_timeout_ms, run}
+// A shell answered from the cache says so in its own page: the shell then loads app pages through this worker (the
+// srcdoc route), since Chromium sends a sandboxed iframe's navigation past it (watched 2026-12-15) and the node would
+// hand the old shell a new app page (attack 1). Found by web/sw-client.js SW_CACHED_SEL.
+const CACHED_MARK='<meta name="pa-shell" content="cache">';
+const STALE_HTML='<!doctype html><meta charset="utf-8"><p style="font:15px system-ui;padding:24px">已有新版本，请重新打开本应用 · A new version is out — reopen the app</p>';
+let cfg=null;          // {shell, read, run}; null until read from CFG_CACHE (a worker that restarted)
+let freshNext=false;   // PAUpdate's reload: the next shell load waits for the node (read limit, not the race)
+// The node's answer still on its way for a shell the cache answered. The next shell load takes it instead of asking
+// again: Chromium answers one request per URL at a time (its cache lock), so a second ask on a slow link waits
+// behind the first and can miss even the read limit (watched on the Mac mini 2026-12-15: a reload loop every 10 s).
+let lateShell=null;   // {url, net, at}
 
 const cacheName=(b)=>CACHE_PREFIX+b;
 const paCaches=async()=>(await caches.keys()).filter((n)=>n.startsWith(CACHE_PREFIX));
@@ -44,19 +62,120 @@ const inBundle=(u)=>u.pathname==='/'||u.pathname==='/index.html'||u.pathname==='
 const abs=(p)=>self.location.origin+p;
 
 // The newest pa-* cache that holds the URL: the current one first, then any left (a shell that
-// loaded offline before the bundle message arrived still finds its pages).
-async function fromAnyCache(url){
+// loaded offline before the bundle message arrived still finds its pages). → {res, build} or null.
+async function cachedAny(url){
   const cur=await currentCache();
   const hit=cur&&await cur.match(url,{ignoreVary:true});
-  if(hit) return hit;
-  for(const n of (await paCaches()).reverse()){ const h=await (await caches.open(n)).match(url,{ignoreVary:true}); if(h) return h; }
+  if(hit) return {res:hit,build};
+  for(const n of (await paCaches()).reverse()){ const h=await (await caches.open(n)).match(url,{ignoreVary:true}); if(h) return {res:h,build:n.slice(CACHE_PREFIX.length)}; }
   return null;
 }
+const fromAnyCache=async(url)=>{ const h=await cachedAny(url); return h&&h.res; };
+// The copy of ONE build, or null; a build with no cache is not created by looking.
+async function hitIn(b,url){
+  if(!b||!(await caches.keys()).includes(cacheName(b))) return null;
+  return (await (await caches.open(cacheName(b))).match(url,{ignoreVary:true}))||null;
+}
+const buildOf=(res)=>{ const v=res&&res.headers&&res.headers.get(BUILD_HEADER); try{ return v?decodeURIComponent(v):''; }catch(_){ return ''; /* a malformed header names no build */ } };
 const offlineResponse=()=>new Response(OFFLINE_HTML,{status:503,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
 
-// Network-first; stored on a 200; the cache answers ONLY when the network failed (a thrown fetch),
-// or on a 304 the worker itself received (the browser's own conditional request, answered by us).
+// Switch off (today, unchanged): network-first; stored on a 200; the cache answers ONLY when the network failed
+// (a thrown fetch), or on a 304 the worker itself received (the browser's own conditional request, answered by us).
 async function bundleFetch(req){
+  const c=await limits();
+  return c.shell?timedBundleFetch(req,c):bundleFetchNet(req);
+}
+// The limits the shell handed over, kept in CFG_CACHE for a worker that restarts; absent or unreadable: 0 (switch off).
+const wholeMs=(v)=>Number.isInteger(v)&&v>=0?v:0;
+async function limits(){
+  if(cfg) return cfg;
+  let v=null;
+  try{ const r=(await caches.keys()).includes(CFG_CACHE)&&await (await caches.open(CFG_CACHE)).match(abs(CFG_PATH)); v=r?await r.json():null; }   // looked for, never created: the switch off leaves storage as today
+  catch(_){ v=null; /* storage unreadable: the switch off, today's network-first */ }
+  return cfg=cfg||{shell:wholeMs(v&&v.shell_timeout_ms),read:wholeMs(v&&v.read_timeout_ms),run:v&&v.run||null};
+}
+async function saveCfg(){
+  try{ await (await caches.open(CFG_CACHE)).put(abs(CFG_PATH),new Response(JSON.stringify({shell_timeout_ms:cfg.shell,read_timeout_ms:cfg.read,run:cfg.run}),{headers:{'content-type':'application/json'}})); }
+  catch(_){ /* not kept (storage full): this worker holds the values until it stops; the next load hands them over again */ }
+}
+async function setLimits(m){
+  const c=await limits(); c.shell=wholeMs(m.shell_timeout_ms); c.read=wholeMs(m.read_timeout_ms);
+  if(c.shell||c.read) return saveCfg();
+  c.run=null; await caches.delete(CFG_CACHE);   // switched off: storage back to today's (no pa_cfg); delete never creates
+}
+// run = {build, cached}: the shell this worker answered last. While it came from the cache, its app pages come from
+// that same build (plan attack 1). Kept with the limits: a worker that restarts mid-session still knows.
+async function noteRun(b,cached){ const c=await limits(); if(c.run&&c.run.build===b&&c.run.cached===cached) return; c.run={build:b,cached}; await saveCfg(); }
+// A fetch under a time limit (0: none). A navigation's request cannot take a signal, so it is only raced.
+function limitedFetch(req,ms){
+  if(!ms) return fetch(req);
+  const ac=req.mode==='navigate'?null:new AbortController();
+  let t; const timer=new Promise((_,rej)=>{ t=setTimeout(()=>{ if(ac) ac.abort(); rej(new Error('timed out after '+ms+' ms')); },ms); });
+  return Promise.race([ac?fetch(req,{signal:ac.signal}):fetch(req),timer]).finally(()=>clearTimeout(t));
+}
+// → the answer, or null when none came within ms (the request goes on; its late answer still fills the cache).
+function within(p,ms){ let t; return Promise.race([p,new Promise((r)=>{ t=setTimeout(()=>r(null),ms); })]).finally(()=>clearTimeout(t)); }
+// A 200 goes into the bundle only when it carries the bundle's build, or names none (the manifest): a late answer of a
+// new release must never go into the old build's cache, or the next load pairs a new shell with old pages (ADR 0060 §2).
+async function keep(url,res){
+  const b=buildOf(res), c=await currentCache();
+  try{ if(c&&(!b||b===build)) await c.put(url,res); }
+  catch(_){ /* not stored (device full): the answer is served all the same, and the next load tries again */ }
+}
+// Switch on (ADR 0060 §5-6): network-first with a time limit. The shell: past the limit, the cache of the same build
+// answers. An app page while a cached shell runs: that build's copy first (pinnedPage). Any other page: past the
+// limit, the cache answers only for the build of the shell running now, else the node is waited for.
+async function timedBundleFetch(req,c){
+  const u=new URL(req.url), shell=u.pathname==='/'||u.pathname==='/index.html';
+  if(!shell&&c.run&&c.run.cached) return pinnedPage(req,c.run.build,c);
+  const wait=shell&&freshNext?c.read:c.shell; if(shell) freshNext=false;
+  const reuse=shell&&lateShell&&lateShell.url===req.url&&Date.now()-lateShell.at<Math.max(c.read,c.shell);
+  const net=reuse?lateShell.net:fetch(req);
+  if(shell) lateShell=null;
+  if(!reuse) net.then((res)=>{ if(res.status===200) return keep(req.url,res.clone()); }).catch(()=>{ /* a thrown fetch: answered below from the cache */ });
+  let res;
+  try{ res=wait?await within(net,wait):await net; }
+  catch(_){ return (await fallback(req.url,shell,c))||offlineResponse(); }
+  if(res===null){
+    await currentCache();   // names `build` after a worker restart
+    const mine=shell||(c.run&&c.run.build===build);
+    const hit=mine&&await hitIn(build,req.url);
+    if(hit){ if(!shell) return hit; lateShell={url:req.url,net,at:Date.now()}; await noteRun(build,true); return marked(hit); }
+    try{ res=await net; }catch(_){ return (await fallback(req.url,shell,c))||offlineResponse(); }
+  }
+  if(res.status===304){ const hit=await fromAnyCache(req.url); if(hit) return hit; }
+  if(shell) await noteRun(buildOf(res)||build,false);
+  return res;
+}
+// The network failed (thrown): as today, the newest cache; a shell from it pins its build, a page prefers the running shell's.
+async function fallback(url,shell,c){
+  const own=!shell&&c.run&&await hitIn(c.run.build,url); if(own) return own;
+  const h=await cachedAny(url); if(!h) return null;
+  if(!shell) return h.res;
+  await noteRun(h.build,true);
+  return marked(h.res);
+}
+async function marked(res){
+  const h=new Headers(res.headers); h.delete('content-length'); h.delete('content-encoding');   // the body is rewritten, decoded
+  return new Response((await res.text()).replace(/<head(\s[^>]*)?>/i,(m)=>m+CACHED_MARK),{status:res.status,headers:h});
+}
+// An app page while a shell from the cache runs (attack 1): the node's answer only when it is of that same build and
+// comes within the shell limit (an app edited on the node still shows), else that build's copy, else the node under
+// the read limit. A newer build's page is never handed to the old shell: a line asks to reopen instead.
+async function pinnedPage(req,b,c){
+  const net=limitedFetch(req,c.read), same=(r)=>{ const rb=buildOf(r); return !rb||rb===b; };
+  net.catch(()=>{ /* a thrown fetch: the copy answers below */ });
+  let res=await within(net,c.shell).catch(()=>undefined);
+  if(res&&res.status===304){ const h=await hitIn(b,req.url); if(h) return h; }   // the browser's own conditional request: answered from that build, as today
+  if(res&&same(res)){ if(res.status===200) await keep(req.url,res.clone()); return res; }
+  const hit=await hitIn(b,req.url); if(hit) return hit;
+  if(res===null) res=await net.catch(()=>undefined);
+  if(!res) return offlineResponse();
+  if(!same(res)) return new Response(STALE_HTML,{status:503,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
+  if(res.status===200) await keep(req.url,res.clone());
+  return res;
+}
+async function bundleFetchNet(req){
   let res;
   try{ res=await fetch(req); }
   catch(err){ return (await fromAnyCache(req.url))||offlineResponse(); }
@@ -72,7 +191,7 @@ async function bibleFetch(req){
   let c=null;
   try{ c=await caches.open(BIBLE_CACHE); const hit=await c.match(req.url,{ignoreVary:true})||await legacyChapter(req.url); if(hit) return hit; }
   catch(_){ c=null; /* the cache cannot be read (storage evicted or broken): the network answers, and the answer is marked not stored below */ }
-  const res=await fetch(req);
+  const res=await limitedFetch(req,(await limits()).read);   // a miss under the read limit (0: none, as before); past it the read fails as offline does
   if(res.status!==200) return res;
   try{ if(!c) throw new Error('cache unavailable'); await c.put(req.url,res.clone()); return res; }
   catch(err){ const h=new Headers(res.headers); h.set(BIBLE_NOT_STORED_HEADER,String(err&&err.name||err)); return new Response(res.body,{status:res.status,headers:h}); }
@@ -125,7 +244,7 @@ async function adoptBuild(b,client){
   const name=cacheName(b);
   const c=await caches.open(name);
   let error='';
-  try{ await c.addAll(SHELL_URLS); }
+  try{ const lim=await limits(); if(!lim.shell) await c.addAll(SHELL_URLS); else if(!(lim.run&&lim.run.cached&&lim.run.build===b&&await c.match(abs('/')))) await fillShell(c,b,lim.read); }   // a shell this cache just served is not read again
   catch(err){ error=String(err&&err.message||err); }   // offline with the same build: the cache already holds the shell; reported, never swallowed (R5)
   // Only the app shell goes with the build: the Bible chapters move to their own cache first. A failed move is
   // reported beside the bundle's answer (R5); the chapters it left are read again by the prefetch, never lost.
@@ -133,6 +252,16 @@ async function adoptBuild(b,client){
   try{ kept=await moveChapters(); }catch(err){ moveError=String(err&&err.message||err); kept=err&&err.kept||new Set(await paCaches()); }
   if(!error) for(const n of await paCaches()) if(n!==name&&!kept.has(n)) await caches.delete(n);   // a shell not stored keeps the old one for offline opens (gpt-review r3)
   tell(client,{kind:BUNDLE_KIND,ok:!error,build:b,error,moveError});
+}
+// Switch on: the hand-off's copy of the shell, each read under the limit, and only of the build adopted (a stale shell
+// names the old build while the node already runs a new one: that answer must not go into the old cache).
+async function fillShell(c,b,ms){
+  for(const p of SHELL_URLS){
+    const res=await limitedFetch(new Request(abs(p)),ms), rb=buildOf(res);
+    if(!res.ok) throw new TypeError('addAll: '+p+' HTTP '+res.status);
+    if(rb&&rb!==b) throw new Error('the node runs build '+rb+', not '+b);
+    await c.put(abs(p),res);
+  }
 }
 // Whether the corpus is complete, and if not which chapters this device holds ('book:chapter'), so the
 // prefetch asks only for the missing ones and picks up where the last open stopped.
@@ -160,6 +289,8 @@ self.addEventListener('message',(e)=>{
   if(m.kind===BUNDLE_KIND&&typeof m.build==='string'&&m.build) e.waitUntil(adoptBuild(m.build,e.source));
   else if(m.kind===BIBLE_STATUS_KIND) e.waitUntil(bibleStatus(e.source));
   else if(m.kind===BIBLE_DONE_KIND) e.waitUntil(markBibleDone(m.bytes,m.chapters));
+  else if(m.kind===CFG_KIND) e.waitUntil(setLimits(m));
+  else if(m.kind===FRESH_KIND){ freshNext=true; tell(e.source,{kind:FRESH_KIND,ok:true}); }
   else if(m.kind===SKIP_KIND) e.waitUntil(self.skipWaiting());   // the shell's decision, after its own hand-off — never ours
 });
 self.addEventListener('activate',(e)=>e.waitUntil(Promise.all([self.clients.claim(),dropOldBible()])));

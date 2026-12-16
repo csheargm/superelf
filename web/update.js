@@ -15,7 +15,11 @@ const BUSY_QUERY={kind:'pa-busy?'};
 const UPDATE_READY_TXT='有新版本 · Update ready — 点按刷新 · tap to reload';
 const REOPEN_KEY='pa_reopen';   // sessionStorage: the app open when PAUpdate reloaded, reopened after boot
 const RELOAD_RETRY_MS=1000;     // a tap on ↺/the bar under a queue drain: asked again this often until the drain ends
-// deps: loaded() → the version this page loaded with; fetchJson(path) → parsed JSON or throws;
+// The whole /api/build read, answer AND body, ends by this (ADR 0060): a node that sends the headers and then stalls
+// no longer leaves `checking` set, which stopped every later check. 20 s GUESSED: the answer is a few dozen bytes;
+// above the 10 s header read limit (web/cache-first.js, a test pins the order), so that limit reports first.
+const UPDATE_CHECK_MS=20*1000;
+// deps: loaded() → the version this page loaded with; fetchJson(path,signal) → parsed JSON or throws (signal cuts it);
 // frameWin() → the open app's window or null; heldPages() → a leaving app is still saving;
 // shellBusy() → the shell composer holds a draft or a turn is in flight; onReply(fn) → unsubscribe,
 // fn gets that window's messages; reload(); markReady(); setTimeout/clearTimeout.
@@ -33,16 +37,18 @@ function makeUpdate(d){
     off=d.onReply((m)=>{ if(m&&m.kind==='pa-busy') settle(!!m.busy); });
     try{ w.postMessage(BUSY_QUERY,'*'); }catch(_){ settle(true); /* a window that cannot be asked cannot prove idle */ }
   });
-  // → 'same' | 'reloaded' | 'ready' | 'unknown' | 'error' | 'busy-checking'
-  async function check(){
+  // → 'same' | 'reloaded' | 'ready' | 'unknown' | 'error' | 'busy-checking'. o.prompt: show the line, never reload (web/cache-first.js afterReload).
+  async function check(o){
     if(checking) return 'busy-checking';
     checking=true;
     try{
-      let j; try{ j=await d.fetchJson('/api/build'); }catch(_){ return 'error'; /* offline or the node restarting: the next visible/poll check asks again */ }
+      const ac=new AbortController(), stop=d.setTimeout(()=>ac.abort(),UPDATE_CHECK_MS);
+      let j; try{ j=await d.fetchJson('/api/build',ac.signal); }catch(_){ return 'error'; /* offline, the node restarting or the limit: the next visible/poll check asks again */ }
+      finally{ d.clearTimeout(stop); }
       if(!j||typeof j.version!=='string'||!j.version) return 'unknown';
       if(d.loaded().endsWith(j.version)) return 'same';
       // shellBusy is read AGAIN after the app answered: a draft typed during the BUSY_REPLY_MS wait counts too.
-      if(d.shellBusy()||await appBusy()||d.shellBusy()){ ready=true; d.markReady(); return 'ready'; }
+      if((o&&o.prompt)||d.shellBusy()||await appBusy()||d.shellBusy()){ ready=true; d.markReady(); return 'ready'; }
       d.reload(); return 'reloaded';
     } finally{ checking=false; }
   }
@@ -57,7 +63,10 @@ const frameApp=()=>{ const m=frameRef().match(/\/app\/([^/]+)\/([^/]+)(?:\/|$)/)
 function updateReload(){
   if(typeof PASync!=='undefined'&&PASync.inFlight()){ setTimeout(updateReload,RELOAD_RETRY_MS); return false; }
   try{ sessionStorage.setItem('pa_refreshing','1'); const a=frameApp(); if(a) sessionStorage.setItem(REOPEN_KEY,JSON.stringify(a)); }catch(_){ /* private mode: a plain reload, the user reopens the app */ }
-  location.reload(); return true;
+  // The timed shell race (web/cache-first.js, ADR 0060): the worker is told first that this load waits for the node,
+  // or a slow link would answer the old shell from the cache again and reload for ever. Switch off: at once, as before.
+  if(!PACacheFirst.raceOn()){ location.reload(); return true; }
+  PACacheFirst.beforeReload().then(()=>location.reload(),()=>location.reload()); return true;
 }
 // After boot: the app that was open when the page reloaded itself.
 function reopenAfterUpdate(){
@@ -77,7 +86,7 @@ function openFromLink(){
 const PAUpdate=makeUpdate({
   // The footer is '<app name> · <appVersion()>' (web/settings-dialog.html); the version is its tail.
   loaded:()=>{ const vl=$('#ver-lbl'); return vl?vl.textContent.trim():''; },
-  fetchJson:async(p)=>{ const r=await fetch(p,{cache:'no-store'}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
+  fetchJson:async(p,signal)=>{ const r=await PACacheFirst.read(fetch,p,{cache:'no-store',signal}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },   // signal: the whole-call limit, body too
   frameWin:()=>{ const u=frameRef(); return u&&u!=='about:blank'?$('#fr').contentWindow:null; },   // src, or data-app on the srcdoc route (web/sw-client.js)
   heldPages:()=>appFramesHeld.size>0,   // web/app-frame.js: a page that is leaving and not yet removed is mid-save
   // The composer with text, or a turn in flight: the status row (add('status') in submitSend) lives only until the reply settles.

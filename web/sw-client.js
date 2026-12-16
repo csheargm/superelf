@@ -18,6 +18,7 @@ const SW_BIBLE_DONE_KIND='pa-bible-done';
 const SW_SKIP_KIND='pa-skip';
 const SW_OFFLINE_CONFIG_URL='/api/offline-config';   // lib/offline.mjs OFFLINE_CONFIG_PATH: read at every prefetch, never hard-coded
 const SW_ROUTE_SRC='src', SW_ROUTE_SRCDOC='srcdoc';
+const SW_CACHED_SEL='meta[name="pa-shell"][content="cache"]';   // finds web/sw.js CACHED_MARK: this shell came from the cache (ADR 0060; test pins both)
 const SW_UID_KEY='pa_uid';                   // localStorage: who signed in last, for a boot with no node (ensureToken)
 const SW_APPS_KEY='pa_apps';                 // localStorage: the app list from the last online load (loadApps)
 const SW_FAMILY_KEY='pa_family';             // localStorage: {uid, name, apps} — the header name and Family Apps from the last online load (F5-7)
@@ -50,6 +51,7 @@ function swProbe(d){
 // is left to that app.
 function swFrameLoad(d,route,uid,slug){
   const url=swAppUrl(uid,slug), fr=d.frame();
+  if(d.cachedShell&&d.cachedShell()) route=SW_ROUTE_SRCDOC;   // through the worker: the app page of THIS shell's build (attack 1)
   if(route!==SW_ROUTE_SRCDOC){ fr.removeAttribute('srcdoc'); fr.removeAttribute('data-app'); d.loadSrc(fr,url); return url; }
   fr.removeAttribute('src'); fr.setAttribute('data-app',url);
   d.fetchText(url).then((html)=>{ if(fr.getAttribute('data-app')===url) d.loadDoc(fr,html); })
@@ -255,9 +257,10 @@ const PASW=makeSwClient({
   sw:('serviceWorker' in navigator)?navigator.serviceWorker:null,
   loaded:()=>{ const vl=$('#ver-lbl'); return vl?vl.textContent.trim():''; },   // the same footer line PAUpdate reads (web/update.js)
   frame:()=>$('#fr'),
+  cachedShell:()=>!!document.querySelector(SW_CACHED_SEL),
   loadDoc:(fr,html)=>appFrameLoadDoc(fr,html),   // web/app-frame.js: the page goes in a fresh frame, so it leaves no Back entry
   loadSrc:(fr,url)=>appFrameLoadSrc(fr,url),     // the same for the src route: #fr may be a frame the browser already navigated
-  fetchText:async(u)=>{ const r=await fetch(u,{credentials:'same-origin'});   // the Path=/app/ cookie: an unshared app page is its author's only (ADR 0037)
+  fetchText:async(u)=>{ const r=await PACacheFirst.read(fetch,u,{credentials:'same-origin'});   // the Path=/app/ cookie: an unshared app page is its author's only (ADR 0037)
   if(!/^text\/html/.test(r.headers.get('content-type')||'')) throw new Error('HTTP '+r.status); return r.text(); },
   fetchJson:async(u)=>{ const r=await api(u); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },
   fetchBytes:async(u)=>{ const r=await api(u); if(!r.ok) throw new Error('HTTP '+r.status);

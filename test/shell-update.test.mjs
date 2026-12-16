@@ -14,7 +14,7 @@ assert.ok(BLOCK, 'the PA_UPDATE block is in the composed shell');
 // Everything up to the real wiring: the constants and makeUpdate.
 const CORE = BLOCK.slice(0, BLOCK.indexOf('// Which app is open'));
 // eslint-disable-next-line no-new-func
-const { makeUpdate, UPDATE_POLL_MS, BUSY_REPLY_MS, BUSY_QUERY, UPDATE_READY_TXT, REOPEN_KEY, RELOAD_RETRY_MS } = new Function(`${CORE}\nreturn { makeUpdate, UPDATE_POLL_MS, BUSY_REPLY_MS, BUSY_QUERY, UPDATE_READY_TXT, REOPEN_KEY, RELOAD_RETRY_MS };`)();
+const { makeUpdate, UPDATE_POLL_MS, BUSY_REPLY_MS, BUSY_QUERY, UPDATE_READY_TXT, REOPEN_KEY, RELOAD_RETRY_MS, UPDATE_CHECK_MS } = new Function(`${CORE}\nreturn { makeUpdate, UPDATE_POLL_MS, BUSY_REPLY_MS, BUSY_QUERY, UPDATE_READY_TXT, REOPEN_KEY, RELOAD_RETRY_MS, UPDATE_CHECK_MS };`)();
 
 // A fake page: the version it loaded with, a server answer, an open app (or none) that answers
 // the busy query as told, and timers the test steps.
@@ -109,7 +109,7 @@ test('a draft typed into the shell composer WHILE the app was being asked counts
   draft = false; log.shellReads = 0;
   const r = makeUpdate(deps).check(); await Promise.resolve(); await Promise.resolve(); reply({ kind: 'pa-busy', busy: false });
   assert.equal(await r, 'reloaded'); assert.equal(log.reloads, 1); assert.equal(log.shellReads, 2);
-  assert.match(CORE, /if\(d\.shellBusy\(\)\|\|await appBusy\(\)\|\|d\.shellBusy\(\)\)/, 'pinned: the recheck after the await');
+  assert.match(CORE, /if\(\(o&&o\.prompt\)\|\|d\.shellBusy\(\)\|\|await appBusy\(\)\|\|d\.shellBusy\(\)\)/, 'pinned: the recheck after the await');
 });
 
 test('busy query with no answer within BUSY_REPLY_MS → treated busy (fail closed, R14)', async () => {
@@ -131,6 +131,35 @@ test('server unreachable or malformed → no reload, no bar; the next check asks
   const odd = harness({ server: { nope: 1 } });
   assert.equal(await odd.u.check(), 'unknown');
   assert.equal(off.log.reloads + odd.log.reloads + off.log.ready + odd.log.ready, 0);
+});
+
+// Regression (ADR 0060 review round 1): a node that sent the headers and then stalled the body left `checking` set
+// for good, so no later check ran. The whole read now ends at UPDATE_CHECK_MS, and the next check asks again.
+test('a /api/build read that never ends is cut at UPDATE_CHECK_MS → error, and the next check runs', async () => {
+  let calls = 0, sig = null;
+  const timers = [];   // fetchJson below ends only when its signal aborts: a stalled body
+  const d2 = { loaded: () => 'v', heldPages: () => false, shellBusy: () => false, frameWin: () => null, onReply: () => () => {},
+    reload: () => {}, markReady: () => {},
+    setTimeout: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; },
+    clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+    fetchJson: (p, signal) => { calls++; sig = signal; return new Promise((_, rej) => signal.addEventListener('abort', () => rej(new Error('aborted')))); } };
+  const u = makeUpdate(d2);
+  const p = u.check();
+  assert.equal(await u.check(), 'busy-checking');
+  assert.ok(sig && !sig.aborted, 'the read got a signal of its own');
+  const lim = timers.find((t) => t.ms === UPDATE_CHECK_MS);
+  assert.ok(lim, 'a whole-call limit of UPDATE_CHECK_MS is set');
+  lim.fn();
+  assert.equal(await p, 'error');
+  assert.equal(timers.length, 0, 'no timer left behind');
+  d2.fetchJson = async () => ({ version: 'v' });
+  assert.equal(await u.check(), 'same', 'checking was cleared: the next check runs');
+  assert.equal(calls, 1);
+});
+
+test('UPDATE_CHECK_MS stays above the 10 s header read limit (lib/offline.mjs), so that limit reports first', async () => {
+  const { CACHE_FIRST_DEFAULTS } = await import('../lib/offline.mjs');
+  assert.ok(UPDATE_CHECK_MS > CACHE_FIRST_DEFAULTS.read_timeout_ms);
 });
 
 test('a check already in flight is not doubled (visibilitychange and the poll can coincide)', async () => {
@@ -169,7 +198,7 @@ test('the wiring in the composed shell: polls while visible, lights ↺, one bar
   const wiring = BLOCK.slice(BLOCK.indexOf('const PAUpdate=makeUpdate('));
   assert.match(wiring, /document\.addEventListener\('visibilitychange',\(\)=>\{ if\(document\.visibilityState==='visible'\) PAUpdate\.check\(\); \}\);/);
   assert.match(wiring, /setInterval\(\(\)=>\{ if\(document\.visibilityState==='visible'\) PAUpdate\.check\(\); \},UPDATE_POLL_MS\);/);
-  assert.match(wiring, /fetch\(p,\{cache:'no-store'\}\)/, 'the question itself is never answered from a cache');
+  assert.match(wiring, /PACacheFirst\.read\(fetch,p,\{cache:'no-store',signal\}\)/, 'the question itself is never answered from a cache (under the read limit, ADR 0060), and the whole-call limit reaches the fetch');
   assert.match(wiring, /loaded:\(\)=>\{ const vl=\$\('#ver-lbl'\);/, 'the version the page loaded with is read from the footer — the ONE place the server writes it');
   assert.match(wiring, /markReady:\(\)=>\{ \$\('#reload'\)\.classList\.add\('upd'\); \$\('#reload'\)\.onclick=updateReload; const b=\$\('#updBar'\); b\.textContent=UPDATE_READY_TXT; b\.classList\.add\('on'\); b\.onclick=updateReload; \}/, 'the lit ↺ is rebound to updateReload, so it keeps the open app like the bar');
   assert.match(wiring, /heldPages:\(\)=>appFramesHeld\.size>0/, 'a leaving page held for its last save (web/app-frame.js, inlined before this block)');
@@ -198,8 +227,9 @@ test('regression: updateReload refuses while PASync.inFlight() and re-arms; relo
     const log = { reloads: 0, armed: [], stored: {} };
     const PASync = { inFlight: () => inFlight.shift() };
     // eslint-disable-next-line no-new-func
-    const f = new Function('PASync', 'location', 'sessionStorage', 'frameApp', 'setTimeout', 'REOPEN_KEY', 'RELOAD_RETRY_MS', `${src[0]}\nreturn updateReload;`)(
-      PASync, { reload: () => { log.reloads++; } }, { setItem: (k, v) => { log.stored[k] = v; } }, () => ({ u: 'u1', s: 'notes', t: 'Notes' }),
+    const PACacheFirst = { raceOn: () => false };   // switch off: today's plain reload (the switch-on reload: test/cache-first.test.mjs)
+    const f = new Function('PASync', 'PACacheFirst', 'location', 'sessionStorage', 'frameApp', 'setTimeout', 'REOPEN_KEY', 'RELOAD_RETRY_MS', `${src[0]}\nreturn updateReload;`)(
+      PASync, PACacheFirst, { reload: () => { log.reloads++; } }, { setItem: (k, v) => { log.stored[k] = v; } }, () => ({ u: 'u1', s: 'notes', t: 'Notes' }),
       (fn, ms) => { log.armed.push({ fn, ms }); }, REOPEN_KEY, RELOAD_RETRY_MS);
     return { log, first: f() };
   };

@@ -44,6 +44,12 @@ export const ORIGIN_BLOCK = whole('/* ══ PA_ORIGIN_BEGIN', 'PA_ORIGIN_END �
 export const ORIGIN_CORE = ORIGIN_BLOCK.slice(0, ORIGIN_BLOCK.indexOf('const PAOrigin=makeOrigin('));
 assert.ok(ORIGIN_CORE.includes('function makeOrigin('), 'the origin core is findable');
 
+// web/cache-first.js as inlined, up to the shell's own PACacheFirst (ADR 0060): api() reads through it, and
+// relayNetFail names its timeout code. `offline.cacheFirst` is the remembered node config (the switches), default off.
+const CACHE_FIRST_BLOCK = whole('/* ══ PA_CACHE_FIRST_BEGIN', 'PA_CACHE_FIRST_END ══ */');
+export const CACHE_FIRST_CORE = CACHE_FIRST_BLOCK.slice(0, CACHE_FIRST_BLOCK.indexOf('const PACacheFirst=makeCacheFirst('));
+assert.ok(CACHE_FIRST_CORE.includes('function makeCacheFirst('), 'the cache-first core is findable');
+
 // What the core-only suites read back. A name the block stops defining fails here, by name.
 const RELAY_CORE_NAMES = ['relayCall', 'relayHttpFail', 'relayNetFail', 'relayBadPath', 'relayText', 'relayFail',
   'relayJson', 'relaySize', 'relayBodyBytes', 'relayB64Bytes', 'relayWhatForFile', 'relayGzipBody', 'RELAY_NOUNS',
@@ -57,7 +63,7 @@ export function loadRelayCore(api, shadow = {}) {
   const keys = Object.keys(shadow);
   const ret = RELAY_CORE_NAMES.map((n) => `${n}:typeof ${n}==='undefined'?undefined:${n}`).join(',');
   // eslint-disable-next-line no-new-func
-  const core = new Function('api', ...keys, `${RELAY_CORE}\nreturn {${ret}};`)(api, ...keys.map((k) => shadow[k]));
+  const core = new Function('api', ...keys, `${CACHE_FIRST_CORE}\n${RELAY_CORE}\nreturn {${ret}};`)(api, ...keys.map((k) => shadow[k]));
   for (const n of RELAY_CORE_NAMES) assert.notEqual(core[n], undefined, `RELAY-CORE still defines ${n}`);
   return core;
 }
@@ -74,7 +80,7 @@ export function loadRelayCore(api, shadow = {}) {
 // `recall` also answers PAOrigin's wiring (the remembered local_origin) and `footer` is the #ver-lbl text
 // it reads the build from; `base` may be '' with an absolute URL in `recall` for the two-origin flow.
 export function loadShellBroker(base, { token = 'test-token', app = 'journal', timers = null, offline = {} } = {}) {
-  const API = /^let API_BASE='';[^\n]*\nconst api=\(p,opt=\{\}\)=>fetch\(API_BASE\+p,[^\n]*$/m.exec(SHELL);
+  const API = /^let API_BASE='';[^\n]*\nconst api=\(p,opt=\{\}\)=>PACacheFirst\.read\(fetch,API_BASE\+p,[^\n]*$/m.exec(SHELL);
   assert.ok(API, "the shell's api() with its API_BASE is findable");
   const BUILD_OF = /^const swBuildOf=[^\n]*$/m.exec(SHELL);   // the footer's build id (web/sw-client.js), read by PAOrigin's wiring
   assert.ok(BUILD_OF, "the shell's swBuildOf is findable");
@@ -83,7 +89,9 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
   const NO_APP = /^const NO_APP_TEXT=[^\n]*$/m.exec(SHELL);           // the broker's refusal with no slug
   assert.ok(NO_APP, "the shell's NO_APP_TEXT is findable");
   assert.ok(RELAY_CORE.includes('function appAgentInit('), 'the app-origin helper sits inside RELAY-CORE');
-  const src = [API[0], FRAME_SLUG[0], NO_APP[0], BUILD_OF[0], APP_FRAME, RELAY_CORE, OFFLINE_CORE,
+  const src = [CACHE_FIRST_CORE,
+    'const PACacheFirst=makeCacheFirst({ recall:()=>offlineDeps.cacheFirst||null, remember:()=>{}, post:()=>{}, ask:async()=>null, standalone:()=>false, storage:null, setTimeout, clearTimeout });',
+    API[0], FRAME_SLUG[0], NO_APP[0], BUILD_OF[0], APP_FRAME, RELAY_CORE, OFFLINE_CORE,
     'const PAOffline=makeOffline({ db:offlineDeps.idb?offDb(offlineDeps.idb):null, uid:()=>offlineDeps.uid||"u1", now:()=>Date.now(),',
     '  onLine:()=>(offlineDeps.onLine==null?true:offlineDeps.onLine), line:()=>offlineDeps.line||null, fetchJson:async()=>{ throw new Error("no config in the broker harness"); },',
     '  remember:offlineDeps.remember||(()=>{}), recall:offlineDeps.recall||(()=>null), onNet:null });',
@@ -94,7 +102,7 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
     '  post:lsPost, fetchConfig:async()=>{ throw new Error("no config in the broker harness"); }, state:PAOffline.syncState, noteNet:PAOffline.noteNet, liveTabs:null, setTimeout, clearTimeout, onTrigger:null });',
     cut('/* ── Broker (for sandboxed apps) ── */', '/* ── Chat log helpers ── */'),
     MERGE_BLOCK, ORIGIN_BLOCK, SYNC_BLOCK,
-    'return { appFrameLeave, held: appFramesHeld, offline: PAOffline, sync: PASync, origin: PAOrigin, localSave: PALocalSave, base:()=>API_BASE };'].join('\n');
+    'return { appFrameLeave, held: appFramesHeld, offline: PAOffline, sync: PASync, origin: PAOrigin, localSave: PALocalSave, cacheFirst: PACacheFirst, base:()=>API_BASE };'].join('\n');
   const out = [], routes = new Map(), listeners = [], frames = [];
   const frameEl = (url) => {
     const el = { id: 'fr', src: url, style: {}, onload: null, onfocus: null, removed: false, got: [] };
@@ -124,7 +132,7 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
   // A message as the shell's window receives it, to every listener (a browser delivers it to all).
   const deliver = (source, data) => Promise.all(listeners.map((fn) => fn({ source, data })));
   const post = (m, from = live()) => deliver(from ? from.win : null, { pa: 'req', ...m });
-  return { out, post, deliver, frames, live, leave: shell.appFrameLeave, held: shell.held, offline: shell.offline, sync: shell.sync, origin: shell.origin, localSave: shell.localSave, base: shell.base, triggers,
+  return { out, post, deliver, frames, live, leave: shell.appFrameLeave, held: shell.held, offline: shell.offline, sync: shell.sync, origin: shell.origin, localSave: shell.localSave, cacheFirst: shell.cacheFirst, base: shell.base, triggers,
     route: (m, reply) => { routes.set(m.id, reply); return post(m); },
     reply: (id) => out.find((x) => x.id === id && !x.ev && !x.done),
     done: (id) => out.find((x) => x.id === id && x.done),

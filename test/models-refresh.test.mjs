@@ -29,6 +29,7 @@ import path from 'node:path';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, OWNER_TOKEN } from './helpers-web.mjs';
 import { SHELL, between } from './helpers-app.mjs';
 import { runShell } from './helpers-shell-dom.mjs';
+import { CACHE_FIRST_CORE } from './helpers-shell-broker.mjs';
 import { MODEL_HEALTH_FILENAME, recordGone } from '../lib/model-health.mjs';
 import { localDateStr } from '../lib/schedule.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
@@ -86,6 +87,8 @@ function shellFlow(src = SHELL, net = { mode: 'up' }, timer = setTimeout) {
     return net.delayMs ? new Promise((r) => setTimeout(r, net.delayMs)).then(go) : go();
   };
   const parts = [
+    // api() reads through PACacheFirst (web/cache-first.js), here with the switch off as served before the node answers.
+    CACHE_FIRST_CORE, 'const PACacheFirst=makeCacheFirst({ recall:()=>null, remember:()=>{}, post:()=>{}, ask:async()=>null, standalone:()=>false, storage:null, setTimeout, clearTimeout });',
     // api() prefixes API_BASE (the home node's name while the public one is away); the declaration must come
     // with it, or api() throws ReferenceError and refreshChatModels keeps an empty list (the silent catch).
     line(src, /^let API_BASE='';[^\n]*\nconst api=\(p,opt=\{\}\)=>.*$/m, 'the shell api with its API_BASE'),
