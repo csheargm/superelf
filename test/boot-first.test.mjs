@@ -115,6 +115,21 @@ test('restore opened nothing (off, gone, crash mark): no second restore, so a cr
   assert.deepEqual(h.log, ['restore']);
 });
 
+test('holds(): only the early app, signed in and still on screen, keeps the boot\'s update check to its line (review P2-1)', async () => {
+  const off = harness({ on: false }); off.bf.start(); off.setFront({ u: 'u1', s: 'notes' });
+  assert.equal(off.bf.holds(), false, 'switch off: the check decides as today');
+  const h = harness(); h.bf.start(); await tick();
+  assert.equal(h.bf.holds(), false, 'not before the sign-in is decided');
+  h.setUid('u1'); await h.bf.settled(true);
+  assert.equal(h.bf.holds(), true, 'the early app, kept');
+  h.setFront({ u: 'u1', s: 'bible' });
+  assert.equal(h.bf.holds(), false, 'the user moved to another app: the check decides as today');
+  const r = harness(); r.bf.start(); await tick(); await r.bf.settled(false);
+  assert.equal(r.bf.holds(), false, 'refused: the app was closed');
+  const n = harness({ opens: false }); n.bf.start(); n.setUid('u1'); await n.bf.settled(true);
+  assert.equal(n.bf.holds(), false, 'nothing opened early');
+});
+
 test('wiring in the composed shell: start before ensureToken, settled inside it once UID is set, the broker gate, after() before the restore', () => {
   const boot = SHELL.slice(SHELL.indexOf('PASW.start();'), SHELL.indexOf('PASW.prefetch(UID);'));
   assert.ok(boot.indexOf('PABootFirst.start();') < boot.indexOf('await ensureToken();'), 'the early open comes before the sign-in and the loaders');
@@ -123,6 +138,7 @@ test('wiring in the composed shell: start before ensureToken, settled inside it 
   assert.match(SHELL, /const p=await ping\(\), signed=p===true\|\|\(p==='offline'&&\(UID=PASW\.recall\(SW_UID_KEY\)\)\), early=PABootFirst\.settled\(signed\?p:false\); if\(early\) await early;/,
     'settled after UID is set: the gate never lets an app read under UID null');
   assert.match(SHELL, /const fr=appFrameOf\(e\.source\); if\(!fr\) return;[^]{0,800}?const signIn=PABootFirst\.gate\(fr\); if\(signIn&&!\(await signIn\)\) return;/, 'the broker waits on the gate before any request');
+  assert.match(boot, /PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\)\|\|PABootFirst\.holds\(\)\}\)/, 'the boot\'s update check: the line, not a reload, under the early app');
   assert.match(SHELL, /preferDoc:\(probe\)=>PACacheFirst\.bootFirst\(\)&&[^\n]*\(PAOffline\.offline\(\)\|\|\(!probe&&PABootFirst\.opening\(\)&&!PACacheFirst\.raceOn\(\)\)\)/, 'srcdoc only offline, or for the early open when the shell race cannot tell (a cached shell takes srcdoc by itself); the switch read through the one reader');
 });
 

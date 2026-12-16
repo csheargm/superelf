@@ -20,21 +20,26 @@ import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from '
 import { startShapeProxy } from './helpers-shape-proxy.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { hashPassword } from '../lib/auth.mjs';
+import { HEAD_TTL_MS } from '../lib/buildid.mjs';
 
 const ENG = process.env.PA_E2E_ENGINE || 'chromium';
 const LOADER_MS = 3000;   // the plan's "API +3 s", on every boot loader
 const LOADERS = /^\/api\/(ping|models|profile|apps|convos|family-apps)\b/;
 const PROBE = '<!doctype html><html><head><meta charset="utf-8"></head><body><p id="b">probe page</p></body></html>';
 const PASS = 'owner-pass-123';   // a generated test password for the throwaway node's owner (as test/activity-log-e2e.test.mjs)
+const SHA = (c) => c.repeat(7).padEnd(40, '0');
 const P1_OFF = { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false };
 async function node(offline) {
   const port = await freePort(), root = mkWebRoot({ port, extraConfig: { offline: { apps: ['probe'], bible_prefetch: false, ...offline },
     users: [{ id: 'owner', username: 'owner', name: 'Owner', role: 'owner', token: OWNER_TOKEN, workspace: 'workspace', passHash: hashPassword(PASS) }] } });
+  fs.writeFileSync(path.join(root, 'REVISION'), `${SHA('a')}\n2026-12-15\n`);
   const app = path.join(root, 'workspace', 'apps', 'probe'); fs.mkdirSync(app, { recursive: true });
   fs.writeFileSync(path.join(app, 'index.html'), PROBE); fs.writeFileSync(path.join(app, 'meta.json'), '{"title":"probe"}');
   const web = startWeb(root); await waitReady(port);
   const proxy = await startShapeProxy(port);
-  return { root, web, proxy, url: `http://127.0.0.1:${proxy.port}/` };
+  // A deploy, as test/cache-first-e2e.test.mjs makes it: the new REVISION, read by the node within HEAD_TTL_MS.
+  const deploy = async (c) => { fs.writeFileSync(path.join(root, 'REVISION'), `${SHA(c)}\n2026-12-15\n`); await new Promise((r) => setTimeout(r, HEAD_TTL_MS + 500)); };
+  return { root, web, proxy, url: `http://127.0.0.1:${proxy.port}/`, deploy };
 }
 let browser; const N = {};
 before(async () => {
@@ -183,3 +188,31 @@ test('MUST HOLD: a signed-out boot and a first run open nothing, though the devi
   }
   N.on.proxy.rule = () => 0;
 });
+
+// Review finding, P2 round 1: after a deploy, with the shell from the device (its node answer hangs), the boot's update
+// check found the early app open and idle and reloaded the page under the user, into the same cached build (that reload
+// waits the read limit for the stuck node, and the page is torn down about 10 s after the app was usable). origin/main
+// shows the update line instead: its app has only just opened and does not answer in BUSY_REPLY_MS. The early app keeps
+// that answer. The page's navigation requests count the reloads (a page evaluate cannot: it waits while a reload is
+// pending; the proxy cannot: the worker may still hold the first, stuck shell request).
+// Before the fix both cases failed in Chromium and WebKit on the Mac mini: a second shell load at ~2.1 s. No switch-off control:
+// with this tiny probe app the switch-off boot (as origin/main) may also reload, since its app can answer idle in time.
+for (const [name, shell, rev] of [['stuck', 'hang', 'b'], ['slower than the shell limit (6 s)', 6000, 'c']]) {
+  const n = 'on';   // the shipped defaults
+  test(`a deploy with the shell ${name}, switch on: the app opened at launch stays; the update line shows, no reload under the user`, { skip, timeout: 150000 }, async () => {
+    const ctx = await context(), w = await warm(N[n], ctx);   // open over the deploy: Playwright's WebKit quirk (test/cache-first-e2e.test.mjs slowDeploy)
+    await N[n].deploy(rev);
+    N[n].proxy.rule = (u) => (u === '/' || u === '/index.html' ? shell : 0);   // /api/build and the app page answer at once
+    const p = await ctx.newPage(), t0 = Date.now(), shells = [];
+    p.on('request', (r) => { if (r.isNavigationRequest() && r.frame() === p.mainFrame()) shells.push(Date.now() - t0); });
+    p.goto(N[n].url, { waitUntil: 'commit', timeout: 30000 }).catch(() => { /* the stuck shell is the case */ });
+    await p.waitForTimeout(25000);   // past the shell limit, the loaders, the check, and the 10 s read limit an update reload waits
+    const line = await p.evaluate(() => !!document.querySelector('#updBar.on')).catch(() => false), up = await appShown(p);
+    console.log(`# ${ENG} deploy, shell ${name}: shell loads asked at ${shells.join(', ')} ms; line ${line}; app ${up}`);
+    assert.ok(shells.length >= 1, 'the launch was seen (R14: the case ran)');
+    assert.equal(line, true, 'the newer build is offered by the line (the deploy was seen)');
+    assert.equal(up, true, 'the last app is open');
+    assert.equal(shells.length, 1, 'no update reload under the open app: nothing done in it is lost');
+    N[n].proxy.rule = () => 0; await p.close(); await w.close(); await ctx.close();
+  });
+}

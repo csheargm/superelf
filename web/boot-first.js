@@ -62,7 +62,11 @@ function makeBootFirst(d){
   // crash mark, and a second call would open the app the first one kept closed (NO CRASH LOOP, web/last-app.js).
   const needsRestore=()=>!run||redo;
   const opening=()=>!!run&&!decided;   // the early open, before the ping answered: web/sw-client.js takes the srcdoc route then
-  return {start,settled,gate,after,needsRestore,opening,status:()=>({tried:!!run,opened:opened?opened.u+'/'+opened.s:'',decided,ok})};
+  // The early app is on screen, signed in. The boot's update check then offers the newer build by its line and does not
+  // reload: on origin/main the app opened just before that check and could not answer "idle" in time, so the line showed;
+  // opened early it can, and a reload on a stuck link took the page away ~10 s later into the same cached build (review P2-1).
+  const holds=()=>!!run&&decided&&ok&&sameFront();
+  return {start,settled,gate,after,needsRestore,opening,holds,status:()=>({tried:!!run,opened:opened?opened.u+'/'+opened.s:'',decided,ok})};
 }
 // goHome's app-closing half without its loaders (web/index.html): a refused session must not ask the node for the app list
 // and chats with that token. TODO(R4 seam): goHome is to call this when the boot block leaves index.html (R3).

@@ -154,7 +154,7 @@ test('the composed shell: one part before api(), every read through it, the conf
   assert.match(SHELL, /const c=await r\.json\(\); PACacheFirst\.take\(c\); return c; \}/, 'PALocalSave\'s read at boot and on each return to the page');
   assert.match(SHELL, /if\(err&&err\.code===CF_TIMEOUT_CODE\) return \{ok:false,code:CF_TIMEOUT_CODE,/, 'a timed-out read is a failure, never "offline" (which would answer from a device copy)');
   assert.match(SHELL, /if\(!PACacheFirst\.raceOn\(\)\)\{ location\.reload\(\); return true; \}\s*PACacheFirst\.beforeReload\(\)\.then\(\(\)=>location\.reload\(\),\(\)=>location\.reload\(\)\);/);
-  assert.match(SHELL, /if\(PACacheFirst\.raceOn\(\)\) PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\)\}\);/, 'with the race on, a boot offers a newer build at once');
+  assert.match(SHELL, /if\(PACacheFirst\.raceOn\(\)\) PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\)\|\|PABootFirst\.holds\(\)\}\);/, 'with the race on, a boot offers a newer build at once (the line under an app opened early, test/boot-first.test.mjs)');
 });
 
 test('the cache mark the worker writes is the one the shell looks for (one pair, pinned)', () => {
