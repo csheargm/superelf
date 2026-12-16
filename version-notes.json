@@ -1,4 +1,13 @@
 {
+  "v5.71.3": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T09:49:24.523Z",
+    "features": [],
+    "fixes": [
+      "修复：重复收到相同的字号设置时，经文手写画布不再重新分配 · Fix: the Bible verse ink canvas is no longer re-allocated when the same text size is sent again"
+    ],
+    "through": "6909395643c9d0b99d4789e29a6d4cb016a581a1"
+  },
   "v5.71.2": {
     "date": "2026-12-16",
     "time": "2026-12-16T09:19:43.206Z",
