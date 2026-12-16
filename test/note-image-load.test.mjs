@@ -33,3 +33,24 @@ test('a strict launch copy (imgHold) asks for no photo: the path is held, a plac
   assert.equal(rec.ready, false); assert.deepEqual(asked, [], 'the node is not asked'); assert.deepEqual([...hold], ['uploads/b.jpg'], 'the path waits');
   assert.equal(cache['uploads/b.jpg'], undefined, 'and is asked for later, not stuck as a placeholder');
 });
+
+// Owner iPad 2026-12-16: a photo whose read failed (offline, not on this device) stayed a placeholder for good with the
+// network back. A failed read is marked, and imgRetry (run on PANet.onBack) drops it so the next draw asks again.
+// The browser flow is test/note-photo-back-e2e.test.mjs; this pins the mark and the drop in Node.
+test('a photo that could not be read is marked failed, and imgRetry drops it and repaints so it is asked for again', async () => {
+  class Img { constructor() { this.src = ''; } }
+  const retry = /function imgRetry\(\)\{[^\n]*\}\n/.exec(E);
+  assert.ok(retry, 'imgRetry is found in the engine');
+  let shown = 0; const cache = {};
+  const ensureImage = make(Img, { imageUrl: async () => null }, cache, () => {}, () => {}, null, null);
+  const rec = ensureImage('uploads/c.jpg');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(rec.failed, true, 'the failed read is marked');
+  assert.equal(ensureImage('uploads/c.jpg'), rec, 'and is not asked again on every draw while offline');
+  const imgRetry = new Function('imgCache', 'imgShown', `${retry[0]}\nreturn imgRetry;`)(cache, () => { shown++; });
+  imgRetry();
+  assert.equal(cache['uploads/c.jpg'], undefined, 'the network is back: the failed photo is dropped, the next draw asks again');
+  assert.equal(shown, 1, 'and the page is drawn again at once');
+  imgRetry();
+  assert.equal(shown, 1, 'nothing failed: no repaint');
+});

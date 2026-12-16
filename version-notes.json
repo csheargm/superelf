@@ -1,4 +1,13 @@
 {
+  "v5.74.5": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T23:28:38.042Z",
+    "features": [],
+    "fixes": [
+      "联网后，离线时没读到的照片自动加载 · A photo that could not be read offline loads by itself when the network is back"
+    ],
+    "through": "5e74f81f92b58c43e0da524bf78b88062a552489"
+  },
   "v5.74.4": {
     "date": "2026-12-16",
     "time": "2026-12-16T22:52:46.930Z",
