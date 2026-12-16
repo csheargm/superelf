@@ -3,6 +3,14 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Photos back online, the rest · 联网后照片的余项 (2026-12-16, fix/photo-back-online)
+- A note photo is kept on this device only once it was shown online (web/offline-attach.js); a day never opened online
+  shows grey offline until the network is back. Reading ahead a day's photos into that copy is a new feature (writing
+  freeze). Tried on the mini.
+- A photo read that ran past its time limit while the shell still says online (code 'timeout' never flips the Offline
+  pill) stays grey until the next offline-to-online change or a reopen: imgRetry runs only on PANet.onBack. Read in the code.
+- Chat thumbnails (web/chat-ui.inline.html attach-url) that failed offline are not asked for again when back. Read in the code.
+
 ## Nightly auto-fix · 夜间自动修复 (2026-12-16, nightly 1216 release)
 - The nightly auto-fix failed 3 times with 'touched files outside the checkout' (recurring); the 7 findings were fixed by
   hand. Find the cause (which path the fix agent writes outside its clone, or how the check resolves paths) and fix it at
