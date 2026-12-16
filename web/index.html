@@ -2033,6 +2033,8 @@ window.addEventListener('message',async(e)=>{
     const needsNode=PAOffline.refuse(m.kind); if(needsNode) return reply(needsNode);
     // Local-first (web/local-save.js): a kind that reads this app's notes on the node gets them synced first,
     // in its own branch, after the sign-in gate below (an early app's notes never go out under an undecided session).
+    // P3 (ADR 0060): an app's own cache-first switches, from this shell's memory; before the sign-in gate (no user data). TODO(R4 seam): the broker to its own file.
+    if(m.kind===PACacheFirst.FLAGS_KIND) return reply(PACacheFirst.flags());
     if(m.kind==='pref'){
       // Device-level UI preference from an app component (e.g. PANote's "Allow finger drawing"):
       // stored like the font scale (localStorage), pushed back to apps via sendAppPrefs on load.

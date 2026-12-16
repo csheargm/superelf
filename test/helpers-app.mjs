@@ -100,6 +100,10 @@ const INK_PEN = read('web', 'ink-pen.inline.html');
 // PAReadingHistory (web/reading-history.inline.html): the Bible carries its marker; it reads/writes reading.json through DATA.
 const READING_HISTORY_MARKER = '<!--PA_READING_HISTORY_UI-->';
 const READING_HISTORY = read('web', 'reading-history.inline.html');
+// PABibleFirst (web/bible-first.inline.html, ADR 0060 P3): the Bible carries its marker; it asks the relay for the switch.
+// TODO(R4 seam): this file is over budget; the component inliners (verse marks, ink, reading history, bible-first) → helpers-app-components.mjs.
+const BIBLE_FIRST_MARKER = '<!--PA_BIBLE_FIRST_UI-->';
+const BIBLE_FIRST = read('web', 'bible-first.inline.html');
 const APP_PREFS_SRC = scriptOf(read('web', 'app-prefs.inline.html'));   // PAAppPrefs, the page's one prefs chain
 const NET_QUIET_SRC = read('web', 'net-quiet.js');   // PANet, on every served app page (web.mjs PA_NET_MARKER)
 const servedScriptOf = (html) => [...EVERY_PAGE, html].map(scriptOf).join('\n');
@@ -585,6 +589,11 @@ function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = f
     new Function('window', 'parent', 'setTimeout', 'clearTimeout', APP_PREFS_SRC)(win, sandbox.parent, sandbox.setTimeout, clearTimeout);
     new Function('window', 'document', 'setTimeout', 'parent', scriptOf(INK_PEN))(win, sandbox.document, sandbox.setTimeout, sandbox.parent);
     sandbox.PAInkPen = win.PAInkPen;
+  }
+  if (APP_SRC[appKey].includes(BIBLE_FIRST_MARKER) && !globals.PABibleFirst) {
+    // eslint-disable-next-line no-new-func
+    new Function('window', 'setTimeout', 'clearTimeout', scriptOf(BIBLE_FIRST))(sandbox.window, sandbox.setTimeout, clearTimeout);
+    sandbox.PABibleFirst = sandbox.window.PABibleFirst;
   }
   if (APP_SRC[appKey].includes(READING_HISTORY_MARKER) && !globals.PAReadingHistory) {
     // eslint-disable-next-line no-new-func

@@ -208,3 +208,43 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
   the pen worked 7 ms later than on origin/main (timed inside the page); with the head start no copy shows when the list
   answers in time, and the pen works at the same time as origin/main or sooner. Cost: on a slow link the copy shows up
   to 100 ms later (Chromium, 1.5 Mbps: 1.11 s instead of 1.02 s; the pen still works at 1.88 s against 2.35 s).
+
+## P3 as built · 经文先显示 (2026-12-16, feat/cache-p3)
+
+- Switch `offline.bible_verses_first` (boolean, on by default). The Bible asks the shell for it with a `cf-flags`
+  broker request, answered from the shell's memory (web/cache-first.js `flags()`, before the sign-in gate, never the
+  node). Only the boot's first chapter load waits for the answer (beside the reading-history read); later loads use the
+  last answer at once and ask again, so a switch change applies from the next chapter load. Why: after the first load,
+  `load()` must reach `loadAnn()` with no await between (its read gate; a Pencil stroke in that window would be saved over
+  the chapter). Switch off: the same broker requests in the same order as before (test/bible-first.test.mjs runs
+  origin/main's `load()` beside the branch's; the node's requests are compared in a browser too).
+- Switch on (web/bible-first.inline.html `run`): the chapter's text request goes out first (the worker answers it from
+  the Bible cache), the verse notes read right behind it. The text is drawn when it answers; the notes, dots, marks and
+  ink of THIS chapter when they land. `_loadSeq` and loadAnn's `_annSeq` drop a superseded load, so a chapter switch
+  during a slow note read never shows another chapter's notes or ink. `load()` still resolves after both, so a caller
+  that opens a note after a jump finds it.
+- The notes are read from the node, not with `fresh`: the Bible writes the whole chapter object from ANN, so a device
+  copy in ANN would become a save base (section 2).
+- Lock, not queue, while the verses wait for their notes (`notesWait`): the pen takes no stroke (the ink layer's
+  `enabled()` is already false while ANN_LOADING, so nothing is drawn and nothing drawn is lost), a tap or a long-press picks no verse,
+  Ask AI and Note open nothing (review round 1: a long-press opened a new thread on the empty ANN.chat that was never
+  linked to its verse), a highlight is refused before ANN changes, and `saveAnn()` refuses; each shows one line,
+  `笔记加载中，稍候再写 · Notes are loading — write in a moment`. A queue would need a merge of each edit kind into the
+  chapter file read later; the Bible has none (the Journal has one for ink only, ADR 0057). The wait ends when the read
+  lands, at most the read limit; a failed read blocks writes as before.
+- Left: the boot still waits up to 1.5 s for reading.json before any verse; with the data API slow this is now most of
+  the verses' delay (docs/TODO.md).
+- Measured (Mac mini, headless Playwright 1.58.2, 820x1180, throwaway node with generated notes, warm reopen into the
+  Bible on John 3 with one verse note, the plan's shaping proxy; verses / the note's dot, median of 3 runs for a to c and
+  of 5 for the fast-link rerun, 1 run for d to f). origin/main → P3:
+  | Case | WebKit verses | WebKit notes | Chromium verses | Chromium notes |
+  |---|---|---|---|---|
+  | a. fast link (5 runs) | 189 → 201 ms | 190 → 213 ms | 144 → 146 ms | 145 → 147 ms |
+  | b. +400 ms per request, 1.5 Mbps | 7.56 → 7.15 s | 7.57 → 7.57 s | 2.30 → 1.78 s | 2.30 → 2.29 s |
+  | c. data API +3 s | 4.65 → 1.64 s | 4.65 → 4.65 s | 4.65 → 1.64 s | 4.65 → 4.64 s |
+  | d. data API hangs | 12.65 → 1.64 s | 12.65 → 11.64 s (unreadable) | 11.64 → 1.64 s | 11.65 → 11.64 s (unreadable) |
+  | e. node unreachable | 131 → 132 ms | same | 130 → 130 ms | same |
+  | f. everything hangs | 22.1 → 13.1 s | 22.1 → 23.1 s (unreadable) | 22.1 → 12.1 s | 22.1 → 22.1 s (unreadable) |
+  In c and d the 1.64 s left is the boot's reading-history wait (1.5 s). In a, WebKit's dot came about 20 ms later
+  (the verses are drawn in their own step); an earlier 3-run batch of the same case had both within 2 ms of origin/main.
+

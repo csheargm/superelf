@@ -1,4 +1,13 @@
 {
+  "v5.73.0": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T18:19:48.416Z",
+    "features": [
+      "圣经先显示经文，笔记随后显示 · The Bible shows the verses at once; their notes follow"
+    ],
+    "fixes": [],
+    "through": "96717a2caa6cc3ea63ad4d2ebb75e074a60cc8f0"
+  },
   "v5.72.0": {
     "date": "2026-12-16",
     "time": "2026-12-16T15:50:57.794Z",

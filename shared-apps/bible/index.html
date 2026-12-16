@@ -149,6 +149,7 @@ body{display:flex;flex-direction:column}
 <!--PA_INK_PEN_UI-->
 <!--PA_READING_HISTORY_UI-->
 <!--PA_BIBLE_PASSAGE_UI-->
+<!--PA_BIBLE_FIRST_UI-->
 <!--PA_APP_BAR_UI-->
 <script>
 // ── Broker ──
@@ -158,6 +159,7 @@ window.addEventListener('message',e=>{
   if(m&&m.pa==='res'&&_wait[m.id]){ const keep=(m.ev&&!m.done); _wait[m.id](m); if(!keep) delete _wait[m.id]; }
 });
 function paBible(book,chapter){ return new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:'bible',book,chapter},'*'); }); }
+const paFlags=()=>new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:PABibleFirst.KIND},'*'); });   // P3: is the cache-first switch on (web/bible-first.inline.html)
 function paLoad(path){ return new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:'data',path},'*'); }); }
 // paSave RESOLVES THE OUTCOME — {ok:true} or {ok:false,error} — and every caller below checks it.
 // SCAR 2026-09-02: this resolved the raw broker reply, nobody read it, and the annotation file for
@@ -448,7 +450,8 @@ function annRetryLater(path,fn){
 // Returns the OUTCOME and is always awaited by its callers. SCAR: this was fire-and-forget, so
 // PANote's `await opts.save(NB)` resolved before the postMessage round-trip had even begun and
 // every "flushed, safe to tear down" guarantee in the Draw pad was vacuous.
-async function saveAnn(){ return saveAnnAt(ANN_PATH, JSON.stringify(ANN)); }
+async function saveAnn(){ if(notesWait()){ notesWaitSay(); return {ok:false,error:PABibleFirst.TXT.wait}; }   // P3: ANN is still empty while the verses wait for their notes
+  return saveAnnAt(ANN_PATH, JSON.stringify(ANN)); }
 // The write itself, for a path and a body fixed by the CALLER: saveAnn() (this chapter, now) and the
 // ink chain below (a body captured before the user left the chapter).
 async function saveAnnAt(p,body){                    // p captured: the retry and the notice both belong to THIS chapter
@@ -761,24 +764,37 @@ document.addEventListener('keydown',e=>{
 // Resolves false when a newer load() superseded this one: a .then() that acts on THIS chapter must stop.
 async function load(){
   const g=++_loadSeq;
+  let first=PABibleFirst.on(paFlags);                   // P3 (ADR 0060): the shell's last answer; only the boot's first load waits for one (beside the history read), while nothing is drawn yet
   if(_rhBoot) await restoreReading(g);             // boot only: the last chapter read, unless the hash chose one. Later loads stay synchronous up to loadAnn (its read gate)
   if(g!==_loadSeq) return false;                         // a newer load started during the boot restore: it owns the chapter
+  if(typeof first!=='boolean'){ first=await first; if(g!==_loadSeq) return false; }
   const b0=bookIdx, c0=chapter;
   selV.clear(); updateFab();
   fillChapters();
   const wrap=document.getElementById('verses');
   wrap.innerHTML='<div id="loading">加载中… · Loading…</div>';
   INK.load([]);                                    // the last chapter's undo history and ink go now, not after the read
+  const text=()=>Promise.race([paBible(bookIdx+1, chapter), new Promise(res=>setTimeout(()=>res(null),10000))]);   // 10 s: the text's own limit, as before P3
+  const draw=(r)=>{ if(!r){ wrap.innerHTML='<div id="loading">无法加载 · Could not load — 请检查网络后重试 · check the connection and retry</div>'; return; }
+    const vs=(r.ok&&r.data&&r.data.verses)?r.data.verses:[];
+    renderVerses(vs); if(vs.length&&g===_loadSeq&&b0===bookIdx&&c0===chapter) recordWhenRead(g,b0,c0); };   // a superseded load never records
+  // P3 switch on: the text (the worker's cached chapter) is drawn first, the notes and ink of THIS chapter when they land. live() is the
+  // _loadSeq guard and loadAnn's own _annSeq drops a superseded read, so another chapter's notes or ink never show. Until they land the
+  // verses are locked (notesWait): a lock, not a queue; web/bible-first.inline.html says why.
+  if(first) return PABibleFirst.run({live:()=>g===_loadSeq,text,notes:loadAnn,drawText:(r)=>{ _vfAt=g; draw(r); },
+    landed:(ok)=>{ if(ok){ followSelection(); INK.load(ANN.ink); renderDots(); VM.render(); } paNoticeOk(PABibleFirst.WAIT_KEY); }});
   const annOk=await loadAnn(); if(g!==_loadSeq) return false;   // superseded: the newer load draws its own chapter
   if(annOk){ followSelection(); INK.load(ANN.ink); }   // AFTER the read: an open pane re-opens on THIS chapter's notes (a new chapter has no selection: the whole-Bible state), never the last one's
   // annOk false = a later read (☰ delete) owns ANN and loads the ink itself. The ink goes in before the text: a failed text load must never keep the last chapter's groups
-  const timeout=new Promise(res=>setTimeout(()=>res(null),10000));
-  const r=await Promise.race([paBible(bookIdx+1, chapter), timeout]);
+  const r=await text();
   if(g!==_loadSeq) return false;                         // superseded while the text loaded: never paint an old chapter or its timeout over the new one
-  if(!r){ wrap.innerHTML='<div id="loading">无法加载 · Could not load — 请检查网络后重试 · check the connection and retry</div>'; return; }
-  const vs=(r.ok&&r.data&&r.data.verses)?r.data.verses:[];
-  renderVerses(vs); if(vs.length&&g===_loadSeq&&b0===bookIdx&&c0===chapter) recordWhenRead(g,b0,c0);   // a superseded load never records
+  draw(r);
 }
+// P3: the load whose text was drawn before its notes (0 = none). While that load's notes are out, the verses take no note,
+// mark or ink. With the switch off no load sets it, so notesWait() is always false. TODO(R4 seam): with load() → bible/load.js.
+let _vfAt=0;
+const notesWait=()=>ANN_LOADING&&_vfAt===_loadSeq;
+const notesWaitSay=()=>annNotice(PABibleFirst.TXT.wait,'info',PABibleFirst.WAIT_KEY);
 
 // ── Note/draw keys ──
 function hasAnnotation(n, set){ return (set||annotatedVerses()).has(n); }
@@ -839,7 +855,7 @@ let VERSES=[];
 let VERSES_AT='';   // "<bookIdx>.<chapter>" of the chapter VERSES holds: bookIdx/chapter move BEFORE the text arrives (goChapter), and a failed load keeps the old VERSES
 const VM=PAVerseMarks.attach({
   container:document.getElementById('verses'),
-  store:{ get:()=>(ANN.marks||(ANN.marks={})), set:async(next)=>{ ANN.marks=next; return saveAnn(); } },
+  store:{ get:()=>(ANN.marks||(ANN.marks={})), set:async(next)=>{ if(notesWait()) return saveAnn(); ANN.marks=next; return saveAnn(); } },   // P3: refused before ANN changes, so no mark shows that was not kept
   textOf:(n,lang)=>{ const v=VERSES.find(x=>x.n===n); return v?(lang==='zh'?v.zh:v.en):''; },
   onChange:()=>renderDots(),
 });
@@ -875,12 +891,14 @@ const INK_READOUT={label:PAInkAnchor.READOUT_LABEL,readout:true,getValue:()=>INK
 // The pen sheet (web/ink-pen.inline.html) from its floating round button at the bottom right, shown once a
 // Pencil first touches the verses (owner 2026-11-13: back to the original design, not a top-bar button);
 // tool/size/colour per app on the server. TODO(R4 seam): same verse-marks host block.
+PABibleFirst.watchPen(document.getElementById('verses'),notesWait,notesWaitSay);   // P3: INK refuses the stroke (enabled() is false while ANN_LOADING); this says why
 const INK_PEN=PAInkPen.attach({container:document.getElementById('verses'),anchor:INK});
 
 // ── Verse selection ──
 // ONE verse at a time (owner spec): a tap on another verse MOVES the selection, a tap on the
 // selected one clears it. A tap never opens a pane; an open pane follows (followSelection).
 function selectVerse(n,el){
+  if(notesWait()) return notesWaitSay();   // P3: no verse is picked (no note, mark or chat on it) until its chapter's notes are in
   const was=selV.has(n);
   selV.clear();
   document.querySelectorAll('#verses .verse.selected').forEach(e=>e.classList.remove('selected'));
@@ -943,6 +961,7 @@ const panel=document.getElementById('panel');
 // Text and Draw were two surfaces for one thing — a note. The pad does both (it has a text tool),
 // so `pane` is now only kept for the call sites that still pass it; every value opens the pad.
 async function openPanel(pane,forceKey,forceTitle,rowId,at){
+  if(notesWait()) return notesWaitSay();   // P3: the pad would show this chapter's empty ANN.draws, not its saved note
   return openDrawFull(forceKey,forceTitle,rowId,at);
 }
 
@@ -1778,6 +1797,7 @@ async function askAboutImage(im){
   if(await chat.send(IMAGE_ASK_PROMPT(ref))===false) annNotice('正在回答中 · Still answering — 请稍后再问 · ask again in a moment','',NOTES_LIST_KEY);
 }
 async function askAI(opts){
+  if(notesWait()) return notesWaitSay();   // P3: convoIdFor reads the still-empty ANN.chat, so a new thread would start and never be linked
   const force=!!(opts&&opts.force);
   const k=scopeKey(), ref=scopeRef(), b0=bookIdx, c0=chapter, moved=()=>scopeKey()!==k||bookIdx!==b0||chapter!==c0;   // before any await: thread, passage and prompt stay one
   const msg=explainMsg(ref);   // the whole prompt, verse text included, read now
@@ -1816,7 +1836,8 @@ let _lpTimer=null, _lpX=0, _lpY=0, _lpFired=false;
 function lpCancel(){ if(_lpTimer){ clearTimeout(_lpTimer); _lpTimer=null; } }
 
 function longPressVerse(n,el){
-  _lpFired=true;
+  _lpFired=true;   // also when locked below: the click that follows the hold must not run selectVerse and say it twice
+  if(notesWait()) return notesWaitSay();   // P3: like selectVerse, no verse is picked and nothing is asked until the notes are in
   lpCancel();
   // iOS may still have started a word selection under the finger even with callout suppressed;
   // leaving it behind puts a blue highlight and a handle over the text while the panel opens.
