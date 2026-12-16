@@ -1,4 +1,13 @@
 {
+  "v5.71.1": {
+    "date": "2026-12-15",
+    "time": "2026-12-16T05:03:24.691Z",
+    "features": [],
+    "fixes": [
+      "修复：启动时先打开的应用里，登录检查不再挡在点链接之前 · Fix: in the app opened at launch, the sign-in check no longer comes before a link tap"
+    ],
+    "through": "0cfe18019cd1b67f8b13408fb0c1b77082035866"
+  },
   "v5.71.0": {
     "date": "2026-12-15",
     "time": "2026-12-16T04:17:38.036Z",
