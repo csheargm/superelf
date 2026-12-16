@@ -378,3 +378,77 @@ test('9. the Bible note offline on a chapter with no notes: calm grey line, no r
     await w.p.close(); await p.close();
   } finally { restore(); await ctx.close(); }
 });
+
+// ── Review round 3 (2026-12-16) ──────────────────────────────────────────────────────────────────
+// 10. The shell's ⚙ Settings: a name saved ONLINE is what the sheet shows after an offline relaunch (the device copy
+//     follows every write that lands); offline, a Save with an email the node would refuse stays open with the node's
+//     words, and once fixed the valid About reaches the node when the link is back.
+// 11. The Bible note on a chapter WITH a notebook this device never read: offline, the calm line; when the link is back
+//     and the chapter's re-read is slow, the pad waits for it and opens the notebook, never a blank pad a stroke would
+//     save over it.
+const openShellSheet = async (p) => { await p.evaluate(() => { goHome(); document.getElementById('settings').click(); });   // eslint-disable-line no-undef
+  await p.waitForFunction(() => document.getElementById('cfg').open, null, { timeout: 15000 }); };
+const typeIn = (p, id, v) => p.evaluate(([i, x]) => { const a = document.getElementById(i); a.value = x; a.dispatchEvent(new Event('input', { bubbles: true })); }, [id, v]);
+test('10. shell Settings: an online change survives an offline relaunch; an offline Save with a bad email stays open; the good field reaches the node', { skip, timeout: 240000 }, async () => {
+  await api(port, '/api/profile', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Name0', about: 'about0', briefingEmail: '' }) });
+  const ctx = await context();
+  try {
+    const w = await warm(ctx, 'notes', journalShows(MARK0));
+    const alerts = []; const onDialog = (d) => { alerts.push(d.message()); d.dismiss().catch(() => {}); };
+    w.p.on('dialog', onDialog);
+    await openShellSheet(w.p); await typeIn(w.p, 'pName', 'Name-online');
+    await w.p.evaluate(() => document.getElementById('pSave').click());
+    await w.p.waitForFunction(() => !document.getElementById('cfg').open, null, { timeout: 15000 });
+    assert.equal((await profile()).name, 'Name-online', 'CONTROL: the node has the online change');
+    await w.p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); }); await w.p.waitForTimeout(500);   // eslint-disable-line no-undef
+    cut();
+    const { p } = await relaunch(ctx, 'notes', journalShows(MARK0), 'the shell, offline');
+    p.on('dialog', onDialog);
+    await openShellSheet(p);
+    assert.equal(await p.evaluate(() => document.getElementById('pName').value), 'Name-online', 'the sheet opens on the value saved online');
+    await typeIn(p, 'pAbout', 'about-offline'); await typeIn(p, 'pBriefEmail', 'not-an-email');
+    await p.evaluate(() => document.getElementById('pSave').click());
+    for (let i = 0; i < 25 && !alerts.length; i++) await p.waitForTimeout(200);
+    assert.equal(alerts.length, 1); assert.match(alerts[0], /邮箱格式无效|Invalid email address/, 'the node\'s own words (in the shell\'s language), at once');
+    assert.equal(await p.evaluate(() => document.getElementById('cfg').open), true, 'the sheet stays open for the fix');
+    await shot(p, '10-sheet-bad-email-offline');
+    await typeIn(p, 'pBriefEmail', '');
+    await p.evaluate(() => document.getElementById('pSave').click());
+    await p.waitForFunction(() => !document.getElementById('cfg').open, null, { timeout: 5000 });
+    assert.equal(alerts.length, 1, 'no second alert');
+    restore();
+    const t0 = Date.now(); let got = null;
+    while (Date.now() - t0 < BACK_MS) { got = await profile(); if (got.about === 'about-offline') break; await p.waitForTimeout(500); }
+    assert.equal(got.about, 'about-offline', 'the valid About reached the node'); assert.equal(got.name, 'Name-online');
+    assert.ok(!got.briefingEmail, 'no email was set');
+    await w.p.close(); await p.close();
+  } finally { restore(); await ctx.close(); }
+});
+
+const MARK2 = 'BIBLE-NOTEBOOK-5521';
+test('11. the Bible note with a notebook: offline calm; back online with a slow re-read, the pad opens the notebook, not blank', { skip, timeout: 240000 }, async () => {
+  const ctx = await context();
+  try {
+    const w = await warm(ctx, 'bible', bibleReady);
+    const where = await w.f.evaluate(() => ({ path: annPath(), scope: scopeKey(), empty: Object.keys(ANN.draws).length === 0 }));   // eslint-disable-line no-undef
+    assert.equal(where.empty, true, 'CONTROL: the device read this chapter with no notes');
+    await w.p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); }); await w.p.waitForTimeout(500);   // eslint-disable-line no-undef
+    cut();
+    // Written on another device meanwhile: the node holds a notebook this device has never read.
+    const file = path.join(root, 'workspace', 'data', 'bible', ...where.path.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ notes: {}, draws: { [where.scope]: { v: 2, pages: [pg(MARK2)] } } }));
+    const { p, f } = await relaunch(ctx, 'bible', bibleReady, 'the Bible, offline');
+    assert.equal(await f.evaluate(() => ANN_BLOCKED !== ''), true, 'CONTROL: the chapter could not be read offline');   // eslint-disable-line no-undef
+    await f.evaluate(() => openDrawFull());   // eslint-disable-line no-undef
+    await f.waitForFunction(() => document.querySelector('.pan-lock.on.calm'), null, { timeout: 15000 });
+    assert.equal(await redNotice(f), '', 'no red notice');
+    const base = path.basename(where.path);
+    proxy.rule = (u) => (u.includes(base) ? 1500 : 0);   // the link is back; the chapter's re-read is slow (under the 2500 ms read limit)
+    await frameWhen(p, 'bible', journalShows(MARK2).fn, 'the pad opens the notebook once the slow re-read lands', BACK_MS + 15000, MARK2);
+    await p.waitForTimeout(1000);
+    assert.equal(await f.evaluate((m) => document.querySelector('.pan-textlayer').textContent.includes(m), MARK2), true, 'still the notebook, not replaced by a blank pad');
+    assert.equal(await redNotice(f), '', 'no red notice left');
+    assert.ok(fs.readFileSync(file, 'utf8').includes(MARK2), 'the notebook on the node is intact');
+    await w.p.close(); await p.close();
+  } finally { restore(); await ctx.close(); }
+});

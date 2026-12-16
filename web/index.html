@@ -979,7 +979,7 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
       return {ok:false,error:why||('HTTP '+r.status)}; }
     // Only after the server confirmed, for the same reason setAppModel waits: a refused write that
     // still updated ME would reopen the panel on settings the server never accepted.
-    ME.appPrefs=n.appPrefs; ME.systemPrompts=n.systemPrompts; return {ok:true}; });
+    ME.appPrefs=n.appPrefs; ME.systemPrompts=n.systemPrompts; return {ok:true,sent:n}; });   // sent: kept in the device copy (review round 3, B1)
   if(w.net){ PAOffline.noteNet(false); return keepHere(); }
   if(!w.ok) return w;
   return {ok:true,settings:appSettingsOf(slug,appSent)};

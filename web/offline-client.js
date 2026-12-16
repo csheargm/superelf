@@ -106,6 +106,7 @@ function offLineText(status,deviceOnline){   // deviceOnline: navigator.onLine �
   if(status.home) return OFF_TXT_HOME+(n?' · '+count:'');
   if(status.sync==='syncing') return OFF_TXT_SYNCING+(n?' · '+count:'');
   if(status.fail) return OFF_TXT_SYNC_FAIL+status.fail+OFF_TXT_RETRY;
+  if(status.told) return status.told;   // a settings line (web/offline-prefs.js): no "tap to retry", a tap would not re-send it
   return count;
 }
 // The corner pill the line shrinks to: '' hides it (a sync failure never shrinks: it needs a tap).
@@ -118,19 +119,19 @@ function offMiniText(status){
 // onLine() → navigator.onLine; line() → #offLine or null; fetchJson(url) (authenticated) or throws;
 // remember(k,v)/recall(k) → PASW's per-device memory; onNet(fn) → fn(true|false) on online/offline.
 function makeOffline(d){
-  const status={net:'online',pending:0,warm:0,error:'',sync:'',fail:'',home:false};
+  const status={net:'online',pending:0,warm:0,error:'',sync:'',fail:'',told:'',home:false};
   const offline=()=>status.net==='offline';
   let shown='', timer=null, toldNet='online';
   const later=d.setTimeout||((fn,ms)=>setTimeout(fn,ms)), cancel=d.clearTimeout||((t)=>clearTimeout(t));
   // Full line first, then the corner pill after OFF_FULL_MS so it never sits over the app (a tap on the pill shows it again).
-  function shrink(el){ const mini=status.fail?'':offMiniText(status); if(status.fail) return;
+  function shrink(el){ const mini=status.fail?'':offMiniText(status); if(status.fail||status.told) return;
     el.dataset.mini=mini; el.classList.add('mini'); el.classList.toggle('on',!!mini); }
   function expand(el){ if(timer) cancel(timer); el.classList.remove('mini'); el.classList.toggle('on',!!el.textContent);
     timer=later(()=>{ timer=null; shrink(el); },OFF_FULL_MS); }
   // d.onNetChange(offline): the app frame and the pending settings hear each change of the network state (web/net-quiet.js).
   function tellNet(){ if(toldNet===status.net) return; toldNet=status.net; if(d.onNetChange) d.onNetChange(offline()); }
   function render(){ tellNet(); const el=d.line(); if(!el) return ''; const text=offLineText(status,!!(d.onLine&&d.onLine())); el.textContent=text;
-    if(!el.onclick) el.onclick=()=>{ if(el.classList.contains('mini')) expand(el); };
+    if(!el.onclick) el.onclick=()=>{ if(el.classList.contains('mini')) expand(el); else if(status.told){ status.told=''; render(); } };   // a settings line stays until read: a tap puts it away
     if(text!==shown){ shown=text; expand(el); } else if(el.classList.contains('mini')) shrink(el); else el.classList.toggle('on',!!text);
     return text; }
   const syncState=(patch)=>{ Object.assign(status,patch); render(); };   // the drain (web/offline-sync.js) reports here: sync/fail/pending/net; PAOrigin: home

@@ -401,7 +401,11 @@ let ANN_BLOCKED_CODE='';
 const ANN_LATER='later:';   // the calm line's own key prefix: an absent read clears it, never a rejected save's report on the path
 const annBlocked=()=>({ok:false,error:ANN_BLOCKED,code:ANN_BLOCKED_CODE||'chapter_unreadable'});
 const annNetBlocked=()=>!!ANN_BLOCKED&&PANet.isNetFail(annBlocked());
-async function loadAnn(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},draws:{},chat:{},titles:{},pins:{}}; ANN_BLOCKED=''; ANN_BLOCKED_CODE='';
+// _annLoadP: the chapter read in flight. A reader of ANN that may run while one is (the pad's load, below) awaits it:
+// loadAnn empties ANN at once, so an answer taken from it then is a blank notebook (review round 3, B1).
+let _annLoadP=null;
+function loadAnn(){ const p=loadAnnNow(); _annLoadP=p; return p; }
+async function loadAnnNow(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},draws:{},chat:{},titles:{},pins:{}}; ANN_BLOCKED=''; ANN_BLOCKED_CODE='';
   const p=annPath(); ANN_PATH=p;
   const r=await DATA.read(p);
   if(s!==_annSeq) return false;                        // a newer read owns ANN and ANN_LOADING: a stale chapter must never land in it
@@ -1419,6 +1423,11 @@ const NOTE_OPTS={
   // how a chapter gets wiped. Report `failed` instead — the pad then refuses to write.
   load:async()=>{
     if(annNetBlocked()&&!PANet.offline()) await annReread();   // the pad's retry (Retry, PANet.onBack): read the chapter again
+    // A read in flight (the re-read the Bible's own PANet.onBack started just before the pad's, a chapter change): wait
+    // for it, never answer from the ANN it emptied. A different scope or chapter meanwhile: PANote drops a stale outcome
+    // (pullSeq), and the save refuses another chapter (_drawPath), so neither is checked twice here.
+    for(let w=_annLoadP;ANN_LOADING&&w;w=_annLoadP){ await w.catch(()=>{ /* a read that threw leaves ANN_LOADING: refused below */ }); if(w===_annLoadP) break; }
+    if(ANN_LOADING) return DATA.LOAD.failed(CH_UNREADABLE,'chapter_unreadable');   // the read threw: a real fault, never a blank pad
     if(ANN_BLOCKED) return DATA.LOAD.failed(ANN_BLOCKED,annBlocked().code);   // a network code: the pad's calm grey line, not the alarm
     const v=ANN.draws[_drawScope];
     // The notebook is inline in the chapter file the app has already READ, so this needs no second

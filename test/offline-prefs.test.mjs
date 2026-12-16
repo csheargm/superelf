@@ -83,7 +83,8 @@ test('a Save queued while a flush is on the wire is not retired by it (gen)', as
   const f = p.flush(); await new Promise((r) => setImmediate(r));
   p.queue('notes', { a: 1 }, { a: 1, b: 2 });   // the user saves again meanwhile
   release(); assert.equal((await f).ok, true);
-  assert.deepEqual(p.pending().notes.set, { a: 1, b: 2 }, 'the newer Save waits for the next reach');
+  // Retired setting by setting (review round 3): a=1 landed and leaves the queue; b=2 was never sent and waits.
+  assert.deepEqual(p.pending().notes.set, { b: 2 }, 'the newer Save waits for the next reach'); assert.equal(n.profile.appPrefs.notes.a, 1);
 });
 
 test('the boot read flushes pending patches with the profile it just read (no second read), per account', async () => {

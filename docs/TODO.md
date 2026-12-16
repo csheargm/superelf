@@ -10,6 +10,11 @@ that found it in brackets. Pick from here; do not open a side session per item.
   still flushes. Could skip the timer while PAOffline.offline(). Read in the code.
 - The shell Settings opened offline on a device with NO profile copy yet still shows role member; Save is safe (only
   changed fields go). Read in the code.
+- R3 seam: the sheet's field checks exist twice, web.mjs PUT /api/profile and web/offline-prefs.js OPF_FIELD_RULES
+  (the device copy, for an offline Save). test/offline-prefs-writer.test.mjs pins them equal on the real node; one shared
+  module both load would remove the copy. Read in the code.
+- A settings line (PAOffline told) that combined a refusal and a retryable failure is cleared whole when the retry
+  lands; the refusal part was shown once. Read in the code.
 
 ## CI flakes and speed, the rest · CI 不稳定测试与速度的余项 (2026-12-16, ship of fix/flake-2,3,7 + chore/ci-speed)
 Fixed in v5.71.2: note-swipe-replay (product race: swipe timed by Date.now(), now by the event's timeStamp), routed
