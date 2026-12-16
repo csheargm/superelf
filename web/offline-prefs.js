@@ -15,29 +15,28 @@
 // putProfile(body,signal) → {ok} | {ok:false,error,status} (throws when unreachable), told(text) the line (R5),
 // onFlushed(profile), later(fn,ms), install(profile) / merge(part) put a profile / a landed body in the shell's ME
 // INSIDE the lane (round 4, G2), online() the shell's network state, busy() the shell sheet is open, taskMs (tests).
-// Driven by test/offline-prefs*.test.mjs.
 const OPF_PENDING_KEY='pa_prefs_pending';   // {uid: {slug: {set:{k:v}, del:[k], prompt?:string, gen}, '~account': {set, global?, gen}}}
 const OPF_COPY_KEY='pa_prefs_copy';         // {uid: profile}: the last profile read from the node
 const OPF_ACCT='~account';                  // the shell sheet's fields; '~' is never in an app slug (web.mjs slugOk)
-// A failed flush while online is tried again this often, at most this many times (then: the next reach or boot).
-// 30 s x 6 GUESSED: a node restart or a brief 5xx clears within a few minutes; more would hammer a broken node.
+// A failed try while online is tried again every 30 s, at most 6 times (then: the next reach, boot or Save). GUESSED: a
+// node restart or a brief 5xx clears within a few minutes; more would hammer a broken node.
 const OPF_RETRY_MS=30000, OPF_RETRY_MAX=6;
-// ONE whole-call deadline on every lane task (review round 5, B4; R19): a PUT stalled on a half-open connection held the
-// lane, so Settings would not open and every app Save waited, unsaid. Past it the task's requests are aborted, the lane
-// moves on, and the task counts as a network failure (kept on the device, the slow line said while online, read again).
+// ONE whole-call deadline on every lane task (round 5, B4; R19): a PUT stalled on a half-open connection held the lane.
+// Past it the task's requests are aborted, the lane moves on, the Save is kept here and the slow line said while online.
 // 15 s GUESSED, not measured on a slow link: under the apps' 20 s broker limit, so an app Save answers before it gives up.
 const OPF_TASK_MS=15000;
+// A read past its limit (== web/cache-first.js CF_TIMEOUT_CODE, test pinned): slow, not gone; never 'network' (round 6, R1).
+const OPF_TIMEOUT='timeout', opfCause=(err)=>err&&err.code===OPF_TIMEOUT?OPF_TIMEOUT:'network';
 const opfObj=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const opfSame=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const opfClone=(v)=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
-// A content refusal: the same patch would be refused again, so it is dropped (and said). 401/403/408/429 and 5xx are not.
-// 409 is a conflict on the node (the next try reads fresh), so it is tried again too (review round 2, F4).
+// A content refusal: the same patch would be refused again, so it is dropped (and said). 401/403/408/429, 5xx are not;
+// nor 409, a conflict on the node: the next try reads fresh (round 2, F4).
 const opfRefused=(st)=>Number.isInteger(st)&&st>=400&&st<500&&![401,403,408,409,429].includes(st);
 const OPF_NOT_SAVED='设置未保存 · Settings not saved: ';
 // A failure that is kept and tried again (5xx, 409, 429): not "not saved", which reads as lost (review round 4).
 const OPF_NOT_YET='设置尚未保存，会自动重试 · Settings not saved yet, trying again: ';
-// A profile read or write ran out of time while the shell says online: the node is slow, not gone; every Save is only
-// kept here until the bounded re-read reaches it, so the user is told (rounds 4 and 5, G3 and B4).
+// A profile read or write ran out of time while online: the node is slow, not gone; Saves wait here (G3, B4).
 const OPF_SLOW='服务器响应慢，设置先存本机，稍后自动再读 · The server is slow; settings are kept on this device and read again by itself';
 const OPF_ACCT_LABEL='账户设置 · account settings';
 const OPF_NOT_READ='设置未读取 · Settings not read: ';   // a refused profile read (B5): the device copy stays in use
@@ -89,8 +88,7 @@ function opfSheetBody(cur,diff,queued,password){ const out={}, sp=opfClone(opfOb
   if(typeof diff.global==='string'){ if(diff.global.trim()) sp.global=diff.global; else delete sp.global; }
   for(const [s,v] of Object.entries(diff.apps)){ if(v.trim()) apps[s]=v; else delete apps[s]; }
   sp.apps=apps; out.systemPrompts=sp; return out; }
-// One pending part in pieces, one setting each (round 3, B2): a refused part is sent piece by piece, so only the setting
-// the node refuses is dropped.
+// One pending part in pieces, one setting each (round 3, B2): only the setting the node refuses is dropped.
 function opfPieces(x){ const out=[];
   for(const [k,v] of Object.entries(x.set||{})) out.push({set:{[k]:v}});
   for(const k of x.del||[]) out.push({set:{},del:[k]});
@@ -140,30 +138,29 @@ function makeOfflinePrefs(d){
     for(const k of Object.keys(n)) if(!Object.hasOwn(w,k)||!opfSame(w[k],n[k])){ x.set[k]=opfClone(n[k]); x.del=x.del.filter((y)=>y!==k); }
     for(const k of Object.keys(w)) if(!Object.hasOwn(n,k)){ delete x.set[k]; if(!x.del.includes(k)) x.del.push(k); }
     if(typeof prompt==='string'&&prompt.trim()!==String(promptWas||'').trim()) x.prompt=prompt;
-    x.gen=(x.gen||0)+1; p[slug]=x; return savePending(p,slug);
+    x.gen=(x.gen||0)+1; p[slug]=x; return rearm(savePending(p,slug));
   }
   // The shell sheet's Save kept as a patch: the fields it changed, and the global prompt ('' clears). → true when kept.
   function queueAccount(fields,global){
     const p=pending(), x=p[OPF_ACCT]||{set:{}};
     Object.assign(x.set,opfClone(opfObj(fields)?fields:{})); if(typeof global==='string') x.global=global;
-    x.gen=(x.gen||0)+1; p[OPF_ACCT]=x; return savePending(p,OPF_ACCT);
+    x.gen=(x.gen||0)+1; p[OPF_ACCT]=x; return rearm(savePending(p,OPF_ACCT));
   }
-  // The shell sheet's whole Save (opfAccountDiff) kept here. → true when every part was kept.
-  function keepAccount(diff){ let ok=true;
+  function rearm(kept){ if(kept){ tries=0; if(d.online&&d.online()) again(OPF_RETRY_MS); } return kept; }   // a user Save: fresh tries (round 6; offline: the reach)
+  function keepAccount(diff){ let ok=true;   // the shell sheet's whole Save (opfAccountDiff) kept here → true when all kept
     if(Object.keys(diff.fields).length||typeof diff.global==='string') ok=queueAccount(diff.fields,diff.global);
     for(const [slug,prompt] of Object.entries(diff.apps)) ok=queue(slug,{},{},prompt,(diff.appsWas||{})[slug])&&ok;
     return ok; }
-  // ONE lane for every profile READ and write (rounds 2 and 3): an older value never lands after a newer one. `wrote`
-  // counts the writes sent: a read is a merge base only when no write has gone through since.
+  // ONE lane for every profile READ and write (rounds 2, 3): an older value never lands after a newer one. `wrote` counts
+  // the writes sent: a read is a merge base only when no write has gone through since.
   let lane=Promise.resolve(), wrote=0;
   // task(signal) under the deadline (B4): past it `signal` aborts its requests and the lane answers late() instead.
   function serial(task,late){ const out=lane.then(()=>bounded(task,late)); lane=out.then(()=>{},()=>{ /* reported by whoever awaited `out` */ }); return out; }
   function bounded(task,late){ const ac=new AbortController(); let t=null;
     const dead=new Promise((res)=>{ t=setTimeout(()=>{ res(late()); ac.abort(); },d.taskMs||OPF_TASK_MS); });
     return Promise.race([Promise.resolve().then(()=>task(ac.signal)),dead]).finally(()=>clearTimeout(t)); }
-  // A node too slow to answer: said while online (the Offline pill says it otherwise), read again on the timer.
-  function slow(){ if(d.online&&d.online()&&d.told){ d.told(OPF_SLOW); saidRetry=true; } again(OPF_RETRY_MS); }
-  const lateWrite=()=>{ slow(); return {ok:false,net:true,code:'timeout',text:OPF_SLOW,error:OPF_SLOW}; };
+  function slow(){ if(d.online&&d.online()&&d.told){ d.told(OPF_SLOW); saidRetry=true; } again(OPF_RETRY_MS); }   // said online; else the pill
+  const lateWrite=()=>{ slow(); return {ok:false,net:true,code:OPF_TIMEOUT,text:OPF_SLOW,error:OPF_SLOW}; };
   // A direct write (either sheet): `task(signal)` builds its body in the lane. {ok, sent?}: when ok, the queued parts it
   // carried are settled (parts {slug:'all'|'prompt'}; one queued anew meanwhile stays) and `sent` goes into the device
   // copy and ME. Round 5, B2: "device copy only" is re-checked HERE: a read ahead of it may have failed and installed the
@@ -174,20 +171,18 @@ function makeOfflinePrefs(d){
     if(signal.aborted) return r;   // past the deadline: the lane already answered lateWrite
     if(r&&r.ok){ settleParts(was,what); if(r.sent){ keepSent(r.sent); if(d.merge) d.merge(opfNodeShape(r.sent)); } } return r; },lateWrite); }   // rule b: ME follows every landed write
   // The shell sheet's Save (web/settings.js #pSave); put(body,signal) answers as relayJson. Node reachable: opfSheetBody
-  // over a read in the lane. No node, a network failure or the deadline: the diff is kept here once the node's own
-  // checks pass (a value it would refuse is said now, sheet open). → g, plus offline:true when kept.
+  // over a read in the lane. Else the diff is kept here once the node's own checks pass. → g, +offline:true when kept.
   async function sheetSave(base,body,put,notKept){ const diff=opfAccountDiff(base,body);
-    const here=()=>{ const bad=opfFieldError(diff.fields);
-      if(bad) return {ok:false,code:'refused',text:bad};
+    const here=()=>{ const bad=opfFieldError(diff.fields); if(bad) return {ok:false,code:'refused',text:bad};
       return keepAccount(diff)?{ok:true,offline:true}:{ok:false,text:notKept}; };
     if(device) return here();
     const parts=()=>{ const o={[OPF_ACCT]:'all'}; for(const s of Object.keys(pending())) if(s!==OPF_ACCT) o[s]='prompt'; return o; };
-    const g=await write(parts,async(signal)=>{ let me; try{ me=await d.fetchProfile(signal); }catch(_){ return {ok:false,code:'network'}; /* kept below */ }
+    const g=await write(parts,async(signal)=>{ let me; try{ me=await d.fetchProfile(signal); }catch(err){ const code=opfCause(err); if(code===OPF_TIMEOUT&&!signal.aborted) slow(); return {ok:false,code}; }   // kept below; a timeout is the slow line, never Offline (R1)
       if(!opfObj(me)||me.error) return {ok:false,code:'refused',text:OPF_NOT_READ+String((me&&me.error)||'?')};
       keep(me); const cur=overlay(me); if(d.install) d.install(cur);
       const sent=opfSheetBody(cur,diff,(pending()[OPF_ACCT]||{}).set,body.password), r=await put(sent,signal);
       return r&&r.ok?Object.assign(r,{sent}):r; });
-    return (!g.ok&&(g.device||g.code==='network'||g.code==='timeout'))?Object.assign(here(),{net:g.code}):g;
+    return (!g.ok&&(g.device||g.code==='network'||g.code===OPF_TIMEOUT))?Object.assign(here(),{net:g.code}):g;
   }
   function settleParts(was,parts){ const now=pending();
     for(const [s,how] of Object.entries(parts)){ const a=was[s], b=now[s]; if(!a||!b) continue;
@@ -219,7 +214,11 @@ function makeOfflinePrefs(d){
   let flushing=null, tries=0, timer=null, saidRetry=false;
   // → {ok:true, sent, left, profile} | {ok:true, sent:0} | {ok:false, error, say?, net?, retry?, dropped?, profile?}.
   // `profile`: the node's profile as written, what is still pending laid over. `fresh` {me, at}: the boot's read.
-  function flush(fresh){ if(flushing) return flushing; flushing=serial((signal)=>run(fresh,signal),()=>{ slow(); return {ok:false,net:true,error:OPF_SLOW}; }).then(after).finally(()=>{ flushing=null; }); return flushing; }
+  function flush(fresh){ if(flushing) return flushing; const refused=[]; flushing=serial((signal)=>run(fresh,signal,refused),()=>lateFlush(refused)).then(after).finally(()=>{ flushing=null; }); return flushing; }
+  const refusedLine=(refused)=>refused.length?OPF_NOT_SAVED+refused.join(' · '):'';
+  // Past the deadline (round 6, R2): a part refused before the hang is already retired, so it is said here, named.
+  function lateFlush(refused){ const said=refusedLine(refused); if(!said){ slow(); return {ok:false,net:true,error:OPF_SLOW}; }
+    const say=d.online&&d.online()?said+' · '+OPF_SLOW:said; return {ok:false,net:true,error:say,say,retry:true,dropped:true}; }
   // A failed try while online is tried again; while the profile is only this device's copy, the whole read is (B5).
   function again(ms){ if(!d.later||timer||tries>=OPF_RETRY_MAX) return; tries++;
     timer=d.later(()=>{ timer=null;
@@ -233,14 +232,14 @@ function makeOfflinePrefs(d){
     if(f.retry||f.net) again(OPF_RETRY_MS);
     return f;
   }
-  async function run(fresh,signal){
+  async function run(fresh,signal,refused){
     if(!Object.keys(pending()).length) return {ok:true,sent:0};
     let prof;
     try{ prof=(fresh&&fresh.at===wrote&&opfObj(fresh.me)&&!fresh.me.error)?fresh.me:await d.fetchProfile(signal); }
-    catch(err){ return {ok:false,net:true,error:String((err&&err.message)||err)}; }   // still unreachable: the patches wait
+    catch(err){ if(opfCause(err)===OPF_TIMEOUT&&!signal.aborted) slow(); return {ok:false,net:true,code:opfCause(err),error:String((err&&err.message)||err)}; }   // the patches wait; slow: said (R1)
     if(!opfObj(prof)||prof.error){ const e='设置 · settings: '+String((prof&&prof.error)||'?'); return {ok:false,error:e,say:e,retry:true}; }   // never a merge base
     // Part by part (F4): the newest value of each part is read at its own send (a newer Save replaces an older one).
-    const node=opfClone(prof), refused=[]; let sent=0, stop=null;
+    const node=opfClone(prof); let sent=0, stop=null;
     for(const slug of Object.keys(pending())){
       const x=pending()[slug]; if(!x) continue;
       let r=await send(node,slug,x,signal);
@@ -248,10 +247,10 @@ function makeOfflinePrefs(d){
       if(r){ stop=r; break; }
       sent++;
     }
-    if(signal.aborted) return {ok:false,net:true};   // past the deadline: the lane moved on; nothing installed late
+    if(signal.aborted) return {ok:false,net:true,dropped:refused.length?true:undefined};   // past the deadline: lateFlush said `refused`; nothing installed late
     device=false; keep(node); const profile=overlay(node);
     if(d.install) d.install(profile);   // rule b: in ME before the lane releases, so a write waiting behind this flush builds on it
-    const said=refused.length?OPF_NOT_SAVED+refused.join(' · '):'', say=[said,stop&&!stop.net?stop.error:''].filter(Boolean).join(' · ');
+    const said=refusedLine(refused), say=[said,stop&&!stop.net?stop.error:''].filter(Boolean).join(' · ');
     if(stop) return {ok:false,net:stop.net,error:stop.error,say,retry:true,dropped:refused.length?true:undefined,profile};
     if(refused.length) return {ok:false,dropped:true,error:said,say,profile};
     return {ok:true,sent,left:Object.keys(pending()).length>0,profile};
@@ -272,7 +271,7 @@ function makeOfflinePrefs(d){
     if(Object.keys(pending()).length){ const f=await flush({me,at:got.at}); if(f.profile) return f.profile; }   // a refusal: flush said it
     return overlay(me);
   }
-  return { load, keep, restore, overlay, queue, queueAccount, keepAccount, write, sheetSave, flush, pending, deviceOnly:()=>device };
+  return { load, keep, restore, overlay, queue, queueAccount, keepAccount, write, sheetSave, flush, pending, deviceOnly:()=>device, cause:opfCause };
 }
 const PAOfflinePrefs=makeOfflinePrefs({
   remember:PASW.remember, recall:PASW.recall, uid:()=>UID,

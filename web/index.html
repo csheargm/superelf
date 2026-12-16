@@ -977,7 +977,7 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
   // keep this Save on the device (review round 5, B2 and B4); a timeout never flips the shell offline.
   const w=await PAOfflinePrefs.write({[slug]:'all'},async(signal)=>{ const n=next(); let r;
     try{ r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(n),signal}); }
-    catch(e){ return {ok:false,net:true}; }   // api() threw: the node was not reached (a refusal is the !r.ok branch below)
+    catch(e){ return {ok:false,net:true,code:PAOfflinePrefs.cause(e)}; }   // api() threw: not reached; the cause kept, a timeout never Offline (round 6)
     if(!r.ok){ let why=''; try{ why=(await r.json()).error||''; }catch(e){ why=''; /* a text body: the status says it */ }
       return {ok:false,error:why||('HTTP '+r.status)}; }
     // Only after the server confirmed, for the same reason setAppModel waits: a refused write that
