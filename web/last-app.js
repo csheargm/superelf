@@ -63,7 +63,9 @@ function makeLastApp(d){
     d.setTimeout(()=>{ if(opens===mine&&!d.spoke(a.s)){ write(LAST_APP_KEY,null); d.home(); } },LAST_APP_SPEAK_MS);
     return true;
   }
-  return {isOn,setOn,remember,restore,last,running};
+  // The app is gone from the list the node answered after an early open (web/boot-first.js): as restore() does for a gone app.
+  const forget=()=>write(LAST_APP_KEY,null);
+  return {isOn,setOn,remember,restore,last,running,forget};
 }
 const LAST_APP_TAB=Date.now().toString(36)+Math.random().toString(36).slice(2,10);
 // Held until the page goes away, by any road. No Web Locks (Safari before 15.4): every mark reads as a crash, as before.

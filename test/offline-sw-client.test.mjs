@@ -224,7 +224,7 @@ test('the wiring in the composed shell: the part, openApp\'s one call, frameRef 
   assert.ok(raw.indexOf('reopenAfterUpdate();') < raw.indexOf('PASW.prefetch(UID);'));
   assert.match(raw, /async function ping\(signal\)\{ if\(!T\) return false; const t0=T; let r; try\{ r=await api\('\/api\/ping',signal\?\{signal\}:\{\}\); \}catch\{ if\(T===t0&&!signal\) PAOffline\.noteNet\(false\); return 'offline'; \}/, 'a thrown fetch is "offline", never a refused token');
   assert.match(raw, /PASW\.remember\(SW_UID_KEY,j\.uid\)/);
-  assert.match(raw, /if\(T\)\{ const p=await ping\(\); if\(p===true\|\|\(p==='offline'&&\(UID=PASW\.recall\(SW_UID_KEY\)\)\)\)\{/, 'offline with a remembered sign-in: no login dialog; a 401 online still signs in again');
+  assert.match(raw, /if\(T\)\{ const p=await ping\(\), signed=p===true\|\|\(p==='offline'&&\(UID=PASW\.recall\(SW_UID_KEY\)\)\)[^\n]*\n\s*if\(signed\)\{/, 'offline with a remembered sign-in: no login dialog; a 401 online still signs in again');
   assert.match(raw, /if\(Array\.isArray\(apps\)\) PASW\.remember\(SW_APPS_KEY,apps\); \}catch\{ apps=PASW\.recall\(SW_APPS_KEY\)\|\|\[\];/, 'the app list from the last online load');
   assert.match(BLOCK, /probeFrame:\(u\)=>\{ const f=document\.createElement\('iframe'\); f\.setAttribute\('sandbox','allow-scripts'\);/, 'the probe frame is sandboxed like the app frame');
   assert.match(BLOCK, /fetchText:async\(u\)=>\{ const r=await PACacheFirst\.read\(fetch,u,\{credentials:'same-origin'\}\);/, 'the Path=/app/ cookie travels: an unshared app page needs its author (ADR 0037)');
@@ -233,7 +233,7 @@ test('the wiring in the composed shell: the part, openApp\'s one call, frameRef 
 
 test('lib/offline: the tunables validate and default; the meta CSP drops what a meta tag cannot carry; the corpus index reads the disk', () => {
   const SYNC_DEFAULTS = { sync_ms: OFFLINE_DEFAULTS.sync_ms, sync_batch_bytes: OFFLINE_DEFAULTS.sync_batch_bytes, sync_timeout_ms: OFFLINE_DEFAULTS.sync_timeout_ms, tombstone_days: OFFLINE_DEFAULTS.tombstone_days,
-    shell_timeout_ms: OFFLINE_DEFAULTS.shell_timeout_ms, read_timeout_ms: OFFLINE_DEFAULTS.read_timeout_ms, persist_storage: OFFLINE_DEFAULTS.persist_storage };   // ADR 0060 (test/cache-first.test.mjs checks those three)
+    shell_timeout_ms: OFFLINE_DEFAULTS.shell_timeout_ms, read_timeout_ms: OFFLINE_DEFAULTS.read_timeout_ms, persist_storage: OFFLINE_DEFAULTS.persist_storage, boot_last_app_first: OFFLINE_DEFAULTS.boot_last_app_first };   // ADR 0060 (test/cache-first.test.mjs checks these)
   assert.deepEqual(offlineSettings(undefined), { apps: ['notes', 'bible'], bible_cap_bytes: 20 * 1024 * 1024, bible_prefetch: true, warm_files: 40, ...SYNC_DEFAULTS });
   assert.deepEqual(offlineSettings({ apps: ['x'], bible_cap_bytes: '7', bible_prefetch: false, warm_files: 3 }), { apps: ['x'], bible_cap_bytes: 7, bible_prefetch: false, warm_files: 3, ...SYNC_DEFAULTS });
   assert.throws(() => offlineSettings({ warm_files: 0 }), /warm_files/);

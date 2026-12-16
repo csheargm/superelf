@@ -96,6 +96,7 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
     '  onLine:()=>(offlineDeps.onLine==null?true:offlineDeps.onLine), line:()=>offlineDeps.line||null, fetchJson:async()=>{ throw new Error("no config in the broker harness"); },',
     '  remember:offlineDeps.remember||(()=>{}), recall:offlineDeps.recall||(()=>null), onNet:null });',
     'const PASW={ recall:offlineDeps.recall||(()=>null) };',   // what PAOrigin's wiring borrows from web/sw-client.js
+    'const PABootFirst={ gate:()=>null };',   // web/boot-first.js: no early open in the broker harness (test/boot-first.test.mjs runs it)
     INK_MERGE_BLOCK, PAGE_STORE_BLOCK, LOCAL_SAVE_CORE,
     // `offline.lsIdb` turns local-first on (its own IndexedDB); without it every save takes the node path, as before.
     'const PALocalSave=makeLocalSave({ db:offlineDeps.lsIdb?offDb(offlineDeps.lsIdb,LS_DB,LS_DB_VERSION,lsUpgrade):null, tab:offlineDeps.tab||"t1", uid:()=>offlineDeps.uid||"u1", now:()=>Date.now(),',

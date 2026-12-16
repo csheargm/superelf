@@ -27,11 +27,11 @@ function unit({ remembered = null, standalone = false, storage = null } = {}) {
   });
   return { cf, clock, mem, posted, asked, calls, fetchFn };
 }
-const ON = { shell_timeout_ms: 2000, read_timeout_ms: 10000, persist_storage: true };
+const ON = { shell_timeout_ms: 2000, read_timeout_ms: 10000, persist_storage: true, boot_last_app_first: true };
 
 test('one list of switches: web/cache-first.js CF_OFF has exactly the keys of lib/offline.mjs CACHE_FIRST_DEFAULTS, each OFF', () => {
   assert.deepEqual(Object.keys(M.CF_OFF).sort(), Object.keys(CACHE_FIRST_DEFAULTS).sort());
-  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false }, 'the OFF values are today\'s behaviour');
+  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false, boot_last_app_first: false }, 'the OFF values are today\'s behaviour');
   for (const k of Object.keys(CACHE_FIRST_DEFAULTS)) assert.equal(OFFLINE_DEFAULTS[k], CACHE_FIRST_DEFAULTS[k], `${k} is in OFFLINE_DEFAULTS`);
   // In web/ the key names live in the one reader, plus the worker's message field (it cannot read the config).
   for (const f of fs.readdirSync(path.join(ROOT, 'web')).filter((n) => /\.(js|html)$/.test(n) && !['cache-first.js', 'sw.js'].includes(n))) {
@@ -54,6 +54,8 @@ test('the read limit stays below the notes app\'s own 20 s read deadline (plan a
     assert.throws(() => offlineSettings({ read_timeout_ms: bad }), /offline\.read_timeout_ms/);
   }
   assert.throws(() => offlineSettings({ persist_storage: 'yes' }), /offline\.persist_storage/);
+  assert.throws(() => offlineSettings({ boot_last_app_first: 1 }), /offline\.boot_last_app_first/);
+  assert.equal(offlineSettings({ boot_last_app_first: false }).boot_last_app_first, false, 'P2 off is a valid config');
 });
 
 test('switch off (nothing remembered, before the node answers): fetch gets the same init object and no timer is set', async () => {
@@ -152,7 +154,7 @@ test('the composed shell: one part before api(), every read through it, the conf
   assert.match(SHELL, /const c=await r\.json\(\); PACacheFirst\.take\(c\); return c; \}/, 'PALocalSave\'s read at boot and on each return to the page');
   assert.match(SHELL, /if\(err&&err\.code===CF_TIMEOUT_CODE\) return \{ok:false,code:CF_TIMEOUT_CODE,/, 'a timed-out read is a failure, never "offline" (which would answer from a device copy)');
   assert.match(SHELL, /if\(!PACacheFirst\.raceOn\(\)\)\{ location\.reload\(\); return true; \}\s*PACacheFirst\.beforeReload\(\)\.then\(\(\)=>location\.reload\(\),\(\)=>location\.reload\(\)\);/);
-  assert.match(SHELL, /if\(PACacheFirst\.raceOn\(\)\) PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\)\}\);/, 'with the race on, a boot offers a newer build at once');
+  assert.match(SHELL, /if\(PACacheFirst\.raceOn\(\)\) PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\)\|\|PABootFirst\.holds\(\)\}\);/, 'with the race on, a boot offers a newer build at once (the line under an app opened early, test/boot-first.test.mjs)');
 });
 
 test('the cache mark the worker writes is the one the shell looks for (one pair, pinned)', () => {
