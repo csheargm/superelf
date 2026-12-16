@@ -155,6 +155,12 @@ test('a relayout keeps the place by the page at the top of the view, and a page 
   assert.match(script, /function restore\(a\)\{ let b=L\.blocks\.find\(x=>x\.key===a\.key\), off=a\.off;\s*\n\s*if\(!b\)\{ const day=L\.blocks\.filter\(x=>x\.created===a\.created\)/);
   assert.match(script, /if\(\(deferred\|\|held\)&&moved===true\) dayKey=c\.created\(\)\+':'\+S\.info\(\)\.cur;/, 'a day opened by scrolling stays "by scrolling" when its relayout waited');
 });
+test('a scroll whose event is still to come counts as moving: a copy landing then waits, so the scroll is not taken for the column\'s own write', () => {
+  // Without unseen() here, that relayout wrote the new place as its own, the scroll event counted as no scroll, and the
+  // day under the middle never opened (CI run 49156801933, WebKit). The real flow: note-scroll-evict-e2e "swallow".
+  assert.match(script, /const moving=\(\)=>fingers>0\|\|performance\.now\(\)-scrollAt<IDLE_MS\|\|unseen\(\);/);
+  assert.match(script, /function onScroll\(\)\{ sawTop=stage\.scrollTop;/, 'each scroll event records the place it saw');
+});
 test('a day keeps the pages it was last seen with when its copy leaves memory; a day never read stands as its page count', () => {
   assert.match(script, /if\(pf\) remember\(n\.created,pages\);/, 'every day drawn from a copy is remembered');
   assert.match(script, /:known\.get\(n\.created\)\|\|sheetsOf\(n\.pc\);/);
