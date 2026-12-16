@@ -3,6 +3,30 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## CI flakes and speed, the rest · CI 不稳定测试与速度的余项 (2026-12-16, ship of fix/flake-2,3,7 + chore/ci-speed)
+Fixed in v5.71.2: note-swipe-replay (product race: swipe timed by Date.now(), now by the event's timeStamp), routed
+route.fetch() ECONNRESET at the 6 s keep-alive edge (fresh connection), note-scroll-evict (race pinned; product fix 6f8f801).
+Flakes NOT fixed (each needs its own root-cause task; never skip, retry or lengthen a sleep):
+- ink-paint-e2e (about line 67): diagnosis only, on side branches (f7e9a6b, 733514d, 529c612).
+- drawer-row-chip-tap-e2e:158 (WebKit under load): fitRow in web/drawer-tags.inline.html likely measures early and never
+  re-measures; the test waits a fixed 300 ms. Not verified.
+- revision-update-e2e (boot update check race); note-link test; lazy chat input.
+- note-flip-redraws-e2e:165, the spread-turn test: 2 of 20 under heavy Chromium load.
+- note-scroll-evict-e2e 'flicks across days settle' (3 of 20, Chromium 4x CPU throttle); note-scroll-e2e test 1 (4 of 20
+  Chromium, 1 of 20 WebKit). Not verified as product bugs.
+- follow() in the Scroll view returns for good when a scroll is not counted (pressAt>=scrollAt, both 0) for a relayout that
+  is not deferred (selfMove, a zoom change); start scrollAt at -1 or re-arm follow so the path fails safe.
+- Performance: under load the settle run on a finger's pointerdown blocks the main thread 300-700 ms (WebKit, measured).
+- Fail on the Mac mini AND on the baseline (machine-specific, not CI): note-ocr-vision 'real Vision', home-ver 'USER FLOW
+  owner iPhone 430x932', note-keyboard-lift-e2e:65, demo-signin-link and title-home apostrophe in WebKit.
+Speed follow-ups:
+- After the first green main run with ADR 0061, refresh .github/ci-times.json from that run's log
+  (tools/gen-ci-times.mjs); the first times are estimates.
+- The pre-push tests run only when tools/pre-push.sh is installed as the git pre-push hook in each clone.
+Owner-only (repo or account settings; not changed by any agent):
+- A second WebKit runner, or a faster one: the mini takes one WebKit job at a time, so two release runs queue.
+- Branch protection with required checks, so a red main run blocks the next release instead of being found after it.
+
 ## Page turn does not follow the finger, the rest · 翻页不跟手的余项 (2026-12-15, fix/flip-follow)
 Fixed on that branch: a spread swipe to another day now has a live leaf (it waited for the lift). Not changed (feature freeze, palm guard):
 - The swipe classifier refuses a finger that eases in: speed is taken over the first 30 px (FLIP_ARM_PX), where a real finger is
