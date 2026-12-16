@@ -1,4 +1,13 @@
 {
+  "v5.69.18": {
+    "date": "2026-12-15",
+    "time": "2026-12-15T23:53:51.901Z",
+    "features": [],
+    "fixes": [
+      "横屏双页里翻到另一天时，书页跟着手指翻 · In the two-page spread, a swipe to another day turns a page that follows the finger"
+    ],
+    "through": "26e1c5e666a9b9b6cf556e7364fbcea4da3e7701"
+  },
   "v5.69.17": {
     "date": "2026-12-15",
     "time": "2026-12-15T22:07:17.172Z",
