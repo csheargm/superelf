@@ -22,6 +22,7 @@ import { COMPONENT, CW, RH, PADL, makeDom, VERSES, penStroke } from './helpers-i
 const WEB = fs.readFileSync(path.join(ROOT, 'web.mjs'), 'utf8');
 const ENGINE = fs.readFileSync(path.join(ROOT, 'web', 'note-ui.inline.html'), 'utf8');
 
+// TODO(R4 split): over the 300-line budget; split on the ═══ section headers below, one file per section.
 // ═══ pure geometry ═══════════════════════════════════════════════════════════════════════════
 test('pickLine: the most vertical overlap, else the nearest line; pickChars: the characters under the box, else the whole line', () => {
   const { PAInkAnchor: M } = makeDom();
@@ -207,6 +208,9 @@ test('re-anchor: the word wraps to the next row → the ink follows; the font gr
   r = wordRect(); at = I.placements()[0].at;
   assert.deepEqual(at, { ox: r.left + 1.5, oy: r.top + RH * 0.75 * 1.5, s: 1.5 }, 'scaled by the word\'s new width');
   dom.fire('w:message', { data: { pa: 'prefs', openAi: true } }); assert.equal(dom.L.raf.length, 0, 'other prefs schedule nothing');
+  // REGRESSION (ink-paint-e2e flake, CI 2026-12-14..16): the shell re-sends the SAME scale (its models push ~3 s after load);
+  // a relaid() for it re-allocated the whole 16-megapixel canvas under the pen. The same scale schedules nothing.
+  const w0 = I.canvas.width; dom.fire('w:message', { data: { pa: 'prefs', fontScale: 1.5, openAi: false } }); assert.equal(dom.L.raf.length, 0, 'the same scale again schedules nothing'); assert.equal(I.canvas.width, w0);
   // back to the first layout: exactly the first placement again (round trip, no accumulated error)
   dom.L.cw = CW; dom.fire('w:resize', dom.ev('resize')); dom.flush();
   assert.deepEqual(I.placements()[0].at, at0, 'the round trip ends where it began');

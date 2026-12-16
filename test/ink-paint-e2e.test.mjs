@@ -4,7 +4,8 @@
 // delayed". Measured in the iPad Simulator (iOS 27.2, 1024x1234, dpr 2, 60 synthetic pen strokes on John 4):
 // 64 frame gaps of 50 ms or more before, 5 after. The stall is in the browser's presenting of the canvas, so
 // a time bound here would be machine-dependent; this suite pins the three causes as invariants instead:
-//   1. the ink canvas (at its 16-megapixel cap on this chapter) is not resized or re-allocated by a stroke;
+//   1. the ink canvas (at its 16-megapixel cap on this chapter) is not resized or re-allocated by a stroke, nor by
+//      the shell re-sending an unchanged {pa:'prefs'} (a CI flake 2026-12-14..16 was that push landing mid-test);
 //   2. a stroke repaints a small box, and the canvas then holds the SAME pixels as a whole repaint;
 //   3. a stroke writes no verse number that did not change.
 // Strokes are PointerEvents with pointerType 'pen'. Without Playwright the file FAILS, unless PA_E2E_SKIP=1.
@@ -42,7 +43,7 @@ async function open() {
   assert.ok(frame, 'bible frame loaded');
   await frame.waitForFunction(() => typeof INK === 'object' && document.querySelectorAll('.verse').length > 30, null, { timeout: 90000 });   // John 3, the app's first chapter: 36 verses
   await frame.evaluate(() => PATips.dismiss());
-  return { ctx, frame };
+  return { ctx, page, frame };
 }
 // A small written mark (a hook: down, then right) on verse k's Chinese line, `dx` px from its left edge.
 const stroke = (frame, k, dx) => frame.evaluate(([i, x]) => {
@@ -58,20 +59,28 @@ const stroke = (frame, k, dx) => frame.evaluate(([i, x]) => {
 const watch = (frame) => frame.evaluate(() => { const w = window.__w = { canvas: 0, dots: 0 };
   new MutationObserver((m) => { w.canvas += m.length; }).observe(INK.canvas, { attributes: true });
   new MutationObserver((m) => { w.dots += m.filter((x) => x.target.closest && x.target.closest('.vnum')).length; }).observe(document.getElementById('verses'), { childList: true, subtree: true, characterData: true }); });
+// The shell's own prefs push again, with the SAME scale (its models push lands up to MODELS_WAIT_MS after load, so in CI
+// it often fell inside the strokes below: the flake). Waits until the frame got it and two frames ran (a relaid() repaints in one).
+const repush = async (page, frame) => {
+  await frame.evaluate(() => { window.__pushed = new Promise((res) => addEventListener('message', (e) => { if (e.data && e.data.pa === 'prefs') res(); })); });
+  await page.evaluate(() => sendAppPrefs());
+  await frame.evaluate(() => window.__pushed.then(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)))));
+};
 const seen = (frame) => frame.evaluate(() => new Promise((res) => setTimeout(() => res({ ...window.__w, ...INK.painted(), cw: INK.canvas.width, ch: INK.canvas.height, sw: parseFloat(INK.canvas.style.width), sh: parseFloat(INK.canvas.style.height), n: INK.groups().length }), 0)));
 // The canvas pixels, as one number per band of rows (a whole 16-megapixel read, summed in the page).
 const pixels = (frame) => frame.evaluate(() => { const c = INK.canvas, x = c.getContext('2d'), out = []; let inked = 0;
   for (let y = 0; y < c.height; y += 512) { const d = x.getImageData(0, y, c.width, Math.min(512, c.height - y)).data; let h = 0; for (let i = 0; i < d.length; i++) { if (d[i]) { h = (h * 31 + d[i] + i) | 0; inked++; } } out.push(h); }
   return { bands: out, inked }; });
 
-test('a Pencil stroke on a long chapter: the capped canvas is not resized, only a small box is repainted, the pixels match a whole repaint, no unchanged verse number is written', { skip, timeout: 180000 }, async () => {
-  const { ctx, frame } = await open();
+test('a Pencil stroke on a long chapter: the capped canvas is not resized (not even by the shell re-sending the same text scale), only a small box is repainted, the pixels match a whole repaint, no unchanged verse number is written', { skip, timeout: 180000 }, async () => {
+  const { ctx, page, frame } = await open();
   try {
     await frame.evaluate(() => INK.clear());   // a known start on this throwaway server
     await stroke(frame, 20, 30);               // the verse's first ink: its dot appears (one number written, by design)
     const s0 = await seen(frame);
     assert.ok(s0.cw * s0.ch > 0.9 * 16e6, `the chapter is long enough to put the canvas at its cap: ${s0.cw}x${s0.ch}`);
     await watch(frame);
+    await repush(page, frame);                 // the shell re-sends the same scale: nothing to re-lay out
     for (let i = 1; i <= 5; i++) await stroke(frame, 20, 30 + i * 26);   // more writing on the same verse
     const s1 = await seen(frame);
     assert.equal(s1.n, 6, 'six strokes kept');
