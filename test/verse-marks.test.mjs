@@ -177,7 +177,7 @@ test('both Bible copies carry the marker, the hook, the fab entry, the chip and 
     const src = APP_SRC[app];
     assert.ok(src.includes('<!--PA_SETTINGS_UI-->\n<!--PA_VERSE_MARKS_UI-->'), `${app}: the marker, after the settings one`);
     assert.ok(src.includes('<button class="top-pane" id="top-mark" data-short="高亮" disabled></button>'), `${app}: one top-bar entry, labelled by the component`);
-    assert.match(src, /const VM=PAVerseMarks\.attach\(\{\n  container:document\.getElementById\('verses'\),\n  store:\{ get:\(\)=>\(ANN\.marks\|\|\(ANN\.marks=\{\}\)\), set:async\(next\)=>\{ ANN\.marks=next; return saveAnn\(\); \} \},/, `${app}: the store is ANN.marks through saveAnn`);
+    assert.match(src, /const VM=PAVerseMarks\.attach\(\{\n  container:document\.getElementById\('verses'\),\n  store:\{ get:\(\)=>\(ANN\.marks\|\|\(ANN\.marks=\{\}\)\), set:async\(next\)=>\{ if\(notesWait\(\)\) return saveAnn\(\); ANN\.marks=next; return saveAnn\(\); \} \},/, `${app}: the store is ANN.marks through saveAnn`);
     assert.match(src, /ANN\.marks=migrateKeys\(o\.marks\|\|\{\}\);/, `${app}: read back on load, or the next stroke deletes them`);
     assert.match(src, /for\(const src of \[ANN\.notes,ANN\.draws,ANN\.chat,ANN\.marks,ANN\.ink\]\)/, `${app}: the dots count marks (and the anchored ink)`);
     assert.match(src, /const rowChip=\(n\)=>\(n\.marks&&!n\.hasDraws&&!n\.hasText\)\?PAVerseMarks\.TXT\.chip:undefined;/, `${app}: only a mark-only row is a Highlight row (F2-12)`);

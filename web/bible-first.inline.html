@@ -1,0 +1,56 @@
+<!-- PABibleFirst — 经文先显示 · the Bible draws a chapter's text before its verse notes arrive (ADR 0060 P3).
+     Inlined by web.mjs wherever the PA_BIBLE_FIRST_UI marker appears (the Bible carries it). Its switch (the
+     P3 row of ADR 0060 section 4) is read only in web/cache-first.js; the Bible asks the shell for it at each chapter load.
+       PABibleFirst.on(ask)  → the shell's LAST answer (a boolean) at once, and asks again for the next load; the first
+                               time, before any answer, a Promise<boolean> to await. ask() posts {kind:KIND} to the shell
+                               and resolves its reply. A refusal, or no answer within ASK_MS, is false: the load keeps
+                               today's order (notes, then text). Why not await every time: after the first load, load()
+                               must reach loadAnn() with no await between (its read gate: a Pencil stroke in that window
+                               would be saved over the chapter, test/ink-anchor.test.mjs). So a switch change applies from
+                               the chapter load after the one that sees it, with no restart.
+       PABibleFirst.run({live, text, notes, drawText(r), landed(ok)}) → Promise<false|undefined>
+                               text() goes out first, notes() right behind it; both are in flight together. The text is
+                               drawn as soon as it answers, the notes when they answer, each only while live() (the
+                               host's _loadSeq guard: a superseded load draws nothing). Resolves after BOTH, as the
+                               Bible's load() did before, so a caller that acts on the chapter's notes still finds them;
+                               false when superseded.
+       PABibleFirst.watchPen(el, locked, say) → a Pencil put down on el while locked() calls say() (the ink layer itself
+                               refuses the stroke: its enabled() is false while the notes load).
+       PABibleFirst.TXT.wait, WAIT_KEY → the notice shown while the verses wait for their notes, and its notice key.
+     LOCK, not queue (decided from the code): the chapter file is ONE object that saveAnn() writes whole, from ANN. Until
+     the read lands ANN is empty, so any write then (a stroke, a highlight, a chat pointer) would put an empty chapter over
+     the notes on the node. A queue would have to merge each kind of edit into the file read later; the Journal has that
+     for ink only (ink-add, ADR 0057) and the Bible has none. So nothing is written: the pen takes no stroke (nothing is
+     drawn, so nothing drawn is lost), a tap or a long-press selects no verse, Ask AI and Note open nothing (a chat started
+     on the empty ANN.chat would never be linked to its verse), and the host's save refuses, each with this notice. The
+     wait ends when the notes land, at most the app's 20 s read deadline. -->
+<script>
+(()=>{
+  const KIND='cf-flags';   // == web/cache-first.js CF_FLAGS_KIND (test/bible-first.test.mjs pins)
+  // How long the boot's first chapter load waits for the shell to say whether the switch is on. The shell answers from
+  // memory in the same page process (the round trip itself not measured on its own). 1000 GUESSED: well past a busy
+  // boot's main thread; past it the load keeps today's order, which is always safe.
+  const ASK_MS=1000;
+  const TXT={wait:'笔记加载中，稍候再写 · Notes are loading — write in a moment'};
+  const WAIT_KEY='notes-wait';   // the notice key (a notice is keyed by what it is about; not an app-data path)
+  let last=null;   // the shell's latest answer (null: none yet)
+  function asked(ask){
+    let t=null;
+    const late=new Promise((res)=>{ t=setTimeout(()=>res(null),ASK_MS); });
+    return Promise.race([Promise.resolve().then(ask),late]).then((m)=>{ clearTimeout(t); return !!(m&&m.ok&&m.bible===true); },
+      ()=>{ clearTimeout(t); return false; /* the ask itself failed: today's order, the safe one */ });
+  }
+  function on(ask){ const p=asked(ask).then((v)=>(last=v)); return last===null?p:last; }
+  async function run(o){
+    const tp=o.text(), np=o.notes();
+    const r=await tp; if(!o.live()) return false;
+    o.drawText(r);
+    const ok=await np; if(!o.live()) return false;
+    o.landed(ok);
+  }
+  function watchPen(el,locked,say){
+    el.addEventListener('pointerdown',(e)=>{ if(e.pointerType==='pen'&&locked()) say(); },{capture:true,passive:true});
+  }
+  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,on,run,watchPen};
+})();
+</script>

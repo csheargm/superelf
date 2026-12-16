@@ -9,7 +9,7 @@
 // turns it into a visible error, R5); it holds nothing else back (R19). The limit runs until the answer
 // STARTS (the fetch resolves): a big photo on a slow link is not cut off half way.
 // Deps come in so test/cache-first.test.mjs runs makeCacheFirst on fakes.
-const CF_OFF=Object.freeze({shell_timeout_ms:0,read_timeout_ms:0,persist_storage:false,boot_last_app_first:false,journal_preview:false});   // the switch off; its keys == lib/offline.mjs CACHE_FIRST_DEFAULTS (test pins)
+const CF_OFF=Object.freeze({shell_timeout_ms:0,read_timeout_ms:0,persist_storage:false,boot_last_app_first:false,bible_verses_first:false,journal_preview:false});   // the switch off; its keys == lib/offline.mjs CACHE_FIRST_DEFAULTS (test pins)
 const CF_REMEMBER_KEY='pa_cache_first';   // localStorage: the node's last answer, for the reads of a boot before the node answers
 const CF_CFG_KIND='pa-cfg';               // == web/sw.js CFG_KIND: the shell hands the worker its time limits
 const CF_FRESH_KIND='pa-fresh';           // == web/sw.js FRESH_KIND: the next shell load waits for the node (an update reload)
@@ -19,6 +19,7 @@ const CF_FRESH_ACK_MS=500;
 const CF_FRESH_KEY='pa_cf_fresh';         // sessionStorage: this load follows an update reload (the loop breaker below)
 const CF_TIMEOUT_CODE='timeout';
 const CF_TIMEOUT_TXT='读取超时 · Read timed out';
+const CF_FLAGS_KIND='cf-flags';           // == web/bible-first.inline.html KIND: an app asks which of its own switches are on (test pins)
 const CF_LONG_READ='longRead';            // an init flag: this read does its own long work on the node (web search) and keeps no limit here
 const cfMs=(v)=>Number.isInteger(v)&&v>=0?v:null;
 // The node's config (or a remembered copy) → the three settings; anything missing or malformed is the OFF value.
@@ -99,7 +100,10 @@ function makeCacheFirst(d){
     if(!cfg.journal_preview) return {ok:false,code:CF_PEEK_OFF};
     return cfPeekPick(await ls.peek(slug,path),await off.peek(slug,path));
   }
-  return { read, take, beforeReload, afterReload, peek, raceOn:()=>cfg.shell_timeout_ms>0, bootFirst:()=>cfg.boot_last_app_first, settings:()=>({...cfg}), status:()=>({...status}) };
+  // P3: the app-side switches by app (the key names stay in this file, R3), answered from this shell's memory, never the node,
+  // so an app asks at each use. bible: offline.bible_verses_first (web/bible-first.inline.html).
+  const flags=()=>({ok:true,bible:cfg.bible_verses_first});
+  return { read, take, beforeReload, afterReload, peek, flags, FLAGS_KIND:CF_FLAGS_KIND, raceOn:()=>cfg.shell_timeout_ms>0, bootFirst:()=>cfg.boot_last_app_first, settings:()=>({...cfg}), status:()=>({...status}) };
 }
 const PACacheFirst=makeCacheFirst({
   recall:(k)=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(_){ return null; /* blocked or unreadable: the OFF values */ } },
