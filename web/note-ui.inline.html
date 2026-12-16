@@ -2568,12 +2568,20 @@
       if(imgCache[path]) return imgCache[path];
       if(imgHold){ imgHold.add(path); return {img:null,ready:false}; }   // not cached: drawImages draws the placeholder
       const rec={img:new Image(), ready:false}; imgCache[path]=rec;
-      if(opts.imageUrl){ (async()=>{ try{ const url=await opts.imageUrl(path); if(!url) return;
-        rec.img.onload=()=>{ rec.ready=true; rebuildCommitted(); redrawPage(); if(spreadView) spreadView.repaint(); warmSoon(); };   // the facing page's picture too, or its photo stays a placeholder; a neighbour drawn ahead with a placeholder is drawn again
+      if(opts.imageUrl){ (async()=>{ try{ const url=await opts.imageUrl(path); if(!url){ rec.failed=true; return; }
+        rec.img.onload=()=>{ rec.ready=true; imgShown(); };
+        rec.img.onerror=()=>{ rec.failed=true; };   // bytes that would not decode: asked for again with the others (imgRetry)
         rec.img.src=url;
-      }catch(_){ /* image unresolved (broker down / deleted): placeholder stays, page still renders */ } })(); }
+      }catch(_){ rec.failed=true; /* image unresolved (broker down / deleted): placeholder stays, page still renders; imgRetry asks again */ } })(); }
       return rec;
     }
+    // A photo arrived: the live page, the facing page's picture (or its photo stays a placeholder) and a neighbour drawn ahead with a placeholder.
+    function imgShown(){ rebuildCommitted(); redrawPage(); if(spreadView) spreadView.repaint(); warmSoon(); }
+    // The network is back (PANet.onBack, wired below): a photo that could not be read (offline and not on this device) was
+    // cached as a placeholder for good, so it stayed grey with the network back until a relaunch (owner iPad 2026-12-16).
+    // Its failed record is dropped and the page drawn again, which asks for it once more: one read per photo per return.
+    // TODO(R4 seam): grows this over-budget file; the photo loading (imgCache, ensureImage, imgRetry, primeImage) moves to a note-images part.
+    function imgRetry(){ let n=0; for(const p of Object.keys(imgCache)) if(imgCache[p].failed){ delete imgCache[p]; n++; } if(n) imgShown(); }
     function drawImages(pg, ctx){ ctx=ctx||inkCtx;
       for(const im of pg.images){ const rec=ensureImage(im.path); const x=im.x*W,y=im.y*W,w=im.w*W,h=im.h*W;
         if(rec.ready){ try{ ctx.drawImage(rec.img,x,y,w,h); }catch(_){ /* decode failed mid-draw: skip this image, keep the rest */ } }
@@ -5366,6 +5374,7 @@
     if(lockBtn) lockBtn.addEventListener('click',()=>retryLoad());
     // The network is back: a note that could not be read for a network cause is read again by itself (no tap needed).
     if(window.PANet) PANet.onBack(()=>{ const s=guard.state(); if(s.locked&&PANet.isNetFail({code:s.lockCode})) retryLoad(); });
+    if(window.PANet) globalsOff.push(PANet.onBack(imgRetry));   // and its photos that stayed placeholders (imgRetry)
 
     // ── Tool / color / size UI wiring ──
     // Popovers: the trigger button carries .on while its popover is open (the .pan-tbtn.on accent
