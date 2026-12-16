@@ -4,7 +4,7 @@ Problems found while doing an asked-for task, not needed for that task. One line
 that found it in brackets. Pick from here; do not open a side session per item.
 
 ## Quiet offline, the rest · 离线安静提示的余项 (2026-12-16, fix/quiet-offline review round)
-- OWED: GPT review of the released range cce9691..8499afe (v5.74.1, quiet offline, released before its GPT review per
+- OWED: GPT review of the released range cce9691..v5.74.2 (v5.74.1 quiet offline + v5.74.2, released before its GPT review per
   R15); confirmed findings ship in a follow-up release the same day.
 - The node's profile refusals (web.mjs PUT /api/profile: retain days, email, postcode, country) read English first; the
   device mirror web/offline-prefs.js OPF_FIELD_RULES must keep the same words, so test/zh-first.test.mjs allows those four
