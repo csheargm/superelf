@@ -27,11 +27,11 @@ function unit({ remembered = null, standalone = false, storage = null } = {}) {
   });
   return { cf, clock, mem, posted, asked, calls, fetchFn };
 }
-const ON = { shell_timeout_ms: 2000, read_timeout_ms: 10000, persist_storage: true };
+const ON = { shell_timeout_ms: 2000, read_timeout_ms: 10000, persist_storage: true, boot_last_app_first: true };
 
 test('one list of switches: web/cache-first.js CF_OFF has exactly the keys of lib/offline.mjs CACHE_FIRST_DEFAULTS, each OFF', () => {
   assert.deepEqual(Object.keys(M.CF_OFF).sort(), Object.keys(CACHE_FIRST_DEFAULTS).sort());
-  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false }, 'the OFF values are today\'s behaviour');
+  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false, boot_last_app_first: false }, 'the OFF values are today\'s behaviour');
   for (const k of Object.keys(CACHE_FIRST_DEFAULTS)) assert.equal(OFFLINE_DEFAULTS[k], CACHE_FIRST_DEFAULTS[k], `${k} is in OFFLINE_DEFAULTS`);
   // In web/ the key names live in the one reader, plus the worker's message field (it cannot read the config).
   for (const f of fs.readdirSync(path.join(ROOT, 'web')).filter((n) => /\.(js|html)$/.test(n) && !['cache-first.js', 'sw.js'].includes(n))) {
@@ -54,6 +54,8 @@ test('the read limit stays below the notes app\'s own 20 s read deadline (plan a
     assert.throws(() => offlineSettings({ read_timeout_ms: bad }), /offline\.read_timeout_ms/);
   }
   assert.throws(() => offlineSettings({ persist_storage: 'yes' }), /offline\.persist_storage/);
+  assert.throws(() => offlineSettings({ boot_last_app_first: 1 }), /offline\.boot_last_app_first/);
+  assert.equal(offlineSettings({ boot_last_app_first: false }).boot_last_app_first, false, 'P2 off is a valid config');
 });
 
 test('switch off (nothing remembered, before the node answers): fetch gets the same init object and no timer is set', async () => {

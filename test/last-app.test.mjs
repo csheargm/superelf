@@ -78,7 +78,7 @@ test('turning it off forgets the app; private mode reads as off and refuses to s
 test('wiring: openApp remembers, boot restores after the update reopen, Settings saves per device', () => {
   assert.match(SHELL, /function openApp\(uid,slug,title\)\{[^\n]*PALastApp\.remember\(uid,slug,title\);/);
   const boot = SHELL.slice(SHELL.indexOf('reopenAfterUpdate();   //'));
-  assert.match(boot, /^reopenAfterUpdate\(\);[^\n]*\n\s*openFromLink\(\);[^\n]*\n\s*if\(!frameSlug\(\)\) PALastApp\.restore\(\);/);
+  assert.match(boot, /^reopenAfterUpdate\(\);[^\n]*\n\s*openFromLink\(\);[^\n]*\n\s*await PABootFirst\.after\(\);[^\n]*\n\s*if\(!frameSlug\(\)&&PABootFirst\.needsRestore\(\)\) PALastApp\.restore\(\);/);   // P2: an early open (web/boot-first.js) is never restored twice
   assert.match(SHELL, /id="pLastApp"[^>]*> 启动时打开上次的应用 · Open last app on launch/);
   assert.match(SHELL, /\$\('#pLastApp'\)\.checked=PALastApp\.isOn\(\);/);
   // The value read BEFORE the PUT is the one kept, not a box ticked while Save was pending (GPT review 2026-12-09).

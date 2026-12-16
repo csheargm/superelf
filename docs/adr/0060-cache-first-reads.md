@@ -116,7 +116,17 @@ it. Until the node answers, the shell uses the OFF value, so no client copy of a
   search runs up to 15 s).
 - `persist_storage`: call `navigator.storage.persist()` once in the home-screen app (plan "Also").
 - `boot_last_app_first`: open the last app before the boot loaders, on the `srcdoc` route while the
-  route probe is undecided or the device is offline (fixes the offline launch bug, plan case e).
+  device is offline, or for that early open while the sign-in ping is undecided and the shell race
+  is off (fixes the offline launch bug, plan case e). With the race on, a shell from the cache takes
+  `srcdoc` by itself (attack 1) and a shell from the node keeps the probe's route: `srcdoc` downloads
+  the whole page before it shows, and on the slow link (plan case b) an early `srcdoc` open painted
+  the Journal at 6.6 s against 4.1 s on the `src` route (measured, WebKit, 3 runs).
+  How P2 keeps sign-in safe (web/boot-first.js): the early open needs a session and a remembered
+  account on the device, so a first run and a signed-out boot open nothing. The app gets no broker
+  answer until ensureToken's ping is decided (the same account, or no node at all); a refused
+  session or another account closes the app before the sign-in dialog and drops its waiting
+  requests. After the loaders, an app gone from the node's list goes Home and is forgotten, and the
+  app's most-recent order and prefs are applied then (the profile was not loaded at the open).
 - `bible_verses_first`: draw the cached chapter, then read the verse notes.
 - `journal_preview`: show the mirror copy of the Journal index and last note as a read-only preview.
 - `data_etag`: `/api/data` answers an ETag (a hash of the assembled text it sends) and a 304 on a

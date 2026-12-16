@@ -792,7 +792,9 @@ async function doSetup(){
 }
 async function ensureToken(){
   // Offline-first: with no node at all, the last sign-in on this device stands (web/sw-client.js); a refused token still signs in again.
-  if(T){ const p=await ping(); if(p===true||(p==='offline'&&(UID=PASW.recall(SW_UID_KEY)))){ if(p==='offline') setHeaderName(recallFamily().name); $('#dot').classList.add('ok'); return; } }
+  // An app opened before this ping (web/boot-first.js) is kept or closed by its answer, once UID is set.
+  if(T){ const p=await ping(), signed=p===true||(p==='offline'&&(UID=PASW.recall(SW_UID_KEY))), early=PABootFirst.settled(signed?p:false); if(early) await early;
+    if(signed){ if(p==='offline') setHeaderName(recallFamily().name); $('#dot').classList.add('ok'); return; } }
   // No live session here: whatever the last account left (cached app pages, the app cookie) goes first (ADR 0037).
   // Offline it may not reach the node; the next signed-out boot tries again, so a failure is only noted on the line.
   await swSignedOut(window.caches,(u)=>fetch(u,{method:'POST',credentials:'same-origin'})).catch(()=>PAOffline.noteNet(false));
@@ -1987,6 +1989,7 @@ window.addEventListener('message',async(e)=>{
   // id may be a number (an app's own broker) or a string (the shared PAChat broker,
   // which prefixes ids 'pac…' to avoid colliding with the app's numeric ids). Echoed back as-is.
   const m=e.data; if(!m||m.pa!=='req'||(typeof m.id!=='number'&&typeof m.id!=='string')) return;
+  const signIn=PABootFirst.gate(fr); if(signIn&&!(await signIn)) return;   // an app opened before the sign-in was decided waits for it; refused: nothing (web/boot-first.js)
   // What this request carries, so a failure can name it. An app may say so itself
   // (m.what); otherwise the kind decides, and an upload is a photo or a file by its
   // filename — the notebook's photo insert and the composer's camera-roll pick both use
@@ -2871,9 +2874,11 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
 /* PA_PAGE_STORE_JS */
 /* PA_LOCAL_SAVE_JS */
 /* PA_LAST_APP_JS */
+/* PA_BOOT_FIRST_JS */
 /* PA_PRINT_SHARE_JS */
 (async()=>{
   PASW.start();   // the offline bundle: registration + the build hand-off run beside the loaders (web/sw-client.js)
+  PABootFirst.start();   // switch on: the last app opens now, before the loaders (web/boot-first.js, ADR 0060 P2). TODO(R4 seam): the boot block → web/boot.js (see frameRef)
   let refreshing=false; try{ refreshing=sessionStorage.getItem('pa_refreshing')==='1'; }catch{}
   if(refreshing) $('#reload').classList.add('spin');
   await ensureToken();
@@ -2897,7 +2902,8 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   if(refreshing){ try{ sessionStorage.removeItem('pa_refreshing'); }catch{} $('#reload').classList.remove('spin'); }
   reopenAfterUpdate();   // the app that was open when PAUpdate reloaded the page (web/update.js)
   openFromLink();        // a direct app link opened while signed out (F2-11, web/update.js)
-  if(!frameSlug()) PALastApp.restore();   // Settings: open last app on launch, per device (web/last-app.js); Home if gone or silent
+  await PABootFirst.after();   // an app opened early: gone from the fresh list → Home; else its prefs again (web/boot-first.js)
+  if(!frameSlug()&&PABootFirst.needsRestore()) PALastApp.restore();   // Settings: open last app on launch, per device (web/last-app.js); Home if gone or silent
   if(PACacheFirst.raceOn()) PAUpdate.check({prompt:PACacheFirst.afterReload()});   // the shell may have come from this device's cache (the timed race, web/sw.js): a newer build is offered now, not in 15 min
   PASW.prefetch(UID);    // background: the app pages and the Bible corpus into the bundle (web/sw-client.js)
   // Apply new-feature dots on shell elements after login

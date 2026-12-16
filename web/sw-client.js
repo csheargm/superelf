@@ -49,9 +49,12 @@ function swProbe(d){
 // openApp's one call: the frame takes the app by the route the probe chose. data-app names the
 // page at once (frameSlug reads it), the HTML follows; a frame reused for another app meanwhile
 // is left to that app.
-function swFrameLoad(d,route,uid,slug){
+// probe: '' while the route probe is undecided. preferDoc(probe) (ADR 0060 P2, switch on): the srcdoc route offline, or for
+// the app opened before the sign-in and the probe are decided, so it still comes from the worker when the node is gone.
+function swFrameLoad(d,route,uid,slug,probe){
   const url=swAppUrl(uid,slug), fr=d.frame();
   if(d.cachedShell&&d.cachedShell()) route=SW_ROUTE_SRCDOC;   // through the worker: the app page of THIS shell's build (attack 1)
+  if(d.preferDoc&&d.preferDoc(probe)) route=SW_ROUTE_SRCDOC;
   if(route!==SW_ROUTE_SRCDOC){ fr.removeAttribute('srcdoc'); fr.removeAttribute('data-app'); d.loadSrc(fr,url); return url; }
   fr.removeAttribute('src'); fr.setAttribute('data-app',url);
   d.fetchText(url).then((html)=>{ if(fr.getAttribute('data-app')===url) d.loadDoc(fr,html); })
@@ -245,7 +248,7 @@ function makeSwClient(d){
   // Per-device memory for a boot with no node: the last sign-in and app list (JSON, localStorage).
   const remember=(k,v)=>{ try{ d.storage&&d.storage.setItem(k,JSON.stringify(v)); }catch(_){ /* private mode or full: the next online boot remembers again */ } };
   const recall=(k)=>{ try{ return d.storage?JSON.parse(d.storage.getItem(k)||'null'):null; }catch(_){ return null; /* an unreadable entry reads as nothing remembered */ } };
-  return { start, probe, frameLoad:(uid,slug)=>swFrameLoad(d,route,uid,slug), prefetch:async(uid)=>{ if(handOff) await handOff;
+  return { start, frameLoad:(uid,slug)=>swFrameLoad(d,route,uid,slug,status.probe), prefetch:async(uid)=>{ if(handOff) await handOff;
       // A deferred hand-off: the old worker still answers, for the old build's cache. The prefetch waits for the new
       // worker; if it never comes this session, nothing is fetched and the next boot tries (nightly review 2026-12-14).
       if(late&&!(await late)) return status.bible='deferred';
@@ -258,6 +261,12 @@ const PASW=makeSwClient({
   loaded:()=>{ const vl=$('#ver-lbl'); return vl?vl.textContent.trim():''; },   // the same footer line PAUpdate reads (web/update.js)
   frame:()=>$('#fr'),
   cachedShell:()=>!!document.querySelector(SW_CACHED_SEL),
+  // Switch off: never (the probe's route, as before). On: only with a worker in control, which can answer from the device,
+  // and only offline or for the early open (web/boot-first.js), when nobody knows yet whether the node answers. With the
+  // shell race on (P1) the shell already knows: a cached shell takes srcdoc above (cachedShell), a shell from the node keeps
+  // the probe's route. srcdoc downloads the whole page before it shows: on the slow link (plan case b) the early srcdoc open
+  // painted the Journal at 6.6 s against 4.1 s on the src route (measured, WebKit on the test machine, 3 runs).
+  preferDoc:(probe)=>PACacheFirst.bootFirst()&&!!(navigator.serviceWorker&&navigator.serviceWorker.controller)&&(PAOffline.offline()||(!probe&&PABootFirst.opening()&&!PACacheFirst.raceOn())),
   loadDoc:(fr,html)=>appFrameLoadDoc(fr,html),   // web/app-frame.js: the page goes in a fresh frame, so it leaves no Back entry
   loadSrc:(fr,url)=>appFrameLoadSrc(fr,url),     // the same for the src route: #fr may be a frame the browser already navigated
   fetchText:async(u)=>{ const r=await PACacheFirst.read(fetch,u,{credentials:'same-origin'});   // the Path=/app/ cookie: an unshared app page is its author's only (ADR 0037)

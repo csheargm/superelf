@@ -42,5 +42,6 @@
   {"marker":"/* PA_PAGE_STORE_JS */","file":"page-store.js","why":"split/pack/merge of a notebook by pages, pure; lib/page-store.mjs runs the same file in Node (ADR 0056)"},
   {"marker":"/* PA_LOCAL_SAVE_JS */","file":"local-save.js","why":"PALocalSave, after PAOffline and the page store: notebooks saved on this device first, synced by pages (ADR 0056)"},
   {"marker":"/* PA_LAST_APP_JS */","file":"last-app.js","why":"PALastApp, after PASW (it reads the remembered app list): open last app on launch"},
+  {"marker":"/* PA_BOOT_FIRST_JS */","file":"boot-first.js","why":"PABootFirst, after PALastApp (it calls restore): the last app opens before the boot loaders (ADR 0060 P2)"},
   {"marker":"/* PA_PRINT_SHARE_JS */","file":"print-share.js","why":"printShare: kind:'print' on a touch device = a PDF to the Share sheet"}
 ]
