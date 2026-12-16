@@ -1,4 +1,13 @@
 {
+  "v5.74.6": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T23:52:05.169Z",
+    "features": [],
+    "fixes": [
+      "横屏双页右侧显示下一天，不再是空白纸 · The landscape spread's right page shows the next day, not blank paper"
+    ],
+    "through": "66149217608a57365e41b185f13b0138b3b45a49"
+  },
   "v5.74.5": {
     "date": "2026-12-16",
     "time": "2026-12-16T23:28:38.042Z",
