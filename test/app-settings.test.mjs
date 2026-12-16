@@ -502,7 +502,6 @@ test('a BLANK override clears it, so the default starts flowing again', async ()
 test('a failed save is REPORTED and ME is left untouched', async () => {
   for (const [what, respond] of [
     ['a refusal', async () => ({ ok: false, status: 400, json: async () => ({ error: '偏好过大 · Preferences too large' }) })],
-    ['a dropped request', async () => { throw new Error('Failed to fetch'); }],
     ['a non-JSON error body', async () => ({ ok: false, status: 500, json: async () => { throw new Error('not json'); } })],
   ]) {
     const s = loadShell({ me: JSON.parse(JSON.stringify(FULL_ME)), respond });
@@ -512,6 +511,18 @@ test('a failed save is REPORTED and ME is left untouched', async () => {
     assert.deepEqual(s.me.appPrefs.bible, { fontSize: 18 }, `${what}: the profile object is unchanged`);
     assert.equal(s.me.systemPrompts.apps.bible, 'study aid', `${what}: including the prompt override`);
   }
+});
+
+test('a save that cannot reach the node is kept on this device as a per-key patch and answered ok (web/offline-prefs.js)', async () => {
+  const s = loadShell({ me: JSON.parse(JSON.stringify(FULL_ME)), respond: async () => { throw new TypeError('Load failed'); } });
+  const r = await s.saveAppSettings('bible', { fontSize: 99 }, 'x', 'app own');
+  assert.equal(r.ok, true, 'the sheet closes: nothing failed that the user can fix');
+  assert.equal(r.offline, true);
+  assert.deepEqual(s.me.appPrefs.bible, { fontSize: 99 }, 'applied on this device at once');
+  assert.equal(s.me.systemPrompts.apps.bible, 'x');
+  assert.deepEqual(s.offPrefs.pending().bible.set, { fontSize: 99 }, 'only the key that changed is kept, never the whole profile');
+  assert.equal(s.offPrefs.pending().bible.prompt, 'x');
+  assert.equal(Object.keys(s.offPrefs.pending()).length, 1, 'no other app is touched');
 });
 
 test('a save with no app in view, or a non-object blob, is refused before the network', async () => {
@@ -559,8 +570,23 @@ test('an extra with readout:true renders a .pag-eff line filled on open, has no 
   assert.equal(lines[1].tag, 'div'); assert.equal(lines[1].textContent, 'Device 设备: 834×1194 px', 'filled when the sheet opens');
   assert.equal(reads, 1);
   assert.equal(dom.made.filter((n) => n.tag === 'textarea').length, 3, 'prompt, prefs and the one typed extra — no box for the readout');
+  dom.made.filter((n) => n.tag === 'textarea')[2].value = 'typed, changed';   // the user edits the extra
   dom.made.find((n) => n.classList.contains('pag-go')).fire('click'); await tick();
   dom.reply({ ok: true, settings: { systemPrompt: {}, prefs: {} } }); await tick(); await tick();
   assert.equal(commits, 1, 'the typed extra was committed; the readout never is (even with an onCommit passed by mistake)');
+});
+
+test('Save writes an extra only when its box changed: an unchanged one is not written (offline its file may be unread here)', async () => {
+  const dom = mkDom();
+  const PASettings = load(dom);
+  const host = dom.doc.createElement('div');
+  let commits = 0;
+  const h = PASettings.attach({ host, extras: [{ label: 'Box', getValue: () => 'as stored', onCommit: async () => { commits++; return { ok: true }; } }] });
+  h.el.fire('click'); await tick();
+  dom.reply({ ok: true, systemPrompt: {}, prefs: {} }); await tick();
+  dom.made.find((n) => n.classList.contains('pag-go')).fire('click'); await tick();
+  dom.reply({ ok: true, settings: { systemPrompt: {}, prefs: {} } }); await tick(); await tick();
+  assert.equal(commits, 0, 'unchanged: no write');
+  assert.equal(dom.made.find((n) => n.classList.contains('pag-go')).disabled, false, 'and the Save finished');
 });
 

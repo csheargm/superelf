@@ -1,0 +1,262 @@
+// 离线时不弹红色提示 · Offline shows no red notice, in a REAL browser at iPhone width (390x844, touch). Owner iPhone
+// 2026-12-16, network off: a red notice stayed over a Journal note that opened, Settings could not save, and a note not
+// on the device showed the same failure twice. The real web.mjs on a throwaway root with generated notes, behind the
+// shaping proxy (test/helpers-shape-proxy.mjs); each case loads once online, then the link to the node is cut ('drop').
+// PA_E2E_ENGINE=webkit runs it in iPhone Safari's engine. PA_SHOTS=<dir> saves the screenshots.
+// USER FLOWS:
+//  1. A Journal note this device holds opens offline: no red notice for 5 s, the Offline pill shows, and its stationery
+//     picture is drawn from this device's copy.
+//  2. Settings offline: two settings changed, Save closes the sheet with no error; both still set after a reload offline;
+//     the account setting reaches the node once the link is back.
+//  3. A note this device never opened: ONE calm grey line in the page (no notice), and it opens by itself when the
+//     link is back.
+//  4. The Bible offline: a chapter read before opens with no red notice; its Settings save offline too.
+//  5. CONTROL, online with a real refusal (HTTP 500): the red notice and the sheet's error still show.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ROOT } from './helpers-app.mjs';
+import { skip, chromium } from './helpers-note-link.mjs';
+import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, api, OWNER_TOKEN, PNG_B64 } from './helpers-web.mjs';
+import { startShapeProxy } from './helpers-shape-proxy.mjs';
+import { rmTemp } from './helpers-tmp.mjs';
+
+const SHOTS = process.env.PA_SHOTS || '';
+const ENG = process.env.PA_E2E_ENGINE || 'chromium';
+const PHONE = { width: 390, height: 844 };
+const OPEN_MS = 60000;      // a cold app frame on a loaded runner; a pass is not slowed
+const QUIET_MS = 5000;      // the owner's "stays on": no red notice for this long
+const BACK_MS = 30000;      // the shell re-checks the node every 10 s while offline (OFF_RECHECK_MS): three beats
+const MARK0 = 'CACHED-NOTE-4471', MARK1 = 'AWAY-NOTE-9302', PIC = 'uploads/stn-quiet.png';
+const pg = (html) => ({ id: 'p0', created: 1, updated: 2, pageHtml: `<div>${html}</div>`, images: [], strokes: [] });
+let port, root, web, proxy, browser;
+const url = () => `http://127.0.0.1:${proxy.port}/`;
+
+before(async () => {
+  if (skip) return;
+  port = await freePort();
+  root = mkWebRoot({ port, extraConfig: { offline: { sync_ms: 150, bible_prefetch: false, read_timeout_ms: 2500 } } });
+  fs.symlinkSync(path.join(ROOT, 'bible-data'), path.join(root, 'bible-data'));
+  for (const a of ['notes', 'bible']) { const d = path.join(root, 'workspace', 'apps', a); fs.mkdirSync(d, { recursive: true });
+    for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'workspace', 'apps', a, f), path.join(d, f)); }
+  const d = path.join(root, 'workspace', 'data', 'notes'); fs.mkdirSync(d, { recursive: true });
+  const now = Date.now();
+  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [
+    { id: 'n0', title: 'Cached', created: now, updated: now, preview: '', pc: 1 },
+    { id: 'n1', title: 'Away', created: now - 86400000, updated: now - 86400000, preview: '', pc: 1 }] }));
+  fs.writeFileSync(path.join(d, 'entry-n0.json'), JSON.stringify({ v: 2, id: 'n0', created: 1, updated: 2, stationery: { id: PIC, source: 'picture' }, pages: [pg(MARK0)] }));
+  fs.writeFileSync(path.join(d, 'entry-n1.json'), JSON.stringify({ v: 2, id: 'n1', created: 1, updated: 2, pages: [pg(MARK1)] }));
+  const up = path.join(root, 'workspace', 'uploads'); fs.mkdirSync(up, { recursive: true });
+  fs.writeFileSync(path.join(root, 'workspace', PIC), Buffer.from(PNG_B64, 'base64'));
+  web = startWeb(root); await waitReady(port);
+  proxy = await startShapeProxy(port);
+  browser = await chromium.launch();
+});
+after(async () => { if (browser) await browser.close(); if (proxy) await proxy.close(); if (web) await stopWeb(web); if (root) rmTemp(root); });
+
+const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `quiet-${ENG}-${name}.png`) }); };
+const appFrame = (p, slug) => p.frames().find((f) => f !== p.mainFrame() && (f.url().includes(`/app/owner/${slug}/`) || f.url() === 'about:srcdoc')) || null;
+async function frameWhen(p, slug, fn, what, ms = OPEN_MS, arg) {
+  const t0 = Date.now();
+  for (;;) {
+    const f = appFrame(p, slug);
+    if (f && await f.evaluate(fn, arg).catch(() => false)) return f;
+    if (Date.now() - t0 > ms) {
+      const diag = f && await f.evaluate(() => ({ url: location.href, text: ((document.querySelector('.pan-textlayer') || {}).textContent || '').slice(0, 80),
+        lock: ((document.querySelector('.pan-lock') || {}).className || '') + ' ' + ((document.querySelector('.pan-lock') || {}).textContent || '').slice(0, 120),
+        notice: ((document.getElementById('pa-notice') || {}).textContent || '').slice(0, 120), verses: document.querySelectorAll('.verse').length,
+        body: document.body.innerText.slice(0, 200) })).catch((e) => String(e));
+      const shell = await p.evaluate(() => ({ frames: [...document.querySelectorAll('iframe')].map((x) => x.id + ':' + (x.src || '').slice(-40)), dot: (document.querySelector('#dot') || {}).className,
+        slug: typeof frameSlug === 'function' ? frameSlug() : '?' })).catch((e) => String(e));   // eslint-disable-line no-undef
+      throw new Error(`${what}: not by ${ms} ms ${JSON.stringify({ frames: p.frames().map((x) => x.url().slice(-50)), diag, shell })}`);
+    }
+    await p.waitForTimeout(100);
+  }
+}
+// A page function with its argument: Playwright sends a function's SOURCE, so a closed-over value would be undefined there.
+const journalShows = (mark) => ({ fn: (m) => !!document.querySelector('.pan-textlayer') && document.querySelector('.pan-textlayer').textContent.includes(m) && !document.querySelector('.pan-lock.on'), arg: mark });
+const bibleReady = { fn: () => typeof INK === 'object' && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING };   // eslint-disable-line no-undef -- the Bible's own globals
+// What a user sees: the red notice (is it on, and its text), the Offline pill, and every visible element in red.
+const seen = (p, f) => Promise.all([
+  f.evaluate(() => { const n = document.getElementById('pa-notice'), l = document.querySelector('.pan-lock.on');
+    return { notice: !!(n && n.classList.contains('on')), noticeText: n ? n.textContent : '', lock: l ? l.textContent : '', calm: !!(l && l.classList.contains('calm')),
+      lockRole: l ? l.getAttribute('role') : '' }; }),
+  p.evaluate(() => { const o = document.getElementById('offLine'); return !!(o && o.classList.contains('on') && o.getClientRects().length); })]).then(([a, pill]) => ({ ...a, pill }));
+async function quietFor(p, f, ms) {
+  const t0 = Date.now(); let pillSeen = false;
+  while (Date.now() - t0 < ms) { const s = await seen(p, f); assert.equal(s.notice, false, `no red notice (${s.noticeText})`); pillSeen ||= s.pill; await p.waitForTimeout(200); }
+  return pillSeen;
+}
+
+async function context() {
+  const ctx = await browser.newContext({ viewport: PHONE, hasTouch: true });
+  await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
+  return ctx;
+}
+// One open on a fast link: the app read once, so what it showed is on this device. The page stays open (goHome'd):
+// Playwright's WebKit may give a restarted worker an empty view of its caches (as test/boot-first-e2e.test.mjs).
+async function warm(ctx, slug, ready) {
+  proxy.rule = () => 0;
+  const p = await ctx.newPage(); await p.goto(url());
+  await p.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'), null, { timeout: OPEN_MS });
+  await p.waitForFunction(() => navigator.serviceWorker.controller && PASW.status().bundle === 'ok', null, { timeout: OPEN_MS });   // eslint-disable-line no-undef
+  await p.evaluate((s) => { localStorage.setItem('pa_lastapp_on', '1'); openApp('owner', s, s); }, slug);   // eslint-disable-line no-undef
+  const f = await frameWhen(p, slug, ready.fn, `warm ${slug}`, OPEN_MS, ready.arg);
+  let kept = false;   // the app page is kept on this device, or an offline launch has nothing to show
+  for (let i = 0; i < 150 && !kept; i++) { kept = await p.evaluate(async (s) => !!(await caches.match(`/app/owner/${s}/`, { ignoreVary: true })), slug); if (!kept) await p.waitForTimeout(200); }
+  assert.ok(kept, `${slug}: the app page is kept on the device`);
+  return { p, f };
+}
+async function relaunch(ctx, slug, ready, what) {
+  const p = await ctx.newPage();
+  p.goto(url(), { waitUntil: 'commit' }).catch(() => { /* the shell comes from this device: the node is cut */ });
+  // The last app reopens by itself (ADR 0060 P2); when the boot guard declines (Playwright's WebKit, a page closed
+  // mid-run), the user taps the app, as on the phone. This suite is about what the app shows, not that resume.
+  await p.waitForFunction(() => typeof openApp === 'function', null, { timeout: OPEN_MS });   // eslint-disable-line no-undef
+  for (let i = 0; i < 40 && !appFrame(p, slug); i++) await p.waitForTimeout(200);
+  if (!appFrame(p, slug)) { console.log(`# ${ENG} ${what}: the app was tapped open`); await p.evaluate((s) => openApp('owner', s, s), slug); }   // eslint-disable-line no-undef
+  const f = await frameWhen(p, slug, ready.fn, what, OPEN_MS, ready.arg);
+  return { p, f };
+}
+const cut = () => { proxy.rule = () => 'drop'; };
+const restore = () => { proxy.rule = () => 0; };
+const profile = async () => (await api(port, '/api/profile')).json();
+const removeTips = (f) => f.evaluate(() => document.querySelectorAll('.pat-tip').forEach((e) => e.remove()));
+// The ⚙ sheet in an app frame: open it, wait for its read.
+async function openSheet(f) {
+  await removeTips(f);
+  await f.evaluate(() => document.querySelector('.pag-gear').click());
+  await f.waitForFunction(() => document.querySelector('.pag-ov.on') && !document.querySelector('.pag-go').disabled, null, { timeout: 15000 });
+}
+const sheetState = (f) => f.evaluate(() => { const ov = document.querySelector('.pag-ov'), m = document.querySelector('.pag-msg');
+  const row = (re) => { const l = [...document.querySelectorAll('.pag-chk')].find((x) => re.test(x.textContent)); return l ? l.querySelector('input').checked : null; };
+  return { open: ov.classList.contains('on'), msg: m.textContent, err: m.classList.contains('pag-err'),
+    openAi: row(/Open AI notes|打开笔记时显示/), order: row(/Verse order|经文顺序/), print: (document.querySelector('.pag-dev-printInk') || {}).checked }; });
+const clickRow = (f, re) => f.evaluate((src) => { const l = [...document.querySelectorAll('.pag-chk')].find((x) => new RegExp(src).test(x.textContent)); l.querySelector('input').click(); }, re.source);
+
+test('1 + 3. Journal offline: a cached note opens quietly with its stationery; a note not on the device shows one calm line and opens when back', { skip, timeout: 240000 }, async () => {
+  const ctx = await context();
+  try {
+    const w = await warm(ctx, 'notes', journalShows(MARK0));
+    // CONTROL (R14): the picture really came online and is kept on this device.
+    await w.f.waitForFunction((id) => PAStationery.has({ id, source: 'picture' }), PIC, { timeout: 15000 });
+    await w.p.waitForFunction(async () => (await (await caches.open('pa_attach')).keys()).length > 0, null, { timeout: 15000, polling: 200 });
+    await w.p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); }); await w.p.waitForTimeout(500);   // eslint-disable-line no-undef
+    cut();
+    const { p, f } = await relaunch(ctx, 'notes', journalShows(MARK0), 'the cached note, offline');
+    const pill = await quietFor(p, f, QUIET_MS);
+    assert.ok(pill || (await seen(p, f)).pill, 'the Offline pill is the one sign');
+    assert.equal(await f.evaluate((id) => PAStationery.has({ id, source: 'picture' }), PIC), true, 'the stationery picture, from this device');
+    await shot(p, '1-cached-note');
+    // 3. A note never opened on this device.
+    await f.evaluate(() => openEntry('n1'));   // eslint-disable-line no-undef
+    await f.waitForFunction(() => document.querySelector('.pan-lock.on.calm'), null, { timeout: 15000 });
+    const s = await seen(p, f);
+    assert.equal(s.notice, false, 'no red notice'); assert.equal(s.calm, true); assert.equal(s.lockRole, 'status', 'a status, not an alarm');
+    // Either half of a bilingual line, as the page's language shows it (web/lang.js).
+    const shows = (bi) => bi.split(' · ').some((half) => s.lock.includes(half));
+    const T = await f.evaluate(() => PANet.TXT);   // eslint-disable-line no-undef
+    assert.ok(shows(T.notHere) && shows(T.whenOnline), `the calm line (${s.lock})`);
+    assert.equal(/无法打开|Could not open/.test(s.lock), false, 'not the alarm "Could not open"');
+    const red = await f.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden'
+      && /rgb\(2[0-9]{2}, [0-9]{1,2}, [0-9]{1,2}\)/.test(getComputedStyle(e).backgroundColor)).map((e) => e.className));
+    assert.deepEqual(red, [], 'nothing red on the page');
+    const geo = await f.evaluate(() => { const r = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect().toJSON() : null; };
+      return { msg: r('.pan-lock.on .pan-lockmsg'), btn: r('.pan-lock.on .pan-lockbtn'), top: r('.pan-top'), fs: parseFloat(getComputedStyle(document.querySelector('.pan-lockwhy')).fontSize) }; });
+    assert.ok(geo.msg.left >= 0 && geo.msg.right <= PHONE.width && geo.msg.top >= geo.top.bottom - 1, `the line is inside the screen, under the top bar ${JSON.stringify(geo)}`);
+    assert.ok(geo.btn.height >= 44, 'Retry is a 44 px tap'); assert.ok(geo.fs >= 16, 'text at least 16 px');
+    await shot(p, '3-not-on-device');
+    restore();
+    await frameWhen(p, 'notes', journalShows(MARK1).fn, 'the note opens by itself when the link is back', BACK_MS, MARK1);
+    assert.equal((await seen(p, f)).notice, false);
+    await w.p.close(); await p.close();
+  } finally { restore(); await ctx.close(); }
+});
+
+test('2. Journal Settings offline: two settings saved, the sheet closes, still set after a reload offline; the node gets the account one back online', { skip, timeout: 240000 }, async () => {
+  const ctx = await context();
+  try {
+    const was = await profile(); assert.notEqual(((was.appPrefs || {}).notes || {}).openAi, true, 'CONTROL: off on the node before');
+    const w = await warm(ctx, 'notes', journalShows(MARK0));
+    await w.p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); }); await w.p.waitForTimeout(500);   // eslint-disable-line no-undef
+    cut();
+    const { p, f } = await relaunch(ctx, 'notes', journalShows(MARK0), 'the Journal, offline');
+    await openSheet(f);
+    let s = await sheetState(f);
+    assert.equal(s.msg, '', `the sheet opens with no error (${s.msg})`); assert.equal(s.openAi, false); assert.equal(typeof s.print, 'boolean', 'the device row is offered');
+    const printWas = s.print;
+    await clickRow(f, /Open AI notes|打开笔记时显示/);
+    await f.evaluate(() => document.querySelector('.pag-dev-printInk').click());
+    await shot(p, '2-settings-before-save');
+    await f.evaluate(() => document.querySelector('.pag-go').click());
+    await f.waitForFunction(() => !document.querySelector('.pag-ov.on'), null, { timeout: 5000 });
+    s = await sheetState(f);
+    assert.equal(s.err, false, `no error line (${s.msg})`);
+    await quietFor(p, f, 1500);
+    await f.waitForFunction(() => PANote.prefs().openAi === true, null, { timeout: 5000 });   // eslint-disable-line no-undef -- applied at once
+    assert.equal(await p.evaluate(() => localStorage.getItem('pa_printink') !== '0'), !printWas, 'the device setting is kept on this device');
+    await shot(p, '2-settings-saved');
+    // A reload, still offline: both are still set.
+    await p.close();
+    const r = await relaunch(ctx, 'notes', journalShows(MARK0), 'the Journal, reloaded offline');
+    await openSheet(r.f);
+    s = await sheetState(r.f);
+    assert.equal(s.openAi, true, 'the account setting, from this device'); assert.equal(s.print, !printWas, 'the device setting');
+    assert.equal(s.msg, '');
+    await r.f.evaluate(() => document.querySelector('.pag-btn:not(.pag-go)').click());
+    restore();
+    const t0 = Date.now(); let got = null;
+    while (Date.now() - t0 < BACK_MS) { got = ((await profile()).appPrefs || {}).notes || {}; if (got.openAi === true) break; await r.p.waitForTimeout(500); }
+    assert.equal(got.openAi, true, 'the account setting reached the node once the link was back');
+    await w.p.close(); await r.p.close();
+  } finally { restore(); await ctx.close(); }
+});
+
+test('4. Bible offline: a chapter read before opens with no red notice; its Settings save offline and reach the node', { skip, timeout: 240000 }, async () => {
+  const ctx = await context();
+  try {
+    const w = await warm(ctx, 'bible', bibleReady);
+    const where = await w.f.evaluate(() => [bookIdx, chapter]);   // eslint-disable-line no-undef
+    await w.p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); }); await w.p.waitForTimeout(500);   // eslint-disable-line no-undef
+    cut();
+    const { p, f } = await relaunch(ctx, 'bible', bibleReady, 'the Bible, offline');
+    assert.deepEqual(await f.evaluate(() => [bookIdx, chapter]), where, 'the same chapter');   // eslint-disable-line no-undef
+    const pill = await quietFor(p, f, QUIET_MS);
+    assert.ok(pill || (await seen(p, f)).pill, 'the Offline pill is the one sign');
+    await shot(p, '4-bible-offline');
+    await openSheet(f);
+    let s = await sheetState(f);
+    assert.equal(s.msg, ''); const orderWas = s.order;
+    await clickRow(f, /Verse order|经文顺序/);
+    await f.evaluate(() => document.querySelector('.pag-go').click());
+    await f.waitForFunction(() => !document.querySelector('.pag-ov.on'), null, { timeout: 5000 });
+    s = await sheetState(f); assert.equal(s.err, false, `no error line (${s.msg})`);
+    await quietFor(p, f, 1500);
+    restore();
+    const t0 = Date.now(); let got = null;
+    while (Date.now() - t0 < BACK_MS) { got = ((await profile()).appPrefs || {}).bible || {}; if (!!got.englishFirst === !orderWas) break; await p.waitForTimeout(500); }
+    assert.equal(!!got.englishFirst, !orderWas, 'the verse order reached the node once the link was back');
+    await w.p.close(); await p.close();
+  } finally { restore(); await ctx.close(); }
+});
+
+test('5. CONTROL online: a real refusal (HTTP 500) still shows the red notice, and the sheet still says Not saved', { skip, timeout: 180000 }, async () => {
+  const ctx = await context();
+  try {
+    const { p, f } = await warm(ctx, 'notes', journalShows(MARK0));
+    proxy.rule = (u, m) => (m === 'POST' && u.startsWith('/api/save-data') ? { status: 500, body: { error: 'disk failed' } } : 0);
+    await f.evaluate(() => writeIndexNow());   // eslint-disable-line no-undef -- the note list's own write
+    await f.waitForFunction(() => document.getElementById('pa-notice').classList.contains('on'), null, { timeout: 10000 });
+    assert.equal((await seen(p, f)).notice, true, 'the red notice shows a server refusal');
+    restore(); await f.evaluate(() => writeIndexNow());   // eslint-disable-line no-undef
+    await f.waitForFunction(() => !document.getElementById('pa-notice').classList.contains('on'), null, { timeout: 10000 });
+    proxy.rule = (u, m) => (m === 'PUT' && u.startsWith('/api/profile') ? { status: 500, body: { error: 'disk failed' } } : 0);
+    await openSheet(f);
+    await clickRow(f, /Open AI notes|打开笔记时显示/);
+    await f.evaluate(() => document.querySelector('.pag-go').click());
+    await f.waitForFunction(() => document.querySelector('.pag-msg.pag-err'), null, { timeout: 10000 });
+    const s = await sheetState(f);
+    assert.equal(s.open, true, 'the sheet stays open to retry'); assert.match(s.msg, /disk failed/);
+  } finally { restore(); await ctx.close(); }
+});

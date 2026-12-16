@@ -101,6 +101,7 @@ const INK_PEN = read('web', 'ink-pen.inline.html');
 const READING_HISTORY_MARKER = '<!--PA_READING_HISTORY_UI-->';
 const READING_HISTORY = read('web', 'reading-history.inline.html');
 const APP_PREFS_SRC = scriptOf(read('web', 'app-prefs.inline.html'));   // PAAppPrefs, the page's one prefs chain
+const NET_QUIET_SRC = read('web', 'net-quiet.js');   // PANet, on every served app page (web.mjs PA_NET_MARKER)
 const servedScriptOf = (html) => [...EVERY_PAGE, html].map(scriptOf).join('\n');
 
 // ── The engine's own rules, extracted (never restated) ───────────────────────────────────────
@@ -558,6 +559,13 @@ function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = f
       ? ((fn, ms, ...a) => setTimeout(fn, (ms || 0) >= CLAMP_LONG_MS ? (realDeadlines ? ms : CLAMP_DEADLINE_MS) : Math.min(ms || 0, 40), ...a))
       : setTimeout,
   };
+  // PANet (web/net-quiet.js), which web.mjs puts on every served app page ahead of its scripts: the REAL file, hearing the
+  // same window messages (a test plays the shell's {pa:'net'} through captured.sendNet).
+  if (!globals.PANet) {
+    // eslint-disable-next-line no-new-func
+    sandbox.PANet = sandbox.window.PANet = new Function('addEventListener', 'parent', 'setTimeout', 'navigator', `${NET_QUIET_SRC}\nreturn PANet;`)(sandbox.window.addEventListener, sandbox.parent, setTimeout, sandbox.navigator);
+    captured.sendNet = (offline) => { for (const f of onMessages) f({ data: { pa: 'net', offline }, source: sandbox.parent }); };
+  }
   if (APP_SRC[appKey].includes(VERSE_MARKS_MARKER) && !globals.PAVerseMarks) {
     // eslint-disable-next-line no-new-func
     new Function('window', 'document', 'setTimeout', scriptOf(VERSE_MARKS))(sandbox.window, sandbox.document, sandbox.setTimeout);

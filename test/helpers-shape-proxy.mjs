@@ -1,7 +1,8 @@
 // A shaping proxy for real-browser tests of slow and stuck links (ADR 0060): the browser talks only to this, and
 // each request is held, hung or dropped by a rule the test sets. Only loopback, only a throwaway node behind it.
 // rule(path, method) → 0 (pass through), a number of ms to wait first, 'hang' (never answered), 'stall-body' (the
-// node's status, headers and first body byte, then nothing) or 'drop' (the connection is cut, as a node that is down). log: every request in arrival order, and the ones the browser
+// node's status, headers and first body byte, then nothing), 'drop' (the connection is cut, as a node that is down) or
+// {status, body} (answered here with that status: a refusal the node gave). log: every request in arrival order, and the ones the browser
 // closed before an answer (an aborted read: `closed`).
 import http from 'node:http';
 
@@ -15,6 +16,8 @@ export async function startShapeProxy(nodePort) {
     req.socket.on('close', () => { if (!answered) log.closed.push(key); });
     const r = me.rule(req.url, req.method);
     if (r === 'drop') { req.socket.destroy(); return; }
+    if (r && typeof r === 'object' && Number.isInteger(r.status)) {   // {status, body}: the node's refusal, as a real node sends it (a 500 on a save)
+      req.resume(); res.writeHead(r.status, { 'content-type': 'application/json' }); res.end(JSON.stringify(r.body || { error: 'refused' })); return; }
     if (r === 'hang') { open.add(res); return; }
     if (r > 0) await new Promise((ok) => setTimeout(ok, r));
     if (req.socket.destroyed) return;

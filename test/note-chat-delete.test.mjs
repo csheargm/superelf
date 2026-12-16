@@ -11,7 +11,9 @@
 // built as a list of actions that carry their own behaviour, and that is what these tests pin.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHAT, APP_SRC } from './helpers-app.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CHAT, APP_SRC, ROOT } from './helpers-app.mjs';
 
 const NOTES = APP_SRC['notes (live)'];
 
@@ -114,13 +116,15 @@ test('there is ONE definition of deleting a conversation', () => {
 });
 
 // ── the app's handler, RUN ───────────────────────────────────────────────────────────────────
+// eslint-disable-next-line no-new-func
+const PANET = new Function('addEventListener', 'parent', 'setTimeout', 'navigator', `${fs.readFileSync(path.join(ROOT, 'web', 'net-quiet.js'), 'utf8')}\nreturn PANet;`)(() => {}, {}, setTimeout, { onLine: true });
 function appHandler(reply) {
   const src = /onDeleteAi:async\(id\)=>\{[\s\S]*?\n  \},/.exec(NOTES);
   assert.ok(src, "the app's onDeleteAi must be extractable");
   const log = [];
   const entry = { id: 'n1', chat: 'c9' };
   const fn = new Function(
-    'entryById', 'PAChat', 'paNotice', 'IDX_PATH', 'askData', 'railChat', 'fsChat', 'curId', 'syncAsk', 'syncDrawer',
+    'entryById', 'PAChat', 'paNotice', 'IDX_PATH', 'askData', 'railChat', 'fsChat', 'curId', 'syncAsk', 'syncDrawer', 'PANet',
     `return ({ ${src[0].replace(/,$/, '')} }).onDeleteAi;`)(
     () => entry,
     { deleteConvo: async () => { log.push('server delete'); return reply; } },
@@ -132,6 +136,7 @@ function appHandler(reply) {
     'n1',
     () => log.push('syncAsk'),
     () => log.push('syncDrawer'),
+    PANET,   // the real web/net-quiet.js, which every served app page carries
   );
   return { fn, log, entry };
 }

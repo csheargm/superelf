@@ -410,7 +410,7 @@ async function loadAnn(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},dra
     paNoticeOk(p);                                   // a confirmed read clears the report FOR THIS CHAPTER — and nothing else
   } else if(r.status===DATA.ST.failed){
     ANN_BLOCKED=r.error;
-    annNotice(CH_UNREADABLE+' — '+r.error+' — writes blocked 已停止写入','',p);
+    PANet.report(r,()=>annNotice(CH_UNREADABLE+' — '+r.error+' — writes blocked 已停止写入','',p));
   }
   ANN_LOADING=false; return true;
   // `absent` — PROVEN by makeReader's two evidence steps — is a chapter with no annotations yet:
@@ -458,7 +458,8 @@ async function saveAnnAt(p,body){                    // p captured: the retry an
   // The retry re-runs only while the app is still on this chapter — a stale ANN must never be
   // written to a chapter the user has navigated away from. Leaving the chapter drops the TIMER,
   // never the report: the notice is keyed to the path and stays up until that path succeeds.
-  else annNotice(PANote.notSavedText(r)+(annRetryLater(p,()=>{ if(ANN_PATH===p) saveAnn(); })?' — retrying 重试中':''),'',p);
+  else { const again=annRetryLater(p,()=>{ if(ANN_PATH===p) saveAnn(); });   // the retry runs whatever is said (a quiet network failure too)
+    PANet.report(r,()=>annNotice(PANote.notSavedText(r)+(again?' — retrying 重试中':''),'',p)); }
   return r;
 }
 // One bilingual, PERSISTENT failure surface for the annotation writes that happen outside the
@@ -480,7 +481,7 @@ async function readChapterOrRefuse(bi,ch){
   // rule the reader applies everywhere, stated once here so rename/delete cannot forget it.
   const rd=await DATA.read(chapterFile(bi,ch),{mustExist:true});
   if(rd.status===DATA.ST.loaded){ paNoticeOk(chapterFile(bi,ch)); return (rd.data&&typeof rd.data==='object')?rd.data:{}; }
-  annNotice('无法读取该章 · Cannot read that chapter — '+rd.error+' — no changes made 未做改动','',chapterFile(bi,ch));
+  PANet.report(rd,()=>annNotice('无法读取该章 · Cannot read that chapter — '+rd.error+' — no changes made 未做改动','',chapterFile(bi,ch)));
   return null;
 }
 
@@ -587,7 +588,7 @@ let GEN={note:'',chat:undefined};   // whole-Bible (nothing selected) note + cha
 const GEN_PATH='general.json';
 async function saveGen(){ const r=await DATA.write(GEN_PATH, JSON.stringify(GEN));
   if(r.ok){ annRetryStop(GEN_PATH); paNoticeOk(GEN_PATH); }
-  else annNotice(PANote.notSavedText(r)+(annRetryLater(GEN_PATH,saveGen)?' — retrying 重试中':''),'',GEN_PATH);
+  else { const again=annRetryLater(GEN_PATH,saveGen); PANet.report(r,()=>annNotice(PANote.notSavedText(r)+(again?' — retrying 重试中':''),'',GEN_PATH)); }
   return r; }
 // SCAR (R5): this was `try{ … }catch{}` — a bare swallow. Worse, `!r.ok` meant "no general note
 // yet", so an unreadable general.json left GEN={note:'',chat:undefined} and the next Save Note
@@ -596,7 +597,7 @@ async function saveGen(){ const r=await DATA.write(GEN_PATH, JSON.stringify(GEN)
 async function loadGen(){
   const r=await DATA.read(GEN_PATH);
   if(r.status===DATA.ST.loaded){ const o=r.data||{}; GEN={note:o.note||'',chat:o.chat}; paNoticeOk(GEN_PATH); return; }
-  if(r.status===DATA.ST.failed) annNotice('通用笔记无法读取 · General note unreadable — '+r.error+' — writes blocked 已停止写入','',GEN_PATH);
+  if(r.status===DATA.ST.failed) PANet.report(r,()=>annNotice('通用笔记无法读取 · General note unreadable — '+r.error+' — writes blocked 已停止写入','',GEN_PATH));
 }
 function scopeRef(){ const [en]=BOOKS[bookIdx];
   if(!selV.size) return 'Bible 圣经';
@@ -1258,7 +1259,7 @@ async function renameChapterNote(n,newTitle){
   const obj=await readChapterOrRefuse(n.bookIdx,n.chapter); if(!obj) return {ok:false,error:'无法读取 · unreadable'};
   obj.titles=obj.titles||{}; obj.titles[n.verseKey||'general']=newTitle;
   const r=await DATA.write(chapterFile(n.bookIdx,n.chapter), JSON.stringify(obj));
-  if(!r.ok) annNotice('重命名未保存 · Rename not saved — '+r.error,'',chapterFile(n.bookIdx,n.chapter)); else paNoticeOk(chapterFile(n.bookIdx,n.chapter));
+  if(!r.ok) PANet.report(r,()=>annNotice('重命名未保存 · Rename not saved — '+r.error,'',chapterFile(n.bookIdx,n.chapter))); else paNoticeOk(chapterFile(n.bookIdx,n.chapter));
   // The write above went to the FILE; ANN is the in-memory copy the next saveAnn() serializes over
   // that same file. Renaming a note in the chapter that is currently open therefore has to land in
   // BOTH, or the stale ANN carries the OLD title and the next stroke undoes the rename. (Reading
@@ -1275,7 +1276,7 @@ async function pinChapterNote(n,flag){
   const obj=await readChapterOrRefuse(n.bookIdx,n.chapter); if(!obj) return {ok:false,error:'无法读取 · unreadable'};
   obj.pins=obj.pins||{}; if(flag) obj.pins[n.verseKey||'general']=true; else delete obj.pins[n.verseKey||'general'];
   const r=await DATA.write(chapterFile(n.bookIdx,n.chapter), JSON.stringify(obj));
-  if(!r.ok) annNotice('收藏未保存 · Bookmark not saved — '+r.error,'',chapterFile(n.bookIdx,n.chapter)); else paNoticeOk(chapterFile(n.bookIdx,n.chapter));
+  if(!r.ok) PANet.report(r,()=>annNotice('收藏未保存 · Bookmark not saved — '+r.error,'',chapterFile(n.bookIdx,n.chapter))); else paNoticeOk(chapterFile(n.bookIdx,n.chapter));
   if(r.ok&&n.bookIdx===bookIdx&&n.chapter===chapter) ANN.pins=obj.pins;
   return r;
 }
@@ -1284,7 +1285,7 @@ async function deleteChapterNote(n){
   // Marks survive the note's delete unless the row IS only marks (the drawer row said `Mark` and nothing else).
   if(n.verseKey){ delete (obj.notes||{})[n.verseKey]; delete (obj.draws||{})[n.verseKey]; if(!n.hasDraws&&!n.hasText) delete (obj.marks||{})[n.verseKey]; delete (obj.titles||{})[n.verseKey]; delete (obj.pins||{})[n.verseKey]; }
   const r=await DATA.write(chapterFile(n.bookIdx,n.chapter), JSON.stringify(obj));
-  if(!r.ok){ annNotice('删除未保存 · Delete not saved — '+r.error,'',chapterFile(n.bookIdx,n.chapter)); return r; }
+  if(!r.ok){ PANet.report(r,()=>annNotice('删除未保存 · Delete not saved — '+r.error,'',chapterFile(n.bookIdx,n.chapter))); return r; }
   paNoticeOk(chapterFile(n.bookIdx,n.chapter));
   if(n.bookIdx===bookIdx&&n.chapter===chapter&&await loadAnn()){ renderDots(); VM.render(); INK.load(ANN.ink); }   // the deleted marks must leave the text too
   return r;

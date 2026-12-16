@@ -1,7 +1,7 @@
 /* ── Settings & family management ── */
 let ME={};
 async function loadProfile(){
-  try{ ME=await (await api('/api/profile')).json(); }catch{ ME={}; }
+  ME=await PAOfflinePrefs.load();   // the node's profile, or this device's copy of the app settings when it cannot be reached (web/offline-prefs.js)
   $('#pName').value=ME.name||''; $('#pAbout').value=ME.about||''; $('#pPrefs').value=ME.prefs||'';   // empty until the user writes one: no prefilled style
   $('#pAutoUpdate').checked=!!ME.autoUpdateApps;
   $('#pLastApp').checked=PALastApp.isOn();   // per device, not on the account (web/last-app.js)

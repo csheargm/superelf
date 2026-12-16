@@ -919,7 +919,7 @@ async function setAppModel(slug,id){
     const r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({appModels:next})});
     if(!r.ok){ let why=''; try{ why=(await r.json()).error||''; }catch(e){}
       return {ok:false,error:'无法保存 · could not save: '+(why||('HTTP '+r.status))}; }
-  }catch(e){ return {ok:false,error:'无法保存 · could not save: '+((e&&e.message)||'network unavailable')}; }
+  }catch(e){ const f=relayNetFail(e,'request'); return {ok:false,code:f.code,error:'无法保存 · could not save: '+((e&&e.message)||'network unavailable')}; }   // the cause's code (network or timeout): quiet in the app (web/net-quiet.js)
   // Only AFTER the server confirmed. appOrder updates optimistically because it is re-derived
   // from the server on the next boot either way; this must not, or a write the server REFUSED
   // would still read back as remembered — the app would show a lane no reload can reproduce.
@@ -963,11 +963,15 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
   // TODO(R4 seam): grows this over-budget file by two lines; the seam is the per-app settings block → its own inlined part.
   if(typeof systemPrompt==='string'){ if(systemPrompt.trim()) nextApps[slug]=systemPrompt.trim(); else delete nextApps[slug]; }
   const nextSp={apps:nextApps}; if(sp.global) nextSp.global=sp.global;
+  // Offline, or ME is only this device's copy: kept on the device as a per-key patch and sent on the next reach
+  // (web/offline-prefs.js); a whole-object write from a copy would put back other apps' stale settings.
+  const keepHere=()=>{ PAOfflinePrefs.queue(slug,appPrefsMap()[slug]||{},prefs,systemPrompt); ME.appPrefs=nextPrefs; ME.systemPrompts=nextSp; return {ok:true,offline:true,settings:appSettingsOf(slug,appSent)}; };
+  if(PAOfflinePrefs.deviceOnly()) return keepHere();
   try{
     const r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({appPrefs:nextPrefs,systemPrompts:nextSp})});
     if(!r.ok){ let why=''; try{ why=(await r.json()).error||''; }catch(e){}
       return {ok:false,error:why||('HTTP '+r.status)}; }
-  }catch(e){ return {ok:false,error:((e&&e.message)||'network unavailable')}; }
+  }catch(e){ PAOffline.noteNet(false); return keepHere(); }   // api() threw: the node was not reached (a refusal is the !r.ok branch above)
   // Only after the server confirmed, for the same reason setAppModel waits: a refused write that
   // still updated ME would reopen the panel on settings the server never accepted.
   ME.appPrefs=nextPrefs; ME.systemPrompts=nextSp;
@@ -980,7 +984,7 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
 // app-side handlers are idempotent; newFeatureKeys ride the second push only, so the blue dots are
 // announced once.
 function sendAppPrefs(withModels=true){ const fw=$('#fr').contentWindow; if(!(fw&&$('#fr').src!=='about:blank')) return;
-  const m={pa:'prefs',fontScale:FS_STEPS[fsIdx],fingerDraw:localStorage.getItem('pa_fingerdraw')==='1',fingerDrawSet:localStorage.getItem('pa_fingerdraw')!==null,noteZoom:noteZoomsOf(frameSlug()),readSize:Number(localStorage.getItem('pa_notereadsize'))||0,seamless:localStorage.getItem('pa_seamless')==='1',printInk:localStorage.getItem('pa_printink')!=='0',yearBook:localStorage.getItem('pa_yearbook')==='1',noteScroll:localStorage.getItem('pa_notescroll')==='1',autoHideBar:localStorage.getItem('pa_autohidebar')==='1',settingsAdvanced:localStorage.getItem('pa_settingsadv')==='1',floatBar:localStorage.getItem('pa_floatbar')||'',inkClip:localStorage.getItem(INK_CLIP_KEY)||'',openAi:(appPrefsMap()[frameSlug()]||{}).openAi===true,uploadMaxBytes:RELAY_LIMITS.upload,chatMaxBytes:RELAY_LIMITS.chat,ownBar:frameOwnBar(),lang:typeof frameLang==='function'?frameLang():undefined,skin:typeof PASkin!=='undefined'?PASkin.current():undefined,fsTitles:[fsTitle(-1),fsTitle(1)]};
+  const m={pa:'prefs',fontScale:FS_STEPS[fsIdx],fingerDraw:localStorage.getItem('pa_fingerdraw')==='1',fingerDrawSet:localStorage.getItem('pa_fingerdraw')!==null,noteZoom:noteZoomsOf(frameSlug()),readSize:Number(localStorage.getItem('pa_notereadsize'))||0,seamless:localStorage.getItem('pa_seamless')==='1',printInk:localStorage.getItem('pa_printink')!=='0',yearBook:localStorage.getItem('pa_yearbook')==='1',noteScroll:localStorage.getItem('pa_notescroll')==='1',autoHideBar:localStorage.getItem('pa_autohidebar')==='1',settingsAdvanced:localStorage.getItem('pa_settingsadv')==='1',floatBar:localStorage.getItem('pa_floatbar')||'',inkClip:localStorage.getItem(INK_CLIP_KEY)||'',openAi:(appPrefsMap()[frameSlug()]||{}).openAi===true,uploadMaxBytes:RELAY_LIMITS.upload,chatMaxBytes:RELAY_LIMITS.chat,ownBar:frameOwnBar(),lang:typeof frameLang==='function'?frameLang():undefined,skin:typeof PASkin!=='undefined'?PASkin.current():undefined,fsTitles:[fsTitle(-1),fsTitle(1)],offline:typeof PAOffline!=='undefined'&&PAOffline.offline()};
   if(withModels) Object.assign(m,{models:CHAT_MODELS,wantModel:appModel(frameSlug()),newFeatureKeys:Object.keys(window._PA_NEW_KEYS||{}).filter(k=>!_SEEN.has(k))});
   fw.postMessage(m,'*'); }
 // Per-note pinch zoom, per device: pa_notezoom = {"<slug>\n<note id>": z}, the newest NOTE_ZOOM_MAX kept.
@@ -2097,12 +2101,11 @@ window.addEventListener('message',async(e)=>{
       // Return an uploaded attachment as a data URL so a sandboxed app can re-display it on
       // reload (apps can't fetch; blob URLs don't cross origins). Same source as renderAtts.
       if(typeof m.path!=='string'||m.path.includes('..')) return reply(relayBadPath());
-      const g=await relayCall('/api/data/'+m.path.split('/').map(encodeURIComponent).join('/'),undefined,'blob');
-      if(!g.ok) return reply(g);
-      try{
-        const u=await new Promise((rr,rj)=>{ const fr=new FileReader(); fr.onload=()=>rr(fr.result); fr.onerror=()=>rj(new Error('FileReader failed')); fr.readAsDataURL(g.blob); });
-        reply({ok:true,dataUrl:u});
-      }catch(err){ reply({ok:false,code:'relay-error',error:'附件解码失败 · could not decode the attachment: '+((err&&err.message)||'')}); }
+      // This device's copy first when offline, kept after each online answer (web/offline-attach.js). TODO(R4 seam): broker kinds → their own file.
+      reply(await PAAttachCopy.read(m.path,async()=>{ const g=await relayCall('/api/data/'+m.path.split('/').map(encodeURIComponent).join('/'),undefined,'blob');
+        if(!g.ok) return g;
+        try{ return {ok:true,dataUrl:await new Promise((rr,rj)=>{ const fr=new FileReader(); fr.onload=()=>rr(fr.result); fr.onerror=()=>rj(new Error('FileReader failed')); fr.readAsDataURL(g.blob); })}; }
+        catch(err){ return {ok:false,code:'relay-error',error:'附件解码失败 · could not decode the attachment: '+((err&&err.message)||'')}; } }));
     } else if(m.kind==='websearch'){
       // Web search performed BY THE SERVER（联网搜索）. An app is sandboxed with connect-src
       // 'none' and a member's agent cannot run Bash, so this relay is the only way either of
@@ -2870,6 +2873,8 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
 /* PA_UPDATE_JS */   /* TODO(R4 seam): the boot block below (reload, loaders, new-feature dots) belongs in web/boot.js like app-frame.js */
 /* PA_SW_CLIENT_JS */
 /* PA_OFFLINE_JS */
+/* PA_OFFLINE_PREFS_JS */
+/* PA_ATTACH_COPY_JS */
 /* PA_MERGE_JS */
 /* PA_ORIGIN_JS */
 /* PA_SYNC_JS */

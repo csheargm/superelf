@@ -26,9 +26,9 @@ function harness(rel, { writeOk }) {
     write: async () => { env.writes++; return env.writeOk ? { ok: true } : { ok: false, error: 'disk full' }; },
     read: async () => ({ status: 'loaded', data: env.disk }), unblock() {},
   };
-  const make = new Function('S', 'DATA', 'IDX_PATH', 'IDX_NOT_SAVED', 'PA_ST', 'paNotice', 'paNoticeOk',
+  const make = new Function('S', 'DATA', 'IDX_PATH', 'IDX_NOT_SAVED', 'PA_ST', 'paNotice', 'paNoticeOk', 'PANet',
     indexBlock(s) + '\nconst H={' + refreshBody(s) + '};\nreturn {writeIndexNow,scheduleIndex,indexUnsaved,flushIndex,onRefresh:H.onRefresh};');
-  env.api = make(env.S, DATA, 'journal.json', 'not saved', { loaded: 'loaded' }, () => {}, () => {});
+  env.api = make(env.S, DATA, 'journal.json', 'not saved', { loaded: 'loaded' }, () => {}, () => {}, { report: (r, show) => { show(); return true; } });   // a disk refusal: shown (web/net-quiet.js)
   return env;
 }
 

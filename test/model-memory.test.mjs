@@ -44,7 +44,10 @@ function loadStore({
   const calls = [];
   const api = (url, opts) => { calls.push({ url, opts, body: opts && opts.body ? JSON.parse(opts.body) : null }); return respond(url, opts); };
   // eslint-disable-next-line no-new-func
-  const fn = new Function('ME', 'CHAT_MODELS', 'api', '$', `${body}; return {appModel, setAppModel, appModels};`);
+  // The shell's own network-failure mapper (RELAY-CORE), so a dropped write carries the code an app keeps quiet (web/net-quiet.js).
+  const i = src.indexOf('function relayNetFail('), netFail = src.slice(i, src.indexOf('\n}\n', i) + 2);
+  assert.ok(i > 0 && netFail.includes("code:'network'"), 'relayNetFail is findable');
+  const fn = new Function('ME', 'CHAT_MODELS', 'api', '$', `const CF_TIMEOUT_CODE='timeout', RELAY_CANCELLED='cancelled';\n${netFail}\n${body}; return {appModel, setAppModel, appModels};`);
   return { ...fn(me, models, api, () => ({ src: '' })), me, calls };
 }
 
@@ -109,6 +112,7 @@ test('a failed WRITE is reported, and is NOT remembered locally', async () => {
   const r2 = await offline.setAppModel('bible', 'mistral');
   assert.equal(r2.ok, false, 'a dropped request is REPORTED too');
   assert.match(r2.error, /无法保存 · could not save/);
+  assert.equal(r2.code, 'network', 'coded: the app keeps a network cause quiet (web/net-quiet.js), the Offline pill is the sign');
   assert.equal(offline.appModel('bible'), null, 'and again nothing is remembered');
 
   // A non-2xx whose body is not JSON must still report, not throw.

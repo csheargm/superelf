@@ -479,6 +479,10 @@
 /* KEPT（保留本机副本）: the launch copy (ADR 0060 P4, strict) whose read failed stays on screen under a see-through
    curtain that still takes every press except Retry: the page says why it is read-only, and nothing writes on it. */
 .pan-lock.kept{background:transparent;justify-content:flex-start;padding-top:14px}
+/* CALM（未在本设备）: a note not on this device while offline. Grey, phone-sized text (16px+), a 44px Retry; never red. */
+.pan-lock.calm .pan-lockmsg{font-size:17px;font-weight:600;color:var(--muted,#6b7370)}
+.pan-lock.calm .pan-lockwhy{font-size:16px}
+.pan-lock.calm .pan-lockbtn{min-height:44px;font-size:16px}
 .pan-lock.kept .pan-lockmsg,.pan-lock.kept .pan-lockwhy{background:var(--card,#fff);border-radius:12px;padding:6px 14px;box-shadow:0 1px 6px rgba(0,0,0,.15)}
 /* Full-screen host for PANote.fullscreen(): fixed, full-height overlay. */
 .pan-fs{position:fixed;inset:0;z-index:50;background:var(--card,#fff);display:none;
@@ -5163,9 +5167,9 @@
     // well past a measured slow open and below the reader's 20 s LOAD_TIMEOUT_MS (which then reports failed).
     const PENDING_STALL_MS=8000;
     let lockStallT=0;
-    function showLock(msg,why,opening){ if(txtEdit) exitTextMode(); lockEl.classList.remove('quiet'); lockMsg.textContent=msg; lockWhy.textContent=why;
+    function showLock(msg,why,opening){ if(txtEdit) exitTextMode(); lockEl.classList.remove('quiet','calm'); lockMsg.textContent=msg; lockWhy.textContent=why;
       lockEl.classList.toggle('opening',!!opening); lockEl.classList.toggle('kept',!!strictPv&&!opening); lockEl.setAttribute('role',opening?'status':'alert'); lockEl.classList.add('on'); }
-    function hideLock(){ lockEl.classList.remove('opening','quiet','kept'); if(!lockEl.classList.contains('on')) return;
+    function hideLock(){ lockEl.classList.remove('opening','quiet','kept','calm'); if(!lockEl.classList.contains('on')) return;
       lockEl.classList.remove('on'); if(tool==='text'&&!txtEdit) enterTextMode(); }
     function showOpening(){ showLock(LOAD_TXT.opening,'',true); }
     function renderLock(s){
@@ -5175,6 +5179,11 @@
       // The note is read but the host's gate (strictRelease) is still shut: the same small "Updating…" state, nothing writes.
       if(strictPv&&!s.locked){ showOpening(); if(window.PANoteLaunch) lockMsg.textContent=PANoteLaunch.TXT.updating; return; }
       const kept=strictPv&&window.PANoteLaunch?' · '+PANoteLaunch.TXT.readOnly:'';   // a kept launch copy says why it takes no writing
+      // A note this device does not hold, read with no network (web/net-quiet.js): ONE calm grey line and Retry, not an
+      // alarm (owner iPhone 2026-12-16); it opens by itself when the network returns (onBack below). Writes stay locked.
+      // TODO(R4 seam): grows this over-budget file; the curtain (showLock..renderLock + its CSS) → web/note-lock.inline.html.
+      if(s.locked&&!strictPv&&window.PANet&&PANet.isNetFail({code:s.lockCode})){
+        showLock(PANet.TXT.notHere,PANet.TXT.whenOnline); lockEl.classList.add('calm'); lockEl.setAttribute('role','status'); return; }
       if(s.locked&&s.lockCode!=='not_loaded'){
         showLock(LOAD_TXT.locked,(s.lockError?s.lockError+' · ':'')+LOAD_TXT.safe+kept+(s.unsaved?' · '+SAVE_TXT.leave:''));
         return;
@@ -5348,6 +5357,8 @@
       finally{ if(lockBtn) lockBtn.disabled=false; setupCanvases(); redrawPage(); renderTextLayer(); updateUndo(); }
     }
     if(lockBtn) lockBtn.addEventListener('click',()=>retryLoad());
+    // The network is back: a note that could not be read for a network cause is read again by itself (no tap needed).
+    if(window.PANet) PANet.onBack(()=>{ const s=guard.state(); if(s.locked&&PANet.isNetFail({code:s.lockCode})) retryLoad(); });
 
     // ── Tool / color / size UI wiring ──
     // Popovers: the trigger button carries .on while its popover is open (the .pan-tbtn.on accent

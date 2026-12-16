@@ -9,6 +9,9 @@
 // one script. Only what lives outside those slices is supplied: the app frames (`$('#fr')`), fetch
 // (pointed at `base`), the session token `T` and loadConvos (the drawer refresh, a no-op here).
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { readShell } from '../lib/shellhtml.mjs';
 import { ROOT } from './helpers-stationery.mjs';
 
@@ -23,6 +26,9 @@ export const APP_FRAME = cut('/* ══ APP_FRAME_BEGIN', '/* ══ APP_FRAME_E
 // The broker's data/save-data hooks and the needs-the-node refusal run through it (offline-first §2/§5).
 const OFFLINE_BLOCK = cut('/* ══ PA_OFFLINE_BEGIN', 'PA_OFFLINE_END ══ */');
 export const OFFLINE_CORE = OFFLINE_BLOCK.slice(0, OFFLINE_BLOCK.indexOf('const PAOffline=makeOffline('));
+// web/offline-attach.js as inlined, up to the shell's own PAAttachCopy.
+const ATTACH_BLOCK = cut('/* ══ PA_ATTACH_COPY_BEGIN', 'PA_ATTACH_COPY_END ══ */');
+export const ATTACH_CORE = ATTACH_BLOCK.slice(0, ATTACH_BLOCK.indexOf('const PAAttachCopy=makeAttachCopy('));
 assert.ok(OFFLINE_CORE.includes('function makeOffline('), 'the offline core is findable');
 // web/offline-merge.js (rule A, pure) and web/offline-sync.js as inlined. The sync's shipped wiring
 // (PASync: relayCall over /api/data and /api/save-data, /api/build as the reachability signal) runs
@@ -96,6 +102,8 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
     '  onLine:()=>(offlineDeps.onLine==null?true:offlineDeps.onLine), line:()=>offlineDeps.line||null, fetchJson:async()=>{ throw new Error("no config in the broker harness"); },',
     '  remember:offlineDeps.remember||(()=>{}), recall:offlineDeps.recall||(()=>null), onNet:null });',
     'const PASW={ recall:offlineDeps.recall||(()=>null) };',   // what PAOrigin's wiring borrows from web/sw-client.js
+    ATTACH_CORE,   // web/offline-attach.js: attach-url's device copy; `offline.caches` (a fake Cache Storage) turns it on
+    'const PAAttachCopy=makeAttachCopy({ caches:offlineDeps.caches||null, uid:()=>offlineDeps.uid||"u1", recall:offlineDeps.recall||(()=>null), offline:()=>PAOffline.offline(), fault:(t)=>{ (offlineDeps.faults||[]).push(t); } });',
     'const PABootFirst={ gate:()=>null };',   // web/boot-first.js: no early open in the broker harness (test/boot-first.test.mjs runs it)
     INK_MERGE_BLOCK, PAGE_STORE_BLOCK, LOCAL_SAVE_CORE,
     // `offline.lsIdb` turns local-first on (its own IndexedDB); without it every save takes the node path, as before.
@@ -151,7 +159,20 @@ export const repliedTo = (el, id) => el.got.find((x) => x.pa === 'res' && x.id =
 // The shell's per-app settings block (appSettingsOf / saveAppSettings / appPromptOf), RUN against a given
 // ME and a recording api(): shared by test/app-settings.test.mjs and test/app-prefs.test.mjs (R3: one slice).
 // `mutate` rewrites the slice first (mutation controls); it must change something.
-export function loadShellAppSettings({ me = {}, respond = async () => ({ ok: true, json: async () => ({ ok: true }) }), mutate } = {}) {
+// web/offline-prefs.js's pure core (makeOfflinePrefs and its helpers), for the shell slice below and its own tests.
+export function loadOfflinePrefsCore() {
+  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'web', 'offline-prefs.js'), 'utf8');
+  const core = src.slice(0, src.indexOf('const PAOfflinePrefs='));
+  assert.ok(core.includes('function makeOfflinePrefs('), 'the core is above the shell instance');
+  // eslint-disable-next-line no-new-func
+  return new Function(`${core}; return { makeOfflinePrefs, OPF_PENDING_KEY, OPF_COPY_KEY };`)();
+}
+// A per-device memory (PASW.remember/recall) in a Map, JSON round-tripped as localStorage would.
+export function memoryStore() {
+  const m = new Map();
+  return { map: m, remember: (k, v) => m.set(k, JSON.stringify(v)), recall: (k) => (m.has(k) ? JSON.parse(m.get(k)) : null) };
+}
+export function loadShellAppSettings({ me = {}, respond = async () => ({ ok: true, json: async () => ({ ok: true }) }), mutate, offPrefs, uid = 'u1' } = {}) {
   const from = SHELL.indexOf('const NO_APP_TEXT=');   // the refusal saveAppSettings answers with no slug
   const to = SHELL.indexOf('function sendAppPrefs(');
   assert.ok(from > 0 && to > from, 'the app-settings block is one contiguous block');
@@ -160,6 +181,12 @@ export function loadShellAppSettings({ me = {}, respond = async () => ({ ok: tru
   const calls = [];
   const api = (url, opts) => { calls.push({ url, opts, body: opts && opts.body ? JSON.parse(opts.body) : null }); return respond(url, opts); };
   // eslint-disable-next-line no-new-func
-  const fn = new Function('ME', 'api', `${src}; return {appSettingsOf, saveAppSettings, appPromptOf};`);
-  return { ...fn(me, api), me, calls };
+  // The REAL offline-prefs core on a memory store, its profile reads and writes through the same recording api().
+  const store = memoryStore(), net = [];
+  const prefs = offPrefs || loadOfflinePrefsCore().makeOfflinePrefs({ remember: store.remember, recall: store.recall, uid: () => uid,
+    fetchProfile: async () => (await api('/api/profile')).json(),
+    putProfile: async (body) => { const r = await api('/api/profile', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return r.ok ? { ok: true } : { ok: false, error: 'HTTP ' + r.status }; } });
+  const off = { noteNet: (ok) => net.push(ok) };
+  const fn = new Function('ME', 'api', 'PAOfflinePrefs', 'PAOffline', `${src}; return {appSettingsOf, saveAppSettings, appPromptOf};`);
+  return { ...fn(me, api, prefs, off), me, calls, offPrefs: prefs, store, net };
 }

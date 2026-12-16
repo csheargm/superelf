@@ -75,22 +75,24 @@ window.PAStationery=(function(){
     let wroteI=0, wroteP=0;                                 // bumped on each write: a read that started before one never replaces its result
     async function loadMine(){
       const gI=wroteI, gP=wroteP, r=await io.read(INDEX);
-      if(r.status==='failed') return {ok:false,error:r.error};
+      if(r.status==='failed') return {ok:false,error:r.error,code:r.code};
       const readIds=r.status==='loaded'&&r.data&&Array.isArray(r.data.ids)?r.data.ids.filter(x=>typeof x==='string'):[];
       if(gI===wroteI) ids=readIds;
-      const errors=[], got=[]; for(const id of readIds){ const f=await io.read(DIR+id+'.json');
-        if(f.status==='loaded') got.push(f.data); else errors.push(id+': '+(f.error||'missing')); }
+      const errors=[], got=[], codes=[]; for(const id of readIds){ const f=await io.read(DIR+id+'.json');
+        if(f.status==='loaded') got.push(f.data); else { errors.push(id+': '+(f.error||'missing')); codes.push(f.code); } }
       const before=rejected.length; add('mine',got);
       for(const x of rejected.slice(before)) errors.push(x.id+': '+x.reason);
       const pr=await io.read(PIC_INDEX);                    // saved pictures: its own file, so an older app never meets it
-      if(pr.status==='failed') errors.push('pictures: '+pr.error);
+      if(pr.status==='failed'){ errors.push('pictures: '+pr.error); codes.push(pr.code); }
       else{ const readPics=pr.status==='loaded'&&pr.data&&Array.isArray(pr.data.items)
           ?pr.data.items.filter(x=>x&&typeof x.id==='string'&&PIC_ID.test(x.id)).map(x=>({id:x.id,name:String(x.name||'').slice(0,80)})):[];
-        if(gP!==wroteP) return {ok:!errors.length,n:REG.mine.size,error:errors.join('; ')};   // a write landed meanwhile: its list is newer
+        if(gP!==wroteP) return mineOut(errors,codes);   // a write landed meanwhile: its list is newer
         pics=readPics;
         for(const x of pics){ PICNAMES.set(x.id,x.name||x.id); picture(x.id); } changed(); }
-      return {ok:!errors.length,n:REG.mine.size,error:errors.join('; ')};
+      return mineOut(errors,codes);
     }
+    // code: the failures' code when every one had the same network cause, so the host keeps it quiet (web/net-quiet.js).
+    const mineOut=(errors,codes)=>({ok:!errors.length,n:REG.mine.size,error:errors.join('; '),code:codes.length&&codes.every(c=>c&&c===codes[0])&&errors.length===codes.length?codes[0]:''});
     // The index is the source of truth: never written over one we could not read, adopted only once written.
     const setIndex=(next)=>serial(()=>setIndexNow(next));
     async function setIndexNow(next){
