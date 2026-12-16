@@ -1,4 +1,13 @@
 {
+  "v5.74.4": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T22:52:46.930Z",
+    "features": [],
+    "fixes": [
+      "存不下的保存以红字说明，不再当作网络问题隐藏 · A save that nothing kept is said in red, not hidden as a network failure"
+    ],
+    "through": "798a5030332a5af23440d0710d2252c86a0e0308"
+  },
   "v5.74.3": {
     "date": "2026-12-16",
     "time": "2026-12-16T22:17:46.761Z",
