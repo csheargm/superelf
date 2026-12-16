@@ -18,7 +18,7 @@ function harness(on) {
   const db = offDb(f.idb), counted = { ...db, get: (...a) => { gets++; return db.get(...a); } };
   const d = { db: counted, uid: () => 'u1', now: () => ++now, onLine: () => true, line: () => line, tagOn: () => on.value,
     fetchJson: async () => ({ warm_files: 10 }), remember: (k, v) => mem.set(k, JSON.stringify(v)), recall: (k) => JSON.parse(mem.get(k) || 'null'), onNet: () => {}, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout };
-  return { o: makeOffline(d), row: (p) => f.rows(OFF_DB, 'files').find((r) => r.path === p), gets: () => gets, mem, db };
+  return { d, o: makeOffline(d), row: (p) => f.rows(OFF_DB, 'files').find((r) => r.path === p), gets: () => gets, mem, db };
 }
 const NB1 = '{"pages":[{"id":"a"}]}', NB2 = '{"pages":[{"id":"a"},{"id":"b"}]}';
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -120,15 +120,34 @@ test('a row dropped from the warm set drops its hint: the next read of that note
   assert.equal(r.text, NB1);
 });
 
-test('a hint with no row is dropped at the first 304 miss, the fill read included (it never warms the row)', async () => {
+// Review r2: a row removed by code that keeps no hints (an older shell's warm cap in another tab, cleared storage)
+// left its hint, and the first open paid a 304 round trip and then the 200 (WebKit 390x844 on the mini: +1.5 s).
+test('a hint whose row is gone is never sent: one plain call, no row read before it, and the hint is dropped', async () => {
   const h = harness({ value: true }), state = { text: NB1, tags: true }, n = fakeNode(state);
-  h.mem.set('pa_data_tags', JSON.stringify({ 'u1/notes/entry-m.json': '"t-' + NB1.length + '"' }));
-  const r1 = await h.o.read('notes', 'entry-m.json', n.call, { local: true });
-  assert.deepEqual(n.sent, [['"t-' + NB1.length + '"'], []], 'the miss: a 304, then the plain read');
+  await h.o.read('notes', 'entry-m.json', n.call);
+  assert.ok(hints(h)['u1/notes/entry-m.json'], 'read once: the hint is kept');
+  await h.db.del('files', 'u1/notes/entry-m.json');   // removed behind the shell's back: the hint stays
+  const before = n.sent.length, g0 = h.gets();
+  const r1 = await h.o.read('notes', 'entry-m.json', n.call);
+  assert.deepEqual(n.sent.slice(before), [[]], 'one call, no tag: no 304 round trip first');
+  assert.equal(h.gets() - g0, 1, 'the only row read is the one after the answer (the check is a key count)');
   assert.equal(r1.text, NB1);
-  assert.equal(hints(h)['u1/notes/entry-m.json'], undefined, 'the hint is gone');
-  await h.o.read('notes', 'entry-m.json', n.call, { local: true });
-  assert.deepEqual(n.sent.slice(2), [[]], 'the next fill read is one plain call');
+  assert.equal(h.row('entry-m.json').text, NB1, 'the copy is back');
+  assert.ok(hints(h)['u1/notes/entry-m.json'], 'with a hint for its own tag');
+  await h.db.del('files', 'u1/notes/entry-m.json');
+  const b2 = n.sent.length; await h.o.read('notes', 'entry-m.json', n.call, { local: true });
+  assert.deepEqual(n.sent.slice(b2), [[]], 'the fill read too: one plain call');
+  assert.equal(hints(h)['u1/notes/entry-m.json'], undefined, 'and the hint is gone (a fill read never warms the row)');
+});
+
+test('a store that cannot count sends no tag and reads as before', async () => {
+  const h = harness({ value: true }), state = { text: NB1, tags: true }, n = fakeNode(state);
+  await h.o.read('notes', 'entry-c.json', n.call);
+  const broken = makeOffline({ ...h.d, db: { ...h.db, count: async () => { throw new Error('store gone'); } } });
+  const r = await broken.read('notes', 'entry-c.json', n.call);
+  assert.deepEqual(n.sent.slice(1), [[]], 'no tag sent');
+  assert.equal(r.text, NB1);
+  assert.match(broken.status().error, /mirror: store gone/, 'the reason is kept (R5)');
 });
 
 test('o.fresh, a note gone on the node: the copy and its hint are dropped', async () => {

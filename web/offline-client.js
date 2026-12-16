@@ -52,9 +52,10 @@ const offTagged=(row,etag)=>{ const out={...row}; delete out.etag; delete out.et
 const offTagOf=(row)=>row&&typeof row.etag==='string'&&row.etagAt===offTagAt(row)?row.etag:'';   // '' = no tag for this text
 // The reply an app gets: the tag stays in the shell (an answer with no tag is returned as is).
 // The tag hints: {key: tag} in localStorage, read before a node read so the request carries the tag with no store
-// read first (a 530 KB row read cost WebKit 27 ms on an offline launch, measured on the Mac mini). Only a hint: a 304
-// is trusted only when the row itself holds that tag (read after the answer, as before). A stale hint costs one 304
-// round trip and then the 200, once: the miss drops it, and a row dropped from the warm set drops its hint (review r1).
+// row read first (a 530 KB row read cost WebKit 27 ms on an offline launch, measured on the Mac mini); only a key count
+// (hintFor). Only a hint: a 304 is trusted only when the row itself holds that tag (read after the answer, as before).
+// A hint whose row is gone is never sent (hintFor, review r2); one whose row holds other text costs one 304 round trip
+// and then the 200, once: the miss drops it. A row dropped from the warm set drops its hint (review r1).
 const OFF_TAGS_KEY='pa_data_tags';
 const OFF_TAGS_MAX=200;   // GUESSED: 5x the default warm set (40 files); the oldest hints go first past it
 function offHint(d,key,etag){ offHints(d,[[key,etag]]); }
@@ -91,7 +92,7 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   return { get:(s,k)=>run(s,'readonly',(o)=>o.get(k)), put:(s,v)=>run(s,'readwrite',(o)=>o.put(v)), add:(s,v)=>run(s,'readwrite',(o)=>o.add(v)),
     del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),
     // Rows whose key starts with `p` only (one note's rows): a read never loads every note's text.
-    prefix:(s,p)=>run(s,'readonly',(o)=>o.getAll(typeof IDBKeyRange==='undefined'?undefined:IDBKeyRange.bound(p,p+'\uffff'))), count:(s)=>run(s,'readonly',(o)=>o.count()),
+    prefix:(s,p)=>run(s,'readonly',(o)=>o.getAll(typeof IDBKeyRange==='undefined'?undefined:IDBKeyRange.bound(p,p+'\uffff'))), count:(s,k)=>run(s,'readonly',(o)=>k===undefined?o.count():o.count(k)),   // k: the rows under that key (0 or 1), the value never read
     // Read-modify-write in ONE readwrite transaction (no save can land between the read and the write):
     // fn(row) → a row to put, null to delete, undefined to leave it. Resolves to what fn returned.
     update:async(s,k,fn)=>{ const db=await open(); const o=db.transaction(s,'readwrite').objectStore(s);
@@ -184,13 +185,23 @@ function makeOffline(d){
   // The tag a read may send for a row (P5): switch on, a row from the node, not queued (a queued text is this device's).
   const tagOn=()=>!!(d.tagOn&&d.tagOn());
   const tagFor=(row)=>tagOn()&&row&&!row.queued?offTagOf(row):'';
+  // The hint, kept only while its row is still here (review r2): a row removed by code that keeps no hints (an older
+  // shell's warm cap or refresh in a second tab, cleared site storage) would cost a 304 round trip and then the 200
+  // (WebKit 390x844 on the mini, slow data link: +1.5 s). A key count reads no text, so the call still goes out with no
+  // row read first; a store that cannot answer sends no tag (its copy could not answer a 304 either).
+  async function hintFor(uid,slug,path){
+    const key=offKey(uid,slug,path), tag=tagOn()?offHintOf(d,key):''; if(!tag) return '';
+    let n=0; try{ n=await d.db.count(OFF_FILES,key); }catch(err){ status.error='mirror: '+offMsg(err); }
+    if(n) return tag;
+    offHint(d,key,''); return '';
+  }
   async function read(slug,path,call,o){
     if(!d.db) return offPlain(await call());
     if(o&&o.local){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;   // the fill: any copy here answers, online or not, queued included (display only)
       if(row&&offIsNotebook(row.text)) return {ok:true,text:row.text,local:true,ts:row.ts}; }
     if(o&&o.fresh&&!offline()){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;
       if(row&&!row.queued&&offIsNotebook(row.text)){ revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
-    const uid=d.uid(), tag=tagOn()?offHintOf(d,offKey(uid,slug,path)):'';   // switch off: call() as before
+    const uid=d.uid(), tag=await hintFor(uid,slug,path);   // switch off: '' and call() as before
     let r=tag?await call(tag):await call(), got=null;
     if(r&&r.ok&&r.unchanged){   // 304: the node holds the bytes of that tag; the row answers only if it holds that tag (or is queued: below)
       got=await mirrorRow(uid,slug,path); const row=got&&got.row;
