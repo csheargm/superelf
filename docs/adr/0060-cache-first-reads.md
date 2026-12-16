@@ -180,3 +180,31 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
 - Seven new keys under `offline.*`; each off value is today's behaviour.
 - Left out: typed edits on a cached copy (P6, own ADR); a real iPad run (not available; each phase
   is tried in WebKit and Chromium headless).
+
+## P4 as built · 日记启动预览 (2026-12-15, feat/cache-p4)
+
+- Switch `offline.journal_preview` (boolean, on by default; off = the same reads in the same order as before).
+- The shell answers a `peek:true` data request from the device only (newest unsynced local row, else the mirror),
+  never the node, and never marks a path known in `makeReader` (web/cache-first.js `peek`). It stays behind the P2
+  sign-in gate.
+- The Journal reads the list from the node and, beside it, peeks the list and the last note. A copy is shown only when
+  the whole note is on the device (web/note-launch.inline.html). The copy is strict read-only: no pen, no typing, no
+  list writes (`S.copyIdx`), and the curtain says "Updating…".
+- The node's answer replaces the copy when the pages are the same or the reader did not press the page. Otherwise the
+  page stays and one line offers the new copy ("有新版本，点按显示 · Newer version, tap to show"); the line is not a
+  control with its own setting, so no first-use tip.
+- After the read limit the copy stays read-only and says why. The cached copy is never a save base.
+- The copy asks the node for no photo until the note's read settled (placeholders meanwhile): on a 1.5 Mbps link the
+  photos' bytes shared the link with the note's read and the pad unlocked about 0.65 s later than on origin/main.
+- Bible note: not on this path; its first read is P3 (`bible_verses_first`).
+- Review round 1 (2026-12-16): the pen unlocks only when both the note's read and the list's read answered (a list read
+  that then failed made every save refuse ink the pad had taken); while the list is the copy, New, open, rename,
+  bookmark, delete and a summary's save wait for it with a notice. A touched copy whose pages on screen did not change is
+  swapped quietly (the pen was held behind the line when only another page changed); when the page on screen changed,
+  the curtain says the pen waits for the line's tap. The title is set from the node's last note only when the pad
+  shows it. The node's read of the picked note starts when the copy picks it, not after the copy is drawn.
+- Review round 2 (2026-12-16): the node gets a 100 ms head start (`GRACE_MS`, guessed) before the big note is read from
+  the device and drawn. On a fast link the copy's reads and drawing shared the main thread with the node's answers and
+  the pen worked 7 ms later than on origin/main (timed inside the page); with the head start no copy shows when the list
+  answers in time, and the pen works at the same time as origin/main or sooner. Cost: on a slow link the copy shows up
+  to 100 ms later (Chromium, 1.5 Mbps: 1.11 s instead of 1.02 s; the pen still works at 1.88 s against 2.35 s).

@@ -1,0 +1,90 @@
+<!-- PANoteLaunch — 启动预览 · the Journal's launch preview from this device (ADR 0060 P4; its switch is read only in web/cache-first.js peek).
+     Carried by note-ui (its PA_NOTE_LAUNCH_UI marker), registered in web.mjs PA_COMPONENTS.
+     At launch the Journal shows this device's copy of its note list and of the note it opens on AT ONCE, read-only for
+     ink and typed text, while the node is read behind it (PANote reload ro.strict). The copy is DISPLAY ONLY: it is read
+     with the broker's `peek` (web/cache-first.js: this device only, never the node), so it never passes the app's
+     makeReader, never marks a path known and never becomes a save base. Only a note whose whole file is on this device
+     shows; any miss means the launch reads the node as before. A newer copy never replaces a page the user touched: one
+     line (TXT.newer) offers it.
+       PANoteLaunch.start(hooks, until) → null, or {id, failed(why), settle(lastId, open)}: copy() below, then
+         hooks.show(copy, hold) → {opening, moved()} puts it on screen. hold: a promise for the pad (PANote reload ro.hold)
+         that settles when the node's list did: the copy takes no ink until then, so nothing is written that a failed list
+         read would then refuse. failed(why): the node's list could not be read; the copy stays, read-only, and says why.
+         settle(): the node's list names lastId; true when nothing more is to be opened (the same note, the user moved on,
+         or the line now offers it because a press reached the page), false when the host opens lastId as before.
+       PANoteLaunch.copy({peek(path), listPath, entryPath(id), pick(entries)→{id,page}|null, decode(reply)→nb|null, until, early(id)})
+         → {entries, id, page, nb} or null. until: a promise (the node's own index read); once it settles no copy is shown.
+         The note is read from the device only after GRACE_MS from the call with `until` still open (the node's head start).
+         early(id), optional: the note is picked, so the host may start the node's read of it now, beside the device read.
+       PANoteLaunch.line(host) → {show(onTap), hide(), on()}: the ONE "newer version" line, tap once to show it.
+       PANoteLaunch.touched() → whether a press reached this page since the copy showed (watch()).
+       PANoteLaunch.TXT: the preview's words, one constant each (R3).
+     Pinned by test/note-launch.test.mjs (copy, line) and test/note-launch-e2e.test.mjs (real shell, both engines). -->
+<style id="pnl-style">
+.pnl-line{position:absolute;left:50%;top:calc(env(safe-area-inset-top,0px) + 60px);transform:translateX(-50%);z-index:11;display:none;
+  align-items:center;min-height:44px;max-width:calc(100% - 24px);box-sizing:border-box;padding:8px 18px;border:none;border-radius:999px;
+  font-size:16px;font-weight:600;color:#fff;background:var(--accent,#0f6355);box-shadow:0 2px 10px rgba(0,0,0,.2);cursor:pointer}
+.pnl-line.on{display:flex}
+</style>
+<script id="pnl-script">
+(function(){
+  if(window.PANoteLaunch) return;
+  const TXT=Object.freeze({
+    newer:'有新版本，点按显示 · Newer version, tap to show',
+    updating:'正在更新… · Updating…',
+    readOnly:'显示的是本设备上的副本，只读 · Showing this device\'s copy, read-only',
+    wait:'正在更新，列表稍后可改 · Updating; the list can change once it is loaded',
+    tapToWrite:'点按上方的新版本后即可书写 · Tap the newer version above to write',
+  });
+  // The backstop on each device read. GUESSED: an IndexedDB read and two postMessages take a few ms; the shell's sign-in
+  // gate (web/boot-first.js) may hold a read until its ping is decided. The node's own read runs beside it (`until`), so
+  // this never delays the launch: it only bounds how long a copy may still appear.
+  const PEEK_MS=3000;
+  // The node's head start. A copy drawn while the node is about to answer costs the pen: its device reads and its drawing
+  // share the main thread with the node's answers (measured 2026-12-16 on the mini, Chromium, fast link: the list's answer
+  // came 20 ms later and the pen worked 7 ms later than on origin/main). So the big note is read from the device and drawn
+  // only when the node's list has not answered within GRACE_MS of the launch; the node's read of the note starts at once
+  // (early). The list answered in 24 ms there (localhost); GUESSED 100 ms covers a quick home link and stays under what
+  // a reader notices, while on a slow link (the copy's case, seconds) it changes little.
+  const GRACE_MS=100;
+  const race=(p,until)=>{ let t; return Promise.race([p,new Promise((r)=>{ t=setTimeout(()=>r(null),PEEK_MS); }),until.then(()=>null,()=>null)]).finally(()=>clearTimeout(t)); };
+  const headStart=(ms,until)=>ms>0?new Promise((r)=>{ const t=setTimeout(r,ms); const end=()=>{ clearTimeout(t); r(); }; until.then(end,end); }):Promise.resolve();
+  let pressed=false, watching=false;
+  function watch(){ pressed=false; if(watching) return; watching=true;
+    window.addEventListener('pointerdown',()=>{ pressed=true; },{capture:true}); window.addEventListener('keydown',()=>{ pressed=true; },{capture:true}); }
+  async function copy(o){
+    const until=o.until||new Promise(()=>{}), t0=Date.now(); let done=false; until.then(()=>{ done=true; },()=>{ done=true; });
+    const ir=await race(o.peek(o.listPath),until);
+    if(done||!ir||ir.ok!==true||typeof ir.text!=='string') return null;
+    let entries=null; try{ const j=JSON.parse(ir.text); entries=j&&Array.isArray(j.entries)?j.entries:null; }catch(_){ entries=null; /* an unreadable copy: no preview, the node's read decides */ }
+    if(!entries) return null;
+    const at=await race(o.pick(entries),until); if(!at||!at.id||done) return null;   // pick may wait for the book setting: never past the node
+    if(o.early) o.early(at.id);   // the node's read of this note starts now, not after the copy is drawn (review 2026-12-16: fast-link cost)
+    await headStart(GRACE_MS-(Date.now()-t0),until); if(done) return null;   // the node answered in its head start: no copy, as before P4
+    const nr=await race(o.peek(o.entryPath(at.id)),until);
+    const nb=nr&&!done?o.decode(nr):null;
+    if(!nb||!Array.isArray(nb.pages)||!nb.pages.length) return null;   // the whole note is on this device, or nothing shows
+    watch();
+    return {entries,id:at.id,page:at.page,nb};
+  }
+  function line(host){
+    const el=document.createElement('button'); el.type='button'; el.className='pnl-line'; el.setAttribute('role','status'); el.textContent=TXT.newer;
+    host.appendChild(el); let tap=null;
+    el.addEventListener('click',(e)=>{ e.stopPropagation(); const f=tap; tap=null; el.classList.remove('on'); if(f) f(); });
+    return { show:(f)=>{ tap=f; el.classList.add('on'); }, hide:()=>{ tap=null; el.classList.remove('on'); }, on:()=>el.classList.contains('on') };
+  }
+  async function start(h,until){
+    const c=await copy({peek:h.peek,listPath:h.listPath,entryPath:h.entryPath,pick:h.pick,decode:h.decode,until,early:h.early});
+    if(!c) return null;
+    let listed; const hold=new Promise((r)=>{ listed=r; });   // true: the node's list is usable; else the reason it is not
+    const on=h.show(c,hold);
+    return { id:c.id,
+      failed:async(why)=>{ listed(String(why||TXT.readOnly)); await on.opening; },
+      settle:async(lastId,open)=>{ listed(true); await on.opening;
+        if(on.moved()||lastId===c.id) return true;
+        if(!pressed) return false;   // nobody touched the copy: the node's note opens in its place
+        line(h.host()).show(()=>open(lastId)); return true; } };
+  }
+  window.PANoteLaunch={TXT, PEEK_MS, GRACE_MS, start, copy, line, watch, touched:()=>pressed};
+})();
+</script>

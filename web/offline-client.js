@@ -207,7 +207,9 @@ function makeOffline(d){
     return status.net;
   }
   if(d.onNet) d.onNet(noteNet);
-  return { read, write, refuse, noteNet, boot, render, offline, syncState, db:d.db, status:()=>({...status}) };
+  // P4 (web/cache-first.js peek): this device's mirror row for a path, or null. Reads only: no node, no warm, no line.
+  const peek=async(slug,path)=>{ if(!d.db) return null; const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row; return row?{text:row.text,ts:row.ts}:null; };
+  return { read, write, peek, refuse, noteNet, boot, render, offline, syncState, db:d.db, status:()=>({...status}) };
 }
 const PAOffline=makeOffline({
   db:(()=>{ try{ return window.indexedDB?offDb(window.indexedDB):null; }catch(_){ return null; /* storage blocked (private mode): no queue, the broker works as before */ } })(),
