@@ -48,7 +48,9 @@ export const DRAG = () => {
     // the main thread is doing, as a real finger's do; a rAF loop records every frame meanwhile.
     // → per-move handler ms, frame gaps ms, the drop's handler ms and the time to the next frame after it.
     async timed(pts, gapMs) {
-      const handler = [], gaps = []; let last = 0, on = true;
+      const handler = [], gaps = []; let last = 0, on = true, rafMs = 0;
+      const raf0 = window.requestAnimationFrame;   // the app's frame callbacks timed too: a move's work may sit there (paintFrame)
+      window.requestAnimationFrame = (cb) => raf0((t) => { const a = performance.now(); try { cb(t); } finally { rafMs += performance.now() - a; } });
       const loop = (t) => { if (last) gaps.push(t - last); last = t; if (on) requestAnimationFrame(loop); };
       requestAnimationFrame(loop); await frame(); await frame();
       pe('pointerdown', pts[0]);
@@ -60,14 +62,23 @@ export const DRAG = () => {
       }
       await frame(); await frame(); const sB = snap();
       const a = performance.now(); pe('pointerup', pts[pts.length - 1]); const up = performance.now() - a;
-      await frame(); const upFrame = performance.now() - a; on = false; await frame();
-      return { handler, gaps, up, upFrame, during: sub(sA, sB), moves: pts.length - 2 };
+      await frame(); const upFrame = performance.now() - a; on = false; await frame(); window.requestAnimationFrame = raf0;
+      return { handler, gaps, up, upFrame, rafMs, during: sub(sA, sB), moves: pts.length - 2 };
     },
     // Ink on the ink canvas within 4 device px of a page point.
     inkAt(x, y) { const c = ink(), cx = Math.round(x * c.width), cy = Math.round(y * c.width);   // y is normalised by the width too
       const d = c.getContext('2d').getImageData(cx - 4, cy - 4, 9, 9).data; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) return true; return false; },
   };
 };
+
+// Two fingers spread apart on the stage, as a pinch out reaches the spread's own listener (web/note-spread.inline.html).
+export const pinchOut = (f) => f.evaluate(async () => {
+  const st = document.querySelector('.pan-stage'), r = document.querySelector('.pan-ink').getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + 300;
+  const pe = (t, id, x, primary) => st.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: 'touch', isPrimary: primary, bubbles: true, cancelable: true, composed: true, clientX: x, clientY: cy, buttons: t === 'pointerup' ? 0 : 1 }));
+  pe('pointerdown', 41, cx - 40, true); pe('pointerdown', 42, cx + 40, false);
+  for (let i = 1; i <= 6; i++) { await new Promise((q) => requestAnimationFrame(q)); pe('pointermove', 41, cx - 40 - 20 * i, true); pe('pointermove', 42, cx + 40 + 20 * i, false); }
+  pe('pointerup', 42, cx + 160, false); pe('pointerup', 41, cx - 160, true);
+});
 
 // A dense page: `lines` rows of 50 handwriting strokes (12 points each) from y0, `gap` apart, plus `photos` pictures
 // at the top. Generated data only, never a real note.

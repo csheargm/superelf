@@ -3961,9 +3961,13 @@
       const k=committed.width/W, ox=Math.floor((b.x*W-pad)*k)/k, oy=Math.floor((b.y*W-pad)*k)/k;   // device-px aligned: drawn at offset 0 it matches the page
       const cw=(b.x+b.w)*W+pad-ox, ch=(b.y+b.h)*W+pad-oy, px=Math.ceil(cw*k)*Math.ceil(ch*k);   // not clipped to the page: ink dragged off it and back stays whole
       if(TOTAL_CANVAS_PX-padUsedPx()<px) dropPeeks();           // the neighbour pictures go first (CANVAS BACKSTOP); they are drawn again at idle
-      if(TOTAL_CANVAS_PX-padUsedPx()<px) return;                // still no room: the full draw, once a frame
+      // Then the page-turn canvas: hidden and idle while a selection is held (a turn paints it first, paintShot), and a whole
+      // page of memory. The landscape one-page view of the 12.9-inch iPad holds past the budget at rest (bg, ink, flip and
+      // `committed` at 2732x3536 each), so without this the layer never fit there (R13 review, measured on the mini).
+      if(TOTAL_CANVAS_PX-padUsedPx()<px){ flip.width=0; flip.height=0; }
+      if(TOTAL_CANVAS_PX-padUsedPx()<px){ backFlip(); return; }   // still no room: the full draw, once a frame
       const cv=document.createElement('canvas'); cv.width=Math.ceil(cw*k); cv.height=Math.ceil(ch*k);
-      const x=cv.getContext('2d'); if(!backed(x)){ cv.width=0; cv.height=0; return; }
+      const x=cv.getContext('2d'); if(!backed(x)){ cv.width=0; cv.height=0; backFlip(); return; }
       x.setTransform(k,0,0,k,-ox*k,-oy*k); x.lineCap='round'; x.lineJoin='round';
       drawCommitted(x,{strokes:items.filter(it=>it.p),images:items.filter(it=>!it.p)});
       dragLayer={cv,S:new Set(items),items,b,ox,oy,cw:cv.width/k,ch:cv.height/k,dx:0,dy:0};
@@ -3972,7 +3976,9 @@
     function drawLayer(){ const L=dragLayer; inkCtx.drawImage(L.cv,L.ox+L.dx*W,L.oy+L.dy*W,L.cw,L.ch); }
     // The items take the whole offset, the layer's memory goes, `committed` is the whole page again. → false: no layer.
     function landLayer(){ const L=dragLayer; if(!L) return false; dragLayer=null;
-      moveItems(L.items,L.dx,L.dy); L.cv.width=0; L.cv.height=0; rebuildCommitted(); return true; }
+      moveItems(L.items,L.dx,L.dy); L.cv.width=0; L.cv.height=0; backFlip(); rebuildCommitted(); return true; }
+    // The page-turn canvas backed at the page's size again, when liftLayer let it go (the scroll view keeps none).
+    function backFlip(){ if(!scrollView&&(flip.width!==bg.width||flip.height!==bg.height)) fitCanvas(flip,bg.width,bg.height); }
     function paintFrame(){ frameRaf=0;
       if(!dragLayer||drawing){ if(!dragLayer) rebuildCommitted(); redrawPage(); return; }   // no layer: the full draw (once a frame)
       inkCtx.clearRect(0,0,W,H); inkCtx.drawImage(committed,0,0,W,H); drawLayer(); drawOverlay(); }   // paper, labels and pickers did not change
@@ -4894,7 +4900,7 @@
       return {img, html:textLayer.childNodes.length?textLayer.innerHTML:''};
     }
     function snapshotOutgoing(){ return showOutgoing(captureOutgoing()); }
-    function paintShot(shot){ flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);
+    function paintShot(shot){ backFlip(); flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);   // backFlip: a selection drag may have let it go
       flipCtx.drawImage(shot.img,0,0); }                       // natural size: a taller/shorter incoming note must not stretch the outgoing ink
     function showOutgoing(shot){
       paintShot(shot);

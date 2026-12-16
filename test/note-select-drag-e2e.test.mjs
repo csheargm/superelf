@@ -19,7 +19,7 @@ import zlib from 'node:zlib';
 import { skip, setup, teardown, newContext, openJournal, notesDir, drawMode } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
-import { PROBE, DRAG, densePage, solidPng } from './helpers-select-drag.mjs';
+import { PROBE, DRAG, densePage, solidPng, pinchOut } from './helpers-select-drag.mjs';
 
 const IPAD13 = { viewport: { width: 1366, height: 1024 }, deviceScaleFactor: 2, hasTouch: true };
 const EXACT = 0.0002;   // stored coordinates are rounded to 1e-4 of the page width (round4): 0.16 css px on an 816 px page
@@ -159,6 +159,39 @@ test('two-page spread: the live page\'s selection drags with no per-move drawing
     assert.ok(r.first.quad > 0, 'CONTROL (R14): the counter counts');
     assert.deepEqual([r.during.quad, r.during.bgFill], [0, 0], 'no stroke or paper drawn per move');
     await waitFor(() => { const d = onDisk(id); return d && countMoved(pg.strokes, d, r.dx, r.dy) === pg.strokes.length; }, 'saved where dropped', { timeoutMs: 20000 });
+    assert.deepEqual(await frame.evaluate(() => window.__errs), []);
+  } finally { await ctx.close(); }
+});
+
+
+// LANDSCAPE ONE PAGE（横屏放大一页, R13 review of the first fix): a pinch out of the spread shows one page at full width,
+// zoom ~1.67 on the 12.9-inch iPad. The page's canvases then hold more than the pad's whole canvas budget at rest, so the
+// layer found no room and every move drew the whole page again (~1,900-3,850 curve segments a move). The idle page-turn
+// canvas is let go for the drag, and the layer fits.
+test('landscape one page (pinched out of the spread, 12.9-inch): 250 strokes and a photo drag with no per-move drawing; lands exactly', { skip, timeout: 240000 }, async () => {
+  const pg = densePage({ lines: 7, photos: 2 }), id = 'onepage', p2 = densePage({ lines: 1 });
+  const pg2 = { ...p2, id: 'pg2', strokes: p2.strokes.map((s) => ({ ...s, id: `b${s.id}` })) };
+  const { ctx, p, frame } = await open(id, [pg, pg2]);
+  try {
+    const k0 = await frame.evaluate(() => document.querySelector('.pan-ink').getBoundingClientRect().width);   // the page's on-screen width: its zoom
+    await pinchOut(frame);
+    await frame.waitForFunction(() => document.querySelector('.pnsp-pill.on'), null, { timeout: 5000 });
+    await p.waitForTimeout(1200);   // the relayout's drawing settled
+    const k1 = await frame.evaluate(() => document.querySelector('.pan-ink').getBoundingClientRect().width);   // the page's on-screen width: its zoom
+    assert.ok(k1 > k0 * 1.5, `CONTROL: one page at full width (page width ${k0} -> ${k1} px)`);
+    const px = await frame.evaluate(() => window.__canvasPx());
+    assert.ok(px > 40e6, `CONTROL (R14): the state the review found, canvases past the 40M px budget at rest (${px})`);
+    await box(frame, [0.01, 0.01, 0.97, 0.145]);
+    const sel = pg.strokes.slice(0, 250), photo = pg.images[0];
+    const r = await frame.evaluate((pts) => __drag.run(pts), await line(frame, 0.5, 0.07, -150, 330, 30));
+    assert.ok(r.first.quad > 0, 'CONTROL (R14): the counter counts');
+    assert.deepEqual([r.during.quad, r.during.photo, r.during.bgFill], [0, 0, 0], `no stroke, photo or paper drawn per move: ${JSON.stringify(r.during)} in ${r.moves} moves`);
+    await waitFor(() => { const d = onDisk(id); return d && countMoved(sel, d, r.dx, r.dy) === sel.length; }, 'the 250 strokes saved where dropped', { timeoutMs: 20000 });
+    const im = onDisk(id).images.find((x) => x.path === photo.path);
+    assert.ok(near(im.x, photo.x + r.dx) && near(im.y, photo.y + r.dy), 'the photo moved with them');
+    assert.ok(await frame.evaluate(([x, y]) => __drag.inkAt(x, y), [sel[0].p[5][0] + r.dx, sel[0].p[5][1] + r.dy]), 'drawn where dropped');
+    assert.ok(await frame.evaluate(() => { const f = document.querySelector('.pan-flip'), b = document.querySelector('.pan-bg'); return f.width === b.width && f.height === b.height; }),
+      'the page-turn canvas is backed again after the drop (a turn shows the outgoing page)');
     assert.deepEqual(await frame.evaluate(() => window.__errs), []);
   } finally { await ctx.close(); }
 });
