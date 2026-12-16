@@ -18,7 +18,7 @@ function harness(on) {
   const db = offDb(f.idb), counted = { ...db, get: (...a) => { gets++; return db.get(...a); } };
   const d = { db: counted, uid: () => 'u1', now: () => ++now, onLine: () => true, line: () => line, tagOn: () => on.value,
     fetchJson: async () => ({ warm_files: 10 }), remember: (k, v) => mem.set(k, JSON.stringify(v)), recall: (k) => JSON.parse(mem.get(k) || 'null'), onNet: () => {}, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout };
-  return { o: makeOffline(d), row: (p) => f.rows(OFF_DB, 'files').find((r) => r.path === p), gets: () => gets, mem };
+  return { o: makeOffline(d), row: (p) => f.rows(OFF_DB, 'files').find((r) => r.path === p), gets: () => gets, mem, db };
 }
 const NB1 = '{"pages":[{"id":"a"}]}', NB2 = '{"pages":[{"id":"a"},{"id":"b"}]}';
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -104,6 +104,58 @@ test('o.fresh, same text with a tag the row lacked: the tag is kept so the next 
   on.value = true;
   await h.o.read('notes', 'entry-g.json', n.call, { fresh: () => {} }); await settle();
   assert.equal(h.row('entry-g.json').etag, '"t-' + NB1.length + '"');
+});
+
+const hints = (h) => JSON.parse(h.mem.get('pa_data_tags') || '{}');
+// Review r1: a hint whose row is gone cost a 304 round trip and then the 200 on every open (measured worse than main).
+test('a row dropped from the warm set drops its hint: the next read of that note is one plain call', async () => {
+  const h = harness({ value: true }), state = { text: NB1, tags: true }, n = fakeNode(state);
+  h.mem.set('pa_offline_warm', '2');   // a warm cap of 2 notes, as if the node's config said so
+  for (const p of ['entry-1.json', 'entry-2.json', 'entry-3.json']) await h.o.read('notes', p, n.call);
+  assert.equal(h.row('entry-1.json'), undefined, 'the oldest note left the warm set');
+  assert.equal(hints(h)['u1/notes/entry-1.json'], undefined, 'and its hint with it');
+  assert.ok(hints(h)['u1/notes/entry-3.json'], 'the kept notes keep theirs');
+  const before = n.sent.length; const r = await h.o.read('notes', 'entry-1.json', n.call);
+  assert.deepEqual(n.sent.slice(before), [[]], 'one call, no tag: no 304 round trip first');
+  assert.equal(r.text, NB1);
+});
+
+test('a hint with no row is dropped at the first 304 miss, the fill read included (it never warms the row)', async () => {
+  const h = harness({ value: true }), state = { text: NB1, tags: true }, n = fakeNode(state);
+  h.mem.set('pa_data_tags', JSON.stringify({ 'u1/notes/entry-m.json': '"t-' + NB1.length + '"' }));
+  const r1 = await h.o.read('notes', 'entry-m.json', n.call, { local: true });
+  assert.deepEqual(n.sent, [['"t-' + NB1.length + '"'], []], 'the miss: a 304, then the plain read');
+  assert.equal(r1.text, NB1);
+  assert.equal(hints(h)['u1/notes/entry-m.json'], undefined, 'the hint is gone');
+  await h.o.read('notes', 'entry-m.json', n.call, { local: true });
+  assert.deepEqual(n.sent.slice(2), [[]], 'the next fill read is one plain call');
+});
+
+test('o.fresh, a note gone on the node: the copy and its hint are dropped', async () => {
+  const h = harness({ value: true }), state = { text: NB1, tags: true }, n = fakeNode(state), fresh = [];
+  await h.o.read('notes', 'entry-n.json', n.call);
+  await h.o.read('notes', 'entry-n.json', async () => ({ ok: false, code: 'not-found' }), { fresh: (t) => fresh.push(t) }); await settle();
+  assert.deepEqual(fresh, [null]); assert.equal(h.row('entry-n.json'), undefined);
+  assert.equal(hints(h)['u1/notes/entry-n.json'], undefined);
+});
+
+// Review r1: an older shell (origin/main revalidate) sharing this IndexedDB swaps the text and keeps the etag field.
+const oldShellSwap = (h, path, text) => h.db.update('files', 'u1/notes/' + path, (cur) => ({ ...cur, text, bytes: text.length, ts: cur.ts + 7 }));
+test('mixed versions: a tag an older shell left beside new text is never sent or trusted (read and the fresh check)', async () => {
+  const h = harness({ value: true }), state = { text: NB1, tags: true }, n = fakeNode(state);
+  await h.o.read('notes', 'entry-x.json', n.call);   // P5 keeps NB1 with tag A
+  await oldShellSwap(h, 'entry-x.json', NB2);          // the node went to NB2; the old tab stored it, tag A kept
+  assert.equal(h.row('entry-x.json').etag, '"t-' + NB1.length + '"', 'the old writer left tag A beside NB2');
+  // The node is back at NB1: tag A is the node's tag again. The hint still names A.
+  const r = await h.o.read('notes', 'entry-x.json', n.call);
+  assert.deepEqual(n.sent.slice(1), [['"t-' + NB1.length + '"'], []], 'the 304 to A is not trusted for NB2: read again, no tag');
+  assert.equal(r.text, NB1, 'the node\'s NB1, never the row\'s NB2');
+  await oldShellSwap(h, 'entry-x.json', NB2);
+  const fresh = [], before = n.sent.length;
+  const shown = await h.o.read('notes', 'entry-x.json', n.call, { fresh: (t) => fresh.push(t) }); await settle();
+  assert.equal(shown.text, NB2, 'the device copy is shown first');
+  assert.deepEqual(n.sent.slice(before), [[]], 'the check behind it sends no tag for text the tag does not name');
+  assert.deepEqual(fresh, [NB1], 'so the node\'s NB1 replaces it');
 });
 
 test('relayCall: a 304 is {ok,unchanged} only for a request that sent a tag; a 200 carries the node\'s tag', () => {

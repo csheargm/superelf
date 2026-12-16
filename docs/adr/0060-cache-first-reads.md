@@ -203,6 +203,12 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
   is about copies the node has not confirmed). The tag goes out from a hint in localStorage (`pa_data_tags`, at most
   200 entries, guessed), not from a store read: reading the 530 KB row first cost WebKit about 27 ms on an offline
   launch (measured). A 304 is trusted only when the row holds that same tag; else the note is read again untagged.
+  A stale hint so costs a 304 round trip plus the 200, once: the miss drops it, and a row leaving the warm set (or
+  found gone on the node) drops its hint with it (review r1: with the default 40-file warm set and a 110-note Journal,
+  evicted notes with live hints were the normal case, and each open paid both trips).
+  The tag is bound to the row it was given for (`etagAt`: the row's ts and text length then). An older shell sharing
+  the IndexedDB (a tab or home-screen app across a deploy, a rollback) swaps text and ts by spreading the row, which
+  would keep `etag` beside text it does not name; the binding breaks there, so that tag is never sent or trusted.
   A queued row never sends a tag. The app never sees the tag. The `fresh` check behind a day turn sends it too.
 - Measured (Mac mini, headless Playwright 1.58.2, 820x1180, throwaway node with 110 generated notes, last note
   529,512 bytes with 12 pages and 2 photos, warm reopen into the Journal, the plan's shaping proxy; time to the note
