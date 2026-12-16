@@ -1,4 +1,13 @@
 {
+  "v5.74.3": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T22:17:46.761Z",
+    "features": [],
+    "fixes": [
+      "夜间审查修复：每个页面各自固定外壳版本，慢正文按时回退，304 带版本号 · Nightly fixes: shell pin per page, a stalled body falls back in time, a 304 names its build"
+    ],
+    "through": "7594b83f810336f9133599155e00615beb7a6c94"
+  },
   "v5.74.2": {
     "date": "2026-12-16",
     "time": "2026-12-16T22:05:58.880Z",

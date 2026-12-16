@@ -3,6 +3,11 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Nightly auto-fix · 夜间自动修复 (2026-12-16, nightly 1216 release)
+- The nightly auto-fix failed 3 times with 'touched files outside the checkout' (recurring); the 7 findings were fixed by
+  hand. Find the cause (which path the fix agent writes outside its clone, or how the check resolves paths) and fix it at
+  the root. Not verified.
+
 ## Quiet offline, the rest · 离线安静提示的余项 (2026-12-16, fix/quiet-offline review round)
 - OWED: GPT review of the released range cce9691..v5.74.2 (v5.74.1 quiet offline + v5.74.2, released before its GPT review per
   R15); confirmed findings ship in a follow-up release the same day.
