@@ -9,7 +9,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, TARGET } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, notesDir, TARGET, routeJournal } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
 const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
@@ -39,10 +39,7 @@ const HOOKS = [
 function instrument(html) { for (const [from, to] of HOOKS) { assert.ok(html.includes(from), `the page still declares ${from}`); html = html.replace(from, to); } return html; }
 async function open(viewport, store = {}) {
   const ctx = await newContext({ viewport, deviceScaleFactor: 2, hasTouch: true });
-  await ctx.route(/\/app\/owner\/notes\/(index\.html)?(\?.*)?$/, async (route) => {
-    const resp = await route.fetch(); const body = instrument(await resp.text());
-    await route.fulfill({ response: resp, body, headers: { ...resp.headers(), 'content-length': String(Buffer.byteLength(body)) } });
-  });
+  await routeJournal(ctx, instrument);
   const p = await ctx.newPage();
   await p.addInitScript((s) => { try { for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } catch { /* the app's sandboxed frame has no storage */ } },
     { pa_yearbook: '1', pa_notescroll: '0', ...store });

@@ -7,7 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, chromium } from './helpers-note-link.mjs';
+import { skip, chromium, fetchFresh } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 
@@ -263,11 +263,11 @@ test('a refused cross-tab re-save after the other tab cleared its mark leaves th
     const bApplied = new Promise((r) => { bIn = r; });
     const markOf = (p) => p.evaluate(() => JSON.parse(localStorage.getItem(PALangSwitch.UNSAVED) || 'null'));
     await a.route('**/api/profile', async (r) => { if (r.request().method() !== 'PUT') return r.continue();
-      if (++na === 1) { await heldA; const resp = await r.fetch(); acctAfterA = (await profile()).lang; return r.fulfill({ response: resp }); }   // tab A's older en: reaches the server last
+      if (++na === 1) { await heldA; const resp = await fetchFresh(r); acctAfterA = (await profile()).lang; return r.fulfill({ response: resp }); }   // tab A's older en: reaches the server last
       relB(); await waitFor(async () => (await markOf(b)) === null, 'tab B cleared its mark');
       return r.fulfill({ status: 503, body: '{}' }); });   // tab A's re-save of zh is refused
     await b.route('**/api/profile', async (r) => { if (r.request().method() !== 'PUT') return r.continue();
-      const resp = await r.fetch(); bIn(); await heldB; return r.fulfill({ response: resp }); });   // applied at once, answered late
+      const resp = await fetchFresh(r); bIn(); await heldB; return r.fulfill({ response: resp }); });   // applied at once, answered late
     await a.evaluate(() => PALangSwitch.choose('en'));
     await waitFor(async () => na === 1, 'tab A\'s save in flight');
     await b.evaluate(() => PALangSwitch.choose('zh'));
