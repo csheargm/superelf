@@ -1,4 +1,13 @@
 {
+  "v5.71.0": {
+    "date": "2026-12-15",
+    "time": "2026-12-16T04:17:38.036Z",
+    "features": [
+      "启动时上次的应用先打开，不等网络；离线时也能打开 · At launch the last app opens first, before the network answers; it opens offline too"
+    ],
+    "fixes": [],
+    "through": "8a62ac063ba4502f24cc6f0c40579ae4cd7c5331"
+  },
   "v5.70.0": {
     "date": "2026-12-15",
     "time": "2026-12-16T00:43:37.788Z",
