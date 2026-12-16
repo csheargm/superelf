@@ -45,6 +45,7 @@ import { readJsonState, readJsonForUpdate, FILE_OK, FILE_ABSENT, FILE_UNREADABLE
 // 2026-09-02: app data (handwriting notebooks!) inherited the 64KB default,
 // five real notes hit it, one lost a page of Apple Pencil strokes.
 import { saveAppData, restoreAppData, appDataFile, noLinkOnTheWay, APP_DATA_DIR, UPLOADS_DIR, DATA_ABSENT_QUERY } from './lib/appdata.mjs';
+import { noneMatchHas, sendTagged } from './lib/data-etag.mjs';   // ADR 0060 P5
 import { SAVE_PAGES_PATH, storePages, commitPages, assembledText, afterWholeSave, applyAdds, importHeldBeside } from './lib/page-store.mjs';
 import { loadProfile, loadProfileForUpdate, saveProfile, displayName, ageFromYear, sanitizeHealthThresholds, effectiveHealthThresholds, emailOk } from './lib/users.mjs';
 import { updateBuiltinApps, updateVisitorApps } from './lib/builtin-app-update.mjs';
@@ -664,6 +665,7 @@ function send(res, code, type, body, extra = {}) {
 // A page whose bytes are derived from files on disk: hand it an ETag so a return visit revalidates
 // instead of re-downloading. `cache-control: no-cache` already asks the browser to revalidate every
 // time — it just had nothing to revalidate AGAINST, so every load re-sent the whole page.
+const DATA_TEXT_HEAD = Object.freeze({ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });   // an assembled note's answer (GET /api/data)
 const etagOf = (html) => '"' + crypto.createHash('sha1').update(html).digest('base64url').slice(0, 27) + '"';
 // `cached` is an already-built {etag, gz} for this exact html. Passing it skips the SHA-1 and the
 // gzip; omitting it behaves exactly as before, so every other caller is unchanged.
@@ -672,7 +674,7 @@ const buildHeader = () => { try { const b = buildId(); return b ? { [BUILD_HEADE
 function sendHtml(res, html, extra = {}, cached = null) {
   const etag = (cached && cached.etag) || etagOf(html);
   const head = { 'cache-control': 'no-cache', etag, ...buildHeader(), ...extra };
-  if (res._paNoneMatch && res._paNoneMatch.split(',').some((t) => t.trim() === etag)) {
+  if (noneMatchHas(res._paNoneMatch, etag)) {
     res.writeHead(304, { etag, 'cache-control': 'no-cache' });
     return res.end();
   }
@@ -2248,7 +2250,11 @@ async function handleRequest(req, res) {
       if (/\.json(\.bak)?$/.test(f) && fs.existsSync(f)) {
         let text; try { text = assembledText(f); }
         catch (e) { audit('page-store-read-failed', { who: user.id, path: p, error: String(e.message || e).slice(0, 200) }); return send(res, 500, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code || 'read_failed' })); }
-        if (text != null) return send(res, 200, 'application/json', text, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+        // P5 (lib/data-etag.mjs): the tag of the bytes sent, a 304 when the caller holds them. Read per request; off = the two answers below.
+        // TODO(R4 seam): this route and its tag belong with save-data in lib/appdata-routes.mjs.
+        if (cfg.offline.data_etag) { let body = text; if (body == null) { try { body = fs.readFileSync(f); } catch { return sendFile(res, f); /* gone meanwhile: sendFile answers as before */ } }
+          return sendTagged(res, send, { body, tag: etagOf(body), type: text != null ? 'application/json' : dataContentType(path.extname(f)), extra: text != null ? DATA_TEXT_HEAD : {} }); }
+        if (text != null) return send(res, 200, 'application/json', text, DATA_TEXT_HEAD);
       }
       return sendFile(res, f); // inert content types + nosniff via dataContentType
     }

@@ -1572,15 +1572,18 @@ function relayBadPath(){ return {ok:false,code:'bad-request',error:'路径无效
 // An app-data read that may find no file yet asks with ?absent=empty and gets 204, not a 404 console
 // error; it means exactly what the 404 meant. R3: equals DATA_ABSENT_QUERY in lib/appdata.mjs (test/data-absent).
 const DATA_ABSENT_QUERY='absent=empty';
+const RELAY_TAG_ASK='if-none-match';   // P5: the request header a tagged data read carries (lib/data-etag.mjs reads it). TODO(R4 seam): with the broker split
 const dataReadUrl=(rel)=>'/api/data/'+rel.split('/').map(encodeURIComponent).join('/')+'?'+DATA_ABSENT_QUERY;
 async function relayCall(url,opt,as,key){
   let r;
   try{ r=await api(url,opt); }catch(err){ return relayNetFail(err,'request'); }
   if(r.status===204&&url.endsWith('?'+DATA_ABSENT_QUERY)) return {ok:false,code:'not-found',status:404,error:RELAY_NOT_FOUND};
+  // P5 (ADR 0060): a data read that sent its copy's tag; 304 = the node holds those bytes (web/offline-client.js answers the copy).
+  if(r.status===304&&opt&&opt.headers&&opt.headers[RELAY_TAG_ASK]) return {ok:true,unchanged:true};
   if(!r.ok) return await relayHttpFail(r);
   try{
     if(as==='none') return {ok:true};
-    if(as==='text') return {ok:true,[key||'text']:await r.text()};
+    if(as==='text'){ const out={ok:true,[key||'text']:await r.text()}, tag=r.headers&&r.headers.get&&r.headers.get('etag'); if(tag) out.etag=tag; return out; }   // the tag only when the node sent one (switch on)
     if(as==='blob') return {ok:true,blob:await r.blob()};
     const j=await r.json();
     if(as!=='raw') return {ok:true,[key||'data']:j};
@@ -2089,7 +2092,7 @@ window.addEventListener('message',async(e)=>{
       // m.fresh: a notebook this device holds answers at once; the node's differing copy is announced afterwards (offline-client read).
       // m.local (the Journal's idle fill): the copy on this device answers and the node is not asked behind it. TODO(R4 seam): the data broker → web/broker.inline.html.
       const fresh=m.fresh===true?{local:m.local===true,fresh:()=>{ try{ e.source.postMessage({pa:'data-fresh',path:m.path},'*'); }catch(_){ /* the frame went away: its next open reads again */ } }}:undefined;
-      reply(await PALocalSave.read(appSlug,m.path,()=>PAOffline.read(appSlug,m.path,()=>relayCall(dataReadUrl(appData(m.path)),undefined,'text','text'),fresh)));
+      reply(await PALocalSave.read(appSlug,m.path,()=>PAOffline.read(appSlug,m.path,(tag)=>relayCall(dataReadUrl(appData(m.path)),tag?{headers:{[RELAY_TAG_ASK]:tag}}:undefined,'text','text'),fresh)));   // tag: P5, only when PAOffline holds one
     } else if(m.kind==='ink-add'){
       // Pending adds (docs/adr/0057): strokes drawn on a copy shown before its read landed, kept on this device at
       // once and synced; the node joins each by its id, so none is lost or doubled (web/local-save.js addInk).

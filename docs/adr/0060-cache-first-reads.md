@@ -178,8 +178,44 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
 - A stale Journal index or note may be on screen until the node answers; typed text and ink stay
   locked meanwhile, so no edit is built on it.
 - Seven new keys under `offline.*`; each off value is today's behaviour.
+- A note check on a slow link costs one small 304 instead of the whole note when nothing changed (P5).
 - Left out: typed edits on a cached copy (P6, own ADR); a real iPad run (not available; each phase
   is tried in WebKit and Chromium headless).
+
+## P5 as built · 数据标签 (2026-12-16, feat/cache-p5)
+
+- Switch `offline.data_etag` (boolean, on by default), read by the node per request (lib/data-etag.mjs, the GET
+  `/api/data` route in web.mjs) and by the shell at each read (web/cache-first.js `dataTag`). Off: no tag header, a
+  matching If-None-Match still gets the whole 200, the shell sends no tag and touches no hint: today's answers.
+- The tag is web.mjs `etagOf` (the shell page's own tag function, R3) of the exact bytes the route sends: the assembled
+  text of a paged note, else the file's own bytes. Never a file time. Equal tag means equal bytes, so every write that
+  changes what a reader gets changes the tag, whatever made it. test/data-etag.test.mjs finds the routes that call an
+  app-data writer by a scan of web.mjs (save-data, save-pages, restore-data, and the held-ink import inside the read)
+  and tries each one, plus a write on disk by no route (the AI's file tools). Known limit of the scan: it reads
+  web.mjs as text; a writer called through a new helper name is caught only if that helper is in its list.
+- Auth: the route runs after `userFor`, so a caller with no session or a bad one gets 401 with no tag, never a 304
+  (tested, also for a path that does not exist). If-None-Match uses weak comparison (RFC 9110), so a proxy that
+  weakens the tag still gets a 304. The 304 keeps `no-store`. The home-node pairing (CORS) exposes `etag` with the
+  switch on.
+- The shell (web/offline-client.js): a mirror row holds `etag` only when its text came from a node read; any other
+  write of the row (a save, a queued save, a new text from the node with no tag) removes it, so a 304 to a row's tag
+  proves the node holds that row's text. Such a row is the node's own text, so it may be a read base (ADR section 2
+  is about copies the node has not confirmed). The tag goes out from a hint in localStorage (`pa_data_tags`, at most
+  200 entries, guessed), not from a store read: reading the 530 KB row first cost WebKit about 27 ms on an offline
+  launch (measured). A 304 is trusted only when the row holds that same tag; else the note is read again untagged.
+  A queued row never sends a tag. The app never sees the tag. The `fresh` check behind a day turn sends it too.
+- Measured (Mac mini, headless Playwright 1.58.2, 820x1180, throwaway node with 110 generated notes, last note
+  529,512 bytes with 12 pages and 2 photos, warm reopen into the Journal, the plan's shaping proxy; time to the note
+  unlocked for writing; median of 3 runs for b and c, 5 for a and e, 1 for d and f). origin/main → P5:
+  | Case | WebKit | Chromium | data bytes on the wire to the unlock |
+  |---|---|---|---|
+  | a. fast link | 268 → 264 ms | 164 → 161 ms | the note's read is a 304 |
+  | b. +400 ms per request, 1.5 Mbps | 7.83 → 7.21 s | 2.42 → 1.79 s | 108 KB → 0 |
+  | c. data API +3 s | 3.27 → 3.25 s | 3.19 → 3.17 s | 108 KB → 0 |
+  | d. data API hangs | never unlocks (both) | never unlocks (both) | none |
+  | e. node unreachable | 244 → 220 ms | 139 → 135 ms | none |
+  | f. everything hangs | never (both) | never (both) | none |
+  The copy (P4) shows at the same time on both builds; P5 changes only when the node's answer lands.
 
 ## P4 as built · 日记启动预览 (2026-12-15, feat/cache-p4)
 
