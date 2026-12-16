@@ -17,6 +17,7 @@ import { ROOT, CHAT, APP_SRC } from './helpers-app.mjs';
 import { WHERE, tick, pickMore } from './helpers-drawer-search.mjs';
 import { loadChatUi } from './helpers-stationery.mjs';
 import { loadRefs } from './helpers-summary.mjs';
+import { LIST_WAIT_GUARD, withoutListWait } from './helpers-note-launch.mjs';
 
 const SUM_HTML = fs.readFileSync(path.join(ROOT, 'web', 'drawer-summary.inline.html'), 'utf8');
 const WEB = fs.readFileSync(path.join(ROOT, 'web.mjs'), 'utf8');
@@ -306,9 +307,10 @@ test('pins: chat-ui carries the marker (before the tags marker), web.mjs inlines
   assert.match(CHAT, /onRefresh:o\.onRefresh, summary:o\.summary,/, 'and so does listDrawer');
   for (const [a, b, name] of [['notes (template)', 'notes (live)', 'SUMMARY_HOOKS'], ['bible (template)', 'bible (live)', 'BIBLE_SUMMARY']]) {
     const block = (s) => s.slice(s.indexOf('const ' + name + '={'), s.indexOf('\n};', s.indexOf('const ' + name + '={')) + 3);
-    assert.ok(block(APP_SRC[a]).length > 100, name + ' in ' + a); assert.equal(block(APP_SRC[a]), block(APP_SRC[b]), name + ' identical in both copies');
+    assert.ok(block(APP_SRC[a]).length > 100, name + ' in ' + a); assert.equal(block(APP_SRC[a]), withoutListWait(block(APP_SRC[b])), name + ' identical in both copies (the live list-copy guard aside)');
     assert.match(APP_SRC[a], new RegExp('summary:' + name + ','), 'passed to the drawer / chat');
   }
+  assert.ok(APP_SRC['notes (live)'].includes('saveNote:async({id:runId,title,html,period,convoId,quiet})=>{' + LIST_WAIT_GUARD), 'the live saveNote waits for the node\'s list first (P4)');
   assert.match(APP_SRC['notes (live)'], /getLabel:\(k\)=>\{ if\(window\.PADrawerSummary&&PADrawerSummary\.isScope\(k\)\) return PADrawerSummary\.titleOf/, 'a summary thread is labelled by its period');
   for (const app of ['notes (live)', 'notes (template)']) { assert.doesNotMatch(APP_SRC[app], /summaryEntry\(period\)/, app + ': no upsert by period'); assert.match(APP_SRC[app], /if\(runId!=null\)\{ const old=entryById\(String\(runId\)\); return old\?updateSummaryNote\(old,\{title,html,convoId,quiet\}\):\{ok:false,gone:true\}; \}/, app + ': saveNote upserts by period, quiet carried (test/summary-followup-client.test.mjs pins the quiet path)'); assert.match(APP_SRC[app], /if\(period\) e\.summary=period;/, app + ': the entry carries its period'); }
   for (const app of ['bible (live)', 'bible (template)']) { assert.doesNotMatch(APP_SRC[app], /\.summary===period/, app + ': no upsert by period'); assert.match(APP_SRC[app], /if\(old&&!ANN\.draws\[old\]\) return \{ok:false,gone:true\};/, app + ': by the run\'s id'); }

@@ -15,6 +15,7 @@ import { WHERE, tick } from './helpers-drawer-search.mjs';
 import { loadChatUi } from './helpers-stationery.mjs';
 import { loadRefs, loadImages, loadFollowup } from './helpers-summary.mjs';
 import { TODO_HEADING, FOLLOWUP_HEADING } from '../lib/summary-followup.mjs';
+import { withoutListWait } from './helpers-note-launch.mjs';
 
 const SUM_HTML = fs.readFileSync(path.join(ROOT, 'web', 'drawer-summary.inline.html'), 'utf8');
 const NOW = new Date(2026, 10, 10, 12, 0, 0).getTime();
@@ -111,7 +112,7 @@ test('pins: both hosts honour {quiet:true} — the note is written, the open is 
   const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
   const NOTES = ["saveNote:async({id:runId,title,html,period,convoId,quiet})=>{\n    if(runId!=null){ const old=entryById(String(runId)); return old?updateSummaryNote(old,{title,html,convoId,quiet}):{ok:false,gone:true}; }",
     "if(!quiet) await openEntry(id,null,{keepRail:true}); return {ok:true,id}; },", "if(!quiet||curId===e.id) await openEntry(e.id,null,{keepRail:true}); return {ok:true,id:e.id};"];   // the note ON the pad reloads (test/summary-research-flow.test.mjs)
-  for (const f of ['workspace/apps/notes/index.html', 'workspace.example/apps/notes/index.html']) for (const h of NOTES) assert.ok(read(f).includes(h), f + ': ' + h);
+  for (const f of ['workspace/apps/notes/index.html', 'workspace.example/apps/notes/index.html']) for (const h of NOTES) assert.ok(withoutListWait(read(f)).includes(h), f + ': ' + h);   // the live list-copy guard (P4) aside
   const BIBLE = ["saveNote:async({id:runId,html,period,quiet,scope})=>{", "renderDots(); if(!quiet) await openNewDrawNote(k); return {ok:true,key:k,id:`file:${bookIdx}:${chapter}:${k}`}; },"];
   for (const f of ['workspace/apps/bible/index.html', 'workspace.example/apps/bible/index.html']) for (const h of BIBLE) assert.ok(read(f).includes(h), f + ': ' + h);
 });

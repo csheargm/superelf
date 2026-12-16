@@ -20,6 +20,10 @@ export const TXT = { updating: zh('updating'), readOnly: zh('readOnly'), newer: 
 export const page = (id, html) => ({ id, created: 1, updated: 2, pageHtml: html, images: [], strokes: [] });
 export const NOTE = { v: 2, id: 'nbl', created: 1, updated: 2, pages: [page('p0', `<div>${MARK} first page</div>`), page('p1', '<div>second</div>'), page('p2', '<div>old page three</div>')] };
 export const TITLE = 'Launch';
+// The owner Journal's guard while its list is the device copy (P4, saveNote's first line). Only workspace/apps/notes
+// carries it (the template has no launch copy), so the pins that hold both hosts identical compare without it.
+export const LIST_WAIT_GUARD = '\n    { const why=listWait(); if(why) return {ok:false,error:why}; }';
+export const withoutListWait = (src) => src.split(LIST_WAIT_GUARD).join('');
 
 export async function launchNode(offline) {
   const port = await freePort(), root = mkWebRoot({ port, extraConfig: { offline: { bible_prefetch: false, read_timeout_ms: READ_MS, ...offline } } });
