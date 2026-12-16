@@ -37,9 +37,9 @@ export async function open({ viewport = DESK, touch = false, ctx = null, keepTip
   let frame = null;
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/app/owner/bible/')) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'bible frame loaded');
-  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5);
+  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
   await frame.evaluate(() => goChapter(42, 3));   // John 3
-  await frame.waitForFunction(() => chapter === 3 && document.querySelectorAll('.verse').length > 30);
+  await frame.waitForFunction(() => chapter === 3 && document.querySelectorAll('.verse').length > 30 && !ANN_LOADING);
   if (!keepTip) await frame.evaluate(() => { if (window.PATips && PATips.current()) PATips.dismiss(PATips.current()); });
   const off = await (await frame.frameElement()).boundingBox();
   return { ctx, page, frame, off };

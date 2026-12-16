@@ -121,7 +121,7 @@ for (const [name, opts] of [['landscape 1210x834', LAND], ['portrait 834x1194', 
     try {
       await page.evaluate(() => openApp('owner', 'bible', 'bible'));
       const frame = await frameOf(page, 'bible');
-      await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof rail !== 'undefined' && rail);
+      await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING && typeof rail !== 'undefined' && rail);
       await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) }));
       await frame.evaluate(() => document.querySelector('#top-note').click());
       await frame.waitForFunction(() => !rail.isCollapsed('note') && rail.win('note').el.querySelector('.panf-more'), null, { timeout: 15000 });

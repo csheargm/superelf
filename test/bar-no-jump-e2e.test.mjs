@@ -70,7 +70,7 @@ const still = (m, what) => {
   assert.ok(Math.abs(m.hidden - m.shown) <= TOL, `${what}: hide moved the text ${m.shown} -> ${m.hidden}`);
   assert.ok(Math.abs(m.back - m.shown) <= TOL, `${what}: show moved the text ${m.shown} -> ${m.back}`);
 };
-const BIBLE_READY = () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 20;
+const BIBLE_READY = () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 20 && !ANN_LOADING;
 
 for (const [name, vp] of Object.entries(VIEWPORTS)) {
   test(`Bible ${name}: a verse stays put across bar hide + show, mid-chapter and at the top`, { skip, timeout: 90000 }, async () => {

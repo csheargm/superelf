@@ -82,7 +82,7 @@ test('390x844: the Bible note bar is one row; ⋯ → 📖 opens the passage pic
   let frame = null;
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/app/owner/bible/')) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'bible frame loaded');
-  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof drawPad !== 'undefined' && drawPad);
+  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING && typeof drawPad !== 'undefined' && drawPad);
   await frame.evaluate(() => { PATips.dismiss(); return PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) }); });
   await frame.evaluate(() => document.querySelector('#verses .verse[data-n="3"]').click());
   await frame.evaluate(() => document.querySelector('#top-note').click());

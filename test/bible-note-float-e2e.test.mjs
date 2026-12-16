@@ -38,7 +38,7 @@ test('iPad 1210x834: the maximised Bible note is the Journal panel, not the old 
     let frame = null;
     for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes(`/app/owner/${SLUG}/`)) || null; if (!frame) await page.waitForTimeout(50); }
     assert.ok(frame, 'bible frame loaded');
-    await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof drawPad !== 'undefined' && drawPad);
+    await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING && typeof drawPad !== 'undefined' && drawPad);
     await frame.evaluate(() => { bookIdx = 42; chapter = 3; document.getElementById('book-sel').value = 42; return load(); });
     await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
     await frame.locator('#verses .verse[data-n="16"]').click();
