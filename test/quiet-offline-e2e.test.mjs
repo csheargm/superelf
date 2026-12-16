@@ -260,3 +260,74 @@ test('5. CONTROL online: a real refusal (HTTP 500) still shows the red notice, a
     assert.equal(s.open, true, 'the sheet stays open to retry'); assert.match(s.msg, /disk failed/);
   } finally { restore(); await ctx.close(); }
 });
+
+// ── Review 2026-12-16 ────────────────────────────────────────────────────────────────────────────
+//  6. A slow but reachable node (item 1): the note's read hangs while the shell stays online. The curtain says the
+//     server is slow (never "not on this device"), nothing is red, and the note opens by itself once the link is fine.
+//  7. The shell's own ⚙ Settings offline (item 2): it opens on the real name and Reply style, a changed About saves
+//     with no alert and the sheet closes; back online only About reaches the node (Reply style is not wiped).
+//  8. The Journal's list read hangs on a first open with no launch copy (item 7): a calm curtain, not a blank
+//     notebook; the last note opens by itself once the list reads.
+const isSlow = (u) => u.includes('entry-n1');
+test('6. a slow node: the calm curtain says slow, not "not on this device", and opens the note by itself', { skip, timeout: 240000 }, async () => {
+  const ctx = await context();
+  try {
+    const { p, f } = await warm(ctx, 'notes', journalShows(MARK0));
+    proxy.rule = (u) => (isSlow(u) ? 'hang' : 0);
+    await f.evaluate(() => openEntry('n1'));   // eslint-disable-line no-undef
+    await f.waitForFunction(() => document.querySelector('.pan-lock.on.calm'), null, { timeout: 30000 });
+    const s = await seen(p, f), T = await f.evaluate(() => PANet.TXT);   // eslint-disable-line no-undef
+    const shows = (bi) => bi.split(' · ').some((half) => s.lock.includes(half));
+    assert.equal(s.pill, false, 'CONTROL: the shell still says online');
+    assert.ok(shows(T.slow), `the slow line (${s.lock})`); assert.equal(shows(T.notHere), false, 'never "not on this device" while online');
+    assert.equal(s.notice, false, `no red notice (${s.noticeText})`);
+    await shot(p, '6-slow-node');
+    restore();
+    await frameWhen(p, 'notes', journalShows(MARK1).fn, 'the note opens by itself on the curtain\'s own retry', BACK_MS + 5000, MARK1);
+  } finally { restore(); await ctx.close(); }
+});
+
+test('7. the shell\'s ⚙ Settings offline: real values, About saves with no alert, only About reaches the node', { skip, timeout: 240000 }, async () => {
+  const PREFS = 'RvPrefs-' + Date.now();
+  await api(port, '/api/profile', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Owner Q', about: 'old about', prefs: PREFS }) });
+  const ctx = await context();
+  try {
+    const w = await warm(ctx, 'notes', journalShows(MARK0));
+    await w.p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); }); await w.p.waitForTimeout(500);   // eslint-disable-line no-undef
+    cut();
+    const { p } = await relaunch(ctx, 'notes', journalShows(MARK0), 'the shell, offline');
+    const alerts = []; p.on('dialog', (d) => { alerts.push(d.message()); d.dismiss().catch(() => {}); });
+    await p.evaluate(() => { goHome(); document.getElementById('settings').click(); });   // eslint-disable-line no-undef
+    await p.waitForFunction(() => document.getElementById('cfg').open, null, { timeout: 15000 });
+    const v = await p.evaluate(() => ({ name: document.getElementById('pName').value, prefs: document.getElementById('pPrefs').value, role: document.getElementById('pAge').textContent }));
+    assert.equal(v.name, 'Owner Q', 'the real name from this device'); assert.equal(v.prefs, PREFS, 'the real Reply style'); assert.match(v.role, /owner|所有者/);
+    await p.evaluate(() => { const a = document.getElementById('pAbout'); a.value = 'new about offline'; a.dispatchEvent(new Event('input', { bubbles: true })); });
+    await shot(p, '7-shell-settings-offline');
+    await p.evaluate(() => document.getElementById('pSave').click());
+    await p.waitForFunction(() => !document.getElementById('cfg').open, null, { timeout: 5000 });
+    assert.deepEqual(alerts, [], 'no alert');
+    restore();
+    const t0 = Date.now(); let got = null;
+    while (Date.now() - t0 < BACK_MS) { got = await profile(); if (got.about === 'new about offline') break; await p.waitForTimeout(500); }
+    assert.equal(got.about, 'new about offline', 'About reached the node');
+    assert.equal(got.prefs, PREFS, 'Reply style NOT wiped'); assert.equal(got.name, 'Owner Q');
+    await w.p.close(); await p.close();
+  } finally { restore(); await ctx.close(); }
+});
+
+test('8. the Journal\'s list read hangs with no launch copy: a calm curtain, not an empty notebook; it opens by itself', { skip, timeout: 240000 }, async () => {
+  const ctx = await context();
+  try {
+    proxy.rule = (u) => (u.includes('journal.json') ? 'hang' : 0);
+    const p = await ctx.newPage(); await p.goto(url());
+    await p.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'), null, { timeout: OPEN_MS });   // eslint-disable-line no-undef
+    await p.evaluate(() => openApp('owner', 'notes', 'notes'));   // eslint-disable-line no-undef
+    const f = await frameWhen(p, 'notes', () => !!document.querySelector('.pan-lock.on.calm'), 'the calm curtain over the unread list', OPEN_MS);
+    const s = await seen(p, f);
+    assert.equal(s.notice, false, `no red notice (${s.noticeText})`); assert.equal(s.calm, true);
+    await shot(p, '8-list-hangs');
+    restore();
+    await frameWhen(p, 'notes', journalShows(MARK0).fn, 'the last note opens by itself once the list reads', BACK_MS + 5000, MARK0);
+    assert.equal((await seen(p, f)).notice, false);
+  } finally { restore(); await ctx.close(); }
+});

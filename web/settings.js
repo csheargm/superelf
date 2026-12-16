@@ -516,16 +516,23 @@ const VER_PRESS_MS=500, VER_PRESS_SLOP=10;
     dlg.showModal();
   }
 })();
-$('#settings').onclick=async()=>{ await loadProfile(); if(ME.role==='owner'){ await loadFamily(); await loadShelf(); $('#auditBtn').style.display='inline-block'; } $('#pPin').value=''; $('#cfg').showModal(); cfgMarkClean(); };   // a discarded password draft must not ride along on a later save
+// The profile fields the sheet opened with: a Save with no node sends only what differs from these (web/offline-prefs.js).
+let _cfgBase=null;
+// The owner's family and shelf need the node: offline they are not loaded (they would open empty).
+$('#settings').onclick=async()=>{ await loadProfile(); if(ME.role==='owner'&&!PAOfflinePrefs.deviceOnly()){ await loadFamily(); await loadShelf(); $('#auditBtn').style.display='inline-block'; } $('#pPin').value=''; $('#cfg').showModal(); cfgMarkClean(); _cfgBase=profileBody(); };   // a discarded password draft must not ride along on a later save
+function profileBody(){ return {name:$('#pName').value,about:$('#pAbout').value,prefs:$('#pPrefs').value,briefingEmail:$('#pBriefEmail').value,briefingRetainDays:parseInt($('#pRetainDays').value,10)||30, postcode:$('#pPostcode').value.trim(), country:$('#pCountry').value.trim(),
+    autoUpdateApps:$('#pAutoUpdate').checked,
+    systemPrompts:collectSystemPrompts()}; }
+// The sheet closed with the node reachable: the settings kept on this device go now (paNetChanged reads the profile or
+// flushes; the frame hears offline:false, which changes nothing when it already knew).
+$('#cfg').addEventListener('close',()=>{ if(!PAOffline.offline()&&(PAOfflinePrefs.deviceOnly()||Object.keys(PAOfflinePrefs.pending()).length)) paNetChanged(false); });
 $('#auditBtn').onclick=(e)=>{ e.preventDefault(); showActivityLog(); };   // web/activity-log.js (F5-10)
 // _cfgSaving (web/settings-head.js): one PUT at a time; edits typed while it runs are kept, not closed away
 $('#pSave').onclick=async(e)=>{
   e.preventDefault();
   if(_cfgSaving) return;
   const sent=JSON.stringify(cfgFields());
-  const body={name:$('#pName').value,about:$('#pAbout').value,prefs:$('#pPrefs').value,briefingEmail:$('#pBriefEmail').value,briefingRetainDays:parseInt($('#pRetainDays').value,10)||30, postcode:$('#pPostcode').value.trim(), country:$('#pCountry').value.trim(),
-    autoUpdateApps:$('#pAutoUpdate').checked,
-    systemPrompts:collectSystemPrompts()};
+  const body=profileBody();
   if($('#pPin').value.trim()) body.password=$('#pPin').value.trim();   // too short → the server's 400 is shown below (lib/owner.mjs MIN_PASSWORD)
   // A refused save (e.g. invalid 简报邮箱 · briefing email → 400) is SHOWN and the
   // dialog stays open for the fix — never silently closed as if saved (R5).
@@ -534,10 +541,19 @@ $('#pSave').onclick=async(e)=>{
   // connection produces — and a null `r` used to make `r.json()` throw inside the try,
   // discarding the reason entirely.
   const lastOn=$('#pLastApp').checked;   // the value this Save sent, not one changed while it was pending
-  _cfgSaving=true; $('#pSave').disabled=true;
-  let g; try{ g=await relayJson(api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),'data'); }
-  finally{ _cfgSaving=false; cfgSync(); }
+  // No node (offline, or the profile is only this device's copy, whose blanks may mean "never read"): the fields this
+  // Save changed are kept on the device and sent on the next reach, never the sheet whole (review 2026-12-16). A
+  // network failure says nothing here: the Offline pill is the sign (the same rule as web/net-quiet.js NET_CODES).
+  const here=()=>PAOfflinePrefs.keepAccount(opfAccountDiff(_cfgBase,body))?{ok:true,offline:true}:{ok:false,text:OFF_TXT_NOT_KEPT};
+  let g;
+  if(PAOfflinePrefs.deviceOnly()) g=here();
+  else{ _cfgSaving=true; $('#pSave').disabled=true;
+    try{ g=await relayJson(api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),'data'); }
+    finally{ _cfgSaving=false; cfgSync(); }
+    if(!g.ok&&(g.code==='network'||g.code==='timeout')){ if(g.code==='network') PAOffline.noteNet(false); g=here(); } }
   if(!g.ok){ alert(g.text); return; }
+  if(g.offline){ ME=PAOfflinePrefs.overlay(ME); _cfgBase=profileBody();
+    if(body.password) alert(CFG_PIN_ONLINE); }   // a password is never kept on a device: said, not dropped quietly (R5); cleared below
   // TODO(R4 seam): settings.js is over budget; the profile Save/load pair is the seam to split out.
   if(!PALastApp.setOn(lastOn)){ alert('This device could not keep "Open last app" (private browsing?) · 本设备无法保存“打开上次的应用”'); return; }
   if(ME.name!==body.name){ ME.name=body.name; }

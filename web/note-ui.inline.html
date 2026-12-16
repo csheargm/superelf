@@ -5167,6 +5167,7 @@
     // well past a measured slow open and below the reader's 20 s LOAD_TIMEOUT_MS (which then reports failed).
     const PENDING_STALL_MS=8000;
     let lockStallT=0;
+    let calmT=0, calmTries=0;   // the calm curtain's own retry timer and how many it has run (reset when the note opens)
     function showLock(msg,why,opening){ if(txtEdit) exitTextMode(); lockEl.classList.remove('quiet','calm'); lockMsg.textContent=msg; lockWhy.textContent=why;
       lockEl.classList.toggle('opening',!!opening); lockEl.classList.toggle('kept',!!strictPv&&!opening); lockEl.setAttribute('role',opening?'status':'alert'); lockEl.classList.add('on'); }
     function hideLock(){ lockEl.classList.remove('opening','quiet','kept','calm'); if(!lockEl.classList.contains('on')) return;
@@ -5174,7 +5175,7 @@
     function showOpening(){ showLock(LOAD_TXT.opening,'',true); }
     function renderLock(s){
       if(!lockEl) return;
-      clearTimeout(lockShowT); lockShowT=0; clearTimeout(lockStallT); lockStallT=0;
+      clearTimeout(lockShowT); lockShowT=0; clearTimeout(lockStallT); lockStallT=0; clearTimeout(calmT); calmT=0;
       if(strictPv&&strictPv.newer) return;   // the line offers the node's copy; the copy stays read-only meanwhile
       // The note is read but the host's gate (strictRelease) is still shut: the same small "Updating…" state, nothing writes.
       if(strictPv&&!s.locked){ showOpening(); if(window.PANoteLaunch) lockMsg.textContent=PANoteLaunch.TXT.updating; return; }
@@ -5182,18 +5183,24 @@
       // A note this device does not hold, read with no network (web/net-quiet.js): ONE calm grey line and Retry, not an
       // alarm (owner iPhone 2026-12-16); it opens by itself when the network returns (onBack below). Writes stay locked.
       // TODO(R4 seam): grows this over-budget file; the curtain (showLock..renderLock + its CSS) → web/note-lock.inline.html.
+      // A 'timeout' while the shell still says online is a slow node, not a missing note: it says so, and retries on its
+      // own timer (PANet.RETRY_MS, at most RETRY_MAX), since onBack fires only on an offline-to-online change (review item 1).
       if(s.locked&&!strictPv&&window.PANet&&PANet.isNetFail({code:s.lockCode})){
-        showLock(PANet.TXT.notHere,PANet.TXT.whenOnline); lockEl.classList.add('calm'); lockEl.setAttribute('role','status'); return; }
+        const away=s.lockCode!=='timeout'||PANet.offline();
+        showLock(away?PANet.TXT.notHere:PANet.TXT.slow,away?PANet.TXT.whenOnline:PANet.TXT.retrying); lockEl.classList.add('calm'); lockEl.setAttribute('role','status');
+        if(calmTries<PANet.RETRY_MAX) calmT=setTimeout(()=>{ calmT=0; if(PANet.offline()) return; calmTries++; retryLoad(); },PANet.RETRY_MS);   // offline: onBack retries instead
+        return; }
       if(s.locked&&s.lockCode!=='not_loaded'){
         showLock(LOAD_TXT.locked,(s.lockError?s.lockError+' · ':'')+LOAD_TXT.safe+kept+(s.unsaved?' · '+SAVE_TXT.leave:''));
         return;
       }
       if(s.locked){
+        calmTries=0;   // another note (or a fresh open): its own retries
         if(previewing&&strictPv){ showOpening(); if(window.PANoteLaunch) lockMsg.textContent=PANoteLaunch.TXT.updating; }   // the small "updating" state; presses are taken
         else if(previewing){ showOpening(); lockEl.classList.add('quiet'); } else lockShowT=setTimeout(showOpening,PENDING_SHOW_MS);
         lockStallT=setTimeout(()=>showLock(LOAD_TXT.pending,LOAD_TXT.safe+(strictPv&&window.PANoteLaunch?' · '+PANoteLaunch.TXT.readOnly:'')),PENDING_STALL_MS);
         return; }
-      hideLock();
+      calmTries=0; hideLock();
     }
     const guard=makeSaveGuard({
       // Committing the live text region here means a save can never persist a stale page, and

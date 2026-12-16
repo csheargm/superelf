@@ -449,7 +449,7 @@ async function loadNote(id){
   const ep=entryPath(id), t0=performance.now();
   const r=await DATA.read(ep);
   readPerf('open',t0,r);
-  if(r.status===DATA.ST.failed){ PANet.report(r,()=>paNotice(NOT_LOADED+' — '+r.error+WRITES_BLOCKED,'',ep)); return r; }   // a network cause: PANote's calm curtain says it, once
+  if(r.status===DATA.ST.failed){ if(!PANet.isNetFail(r)) PANet.report(r,()=>paNotice(NOT_LOADED+' — '+r.error+WRITES_BLOCKED,'',ep)); return r; }   // a network cause (a slow node too): PANote's calm curtain says it, once
   paNoticeOk(ep);
   if(r.status===DATA.ST.loaded){
     // A tombstone ({deleted:true}) has no pages: migrateEntry answers a blank notebook and the
@@ -515,6 +515,7 @@ pad=PANote.fullscreen({
     return (r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true)?r.data:null; },
   onHeldInk:(pages)=>{ if(curId) heldAdd(entryPath(curId),pages); },   // ink written on a shown copy: kept on this device at once
   load:async()=>{
+    if(S.listFail) return listAgain();   // the list never arrived (network): the calm curtain, not a blank pad
     if(!curId) return DATA.LOAD.absent();
     const er=S.earlyRead; S.earlyRead=null;   // the launch's read of this note, started when the copy picked it (PANoteLaunch early)
     return er&&er.id===curId?er.p:loadNote(curId);
@@ -1146,6 +1147,17 @@ const LAUNCH_HOOKS={ peek:paPeek, listPath:IDX_PATH, entryPath, decode:decodeEnt
     return {opening,moved:()=>seq!==openSeq}; },   // moved: the user opened another note meanwhile; boot leaves it
 };
 // ── Boot + one-time migration of the pre-Tier-2 single notebook ──
+// The note list could not be read for a network cause (boot, S.listFail): the pad's load lands here, so the curtain's
+// Retry, PANet.onBack and the curtain's own timer read the list again. The first call answers boot's own failure (no
+// second read at once). Once the list reads, the block lifts and boot runs again; the curtain says "Opening" meanwhile.
+async function listAgain(){
+  const f=S.listFail; if(f.first){ f.first=false; return f.r; }
+  const r=await DATA.read(IDX_PATH);
+  if(r.status===DATA.ST.failed){ f.r=r; return r; }   // still out of reach: the curtain stays (calm for a network cause)
+  S.listFail=null; DATA.blockAll('');
+  setTimeout(()=>{ boot().catch((err)=>paNotice('无法启动 · Could not start — '+((err&&err.message)||err)+WRITES_BLOCKED,'','boot')); },0);
+  return DATA.LOAD.failed('打开中 · Opening','not_loaded');
+}
 async function boot(){
   const idxRead=DATA.read(IDX_PATH);
   // 启动预览 · P4 (ADR 0060): this device's copy of the list and of the note it opens on, on screen at once and read-only,
@@ -1161,7 +1173,10 @@ async function boot(){
   // Now: nothing is written, every write in the app is blocked, and the user is told.
   if(r.status===DATA.ST.failed){
     DATA.blockAll(r.error);
-    PANet.report(r,()=>paNotice('无法读取笔记列表 · Could not open your notes — '+r.error+
+    // A network cause with no launch copy on screen: PANote's calm curtain says it once and retries (listAgain), never a
+    // blank pad that looks like "you have no notes" (review 2026-12-16 item 7). Writes stay blocked until the list reads.
+    const calm=!(typeof early!=='undefined'&&early)&&PANet.isNetFail(r); if(calm) S.listFail={r,first:true};
+    if(!calm) PANet.report(r,()=>paNotice('无法读取笔记列表 · Could not open your notes — '+r.error+
              ' — nothing has been changed on the server 服务器数据未被改动','',IDX_PATH));
     if(early) return early.failed(r.error);   // the copy stays on screen, read-only, and says why; nothing is written
     S.entries=[];

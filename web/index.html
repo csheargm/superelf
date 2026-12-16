@@ -965,8 +965,11 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
   const nextSp={apps:nextApps}; if(sp.global) nextSp.global=sp.global;
   // Offline, or ME is only this device's copy: kept on the device as a per-key patch and sent on the next reach
   // (web/offline-prefs.js); a whole-object write from a copy would put back other apps' stale settings.
-  const keepHere=()=>{ PAOfflinePrefs.queue(slug,appPrefsMap()[slug]||{},prefs,systemPrompt); ME.appPrefs=nextPrefs; ME.systemPrompts=nextSp; return {ok:true,offline:true,settings:appSettingsOf(slug,appSent)}; };
+  // A store that did not keep it (full, private mode) is a real failure, never "saved" (review 2026-12-16).
+  const keepHere=()=>{ if(!PAOfflinePrefs.queue(slug,appPrefsMap()[slug]||{},prefs,systemPrompt)) return {ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT};
+    ME.appPrefs=nextPrefs; ME.systemPrompts=nextSp; return {ok:true,offline:true,settings:appSettingsOf(slug,appSent)}; };
   if(PAOfflinePrefs.deviceOnly()) return keepHere();
+  const gen=PAOfflinePrefs.genOf(slug);   // this app's pending patch (ME holds it) rides this write: retired once it lands
   try{
     const r=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({appPrefs:nextPrefs,systemPrompts:nextSp})});
     if(!r.ok){ let why=''; try{ why=(await r.json()).error||''; }catch(e){}
@@ -974,7 +977,7 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
   }catch(e){ PAOffline.noteNet(false); return keepHere(); }   // api() threw: the node was not reached (a refusal is the !r.ok branch above)
   // Only after the server confirmed, for the same reason setAppModel waits: a refused write that
   // still updated ME would reopen the panel on settings the server never accepted.
-  ME.appPrefs=nextPrefs; ME.systemPrompts=nextSp;
+  ME.appPrefs=nextPrefs; ME.systemPrompts=nextSp; PAOfflinePrefs.settle(slug,gen);   // an older queued value can no longer overwrite this one
   return {ok:true,settings:appSettingsOf(slug,appSent)};
 }
 // The pad prefs (printInk, …; openAi comes from the account's appPrefs[slug]) are read by a host THE MOMENT a note opens — the journal boots

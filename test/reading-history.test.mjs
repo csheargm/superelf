@@ -216,7 +216,8 @@ for (const f of ['workspace/apps/bible/index.html', 'workspace.example/apps/bibl
 }
 
 test('a read that fails for a network cause says nothing (the Offline pill is the sign); a server failure still does', async () => {
-  for (const [code, said] of [['offline', 0], ['network', 0], ['timeout', 0], ['server-error', 1]]) {
+  // 'timeout' while the shell says online is a slow node, said (web/net-quiet.js quiet(), review 2026-12-16 item 7).
+  for (const [code, said] of [['offline', 0], ['network', 0], ['timeout', 1], ['server-error', 1]]) {
     const { h, notices } = attach(fakeStore({ status: ST.failed, ok: false, code, error: 'x' }));
     await h.restore();
     assert.equal(notices.length, said, code);

@@ -16,6 +16,8 @@ import { readShell } from '../lib/shellhtml.mjs';
 import { ROOT } from './helpers-stationery.mjs';
 
 export const SHELL = readShell(ROOT);
+// The shell's own 'could not keep it on this device' line (web/offline-client.js), read from the file (R3).
+const OFF_TXT_NOT_KEPT_REAL = /const OFF_TXT_NOT_KEPT='([^']+)'/.exec(SHELL)[1];
 const cut = (a, b) => { const i = SHELL.indexOf(a), j = SHELL.indexOf(b, i);
   assert.ok(i > 0 && j > i, `the shell still has ${a} … ${b}`); return SHELL.slice(i, j); };
 // RELAY-CORE carries the app-origin helper (appAgentInit) and relayBodyBytes as well.
@@ -165,7 +167,7 @@ export function loadOfflinePrefsCore() {
   const core = src.slice(0, src.indexOf('const PAOfflinePrefs='));
   assert.ok(core.includes('function makeOfflinePrefs('), 'the core is above the shell instance');
   // eslint-disable-next-line no-new-func
-  return new Function(`${core}; return { makeOfflinePrefs, OPF_PENDING_KEY, OPF_COPY_KEY };`)();
+  return new Function(`${core}; return { makeOfflinePrefs, opfFetchProfile, opfPutProfile, opfAccountDiff, OPF_PENDING_KEY, OPF_COPY_KEY, OPF_RETRY_MS };`)();
 }
 // A per-device memory (PASW.remember/recall) in a Map, JSON round-tripped as localStorage would.
 export function memoryStore() {
@@ -183,10 +185,10 @@ export function loadShellAppSettings({ me = {}, respond = async () => ({ ok: tru
   // eslint-disable-next-line no-new-func
   // The REAL offline-prefs core on a memory store, its profile reads and writes through the same recording api().
   const store = memoryStore(), net = [];
-  const prefs = offPrefs || loadOfflinePrefsCore().makeOfflinePrefs({ remember: store.remember, recall: store.recall, uid: () => uid,
-    fetchProfile: async () => (await api('/api/profile')).json(),
-    putProfile: async (body) => { const r = await api('/api/profile', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); return r.ok ? { ok: true } : { ok: false, error: 'HTTP ' + r.status }; } });
+  const core = loadOfflinePrefsCore();   // the shell's own profile read and write (opfFetchProfile / opfPutProfile), not a copy
+  const prefs = offPrefs || core.makeOfflinePrefs({ remember: store.remember, recall: store.recall, uid: () => uid,
+    fetchProfile: () => core.opfFetchProfile(api), putProfile: (body) => core.opfPutProfile(api, body) });
   const off = { noteNet: (ok) => net.push(ok) };
-  const fn = new Function('ME', 'api', 'PAOfflinePrefs', 'PAOffline', `${src}; return {appSettingsOf, saveAppSettings, appPromptOf};`);
-  return { ...fn(me, api, prefs, off), me, calls, offPrefs: prefs, store, net };
+  const fn = new Function('ME', 'api', 'PAOfflinePrefs', 'PAOffline', 'OFF_TXT_NOT_KEPT', `${src}; return {appSettingsOf, saveAppSettings, appPromptOf};`);
+  return { ...fn(me, api, prefs, off, OFF_TXT_NOT_KEPT_REAL), me, calls, offPrefs: prefs, store, net };
 }

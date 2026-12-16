@@ -4,6 +4,7 @@
 // Dirty = the tracked fields differ from the snapshot taken when Settings opened or last saved.
 // Family, shelf, jobs and node settings save on their own buttons, so they are not tracked.
 const CFG_OWN_SAVE='#family,#shelf,#jobsWrap,#nodeCfgWrap';
+const CFG_PIN_ONLINE='密码未修改：联网后才能修改 · The password was not changed: it changes only when you are online';   // offline Save (web/settings.js)
 const CFG_DISCARD_ASK='有未保存的更改，要放弃吗？ · Unsaved changes — discard them?';
 let _cfgSnap='';
 let _cfgSaving=false;   // set by 保存 · Save (web/settings.js) while its PUT runs

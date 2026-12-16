@@ -8,7 +8,9 @@
 // web.mjs puts this file on every app page ahead of the app's first script (PA_NET_MARKER); test/net-quiet.test.mjs
 // runs it in Node, and its scan fails the build when an app shows a reply's error on a red surface without it.
 //   PANet.isNetFail(reply)   → true for {ok:false, code:'offline'|'network'|'timeout'} (a LOAD outcome too)
-//   PANet.report(reply, show)→ calls show() and returns true, unless the reply is a network failure (then false)
+//   PANet.quiet(reply)      → isNetFail, except a 'timeout' is quiet only while offline() (the pill is shown): a slow
+//                            but reachable node is a real fault the user is told about (review 2026-12-16, item 7)
+//   PANet.report(reply, show)→ calls show() and returns true, unless quiet(reply) (then false)
 //   PANet.offline()          → the shell's last word on the network ({pa:'net'} / the prefs push), else the browser's
 //   PANet.onBack(fn)         → fn() each time the network comes back; returns a function that stops it
 // `var`, kept if present: one instance even if the marker appears twice.
@@ -21,14 +23,22 @@ var PANet = PANet || (function () {
   const TXT = Object.freeze({
     notHere: '这则笔记还不在本设备上 · This note is not on this device yet',
     whenOnline: '联网后会自动打开 · It opens by itself when you are online',
+    // A read that ran past its time limit while the shell still says online: the node is slow, not gone (review item 1).
+    slow: '服务器响应慢 · The server is slow to answer',
+    retrying: '稍后会自动再试 · It tries again by itself',
   });
+  // The calm curtain's own retry while online (web/note-ui.inline.html): a 'timeout' never flips the shell offline, so
+  // onBack never fires for it. 15 s x 8 GUESSED: a slow link usually recovers within two minutes; after that Retry stays.
+  const RETRY_MS = 15000, RETRY_MAX = 8;
   let off = typeof navigator !== 'undefined' && navigator.onLine === false;
   const backs = new Set();
   const isNetFail = (r) => !!r && typeof r === 'object' && r.ok !== true && NET_CODES.includes(String(r.code || ''));
+  // A timeout is quiet only while the pill is on screen; otherwise nothing at all would tell the user (review item 7).
+  const quiet = (r) => isNetFail(r) && (String(r.code) !== 'timeout' || off);
   function report(r, show) {
     // Silent on purpose: the shell's Offline pill already tells the user, and the failed read or write is retried
     // (the queue drains, PANote's curtain retries on onBack). A red line here is what the owner asked us to remove.
-    if (isNetFail(r)) return false;
+    if (quiet(r)) return false;
     if (typeof show === 'function') show();
     return true;
   }
@@ -46,5 +56,5 @@ var PANet = PANet || (function () {
     });
     addEventListener('offline', () => set(true));
   }
-  return { isNetFail, report, offline: () => off, onBack, TXT, NET_CODES, _set: set };
+  return { isNetFail, quiet, report, offline: () => off, onBack, TXT, NET_CODES, RETRY_MS, RETRY_MAX, _set: set };
 })();

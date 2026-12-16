@@ -3,6 +3,14 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Quiet offline, the rest · 离线安静提示的余项 (2026-12-16, fix/quiet-offline review round)
+- Journal boot: a failed LEGACY_PATH read (only on a proven-absent index) still opens a blank, blocked pad with a notice;
+  only the list's own network failure uses the calm curtain (listAgain). Rare: the list read just succeeded. Not verified.
+- web/offline-prefs.js retry timer also spends its 6 tries while offline (the fetch fails fast); the next reach or boot
+  still flushes. Could skip the timer while PAOffline.offline(). Read in the code.
+- The shell Settings opened offline on a device with NO profile copy yet still shows role member; Save is safe (only
+  changed fields go). Read in the code.
+
 ## CI flakes and speed, the rest · CI 不稳定测试与速度的余项 (2026-12-16, ship of fix/flake-2,3,7 + chore/ci-speed)
 Fixed in v5.71.2: note-swipe-replay (product race: swipe timed by Date.now(), now by the event's timeStamp), routed
 route.fetch() ECONNRESET at the 6 s keep-alive edge (fresh connection), note-scroll-evict (race pinned; product fix 6f8f801).

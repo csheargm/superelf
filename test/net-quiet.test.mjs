@@ -45,6 +45,17 @@ test('report: a network failure calls nothing and answers false; a refusal calls
   assert.equal(PANet.report({ ok: false, code: 'offline' }), false, 'show is optional');
 });
 
+test('a timeout is quiet only while the Offline pill is shown: a slow but reachable node is said (review item 7)', () => {
+  const t = load();
+  let shown = 0; const show = () => { shown++; };
+  assert.equal(t.PANet.quiet({ ok: false, code: 'timeout' }), false, 'online: not quiet');
+  assert.equal(t.PANet.report({ ok: false, code: 'timeout' }, show), true); assert.equal(shown, 1, 'shown while the shell says online');
+  assert.equal(t.PANet.quiet({ ok: false, code: 'network' }), true, 'network and offline stay quiet whatever the state');
+  t.post({ pa: 'net', offline: true });
+  assert.equal(t.PANet.report({ ok: false, code: 'timeout' }, show), false); assert.equal(shown, 1, 'offline: the pill is the sign');
+  assert.ok(t.PANet.RETRY_MS > 0 && t.PANet.RETRY_MAX > 0, 'the curtain has a bounded own retry');
+});
+
 test('offline() and onBack(): the shell\'s {pa:\'net\'} and its prefs push set the state; the way back calls each callback once', () => {
   const t = load();
   assert.equal(t.PANet.offline(), false);
@@ -65,6 +76,7 @@ test('the calm line is Chinese first, then English, and says the note opens by i
   const { PANet } = load();
   for (const s of Object.values(PANet.TXT)) assert.match(s, /^[一-鿿].* · [A-Z]/, s);
   assert.match(PANet.TXT.whenOnline, /opens by itself/);
+  assert.match(PANet.TXT.slow, /slow/); assert.doesNotMatch(PANet.TXT.slow, /not on this device/, 'a slow node is never called a missing note');
 });
 
 test('web.mjs puts PANet on every app page ahead of the app\'s first script', () => {
@@ -132,4 +144,21 @@ test('every app copy that shows the stationery picture failure keeps it quiet fo
   const live = read('workspace/apps/notes/index.html');
   assert.match(live, /PANet\.report\(r,\(\)=>paNotice\(STN_PIC_NOT_LOADED,'','stationery:'\+p\)\)/, 'owner case (a)');
   assert.match(live, /PANet\.report\(m,\(\)=>paNotice\(STN_NOT_LOADED\+' — '\+m\.error,'',STN_STORE\.INDEX\)\)/, 'the "+1 more" templates line');
+});
+
+test('all three Journal copies: a list read that fails for a network cause opens the calm curtain (listAgain), not a blank notebook', () => {
+  for (const f of ['workspace/apps/notes/index.html', 'workspace.example/apps/notes/index.html', 'shared-apps/notes/index.html']) {
+    const src = read(f);
+    assert.match(src, /load:async\(\)=>\{\n\s+if\(S\.listFail\) return listAgain\(\);/, `${f}: the pad's load answers the list's failure first`);
+    assert.match(src, /const calm=!\(typeof early!=='undefined'&&early\)&&PANet\.isNetFail\(r\); if\(calm\) S\.listFail=\{r,first:true\};/, `${f}: boot`);
+    assert.match(src, /async function listAgain\(\)\{[\s\S]{0,400}S\.listFail=null; DATA\.blockAll\(''\);/, `${f}: a read list lifts the block and boots again`);
+  }
+  // The browser checks (test/quiet-offline-e2e.test.mjs 6 and 8) run the flows; this pins that no copy is left behind.
+});
+
+test('PANote\'s curtain: a timeout while online says slow and retries on its own bounded timer (review item 1)', () => {
+  const src = read('web/note-ui.inline.html');
+  assert.match(src, /const away=s\.lockCode!=='timeout'\|\|PANet\.offline\(\);/);
+  assert.match(src, /showLock\(away\?PANet\.TXT\.notHere:PANet\.TXT\.slow,away\?PANet\.TXT\.whenOnline:PANet\.TXT\.retrying\)/);
+  assert.match(src, /if\(calmTries<PANet\.RETRY_MAX\) calmT=setTimeout\(/);
 });

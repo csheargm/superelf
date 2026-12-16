@@ -405,7 +405,7 @@ function fillBookRow(id,nb){ const e=entryById(id);
 async function loadNote(id){
   const ep=entryPath(id);
   const r=await DATA.read(ep);
-  if(r.status===DATA.ST.failed){ PANet.report(r,()=>paNotice(NOT_LOADED+' — '+r.error+WRITES_BLOCKED,'',ep)); return r; }
+  if(r.status===DATA.ST.failed){ if(!PANet.isNetFail(r)) PANet.report(r,()=>paNotice(NOT_LOADED+' — '+r.error+WRITES_BLOCKED,'',ep)); return r; }   // a network cause (a slow node too): PANote's calm curtain says it, once
   paNoticeOk(ep);
   if(r.status===DATA.ST.loaded){
     // A tombstone ({deleted:true}) has no pages: migrateEntry answers a blank notebook and the
@@ -463,6 +463,7 @@ pad=PANote.fullscreen({
     const r=await DATA.read(entryPath(prev.id));               // read failures stay silent: the new note opens on the default paper (R5 c)
     return (r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true)?r.data:null; },
   load:async()=>{
+    if(S.listFail) return listAgain();   // the list never arrived (network): the calm curtain, not a blank pad
     if(!curId) return DATA.LOAD.absent();
     return loadNote(curId);
   },
@@ -878,6 +879,18 @@ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==
 window.addEventListener('pagehide',()=>{ flushAll(); });
 
 // ── Boot + one-time migration of the pre-Tier-2 single notebook ──
+// TODO(R4 seam): this file is over budget; listAgain() and boot() move to a notes-boot part when it is split.
+// The note list could not be read for a network cause (boot, S.listFail): the pad's load lands here, so the curtain's
+// Retry, PANet.onBack and the curtain's own timer read the list again. The first call answers boot's own failure (no
+// second read at once). Once the list reads, the block lifts and boot runs again; the curtain says "Opening" meanwhile.
+async function listAgain(){
+  const f=S.listFail; if(f.first){ f.first=false; return f.r; }
+  const r=await DATA.read(IDX_PATH);
+  if(r.status===DATA.ST.failed){ f.r=r; return r; }   // still out of reach: the curtain stays (calm for a network cause)
+  S.listFail=null; DATA.blockAll('');
+  setTimeout(()=>{ boot().catch((err)=>paNotice('无法启动 · Could not start — '+((err&&err.message)||err)+WRITES_BLOCKED,'','boot')); },0);
+  return DATA.LOAD.failed('打开中 · Opening','not_loaded');
+}
 async function boot(){
   const r=await DATA.read(IDX_PATH);
   // ── The index-wipe defect (Refutation 2), closed here ──────────────────────────────────
@@ -890,7 +903,10 @@ async function boot(){
   if(r.status===DATA.ST.failed){
     DATA.blockAll(r.error);
     S.entries=[];
-    PANet.report(r,()=>paNotice('无法读取笔记列表 · Could not open your notes — '+r.error+
+    // A network cause with no launch copy on screen: PANote's calm curtain says it once and retries (listAgain), never a
+    // blank pad that looks like "you have no notes" (review 2026-12-16 item 7). Writes stay blocked until the list reads.
+    const calm=!(typeof early!=='undefined'&&early)&&PANet.isNetFail(r); if(calm) S.listFail={r,first:true};
+    if(!calm) PANet.report(r,()=>paNotice('无法读取笔记列表 · Could not open your notes — '+r.error+
              ' — nothing has been changed on the server 服务器数据未被改动','',IDX_PATH));
     curId=null; await pad.open(); syncDrawer(); return;
   }
