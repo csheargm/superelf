@@ -137,7 +137,13 @@ test('wiring in the composed shell: start before ensureToken, settled inside it 
   assert.match(boot, /await PABootFirst\.after\(\);[^\n]*\n\s*if\(!frameSlug\(\)&&PABootFirst\.needsRestore\(\)\) PALastApp\.restore\(\);/);
   assert.match(SHELL, /const p=await ping\(\), signed=p===true\|\|\(p==='offline'&&\(UID=PASW\.recall\(SW_UID_KEY\)\)\), early=PABootFirst\.settled\(signed\?p:false\); if\(early\) await early;/,
     'settled after UID is set: the gate never lets an app read under UID null');
-  assert.match(SHELL, /const fr=appFrameOf\(e\.source\); if\(!fr\) return;[^]{0,800}?const signIn=PABootFirst\.gate\(fr\); if\(signIn&&!\(await signIn\)\) return;/, 'the broker waits on the gate before any request');
+  // The gate sits right below the open-url branch (no await may come before that branch: a tap's activation,
+  // test/note-link.test.mjs). Above it only device-local answers: nothing reaches the node or the notes.
+  const head = SHELL.indexOf("window.addEventListener('message',async(e)=>{");
+  const gate = SHELL.indexOf('} else if(PABootFirst.gate(fr)&&!(await PABootFirst.gate(fr))){', head);
+  assert.ok(head > 0 && gate > SHELL.indexOf("m.kind==='open-url'", head), 'the broker waits on the gate, below the open-url branch');
+  assert.match(SHELL.slice(gate, gate + 400), /\)\)\{[^]*?\n\s*return;\n\s*\} else if\(m\.kind==='data'\)\{/, 'a refused or undecided page gets nothing past the gate');
+  assert.doesNotMatch(SHELL.slice(head, gate).replace(/^\s*\/\/.*$/gm, ''), /relayCall\(|\bapi\(|PALocalSave\.|PAOffline\.read|fetch\(/, 'nothing above the gate reaches the node or the notes');
   assert.match(boot, /PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\)\|\|PABootFirst\.holds\(\)\}\)/, 'the boot\'s update check: the line, not a reload, under the early app');
   assert.match(SHELL, /preferDoc:\(probe\)=>PACacheFirst\.bootFirst\(\)&&[^\n]*\(PAOffline\.offline\(\)\|\|\(!probe&&PABootFirst\.opening\(\)&&!PACacheFirst\.raceOn\(\)\)\)/, 'srcdoc only offline, or for the early open when the shell race cannot tell (a cached shell takes srcdoc by itself); the switch read through the one reader');
 });

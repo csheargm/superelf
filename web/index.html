@@ -1989,7 +1989,6 @@ window.addEventListener('message',async(e)=>{
   // id may be a number (an app's own broker) or a string (the shared PAChat broker,
   // which prefixes ids 'pac…' to avoid colliding with the app's numeric ids). Echoed back as-is.
   const m=e.data; if(!m||m.pa!=='req'||(typeof m.id!=='number'&&typeof m.id!=='string')) return;
-  const signIn=PABootFirst.gate(fr); if(signIn&&!(await signIn)) return;   // an app opened before the sign-in was decided waits for it; refused: nothing (web/boot-first.js)
   // What this request carries, so a failure can name it. An app may say so itself
   // (m.what); otherwise the kind decides, and an upload is a photo or a file by its
   // filename — the notebook's photo insert and the composer's camera-roll pick both use
@@ -2025,9 +2024,8 @@ window.addEventListener('message',async(e)=>{
   try{
     // Offline-first: a kind that needs the node is answered at once while there is none (web/offline-client.js §5).
     const needsNode=PAOffline.refuse(m.kind); if(needsNode) return reply(needsNode);
-    // Local-first (web/local-save.js): a kind that reads this app's notes on the node gets them synced first.
-    // Started here, awaited in its branch: no await may come before the open-url branch (a tap's activation).
-    const lsReady=LS_NODE_READS.has(m.kind)?PALocalSave.flushSlug(appSlug):null;
+    // Local-first (web/local-save.js): a kind that reads this app's notes on the node gets them synced first,
+    // in its own branch, after the sign-in gate below (an early app's notes never go out under an undecided session).
     if(m.kind==='pref'){
       // Device-level UI preference from an app component (e.g. PANote's "Allow finger drawing"):
       // stored like the font scale (localStorage), pushed back to apps via sendAppPrefs on load.
@@ -2075,6 +2073,10 @@ window.addEventListener('message',async(e)=>{
       if(!u||!OPEN_URL_OK.test(u.protocol)) return reply({ok:false,code:'bad-request',error:'link refused',text:'只能打开网页或邮件链接 · Only web or email links open'});
       window.open(u.href,'_blank','noopener,noreferrer');
       return reply({ok:true});
+    } else if(PABootFirst.gate(fr)&&!(await PABootFirst.gate(fr))){
+      // An app opened before the sign-in was decided (web/boot-first.js) waits here for it; refused: nothing. Below the
+      // open-url branch, so a tap's activation is never spent (that branch refuses while the app list is not loaded).
+      return;
     } else if(m.kind==='data'){
       // THE read path. Its outcome decides whether an app treats a notebook as empty, so
       // it answers a code, never a bare "not found" (see RELAY-CORE above).
@@ -2317,13 +2319,13 @@ window.addEventListener('message',async(e)=>{
     } else if(m.kind==='notes-list'){
       reply(await relayCall('/api/notes',undefined,'json','notes'));
     } else if(m.kind==='note-search'){   // TODO(R4 seam): broker kinds → their own file (the listener is the seam named above)
-      await lsReady;
+      await PALocalSave.flushSlug(appSlug);
       // Typed text + #tags across THIS app's notebooks (lib/note-search.mjs; ADR 0023). The slug is
       // the one the shell derives from the frame, never one the app supplies. 'raw': the server
       // already answers the house shape {ok,hits} / {ok:false,code,error}, so it passes verbatim.
       reply(await relayCall('/api/note-search?app='+encodeURIComponent(appSlug)+'&q='+encodeURIComponent(String(m.q||'')),undefined,'raw'));
     } else if(m.kind==='note-text'){   // TODO(R4 seam): broker kinds → their own file
-      await lsReady;
+      await PALocalSave.flushSlug(appSlug);
       // The index records of THIS app's notebooks — transcript, labels, #tags — one per page (web.mjs
       // GET /api/note-text, lib/note-text.mjs). `paths` repeat as path=; `scope` is sent only when
       // given (null = any); `fields` is a comma list. 'raw', like note-search: the house shape passes verbatim.
@@ -2333,14 +2335,14 @@ window.addEventListener('message',async(e)=>{
       if(Array.isArray(m.fields)&&m.fields.length) tq.set('fields',m.fields.map(String).join(','));
       reply(await relayCall('/api/note-text?'+tq.toString(),undefined,'raw'));
     } else if(m.kind==='note-page-image'){   // TODO(R4 seam): broker kinds → their own file
-      await lsReady;
+      await PALocalSave.flushSlug(appSlug);
       // ONE page of THIS app's notebook as a PNG the node renders and keeps under uploads/pages/ (web.mjs
       // GET /api/note-page-image, lib/note-page-image.mjs); the answer names the file for a chat attachment.
       if(typeof m.path!=='string'||m.path.includes('..')) return reply(relayBadPath());
       const iq=new URLSearchParams({app:appSlug,path:m.path,page:String(Math.max(0,Number(m.page)||0))}); if(typeof m.scope==='string') iq.set('scope',m.scope);
       reply(await relayCall('/api/note-page-image?'+iq.toString(),undefined,'raw'));
     } else if(m.kind==='summary-followup'){   // TODO(R4 seam): broker kinds → their own file
-      await lsReady;
+      await PALocalSave.flushSlug(appSlug);
       // The automatic research after a summary (web.mjs POST /api/summary-followup, lib/summary-followup.mjs):
       // the summary's text goes to the node, which sends ONLY its to-do lines to the research lane (ADR 0027).
       reply(await relayCall('/api/summary-followup',appAgentInit(JSON.stringify({text:String(m.text||'')})),'raw'));   // reaches the Claude writer now: marked like every agent call
