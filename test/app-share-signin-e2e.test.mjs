@@ -13,7 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, waitFor, OWNER_TOKEN } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
-import { skip, chromium as engine } from './helpers-note-link.mjs';
+import { skip, chromium as engine, fetchFresh } from './helpers-note-link.mjs';
 import { startStubSupabase } from './helpers-demo-sb.mjs';
 import { sealPrefill } from '../lib/app-share-mail.mjs';
 
@@ -107,7 +107,7 @@ test('the owner double-taps Send and presses Enter: one email request, then Sent
   const ctx = await browser.newContext({ ...VIEW, serviceWorkers: 'block' });   // page.route sees every request (a service worker may hide some from it in WebKit)
   await ctx.addInitScript((t) => { if (!sessionStorage.getItem('s')) { sessionStorage.setItem('s', '1'); localStorage.setItem('pa_session', t); } }, OWNER_TOKEN);
   const page = await ctx.newPage();
-  await page.route((u) => u.pathname === '/api/share', async (r) => { const res = await r.fetch(); const j = await res.json(); return r.fulfill({ response: res, json: { ...j, mail: true } }); });   // this test node has no AgentMail: the email field is shown as with one
+  await page.route((u) => u.pathname === '/api/share', async (r) => { const res = await fetchFresh(r); const j = await res.json(); return r.fulfill({ response: res, json: { ...j, mail: true } }); });   // this test node has no AgentMail: the email field is shown as with one
   const keys = [];
   await page.route((u) => u.pathname === '/api/share/email', async (r) => { keys.push(JSON.parse(r.request().postData()).key); await new Promise((x) => setTimeout(x, 600)); return r.fulfill({ json: { ok: true } }); });
   await page.goto(`http://127.0.0.1:${oPort}/`);

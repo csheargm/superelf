@@ -12,7 +12,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, notesDir, routeJournal } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
 const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
@@ -39,10 +39,7 @@ const instrument = (html) => html.replace('function rebuildCommitted(){', 'windo
   .replace('function paLoad(path,fresh){', 'function paLoad(path,fresh){ const h=window.__hold&&window.__hold(path); return h?h.then(()=>paLoad0(path,fresh)):paLoad0(path,fresh); }\nfunction paLoad0(path,fresh){');
 async function open() {
   const ctx = await newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, hasTouch: true });
-  await ctx.route(/\/app\/owner\/notes\/(index\.html)?(\?.*)?$/, async (route) => {
-    const resp = await route.fetch(); const body = instrument(await resp.text());
-    await route.fulfill({ response: resp, body, headers: { ...resp.headers(), 'content-length': String(Buffer.byteLength(body)) } });
-  });
+  await routeJournal(ctx, instrument);
   const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* the app's sandboxed frame has no storage */ } });   // the Continuous book
   const frame = await openJournal(p, { touch: true });

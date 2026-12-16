@@ -92,6 +92,24 @@ export async function newContext(opts = {}) {
   await ctx.route('https://example.com/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>stub</p>' }));
   return ctx;
 }
+// A routed request passed on to the test node, on a connection of its own (`connection: close`). Every route handler
+// that fetches does it this way (test/route-fetch-fresh.test.mjs). Playwright's fetch keeps sockets alive in one pool for
+// the whole process, and Node 22's server closes an idle one after 6 s (keepAliveTimeout 5 s + 1 s buffer, measured on
+// v22.24). A fetch about 6 s after the last one (the previous test's page load) took a socket the server was closing:
+// ECONNRESET, the page never arrived, and the test failed "the Journal frame loaded" (CI webkit 2026-12-16,
+// note-review-1215; local WebKit under load, note-flip-redraws). Measured with Playwright's fetch at 6.0 s pauses: 12
+// resets in 120 requests kept alive, 0 in 120 with `connection: close`.
+export const fetchFresh = (route) => route.fetch({ headers: { ...route.request().headers(), connection: 'close' } });
+// The Journal's page as served, passed through `edit` (a suite's test-only instrumentation), in this context. ONE copy for
+// every suite that counts the page's painters (R3).
+export const JOURNAL_PAGE = /\/app\/owner\/notes\/(index\.html)?(\?.*)?$/;
+export function routeJournal(ctx, edit) {
+  return ctx.route(JOURNAL_PAGE, async (route) => {
+    const resp = await fetchFresh(route);
+    const body = edit(await resp.text());
+    await route.fulfill({ response: resp, body, headers: { ...resp.headers(), 'content-length': String(Buffer.byteLength(body)) } });
+  });
+}
 export async function openJournal(page, { touch = false, slug = 'notes' } = {}) {
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'));

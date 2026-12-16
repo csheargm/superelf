@@ -7,7 +7,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, notesDir, routeJournal } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
 const DAYS = 40;   // enough days that the fill is still at work when the drag starts (each is read and decoded in turn)
@@ -39,10 +39,7 @@ function instrument(html) {
 
 test('[webkit-ci] the idle fill and the day previews wait while a finger drags a page, then go on', { skip: skip || tooEarly, timeout: 180000 }, async () => {
   const ctx = await newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, hasTouch: true });
-  await ctx.route(/\/app\/owner\/notes\/(index\.html)?(\?.*)?$/, async (route) => {
-    const resp = await route.fetch(); const body = instrument(await resp.text());
-    await route.fulfill({ response: resp, body, headers: { ...resp.headers(), 'content-length': String(Buffer.byteLength(body)) } });
-  });
+  await routeJournal(ctx, instrument);
   try {
     const p = await ctx.newPage();
     await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* the app's sandboxed frame has no storage */ } });   // the Continuous book
