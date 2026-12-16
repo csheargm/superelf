@@ -203,3 +203,8 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
   swapped quietly (the pen was held behind the line when only another page changed); when the page on screen changed,
   the curtain says the pen waits for the line's tap. The title is set from the node's last note only when the pad
   shows it. The node's read of the picked note starts when the copy picks it, not after the copy is drawn.
+- Review round 2 (2026-12-16): the node gets a 100 ms head start (`GRACE_MS`, guessed) before the big note is read from
+  the device and drawn. On a fast link the copy's reads and drawing shared the main thread with the node's answers and
+  the pen worked 7 ms later than on origin/main (timed inside the page); with the head start no copy shows when the list
+  answers in time, and the pen works at the same time as origin/main or sooner. Cost: on a slow link the copy shows up
+  to 100 ms later (Chromium, 1.5 Mbps: 1.11 s instead of 1.02 s; the pen still works at 1.88 s against 2.35 s).

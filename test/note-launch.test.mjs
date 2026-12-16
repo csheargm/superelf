@@ -110,6 +110,20 @@ test('copy(): the node\'s own list read settling first means no copy shows (a fa
   assert.equal(c, null);
 });
 
+// Review 2026-12-16 round 2: on a fast link the copy's device read and drawing made the pen 7 ms later than origin/main.
+test('copy(): the node gets GRACE_MS head start; its list answering in it → no copy, no device read of the note, its note read started', async () => {
+  const { L } = component(); assert.ok(L.GRACE_MS > 0);
+  const asked = [], early = [], store = { 'journal.json': IDX, 'entry-last.json': NB1 };
+  const fast = await L.copy({ ...hooks(store, { peek: async (p) => { asked.push(p); return { ok: true, text: store[p], local: true }; } }),
+    early: (id) => early.push(id), until: new Promise((r) => setTimeout(r, 20)) });
+  assert.equal(fast, null, 'the list answered in the head start: no copy');
+  assert.deepEqual(asked, ['journal.json'], 'the big note was never read from the device');
+  assert.deepEqual(early, ['last'], 'CONTROL: the node\'s read of the note started at once');
+  const t0 = Date.now(), slow = await L.copy({ ...hooks(store), until: new Promise(() => {}) });
+  assert.equal(slow.id, 'last', 'the node is silent: the copy shows');
+  assert.ok(Date.now() - t0 >= L.GRACE_MS - 5, 'and not before the head start ran out');   // 5 ms: timer slack
+});
+
 test('start()/settle(): the same note → nothing more; untouched → the host opens the node\'s note; touched → one line offers it', async () => {
   const run = async (press, lastId, moved = false) => {
     const { L, press: doPress, made } = component(); let opened = null;
