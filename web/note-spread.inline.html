@@ -11,7 +11,11 @@
      PREF: PAAppPrefs key `spread` (default on), the ⚙ Settings row "横屏双页 · Two pages in landscape"; read at use time.
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), warm()→bool, stepTarget(dir), turn(target), drag(dir,x0,y0)→{edge,move(x,y),end(commit),land(),finish(turned)}|null}
          c = {host, stage, pageInner, printPage, relayout(), flipTo, edgeCan(dir), info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
-              extent(i), goPage(i), tail, sheet, curl(), pageKey(i)→array|null, pageReady(i)→bool, photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point)}
+              extent(i), goPage(i), tail, sheet, curl(), pageKey(i)→array|null, pageReady(i)→bool, photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point),
+              nextDay()→{print(ctx,dpr,h), extent}|null (the book's next day's first page, display only; null = none held)}
+     THE BOOK'S NEXT PAGE（右页是下一天, owner iPad 2026-12-16: "after flipping, the right side page is often blank"): most
+     Journal days have ONE page, so the slot past a day's last page was plain paper on most spreads. It now shows the next
+     day's first page from the host's read-ahead copy (picture only, never live; plain paper until that copy is held).
        PANoteSpread.geom / fitK / pairOf / stepOf / labelOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
@@ -56,7 +60,7 @@
 
   function attach(c){
     const stage=c.stage, host=c.host;
-    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, lastK=0;
+    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=-1, lastK=0;   // picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first)
     let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
     const prefs=()=>window.PAAppPrefs||null;
     // setupCanvases redraws, the redraw relabels, the label syncs here: one relayout at a time, or it recurses.
@@ -66,7 +70,9 @@
     const fits=(r)=>r.width>r.height&&k(r)*c.info().W>=MIN_PAGE_PX;
     function active(r){ const I=c.info(); return enabled()&&!focused&&!I.scroll&&fits(r); }
     const left=(r,kk,cur)=>Math.round(geom(r.width,kk,c.info().W).xs[cur%2]/kk);
-    const hOf=(i)=>Math.max(c.sheet,Math.ceil((c.extent(i)||0)*c.info().W)+c.tail);
+    const nextOf=(i)=>{ const I=c.info(); return i===I.n&&c.nextDay?c.nextDay():null; };   // page n of this note = the next day's first
+    const hOf=(i)=>{ const I=c.info(), nx=i>=I.n?nextOf(i):null;
+      return Math.max(c.sheet,Math.ceil(((nx?nx.extent:c.extent(i<I.n?i:I.n-1))||0)*I.W)+c.tail); };   // past the note, no next day: as tall as its last page
     const keyOf=I=>I.id+':'+I.cur+':'+I.n;
     const spreadOf=I=>I.id+':'+pairOf(I.cur);
     let focusKey='';    // the note and spread zoomed into (focus); a turn away from it unzooms
@@ -77,8 +83,9 @@
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
       // No 2D context (iOS under canvas-memory pressure returns null): show plain white paper, never throw (CTX_NULL_WHITE).
       cv.style.background='#fff'; if(!ctx) return;
-      if(i<0||i>=I.n){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there (odd count): plain paper
-      c.printPage(i,ctx,dpr,h,null,null); }
+      const nx=i>=I.n?nextOf(i):null;
+      if(i<0||(i>=I.n&&!nx)){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there: plain paper
+      if(nx) nx.print(ctx,dpr,h); else c.printPage(i,ctx,dpr,h,null,null); }
 
     function layout(on){
       // The stage changed size (a rotation) under a live turn: drop it, the page stays (a rotation never turns a page).
@@ -86,11 +93,12 @@
       lastOn=!!on; const I=c.info(); lastKey=keyOf(I); lastK=I.k;
       pill.classList.toggle('on',focused&&fits(stage.getBoundingClientRect()));
       if(c.relabel) c.relabel();                               // the counter and ‹ › follow the mode (a rotation re-lays out)
-      if(!on){ if(pic) pic.style.display='none'; picI=-1; dropAhead(); return; }
+      if(!on){ if(pic) pic.style.display='none'; picI=picJ=-1; dropAhead(); return; }
       const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=I.cur%2, j=pairOf(I.cur)+(1-side);
       if(!pic){ pic=document.createElement('canvas'); pic.className='pnsp-pic'; stage.appendChild(pic); wirePicture(pic); }
-      // The last page of an odd note: blank paper beside it (picI -1: a tap there makes no page live), never the bare stage.
-      const h=hOf(Math.min(j,I.n-1)); picI=j<I.n?j:-1;
+      // The last page of an odd note: the next day's first page beside it, or blank paper when none is held (picI -1: a tap
+      // there makes no page live), never the bare stage.
+      const h=hOf(j); picI=j<I.n?j:-1; picJ=j;
       Object.assign(pic.style,{display:'block',left:g.xs[1-side]+'px',top:(I.top*I.k)+'px',width:(I.W*I.k)+'px',height:(h*I.k)+'px'});
       paintInto(pic,j,I.k);
     }
@@ -98,7 +106,7 @@
     // picture is copied, not painted again. Only the picture on screen is copied: layout() and repaint() keep it current
     // (a late photo, a sync). The page a turn uncovers is NOT reused at landing (review 2026-12-14: a photo that decoded
     // during the turn stayed a grey placeholder there; a sync during a held drag would be shown stale).
-    function copyInto(cv,i,s){ const src=pic&&cv!==pic&&picI===i&&lastK===s?pic:null;
+    function copyInto(cv,i,s){ const src=pic&&cv!==pic&&picJ===i&&lastK===s?pic:null;
       if(!src||!src.width) return false;
       const ctx=(cv.width=src.width,cv.height=src.height,cv.getContext('2d')); cv.style.background='#fff'; if(!ctx) return true;   // no canvas memory: plain paper, as paintInto
       ctx.drawImage(src,0,0); return true; }
@@ -201,7 +209,7 @@
       const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target), dir=s1>s0?1:-1, r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), top=I.top*I.k;
       // The leaf is the outgoing outer page; beneath it lies the incoming page on the same side; the other side stays as it is.
       const outSide=dir>0?1:0, outI=s0+outSide, inI=s1+outSide;
-      const hpx=i=>hOf(Math.max(0,Math.min(i,I.n-1)))*I.k;
+      const hpx=i=>hOf(Math.max(0,i))*I.k;
       const box=(el,side,i)=>Object.assign(el.style,{left:g.xs[side]+'px',top:top+'px',width:g.pw+'px',height:hpx(i)+'px'});
       const leaf=document.createElement('div'); leaf.className='pnsp-leaf'; box(leaf,outSide,outI);
       const front=document.createElement('canvas'); if(!copyInto(front,outI,I.k)) paintInto(front,outI,I.k); leaf.append(front);
@@ -260,7 +268,7 @@
     if(window.PATips) window.PATips.register({id:'note-spread',anchor:()=>(lastOn&&pic&&pic.style.display!=='none')?pic:null,
       when:()=>lastOn,text:TXT.tip});
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
-    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picI>=0) paintInto(pic,picI,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
+    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picJ>=0) paintInto(pic,picJ,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
   }
   window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,labelOf,TXT,PREF_KEY,MIN_PAGE_PX};
 })();

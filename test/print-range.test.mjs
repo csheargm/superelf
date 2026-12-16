@@ -63,7 +63,8 @@ test('wiring: one job through PAPrint.notes, numbered across notes; the pad prin
   assert.match(PRINT, /PATips\.register\(\{id:'print-range-sheet'/, 'a one-time tip beside the sheet');
   assert.match(PRINT, /TXT=\{title:'打印日期范围 · Print a date range'/, '中文 first');
   const ui = read('web', 'note-ui.inline.html');
-  assert.match(ui, /printFor:\(raw\)=>\{ const nb=sanitize\(raw\);[\s\S]{0,120}const keep=NB; NB=nb; try\{ return fn\(\.\.\.a\); \} finally\{ NB=keep; \}/, 'NB swapped only inside a synchronous call');
+  assert.match(ui, /function printFor\(raw\)\{ const nb=sanitize\(raw\);[\s\S]{0,120}const keep=NB; NB=nb; try\{ return fn\(\.\.\.a\); \} finally\{ NB=keep; \}/, 'NB swapped only inside a synchronous call');
+  assert.match(ui, /\n\s*printFor,/, 'the pad API hands out that one printFor (the spread\'s next day uses it too)');
   for (const app of [['workspace', 'apps', 'notes'], ['workspace.example', 'apps', 'notes']]) {
     const src = read(...app, 'index.html');
     assert.match(src, /PANoteFloat\.attach\(\{pad,onPrint:openPrintRange\|\|undefined[,}]/, `${app.join('/')}: ⋯ → Print opens the date range`);

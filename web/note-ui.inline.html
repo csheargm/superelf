@@ -2397,6 +2397,13 @@
       await Promise.all(paths.map(path=>new Promise(res=>{
         const rec=ensureImage(path);
         (function tick(){ if(rec.ready||Date.now()-t0>cap) return res(); setTimeout(tick,60); })(); }))); }
+    // Print ANOTHER note (the Journal's date-range print, the spread's next day): the same three renderers, pointed at `raw`
+    // instead of the open note. NB is swapped only inside each SYNCHRONOUS call and put back in `finally`, so no user input
+    // can land between (JS runs one task at a time) and the open note is never touched. printPrime reads NB before its first
+    // await. Typed text is measured with the printed note's own metrics (applyMetricsTo reads NB).
+    function printFor(raw){ const nb=sanitize(raw); if(!nb) return null;
+      const on=(fn)=>(...a)=>{ const keep=NB; NB=nb; try{ return fn(...a); } finally{ NB=keep; } };
+      return {nb,printInfo:on(printInfo),printPrime:on(printPrime),printPage:on(printPage)}; }
     function printPage(i,ctx,scale,hCss,paper,fit){
       const pg=(NB.pages||[])[i]; if(!pg||!ctx) return false;
       ctx.save();
@@ -4031,13 +4038,21 @@
     // TODO(R4 seam): grows this over-budget file; the seam is the component-glue block (plog, reveal, book) and the flip code.
     book=(PAGES&&opts.book&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
       changed:()=>{ touchPage(); scheduleSave(); },book:opts.book}):null;
+    // THE SPREAD'S NEXT DAY（双页右侧的下一天）: the book's next day's first page, from the host's display-only copy (opts.edge
+    // .peek, the read-ahead), for the slot past this note's last page; null when the book has no next day or holds no copy.
+    let nextPf=null;   // {raw, pf, extent}: the last copy's printer, so a repaint does not sanitize it again
+    function nextDay(){ let raw=null;
+      try{ raw=edgeCan(1)&&opts.edge.peek?opts.edge.peek(1):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
+      if(!raw||typeof raw!=='object') return null;
+      if(!nextPf||nextPf.raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; nextPf={raw,pf,extent:pageExtent(pf.nb.pages[0])}; }
+      const p=nextPf; return {extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(0,ctx,dpr,h,null,null)}; }
     // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
     spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(true),relabel:()=>relabel(),flipTo,edgeCan:(d)=>edgeCan(d),
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },   // the spread's pages drawn ahead (its warm)
-      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y)}):null;
+      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay}):null;
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
     const NO_TEXT_PANEL='此页面没有转写 · Transcript is not on this page';   // the component was not inlined (a page without the marker)
@@ -4978,7 +4993,8 @@
     // The scroll view draws the same copy above / below the live page: it must not wait for the next scroll (owner iPad 2026-12-10: a white sheet until the finger moved).
     // TODO(R4 seam): grows this over-budget file; the read-ahead hand-off moves with the flip code when note-ui is split.
     // Held while the pen writes: the paint takes ~100 ms and the scroll view re-lays-out the stack under the nib.
-    function noteArrived(raw){ whenPenQuiet(()=>{ if(!scrollView) warmPeek(raw); if(scrollView&&scrollView.arrived) scrollView.arrived(); },()=>penBusy()||flipBusy()); }   // no flip previews in scroll view (GPT r1)
+    // spreadView.repaint: the spread's next-day page (nextDay) shows the copy that came.
+    function noteArrived(raw){ whenPenQuiet(()=>{ if(!scrollView) warmPeek(raw); if(spreadView) spreadView.repaint(); if(scrollView&&scrollView.arrived) scrollView.arrived(); },()=>penBusy()||flipBusy()); }   // no flip previews in scroll view (GPT r1)
     function showPeek(dir){
       let raw=null; try{ raw=opts.edge&&opts.edge.peek?opts.edge.peek(dir):null; }catch(_){ raw=null; /* a broken host hook: paper fallback, never a trapped drag */ }
       let shot=null; try{ shot=raw&&peekShotFor(raw,dir); }catch(_){ shot=null; /* a copy that cannot draw (bad stroke data): the paper "Opening" fallback, never a stuck drag (GPT r2) */ }
@@ -5916,13 +5932,7 @@
       reveal:(at)=>reveal?reveal.show(at):Promise.resolve(false),   // a search hit: {page,boxes,terms} after reload (phase 3)
       transcript:()=>textPanel?textPanel.open():(flash(NO_TEXT_PANEL),Promise.resolve(false)),   // the Transcript panel, as the page-settings row opens it
       printInfo, printPrime, printPage,          // ── Print · 打印 — defined with the renderers above
-      // Print ANOTHER note (the Journal's date-range print): the same three renderers, pointed at `raw` instead of the
-      // open note. NB is swapped only inside each SYNCHRONOUS call and put back in `finally`, so no user input can land
-      // between (JS runs one task at a time) and the open note is never touched. printPrime reads NB before its first
-      // await. Typed text is measured with the printed note's own metrics (applyMetricsTo reads NB).
-      printFor:(raw)=>{ const nb=sanitize(raw); if(!nb) return null;
-        const on=(fn)=>(...a)=>{ const keep=NB; NB=nb; try{ return fn(...a); } finally{ NB=keep; } };
-        return {printInfo:on(printInfo),printPrime:on(printPrime),printPage:on(printPage)}; },
+      printFor,                                  // print ANOTHER note: see printFor above
       printInkOnly:()=>printInk,                 // the ⚙ "print ink only, white paper" switch, for a host's own print
       flush:flushSave,
       // For an app whose load() returned something that is NOT what is on disk. Without this the
