@@ -30,7 +30,7 @@ test('switch off (no limits handed over): a slow shell is waited for, as today; 
   assert.equal(text, '<p>shell new', 'the network answer, however slow (today\'s network-first)');
   assert.ok(ms >= 140, `waited for the node (${ms} ms)`);
   assert.ok(!h.names().includes('pa_cfg'), 'the switch off leaves storage as today: no limits cache');
-  assert.match(SW_SRC, /return c\.shell\?timedBundleFetch\(req,c\):bundleFetchNet\(req\);/, 'one branch: the off path is the untouched function');
+  assert.match(SW_SRC, /return c\.shell\?timedBundleFetch\(req,c,ids\):bundleFetchNet\(req\);/, 'one branch: the off path is the untouched function');
 });
 
 test('switch on: a shell slower than the limit is answered from the cache of the same build; its late answer still fills that cache', async () => {
@@ -85,7 +85,7 @@ test('a worker that stops and starts keeps the limits and the cached-shell pin (
   await h.request('/');
   const again = swHarness({ stores: h.stores });   // same device, new worker: its memory gone
   Object.assign(again.state.routes, h.state.routes, { '/app/u1/notes/': page('<p>notes b2', 'b2', 0) });
-  assert.equal(await (await again.request('/app/u1/notes/')).text(), '<p>notes b1 · note 1234abcd', 'still pinned to b1 after the restart');
+  assert.equal(await (await again.request('/app/u1/notes/', undefined, { clientId: h.tab() })).text(), '<p>notes b1 · note 1234abcd', 'the same page: still pinned to b1 after the restart');
   const { ms } = await timed(again.request('/'));
   assert.ok(ms < 250, `the restarted worker still races the shell (${ms} ms)`);
 });
@@ -172,4 +172,102 @@ test('switched back off (limits 0): the worker drops pa_cfg, so storage is as to
   const fresh = swHarness(); await warm(fresh);
   await fresh.message({ kind: 'pa-cfg', shell_timeout_ms: 0, read_timeout_ms: 0 });
   assert.ok(!fresh.names().includes('pa_cfg'), 'a worker that never had limits creates nothing for an off message');
+});
+
+// ── Nightly review 2026-12-16 ──────────────────────────────────────────────────────────────────────────────────────
+// 1. The running shell was ONE record for the whole worker: a second tab that loaded the new shell from the node
+//    unpinned the first tab, still on the cached old shell, and that tab then got the new build's app pages.
+test('two tabs: a second tab on the new shell never unpins the first tab, still on the cached old shell', async () => {
+  const h = swHarness(); await warm(h); await on(h);
+  h.state.routes['/'] = page('<p>shell b2', 'b2', 300);   // the deploy, on a link slower than the limit
+  assert.equal(await (await h.request('/', undefined, { resultingClientId: 'tab-A' })).text(), '<p>shell b1 · note 1234abcd', 'tab A: the cached b1 shell');
+  await sleep(350);   // the node's b2 shell arrived meanwhile
+  assert.equal(await (await h.request('/', undefined, { resultingClientId: 'tab-B' })).text(), '<p>shell b2', 'tab B: the node\'s b2 shell');
+  h.state.routes['/app/u1/notes/'] = page('<p>notes b2', 'b2', 0);
+  assert.equal(await (await h.request('/app/u1/notes/', undefined, { clientId: 'tab-B' })).text(), '<p>notes b2', 'tab B: the b2 page');
+  assert.equal(await (await h.request('/app/u1/notes/', undefined, { clientId: 'tab-A' })).text(), '<p>notes b1 · note 1234abcd', 'tab A: still its own b1 page, never the b2 one');
+  h.state.routes['/app/u1/bible/'] = page('<p>bible b2', 'b2', 0);
+  assert.equal((await h.request('/app/u1/bible/', undefined, { clientId: 'tab-A' })).status, 503, 'tab A: a page b1 never stored asks to reopen');
+  // A worker that restarts keeps both pages apart.
+  const again = swHarness({ stores: h.stores }); Object.assign(again.state.routes, h.state.routes);
+  assert.equal(await (await again.request('/app/u1/notes/', undefined, { clientId: 'tab-A' })).text(), '<p>notes b1 · note 1234abcd');
+  assert.equal(await (await again.request('/app/u1/notes/', undefined, { clientId: 'tab-B' })).text(), '<p>notes b2');
+});
+
+test('a closed tab\'s record is forgotten (past the grace time), an open tab\'s kept; the records are capped', async () => {
+  const h = swHarness(); await warm(h); await on(h);
+  h.state.routes['/'] = hang;
+  await h.request('/', undefined, { resultingClientId: 'old' });   // cached shell: recorded
+  const cfgOf = async (hh) => (await hh.stores.get('pa_cfg').get(ORIGIN + '/__pa/cfg').clone().json()).runs;
+  const runs = await cfgOf(h);
+  assert.ok(runs.old && runs.old.cached, 'recorded per page');
+  h.close('old');
+  h.state.routes['/'] = page('<p>shell b1 · note 1234abcd', 'b1 · note 1234abcd', 0);
+  await h.request('/', undefined, { resultingClientId: 'new' });
+  assert.ok((await cfgOf(h)).old, 'inside the grace time a page not listed yet is kept (it may still be loading)');
+  // The same records an hour later: 'old' is closed, 'open' (also an hour old) is still listed.
+  const stored = { shell_timeout_ms: SHELL_MS, read_timeout_ms: READ_MS, runs: { old: { build: 'b1 · note 1234abcd', cached: true, at: 0 }, open: { build: 'b1 · note 1234abcd', cached: true, at: 0 } } };
+  h.stores.get('pa_cfg').set(ORIGIN + '/__pa/cfg', new Response(JSON.stringify(stored)));
+  const later = swHarness({ stores: h.stores }); Object.assign(later.state.routes, h.state.routes);
+  await later.request('/', undefined, { resultingClientId: 'open' });   // listed from now on
+  await later.request('/', undefined, { resultingClientId: 'next' });
+  const left = await cfgOf(later);
+  assert.ok(!left.old, 'the closed page past the grace time is forgotten');
+  assert.ok(left.open && left.next, 'the open pages are kept');
+  // The cap: never more than RUNS_MAX records, the oldest go first.
+  const RUNS_MAX = Number(/RUNS_MAX=(\d+)/.exec(SW_SRC)[1]);
+  for (let i = 0; i < RUNS_MAX + 5; i++) await later.request('/', undefined, { resultingClientId: 'cap-' + i });
+  const capped = await cfgOf(later);
+  assert.equal(Object.keys(capped).length, RUNS_MAX, 'capped');
+  assert.ok(capped['cap-' + (RUNS_MAX + 4)] && !capped.open, 'the newest kept, the oldest gone');
+});
+
+// 2. A shell answered from a cache after a 304 went out unmarked and recorded nothing, so the page took the src route
+//    and its app pages came from the newest build.
+const notModified = (build) => () => { const r = new Response(null, { status: 304 }); if (build) r.headers.set(BUILD_HEADER, encodeURIComponent(build)); return r; };
+test('a 304 for the shell: the cached copy is marked and pinned unless the 304 names that copy\'s build', async () => {
+  const h = swHarness(); await warm(h); await on(h);
+  h.state.routes['/'] = page('<html><head></head><p>shell b1', 'b1 · note 1234abcd', 0);
+  await (await h.request('/')).text(); await sleep(5);   // a shell with a <head>, stored, so a mark can show
+  h.state.routes['/'] = notModified('b2');   // the node runs b2; the worker's copy is b1
+  const marked = await (await h.request('/', undefined, { resultingClientId: 'tab-304' })).text();
+  assert.equal(marked, '<html><head><meta name="pa-shell" content="cache"></head><p>shell b1', 'the b1 copy, marked (the page then opens apps through the worker)');
+  h.state.routes['/app/u1/notes/'] = page('<p>notes b2', 'b2', 0);
+  assert.equal(await (await h.request('/app/u1/notes/', undefined, { clientId: 'tab-304' })).text(), '<p>notes b1 · note 1234abcd', 'its app page is of b1, the shell it got');
+  h.state.routes['/'] = notModified('');   // an older node names no build: treated as a cached shell too
+  await h.request('/', undefined, { resultingClientId: 'tab-none' });
+  assert.equal(await (await h.request('/app/u1/notes/', undefined, { clientId: 'tab-none' })).text(), '<p>notes b1 · note 1234abcd');
+  // CONTROL: a 304 naming the copy's own build is the node's current shell: unmarked, its app pages from the node.
+  h.state.routes['/'] = notModified('b1 · note 1234abcd');
+  const own = await (await h.request('/', undefined, { resultingClientId: 'tab-same' })).text();
+  assert.doesNotMatch(own, /pa-shell/);
+  h.state.routes['/app/u1/notes/'] = page('<p>notes b2', 'b2', 0);
+  assert.equal(await (await h.request('/app/u1/notes/', undefined, { clientId: 'tab-same' })).text(), '<p>notes b2', 'not pinned');
+});
+
+// 3. The limit covered the headers only: a node that sent its headers at once and its body slowly held the open past
+//    the limit while a copy waited on the device.
+const slowBody = (body, build, ms) => () => {
+  const enc = new TextEncoder(); let t;
+  const stream = new ReadableStream({ start(c) { c.enqueue(enc.encode(body.slice(0, 3))); t = setTimeout(() => { c.enqueue(enc.encode(body.slice(3))); c.close(); }, ms); }, cancel() { clearTimeout(t); } });
+  return new Response(stream, { headers: { 'content-type': 'text/html; charset=utf-8', [BUILD_HEADER]: encodeURIComponent(build) } });
+};
+test('headers at once, body slow: the shell, a pinned app page and a chapter all keep their limit and the copy answers', async () => {
+  const h = swHarness(); await warm(h); await on(h);
+  h.state.routes['/'] = slowBody('<p>shell b1 slow body', 'b1 · note 1234abcd', 300);
+  let r = await timed(h.request('/'));
+  assert.equal(r.text, '<p>shell b1 · note 1234abcd', 'the shell: the copy, not the slow body');
+  assert.ok(r.ms < 250, `within the shell limit (${r.ms} ms)`);
+  h.state.routes['/app/u1/notes/'] = slowBody('<p>notes b1 slow body', 'b1 · note 1234abcd', 300);
+  r = await timed(h.request('/app/u1/notes/'));
+  assert.equal(r.text, '<p>notes b1 · note 1234abcd', 'the pinned app page: the copy');
+  assert.ok(r.ms < 250, `within the shell limit (${r.ms} ms)`);
+  h.state.routes['/api/bible'] = slowBody('{"chapter":"9","verses":[1]}', '', 700);
+  const t0 = Date.now();
+  await assert.rejects(h.request('/api/bible?book=1&chapter=9'), /timed out after 400 ms/, 'a chapter with no copy fails at the read limit');
+  assert.ok(Date.now() - t0 < 650, 'not after the body');
+  await sleep(800);   // the slow bodies finish before the test ends
+  // CONTROL: a body inside the limit is the node's answer, whole.
+  h.state.routes['/'] = slowBody('<p>shell b1 fresh', 'b1 · note 1234abcd', 10);
+  assert.equal(await (await h.request('/')).text(), '<p>shell b1 fresh');
 });

@@ -43,23 +43,32 @@ export function swHarness({ stores = new Map() } = {}) {
       };
     },
   };
+  // Pages (clients) as a browser makes them: each shell load ('/', '/index.html') is a NEW page (e.resultingClientId),
+  // and a request without an explicit clientId comes from the page loaded last, so a test reads as one tab unless it
+  // names its tabs (ev.clientId / ev.resultingClientId). tabs: the ids clients.matchAll lists; close(id) drops one.
+  const tabs = new Set(); let tabN = 0, lastTab = '';
   const self = { addEventListener: (t, fn) => { (listeners[t] ||= []).push(fn); }, location: { origin: ORIGIN },
-    clients: { claim: async () => { log.claimed++; } }, skipWaiting: async () => { log.skipped++; } };
+    clients: { claim: async () => { log.claimed++; }, matchAll: async () => [...tabs].map((id) => ({ id })) }, skipWaiting: async () => { log.skipped++; } };
   // eslint-disable-next-line no-new-func
   new Function('self', 'caches', 'fetch', 'Response', 'Request', 'URL', SW_SRC)(self, caches, fetchFn, Response, Request, URL);
-  const request = async (p, init) => {
-    let out; const e = { request: new Request(ORIGIN + p, init), respondWith: (x) => { out = x; } };
+  const request = async (p, init, ev = {}) => {
+    const nav = /^\/(index\.html)?(\?|$)/.test(p);
+    const resultingClientId = nav ? (ev.resultingClientId ?? `tab-${++tabN}`) : '';
+    const clientId = ev.clientId ?? (nav ? '' : lastTab);
+    if (nav) { lastTab = resultingClientId; if (resultingClientId) tabs.add(resultingClientId); }
+    let out; const e = { request: new Request(ORIGIN + p, init), clientId, resultingClientId, respondWith: (x) => { out = x; } };
     for (const fn of listeners.fetch) fn(e);
     return out === undefined ? undefined : out;   // undefined: the worker left it to the browser
   };
   const message = async (data, source = { posted: [] }) => {
-    const waits = [];
-    for (const fn of listeners.message) fn({ data, source: { postMessage: (m) => source.posted.push(m) }, waitUntil: (p) => waits.push(p) });
+    const waits = [], id = source.id ?? lastTab;
+    for (const fn of listeners.message) fn({ data, source: { id, postMessage: (m) => source.posted.push(m) }, waitUntil: (p) => waits.push(p) });
     await Promise.all(waits); return source.posted;
   };
   const activate = async () => { const waits = []; for (const fn of listeners.activate) fn({ waitUntil: (p) => waits.push(p) }); await Promise.all(waits); };
   const cached = (name, p) => (stores.get(name) || new Map()).get(ORIGIN + p);
-  return { state, log, request, message, activate, cached, names: () => [...stores.keys()], listeners, stores };
+  return { state, log, request, message, activate, cached, names: () => [...stores.keys()], listeners, stores,
+    tab: () => lastTab, close: (id) => tabs.delete(id) };
 }
 export const shellRoutes = { '/': () => html('<!doctype html><title>shell</title>'), '/manifest.webmanifest': () => json({ start_url: '/' }),
   '/app/u1/bible/': () => html('<!doctype html><title>bible</title>'), '/api/bible': (u) => json({ chapter: new URL(u).searchParams.get('chapter'), verses: [1] }),

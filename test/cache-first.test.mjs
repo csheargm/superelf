@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SHELL, ROOT } from './helpers-app.mjs';
 import { fakeClock } from './helpers-sandbox-app.mjs';
-import { offlineSettings, OFFLINE_DEFAULTS, CACHE_FIRST_DEFAULTS, BUILD_HEADER } from '../lib/offline.mjs';
+import { offlineSettings, OFFLINE_DEFAULTS, CACHE_FIRST_DEFAULTS, BUILD_HEADER, APP_READ_DEADLINE_MS } from '../lib/offline.mjs';
 
 const SRC = fs.readFileSync(path.join(ROOT, 'web', 'cache-first.js'), 'utf8');
 const CORE = SRC.slice(0, SRC.indexOf('const PACacheFirst=makeCacheFirst('));
@@ -54,6 +54,23 @@ test('the read limit stays below the notes app\'s own 20 s read deadline (plan a
     assert.throws(() => offlineSettings({ read_timeout_ms: bad }), /offline\.read_timeout_ms/);
   }
   assert.throws(() => offlineSettings({ persist_storage: 'yes' }), /offline\.persist_storage/);
+});
+
+// Nightly review 2026-12-16: the config accepted a read limit at or past the app's own deadline, so the app gave up
+// first and left the worker's request running. The order is now enforced where the config is read.
+test('config read enforces shell < read < the apps\' read deadline; APP_READ_DEADLINE_MS == every app\'s LOAD_TIMEOUT_MS', () => {
+  for (const f of ['workspace/apps/notes/index.html', 'workspace/apps/bible/index.html', 'shared-apps/notes/index.html', 'shared-apps/bible/index.html', 'workspace.example/apps/notes/index.html', 'workspace.example/apps/bible/index.html']) {
+    const m = /const LOAD_TIMEOUT_MS=(\d+);/.exec(fs.readFileSync(path.join(ROOT, f), 'utf8'));
+    assert.equal(Number(m && m[1]), APP_READ_DEADLINE_MS, `${f} LOAD_TIMEOUT_MS == lib/offline.mjs APP_READ_DEADLINE_MS`);
+  }
+  for (const read of [APP_READ_DEADLINE_MS, APP_READ_DEADLINE_MS + 1, 60000]) assert.throws(() => offlineSettings({ read_timeout_ms: read }), /read deadline/, `read ${read} refused`);
+  assert.throws(() => offlineSettings({ shell_timeout_ms: APP_READ_DEADLINE_MS, read_timeout_ms: 0 }), /read deadline/, 'a shell limit past the deadline is refused too');
+  for (const shell of [10000, 12000]) assert.throws(() => offlineSettings({ shell_timeout_ms: shell, read_timeout_ms: 10000 }), /below offline\.read_timeout_ms/, `shell ${shell} >= read refused`);
+  const ok = offlineSettings({ shell_timeout_ms: 500, read_timeout_ms: APP_READ_DEADLINE_MS - 1 });
+  assert.deepEqual([ok.shell_timeout_ms, ok.read_timeout_ms], [500, APP_READ_DEADLINE_MS - 1], 'CONTROL: an ordered pair is accepted as is');
+  assert.equal(offlineSettings({ shell_timeout_ms: 2000, read_timeout_ms: 0 }).read_timeout_ms, 0, 'CONTROL: 0 is a limit switched off, not an order break');
+  const d = offlineSettings({});
+  assert.ok(d.shell_timeout_ms < d.read_timeout_ms && d.read_timeout_ms < APP_READ_DEADLINE_MS, 'the defaults keep the order');
   assert.throws(() => offlineSettings({ boot_last_app_first: 1 }), /offline\.boot_last_app_first/);
   assert.equal(offlineSettings({ boot_last_app_first: false }).boot_last_app_first, false, 'P2 off is a valid config');
 });

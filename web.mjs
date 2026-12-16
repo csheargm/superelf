@@ -675,7 +675,7 @@ function sendHtml(res, html, extra = {}, cached = null) {
   const etag = (cached && cached.etag) || etagOf(html);
   const head = { 'cache-control': 'no-cache', etag, ...buildHeader(), ...extra };
   if (noneMatchHas(res._paNoneMatch, etag)) {
-    res.writeHead(304, { etag, 'cache-control': 'no-cache' });
+    res.writeHead(304, { etag, 'cache-control': 'no-cache', ...buildHeader() });   // a 304 updates the stored headers: the build too (nightly 2026-12-16)
     return res.end();
   }
   if (cached && cached.gz && /\bgzip\b/.test(res._paAccept || '')) {

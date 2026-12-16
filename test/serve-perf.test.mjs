@@ -69,6 +69,10 @@ test('a return visit revalidates to 304 with an empty body', async () => {
   assert.equal(again.status, 304);
   assert.equal((await again.text()).length, 0, 'a 304 must carry no body — that is the whole point');
 
+  // Nightly review 2026-12-16: the 304 named no build, so a browser cache entry revalidated across a deploy kept the
+  // old build id (a 304's headers replace the stored ones) and the worker paired it with the wrong build's cache.
+  assert.ok(first.headers.get('x-pa-build'), 'precondition: the 200 names its build');
+  assert.equal(again.headers.get('x-pa-build'), first.headers.get('x-pa-build'), 'the 304 names the build as well');
   const stale = await get('/', { 'if-none-match': '"something-else"' });
   assert.equal(stale.status, 200, 'a stale validator must get the real page');
   assert.ok((await stale.text()).length > 50000);
