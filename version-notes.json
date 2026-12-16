@@ -1,4 +1,13 @@
 {
+  "v5.74.0": {
+    "date": "2026-12-16",
+    "time": "2026-12-16T21:07:37.115Z",
+    "features": [
+      "数据标签：笔记没变时只回一个 304 · A note check on an unchanged note costs one small 304, not the whole note"
+    ],
+    "fixes": [],
+    "through": "6d9edc191f00ac5a439b21ce905194db3985edcc"
+  },
   "v5.73.1": {
     "date": "2026-12-16",
     "time": "2026-12-16T18:54:24.427Z",
