@@ -394,7 +394,14 @@ const isInlineNotebook=v=>!!(v&&typeof v==='object'&&Array.isArray(v.pages));
 // text was written in. SCAR: saveAnn() used annPath(), so a note typed in John 3 and saved by the
 // navigation's flush landed — with all of John 3's ANN — over John 4's file.
 let ANN_BLOCKED=''; let ANN_LOADING=false; let _annSeq=0; let ANN_PATH='';
-async function loadAnn(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},draws:{},chat:{},titles:{},pins:{}}; ANN_BLOCKED='';
+// ANN_BLOCKED_CODE: the failed read's own code. A network cause ('offline'/'network'/'timeout', web/net-quiet.js) keeps the
+// writes blocked but is said calmly (the Offline pill; the pad's grey line), and the chapter is read again when the network
+// is back (annReread). Owner iPhone 2026-12-16 / review round 2 F1: the Bible note showed the red alarm and never cleared.
+let ANN_BLOCKED_CODE='';
+const ANN_LATER='later:';   // the calm line's own key prefix: an absent read clears it, never a rejected save's report on the path
+const annBlocked=()=>({ok:false,error:ANN_BLOCKED,code:ANN_BLOCKED_CODE||'chapter_unreadable'});
+const annNetBlocked=()=>!!ANN_BLOCKED&&PANet.isNetFail(annBlocked());
+async function loadAnn(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},draws:{},chat:{},titles:{},pins:{}}; ANN_BLOCKED=''; ANN_BLOCKED_CODE='';
   const p=annPath(); ANN_PATH=p;
   const r=await DATA.read(p);
   if(s!==_annSeq) return false;                        // a newer read owns ANN and ANN_LOADING: a stale chapter must never land in it
@@ -411,13 +418,19 @@ async function loadAnn(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},dra
     ANN.ink=migrateKeys(o.ink||{});                  // anchored ink (PAInkAnchor): carried for the same reason as titles
     paNoticeOk(p);                                   // a confirmed read clears the report FOR THIS CHAPTER — and nothing else
   } else if(r.status===DATA.ST.failed){
-    ANN_BLOCKED=r.error;
+    ANN_BLOCKED=r.error; ANN_BLOCKED_CODE=String(r.code||'');
     PANet.report(r,()=>annNotice(CH_UNREADABLE+' — '+r.error+' — writes blocked 已停止写入','',p));
   }
+  if(!ANN_BLOCKED) paNoticeOk(ANN_LATER+p);           // read (notes or none): the calm "write once online" line goes
   ANN_LOADING=false; return true;
   // `absent` — PROVEN by makeReader's two evidence steps — is a chapter with no annotations yet:
   // the normal empty case, and the only one in which writing is allowed to create the file.
 }
+// The chapter's notes could not be read for a network cause: read them again (the pad's retry, PANet.onBack). One read
+// at a time; a read that lands repaints what loadChapter's landed() repaints (followSelection excepted: the pad is open).
+let _annReread=null;
+function annReread(){ return _annReread||(_annReread=(async()=>{ if(await loadAnn()&&!ANN_BLOCKED){ INK.load(ANN.ink); renderDots(); VM.render(); } })().finally(()=>{ _annReread=null; })); }
+if(window.PANet) PANet.onBack(()=>{ if(annNetBlocked()) annReread(); });
 // verse-scope keys are 'v'+numbers ('v16','v16.17'); migrate legacy numeric keys
 function migrateKeys(o){ const out={}; for(const k of Object.keys(o)) out[/^[0-9]+$/.test(k)?('v'+k):k]=o[k]; return out; }
 // Draws are vector JSON: draws[k] is the whole PANote notebook, inline in the chapter file.
@@ -455,7 +468,8 @@ async function saveAnn(){ if(notesWait()){ notesWaitSay(); return {ok:false,erro
 // The write itself, for a path and a body fixed by the CALLER: saveAnn() (this chapter, now) and the
 // ink chain below (a body captured before the user left the chapter).
 async function saveAnnAt(p,body){                    // p captured: the retry and the notice both belong to THIS chapter
-  if(ANN_BLOCKED){ annNotice(CH_UNREADABLE+' — '+ANN_BLOCKED+' — writes blocked 已停止写入','',p); return {ok:false,error:ANN_BLOCKED}; }
+  // Not read for a network cause: no red line (web/net-quiet.js); a calm one says why this write did not happen (R5).
+  if(ANN_BLOCKED){ const b=annBlocked(); if(!PANet.report(b,()=>annNotice(CH_UNREADABLE+' — '+ANN_BLOCKED+' — writes blocked 已停止写入','',p))) annNotice(PANet.TXT.writeLater,'info',ANN_LATER+p); return b; }
   const r=await DATA.write(p, body);
   if(r.ok){ annRetryStop(p); paNoticeOk(p); }        // success on THIS path retires THIS path's report and ladder
   // The retry re-runs only while the app is still on this chapter — a stale ANN must never be
@@ -855,7 +869,7 @@ let VERSES=[];
 let VERSES_AT='';   // "<bookIdx>.<chapter>" of the chapter VERSES holds: bookIdx/chapter move BEFORE the text arrives (goChapter), and a failed load keeps the old VERSES
 const VM=PAVerseMarks.attach({
   container:document.getElementById('verses'),
-  store:{ get:()=>(ANN.marks||(ANN.marks={})), set:async(next)=>{ if(notesWait()) return saveAnn(); ANN.marks=next; return saveAnn(); } },   // P3: refused before ANN changes, so no mark shows that was not kept
+  store:{ get:()=>(ANN.marks||(ANN.marks={})), set:async(next)=>{ if(notesWait()||ANN_BLOCKED) return saveAnn(); ANN.marks=next; return saveAnn(); } },   // P3 and an unread chapter (F1): refused before ANN changes, so no mark shows that was not kept
   textOf:(n,lang)=>{ const v=VERSES.find(x=>x.n===n); return v?(lang==='zh'?v.zh:v.en):''; },
   onChange:()=>renderDots(),
 });
@@ -1178,7 +1192,7 @@ const BIBLE_SUMMARY={
     if(!splitOn()){ if(await aiChat.open(scope)===false) return false; return aiChat.send(message,{attachments:images||[],model}); }
     rail.open(); rail.expand('chat'); if(await railChat.open(scope)===false) return false; return railChat.send(message,{attachments:images||[],model}); },
   saveNote:async({id:runId,html,period,quiet,scope})=>{   // quiet: written, not opened (the follow-up's second save, web/summary-followup.inline.html)
-    if(ANN_BLOCKED) return {ok:false,error:ANN_BLOCKED};
+    if(ANN_BLOCKED) return annBlocked();
     const rid=runId!=null?String(runId).split(':'):null;   // file:<bookIdx>:<chapter>:<key>, the row id the first save answered
     if(rid&&rid.length===4&&(Number(rid[1])!==bookIdx||Number(rid[2])!==chapter)) return summaryOffChapter(Number(rid[1]),Number(rid[2]),rid[3],html);   // the reader moved on: write THAT chapter's file
     const at=!rid&&SUMMARY_AT[scope]; if(at&&(at.b!==bookIdx||at.ch!==chapter)) return summaryOffChapter(at.b,at.ch,null,html,period);   // first save, reader moved on: a new note in the run's chapter
@@ -1255,7 +1269,7 @@ const chatData={
     // R5: a failed listing used to render as "you have no saved notes" — the same lie as V1, one
     // level up. An empty list is only reported as empty when the server actually said so.
     if(r&&r.ok) paNoticeOk(NOTES_LIST_KEY);
-    else annNotice('无法列出笔记 · Could not list your notes — the list may be incomplete 列表可能不完整','',NOTES_LIST_KEY);
+    else PANet.report(r,()=>annNotice('无法列出笔记 · Could not list your notes — the list may be incomplete 列表可能不完整','',NOTES_LIST_KEY));   // offline: the pill says it
     const allNotes=(r&&r.ok&&r.notes)||[];
     for(const n of allNotes){
       const vNums=n.verseKey&&n.verseKey.startsWith('v')?n.verseKey.slice(1).split('.').map(Number):[];
@@ -1432,7 +1446,8 @@ const NOTE_OPTS={
   // chapter, ANN is an empty object we invented, and opening a blank pad on top of it is exactly
   // how a chapter gets wiped. Report `failed` instead — the pad then refuses to write.
   load:async()=>{
-    if(ANN_BLOCKED) return DATA.LOAD.failed(ANN_BLOCKED,'chapter_unreadable');
+    if(annNetBlocked()&&!PANet.offline()) await annReread();   // the pad's retry (Retry, PANet.onBack): read the chapter again
+    if(ANN_BLOCKED) return DATA.LOAD.failed(ANN_BLOCKED,annBlocked().code);   // a network code: the pad's calm grey line, not the alarm
     const v=ANN.draws[_drawScope];
     // The notebook is inline in the chapter file the app has already READ, so this needs no second
     // request and has no second failure mode: either the chapter loaded (and this scope has a
@@ -1454,7 +1469,7 @@ const NOTE_OPTS={
   // the previous verse's notebook into the INCOMING verse's key and destroy its handwriting.
   save:async(nb)=>{
     const k=_drawScope;
-    if(ANN_BLOCKED) return {ok:false,error:ANN_BLOCKED};
+    if(ANN_BLOCKED) return annBlocked();
     if(ANN_LOADING||_drawPath!==ANN_PATH) return {ok:false,error:NOTE_MOVED};
     const has=p=>p&&((p.strokes&&p.strokes.length)||(p.texts&&p.texts.length)||(p.pageHtml&&p.pageHtml.length)||(p.images&&p.images.length));
     const empty=!(nb&&Array.isArray(nb.pages)&&nb.pages.some(has));

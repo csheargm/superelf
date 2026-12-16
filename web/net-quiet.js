@@ -26,6 +26,8 @@ var PANet = PANet || (function () {
     // A read that ran past its time limit while the shell still says online: the node is slow, not gone (review item 1).
     slow: '服务器响应慢 · The server is slow to answer',
     retrying: '稍后会自动再试 · It tries again by itself',
+    // A write on a chapter (or note) whose saved notes could not be read for a network cause: refused, said calmly.
+    writeLater: '本章笔记还不在本设备上，联网后可写 · This chapter\'s notes are not on this device yet; you can write once online',
   });
   // The calm curtain's own retry while online (web/note-ui.inline.html): a 'timeout' never flips the shell offline, so
   // onBack never fires for it. 15 s x 8 GUESSED: a slow link usually recovers within two minutes; after that Retry stays.

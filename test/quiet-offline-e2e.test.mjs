@@ -331,3 +331,50 @@ test('8. the Journal\'s list read hangs with no launch copy: a calm curtain, not
     assert.equal((await seen(p, f)).notice, false);
   } finally { restore(); await ctx.close(); }
 });
+
+// ── Review round 2, F1 (2026-12-16) ──────────────────────────────────────────────────────────────
+//  9. The Bible note offline on a chapter with no notes (its notes were never kept on this device): opening the note
+//     and trying one annotation shows no red notice for 5 s, only the pad's calm grey line; 30 s after the link is back
+//     the note opens by itself and no notice is left. Journal and Bible note behave the same (case 3).
+// TODO(R4 seam): this file is over budget; the harness above (context, warm, relaunch, seen) is the seam to a helper.
+const redNotice = (f) => f.evaluate(() => { const n = document.getElementById('pa-notice'); return n && n.classList.contains('on') && !n.classList.contains('info') ? n.textContent : ''; });
+test('9. the Bible note offline on a chapter with no notes: calm grey line, no red for 5 s with an annotation tried; opens by itself when back', { skip, timeout: 240000 }, async () => {
+  const ctx = await context();
+  try {
+    const w = await warm(ctx, 'bible', bibleReady);
+    assert.equal(await w.f.evaluate(() => Object.keys(ANN.draws).length + Object.keys(ANN.notes).length + ANN_BLOCKED.length), 0, 'CONTROL: a chapter with no notes');   // eslint-disable-line no-undef
+    await w.p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); }); await w.p.waitForTimeout(500);   // eslint-disable-line no-undef
+    cut();
+    const { p, f } = await relaunch(ctx, 'bible', bibleReady, 'the Bible, offline');
+    const code = await f.evaluate(() => [ANN_BLOCKED !== '', typeof ANN_BLOCKED_CODE === 'string' ? ANN_BLOCKED_CODE : '(none)']);   // eslint-disable-line no-undef
+    assert.equal(code[0], true, 'CONTROL: the chapter\'s notes could not be read offline (the case under test)');
+    console.log(`# ${ENG} 9: the chapter read failed offline, code ${code[1]}`);
+    await f.evaluate(() => openDrawFull());   // eslint-disable-line no-undef -- the Bible note, as the note button opens it
+    await f.waitForFunction(() => document.querySelector('.pan-lock.on.calm'), null, { timeout: 15000 });
+    const t0 = Date.now(); let tried = false;
+    while (Date.now() - t0 < QUIET_MS) {
+      assert.equal(await redNotice(f), '', 'no red notice');
+      assert.equal((await seen(p, f)).calm, true, 'the calm grey line stays');
+      if (!tried && Date.now() - t0 > 1000) {   // one annotation: a verse highlight through the real colour sheet
+        await f.evaluate(() => { VM.openSheet([1]); document.querySelector('.pvm-sheet .pvm-sw').click(); });   // eslint-disable-line no-undef
+        tried = true; }
+      await p.waitForTimeout(200);
+    }
+    assert.ok(tried, 'the annotation was tried');
+    const s = await seen(p, f), T = await f.evaluate(() => PANet.TXT);   // eslint-disable-line no-undef
+    const shows = (bi) => bi.split(' · ').some((half) => s.lock.includes(half));
+    assert.ok(shows(T.notHere) && shows(T.whenOnline), `the calm line (${s.lock})`);
+    assert.equal(/无法打开|Could not open|unreadable|无法读取/.test(s.lock), false, 'not the alarm');
+    assert.equal(s.lockRole, 'status');
+    assert.equal(await f.evaluate(() => Object.keys(ANN.marks || {}).length), 0, 'the highlight was refused (the chapter was not read), not written over it');   // eslint-disable-line no-undef
+    await shot(p, '9-bible-note-offline');
+    restore();
+    const back = Date.now();
+    await f.waitForFunction(() => drawPad.isOpen() && !document.querySelector('.pan-lock.on') && ANN_BLOCKED === '', null, { timeout: BACK_MS, polling: 200 });   // eslint-disable-line no-undef
+    console.log(`# ${ENG} 9: the note opened ${Date.now() - back} ms after the link was back`);
+    await p.waitForTimeout(1000);
+    assert.equal((await seen(p, f)).notice, false, `no notice left (${(await seen(p, f)).noticeText})`);
+    await shot(p, '9-bible-note-back');
+    await w.p.close(); await p.close();
+  } finally { restore(); await ctx.close(); }
+});

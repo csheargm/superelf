@@ -87,15 +87,21 @@ test('web.mjs puts PANet on every app page ahead of the app\'s first script', ()
 });
 
 // ── The scan ──────────────────────────────────────────────────────────────────────────────────────
-// A red surface: the apps' paNotice / annNotice and a component's notice(). A call is a VIOLATION when its message
-// carries a reply's error (`<name>.error` or PANote.notSavedText(<name>)) and it is not the body of a
-// PANet.report(<reply>,()=> … ) callback. Known limits: a message built into a variable first (`why`) or passed
-// through another function is not seen; the scan pins the shapes the code uses today, and the browser tests
-// (test/quiet-offline-e2e.test.mjs) check the screens.
+// A red surface: the apps' paNotice / annNotice and a component's notice(). A call is a VIOLATION when it is not the
+// body of a PANet.report(<reply>,()=> … ) callback, is not an 'info' (calm) notice, and EITHER its message carries a
+// reply's error (`<name>.error` or PANote.notSavedText(<name>)) OR it follows a failed READ whatever its message (review
+// round 2, F1: the Bible's "Could not list your notes" and "Chapter notes unreadable" carried no `.error` and stayed red
+// offline). "Follows a failed read": its line (and the line before, for an `else`) tests ANN_BLOCKED, DATA.ST.failed or
+// S.listFail, or tests `<v>.ok` / `<v>.status` where <v> was last assigned from `await` of a reader (DATA.read,
+// paNotesList, <x>.read, a …List… call). Known limits: a message built into a variable first, a reply passed through
+// another function, or a reader by another name is not seen; the browser tests (test/quiet-offline-e2e.test.mjs) check
+// the screens.
 const FILES = ['workspace/apps/notes/index.html', 'workspace/apps/bible/index.html', 'workspace.example/apps/notes/index.html',
   'workspace.example/apps/bible/index.html', 'shared-apps/notes/index.html', 'shared-apps/bible/index.html', 'web/reading-history.inline.html'];
 const CALL = /(?<![\w.])(paNotice|annNotice|notice)\(/g;
 const ERRORISH = /(?<![\w.])\w+\.error\b|notSavedText\(\w+\)/;
+const READ_MARK = /ANN_BLOCKED|ST\.failed|S\.listFail/;
+const READER = /^(DATA\.read|paNotesList|\w+\.read|\w*[lL]ist(?:Read)?\w*)$/;
 function callAt(s, open) {   // the text of a balanced call starting at its '(' (quotes respected)
   let d = 0, q = null;
   for (let j = open; j < s.length; j++) {
@@ -107,13 +113,26 @@ function callAt(s, open) {   // the text of a balanced call starting at its '(' 
   }
   return s.slice(open);
 }
+function afterFailedRead(src, at) {
+  const lineStart = src.lastIndexOf('\n', at - 1) + 1, head = src.slice(lineStart, at);
+  const prevStart = src.lastIndexOf('\n', lineStart - 2) + 1;
+  const ctx = (/^\s*(else\b|\})/.test(head) ? src.slice(prevStart, lineStart) : '') + head;
+  if (READ_MARK.test(ctx)) return true;
+  const back = src.slice(Math.max(0, at - 2000), at);
+  for (const [, v] of ctx.matchAll(/(?<![\w.])(\w+)(?:&&\1)?\.(?:ok|status)\b/g)) {
+    const as = [...back.matchAll(new RegExp(`(?<![\\w.])${v}\\s*=\\s*await\\s+([\\w.]+)\\(`, 'g'))].pop();
+    if (as && READER.test(as[1])) return true;
+  }
+  return false;
+}
 function violations(src) {
   const out = [];
   for (const m of src.matchAll(CALL)) {
     const before = src.slice(Math.max(0, m.index - 60), m.index);
     if (/function\s*$/.test(before) || /const\s+$/.test(before)) continue;   // the definition, not a call
     const args = callAt(src, m.index + m[0].length - 1);
-    if (!ERRORISH.test(args)) continue;
+    if (/,\s*'info'\s*[,)]/.test(args)) continue;   // a calm notice, not red
+    if (!ERRORISH.test(args) && !afterFailedRead(src, m.index)) continue;
     if (/PANet\.report\(\w+,\(\)=>$/.test(before)) continue;
     out.push(src.slice(0, m.index).split('\n').length + ': ' + (m[0] + args).slice(0, 90));
   }
@@ -138,6 +157,29 @@ test('SCAN CONTROL: unwrapping one call, or a component notice, makes the scan f
   assert.equal(violations("x; notice(TXT.notSaved+' — '+((r&&r.error)||'?'));").length, 1, 'a component notice');
   assert.equal(violations("else annNotice(PANote.notSavedText(r)+' x','',p);").length, 1, 'notSavedText counts as the reply\'s error');
   assert.equal(violations("paNotice('plain words','',k);").length, 0, 'a message with no reply error is not a violation');
+});
+
+test('SCAN CONTROL (F1): a red notice after a failed read is caught whatever its message (the two Bible sites as they were)', () => {
+  const live = read('workspace/apps/bible/index.html');
+  const list = live.replace("else PANet.report(r,()=>annNotice('无法列出笔记 · Could not list your notes — the list may be incomplete 列表可能不完整','',NOTES_LIST_KEY));",
+    "else annNotice('无法列出笔记 · Could not list your notes — the list may be incomplete 列表可能不完整','',NOTES_LIST_KEY);");
+  assert.notEqual(list, live, 'the mutation matched the listAugment site');
+  assert.equal(violations(list).length, 1, 'the notes-list notice (paNotesList reply, no .error in its message)');
+  const blocked = live.replace(/if\(ANN_BLOCKED\)\{ const b=annBlocked\(\); if\(!PANet\.report\(b,\(\)=>annNotice\(([^\n]*?),'',p\)\)\) annNotice\(PANet\.TXT\.writeLater,'info',ANN_LATER\+p\); return b; \}/,
+    "if(ANN_BLOCKED){ annNotice($1,'',p); return {ok:false,error:ANN_BLOCKED}; }");
+  assert.notEqual(blocked, live, 'the mutation matched the saveAnnAt site');
+  assert.equal(violations(blocked).length, 1, 'the "writes blocked" notice (ANN_BLOCKED, no .error)');
+  assert.equal(violations("const r=await DATA.write(p,b);\nif(!r.ok) paNotice('Removed from the list','',p);").length, 0, 'a failed WRITE with no error text is not a read');
+});
+
+test('all three Bible copies: a chapter not read for a network cause keeps its code, is calm, and is read again when back', () => {
+  for (const f of ['workspace/apps/bible/index.html', 'workspace.example/apps/bible/index.html', 'shared-apps/bible/index.html']) {
+    const src = read(f);
+    assert.match(src, /ANN_BLOCKED=r\.error; ANN_BLOCKED_CODE=String\(r\.code\|\|''\);/, `${f}: the read's cause is kept`);
+    assert.match(src, /if\(ANN_BLOCKED\) return DATA\.LOAD\.failed\(ANN_BLOCKED,annBlocked\(\)\.code\);/, `${f}: the pad gets the network code (calm line)`);
+    assert.match(src, /if\(annNetBlocked\(\)&&!PANet\.offline\(\)\) await annReread\(\);/, `${f}: the pad's retry reads the chapter again`);
+    assert.match(src, /PANet\.onBack\(\(\)=>\{ if\(annNetBlocked\(\)\) annReread\(\); \}\);/, `${f}: and so does the network's return`);
+  }
 });
 
 test('every app copy that shows the stationery picture failure keeps it quiet for a network cause', () => {

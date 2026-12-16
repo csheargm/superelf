@@ -544,13 +544,12 @@ $('#pSave').onclick=async(e)=>{
   // No node (offline, or the profile is only this device's copy, whose blanks may mean "never read"): the fields this
   // Save changed are kept on the device and sent on the next reach, never the sheet whole (review 2026-12-16). A
   // network failure says nothing here: the Offline pill is the sign (the same rule as web/net-quiet.js NET_CODES).
-  const here=()=>PAOfflinePrefs.keepAccount(opfAccountDiff(_cfgBase,body))?{ok:true,offline:true}:{ok:false,text:OFF_TXT_NOT_KEPT};
-  let g;
-  if(PAOfflinePrefs.deviceOnly()) g=here();
-  else{ _cfgSaving=true; $('#pSave').disabled=true;
-    try{ g=await relayJson(api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),'data'); }
-    finally{ _cfgSaving=false; cfgSync(); }
-    if(!g.ok&&(g.code==='network'||g.code==='timeout')){ if(g.code==='network') PAOffline.noteNet(false); g=here(); } }
+  // One lane for every profile write (web/offline-prefs.js sheetSave): this Save never overtakes a settings flush,
+  // and a queued older value of these fields is settled once it lands (review round 2, F2).
+  _cfgSaving=true; $('#pSave').disabled=true; let g;
+  try{ g=await PAOfflinePrefs.sheetSave(_cfgBase,body,(b)=>relayJson(api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(b)}),'data'),OFF_TXT_NOT_KEPT); }
+  finally{ _cfgSaving=false; cfgSync(); }
+  if(g.net==='network') PAOffline.noteNet(false);
   if(!g.ok){ alert(g.text); return; }
   if(g.offline){ ME=PAOfflinePrefs.overlay(ME); _cfgBase=profileBody();
     if(body.password) alert(CFG_PIN_ONLINE); }   // a password is never kept on a device: said, not dropped quietly (R5); cleared below
