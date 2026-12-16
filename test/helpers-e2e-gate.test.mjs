@@ -1,7 +1,11 @@
 // The e2e gate fails closed (R14): missing Playwright or browser throws unless PA_E2E_SKIP=1.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { missingReason, resolveSkip } from './helpers-e2e-gate.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { missingReason, resolveSkip, offBrowserList } from './helpers-e2e-gate.mjs';
+import { rmTemp } from './helpers-tmp.mjs';
 
 test('no Playwright, no opt-out → throws with setup help', async () => {
   const reason = await missingReason(null);
@@ -35,4 +39,22 @@ test('PA_E2E_ONLY skips another engine without launching it; same engine and uns
   assert.equal(launched, 2);
   const none = await missingReason(null, { PA_E2E_ONLY: 'webkit' });
   assert.throws(() => resolveSkip(none, {}), /no Playwright/, 'no Playwright still fails closed');
+});
+// CI timing 2026-12-15: the Chromium shards run only the browser-file list (.github/ci-shard.mjs). In the unit job the
+// gate fails a file that needs a browser but is missing from that list, so the list cannot drop one unseen (R14).
+test('PA_BROWSER_FILES: a browser file missing from the list fails in the unit job; a listed one skips as before', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-gate-list-'));
+  try {
+    const list = path.join(dir, 'list.txt');
+    fs.writeFileSync(list, 'test/a-e2e.test.mjs\ntest/b-e2e.test.mjs\n');
+    const env = { PA_E2E_SKIP: '1', PA_BROWSER_FILES: list };
+    const reason = await missingReason(null);
+    assert.match(resolveSkip(reason, env, '/w/test/a-e2e.test.mjs'), /^\[no-browser\]/, 'on the list: the usual skip');
+    assert.throws(() => resolveSkip(reason, env, '/w/test/c-e2e.test.mjs'), /test\/c-e2e\.test\.mjs needs a browser but is not in the Chromium shards' list/);
+    assert.equal(offBrowserList({ PA_BROWSER_FILES: list }, '/w/test/b-e2e.test.mjs'), '');
+    assert.equal(offBrowserList({}, '/w/test/c-e2e.test.mjs'), '', 'no list (a dev Mac, the browser jobs): no check');
+    const wk = { name: () => 'webkit', launch: async () => ({ close: async () => {} }) };
+    assert.match(resolveSkip(await missingReason(wk, { PA_E2E_ONLY: 'chromium' }), env, '/w/test/c-e2e.test.mjs'), /^\[other-engine\]/, 'an engine filter is not a missing browser');
+    assert.equal(resolveSkip('', env, '/w/test/c-e2e.test.mjs'), false, 'a browser that runs needs no list');
+  } finally { rmTemp(dir); }
 });

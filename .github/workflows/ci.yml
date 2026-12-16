@@ -1,21 +1,9 @@
 # CI · 持续集成 — the full suite on every push and pull request.
 #
-# Where it runs, and why not everywhere:
-#   ubuntu-latest   every trigger. The production node is a Linux VM (docs/vm-node.md).
-#   windows-latest  every trigger. Windows nodes exist, and nobody runs the suite on one by hand.
-#   macos-latest    ONLY when started by hand: gh workflow run ci.yml (or "Run workflow" on the
-#                   Actions tab). The owner's Mac already runs `npm test` before every push.
-#   WebKit e2e      a push to main: the owner's self-hosted Mac mini; a pull request, anything else: macos-latest (ADR 0059).
-#
-# Billing, as checked on docs.github.com on 2026-10-11 ("GitHub Actions billing" and "Actions runner
-# pricing"): the repo is PRIVATE, so minutes count. GitHub Free includes 2,000 minutes per month for
-# standard runners; beyond that, with no payment method, runs are blocked. Per-minute rates: Linux
-# 2-core $0.006, Windows 2-core $0.010, macOS $0.062 (about 10x Linux). Every job is rounded UP to a
-# whole minute. A macOS run costs about as much as ten Linux runs, so it is opt-in.
-# Measured on the first runs (2026-10-11): Linux ~1.5 min -> 2 billed, Windows ~2.8 min -> 3 billed,
-# macOS ~0.5 min -> 1 billed. So ~5 billed minutes per push (~$0.04 at the rates above once the
-# included minutes are used up), +1 macOS minute (~$0.06) per manual run. The current docs list
-# the included minutes without per-OS multipliers; if Windows still counted double it would be ~8.
+# Where it runs: ubuntu-latest on every trigger (the production node is a Linux VM, docs/vm-node.md); macOS and Windows
+# unit runs only by hand (gh workflow run ci.yml); WebKit e2e on a push to main: the owner's Mac mini, else macos-latest (ADR 0059).
+# Billing (2026-12-15): the repo is PUBLIC (gh repo view), and GitHub does not bill standard hosted runners for public
+# repos (its billing docs; not re-checked that day): a Linux shard costs wall time, not money. (Private until 2026-10.)
 # A branch with an open pull request runs twice per push (push + pull_request).
 name: CI
 
@@ -27,9 +15,12 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same ref cancels the run it supersedes: only the newest commit matters.
+# A newer push to the same BRANCH cancels the run it supersedes: only the newest commit matters there. On main every
+# commit is a release and keeps its own run (the group is its SHA): two release pushes no longer cancel each other, so
+# parallel release workflows need not wait for each other's CI (5 main runs cancelled in two weeks, 2026-12-15).
+# The mini takes one WebKit job at a time, so a second main run's WebKit job queues (queue time is not timed, ADR 0059).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -46,11 +37,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # No per-OS skip ceiling to raise by hand any more: the guard checks every skip's REASON TAG
-        # against test/helpers-skip.mjs (which tags this OS may skip), so a new Playwright test
-        # ("[no-browser]") or POSIX-only test on Windows ("[posix-only]") passes with no edit here,
-        # and an untagged or unexpected skip fails (R14).
-        # Windows runs by hand only (owner 2026-12-08), like macOS: see test-windows below.
+        # No per-OS skip ceiling: the guard checks each skip's REASON TAG against test/helpers-skip.mjs, so an
+        # untagged or unexpected skip fails (R14). Windows runs by hand only (owner 2026-12-08), like macOS.
         os: [ubuntu-latest]
     env:
       PA_E2E_SKIP: '1'   # no Playwright on CI: e2e tests skip on purpose, as "[no-browser] ..."
@@ -64,6 +52,12 @@ jobs:
         with:
           node-version: 22
       # No npm install: package.json has no dependencies.
+      # The Chromium shards run only the browser files (.github/ci-shard.mjs); the e2e gate fails one missing from the list (R14).
+      - name: The browser-file list for the e2e gate
+        shell: bash
+        run: |
+          node .github/ci-shard.mjs browser-files > "$RUNNER_TEMP/browser-files.txt"
+          echo "PA_BROWSER_FILES=$RUNNER_TEMP/browser-files.txt" >> "$GITHUB_ENV"
       - name: npm test
         shell: bash
         run: npm test 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
@@ -133,17 +127,16 @@ jobs:
   # outside the tree and points PA_PLAYWRIGHT at it. PA_E2E_ONLY picks the engine: a suite for the
   # other engine skips as "[other-engine]" without launching it (test/helpers-e2e-gate.mjs).
   #
-  # SHARDS · 分片 (2026-12-12). One runner per engine took 23 min when green and ~48 min when a browser test hung to its
-  # timeout (runs 48945291810, 48904581932), so a push waited most of an hour. Each engine now runs on parallel runners,
-  # `node --test --test-shard=i/n` giving each a slice of the files (Node deals the files out in turn, so the heavy
-  # note-* suites spread over all shards). Measured on run 48945291810: Chromium 23 min of tests at two files at a time,
-  # WebKit 23 min one file at a time. 4 Chromium and 3 WebKit shards bring each to ~6-8 min of tests plus ~1.5 min
-  # (Linux) / ~2.5 min (macOS) of setup: under the 15 min wall target with room for a slow runner. More shards would
-  # mostly add setup minutes (billed per runner, rounded up), so this is the smallest count that meets the target.
-  # The job names the merge waits on stay the same: "e2e (chromium, ubuntu)" and "e2e (webkit iPhone, macos)" are now
-  # small result jobs that pass only when every shard passed (or, on a docs-only change, when the shards were skipped).
+  # SHARDS · 分片. 2026-12-12: one runner per engine took 23 min green and ~48 min when a browser test hung (runs
+  # 48945291810, 48904581932), so each engine runs on parallel runners. The merge waits on two small result jobs,
+  # "e2e (chromium, ubuntu)" and "e2e (webkit iPhone, macos)", which pass only when every shard passed (or, on a
+  # docs-only change, when the shards were skipped).
+  # 2026-12-15 (docs/adr/0061): each Chromium shard ran the WHOLE suite, so ~450 unit files ran twice and a unit failure
+  # was reported twice, and --test-shard deals by name (green run 49686392403: 7.1 / 6.3 / 9.5 / 9.4 min of tests). Now
+  # .github/ci-shard.mjs picks the files that can launch a browser and deals them by measured time (.github/ci-times.json)
+  # over 5 shards (public repo: a Linux shard costs no money). The unit job's e2e gate fails a browser file the list misses.
   e2e-chromium-shard:
-    name: e2e shard (chromium ${{ matrix.shard }}/4)
+    name: e2e shard (chromium ${{ matrix.shard }}/5)
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04   # pinned: Playwright 1.58.2 has no Chromium build for ubuntu-latest (26.04)
@@ -151,13 +144,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     env:
       PLAYWRIGHT_VERSION: 1.58.2
       PA_E2E_ONLY: chromium
-      # The floor per shard (R14): ~5,300 tests over 4 shards is ~1,300 each; a slice is never exactly a quarter, so
-      # 800 is a stable lower bound that a glob or shard bug running a fraction still fails.
-      MIN_TESTS: 800
+      SHARD_TOTAL: 5
+      # The floor per shard (R14): ~45 browser files each, most with several tests; 30 PASSED (guessed) fails a selection
+      # that finds a handful. An empty shard fails earlier (ci-shard.mjs exits 1); test/ci-shard.test.mjs pins the partition.
+      MIN_TESTS: 30
       CI_FORBID_SKIP: no-browser   # a browser job skipping for no browser is a vacuous pass
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,11 +170,18 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/pw" --no-save --no-audit --no-fund "playwright@$PLAYWRIGHT_VERSION"
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
           echo "PA_PLAYWRIGHT=$RUNNER_TEMP/pw/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
-      # The WHOLE suite, so every browser test runs wherever it lives (no file list to drift), one slice per shard. Lower
-      # concurrency than the default: the browser suites time out when the runner is oversubscribed.
-      - name: npm test (with Chromium)
+      # Concurrency 2: the browser suites time out when the runner is oversubscribed. --test-timeout is a deadline per FILE
+      # (measured, node 22.18: the file is reported cancelled by name and its process killed); 15 min is ~7x the slowest
+      # file (~2.2 min, run 49686392403), so a hang fails at 15 min, named, not at the 25 min job limit with no summary.
+      - name: Browser tests (Chromium)
         shell: bash
-        run: node --test --test-concurrency=2 --test-shard=${{ matrix.shard }}/4 "test/*.test.mjs" 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+        env:
+          CI_FILE_TIMES: ${{ runner.temp }}/file-times.txt
+        run: |
+          files=$(node .github/ci-shard.mjs chromium ${{ matrix.shard }} $SHARD_TOTAL)
+          echo "$files"
+          node --import "$GITHUB_WORKSPACE/.github/ci-file-clock.mjs" --test --test-concurrency=2 --test-timeout=900000 $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+          sort -k2 -rn "$CI_FILE_TIMES" || echo "no file times recorded"   # per file: input for tools/gen-ci-times.mjs
       - name: Guard against a vacuous run (R14)
         if: always()
         shell: bash
@@ -219,9 +220,8 @@ jobs:
       PA_E2E_ENGINE: webkit   # the shared harness (test/helpers-note-link.mjs) launches WebKit too
       SHARD_TOTAL: ${{ fromJSON(needs.changes.outputs.webkit).total }}
       TEST_CONCURRENCY: ${{ fromJSON(needs.changes.outputs.webkit).concurrency }}
-      # Measured 2026-11-26 on the owner's Mac: the iPhone WebKit suites pass 17 (2 skip); 2026-11-28: 51 pass; 2026-12-12
-      # ~190 in CI. Over 3 shards a slice passes ~60; 15 per shard is a floor that a selection or shard bug that finds
-      # none or a handful must fail. The mini's one job runs every file: 45, the same floor (.github/ci-webkit-where.sh).
+      # ~190 pass in CI (2026-12-12): 15 per macos-latest shard, 45 for the mini's one job (.github/ci-webkit-where.sh),
+      # a floor that a selection or shard bug finding none or a handful fails.
       MIN_TESTS: ${{ fromJSON(needs.changes.outputs.webkit).min_tests }}
       CI_FORBID_SKIP: no-browser
     steps:
@@ -263,15 +263,16 @@ jobs:
       # their Chromium half as "[other-engine]". Everything else runs in Chromium on ubuntu. test/ci-webkit-select.test.mjs pins it.
       - name: WebKit suites
         shell: bash
+        env:
+          CI_FILE_TIMES: ${{ runner.temp }}/file-times.txt
         run: |
           files=$({ grep -lE "pw\.webkit|PA_E2E_ENGINE === 'webkit'|\[webkit-ci\]" test/*.test.mjs; ls test/*phone*e2e*.test.mjs; } | sort -u)
           echo "$files"
-          # ONE file at a time: the macos-latest runner has 3 cores, and two WebKit browsers plus two web.mjs servers
-          # starved it, so the Journal's wall-clock gestures (a 300 ms turn, the 350 ms resting-finger rule) ran out
-          # between test steps and a different test failed on each release (2026-12-09, runs 48442558205, 48472777912).
-          # Shards run on separate runners, so one file at a time still holds on each. The mini (12 cores) runs every
-          # file in one job, 3 at a time (measured: .github/ci-webkit-where.sh).
-          node --test --test-concurrency=$TEST_CONCURRENCY --test-shard=${{ matrix.shard }}/$SHARD_TOTAL $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+          # macos-latest: ONE file at a time on each of 3 shards (3 cores; two browsers + two servers starved the Journal's
+          # wall-clock gestures, runs 48442558205, 48472777912). The mini: one job, 3 at a time (.github/ci-webkit-where.sh).
+          # A deadline per file, as in the Chromium job: 15 min, ~8x the slowest WebKit file (~2 min, note-v5582-e2e).
+          node --import "$GITHUB_WORKSPACE/.github/ci-file-clock.mjs" --test --test-concurrency=$TEST_CONCURRENCY --test-timeout=900000 --test-shard=${{ matrix.shard }}/$SHARD_TOTAL $files 2>&1 | tee "$RUNNER_TEMP/test-output.txt"
+          sort -k2 -rn "$CI_FILE_TIMES" || echo "no file times recorded"
       - name: Guard against a vacuous run (R14)
         if: always()
         shell: bash
