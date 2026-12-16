@@ -15,6 +15,16 @@ that found it in brackets. Pick from here; do not open a side session per item.
   module both load would remove the copy. Read in the code.
 - A settings line (PAOffline told) that combined a refusal and a retryable failure is cleared whole when the retry
   lands; the refusal part was shown once. Read in the code.
+- Cross-tab race (review round 4): the settings lane, `wrote` and `flushing` are per page, but the pending map lives in
+  localStorage and is shared. Two shell tabs, or a PUT that outlives a reload while a newer value is saved, can land the
+  older value last with an empty queue. Needs a server revision check on PUT /api/profile or a cross-tab lock
+  (BroadcastChannel / Web Locks). GPT harness only, not tried in a browser.
+- Direct Save 409 / 5xx design gap (review round 4): an app or sheet Save that reaches the node and gets 409 or 5xx is
+  shown as a failure and not queued or retried (a queued flush retries those). The user sees it and the sheet stays
+  open, so nothing is lost silently, but an older queued value of the same part can still flush later over the failed
+  newer one. Read in the code.
+- Journal listAgain() (review round 4 note): a successful re-read returns not_loaded and boots again, and calmTries
+  resets on that render, so on a flaky node the 15 s retry can cycle without bound. Read in the code.
 
 ## CI flakes and speed, the rest · CI 不稳定测试与速度的余项 (2026-12-16, ship of fix/flake-2,3,7 + chore/ci-speed)
 Fixed in v5.71.2: note-swipe-replay (product race: swipe timed by Date.now(), now by the event's timeStamp), routed

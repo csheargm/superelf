@@ -167,7 +167,7 @@ export function loadOfflinePrefsCore() {
   const core = src.slice(0, src.indexOf('const PAOfflinePrefs='));
   assert.ok(core.includes('function makeOfflinePrefs('), 'the core is above the shell instance');
   // eslint-disable-next-line no-new-func
-  return new Function(`${core}; return { makeOfflinePrefs, opfFetchProfile, opfPutProfile, opfAccountDiff, OPF_PENDING_KEY, OPF_COPY_KEY, OPF_RETRY_MS };`)();
+  return new Function(`${core}; return { makeOfflinePrefs, opfFetchProfile, opfPutProfile, opfAccountDiff, OPF_PENDING_KEY, OPF_COPY_KEY, OPF_RETRY_MS, OPF_SLOW: typeof OPF_SLOW === 'string' ? OPF_SLOW : undefined, OPF_NOT_YET: typeof OPF_NOT_YET === 'string' ? OPF_NOT_YET : undefined };`)();
 }
 // A per-device memory (PASW.remember/recall) in a Map, JSON round-tripped as localStorage would.
 export function memoryStore() {
@@ -186,8 +186,11 @@ export function loadShellAppSettings({ me = {}, respond = async () => ({ ok: tru
   // The REAL offline-prefs core on a memory store, its profile reads and writes through the same recording api().
   const store = memoryStore(), net = [];
   const core = loadOfflinePrefsCore();   // the shell's own profile read and write (opfFetchProfile / opfPutProfile), not a copy
+  // install / merge as the shell wires them (ME=p, ME=Object.assign(ME,part)), here on the one `me` object in place.
+  const install = (p) => { if (p === me) return; for (const k of Object.keys(me)) delete me[k]; Object.assign(me, p); };
   const prefs = offPrefs || core.makeOfflinePrefs({ remember: store.remember, recall: store.recall, uid: () => uid,
-    fetchProfile: () => core.opfFetchProfile(api), putProfile: (body) => core.opfPutProfile(api, body) });
+    fetchProfile: () => core.opfFetchProfile(api), putProfile: (body) => core.opfPutProfile(api, body),
+    install, merge: (part) => Object.assign(me, part) });
   const off = { noteNet: (ok) => net.push(ok) };
   const fn = new Function('ME', 'api', 'PAOfflinePrefs', 'PAOffline', 'OFF_TXT_NOT_KEPT', `${src}; return {appSettingsOf, saveAppSettings, appPromptOf};`);
   return { ...fn(me, api, prefs, off, OFF_TXT_NOT_KEPT_REAL), me, calls, offPrefs: prefs, store, net };

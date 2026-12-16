@@ -1521,7 +1521,7 @@ const NOTE_OPTS={
       maxEdge:window.PAPhoto.DEFAULT_MAX_EDGE});
     if(r&&r.ok){ paNoticeOk(UPLOAD_KEY); return r.path; }
     const why=(r&&(r.text||r.error))||'上传被拒绝 · upload rejected';
-    paNotice(PHOTO_FAILED+' — '+why,'',UPLOAD_KEY);
+    PANet.report(r,()=>paNotice(PHOTO_FAILED+' — '+why,'',UPLOAD_KEY));   // a network cause is quiet, as in the Journal (round 4, P1)
     return {ok:false,error:why,text:(r&&r.text)||''}; },   // an OUTCOME, so the pad's own flash carries the reason too
   imageUrl:async(path)=>{ const r=await paAttachUrl(path); return (r&&r.ok)?r.dataUrl:null; },
   // Diagnostics — PANote's "发送笔迹日志 · Send Pencil log" (ink popover) writes its Pencil recorder

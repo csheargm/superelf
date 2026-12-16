@@ -966,7 +966,8 @@ async function saveAppSettings(slug,prefs,systemPrompt,appSent){
   // Offline, or ME is only this device's copy: kept on the device as a per-key patch and sent on the next reach
   // (web/offline-prefs.js); a whole-object write from a copy would put back other apps' stale settings.
   // A store that did not keep it (full, private mode) is a real failure, never "saved" (review 2026-12-16).
-  const keepHere=()=>{ const n=next(); if(!PAOfflinePrefs.queue(slug,appPrefsMap()[slug]||{},prefs,systemPrompt)) return {ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT};
+  // The prompt is kept only when it differs from the override ME holds, the one the app's sheet was handed (rule a, G1).
+  const keepHere=()=>{ const n=next(); if(!PAOfflinePrefs.queue(slug,appPrefsMap()[slug]||{},prefs,systemPrompt,(sysPrompts().apps||{})[slug]||'')) return {ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT};
     ME.appPrefs=n.appPrefs; ME.systemPrompts=n.systemPrompts; return {ok:true,offline:true,settings:appSettingsOf(slug,appSent)}; };
   if(PAOfflinePrefs.deviceOnly()) return keepHere();
   // TODO(R4 seam): over-budget file; the per-app settings block is the seam to its own inlined part.

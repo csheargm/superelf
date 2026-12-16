@@ -168,3 +168,20 @@ test('a Save queued while a flush is on the wire is sent right after it (no wait
   n.putProfile = put; timers[0].fn(); await new Promise((r) => setTimeout(r, 0)); await p.flush();
   assert.equal(n.profile.appPrefs.notes.a, 2); assert.deepEqual(p.pending(), {});
 });
+
+test('round 4: after a network fallback the next base is the SUBMITTED body, so edits typed while it was on the wire are kept', async () => {
+  const n = node(PROFILE), { p } = make(n);
+  await p.load(); assert.equal(p.deviceOnly(), false);
+  const base = { name: 'Owner', about: 'a', systemPrompts: { global: 'g', apps: {} } };
+  const sh = sheet(p, n, base);
+  let fail; const gate = new Promise((r) => { fail = r; });
+  n.putProfile = async () => { await gate; throw new TypeError('Load failed'); };   // the PUT hangs, then the network drops
+  sh.type('A'); const saving = sh.save();
+  await new Promise((r) => setImmediate(r));
+  sh.type('B');   // typed while the failing PUT was pending
+  fail(); await saving;
+  assert.equal(sh.st.base.name, 'A', 'the base is what was submitted, not the live field');
+  assert.equal(p.pending()['~account'].set.name, 'A');
+  n.up = false; await sh.save();   // the next Save, still no node
+  assert.equal(p.pending()['~account'].set.name, 'B', 'the edit typed meanwhile is kept, not diffed against itself');
+});

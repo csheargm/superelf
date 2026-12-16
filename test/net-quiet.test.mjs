@@ -93,9 +93,11 @@ test('web.mjs puts PANet on every app page ahead of the app\'s first script', ()
 // round 2, F1: the Bible's "Could not list your notes" and "Chapter notes unreadable" carried no `.error` and stayed red
 // offline). "Follows a failed read": its line (and the line before, for an `else`) tests ANN_BLOCKED, DATA.ST.failed or
 // S.listFail, or tests `<v>.ok` / `<v>.status` where <v> was last assigned from `await` of a reader (DATA.read,
-// paNotesList, <x>.read, a …List… call). Known limits: a message built into a variable first, a reply passed through
-// another function, or a reader by another name is not seen; the browser tests (test/quiet-offline-e2e.test.mjs) check
-// the screens.
+// paNotesList, <x>.read, a …List… call). A message built into a variable first counts too when that variable was last
+// assigned from a reply's text or error (`<name>.text` / `<name>.error`) within the lines before (review round 4, P1:
+// the Bible's photo notice went through `why`). Known limits: a reply passed through another function, a variable
+// assigned further back, or a reader by another name is not seen; the browser tests (test/quiet-offline-e2e.test.mjs)
+// check the screens.
 const FILES = ['workspace/apps/notes/index.html', 'workspace/apps/bible/index.html', 'workspace.example/apps/notes/index.html',
   'workspace.example/apps/bible/index.html', 'shared-apps/notes/index.html', 'shared-apps/bible/index.html', 'web/reading-history.inline.html'];
 const CALL = /(?<![\w.])(paNotice|annNotice|notice)\(/g;
@@ -112,6 +114,16 @@ function callAt(s, open) {   // the text of a balanced call starting at its '(' 
     else if (c === ')' && --d === 0) return s.slice(open, j + 1);
   }
   return s.slice(open);
+}
+const REPLY_TEXT = /(?<![\w.])\w+\.(?:text|error)\b/;
+// A variable in the call's arguments whose last assignment before the call (within 1500 chars) reads a reply's text or error.
+function replyVar(src, at, args) {
+  const back = src.slice(Math.max(0, at - 1500), at), bare = args.replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, "''");
+  for (const [v] of bare.matchAll(/(?<![\w.'])[A-Za-z_$][\w$]*(?![\w$]*\s*\()/g)) {
+    const as = [...back.matchAll(new RegExp(`(?<![\\w.])${v.replace(/\$/g, '\\$')}\\s*=(?!=)([^;\\n]*)`, 'g'))].pop();
+    if (as && REPLY_TEXT.test(as[1])) return true;
+  }
+  return false;
 }
 function afterFailedRead(src, at) {
   const lineStart = src.lastIndexOf('\n', at - 1) + 1, head = src.slice(lineStart, at);
@@ -132,7 +144,7 @@ function violations(src) {
     if (/function\s*$/.test(before) || /const\s+$/.test(before)) continue;   // the definition, not a call
     const args = callAt(src, m.index + m[0].length - 1);
     if (/,\s*'info'\s*[,)]/.test(args)) continue;   // a calm notice, not red
-    if (!ERRORISH.test(args) && !afterFailedRead(src, m.index)) continue;
+    if (!ERRORISH.test(args) && !afterFailedRead(src, m.index) && !replyVar(src, m.index, args)) continue;
     if (/PANet\.report\(\w+,\(\)=>$/.test(before)) continue;
     out.push(src.slice(0, m.index).split('\n').length + ': ' + (m[0] + args).slice(0, 90));
   }
@@ -170,6 +182,17 @@ test('SCAN CONTROL (F1): a red notice after a failed read is caught whatever its
   assert.notEqual(blocked, live, 'the mutation matched the saveAnnAt site');
   assert.equal(violations(blocked).length, 1, 'the "writes blocked" notice (ANN_BLOCKED, no .error)');
   assert.equal(violations("const r=await DATA.write(p,b);\nif(!r.ok) paNotice('Removed from the list','',p);").length, 0, 'a failed WRITE with no error text is not a read');
+});
+
+test('SCAN CONTROL (round 4, P1): a notice whose message variable was built from a reply is caught (the Bible photo site as it was)', () => {
+  for (const f of ['workspace/apps/bible/index.html', 'workspace.example/apps/bible/index.html', 'shared-apps/bible/index.html']) {
+    const live = read(f);
+    const cut = live.replace("PANet.report(r,()=>paNotice(PHOTO_FAILED+' — '+why,'',UPLOAD_KEY));", "paNotice(PHOTO_FAILED+' — '+why,'',UPLOAD_KEY);");
+    assert.notEqual(cut, live, `${f}: the mutation matched the photo site`);
+    assert.equal(violations(cut).length, 1, `${f}: the unwrapped photo notice is a violation`);
+  }
+  assert.equal(violations("const why=(r&&(r.text||r.error))||'x';\npaNotice(T+' — '+why,'',k);").length, 1, 'r.text / r.error through a variable');
+  assert.equal(violations("const why=PANote.PHOTO_TXT.noComponent; paNotice(why,'',k);").length, 0, 'a variable built from fixed words is not a reply');
 });
 
 test('all three Bible copies: a chapter not read for a network cause keeps its code, is calm, and is read again when back', () => {

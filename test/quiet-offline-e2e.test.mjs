@@ -3,6 +3,8 @@
 // on the device showed the same failure twice. The real web.mjs on a throwaway root with generated notes, behind the
 // shaping proxy (test/helpers-shape-proxy.mjs); each case loads once online, then the link to the node is cut ('drop').
 // PA_E2E_ENGINE=webkit runs it in iPhone Safari's engine. PA_SHOTS=<dir> saves the screenshots.
+// TODO(R4 seam): over budget; split per surface (Journal / Bible / shell Settings) with the shared helpers above
+// (context, warm, relaunch, seen, frameWhen) moved to a test/helpers-quiet-offline.mjs.
 // USER FLOWS:
 //  1. A Journal note this device holds opens offline: no red notice for 5 s, the Offline pill shows, and its stationery
 //     picture is drawn from this device's copy.
@@ -451,4 +453,47 @@ test('11. the Bible note with a notebook: offline calm; back online with a slow 
     assert.ok(fs.readFileSync(file, 'utf8').includes(MARK2), 'the notebook on the node is intact');
     await w.p.close(); await p.close();
   } finally { restore(); await ctx.close(); }
+});
+
+// ── Review round 4 (2026-12-16) ──────────────────────────────────────────────────────────────────
+// 12. P1: adding a photo offline is quiet in the Bible note, the same as in the Journal. Each app is opened online, the
+//     link cut, the app relaunched, its note pad opened, and a photo added through the pad's own photo menu (the OS
+//     picker, which no test can drive, answers with a generated picture); the Bible's hook (NOTE_OPTS.uploadImage) is
+//     also called directly. No red notice for 5 s, in either app.
+async function addPhotoOffline(p, f, slug) {
+  const r = await f.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 20; c.height = 20;
+    const b = await new Promise((res) => c.toBlob(res, 'image/png'));
+    const files = [new File([b], 'a.png', { type: 'image/png' }), new File([b], 'b.png', { type: 'image/png' })];
+    window.PAPhoto.pick = async () => ({ ok: true, files });   // the OS picker only; upload and the app's hook are real
+    const btn = document.querySelector('.pan-hphoto') || document.querySelector('.pan-photo'); btn.click();
+    document.querySelector('.pan-photopop [data-photo="library"]').click();
+    return !!btn;
+  });
+  assert.equal(r, true, `${slug}: the pad's photo menu was used`);
+}
+test('12. a photo added offline: no red notice in the Bible note, the same as in the Journal (P1)', { skip, timeout: 300000 }, async () => {
+  for (const [slug, ready, open] of [['notes', journalShows(MARK0), null], ['bible', bibleReady, () => openDrawFull()]]) {   // eslint-disable-line no-undef
+    const ctx = await context();
+    try {
+      const w = await warm(ctx, slug, ready);
+      await w.p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); }); await w.p.waitForTimeout(500);   // eslint-disable-line no-undef
+      cut();
+      const { p, f } = await relaunch(ctx, slug, ready, `${slug}, offline`);
+      if (open) { await f.evaluate(open); await f.waitForFunction(() => document.querySelector('.pan-top'), null, { timeout: 15000 }); }
+      await addPhotoOffline(p, f, slug);
+      if (slug === 'bible') {
+        const hook = await f.evaluate(async () => { const c = document.createElement('canvas'); c.width = 20; c.height = 20;
+          const b = await new Promise((res) => c.toBlob(res, 'image/png'));
+          return NOTE_OPTS.uploadImage(new File([b], 'x.png', { type: 'image/png' })); });   // eslint-disable-line no-undef
+        assert.equal(hook && hook.ok, false, 'CONTROL: the upload really failed offline');
+        console.log(`# ${ENG} 12: the Bible's hook answered ${JSON.stringify(hook)}`);
+      }
+      const t0 = Date.now(); let pill = false;
+      while (Date.now() - t0 < QUIET_MS) { assert.equal(await redNotice(f), '', `${slug}: no red notice`); pill ||= (await seen(p, f)).pill; await p.waitForTimeout(200); }
+      assert.equal(pill, true, `${slug}: the Offline pill is the one sign`);
+      await shot(p, `12-${slug}-photo-offline`);
+      await w.p.close(); await p.close();
+    } finally { restore(); await ctx.close(); }
+  }
 });

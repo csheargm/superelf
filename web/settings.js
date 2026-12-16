@@ -1,7 +1,7 @@
 /* ── Settings & family management ── */
 let ME={};
 async function loadProfile(){
-  ME=await PAOfflinePrefs.load();   // the node's profile, or this device's copy of the app settings when it cannot be reached (web/offline-prefs.js)
+  await PAOfflinePrefs.load();   // installs ME in its lane: the node's profile, or this device's copy when it cannot be reached (web/offline-prefs.js)
   $('#pName').value=ME.name||''; $('#pAbout').value=ME.about||''; $('#pPrefs').value=ME.prefs||'';   // empty until the user writes one: no prefilled style
   $('#pAutoUpdate').checked=!!ME.autoUpdateApps;
   $('#pLastApp').checked=PALastApp.isOn();   // per device, not on the account (web/last-app.js)
@@ -551,7 +551,9 @@ $('#pSave').onclick=async(e)=>{
   finally{ _cfgSaving=false; cfgSync(); }
   if(g.net==='network') PAOffline.noteNet(false);
   if(!g.ok){ alert(g.text); return; }
-  if(g.offline){ ME=PAOfflinePrefs.overlay(ME); _cfgBase=profileBody();
+  // The next base is what this Save SUBMITTED, never the live fields: edits typed while it was on the wire must still
+  // differ from the base, or the next offline Save would queue nothing and close the sheet (review round 4).
+  if(g.offline){ ME=PAOfflinePrefs.overlay(ME); _cfgBase=Object.assign({},body); delete _cfgBase.password;
     if(body.password) alert(CFG_PIN_ONLINE); }   // a password is never kept on a device: said, not dropped quietly (R5); cleared below
   // TODO(R4 seam): settings.js is over budget; the profile Save/load pair is the seam to split out.
   if(!PALastApp.setOn(lastOn)){ alert('This device could not keep "Open last app" (private browsing?) · 本设备无法保存“打开上次的应用”'); return; }

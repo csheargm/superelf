@@ -58,7 +58,7 @@ test('queue keeps only the keys a Save changed; flush lays them over a FRESH rea
 test('the overlay shows pending settings at once, also after a reload offline; a blank prompt clears the override', async () => {
   const n = node(PROFILE), { p } = make(n);
   await p.load(); n.up = false;
-  p.queue('notes', { openAi: true }, { openAi: true, scroll: true }, '');
+  p.queue('notes', { openAi: true }, { openAi: true, scroll: true }, '', 'be brief');   // cleared from the override the sheet opened with (rule a)
   const me = await p.load();   // a reload, still offline
   assert.equal(me.appPrefs.notes.scroll, true, 'still set after the reload');
   assert.equal(me.systemPrompts.apps.notes, undefined, "'' cleared the override");
