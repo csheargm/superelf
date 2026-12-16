@@ -93,7 +93,7 @@ test('the shell as served: api() prefixes API_BASE with the same Bearer; PAOrigi
   assert.deepEqual(calls, [['/api/build', 'Bearer tok'], [LOCAL + '/api/save-data', 'Bearer tok'], ['/api/x', 'Bearer tok']]);
   const at = (m) => SHELL.indexOf(m);
   assert.ok(at('/* ══ PA_OFFLINE_END ══ */') < at('/* ══ PA_ORIGIN_BEGIN ══ */') && at('/* ══ PA_ORIGIN_END ══ */') < at('/* ══ PA_SYNC_BEGIN ══ */'), 'PAOffline, PAOrigin, then PASync');
-  assert.match(SHELL, /fetchJson:async\(p\)=>\{ const r=await PACacheFirst\.read\(fetch,p,\{cache:'no-store'\}\)/, 'PAUpdate fetches /api/build on this page\'s origin, not through api(): a build seen only on the home name must never reload the page');
+  assert.match(SHELL, /fetchJson:async\(p,signal\)=>\{ const r=await PACacheFirst\.read\(fetch,p,\{cache:'no-store',signal\}\)/, 'PAUpdate fetches /api/build on this page\'s origin, not through api(): a build seen only on the home name must never reload the page');
   assert.match(SHELL, /fetchBuild:async\(o\)=>\{ try\{ const r=await PACacheFirst\.read\(fetch,o\+ORIGIN_BUILD_URL,\{cache:'no-store'\}\)/, 'the question is never answered from a cache (web/sw.js hard rule)');
   assert.match(SHELL, /localOrigin:\(\)=>\{ const v=PASW\.recall\(OFF_LOCAL_ORIGIN_KEY\);/, 'the remembered config value');
   assert.match(SHELL, /if\(typeof cfg\.local_origin==='string'\) d\.remember\(OFF_LOCAL_ORIGIN_KEY,cfg\.local_origin\);/, 'remembered on every online read of the config');
