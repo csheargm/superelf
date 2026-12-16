@@ -19,7 +19,8 @@ Flakes NOT fixed (each needs its own root-cause task; never skip, retry or lengt
   is not deferred (selfMove, a zoom change); start scrollAt at -1 or re-arm follow so the path fails safe.
 - Performance: under load the settle run on a finger's pointerdown blocks the main thread 300-700 ms (WebKit, measured).
 - Fail on the Mac mini AND on the baseline (machine-specific, not CI): note-ocr-vision 'real Vision', home-ver 'USER FLOW
-  owner iPhone 430x932', note-keyboard-lift-e2e:65, demo-signin-link and title-home apostrophe in WebKit.
+  owner iPhone 430x932', note-keyboard-lift-e2e:65, demo-signin-link and title-home apostrophe in WebKit; ink-enclosure-e2e (8 of 9)
+  and ink-font-reflow-e2e (6 of 6) in WebKit (seen 2026-12-16, feat/cache-p3, same tests fail on origin/main eafbe40).
 Speed follow-ups:
 - After the first green main run with ADR 0061, refresh .github/ci-times.json from that run's log
   (tools/gen-ci-times.mjs); the first times are estimates.
@@ -34,7 +35,11 @@ Owner-only (repo or account settings; not changed by any agent):
 - shared-apps/notes and workspace.example/apps/notes carry the index-write guard (kept identical, test/journal-index-dirty) but not the launch hooks: only the owner Journal previews.
 - test/boot-first-e2e "sign-out opens nothing" flakes on origin/main too (an /app/owner/probe/ request after sign-out, 1 of 3 base runs on the mini).
 - note-ui.inline.html grew for P4 (TODO seam at strictPv): move the preview code (pvHeld, heldInk, strictPv, imgHold) to its own part in a refactor session.
-- Journal = Bible note parity: the Bible note gets no launch copy in P4. Its first read is P3 (`offline.bible_verses_first`, not built yet: verses first, then the chapter's notes with `fresh`); check parity when P3 is built.
+- Journal = Bible note parity: the Bible note gets no launch copy in P4. P3 (feat/cache-p3) draws the verses first but reads the chapter's notes from the node, NOT with `fresh`: the Bible saves the whole chapter object from ANN, so a device copy in ANN would become a save base (ADR 0060 section 2). A read-only device copy of the verse notes would need the P4 kind of strict lock on every Bible write path; its own change.
+
+## Bible verses before notes, known limits · 经文先显示的已知限制 (2026-12-16, feat/cache-p3, ADR 0060 P3)
+- The boot waits up to RH_BOOT_WAIT_MS (1.5 s) for reading.json (which chapter to open) before any verse: with the data API slow or hung this wait is now most of the verses' delay (measured in the ADR's P3 section). Reading the last chapter from this device first is its own change (the restored chapter must still win over the default).
+- Switch off (today's order): a ☰ delete re-reads the open chapter with its verses on screen and ANN reset; a mark, note or chat pointer written in that window would save an empty chapter. Not seen; P3's notesWait lock covers it only when the verses were drawn first. Widening the lock to every ANN_LOADING window changes switch-off behaviour, so it waits for its own fix.
 
 ## Page turn does not follow the finger, the rest · 翻页不跟手的余项 (2026-12-15, fix/flip-follow)
 Fixed on that branch: a spread swipe to another day now has a live leaf (it waited for the lift). Not changed (feature freeze, palm guard):

@@ -871,6 +871,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_INK_PAINT_UI-->', file: 'ink-paint.inline.html' },
   // PANoteLaunch, the Journal's launch preview from this device (ADR 0060 P4): note-ui carries its marker. Appended last.
   { marker: '<!--PA_NOTE_LAUNCH_UI-->', file: 'note-launch.inline.html' },
+  // PABibleFirst, the Bible's chapter text before its verse notes (ADR 0060 P3): the Bible carries its marker. Appended last. TODO(R4 seam): PA_COMPONENTS → lib/components.mjs.
+  { marker: '<!--PA_BIBLE_FIRST_UI-->', file: 'bible-first.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

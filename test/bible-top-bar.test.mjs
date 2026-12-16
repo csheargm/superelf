@@ -122,7 +122,8 @@ test('no ‹ › chapter arrows in the top bar: the chapter drop-down replaces t
 test('GPT 2026-11-15: a chapter change drops the old undo history before the annotation read', () => {
   for (const p of ['../workspace/apps/bible/index.html', '../workspace.example/apps/bible/index.html']) {
     const S = fs.readFileSync(new URL(p, import.meta.url), 'utf8');
-    assert.match(S, /INK\.load\(\[\]\);[^\n]*\n  const annOk=await loadAnn\(\);/, p);
+    // P3 (ADR 0060): the text/draw helpers and the verses-first branch sit between; nothing else runs before the read.
+    assert.match(S, /INK\.load\(\[\]\);[^\n]*\n  const text=[^\n]*\n  const draw=[^\n]*\n[^\n]*\n[^\n]*\n(?:  \/\/[^\n]*\n)*  if\(first\) return PABibleFirst\.run\([^\n]*\n[^\n]*\n  const annOk=await loadAnn\(\);/, p);
   }
 });
 test('GPT 2026-11-15: a stale annotation read never lands in ANN or the ink layer', () => {
@@ -160,7 +161,7 @@ test('a chapter change flushes the note first (goChapter) and every annotation w
     const sets = S.split('\n').filter((l) => /(^\s*|[;{]\s*)bookIdx=(?!=)/.test(l));
     assert.equal(sets.length, 3, `${p}: goChapter, the boot restore and the boot hash are the only writers\n${sets.join('\n')}`);
     assert.match(S, /await drawPad\.flush\(\);[^\n]*\n  if\(g!==_navSeq\) return false;[^\n]*\n  bookIdx=b; chapter=/, p);
-    assert.match(S, /async function saveAnn\(\)\{ return saveAnnAt\(ANN_PATH,/, p);
+    assert.match(S, /async function saveAnn\(\)\{ if\(notesWait\(\)\)\{ notesWaitSay\(\); return \{ok:false,error:PABibleFirst\.TXT\.wait\}; \}[^\n]*\n  return saveAnnAt\(ANN_PATH,/, p);   // P3: refused while the verses wait for their notes
     assert.match(S, /if\(ANN_LOADING\|\|_drawPath!==ANN_PATH\) return \{ok:false,error:NOTE_MOVED\};/, p);
   }
 });
