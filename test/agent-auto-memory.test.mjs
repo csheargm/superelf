@@ -205,6 +205,8 @@ const PROCESS_STARTS = {
   'tools/gen-builtin-app-versions.mjs': { why: 'git log, show (builds lib/builtin-app-versions.json)', refs: ["execFileSync('git'"] },
   'tools/bump-version.mjs': { why: 'git log, merge-base (reads merges on main for the version bump)', refs: ["execFileSync('git'", "execFileSync('git'"] },
   'tools/privacy-scan.mjs': { why: 'git ls-files, rev-list, show (the public privacy scan)', refs: ["execFileSync('git'", "execFileSync('git'"] },
+  'tools/pre-push-tests.mjs': { why: 'git merge-base, diff (the change); node --test on the related files, with a whole-run deadline (not claude)',
+    refs: ["execFileSync('git'", 'spawnSync(process.execPath'] },
   'web.mjs': { why: 'git', refs: ["execFileSync('git'", "execFileSync('git'", "execSync('git rev-parse HEAD'", "execFileSync('git'"] },
 };
 const CHILD_PROCESS = /['"`](?:node:)?child_process['"`]/g;

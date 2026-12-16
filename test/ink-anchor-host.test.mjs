@@ -118,6 +118,8 @@ for (const app of ['bible (template)', 'bible (live)']) {
 // serialised order, where the second write cannot start until the first has answered). A test waits
 // for every forwarded write to SETTLE before reading the file: asserting as soon as the file looked
 // right let the stale first write land after the assertion (and after the harness had closed).
+// Real save deadlines (realDeadlines): CI run 49763427270 answered past the clamped 1.5 s, the save timed out and its retry
+// was a third write; these tests are about order, and a timed-out save is tested elsewhere.
 const CHAPTER = 'notes/43-3.json', NEXT = 'notes/43-4.json';   // John 3 (the boot chapter), John 4
 function firstWriteLandsLast(relay, ms = 300) {
   let release = null, n = 0, settled = 0;
@@ -134,7 +136,7 @@ async function bootOverSlowBroker(app, h) {
   const dom = makeDom({ width: 400 });
   const PAInkAnchor = { ...dom.PAInkAnchor, attach: (o) => dom.PAInkAnchor.attach({ ...o, container: dom.container }) };
   const relay = firstWriteLandsLast(h.relay);
-  const A = runApp(app, relay, ['INK', 'renderVerses', 'load', 'set chapter(c){chapter=c}', 'get ANN(){return ANN}'], { clampTimers: true, globals: { PAInkAnchor } });
+  const A = runApp(app, relay, ['INK', 'renderVerses', 'load', 'set chapter(c){chapter=c}', 'get ANN(){return ANN}'], { clampTimers: true, realDeadlines: true, globals: { PAInkAnchor } });
   await until(() => A.els.get('verses').innerHTML.includes('Could not load'), 'boot (the harness serves no corpus)');
   const v16 = dom.addVerse(...VERSES[0]); dom.addVerse(...VERSES[1]);
   A.renderVerses(VERSES.map(([n, en, zh]) => ({ n, en, zh })));

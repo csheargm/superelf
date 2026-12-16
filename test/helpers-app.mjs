@@ -377,7 +377,9 @@ const CLAMP_DEADLINE_MS = 1500;
 // `pointer` defaults to 'fine' (a mouse). An app that behaves differently on touch must be run
 // again with pointer:'coarse' — the default is the desktop case so a touch-only branch cannot
 // pass by accident under a viewport that merely looks tablet-sized.
-function runApp(appKey, relay, exports, { clampTimers = false, mutate = null, viewportWidth = 1024, viewportHeight = 768, pointer = 'fine', globals = {} } = {}) {
+// `realDeadlines` (with clampTimers): shorten debounces only, keep the production deadlines. For a test of write ORDER: a
+// loaded runner answering after 1.5 s made the clamped save deadline fire, and its retry was a write the test never made.
+function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = false, mutate = null, viewportWidth = 1024, viewportHeight = 768, pointer = 'fine', globals = {} } = {}) {
   const src = mutated(scriptOf(APP_SRC[appKey]), mutate, appKey);
   const els = new Map();
   const getEl = (id) => { if (!els.has(id)) els.set(id, fakeEl(id)); return els.get(id); };
@@ -553,7 +555,7 @@ function runApp(appKey, relay, exports, { clampTimers = false, mutate = null, vi
     // failed 13 tests under the 74-file parallel suite. Leaving deadlines alone is free now
     // that the data core clears its timer when the load wins the race.
     setTimeout: clampTimers
-      ? ((fn, ms, ...a) => setTimeout(fn, (ms || 0) >= CLAMP_LONG_MS ? CLAMP_DEADLINE_MS : Math.min(ms || 0, 40), ...a))
+      ? ((fn, ms, ...a) => setTimeout(fn, (ms || 0) >= CLAMP_LONG_MS ? (realDeadlines ? ms : CLAMP_DEADLINE_MS) : Math.min(ms || 0, 40), ...a))
       : setTimeout,
   };
   if (APP_SRC[appKey].includes(VERSE_MARKS_MARKER) && !globals.PAVerseMarks) {

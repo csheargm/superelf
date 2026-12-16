@@ -17,8 +17,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+// The process-start census joined after it went red on the first run of this tool's own release (run 49763427270).
 export const ALWAYS = ['test/builtin-app-update.test.mjs', 'test/line-endings.test.mjs', 'test/ci.test.mjs',
-  'test/ci-shard.test.mjs', 'test/ci-webkit-select.test.mjs'];
+  'test/ci-shard.test.mjs', 'test/ci-webkit-select.test.mjs', 'test/agent-auto-memory.test.mjs'];
 // File names too common to point at one file: a test that says "index.html" does not test every app.
 const GENERIC = new Set(['index.html', 'meta.json', 'package.json', 'README.md', 'TODO.md', 'config.json', 'version-notes.json']);
 // Guessed: the touched tests took seconds to ~2 min in trials; past 15 min something hangs, so the push is refused
