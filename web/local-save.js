@@ -191,7 +191,7 @@ function makeLocalSave(d){
     if(!imValidId(page)) return {ok:false,code:'bad-request',error:'页面编号错误 · bad page id'};
     const list=(Array.isArray(items)?items:[]).filter((s)=>s&&typeof s==='object'&&imValidId(s.id));
     const direct=async()=>{ const r=await postBody({path:offDataPath(slug,path),adds:{[page]:list}},opts(false));   // no store: straight to the node (GPT r3)
-      return r&&r.ok?{ok:true,kept:list.length}:(r||{ok:false,code:'network',error:'未保存 · not saved'}); };
+      return r&&r.ok?{ok:true,kept:list.length}:offNotKept(r); };   // no queue here: a network failure kept nothing, said in red (GPT 2026-12-16 #5)
     if(!d.db) return direct();
     try{ for(const item of list){ const key=lsAddKey(d.uid(),slug,path,page,item.id), del=item.del===true;
       await d.db.update(LS_ADDS,key,(cur)=>cur&&!del?undefined:{key,uid:d.uid(),slug,path,page,item,ts:d.now()}); } }   // written once; an undo's {id,del} replaces its own stroke's record
