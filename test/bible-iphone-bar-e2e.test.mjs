@@ -46,7 +46,7 @@ async function open(opts) {
   let frame = null;
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/app/owner/bible/')) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'bible frame loaded');
-  await frame.waitForFunction(() => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5 && window.PATips);
+  await frame.waitForFunction(() => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING && window.PATips);
   // First-use tips are another feature: dismissed here so a tip never takes the taps under test.
   for (let i = 0; i < 8 && await frame.locator('.pat-tip button').count(); i++) await frame.locator('.pat-tip button').first().click();
   return { ctx, page, frame };
@@ -74,7 +74,7 @@ test('iPhone: after picking a chapter the bar stays (Ask AI reachable past the i
     const idle = await frame.evaluate(() => PAAppBar.IDLE_MS);
     await tapIn(page, frame, '#ch-label');                       // the finger on the picker (iOS: the wheel opens)
     await frame.locator('#ch-label').selectOption('5');
-    await frame.waitForFunction(() => document.getElementById('ch-label').value === '5' && document.querySelectorAll('.verse').length > 5);
+    await frame.waitForFunction(() => document.getElementById('ch-label').value === '5' && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
     await frame.evaluate(() => document.activeElement && document.activeElement.blur());   // iOS: Done closes the wheel
     await frame.waitForTimeout(idle + SLACK_MS);
     assert.equal(await barHidden(frame), false, 'the bar is still shown after the idle clock');

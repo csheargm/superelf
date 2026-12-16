@@ -41,7 +41,7 @@ async function open(viewport, { touch = true, tips = false, setup } = {}) {
   let frame = null;
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes(`/app/owner/${SLUG}/`)) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'bible frame loaded');
-  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof drawPad !== 'undefined' && drawPad);
+  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING && typeof drawPad !== 'undefined' && drawPad);
   if (!tips) await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: [...new Set(['app-own-bar', 'settings-openAi', ...PATips.registered().map((t) => t.id)])] }));
   return { ctx, page, frame };
 }

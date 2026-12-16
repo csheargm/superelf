@@ -196,3 +196,16 @@ test('pins: the three Bible copies carry the marker and the lock on every write 
   const at = shell.indexOf('if(m.kind===PACacheFirst.FLAGS_KIND) return reply(PACacheFirst.flags());');
   assert.ok(at > 0 && at < shell.indexOf('PABootFirst.gate(fr)&&'), 'answered before the sign-in gate: an early app is not held');
 });
+
+// CI run 49873365685 (v5.73.0): with the verses drawn before their notes, a browser test that waited only for the verses
+// cleared INK while the notes were still out; the notes then landed an earlier test's stroke (2 groups, not 1). Every
+// "the Bible is ready" wait in test/ must also wait for the notes (!ANN_LOADING). bible-first-e2e measures the wait itself.
+// Known limits: a text scan of one shape (a verse count compared with >), not every way a test could wait.
+test('every Bible ready wait in the browser tests also waits for the verse notes (!ANN_LOADING)', () => {
+  const dir = path.join(ROOT, 'test'), hits = [], re = /\.verse'\)\.length > \d/;
+  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.mjs') && !n.startsWith('bible-first'))) {
+    fs.readFileSync(path.join(dir, f), 'utf8').split('\n').forEach((line, i) => { if (re.test(line) && !line.includes('!ANN_LOADING')) hits.push(`${f}:${i + 1}`); });
+  }
+  assert.deepEqual(hits, [], 'add && !ANN_LOADING to these waits');
+  assert.ok(re.test("document.querySelectorAll('.verse').length > 5"), 'CONTROL: the scan matches the old shape');
+});

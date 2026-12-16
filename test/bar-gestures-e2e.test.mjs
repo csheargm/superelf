@@ -28,7 +28,7 @@ before(async () => {
 });
 after(async () => { if (browser) await browser.close(); if (web) await stopWeb(web); });
 
-const READY = { bible: () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5,
+const READY = { bible: () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING,
   notes: () => document.querySelector('.pan-top .paab-home') && window.PANote };
 const BAR = { bible: '#nav', notes: '.pan-top' };
 async function open(slug) {

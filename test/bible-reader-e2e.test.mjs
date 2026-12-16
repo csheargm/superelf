@@ -25,7 +25,7 @@ before(async () => {
 });
 after(async () => { if (browser) await browser.close(); if (web) await stopWeb(web); });
 
-const ready = () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5;
+const ready = () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING;
 async function open({ viewport = { width: 1100, height: 850 }, touch = false } = {}) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch });
   await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
@@ -127,7 +127,7 @@ test('F2-03: chapter-end buttons step chapters (across books), ← → keys step
     await frame.evaluate(() => { bookIdx = 0; chapter = 50; document.getElementById('book-sel').value = 0; return load(); });
     assert.equal(await frame.locator('#end-prev').isDisabled(), false);
     await frame.locator('#end-next').scrollIntoViewIfNeeded(); await frame.locator('#end-next').click();
-    await frame.waitForFunction(() => +document.getElementById('book-sel').value === 1 && document.querySelectorAll('.verse').length > 5);
+    await frame.waitForFunction(() => +document.getElementById('book-sel').value === 1 && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
     assert.deepEqual(await where(frame), [1, 1], 'Genesis 50 → Exodus 1');
     await frame.locator('body').press('ArrowLeft');
     await frame.waitForFunction(() => +document.getElementById('book-sel').value === 0);
@@ -159,7 +159,7 @@ for (const viewport of [{ width: 820, height: 1180 }, { width: 1180, height: 820
       const start = await where(frame);
       assert.equal(await frame.locator('#end-next').count(), 1, 'the chapter-end buttons render on touch');
       await swipeIn(frame, 600, 600, 200, 620);
-      await frame.waitForFunction((c) => +document.getElementById('ch-label').value === c + 1 && document.querySelectorAll('.verse').length > 5, start[1]);
+      await frame.waitForFunction((c) => +document.getElementById('ch-label').value === c + 1 && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING, start[1]);
       await swipeIn(frame, 200, 600, 600, 610);
       await frame.waitForFunction((c) => +document.getElementById('ch-label').value === c, start[1]);
       await swipeIn(frame, 400, 700, 420, 300); await frame.waitForTimeout(600);

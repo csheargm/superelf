@@ -27,7 +27,7 @@ before(async () => {
 });
 after(async () => { if (browser) await browser.close(); if (web) await stopWeb(web); });
 
-const bibleReady = () => typeof INK_PEN === 'object' && document.querySelectorAll('.verse').length > 5;
+const bibleReady = () => typeof INK_PEN === 'object' && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING;
 async function open(viewport) {
   const ctx = await browser.newContext({ viewport });
   await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);

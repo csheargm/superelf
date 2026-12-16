@@ -243,7 +243,7 @@ test('the Bible note: Settings has the Scroll row, no Curl and no Two pages row;
     let frame = null;
     for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((x) => x.url().includes('/app/owner/bible/')) || null; if (!frame) await page.waitForTimeout(50); }
     assert.ok(frame, 'bible frame loaded');
-    await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof drawPad !== 'undefined' && drawPad, null, { timeout: 20000 });
+    await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING && typeof drawPad !== 'undefined' && drawPad, null, { timeout: 20000 });
     const rows = await frame.evaluate(() => {
       const shown = PASettingsRows.DEVICE_ROWS.filter((r) => { const h = r.host(); return !!(h && h.get && h.set); }).map((r) => r.id);
       const flips = [];   // the shared host with no Curl or Two pages box to untick: Scroll on, then off

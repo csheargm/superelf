@@ -36,7 +36,7 @@ export async function openBible(bib, ctxIn) {
   let frame = null;
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/app/owner/bible/')) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'bible frame loaded');
-  await frame.waitForFunction(() => typeof INK === 'object' && document.querySelectorAll('.verse').length > 30, null, { timeout: 90000 });
+  await frame.waitForFunction(() => typeof INK === 'object' && document.querySelectorAll('.verse').length > 30 && !ANN_LOADING, null, { timeout: 90000 });
   await frame.evaluate(() => PATips.dismiss());
   await installPen(frame);
   return { ctx, page, frame };

@@ -47,7 +47,7 @@ async function open(slug) {
   let frame = null;
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes(`/app/owner/${slug}/`)) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'bible frame loaded');
-  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5);
+  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
   return { ctx, page, frame };
 }
 const others = (slug) => Object.fromEntries(fs.readdirSync(NOTES(slug)).filter((f) => f.endsWith('.json') && f !== HOME_FILE).map((f) => [f, JSON.stringify(readNoteJson(path.join(NOTES(slug), f)))]));
@@ -86,7 +86,7 @@ for (const slug of Object.keys(COPIES)) test(`${slug}: an unsaved ${HOME} note s
     try {
       if (name === 'reading history') await frame.waitForFunction(() => typeof RH !== 'undefined');
       await frame.evaluate(() => { bookIdx = 42; chapter = 3; document.getElementById('book-sel').value = 42; return load(); });
-      await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5);
+      await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
       const before = others(slug);
       await frame.locator('#top-note').click();
       await textMode(frame); await frame.locator('.pan-textlayer').click();

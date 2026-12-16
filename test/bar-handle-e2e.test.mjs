@@ -102,7 +102,7 @@ async function controlsUnder(page, frame, h) {
   }, { x0: h.x - fr.x, y0: h.y - fr.y, w: h.w, h: h.h });
 }
 
-const bibleReady = () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5;
+const bibleReady = () => document.querySelector('#nav .paab-home') && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING;
 // ADR 0035: a handle-shown bar is on the same idle clock as any shown bar — up past the old 2.5 s timer,
 // gone after IDLE_MS with no action; a page touch alone no longer hides it.
 test('Bible + Journal: their handle is 120x28; a handle-shown bar stays past the old 2.5 s timer and idles away after IDLE_MS', { skip, timeout: 120000 }, async () => {

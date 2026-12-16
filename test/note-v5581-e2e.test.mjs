@@ -168,7 +168,7 @@ test('D: the Bible Note opens floating on an iPad in landscape (a first open), n
   try {
     await page.evaluate(() => openApp('owner', 'bible', 'bible'));
     const frame = await frameOf(page, 'bible');
-    await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof rail !== 'undefined' && rail);
+    await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING && typeof rail !== 'undefined' && rail);
     await frame.evaluate(() => document.querySelector('#top-note').click());
     await frame.waitForFunction(() => !rail.isCollapsed('note'));
     const s = await frame.evaluate(() => { const w = rail.win('note'), r = w.el.getBoundingClientRect(); return { st: w.state(), w: r.width, h: r.height, vw: innerWidth, vh: innerHeight }; });
