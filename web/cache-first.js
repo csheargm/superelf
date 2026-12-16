@@ -45,13 +45,17 @@ function makeCacheFirst(d){
     const t=d.setTimeout(()=>{ late=true; ac.abort(); },ms);
     const onOuter=()=>ac.abort();
     if(outer){ if(outer.aborted) ac.abort(); else outer.addEventListener('abort',onOuter,{once:true}); }   // the caller's own cancel still cancels
+    // The caller's signal stays wired after the answer starts: the body is read under ac.signal, so the caller's own
+    // deadline (the offline re-check, PALocalSave.fetchConfig) must still cut a body that stalls. The listener goes
+    // with the caller's signal ({once:true}); every caller passes a signal made for that one call.
     try{ return await fetchFn(url,{...(opt||{}),signal:ac.signal}); }
     catch(err){
+      if(outer) outer.removeEventListener('abort',onOuter);   // failed: no body to cut
       if(!late) throw err;
       status.timeouts++;
       throw Object.assign(new Error(CF_TIMEOUT_TXT+' ('+ms+' ms)'),{code:CF_TIMEOUT_CODE});
     }
-    finally{ d.clearTimeout(t); if(outer) outer.removeEventListener('abort',onOuter); }
+    finally{ d.clearTimeout(t); }
   }
   // The node's offline config, from a read the shell already makes (PAOffline at boot, PALocalSave at boot and on
   // each return to the page): no request of its own, so the switch off adds none.

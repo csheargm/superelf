@@ -108,6 +108,9 @@ it. Until the node answers, the shell uses the OFF value, so no client copy of a
   `fetchText`, `fetchJson`, `fetchBytes`, `bibleFetch` misses, PAUpdate's `/api/build`,
   `fetchBuild`). 10000 is GUESSED; it MUST stay below the app's 20 s read deadline (section 2).
   Writes never use it. It covers GET and HEAD until the answer STARTS (the headers), not the body.
+  A caller's own signal (the offline re-check's deadline, `PALocalSave.fetchConfig`'s) stays wired
+  through the body, so a node that sends headers and then stalls is still cut by that caller's limit.
+  A body read with no caller signal (PAUpdate's `/api/build` JSON) has no limit, as before P1: a TODO.
   A read past it is aborted and fails with code `timeout`, never `network`, so it never falls back
   to a mirror copy and no cached copy becomes a save base. `websearch` opts out (the node's own
   search runs up to 15 s).

@@ -7,6 +7,8 @@
 //     update then moves shell and app to the new build together.
 //  3. A read that hangs fails at the read limit with code 'timeout' (never "offline" from a device copy), the
 //     request is aborted (no request left running) and a read beside it still answers (R19).
+//  4. Offline, the node sends a ping's headers and then stalls its body: the re-check's own deadline still ends it,
+//     and the next re-check clears the Offline line (review P1 round 1: the caller's signal must reach the body).
 // CONTROLS on a node with the switch off (offline.shell_timeout_ms = read_timeout_ms = 0): the slow shell is waited
 // for and the hung read is still pending, as today. These are the cases that FAIL on origin/main.
 import { test, before, after } from 'node:test';
@@ -199,3 +201,23 @@ test('CONTROL, switch off: the same hung read is still pending', { skip, timeout
   assert.equal(out.beside.ok, true);
   await ctx.close();
 });
+
+// The offline re-check (web/index.html recheckWhileOffline): its deadline (OFF_RECHECK_DEADLINE_MS) must cut a ping whose body stalls after
+// the headers, in both switch states; on origin/main's P1 commit the deadline was unwired at the headers and it hung.
+for (const [name, pick] of [['switch on', () => FAST], ['CONTROL, switch off', () => OFF]]) {
+  test(`${name}: offline, a ping body that stalls after its headers ends at the re-check deadline; the next re-check clears Offline`, { skip, timeout: 90000 }, async () => {
+    const n = pick(), ctx = await context(), p = await warm(n, ctx);
+    await p.evaluate(() => PAOffline.noteNet(false));
+    assert.equal(await p.evaluate(() => PAOffline.offline()), true, 'the shell is offline');
+    n.proxy.rule = (u) => (u.startsWith('/api/ping') ? 'stall-body' : 0);
+    const out = await p.evaluate(async () => { const t0 = Date.now(); const r = recheckWhileOffline().then(() => Date.now() - t0); return Promise.race([r, new Promise((ok) => setTimeout(() => ok('pending'), 12000))]); });
+    assert.notEqual(out, 'pending', 'the re-check ended (not held by the stalled body)');
+    const dl = await p.evaluate(() => OFF_RECHECK_DEADLINE_MS);
+    assert.ok(out >= dl - 500 && out < dl + 2000, `at the ${dl} ms re-check deadline (${out} ms)`);
+    assert.equal(await p.evaluate(() => PAOffline.offline()), true, 'a cut body never clears Offline');
+    n.proxy.rule = () => 0;
+    await p.evaluate(() => recheckWhileOffline());
+    assert.equal(await p.evaluate(() => PAOffline.offline()), false, 'the next re-check ran (not blocked by _offChecking) and cleared Offline');
+    await ctx.close();
+  });
+}

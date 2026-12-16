@@ -1263,3 +1263,7 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - The centre tap clears the chip line by about 13 px when the row has a preview line. A row with tags but no
   preview line would have a smaller margin; not seen in practice (tags come from the note text). Fix idea: pin
   the e2e with a tags-only note.
+
+## Cache-first P1 follow-up (2026-12-15, review round 1)
+- PAUpdate.check reads the /api/build JSON body with no limit (as before P1): a node that sends headers and then
+  stalls leaves `checking` true, so no later update check runs. Give small JSON reads a whole-call limit (ADR 0060).

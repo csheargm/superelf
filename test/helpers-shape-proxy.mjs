@@ -1,7 +1,7 @@
 // A shaping proxy for real-browser tests of slow and stuck links (ADR 0060): the browser talks only to this, and
 // each request is held, hung or dropped by a rule the test sets. Only loopback, only a throwaway node behind it.
-// rule(path, method) → 0 (pass through), a number of ms to wait first, 'hang' (never answered) or 'drop' (the
-// connection is cut, as a node that is down). log: every request in arrival order, and the ones the browser
+// rule(path, method) → 0 (pass through), a number of ms to wait first, 'hang' (never answered), 'stall-body' (the
+// node's status, headers and first body byte, then nothing) or 'drop' (the connection is cut, as a node that is down). log: every request in arrival order, and the ones the browser
 // closed before an answer (an aborted read: `closed`).
 import http from 'node:http';
 
@@ -19,7 +19,10 @@ export async function startShapeProxy(nodePort) {
     if (r > 0) await new Promise((ok) => setTimeout(ok, r));
     if (req.socket.destroyed) return;
     const up = http.request({ host: '127.0.0.1', port: nodePort, method: req.method, path: req.url, headers: req.headers }, (ur) => {
-      res.writeHead(ur.statusCode, ur.headers); ur.pipe(res);
+      res.writeHead(ur.statusCode, ur.headers);
+      // The answer starts and its body stalls: one byte, then nothing (WebKit holds back fetch() until a body byte arrives).
+      if (r === 'stall-body') { open.add(res); ur.once('data', (c) => res.write(c.subarray(0, 1))); ur.resume(); return; }
+      ur.pipe(res);
     });
     up.on('error', () => { try { res.destroy(); } catch { /* the browser already left */ } });
     req.pipe(up);

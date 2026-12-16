@@ -97,6 +97,20 @@ test('switch on: an answer in time clears the limit; the caller\'s own cancel st
   await assert.rejects(c, (e) => e.name === 'AbortError' && e.code !== M.CF_TIMEOUT_CODE);
 });
 
+test('switch on: the caller\'s signal still cuts the BODY after the answer started (a node that sends headers, then stalls)', async () => {
+  const u = unit({ remembered: ON });
+  const ac = new AbortController();
+  const c = u.cf.read(u.fetchFn, '/api/ping', { signal: ac.signal });
+  u.calls[0].resolve('headers'); assert.equal(await c, 'headers');
+  const used = u.calls[0].init.signal;   // the signal the browser reads the body under
+  assert.equal(used.aborted, false);
+  ac.abort();   // the caller's deadline (recheckWhileOffline 8 s, fetchConfig sync_timeout_ms) fires during the body read
+  assert.equal(used.aborted, true, 'the stalled body read is aborted by the caller\'s own signal');
+  const d = new AbortController(), e = u.cf.read(u.fetchFn, '/api/apps', { signal: d.signal });
+  u.calls[1].resolve('x'); await e; u.clock.advance(20000);
+  assert.equal(u.calls[1].init.signal.aborted, false, 'the read limit itself never cuts a body (a big photo on a slow link)');
+});
+
 test('take(): the node\'s answer is remembered, handed to the worker and used at once; a malformed or old answer is the switch off', async () => {
   const u = unit();
   u.cf.take({ ...OFFLINE_DEFAULTS, shell_timeout_ms: 1500 });
