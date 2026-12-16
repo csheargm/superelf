@@ -1,4 +1,13 @@
 {
+  "v5.70.0": {
+    "date": "2026-12-15",
+    "time": "2026-12-16T00:43:37.788Z",
+    "features": [
+      "网络慢或卡住时，外壳和上次的应用仍从本机打开，每次读取都有时间上限 · On a slow or stuck network the shell and the last app still open from this device; every read has a time limit"
+    ],
+    "fixes": [],
+    "through": "1fc4ae02804deeb3484ceb42ad2b027cb5bb694e"
+  },
   "v5.69.18": {
     "date": "2026-12-15",
     "time": "2026-12-15T23:53:51.901Z",
