@@ -13,6 +13,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { ROOT } from './helpers-app.mjs';
 import { fakeClock } from './helpers-sandbox-app.mjs';
+import { skipIf } from './helpers-skip.mjs';
 
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const COMP = read('web/bible-first.inline.html');
@@ -122,7 +123,7 @@ test('switch on: a text that times out still loads this chapter\'s ink, as befor
   assert.ok(h.log.includes('ink ["ink-of-42:3"]'));
 });
 
-test('CONTROL, switch off: the same requests in the same order, and the same drawing, as origin/main\'s load()', { skip: !BASE && 'no git history (a tarball): the control is skipped' }, async () => {
+test('CONTROL, switch off: the same requests in the same order, and the same drawing, as origin/main\'s load()', { skip: skipIf(!BASE, 'no-git-history', 'a tarball: the control is skipped') }, async () => {
   const run = async (src, opts) => {
     const h = harness(src, opts);
     const p = h.ctx.load(); await h.tick(); await h.answer('data 42:3'); await h.answer('bible 42:3'); await p;
