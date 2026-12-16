@@ -513,7 +513,8 @@ pad=PANote.fullscreen({
   onHeldInk:(pages)=>{ if(curId) heldAdd(entryPath(curId),pages); },   // ink written on a shown copy: kept on this device at once
   load:async()=>{
     if(!curId) return DATA.LOAD.absent();
-    return loadNote(curId);
+    const er=S.earlyRead; S.earlyRead=null;   // the launch's read of this note, started when the copy picked it (PANoteLaunch early)
+    return er&&er.id===curId?er.p:loadNote(curId);
   },
   // Which note the two closures above are pointed at, for PANote's per-note failure state (F2).
   // A save failure is filed under THIS string, so switching notes cannot re-aim it at another
@@ -656,6 +657,7 @@ const SUMMARY_HOOKS={
     const r=await loadNote(e.id); if(r.status!==DATA.ST.loaded||!r.data||r.data.deleted===true||!Array.isArray(r.data.pages)) return null;
     return String((r.data.pages[0]&&r.data.pages[0].pageHtml)||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim()||null; },
   saveNote:async({id:runId,title,html,period,convoId,quiet})=>{
+    { const why=listWait(); if(why) return {ok:false,error:why}; }
     if(runId!=null){ const old=entryById(String(runId)); return old?updateSummaryNote(old,{title,html,convoId,quiet}):{ok:false,gone:true}; }
     const id=genId(), now=Date.now();
     const nb={v:2,id,created:now,updated:now,template:'plain',pages:[{id:genId(),created:now,updated:now,strokes:[],pageHtml:html,images:[]}]};
@@ -671,10 +673,10 @@ const drawer=PAChat.listDrawer({
   summary:SUMMARY_HOOKS,               // the Summarize · 总结 button in the multi-select bar (plan E)
   onNew:()=>newEntry(),
   onOpen:(id,at)=>openEntry(id,at),   // `at`: a search hit's {page,boxes,terms}, shown by the pad after the reload
-  onRename:async(id,t)=>{ const e=entryById(id); if(e){ e.title=t.slice(0,120); scheduleIndex(); if(curId===id) pad.setTitle(displayTitle(e)); syncDrawer(); } },
+  onRename:async(id,t)=>{ if(listWait()) return; const e=entryById(id); if(e){ e.title=t.slice(0,120); scheduleIndex(); if(curId===id) pad.setTitle(displayTitle(e)); syncDrawer(); } },
   // Bookmark · 收藏: `pin:true` on the index entry (absent = not), written now through the index's
   // own path; the note file is never touched for it (plan D).
-  onPin:async(id,flag)=>{ const e=entryById(id); if(e){ if(flag) e.pin=true; else delete e.pin; await writeIndexNow(); syncDrawer(); } },
+  onPin:async(id,flag)=>{ if(listWait()) return; const e=entryById(id); if(e){ if(flag) e.pin=true; else delete e.pin; await writeIndexNow(); syncDrawer(); } },
   onDelete:async(id)=>deleteById(id),
   // Deleting the CONVERSATION, not the note. The ⋯ offers this only on a row whose ✨ badge is
   // lit, and the handwriting is untouched: what goes is the thread and the note's pointer to it.
@@ -1035,6 +1037,7 @@ async function openEntry(id,at,o){               // o.keepRail: the rail stays a
 // dropped, or it would land after the later one and show the note clicked first (nightly review 2026-12-12).
 let openSeq=0;
 async function openNow(id,at,o){
+  if(listWait()) return false;
   const seq=++openSeq, from=outgoingPath(), preview=seen(id)||await mirrorCopy(id);   // any copy on this device shows at once
   if(seq!==openSeq) return false;                 // superseded: the caller does nothing more for this note
   const tr=performance.now(), r=await pad.reload(()=>{ curId=id; },{preview,page:o&&o.page});
@@ -1047,6 +1050,7 @@ async function openNow(id,at,o){
   readAhead();
 }
 async function newEntry(){
+  if(listWait()) return;
   const seq=++openSeq, from=outgoingPath();
   const r=await pad.reload(()=>{ curId=null; });   // blank page — promoted on first save
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);
@@ -1074,6 +1078,7 @@ async function deleteOpenNote(){ const id=curId;
   return deleteById(id,()=>nx?openEntry(nx.id,null,{page:nx.page}):newEntry()); }
 // then: what opens when the deleted note is the open one (default: a blank page). → {ok} | {ok:false,error}
 async function deleteById(id,then){
+  { const why=listWait(); if(why) return {ok:false,error:why}; }
   const e=entryById(id); if(!e) return {ok:false,error:'无此笔记 · no such note'};
   // No broker delete-kind exists; the index is the source of truth. ORDER MATTERS and used to be
   // backwards: the strokes were overwritten with a tombstone FIRST, result unchecked, so a failed
@@ -1116,9 +1121,13 @@ async function flushAll(){
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') flushAll(); else if(!paAway()) fillSoon(); });   // back in front: the fill a hide stopped picks up again
 window.addEventListener('pagehide',()=>{ clearTimeout(fillT); fillT=0; flushAll(); });   // PALeave dispatches it on {pa:'leaving'}: no fill read is started after it
 
+// While the list on screen is the launch copy (S.copyIdx), nothing that opens a note or changes the list runs: a note made
+// or renamed on the copy's list was dropped when the node's list replaced it, and its later saves found no row (review
+// 2026-12-16). The user is told; '' = go ahead. The copy lasts until the node's list read settles.
+function listWait(){ if(!S.copyIdx) return ''; const why=PANoteLaunch.TXT.wait; paNotice(why,'info',IDX_PATH); return why; }
 // 启动预览 · The launch copy's hooks (PANoteLaunch.start, web/note-launch.inline.html; ADR 0060 P4). The copy is read with
 // `peek` (this device only, never the node) and never through DATA, so it marks no path known and is never a save base.
-// TODO(R4 seam): this file is over budget; these hooks and boot() move to a notes-boot part when it is split.
+// TODO(R4 seam): this file is over budget; these hooks, listWait() above and boot() move to a notes-boot part when it is split.
 function paPeek(path){ return new Promise(res=>{ const id=++_id; _wait[id]=res; parent.postMessage({pa:'req',id,kind:'data',path,peek:true},'*'); }); }
 const LAUNCH_HOOKS={ peek:paPeek, listPath:IDX_PATH, entryPath, decode:decodeEntry, host:()=>pad.el,
   // The same note boot() opens, picked from the copy's list without touching S.entries: the book's end, else the last edited.
@@ -1127,8 +1136,10 @@ const LAUNCH_HOOKS={ peek:paPeek, listPath:IDX_PATH, entryPath, decode:decodeEnt
     const e=entries.slice().sort((a,b)=>(b.updated||0)-(a.updated||0))[0]; return e?{id:e.id,page:0}:null; },
   // On screen now: the copy's list (S.copyIdx: never written) and its note, read-only (strict); the pad's own read of the
   // note from the node starts here, beside the list's read.
-  show:(c)=>{ S.copyIdx=true; S.entries=c.entries; curId=c.id; const seq=openSeq;
-    const opening=pad.open(null,{preview:c.nb,strict:true,page:c.page}); pad.setTitle(displayTitle(entryById(c.id)));
+  // The node's read of the picked note starts at once (load() takes it): drawing the copy no longer delays it.
+  early:(id)=>{ S.earlyRead={id,p:loadNote(id)}; },
+  show:(c,hold)=>{ S.copyIdx=true; S.entries=c.entries; curId=c.id; const seq=openSeq;
+    const opening=pad.open(null,{preview:c.nb,strict:true,page:c.page,hold}); pad.setTitle(displayTitle(entryById(c.id)));
     return {opening,moved:()=>seq!==openSeq}; },   // moved: the user opened another note meanwhile; boot leaves it
 };
 // ── Boot + one-time migration of the pre-Tier-2 single notebook ──
@@ -1149,7 +1160,7 @@ async function boot(){
     DATA.blockAll(r.error);
     paNotice('无法读取笔记列表 · Could not open your notes — '+r.error+
              ' — nothing has been changed on the server 服务器数据未被改动','',IDX_PATH);
-    if(early) return early.failed();   // the copy stays on screen, read-only; nothing is written
+    if(early) return early.failed(r.error);   // the copy stays on screen, read-only, and says why; nothing is written
     S.entries=[];
     curId=null; await pad.open(); syncDrawer(); return;
   }
@@ -1157,13 +1168,14 @@ async function boot(){
     // The file READ fine but is not an index. That is a corrupt/foreign file, not an empty one:
     // same rule as the Bible app's ANN_CORRUPT — a file we cannot make sense of is a file we
     // must not overwrite.
-    DATA.blockAll('笔记列表格式无法识别 · note list is not readable as an index');
-    if(early) return early.failed();
+    const why='笔记列表格式无法识别 · note list is not readable as an index';
+    DATA.blockAll(why);
+    if(early) return early.failed(why);
     S.entries=[];
     paNotice('笔记列表无法识别 · Note list is unreadable — refusing to overwrite it 拒绝覆盖','',IDX_PATH);
     curId=null; await pad.open(); syncDrawer(); return;
   }
-  S.copyIdx=false;   // the node's list (or its proven absence) from here on: the copy never reaches a write
+  S.copyIdx=false; paNoticeOk(IDX_PATH);   // the node's list (or its proven absence) from here on: the copy never reaches a write; listWait's line goes
   let idx=r.status===DATA.ST.loaded?r.data:{v:1,entries:[]};
   if(r.status===DATA.ST.absent){                                   // PROVEN first run — see makeReader's two evidence steps
     const lg=await DATA.read(LEGACY_PATH);
@@ -1173,7 +1185,7 @@ async function boot(){
       DATA.blockAll(lg.error);
       paNotice('无法确认是否有旧笔记 · Could not check for an older notebook — '+lg.error+
                ' — nothing has been changed 未做任何改动','',LEGACY_PATH);
-      if(early) return early.failed();
+      if(early) return early.failed(lg.error);
       S.entries=[];
       curId=null; await pad.open(); syncDrawer(); return;
     }
@@ -1210,8 +1222,10 @@ async function boot(){
     else { curId=last?last.id:null;                                 // set BEFORE open(): load() reads curId
       await pad.open(); }                                           // show the surface + load
     if(at&&last) pad.goPage(-1); }
-  if(last) pad.setTitle(displayTitle(last));
-  else { blankAt=Date.now(); pad.setTitle(blankTitle()); }
+  // The title names the note on the pad: when the copy stayed (the line offers `last`, or the user moved on) it is not
+  // `last`, so neither its title nor blankAt is set from it (review 2026-12-16: another note's title over the page shown).
+  if(curId===(last?last.id:null)){ if(last) pad.setTitle(displayTitle(last));
+    else { blankAt=Date.now(); pad.setTitle(blankTitle()); } }
   syncDrawer(); syncAsk(); readAhead();   // the rail opens with the note's conversation only when PANote.prefs().openAi says so
   // The journal opens on the page, full screen; the list stays behind ☰ (owner 2026-12-08).
   // After the note is on screen: a design it names that is one of MY templates paints once these

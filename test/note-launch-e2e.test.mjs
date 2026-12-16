@@ -7,7 +7,8 @@
 //     taken on the copy; after the answer writing unlocks on the node's copy and a stroke saves.
 //  2. The note API hangs: the copy stays after the read limit, read-only, and the page says why; nothing is written.
 //  3. Two devices: A edits page 3; B opens its old copy, cannot write on it, shows A's text after the check; nothing lost.
-//     Touched: B pressed the copy, so the page stays and one line offers the new copy; a tap shows it.
+//     Touched, and A changed the page B is on: the page stays, one line offers the new copy, the curtain says the pen waits
+//     for the tap; a tap shows it. (Touched with the page on screen unchanged: test/note-launch-review-e2e.test.mjs.)
 //  4. A writing replay from launch on loses 0 strokes: none is drawn on the copy, every one drawn after is saved, and the
 //     pen waits no longer than the node's answer.
 //  5. The copy asks the node for no photo while the note is read (the photo's bytes would share a slow link with the
@@ -19,75 +20,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { skip, chromium } from './helpers-note-link.mjs';
-import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
-import { startShapeProxy } from './helpers-shape-proxy.mjs';
+import { stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
-import { readNoteJson } from '../lib/page-store.mjs';
-import { ROOT } from './helpers-app.mjs';
+import { MARK, A_TXT, SLOW_MS, READ_MS, isData, TXT, NOTE, launchNode, frameOf, state, until, ctxOf as ctxFor, warm, launch, penStroke, fingerPress,
+  deviceAEdits as aEdits, page3 } from './helpers-note-launch.mjs';
 
-const MARK = 'LAUNCH-MARK-5521', A_TXT = 'DEVICE-A-PAGE3-8810';
-const SLOW_MS = 1500;    // the plan's "note API +3 s", halved so a case stays short; well above a device read (a few ms)
-const READ_MS = 2500;    // the node's read limit here (offline.read_timeout_ms), so the hang case ends in seconds
-const isData = (u) => u.startsWith('/api/data/');
-const COMP = fs.readFileSync(path.join(ROOT, 'web', 'note-launch.inline.html'), 'utf8');
-// The device language is 中文 here (E2E_LOCALE): PALang shows the Chinese side of each 'zh · en' string.
-const zh = (k) => new RegExp(`${k}:'([^']+?) · `).exec(COMP)[1];
-const TXT = { updating: zh('updating'), readOnly: zh('readOnly'), newer: zh('newer') };
-const page = (id, html) => ({ id, created: 1, updated: 2, pageHtml: html, images: [], strokes: [] });
-const NOTE = { v: 2, id: 'nbl', created: 1, updated: 2, pages: [page('p0', `<div>${MARK} first page</div>`), page('p1', '<div>second</div>'), page('p2', '<div>old page three</div>')] };
-
-async function node(offline) {
-  const port = await freePort(), root = mkWebRoot({ port, extraConfig: { offline: { bible_prefetch: false, read_timeout_ms: READ_MS, ...offline } } });
-  const app = path.join(root, 'workspace', 'apps', 'notes'); fs.mkdirSync(app, { recursive: true });
-  for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'workspace', 'apps', 'notes', f), path.join(app, f));
-  const d = path.join(root, 'workspace', 'data', 'notes'); fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(d, 'entry-n0.json'), JSON.stringify(NOTE));
-  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [{ id: 'n0', title: 'Launch', created: Date.now(), updated: Date.now(), preview: '', pc: 3 }] }));
-  const web = startWeb(root); await waitReady(port);
-  const proxy = await startShapeProxy(port);
-  const disk = () => readNoteJson(path.join(d, 'entry-n0.json'));
-  return { root, web, proxy, url: `http://127.0.0.1:${proxy.port}/`, disk, reset: (nb = NOTE) => fs.writeFileSync(path.join(d, 'entry-n0.json'), JSON.stringify(nb)) };
-}
 let browser; const N = {};
-before(async () => { if (skip) return; N.on = await node({}); N.off = await node({ journal_preview: false }); browser = await chromium.launch(); });
+before(async () => { if (skip) return; N.on = await launchNode({}); N.off = await launchNode({ journal_preview: false }); browser = await chromium.launch(); });
 after(async () => { if (browser) await browser.close(); for (const n of Object.values(N)) { await n.proxy.close(); await stopWeb(n.web); rmTemp(n.root); } });
 
-const frameOf = (p) => p.frames().find((f) => f !== p.mainFrame() && (f.url().includes('/app/owner/notes/') || f.url() === 'about:srcdoc')) || null;
-const state = (f) => f.evaluate(() => { const l = document.querySelector('.pan-lock'), ln = document.querySelector('.pnl-line.on');
-  return { text: (document.querySelector('.pan-textlayer') || {}).textContent || '', lock: !!(l && l.classList.contains('on')), kept: !!(l && l.classList.contains('kept')),
-    lockText: l ? l.textContent : '', line: ln ? ln.textContent : '', locked: typeof pad === 'object' && pad ? pad.loadState().locked : null,   // eslint-disable-line no-undef
-    strokes: typeof pad === 'object' && pad ? pad.inkBoxes().strokes.length : -1 }; }).catch(() => null);   // eslint-disable-line no-undef
-async function until(p, pred, ms, what) {
-  const t0 = Date.now();
-  for (;;) { const f = frameOf(p), s = f && await state(f); if (s && pred(s)) return { s, f, ms: Date.now() - t0 }; if (Date.now() - t0 > ms) throw new Error(`${what}: not by ${ms} ms (last ${JSON.stringify(s)})`); await p.waitForTimeout(25); }
-}
-const ctxOf = async () => { const c = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true });   // a touch device: the Journal opens with the pen (pointer: coarse)
-  await c.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN); return c; };
-// One open on a fast link: the Journal read once, so its list and note are on this device (the warm set). Then Home.
-async function warm(n, ctx) {
-  n.proxy.rule = () => 0;
-  const p = await ctx.newPage(); await p.goto(n.url);
-  await p.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'), null, { timeout: 30000 });
-  await p.evaluate(() => { localStorage.setItem('pa_lastapp_on', '1'); openApp('owner', 'notes', 'Journal'); });   // eslint-disable-line no-undef
-  await until(p, (s) => s.text.includes(MARK) && !s.lock, 30000, 'warm open');
-  // The device's mirror (web/offline-client.js 'pa-offline' / files, key uid/slug/path) holds both, read raw so this runs on any build.
-  await p.waitForFunction(() => new Promise((ok) => { const r = indexedDB.open('pa-offline'); r.onerror = () => ok(false);
-    r.onsuccess = () => { try { const st = r.result.transaction('files').objectStore('files'), keys = ['owner/notes/journal.json', 'owner/notes/entry-n0.json'];
-      let n = 0; keys.forEach((k) => { const g = st.get(k); g.onsuccess = () => { n += g.result ? 1 : 0; if (k === keys[1]) ok(n === 2); }; g.onerror = () => ok(false); }); } catch { ok(false); /* no store yet: polled again */ } }; }), null, { timeout: 15000, polling: 200 });
-  await p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); });   // eslint-disable-line no-undef
-  await p.waitForTimeout(400); await p.close();
-}
-// A relaunch of the shell: the Journal opens by itself (open last app, P2).
-async function launch(n, ctx, rule) { n.proxy.rule = rule; n.proxy.log.seen.length = 0; const p = await ctx.newPage(); const t0 = Date.now(); p.goto(n.url).catch(() => { /* a hung shell answer is the case under test */ }); return { p, t0 }; }
-// One pen stroke across the middle of the page, in the frame; returns whether the pad took it.
-const penStroke = (f) => f.evaluate(async () => {
-  const st = document.querySelector('.pan-stage').getBoundingClientRect(), y = st.top + st.height * 0.6, x0 = st.left + st.width * 0.3;
-  const before = pad.inkBoxes().strokes.length;   // eslint-disable-line no-undef
-  const send = (type, x) => { const t = document.elementFromPoint(x, y) || document.body;
-    t.dispatchEvent(new PointerEvent(type, { pointerId: 9, pointerType: 'pen', isPrimary: true, clientX: x, clientY: y, buttons: type === 'pointerup' ? 0 : 1, pressure: type === 'pointerup' ? 0 : 0.5, bubbles: true, cancelable: true, composed: true })); };
-  send('pointerdown', x0); for (let i = 1; i <= 8; i++) { await new Promise((r) => setTimeout(r, 8)); send('pointermove', x0 + i * 12); } send('pointerup', x0 + 96);
-  await new Promise((r) => setTimeout(r, 30));
-  return pad.inkBoxes().strokes.length > before; });   // eslint-disable-line no-undef
+const ctxOf = () => ctxFor(browser);
+const deviceAEdits = (n) => aEdits(n, browser);
 
 test('API +1.5 s: the copy is on screen at once, read-only ("Updating…"), takes no ink; then writing unlocks and saves', { skip, timeout: 120000 }, async () => {
   N.on.reset(); const ctx = await ctxOf(); await warm(N.on, ctx);
@@ -135,21 +78,6 @@ test('CONTROL, switch off: with the API hung no note text shows at all', { skip,
   await ctx.close();
 });
 
-// Device A writes page 3 through its own Journal (the broker's save, synced to the node). The notes app's paSave.
-async function deviceAEdits(n) {
-  const ctx = await ctxOf(); n.proxy.rule = () => 0;
-  const p = await ctx.newPage(); await p.goto(n.url);
-  await p.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'), null, { timeout: 30000 });
-  await p.evaluate(() => openApp('owner', 'notes', 'Journal'));   // eslint-disable-line no-undef
-  const { f } = await until(p, (s) => s.text.includes(MARK) && !s.lock, 30000, 'device A open');
-  await f.evaluate(async (t) => { const nb = JSON.parse((await paLoad('entry-n0.json')).text); nb.updated = Date.now(); nb.pages[2].pageHtml = `<div>${t}</div>`; nb.pages[2].updated = Date.now();   // eslint-disable-line no-undef
-    const r = await paSave('entry-n0.json', nb); if (!r.ok) throw new Error('A save ' + r.error); }, A_TXT);   // eslint-disable-line no-undef
-  for (let i = 0; i < 100 && !String(n.disk().pages[2].pageHtml).includes(A_TXT); i++) await p.waitForTimeout(100);
-  assert.ok(String(n.disk().pages[2].pageHtml).includes(A_TXT), 'CONTROL: A\'s page 3 is on the node');
-  await ctx.close();
-}
-const page3 = (f) => f.evaluate(async () => { pad.goPage(2); await new Promise((r) => setTimeout(r, 200)); return document.querySelector('.pan-textlayer').textContent; });   // eslint-disable-line no-undef
-
 test('two devices, untouched: B opens its old copy read-only, shows A\'s page 3 after the check, nothing lost', { skip, timeout: 180000 }, async () => {
   N.on.reset(); const b = await ctxOf(); await warm(N.on, b);
   await deviceAEdits(N.on);
@@ -166,22 +94,22 @@ test('two devices, untouched: B opens its old copy read-only, shows A\'s page 3 
   await b.close();
 });
 
-test('two devices, touched: the page B pressed stays; one line offers A\'s copy; a tap shows it', { skip, timeout: 180000 }, async () => {
+const A1 = 'DEVICE-A-PAGE1-4471';   // A's edit of the page B reads on (page 1): the case where B's page itself changed
+test('two devices, touched, the page on screen changed: it stays; one line offers A\'s copy and the curtain says the pen waits for it; a tap shows it', { skip, timeout: 180000 }, async () => {
   N.on.reset(); const b = await ctxOf(); await warm(N.on, b);
-  await deviceAEdits(N.on);
+  await aEdits(N.on, browser, 0, `${MARK} ${A1}`);
   const { p } = await launch(N.on, b, (u) => (isData(u) ? SLOW_MS : 0));
   const shown = await until(p, (s) => s.text.includes(MARK), 15000, 'B\'s copy');
   assert.equal(await penStroke(shown.f), false, 'B could not write on its old copy');
-  await shown.f.evaluate(() => { const st = document.querySelector('.pan-stage').getBoundingClientRect();   // a finger press on the page
-    const x = st.left + st.width / 2, y = st.top + st.height / 2, t = document.elementFromPoint(x, y);
-    t.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', pointerId: 3, clientX: x, clientY: y, bubbles: true, composed: true }));
-    t.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', pointerId: 3, clientX: x, clientY: y, bubbles: true, composed: true })); });
+  await fingerPress(shown.f);   // a finger press on the page
   const held = await until(p, (s) => !!s.line, 20000, 'the line');
   assert.equal(held.s.line, TXT.newer); assert.equal(held.s.locked, true, 'the copy stays read-only meanwhile');
-  assert.ok(held.s.text.includes(MARK), 'the page the reader is on stays');
+  assert.ok(held.s.text.includes(MARK) && !held.s.text.includes(A1), 'the page the reader is on stays');
+  assert.ok(held.s.lock && held.s.lockText.includes(TXT.tapToWrite), `the page says why the pen waits (${held.s.lockText})`);
   await held.f.click('.pnl-line.on');
   const open = await until(p, (s) => !s.line && s.locked === false && !s.lock, 5000, 'after the tap');
-  assert.ok((await page3(open.f)).includes(A_TXT), 'the tap showed A\'s copy');
+  assert.ok(open.s.text.includes(A1), 'the tap showed A\'s copy');
+  assert.equal(await penStroke(open.f), true, 'and the pen writes on it');
   await b.close();
 });
 

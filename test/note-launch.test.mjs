@@ -155,3 +155,37 @@ test('the engine: a strict copy takes no ink of any tool, and no typing at the e
   assert.match(UI, /function enterTextMode\(noFocus\)\{\n\s*if\(strictPv&&previewing\) return;/, 'Text mode waits for the note');
   assert.match(UI, /const keepCopy=out\.status===LOAD_STATUS\.failed&&!!strictPv&&previewing;\n\s*if\(keepCopy\)\{ strictPv\.kept=true;/, 'a failed read keeps the copy, read-only, and says why');
 });
+
+// ── Review 2026-12-16 (round 1): the list gate, the early read, the guards while the list is the copy, the title ──
+test('start(): the pad\'s hold settles with the node\'s list: true on settle(), the reason on failed(); early(id) gets the picked note first', async () => {
+  const mk = async () => { const { L } = component(); const calls = []; let hold = null;
+    const store = { 'journal.json': IDX, 'entry-last.json': NB1 };
+    const e = await L.start({ ...hooks(store, { peek: async (p) => { calls.push('peek ' + p); return p in store ? { ok: true, text: store[p] } : { ok: false }; } }),
+      early: (id) => calls.push('early ' + id), host: () => ({ appendChild() {} }),
+      show: (c, h) => { hold = h; return { opening: Promise.resolve(), moved: () => false }; } }, new Promise(() => {}));
+    return { e, calls, hold: () => hold };
+  };
+  const a = await mk();
+  assert.deepEqual(a.calls, ['peek journal.json', 'early last', 'peek entry-last.json'], 'the node\'s read of the note starts before the device read of it');
+  let v = 'pending'; a.hold().then((x) => { v = x; }); await settle();
+  assert.equal(v, 'pending', 'no ink until the node\'s list answered');
+  await a.e.settle('last', () => {}); await settle(); assert.equal(v, true, 'the list is usable: the pen may write');
+  const b = await mk(); let w = null; b.hold().then((x) => { w = x; });
+  await b.e.failed('列表读取超时 · timed out'); await settle(); assert.equal(w, '列表读取超时 · timed out', 'the list failed: the copy stays read-only and says why');
+});
+test('the Journal, while the list is the copy: nothing opens a note or changes the list (listWait), with a visible notice', () => {
+  const lw = between(J, 'function listWait(){', '\n');
+  assert.match(lw, /if\(!S\.copyIdx\) return '';[^\n]*paNotice\(/);
+  for (const [a, b] of [['async function openNow(', 'const seq'], ['async function newEntry(', 'const seq'], ['onRename:async', 'entryById'], ['onPin:async', 'entryById'],
+    ['async function deleteById(', 'entryById'], ['saveNote:async(', 'if(runId']]) assert.match(between(J, a, b), /listWait\(\)/, `${a} waits for the node's list`);
+});
+test('the Journal: the title is set from the node\'s last note only when the pad shows it; load() takes the early read of the same note', () => {
+  assert.match(J, /if\(curId===\(last\?last\.id:null\)\)\{ if\(last\) pad\.setTitle\(displayTitle\(last\)\);\n\s*else \{ blankAt=Date\.now\(\); pad\.setTitle\(blankTitle\(\)\); \} \}/);
+  assert.match(J, /return er&&er\.id===curId\?er\.p:loadNote\(curId\);/);
+});
+test('the engine: a strict copy unlocks only through strictRelease (the host\'s hold); the line\'s curtain says why the pen waits', () => {
+  assert.match(UI, /if\(strictPv&&!strictPv\.newer\) strictRelease\(seq\);/);
+  assert.ok(!/strictEnd\(true\);   \/\/ the node answered/.test(UI), 'no unlock that skips the hold');
+  assert.match(UI, /&&!sameOnScreen\(NB,clean\)\)\{ strictNewer\(out,clean\);/, 'the pages on screen unchanged: no line, the pen is not held');
+  assert.match(UI, /lockMsg\.textContent=window\.PANoteLaunch\?PANoteLaunch\.TXT\.tapToWrite:''/);
+});

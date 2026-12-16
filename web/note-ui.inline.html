@@ -4781,19 +4781,30 @@
     // copy stays, read-only, with the reason. newer: {out, clean} the node's different copy, shown when the line is tapped.
     // TODO(R4 seam): note-ui is over budget; strictPv + strictNewer/strictEnd (and imgHold/imgRelease) move with the preview code to a note-preview part.
     let strictPv=null;
-    const strictStart=()=>{ strictPv={touched:false,cur0:cur,kept:false,newer:null}; imgHold=new Set(); };
+    // hold: the host's own gate (ro.hold, the Journal's list read) → true when writing may start, else the reason it may not.
+    const strictStart=(hold)=>{ strictPv={touched:false,cur0:cur,kept:false,newer:null,hold:hold||null}; imgHold=new Set(); };
+    // The note's read answered; writing unlocks only once the host's gate opened too: ink taken before the Journal's list was
+    // read could never be saved when that read then failed (GPT review 2026-12-16). Meanwhile the curtain says "Updating…";
+    // a closed gate keeps the copy read-only and says why (guard.lock: Retry reads again).
+    async function strictRelease(seq){ const pv0=strictPv; const ok=pv0.hold?await pv0.hold:true;
+      if(strictPv!==pv0||seq!==pullSeq||pv0.newer) return;   // another note, a newer read, or the line now owns it
+      if(ok===true){ strictEnd(true); return; }
+      pv0.kept=true; imgRelease(true); guard.lock(String(ok||LOAD_TXT.locked),'list'); }
     // reload() ends a launch copy (kept, or with a newer one waiting) first: it gives way to the note opened now.
     // load: the node's read settled for THIS note, so the photos held back are asked for now (reload: another note, dropped).
     function strictEnd(load){ imgRelease(!!load); if(!strictPv) return; strictPv=null; previewing=false; pvHeld=null;
-      const el=stage.closest('.pan'); if(el) el.classList.remove('pans-ro'); lockEl.classList.remove('kept'); lockMsg.style.visibility=''; if(strictLine) strictLine.hide(); }
+      const el=stage.closest('.pan'); if(el) el.classList.remove('pans-ro'); lockEl.classList.remove('kept'); lockMsg.style.visibility=''; if(strictLine) strictLine.hide();
+      renderLock(guard.state()); }   // the "Updating…" curtain a gate held up comes down with it
     let strictLine=null;
     // The node's copy differs from the one shown and the reader touched it: the page stays, one line offers the new one.
     function strictNewer(out,clean){ strictPv.newer={out,clean}; imgRelease(true); clearTimeout(lockStallT); lockStallT=0; clearTimeout(lockShowT); lockShowT=0; if(txtEdit) exitTextMode();
       lockEl.classList.remove('quiet','kept'); lockEl.classList.add('on','opening');   // see-through, and it still takes every press
-      lockMsg.textContent=''; lockMsg.style.visibility='hidden';
+      // The curtain says why the pen waits (review 2026-12-16: it stood there with no words while the pen was refused).
+      lockMsg.textContent=window.PANoteLaunch?PANoteLaunch.TXT.tapToWrite:''; lockMsg.style.visibility='';
       if(!strictLine&&window.PANoteLaunch) strictLine=PANoteLaunch.line(host);
-      if(strictLine) strictLine.show(()=>{ const n=strictPv&&strictPv.newer; if(!n) return; loadOut=n.out; NB=n.clean; cur=Math.min(cur,NB.pages.length-1);
-        clearHistory(); clearSelection(); strictEnd(); guard.seed(NB,true); setupCanvases(); syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }); }
+      if(strictLine) strictLine.show(()=>{ const n=strictPv&&strictPv.newer; if(!n) return; strictPv.newer=null; loadOut=n.out; NB=n.clean; cur=Math.min(cur,NB.pages.length-1);
+        clearHistory(); clearSelection(); guard.seed(NB,true); setupCanvases(); syncToolsTop(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
+        strictRelease(pullSeq); }); }   // the Journal's list gate still holds the pen until its read settled
     listenG(host,'pointerdown',()=>{ if(strictPv&&previewing) strictPv.touched=true; },{capture:true});
     // A held stroke undone on the copy carries its tombstone into the fresh copy, so its pending add never brings it back (GPT r1).
     function holdInk(){ if(!pvHeld) return; const {gen,list}=pvHeld; pvHeld=null;
@@ -5156,6 +5167,8 @@
       if(!lockEl) return;
       clearTimeout(lockShowT); lockShowT=0; clearTimeout(lockStallT); lockStallT=0;
       if(strictPv&&strictPv.newer) return;   // the line offers the node's copy; the copy stays read-only meanwhile
+      // The note is read but the host's gate (strictRelease) is still shut: the same small "Updating…" state, nothing writes.
+      if(strictPv&&!s.locked){ showOpening(); if(window.PANoteLaunch) lockMsg.textContent=PANoteLaunch.TXT.updating; return; }
       const kept=strictPv&&window.PANoteLaunch?' · '+PANoteLaunch.TXT.readOnly:'';   // a kept launch copy says why it takes no writing
       if(s.locked&&s.lockCode!=='not_loaded'){
         showLock(LOAD_TXT.locked,(s.lockError?s.lockError+' · ':'')+LOAD_TXT.safe+kept+(s.unsaved?' · '+SAVE_TXT.leave:''));
@@ -5243,13 +5256,20 @@
     // purpose (no stringify of a 3 MB note); a difference this misses is in strokes edited in place, which bump `updated`.
     // EXACT (GPT review: a fingerprint let a moved stroke tail through): every stroke point compared, and everything else
     // of a page by its JSON. Linear in the points, a few ms for a heavy note, and no string of the strokes is built.
+    const sameStroke=(s,t)=>{ if(s.t!==t.t||s.c!==t.c||s.w!==t.w||!s.p!==!t.p||(s.p&&s.p.length!==t.p.length)) return false;
+      if(s.p) for(let i=0;i<s.p.length;i++){ const u=s.p[i], v=t.p[i]; if(u.length!==v.length) return false; for(let j=0;j<u.length;j++) if(u[j]!==v[j]) return false; }
+      const rest=(x)=>JSON.stringify(Object.assign({},x,{p:0})); return rest(s)===rest(t); };
+    // One page of two copies, the same rule: its strokes point by point, the rest (id, stamp, text, photos) by its JSON.
+    const samePage=(p,q)=>{ if(!p||!q) return p===q; const ps=p.strokes||[], qs=q.strokes||[];
+      if(ps.length!==qs.length||!ps.every((s,k)=>sameStroke(s,qs[k]))) return false;
+      return JSON.stringify(Object.assign({},p,{strokes:0}))===JSON.stringify(Object.assign({},q,{strokes:0})); };
     function samePages(a,b){ if(!a||!b||a.id!==b.id||a.updated!==b.updated||a.pages.length!==b.pages.length) return false;
-      const sameStroke=(s,t)=>{ if(s.t!==t.t||s.c!==t.c||s.w!==t.w||!s.p!==!t.p||(s.p&&s.p.length!==t.p.length)) return false;
-        if(s.p) for(let i=0;i<s.p.length;i++){ const u=s.p[i], v=t.p[i]; if(u.length!==v.length) return false; for(let j=0;j<u.length;j++) if(u[j]!==v[j]) return false; }
-        const rest=(x)=>JSON.stringify(Object.assign({},x,{p:0})); return rest(s)===rest(t); };
-      return a.pages.every((p,i)=>{ const q=b.pages[i], ps=p.strokes||[], qs=q.strokes||[];
-        if(ps.length!==qs.length||!ps.every((s,k)=>sameStroke(s,qs[k]))) return false;
-        return JSON.stringify(Object.assign({},p,{strokes:0}))===JSON.stringify(Object.assign({},q,{strokes:0})); }); }
+      return a.pages.every((p,i)=>samePage(p,b.pages[i])); }
+    // The pages on screen (cur, and both neighbours when two face each other) are the same in both copies: a launch
+    // copy the reader touched may then be swapped under them with nothing moving (review 2026-12-16: the pen stayed
+    // blocked behind the line when only page 3 had changed and the reader was on page 1).
+    const sameOnScreen=(a,b)=>{ const at=spreadView&&spreadView.on()?[cur-1,cur,cur+1]:[cur];
+      return at.every((i)=>i<0||samePage(a.pages[i],b.pages[i])); };
     async function pull(reset){
       const seq=++pullSeq;
       lastReset=!!reset;
@@ -5299,7 +5319,8 @@
       if(previewing) pvAt=cur;                                 // the page the reader is on in the shown copy (turns are allowed on it): reload keeps it
       // A strict copy the reader touched is never swapped (decision 4): the node's different copy waits behind one line.
       // A kept copy's Retry is a request for the node's copy: it swaps.
-      if(strictPv&&previewing&&!strictPv.kept&&clean&&!keptMemory){ if(!samePages(clean,NB)&&(strictPv.touched||cur!==strictPv.cur0)){ strictNewer(out,clean); return out; } }
+      // The pages on screen unchanged: swapped with nothing moving, so the pen is never held behind the line (review 2026-12-16).
+      if(strictPv&&previewing&&!strictPv.kept&&clean&&!keptMemory){ if(!samePages(clean,NB)&&(strictPv.touched||cur!==strictPv.cur0)&&!sameOnScreen(NB,clean)){ strictNewer(out,clean); return out; } }
       if(clean&&!keptMemory){ NB=clean; cur=0; clearHistory(); clearSelection(); }
       else if(!clean&&reset){ NB=freshNotebook(opts&&opts.template); cur=0; clearHistory(); clearSelection(); }
       if(!clean&&!guard.state().unsaved&&await inheritPaper(seq)===false) return out;   // a new note continues the paper before it
@@ -5311,7 +5332,7 @@
       guard.seed(NB,(!!clean&&!keptMemory)||(!clean&&!!reset));  // the shrink floor is what we READ, not only what we wrote
       if(keptMemory) guard.touch();                            // memory is not what is on disk
       if(clean&&replayInk()){ guard.touch(); scheduleSave(); }   // ink written on the shown copy joins the fresh one by id, then saves (any copy: an id joins once)
-      if(strictPv&&!strictPv.newer) strictEnd(true);   // the node answered: writing unlocks on ITS copy
+      if(strictPv&&!strictPv.newer) strictRelease(seq);   // the node answered: writing unlocks on ITS copy once the list is usable
       return out;
     }
     // Retry the SAME load (the curtain's button, and anything an app wires to it). Safe to call
@@ -5812,7 +5833,7 @@
         const wasId=NB.id, last=!!(ro&&ro.page<0);
         let pv=null; try{ pv=ro&&ro.preview?sanitize(ro.preview):null; }catch(_){ pv=null; /* bad copy: no preview (GPT r3) */ }
         const panEl=stage.closest('.pan');   // .pans-ro: the scroll view's ink takes no contact while the copy shows (note-scroll CSS)
-        if(pv){ try{ previewing=true; if(panEl) panEl.classList.add('pans-ro'); NB=pv; pvHeld={gen:reloadGen,list:[]}; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection(); if(ro.strict) strictStart();
+        if(pv){ try{ previewing=true; if(panEl) panEl.classList.add('pans-ro'); NB=pv; pvHeld={gen:reloadGen,list:[]}; cur=last?NB.pages.length-1:0; clearHistory(); clearSelection(); if(ro.strict) strictStart(ro.hold);
           setupCanvases(); redrawPage(); renderTextLayer(); renderLock(guard.state()); runEdgeTurn();
           if(scrollView&&scrollView.arrived) scrollView.arrived(); }   // the scroll column follows the copy now, not after the read
           catch(_){ /* undrawable copy: pull() replaces NB; edgeGo runs the turn (GPT r3) */ } }

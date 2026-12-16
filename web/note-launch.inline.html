@@ -6,12 +6,15 @@
      makeReader, never marks a path known and never becomes a save base. Only a note whose whole file is on this device
      shows; any miss means the launch reads the node as before. A newer copy never replaces a page the user touched: one
      line (TXT.newer) offers it.
-       PANoteLaunch.start(hooks, until) → null, or {id, failed(), settle(lastId, open)}: copy() below, then hooks.show(copy)
-         → {opening, moved()} puts it on screen. failed(): the node's list could not be read; the copy stays. settle(): the
-         node's list names lastId; true when nothing more is to be opened (the same note, the user moved on, or the line now
-         offers it because a press reached the page), false when the host opens lastId as before.
-       PANoteLaunch.copy({peek(path), listPath, entryPath(id), pick(entries)→{id,page}|null, decode(reply)→nb|null, until})
+       PANoteLaunch.start(hooks, until) → null, or {id, failed(why), settle(lastId, open)}: copy() below, then
+         hooks.show(copy, hold) → {opening, moved()} puts it on screen. hold: a promise for the pad (PANote reload ro.hold)
+         that settles when the node's list did: the copy takes no ink until then, so nothing is written that a failed list
+         read would then refuse. failed(why): the node's list could not be read; the copy stays, read-only, and says why.
+         settle(): the node's list names lastId; true when nothing more is to be opened (the same note, the user moved on,
+         or the line now offers it because a press reached the page), false when the host opens lastId as before.
+       PANoteLaunch.copy({peek(path), listPath, entryPath(id), pick(entries)→{id,page}|null, decode(reply)→nb|null, until, early(id)})
          → {entries, id, page, nb} or null. until: a promise (the node's own index read); once it settles no copy is shown.
+         early(id), optional: the note is picked, so the host may start the node's read of it now, beside the device read.
        PANoteLaunch.line(host) → {show(onTap), hide(), on()}: the ONE "newer version" line, tap once to show it.
        PANoteLaunch.touched() → whether a press reached this page since the copy showed (watch()).
        PANoteLaunch.TXT: the preview's words, one constant each (R3).
@@ -30,6 +33,7 @@
     updating:'正在更新… · Updating…',
     readOnly:'显示的是本设备上的副本，只读 · Showing this device\'s copy, read-only',
     wait:'正在更新，列表稍后可改 · Updating; the list can change once it is loaded',
+    tapToWrite:'点按上方的新版本后即可书写 · Tap the newer version above to write',
   });
   // The backstop on each device read. GUESSED: an IndexedDB read and two postMessages take a few ms; the shell's sign-in
   // gate (web/boot-first.js) may hold a read until its ping is decided. The node's own read runs beside it (`until`), so
@@ -46,6 +50,7 @@
     let entries=null; try{ const j=JSON.parse(ir.text); entries=j&&Array.isArray(j.entries)?j.entries:null; }catch(_){ entries=null; /* an unreadable copy: no preview, the node's read decides */ }
     if(!entries) return null;
     const at=await race(o.pick(entries),until); if(!at||!at.id||done) return null;   // pick may wait for the book setting: never past the node
+    if(o.early) o.early(at.id);   // the node's read of this note starts now, not after the copy is drawn (review 2026-12-16: fast-link cost)
     const nr=await race(o.peek(o.entryPath(at.id)),until);
     const nb=nr&&!done?o.decode(nr):null;
     if(!nb||!Array.isArray(nb.pages)||!nb.pages.length) return null;   // the whole note is on this device, or nothing shows
@@ -59,12 +64,13 @@
     return { show:(f)=>{ tap=f; el.classList.add('on'); }, hide:()=>{ tap=null; el.classList.remove('on'); }, on:()=>el.classList.contains('on') };
   }
   async function start(h,until){
-    const c=await copy({peek:h.peek,listPath:h.listPath,entryPath:h.entryPath,pick:h.pick,decode:h.decode,until});
+    const c=await copy({peek:h.peek,listPath:h.listPath,entryPath:h.entryPath,pick:h.pick,decode:h.decode,until,early:h.early});
     if(!c) return null;
-    const on=h.show(c);
+    let listed; const hold=new Promise((r)=>{ listed=r; });   // true: the node's list is usable; else the reason it is not
+    const on=h.show(c,hold);
     return { id:c.id,
-      failed:async()=>{ await on.opening; },
-      settle:async(lastId,open)=>{ await on.opening;
+      failed:async(why)=>{ listed(String(why||TXT.readOnly)); await on.opening; },
+      settle:async(lastId,open)=>{ listed(true); await on.opening;
         if(on.moved()||lastId===c.id) return true;
         if(!pressed) return false;   // nobody touched the copy: the node's note opens in its place
         line(h.host()).show(()=>open(lastId)); return true; } };

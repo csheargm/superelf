@@ -197,3 +197,9 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
 - The copy asks the node for no photo until the note's read settled (placeholders meanwhile): on a 1.5 Mbps link the
   photos' bytes shared the link with the note's read and the pad unlocked about 0.65 s later than on origin/main.
 - Bible note: not on this path; its first read is P3 (`bible_verses_first`).
+- Review round 1 (2026-12-16): the pen unlocks only when both the note's read and the list's read answered (a list read
+  that then failed made every save refuse ink the pad had taken); while the list is the copy, New, open, rename,
+  bookmark, delete and a summary's save wait for it with a notice. A touched copy whose pages on screen did not change is
+  swapped quietly (the pen was held behind the line when only another page changed); when the page on screen changed,
+  the curtain says the pen waits for the line's tap. The title is set from the node's last note only when the pad
+  shows it. The node's read of the picked note starts when the copy picks it, not after the copy is drawn.
