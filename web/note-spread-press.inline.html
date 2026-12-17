@@ -4,8 +4,8 @@
      Carried by web/note-spread.inline.html (its PA_NOTE_SPREAD_PRESS_UI marker), registered in web.mjs PA_COMPONENTS,
      attached by PANoteSpread. Only the Journal's spread uses it: the Bible note has no spread.
        PANoteSpreadPress.attach(c, P) → {take(e, tap)}
-         c = the spread's pad interface (web/note-spread: info, goPage, tapText, flipTo, addSheet, useTool, pageInner, flash),
-         P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'', page()→i|-1, painted()→j, turning(), laidOut(I)}.
+         c = the spread's pad interface (web/note-spread: stage, info, goPage, tapText, flipTo, addSheet, useTool, pageInner, flash),
+         P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'', page()→i|-1, painted()→j, day()→id|null, turning(), laidOut(I)}.
      take(e, tap): a mouse or pen down (tap false) or a finger tap (tap true) on the facing picture. ONE path for pen, mouse,
      finger, Draw, Text and Select: the page the picture shows goes live, then the SAME press goes on there (the down handed
      on, so a stroke or a select box starts; in T the caret on the tapped line, SPREAD_TAP_CARET; a finger tap only goes live
@@ -16,10 +16,13 @@
 <script>
 (function(){
   if(window.PANoteSpreadPress) return;
-  const TXT={ slow:'下一天还没打开，请再按一次 · The next day is not open yet; press again' };
+  const TXT={ slow:'下一天还没打开，请再按一次 · The next day is not open yet; press again',
+    other:'打开的不是那一页，这次按下没有记下 · Another page opened; that press was not kept',
+    lost:'下一天打开时写的有些没有记下，请再写一次 · Some writing made while the next day opened was not kept; write it again' };
   const OPEN_MS=10000;      // a press on the next day's page waits at most 10 s for that day to open (guessed: a slow network's read)
   const OPEN_POLL_MS=30;    // how often that wait looks (chosen: about two frames)
-  const MOVES=['pointermove','pointerup','pointercancel'];
+  const PTR=['pointerdown','pointermove','pointerup','pointercancel'];
+  const MODS={Shift:1,Control:1,Alt:1,Meta:1,CapsLock:1};
   function attach(c,P){
     function take(e,tap){ const I=c.info(), kind=P.kind(); let i=P.page();
       if(kind==='day') return carry(e,tap);
@@ -30,38 +33,65 @@
       const under=tap?null:document.elementFromPoint(e.clientX,e.clientY);
       if(under&&under!==P.pic()&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
     // THE NEXT DAY'S PAGE: that day opens as › opens it (this note saved first: c.flipTo past the end, note-ui edgeGo), and
-    // its first page then lies on the LEFT (a note's pages pair from its first). So the press goes on at the SAME point of
-    // that page: this pointer's moves and lift, held while the day opens, are replayed there and then passed on shifted by
-    // the page's move (dx, dy) until the lift. Nothing is lost or doubled: the real events stop here (window, capture).
-    function carry(e,tap){ const pic=P.pic(), pr=pic.getBoundingClientRect(), u=(e.clientX-pr.left)/pr.width, v=(e.clientY-pr.top)/pr.width;
-      const id=e.pointerId, I0=c.info(), held=[]; let to=null, dx=0, dy=0, up=!!tap;
-      const send=ev=>to.dispatchEvent(new PointerEvent(ev.type,{bubbles:true,cancelable:true,composed:true,pointerId:id,pointerType:ev.pointerType,
-        isPrimary:ev.isPrimary,button:ev.button,buttons:ev.buttons,pressure:ev.pressure,tiltX:ev.tiltX,tiltY:ev.tiltY,width:ev.width,height:ev.height,
-        clientX:ev.clientX+dx,clientY:ev.clientY+dy}));
-      const off=()=>MOVES.forEach(n=>window.removeEventListener(n,on,true));
-      function on(ev){ if(ev.pointerId!==id||!ev.isTrusted) return; ev.stopPropagation(); if(ev.cancelable) ev.preventDefault();
-        if(ev.type!=='pointermove') up=true;
-        if(to) send(ev); else held.push(ev);
-        if(up&&to) off(); }
-      if(!tap) MOVES.forEach(n=>window.addEventListener(n,on,true));
-      // T: the caret leaves this day's page at once, so keys typed while the next day opens never land on the page left
-      // behind (WebKit saved them there, measured 2026-12-17); the caret comes back on the tapped line once the day is open.
+    // its first page then lies on the LEFT (a note's pages pair from its first). ONE RULE while it opens: every mouse or
+    // pen press on the page area and every key in T is HELD (the real events stop here, window capture), then, once that
+    // day (and no other) is open at its first page, what was pressed on the next day's picture goes on at the same point
+    // of that page; anything else held is dropped WITH a word (R5). A finger is never held: it swipes and taps as always.
+    function carry(e,tap){ const I0=c.info(), want=P.day(), pr=P.pic().getBoundingClientRect();
+      const h=hold(pr,e,tap,I0.typing);
+      // T: the caret leaves this day's page at once, so no key lands on the page left behind (WebKit saved them there).
       const ae=document.activeElement; if(I0.typing&&ae&&c.pageInner.contains(ae)&&ae.blur) ae.blur();
       c.flipTo(I0.n);
       // The opened day picks its own opening tool (note-ui reload): the press keeps the one it was made with.
-      opened(I0.id).then(ok=>ok&&c.useTool?Promise.resolve(c.useTool(I0.tool)).then(()=>true,(err)=>{ if(c.flash) c.flash(String((err&&err.message)||err)); return false; }):ok).then(ok=>{ if(!ok){ off(); return; }
-        const ink=c.pageInner.querySelector('.pan-ink')||c.pageInner, ir=ink.getBoundingClientRect();
-        const x=ir.left+u*ir.width, y=ir.top+v*ir.width; dx=x-e.clientX; dy=y-e.clientY;   // the same page point, where the page is now
-        if(c.info().typing&&c.tapText){ off(); c.tapText(x,y); return; }
-        if(tap||typeof PointerEvent!=='function'){ off(); return; }
-        to=document.elementFromPoint(x,y); if(!to||to===P.pic()){ to=null; off(); return; }
-        send(e); for(const ev of held.splice(0)) send(ev);
-        if(up) off(); }); }
-    // → true once another note is on the page and takes input (its open, slide and fresh read all over, laid out as a spread);
-    // false when the open did not start or ended on this note (note-ui said why), or after OPEN_MS (said here, R5).
-    function opened(id0){ const t0=Date.now(); return new Promise(ok=>{
+      opened(I0.id,want).then(ok=>ok&&c.useTool?Promise.resolve(c.useTool(I0.tool)).then(()=>true,(err)=>{ if(c.flash) c.flash(String((err&&err.message)||err)); return false; }):ok)
+        .then(ok=>ok?h.land():h.drop(),(err)=>{ h.drop(); if(c.flash) c.flash(String((err&&err.message)||err)); }); }
+    // The hold (one per carried press): {land(), drop()}. seqs: each held press, down to lift; live: pointerId → its press
+    // still down; keys: e.key of each held key (T only). Keyed by press, never by pointerId alone: a mouse reuses its id.
+    function hold(pr,e,tap,typing){ const seqs=[], live=new Map(), keys=[]; let held=true, dx=0, dy=0, lost=0;
+      const inPic=ev=>ev.clientX>=pr.left&&ev.clientX<=pr.right&&ev.clientY>=pr.top&&ev.clientY<=pr.bottom;
+      const stop=ev=>{ ev.stopPropagation(); if(ev.cancelable) ev.preventDefault(); };
+      if(!tap){ const s={pic:true,evs:[e]}; seqs.push(s); live.set(e.pointerId,s); }
+      function onPtr(ev){ if(!ev.isTrusted||ev.pointerType==='touch') return;
+        if(ev.type==='pointerdown'){ if(!held||!c.stage.contains(ev.target)) return; stop(ev);
+          const s={pic:inPic(ev),evs:[ev]}; seqs.push(s); live.set(ev.pointerId,s); return; }
+        const s=live.get(ev.pointerId); if(!s) return; stop(ev);
+        if(held) s.evs.push(ev); else if(s.to) send(s.to,ev);
+        if(ev.type!=='pointermove'){ live.delete(ev.pointerId); if(!held&&!live.size) off(); } }
+      function onKey(ev){ if(!held||!typing||!ev.isTrusted||MODS[ev.key]) return; stop(ev);
+        keys.push(ev.isComposing||ev.ctrlKey||ev.metaKey||ev.altKey?null:ev.key); }
+      const off=()=>{ PTR.forEach(n=>window.removeEventListener(n,onPtr,true)); window.removeEventListener('keydown',onKey,true); };
+      PTR.forEach(n=>window.addEventListener(n,onPtr,true)); window.addEventListener('keydown',onKey,true);
+      const send=(to,ev)=>to.dispatchEvent(new PointerEvent(ev.type,{bubbles:true,cancelable:true,composed:true,pointerId:ev.pointerId,pointerType:ev.pointerType,
+        isPrimary:ev.isPrimary,button:ev.button,buttons:ev.buttons,pressure:ev.pressure,tiltX:ev.tiltX,tiltY:ev.tiltY,width:ev.width,height:ev.height,
+        clientX:ev.clientX+dx,clientY:ev.clientY+dy}));
+      const said=()=>{ if(lost&&c.flash) c.flash(TXT.lost); };
+      // The open failed or another page opened (said there): nothing held is replayed; more than the first press is said.
+      function drop(){ held=false; off(); lost=seqs.length-(tap?0:1)+keys.length; said(); }
+      function land(){ held=false;
+        const ink=c.pageInner.querySelector('.pan-ink')||c.pageInner, ir=ink.getBoundingClientRect(), pw=pr.width;
+        const x=ir.left+(e.clientX-pr.left)/pw*ir.width, y=ir.top+(e.clientY-pr.top)/pw*ir.width; dx=x-e.clientX; dy=y-e.clientY;   // the same page point, where the page is now
+        if(c.info().typing&&c.tapText){ off(); c.tapText(x,y); typeKeys(keys); return said(); }
+        lost=keys.length;
+        for(const s of seqs){ const p=s.evs[0];
+          s.to=s.pic&&typeof PointerEvent==='function'?document.elementFromPoint(p.clientX+dx,p.clientY+dy):null;
+          if(!s.to||s.to===P.pic()){ s.to=null; lost++; continue; }
+          for(const ev of s.evs) send(s.to,ev); }
+        if(!live.size) off();
+        said(); }
+      // Keys held in T, typed at the caret now (the browser's own edit: an input event, so the note saves them).
+      function typeKeys(ks){ let run='';
+        const flushRun=()=>{ if(run) document.execCommand('insertText',false,run); run=''; };
+        for(const k of ks){ if(k&&k.length===1){ run+=k; continue; } flushRun();
+          if(k==='Enter') document.execCommand('insertParagraph'); else if(k==='Backspace') document.execCommand('delete'); else if(k!=='Tab'&&k!=='Escape') lost++; }
+        flushRun(); }
+      return {land,drop}; }
+    // → true once THE painted next day (want) is on the page at its first page and takes input (its open, slide and fresh
+    // read all over, laid out as a spread); false when the open did not start or ended on this note (note-ui said why),
+    // another note or page opened meanwhile (a list open that won, a turn inside it: said here), or after OPEN_MS (said).
+    function opened(id0,want){ const t0=Date.now(); return new Promise(ok=>{
       const tick=()=>{ const I=c.info(), idle=!I.busy&&!I.flipping&&!P.turning();
-        if(I.id!==id0&&idle&&P.laidOut(I)) return ok(true);
+        if(idle&&I.id!==id0){ if(I.id===want&&I.cur===0&&P.laidOut(I)) return ok(true);
+          if(I.id!==want||I.cur!==0){ if(c.flash) c.flash(TXT.other); return ok(false); } }
         if(I.id===id0&&idle) return ok(false);
         if(Date.now()-t0>OPEN_MS){ if(c.flash) c.flash(TXT.slow); return ok(false); }
         setTimeout(tick,OPEN_POLL_MS); };

@@ -76,7 +76,9 @@ test('shiftOf: one page plus the spine gap, in page widths, either way; zero on 
   }
 });
 test('the cross-page move is wired: slotAt reads what was painted, the part is registered and attached by the select', () => {
-  assert.match(SRC, /if\(cv===pic\) picKind=/, 'the kind is recorded where the picture is painted');
+  assert.match(SRC, /if\(cv===pic\)\{ picKind=/, 'the kind is recorded where the picture is painted');
+  // B4 (review 2026-12-17): with no 2D context (iOS canvas-memory pressure) a stale kind sent a press on d1's own page 2 to d2.
+  assert.ok(SRC.indexOf('if(cv===pic){ picKind=') < SRC.indexOf("cv.style.background='#fff'; if(!ctx) return;"), 'the kind is set BEFORE the no-context return');
   assert.match(SRC, /function slotAt\(x\)\{ const I=c\.info\(\); if\(!lastOn\|\|turning\|\|picJ<0\|\|keyOf\(I\)!==lastKey\|\|I\.k!==lastK\) return null;/, 'a stale layout or a turn: no slot');
   assert.ok(UI.includes('<!--PA_NOTE_XMOVE_UI-->'));
   assert.match(WEB, /\{ marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove\.inline\.html' \}/);
@@ -105,7 +107,7 @@ test('a press on the facing picture: one path (take) for every kind it painted; 
   assert.match(PRESS, /if\(kind==='day'\) return carry\(e,tap\);/);
   assert.match(PRESS, /if\(kind==='sheet'\)\{ if\(P\.painted\(\)!==I\.n\|\|!c\.addSheet\|\|!c\.addSheet\(\)\) return; i=I\.n; \}/);
   assert.match(PRESS, /c\.flipTo\(I0\.n\);/, 'the next day opens as › does (save first, edgeGo)');
-  assert.match(PRESS, /function on\(ev\)\{ if\(ev\.pointerId!==id\|\|!ev\.isTrusted\) return; ev\.stopPropagation\(\);/, 'the real events stop: never doubled');
+  assert.match(PRESS, /const s=live\.get\(ev\.pointerId\); if\(!s\) return; stop\(ev\);/, 'the real events stop, per held press (never by pointerId alone): never doubled');
   assert.match(PRESS, /if\(Date\.now\(\)-t0>OPEN_MS\)\{ if\(c\.flash\) c\.flash\(TXT\.slow\); return ok\(false\); \}/, 'a day that never opens is said (R5)');
   assert.match(PRESS, /slow:'[一-鿿][^']* · [A-Z]/, 'bilingual, Chinese first');
   assert.match(UI, /addSheet:\(\)=>\{ if\(roRefuse\(\)\) return false; if\(drawing\) endStroke\(\); NB\.pages\.push\(freshPage\(\)\); NB\.updated=Date\.now\(\); guard\.touch\(\); scheduleSave\(\); return true; \}/);

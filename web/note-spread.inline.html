@@ -12,7 +12,7 @@
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), warm()→bool, stepTarget(dir), turn(target), drag(dir,x0,y0)→{edge,move(x,y),end(commit),land(),finish(turned)}|null}
          c = {host, stage, pageInner, printPage, relayout(), flipTo, edgeCan(dir), info()→{W,H,cur,n,k,top,id,flipping,busy,tool,scroll,typing,clear},
               extent(i), goPage(i), tail, sheet, curl(), pageKey(i)→array|null, pageReady(i)→bool, photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point),
-              nextDay()→{print(ctx,dpr,h), extent}|null (the book's next day's first page; null = none held),
+              nextDay()→{id, print(ctx,dpr,h), extent}|null (the book's next day's first page; id: that note; null = none held),
               nextSheet()→{print, extent} (an empty page on this note's own paper), addSheet()→bool (it becomes this note's next page), useTool(t)}
      THE BOOK'S NEXT PAGE（右页是下一天, owner iPad 2026-12-16: "after flipping, the right side page is often blank"): most
      Journal days have ONE page, so the slot past a day's last page was plain paper on most spreads. It now shows the next
@@ -70,7 +70,7 @@
 
   function attach(c){
     const stage=c.stage, host=c.host;
-    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=-1, lastK=0, picKind='';   // picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first)
+    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=-1, lastK=0, picKind='', picDay=null;   // picDay: the id of the next day painted there; picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first)
     let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
     const prefs=()=>window.PAAppPrefs||null;
     // setupCanvases redraws, the redraw relabels, the label syncs here: one relayout at a time, or it recurses.
@@ -92,9 +92,10 @@
     function paintInto(cv,i,s){ const I=c.info(), h=hOf(i);
       const dpr=Math.min(Math.min(window.devicePixelRatio||1,2)*s,Math.sqrt(CANVAS_MAX_PX/Math.max(1,I.W*h)));
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
+      // What slotAt and a press read, set BEFORE the context check: a press on white paper still goes to the page that slot holds.
+      const nx=i>=I.n?nextOf(i):null; if(cv===pic){ picKind=i<I.n?'page':nx?(nx.day?'day':'sheet'):''; picDay=nx&&nx.day?nx.id:null; }
       // No 2D context (iOS under canvas-memory pressure returns null): show plain white paper, never throw (CTX_NULL_WHITE).
       cv.style.background='#fff'; if(!ctx) return;
-      const nx=i>=I.n?nextOf(i):null; if(cv===pic) picKind=i<I.n?'page':nx?(nx.day?'day':'sheet'):'';   // what slotAt reads
       if(i<0||(i>=I.n&&!nx)){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there: plain paper
       if(nx) nx.print(ctx,dpr,h); else c.printPage(i,ctx,dpr,h,null,null); }
 
@@ -151,7 +152,7 @@
       cv.addEventListener('pointercancel',()=>{ t=null; });
     }
     if(!window.PANoteSpreadPress) throw new Error('PANoteSpread: web/note-spread-press.inline.html is not on the page (its PA_NOTE_SPREAD_PRESS_UI marker)');
-    const {take}=window.PANoteSpreadPress.attach(c,{pic:()=>pic,kind:()=>picKind,page:()=>picI,painted:()=>picJ,turning:()=>turning,laidOut:I=>keyOf(I)===lastKey});
+    const {take}=window.PANoteSpreadPress.attach(c,{pic:()=>pic,kind:()=>picKind,page:()=>picI,painted:()=>picJ,day:()=>picDay,turning:()=>turning,laidOut:I=>keyOf(I)===lastKey});
 
     // ── Zoom to one page and back ──
     const pill=document.createElement('button'); pill.type='button'; pill.className='pnsp-pill'; pill.textContent=TXT.back; host.appendChild(pill);

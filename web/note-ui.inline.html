@@ -3703,7 +3703,7 @@
       try{ raw=edgeCan(1)&&opts.edge.peek?opts.edge.peek(1):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
       if(!raw||typeof raw!=='object') return null;
       if(!nextPf||nextPf.raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; nextPf={raw,pf,extent:pageExtent(pf.nb.pages[0])}; }
-      const p=nextPf; return {extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(0,ctx,dpr,h,null,null)}; }
+      const p=nextPf; return {id:raw.id,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(0,ctx,dpr,h,null,null)}; }
     // THE NEXT SHEET（最后一页旁是同样纸张的新页, owner iPad 2026-12-16: "a new page, an empty page, with the same template as
     // the left page"): past the note's last page, with no next day's copy to show, the spread paints an EMPTY page on this
     // note's own paper (template, colour, stationery) through the one page printer; display only, nothing is stored.
