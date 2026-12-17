@@ -27,10 +27,10 @@ touched files outside the checkout"), 1 night "the CI follow-up changed nothing"
 4. **Stops.** The lane closed (the owner's own change open) or held (this night's fix still in GitHub CI, or a throw
    before the start): the rest are "not fixed yet" with that reason, a Needs-you item as before. Over `fix_max` or
    past the deadline: the rest are handed to the dev session with that reason.
-5. **One fail-closed deadline (R19).** The review keeps `deadline_min`. The fix phase runs after every repo is
-   reviewed and after the plain-words pass, within `fix_budget_min` from its start, and never past
-   `deadline_min + fix_budget_min` from the night's start. Each try checks it (fix.mjs, unchanged); a finding cut
-   off is discarded and reported "ran out of time"; the rest are not tried.
+5. **One fail-closed deadline (R19).** The whole run, fixes included, stays inside `deadline_min` (60 min by default),
+   the same limit the run had before this ADR (amendment "one deadline" below). The fix phase runs after every repo is
+   reviewed and after the plain-words pass, in the time left. Each try checks it (fix.mjs, unchanged); a finding cut
+   off is discarded, and it and every finding not tried are reported "ran out of time" and handed to the dev session.
 6. **Marked reviewed after its fixes.** A repo with fixes to make is written to `state.json` only when its fix phase
    ends, so a night cut off (a node restart, e.g. the self-deploy of the night's own first fix) is reviewed again the
    next night: the findings not yet fixed come back.
@@ -42,8 +42,8 @@ touched files outside the checkout"), 1 night "the CI follow-up changed nothing"
    (R14). The technical details list each finding's attempts and test edits.
 
 Settings (config read at every run, ADR 0046): `fix_retries` (tries per finding, unchanged), `fix_max` (default 5,
-0–20), `fix_budget_min` (default 150). Both new defaults are guessed, not measured: about 5 findings a night, each up
-to 1 + `fix_retries` agent turns and one CI wait.
+0–20). The default is guessed, not measured: about 5 findings a night, each up to 1 + `fix_retries` agent turns and one
+CI wait; `deadline_min` caps the night whatever `fix_max` says.
 
 ## Consequences
 
@@ -90,3 +90,23 @@ Decision: `runSelfpubFix` returns such a change as `failed` with `merged: true` 
 carries it). `fixEach` gives it its own reason (`merged`, 中文 first: 已合并但没有发布新版本，交给开发会话发布) and,
 as after a release, tries nothing more that night in that repo; the rest are handed to the dev session (`afterMerge`).
 No guard changes: the loop only stops earlier.
+
+## Amendment (2026-12-16, GPT review round 3): one night-wide stop, one deadline
+
+Two faults, read in the code:
+
+1. **The merged stop held only inside one repo.** job.mjs carried only "released" from one repo's fixes to the next, so
+   after a fix merged with no release in repo A, repo B's fix started on a main holding A's code and its release
+   shipped it unannounced. Decision: fix-each.mjs `nightStop(fixes)` gives the night-wide stop (`deploy` after a
+   release, `afterMerge` after a merge with no release); job.mjs passes it into `fixEach` for every later repo, whose
+   findings are then handed to the dev session with that reason. Test: test/nightly-review-night-stop.test.mjs, two
+   repos over the real lane and a fake GitHub that runs the real publish gate and release step.
+2. **The fix phase held the scheduler tick for about 3.5 hours.** web.mjs runs `jobsTick` once a minute and awaits
+   it, so reminders and other jobs wait behind this run; `deadline_min + fix_budget_min` (60 + 150) let it run that
+   long. Decision, by simplifying: `fix_budget_min` is removed. The whole run, fixes included, ends inside
+   `deadline_min`, the limit the scheduler already lived with before this ADR. A finding that does not fit in the time
+   left is reported unfixed, "ran out of time" (fix-words.mjs `deadline`, 中文 first: 时间用完了), and handed to the
+   dev session. No detached runner: fewer findings may be tried on a night with a long review, and that is the cost.
+   A `fix_budget_min` left in a node's config is ignored.
+
+No guard changes (check-guard.mjs, named-test-edit.mjs, lib/selfpub untouched): the loop only stops earlier.

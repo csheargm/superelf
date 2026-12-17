@@ -13,7 +13,7 @@ import { loadState, PENDING } from '../lib/selfpub/state.mjs';
 import { forgetTries } from '../lib/selfpub/try.mjs';
 import { runSelfpubFix } from '../lib/nightly-review/fix.mjs';
 import { runNightlyReview, readState } from '../lib/nightly-review/job.mjs';
-import { fixEach, resultOf, fixDeadline } from '../lib/nightly-review/fix-each.mjs';
+import { fixEach, resultOf } from '../lib/nightly-review/fix-each.mjs';
 import { nightlySetting } from '../lib/nightly-review/config.mjs';
 import { renderEmail } from '../lib/nightly-review/digest.mjs';
 import { POSIX_ONLY, NOTES, GUARD, setup, cfgOf, deps, fresh } from './helpers-nightly-autofix.mjs';
@@ -124,9 +124,7 @@ test('the night\'s deadline stops cleanly: the finding that ran out is reported 
     const now = () => clock, inner = agent(), seen = [];
     const runAgent = async (a) => { seen.push(a.message); clock += 3 * 3600000; return inner.runAgent(a); };   // the turn runs past the deadline
     const s = nightlySetting({ nightly_review: { enabled: true } }, {});
-    const deadline = fixDeadline(s, clock, clock + 999 * 3600000);
-    assert.equal(deadline, clock + s.fix_budget_min * 60000, 'the fix phase gets fix_budget_min');
-    assert.equal(fixDeadline(s, clock, clock + 1000), clock + 1000, 'never past the night\'s end');
+    const deadline = clock + s.deadline_min * 60000;
     const fixes = await fixEach([finding('case-good-one'), finding('case-good-five'), finding('case-big')], { date: 'd', s, deadline, now,
       startFix: (a) => runSelfpubFix(a, deps(fx, gh, runAgent, { now }).d) });
     assert.deepEqual(fixes.map((f) => [f.state, f.reason]), [['failed', 'deadline'], ['failed', 'deadline'], ['failed', 'deadline']]);
@@ -163,9 +161,8 @@ test('fix_max and the lane held by a fix still in CI: the rest are not tried; se
   const ci = await run({ state: 'in-ci', id: 'bbbb2222', pr: 'https://github.com/o/r/pull/3', text: 'sent' });
   assert.deepEqual(ci.map((f) => [f.state, f.reason || '']), [['in-ci', ''], ['not-started', 'busy'], ['not-started', 'busy']]);
   assert.equal(calls.length, 1);
-  assert.equal(nightlySetting({}, {}).fix_max, 5); assert.equal(nightlySetting({}, {}).fix_budget_min, 150);
+  assert.equal(nightlySetting({}, {}).fix_max, 5);
   for (const bad of [-1, 1.5, 21, '2']) assert.throws(() => nightlySetting({ nightly_review: { fix_max: bad } }, {}), /fix_max/, String(bad));
-  for (const bad of [0, -5, 'x']) assert.throws(() => nightlySetting({ nightly_review: { fix_budget_min: bad } }, {}), /fix_budget_min/, String(bad));
 });
 
 test('R14: an empty, unknown or thrown fix result is never "fixed"', async () => {
