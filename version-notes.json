@@ -1,4 +1,13 @@
 {
+  "v5.74.7": {
+    "date": "2026-12-16",
+    "time": "2026-12-17T00:03:46.817Z",
+    "features": [],
+    "fixes": [
+      "选中的笔迹和图片拖动更快，不再整页重画 · Moving selected writing or a picture is fast; the page is no longer redrawn on every move"
+    ],
+    "through": "76b18bc7103e1674c21477e93c39447941d47362"
+  },
   "v5.74.6": {
     "date": "2026-12-16",
     "time": "2026-12-16T23:52:05.169Z",
