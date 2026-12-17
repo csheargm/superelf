@@ -21,7 +21,7 @@ import { POSIX_ONLY, NOTES, GUARD, setup, cfgOf, deps, fresh } from './helpers-n
 beforeEach(() => forgetTries());
 const PRIVACY_TEST = 'test/public-privacy.test.mjs';
 const BIG = `${'x'.repeat(79)}\n`.repeat(3200);   // ~256 KB: over the publish gate's full-preview cap (lib/selfpub/run.mjs)
-const CASES = ['case-good-one', 'case-guard', 'case-jail', 'case-big', 'case-good-five'];
+const CASES = ['case-guard', 'case-jail', 'case-big', 'case-good-one', 'case-good-five'];
 const finding = (claim, file = 'web/home.css') => ({ file, line: 1, severity: 'medium', claim, evidence: 'e' });
 
 // What a real GitHub merge does: main gets exactly the PR's files (gh.files reads the PR's tree from the fake).
@@ -67,37 +67,38 @@ function night(fx, gh, dir, runAgent, findings, extra = {}) {
 }
 const pendingLeft = (fx) => Object.values(loadState(fx.root).changes).filter((c) => PENDING.includes(c.state));
 
-test('a night of 5: #1 and #5 published (#5 on top of #1); #2 guard, #3 jail, #4 too big: each unfixed with its own reason', { skip: POSIX_ONLY }, async () => {
+test('a night of 5: #1 guard, #2 jail, #3 too big each unfixed with its own reason; #4 released; #5 waits for the dev session (the deploy restart)', { skip: POSIX_ONLY }, async () => {
   const fx = setup(); let gh; gh = await startFakeGitHub({ onMerge: (pr) => applyPr(fx, gh, pr) });
   try {
     const { seen, runAgent } = agent(), dir = path.join(fx.d, 'nr');
     const out = await runNightlyReview(night(fx, gh, dir, runAgent, CASES.map((c) => finding(c))));
     const st = readState(dir).repos.superelf;
     for (const m of seen) assert.equal(CASES.filter((c) => m.includes(c)).length, 1, 'each request holds exactly one finding');
+    assert.ok(!seen.some((m) => m.includes('case-good-five')), 'nothing is tried after the release');
     const [top, details] = out.body.split('技术细节 · Technical details');
     assert.match(details, /Fix per finding:/);
     const lines = details.split('\n').filter((l) => /^- [1-5]\. web\/home\.css:1: /.test(l));
     assert.equal(lines.length, 5, details);
-    assert.match(lines[0], /已修复并发布 v5\.\d+\.\d+.* · fixed and released v5\.\d+\.\d+/);
-    assert.match(lines[1], /没有自动修好：改动会削弱审批它的测试.* · not fixed automatically: the change would weaken the tests/);
-    assert.match(lines[2], /改动碰了代码副本以外的文件，已撤销 · not fixed automatically: the change touched files outside its checkout/);
-    assert.match(lines[3], /改动太大，不能自动发布 · not fixed automatically: the change was too large/);
-    assert.match(lines[4], /已修复并发布 v5\.\d+\.\d+/);
-    assert.match(details, /weakens the checks that approve it/, 'the real test-edit guard refused #2');
-    assert.match(details, /outside the checkout/, 'the real jail backstop refused #3');
-    assert.match(details, /DIFF_TOO_BIG/, 'the real publish gate refused #4');
-    assert.equal((top.match(/已修复并发布/g) || []).length, 2, 'the two fixes are said above the divider');
-    assert.match(top, /3 of 5 problems in superelf were not fixed automatically/);
+    assert.match(lines[0], /没有自动修好：改动会削弱审批它的测试.* · not fixed automatically: the change would weaken the tests/);
+    assert.match(lines[1], /改动碰了代码副本以外的文件，已撤销 · not fixed automatically: the change touched files outside its checkout/);
+    assert.match(lines[2], /改动太大，不能自动发布 · not fixed automatically: the change was too large/);
+    assert.match(lines[3], /已修复并发布 v5\.\d+\.\d+.* · fixed and released v5\.\d+\.\d+/);
+    assert.match(lines[4], /今晚已发布了一个修复，节点要重启来部署它，所以这个交给开发会话 · not fixed automatically: a fix was already released tonight/);
+    assert.match(details, /weakens the checks that approve it/, 'the real test-edit guard refused #1');
+    assert.match(details, /outside the checkout/, 'the real jail backstop refused #2');
+    assert.match(details, /DIFF_TOO_BIG/, 'the real publish gate refused #3');
+    assert.equal((top.match(/已修复并发布/g) || []).length, 1, 'the fix is said above the divider');
+    assert.match(top, /4 of 5 problems in superelf were not fixed automatically/);
     assert.match(out.subject, /fixed/); assert.match(out.subject, /fix failed/);
     const merged = gh.st.pulls.filter((p) => p.merged);
-    assert.equal(merged.length, 2, 'only #1 and #5 reached a merge');
-    assert.equal(gh.st.pulls.length, 2, '#2, #3 and #4 never opened a PR');
-    const five = gh.files(merged[1]);
-    assert.equal(String(five[NOTES]), 'fix one\nfix five\n', '#5 was made on the main that holds #1');
-    assert.equal(five[PRIVACY_TEST], undefined, 'the refused test edit of #2 left nothing behind');
+    assert.equal(merged.length, 1, 'only #4 reached a merge');
+    assert.equal(gh.st.pulls.length, 1, '#1, #2 and #3 never opened a PR');
+    const four = gh.files(merged[0]);
+    assert.equal(String(four[NOTES]), 'fix one\n', '#4 was made on a clean main: the refused tries left nothing');
+    assert.equal(four[PRIVACY_TEST], undefined, 'the refused test edit of #1 left nothing behind');
     assert.equal(tgit(fx.bare, 'show', `main:${PRIVACY_TEST}`), GUARD, 'the test on main is unchanged');
     assert.equal(pendingLeft(fx).length, 0, 'nothing left open in the checkout');
-    assert.equal(st.lastSha.length, 40, 'marked reviewed after its fixes'); assert.ok(st.fixId, 'the last published fix is tracked');
+    assert.equal(st.lastSha.length, 40, 'marked reviewed after its fixes'); assert.ok(st.fixId, 'the released fix is tracked');
   } finally { await gh.close(); rmTemp(fx.d); }
 });
 
@@ -155,8 +156,8 @@ test('fix_max and the lane held by a fix still in CI: the rest are not tried; se
   const s = nightlySetting({ nightly_review: { enabled: true, fix_max: 2 } }, {});
   const run = (reply) => fixEach([1, 2, 3].map((i) => finding(`f${i}`)), { date: 'd', s, deadline: Date.now() + 60000, now: Date.now,
     startFix: async (a) => { calls.push(a.request); return reply; } });
-  const max = await run({ state: 'released', id: 'aaaa1111', version: 'v5.1.0', text: 'Fixed' });
-  assert.deepEqual(max.map((f) => [f.state, f.reason || '']), [['released', ''], ['released', ''], ['failed', 'max']]);
+  const max = await run({ state: 'failed', why: 'Checks failed', text: 'Could not fix' });
+  assert.deepEqual(max.map((f) => [f.state, f.reason || '']), [['failed', 'checks'], ['failed', 'checks'], ['failed', 'max']]);
   assert.equal(calls.length, 2); assert.ok(calls.every((r) => (r.match(/\n\d+\. /g) || []).length === 1), 'one finding per request');
   calls.length = 0;
   const ci = await run({ state: 'in-ci', id: 'bbbb2222', pr: 'https://github.com/o/r/pull/3', text: 'sent' });
@@ -177,4 +178,48 @@ test('R14: an empty, unknown or thrown fix result is never "fixed"', async () =>
   const thrown = await fixEach([f, finding('y')], { date: 'd', s, deadline: Date.now() + 60000, now: Date.now, startFix: async () => { throw new Error('no node owner'); } });
   assert.deepEqual(thrown.map((x) => [x.state, x.reason]), [['not-started', 'error'], ['not-started', 'error']]);
   assert.match(thrown[0].text, /no node owner/, 'the error is said, not swallowed');
+});
+
+// ADR 0062 amendment: a released fix is deployed by the self-deploy timer (~10 min), which restarts the node. A run still
+// fixing then is killed: no state.json, no briefing, and the same-day catch-up would review and release again, all day.
+// The stand-in lane enforces that restart: any call after a release is the killed run going on.
+test('a release ends the night\'s fixing, in every repo: state and the briefing are out before the deploy restart; the catch-up run reviews and releases nothing again', { skip: POSIX_ONLY }, async () => {
+  const fx = setup();
+  try {
+    const dir = path.join(fx.d, 'nr'), reviewed = new Set(), calls = [];
+    let codexCalls = 0, restarted = false, afterRestart = 0;
+    const findings = [finding('case-good-one'), finding('case-good-five'), finding('case-big')];
+    const d = () => ({ cfg: { nightly_review: { enabled: true, dir, repos: [{ name: 'superelf', url: fx.bare, fix: 'selfpub' }, { name: 'superelf-two', url: fx.bare, fix: 'selfpub' }] } },
+      env: {}, now: Date.now, audit: () => {},
+      codex: async ({ cwd }) => { codexCalls++; const first = !reviewed.has(cwd); reviewed.add(cwd); return { ok: true, text: first ? JSON.stringify(findings) : '[]' }; },
+      verify: async (a) => (/does not code/.test(a.prompt) ? { ok: false, text: 'plain-words pass off in this test' } : { ok: true, text: 'CONFIRMED\nchecked the line' }),
+      startFix: async (a) => {
+        if (restarted) { afterRestart++; throw new Error('the node restarted to deploy the release: this run is gone'); }
+        calls.push(a.request); restarted = true;
+        return { state: 'released', id: 'aaaa1111', version: 'v5.99.0', pr: 'https://github.com/o/r/pull/1', log: [], tries: 1, text: 'Fixed: merged and released v5.99.0' };
+      } });
+    const out = await runNightlyReview(d());
+    assert.equal(calls.length, 1, 'one release, then no more fixing'); assert.equal(afterRestart, 0, 'no fix was started after the release'); assert.match(calls[0], /case-good-one/);
+    assert.ok(out && out.body, 'the briefing is returned (sent) right after the release');
+    const lines = out.body.split('\n').filter((l) => /^- [1-3]\. web\/home\.css:1: /.test(l));
+    assert.equal(lines.length, 6, out.body);
+    assert.match(lines[0], /已修复并发布 v5\.99\.0/);
+    for (const l of lines.slice(1)) assert.match(l, /今晚已发布了一个修复，节点要重启来部署它，所以这个交给开发会话 · not fixed automatically: a fix was already released tonight/);
+    const st = readState(dir).repos;
+    assert.equal(st.superelf.lastSha.length, 40); assert.equal(st.superelf.fixId, 'aaaa1111', 'the released fix is stored for the next night\'s line');
+    assert.equal(st['superelf-two'].lastSha.length, 40, 'the second repo is marked reviewed too');
+    const before = codexCalls;
+    assert.equal(await runNightlyReview(d()), null, 'the catch-up run after the restart: nothing new, no briefing');
+    assert.equal(codexCalls, before, 'it does not review the same range again');
+    assert.equal(calls.length, 1, 'it does not release again');
+  } finally { rmTemp(fx.d); }
+});
+
+test('PATH_REFUSED is the deny list, not size: its own reason, 中文 first', () => {
+  const r = resultOf(1, finding('x'), { state: 'failed', why: 'publish PATH_REFUSED: 含不允许发布的文件 · Has files that are never published: .env（secret）', text: 'Could not fix' });
+  assert.equal(r.reason, 'refused');
+  for (const why of ['publish DIFF_TOO_BIG: too long', 'publish TOO_MANY_FILES: 40']) assert.equal(resultOf(1, finding('x'), { state: 'failed', why }).reason, 'tooBig', why);
+  const body = renderEmail([{ name: 'superelf', status: 'reviewed', base: 'a', tip: 'b', commits: ['b'], confirmed: [finding('x')], rejected: [], unverified: [], fixes: [r] }], { date: 'd' }).body;
+  assert.match(body, /没有自动修好：改动含有永远不会自动发布的文件 · not fixed automatically: the change has files that are never published/);
+  assert.doesNotMatch(body, /too large/);
 });

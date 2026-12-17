@@ -52,8 +52,29 @@ to 1 + `fix_retries` agent turns and one CI wait.
   and their tests run unchanged.
 - Fixes are serial: each waits for its CI and merge (`publish_wait_min`) before the next starts. A fix still in CI
   when its wait ends holds the lane, so the rest of that night's findings wait for the next night.
-- Known limit: a release made by the first fix may be deployed (the node restarts) while later findings are being
-  fixed. That night's briefing is then never sent; the next night reviews the range again (item 6) and its
-  previous-fix line reports the last tracked fix. Not measured on the owner's node.
+- One release a night (amendment below): the deploy restart can no longer land in the fix phase of the run that
+  released.
 - Known limit: `state.json` tracks one fix id per repo (the last one with an id); earlier fixes of the same night were
   reported as released in that night's briefing and are not reported again.
+
+## Amendment 2026-12-16: the fixing ends after the night's first release
+
+Review of this ADR (read in the code, not run on a node): a released fix is deployed by the self-deploy timer, every 10
+minutes (lib/selfpub/run.mjs `DEPLOY_WAIT_MS`), which restarts the node. A run still fixing later findings then is
+killed: `state.json` is not written (no `lastSha`, no `fixId`), no briefing is sent, and the run is not marked done
+(lib/jobruns.mjs marks after success only), so the same-day catch-up (lib/schedule.mjs `dueJobs`) reviews the same range
+again, fixes and releases the next finding, restarts again, and so on. `MAX_CONSECUTIVE_JOB_FAILURES` never sees a
+killed run, and the fail-closed deadline starts again in each new process.
+
+Decision: after a finding's fix is released, `fixEach` tries nothing more that night, in that repo or a later one (job.mjs
+passes `released`). Every finding left is handed to the dev session with its own reason (fix-words.mjs `deploy`, 中文
+first: 今晚已发布了一个修复，节点要重启来部署它，所以这个交给开发会话). The run then writes `state.json` and returns its
+briefing at once, the same timing the single-change design had. A failed or refused finding still never stops the next
+one. No guard changes: the loop only stops earlier.
+
+Rejected for now: saving per-finding progress before each fix and resuming after the restart. It fixes more findings a
+night but needs the night's deadline, its projects and its plain-words pass saved too, so the briefing can be sent by a
+later process; noted in docs/TODO.md.
+
+Also: a publish refused by the deny list (`PATH_REFUSED`, lib/selfpub/run.mjs `refuseStart`) has its own reason
+`refused` ("the change has files that are never published"); before, it was reported as "too large".
