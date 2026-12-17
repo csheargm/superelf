@@ -407,9 +407,14 @@ let _annLoadP=null;
 function loadAnn(){ const p=loadAnnNow(); _annLoadP=p; return p; }
 async function loadAnnNow(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},draws:{},chat:{},titles:{},pins:{}}; ANN_BLOCKED=''; ANN_BLOCKED_CODE='';
   const p=annPath(); ANN_PATH=p;
-  const r=await DATA.read(p);
+  // A read that REJECTS, or an answer that cannot be taken, ends as a FAILED read (review 2026-12-17): with no catch a
+  // throw left ANN_LOADING true and every save was refused with "notes are loading" until some later read, with nothing
+  // said. Now writes are blocked for the true reason, on the same notice as any failed read. Only the read that still
+  // owns ANN ends the loading (finally): a superseded one must neither unlock nor block the read that replaced it.
+  try{
+  let r; try{ r=await DATA.read(p); }catch(e){ r=DATA.LOAD.failed(e,'read_threw'); }
   if(s!==_annSeq) return false;                        // a newer read owns ANN and ANN_LOADING: a stale chapter must never land in it
-  if(r.status===DATA.ST.loaded){
+  if(r.status===DATA.ST.loaded){ try{
     const o=r.data||{};
     ANN.notes=migrateKeys(o.notes||{}); ANN.draws=vectorDraws(migrateKeys(o.draws||{})); ANN.chat=migrateKeys(o.chat||{});
     // TITLES — the note names renameChapterNote() writes. saveAnn() serializes the WHOLE of ANN
@@ -421,13 +426,15 @@ async function loadAnnNow(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},
     ANN.marks=migrateKeys(o.marks||{});              // verse marks (PAVerseMarks): carried for the same reason as titles
     ANN.ink=migrateKeys(o.ink||{});                  // anchored ink (PAInkAnchor): carried for the same reason as titles
     paNoticeOk(p);                                   // a confirmed read clears the report FOR THIS CHAPTER — and nothing else
-  } else if(r.status===DATA.ST.failed){
+  }catch(e){ r=DATA.LOAD.failed(e,'unreadable'); } }   // reported just below, as a read that failed
+  if(r.status===DATA.ST.failed){
     ANN_BLOCKED=r.error; ANN_BLOCKED_CODE=String(r.code||'');
     PANet.report(r,()=>annNotice(CH_UNREADABLE+' — '+r.error+' — writes blocked 已停止写入','',p));
   }
   if(!ANN_BLOCKED) paNoticeOk(ANN_LATER+p);           // read (notes or none): the calm "write once online" line goes
-  paNoticeOk(PABibleFirst.WAIT_KEY);                  // the read is over: the "notes are loading" line of a save refused meanwhile goes (every caller, not only load())
-  ANN_LOADING=false; return true;
+  return true;
+  }finally{ if(s===_annSeq){ ANN_LOADING=false;
+    paNoticeOk(PABibleFirst.WAIT_KEY); } }             // the read is over: the "notes are loading" line of a save refused meanwhile goes (every caller, not only load())
   // `absent` — PROVEN by makeReader's two evidence steps — is a chapter with no annotations yet:
   // the normal empty case, and the only one in which writing is allowed to create the file.
 }
@@ -1465,7 +1472,7 @@ const NOTE_OPTS={
     // A read in flight (the re-read the Bible's own PANet.onBack started just before the pad's, a chapter change): wait
     // for it, never answer from the ANN it emptied. A different scope or chapter meanwhile: PANote drops a stale outcome
     // (pullSeq), and the save refuses another chapter (_drawPath), so neither is checked twice here.
-    for(let w=_annLoadP;ANN_LOADING&&w;w=_annLoadP){ await w.catch(()=>{ /* a read that threw leaves ANN_LOADING: refused below */ }); if(w===_annLoadP) break; }
+    for(let w=_annLoadP;ANN_LOADING&&w;w=_annLoadP){ await w.catch(()=>{ /* loadAnnNow reports a throw as a failed read and ends the loading itself; were one to reject all the same, ANN_LOADING is refused below */ }); if(w===_annLoadP) break; }
     if(ANN_LOADING) return DATA.LOAD.failed(CH_UNREADABLE,'chapter_unreadable');   // the read threw: a real fault, never a blank pad
     if(ANN_BLOCKED) return DATA.LOAD.failed(ANN_BLOCKED,annBlocked().code);   // a network code: the pad's calm grey line, not the alarm
     const v=ANN.draws[_drawScope];

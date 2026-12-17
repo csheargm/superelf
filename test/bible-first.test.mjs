@@ -218,7 +218,7 @@ test('MUST HOLD: saveAnn writes nothing for the whole notes read, verses drawn o
     assert.deepEqual(said, [ctx.PABibleFirst.WAIT_KEY, ctx.PABibleFirst.WAIT_KEY], `${f}: each refusal says why`);
     ctx.ANN_LOADING = false; ctx.ANN = { notes: { v1: 'x' } };
     assert.equal((await ctx.saveAnn()).ok, true); assert.deepEqual(writes, [['notes/43-4.json', '{"notes":{"v1":"x"}}']], `${f}: CONTROL, the notes are in: written`);
-    assert.match(s, /\n  paNoticeOk\(PABibleFirst\.WAIT_KEY\);[^\n]*\n  ANN_LOADING=false; return true;/, `${f}: the line goes when the read ends, whoever started it`);
+    assert.match(s, /\n  \}finally\{ if\(s===_annSeq\)\{ ANN_LOADING=false;\n    paNoticeOk\(PABibleFirst\.WAIT_KEY\); \} \}/, `${f}: the line goes when the read ends, whoever started it and however it ended (test/bible-ann-load-throw.test.mjs)`);
   }
 });
 
