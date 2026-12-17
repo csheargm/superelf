@@ -1,4 +1,17 @@
 {
+  "v5.76.3": {
+    "date": "2026-12-17",
+    "time": "2026-12-17T14:11:07.054Z",
+    "features": [],
+    "fixes": [
+      "复核后的修正：只读预览不发任何保存；圣经对话不再绑到别的章；读取出错不再一直显示加载中；关闭的笔记不再重试 · Review follow-ups: a read-only launch copy sends no save; a Bible conversation is not bound to another chapter; a failed notes read no longer stays 'loading'; a closed note arms no retry",
+      "修正测试选择、推送前检查和几个会漏报或误报的测试 · Fixes to test selection, the pre-push check, and tests that could pass or fail wrongly",
+      "夜间自动修复的次数上限按整晚计算；CI 中的修复会暂停所有后续项目 · The nightly fix limit counts the whole night; a fix still in CI stops fixing in every later project",
+      "圣经笔记加载期间不再保存，避免覆盖；离线设置保存要么全存要么不存 · No Bible chapter save while its notes load, so they are not overwritten; an offline Settings save is kept whole or not at all",
+      "只读预览不再能粘贴或加页；拖动中断的选中内容留在页内；关闭的笔记不再重试加载；选中菜单的粘贴可贴图片 · The read-only launch copy refuses paste and add page; a cut-short selection drag stays on the page; a closed note stops retrying; the selection menu's Paste pastes a picture"
+    ],
+    "through": "2608a97c96d6a0dc98ac59d049386dde99f40c39"
+  },
   "v5.76.2": {
     "date": "2026-12-17",
     "time": "2026-12-17T11:23:51.714Z",
