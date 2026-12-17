@@ -85,6 +85,8 @@ function deps(cfg, { codex, verify, startFix } = {}) {
   return { calls, d: { cfg, env: {}, now: Date.now, audit: () => {},
     codex: async (a) => { calls.codex.push(a); return codex ? codex(a) : { ok: true, text: FINDING }; },
     verify: async (a) => { calls.verify.push(a); return verify ? verify(a) : { ok: true, text: 'CONFIRMED\nseen in a.mjs' }; },
+    // docs/adr/0063: each finding is tried alone (tryFix: here it always passes), then ONE publish (startFix) per repo.
+    tryFix: async () => ({ state: 'ready', patch: 'diff --git a/a.mjs b/a.mjs\n', log: [], tries: 1 }),
     startFix: async (a) => { calls.fix.push(a); return startFix ? startFix(a) : { id: 'abcd1234', text: 'Ready to publish.' }; } } };
 }
 

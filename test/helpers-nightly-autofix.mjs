@@ -8,6 +8,7 @@ import { runCoreChange } from '../lib/selfpub/lane.mjs';
 import { selfpubOptions } from '../lib/selfpub/routes.mjs';
 import { getChange, NIGHTLY_ORIGIN } from '../lib/selfpub/state.mjs';
 import { publishNightly } from '../lib/nightly-review/fix.mjs';
+import { nightlyJobs } from '../lib/nightly-review/wire.mjs';
 import { FAKE_TOKEN } from './helpers-fake-github.mjs';
 import { skipIf } from './helpers-skip.mjs';
 
@@ -47,3 +48,28 @@ export function deps(fx, gh, runAgent, extra = {}) {
 }
 export const opts = (o = {}) => ({ request: 'Nightly review fixes 2026-11-29. Fix web/notes.md.', retries: 2, ciRetries: 1, waitMs: 20000, deadline: Date.now() + 120000, ...o });
 export const fresh = (fx, message = '改 superelf：x', extra = {}) => runCoreChange({ user: OWNER, origin: { fromApp: false }, message, convo: 'c1', root: fx.root, cloneUrl: fx.bare, runAgent: agentOf(['ok\n']).runAgent, render: okRender, cfg: {}, ...extra });
+
+// docs/adr/0063: the night through the REAL wiring (lib/nightly-review/wire.mjs nightlyJobs): its phase-A checkouts (each a
+// selfpub root of its own), its put-together turn (fix-apply.mjs) and its one publish in the node's lane. Only the model
+// (runAgent), Codex and the verify pass are stand-ins; the lane, its guards, the publish gate and the fake GitHub are real.
+// findings: what Codex finds once per repo folder (a list, or { <folder name>: list }). nightly: extra nightly_review settings.
+export function wiredNight(fx, gh, runAgent, findings, nightly = {}) {
+  const dir = path.join(fx.d, 'nr'), seen = new Set();
+  const cfg = { ...cfgOf(fx, gh), users: [OWNER], claude_cmd: 'claude',
+    nightly_review: { enabled: true, dir, repos: [{ name: 'superelf', url: fx.bare, fix: 'selfpub' }], fix_retries: 0, ...nightly } };
+  const jobs = nightlyJobs({ cfg, root: fx.terms, audit: () => {}, enqueue: (f) => f(), version: () => 'v5.0.0', trashConvo: () => false,
+    runClaude: async ({ prompt }) => (/does not code/.test(prompt) ? { ok: false, text: 'plain-words pass off in this test' } : { ok: true, text: 'CONFIRMED\nchecked the line' }),
+    codex: async ({ cwd }) => { const first = !seen.has(cwd); seen.add(cwd);
+      return { ok: true, text: first ? JSON.stringify(Array.isArray(findings) ? findings : findings[path.basename(cwd)] || []) : '[]' }; },
+    coreTurn: (owner, request, convoId, startedBy, over = {}) => { seedBase(fx, gh);
+      return coreChatTurn({ user: owner, origin: { fromApp: false }, demo: false, request, convoId, startedBy, cfg, runAgent, render: okRender, cloneUrl: fx.bare, line: () => {}, ...over }); } });
+  return { dir, cfg, run: () => jobs['nightly-review'].run(OWNER, {}) };
+}
+
+// What a real GitHub merge does: main gets exactly the PR's files (gh.files reads the PR's tree from the fake).
+export function applyPr(fx, gh, pr) {
+  tgit(fx.work, 'fetch', '-q', 'origin'); tgit(fx.work, 'checkout', '-q', '-B', 'main', 'origin/main'); tgit(fx.work, 'checkout', '-qb', 'selfbranch');
+  for (const [rel, buf] of Object.entries(gh.files(pr))) if (buf) { fs.mkdirSync(path.dirname(path.join(fx.work, rel)), { recursive: true }); fs.writeFileSync(path.join(fx.work, rel), buf); }
+  tgit(fx.work, 'add', '-A'); tgit(fx.work, 'commit', '-qm', 'feat(self): change'); tgit(fx.work, 'checkout', '-q', 'main');
+  tgit(fx.work, 'merge', '-q', '--no-ff', 'selfbranch', '-m', pr.mergeTitle); tgit(fx.work, 'push', '-q', 'origin', 'main'); tgit(fx.work, 'branch', '-qD', 'selfbranch');
+}

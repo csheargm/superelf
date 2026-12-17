@@ -116,7 +116,8 @@ test('Run now: leftover cleaned, the fix retried and published by the job itself
   assert.match(text, /web\/home\.css:1 \[medium\] body colour is hard-coded/);
   assert.match(text, /a\.mjs:1 \[low\] a is a magic number/);
   assert.match(text, /Fix: Fixed: merged and released v5\.1\.0/, text);
-  assert.match(text, /Fix attempts:\n- 1\. 未通过检查 · Checks failed[^\n]*\n- 2\. 可以发布 · Ready to publish[^\n]*\n- 2\. publish: deploying v5\.1\.0/);
+  // docs/adr/0063: the finding's own tries (the redo) ran in its own checkout; the combined change was made and published once.
+  assert.match(text, /Fix attempts:\n- 1\. 可以发布 · Ready to publish[^\n]*\n- 1\. publish: deploying v5\.1\.0[\s\S]*Fix attempts:\n- 1\. 未通过检查 · Checks failed[^\n]*\n- 2\. 可以发布 · Ready to publish/, text);
   assert.match(text, new RegExp(`Previous fix: the unfinished fix from an earlier night \\(change ${leftover.id}, unverified\\) was discarded and its chat removed`));
   assert.match(text, /Fix: none \(findings only\)/);
   assert.doesNotMatch(text, /open the chat|tap 发布|Publish tap|ask it to try again/i, 'nothing asks the owner to open a chat');
@@ -133,7 +134,8 @@ test('Run now: leftover cleaned, the fix retried and published by the job itself
   assert.equal(gh.st.pulls.length, 1); assert.equal(gh.st.pulls[0].merged, true);
   assert.equal(tgit(fx.bare, 'log', '-1', '--format=%s', 'main').trim(), 'release: v5.1.0');
   assert.equal(getChange(fx.root, leftover.id).state, 'discarded', 'the leftover no longer blocks the lane');
-  assert.ok(Object.values(loadState(fx.root).changes).some((c) => c.state === 'superseded' && c.by === mine.id), 'the failed first try was redone');
+  const tries = Object.values(loadState(path.join(nrDir, 'fix', 'slot-1')).changes);
+  assert.ok(tries.some((c) => c.state === 'superseded' && tries.some((x) => x.id === c.by && x.state === 'discarded')), 'the failed first try was redone in its own checkout, then handed back as a diff');
   // No owner conversation for the fix; the leftover chat is in the trash; a same-titled chat of the owner stays.
   const dir = path.join(root, 'workspace', 'conversations');
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.json')), [`${DECOY}.json`]);

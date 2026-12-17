@@ -1,6 +1,6 @@
 # ADR 0062: The nightly fix takes one finding at a time
 
-Date: 2026-12-16 · Status: accepted (owner, "fix one by one")
+Date: 2026-12-16 · Status: accepted (owner, "fix one by one"); its order (one finding after another, one release a night) is superseded by docs/adr/0063 (parallel tries, one publish per repo); its per-finding isolation stands
 
 ## Context
 
