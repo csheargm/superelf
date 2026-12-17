@@ -3,6 +3,17 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Spread facing page edit, known limits · 对开页另一页书写的已知限制 (2026-12-17, fix/spread-facing-page-edit)
+- A stroke made within about 1 s after a day opens is dropped. Also on main before this change.
+- A pen on the facing picture during a page slide inks both pages (penLandsInFlip). Also on main before this change.
+- An eraser press on the next day's picture that is dragged onto live ink erases after the open. Also on main before this change.
+- Undo of the sheet's ink while its first save is still in flight makes the next save refused until allowShrink. Read in the code.
+- take() for a page of the same day does not check for a stale picture. Read in the code.
+- A second takeSheet after an explicit add of a page can store one blank page. Read in the code.
+- WebKit under Playwright: Backspace with focus on BODY goes back in history. Not verified on iPad Safari.
+- Test weaknesses in the facing-edit e2e files: the sweep loops may end early, the offline assertion accepts any flash,
+  and the one-time hint is not tested across a second open.
+
 ## Review of the 2026-12-17 nightly fixes, the rest · 夜间修复复查的余项 (2026-12-17, nightly-1217-ship)
 - Journal launch copy kept after a failed list read: Retry now reads the list again (boot's first early.failed site). The
   two other sites that keep the copy (a list that is not an index, a failed read of the pre-Tier-2 notebook on a first
