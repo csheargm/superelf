@@ -407,9 +407,14 @@ let _annLoadP=null;
 function loadAnn(){ const p=loadAnnNow(); _annLoadP=p; return p; }
 async function loadAnnNow(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},draws:{},chat:{},titles:{},pins:{}}; ANN_BLOCKED=''; ANN_BLOCKED_CODE='';
   const p=annPath(); ANN_PATH=p;
-  const r=await DATA.read(p);
+  // A read that REJECTS, or an answer that cannot be taken, ends as a FAILED read (review 2026-12-17): with no catch a
+  // throw left ANN_LOADING true and every save was refused with "notes are loading" until some later read, with nothing
+  // said. Now writes are blocked for the true reason, on the same notice as any failed read. Only the read that still
+  // owns ANN ends the loading (finally): a superseded one must neither unlock nor block the read that replaced it.
+  try{
+  let r; try{ r=await DATA.read(p); }catch(e){ r=DATA.LOAD.failed(e,'read_threw'); }
   if(s!==_annSeq) return false;                        // a newer read owns ANN and ANN_LOADING: a stale chapter must never land in it
-  if(r.status===DATA.ST.loaded){
+  if(r.status===DATA.ST.loaded){ try{
     const o=r.data||{};
     ANN.notes=migrateKeys(o.notes||{}); ANN.draws=vectorDraws(migrateKeys(o.draws||{})); ANN.chat=migrateKeys(o.chat||{});
     // TITLES — the note names renameChapterNote() writes. saveAnn() serializes the WHOLE of ANN
@@ -421,13 +426,15 @@ async function loadAnnNow(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},
     ANN.marks=migrateKeys(o.marks||{});              // verse marks (PAVerseMarks): carried for the same reason as titles
     ANN.ink=migrateKeys(o.ink||{});                  // anchored ink (PAInkAnchor): carried for the same reason as titles
     paNoticeOk(p);                                   // a confirmed read clears the report FOR THIS CHAPTER — and nothing else
-  } else if(r.status===DATA.ST.failed){
+  }catch(e){ r=DATA.LOAD.failed(e,'unreadable'); } }   // reported just below, as a read that failed
+  if(r.status===DATA.ST.failed){
     ANN_BLOCKED=r.error; ANN_BLOCKED_CODE=String(r.code||'');
     PANet.report(r,()=>annNotice(CH_UNREADABLE+' — '+r.error+' — writes blocked 已停止写入','',p));
   }
   if(!ANN_BLOCKED) paNoticeOk(ANN_LATER+p);           // read (notes or none): the calm "write once online" line goes
-  paNoticeOk(PABibleFirst.WAIT_KEY);                  // the read is over: the "notes are loading" line of a save refused meanwhile goes (every caller, not only load())
-  ANN_LOADING=false; return true;
+  return true;
+  }finally{ if(s===_annSeq){ ANN_LOADING=false;
+    paNoticeOk(PABibleFirst.WAIT_KEY); } }             // the read is over: the "notes are loading" line of a save refused meanwhile goes (every caller, not only load())
   // `absent` — PROVEN by makeReader's two evidence steps — is a chapter with no annotations yet:
   // the normal empty case, and the only one in which writing is allowed to create the file.
 }
@@ -447,6 +454,7 @@ const NOTE_MOVED='章节已切换，未写入 · Chapter changed — not written
 const PHOTO_FAILED=PANote.PHOTO_TXT.failed;
 const NOTES_LIST_KEY='notes-list';      // the server listing, not an app-data path
 const UPLOAD_KEY='uploads';             // the photo store, not an app-data path
+const CHAT_MOVED_KEY='chat-moved';      // a conversation pointer refused because its chapter is no longer the open one
 // Bounded retry for the annotation writes. PANote's guard owns the retry ladder for the Draw pad;
 // the plain writes here (note sheet, chat pointer, rename/delete) had NONE — once one failed,
 // nothing anywhere tried again.
@@ -1210,6 +1218,7 @@ const chatData={
   getLabel:(k)=> (window.PADrawerSummary&&PADrawerSummary.isScope(k)) ? PADrawerSummary.titleOf(PADrawerSummary.periodOfScope(k)) : k==='general' ? 'Bible '+"圣经" : scopeRef(),   // chip in the chat list
   enhance:(el)=>linkifyVerses(el),   // make verse references in AI replies clickable (fullscreen's ✕ closes)
   getConvoId:convoIdFor,
+  scopeAt:(k)=>(k==null||k===''||k==='general'||(window.PADrawerSummary&&PADrawerSummary.isScope(k)))?undefined:ANN_PATH,   // the chapter file a verse key belongs to (PAChat hands it back to setConvoId and keeps a loaded thread by it); the whole-Bible chat, a summary and an unkeyed New Chat belong to no chapter
   // Deleting a conversation from the ☰ list must release the verse that points at it. Without
   // this the chapter file keeps naming a tombstoned file: the next ask sends a dead id, the
   // server quietly starts a fresh thread, and the list fills with one-exchange rows for the same
@@ -1224,13 +1233,13 @@ const chatData={
   // Awaited: convoMap is the ONLY pointer binding a chat to its verse — a dropped write orphans
   // the conversation, and the in-memory map hides that until the next reload.
   // THE CALLER DROPS THE PROMISE: web/chat-ui.inline.html setCid() is
-  // `if(opts.setConvoId){ opts.setConvoId(k,id); return; }` — un-awaited — so this closure is the
+  // `if(opts.setConvoId){ opts.setConvoId(k,id,at); return; }` — un-awaited — so this closure is the
   // ONLY place the outcome can be handled and it must be self-sufficient. It is: saveAnn/saveGen
   // put the reason on the (now fixed, now above-the-overlay) notice and schedule the retry
   // themselves. This write is also the exact V2 case — it only ever fires while PAChat's opaque
   // full-screen .pac-fs is open, which is what used to make its failure message invisible.
   // Returning the outcome costs nothing and makes the contract honest the day PAChat awaits it.
-  setConvoId:async(k,id)=>{ let r;
+  setConvoId:async(k,id,at)=>{ let r;   // at: scopeAt() when the turn was sent
     // Belt and braces with chat-ui's own guard: a chapter file must never grow a scope named
     // "null". One already exists in live data from before that guard — a conversation bound
     // to no verse, which every later unkeyed chat then overwrote.
@@ -1238,7 +1247,13 @@ const chatData={
     // A summary thread (plan E) belongs to no verse: nothing in the chapter file names it (see docs/plans/note-features.md E limits).
     if(window.PADrawerSummary&&window.PADrawerSummary.isScope(k)) return {ok:true};
     if(k==='general'){ GEN.chat=id; r=await saveGen(); }
-    else { ANN.chat=ANN.chat||{}; ANN.chat[k]=id; r=await saveAnn(); renderDots(); }
+    else {
+      // The reader moved to another chapter before the node named the thread: `k` is a verse number alone, so written now
+      // it would replace THIS chapter's thread for the same verse number (review 2026-12-17). Refused and said (the
+      // caller drops the outcome); the conversation itself is kept and stays in the ☰ list.
+      if(at!==undefined&&at!==ANN_PATH){ annNotice(NOTE_MOVED,'info',CHAT_MOVED_KEY); return {ok:false,error:NOTE_MOVED}; }
+      if(ANN_LOADING||ANN_BLOCKED) return saveAnn();   // refused BEFORE ANN changes (as a verse mark is): a pointer left in the empty ANN of a chapter with no file yet was written into that chapter by its next save
+      ANN.chat=ANN.chat||{}; ANN.chat[k]=id; r=await saveAnn(); renderDots(); }
     return r; },
   listAugment:async()=>{
     const items=[];
@@ -1429,7 +1444,7 @@ const NOTE_OPTS={
     // A read in flight (the re-read the Bible's own PANet.onBack started just before the pad's, a chapter change): wait
     // for it, never answer from the ANN it emptied. A different scope or chapter meanwhile: PANote drops a stale outcome
     // (pullSeq), and the save refuses another chapter (_drawPath), so neither is checked twice here.
-    for(let w=_annLoadP;ANN_LOADING&&w;w=_annLoadP){ await w.catch(()=>{ /* a read that threw leaves ANN_LOADING: refused below */ }); if(w===_annLoadP) break; }
+    for(let w=_annLoadP;ANN_LOADING&&w;w=_annLoadP){ await w.catch(()=>{ /* loadAnnNow reports a throw as a failed read and ends the loading itself; were one to reject all the same, ANN_LOADING is refused below */ }); if(w===_annLoadP) break; }
     if(ANN_LOADING) return DATA.LOAD.failed(CH_UNREADABLE,'chapter_unreadable');   // the read threw: a real fault, never a blank pad
     if(ANN_BLOCKED) return DATA.LOAD.failed(ANN_BLOCKED,annBlocked().code);   // a network code: the pad's calm grey line, not the alarm
     const v=ANN.draws[_drawScope];

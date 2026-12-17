@@ -37,16 +37,37 @@ test('the network returns: an open pad reads its note again; a closed pad is nev
   } finally { await ctx.close(); }
 });
 
-test('a slow node: a pad closed before the calm curtain\'s own retry timer ran is not read again', { skip, timeout: 120000 }, async () => {
+// Several pads at once, each with its own counter, so ONE wait of the retry interval (15 s) shows all three cases side by
+// side. held: the first read stays outstanding until fail(name) ends it with `code`.
+const mountAs = (frame, name, code, held) => frame.evaluate(async ([n, c, h]) => {
+  const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:0;top:0;width:420px;height:560px;z-index:99'; document.body.appendChild(host);
+  const T = (window.__p = window.__p || {})[n] = { loads: 0, host, pad: null, end: null };
+  const failed = { status: 'failed', error: 'slow node (test)', code: c };
+  T.pad = PANote.mount(host, { load: () => { T.loads++; return h && T.loads === 1 ? new Promise((r) => { T.end = () => r(failed); }) : Promise.resolve(failed); } });   // eslint-disable-line no-undef
+  for (let i = 0; i < 200 && !(T.loads >= 1 && (h || (T.pad.loadState().locked && T.pad.loadState().code === c))); i++) await new Promise((r) => setTimeout(r, 25));
+  return { loads: T.loads, code: T.pad.loadState().code }; }, [name, code, !!held]);
+const closeAs = (frame, name) => frame.evaluate(async (n) => { const T = window.__p[n]; await T.pad.destroy(); T.host.remove(); return T.loads; }, name);
+const loadsOf = (frame) => frame.evaluate(() => Object.fromEntries(Object.entries(window.__p).map(([k, T]) => [k, T.loads])));
+
+test('a slow node: the calm curtain\'s retry timer reads an OPEN pad again; a pad closed before it ran, or closed while its read was still out, is not read again', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 820, height: 1180 } });
   try {
     const frame = await openJournal(await ctx.newPage());
     const retryMs = await frame.evaluate(() => PANet.RETRY_MS);   // eslint-disable-line no-undef
     assert.ok(retryMs > 0 && retryMs <= 30000, `CONTROL: the curtain's retry interval is known (${retryMs} ms)`);
-    const m = await mount(frame, 'timeout');   // a read past its time limit while online: no onBack, the curtain's timer retries
-    assert.equal(m.loads, 1); assert.equal(m.st.code, 'timeout');
-    const atClose = await close(frame);
+    // A read past its time limit while online: no onBack, the curtain's own timer retries.
+    const open = await mountAs(frame, 'open', 'timeout'), shut = await mountAs(frame, 'shut', 'timeout'), out = await mountAs(frame, 'out', 'timeout', true);
+    assert.deepEqual([open, shut], [{ loads: 1, code: 'timeout' }, { loads: 1, code: 'timeout' }], 'CONTROL: two pads read once and wait behind the calm curtain');
+    assert.equal(out.loads, 1, 'CONTROL: the third pad\'s first read is still out');
+    assert.equal(await closeAs(frame, 'shut'), 1);
+    assert.equal(await closeAs(frame, 'out'), 1);                       // closed with its read outstanding
+    await frame.evaluate(() => window.__p.out.end());                   // ...which only now fails: it must not arm the closed pad's retry
     await frame.waitForTimeout(retryMs + 1500);
-    assert.equal(await frame.evaluate(() => window.__t.loads), atClose, 'closed before the timer ran: the note is not read again');
+    const n = await loadsOf(frame);
+    assert.ok(n.open >= 2, `CONTROL: the timer does fire on an open pad (read ${n.open} times), so the two checks below are not vacuous`);
+    assert.equal(n.shut, 1, 'closed before the timer ran: the note is not read again');
+    assert.equal(n.out, 1, 'closed while its read was out, which then failed: no retry was armed, the note is not read again');
+    assert.equal(await frame.evaluate(() => !!window.__p.out.host.querySelector('.pan-lock.on.calm')), false, 'and the closed pad draws no curtain for that late failure');
+    await closeAs(frame, 'open');
   } finally { await ctx.close(); }
 });

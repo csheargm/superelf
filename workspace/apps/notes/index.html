@@ -1178,7 +1178,10 @@ async function boot(){
     const calm=!(typeof early!=='undefined'&&early)&&PANet.isNetFail(r); if(calm) S.listFail={r,first:true};
     if(!calm) PANet.report(r,()=>paNotice('无法读取笔记列表 · Could not open your notes — '+r.error+
              ' — nothing has been changed on the server 服务器数据未被改动','',IDX_PATH));
-    if(early) return early.failed(r.error);   // the copy stays on screen, read-only, and says why; nothing is written
+    // The kept copy's Retry reads the LIST again (the pad's load → listAgain), whatever the cause: the copy's gate is
+    // settled for good by failed(), so a Retry that read only the note locked again until the Journal was reopened
+    // (review 2026-12-17). first:false: boot's own answer is already on the curtain, so Retry reads at once.
+    if(early){ S.listFail={r,first:false}; return early.failed(r.error); }   // the copy stays on screen, read-only, and says why; nothing is written
     S.entries=[];
     curId=null; await pad.open(); syncDrawer(); return;
   }

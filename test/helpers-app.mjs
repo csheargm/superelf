@@ -605,8 +605,10 @@ function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = f
   }
   Object.assign(sandbox, globals);
   // eslint-disable-next-line no-new-func
-  const fn = new Function('__scope', `with(__scope){${src}\n;return {${exports.join(',')}};}`);
+  const bootWait = exports.includes('loadAnn') && /\b_booted=false[,;]/.test(src);   // a Bible page (see bootFirst below)
+  const fn = new Function('__scope', `with(__scope){${src}\n;return {${exports.concat(bootWait ? ['__booted:()=>_booted'] : []).join(',')}};}`);
   const out = fn(scopeProxy(sandbox));
+  if (bootWait) bootFirst(out);
   // defineProperties, NOT {...out}: spreading INVOKES every getter once and copies the value, so
   // a `get ANN_BLOCKED(){…}` export would freeze at its boot-time value and every assertion about
   // it would read a stale snapshot. (That mistake made this harness pass a test it should fail.)
@@ -619,6 +621,18 @@ function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = f
     noticeText: { value: () => captured.notice.textContent },
     noticeOn: { value: () => captured.notice.classList.contains('on') },
   });
+}
+
+// A Bible page reads its chapter by itself at boot (load() calls loadAnn a few ms after runApp returns; measured 10 to
+// 25 ms here). A test's own loadAnn() started before that is superseded by the boot's, and since saveAnn refuses for the
+// whole of a read (ANN_LOADING) the test's next save was then refused: a different app-load or note-summary-hosts test
+// failed on each loaded run. So the exported loadAnn lets the boot read end first. Bounded (GUESSED 1 s, 40 times the
+// measured boot): a boot held back by a fault the test set must not hang the test; it then reads as it did before.
+const BOOT_WAIT_MS = 1000;
+function bootFirst(out) {
+  const real = out.loadAnn, booted = out.__booted; delete out.__booted;
+  out.loadAnn = (...a) => { if (booted()) return real(...a);   // booted: the read starts in this very call, as tests of the loading window expect
+    return (async () => { const t0 = Date.now(); while (!booted() && Date.now() - t0 < BOOT_WAIT_MS) await new Promise((r) => setTimeout(r, 5)); return real(...a); })(); };
 }
 
 export { ROOT, ENGINE, SELECT_SRC, INK_MERGE, SHELL, CHAT, SPLIT, PRINT, APPS, APP_SRC, between, stripComments, scriptOf, servedScriptOf, mediaMatches,

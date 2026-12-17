@@ -145,7 +145,8 @@ for (const app of ['bible (template)', 'bible (live)']) {
       h.put(rel, { notes: { v16: 'keep me' }, draws: {}, chat: { v16: 'c-old' }, titles: {} });
       h.state.notes = [{ bookIdx: 42, chapter: 3, book: 'John', title: 'Loved', verseKey: 'v16', preview: 'p', hasDraws: false, updated: 50, created: 40, pin: false },
         { bookIdx: 0, chapter: 1, book: 'Genesis', title: 'Old', verseKey: 'v1', preview: '', hasDraws: false, updated: 20, pin: false }];
-      const A = runApp(app, h.relay, ['chatData', 'loadAnn', 'win:window', 'get ANN(){return ANN}', 'setCh:(b,c)=>{bookIdx=b;chapter=c;}'], { clampTimers: true });
+      const A = runApp(app, h.relay, ['chatData', 'loadAnn', 'win:window', 'get ANN(){return ANN}', 'get booted(){return _booted}', 'setCh:(b,c)=>{bookIdx=b;chapter=c;}'], { clampTimers: true });
+      await until(() => A.booted, 'the app finished its own boot chapter load');   // its loadAnn() would supersede the read below, and a save is refused for the whole of a read (ANN_LOADING)
       A.setCh(42, 3); await A.loadAnn();
       const S = loadSummary(A.win);   // on the page before any thread binds, as chat-ui carries it in the real page
       const before = fs.readFileSync(h.file(rel), 'utf8');

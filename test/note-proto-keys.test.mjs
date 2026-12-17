@@ -54,7 +54,7 @@ const STUBS = `
   const drawStroke=()=>{}, segTo=()=>{}, redrawPage=()=>{}, rebuildCommitted=()=>{}, renderTextLayer=()=>{}, drawOverlay=()=>{};
   const commitPageHtml=()=>{}, exitTextMode=()=>{}, renderLock=()=>{}, renderSave=()=>{}, updatePageLabel=()=>{}, flash=()=>{};
   let previewing=false;                                       // no shown copy here: held ink (holdInk/replayInk) never runs
-  let strictPv=null; const strictNewer=()=>{}, strictEnd=()=>{};   // no launch copy here (ADR 0060 P4): the pull never keeps or swaps one
+  let strictPv=null; const strictNewer=()=>{}, strictEnd=()=>{}, roFrozen=()=>'';   // no launch copy here (ADR 0060 P4): the pull never keeps or swaps one, and the write is never refused for one
   const holdInk=()=>{}, replayInk=()=>false, whenPenQuiet=(f)=>f(), inkEnd=()=>{};
   const spreadView=null;                                     // no Journal spread here: ensureImage's facing-page repaint is skipped
   const warmSoon=()=>{};                                     // no neighbour pages drawn ahead here (ensureImage's onload asks for them)

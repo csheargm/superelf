@@ -30,7 +30,7 @@ test('a new chat belongs to NO scope until one is chosen', () => {
 });
 
 test('an unkeyed conversation is never bound to a scope', () => {
-  const fn = /function setCid\(k,id\)\{([\s\S]*?)\n\n/.exec(CHAT);
+  const fn = /function setCid\(k,id,at\)\{([\s\S]*?)\n\n/.exec(CHAT);
   assert.ok(fn, 'setCid exists');
   const body = stripComments(fn[1]);
   assert.match(body, /if\(k===null\|\|k===undefined\|\|k===''\) return;/,
@@ -45,7 +45,7 @@ test('the Bible refuses a bogus scope on its own side too', () => {
     const p = path.join(ROOT, rel);
     if (!fs.existsSync(p)) continue;          // live app is gitignored; template always exists
     const src = stripComments(fs.readFileSync(p, 'utf8'));
-    const fn = /setConvoId:async\(k,id\)=>\{([\s\S]*?)\n  \},/.exec(src);
+    const fn = /setConvoId:async\(k,id,at\)=>\{([\s\S]*?)\n  \},/.exec(src);
     assert.ok(fn, `${rel}: setConvoId exists`);
     assert.match(fn[1], /if\(k===null\|\|k===undefined\|\|k===''\) return \{ok:true\};/,
       `${rel}: a chapter file must never grow a scope named "null"`);
