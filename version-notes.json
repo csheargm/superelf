@@ -1,4 +1,13 @@
 {
+  "v5.76.1": {
+    "date": "2026-12-17",
+    "time": "2026-12-17T10:41:38.378Z",
+    "features": [],
+    "fixes": [
+      "打开图片菜单时，跨页拖动提示让位给菜单自己的提示 · The cross-page drag tip waits while a picture menu is open, so the menu's own tip shows"
+    ],
+    "through": "c4b767b6d89219f3c41420782fa890310c911972"
+  },
   "v5.76.0": {
     "date": "2026-12-17",
     "time": "2026-12-17T10:09:10.231Z",
