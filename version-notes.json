@@ -1,4 +1,13 @@
 {
+  "v5.76.2": {
+    "date": "2026-12-17",
+    "time": "2026-12-17T11:23:51.714Z",
+    "features": [],
+    "fixes": [
+      "跨页移到新页后撤销，保留该页，另一台设备写过那页时不再重复出现 · Undo of a move onto the added page keeps that page, so the items no longer show twice when another device wrote there"
+    ],
+    "through": "dfc7094996f4be1cbc123b2492d1f3c88e72067c"
+  },
   "v5.76.1": {
     "date": "2026-12-17",
     "time": "2026-12-17T10:41:38.378Z",
