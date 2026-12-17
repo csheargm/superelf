@@ -8,7 +8,7 @@ test('every superseded exit of openNow() resolves false', () => {
   assert.ok((body.match(/if\(my!==_loadSeq\) return false;/g) || []).length >= 5);
 });
 test('a same-key open returns the in-flight open, not an early undefined', () => {
-  assert.match(S, /if\(k===loadedKey\)\{ const c=_closeN; return Promise\.resolve\(_openP\)\.then\(r=>r===false\|\|_closeN!==c\?false:r\); \}/);
+  assert.match(S, /if\(k===loadedKey&&scopeNow\(k\)===loadedAt\)\{ const c=_closeN; return Promise\.resolve\(_openP\)\.then\(r=>r===false\|\|_closeN!==c\?false:r\); \}/);
   assert.match(S, /const p=\(_openP=openNow\(k\)\); return p\.then\(r=>r===false\|\|_closeN!==c\?false:r\);/);
   assert.match(S, /drawer\.close\(\); _closeN\+\+;/);
 });
@@ -40,6 +40,7 @@ test('GPT round 13: replays recheck after addAI; boot Draw waits on a live load;
 });
 test('GPT round 16: a turn that finishes after another thread opened saves its id to its own scope but never adopts it', () => {
   assert.match(S, /const k=key, myLoad=_loadSeq;/);
-  assert.match(S, /setCid\(k,ev\.id,at\); if\(myLoad===_loadSeq\|\|key===k\)\{ curConvo=ev\.id; _sel=ev\.id; \}/);
-  assert.match(S, /if\(!cid&&\(myLoad===_loadSeq\|\|key===k\)\) setTitle\(/);
+  assert.match(S, /setCid\(k,ev\.id,at\); if\(shownStill\(\)\)\{ curConvo=ev\.id; _sel=ev\.id; \}/);
+  assert.match(S, /const shownStill=\(\)=>\(myLoad===_loadSeq\|\|key===k\)&&scopeNow\(k\)===at;/);   // same load or the key reopened, in the scope the turn was sent in (test/chat-scope-cache.test.mjs)
+  assert.match(S, /if\(!cid&&shownStill\(\)\) setTitle\(/);
 });

@@ -32,7 +32,7 @@ test('HEAL: the client adopts the conversation the server actually used', () => 
   assert.ok(!/ev\.type==='convo'&&ev\.id&&!cid/.test(code), 'the old had-none-only test is gone');
   // The title is still only set for a genuinely new thread; adopting a substitute must not
   // rename a conversation the user already knows by name.
-  assert.match(code, /if\(!cid&&\(myLoad===_loadSeq\|\|key===k\)\) setTitle\(/, 'a rebind does not retitle an existing conversation');
+  assert.match(code, /if\(!cid&&shownStill\(\)\) setTitle\(/, 'a rebind does not retitle an existing conversation');
 });
 
 test('PREVENT: deleting a conversation releases the scope bound to it', () => {

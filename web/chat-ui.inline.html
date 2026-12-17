@@ -1080,6 +1080,13 @@
       if(opts.setConvoId){ opts.setConvoId(k,id,at); return; }
       convoMap=convoMap||{}; convoMap[k]=id;
       if(opts.persist) req({kind:'save-data',path:opts.persist+'.json',data:JSON.stringify(convoMap)}); }
+    // The host's place for a key NOW (opts.scopeAt), undefined for a host that names none or a key it places nowhere.
+    // A key need not name its thread alone: the Bible's is the verse number, the same in every chapter, and the page
+    // does not reset the chat on a chapter change. So every check that keeps or adopts a thread BY KEY asks this too
+    // (open's loaded-thread check, send's late thread id). Review 2026-12-17: John 4 v5 showed and continued John 3 v5.
+    // TODO(R4 seam): grows this over-budget file; the seam is the key→thread binding (getCid…scopeNow) → its own inlined part.
+    const scopeNow=k=>opts.scopeAt?opts.scopeAt(k):undefined;
+    let loadedAt;   // scopeNow(loadedKey) when that thread was loaded
 
     // ── Verify · 校验 toggle — remembered PER APP ──
     // Stored under the RESERVED '_verify' key in the same per-app {scope:convoId} map
@@ -1108,12 +1115,12 @@
     let _openP, _closeN=0;   // _closeN: ✕ taps (full-screen and rail alike)
     function open(k){
       el.inp.focus(); drawer.close(); closeSheets();
-      if(k===loadedKey){ const c=_closeN; return Promise.resolve(_openP).then(r=>r===false||_closeN!==c?false:r); }     // same thread shown or still loading — keep it, and resolve when it is ready
+      if(k===loadedKey&&scopeNow(k)===loadedAt){ const c=_closeN; return Promise.resolve(_openP).then(r=>r===false||_closeN!==c?false:r); }     // same thread shown or still loading — keep it, and resolve when it is ready
       const c=_closeN; const p=(_openP=openNow(k)); return p.then(r=>r===false||_closeN!==c?false:r);
     }
     async function openNow(k){
       const my=++_loadSeq;                  // token for THIS load; a newer open/openConvo/newChat bumps _loadSeq and drops us
-      key=k; loadedKey=k; atts=[]; renderChips(); el.log.innerHTML='';
+      key=k; loadedKey=k; loadedAt=scopeNow(k); atts=[]; renderChips(); el.log.innerHTML='';
       const cid = await getCid(k);
       if(my!==_loadSeq) return false;             // a newer selection superseded this one
       curConvo = cid || null;
@@ -1155,7 +1162,8 @@
       const k=key, myLoad=_loadSeq;           // snapshot: the user may switch threads mid-send (myLoad: the thread shown when this turn began)
       // The host's own place for this scope NOW, handed back with the thread id (setCid): a key need not name it. The Bible's
       // key is the verse number alone, so an id that arrived after the reader moved on was bound to the next chapter's verse.
-      const at=opts.scopeAt?opts.scopeAt(k):undefined;
+      const at=scopeNow(k);
+      const shownStill=()=>(myLoad===_loadSeq||key===k)&&scopeNow(k)===at;   // this turn's scope is the one shown: same load or the key reopened, AND the host has not moved it elsewhere
       const cid = curConvo;
       const first=!cid;
       const lbl = opts.getLabel ? opts.getLabel(k) : undefined;
@@ -1194,8 +1202,8 @@
           // so every later turn asked for a dead id, got a fresh conversation, and never rebound.
           // Measured: 4 of 9 Bible pointers dangling, 45 conversations holding exactly one
           // exchange each. Adopting on DIFFERENCE makes a stale binding heal itself on first use.
-          if(ev.type==='convo'&&ev.id&&ev.id!==cid){ setCid(k,ev.id,at); if(myLoad===_loadSeq||key===k){ curConvo=ev.id; _sel=ev.id; }   // adopted only while this scope is shown (still, or reopened); another thread open meanwhile keeps its own
-            opts.onConvo&&opts.onConvo(ev.id,k); if(!cid&&(myLoad===_loadSeq||key===k)) setTitle(lbl||q.slice(0,40)||'Chat'); }
+          if(ev.type==='convo'&&ev.id&&ev.id!==cid){ setCid(k,ev.id,at); if(shownStill()){ curConvo=ev.id; _sel=ev.id; }   // adopted only while this scope is shown (still, or reopened); another thread open meanwhile keeps its own
+            opts.onConvo&&opts.onConvo(ev.id,k); if(!cid&&shownStill()) setTitle(lbl||q.slice(0,40)||'Chat'); }
           if(ev.type==='status'&&ev.keep){ if(!thinking.isConnected) return; const d=addMsg('status',ev.text); thinking.parentNode.insertBefore(d,thinking); pin(); updateScroll(); }
           else if(ev.type==='status'){ thinking.className='pac-m status'; thinking.textContent='🔧 '+ev.text; pin(); updateScroll(); }
           // classList, NOT className=. Assigning className wiped pac-md on EVERY delta — many
@@ -1288,7 +1296,7 @@
     function showList(){ drawer.open(); }   // ☰ opens the shared drawer; the Bible app calls this
     async function openConvo(id, meta){
       const my=++_loadSeq;                   // token for THIS load; a newer selection bumps _loadSeq and drops us (mirrors send()'s _rseq)
-      key=null; loadedKey='__c:'+id; curConvo=id; _sel=id; atts=[]; renderChips(); el.log.innerHTML='';   // opening a chat makes it the ONE active row
+      key=null; loadedKey='__c:'+id; loadedAt=undefined; curConvo=id; _sel=id; atts=[]; renderChips(); el.log.innerHTML='';   // opening a chat makes it the ONE active row
       // A summary thread reopened from the list gets its scope back (from a stored scope, else its label), so Save as note is offered again and the host's system line applies.
       const PS=window.PADrawerSummary; if(PS&&meta) key=(PS.isScope(meta.scope)?meta.scope:PS.scopeOfLabel(meta.label))||null;
       setTitle((meta&&(meta.label||meta.title))||'Chat');
@@ -1317,7 +1325,7 @@
       // Measured on real data: 19 conversations labelled "John 3:2", one pointer, 18 unreachable.
       // In a keyed app a scope maps to exactly ONE conversation, so a "new chat" must belong to no
       // scope rather than steal one. It is still a normal conversation and still listed.
-      key=null; loadedKey=null;
+      key=null; loadedKey=null; loadedAt=undefined;
       curConvo=null; _sel=null; drawer.setActive(null); atts=[]; renderChips(); el.log.innerHTML='';   // no drawer close here — the drawer's ＋new closes itself; the top-bar ＋ has no drawer open
       const g=typeof opts.greeting==='function'?opts.greeting(key):opts.greeting; if(g) addMsg('ai',g);
       setTitle('New chat'); el.inp.focus(); updateScroll();

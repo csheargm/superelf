@@ -21,6 +21,14 @@ that found it in brackets. Pick from here; do not open a side session per item.
   conversation stays in the ☰ list. Better: write the pointer into the chapter it was asked on (read that file, set
   chat[k], write, as summaryOffChapter does for a note). Tested on the unit harness with the real page source; not run
   with a real chat turn in a browser.
+  The chat side of the same case is closed: PAChat keeps a loaded thread, and takes a late thread id as its current
+  one, only in the scope it was loaded or sent in (scopeNow, test/chat-scope-cache.test.mjs), so John 4 v5 no longer
+  shows or continues John 3 v5's thread. Left, read in the code and not reproduced: a side chat pane still showing a
+  verse with no thread yet while the reader turns the chapter binds its first turn to the new chapter's verse (send
+  takes the place at send time, not the place the pane was loaded in). Not run with a real chat turn in a browser.
+- Flaky, Chromium, test/chat-verify-keep-e2e.test.mjs 'bible ...: a tapped Verify is still on after a reload': the
+  Verify pill did not show within 60 s once in four runs (the one run with five other browser files side by side;
+  0 in two runs of the file alone). Cause not looked for.
 
 ## Read-only copy, the rest · 只读副本的余项 (2026-12-17, nightly-1217-notes)
 - The read-ahead copy of a cross-note turn (previewing, not strict) is not covered by roRefuse: a toolbar Paste, add page,

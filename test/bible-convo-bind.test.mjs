@@ -68,9 +68,10 @@ for (const app of ['bible (template)', 'bible (live)']) {
 
 test('PAChat takes the host\'s place for the scope when the turn is SENT and hands it back with the thread id', () => {
   const send = CHAT.slice(CHAT.indexOf('async function send(text,o){'));
-  const taken = send.indexOf('const at=opts.scopeAt?opts.scopeAt(k):undefined;'), asked = send.indexOf('await reqChat(');
+  const taken = send.indexOf('const at=scopeNow(k);'), asked = send.indexOf('await reqChat(');
   assert.ok(taken > 0 && taken < asked, 'taken before the turn is asked, in the same step as the scope key');
   assert.ok(send.indexOf('const k=key, myLoad=_loadSeq;') < taken && !send.slice(send.indexOf('const k=key, myLoad=_loadSeq;'), taken).includes('await '), 'with no await between the key and the place');
   assert.match(send, /if\(ev\.type==='convo'&&ev\.id&&ev\.id!==cid\)\{ setCid\(k,ev\.id,at\);/, 'the id is saved with that place');
+  assert.match(CHAT, /const scopeNow=k=>opts\.scopeAt\?opts\.scopeAt\(k\):undefined;/, 'the place is the host\'s scopeAt for that key (one reader, test/chat-scope-cache.test.mjs)');
   assert.match(CHAT, /function setCid\(k,id,at\)\{[\s\S]*?if\(opts\.setConvoId\)\{ opts\.setConvoId\(k,id,at\); return; \}/, 'and the host gets it');
 });
