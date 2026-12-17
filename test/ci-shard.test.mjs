@@ -165,7 +165,10 @@ test('file clock: each test file a run starts records its own time; the runner a
     const r = spawnSync(process.execPath, ['--import', path.join(dir, '.github/ci-file-clock.mjs'), '--test', 'test/one.test.mjs', 'test/two.test.mjs'],
       { cwd: dir, env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    const lines = fs.readFileSync(times, 'utf8').trim().split('\n').sort();
+    // Ordered by the file name (the third field). A plain sort compares the times' digits first, so "1200 ... two"
+    // came before "300 ... one" whenever the second file ran long on a loaded machine, and the checks below failed.
+    const name = (l) => l.split(' ')[2] || '';
+    const lines = fs.readFileSync(times, 'utf8').trim().split('\n').sort((a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
     assert.equal(lines.length, 2, `one line per test file: ${lines}`);
     assert.match(lines[0], /^ci-file-ms \d+ test\/one\.test\.mjs$/);
     assert.ok(Number(lines[0].split(' ')[1]) >= 200, 'the time covers the test');

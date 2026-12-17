@@ -111,9 +111,6 @@ Flakes NOT fixed (each needs its own root-cause task; never skip, retry or lengt
 - drawer-row-chip-tap-e2e:158 (WebKit under load): fitRow in web/drawer-tags.inline.html likely measures early and never
   re-measures; the test waits a fixed 300 ms. Not verified.
 - revision-update-e2e (boot update check race); note-link test; lazy chat input.
-- ci-shard.test.mjs 'file clock' (unit, seen 2026-12-16 in the v5.74.8 pre-push job under Mac load 19; passed alone and in the
-  full run): it spawns a nested node --test with the clock import and asserts its times file; likely a timing or spawn
-  race under load. Not reproduced, not verified.
 - note-flip-redraws-e2e:165, the spread-turn test: 2 of 20 under heavy Chromium load.
 - not-kept-e2e test 1: should wait for the templates read before it cuts the link; lang-data-e2e 'two tabs'. Both flaked in
   CI during the v5.75.1 to v5.76.1 releases, in files those changes do not touch. Not verified.
