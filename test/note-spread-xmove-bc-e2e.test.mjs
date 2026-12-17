@@ -1,6 +1,6 @@
 // 跨页移动：空白新页与下一天 · The cross-page move (web/note-xmove) where the right side is NOT this note's page. [webkit-ci]
 // Case c, the empty next sheet beside a note's last page: a drop there adds that page to the note and lands the items on
-// it; undo puts them back and removes the page; a cancelled drag adds no page. Case b, the NEXT DAY's first page (another
+// it; undo puts them back and keeps the page, empty, with their tombstones (GPT #3); a cancelled drag adds no page. Case b, the NEXT DAY's first page (another
 // note): the drop is refused, the items go back where they were lifted, nothing is saved (request log and bytes), and a
 // flash says, Chinese first, to cut, turn the page and paste; the next ordinary save then stores no live item as tombstoned
 // (the refusal put the lift's tombstones back), and a reload shows every stroke. And 50 mixed cross moves with turns, undos and redos lose no
@@ -35,7 +35,7 @@ function folder() {   // every file under the notes folder → its bytes: "nothi
 }
 
 for (const [W, H] of SIZES) for (const type of ['touch', 'pen']) {
-  test(`[webkit-ci] ${ENGINE} ${W}x${H} ${type}: case c, a drop on the empty next sheet adds exactly one page; undo removes it; a cancel adds none`, { skip, timeout: 240000 }, async () => {
+  test(`[webkit-ci] ${ENGINE} ${W}x${H} ${type}: case c, a drop on the empty next sheet adds exactly one page; undo empties it; a cancel adds none`, { skip, timeout: 240000 }, async () => {
     const id = `xc${W}${type}`, A = pageA('cA'); seed([{ id, created: Date.now(), pages: [A] }]);
     const { ctx, p, frame: f, saves } = await openXmove(dev(W, H), id);
     try {
@@ -64,10 +64,11 @@ for (const [W, H] of SIZES) for (const type of ['touch', 'pen']) {
       assert.equal(saves.length - n0, 1, 'ONE save');
       assert.ok(s1.cur === 1 && s1.sel && /1–2 \/ 2/.test(s1.lbl), `the new page is live, the items selected (${JSON.stringify(s1)})`);
       await undo(f);
-      await waitFor(() => { const d = disk(id); return d && d.pages.length === 1 && movedOnce(items, [...d.pages[0].strokes, ...d.pages[0].images], 0, 0, 2e-4); },
-        'undo: the items back on page 1 and the added page gone', { timeoutMs: 20000 });
-      const s2 = await st(f);
-      assert.ok(s2.cur === 0 && s2.pages === 1 && !s2.redo, `page 1 live; no redo for a removed page (documented) (${JSON.stringify(s2)})`);
+      await waitFor(() => { const d = disk(id); return d && d.pages.length === 2 && movedOnce(items, [...d.pages[0].strokes, ...d.pages[0].images], 0, 0, 2e-4)
+        && !d.pages[1].strokes.length && !d.pages[1].images.length; }, 'undo: the items back on page 1, the added page kept and empty', { timeoutMs: 20000 });
+      const d2 = disk(id), s2 = await st(f), gone = d1.pages[1].strokes.concat(d1.pages[1].images).map((x) => x.id);
+      assert.ok(gone.every((k) => d2.pages[1].del && Object.prototype.hasOwnProperty.call(d2.pages[1].del, k)), 'the added page stores a tombstone for every item that left it');
+      assert.ok(s2.cur === 1 && s2.pages === 2 && s2.redo, `undo turns no page; redo is offered (${JSON.stringify(s2)})`);
     } finally { await ctx.close(); }
   });
 

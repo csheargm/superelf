@@ -4,9 +4,25 @@ Problems found while doing an asked-for task, not needed for that task. One line
 that found it in brackets. Pick from here; do not open a side session per item.
 
 ## Cross-page move, the rest · 跨页移动的余项 (2026-12-17, feat/spread-cross-page-move)
-- Case c (the empty next sheet): if the user types text on the added page and then undoes the move, the page is kept
-  (not blank) and only the items go back; when the page is removed, no redo entry is left (documented in
-  web/note-xmove.inline.html swap). Not covered by an e2e; read in the code.
+- Blank pages are never pruned: a move onto the empty next sheet followed by its undo, or by a move back, leaves an empty
+  page in the note (v5.76.2 keeps the page on undo so its tombstones reach the node; GPT #3). Removing a page safely
+  needs the node to apply the page's tombstones to a copy another device wrote (psMerge keeps that copy whole). Tried on the mini.
+- Autosave during a finger or mouse select drag (GPT #1, rare race, permanent duplicate): a save stores the source with the
+  ids retireSel minted, then the drop removes them with no tombstone (note-xmove drop); a second writer that loaded that
+  save brings them back on the source via imMergePage. Cheap fix: imTombstone(src,id) per moved item at the drop. Read in the code.
+- After a mid-drag autosave, a refused next-day drop restores the old ids in memory but schedules no save, so the stored
+  copy keeps the re-minted ids and old-id tombstones until the next save (GPT #2; same items, no loss). Read in the code.
+- A palm or finger rejected at pointerdown by penNear() still reaches selUp on its pointerup (no pointer-id check), ends
+  the Pencil's drag early, and X.drop uses the palm's clientX to pick the page (GPT #4; the early end predates the move). Read in the code.
+- Lost or never-taken pointer capture for a finger or mouse: a release over the facing picture never reaches ink, so
+  moveDrag, dragLayer and the .pnxm-ghost stay until the next drag in the box or a tool change (GPT #5). Read in the code.
+- No drag layer (memory fallback): X.drop returns before it checks the slot, so a drop on the next day's page is clamped
+  onto the source page and saved, with no bilingual hint (GPT #6; no loss). Read in the code.
+- With 60 undo entries (MAX_UNDO) the lift's pushUndo shifts out the oldest; a refused drop pops the lift but cannot bring
+  that entry back, so one oldest undo step is lost on a move that did nothing (GPT #7). Read in the code.
+- Next day exists but its copy is not read yet: the slot shows the empty sheet, so a drop there adds page n+1 to today's
+  note while a turn goes to the next day. Read in the code.
+- slotAt in web/note-spread.inline.html ignores stage.scrollLeft; correct only while the spread never scrolls sideways. Read in the code.
 - Real move into the NEXT DAY (plan step 6): refused today with a flash; needs ink-add for pictures, adds before rows and
   a re-target on note_deleted, plus its own GPT review. Waits for the owner's word.
 - Pointer capture for a finger and the Pencil on real iPad WebKit (the facing picture under a held drag): the e2e aims
@@ -99,6 +115,8 @@ Flakes NOT fixed (each needs its own root-cause task; never skip, retry or lengt
   full run): it spawns a nested node --test with the clock import and asserts its times file; likely a timing or spawn
   race under load. Not reproduced, not verified.
 - note-flip-redraws-e2e:165, the spread-turn test: 2 of 20 under heavy Chromium load.
+- not-kept-e2e test 1: should wait for the templates read before it cuts the link; lang-data-e2e 'two tabs'. Both flaked in
+  CI during the v5.75.1 to v5.76.1 releases, in files those changes do not touch. Not verified.
 - note-scroll-evict-e2e 'flicks across days settle' (3 of 20, Chromium 4x CPU throttle); note-scroll-e2e test 1 (4 of 20
   Chromium, 1 of 20 WebKit). Not verified as product bugs.
 - follow() in the Scroll view returns for good when a scroll is not counted (pressAt>=scrollAt, both 0) for a relayout that

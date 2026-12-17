@@ -10,8 +10,8 @@
      THE DROP, keyed to what the spread PAINTED under the pointer at release (spread.slotAt):
        · this note's other page: the items land there where released, pushed inside that page, which becomes the live page
          with them still selected; ONE undo entry on it carries both pages; one save; both pages' `updated` stamped;
-       · the empty next sheet: that sheet becomes this note's next page first, then as above; undo takes it away again
-         when nothing else is on it;
+       · the empty next sheet: that sheet becomes this note's next page first, then as above; undo keeps that page (empty)
+         and its tombstones, so another device's copy of it loses the items too (GPT #3: a removed page carried none);
        · the next day's page (another note): refused. The items go back where they were lifted, nothing is saved, and a
          flash says to Cut, turn the page and Paste (moving into another day is not built);
        · the live page, a cancelled drag, a turn, a stale layout, or no layer (the canvas memory fallback, mostly the 12.9-inch
@@ -51,8 +51,7 @@
       if(t.kind==='day') return refuse(was,src);
       if(t.kind==='sheet'&&t.i!==NB.pages.length) return false;   // the sheet is always the slot just past the note
       if(t.kind==='page'&&(!NB.pages[t.i]||NB.pages[t.i]===src)) return false;
-      let created=null;
-      if(t.kind==='sheet'){ const np=N.freshPage(); NB.pages.push(np); NB.updated=Date.now(); created=np.id; }   // nothing stored before the drop
+      if(t.kind==='sheet'){ NB.pages.push(N.freshPage()); NB.updated=Date.now(); }   // nothing stored before the drop
       const tgt=NB.pages[t.i], lift=N.curUndo().pop();            // the lift's snapshot of the source goes into the ONE entry
       S.takeLayer();
       // t.shift: the target page's origin in live-page widths, so a point there is (live x - shift) in the target's own units.
@@ -64,7 +63,7 @@
       N.guard.allowShrink(); src.updated=tgt.updated=Date.now();   // the source lost items on purpose; both pages changed (merge)
       S.sel=L.items.map(it=>it.p?{kind:'stroke',i:tgt.strokes.indexOf(it)}:{kind:'image',i:tgt.images.indexOf(it)});
       N.goLive(t.i);                                             // the target live, the selection kept (goPage would clear it)
-      N.curUndo().push({xmove:{src:src.id,srcSnap:lift,tgtSnap,created}}); N.curRedo().length=0; N.updateUndo();
+      N.curUndo().push({xmove:{src:src.id,srcSnap:lift,tgtSnap}}); N.curRedo().length=0; N.updateUndo();
       N.scheduleSave(); tip(); return true; }
     // The next day's page: the items go back exactly as they were before the lift, and nothing is saved.
     function refuse(was,pg){ S.takeLayer(); pg.strokes=was.s; pg.images=was.i;
@@ -72,15 +71,15 @@
       N.curUndo().pop(); const rd=N.curRedo(); rd.length=0; rd.push(...was.redo); N.updateUndo();
       N.rebuildCommitted(); N.redrawPage(); N.flash(TXT.day); return true; }
     // Undo (to = redo stack) or redo (to = undo stack) of a cross-page move, on the live page (the target): both pages go back
-    // to their snapshots by ids (applySnap), and the mirror entry goes to `to`. An added sheet left with nothing else on it
-    // is taken away again and the source page is live; that undo leaves NO redo entry (the page and its redo go together).
+    // to their snapshots by ids (applySnap), and the mirror entry goes to `to`. A page the drop added stays, even when empty:
+    // removing it sent no tombstones, so a node copy another device had written on kept the items, which were then on both
+    // pages for good (psMerge keeps a page changed elsewhere since this sender's base). Pruning blank pages: docs/TODO.md.
     function swap(e,to){ const x=e.xmove, NB=N.NB, tgt=N.page(), src=NB.pages.find(p=>p.id===x.src)||null;   // a source gone (another device): skipped
       S.clearSelection(); N.commitPageHtml();
       const mirror={xmove:{...x,srcSnap:src?snapOf(src):null,tgtSnap:snapOf(tgt)}};
       N.applySnap(x.tgtSnap,tgt); if(src&&x.srcSnap) N.applySnap(x.srcSnap,src);
       N.guard.allowShrink(); const now=Date.now(); tgt.updated=now; if(src) src.updated=now;
-      if(x.created===tgt.id&&src&&N.blankPg(tgt)){ N.goLive(NB.pages.indexOf(src)); NB.pages.splice(NB.pages.indexOf(tgt),1); NB.updated=now; N.guard.touch(); N.updatePageLabel(); }
-      else to.push(mirror);
+      to.push(mirror);
       N.rebuildCommitted(); N.redrawPage(); N.renderTextLayer(); if(N.spread) N.spread.repaint(); N.scheduleSave(); N.updateUndo(); }
     // ONE-TIME TIP beside a selection in the spread (PATips): an invisible box over the selection is its anchor.
     const at=document.createElement('div'); at.className='pnxm-at';
