@@ -6,13 +6,19 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { freePort, mkWebRoot, startWeb, waitReady, OWNER_TOKEN } from './helpers-web.mjs';
 import { startShapeProxy } from './helpers-shape-proxy.mjs';
-import { readNoteJson } from '../lib/page-store.mjs';
+import { readNoteJson, SAVE_PAGES_PATH } from '../lib/page-store.mjs';
 import { ROOT } from './helpers-app.mjs';
 
 export const MARK = 'LAUNCH-MARK-5521', A_TXT = 'DEVICE-A-PAGE3-8810';
 export const SLOW_MS = 1500;    // the plan's "note API +3 s", halved so a case stays short; well above a device read (a few ms)
 export const READ_MS = 2500;    // the node's read limit here (offline.read_timeout_ms), so the hang case ends in seconds
 export const isData = (u) => u.startsWith('/api/data/');
+// Every request that changes a file on the node, as the shaping proxy logged it (`METHOD url`). A note is saved with POST
+// /api/save-pages or POST /api/save-data (web.mjs); GET /api/data/ only reads. The detector used to look for a non-GET
+// under /api/data/, which no save ever is, so "no save was sent" could not fail (review 2026-12-17). Each suite proves it
+// with a control: a real save is seen.
+export const isWrite = (k) => /^(POST|PUT|PATCH|DELETE) /.test(k) && [SAVE_PAGES_PATH, '/api/save-data', '/api/restore-data', '/api/data/'].some((w) => k.split(' ')[1].startsWith(w));
+export const writesOf = (n) => n.proxy.log.seen.filter(isWrite);
 const COMP = fs.readFileSync(path.join(ROOT, 'web', 'note-launch.inline.html'), 'utf8');
 // The device language is 中文 here (E2E_LOCALE): PALang shows the Chinese side of each 'zh · en' string.
 const zh = (k) => new RegExp(`${k}:'([^']+?) · `).exec(COMP)[1];

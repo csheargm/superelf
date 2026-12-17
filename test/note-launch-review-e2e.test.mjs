@@ -16,13 +16,13 @@ import { skip, chromium } from './helpers-note-link.mjs';
 import { stopWeb } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { MARK, A_TXT, SLOW_MS, READ_MS, isData, TXT, TITLE, page, launchNode, frameOf, state, until, ctxOf, warm, launch, penStroke, fingerPress,
-  deviceAEdits, page3 } from './helpers-note-launch.mjs';
+  deviceAEdits, page3, writesOf } from './helpers-note-launch.mjs';
 
 let browser, N;
 before(async () => { if (skip) return; N = await launchNode({}); browser = await chromium.launch(); });
 after(async () => { if (browser) await browser.close(); if (N) { await N.proxy.close(); await stopWeb(N.web); rmTemp(N.root); } });
 const isIdx = (u) => /\/journal\.json/.test(u);
-const writes = () => N.proxy.log.seen.filter((k) => k.includes('/api/data/') && !/^(GET|HEAD) /.test(k));
+const writes = () => writesOf(N);
 
 test('touched, the page on screen unchanged: no line, the pen writes once the node answered, nothing lost', { skip, timeout: 180000 }, async () => {
   N.reset(); const b = await ctxOf(browser); await warm(N, b);
@@ -37,6 +37,7 @@ test('touched, the page on screen unchanged: no line, the pen writes once the no
   for (let i = 0; i < 100 && !(N.disk().pages[0].strokes || []).length; i++) await p.waitForTimeout(100);
   const d = N.disk();
   assert.equal(d.pages[0].strokes.length, 1, 'B\'s stroke reached the node'); assert.ok(String(d.pages[2].pageHtml).includes(A_TXT), 'and A\'s page 3 is kept');
+  assert.ok(writes().length > 0, 'CONTROL: the write detector sees that save');
   assert.ok((await page3(open.f)).includes(A_TXT), 'B shows A\'s page 3');
   await b.close();
 });

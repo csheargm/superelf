@@ -9,13 +9,13 @@ import assert from 'node:assert/strict';
 import { skip, chromium } from './helpers-note-link.mjs';
 import { stopWeb } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
-import { MARK, SLOW_MS, isData, TXT, launchNode, frameOf, state, until, ctxOf, warm, launch } from './helpers-note-launch.mjs';
+import { MARK, SLOW_MS, isData, writesOf, TXT, launchNode, frameOf, state, until, ctxOf, warm, launch } from './helpers-note-launch.mjs';
 
 let browser, N;
 before(async () => { if (skip) return; N = await launchNode({}); browser = await chromium.launch(); });
 after(async () => { if (browser) await browser.close(); if (N) { await N.proxy.close(); await stopWeb(N.web); rmTemp(N.root); } });
 const isIdx = (u) => /\/journal\.json/.test(u);
-const writes = () => N.proxy.log.seen.filter((k) => k.includes('/api/data/') && !/^(GET|HEAD) /.test(k));
+const writes = () => writesOf(N);
 // One copied pen line, in the clipboard's own shape (web/note-paste.inline.html copySel: box-relative points).
 const CLIP = JSON.stringify({ sel: { w: 0.2, h: 0.01, strokes: [{ t: 'pen', c: '#000000', w: 0.006, p: [[0, 0, 0.5], [0.1, 0.01, 0.5], [0.2, 0, 0.5]] }], images: [] } });
 // The device's clipboard, kept by the shell as the pad itself asks (saveClip's {pa:'req', kind:'pref', inkClip}).
@@ -59,6 +59,11 @@ test('the launch copy takes no paste (Cmd V, the toolbar button) and no new page
   const p2 = await pad(frameOf(p));
   assert.equal(p2.ro, true, 'CONTROL: still the copy (the node had not answered yet)');
   assert.deepEqual([p2.strokes, p2.pages], [0, 3], 'no page was added to the copy');
+  for (let i = 0; i < 2; i++) { await frameOf(p).evaluate(() => document.querySelector('.pan-delpage').click()); await p.waitForTimeout(200); }   // the trash: arm, then confirm
+  const p3 = await pad(frameOf(p));
+  assert.equal(p3.ro, true, 'CONTROL: still the copy');
+  assert.equal(p3.pages, 3, 'no page was deleted from the copy');
+  assert.ok(p3.flash.includes(TXT.updating), `and the reader is told why (${p3.flash})`);
   const open = await until(p, (s) => !s.lock && s.locked === false, SLOW_MS + 6000, 'the node answered');
   assert.deepEqual(writes(), [], 'nothing was sent to the node for the copy');
   assert.deepEqual([N.disk().pages.length, (N.disk().pages[0].strokes || []).length], [3, 0], 'and the note on the node is as it was');
@@ -66,6 +71,7 @@ test('the launch copy takes no paste (Cmd V, the toolbar button) and no new page
   assert.equal((await pad(open.f)).strokes, 1, 'CONTROL: the same Cmd V pastes once the note is the node\'s');
   for (let i = 0; i < 100 && !(N.disk().pages[0].strokes || []).length; i++) await p.waitForTimeout(100);
   assert.equal(N.disk().pages[0].strokes.length, 1, 'and that paste is saved');
+  assert.ok(writes().length > 0, `CONTROL: the write detector sees that save (${JSON.stringify(N.proxy.log.seen.filter((k) => !k.startsWith('GET ')))})`);
   await b.close();
 });
 
