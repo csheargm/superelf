@@ -54,6 +54,24 @@ test('browserFiles: a file that reaches a Playwright switch in code, through any
   } finally { rmTemp(dir); }
 });
 
+// Nightly review 2026-12-17: a module on an import cycle got a cached "no" from the walk that entered the cycle at its
+// partner, so a later test that imports that module directly was left out of the browser jobs.
+test('browserFiles: a module on an import cycle is a browser module for every test that imports it, whatever the walk order', () => {
+  const dir = fixture({
+    'test/a.test.mjs': "import '../lib/x.mjs';\n",                       // walks x, then y (back to x: cut), then s
+    'test/b.test.mjs': "import '../lib/y.mjs';\n",                       // y alone: y imports x, x imports s
+    'test/c.test.mjs': "import '../lib/q.mjs';\n",                       // CONTROL: a cycle that reaches no switch
+    'lib/x.mjs': "import './y.mjs';\nimport './s.mjs';\n",
+    'lib/y.mjs': "import './x.mjs';\n",
+    'lib/s.mjs': `export const s = process.env.${PW};\n`,
+    'lib/q.mjs': "import './r.mjs';\n",
+    'lib/r.mjs': "import './q.mjs';\n",
+  });
+  try {
+    assert.deepEqual(browserFiles(dir), ['test/a.test.mjs', 'test/b.test.mjs'], 'b reaches the switch through y, x, s; c does not');
+  } finally { rmTemp(dir); }
+});
+
 test('browserFiles on this repo: every file that uses the e2e gate or the shared browser harness, and not the unit files', () => {
   const picked = new Set(browserFiles());
   const all = testFiles();

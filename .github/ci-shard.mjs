@@ -42,19 +42,27 @@ export function testFiles(root = ROOT) {
 
 // browserFiles(root) → the test files that can launch a browser (see the header).
 export function browserFiles(root = ROOT) {
+  // memo holds only final answers. A "yes" is final at once. A "no" met inside a walk is not: a module on an import
+  // cycle answers "no" when the walk comes back round to it, before its other imports were followed, and a later test
+  // that starts at that module would read the wrong "no" and drop out of the browser jobs. So a "no" is kept only
+  // when a whole walk from a test file found nothing: then nothing it visited reaches a switch.
   const memo = new Map();
   const reaches = (file, seen) => {
     if (memo.has(file)) return memo.get(file);
-    if (seen.has(file)) return false;   // an import cycle: decided by the first visit
+    if (seen.has(file)) return false;   // already on this walk (an import cycle, or a second importer): followed once
     seen.add(file);
     let src;
     try { src = code(fs.readFileSync(file, 'utf8')); } catch { return false; }   // an import of a missing file: node fails that test itself
     let hit = BROWSER_SIGNAL.test(src);
     if (!hit) for (const m of src.matchAll(IMPORT)) if (reaches(path.resolve(path.dirname(file), m[1]), seen)) { hit = true; break; }
-    memo.set(file, hit);
+    if (hit) memo.set(file, true);
     return hit;
   };
-  return testFiles(root).filter((f) => reaches(path.join(root, f), new Set()));
+  return testFiles(root).filter((f) => {
+    const seen = new Set(), hit = reaches(path.join(root, f), seen);
+    if (!hit) for (const s of seen) memo.set(s, false);
+    return hit;
+  });
 }
 
 // plan(files, times, n) → n sorted file lists. Longest first, each to the least loaded shard (ties: the lower
