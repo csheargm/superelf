@@ -426,6 +426,7 @@ async function loadAnnNow(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},
     PANet.report(r,()=>annNotice(CH_UNREADABLE+' — '+r.error+' — writes blocked 已停止写入','',p));
   }
   if(!ANN_BLOCKED) paNoticeOk(ANN_LATER+p);           // read (notes or none): the calm "write once online" line goes
+  paNoticeOk(PABibleFirst.WAIT_KEY);                  // the read is over: the "notes are loading" line of a save refused meanwhile goes (every caller, not only load())
   ANN_LOADING=false; return true;
   // `absent` — PROVEN by makeReader's two evidence steps — is a chapter with no annotations yet:
   // the normal empty case, and the only one in which writing is allowed to create the file.
@@ -467,7 +468,9 @@ function annRetryLater(path,fn){
 // Returns the OUTCOME and is always awaited by its callers. SCAR: this was fire-and-forget, so
 // PANote's `await opts.save(NB)` resolved before the postMessage round-trip had even begun and
 // every "flushed, safe to tear down" guarantee in the Draw pad was vacuous.
-async function saveAnn(){ if(notesWait()){ notesWaitSay(); return {ok:false,error:PABibleFirst.TXT.wait}; }   // P3: ANN is still empty while the verses wait for their notes
+// Refused for the WHOLE chapter read (ANN_LOADING), not only once the verses are drawn (notesWait): ANN is empty from the
+// moment loadAnn starts, switch on or off, and a chat pointer or a retry saved then put an empty chapter over the notes.
+async function saveAnn(){ if(ANN_LOADING){ notesWaitSay(); return {ok:false,error:PABibleFirst.TXT.wait}; }
   return saveAnnAt(ANN_PATH, JSON.stringify(ANN)); }
 // The write itself, for a path and a body fixed by the CALLER: saveAnn() (this chapter, now) and the
 // ink chain below (a body captured before the user left the chapter).
@@ -873,7 +876,7 @@ let VERSES=[];
 let VERSES_AT='';   // "<bookIdx>.<chapter>" of the chapter VERSES holds: bookIdx/chapter move BEFORE the text arrives (goChapter), and a failed load keeps the old VERSES
 const VM=PAVerseMarks.attach({
   container:document.getElementById('verses'),
-  store:{ get:()=>(ANN.marks||(ANN.marks={})), set:async(next)=>{ if(notesWait()||ANN_BLOCKED) return saveAnn(); ANN.marks=next; return saveAnn(); } },   // P3 and an unread chapter (F1): refused before ANN changes, so no mark shows that was not kept
+  store:{ get:()=>(ANN.marks||(ANN.marks={})), set:async(next)=>{ if(ANN_LOADING||ANN_BLOCKED) return saveAnn(); ANN.marks=next; return saveAnn(); } },   // P3 and an unread chapter (F1): refused before ANN changes, so no mark shows that was not kept
   textOf:(n,lang)=>{ const v=VERSES.find(x=>x.n===n); return v?(lang==='zh'?v.zh:v.en):''; },
   onChange:()=>renderDots(),
 });

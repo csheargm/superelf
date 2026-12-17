@@ -11,6 +11,9 @@
 //     saved ink of John 3 appear, verse 3 keeps its thread, and a stroke saves beside the note.
 //  2. MUST HOLD: the reader turns to John 4 while John 3's notes are still out. When they answer, nothing of John 3
 //     (dot, mark or ink) shows on John 4, and a stroke on John 4 saves into John 4 only.
+//  4. MUST HOLD (nightly 2026-12-17), switch on AND off: the reader turns to John 4 and BOTH its text and its notes are
+//     still out (no verse drawn yet). A chat reply that names its thread then (the app's setConvoId, as PAChat calls
+//     it) is refused with the line that says why; John 4's note and thread on the node are untouched.
 //  3. The notes read hangs: the verses show at once; after the read limit the chapter says its notes are unreadable
 //     and writes stay blocked; nothing is written.
 // CONTROLS on a node with the switch off (offline.bible_verses_first = false): the verses wait for the notes (1, 3).
@@ -50,7 +53,7 @@ async function launchNode(offline) {
   const proxy = await startShapeProxy(port);
   const disk = (ch) => (fs.existsSync(file(ch)) ? JSON.parse(fs.readFileSync(file(ch), 'utf8')) : null);
   const inkN = (ch) => { const j = disk(ch); return j && j.ink ? Object.values(j.ink).reduce((n, g) => n + (Array.isArray(g) ? g.length : 1), 0) : 0; };
-  return { root, web, proxy, url: `http://127.0.0.1:${proxy.port}/`, disk, inkN, reset, mtime: (ch) => fs.statSync(file(ch)).mtimeMs };
+  return { root, web, proxy, url: `http://127.0.0.1:${proxy.port}/`, disk, inkN, reset, put: (ch, o) => fs.writeFileSync(file(ch), JSON.stringify(o)), mtime: (ch) => fs.statSync(file(ch)).mtimeMs };
 }
 
 let browser; const N = {};
@@ -191,5 +194,38 @@ test('CONTROL, switch off: with the notes read hung the verses wait for the read
   const { p, t0 } = await launch(n, ctx, (u) => (notesOf(3)(u) ? 'hang' : 0));
   await until(p, (s) => s.verses > 5, READ_MS + 20000, 'the verses');
   assert.ok(Date.now() - t0 >= READ_MS, 'only after the read limit');
+  await ctx.close();
+});
+
+// Nightly 2026-12-17: saveAnn() refused only once the verses were DRAWN (notesWait). Before that, with the notes read
+// already out and ANN empty, a save wrote the empty chapter over the notes on the node. With the switch off no load
+// ever set the lock, so the whole notes read was open. The thread pointer is the write a user cannot be kept from: a
+// reply streaming in an open chat names its thread whenever it lands.
+const MARK4 = 'BIBLE-FIRST-MARK-J4', THREAD4 = 'bible-first-thread-j4';
+for (const key of ['on', 'off']) test(`MUST HOLD, switch ${key}: a save asked while John 4's text and notes are both out writes nothing over the chapter`, { skip, timeout: 150000 }, async () => {
+  const n = N[key], ctx = await ctxOf(); await warm(n, ctx);
+  const { p } = await launch(n, ctx, () => 0);
+  const a = await until(p, (s) => s.verses > 5 && s.at === '42.3' && s.loading === false, 30000, 'John 3');
+  const saved = { notes: { v1: MARK4 }, draws: {}, chat: { v2: THREAD4 } };
+  n.put(4, saved);
+  n.proxy.rule = (u) => (notesOf(4)(u) || /\/api\/bible\?.*chapter=4\b/.test(u) ? SLOW_MS : 0);
+  await a.f.evaluate(() => { goChapter(42, 4); });   // eslint-disable-line no-undef
+  const w = await until(p, (s) => s.path === 'notes/43-4.json' && s.loading === true, 15000, 'John 4 asked');
+  assert.equal(w.s.verses, 0, 'no verse of John 4 is drawn yet: the text is out too');
+  const r = await w.f.evaluate(() => chatData.setConvoId('v5', 'thread-in-the-window'));   // eslint-disable-line no-undef
+  const during = await state(w.f);
+  assert.equal(during.loading, true, 'the save was asked inside the wait'); assert.equal(during.verses, 0);
+  assert.equal(r && r.ok, false, 'the save is refused');
+  assert.ok(during.notice.includes(WAIT_ZH), `and the line says why (${during.notice})`);
+  const open = await until(p, (s) => s.at === '42.4' && s.verses > 5 && s.loading === false && s.dots >= 1, SLOW_MS + 20000, 'John 4 and its notes');
+  await p.waitForTimeout(500);   // a write asked in the window would have reached the node by now
+  assert.deepEqual(n.disk(4), saved, 'John 4 on the node is as it was: its note and its thread are kept');
+  assert.equal(open.s.notice.includes(WAIT_ZH), false, 'the line is gone once the notes are in');
+  assert.equal(await open.f.evaluate(() => convoIdFor('v2')), THREAD4, 'verse 2 keeps its thread in the app');   // eslint-disable-line no-undef
+  assert.equal(await open.f.evaluate(() => convoIdFor('v5')), undefined, 'the refused pointer is not shown as kept');   // eslint-disable-line no-undef
+  // CONTROL: the same save once the notes are in is written, beside the note.
+  assert.equal((await open.f.evaluate(() => chatData.setConvoId('v5', 'thread-after'))).ok, true);   // eslint-disable-line no-undef
+  await settle(n, () => (n.disk(4).chat || {}).v5 === 'thread-after', 'the pointer reached the node');
+  assert.equal(n.disk(4).notes.v1, MARK4, 'and the note is still there'); assert.equal(n.disk(4).chat.v2, THREAD4);
   await ctx.close();
 });

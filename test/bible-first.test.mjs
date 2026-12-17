@@ -185,8 +185,8 @@ test('pins: the three Bible copies carry the marker and the lock on every write 
     assert.match(s, /function longPressVerse\(n,el\)\{\n  _lpFired=true;[^\n]*\n  if\(notesWait\(\)\) return notesWaitSay\(\);/, `${f}: a long-press picks no verse and asks nothing while locked (its click is still swallowed)`);
     assert.match(s, /async function askAI\(opts\)\{\n  if\(notesWait\(\)\) return notesWaitSay\(\);/, `${f}: no chat opens on the still-empty ANN.chat (a new thread would never be linked)`);
     assert.match(s, /async function openPanel\(pane,forceKey,forceTitle,rowId,at\)\{\n  if\(notesWait\(\)\) return notesWaitSay\(\);/, `${f}: no note pad opens on the still-empty ANN.draws`);
-    assert.match(s, /async function saveAnn\(\)\{ if\(notesWait\(\)\)\{ notesWaitSay\(\); return \{ok:false/, `${f}: the chapter save refuses while locked`);
-    assert.match(s, /set:async\(next\)=>\{ if\(notesWait\(\)\|\|ANN_BLOCKED\) return saveAnn\(\); ANN\.marks=next;/, `${f}: a mark is refused before ANN changes`);
+    assert.match(s, /async function saveAnn\(\)\{ if\(ANN_LOADING\)\{ notesWaitSay\(\); return \{ok:false/, `${f}: the chapter save refuses for the whole notes read`);
+    assert.match(s, /set:async\(next\)=>\{ if\(ANN_LOADING\|\|ANN_BLOCKED\) return saveAnn\(\); ANN\.marks=next;/, `${f}: a mark is refused before ANN changes`);
     assert.match(s, /enabled:\(\)=>!ANN_BLOCKED&&!ANN_LOADING,/, `${f}: the ink layer takes no stroke while the notes load`);
     assert.match(s, /PABibleFirst\.watchPen\(document\.getElementById\('verses'\),notesWait,notesWaitSay\);/, `${f}: and says why`);
     assert.match(s, /  const g=\+\+_loadSeq;\n  let first=PABibleFirst\.on\(paFlags\);[^\n]*\n  if\(_rhBoot\) await restoreReading\(g\);[^\n]*\n  if\(g!==_loadSeq\) return false;[^\n]*\n  if\(typeof first!=='boolean'\)\{ first=await first; if\(g!==_loadSeq\) return false; \}\n  const b0=bookIdx, c0=chapter;/, `${f}: asked beside the boot's history read, before the location's UI changes; awaited only before any answer`);
@@ -195,6 +195,31 @@ test('pins: the three Bible copies carry the marker and the lock on every write 
   const shell = read('web/index.html');
   const at = shell.indexOf('if(m.kind===PACacheFirst.FLAGS_KIND) return reply(PACacheFirst.flags());');
   assert.ok(at > 0 && at < shell.indexOf('PABootFirst.gate(fr)&&'), 'answered before the sign-in gate: an early app is not held');
+});
+
+// Nightly 2026-12-17: saveAnn() refused only while notesWait() (the verses DRAWN, their notes out). From the start of the
+// notes read until the text is drawn, and for the whole read with the switch off, ANN is already empty and a save wrote
+// that empty chapter over the notes. The real saveAnn of each copy, in each state of one chapter load.
+test('MUST HOLD: saveAnn writes nothing for the whole notes read, verses drawn or not, and writes once the notes are in', async () => {
+  for (const f of BIBLES) {
+    const s = read(f), a = s.indexOf('async function saveAnn(){'), b = s.indexOf('\n', s.indexOf('return saveAnnAt(ANN_PATH', a)) + 1;
+    const w = s.indexOf('const notesWait='), lock = s.slice(w, s.indexOf('\n', s.indexOf('const notesWaitSay=', w)) + 1);
+    const writes = [], said = [];
+    const ctx = { ANN: { notes: {} }, ANN_PATH: 'notes/43-4.json', ANN_LOADING: true, _vfAt: 0, _loadSeq: 1, PABibleFirst: component(),
+      annNotice: (m, kind, k) => said.push(k), saveAnnAt: async (p, body) => { writes.push([p, body]); return { ok: true }; } };
+    vm.createContext(ctx);
+    vm.runInContext(s.slice(a, b) + lock + ';globalThis.saveAnn=saveAnn;', ctx);
+    for (const [vfAt, what] of [[0, 'the text is out too (and every load with the switch off)'], [1, 'the verses are drawn']]) {
+      ctx._vfAt = vfAt;
+      const r = await ctx.saveAnn();
+      assert.equal(r.ok, false, `${f}: refused while the notes are out and ${what}`); assert.equal(r.error, ctx.PABibleFirst.TXT.wait);
+      assert.deepEqual(writes, [], `${f}: nothing written while ${what}`);
+    }
+    assert.deepEqual(said, [ctx.PABibleFirst.WAIT_KEY, ctx.PABibleFirst.WAIT_KEY], `${f}: each refusal says why`);
+    ctx.ANN_LOADING = false; ctx.ANN = { notes: { v1: 'x' } };
+    assert.equal((await ctx.saveAnn()).ok, true); assert.deepEqual(writes, [['notes/43-4.json', '{"notes":{"v1":"x"}}']], `${f}: CONTROL, the notes are in: written`);
+    assert.match(s, /\n  paNoticeOk\(PABibleFirst\.WAIT_KEY\);[^\n]*\n  ANN_LOADING=false; return true;/, `${f}: the line goes when the read ends, whoever started it`);
+  }
 });
 
 // CI run 49873365685 (v5.73.0): with the verses drawn before their notes, a browser test that waited only for the verses
