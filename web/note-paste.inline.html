@@ -131,6 +131,7 @@
       return {x:((x0+x1)/2-r.left)/(N.W*k), y:((y0+y1)/2-r.top)/(N.W*k)};
     }
     function pasteSel(at,onNew){
+      if(N.roRefuse()) return;                            // a launch copy takes no paste: every Paste control and Cmd/Ctrl V end here or in pasteImage
       if(!_selClip){ flash(SEL_TXT.empty); return; }
       const o=onNew?newPageSpot(_selClip.w):pasteOrigin(_selClip.w,_selClip.h,at);
       if(!o){ pasteOnNewPage(()=>pasteSel(undefined,true)); return; }

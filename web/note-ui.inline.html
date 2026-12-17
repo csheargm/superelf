@@ -2723,7 +2723,7 @@
     let _imgClip=null;                                        // {path,w,h} of the last copied/cut image
     function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h}; sx.paste._selClip=null; sx.paste._cutHome=null; syncPasteRows(); saveClip(); flash(IMG_TXT.copied); }
     function pasteImage(at,onNew){
-      if(!_imgClip) return;
+      if(!_imgClip||roRefuse()) return;                       // a launch copy takes no paste (roRefuse)
       // Same placement rule as handwriting (pasteOrigin): never on top of existing ink; no room → a new page.
       const o=onNew?newPageSpot(_imgClip.w):pasteOrigin(_imgClip.w,_imgClip.h,at);
       if(!o){ pasteOnNewPage(()=>pasteImage(undefined,true)); return; }
@@ -3607,7 +3607,7 @@
       get tool(){ return tool; }, get NO_TEXT_PANEL(){ return NO_TEXT_PANEL; },
       // The spread's cross-page move (web/note-xmove). TODO(R4 seam): N grows this over-budget file; N itself → its own part.
       get spread(){ return spreadView; }, get flipping(){ return flipping; }, get edgeBusy(){ return edgeBusy; }, get previewing(){ return previewing; },
-      stage,applySnap:(s,pg)=>applySnap(s,pg),goLive:(i)=>goLive(i),
+      stage,applySnap:(s,pg)=>applySnap(s,pg),goLive:(i)=>goLive(i),roRefuse:()=>roRefuse(),
       ink,bg,flip,host,opts,textLayer,page,pageK,nX,nY,q,showRow,denorm,round4,freshPage,imTombstone,ico,TAU,HANDLE,PASTE_LBL,TOTAL_CANVAS_PX,
       backed,commitPageHtml,drawCommitted,drawImages,drawPens,drawStroke,dropPeeks,fitCanvas,flash,flipTo,mint,openImgMenu,pasteImage,placeHandleMenu,
       pushUndo,rebuildCommitted,redrawPage,renderTextLayer,retire,retireSel,setupCanvases,updatePageLabel,undo,redo,
@@ -4479,6 +4479,12 @@
     // copy stays, read-only, with the reason. newer: {out, clean} the node's different copy, shown when the line is tapped.
     // TODO(R4 seam): note-ui is over budget; strictPv + strictNewer/strictEnd (and imgHold/imgRelease) move with the preview code to a note-preview part.
     let strictPv=null;
+    // A strict copy takes NO change at all, and a press on the page is not the only way in (nightly review 2026-12-17): the
+    // floating toolbar and its menu sit above the curtain and the keyboard never meets it, so Paste (Cmd/Ctrl V, the toolbar
+    // button), add page, delete page, a photo and the paper still changed the copy, and the change was saved once the node
+    // answered. Each of those ways in asks here first: true = refused, and the reader is told why (R5).
+    function roRefuse(){ if(!(strictPv&&previewing)) return false; const T=window.PANoteLaunch&&PANoteLaunch.TXT;
+      flash(!T?LOAD_TXT.pending:strictPv.newer?T.tapToWrite:strictPv.kept?T.readOnly:T.updating); return true; }
     // hold: the host's own gate (ro.hold, the Journal's list read) → true when writing may start, else the reason it may not.
     const strictStart=(hold)=>{ strictPv={touched:false,cur0:cur,kept:false,newer:null,hold:hold||null}; imgHold=new Set(); };
     // The note's read answered; writing unlocks only once the host's gate opened too: ink taken before the Journal's list was
@@ -4776,6 +4782,7 @@
         flipping=false; setupCanvases(true); });
     }
     async function addPage(){
+      if(roRefuse()) return false;                              // a launch copy grows no page (roRefuse)
       if(scrollView) await strokeDone();                        // scroll view: a stroke under the nib ends with its lift, never cut by the save (flipping ends it on the outgoing page)
       await flushSave();                                        // land the OUTGOING page before the notebook grows
       const np=freshPage(); NB.pages.push(np); NB.updated=Date.now();
@@ -5206,13 +5213,13 @@
     // PAPER_WHOLE_NOTE: paper is the NOTE's, so every page on screen re-renders, not only the live one: the spread's facing
     // page and the scroll view's pictures kept the old paper (lined applied to the left page only, iPad check 2026-12-10).
     function paperChanged(){ drawPaper(); if(spreadView) spreadView.repaint(); if(scrollView) scrollView.layout(); }
-    function setTemplate(t){ delete NB.stationery; NB.template=t; NB.updated=Date.now(); paperChanged(); applyTextMetrics(); scheduleSave(); }
+    function setTemplate(t){ if(roRefuse()) return; delete NB.stationery; NB.template=t; NB.updated=Date.now(); paperChanged(); applyTextMetrics(); scheduleSave(); }
     // Stationery is a choice of PAPER, so it replaces the ruling: 'plain' is the template with no
     // lines, and a design brings its own optional writing guide (PAStationery draws it).
-    function setStationery(ref){ NB.stationery=ref; NB.template='plain'; NB.updated=Date.now(); paperChanged(); applyTextMetrics(); scheduleSave(); }
+    function setStationery(ref){ if(roRefuse()) return; NB.stationery=ref; NB.template='plain'; NB.updated=Date.now(); paperChanged(); applyTextMetrics(); scheduleSave(); }
     // studio: the host's {store, ai, upload} when it offers AI design and pictures (Journal); else thumbnails only.
     if(STN) stPick=STN.picker(q('.pst-list'),{current:()=>NB.stationery||null,choose:setStationery,changed:()=>{ if(bgCtx){ paperChanged(); applyTextMetrics(); } },paper:paperColor,studio:opts.stationery});
-    function setBg(c){ NB.bgColor=c; NB.updated=Date.now(); paperChanged(); host.style.setProperty('--pan-paperc',paperColor()); scheduleSave(); }
+    function setBg(c){ if(roRefuse()) return; NB.bgColor=c; NB.updated=Date.now(); paperChanged(); host.style.setProperty('--pan-paperc',paperColor()); scheduleSave(); }
     host.querySelectorAll('.pan-tpl').forEach(b=>b.addEventListener('click',()=>setTemplate(b.dataset.tpl)));
     host.querySelectorAll('.pan-bgsw').forEach(b=>b.addEventListener('click',()=>setBg(b.dataset.bg)));
     // Shared helper (R3): drag a bar by its grip to reposition it (overriding its default
@@ -5333,6 +5340,7 @@
       let delArmed=null, arming=false;   // the page the first tap armed ({id, nb, mode}), so the second tap cannot act on another
       const disarm=()=>{ clearTimeout(delConfirmTimer); delBtn.classList.remove('pan-delconfirm'); delBtn.title=DEL_TXT.idle; };
       delBtn.addEventListener('click',async()=>{
+        if(roRefuse()) return;                                  // a launch copy loses no page (roRefuse)
         if(!delBtn.classList.contains('pan-delconfirm')){
           if(arming) return; arming=true; delBtn.classList.add(DEL_ARMING_CLS);   // at once: a phone's ⋯ row reads it to stay open (PANoteFloat ARMING_CLS)
           try{
@@ -5365,6 +5373,7 @@
       photoPop.addEventListener('click',async(e)=>{
         const btn=e.target.closest('[data-photo]'); if(!btn) return;
         closePops();
+        if(roRefuse()) return;                                  // a launch copy takes no photo and no paste (roRefuse)
         const mode=btn.dataset.photo;
         if(mode==='paste'){ pasteImage(); return; }           // no picker: the bytes are already uploaded
         // The library allows SEVERAL photos (owner, 2026-11-01); the camera gives one anyway.

@@ -3,6 +3,13 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Read-only copy, the rest · 只读副本的余项 (2026-12-17, nightly-1217-notes)
+- The read-ahead copy of a cross-note turn (previewing, not strict) is not covered by roRefuse: a toolbar Paste, add page,
+  photo or paper change made while its read is in flight is replaced by the node's copy with no message (pull: NB=clean;
+  only pen ink is held). The window is the read time. Read in the code, not forced in an e2e.
+- roRefuse covers the pad's own controls and keys. The host calls (pad.insertHtml and the like) are not gated in the pad;
+  the Journal holds its own actions with listWait. Read in the code.
+
 ## Cross-page move, the rest · 跨页移动的余项 (2026-12-17, feat/spread-cross-page-move)
 - Blank pages are never pruned: a move onto the empty next sheet followed by its undo, or by a move back, leaves an empty
   page in the note (v5.76.2 keeps the page on undo so its tombstones reach the node; GPT #3). Removing a page safely

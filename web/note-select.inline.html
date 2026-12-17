@@ -47,7 +47,7 @@
     const clampDrop=(b,ph)=>{ const c=(v,hi)=>Math.max(0,Math.min(v,hi)); return {dx:c(b.x,1-b.w)-b.x,dy:c(b.y,ph-b.h)-b.y}; };
     function moveItems(items,dx,dy){ for(const it of items){ if(it.p){ for(const pt of it.p){ pt[0]=round4(pt[0]+dx); pt[1]=round4(pt[1]+dy); } }
       else { it.x=round4(it.x+dx); it.y=round4(it.y+dy); } } }
-    function deleteSel(){ if(!sel.length) return; pushUndo(); const pg=page();
+    function deleteSel(){ if(!sel.length||N.roRefuse()) return; pushUndo(); const pg=page();
       const byKind=Object.assign(Object.create(null),{stroke:[],image:[]}); for(const it of sel) byKind[it.kind].push(it.i);
       const arrOf=k=> k==='stroke'?pg.strokes:pg.images;
       for(const k of ['stroke','image']) byKind[k].sort((a,b)=>b-a).forEach(i=>{ imTombstone(pg,arrOf(k)[i].id); arrOf(k).splice(i,1); });   // a tombstone: the merge never brings it back
