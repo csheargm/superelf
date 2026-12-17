@@ -223,3 +223,27 @@ test('PATH_REFUSED is the deny list, not size: its own reason, 中文 first', ()
   assert.match(body, /没有自动修好：改动含有永远不会自动发布的文件 · not fixed automatically: the change has files that are never published/);
   assert.doesNotMatch(body, /too large/);
 });
+
+// R13 2026-12-16: a fix that merged but cut no release (finishSelf NO_RELEASE) has its code on main. It is not "fixed",
+// but neither may a later finding's release ship it unannounced: the night's fixing ends there and its id is kept.
+// The fake GitHub merges without touching main here, so the real release step finds nothing to cut (NO_RELEASE).
+test('a fix merged with no release ends the night\'s fixing: own reason, 中文 first; its id is kept; the next finding is not tried', { skip: POSIX_ONLY }, async () => {
+  const fx = setup(); const gh = await startFakeGitHub();
+  try {
+    const { seen, runAgent } = agent(), dir = path.join(fx.d, 'nr');
+    const out = await runNightlyReview(night(fx, gh, dir, runAgent, [finding('case-good-one'), finding('case-good-five')]));
+    assert.equal(seen.length, 1, 'only the first finding was tried'); assert.match(seen[0], /case-good-one/);
+    assert.ok(!seen.some((m) => m.includes('case-good-five')), 'the second finding never reached the agent');
+    assert.equal(gh.st.pulls.length, 1); assert.equal(gh.st.pulls[0].merged, true, 'the first fix merged');
+    const changes = Object.values(loadState(fx.root).changes);
+    const merged = changes.find((c) => c.state === 'merged');
+    assert.ok(merged, JSON.stringify(changes.map((c) => c.state)));
+    assert.equal(merged.publish.code, 'NO_RELEASE', 'the real release step found nothing to cut');
+    assert.equal(readState(dir).repos.superelf.fixId, merged.id, 'state.json keeps the merged change for the next night');
+    const lines = out.body.split('技术细节 · Technical details')[1].split('\n').filter((l) => /^- [12]\. web\/home\.css:1: /.test(l));
+    assert.equal(lines.length, 2, out.body);
+    assert.match(lines[0], /已合并但没有发布新版本.* · .*merged but no release was cut/);
+    assert.match(lines[1], /今晚有一个修复已合并但没有发布新版本.* · .*a fix tonight was merged but not released/);
+    assert.doesNotMatch(out.body, /自动修复没成功（见技术细节）/, 'never the catch-all reason');
+  } finally { await gh.close(); rmTemp(fx.d); }
+});

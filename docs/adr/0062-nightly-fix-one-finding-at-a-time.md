@@ -78,3 +78,15 @@ later process; noted in docs/TODO.md.
 
 Also: a publish refused by the deny list (`PATH_REFUSED`, lib/selfpub/run.mjs `refuseStart`) has its own reason
 `refused` ("the change has files that are never published"); before, it was reported as "too large".
+
+## Amendment (2026-12-16, R13): a fix merged with no release ends the night's fixing too
+
+A fix can merge and still cut no release (lib/selfpub/run.mjs `finishSelf`: `NO_RELEASE`, or an error at the release
+step); the change is then `merged` and its code is on main. Before, `runSelfpubFix` reported it like any failure (no id,
+reason "other") and `fixEach` went on, so the next finding's release also shipped the first one's code while the briefing
+said it was not fixed, and the next night's "merged but not released" line never appeared.
+
+Decision: `runSelfpubFix` returns such a change as `failed` with `merged: true` and its id (so `state.json` `fixId`
+carries it). `fixEach` gives it its own reason (`merged`, 中文 first: 已合并但没有发布新版本，交给开发会话发布) and,
+as after a release, tries nothing more that night in that repo; the rest are handed to the dev session (`afterMerge`).
+No guard changes: the loop only stops earlier.
