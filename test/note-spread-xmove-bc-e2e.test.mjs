@@ -2,15 +2,16 @@
 // Case c, the empty next sheet beside a note's last page: a drop there adds that page to the note and lands the items on
 // it; undo puts them back and removes the page; a cancelled drag adds no page. Case b, the NEXT DAY's first page (another
 // note): the drop is refused, the items go back where they were lifted, nothing is saved (request log and bytes), and a
-// flash says, Chinese first, to cut, turn the page and paste. And 50 mixed cross moves with turns, undos and redos lose no
+// flash says, Chinese first, to cut, turn the page and paste; the next ordinary save then stores no live item as tombstoned
+// (the refusal put the lift's tombstones back), and a reload shows every stroke. And 50 mixed cross moves with turns, undos and redos lose no
 // item and duplicate none. iPad landscape 1180x820 and 1366x1024, finger and Pencil. Throwaway node, generated data.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, teardown, notesDir } from './helpers-note-link.mjs';
+import { skip, teardown, notesDir, openJournal } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
-import { ENGINE, SIZES, disk, seed, setupXmove, pageA, pageB, bboxOf, movedOnce, openXmove, shot } from './helpers-xmove.mjs';
+import { ENGINE, SIZES, disk, seed, setupXmove, pageA, pageB, bboxOf, movedOnce, openXmove, shot, XD } from './helpers-xmove.mjs';
 
 before(async () => { if (skip) return; await setupXmove(); });
 after(teardown);
@@ -23,6 +24,9 @@ const redo = (f) => f.evaluate(() => document.querySelector('.pan-redo').click()
 const pad3 = (b) => ({ x: b.x - 0.03, y: b.y - 0.03, w: b.w + 0.06, h: b.h + 0.06 });
 const mid = (b) => [b.x + b.w / 2, b.y + b.h / 2];
 const dev = (W, H) => ({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true });
+const liveIds = (pg) => [...pg.strokes, ...pg.images].map((x) => x.id);
+// A live item whose id is also in its own page's tombstones (删除标记, `del`) is dropped by the next merge: data loss.
+const tombstonedLive = (d) => d.pages.flatMap((pg) => liveIds(pg).filter((k) => pg.del && Object.prototype.hasOwnProperty.call(pg.del, k)));
 function folder() {   // every file under the notes folder → its bytes: "nothing saved" is a plain comparison
   const out = {}, walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else out[path.relative(notesDir(), p)] = fs.readFileSync(p, 'latin1'); } };
   walk(notesDir()); return out;
@@ -90,6 +94,19 @@ for (const [W, H] of SIZES) for (const type of ['touch', 'pen']) {
       assert.deepEqual(s2.strokes, pre.strokes, 'every stroke back where it was lifted');
       assert.ok(s2.cur === 0 && s2.pages === 1 && s2.ghosts === 0, 'still page 1 of this day, no ghost left');
       assert.deepEqual(s2.sel, sel0, 'still selected, where it was');
+      // The refusal must also put back the page's tombstones (the lift wrote the items' old ids there). Proof by the next
+      // ordinary save: one unrelated pen stroke, then no live stroke or picture id may be in its page's `del` on disk.
+      const live0 = liveIds(A).length;
+      await f.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click()); await p.waitForTimeout(300);
+      await f.evaluate(() => __xd.drag('pen', [0.2, 0.8], [0.6, 0.85]));
+      await waitFor(() => { const d = disk('d0'); return d && liveIds(d.pages[0]).length === live0 + 1; }, 'the unrelated stroke saved', { timeoutMs: 20000 });
+      await p.waitForTimeout(1500);   // past the save debounce, so a second (merge) write would also be on disk (guessed, as above)
+      assert.deepEqual(tombstonedLive(disk('d0')), [], 'no live item tombstoned on its own page after the refusal and a save');
+      const f2 = await openJournal(p, { touch: true }); await f2.evaluate(XD); await p.waitForTimeout(1500);
+      await f2.evaluate(async () => { await openEntry('d0'); await pad.goPage(0); }); await p.waitForTimeout(800);
+      assert.equal((await f2.evaluate(() => pad.inkBoxes())).strokes.length, A.strokes.length + 1, 'reload shows every stroke');
+      const d2 = disk('d0'); assert.equal(liveIds(d2.pages[0]).length, live0 + 1, 'reload: every item still stored');
+      assert.deepEqual(tombstonedLive(d2), [], 'reload: no live item tombstoned');
     } finally { await ctx.close(); }
   });
 }
