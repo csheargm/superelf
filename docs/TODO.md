@@ -1381,3 +1381,4 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - The centre tap clears the chip line by about 13 px when the row has a preview line. A row with tags but no
   preview line would have a smaller margin; not seen in practice (tags come from the note text). Fix idea: pin
   the e2e with a tags-only note.
+- Nightly fix one finding at a time (docs/adr/0062, 2026-12-16): a deploy restart during the fix phase (the first fix's own release) loses that night's briefing; the next night re-reviews the range. Not measured on the owner's node. If it happens, persist per-finding progress in the nightly state.json and report it the next night.
