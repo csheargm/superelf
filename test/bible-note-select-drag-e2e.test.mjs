@@ -36,7 +36,7 @@ async function openNote() {
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes(`/app/owner/${SLUG}/`)) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'bible frame loaded');
   /* eslint-disable no-undef -- the Bible app's own globals */
-  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof drawPad !== 'undefined' && drawPad);
+  await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && typeof drawPad !== 'undefined' && drawPad && !ANN_LOADING);
   await frame.evaluate(() => { bookIdx = 42; chapter = 3; document.getElementById('book-sel').value = 42; return load(); });
   await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING);
   await frame.locator('#verses .verse[data-n="16"]').click();
