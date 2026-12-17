@@ -196,8 +196,10 @@ export async function drawMode(frame) {
 }
 export async function selectWord(page, frame, word) { const p = await wordAt(page, frame, word); await page.mouse.dblclick(p.x, p.y); }
 // A page command as the user gives it: ⋯ → 上一页 / 下一页 / 加一页 (k = 'prev' | 'next' | 'add'). The floating toolbar
-// has no ‹ › ＋ of its own (owner 2026-12-10); a pad without the toolbar (the Bible) still has its page bar.
+// has no ‹ › ＋ of its own on a touch device (owner 2026-12-10); a PC (a mouse) has ‹ › in it instead of the ⋯ rows
+// (owner 2026-12-17); a pad without the toolbar still has its page bar.
 export async function pageCmd(frame, k) {
   if (!(await frame.evaluate(() => !!document.querySelector('.panf-more')))) return frame.locator('.pan-' + k).click();
+  if (await frame.evaluate((s) => { const b = document.querySelector(s); return !!b && b.getClientRects().length > 0; }, '.panf .pan-' + k)) return frame.locator('.panf .pan-' + k).click();
   await frame.locator('.panf-more').click(); await frame.locator(`.panf-menu [data-panf=${k}]`).click();
 }

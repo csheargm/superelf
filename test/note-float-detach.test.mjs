@@ -28,7 +28,10 @@ function el() { const e = { ...target(), style: {}, dataset: {}, children: [], c
   return e; }
 
 test('detach() removes every window and visualViewport listener the floating bar added', () => {
-  const win = Object.assign(target(), { innerWidth: 800, innerHeight: 600, PANote: { palette: { ico: () => '' } } });
+  // window.matchMedia as a browser has it: each call a new list with its own listener registry (the PC check listens on one).
+  const lists = [];
+  const win = Object.assign(target(), { innerWidth: 800, innerHeight: 600, PANote: { palette: { ico: () => '' } },
+    matchMedia: (q) => { const l = Object.assign(target(), { media: q, matches: false }); lists.push(l); return l; } });
   win.visualViewport = Object.assign(target(), { offsetTop: 0, height: 600 });
   const Obs = class { observe() {} disconnect() {} };
   vm.runInNewContext(JS, { window: win, Math, String, Number, Error, setTimeout, parent: {}, document: { createElement: el, body: el(), addEventListener() {}, removeEventListener() {} },
@@ -39,10 +42,12 @@ test('detach() removes every window and visualViewport listener the floating bar
   assert.ok(win.live() + win.visualViewport.live() > before, 'attach listens on the window (not a vacuous pass)');
   for (const t of ['resize', 'pa-keyboard', 'message']) assert.ok(win.types().includes(t), `CONTROL: attach listens for "${t}" on the window`);
   assert.deepEqual(win.visualViewport.types(), ['resize'], 'CONTROL: attach listens for resize on the visualViewport');
+  assert.ok(lists.some((l) => l.types().includes('change')), 'CONTROL: attach listens for a pointer change on a media list');
   assert.equal(typeof bar.detach, 'function', 'the bar can be detached');
   bar.detach();
   assert.deepEqual([win.types(), win.visualViewport.types()], [[], []], 'every listener was removed by its own type, function and capture flag');
   assert.deepEqual([win.misses, win.visualViewport.misses], [[], []], 'no removeEventListener call named a listener that was never added');
+  assert.deepEqual(lists.map((l) => [l.types(), l.misses]).filter(([t, m]) => t.length || m.length), [], 'every media-list listener was removed, with no misses');
   assert.equal(win.live() + win.visualViewport.live(), before, 'no global listener left behind');
 });
 

@@ -12,7 +12,7 @@ import { waitFor } from './helpers-web.mjs';
 before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
-const DESK = { viewport: { width: 820, height: 1180 } };   // portrait: one page at a time (a landscape spread turns two)
+const DESK = { viewport: { width: 820, height: 1180 }, hasTouch: true };   // an iPad (touch: a PC has ‹ › in the bar, test/note-pc-pages-e2e), portrait: one page at a time
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true };
 const ID = 'note-scroll-toggle';
 const allTipsSeen = (f) => f.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) }));
