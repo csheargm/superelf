@@ -2,7 +2,7 @@
      bookmarks. Inlined by web.mjs into any page carrying the PA_NOTE_BOOK_UI marker (note-ui carries it).
      PANote attaches it ONLY for a host that passes opts.book (the Journal); the Bible stays as it was.
        PANoteBook.attach(c) → {curl(), pose(dir,p,flipText,o), ease(ms), unpose(), refresh(), viewAt(created,i)}
-         c = {host, stage, pageInner, flip, bg, ink, nb(), cur(), flipTo(i), changed(), book}
+         c = {host, stage, pageInner, flip, bg, ink, nb(), cur(), flipTo(i), changed(), roRefuse(), book}
          book = {entries() → index rows {id,created,pc,bms}, current() → {id,created}, open(id,page)}
        PANoteBook.marksOf(nb)  → [{p,at,th}] the bookmarked pages, for the host's index row
        PANoteBook.yearBook(entries,cur) / locate(list,n) — pure, pinned by test/note-book.test.mjs
@@ -131,7 +131,7 @@
       x.drawImage(c.bg,0,0,sw,sh,0,0,THUMB_W,THUMB_H); x.drawImage(c.ink,0,0,sw,sh,0,0,THUMB_W,THUMB_H);
       return k.toDataURL('image/jpeg',0.6); }
     catch(_){ return ''; /* a tainted or zero-size canvas: the bookmark still saves, its row shows no picture (cosmetic) */ } }
-    rib.addEventListener('click',()=>{ const pg=c.nb().pages[c.cur()]; if(!pg) return;
+    rib.addEventListener('click',()=>{ const pg=c.nb().pages[c.cur()]; if(!pg||(c.roRefuse&&c.roRefuse())) return;   // a launch copy takes no bookmark (keyboard focus and Space reach the ribbon above the curtain)
       if(pg.bm) delete pg.bm; else pg.bm={at:Date.now(),th:thumb()};
       c.changed(); refresh(); });
 

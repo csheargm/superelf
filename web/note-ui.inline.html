@@ -3695,7 +3695,7 @@
     // The book（书本感）: curl turn, year page count, bookmarks (web/note-book.inline.html) — only for a host passing opts.book.
     // TODO(R4 seam): grows this over-budget file; the seam is the component-glue block (plog, reveal, book) and the flip code.
     book=(PAGES&&opts.book&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
-      changed:()=>{ touchPage(); scheduleSave(); },book:opts.book}):null;
+      changed:()=>{ touchPage(); scheduleSave(); },roRefuse:()=>roRefuse(),book:opts.book}):null;
     // THE SPREAD'S NEXT DAY（双页右侧的下一天）: the book's next day's first page, from the host's display-only copy (opts.edge
     // .peek, the read-ahead), for the slot past this note's last page; null when the book has no next day or holds no copy.
     let nextPf=null;   // {raw, pf, extent}: the last copy's printer, so a repaint does not sanitize it again
@@ -4483,8 +4483,13 @@
     // floating toolbar and its menu sit above the curtain and the keyboard never meets it, so Paste (Cmd/Ctrl V, the toolbar
     // button), add page, delete page, a photo and the paper still changed the copy, and the change was saved once the node
     // answered. Each of those ways in asks here first: true = refused, and the reader is told why (R5).
-    function roRefuse(){ if(!(strictPv&&previewing)) return false; const T=window.PANoteLaunch&&PANoteLaunch.TXT;
-      flash(!T?LOAD_TXT.pending:strictPv.newer?T.tapToWrite:strictPv.kept?T.readOnly:T.updating); return true; }
+    const roWhy=()=>{ const T=window.PANoteLaunch&&PANoteLaunch.TXT; return !T?LOAD_TXT.pending:strictPv.newer?T.tapToWrite:strictPv.kept?T.readOnly:T.updating; };
+    function roRefuse(){ if(!(strictPv&&previewing)) return false; flash(roWhy()); return true; }
+    // THE BACKSTOP (review 2026-12-17: the bookmark ribbon was a second way in the per-control list missed). The guard's ONE
+    // write asks here, so no control that forgets roRefuse can send a save while the copy is read-only. Fail-closed: the
+    // write fails with the reason, the guard keeps the work as unsaved and its retry ladder sends it once the copy is
+    // released (strictEnd), so a save that is due is late, never lost. → the reason, or '' when writing is allowed.
+    const roFrozen=()=>(strictPv&&previewing)?roWhy():'';
     // hold: the host's own gate (ro.hold, the Journal's list read) → true when writing may start, else the reason it may not.
     const strictStart=(hold)=>{ strictPv={touched:false,cur0:cur,kept:false,newer:null,hold:hold||null}; imgHold=new Set(); };
     // The note's read answered; writing unlocks only once the host's gate opened too: ink taken before the Journal's list was
@@ -4908,7 +4913,8 @@
       busy:()=>penBusy()||flipBusy(),   // an autosave waits out a writing pen or a finger turn (capped at PEN_HOLD_MAX_MS)
       // ONE atomic write of the WHOLE notebook. No plan, no page list, no index: the store gets
       // exactly what the pad holds and either takes all of it or takes none of it.
-      write:(nb)=>{ nb.updated=Date.now(); return opts.save?opts.save(nb):{ok:true}; },
+      // A read-only launch copy sends no save (roFrozen, the backstop): refused here, before the store is asked.
+      write:(nb)=>{ const ro=roFrozen(); if(ro) return {ok:false,error:ro}; nb.updated=Date.now(); return opts.save?opts.save(nb):{ok:true}; },
       // Which note this write is FOR (F2). Supplied by the app; without it every note shares one
       // key, which is correct for a single-note pad and is what the old guard assumed for all.
       noteKey:()=>opts.noteKey?String(opts.noteKey()||''):'',

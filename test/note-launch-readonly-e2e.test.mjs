@@ -90,3 +90,32 @@ test('the note answered but the list has not (the gate is shut): Cmd V still pas
   assert.equal((await state(frameOf(p))).strokes, 0);
   await b.close();
 });
+
+// The bookmark ribbon is a button above the curtain: the keyboard reaches it (focus, Space) where a press does not.
+const LIST_MS = 2100;
+const ribbon = async (p) => { const f = frameOf(p); await f.evaluate(() => document.querySelector('.pnb-rib').focus()); await p.keyboard.press('Space'); await p.waitForTimeout(150);
+  return f.evaluate(() => ({ on: document.querySelector('.pnb-rib').classList.contains('on'), focus: document.activeElement === document.querySelector('.pnb-rib'), ro: pad.scroll.info().readOnly,   // eslint-disable-line no-undef
+    flash: (document.querySelector('.pan-flash.on') || {}).textContent || '' })); };
+
+test('the bookmark ribbon by keyboard marks nothing on the launch copy, before the note answered and while the list is awaited; no save is sent', { skip, timeout: 180000 }, async () => {
+  N.reset(); const b = await ctxOf(browser); await warm(N, b);
+  const { p } = await launch(N, b, (u) => (isData(u) ? (isIdx(u) ? LIST_MS : 1000) : 0));   // the note in 1 s, the list later, both inside the node's read limit (READ_MS)
+  await until(p, (s) => s.text.includes(MARK), 15000, 'B\'s copy');
+  const r1 = await ribbon(p);
+  assert.deepEqual([r1.ro, r1.focus], [true, true], 'CONTROL: the copy is read-only and the ribbon took the keyboard focus');
+  assert.equal(r1.on, false, 'Space on the ribbon marked nothing on the copy');
+  assert.ok(r1.flash.includes(TXT.updating), `and the reader is told why (${r1.flash})`);
+  await until(p, (s) => s.locked === false && s.lock, SLOW_MS + 6000, 'the note read, the curtain still up for the list');
+  const r2 = await ribbon(p);
+  assert.deepEqual([r2.ro, r2.on], [true, false], 'nor on the node\'s copy while the list is still the device\'s');
+  await until(p, (s) => !s.lock && s.locked === false, LIST_MS + 6000, 'the list answered');
+  await p.waitForTimeout(4500);   // past the save debounce (700 ms) and the guard's first two retries (1 s, 2 s): a mark taken above would be sent by now
+  assert.deepEqual(writes(), [], 'no save was sent');
+  assert.equal(N.disk().pages[0].bm, undefined, 'the page on the node has no bookmark');
+  const r3 = await ribbon(p);
+  assert.deepEqual([r3.ro, r3.on], [false, true], 'CONTROL: the same keys mark the page once the note is the node\'s');
+  for (let i = 0; i < 100 && !N.disk().pages[0].bm; i++) await p.waitForTimeout(100);
+  assert.ok(N.disk().pages[0].bm, 'and that bookmark is saved');
+  assert.ok(writes().length > 0, 'CONTROL: the write detector sees that save');
+  await b.close();
+});

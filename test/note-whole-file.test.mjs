@@ -214,7 +214,8 @@ test('(b) MUTATION: accept ok:true with saved:0 and the no-op clears the failure
 
 test('(b) source pin: there is no channel through which a failure could be re-armed at all', () => {
   const code = stripComments(ENGINE);
-  assert.match(code, /write:\(nb\)=>\{ nb\.updated=Date\.now\(\); return opts\.save\?opts\.save\(nb\):\{ok:true\}; \}/,
+  // Before it, only the read-only launch copy's refusal (roFrozen: a strict copy sends no save at all).
+  assert.match(code, /write:\(nb\)=>\{ const ro=roFrozen\(\); if\(ro\) return \{ok:false,error:ro\};\s*nb\.updated=Date\.now\(\); return opts\.save\?opts\.save\(nb\):\{ok:true\}; \}/,
     'the engine hands the store the WHOLE notebook and nothing else');
   assert.match(code, /const raw=await cfg\.write\(nb\)|await cfg\.write\(nb\)/, 'and cfg.write takes exactly one argument');
   for (const gone of [/rearmDirty/, /dirtyPlan/, /r\.failed/])
