@@ -14,6 +14,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { skip, teardown, openJournal } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
+import { skipIf } from './helpers-skip.mjs';
 import { ENGINE, SIZES, disk, seed, setupXmove, pageA, pageB, bboxOf, movedOnce, openXmove, shot, XD } from './helpers-xmove.mjs';
 
 before(async () => { if (skip) return; await setupXmove(); });
@@ -121,7 +122,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: a one-time bilingual tip beside the select
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: a real mouse drag crosses the spine (pointer capture over the facing picture)`, { skip: skip || (ENGINE !== 'chromium' && 'a desktop mouse: Chromium'), timeout: 120000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: a real mouse drag crosses the spine (pointer capture over the facing picture)`, { skip: skip || skipIf(ENGINE !== 'chromium', 'other-engine', 'a desktop mouse drag runs in Chromium only'), timeout: 120000 }, async () => {
   const id = 'xmouse', A = pageA(), B = pageB(); seed([{ id, created: Date.now(), pages: [A, B] }]);
   const { ctx, p, frame: f } = await openXmove({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2 }, id);
   try {

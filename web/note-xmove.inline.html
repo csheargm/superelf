@@ -88,7 +88,9 @@
       const a=inkAt(), w=N.W*a.kz;
       Object.assign(at.style,{left:(a.x+b.x*w)+'px',top:(a.y+b.y*w)+'px',width:Math.max(1,b.w*w)+'px',height:Math.max(1,b.h*w)+'px'});
       if(!at.parentNode) N.stage.appendChild(at); return at; }
-    if(window.PATips) window.PATips.register({id:'note-xmove',anchor,when:()=>N.tool==='select',text:TXT.tip});
+    // Not while a picture menu is open: one tip per open (ADR 0030), and that menu's own tip (stationery) explains what is on screen.
+    const menuOpen=()=>!!N.stage.ownerDocument.querySelector('.pan-imgpop.on');
+    if(window.PATips) window.PATips.register({id:'note-xmove',anchor,when:()=>N.tool==='select'&&!menuOpen(),text:TXT.tip});
     function tip(){ if(window.PATips&&spread()) window.PATips.check(); }
     return {lift,lifted,frame,drop,swap,tip};
   }
