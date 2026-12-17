@@ -25,9 +25,10 @@ export async function startShapeProxy(nodePort) {
     const up = http.request({ host: '127.0.0.1', port: nodePort, method: req.method, path: req.url, headers: req.headers }, (ur) => {
       res.writeHead(ur.statusCode, ur.headers);
       const ans = { key, status: ur.statusCode, bytes: 0, tag: req.headers['if-none-match'] || '' }; log.answers.push(ans);
-      ur.on('data', (c) => { ans.bytes += c.length; });
       // The answer starts and its body stalls: one byte, then nothing (WebKit holds back fetch() until a body byte arrives).
-      if (r === 'stall-body') { open.add(res); ur.once('data', (c) => res.write(c.subarray(0, 1))); ur.resume(); return; }
+      // Only that byte is counted: the rest of the node's body never reaches the browser.
+      if (r === 'stall-body') { open.add(res); ur.once('data', (c) => { const one = c.subarray(0, 1); ans.bytes += one.length; res.write(one); }); ur.resume(); return; }
+      ur.on('data', (c) => { ans.bytes += c.length; });
       ur.pipe(res);
     });
     up.on('error', () => { try { res.destroy(); } catch { /* the browser already left */ } });
