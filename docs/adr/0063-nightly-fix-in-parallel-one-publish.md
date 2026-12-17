@@ -14,21 +14,25 @@ went to the dev session as "a fix was already released tonight".
 ## Decision
 
 1. **Phase A: every finding at once, each alone** (lib/nightly-review/fix-each.mjs `tryEach`). Up to `fix_parallel`
-   findings are tried at the same time, each in its OWN checkout: a selfpub root of its own under the job's dir
-   (`<dir>/fix/slot-1`, `slot-2`, ...: its own clone, lock and change records), never the node's own lane. Each goes
+   findings are tried at the same time, each in its OWN checkout: a selfpub root of its own INSIDE the node's selfpub root
+   (`<selfpub_root>/nightly/slot-1`, `slot-2`, ...: its own clone, lock and change records), never the node's own lane.
+   Inside it, because the owner's unrestricted chat is denied Edit under the whole selfpub root (ADR 0044
+   `ownerCodeDenies`); anywhere else a chat edit made during a slot's turn would ride into the diff (round 2). Each goes
    through the SAME `runSelfpubFix` (fix.mjs) and core lane as before: the jail backstop, the server's checks, the claims
    check, the test-edit guard (check-guard.mjs), with `fix_retries` redos. It stops at a checked change: the publish
    gate's own preview of that change alone (deny list, size caps, privacy scan; lib/selfpub/run.mjs `previewSelf`) is
    read, then its diff is kept and the change discarded (fix.mjs `readyFix`). Nothing goes to GitHub in phase A. A
    refused finding costs only itself. The owner's own open change does not block phase A (it is in the node's lane).
 2. **Phase B: put together in a fixed order** (fix-together.mjs). In finding order, each next diff is put on top of the
-   ones kept so far, in a checkout of its own (`<dir>/fix/combine`), through the same lane and checks. The turn's "agent"
-   is server code that applies the diffs (fix-apply.mjs, `git apply`, atomic); it names every file it wrote as a tool
-   call, so the jail backstop reads them, and its reply's "Changed files:" list is the real diff. A diff that does not
-   apply is left out alone (`conflict`); one that fails the checks together is left out alone (`clash`), each with its
+   ones kept so far, in a checkout of its own (`<selfpub_root>/nightly/combine`), through the same lane and checks. The turn's "agent"
+   is server code that applies the diffs (fix-apply.mjs, `git apply`, atomic), each only where it was made: every
+   file it touches must be exactly as on the diff's base commit (no earlier diff touched it, main did not change it),
+   because git otherwise moves a hunk to another place with the same context (round 2); it names every file it wrote as a tool
+   call, so the jail backstop reads them, and its reply's "Changed files:" list is the real diff. A diff touching a file an
+   earlier diff touched is left out alone (`conflict`); one that fails the checks together is left out alone (`clash`), each with its
    reason; a step that could not start or gave nothing says that instead (`busy`, `owner`, `error`, `empty`). The first
-   passed alone, so it is kept without a second check. A diff that does not apply on today's main even alone
-   (`PATCH_STALE`: main moved after phase A) stops the repo's fixing: nothing is put together or published, and each
+   passed alone, so it is kept without a second check. A diff whose files main changed
+   since its base (`PATCH_STALE`) stops the repo's fixing: nothing is put together or published, and each
    finding says main changed (`stale`), fail closed.
 3. **One publish per repo per night.** The kept diffs are put together once more in the node's own lane and go through
    `startFix` → `runSelfpubFix` exactly as a single change did: jail backstop, checks, test-edit guard, publish gate (Try

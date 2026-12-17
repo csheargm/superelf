@@ -17,6 +17,7 @@ import { startFakeGitHub, FAKE_TOKEN } from './helpers-fake-github.mjs';
 import { runCoreChange } from '../lib/selfpub/lane.mjs';
 import { getChange, putChange, loadState, NIGHTLY_ORIGIN } from '../lib/selfpub/state.mjs';
 import { localDateStr } from '../lib/schedule.mjs';
+import { FIX_WORK_DIR } from '../lib/nightly-review/wire.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { skipIf } from './helpers-skip.mjs';
 const POSIX_ONLY = skipIf(process.platform === 'win32', 'posix-only', 'the core lane and its fake CLIs are POSIX (docs/adr/0044)');
@@ -134,7 +135,7 @@ test('Run now: leftover cleaned, the fix retried and published by the job itself
   assert.equal(gh.st.pulls.length, 1); assert.equal(gh.st.pulls[0].merged, true);
   assert.equal(tgit(fx.bare, 'log', '-1', '--format=%s', 'main').trim(), 'release: v5.1.0');
   assert.equal(getChange(fx.root, leftover.id).state, 'discarded', 'the leftover no longer blocks the lane');
-  const tries = Object.values(loadState(path.join(nrDir, 'fix', 'slot-1')).changes);
+  const tries = Object.values(loadState(path.join(fx.root, FIX_WORK_DIR, 'slot-1')).changes);
   assert.ok(tries.some((c) => c.state === 'superseded' && tries.some((x) => x.id === c.by && x.state === 'discarded')), 'the failed first try was redone in its own checkout, then handed back as a diff');
   // No owner conversation for the fix; the leftover chat is in the trash; a same-titled chat of the owner stays.
   const dir = path.join(root, 'workspace', 'conversations');

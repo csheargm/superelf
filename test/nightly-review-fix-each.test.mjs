@@ -17,6 +17,7 @@ import { runNightlyReview, readState } from '../lib/nightly-review/job.mjs';
 import { resultOf } from '../lib/nightly-review/fix-each.mjs';
 import { fixAll } from '../lib/nightly-review/fix-together.mjs';
 import { nightlySetting } from '../lib/nightly-review/config.mjs';
+import { FIX_WORK_DIR } from '../lib/nightly-review/wire.mjs';
 import { renderEmail } from '../lib/nightly-review/digest.mjs';
 import { POSIX_ONLY, GUARD, setup, fresh, wiredNight, applyPr } from './helpers-nightly-autofix.mjs';
 
@@ -73,7 +74,7 @@ test('a night of 5 tried at once: guard, jail and too-big are each refused alone
     assert.equal(files['web/notes-big.md'], undefined, 'the refused fix is not in the combined change');
     assert.equal(tgit(fx.bare, 'show', `main:${PRIVACY_TEST}`), GUARD, 'the test on main is unchanged');
     assert.equal(pendingLeft(fx.root).length, 0, 'nothing left open in the node\'s lane');
-    for (const slot of fs.readdirSync(path.join(w.dir, 'fix')).filter((n) => n.startsWith('slot-'))) assert.equal(pendingLeft(path.join(w.dir, 'fix', slot)).length, 0, `${slot} is clean`);
+    for (const slot of fs.readdirSync(path.join(fx.root, FIX_WORK_DIR)).filter((n) => n.startsWith('slot-'))) assert.equal(pendingLeft(path.join(fx.root, FIX_WORK_DIR, slot)).length, 0, `${slot} is clean`);
     const st = readState(w.dir).repos.superelf;
     assert.equal(st.lastSha.length, 40, 'marked reviewed after its fixes'); assert.ok(st.fixId, 'the released change is tracked');
     assert.match(out.subject, /fixed/); assert.match(out.subject, /fix failed/);
@@ -152,6 +153,7 @@ test('a release ends the night\'s fixing, in every repo: state and the briefing 
       codex: async ({ cwd }) => { codexCalls++; const first = !reviewed.has(cwd); reviewed.add(cwd); return { ok: true, text: first ? JSON.stringify(findings) : '[]' }; },
       verify: async (a) => (/does not code/.test(a.prompt) ? { ok: false, text: 'plain-words pass off in this test' } : { ok: true, text: 'CONFIRMED\nchecked the line' }),
       tryFix: async (a) => { if (restarted) { afterRestart++; throw new Error('the node restarted: this run is gone'); } return { state: 'ready', patch: `diff ${a.request.length}\n`, log: [], tries: 1 }; },
+      fixWork: () => '/w',
       startFix: async (a) => {
         if (restarted) { afterRestart++; throw new Error('the node restarted: this run is gone'); }
         publishes.push(a); restarted = true;

@@ -66,7 +66,7 @@ test('the whole run, fixes included, ends inside deadline_min: no separate fix b
     const findings = [finding('case-a'), finding('case-b'), finding('case-c')];
     // fix_parallel 1: one try at a time, so "nothing after the deadline" is seen (in parallel, all three start before it).
     const out = await runNightlyReview({ cfg: { nightly_review: { enabled: true, dir, repos: REPOS(fx).slice(0, 1), fix_parallel: 1 } },
-      env: {}, now: () => clock, audit: () => {}, verify, codex: codexOf({ superelf: findings }),
+      env: {}, now: () => clock, audit: () => {}, verify, codex: codexOf({ superelf: findings }), fixWork: () => '/w',
       // The first fix runs to the run's deadline and is cut off there (fix.mjs: "the run deadline was reached").
       tryFix: async (a) => { deadlines.push(a.deadline); clock = a.deadline + 1; return { state: 'failed', why: 'the run deadline was reached', text: 'Could not fix', log: [], tries: 1 }; },
       startFix: async () => assert.fail('nothing passed, so nothing is published') });
@@ -84,7 +84,7 @@ test('the whole run, fixes included, ends inside deadline_min: no separate fix b
 async function twoRepoNight(fx, byRepo, { tryFix, startFix }, nightly = {}) {
   const dir = path.join(fx.d, 'nr');
   const out = await runNightlyReview({ cfg: { nightly_review: { enabled: true, dir, repos: REPOS(fx), ...nightly } },
-    env: {}, now: Date.now, audit: () => {}, verify, codex: codexOf(byRepo), tryFix, startFix });
+    env: {}, now: Date.now, audit: () => {}, verify, codex: codexOf(byRepo), tryFix, startFix, fixWork: () => '/w' });
   return { out, dir };
 }
 

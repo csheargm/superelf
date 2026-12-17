@@ -15,8 +15,10 @@ import os from 'node:os';
 import { fixStatusWords, failedReason } from '../lib/nightly-review/fix-words.mjs';
 import { fixRecord } from '../lib/nightly-review/fix-each.mjs';
 import { applyAgent, PATCH_CONFLICT, PATCH_STALE } from '../lib/nightly-review/fix-apply.mjs';
-import { byDeadlineGate, LATE_TURN } from '../lib/nightly-review/wire.mjs';
+import { byDeadlineGate, LATE_TURN, FIX_WORK_DIR, fixWorkDir } from '../lib/nightly-review/wire.mjs';
 import { tgit } from './helpers-selfpub.mjs';
+import { ownerCodeDenies } from '../lib/agent-origin.mjs';
+import { selfpubRoot } from '../lib/selfpub/routes.mjs';
 import { nightlySetting } from '../lib/nightly-review/config.mjs';
 import { POSIX_ONLY, setup, wiredNight, applyPr } from './helpers-nightly-autofix.mjs';
 
@@ -26,6 +28,15 @@ const S = (o = {}) => nightlySetting({ nightly_review: { enabled: true, ...o } }
 const lineOf = (body) => body.split('技术细节 · Technical details')[1].split('\n').filter((l) => /^- \d\. web\/home\.css:1: /.test(l));
 const pendingLeft = (root) => Object.values(loadState(root).changes).filter((c) => PENDING.includes(c.state));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// A plain repo whose origin/main is its HEAD (as in the lane's fresh branch); returns the base commit.
+function initRepo(repo, files) {
+  fs.mkdirSync(repo); tgit(repo, 'init', '-q'); tgit(repo, 'config', 'user.email', 't@example.com'); tgit(repo, 'config', 'user.name', 't');
+  for (const [f, t] of Object.entries(files)) fs.writeFileSync(path.join(repo, f), t);
+  tgit(repo, 'add', '-A'); tgit(repo, 'commit', '-qm', 'base'); tgit(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  return tgit(repo, 'rev-parse', 'HEAD').trim();
+}
+// One fix made alone on base, as phase A hands it back ({ diff, base }); the work tree is put back.
+const diffOf = (repo, base, file, text) => { fs.writeFileSync(path.join(repo, file), text); const diff = tgit(repo, 'diff'); tgit(repo, 'checkout', '--', '.'); return { diff, base }; };
 
 // Each finding's fix: case-<name> writes web/notes-<name>.md; case-home-<x> rewrites web/home.css (two of those conflict).
 // It waits a little, so tries that run at once overlap; the most at once is counted.
@@ -51,7 +62,7 @@ test('the pool: four findings with fix_parallel 2 run two at a time in two check
     const w = wiredNight(fx, gh, runAgent, ['a', 'b', 'c', 'd'].map((x) => finding(`case-${x}`)), { fix_parallel: 2 });
     const out = await w.run();
     assert.equal(seen.length, 4); assert.equal(at.most, 2, 'never more than fix_parallel at once, and they did overlap');
-    assert.deepEqual(fs.readdirSync(path.join(w.dir, 'fix')).filter((n) => n.startsWith('slot-')).sort(), ['slot-1', 'slot-2'], 'one checkout per pool place');
+    assert.deepEqual(fs.readdirSync(path.join(fx.root, FIX_WORK_DIR)).filter((n) => n.startsWith('slot-')).sort(), ['slot-1', 'slot-2'], 'one checkout per pool place');
     assert.equal(gh.st.pulls.length, 1, 'one PR'); assert.equal(gh.st.pulls[0].merged, true);
     const files = gh.files(gh.st.pulls[0]);
     for (const x of ['a', 'b', 'c', 'd']) assert.equal(String(files[`web/notes-${x}.md`]), `fix ${x}\n`);
@@ -78,7 +89,7 @@ test('a conflict: two fixes of the same line each pass alone; the first is kept,
     const files = gh.files(gh.st.pulls[0]);
     assert.equal(String(files['web/home.css']), 'body{color:#222}\n', 'the first fix of the line, in finding order');
     assert.equal(String(files['web/notes-ok.md']), 'fix ok\n');
-    assert.equal(pendingLeft(path.join(fx.d, 'nr', 'fix', 'combine')).length, 0, 'the combine checkout is clean');
+    assert.equal(pendingLeft(path.join(fx.root, FIX_WORK_DIR, 'combine')).length, 0, 'the combine checkout is clean');
   } finally { await gh.close(); rmTemp(fx.d); }
 });
 
@@ -138,7 +149,7 @@ test('one publish per repo: the passing fixes go out in ONE startFix call, in fi
   assert.equal(l.published.length, 1);
   const [p] = l.published;
   assert.equal(p.patches.length, 2); assert.match(p.request, /1\. web\/home\.css:1 \[medium\] f1/); assert.match(p.request, /2\. web\/home\.css:1 \[medium\] f3/);
-  assert.deepEqual(p.patches, ['diff f1\n', 'diff f3\n'], 'each kept finding\'s own diff, in finding order');
+  assert.deepEqual(p.patches, [{ diff: 'diff f1\n', base: '' }, { diff: 'diff f3\n', base: '' }], 'each kept finding\'s own diff, in finding order');
   assert.equal(p.retries, 0, 'the combined change is never re-made by a model'); assert.equal('ciRetries' in p, false, 'and never followed up after CI');
   assert.deepEqual(out.fixes.map((f) => [f.state, f.reason || f.version]), [['released', 'v9.0.0'], ['failed', 'checks'], ['released', 'v9.0.0']]);
   assert.deepEqual(out.log, [{ turn: 1, head: 'publish: deploying v9.0.0' }], 'the publish\'s attempts, once for the project');
@@ -163,7 +174,7 @@ test('a combine step that could not start or gave nothing keeps its own reason, 
   const tryFix = async (a) => (a.patches ? answers[/\[medium\] (f\d)\D*$/.exec(a.request)[1]] : l.tryFix(a));
   const out = await fixAll(['f1', 'f2', 'f3', 'f4'].map((x) => finding(x)), { date: 'd', s: S(), deadline: Date.now() + 60000, now: Date.now, count: { n: 0 }, work: '/w', tryFix, startFix: l.startFix });
   assert.deepEqual(out.fixes.map((x) => x.reason || x.state), ['released', 'busy', 'empty', 'error']);
-  assert.deepEqual(l.published[0].patches, ['diff f1\n'], 'only the kept one is published');
+  assert.deepEqual(l.published[0].patches, [{ diff: 'diff f1\n', base: '' }], 'only the kept one is published');
 });
 
 test('main moved since phase A (PATCH_STALE): nothing is put together or published, and each says main changed', async () => {
@@ -183,19 +194,60 @@ test('main moved since phase A (PATCH_STALE): nothing is put together or publish
 test('applyAgent tells a diff that no longer fits today\'s main (PATCH_STALE) from one that clashes with the fixes before it (PATCH_CONFLICT)', { skip: POSIX_ONLY }, async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-apply-')), repo = path.join(d, 'r'), tmp = path.join(d, 'diffs');
   try {
-    fs.mkdirSync(repo); tgit(repo, 'init', '-q'); tgit(repo, 'config', 'user.email', 't@example.com'); tgit(repo, 'config', 'user.name', 't');
-    fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(repo, 'b.txt'), 'two\n');
-    tgit(repo, 'add', '-A'); tgit(repo, 'commit', '-qm', 'base');
-    const diffOf = (file, text) => { fs.writeFileSync(path.join(repo, file), text); const p = tgit(repo, 'diff'); tgit(repo, 'checkout', '--', '.'); return p; };
-    const a1 = diffOf('a.txt', 'A1\n'), a2 = diffOf('a.txt', 'A2\n'), b = diffOf('b.txt', 'B\n');
-    await assert.rejects(applyAgent([a1, a2], tmp)({ cwd: repo }), (e) => e.code === PATCH_CONFLICT && /fix 2 does not apply on top/.test(e.message));
+    const base = initRepo(repo, { 'a.txt': 'one\n', 'b.txt': 'two\n', 'c.txt': 'three\n' });
+    const a1 = diffOf(repo, base, 'a.txt', 'A1\n'), a2 = diffOf(repo, base, 'a.txt', 'A2\n'), b = diffOf(repo, base, 'b.txt', 'B\n');
+    await assert.rejects(applyAgent([a1, a2], tmp)({ cwd: repo }), (e) => e.code === PATCH_CONFLICT && /fix 2 changes a file a fix before it changed/.test(e.message));
     tgit(repo, 'checkout', '--', '.');
-    fs.writeFileSync(path.join(repo, 'a.txt'), 'moved\n'); tgit(repo, 'commit', '-qam', 'main moved');
-    await assert.rejects(applyAgent([b, a1], tmp)({ cwd: repo }), (e) => e.code === PATCH_STALE && /fix 2 no longer applies on today's main/.test(e.message));
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'moved\n'); fs.writeFileSync(path.join(repo, 'c.txt'), 'elsewhere\n');
+    tgit(repo, 'commit', '-qam', 'main moved'); tgit(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    await assert.rejects(applyAgent([b, a1], tmp)({ cwd: repo }), (e) => e.code === PATCH_STALE && /fix 2 no longer applies on today's main.*main changed a file it touches/.test(e.message));
     tgit(repo, 'checkout', '--', '.');
-    await assert.rejects(applyAgent([a1, b], tmp)({ cwd: repo }), (e) => e.code === PATCH_STALE && /fix 1 /.test(e.message));
+    await assert.rejects(applyAgent([{ ...b, base: '' }], tmp)({ cwd: repo }), (e) => e.code === PATCH_STALE && /base commit is unknown/.test(e.message), 'no base: fail closed');
+    const ok = await applyAgent([b], tmp)({ cwd: repo });   // main moved, but not in b.txt: b applies where it was made
+    assert.match(ok.reply, /- b\.txt/); assert.equal(fs.readFileSync(path.join(repo, 'b.txt'), 'utf8'), 'B\n');
     assert.equal(failedReason(`x (${PATCH_STALE})`), 'stale'); assert.equal(failedReason(`x (${PATCH_CONFLICT})`), 'conflict');
   } finally { rmTemp(d); }
+});
+
+// Nightly review 2026-12-17, round 2: git apply moves a hunk to another place with the same context. Two fixes of the
+// same line in a file with that line twice: the second must never land on the OTHER copy, a line no finding named.
+test('repeated context: a second fix of the same line is refused (PATCH_CONFLICT), never applied at an offset to the other copy', { skip: POSIX_ONLY }, async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-apply-')), repo = path.join(d, 'r'), tmp = path.join(d, 'diffs');
+  try {
+    const block = ['a', 'b', 'c', 'X = 1', 'd', 'e', 'f'], text = ['h1', 'h2', 'h3', 'h4', ...block, 'm1', 'm2', ...block, ''].join('\n');
+    const base = initRepo(repo, { 'f.txt': text });
+    assert.deepEqual(text.split('\n').flatMap((l, i) => (l === 'X = 1' ? [i + 1] : [])), [8, 17]);
+    const at8 = (v) => text.split('\n').map((l, i) => (i === 7 ? `X = ${v}` : l)).join('\n');
+    const p1 = diffOf(repo, base, 'f.txt', at8(2)), p2 = diffOf(repo, base, 'f.txt', at8(3));
+    // The hazard is real in this git: plain apply puts p2 on line 17 (offset), the old put-together path.
+    fs.writeFileSync(path.join(d, 'p1'), p1.diff); fs.writeFileSync(path.join(d, 'p2'), p2.diff);
+    tgit(repo, 'apply', path.join(d, 'p1')); tgit(repo, 'apply', path.join(d, 'p2'));
+    assert.equal(fs.readFileSync(path.join(repo, 'f.txt'), 'utf8').split('\n')[16], 'X = 3', 'git moved the hunk to the other copy');
+    tgit(repo, 'checkout', '--', '.');
+    await assert.rejects(applyAgent([p1, p2], tmp)({ cwd: repo }), (e) => e.code === PATCH_CONFLICT);
+    tgit(repo, 'checkout', '--', '.');
+    // Main changed the file since the fix was made (lines added above): refused, not applied at an offset.
+    fs.writeFileSync(path.join(repo, 'f.txt'), `new top\n${text}`); tgit(repo, 'commit', '-qam', 'main moved'); tgit(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    await assert.rejects(applyAgent([p1], tmp)({ cwd: repo }), (e) => e.code === PATCH_STALE);
+    assert.equal(fs.readFileSync(path.join(repo, 'f.txt'), 'utf8'), `new top\n${text}`, 'nothing changed');
+  } finally { rmTemp(d); }
+});
+
+// Nightly review 2026-12-17, round 2: the owner's unrestricted chat may not edit any file a nightly fix is made from.
+// web.mjs gives that chat ownerCodeDenies(ROOT, selfpubRoot(cfg)); every checkout and diff folder the fix uses sits under it.
+test('the owner chat\'s served-code deny covers every path the nightly fix uses (its slots, the combine checkout, the diffs)', async () => {
+  const cfg = { selfpub_root: '/data/superelf-src' };
+  const denies = ownerCodeDenies('/data/superelf', selfpubRoot(cfg));
+  const rule = denies.find((r) => r === `Edit(/${selfpubRoot(cfg)}/**)`);
+  assert.ok(rule, 'the selfpub root is denied as a whole');
+  const covered = (p) => p.startsWith(`${rule.slice('Edit(/'.length, -'/**)'.length)}/`);
+  const used = [];
+  const l = lane();
+  const tryFix = async (a) => { used.push(a.slot); if (a.diffs) used.push(a.diffs); return l.tryFix(a); };
+  const startFix = async (a) => { used.push(a.diffs); return l.startFix(a); };
+  await fixAll(['f1', 'f2', 'f3', 'f4'].map((x) => finding(x)), { date: 'd', s: S({ fix_parallel: 3 }), deadline: Date.now() + 60000, now: Date.now, count: { n: 0 }, work: fixWorkDir(cfg), tryFix, startFix });
+  assert.ok(used.some((p) => p.endsWith('slot-3')) && used.some((p) => p.endsWith('combine')) && used.some((p) => p.endsWith('diffs')), used.join(' '));
+  for (const p of used) assert.ok(covered(p), `${p} is under the deny`);
 });
 
 test('the deadline gate: a model turn still waiting in the agent queue at the deadline never starts; one before it runs', async () => {
