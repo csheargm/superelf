@@ -4872,13 +4872,17 @@
     const PENDING_STALL_MS=8000;
     let lockStallT=0;
     let calmT=0, calmTries=0;   // the calm curtain's own retry timer and how many it has run (reset when the note opens)
+    // destroy() stops the curtain's timers, but a read still OUT at destroy that failed later locked the guard, whose
+    // state change drew the curtain again and armed the retry timers on the closed pad (review 2026-12-17). A closed pad
+    // draws no curtain and reads nothing.
+    let destroyed=false;
     function showLock(msg,why,opening){ if(txtEdit) exitTextMode(); lockEl.classList.remove('quiet','calm'); lockMsg.textContent=msg; lockWhy.textContent=why;
       lockEl.classList.toggle('opening',!!opening); lockEl.classList.toggle('kept',!!strictPv&&!opening); lockEl.setAttribute('role',opening?'status':'alert'); lockEl.classList.add('on'); }
     function hideLock(){ lockEl.classList.remove('opening','quiet','kept','calm'); if(!lockEl.classList.contains('on')) return;
       lockEl.classList.remove('on'); if(tool==='text'&&!txtEdit) enterTextMode(); }
     function showOpening(){ showLock(LOAD_TXT.opening,'',true); }
     function renderLock(s){
-      if(!lockEl) return;
+      if(!lockEl||destroyed) return;
       clearTimeout(lockShowT); lockShowT=0; clearTimeout(lockStallT); lockStallT=0; clearTimeout(calmT); calmT=0;
       if(strictPv&&strictPv.newer) return;   // the line offers the node's copy; the copy stays read-only meanwhile
       // The note is read but the host's gate (strictRelease) is still shut: the same small "Updating…" state, nothing writes.
@@ -5064,6 +5068,7 @@
     // Retry the SAME load (the curtain's button, and anything an app wires to it). Safe to call
     // while one is outstanding: pullSeq makes the stale outcome a no-op.
     async function retryLoad(){
+      if(destroyed) return loadOut;   // a closed pad reads nothing (a timer or a listener that outlived it)
       if(lockBtn) lockBtn.disabled=true;
       try{ return await pull(lastReset); }
       finally{ if(lockBtn) lockBtn.disabled=false; setupCanvases(); redrawPage(); renderTextLayer(); updateUndo(); }
@@ -5649,7 +5654,7 @@
         const ok=insertHtmlAtCaret(sanitizeHtml(html)); if(ok){ clearTimeout(textTimer); commitPageHtml(); } return ok; },
       setTitle:(t)=>{ if(htitle) htitle.textContent=t||''; },
       // Returns the flush promise so a caller can await durability BEFORE the pad is gone.
-      destroy:()=>{ commitPageHtml(); const done=flushDurable(); clearTimeout(lockShowT); clearTimeout(lockStallT); clearTimeout(calmT); clearTimeout(textTimer); clearTimeout(warmT); warmT=-1; dropPageShots();   // warmT -1: no warm after destroy
+      destroy:()=>{ commitPageHtml(); const done=flushDurable(); destroyed=true; clearTimeout(lockShowT); clearTimeout(lockStallT); clearTimeout(calmT); clearTimeout(textTimer); clearTimeout(warmT); warmT=-1; dropPageShots();   // warmT -1: no warm after destroy
         document.removeEventListener('pointerdown',onPopOutside,true); document.removeEventListener('keydown',onPopEsc,true); document.removeEventListener('paste',onDocPaste,true);
         try{ roStage&&roStage.disconnect(); }catch(_){ /* already gone */ }
         window.removeEventListener('message',onPrefs); window.removeEventListener('resize',onResize);
