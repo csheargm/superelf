@@ -64,6 +64,8 @@ test('the switch: data_etag is a boolean, ON by default; a non-boolean is refuse
   assert.throws(() => offlineSettings({ data_etag: 'yes' }), /offline\.data_etag must be true or false/);
   assert.equal(noneMatchHas('"a", "b"', '"b"'), true); assert.equal(noneMatchHas('', '"b"'), false); assert.equal(noneMatchHas('"bb"', '"b"'), false);
   assert.equal(noneMatchHas('W/"b"', '"b"'), true, 'weak comparison (a compressing proxy weakens the tag)');
+  for (const any of ['*', ' * ']) assert.equal(noneMatchHas(any, '"b"'), true, 'the wildcard names whatever tag the answer has (RFC 9110 13.1.2)');
+  assert.equal(noneMatchHas('"*"', '"b"'), false, 'a quoted star is an ordinary tag, not the wildcard');
 });
 
 test('the home-node pairing (CORS) lets the shell read the tag with the switch on, and only then', () => {
@@ -82,6 +84,8 @@ test('switch on: a tagged 200, a 304 with no body for the same tag, a 200 for an
     const again = await get(N.on, name, tag);
     assert.equal(again.status, 304); assert.equal(await again.text(), '', 'a 304 carries no body');
     assert.equal(again.headers.get('etag'), tag);
+    const any = await get(N.on, name, '*');
+    assert.equal(any.status, 304, 'If-None-Match: * on a file that exists is a 304'); assert.equal(await any.text(), '');
     const other = await get(N.on, name, '"not-this-one"');
     assert.equal(other.status, 200); assert.equal(await other.text(), text, 'another tag: the whole text, as with none');
   }
@@ -96,6 +100,8 @@ test('switch off (the control): no tag, and a matching If-None-Match still gets 
     assert.ok((await r.text()).length > 0);
   }
   const head = (r) => [...r.headers.keys()].filter((k) => k !== 'date').sort();
+  const any = await get(N.off, 'entry-a.json', '*');
+  assert.equal(any.status, 200, 'switch off: the wildcard gets the whole 200 too'); await any.text();
   const plain = await get(N.off, 'entry-a.json'); await plain.text();
   const tagged = await get(N.off, 'entry-a.json', '"x"'); await tagged.text();
   assert.deepEqual(head(tagged), head(plain), 'the same headers whether a tag is sent or not');
@@ -110,6 +116,8 @@ test('auth before any 304: no session or a bad one gets 401 with no tag, even wi
       assert.equal(r.status, 401, `${name} with "${authorization}": 401, never 304 or 404`);
       assert.equal(r.headers.get('etag'), null, 'and no tag');
       await r.text();
+      const any = await fetch(`http://127.0.0.1:${N.on.port}/api/data/${rel(name)}`, { headers: { authorization, 'if-none-match': '*' } });
+      assert.equal(any.status, 401, 'the wildcard never tells an unauthorised caller that a path exists'); await any.text();
     }
   }
 });
