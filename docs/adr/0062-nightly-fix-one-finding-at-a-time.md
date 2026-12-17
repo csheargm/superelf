@@ -110,3 +110,23 @@ Two faults, read in the code:
    A `fix_budget_min` left in a node's config is ignored.
 
 No guard changes (check-guard.mjs, named-test-edit.mjs, lib/selfpub untouched): the loop only stops earlier.
+
+## Amendment (2026-12-17, nightly review): `fix_max` counts the whole night
+
+Fault, read in the code: `fixEach` counted its tries from 0 in every call, and job.mjs calls it once per repo, so a
+night with two fixing repos could start 2 x `fix_max` fixes. Decision: job.mjs makes one counter (`count`) per run and
+passes it into every `fixEach` call; a finding over the night's number is reported with the same reason as before
+(fix-words.mjs `max`). Test: test/nightly-review-night-stop.test.mjs, two repos through `runNightlyReview`.
+
+## Amendment (2026-12-17, nightly review): a fix still in CI stops every later repo too
+
+Fault, read in the code: a fix whose CI outlasts `publish_wait_min` is reported `in-ci` and its publish goes on in the
+process. `fixEach` stopped only the rest of that repo; `nightStop` knew only `deploy` and `afterMerge`, so the next
+repo called the lane again. While the publish runs the lane refuses the start, but once it ends (merged, released) the
+lane accepts one: a second fix then starts on a main holding the first, with the first one's deploy restart on its way
+and the briefing still saying "waiting for CI". Decision: `nightStop` also returns `busy` for a fix in CI; every
+finding of a later repo is then "not fixed yet" with the existing reason (fix-words.mjs `busy`, 中文 first:
+上一个自动修复还在 GitHub CI 里), a Needs-you item as inside one repo. No guard changes: the loop only stops earlier.
+Left as it is: a lane closed by the owner's own change or a throw (`owner`, `error`) is asked again by the next repo; the lane itself
+refuses again while the owner's change is open, and nothing of the job's is pending. Test:
+test/nightly-review-night-stop.test.mjs.

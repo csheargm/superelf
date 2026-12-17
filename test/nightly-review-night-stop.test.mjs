@@ -79,3 +79,51 @@ test('the whole run, fixes included, ends inside deadline_min: no separate fix b
     assert.equal(s.deadline_min, 60, 'the scheduler\'s limit is unchanged'); assert.equal('fix_budget_min' in s, false, 'no fix budget setting');
   } finally { rmTemp(fx.d); }
 });
+
+// The night as job.mjs runs it over two selfpub repos, with a stand-in lane (startFix); every start is counted.
+async function twoRepoNight(fx, byRepo, startFix, nightly = {}) {
+  const dir = path.join(fx.d, 'nr');
+  const out = await runNightlyReview({ cfg: { nightly_review: { enabled: true, dir, repos: REPOS(fx), ...nightly } },
+    env: {}, now: Date.now, audit: () => {}, verify, codex: codexOf(byRepo), startFix });
+  return { out, dir };
+}
+
+test('fix_max counts the whole night: two repos together start no more fixes than fix_max; the rest are "over the night\'s number"', { skip: POSIX_ONLY }, async () => {
+  const fx = setup();
+  try {
+    const fixMax = 2, calls = [];
+    const { out, dir } = await twoRepoNight(fx, { superelf: [finding('case-a'), finding('case-b')], 'superelf-two': [finding('case-c'), finding('case-d')] },
+      async (a) => { calls.push(a.request); return { state: 'failed', why: 'Checks failed', text: 'Could not fix', log: [], tries: 1 }; }, { fix_max: fixMax });
+    assert.equal(calls.length, fixMax, 'the night starts fix_max fixes in all, not fix_max per repo');
+    for (const n of [1, 2]) {
+      const [first, second] = lineOf(out.body, n);
+      assert.match(first, /改动没通过测试/, out.body);
+      assert.match(second, /超过了每晚自动修复的数量.* · .*over the night's number of automatic fixes/, out.body);
+    }
+    assert.equal(readState(dir).repos['superelf-two'].lastSha.length, 40, 'the second repo is still marked reviewed');
+  } finally { rmTemp(fx.d); }
+});
+
+test('a fix still in CI in the first repo stops the fixing in the second repo too: nothing starts beside it, and the briefing says why', { skip: POSIX_ONLY }, async () => {
+  const fx = setup();
+  try {
+    const calls = [], PR = 'https://github.com/csheargm/superelf/pull/7';
+    // The lane as fix.mjs answers: the first fix is sent and its CI outlasts the wait ('in-ci'). That publish goes on in
+    // the process and can end at any moment, after which the real lane accepts a new start; so the stand-in accepts every
+    // later start, and only the night-wide stop keeps one from being made.
+    const startFix = async (a) => {
+      calls.push(a.request);
+      return calls.length === 1 ? { id: 'c1', state: 'in-ci', pr: PR, log: [], tries: 1, text: `Fix sent to GitHub (${PR}); CI was still running when the review ended.` }
+        : { id: `c${calls.length}`, state: 'released', version: 'v9.9.9', pr: PR, log: [], tries: 1, text: 'Fixed: merged and released v9.9.9' };
+    };
+    const { out, dir } = await twoRepoNight(fx, { superelf: [finding('case-one')], 'superelf-two': [finding('case-two'), finding('case-three')] }, startFix);
+    assert.equal(calls.length, 1, 'no fix starts in a later repo while the earlier one is still in CI'); assert.match(calls[0], /case-one/);
+    const [first, second] = lineOf(out.body, 1);
+    assert.match(first, /修复已发到 GitHub，等 CI · fix sent, waiting for GitHub CI/, out.body);
+    for (const l of [second, lineOf(out.body, 2)[0]]) assert.match(l, /还没修：上一个自动修复还在 GitHub CI 里 · not fixed yet: the earlier automatic fix was still in GitHub CI/, out.body);
+    assert.doesNotMatch(out.body, /v9\.9\.9/, 'nothing is reported released');
+    assert.match(out.body, /in superelf-two were not fixed: the earlier automatic fix was still in GitHub CI/, 'the not-started findings are a Needs-you item with the true reason');
+    const st = readState(dir).repos;
+    assert.equal(st.superelf.fixId, 'c1', 'the fix in CI is kept for the next night\'s line'); assert.equal(st['superelf-two'].fixId, undefined);
+  } finally { rmTemp(fx.d); }
+});
