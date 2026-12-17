@@ -147,7 +147,9 @@ test('switch off = today\'s reads: the note is asked only after the list answere
   const off = await order(N.off), on = await order(N.on);
   assert.ok(off.at.note - off.at.idx >= SLOW_MS - 50, `off: the note read waits for the list (${off.at.note - off.at.idx} ms)`);
   assert.ok(off.seen.indexOf(off.seen.find((k) => k.includes('journal.json'))) < off.seen.indexOf(off.seen.find((k) => k.includes('entry-n0'))), 'off: list first');
-  assert.ok(on.at.note - on.at.idx < SLOW_MS - 200, `on: the note read starts beside the list (${on.at.note - on.at.idx} ms)`);
+  // Each read is held SLOW_MS at the proxy, so two starts less than SLOW_MS apart overlap, whichever came first.
+  // (A signed difference would also pass a note read that ended before the list read began: one after the other.)
+  assert.ok(Math.abs(on.at.note - on.at.idx) < SLOW_MS - 200, `on: the note read and the list read overlap (starts ${on.at.note - on.at.idx} ms apart)`);
 });
 
 // A 1x1 PNG, uploaded through the node's own route so the note holds a real uploads/ path.
