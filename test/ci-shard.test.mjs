@@ -14,8 +14,9 @@ import { fileURLToPath } from 'node:url';
 import { browserFiles, plan, readTimes, testFiles, TIMES_FILE } from '../.github/ci-shard.mjs';
 import { clockLine } from '../.github/ci-file-clock.mjs';
 import { parseTimes, merge, run as genTimes } from '../tools/gen-ci-times.mjs';
-import { related, ALWAYS } from '../tools/pre-push-tests.mjs';
+import { related, changedFiles, ALWAYS, NO_BASE } from '../tools/pre-push-tests.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
+import { needBash } from './helpers-platform.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WF = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
@@ -51,6 +52,24 @@ test('browserFiles: a file that reaches a Playwright switch in code, through any
     assert.deepEqual(testFiles(dir), ['test/a-e2e.test.mjs', 'test/b.test.mjs', 'test/c.test.mjs', 'test/d.test.mjs', 'test/e.test.mjs']);
     assert.deepEqual(browserFiles(dir), ['test/a-e2e.test.mjs', 'test/c.test.mjs'],
       'a: via a helper; c: dynamic import, two levels, a cycle; b: a comment is no signal; d: a pure cycle; e: a missing import');
+  } finally { rmTemp(dir); }
+});
+
+// Nightly review 2026-12-17: a module on an import cycle got a cached "no" from the walk that entered the cycle at its
+// partner, so a later test that imports that module directly was left out of the browser jobs.
+test('browserFiles: a module on an import cycle is a browser module for every test that imports it, whatever the walk order', () => {
+  const dir = fixture({
+    'test/a.test.mjs': "import '../lib/x.mjs';\n",                       // walks x, then y (back to x: cut), then s
+    'test/b.test.mjs': "import '../lib/y.mjs';\n",                       // y alone: y imports x, x imports s
+    'test/c.test.mjs': "import '../lib/q.mjs';\n",                       // CONTROL: a cycle that reaches no switch
+    'lib/x.mjs': "import './y.mjs';\nimport './s.mjs';\n",
+    'lib/y.mjs': "import './x.mjs';\n",
+    'lib/s.mjs': `export const s = process.env.${PW};\n`,
+    'lib/q.mjs': "import './r.mjs';\n",
+    'lib/r.mjs': "import './q.mjs';\n",
+  });
+  try {
+    assert.deepEqual(browserFiles(dir), ['test/a.test.mjs', 'test/b.test.mjs'], 'b reaches the switch through y, x, s; c does not');
   } finally { rmTemp(dir); }
 });
 
@@ -147,7 +166,10 @@ test('file clock: each test file a run starts records its own time; the runner a
     const r = spawnSync(process.execPath, ['--import', path.join(dir, '.github/ci-file-clock.mjs'), '--test', 'test/one.test.mjs', 'test/two.test.mjs'],
       { cwd: dir, env, encoding: 'utf8' });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    const lines = fs.readFileSync(times, 'utf8').trim().split('\n').sort();
+    // Ordered by the file name (the third field). A plain sort compares the times' digits first, so "1200 ... two"
+    // came before "300 ... one" whenever the second file ran long on a loaded machine, and the checks below failed.
+    const name = (l) => l.split(' ')[2] || '';
+    const lines = fs.readFileSync(times, 'utf8').trim().split('\n').sort((a, b) => (name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0));
     assert.equal(lines.length, 2, `one line per test file: ${lines}`);
     assert.match(lines[0], /^ci-file-ms \d+ test\/one\.test\.mjs$/);
     assert.ok(Number(lines[0].split(' ')[1]) >= 200, 'the time covers the test');
@@ -185,4 +207,54 @@ test('pre-push tests: the guards always, changed tests, and tests that name a ch
   assert.ok(r.length < all.size / 4, `CONTROL: not the whole suite (${r.length})`);
   const generic = related(['shared-apps/notes/index.html']);
   assert.ok(generic.length < all.size / 2, `a generic name (index.html) does not pull in every test (${generic.length})`);
+});
+
+// A throwaway git repo (no remote) with `files` committed on main, for the pre-push tools.
+const TOOL = (f) => fs.readFileSync(path.join(ROOT, 'tools', f), 'utf8');
+function gitRepo(files) {
+  const dir = fixture(files);
+  const who = { GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com' };
+  const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', env: { ...process.env, ...who } });
+  g('init', '-q', '-b', 'main'); g('add', '.'); g('commit', '-qm', 'base');
+  return { dir, g };
+}
+
+// Nightly review 2026-12-17: with no origin/main in the checkout the hook refused the push that creates main
+// ("cannot list the change against origin/main"), and nothing but a fetch of a branch that does not exist could lift it.
+test('pre-push hook: creating main with no origin/main here runs the tests with every file counted as changed', { skip: needBash }, () => {
+  const stub = 'process.exit(0);\n';   // the release check and the privacy scan are not under test here
+  const { dir, g } = gitRepo({
+    'tools/pre-push.sh': TOOL('pre-push.sh'), 'tools/pre-push-tests.mjs': TOOL('pre-push-tests.mjs'),
+    'tools/bump-version.mjs': stub, 'tools/privacy-scan.mjs': stub, 'lib/some-module.mjs': 'export const x = 1;\n',
+    'test/one.test.mjs': "import { test } from 'node:test';\nimport '../lib/some-module.mjs';\ntest('one', () => {});\n",
+    'test/two.test.mjs': "import { test } from 'node:test';\ntest('two', () => {});\n",
+  });
+  try {
+    assert.deepEqual(changedFiles(NO_BASE, dir).sort(), ['lib/some-module.mjs', 'test/one.test.mjs', 'test/two.test.mjs',
+      'tools/bump-version.mjs', 'tools/pre-push-tests.mjs', 'tools/pre-push.sh', 'tools/privacy-scan.mjs'], 'no base: every file of HEAD');
+    assert.throws(() => changedFiles('origin/main', dir), 'CONTROL: a base that is named and missing is still an error (fail closed)');
+    const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;   // the hook's node --test is a top-level runner, as at a real push
+    const r = spawnSync('sh', [path.join(dir, 'tools/pre-push.sh'), 'origin'], { cwd: dir, env, encoding: 'utf8',
+      input: `refs/heads/main ${g('rev-parse', 'HEAD').trim()} refs/heads/main ${'0'.repeat(40)}\n` });
+    assert.equal(r.status, 0, `the push that creates main is allowed: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, /2 test files against no base/, 'both test files of the new main ran');
+    assert.match(r.stdout, /^# pass 2$/m); assert.match(r.stdout, /^# fail 0$/m);
+  } finally { rmTemp(dir); }
+});
+
+// Nightly review 2026-12-17: git's rename detection listed a renamed file under its new path only, so a test that
+// still names the old path (and now fails on its import) was not picked.
+test('pre-push tests: a renamed file counts under its old path too, so a test that still names the old path runs', () => {
+  const { dir, g } = gitRepo({
+    'lib/old-module-name.mjs': 'export const value = 1;\n// a body long enough for git to see the rename as a rename\n',
+    'test/names-old.test.mjs': "import { test } from 'node:test';\nimport '../lib/old-module-name.mjs';\ntest('t', () => {});\n",
+    'test/names-none.test.mjs': "import { test } from 'node:test';\ntest('t', () => {});\n",
+  });
+  try {
+    const base = g('rev-parse', 'HEAD').trim();
+    g('mv', 'lib/old-module-name.mjs', 'lib/new-module-name.mjs'); g('commit', '-qm', 'rename');
+    assert.match(g('diff', '--name-status', '-M', base, 'HEAD'), /^R\d+\tlib\/old-module-name\.mjs\tlib\/new-module-name\.mjs$/m, 'CONTROL: git sees a rename');
+    assert.deepEqual(changedFiles(base, dir).sort(), ['lib/new-module-name.mjs', 'lib/old-module-name.mjs'], 'both paths changed');
+    assert.deepEqual(related(changedFiles(base, dir), dir), ['test/names-old.test.mjs'], 'the test that names the old path runs; the unrelated one does not');
+  } finally { rmTemp(dir); }
 });

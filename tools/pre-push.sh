@@ -13,6 +13,9 @@ if [ -n "$main_sha" ] && [ "$main_sha" != 00000000000000000000000000000000000000
   # The tests this release touches, plus the guards that went red on main before (tools/pre-push-tests.mjs).
   base="$(printf '%s\n' "$refs" | awk '$3 == "refs/heads/main" { print $4 }')"
   git cat-file -e "$base^{commit}" 2>/dev/null || base=origin/main
+  # No commit of remote main in this checkout at all (main is new on the remote, and there is no origin/main):
+  # --no-base (NO_BASE in tools/pre-push-tests.mjs) counts every file as changed, so main can still be created.
+  git cat-file -e "$base^{commit}" 2>/dev/null || base=--no-base
   node "$root/tools/pre-push-tests.mjs" "$base" || exit 1
 fi
 printf '%s\n' "$refs" | node "$root/tools/privacy-scan.mjs" --pre-push "$1" || exit 1   # $1 = destination remote

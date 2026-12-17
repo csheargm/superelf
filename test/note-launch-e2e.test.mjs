@@ -72,9 +72,13 @@ test('API hangs: after the read limit the copy stays, read-only, the page says w
 test('CONTROL, switch off: with the API hung no note text shows at all', { skip, timeout: 120000 }, async () => {
   N.off.reset(); const ctx = await ctxOf(); await warm(N.off, ctx);
   const { p } = await launch(N.off, ctx, (u) => (isData(u) ? 'hang' : 0));
+  // The Journal itself must be up (its page is no data read, so it loads): with no frame there is no note text to
+  // look for, and "nothing on screen" would pass without a Journal (R14).
+  await until(p, (s) => s.strokes >= 0, 30000, 'CONTROL: the Journal frame loaded, its pad is up');
   await p.waitForTimeout(READ_MS + 3000);
   const f = frameOf(p), s = f && await state(f);
-  assert.ok(!(s && s.text.includes(MARK)), 'nothing of the note on screen');
+  assert.ok(s && s.strokes >= 0, `CONTROL: the Journal frame is still up to be read (${JSON.stringify(s)})`);
+  assert.ok(!s.text.includes(MARK), 'nothing of the note on screen');
   await ctx.close();
 });
 
@@ -143,7 +147,9 @@ test('switch off = today\'s reads: the note is asked only after the list answere
   const off = await order(N.off), on = await order(N.on);
   assert.ok(off.at.note - off.at.idx >= SLOW_MS - 50, `off: the note read waits for the list (${off.at.note - off.at.idx} ms)`);
   assert.ok(off.seen.indexOf(off.seen.find((k) => k.includes('journal.json'))) < off.seen.indexOf(off.seen.find((k) => k.includes('entry-n0'))), 'off: list first');
-  assert.ok(on.at.note - on.at.idx < SLOW_MS - 200, `on: the note read starts beside the list (${on.at.note - on.at.idx} ms)`);
+  // Each read is held SLOW_MS at the proxy, so two starts less than SLOW_MS apart overlap, whichever came first.
+  // (A signed difference would also pass a note read that ended before the list read began: one after the other.)
+  assert.ok(Math.abs(on.at.note - on.at.idx) < SLOW_MS - 200, `on: the note read and the list read overlap (starts ${on.at.note - on.at.idx} ms apart)`);
 });
 
 // A 1x1 PNG, uploaded through the node's own route so the note holds a real uploads/ path.

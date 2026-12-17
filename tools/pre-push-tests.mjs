@@ -2,6 +2,7 @@
 // Pre-push tests for a push to main · 推送到 main 前只跑相关的测试
 //
 //   node tools/pre-push-tests.mjs [base]      base: the commit main is at now (default origin/main)
+//                                             --no-base: remote main does not exist yet and no commit of it is here
 //
 // tools/pre-push.sh runs this when the push goes to main (a release). It runs, with a whole-run deadline:
 //   - ALWAYS: the cheap guards that went red on main after a release (CI timing report 2026-12-15: 7 of 36 red
@@ -52,10 +53,16 @@ export function related(changed, root = ROOT) {
   return [...out].sort();
 }
 
+// What tools/pre-push.sh passes as the base when the checkout holds no commit of remote main (main is being created
+// and there is no origin/main): nothing to compare with, so every file of HEAD counts as changed (more tests, never fewer).
+export const NO_BASE = '--no-base';
+
 export function changedFiles(base, root = ROOT) {
   const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  if (base === NO_BASE) return git('ls-tree', '-r', '--name-only', 'HEAD').split('\n').filter(Boolean);
   const mb = git('merge-base', base, 'HEAD').trim();
-  return git('diff', '--name-only', mb, 'HEAD').split('\n').filter(Boolean);
+  // --no-renames: a rename is a delete and an add, so the OLD path is listed too and a test that still names it runs.
+  return git('diff', '--name-only', '--no-renames', mb, 'HEAD').split('\n').filter(Boolean);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -68,7 +75,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const env = { ...process.env };
   const noBrowser = !env['PA_' + 'PLAYWRIGHT'];
   if (noBrowser) env['PA_' + 'E2E_SKIP'] = '1';
-  console.log(`pre-push-tests: ${files.length} test files against ${base}${noBrowser ? ' (no Playwright path set: browser tests skip)' : ''}`);
+  console.log(`pre-push-tests: ${files.length} test files against ${base === NO_BASE ? 'no base (every file counts as changed)' : base}${noBrowser ? ' (no Playwright path set: browser tests skip)' : ''}`);
   const t0 = Date.now();
   const r = spawnSync(process.execPath, ['--test', `--test-timeout=${FILE_DEADLINE_MS}`, ...files],
     { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'inherit'], encoding: 'utf8', timeout: DEADLINE_MS, maxBuffer: 1 << 28 });
