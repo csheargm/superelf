@@ -97,21 +97,25 @@ test('the cross-page move is wired: slotAt reads what was painted, the part is r
 
 // 双页每页都能写 · Every page the spread shows takes the press (owner PC 2026-12-17: after turning back, only the left page
 // edited). The flow itself (mouse in Chromium, finger in WebKit, on disk): test/note-spread-facing-edit-e2e.test.mjs.
-test('a press on the facing picture: one path (take) for every kind it painted; the sheet becomes a page; the next day opens', () => {
+test('a press on the facing picture: one path (take); the sheet becomes a page, unstored while blank; the next day only opens', () => {
   const PRESS = read('web/note-spread-press.inline.html');
   assert.ok(SRC.trimEnd().endsWith('<!--PA_NOTE_SPREAD_PRESS_UI-->'), 'note-spread carries the marker, after its own script');
   assert.match(WEB, /\{ marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove\.inline\.html' \},\n  \/\/[^\n]*\n  \{ marker: '<!--PA_NOTE_SPREAD_PRESS_UI-->', file: 'note-spread-press\.inline\.html' \},\n\];/, 'appended last');
   assert.doesNotMatch(SRC, /picI<0&&e\.pointerType!=='touch'/, 'no press is dropped for a slot past the note');
   assert.match(SRC, /if\(!picKind&&e\.pointerType!=='touch'\) return;/, 'only a slot with nothing painted lets a mouse or pen press through');
   assert.equal((SRC.match(/take\(e,(true|false)\)/g) || []).length, 2, 'the pen/mouse down and the finger tap share take()');
-  assert.match(PRESS, /if\(kind==='day'\) return carry\(e,tap\);/);
-  assert.match(PRESS, /if\(kind==='sheet'\)\{ if\(P\.painted\(\)!==I\.n\|\|!c\.addSheet\|\|!c\.addSheet\(\)\) return; i=I\.n; \}/);
-  assert.match(PRESS, /c\.flipTo\(I0\.n\);/, 'the next day opens as › does (save first, edgeGo)');
-  assert.match(PRESS, /const s=live\.get\(ev\.pointerId\); if\(!s\) return; stop\(ev\);/, 'the real events stop, per held press (never by pointerId alone): never doubled');
-  assert.match(PRESS, /if\(Date\.now\(\)-t0>OPEN_MS\)\{ if\(c\.flash\) c\.flash\(TXT\.slow\); return ok\(false\); \}/, 'a day that never opens is said (R5)');
-  assert.match(PRESS, /slow:'[一-鿿][^']* · [A-Z]/, 'bilingual, Chinese first');
-  assert.match(UI, /addSheet:\(\)=>\{ if\(roRefuse\(\)\) return false; if\(drawing\) endStroke\(\); NB\.pages\.push\(freshPage\(\)\); NB\.updated=Date\.now\(\); guard\.touch\(\); scheduleSave\(\); return true; \}/);
-  assert.match(UI, /busy:edgeBusy\|\|previewing,/, 'the wait ends only once the opened day takes input');
+  assert.match(PRESS, /if\(kind==='day'\) return openDay\(tap\);/);
+  assert.match(PRESS, /if\(kind==='sheet'\)\{ if\(P\.painted\(\)!==I\.n\|\|!c\.takeSheet\|\|!c\.takeSheet\(\)\) return; i=I\.n; \}/);
+  // The carried press is gone (owner rule after two failed review rounds): nothing held, nothing replayed, no key captured.
+  assert.doesNotMatch(PRESS, /keydown|execCommand|setTimeout|OPEN_MS|new PointerEvent\(ev\.type/, 'no hold, no replay, no wait');
+  // The next day opens as › does (note-ui flipTo past the end: edgeGo, this note saved first), the tool kept for that open only.
+  assert.match(UI, /openNext:\(\)=>\{ if\(edgeBusy\|\|flipping\) return false; keepTool=NB\.id; return flipTo\(NB\.pages\.length\); \}/);
+  assert.match(UI, /const kept=edgeBusy&&keepTool===wasId, rule=NB\.id!==wasId&&!userPicked&&!kept; keepTool=null;/, 'only the open that press started keeps the tool');
+  assert.match(UI, /const nf=rule\?applyOpenTool\(\):kept;/, 'and puts no caret on the opened day');
+  assert.match(UI, /edgeBusy=false; keepTool=null;/, 'an open that never ran keeps nothing for a later one');
+  // The sheet: a page in memory only; a save leaves it out while it is blank (review S6: a plain click left a stray page).
+  assert.match(UI, /takeSheet:\(\)=>\{ if\(roRefuse\(\)\) return false; if\(drawing\) endStroke\(\); NB\.pages\.push\(sheetPg=freshPage\(\)\); return true; \}/);
+  assert.match(UI, /serialize:\(\)=>\{ commitPageHtml\(\); return sheetPg&&NB\.pages\.length>1&&NB\.pages\.includes\(sheetPg\)&&blankPg\(sheetPg\)\?Object\.assign\(\{\},NB,\{pages:NB\.pages\.filter\(p=>p!==sheetPg\)\}\):NB; \}/);
   for (const f of ['note-spread', 'note-spread-press']) assert.ok(read(`web/${f}.inline.html`).split('\n').length <= 300, `${f} within the 300-line budget`);
 });
 test('the Bible note host is unchanged: it passes no book, so no spread and no facing-page press attach there', () => {

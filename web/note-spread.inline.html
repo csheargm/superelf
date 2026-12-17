@@ -10,16 +10,16 @@
      TURN: ‹ › and a swipe move by the spread (two pages); with Curl the outer page folds over the spine (web/note-curl), following the finger.
      PREF: PAAppPrefs key `spread` (default on), the ⚙ Settings row "横屏双页 · Two pages in landscape"; read at use time.
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), warm()→bool, stepTarget(dir), turn(target), drag(dir,x0,y0)→{edge,move(x,y),end(commit),land(),finish(turned)}|null}
-         c = {host, stage, pageInner, printPage, relayout(), flipTo, edgeCan(dir), info()→{W,H,cur,n,k,top,id,flipping,busy,tool,scroll,typing,clear},
+         c = {host, stage, pageInner, printPage, relayout(), flipTo, edgeCan(dir), info()→{W,H,cur,n,k,top,id,flipping,scroll,typing,clear},
               extent(i), goPage(i), tail, sheet, curl(), pageKey(i)→array|null, pageReady(i)→bool, photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point),
               nextDay()→{id, print(ctx,dpr,h), extent}|null (the book's next day's first page; id: that note; null = none held),
-              nextSheet()→{print, extent} (an empty page on this note's own paper), addSheet()→bool (it becomes this note's next page), useTool(t)}
+              nextSheet()→{print, extent} (an empty page on this note's own paper), takeSheet()→bool (it becomes this note's next page), openNext()}
      THE BOOK'S NEXT PAGE（右页是下一天, owner iPad 2026-12-16: "after flipping, the right side page is often blank"): most
      Journal days have ONE page, so the slot past a day's last page was plain paper on most spreads. It now shows the next
-     day's first page from the host's read-ahead copy. A press there opens that day (web/note-spread-press).
+     day's first page from the host's read-ahead copy. A press there only opens that day; the next press edits (web/note-spread-press).
      THE NEXT SHEET（同样纸张的新页, owner iPad 2026-12-16）: with no next day's copy (the year's end, today's blank page, a copy
      not read yet) the slot past the note is an empty page on the note's OWN paper (c.nextSheet), never plain white; a press
-     there makes it this note's next page (c.addSheet), as a cross-page drop does.
+     there makes it this note's next page (c.takeSheet; stored once it holds something) and edits it.
      slotAt(x) → {side,kind,i,shift,ph}|null: what the spread PAINTED under screen x, for the cross-page move (web/note-xmove).
        PANoteSpread.geom / fitK / pairOf / stepOf / labelOf / slotOf / shiftOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
@@ -152,7 +152,7 @@
       cv.addEventListener('pointercancel',()=>{ t=null; });
     }
     if(!window.PANoteSpreadPress) throw new Error('PANoteSpread: web/note-spread-press.inline.html is not on the page (its PA_NOTE_SPREAD_PRESS_UI marker)');
-    const {take}=window.PANoteSpreadPress.attach(c,{pic:()=>pic,kind:()=>picKind,page:()=>picI,painted:()=>picJ,day:()=>picDay,turning:()=>turning,laidOut:I=>keyOf(I)===lastKey});
+    const {take}=window.PANoteSpreadPress.attach(c,{pic:()=>pic,kind:()=>picKind,page:()=>picI,painted:()=>picJ,day:()=>picDay});
 
     // ── Zoom to one page and back ──
     const pill=document.createElement('button'); pill.type='button'; pill.className='pnsp-pill'; pill.textContent=TXT.back; host.appendChild(pill);

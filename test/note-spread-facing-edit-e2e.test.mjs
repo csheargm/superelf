@@ -5,7 +5,9 @@
 // book's end as the owner does, then turned back day by day with the page command, and forward again. On every spread,
 // on BOTH slots: a mouse stroke with the pen, a click + typing in the T tool, a marquee with the select tool. The result
 // is read from the notes ON DISK (which note and page gained the stroke / the typed word), never from the screen.
-// INVARIANT: a mouse edit on either slot lands on the page that slot shows. Engines: Chromium (default) and WebKit
+// INVARIANTS: a mouse edit on this note's other page or on the empty sheet lands on the page that slot shows, at the first
+// press; a first press on the NEXT DAY's page only opens that day (nothing written or selected anywhere, a word typed at
+// once lands nowhere, the tool kept), and the same edit then lands on that day's first page. Engines: Chromium (default) and WebKit
 // (PA_E2E_ENGINE=webkit). Throwaway root, generated data, never a live node. Prints the measured table (PA_E2E_TABLE=1).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -84,46 +86,59 @@ for (const [W, H] of [[1280, 800], [1920, 1080]]) {
       async function landed(a, pred) { const t0 = Date.now(); let h = 'none';
         while (Date.now() - t0 < SAVE_MS) { h = gained(a, disk(), pred); if (h !== 'none') break; await page.waitForTimeout(200); }
         return h; }
+      // One edit on a slot box: a pen stroke, a click + a typed word in T, or a select marquee (all mouse). waitCaret: a user
+      // types once the caret shows; false types at once (on the next day's page: keys made while that day opens).
+      async function act(kind, sl, tag, waitCaret) {
+        if (kind === 'draw') {   // empty paper below the seeded ink and clear of the floating toolbar (bottom centre)
+          const p0 = at(sl, 0.2, 0.62), p1 = at(sl, 0.7, 0.64);
+          await page.mouse.move(p0.x, p0.y); await page.mouse.down();
+          for (let i = 1; i <= 10; i++) await page.mouse.move(p0.x + (p1.x - p0.x) * i / 10, p0.y + (p1.y - p0.y) * i / 10);
+          await page.mouse.up(); await page.waitForTimeout(200); return hit(p0); }
+        if (kind === 'text') {   // a click low on the slot (a click at 88% once turned the scroll view on: the toolbar sits there)
+          const t0 = at(sl, 0.3, 0.72), on = await hit(t0); await page.mouse.click(t0.x, t0.y); await page.waitForTimeout(150);
+          if (waitCaret) await frame.waitForFunction(() => { const a = document.activeElement; return !!(a && a.closest && a.closest('.pan-textlayer')); }, null, { timeout: WAIT_MS, polling: 50 }).catch(() => { /* no caret: the typed word lands nowhere and the row says so */ });
+          await page.keyboard.type(tag); await page.waitForTimeout(150); return on; }
+        const m0 = at(sl, 0.03, 0.12), m1 = at(sl, 0.97, 0.5), on = await hit(m0);   // select: a marquee over the seeded ink (top half)
+        await page.mouse.move(m0.x, m0.y); await page.mouse.down();
+        for (let i = 1; i <= 8; i++) await page.mouse.move(m0.x + (m1.x - m0.x) * i / 8, m0.y + (m1.y - m0.y) * i / 8);
+        await page.mouse.up(); await page.waitForTimeout(200); return on; }
+      const selNow = () => frame.evaluate(() => { const b = pad.inkBoxes(); return { sel: !!b.sel, id: curId, cur: b.cur }; });
+      // Where the edit went: draw / text from the disk, select from the pad (on the next day's page the box comes once open).
+      async function result(kind, a, tag) {
+        if (kind === 'draw') { await flush(); return landed(a, (was, pg) => !!was && pg.strokes > was.strokes || !was && pg.strokes > 0); }
+        if (kind === 'text') { await frame.evaluate(() => { const t = document.querySelector('.pan-textlayer'); if (t) t.blur(); }); await flush(); return landed(a, (was, pg) => pg.html.includes(tag)); }
+        let sb = await selNow(); for (const t1 = Date.now(); !sb.sel && Date.now() - t1 < SAVE_MS;) { await page.waitForTimeout(100); sb = await selNow(); }
+        return sb.sel ? `${sb.id}#${sb.cur + 1}` : 'none'; }
+      // The tool on screen now: what the user pressed with must still be the tool once the next day is open.
+      const toolNow = () => frame.evaluate(() => document.querySelector('.pan-textlayer.pan-txted') ? 'text' : ((document.querySelector('.pan-tool.on') || {}).dataset || {}).tool || '');
       async function trySlot(S, side, how) {
         const s = S.slots[side]; if (!s) return { draw: 'no slot', text: 'no slot', select: 'no slot' };
         const w = shows(S, side), r = { side: side ? 'right' : 'left', shows: `${w.label} ${w.page}`, want: w.page, sheet: !!(w.sheet || w.blank), slotLive: s.live, under: await under(s) }; last = r;
-        // Draw: a mouse stroke on empty paper below the seeded ink and clear of the floating toolbar (bottom centre).
-        // A text click at 88% of a 1280x800 page once turned the scroll view on (the toolbar sits there): the points stay above it.
-        let a = disk(); await tool('pen'); let S2 = await state(); let sl = await need(S2, side, 'draw');
-        const p0 = at(sl, 0.2, 0.62), p1 = at(sl, 0.7, 0.64); r.drawOn = await hit(p0);
-        await page.mouse.move(p0.x, p0.y); await page.mouse.down();
-        for (let i = 1; i <= 10; i++) await page.mouse.move(p0.x + (p1.x - p0.x) * i / 10, p0.y + (p1.y - p0.y) * i / 10);
-        await page.mouse.up(); await page.waitForTimeout(200);
-        await flush();
-        r.draw = await landed(a, (was, pg) => !!was && pg.strokes > was.strokes || !was && pg.strokes > 0);
-        // Each edit is a FIRST press on the slot as arrived at: a press on the next day's page opens that day, so the
-        // spread goes back to the day and page it was arrived at before the next edit.
+        const nextDay = w.label === 'next day', toolOf = { draw: 'pen', text: 'text', select: 'select' };
+        // Each edit is a FIRST press on the slot as arrived at, so the spread goes back to the day and page it was arrived
+        // at before each one. On the next day's page the first press only OPENS that day (nothing written, nothing selected,
+        // the word typed at once lands nowhere, the tool kept); the same edit is then made on that page, now live on the left.
         const again = async () => { await frame.evaluate(async ([id, c]) => { if (curId !== id) await openEntry(id); if (pad.inkBoxes().cur !== c) await pad.goPage(c); }, [S.id, S.cur]); await settle(); };
-        // Text: the T mode, a click low on the slot, a typed word.
-        await again(); a = disk(); const tag = `Qz${how}${++tagN}`; await textMode(frame); S2 = await state(); sl = await need(S2, side, 'text');
-        const t0 = at(sl, 0.3, 0.72); r.textOn = await hit(t0); await page.mouse.click(t0.x, t0.y); await page.waitForTimeout(150);
-        // A user types once the caret shows: on the next day's page that is after the day opened (keys before it are not kept).
-        await frame.waitForFunction(() => { const a = document.activeElement; return !!(a && a.closest && a.closest('.pan-textlayer')); }, null, { timeout: WAIT_MS, polling: 50 }).catch(() => { /* no caret: the typed word lands nowhere and the row says so */ });
-        await page.keyboard.type(tag); await page.waitForTimeout(150);
-        await frame.evaluate(() => { const t = document.querySelector('.pan-textlayer'); if (t) t.blur(); }); await flush();
-        r.text = await landed(a, (was, pg) => pg.html.includes(tag)); await drawMode(frame);
-        // Select: a marquee over the seeded ink (top half of the page).
-        await again(); await tool('select'); S2 = await state(); sl = await need(S2, side, 'select');
-        const m0 = at(sl, 0.03, 0.12), m1 = at(sl, 0.97, 0.5); r.selOn = await hit(m0);
-        await page.mouse.move(m0.x, m0.y); await page.mouse.down();
-        for (let i = 1; i <= 8; i++) await page.mouse.move(m0.x + (m1.x - m0.x) * i / 8, m0.y + (m1.y - m0.y) * i / 8);
-        await page.mouse.up(); await page.waitForTimeout(200);
-        const selNow = () => frame.evaluate(() => { const b = pad.inkBoxes(); return { sel: !!b.sel, id: curId, cur: b.cur }; });
-        let sb = await selNow();   // on the next day's page the box lands once that day is open: polled, as the disk is
-        for (const t1 = Date.now(); !sb.sel && Date.now() - t1 < SAVE_MS;) { await page.waitForTimeout(100); sb = await selNow(); }
-        r.select = sb.sel ? `${sb.id}#${sb.cur + 1}` : 'none';
-        await tool('pen'); await settle();
+        for (const kind of ['draw', 'text', 'select']) {
+          await again(); if (kind === 'text') await textMode(frame); else { await drawMode(frame); await tool(toolOf[kind]); }
+          const tag = `Qz${how}${++tagN}`; let a = disk(), S2 = await state(), sl = await need(S2, side, kind);
+          r[kind + 'On'] = await act(kind, sl, tag, !nextDay);
+          if (nextDay) {
+            await frame.waitForFunction((id) => curId === id && pad.inkBoxes().cur === 0 && !document.querySelector('.pnsp-leaf') && !document.querySelector('.pan-lock.on'), w.page.split('#')[0], { timeout: WAIT_MS, polling: 50 });
+            await page.waitForTimeout(300);
+            r[kind + 'First'] = await result(kind, a, tag); r[kind + 'Tool'] = await toolNow();
+            S2 = await state(); sl = await need(S2, S2.liveSide, kind + ' again'); a = disk();
+            await act(kind, sl, tag + 'b', true); }
+          r[kind] = await result(kind, a, nextDay ? tag + 'b' : tag); }
+        if (nextDay) r.firstOk = ['draw', 'text', 'select'].every((k) => r[k + 'First'] === 'none' && r[k + 'Tool'] === toolOf[k]);
+        await drawMode(frame); await tool('pen'); await settle();
         return r; }
       async function spread(how) { await settle(); const S = await state();
         for (const side of [0, 1]) { const S0 = await state();   // the live side may have moved with the slot before
           let r; try { r = await trySlot(S0, side, how); } catch (err) { r = { ...last, err: String(err.message).slice(0, 300) }; rows.push({ how, day: S.id, ...r }); throw err; }
           const ok = (v) => v === r.want;   // the empty sheet (or a page it became) holds no ink to select: its select is not asked
-          rows.push({ how, day: S.id, pages: S.n, cur: S.cur + 1, liveSide: S.liveSide ? 'right' : 'left', ...r, ok: ok(r.draw) && ok(r.text) && (r.sheet || ok(r.select)) });
+          // firstOk (the next day's page): its first press only opened that day, wrote and selected nothing, kept the tool.
+          rows.push({ how, day: S.id, pages: S.n, cur: S.cur + 1, liveSide: S.liveSide ? 'right' : 'left', ...r, ok: ok(r.draw) && ok(r.text) && (r.sheet || ok(r.select)) && r.firstOk !== false });
           // Back to the spread as it was arrived at (a slot edit may have made the other page live or opened another day).
           await frame.evaluate(async ([id, c]) => { if (curId !== id) await openEntry(id); await pad.goPage(c); }, [S.id, S.cur]); await settle(); }
         return S; }
@@ -144,6 +159,6 @@ for (const [W, H] of [[1280, 800], [1920, 1080]]) {
       await ctx.close();
     }
     const bad = rows.filter((r) => !r.ok);
-    assert.equal(bad.length, 0, `every slot takes the edit on the page it shows; failing:\n${bad.map((r) => `${r.how} ${r.day} (${r.pages} p, live ${r.liveSide} #${r.cur}) ${r.side} shows ${r.shows}: draw→${r.draw} text→${r.text} select→${r.select} [${r.under}]`).join('\n')}`);
+    assert.equal(bad.length, 0, `every slot takes the edit on the page it shows; failing:\n${bad.map((r) => `${r.how} ${r.day} (${r.pages} p, live ${r.liveSide} #${r.cur}) ${r.side} shows ${r.shows}: draw→${r.draw} text→${r.text} select→${r.select}${r.firstOk === false ? ` first press: draw→${r.drawFirst}/${r.drawTool} text→${r.textFirst}/${r.textTool} select→${r.selectFirst}/${r.selectTool}` : ''} [${r.under}]`).join('\n')}`);
   });
 }

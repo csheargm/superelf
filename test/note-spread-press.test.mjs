@@ -1,10 +1,10 @@
-// 双页按下下一天 · A press on the next day's page while that day opens (review 2026-12-17, B1 B2 B3 B5), run on the real
-// web/note-spread-press.inline.html in a small fake page: window capture listeners, a picture, the live page's ink and the
-// note's state (c.info) the test moves from "opening" to "open". The real flow in both engines, on disk:
-// test/note-spread-facing-edit-open-e2e.test.mjs.
-// INVARIANTS: every stroke pressed on the next day's picture during the open lands on THAT day's first page, at the same
-// page point; nothing pressed elsewhere is replayed, and a drop is said (R5); the press goes on only in the day painted,
-// at its first page; keys typed in T during the open are typed at the caret, in order.
+// 双页按下 · A press on the landscape spread's picture, run on the real web/note-spread-press.inline.html in a small fake
+// page (owner rule 2026-12-17: the carried press failed two review rounds, so a press on the next day's page only opens it).
+// The real flow in both engines, on disk: test/note-spread-facing-edit-e2e.test.mjs and its -more / -open siblings.
+// INVARIANTS: a press on the next day's page opens that day once and does nothing else (no page goes live, no caret, no
+// pointer event handed on, no key or pointer held); the caret leaves the old page at once; this note's other page and the
+// empty sheet take the same press; the sheet is made a page only when the press can go on there; the hint waits for the
+// press to end AND the day painted to be open.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,91 +12,60 @@ import vm from 'node:vm';
 
 const SRC = fs.readFileSync(new URL('../web/note-spread-press.inline.html', import.meta.url), 'utf8');
 const JS = SRC.slice(SRC.indexOf('<script>') + 8, SRC.lastIndexOf('</script>'));
-const POLL_WAIT_MS = 120;   // a few of the part's 30 ms polls
 
-function page({ typing = false } = {}) {
-  const caps = {}, log = [], flashes = [], typed = [];
-  const el = (name, rect) => ({ name, getBoundingClientRect: () => rect, dispatchEvent: (ev) => { log.push(`${name}:${ev.type}@${ev.clientX},${ev.clientY}`); return true; } });
-  const pic = el('pic', { left: 600, top: 0, right: 1100, bottom: 700, width: 500, height: 700 });   // the next day's picture, right
-  const left = el('left', { left: 0, top: 0, right: 500, bottom: 700, width: 500, height: 700 });    // the live page, left
-  const ink = el('ink', { left: 0, top: 0, right: 500, bottom: 700, width: 500, height: 700 });      // once open: that day's page, left
-  const S = { id: 'd0', cur: 0, n: 1, busy: false, flipping: false, tool: typing ? 'text' : 'pen', typing };
-  const win = {
-    addEventListener: (t, f, cap) => { if (cap) (caps[t] ||= new Set()).add(f); },
-    removeEventListener: (t, f, cap) => { if (cap && caps[t]) caps[t].delete(f); } };
-  const doc = { activeElement: null, elementFromPoint: (x) => (x < 550 ? ink : pic),
-    execCommand: (cmd, _ui, arg) => { typed.push(arg === undefined ? cmd : `${cmd}:${arg}`); return true; } };
-  class PointerEvent { constructor(type, init) { Object.assign(this, init, { type, isTrusted: false }); } }
-  const ctx = vm.createContext({ setTimeout, Date, Promise, Map, Set, PointerEvent, document: doc });
-  ctx.window = ctx; Object.assign(ctx, win);
+function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true } = {}) {
+  const caps = {}, log = [], tips = [];
+  const el = (name) => ({ name, dispatchEvent: (ev) => { log.push(`${name}:${ev.type}`); return true; }, blur: () => log.push(`${name}:blur`) });
+  const pic = el('pic'), ink = el('ink'), txt = el('textlayer');
+  const S = { id: 'd0', cur: 0, n, typing };
+  const doc = { activeElement: typing ? txt : null, elementFromPoint: () => ink };
+  class PointerEvent { constructor(type, init) { Object.assign(this, init, { type }); } }
+  const ctx = vm.createContext({ PointerEvent, document: doc });
+  ctx.window = ctx;
+  ctx.addEventListener = (t, f, o) => { (caps[t] ||= []).push({ f, o }); };
+  ctx.PATips = { register: (t) => tips.push(t), check: () => log.push('tips:check') };
   vm.runInContext(JS, ctx);
-  const c = { stage: { contains: (t) => t === pic || t === left || t === ink }, pageInner: { contains: () => false, querySelector: () => ink },
-    info: () => ({ ...S }), flipTo: () => { S.busy = true; }, useTool: () => Promise.resolve(), goPage: () => {},
-    tapText: (x, y) => { log.push(`caret@${x},${y}`); return true; }, flash: (m) => flashes.push(m) };
-  const P = { pic: () => pic, kind: () => 'day', page: () => -1, painted: () => 1, day: () => 'd1', turning: () => false, laidOut: () => true };
+  const c = { stage: { querySelector: () => ink }, pageInner: { contains: (e) => e === txt },
+    info: () => ({ ...S }), goPage: (i) => { log.push(`goPage:${i}`); S.cur = i; },
+    tapText: (x, y) => log.push(`caret@${x},${y}`), takeSheet: () => { log.push('takeSheet'); if (sheetOk) S.n++; return sheetOk; },
+    openNext: () => { log.push('openNext'); return true; } };
+  const P = { pic: () => pic, kind: () => kind, page: () => (kind === 'page' ? 1 : -1), painted: () => painted, day: () => (kind === 'day' ? 'd1' : null) };
   const { take } = ctx.PANoteSpreadPress.attach(c, P);
-  // A trusted event: the window's capture listeners first; reached = no listener stopped it (the target would get it).
-  const fire = (type, target, x, y, extra = {}) => { const ev = { type, target, clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true,
-    button: 0, buttons: type === 'pointerup' ? 0 : 1, pressure: 0.5, isTrusted: true, cancelable: true, stopped: false, ...extra,
-    stopPropagation() { this.stopped = true; }, preventDefault() {} };
-    for (const f of [...(caps[type] || [])]) f(ev);
-    if (!ev.stopped && type === 'pointerdown' && target === pic) take(ev, false);   // the picture's own handler (note-spread wirePicture)
-    return !ev.stopped; };
-  const stroke = (target, x, y) => { fire('pointerdown', target, x, y); fire('pointermove', target, x + 10, y); fire('pointerup', target, x + 20, y); };
-  const key = (k) => fire('keydown', null, 0, 0, { key: k });
-  const open = (id = 'd1', cur = 0) => { Object.assign(S, { id, cur, n: 2, busy: false }); return new Promise((r) => setTimeout(r, POLL_WAIT_MS)); };
-  return { S, log, flashes, typed, pic, left, ink, fire, stroke, key, open, TXT: ctx.PANoteSpreadPress.TXT };
+  return { take, log, caps, tips, S, press: { clientX: 700, clientY: 300, pointerId: 1, pointerType: 'mouse' } };
 }
 
-test('B1: two quick mouse strokes on the next day\'s page both land on that day\'s first page, at the same page points', async () => {
-  const p = page();
-  p.stroke(p.pic, 700, 100);                       // opens d1
-  assert.equal(p.fire('pointerdown', p.pic, 800, 200), false, 'the second press is held, it never reaches the picture (which may show d1#2 by now)');
-  p.fire('pointermove', p.pic, 810, 200); p.fire('pointerup', p.pic, 820, 200);
-  await p.open();
-  // The picture's page point (x-600) lies at the same x on the opened page (left, x from 0): shift -600.
-  assert.deepEqual(p.log, ['ink:pointerdown@100,100', 'ink:pointermove@110,100', 'ink:pointerup@120,100',
-    'ink:pointerdown@200,200', 'ink:pointermove@210,200', 'ink:pointerup@220,200'], 'both strokes, in order, on d1#1');
-  assert.deepEqual(p.flashes, [], 'nothing lost, nothing to say');
-  assert.equal(p.fire('pointermove', p.ink, 5, 5), true, 'the hold is gone once both lifts were replayed');
-});
-
-test('B2: a stroke on the left page during the open is not swallowed silently: it is dropped with a word', async () => {
-  const p = page();
-  p.stroke(p.pic, 700, 100);
-  p.stroke(p.left, 100, 300);                      // the live left page (d0), while d1 opens
-  await p.open();
-  assert.deepEqual(p.log, ['ink:pointerdown@100,100', 'ink:pointermove@110,100', 'ink:pointerup@120,100'], 'only the next-day stroke is replayed, on d1#1');
-  assert.deepEqual(p.flashes, [p.TXT.lost], 'the dropped stroke is said (R5)');
-});
-
-test('B1/B2: a stroke still down when the day opens goes on live, shifted, until its lift; then the hold ends', async () => {
-  const p = page();
-  p.fire('pointerdown', p.pic, 700, 100); p.fire('pointermove', p.pic, 710, 100);
-  await p.open();
-  assert.equal(p.fire('pointermove', p.pic, 720, 100), false); assert.equal(p.fire('pointerup', p.pic, 730, 100), false);
-  assert.deepEqual(p.log.slice(-2), ['ink:pointermove@120,100', 'ink:pointerup@130,100']);
-  assert.equal(p.fire('pointerdown', p.left, 50, 50), true, 'after the lift a new press is the page\'s own');
-});
-
-test('B3: the press is never replayed into another note or another page of the painted day', async () => {
-  for (const [id, cur] of [['d7', 0], ['d1', 1]]) {   // a list open of another day that won; a turn to d1's page 2 meanwhile
-    const p = page();
-    p.stroke(p.pic, 700, 100); p.stroke(p.pic, 800, 200);
-    await p.open(id, cur);
-    assert.deepEqual(p.log, [], `${id}#${cur + 1}: nothing replayed`);
-    assert.equal(p.flashes[0], p.TXT.other, `${id}#${cur + 1}: said`);
-    assert.ok(p.flashes.includes(p.TXT.lost), `${id}#${cur + 1}: the second stroke's loss is said too`);
+test('the next day\'s page: the press only opens it, once; nothing goes live, no caret, nothing handed on, nothing held', () => {
+  for (const typing of [false, true]) for (const tap of [false, true]) {
+    const A = page({ typing }); A.take(A.press, tap);
+    assert.deepEqual(A.log, [...(typing ? ['textlayer:blur'] : []), 'openNext'], `typing=${typing} tap=${tap}: blur the old caret (T), then open`);
+    assert.deepEqual(Object.keys(A.caps).filter((t) => t !== 'pointerup'), [], 'no key or move listener: nothing is held or replayed');
+    assert.equal((A.caps.pointerup || []).length, tap ? 0 : 1, 'a mouse or pen press waits for its own lift (a finger tap is already lifted)');
+    if (!tap) assert.deepEqual({ ...A.caps.pointerup[0].o }, { once: true, capture: true });
   }
 });
 
-test('B5: in T, keys typed right after the click are held and typed at the caret on the opened day, in order', async () => {
-  const p = page({ typing: true });
-  p.fire('pointerdown', p.pic, 700, 100); p.fire('pointerup', p.pic, 700, 100);
-  for (const k of ['Q', 'z', 'Shift', 'E', 'Enter', 'x', 'Backspace', 'y']) assert.equal(p.key(k), k === 'Shift', `${k}: held (a lone modifier passes)`);
-  await p.open();
-  assert.deepEqual(p.log, ['caret@100,100'], 'the caret at the same page point');
-  assert.deepEqual(p.typed, ['insertText:QzE', 'insertParagraph', 'insertText:x', 'delete', 'insertText:y'], 'the held keys, typed in order');
-  assert.deepEqual(p.flashes, []);
-  assert.equal(p.key('w'), true, 'after the open, keys are the page\'s own');
+test('the hint: one bilingual tip, Chinese first, shown only after the press ended and the day painted is the one open', () => {
+  const A = page(); assert.equal(A.tips.length, 1); const t = A.tips[0];
+  assert.equal(t.id, 'note-spread-day-open'); assert.equal(t.dismissOnUse, true);
+  assert.match(t.text, /^[一-鿿][^·]*再点一下[^·]* · [A-Z][^一-鿿]*press again/);
+  assert.equal(t.when(), false, 'no press yet');
+  A.take(A.press, false); assert.equal(t.when(), false, 'pressed, still down, still on d0');
+  A.caps.pointerup[0].f(); assert.ok(A.log.includes('tips:check')); assert.equal(t.when(), false, 'lifted, d1 not open yet');
+  A.S.id = 'd2'; assert.equal(t.when(), false, 'another day opened: not this hint');
+  A.S.id = 'd1'; assert.equal(t.when(), true, 'lifted and d1 open');
+  const B = page(); B.take(B.press, true); B.S.id = 'd1'; assert.equal(B.tips[0].when(), true, 'a finger tap is lifted already');
+});
+
+test('this note\'s other page: live in place, the same press goes on (a stroke or a box); in T the caret; a finger tap only goes live', () => {
+  let A = page({ kind: 'page', n: 2 }); A.take(A.press, false); assert.deepEqual(A.log, ['goPage:1', 'ink:pointerdown']);
+  A = page({ kind: 'page', n: 2, typing: true }); A.take(A.press, false); assert.deepEqual(A.log, ['goPage:1', 'caret@700,300']);
+  A = page({ kind: 'page', n: 2 }); A.take(A.press, true); assert.deepEqual(A.log, ['goPage:1']);
+});
+
+test('the empty sheet: it becomes the next page and the same press goes on there; refused or stale, nothing happens', () => {
+  let A = page({ kind: 'sheet', painted: 1, n: 1 }); A.take(A.press, false); assert.deepEqual(A.log, ['takeSheet', 'goPage:1', 'ink:pointerdown']);
+  A = page({ kind: 'sheet', painted: 1, n: 1, typing: true }); A.take(A.press, false); assert.deepEqual(A.log, ['takeSheet', 'goPage:1', 'caret@700,300']);
+  A = page({ kind: 'sheet', painted: 1, n: 1, sheetOk: false }); A.take(A.press, false); assert.deepEqual(A.log, ['takeSheet'], 'a read-only copy: no page, no press');
+  A = page({ kind: 'sheet', painted: 3, n: 1 }); A.take(A.press, false); assert.deepEqual(A.log, [], 'a sheet painted for another layout: nothing');
+  A = page({ kind: '' }); A.take(A.press, false); assert.deepEqual(A.log, [], 'nothing painted: nothing');
 });
