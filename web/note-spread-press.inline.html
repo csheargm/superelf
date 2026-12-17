@@ -1,0 +1,42 @@
+<!-- PANoteSpreadPress — 双页每页都能写 · A press on each page the landscape spread SHOWS (owner PC 2026-12-17, mouse, Journal:
+     "if I flip to previous day pages, I can only edit on the left page in text mode or draw mode"). The slot past a day's last
+     page shows the next day's first page or an empty sheet, both pictures that dropped a mouse or pen press.
+     Carried by web/note-spread.inline.html (its PA_NOTE_SPREAD_PRESS_UI marker), registered in web.mjs PA_COMPONENTS,
+     attached by PANoteSpread. Only the Journal's spread uses it: the Bible note has no spread.
+       PANoteSpreadPress.attach(c, P) → {take(e, tap)}
+         c = the spread's pad interface (web/note-spread: stage, pageInner, info, goPage, tapText, takeSheet, openNext),
+         P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'', page()→i|-1, painted()→j, day()→id|null}.
+     take(e, tap): a mouse or pen down (tap false) or a finger tap (tap true) on the picture. By what the picture painted:
+       · 'page' (this note's other page): it goes live in place and the SAME press goes on there (a stroke or a select box
+         starts; in T the caret on the tapped line, SPREAD_TAP_CARET; a finger tap only goes live and places the caret).
+       · 'sheet' (the empty sheet past the note): it becomes the note's next page in memory (c.takeSheet; stored only once it
+         holds ink, a photo or text), then as 'page'.
+       · 'day' (the next day's first page, another note): the press ONLY opens that day, as › does (this note saved first,
+         the tool kept: c.openNext). Nothing of the press is replayed; the next press edits. A one-time hint says so.
+     (A carried press, held and replayed onto the opened day, failed two review rounds: owner rule, simplified.) -->
+<script>
+(function(){
+  if(window.PANoteSpreadPress) return;
+  const TXT={ dayTip:'已打开这一天，再点一下即可编辑 · Opened this day; press again to edit' };
+  function attach(c,P){
+    let dayOpen=null;   // {to: the day a press opened, up: the press is over}: the hint waits for both (a click would close it at once)
+    function take(e,tap){ const I=c.info(), kind=P.kind(); let i=P.page();
+      if(kind==='day') return openDay(tap);
+      if(kind==='sheet'){ if(P.painted()!==I.n||!c.takeSheet||!c.takeSheet()) return; i=I.n; }   // the sheet is always the slot just past the note
+      if(i<0) return;
+      c.goPage(i);                                             // live in place (the spread re-lays out), then the SAME press starts there
+      if(c.info().typing&&c.tapText){ c.tapText(e.clientX,e.clientY); return; }
+      const under=tap?null:document.elementFromPoint(e.clientX,e.clientY);
+      if(under&&under!==P.pic()&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
+    // T: the caret leaves this day's page at once, so no key typed while the next day opens lands on the page left behind.
+    function openDay(tap){ const ae=document.activeElement; if(ae&&c.pageInner.contains(ae)&&ae.blur) ae.blur();
+      const o=dayOpen={to:P.day(),up:!!tap};
+      if(!tap) window.addEventListener('pointerup',()=>{ o.up=true; if(window.PATips) window.PATips.check(); },{once:true,capture:true});
+      c.openNext(); }
+    if(window.PATips) window.PATips.register({id:'note-spread-day-open',dismissOnUse:true,text:TXT.dayTip,
+      anchor:()=>c.stage.querySelector('.pan-ink'),when:()=>!!(dayOpen&&dayOpen.up&&dayOpen.to&&c.info().id===dayOpen.to)});
+    return {take};
+  }
+  window.PANoteSpreadPress={attach,TXT};
+})();
+</script>

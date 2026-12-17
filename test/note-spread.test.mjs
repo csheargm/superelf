@@ -76,7 +76,9 @@ test('shiftOf: one page plus the spine gap, in page widths, either way; zero on 
   }
 });
 test('the cross-page move is wired: slotAt reads what was painted, the part is registered and attached by the select', () => {
-  assert.match(SRC, /if\(cv===pic\) picKind=/, 'the kind is recorded where the picture is painted');
+  assert.match(SRC, /if\(cv===pic\)\{ picKind=/, 'the kind is recorded where the picture is painted');
+  // B4 (review 2026-12-17): with no 2D context (iOS canvas-memory pressure) a stale kind sent a press on d1's own page 2 to d2.
+  assert.ok(SRC.indexOf('if(cv===pic){ picKind=') < SRC.indexOf("cv.style.background='#fff'; if(!ctx) return;"), 'the kind is set BEFORE the no-context return');
   assert.match(SRC, /function slotAt\(x\)\{ const I=c\.info\(\); if\(!lastOn\|\|turning\|\|picJ<0\|\|keyOf\(I\)!==lastKey\|\|I\.k!==lastK\) return null;/, 'a stale layout or a turn: no slot');
   assert.ok(UI.includes('<!--PA_NOTE_XMOVE_UI-->'));
   assert.match(WEB, /\{ marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove\.inline\.html' \}/);
@@ -91,4 +93,39 @@ test('the cross-page move is wired: slotAt reads what was painted, the part is r
   assert.match(UI, /if\(st\[st\.length-1\]\.xmove\)\{ sx\.xmove\.swap\(st\.pop\(\),curRedo\(\)\); return; \}/, 'undo of a cross move: both pages');
   assert.match(UI, /if\(rt\[rt\.length-1\]\.xmove\)\{ sx\.xmove\.swap\(rt\.pop\(\),curUndo\(\)\); return; \}/, 'redo too');
   for (const f of ['note-xmove', 'note-select', 'note-spread']) assert.ok(read(`web/${f}.inline.html`).split('\n').length <= 300, `${f} within the 300-line budget`);
+});
+
+// 双页每页都能写 · Every page the spread shows takes the press (owner PC 2026-12-17: after turning back, only the left page
+// edited). The flow itself (mouse in Chromium, finger in WebKit, on disk): test/note-spread-facing-edit-e2e.test.mjs.
+test('a press on the facing picture: one path (take); the sheet becomes a page, unstored while blank; the next day only opens', () => {
+  const PRESS = read('web/note-spread-press.inline.html');
+  assert.ok(SRC.trimEnd().endsWith('<!--PA_NOTE_SPREAD_PRESS_UI-->'), 'note-spread carries the marker, after its own script');
+  assert.match(WEB, /\{ marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove\.inline\.html' \},\n  \/\/[^\n]*\n  \{ marker: '<!--PA_NOTE_SPREAD_PRESS_UI-->', file: 'note-spread-press\.inline\.html' \},\n\];/, 'appended last');
+  assert.doesNotMatch(SRC, /picI<0&&e\.pointerType!=='touch'/, 'no press is dropped for a slot past the note');
+  assert.match(SRC, /if\(!picKind&&e\.pointerType!=='touch'\) return;/, 'only a slot with nothing painted lets a mouse or pen press through');
+  assert.equal((SRC.match(/take\(e,(true|false)\)/g) || []).length, 2, 'the pen/mouse down and the finger tap share take()');
+  assert.match(PRESS, /if\(kind==='day'\) return openDay\(tap\);/);
+  assert.match(PRESS, /if\(kind==='sheet'\)\{ if\(P\.painted\(\)!==I\.n\|\|!c\.takeSheet\|\|!c\.takeSheet\(\)\) return; i=I\.n; \}/);
+  // The carried press is gone (owner rule after two failed review rounds): nothing held, nothing replayed, no key captured.
+  assert.doesNotMatch(PRESS, /keydown|execCommand|setTimeout|OPEN_MS|new PointerEvent\(ev\.type/, 'no hold, no replay, no wait');
+  // The next day opens as › does (note-ui flipTo past the end: edgeGo, this note saved first), the tool kept for that open only.
+  assert.match(UI, /openNext:\(\)=>\{ if\(edgeBusy\|\|flipping\) return false; keepTool=NB\.id; const r=flipTo\(NB\.pages\.length\); if\(!edgeBusy\) keepTool=null; return r; \}/, 'a flip that starts no open (no next day) keeps nothing (GPT #5)');
+  assert.match(UI, /const kept=edgeBusy&&keepTool===wasId, rule=NB\.id!==wasId&&!userPicked&&!kept; keepTool=null;/, 'only the open that press started keeps the tool');
+  assert.match(UI, /const nf=rule\?applyOpenTool\(\):kept;/, 'and puts no caret on the opened day');
+  assert.match(UI, /edgeBusy=false; keepTool=null;/, 'an open that never ran keeps nothing for a later one');
+  // The sheet: a page in memory only; a save leaves it out while it is blank (review S6: a plain click left a stray page).
+  assert.match(UI, /takeSheet:\(\)=>\{ if\(roRefuse\(\)\) return false; if\(drawing\) endStroke\(\); NB\.pages\.push\(sheetPg=freshPage\(\)\); return true; \}/);
+  assert.match(UI, /serialize:\(\)=>\{ commitPageHtml\(\); return sheetPg&&NB\.pages\.length>1&&NB\.pages\.includes\(sheetPg\)&&sheetEmpty\(sheetPg\)\?Object\.assign\(\{\},NB,\{pages:NB\.pages\.filter\(p=>p!==sheetPg\)\}\):NB; \}/);
+  // Blank for the sheet means NO stroke at all: a dot, a period or a short tick under STRAY_INK_SPAN is kept (review blocker).
+  assert.match(UI, /const sheetEmpty=p=>!\(\(\(p&&p\.strokes\)\|\|\[\]\)\.length\|\|\(\(p&&p\.images\)\|\|\[\]\)\.length\|\|pageHasText\(p\)\);/);
+  for (const f of ['note-spread', 'note-spread-press']) assert.ok(read(`web/${f}.inline.html`).split('\n').length <= 300, `${f} within the 300-line budget`);
+});
+test('the Bible note host is unchanged: it passes no book, so no spread and no facing-page press attach there', () => {
+  assert.match(UI, /spreadView=\(book&&window\.PANoteSpread\)\?window\.PANoteSpread\.attach\(/, 'the spread rides with the book only');
+  assert.match(UI, /book=\(PAGES&&opts\.book&&window\.PANoteBook\)\?/, 'the book only for a host passing opts.book');
+  for (const f of ['workspace/apps/bible/index.html', 'shared-apps/bible/index.html']) {
+    const B = read(f), i = B.indexOf('const NOTE_OPTS={'), opts = B.slice(i, B.indexOf('\n};', i));
+    assert.ok(i >= 0 && opts.length > 50, `${f}: NOTE_OPTS found`);
+    assert.doesNotMatch(opts, /\n\s*book\s*:/, `${f}: the Bible note passes no book`);
+    assert.match(B, /drawPad=PANote\.fullscreen\(NOTE_OPTS\);/, `${f}: the note is made from NOTE_OPTS`); }
 });

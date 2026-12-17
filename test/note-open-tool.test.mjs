@@ -128,12 +128,13 @@ test('mutation control: with the content rule removed, the first scenario fails'
 
 test('wiring: boot and reload call the rule, reload only for a different note', () => {
   assert.match(E, /const BY_CONTENT=!\(opts&&opts\.toolByContent===false\);/, 'default on');
-  assert.match(E, /reload:async\(applyScope(?:,ro)?\)=>\{ if\(tool==='text'\) exitTextMode\(\);(?: dropFlip\('flip-reload'\);)? clearSwipeGuards\(\); composing=false; userPicked=false;[\s\S]*?const wasId=NB\.id[^\n]*[\s\S]*?await pull\(true\);[\s\S]*?const rule=NB\.id!==wasId&&!userPicked;[\s\S]*?if\(rule&&tool==='text'\) exitTextMode\(\);\s*const nf=rule\?applyOpenTool\(\):false;\s*if\(tool==='text'\) enterTextMode\(nf\);/,
-    'reload: a different notebook id → leave Text mode (the lifted lock may have re-entered it), then choose; same id → keep');
+  assert.match(E, /reload:async\(applyScope(?:,ro)?\)=>\{ if\(tool==='text'\) exitTextMode\(\);(?: dropFlip\('flip-reload'\);)? clearSwipeGuards\(\); composing=false; userPicked=false;[\s\S]*?const wasId=NB\.id[^\n]*[\s\S]*?await pull\(true\);[\s\S]*?const kept=edgeBusy&&keepTool===wasId, rule=NB\.id!==wasId&&!userPicked&&!kept; keepTool=null;[\s\S]*?if\(\(rule\|\|kept\)&&tool==='text'\) exitTextMode\(\);\s*const nf=rule\?applyOpenTool\(\):kept;[^\n]*\s*if\(tool==='text'\) enterTextMode\(nf\);/,
+    'reload: a different notebook id → leave Text mode (the lifted lock may have re-entered it), then choose; same id → keep; the day a press on its page opened (openNext, during that edge turn only) keeps the tool, with no caret');
   assert.match(E, /await pull\(false\);[^\n]*\n\s*if\(!userPicked\)\{ if\(tool==='text'\) exitTextMode\(\); const nf=applyOpenTool\(\); if\(tool==='text'\) enterTextMode\(nf\); \}/,
     'boot: after the first pull, unless the user picked a tool in the load window');
   assert.match(E, /function enterTextMode\(noFocus\)\{/);
-  assert.match(E, /if\(!noFocus\)\{ textLayer\.focus\(\); caretToEnd\(textLayer\); \}/, 'noFocus skips the caret');
+  assert.match(E, /if\(!noFocus&&txtEdit===te\)\{ textLayer\.focus\(\); caretToEnd\(textLayer\); \}/, 'noFocus skips the caret, and so does a later enter or exit (the lock lifting must not put a caret at the end after the reload chose none)');
+  assert.match(E, /const te=txtEdit=\{el:textLayer\};/);
   assert.match(E, /hasText:pageHasText\(p\),/, 'print uses the same text test (R3)');
 });
 

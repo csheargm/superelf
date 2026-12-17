@@ -42,9 +42,9 @@ test('note-spread paints plain white instead of throwing when getContext returns
   const src = read('web/note-spread.inline.html');
   const i = src.indexOf('function paintInto('); const j = src.indexOf('c.printPage(i,ctx,dpr,h,null,null); }', i);
   assert.ok(i > 0 && j > i, 'paintInto found');
-  const paintInto = new Function('c', 'hOf', 'CANVAS_MAX_PX', 'window', src.slice(i, j + 37) + '\nreturn paintInto;')(
+  const paintInto = new Function('c', 'hOf', 'CANVAS_MAX_PX', 'window', 'pic', src.slice(i, j + 37) + '\nreturn paintInto;')(
     { info: () => ({ W: 100, n: 2 }), printPage: () => { throw new Error('printPage must not run without a context'); } },
-    () => 100, 1e7, { devicePixelRatio: 2 });
+    () => 100, 1e7, { devicePixelRatio: 2 }, null);   // pic: another canvas (the kind is recorded only for the facing picture)
   const cv = { style: {}, getContext: () => null };
   assert.doesNotThrow(() => paintInto(cv, 0, 1));
   assert.equal(cv.style.background, '#fff');

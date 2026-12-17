@@ -26,8 +26,11 @@ test('A: every CSS-zoomed note layer pins text-size-adjust:none (iPad WebKit inf
   assert.match(UI, /for\(const el of \[pageInner,flip\]\)\{[^}]*el\.style\.zoom=k/, 'el = pageInner / flip');
 });
 test('A: a tap on the spread picture in the T tool places the caret where it fell (touch, pen and mouse)', () => {
-  assert.match(SPREAD, /c\.goPage\(picI\); if\(c\.info\(\)\.typing&&c\.tapText\) c\.tapText\(e\.clientX,e\.clientY\);/);
-  assert.match(SPREAD, /if\(c\.info\(\)\.typing&&c\.tapText\)\{ c\.tapText\(e\.clientX,e\.clientY\); return; \}/);
+  // One path for a finger tap (tap=true) and a pen or mouse down: web/note-spread-press take() (owner PC 2026-12-17).
+  const PRESS = read('web', 'note-spread-press.inline.html');
+  assert.match(SPREAD, /if\(Math\.hypot\(dx,dy\)<TAP_PX&&dt<TAP_MS&&picKind\) take\(e,true\);/);
+  assert.match(SPREAD, /e\.preventDefault\(\); e\.stopPropagation\(\); take\(e,false\);/);
+  assert.match(PRESS, /c\.goPage\(i\);[^\n]*\n\s*if\(c\.info\(\)\.typing&&c\.tapText\)\{ c\.tapText\(e\.clientX,e\.clientY\); return; \}/);
   assert.match(UI, /tapText:\(x,y\)=>tapTextAt\(x,y\)/);
   assert.match(UI, /function tapTextAt\(x,y\)\{[\s\S]{0,1400}tapToLine\(\{target:textLayer,detail:1,clientX:x,clientY:y\}\)/);
 });

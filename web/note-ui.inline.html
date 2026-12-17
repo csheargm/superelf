@@ -2931,14 +2931,14 @@
     function enterTextMode(noFocus){
       if(strictPv&&previewing) return;                        // a launch copy (ADR 0060 P4) takes no typing: Text mode waits for the note
       const already=!!txtEdit;                                 // re-entrant (double-tap T): don't double-bind the input listener
-      txtEdit={el:textLayer};
+      const te=txtEdit={el:textLayer};                         // te: a later enter (or an exit) makes this call's focus below stale
       host.classList.add('pan-editing');                       // arm the edge gutters; the ink canvas above the text goes pointer-events:none
       syncGuard();                                             // native caret/selection/scroll back on the stage
       textLayer.classList.add('pan-txted'); textLayer.contentEditable='true'; textLayer.spellcheck=true; textLayer.setAttribute('autocorrect','on'); textLayer.setAttribute('autocapitalize','sentences');   // prose: iOS QuickType + autocorrect need spellcheck on (owner 2026-12-11); pictures/print draw from data, never squiggles
       textLayer.setAttribute('data-ph',window.PALang?PALang.t(PH):PH);   // a data-* attribute: PALang does not switch it in place (the text layer is skipped), so pick the side here
       if(!already){ textLayer.addEventListener('input',onTextInput); textLayer.addEventListener('paste',onPaste); }
       showFmt();
-      requestAnimationFrame(()=>{ try{ if(!noFocus){ textLayer.focus(); caretToEnd(textLayer); } }catch(_){ /* focus best-effort (no gesture): region still editable */ } positionFmt(); });
+      requestAnimationFrame(()=>{ try{ if(!noFocus&&txtEdit===te){ textLayer.focus(); caretToEnd(textLayer); } }catch(_){ /* focus best-effort (no gesture): region still editable */ } positionFmt(); });
     }
     // Leaving the T tool (tool switch / scope reload): commit the text, then lock the region
     // back to a pointer-events:none display surface; the canvas above it takes input again.
@@ -3698,21 +3698,23 @@
       changed:()=>{ touchPage(); scheduleSave(); },roRefuse:()=>roRefuse(),book:opts.book}):null;
     // THE SPREAD'S NEXT DAY（双页右侧的下一天）: the book's next day's first page, from the host's display-only copy (opts.edge
     // .peek, the read-ahead), for the slot past this note's last page; null when the book has no next day or holds no copy.
-    let nextPf=null;   // {raw, pf, extent}: the last copy's printer, so a repaint does not sanitize it again
+    let nextPf=null, keepTool=null;   // nextPf {raw, pf, extent}: the last copy's printer, so a repaint does not sanitize it again; keepTool: the note a press on the next day's page left (openNext: that open keeps the tool)
     function nextDay(){ let raw=null;
       try{ raw=edgeCan(1)&&opts.edge.peek?opts.edge.peek(1):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
       if(!raw||typeof raw!=='object') return null;
       if(!nextPf||nextPf.raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; nextPf={raw,pf,extent:pageExtent(pf.nb.pages[0])}; }
-      const p=nextPf; return {extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(0,ctx,dpr,h,null,null)}; }
-    // THE NEXT SHEET（最后一页旁是同样纸张的新页, owner iPad 2026-12-16: "a new page, an empty page, with the same template as
-    // the left page"): past the note's last page, with no next day's copy to show, the spread paints an EMPTY page on this
-    // note's own paper (template, colour, stationery) through the one page printer; display only, nothing is stored.
+      const p=nextPf; return {id:raw.id,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(0,ctx,dpr,h,null,null)}; }
+    // THE NEXT SHEET（最后一页旁是同样纸张的新页, owner iPad 2026-12-16）: past the note's last page, with no next day's copy to
+    // show, the spread paints an EMPTY page on this note's own paper (the one page printer). A press makes it the note's next
+    // page (takeSheet), still not stored while blank (sheetPg: serialize leaves it out, review S6).
     const nextSheet=()=>({extent:0,print:(ctx,dpr,h)=>printPg(freshPage(),ctx,dpr,h,null,null)});
-    // A left swipe past the last spread with no day after it adds that sheet and turns to it (addPage: this note's paper),
-    // as turning a paper notebook's leaf. Only while the sheet is in view or the last page holds something, so repeated
-    // swipes never pile up empty pages. Else (a next day, ‹, an inner spread) the usual turn.
+    // A left swipe past the last spread with no day after it adds that sheet and turns to it (addPage), as a paper leaf; only
+    // while the sheet shows or the last page holds something (no pile of empty pages). Else (a next day, ‹, inner) the usual turn.
     // TODO(R4 seam): grows this over-budget file; the seam is the spread glue (nextDay, nextSheet, spreadTurn) → its own part.
     const blankPg=p=>!(hasRealInk(p)||((p&&p.images)||[]).length||pageHasText(p));
+    // The press-made sheet is dropped at save ONLY with nothing on it at all: any stroke counts, a click dot too (blankPg skips
+    // dots under STRAY_INK_SPAN, so a period or a tick on the sheet was silently lost; review, 2026-12-17).
+    const sheetEmpty=p=>!(((p&&p.strokes)||[]).length||((p&&p.images)||[]).length||pageHasText(p));
     // Page i of this note becomes live in place; the selection is the caller's (goPage clears it, a cross-page move keeps it).
     function goLive(i){ if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
     function spreadTurn(dir){ const n=NB.pages.length, to=spreadView.stepTarget(dir);
@@ -3724,7 +3726,8 @@
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },   // the spread's pages drawn ahead (its warm)
-      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet}):null;
+      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext:()=>{ if(edgeBusy||flipping) return false; keepTool=NB.id; const r=flipTo(NB.pages.length); if(!edgeBusy) keepTool=null; return r; },   // no open started (flipTo's edgeGo sets edgeBusy at once): nothing to keep
+      takeSheet:()=>{ if(roRefuse()) return false; if(drawing) endStroke(); NB.pages.push(sheetPg=freshPage()); return true; }}):null;   // web/note-spread-press
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
     const NO_TEXT_PANEL='此页面没有转写 · Transcript is not on this page';   // the component was not inlined (a page without the marker)
@@ -4465,7 +4468,7 @@
         // A read-ahead copy already ran the slide when it appeared (runEdgeTurn from reload); else it runs now.
         .then(moved=>{ if(moved===true) runEdgeTurn(); })
         .catch(e=>flash(String((e&&e.message)||e)))
-        .finally(()=>{ const t=edgeTurn; edgeTurn=null; edgeBusy=false; if(t&&t.held) dropHeld(t);   // never moved: the held page slides back
+        .finally(()=>{ const t=edgeTurn; edgeTurn=null; edgeBusy=false; keepTool=null; if(t&&t.held) dropHeld(t);   // never moved: the held page slides back
           const q=queuedEdge; queuedEdge=null; if(q) edgeGo(q.dir,q.held); }); };
     // The pending cross-note slide, run ONCE: when the new note first shows (its read-ahead copy, or the loaded note).
     let edgeTurn=null, previewing=false, pvAt=-1, queuedEdge=null;   // pvAt: the copy's page when its read landed (pull → reload); queuedEdge: a held day turn waiting for the open in progress (edgeGo)
@@ -4913,7 +4916,7 @@
     const guard=makeSaveGuard({
       // Committing the live text region here means a save can never persist a stale page, and
       // it happens synchronously so the census baseline matches exactly what is written.
-      serialize:()=>{ commitPageHtml(); return NB; },
+      serialize:()=>{ commitPageHtml(); return sheetPg&&NB.pages.length>1&&NB.pages.includes(sheetPg)&&sheetEmpty(sheetPg)?Object.assign({},NB,{pages:NB.pages.filter(p=>p!==sheetPg)}):NB; },   // a blank sheet a press made live is not stored (takeSheet)
       busy:()=>penBusy()||flipBusy(),   // an autosave waits out a writing pen or a finger turn (capped at PEN_HOLD_MAX_MS)
       // ONE atomic write of the WHOLE notebook. No plan, no page list, no index: the store gets
       // exactly what the pad holds and either takes all of it or takes none of it.
@@ -4964,7 +4967,7 @@
     //   failed → LOCK. The content on the server is untouched and stays that way. The old code
     //            swallowed the error ("keep what we have"), installed freshNotebook() on reset
     //            and let the very next stroke write that blank over a 40-page note.
-    let loadOut=LOAD.absent(), lastReset=false, pullSeq=0;
+    let loadOut=LOAD.absent(), lastReset=false, pullSeq=0, sheetPg=null;   // sheetPg: the spread's sheet a press made live (takeSheet; serialize)
     // A NEW note (nothing on disk) takes the paper of the note before it: template, ground colour
     // and stationery (owner iPad 2026-12-09: a new day opened plain white under a lined cream note).
     // opts.paperFrom() answers that note's raw notebook or null; the user's own pick later overrides.
@@ -5593,13 +5596,13 @@
         if(pv&&scrollView&&scrollView.repaint) scrollView.repaint(); }   // the copy shown was not the note: its other pages' pictures are repainted too (GPT review)
         // A DIFFERENT notebook id = another note opened: choose its tool. The same id = a refresh, and
         // the tool the user chose stays. TODO(R4 seam): the open-tool rules could move to their own file.
-        const rule=NB.id!==wasId&&!userPicked;   // a new note with no tap during the switch: the content picks
+        const kept=edgeBusy&&keepTool===wasId, rule=NB.id!==wasId&&!userPicked&&!kept; keepTool=null;   // a new note with no tap during the switch: the content picks; kept: the day a press on its page opened (openNext) keeps the tool
         // Text mode may be back by now (the "Opening…" lock lifts while the tool is still Text): leave it before the
         // rule picks, as the first open does, or a note opening in Draw keeps an editable, focused text layer under the
         // pen (CI run 49165956285, webkit: the swipe after the switch was refused).
-        if(rule&&tool==='text') exitTextMode();
-        const nf=rule?applyOpenTool():false;
-        if(tool==='text') enterTextMode(nf);
+        if((rule||kept)&&tool==='text') exitTextMode();
+        const nf=rule?applyOpenTool():kept;   // kept: no caret from the press that opened this day
+        if(tool==='text') enterTextMode(nf); if(kept){ const s=window.getSelection&&getSelection(); if(s&&s.rangeCount&&textLayer.contains(s.anchorNode)) s.removeAllRanges(); }   // kept: WebKit types into a selection left in the layer with no focus (review, mini): no caret means none
         return r; },
       resize:()=>{ setupCanvases(); syncToolsTop(); },
       // Jump to page i of the open note at once, no animation (i<0 = its last page): the book's way in from

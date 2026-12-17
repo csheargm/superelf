@@ -4,21 +4,22 @@
      ONE LIVE PAGE, as the scroll view (web/note-scroll.inline.html): PANote still edits exactly one page (cur), scaled
      down by the same CSS zoom as always, so ink, text, photos and select keep their full-page coordinates. Its partner
      in the pair (pages 1+2, 3+4, …) is a PICTURE (pad.printPage, the print renderer). A pen, a mouse or a finger tap on
-     the picture makes that page live in place (the press is handed on, so a stroke starts there).
+     the picture makes that page live (the press is handed on, so a stroke, a caret or a select box starts there): web/note-spread-press.
      ZOOM: a finger double-tap (not while typing) or a two-finger pinch out shows ONE page at full width for fine
      writing; a pinch in, a double-tap again, the "Two pages" pill or a turn to another spread or note returns to the spread.
      TURN: ‹ › and a swipe move by the spread (two pages); with Curl the outer page folds over the spine (web/note-curl), following the finger.
      PREF: PAAppPrefs key `spread` (default on), the ⚙ Settings row "横屏双页 · Two pages in landscape"; read at use time.
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), warm()→bool, stepTarget(dir), turn(target), drag(dir,x0,y0)→{edge,move(x,y),end(commit),land(),finish(turned)}|null}
-         c = {host, stage, pageInner, printPage, relayout(), flipTo, edgeCan(dir), info()→{W,H,cur,n,k,top,id,scroll,typing,clear},
+         c = {host, stage, pageInner, printPage, relayout(), flipTo, edgeCan(dir), info()→{W,H,cur,n,k,top,id,flipping,scroll,typing,clear},
               extent(i), goPage(i), tail, sheet, curl(), pageKey(i)→array|null, pageReady(i)→bool, photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point),
-              nextDay()→{print(ctx,dpr,h), extent}|null (the book's next day's first page, display only; null = none held),
-              nextSheet()→{print, extent} (an empty page on this note's own paper, display only)}
+              nextDay()→{id, print(ctx,dpr,h), extent}|null (the book's next day's first page; id: that note; null = none held),
+              nextSheet()→{print, extent} (an empty page on this note's own paper), takeSheet()→bool (it becomes this note's next page), openNext()}
      THE BOOK'S NEXT PAGE（右页是下一天, owner iPad 2026-12-16: "after flipping, the right side page is often blank"): most
      Journal days have ONE page, so the slot past a day's last page was plain paper on most spreads. It now shows the next
-     day's first page from the host's read-ahead copy (picture only, never live).
+     day's first page from the host's read-ahead copy. A press there only opens that day; the next press edits (web/note-spread-press).
      THE NEXT SHEET（同样纸张的新页, owner iPad 2026-12-16）: with no next day's copy (the year's end, today's blank page, a copy
-     not read yet) the slot past the note is an empty page on the note's OWN paper (c.nextSheet), never plain white.
+     not read yet) the slot past the note is an empty page on the note's OWN paper (c.nextSheet), never plain white; a press
+     there makes it this note's next page (c.takeSheet; stored once it holds something) and edits it.
      slotAt(x) → {side,kind,i,shift,ph}|null: what the spread PAINTED under screen x, for the cross-page move (web/note-xmove).
        PANoteSpread.geom / fitK / pairOf / stepOf / labelOf / slotOf / shiftOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
@@ -69,7 +70,7 @@
 
   function attach(c){
     const stage=c.stage, host=c.host;
-    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=-1, lastK=0, picKind='';   // picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first)
+    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=-1, lastK=0, picKind='', picDay=null;   // picDay: the id of the next day painted there; picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first)
     let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
     const prefs=()=>window.PAAppPrefs||null;
     // setupCanvases redraws, the redraw relabels, the label syncs here: one relayout at a time, or it recurses.
@@ -91,9 +92,10 @@
     function paintInto(cv,i,s){ const I=c.info(), h=hOf(i);
       const dpr=Math.min(Math.min(window.devicePixelRatio||1,2)*s,Math.sqrt(CANVAS_MAX_PX/Math.max(1,I.W*h)));
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
+      // What slotAt and a press read, set BEFORE the context check: a press on white paper still goes to the page that slot holds.
+      const nx=i>=I.n?nextOf(i):null; if(cv===pic){ picKind=i<I.n?'page':nx?(nx.day?'day':'sheet'):''; picDay=nx&&nx.day?nx.id:null; }
       // No 2D context (iOS under canvas-memory pressure returns null): show plain white paper, never throw (CTX_NULL_WHITE).
       cv.style.background='#fff'; if(!ctx) return;
-      const nx=i>=I.n?nextOf(i):null; if(cv===pic) picKind=i<I.n?'page':nx?(nx.day?'day':'sheet'):'';   // what slotAt reads
       if(i<0||(i>=I.n&&!nx)){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there: plain paper
       if(nx) nx.print(ctx,dpr,h); else c.printPage(i,ctx,dpr,h,null,null); }
 
@@ -137,22 +139,20 @@
       const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=x-r.left<g.xs[1]-GAP_PX/2?0:1, s=slotOf(side,I.cur,I.n,picKind);
       return s&&Object.assign(s,{shift:shiftOf(I.cur%2,side,I.k,I.W),ph:hOf(s.i)/I.W}); }
 
-    // ── The picture: a press makes its page live where it is ──
+    // ── The picture: a press makes its page live and goes on there (web/note-spread-press: take) ──
     function wirePicture(cv){
       let t=null;
       cv.addEventListener('pointerdown',(e)=>{ if(turning){ e.preventDefault(); e.stopPropagation(); t=null; return; }   // mid-turn the picture is the page going away
-        if(picI<0&&e.pointerType!=='touch') return;            // blank paper: a finger may still swipe there
+        if(!picKind&&e.pointerType!=='touch') return;          // nothing painted: a finger may still swipe there
         if(e.pointerType==='touch'){ t={id:e.pointerId,x:e.clientX,y:e.clientY,at:Date.now()}; return; }
-        e.preventDefault(); e.stopPropagation(); c.goPage(picI);   // live in place (sync re-lays out), then the SAME press starts there
-        const under=document.elementFromPoint(e.clientX,e.clientY);
-        if(c.info().typing&&c.tapText){ c.tapText(e.clientX,e.clientY); return; }   // T tool: the caret, not a stroke (SPREAD_TAP_CARET)
-        if(under&&under!==cv&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); });
+        e.preventDefault(); e.stopPropagation(); take(e,false); });
       cv.addEventListener('pointerup',(e)=>{ if(!t||t.id!==e.pointerId) return; if(turning){ t=null; return; } const dx=e.clientX-t.x, dy=e.clientY-t.y, dt=Date.now()-t.at; t=null;
         // A swipe here is note-ui's (its stage route arms the same live turn as on the ink); only a tap is the picture's.
-        // In the T tool the tap also places the caret where it fell (SPREAD_TAP_CARET, note-ui tapTextAt).
-        if(Math.hypot(dx,dy)<TAP_PX&&dt<TAP_MS&&picI>=0){ c.goPage(picI); if(c.info().typing&&c.tapText) c.tapText(e.clientX,e.clientY); } });
+        if(Math.hypot(dx,dy)<TAP_PX&&dt<TAP_MS&&picKind) take(e,true); });
       cv.addEventListener('pointercancel',()=>{ t=null; });
     }
+    if(!window.PANoteSpreadPress) throw new Error('PANoteSpread: web/note-spread-press.inline.html is not on the page (its PA_NOTE_SPREAD_PRESS_UI marker)');
+    const {take}=window.PANoteSpreadPress.attach(c,{pic:()=>pic,kind:()=>picKind,page:()=>picI,painted:()=>picJ,day:()=>picDay});
 
     // ── Zoom to one page and back ──
     const pill=document.createElement('button'); pill.type='button'; pill.className='pnsp-pill'; pill.textContent=TXT.back; host.appendChild(pill);
@@ -288,3 +288,4 @@
   window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,labelOf,slotOf,shiftOf,TXT,PREF_KEY,MIN_PAGE_PX};
 })();
 </script>
+<!--PA_NOTE_SPREAD_PRESS_UI-->
