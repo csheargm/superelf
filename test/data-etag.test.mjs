@@ -36,6 +36,11 @@ function commitBody(name, doc) {
   const split = psSplit(doc), hashes = split.pages.map((p) => createHash('sha256').update(p.text, 'utf8').digest('hex'));
   return { path: rel(name), skel: psSkeletonText(split, hashes), base: null, pages: Object.fromEntries(split.pages.map((p, i) => [hashes[i], p.text])) };
 }
+// Each test writes the files it reads, so any one test passes when run alone (node --test --test-name-pattern).
+async function seed(n) {
+  assert.equal((await post(n, SAVE_PAGES_PATH, commitBody('entry-a.json', nb('a', [0.1])))).status, 200);
+  assert.equal((await post(n, '/api/save-data', { path: rel('whole.json'), data: JSON.stringify({ v: 1, x: 1 }) })).status, 200);
+}
 async function tagOf(n, name) {
   const r = await get(n, name); assert.equal(r.status, 200, `read ${name}`);
   const tag = r.headers.get('etag'); await r.text(); assert.ok(tag, `${name} answers a tag`); return tag;
@@ -59,6 +64,8 @@ test('the switch: data_etag is a boolean, ON by default; a non-boolean is refuse
   assert.throws(() => offlineSettings({ data_etag: 'yes' }), /offline\.data_etag must be true or false/);
   assert.equal(noneMatchHas('"a", "b"', '"b"'), true); assert.equal(noneMatchHas('', '"b"'), false); assert.equal(noneMatchHas('"bb"', '"b"'), false);
   assert.equal(noneMatchHas('W/"b"', '"b"'), true, 'weak comparison (a compressing proxy weakens the tag)');
+  for (const any of ['*', ' * ']) assert.equal(noneMatchHas(any, '"b"'), true, 'the wildcard names whatever tag the answer has (RFC 9110 13.1.2)');
+  assert.equal(noneMatchHas('"*"', '"b"'), false, 'a quoted star is an ordinary tag, not the wildcard');
 });
 
 test('the home-node pairing (CORS) lets the shell read the tag with the switch on, and only then', () => {
@@ -69,8 +76,7 @@ test('the home-node pairing (CORS) lets the shell read the tag with the switch o
 });
 
 test('switch on: a tagged 200, a 304 with no body for the same tag, a 200 for another tag; paged and whole files alike', async () => {
-  assert.equal((await post(N.on, SAVE_PAGES_PATH, commitBody('entry-a.json', nb('a', [0.1])))).status, 200);
-  assert.equal((await post(N.on, '/api/save-data', { path: rel('whole.json'), data: JSON.stringify({ v: 1, x: 1 }) })).status, 200);
+  await seed(N.on);
   for (const name of ['entry-a.json', 'whole.json']) {
     const r = await get(N.on, name), tag = r.headers.get('etag'), text = await r.text();
     assert.match(tag || '', /^"[A-Za-z0-9_-]{27}"$/, `${name}: the tag is web.mjs etagOf of the bytes`);
@@ -78,27 +84,31 @@ test('switch on: a tagged 200, a 304 with no body for the same tag, a 200 for an
     const again = await get(N.on, name, tag);
     assert.equal(again.status, 304); assert.equal(await again.text(), '', 'a 304 carries no body');
     assert.equal(again.headers.get('etag'), tag);
+    const any = await get(N.on, name, '*');
+    assert.equal(any.status, 304, 'If-None-Match: * on a file that exists is a 304'); assert.equal(await any.text(), '');
     const other = await get(N.on, name, '"not-this-one"');
     assert.equal(other.status, 200); assert.equal(await other.text(), text, 'another tag: the whole text, as with none');
   }
 });
 
 test('switch off (the control): no tag, and a matching If-None-Match still gets the whole 200, exactly as today', async () => {
-  assert.equal((await post(N.off, SAVE_PAGES_PATH, commitBody('entry-a.json', nb('a', [0.1])))).status, 200);
-  assert.equal((await post(N.off, '/api/save-data', { path: rel('whole.json'), data: JSON.stringify({ v: 1, x: 1 }) })).status, 200);
+  await seed(N.on); await seed(N.off);
   for (const name of ['entry-a.json', 'whole.json']) {
-    const on = await get(N.on, name), tag = on.headers.get('etag'); await on.text();
+    const tag = await tagOf(N.on, name);   // a real tag, or the "matching" below would be vacuous
     const r = await get(N.off, name, tag);
     assert.equal(r.status, 200); assert.equal(r.headers.get('etag'), null, 'no tag with the switch off');
     assert.ok((await r.text()).length > 0);
   }
   const head = (r) => [...r.headers.keys()].filter((k) => k !== 'date').sort();
+  const any = await get(N.off, 'entry-a.json', '*');
+  assert.equal(any.status, 200, 'switch off: the wildcard gets the whole 200 too'); await any.text();
   const plain = await get(N.off, 'entry-a.json'); await plain.text();
   const tagged = await get(N.off, 'entry-a.json', '"x"'); await tagged.text();
   assert.deepEqual(head(tagged), head(plain), 'the same headers whether a tag is sent or not');
 });
 
 test('auth before any 304: no session or a bad one gets 401 with no tag, even with the right tag', async () => {
+  await seed(N.on);
   const tag = await tagOf(N.on, 'entry-a.json');
   for (const authorization of ['', 'Bearer not-a-session']) {
     for (const name of ['entry-a.json', 'never-written.json']) {
@@ -106,6 +116,8 @@ test('auth before any 304: no session or a bad one gets 401 with no tag, even wi
       assert.equal(r.status, 401, `${name} with "${authorization}": 401, never 304 or 404`);
       assert.equal(r.headers.get('etag'), null, 'and no tag');
       await r.text();
+      const any = await fetch(`http://127.0.0.1:${N.on.port}/api/data/${rel(name)}`, { headers: { authorization, 'if-none-match': '*' } });
+      assert.equal(any.status, 401, 'the wildcard never tells an unauthorised caller that a path exists'); await any.text();
     }
   }
 });

@@ -142,6 +142,37 @@ test('a Save the store did not keep is a failure, never "saved" (GPT finding 2)'
   assert.equal(broken.me.appPrefs.notes, undefined, 'ME not changed by a Save that was not kept');
 });
 
+// Nightly 2026-12-17: the sheet's offline Save wrote its account part and each app prompt one after another. On a store
+// that filled up part way, the sheet said "not kept" while the parts already written stayed queued and went to the node.
+test('the sheet\'s offline Save is all or nothing: a store that fills part way keeps none of it, and nothing is sent later', async () => {
+  // A store with a size cap, as localStorage has: a write past the cap throws, PASW.remember swallows it, the old value stays.
+  const n = node(PROFILE), store = memoryStore(), put = store.remember; let cap = Infinity;
+  store.remember = (k, v) => { if (JSON.stringify(v).length <= cap) put(k, v); };
+  const { p } = make(n, 'u1', store);
+  await p.load(); n.up = false; await p.load();
+  assert.equal(p.queue('bible', { order: 'zh' }, { order: 'en' }), true, 'an earlier Save, already kept');
+  const before = store.map.get(OPF_PENDING_KEY);
+  const base = { name: 'A', about: '', systemPrompts: { global: 'g', apps: { notes: 'be brief' } } };
+  const body = { name: 'B', about: 'new about', systemPrompts: { global: 'g2', apps: { notes: 'p'.repeat(400) } } };
+  cap = before.length + 300;   // room for the account part alone, not for the app prompt after it
+  const one = make(n, 'u1', memoryStore()); await one.p.load();
+  assert.equal(one.p.keepAccount({ ...opfAccountDiff(base, body), apps: {} }), true);
+  assert.ok(before.length + one.store.map.get(OPF_PENDING_KEY).length <= cap, 'CONTROL: the account part alone fits under the cap');
+  const g = await p.sheetSave(base, body, null, 'not kept');
+  assert.equal(g.ok, false); assert.equal(g.text, 'not kept', 'the sheet says the Save failed');
+  assert.equal(store.map.get(OPF_PENDING_KEY), before, 'so none of it is queued; the earlier Save is as it was');
+  cap = Infinity; n.up = true;
+  const me = await p.load();
+  assert.equal(n.profile.name, 'A', 'the failed Save\'s name never reaches the node'); assert.equal(n.profile.about, undefined);
+  assert.deepEqual(n.profile.systemPrompts, PROFILE.systemPrompts); assert.equal(me.appPrefs.bible.order, 'en', 'the earlier Save still does');
+  // With room, the same Save is kept whole and sent whole.
+  n.up = false; await p.load();
+  assert.equal((await p.sheetSave(base, body, null, 'not kept')).ok, true);
+  n.up = true; await p.load();
+  assert.equal(n.profile.name, 'B'); assert.equal(n.profile.about, 'new about');
+  assert.deepEqual(n.profile.systemPrompts, { global: 'g2', apps: { notes: 'p'.repeat(400) } });
+});
+
 test('a direct save that lands retires the older queued value of that app (GPT findings 3 and 7)', async () => {
   // saveAppSettings fails once (a=1 queued, ME holds it), then saves a=2 straight to the node: the next flush must not write a=1.
   let up = false; const profile = { appPrefs: { notes: { a: 0 }, bible: { order: 'zh' } }, systemPrompts: { apps: {} } };

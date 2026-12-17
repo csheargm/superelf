@@ -161,7 +161,7 @@ test('a chapter change flushes the note first (goChapter) and every annotation w
     const sets = S.split('\n').filter((l) => /(^\s*|[;{]\s*)bookIdx=(?!=)/.test(l));
     assert.equal(sets.length, 3, `${p}: goChapter, the boot restore and the boot hash are the only writers\n${sets.join('\n')}`);
     assert.match(S, /await drawPad\.flush\(\);[^\n]*\n  if\(g!==_navSeq\) return false;[^\n]*\n  bookIdx=b; chapter=/, p);
-    assert.match(S, /async function saveAnn\(\)\{ if\(notesWait\(\)\)\{ notesWaitSay\(\); return \{ok:false,error:PABibleFirst\.TXT\.wait\}; \}[^\n]*\n  return saveAnnAt\(ANN_PATH,/, p);   // P3: refused while the verses wait for their notes
+    assert.match(S, /async function saveAnn\(\)\{ if\(ANN_LOADING\)\{ notesWaitSay\(\); return \{ok:false,error:PABibleFirst\.TXT\.wait\}; \}[^\n]*\n  return saveAnnAt\(ANN_PATH,/, p);   // refused for the whole notes read (ANN is empty until it lands)
     assert.match(S, /if\(ANN_LOADING\|\|_drawPath!==ANN_PATH\) return \{ok:false,error:NOTE_MOVED\};/, p);
   }
 });

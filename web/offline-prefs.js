@@ -133,24 +133,25 @@ function makeOfflinePrefs(d){
   // Rule a (review round 4, G1): the prompt is kept only when it differs from `promptWas`, the override the sheet opened
   // with ('' when none was read). A prefs-only switch echoes the override it read; queued, that echo wiped the node's
   // prompt (no copy on the device: '') or put an older one back over another device's newer one.
-  function queue(slug,was,next,prompt,promptWas){
-    const p=pending(), x=p[slug]||{set:{},del:[]}, w=opfObj(was)?was:{}, n=opfObj(next)?next:{};
+  function queue(slug,was,next,prompt,promptWas,into){
+    const p=into||pending(), x=p[slug]||{set:{},del:[]}, w=opfObj(was)?was:{}, n=opfObj(next)?next:{};
     for(const k of Object.keys(n)) if(!Object.hasOwn(w,k)||!opfSame(w[k],n[k])){ x.set[k]=opfClone(n[k]); x.del=x.del.filter((y)=>y!==k); }
     for(const k of Object.keys(w)) if(!Object.hasOwn(n,k)){ delete x.set[k]; if(!x.del.includes(k)) x.del.push(k); }
     if(typeof prompt==='string'&&prompt.trim()!==String(promptWas||'').trim()) x.prompt=prompt;
-    x.gen=(x.gen||0)+1; p[slug]=x; return rearm(savePending(p,slug));
+    x.gen=(x.gen||0)+1; p[slug]=x; return into?true:rearm(savePending(p,slug));
   }
   // The shell sheet's Save kept as a patch: the fields it changed, and the global prompt ('' clears). → true when kept.
-  function queueAccount(fields,global){
-    const p=pending(), x=p[OPF_ACCT]||{set:{}};
+  function queueAccount(fields,global,into){
+    const p=into||pending(), x=p[OPF_ACCT]||{set:{}};
     Object.assign(x.set,opfClone(opfObj(fields)?fields:{})); if(typeof global==='string') x.global=global;
-    x.gen=(x.gen||0)+1; p[OPF_ACCT]=x; return rearm(savePending(p,OPF_ACCT));
+    x.gen=(x.gen||0)+1; p[OPF_ACCT]=x; return into?true:rearm(savePending(p,OPF_ACCT));
   }
   function rearm(kept){ if(kept){ tries=0; if(d.online&&d.online()) again(OPF_RETRY_MS); } return kept; }   // a user Save: fresh tries (round 6; offline: the reach)
-  function keepAccount(diff){ let ok=true;   // the shell sheet's whole Save (opfAccountDiff) kept here → true when all kept
-    if(Object.keys(diff.fields).length||typeof diff.global==='string') ok=queueAccount(diff.fields,diff.global);
-    for(const [slug,prompt] of Object.entries(diff.apps)) ok=queue(slug,{},{},prompt,(diff.appsWas||{})[slug])&&ok;
-    return ok; }
+  // The shell sheet's whole Save (opfAccountDiff) → true when kept. All or nothing (nightly 2026-12-17): each part is laid `into` ONE map, written whole; a store that refuses it keeps the old map.
+  function keepAccount(diff){ const p=pending(), parts=Object.keys(diff.apps);
+    if(Object.keys(diff.fields).length||typeof diff.global==='string'){ queueAccount(diff.fields,diff.global,p); parts.push(OPF_ACCT); }
+    for(const [slug,prompt] of Object.entries(diff.apps)) queue(slug,{},{},prompt,(diff.appsWas||{})[slug],p);
+    return !parts.length||rearm(parts.every((s)=>savePending(p,s))); }
   // ONE lane for every profile READ and write (rounds 2, 3): an older value never lands after a newer one. `wrote` counts
   // the writes sent: a read is a merge base only when no write has gone through since.
   let lane=Promise.resolve(), wrote=0;
