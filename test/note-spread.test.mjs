@@ -56,3 +56,39 @@ test('leaving or entering the scroll view mid-swipe ends a live spread leaf, so 
   assert.doesNotMatch(UI.match(/scroll:\{ set:\(v\)=>\{[^\n]*/)[0], /flipTouch=null/, 'never a bare flipTouch=null there');
   assert.match(UI, /function dropFlip\(why,e\)\{[\s\S]{0,300}?if\(sp\)\{ sp\.end\(false,true\); return; \}/, 'dropFlip ends a spread handle at once (end() clears turning)');
 });
+
+// 跨页移动 · The cross-page move (web/note-xmove) asks the spread what it PAINTED under the release point (slotAt).
+const plain = (o) => JSON.parse(JSON.stringify(o));   // out of the vm realm, so deepEqual compares values
+test('slotOf: the live side, this note\'s other page, or what was painted past the note; nothing painted is no slot', () => {
+  assert.deepEqual(plain(S.slotOf(0, 0, 2, 'page')), { side: 0, kind: 'live', i: 0 });
+  assert.deepEqual(plain(S.slotOf(1, 0, 2, 'page')), { side: 1, kind: 'page', i: 1 }, 'left live: the right page');
+  assert.deepEqual(plain(S.slotOf(0, 3, 4, 'page')), { side: 0, kind: 'page', i: 2 }, 'right live: the left page (always in the note)');
+  assert.deepEqual(plain(S.slotOf(1, 2, 3, 'sheet')), { side: 1, kind: 'sheet', i: 3 }, 'the empty next sheet: the slot just past the note');
+  assert.deepEqual(plain(S.slotOf(1, 0, 1, 'day')), { side: 1, kind: 'day', i: 1 }, 'the next day\'s first page');
+  assert.equal(S.slotOf(1, 0, 1, ''), null, 'nothing painted there: no target');
+});
+test('shiftOf: one page plus the spine gap, in page widths, either way; zero on the same side', () => {
+  for (const k of [0.3, 0.6, 0.75, 1]) {
+    const W = 816, g = S.geom(1180, k, W), want = (g.xs[1] - g.xs[0]) / (W * k);
+    assert.ok(Math.abs(S.shiftOf(0, 1, k, W) - want) < 1e-12, `left to right at k=${k}`);
+    assert.ok(Math.abs(S.shiftOf(1, 0, k, W) + want) < 1e-12, `right to left at k=${k}`);
+    assert.equal(S.shiftOf(1, 1, k, W), 0);
+  }
+});
+test('the cross-page move is wired: slotAt reads what was painted, the part is registered and attached by the select', () => {
+  assert.match(SRC, /if\(cv===pic\) picKind=/, 'the kind is recorded where the picture is painted');
+  assert.match(SRC, /function slotAt\(x\)\{ const I=c\.info\(\); if\(!lastOn\|\|turning\|\|picJ<0\|\|keyOf\(I\)!==lastKey\|\|I\.k!==lastK\) return null;/, 'a stale layout or a turn: no slot');
+  assert.ok(UI.includes('<!--PA_NOTE_XMOVE_UI-->'));
+  assert.match(WEB, /\{ marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove\.inline\.html' \}/);
+  const SEL = read('web/note-select.inline.html'), XM = read('web/note-xmove.inline.html');
+  assert.match(SEL, /X\.lift\(\); pushUndo\(\); retireSel\(\); liftLayer\(\); X\.lifted\(\);/);
+  assert.match(SEL, /if\(X\.drop\(e\)\) return; dropSel\(\);/);
+  // The selection box keeps its dashed blue style outside the ghost (a trailing comment once swallowed the style: a black box).
+  assert.match(SEL, /\n\s*if\(sel\.length\)\{ const b=selBBox\(\); if\(!b\|\|\(dragLayer&&dragLayer\.ghost\)\) return; ctx\.save\(\); ctx\.setLineDash\(\[6,4\]\); ctx\.strokeStyle='#2f6fed';/);
+  assert.match(XM, /PATips\.register\(\{id:'note-xmove'/);
+  assert.match(XM, /tip:'拖过中缝可移到另一页 · Drag across/, 'the tip: Chinese first');
+  assert.match(XM, /day:'不能移到另一天：请剪切，翻页，再粘贴 · /, 'the refusal: Chinese first');
+  assert.match(UI, /if\(st\[st\.length-1\]\.xmove\)\{ sx\.xmove\.swap\(st\.pop\(\),curRedo\(\)\); return; \}/, 'undo of a cross move: both pages');
+  assert.match(UI, /if\(rt\[rt\.length-1\]\.xmove\)\{ sx\.xmove\.swap\(rt\.pop\(\),curUndo\(\)\); return; \}/, 'redo too');
+  for (const f of ['note-xmove', 'note-select', 'note-spread']) assert.ok(read(`web/${f}.inline.html`).split('\n').length <= 300, `${f} within the 300-line budget`);
+});

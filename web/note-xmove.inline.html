@@ -1,0 +1,97 @@
+<!-- PANoteXMove — 跨页移动 · Move a selection to the other page of the landscape spread (owner iPad 2026-12-16: selected
+     writing or a picture can be dragged freely between the left and the right page; approved "move across").
+     Carried by note-ui (its PA_NOTE_XMOVE_UI marker), registered in web.mjs PA_COMPONENTS, attached by PANoteSelect.
+     Only the Journal's two-page spread uses it (N.spread, web/note-spread): the Bible note has no spread, so every hook
+     below returns at once there and its select is unchanged.
+       PANoteXMove.attach(N,S) → {lift(), lifted(), frame(L)→bool, drop(e)→bool, swap(entry,toStack), tip()}
+         N = the pad's interface (note-ui), S = the selection's (PANoteSelect: sel, dragLayer, takeLayer, moveItems, clampDrop).
+     THE GHOST: in the spread a lifted selection is its drag layer's canvas laid over the stage (.pnxm-ghost, above the
+     facing picture), so it stays visible over both pages; a move only sets its transform (O(1), no redraw).
+     THE DROP, keyed to what the spread PAINTED under the pointer at release (spread.slotAt):
+       · this note's other page: the items land there where released, pushed inside that page, which becomes the live page
+         with them still selected; ONE undo entry on it carries both pages; one save; both pages' `updated` stamped;
+       · the empty next sheet: that sheet becomes this note's next page first, then as above; undo takes it away again
+         when nothing else is on it;
+       · the next day's page (another note): refused. The items go back where they were lifted, nothing is saved, and a
+         flash says to Cut, turn the page and Paste (moving into another day is not built);
+       · the live page, a cancelled drag, a turn, a stale layout, or no layer (the canvas memory fallback, mostly the 12.9-inch
+         iPad): the usual same-page drop, clamped. -->
+<style id="pnxm-style">
+.pnxm-ghost{position:absolute;z-index:4;pointer-events:none;outline:1.5px dashed #2f6fed;outline-offset:-2px}
+.pnxm-at{position:absolute;z-index:4;pointer-events:none;visibility:hidden}
+</style>
+<script>
+(function(){
+  if(window.PANoteXMove) return;
+  const TXT={ tip:'拖过中缝可移到另一页 · Drag across the middle to move it to the other page',
+    day:'不能移到另一天：请剪切，翻页，再粘贴 · Can’t move to another day: Cut, turn the page, then Paste' };
+  function attach(N,S){
+    const spread=()=>{ const sp=N.spread; return sp&&sp.on()&&!sp.turning()?sp:null; };
+    const snapOf=pg=>({s:pg.strokes.map(N.cloneStroke),t:pg.pageHtml||'',i:pg.images.map(im=>({...im}))});
+    // The ink layer's place on the stage (stage px) and its scale (screen px per page px): the ghost and the tip anchor sit there.
+    const inkAt=()=>{ const st=N.stage, ir=N.ink.getBoundingClientRect(), sr=st.getBoundingClientRect();
+      return {x:ir.left-sr.left+st.scrollLeft,y:ir.top-sr.top+st.scrollTop,kz:ir.width/N.W}; };
+    let pre=null;   // the live page before the lift (its arrays, tombstones and redo): a refused drop puts exactly this back
+    // The first move of a drag, before pushUndo and retireSel. O(items) once per drag, as pushUndo's own snapshot.
+    function lift(){ const pg=N.page(); pre=spread()?{id:pg.id,s:pg.strokes.slice(),i:pg.images.slice(),
+      del:pg[IM_DEL]?{...pg[IM_DEL]}:null,redo:N.curRedo().slice()}:null; }
+    // After liftLayer: in the spread the layer's canvas goes onto the stage as the ghost (no layer: no ghost, no cross move).
+    function lifted(){ const L=S.dragLayer; if(!L||!pre) return; const a=inkAt();
+      Object.assign(L.cv.style,{left:(a.x+L.ox*a.kz)+'px',top:(a.y+L.oy*a.kz)+'px',width:(L.cw*a.kz)+'px',height:(L.ch*a.kz)+'px'});
+      L.cv.className='pnxm-ghost'; L.ghost={kz:a.kz,fresh:true}; N.stage.appendChild(L.cv); }
+    // One paint a frame (PANoteSelect paintFrame): the first draws the page without the selection, the rest only move the ghost.
+    function frame(L){ const g=L.ghost; if(!g) return false;
+      if(g.fresh){ g.fresh=false; N.inkCtx.clearRect(0,0,N.W,N.H); N.inkCtx.drawImage(N.committed,0,0,N.W,N.H); }
+      L.cv.style.transform='translate('+(L.dx*N.W*g.kz)+'px,'+(L.dy*N.W*g.kz)+'px)'; return true; }
+    // At release (PANoteSelect selUp, moved). → true when this took the drop; false: the usual same-page drop.
+    function drop(e){ const L=S.dragLayer, was=pre, sp=spread(); pre=null;
+      if(!L||!L.ghost||!was||!sp||!e||e.type!=='pointerup'||N.flipping||N.edgeBusy||N.previewing) return false;
+      const t=sp.slotAt(e.clientX), src=N.page(), NB=N.NB;
+      if(!t||t.kind==='live'||was.id!==src.id) return false;
+      if(t.kind==='day') return refuse(was,src);
+      if(t.kind==='sheet'&&t.i!==NB.pages.length) return false;   // the sheet is always the slot just past the note
+      if(t.kind==='page'&&(!NB.pages[t.i]||NB.pages[t.i]===src)) return false;
+      let created=null;
+      if(t.kind==='sheet'){ const np=N.freshPage(); NB.pages.push(np); NB.updated=Date.now(); created=np.id; }   // nothing stored before the drop
+      const tgt=NB.pages[t.i], lift=N.curUndo().pop();            // the lift's snapshot of the source goes into the ONE entry
+      S.takeLayer();
+      // t.shift: the target page's origin in live-page widths, so a point there is (live x - shift) in the target's own units.
+      const c=S.clampDrop({...L.b,x:L.b.x+L.dx-t.shift,y:L.b.y+L.dy},t.ph), tgtSnap=snapOf(tgt);
+      // The old ids were tombstoned on the source at the lift (retireSel); the items, re-minted then, move as they are.
+      for(const it of L.items){ const a=it.p?src.strokes:src.images, k=a.indexOf(it); if(k>=0) a.splice(k,1); }
+      S.moveItems(L.items,L.dx-t.shift+c.dx,L.dy+c.dy);
+      for(const it of L.items) (it.p?tgt.strokes:tgt.images).push(it);
+      N.guard.allowShrink(); src.updated=tgt.updated=Date.now();   // the source lost items on purpose; both pages changed (merge)
+      S.sel=L.items.map(it=>it.p?{kind:'stroke',i:tgt.strokes.indexOf(it)}:{kind:'image',i:tgt.images.indexOf(it)});
+      N.goLive(t.i);                                             // the target live, the selection kept (goPage would clear it)
+      N.curUndo().push({xmove:{src:src.id,srcSnap:lift,tgtSnap,created}}); N.curRedo().length=0; N.updateUndo();
+      N.scheduleSave(); tip(); return true; }
+    // The next day's page: the items go back exactly as they were before the lift, and nothing is saved.
+    function refuse(was,pg){ S.takeLayer(); pg.strokes=was.s; pg.images=was.i;
+      if(was.del) pg[IM_DEL]=was.del; else delete pg[IM_DEL];
+      N.curUndo().pop(); const rd=N.curRedo(); rd.length=0; rd.push(...was.redo); N.updateUndo();
+      N.rebuildCommitted(); N.redrawPage(); N.flash(TXT.day); return true; }
+    // Undo (to = redo stack) or redo (to = undo stack) of a cross-page move, on the live page (the target): both pages go back
+    // to their snapshots by ids (applySnap), and the mirror entry goes to `to`. An added sheet left with nothing else on it
+    // is taken away again and the source page is live; that undo leaves NO redo entry (the page and its redo go together).
+    function swap(e,to){ const x=e.xmove, NB=N.NB, tgt=N.page(), src=NB.pages.find(p=>p.id===x.src)||null;   // a source gone (another device): skipped
+      S.clearSelection(); N.commitPageHtml();
+      const mirror={xmove:{...x,srcSnap:src?snapOf(src):null,tgtSnap:snapOf(tgt)}};
+      N.applySnap(x.tgtSnap,tgt); if(src&&x.srcSnap) N.applySnap(x.srcSnap,src);
+      N.guard.allowShrink(); const now=Date.now(); tgt.updated=now; if(src) src.updated=now;
+      if(x.created===tgt.id&&src&&N.blankPg(tgt)){ N.goLive(NB.pages.indexOf(src)); NB.pages.splice(NB.pages.indexOf(tgt),1); NB.updated=now; N.guard.touch(); N.updatePageLabel(); }
+      else to.push(mirror);
+      N.rebuildCommitted(); N.redrawPage(); N.renderTextLayer(); if(N.spread) N.spread.repaint(); N.scheduleSave(); N.updateUndo(); }
+    // ONE-TIME TIP beside a selection in the spread (PATips): an invisible box over the selection is its anchor.
+    const at=document.createElement('div'); at.className='pnxm-at';
+    function anchor(){ const b=!S.dragLayer&&S.sel.length&&spread()?S.selBBox():null; if(!b){ at.remove(); return null; }
+      const a=inkAt(), w=N.W*a.kz;
+      Object.assign(at.style,{left:(a.x+b.x*w)+'px',top:(a.y+b.y*w)+'px',width:Math.max(1,b.w*w)+'px',height:Math.max(1,b.h*w)+'px'});
+      if(!at.parentNode) N.stage.appendChild(at); return at; }
+    if(window.PATips) window.PATips.register({id:'note-xmove',anchor,when:()=>N.tool==='select',text:TXT.tip});
+    function tip(){ if(window.PATips&&spread()) window.PATips.check(); }
+    return {lift,lifted,frame,drop,swap,tip};
+  }
+  window.PANoteXMove={attach,TXT};
+})();
+</script>

@@ -3,6 +3,19 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Cross-page move, the rest · 跨页移动的余项 (2026-12-17, feat/spread-cross-page-move)
+- Case c (the empty next sheet): if the user types text on the added page and then undoes the move, the page is kept
+  (not blank) and only the items go back; when the page is removed, no redo entry is left (documented in
+  web/note-xmove.inline.html swap). Not covered by an e2e; read in the code.
+- Real move into the NEXT DAY (plan step 6): refused today with a flash; needs ink-add for pictures, adds before rows and
+  a re-target on note_deleted, plus its own GPT review. Waits for the owner's word.
+- Pointer capture for a finger and the Pencil on real iPad WebKit (the facing picture under a held drag): the e2e aims
+  events at the ink layer as capture would; tried on the mini headless only, not on a device or the iOS Simulator.
+- Memory fallback (no drag layer, mostly the 12.9-inch iPad at full resolution): the drag stays on its own page,
+  clamped; no ghost. Read in the code, not forced in an e2e.
+- A rotation or pinch mid-drag: slotAt returns null on a changed layout, so the drop stays on its page; the ghost keeps
+  its old place until the drop. Read in the code, not tested.
+
 ## Photos back online, the rest · 联网后照片的余项 (2026-12-16, fix/photo-back-online)
 - A note photo is kept on this device only once it was shown online (web/offline-attach.js); a day never opened online
   shows grey offline until the network is back. Reading ahead a day's photos into that copy is a new feature (writing

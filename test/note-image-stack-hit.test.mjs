@@ -27,7 +27,7 @@ test('every picture hit-test goes through imageAt — no bottom-first findIndex 
 });
 
 test('a TAP with the select tool picks the top picture; a DRAG still box-selects everything', () => {
-  const up = /function selUp\(\)\{[\s\S]*?\n    \}/.exec(E);
+  const up = /function selUp\(e?\)\{[\s\S]*?\n    \}/.exec(E);
   assert.ok(up, 'selUp must be findable');
   assert.match(up[0], /tap=r\.w\*N\.W<SEL_TAP_PX&&r\.h\*N\.W<SEL_TAP_PX, top=tap\?imageAt\(r\.x,r\.y\):-1/, 'a tap is a marquee under SEL_TAP_PX in both directions');
   assert.match(up[0], /sel= top>=0\?\[\{kind:'image',i:top\}\]:itemsInRect\(r\)/, 'top picture wins; otherwise the old box-select');
@@ -37,7 +37,7 @@ test('a TAP with the select tool picks the top picture; a DRAG still box-selects
 test('a tap inside an existing selection box switches to the picture on top under it', () => {
   // With the bottom picture selected, the top one lies inside the selection box (+pad), so selDown
   // starts a moveDrag instead of a marquee. If that drag never moves, it was a tap: select the top picture.
-  const up = /function selUp\(\)\{[\s\S]*?\n    \}/.exec(E)[0];
-  assert.match(up, /const \{moved,lx,ly\}=moveDrag; moveDrag=null; if\(moved\)\{ dropSel\(\); touchPage\(\); scheduleSave\(\); return; \}/, 'a real move lands, saves and stops');
+  const up = /function selUp\(e?\)\{[\s\S]*?\n    \}/.exec(E)[0];
+  assert.match(up, /const \{moved,lx,ly\}=moveDrag; moveDrag=null; if\(moved\)\{ if\(X\.drop\(e\)\) return; dropSel\(\); touchPage\(\); scheduleSave\(\); return; \}/, 'a real move lands, saves and stops');
   assert.match(up, /const top=imageAt\(lx,ly\); if\(top>=0&&!\(sel\.length===1&&sel\[0\]\.kind==='image'&&sel\[0\]\.i===top\)\)\{ sel=\[\{kind:'image',i:top\}\]; redrawPage\(\); \}/, 'an unmoved tap re-targets the top picture');
 });

@@ -881,6 +881,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_SELECT_UI-->', file: 'note-select.inline.html' },
   // PANotePaste, the box select's copy, cut and paste (clipboard, placement, Paste button and pill): note-ui carries its marker. Appended last.
   { marker: '<!--PA_NOTE_PASTE_UI-->', file: 'note-paste.inline.html' },
+  // PANoteXMove, the spread's cross-page move（跨页移动: drag a selection to the other page）: note-ui carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

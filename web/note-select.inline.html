@@ -3,9 +3,10 @@
      PA_NOTE_SELECT_UI marker), registered in web.mjs PA_COMPONENTS. The Journal and the Bible note share it (shared PANote).
      SPLIT OUT OF note-ui WITH NO CHANGE IN BEHAVIOUR (R4/R8, 2026-12-16): the function bodies are note-ui's own, except that
      note-ui's changing state is read through N (N.W, N.cur, …) and the paste half's through P. Its copy/paste half is
-     web/note-paste.inline.html (PANotePaste), attached from here.
+     web/note-paste.inline.html (PANotePaste), attached from here; the spread's cross-page move is web/note-xmove.inline.html
+     (PANoteXMove), attached from here too (inert without the spread: the Bible note's select is unchanged).
        PANoteSelect.attach(N) → {sel (get/set), dragLayer (get), clearSelection, singleImage, imageAt, strokeBBoxN, selBBox,
-         deleteSel, landLayer, drawLayer, drawOverlay, backFlip, selDown(e), selMove(e), selUp(), onShortcut, paste}
+         deleteSel, landLayer, drawLayer, drawOverlay, backFlip, selDown(e), selMove(e), selUp(e), onShortcut, paste, xmove}
          N = the pad (note-ui Note()): live getters for its state (W, H, NB, cur, tool, txtEdit, guard, …) and its helpers
              (page, pageK, nX, nY, pushUndo, redrawPage, …), listed where note-ui attaches it. -->
 <script>
@@ -54,9 +55,12 @@
       clearSelection(); rebuildCommitted(); redrawPage(); touchPage(); scheduleSave(); }
     let dragLayer=null, frameRaf=0;          // a selection in flight (liftLayer) and its one pending paint a frame (paintFrame)
     // The copy/paste half (web/note-paste.inline.html) reads and sets the selection through S.
-    const S={get sel(){ return sel; }, set sel(v){ sel=v; },selBBox,landLayer,deleteSel,rectsIntersect,strokeBBoxN,clearSelection};
+    const S={get sel(){ return sel; }, set sel(v){ sel=v; },selBBox,landLayer,deleteSel,rectsIntersect,strokeBBoxN,clearSelection,
+      get dragLayer(){ return dragLayer; },takeLayer,moveItems,clampDrop};
     if(!window.PANotePaste) throw new Error('PANoteSelect: web/note-paste.inline.html is not on the page (its PA_NOTE_PASTE_UI marker)');
     const P=window.PANotePaste.attach(N,S), {clipKind,pasteAny,copySel,showPastePill,openSelMenu}=P;
+    if(!window.PANoteXMove) throw new Error('PANoteSelect: web/note-xmove.inline.html is not on the page (its PA_NOTE_XMOVE_UI marker)');
+    const X=window.PANoteXMove.attach(N,S);
 
     // RIGHT-CLICK opens the same menu the ⋯ does. If the click is outside the current selection
     // it selects what is under the pointer first — a context menu that acts on something you are
@@ -132,16 +136,16 @@
       const nx=nX(e), ny=nY(e);
       if(resizeDrag){ if(!resizeDrag.started){ resizeDrag.started=true; pushUndo(); const pg=page(), i=pg.images.indexOf(resizeDrag.im); if(i>=0) resizeDrag.im=retire(pg,'images',i); } const w=Math.max(0.05,nx-resizeDrag.im.x);
         resizeDrag.im.w=round4(w); resizeDrag.im.h=round4(w*resizeDrag.ratio); rebuildCommitted(); redrawPage(); return; }
-      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; pushUndo(); retireSel(); liftLayer(); }
+      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; X.lift(); pushUndo(); retireSel(); liftLayer(); X.lifted(); }
         const dx=nx-moveDrag.lx, dy=ny-moveDrag.ly, L=dragLayer; moveDrag.lx=nx; moveDrag.ly=ny;
         if(L){ L.dx+=dx; L.dy+=dy; } else translateSel(dx,dy);   // with a layer the items move once, at the drop
         if(!frameRaf) frameRaf=requestAnimationFrame(paintFrame); return; }
       if(marquee){ marquee.x1=nx; marquee.y1=ny; redrawPage(); }
     }
-    function selUp(){
+    function selUp(e){
       clearTimeout(_lpT);
       if(resizeDrag){ const chg=resizeDrag.started; resizeDrag=null; if(chg){ touchPage(); scheduleSave(); } return; }
-      if(moveDrag){ const {moved,lx,ly}=moveDrag; moveDrag=null; if(moved){ dropSel(); touchPage(); scheduleSave(); return; }
+      if(moveDrag){ const {moved,lx,ly}=moveDrag; moveDrag=null; if(moved){ if(X.drop(e)) return; dropSel(); touchPage(); scheduleSave(); return; }   // X.drop: the other page
         // A tap inside the selection box that did not move: if a picture lies on top under the finger,
         // the selection switches to it — so a picture over an already-selected one can still be picked.
         const top=imageAt(lx,ly); if(top>=0&&!(sel.length===1&&sel[0].kind==='image'&&sel[0].i===top)){ sel=[{kind:'image',i:top}]; redrawPage(); } return; }
@@ -149,7 +153,7 @@
         // A TAP (not a drag) on stacked pictures selects the one on top, not everything under the point.
         sel= top>=0?[{kind:'image',i:top}]:itemsInRect(r); marquee=null; redrawPage();
         // A TAP is where the next toolbar Paste goes, and it ends "paste puts the cut back".
-        if(tap){ P._tapAt={id:page().id,x:r.x,y:r.y}; P._cutHome=null; } }
+        if(tap){ P._tapAt={id:page().id,x:r.x,y:r.y}; P._cutHome=null; } X.tip(); }
     }
     // ── SELECTION DRAG AS A LAYER（选区作为一层拖动, owner iPad 2026-12-14 and 2026-12-16: moving selected writing was
     // "very slow"; a crash while dragging on the older 12.9-inch iPad). Every pointermove used to move every point,
@@ -175,13 +179,15 @@
       dragLayer={cv,S:new Set(items),items,b,ox,oy,cw:cv.width/k,ch:cv.height/k,dx:0,dy:0};
       rebuildCommitted();                                       // the page without the selection, once
     }
-    function drawLayer(){ const L=dragLayer; N.inkCtx.drawImage(L.cv,L.ox+L.dx*N.W,L.oy+L.dy*N.W,L.cw,L.ch); }
+    function drawLayer(){ const L=dragLayer; if(L.ghost) return; N.inkCtx.drawImage(L.cv,L.ox+L.dx*N.W,L.oy+L.dy*N.W,L.cw,L.ch); }
     // The items take the whole offset, the layer's memory goes, `committed` is the whole page again. → false: no layer.
-    function landLayer(){ const L=dragLayer; if(!L) return false; dragLayer=null;
-      const c=clampDrop({...L.b,x:L.b.x+L.dx,y:L.b.y+L.dy},N.H/N.W); moveItems(L.items,L.dx+c.dx,L.dy+c.dy); L.cv.width=0; L.cv.height=0; backFlip(); rebuildCommitted(); return true; }
+    function landLayer(){ const L=takeLayer(); if(!L) return false;
+      const c=clampDrop({...L.b,x:L.b.x+L.dx,y:L.b.y+L.dy},N.H/N.W); moveItems(L.items,L.dx+c.dx,L.dy+c.dy); rebuildCommitted(); return true; }
+    // The layer ends, its items NOT moved (the cross-page move places them itself): off the stage if it was the ghost, memory freed.
+    function takeLayer(){ const L=dragLayer; if(!L) return null; dragLayer=null; L.cv.remove(); L.cv.width=0; L.cv.height=0; backFlip(); return L; }
     // The page-turn canvas backed at the page's size again, when liftLayer let it go (the scroll view keeps none).
     function backFlip(){ if(!N.scrollView&&(flip.width!==bg.width||flip.height!==bg.height)) fitCanvas(flip,bg.width,bg.height); }
-    function paintFrame(){ frameRaf=0;
+    function paintFrame(){ frameRaf=0; if(dragLayer&&X.frame(dragLayer)) return;   // the spread's ghost: a transform, nothing redrawn
       if(!dragLayer||N.drawing){ if(!dragLayer) rebuildCommitted(); redrawPage(); return; }   // no layer: the full draw (once a frame)
       N.inkCtx.clearRect(0,0,N.W,N.H); N.inkCtx.drawImage(N.committed,0,0,N.W,N.H); drawLayer(); drawOverlay(); }   // paper, labels and pickers did not change
     function dropSel(){ if(frameRaf){ cancelAnimationFrame(frameRaf); frameRaf=0; }
@@ -189,7 +195,8 @@
     function drawOverlay(){ const ctx=N.inkCtx;
       if(marquee){ const r=normRect(marquee); ctx.save(); ctx.setLineDash([6,4]); ctx.strokeStyle='#2f6fed'; ctx.lineWidth=1;
         ctx.strokeRect(r.x*N.W,r.y*N.W,r.w*N.W,r.h*N.W); ctx.setLineDash([]); ctx.fillStyle='rgba(47,111,237,.08)'; ctx.fillRect(r.x*N.W,r.y*N.W,r.w*N.W,r.h*N.W); ctx.restore(); return; }
-      if(sel.length){ const b=selBBox(); if(!b) return; ctx.save(); ctx.setLineDash([6,4]); ctx.strokeStyle='#2f6fed'; ctx.lineWidth=1.5;
+      // In flight as the spread's ghost (web/note-xmove), the box is the ghost's own outline.
+      if(sel.length){ const b=selBBox(); if(!b||(dragLayer&&dragLayer.ghost)) return; ctx.save(); ctx.setLineDash([6,4]); ctx.strokeStyle='#2f6fed'; ctx.lineWidth=1.5;
         ctx.strokeRect(b.x*N.W-4,b.y*N.W-4,b.w*N.W+8,b.h*N.W+8); ctx.setLineDash([]);
         // The ⋯ handle for a handwriting selection, in the same place and the same shape as the
         // one a picture gets — the affordance should not change meaning with what is selected.
@@ -207,7 +214,7 @@
           ctx.fillText('⋯',(im.x+im.w)*N.W,im.y*N.W-1); }
         ctx.restore(); } }
     return {get sel(){ return sel; }, set sel(v){ sel=v; }, get dragLayer(){ return dragLayer; },
-      clearSelection,singleImage,imageAt,strokeBBoxN,selBBox,deleteSel,landLayer,drawLayer,drawOverlay,backFlip,selDown,selMove,selUp,onShortcut,paste:P};
+      clearSelection,singleImage,imageAt,strokeBBoxN,selBBox,deleteSel,landLayer,drawLayer,drawOverlay,backFlip,selDown,selMove,selUp,onShortcut,paste:P,xmove:X};
   }
   window.PANoteSelect={attach};
 })();
