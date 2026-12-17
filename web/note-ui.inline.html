@@ -5064,7 +5064,10 @@
     }
     if(lockBtn) lockBtn.addEventListener('click',()=>retryLoad());
     // The network is back: a note that could not be read for a network cause is read again by itself (no tap needed).
-    if(window.PANet) PANet.onBack(()=>{ const s=guard.state(); if(s.locked&&PANet.isNetFail({code:s.lockCode})) retryLoad(); });
+    // Both stop with the pad (globalsOff, run by destroy). The first used to stay registered for good (nightly review
+    // 2026-12-17): PANet kept every closed pad alive, and each return of the network read a closed pad's note again and drew
+    // it, which asked for its photos.
+    if(window.PANet) globalsOff.push(PANet.onBack(()=>{ const s=guard.state(); if(s.locked&&PANet.isNetFail({code:s.lockCode})) retryLoad(); }));
     if(window.PANet) globalsOff.push(PANet.onBack(imgRetry));   // and its photos that stayed placeholders (imgRetry)
 
     // ── Tool / color / size UI wiring ──
@@ -5640,7 +5643,7 @@
         const ok=insertHtmlAtCaret(sanitizeHtml(html)); if(ok){ clearTimeout(textTimer); commitPageHtml(); } return ok; },
       setTitle:(t)=>{ if(htitle) htitle.textContent=t||''; },
       // Returns the flush promise so a caller can await durability BEFORE the pad is gone.
-      destroy:()=>{ commitPageHtml(); const done=flushDurable(); clearTimeout(lockShowT); clearTimeout(textTimer); clearTimeout(warmT); warmT=-1; dropPageShots();   // warmT -1: no warm after destroy
+      destroy:()=>{ commitPageHtml(); const done=flushDurable(); clearTimeout(lockShowT); clearTimeout(lockStallT); clearTimeout(calmT); clearTimeout(textTimer); clearTimeout(warmT); warmT=-1; dropPageShots();   // warmT -1: no warm after destroy
         document.removeEventListener('pointerdown',onPopOutside,true); document.removeEventListener('keydown',onPopEsc,true); document.removeEventListener('paste',onDocPaste,true);
         try{ roStage&&roStage.disconnect(); }catch(_){ /* already gone */ }
         window.removeEventListener('message',onPrefs); window.removeEventListener('resize',onResize);
