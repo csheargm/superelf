@@ -247,7 +247,7 @@
     host.querySelectorAll('[data-sel]').forEach(b=>b.addEventListener('click',()=>{
       const a=b.dataset.sel; closePops();
       if(a==='ask') askSelection(); else if(a==='copy') copySel(false);
-      else if(a==='cut') copySel(true); else if(a==='paste') pasteSel();
+      else if(a==='cut') copySel(true); else if(a==='paste') pasteAny();   // the row shows for EITHER clipboard (syncPasteRows): pasteSel alone said "nothing to paste" over a copied picture
       else if(a==='delete') deleteSel(); }));
     return {clipKind,pasteAny,syncPasteRows,copySel,pasteOrigin,newPageSpot,pasteOnNewPage,pushDropPage,dropPastedPage,restorePastedPage,
       pasteSel,showPastePill,syncPastePill,saveClip,loadClip,openSelMenu,
