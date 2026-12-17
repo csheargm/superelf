@@ -1424,5 +1424,4 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - A stale fix_budget_min in a node's config is silently ignored (config.mjs does no unknown-key check); harmless, no warning.
 - If fixEach or fixRecord throws outside the per-finding try, runNightlyReview rejects with no briefing; the repos are reviewed again next night, no data lost.
 - Lost merge reply: selfpub finishSelf records 'ready' when mergePR throws in the merge step; if GitHub did merge, fixEach goes on and a later release ships that code unannounced. Fix in fix.mjs (lib/selfpub may not change): ask GitHub for the PR's merged state after a merge-step error, or stop the night on it.
-- fix_max counts per repo (fix-each.mjs sets tried=0 per call), so two selfpub repos can try 2*fix_max a night; deadline_min still caps it. Fix: pass the remaining allowance across repos like the night-wide stop.
 - The deadline tests (night-stop.test.mjs, fix-each.test.mjs) prove nothing new starts after the deadline, not a bound on the turn already running.

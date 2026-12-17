@@ -79,3 +79,27 @@ test('the whole run, fixes included, ends inside deadline_min: no separate fix b
     assert.equal(s.deadline_min, 60, 'the scheduler\'s limit is unchanged'); assert.equal('fix_budget_min' in s, false, 'no fix budget setting');
   } finally { rmTemp(fx.d); }
 });
+
+// The night as job.mjs runs it over two selfpub repos, with a stand-in lane (startFix); every start is counted.
+async function twoRepoNight(fx, byRepo, startFix, nightly = {}) {
+  const dir = path.join(fx.d, 'nr');
+  const out = await runNightlyReview({ cfg: { nightly_review: { enabled: true, dir, repos: REPOS(fx), ...nightly } },
+    env: {}, now: Date.now, audit: () => {}, verify, codex: codexOf(byRepo), startFix });
+  return { out, dir };
+}
+
+test('fix_max counts the whole night: two repos together start no more fixes than fix_max; the rest are "over the night\'s number"', { skip: POSIX_ONLY }, async () => {
+  const fx = setup();
+  try {
+    const fixMax = 2, calls = [];
+    const { out, dir } = await twoRepoNight(fx, { superelf: [finding('case-a'), finding('case-b')], 'superelf-two': [finding('case-c'), finding('case-d')] },
+      async (a) => { calls.push(a.request); return { state: 'failed', why: 'Checks failed', text: 'Could not fix', log: [], tries: 1 }; }, { fix_max: fixMax });
+    assert.equal(calls.length, fixMax, 'the night starts fix_max fixes in all, not fix_max per repo');
+    for (const n of [1, 2]) {
+      const [first, second] = lineOf(out.body, n);
+      assert.match(first, /改动没通过测试/, out.body);
+      assert.match(second, /超过了每晚自动修复的数量.* · .*over the night's number of automatic fixes/, out.body);
+    }
+    assert.equal(readState(dir).repos['superelf-two'].lastSha.length, 40, 'the second repo is still marked reviewed');
+  } finally { rmTemp(fx.d); }
+});

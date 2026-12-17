@@ -110,3 +110,10 @@ Two faults, read in the code:
    A `fix_budget_min` left in a node's config is ignored.
 
 No guard changes (check-guard.mjs, named-test-edit.mjs, lib/selfpub untouched): the loop only stops earlier.
+
+## Amendment (2026-12-17, nightly review): `fix_max` counts the whole night
+
+Fault, read in the code: `fixEach` counted its tries from 0 in every call, and job.mjs calls it once per repo, so a
+night with two fixing repos could start 2 x `fix_max` fixes. Decision: job.mjs makes one counter (`count`) per run and
+passes it into every `fixEach` call; a finding over the night's number is reported with the same reason as before
+(fix-words.mjs `max`). Test: test/nightly-review-night-stop.test.mjs, two repos through `runNightlyReview`.
