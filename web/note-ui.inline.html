@@ -3623,6 +3623,9 @@
       return out; }
     const selItems=()=>{ const pg=page(); return sel.map(it=>it.kind==='stroke'?pg.strokes[it.i]:pg.images[it.i]).filter(Boolean); };
     const translateSel=(dx,dy)=>moveItems(selItems(),dx,dy);
+    // A DROP STAYS ON THE PAGE (owner 2026-12-16): the shift that puts box b back inside a page ph widths tall; too big: left/top edge.
+    // TODO(R4): grows this over-budget file; seam: the Box-select block → web/note-select.inline.js.
+    const clampDrop=(b,ph)=>{ const c=(v,hi)=>Math.max(0,Math.min(v,hi)); return {dx:c(b.x,1-b.w)-b.x,dy:c(b.y,ph-b.h)-b.y}; };
     function moveItems(items,dx,dy){ for(const it of items){ if(it.p){ for(const pt of it.p){ pt[0]=round4(pt[0]+dx); pt[1]=round4(pt[1]+dy); } }
       else { it.x=round4(it.x+dx); it.y=round4(it.y+dy); } } }
     function deleteSel(){ if(!sel.length) return; pushUndo(); const pg=page();
@@ -3985,13 +3988,14 @@
     function drawLayer(){ const L=dragLayer; inkCtx.drawImage(L.cv,L.ox+L.dx*W,L.oy+L.dy*W,L.cw,L.ch); }
     // The items take the whole offset, the layer's memory goes, `committed` is the whole page again. → false: no layer.
     function landLayer(){ const L=dragLayer; if(!L) return false; dragLayer=null;
-      moveItems(L.items,L.dx,L.dy); L.cv.width=0; L.cv.height=0; backFlip(); rebuildCommitted(); return true; }
+      const c=clampDrop({...L.b,x:L.b.x+L.dx,y:L.b.y+L.dy},H/W); moveItems(L.items,L.dx+c.dx,L.dy+c.dy); L.cv.width=0; L.cv.height=0; backFlip(); rebuildCommitted(); return true; }
     // The page-turn canvas backed at the page's size again, when liftLayer let it go (the scroll view keeps none).
     function backFlip(){ if(!scrollView&&(flip.width!==bg.width||flip.height!==bg.height)) fitCanvas(flip,bg.width,bg.height); }
     function paintFrame(){ frameRaf=0;
       if(!dragLayer||drawing){ if(!dragLayer) rebuildCommitted(); redrawPage(); return; }   // no layer: the full draw (once a frame)
       inkCtx.clearRect(0,0,W,H); inkCtx.drawImage(committed,0,0,W,H); drawLayer(); drawOverlay(); }   // paper, labels and pickers did not change
-    function dropSel(){ if(frameRaf){ cancelAnimationFrame(frameRaf); frameRaf=0; } if(!landLayer()) rebuildCommitted(); redrawPage(); }
+    function dropSel(){ if(frameRaf){ cancelAnimationFrame(frameRaf); frameRaf=0; }
+      if(!landLayer()){ const b=selBBox(), c=b&&clampDrop(b,H/W); if(c&&(c.dx||c.dy)) translateSel(c.dx,c.dy); rebuildCommitted(); } redrawPage(); }   // no layer: moved per move, clamped here
     function drawOverlay(){ const ctx=inkCtx;
       if(marquee){ const r=normRect(marquee); ctx.save(); ctx.setLineDash([6,4]); ctx.strokeStyle='#2f6fed'; ctx.lineWidth=1;
         ctx.strokeRect(r.x*W,r.y*W,r.w*W,r.h*W); ctx.setLineDash([]); ctx.fillStyle='rgba(47,111,237,.08)'; ctx.fillRect(r.x*W,r.y*W,r.w*W,r.h*W); ctx.restore(); return; }
