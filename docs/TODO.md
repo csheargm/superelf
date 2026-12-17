@@ -4,11 +4,6 @@ Problems found while doing an asked-for task, not needed for that task. One line
 that found it in brackets. Pick from here; do not open a side session per item.
 
 ## Review of the 2026-12-17 nightly fixes, the rest · 夜间修复复查的余项 (2026-12-17, nightly-1217-ship)
-- Bible unit tests that call loadAnn() themselves race the page's own boot read (load() calls loadAnn a few ms after
-  runApp returns, so the test's read is superseded and a save is refused while ANN_LOADING). Three tests seen failing
-  under load now wait for `_booted` (app-load x2, note-summary-hosts), as app-load's titles test already did. The other
-  files that start a Bible page in test/helpers-app.mjs runApp and then save were not checked one by one; the one-place
-  fix is a boot wait inside runApp for a Bible page. Seen failing 3 times in 2 runs before the wait, 0 in 3 after.
 - Bible: a thread named by the node after the reader moved to another chapter is now refused (setConvoId with PAChat's
   scopeAt) and said, so the verse it was asked on gets no pointer and its next Ask AI starts a new thread; the
   conversation stays in the ☰ list. Better: write the pointer into the chapter it was asked on (read that file, set
