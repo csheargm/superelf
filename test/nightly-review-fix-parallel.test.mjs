@@ -11,7 +11,12 @@ import { startFakeGitHub } from './helpers-fake-github.mjs';
 import { loadState, PENDING } from '../lib/selfpub/state.mjs';
 import { forgetTries } from '../lib/selfpub/try.mjs';
 import { fixAll } from '../lib/nightly-review/fix-together.mjs';
-import { fixStatusWords } from '../lib/nightly-review/fix-words.mjs';
+import os from 'node:os';
+import { fixStatusWords, failedReason } from '../lib/nightly-review/fix-words.mjs';
+import { fixRecord } from '../lib/nightly-review/fix-each.mjs';
+import { applyAgent, PATCH_CONFLICT, PATCH_STALE } from '../lib/nightly-review/fix-apply.mjs';
+import { byDeadlineGate, LATE_TURN } from '../lib/nightly-review/wire.mjs';
+import { tgit } from './helpers-selfpub.mjs';
 import { nightlySetting } from '../lib/nightly-review/config.mjs';
 import { POSIX_ONLY, setup, wiredNight, applyPr } from './helpers-nightly-autofix.mjs';
 
@@ -50,7 +55,10 @@ test('the pool: four findings with fix_parallel 2 run two at a time in two check
     assert.equal(gh.st.pulls.length, 1, 'one PR'); assert.equal(gh.st.pulls[0].merged, true);
     const files = gh.files(gh.st.pulls[0]);
     for (const x of ['a', 'b', 'c', 'd']) assert.equal(String(files[`web/notes-${x}.md`]), `fix ${x}\n`);
-    const lines = lineOf(out.body), version = /fixed and released (v5\.\d+\.\d+)/.exec(lines[0])[1];
+    assert.equal(w.gated.turns, 4, 'every phase-A model turn went through the deadline gate; the put-together turns did not');
+    const lines = lineOf(out.body);
+    assert.equal(lines.length, 4, 'one line per finding');
+    const version = /fixed and released (v5\.\d+\.\d+)/.exec(lines[0])[1];
     for (const l of lines) assert.match(l, new RegExp(`已修复并发布 ${version.replace(/\./g, '\\.')}`), 'the same one release for all four');
     assert.equal(pendingLeft(fx.root).length, 0);
   } finally { await gh.close(); rmTemp(fx.d); }
@@ -78,11 +86,15 @@ test('the combined change refused (CI red, no follow-up): nothing is merged or r
   const fx = setup(); const gh = await startFakeGitHub();
   try {
     gh.st.checks = 'failure';
-    const { runAgent } = agent();
-    const out = await wiredNight(fx, gh, runAgent, [finding('case-a'), finding('case-b')], { ci_retries: 0 }).run();
-    for (const l of lineOf(out.body)) {
-      assert.match(l, /没有自动修好：今晚单独通过检查的修复合在一起后被拒绝，这个仓库今晚什么都没发布（GitHub CI 没通过） · not fixed automatically: tonight's fixes that passed alone were refused together, so nothing was published for this repo tonight \(GitHub CI failed on it\)/, out.body);
+    const { seen, runAgent } = agent();
+    const out = await wiredNight(fx, gh, runAgent, [finding('case-a'), finding('case-b')]).run();
+    assert.equal(seen.length, 2, 'the two phase-A turns only: no model turn touches the combined change after its red CI');
+    const lines = lineOf(out.body);
+    assert.equal(lines.length, 2, 'one line per finding');
+    for (const l of lines) {
+      assert.match(l, /没有自动修好：今晚这个仓库的那一个改动被拒绝，这个仓库今晚什么都没发布（GitHub CI 没通过） · not fixed automatically: this repo's one change tonight was refused, so nothing was published for this repo tonight \(GitHub CI failed on it\)/, out.body);
     }
+    assert.match(out.body, /\nFix: nothing was published: 2 handed to the dev session, 0 not started\n/, 'the technical line says nothing went out');
     assert.equal(gh.st.pulls.length, 1, 'one PR was opened for the combined change'); assert.equal(gh.st.pulls[0].merged, undefined, 'never merged');
     assert.equal(pendingLeft(fx.root).length, 0, 'the refused change was discarded');
     assert.doesNotMatch(out.subject, /\bfixed\b/);
@@ -93,7 +105,7 @@ test('the combined change refused (CI red, no follow-up): nothing is merged or r
 const lane = ({ tryFix, startFix } = {}) => {
   const published = [], tried = [];
   return { published, tried,
-    tryFix: tryFix || (async (a) => { tried.push(a); return { state: 'ready', patch: `diff ${a.request.slice(-12)}\n`, log: [], tries: 1 }; }),
+    tryFix: tryFix || (async (a) => { tried.push(a); return { state: 'ready', patch: `diff ${/\[medium\] (\S+)/.exec(a.request)[1]}\n`, log: [], tries: 1 }; }),
     startFix: startFix || (async (a) => { published.push(a); return { state: 'released', id: 'r1', version: 'v9.0.0', log: [{ turn: 1, head: 'publish: deploying v9.0.0' }] }; }) };
 };
 
@@ -126,8 +138,77 @@ test('one publish per repo: the passing fixes go out in ONE startFix call, in fi
   assert.equal(l.published.length, 1);
   const [p] = l.published;
   assert.equal(p.patches.length, 2); assert.match(p.request, /1\. web\/home\.css:1 \[medium\] f1/); assert.match(p.request, /2\. web\/home\.css:1 \[medium\] f3/);
-  assert.equal(p.retries, 0, 'the combined change is never re-made by a model; a CI follow-up still may be (ci_retries)'); assert.equal(p.ciRetries, S().ci_retries);
+  assert.deepEqual(p.patches, ['diff f1\n', 'diff f3\n'], 'each kept finding\'s own diff, in finding order');
+  assert.equal(p.retries, 0, 'the combined change is never re-made by a model'); assert.equal('ciRetries' in p, false, 'and never followed up after CI');
   assert.deepEqual(out.fixes.map((f) => [f.state, f.reason || f.version]), [['released', 'v9.0.0'], ['failed', 'checks'], ['released', 'v9.0.0']]);
   assert.deepEqual(out.log, [{ turn: 1, head: 'publish: deploying v9.0.0' }], 'the publish\'s attempts, once for the project');
   assert.equal(l.tried.filter((a) => a.patches).length, 1, 'one combine check: f3 on top of f1 (f1 passed alone)');
+});
+
+// Nightly review 2026-12-17 (round 1): every word in the briefing true, every step fail closed.
+test('the technical "Fix:" line comes from the tally: "went out" only when something did', () => {
+  const f = (state, o = {}) => ({ n: 1, where: 'w', state, text: 'x', ...o });
+  assert.equal(fixRecord({ fixes: [f('failed'), f('failed')] }).fix, 'nothing was published: 2 handed to the dev session, 0 not started');
+  assert.equal(fixRecord({ fixes: [f('handoff'), f('not-started')] }).fix, 'nothing was published: 1 handed to the dev session, 1 not started');
+  assert.equal(fixRecord({ fixes: [f('released', { id: 'r' }), f('released', { id: 'r' }), f('failed')] }).fix,
+    '2 went out as one change (2 released, 0 in CI, 0 merged with no release); 1 handed to the dev session, 0 not started');
+  assert.equal(fixRecord({ fixes: [f('failed', { merged: true, id: 'm' }), f('failed', { merged: true, id: 'm' })] }).fix,
+    '2 went out as one change (0 released, 0 in CI, 2 merged with no release); 0 handed to the dev session, 0 not started');
+});
+
+test('a combine step that could not start or gave nothing keeps its own reason, never "did not pass together"', async () => {
+  const answers = { f2: { state: 'not-started', text: 'not started: the earlier nightly fix abc is still being published' }, f3: null,
+    f4: { state: 'not-started', text: 'not started: no node owner' } };
+  const l = lane();
+  const tryFix = async (a) => (a.patches ? answers[/\[medium\] (f\d)\D*$/.exec(a.request)[1]] : l.tryFix(a));
+  const out = await fixAll(['f1', 'f2', 'f3', 'f4'].map((x) => finding(x)), { date: 'd', s: S(), deadline: Date.now() + 60000, now: Date.now, count: { n: 0 }, work: '/w', tryFix, startFix: l.startFix });
+  assert.deepEqual(out.fixes.map((x) => x.reason || x.state), ['released', 'busy', 'empty', 'error']);
+  assert.deepEqual(l.published[0].patches, ['diff f1\n'], 'only the kept one is published');
+});
+
+test('main moved since phase A (PATCH_STALE): nothing is put together or published, and each says main changed', async () => {
+  const l = lane();
+  const tryFix = async (a) => (a.patches ? { state: 'failed', why: '修复 1 … fix 1 no longer applies on today\'s main (PATCH_STALE): x' } : l.tryFix(a));
+  const out = await fixAll(['f1', 'f2', 'f3'].map((x) => finding(x)), { date: 'd', s: S(), deadline: Date.now() + 60000, now: Date.now, count: { n: 0 }, work: '/w', tryFix, startFix: l.startFix });
+  assert.equal(l.published.length, 0, 'fail closed: no publish');
+  assert.deepEqual(out.fixes.map((x) => [x.state, x.reason]), [['failed', 'stale'], ['failed', 'stale'], ['failed', 'stale']]);
+  assert.match(fixStatusWords(out.fixes[0]), /main 变了.* · not fixed automatically: main changed while tonight's fixes were made/);
+  assert.match(fixRecord(out).fix, /^nothing was published/);
+  // The same at the publish: said as "main changed", not as a refused combined change.
+  const one = await fixAll([finding('f1')], { date: 'd', s: S(), deadline: Date.now() + 60000, now: Date.now, count: { n: 0 }, work: '/w', tryFix: l.tryFix,
+    startFix: async () => ({ state: 'failed', why: 'fix 1 no longer applies on today\'s main (PATCH_STALE)' }) });
+  assert.equal(one.fixes[0].reason, 'stale');
+});
+
+test('applyAgent tells a diff that no longer fits today\'s main (PATCH_STALE) from one that clashes with the fixes before it (PATCH_CONFLICT)', { skip: POSIX_ONLY }, async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-apply-')), repo = path.join(d, 'r'), tmp = path.join(d, 'diffs');
+  try {
+    fs.mkdirSync(repo); tgit(repo, 'init', '-q'); tgit(repo, 'config', 'user.email', 't@example.com'); tgit(repo, 'config', 'user.name', 't');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'one\n'); fs.writeFileSync(path.join(repo, 'b.txt'), 'two\n');
+    tgit(repo, 'add', '-A'); tgit(repo, 'commit', '-qm', 'base');
+    const diffOf = (file, text) => { fs.writeFileSync(path.join(repo, file), text); const p = tgit(repo, 'diff'); tgit(repo, 'checkout', '--', '.'); return p; };
+    const a1 = diffOf('a.txt', 'A1\n'), a2 = diffOf('a.txt', 'A2\n'), b = diffOf('b.txt', 'B\n');
+    await assert.rejects(applyAgent([a1, a2], tmp)({ cwd: repo }), (e) => e.code === PATCH_CONFLICT && /fix 2 does not apply on top/.test(e.message));
+    tgit(repo, 'checkout', '--', '.');
+    fs.writeFileSync(path.join(repo, 'a.txt'), 'moved\n'); tgit(repo, 'commit', '-qam', 'main moved');
+    await assert.rejects(applyAgent([b, a1], tmp)({ cwd: repo }), (e) => e.code === PATCH_STALE && /fix 2 no longer applies on today's main/.test(e.message));
+    tgit(repo, 'checkout', '--', '.');
+    await assert.rejects(applyAgent([a1, b], tmp)({ cwd: repo }), (e) => e.code === PATCH_STALE && /fix 1 /.test(e.message));
+    assert.equal(failedReason(`x (${PATCH_STALE})`), 'stale'); assert.equal(failedReason(`x (${PATCH_CONFLICT})`), 'conflict');
+  } finally { rmTemp(d); }
+});
+
+test('the deadline gate: a model turn still waiting in the agent queue at the deadline never starts; one before it runs', async () => {
+  let clock = 0; const queue = [];
+  const enqueue = (fn) => new Promise((res) => queue.push(() => Promise.resolve().then(fn).then(res)));   // a queue that is full: runs when told
+  const gate = byDeadlineGate(enqueue, 100, () => clock);
+  let ran = 0;
+  const early = gate(async () => { ran++; return { ok: true, text: 'done' }; });
+  const late = gate(async () => { ran++; return { ok: true, text: 'done' }; });
+  await queue.shift()();   // dequeued before the deadline
+  clock = 100;             // the deadline passes while the second still waits
+  await queue.shift()();
+  assert.deepEqual(await early, { ok: true, text: 'done' });
+  assert.equal(await late, LATE_TURN); assert.equal(ran, 1, 'the late turn never started');
+  assert.equal(failedReason(`未改动 superelf · superelf was not changed: ${LATE_TURN.text}`), 'deadline', 'the lane\'s answer reads "ran out of time"');
 });

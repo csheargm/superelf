@@ -55,33 +55,21 @@ test('every try fails → discarded (the lane is free for the next change), the 
     assert.equal(own.ready, true, 'the owner\'s next change starts fresh (nothing left open)');
     assert.equal(getChange(fx.root, own.id).startedBy, undefined);
     const s = (v) => nightlySetting({ nightly_review: { enabled: true, fix_retries: v } }, {});
-    assert.equal(s(0).fix_retries, 0); assert.equal(nightlySetting({}, {}).fix_retries, 2, 'default 2'); assert.equal(nightlySetting({}, {}).ci_retries, 1);
+    assert.equal(s(0).fix_retries, 0); assert.equal(nightlySetting({}, {}).fix_retries, 2, 'default 2'); assert.equal('ci_retries' in nightlySetting({}, {}), false, 'no CI follow-up setting any more (docs/adr/0063)');
     for (const bad of [-1, 1.5, 99, '2']) assert.throws(() => s(bad), /fix_retries/, String(bad));
   } finally { await gh.close(); rmTemp(fx.d); }
 });
 
-test('red CI → one automatic follow-up, the PR replaced; green the second time → released', { skip: POSIX_ONLY }, async () => {
-  const fx = setup(); const gh = await startFakeGitHub({ onMerge: (pr) => fx.doMerge(pr) });
-  gh.st.checks = 'failure';
-  try {
-    const { seen, runAgent } = agentOf(['notes v1\n', 'notes v2\n']);
-    const { d, published } = deps(fx, gh, runAgent);
-    const turn = d.runTurn;
-    d.runTurn = (m) => { if (seen.length === 1) gh.st.checks = 'success'; return turn(m); };   // CI goes green for the follow-up
-    const out = await runSelfpubFix(opts(), d);
-    assert.equal(out.state, 'released', JSON.stringify(out.log));
-    assert.match(seen[1], /GitHub CI was red/);
-    assert.equal(published.length, 2); assert.ok(published.every((p) => p.startedBy === NIGHTLY_ORIGIN));
-    assert.equal(gh.st.pulls.length, 2); assert.equal(gh.st.pulls[0].closed, true, 'the red PR was replaced');
-  } finally { await gh.close(); rmTemp(fx.d); }
-});
-
-test('red CI with no follow-up left → failed, discarded, the PR kept open for reference', { skip: POSIX_ONLY }, async () => {
+// docs/adr/0063 (nightly review 2026-12-17): no model turn follows a publish, so what was published is exactly what was
+// checked (and, for the combined change, credited to each finding). Red CI ends the fix, even with redos left.
+test('red CI → failed after ONE publish and no further model turn, discarded, the PR kept open for reference', { skip: POSIX_ONLY }, async () => {
   const fx = setup(); const gh = await startFakeGitHub();
   gh.st.checks = 'failure';
   try {
-    const { d } = deps(fx, gh, agentOf(['notes\n']).runAgent);
-    const out = await runSelfpubFix(opts({ ciRetries: 0 }), d);
+    const { seen, runAgent } = agentOf(['notes\n', 'notes v2\n']);
+    const { d, published } = deps(fx, gh, runAgent);
+    const out = await runSelfpubFix(opts({ retries: 2 }), d);
+    assert.equal(seen.length, 1, 'no follow-up turn after the red CI'); assert.equal(published.length, 1); assert.equal(gh.st.pulls.length, 1);
     assert.equal(out.state, 'failed');
     assert.match(out.text, /publish CI_RED/); assert.match(out.text, /The last PR stays open for reference: https:\/\/github\.com\/csheargm\/superelf\/pull\/1/);
     assert.ok(Object.values(loadState(fx.root).changes).every((c) => c.state === 'discarded'));

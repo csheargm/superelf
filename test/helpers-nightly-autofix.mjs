@@ -46,7 +46,7 @@ export function deps(fx, gh, runAgent, extra = {}) {
     publish: (id) => { published.push({ id, startedBy: getChange(fx.root, id).startedBy }); return publishNightly({ sroot: fx.root, options: selfpubOptions(cfg, fx.terms), ownerId: OWNER.id }, id); },
     ...extra } };
 }
-export const opts = (o = {}) => ({ request: 'Nightly review fixes 2026-11-29. Fix web/notes.md.', retries: 2, ciRetries: 1, waitMs: 20000, deadline: Date.now() + 120000, ...o });
+export const opts = (o = {}) => ({ request: 'Nightly review fixes 2026-11-29. Fix web/notes.md.', retries: 2, waitMs: 20000, deadline: Date.now() + 120000, ...o });
 export const fresh = (fx, message = '改 superelf：x', extra = {}) => runCoreChange({ user: OWNER, origin: { fromApp: false }, message, convo: 'c1', root: fx.root, cloneUrl: fx.bare, runAgent: agentOf(['ok\n']).runAgent, render: okRender, cfg: {}, ...extra });
 
 // docs/adr/0063: the night through the REAL wiring (lib/nightly-review/wire.mjs nightlyJobs): its phase-A checkouts (each a
@@ -54,16 +54,20 @@ export const fresh = (fx, message = '改 superelf：x', extra = {}) => runCoreCh
 // (runAgent), Codex and the verify pass are stand-ins; the lane, its guards, the publish gate and the fake GitHub are real.
 // findings: what Codex finds once per repo folder (a list, or { <folder name>: list }). nightly: extra nightly_review settings.
 export function wiredNight(fx, gh, runAgent, findings, nightly = {}) {
-  const dir = path.join(fx.d, 'nr'), seen = new Set();
+  const dir = path.join(fx.d, 'nr'), seen = new Set(), gated = { turns: 0 };
   const cfg = { ...cfgOf(fx, gh), users: [OWNER], claude_cmd: 'claude',
     nightly_review: { enabled: true, dir, repos: [{ name: 'superelf', url: fx.bare, fix: 'selfpub' }], fix_retries: 0, ...nightly } };
   const jobs = nightlyJobs({ cfg, root: fx.terms, audit: () => {}, enqueue: (f) => f(), version: () => 'v5.0.0', trashConvo: () => false,
     runClaude: async ({ prompt }) => (/does not code/.test(prompt) ? { ok: false, text: 'plain-words pass off in this test' } : { ok: true, text: 'CONFIRMED\nchecked the line' }),
     codex: async ({ cwd }) => { const first = !seen.has(cwd); seen.add(cwd);
       return { ok: true, text: first ? JSON.stringify(Array.isArray(findings) ? findings : findings[path.basename(cwd)] || []) : '[]' }; },
-    coreTurn: (owner, request, convoId, startedBy, over = {}) => { seedBase(fx, gh);
-      return coreChatTurn({ user: owner, origin: { fromApp: false }, demo: false, request, convoId, startedBy, cfg, runAgent, render: okRender, cloneUrl: fx.bare, line: () => {}, ...over }); } });
-  return { dir, cfg, run: () => jobs['nightly-review'].run(OWNER, {}) };
+    // As web.mjs: over.enqueue (the deadline gate) is the model turn's way into the agent queue, and an answer that is not
+    // ok is a failed agent (lib/selfpub/chat.mjs coreDeps).
+    coreTurn: (owner, request, convoId, startedBy, { enqueue: gate, ...over } = {}) => { seedBase(fx, gh);
+      const viaGate = gate ? async (a) => { gated.turns++; const r = await gate(async () => ({ ok: true, v: await runAgent(a) }));
+        if (!r.ok) throw Object.assign(new Error(r.text), { code: 'AGENT_FAILED' }); return r.v; } : runAgent;
+      return coreChatTurn({ user: owner, origin: { fromApp: false }, demo: false, request, convoId, startedBy, cfg, runAgent: viaGate, render: okRender, cloneUrl: fx.bare, line: () => {}, ...over }); } });
+  return { dir, cfg, gated, run: () => jobs['nightly-review'].run(OWNER, {}) };
 }
 
 // What a real GitHub merge does: main gets exactly the PR's files (gh.files reads the PR's tree from the fake).

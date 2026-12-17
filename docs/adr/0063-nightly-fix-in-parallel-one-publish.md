@@ -26,15 +26,21 @@ went to the dev session as "a fix was already released tonight".
    is server code that applies the diffs (fix-apply.mjs, `git apply`, atomic); it names every file it wrote as a tool
    call, so the jail backstop reads them, and its reply's "Changed files:" list is the real diff. A diff that does not
    apply is left out alone (`conflict`); one that fails the checks together is left out alone (`clash`), each with its
-   reason. The first passed alone, so it is kept without a second check.
+   reason; a step that could not start or gave nothing says that instead (`busy`, `owner`, `error`, `empty`). The first
+   passed alone, so it is kept without a second check. A diff that does not apply on today's main even alone
+   (`PATCH_STALE`: main moved after phase A) stops the repo's fixing: nothing is put together or published, and each
+   finding says main changed (`stale`), fail closed.
 3. **One publish per repo per night.** The kept diffs are put together once more in the node's own lane and go through
    `startFix` → `runSelfpubFix` exactly as a single change did: jail backstop, checks, test-edit guard, publish gate (Try
    it exemption, caps, deny list, privacy scan), CI, merge, release. That one result is every kept finding's result
-   (fixed and released / sent, waiting for CI / merged but not released). The combined change is never re-made by a
-   model (`retries` 0); a CI follow-up is a model turn on it (`ci_retries`), as for any nightly fix.
+   (fixed and released / sent, waiting for CI / merged but not released). No model turn ever touches the combined
+   change: no redo (`retries` 0) and no CI follow-up (review round 1, 2026-12-17: a follow-up turn could drop one
+   finding's diff to get CI green while that finding was still reported fixed). So what is published is exactly the
+   kept diffs each finding is credited with. The CI follow-up (`ci_retries`) is removed from the nightly fix altogether.
 4. **Refused together: nothing published.** If the combined change is refused (a guard, the gate, red CI), nothing is
    published for that repo, and each kept finding says so plainly, with the reason beside it (`combined`, 中文 first:
-   今晚单独通过检查的修复合在一起后被拒绝，这个仓库今晚什么都没发布（GitHub CI 没通过）).
+   今晚这个仓库的那一个改动被拒绝，这个仓库今晚什么都没发布（GitHub CI 没通过）). The technical `Fix:` line is worded
+   from the tally: "went out as one change" only when something did, else "nothing was published".
 5. **What replaces the one-by-one stop.** Inside a repo there is nothing to stop: it has one publish. Across repos the
    ADR 0062 night-wide stop is kept as it was (fix-each.mjs `nightStop`, now read from the one publish): after a repo's
    publish released (the deploy restarts the node), merged with no release, or is still in CI, no later repo tries or
@@ -43,7 +49,9 @@ went to the dev session as "a fix was already released tonight".
 6. **One fail-closed deadline (R19).** The run's own `deadline_min`, fixes included. Every phase-A try and combine step
    is raced against it (`byDeadline`): one still running then is reported "ran out of time" and left to end by itself in
    its own checkout (fix.mjs checks the deadline after the turn and discards it; the next run discards any stray). No
-   step starts after it, and no publish starts once it has passed (fix-together.mjs, and fix.mjs opens nothing on GitHub
+   step starts after it: a model turn still WAITING in the agent queue at the deadline never starts, because the check
+   runs when it leaves the queue (wire.mjs `byDeadlineGate`, passed as `over.enqueue` to web.mjs `coreTurn`), so it
+   holds no slot the owner's chat waits for. No publish starts once it has passed (fix-together.mjs, and fix.mjs opens nothing on GitHub
    after it). The publish's CI wait ends at it ("in CI", as before). Nothing is published twice or in part.
 7. **Kept from ADR 0062:** a finding about a test itself is handed to the dev session untried; `fix_max` counts the
    findings tried in the whole night; an empty, unknown or thrown result is "not fixed" (R14), and so is a "ready"
@@ -51,14 +59,16 @@ went to the dev session as "a fix was already released tonight".
 
 No guard changes: check-guard.mjs, named-test-edit.mjs, lib/selfpub/* and CI are untouched; their tests run unchanged.
 The publish gate is read once more per finding (phase A), never relaxed. Wiring: web.mjs `coreTurn` takes an
-`over: { cfg, runAgent }` so the job can name the checkout (another `selfpub_root`) and the put-together turn.
+`over: { cfg, runAgent, enqueue }` so the job can name the checkout (another `selfpub_root`), the put-together turn,
+and the deadline-gated way into the agent queue.
 
 ## Settings (config `nightly_review`, read at every run)
 
 - `fix_parallel` (new): findings tried at the same time, default 3, 1–5. Guessed, not measured: 3 matches the node's
   agent queue (`max_concurrent`, default 3), which every session waits in anyway; each place is one clone on disk.
 - `fix_max`: findings tried per night, default 5 (0–20), unchanged.
-- `fix_retries` (default 2), `ci_retries` (default 1), `publish_wait_min` (default 30): unchanged meaning.
+- `fix_retries` (default 2, phase A only), `publish_wait_min` (default 30): unchanged meaning.
+- `ci_retries`: removed (see point 3). A node config that still sets it is not refused; the value is ignored.
 - `deadline_min`: default 60, the whole run, unchanged; its comment now says it is a guess.
 
 ## Consequences and known limits
@@ -67,8 +77,14 @@ The publish gate is read once more per finding (phase A), never relaxed. Wiring:
 - Phase A's sessions share the agent queue with the owner's own chat: at the run's time the owner's turn may wait.
   Each try also renders its page in headless Chromium, up to `fix_parallel` at once.
 - A combined change refused at the publish (red CI, a merge refusal) costs every finding in it that night: the owner's
-  accepted cost of one publish. The CI follow-up turn sees only "CI was red" (as before).
+  accepted cost of one publish. For a code (non-data) fix the lane's own tests are CI-only, so "checked alone" in phase A
+  means the static guards and the gate preview; CI runs once, on the combined change, and one bad code fix makes it red
+  for all. Bisecting on red CI is not built (it would publish more than once a night).
+- A turn that STARTED before the deadline still runs to its own timeout in its checkout: at most min(`fix_parallel`,
+  `max_concurrent`) such turns, where the one-at-a-time flow had one.
+- A put-together diff that edits `.gitignore` could hide another fix's new file from the published change while that
+  finding is credited. Not seen; phase A's own checks would usually catch a fix that edits `.gitignore`.
 - The tries start at about the same time but each fetches main itself, so their bases can differ if main moves during
-  phase A; a diff that then does not apply is left out as a conflict.
+  phase A; a diff that then does not apply on today's main stops the repo's publish for the night (`stale`).
 - Phase A and the publish share the one deadline; a long phase A leaves less time to publish.
 - Each phase-A checkout keeps its change records (discarded) in its own state.json; they are not pruned.

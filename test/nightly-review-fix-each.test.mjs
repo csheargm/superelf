@@ -87,7 +87,10 @@ test('the owner\'s own open change: every finding is still checked in its own ch
     const { seen, runAgent } = agent();
     const out = await wiredNight(fx, gh, runAgent, [finding('case-good-one'), finding('case-good-five')]).run();
     assert.equal(seen.length, 2, 'phase A never touches the node\'s lane, so the owner\'s change does not block it');
-    for (const l of lineOf(out.body)) assert.match(l, /还没修：你自己的 superelf 改动还没发布或丢弃 · not fixed yet: your own superelf change was still open/);
+    const lines = lineOf(out.body);
+    assert.equal(lines.length, 2, 'one line per finding');
+    for (const l of lines) assert.match(l, /还没修：你自己的 superelf 改动还没发布或丢弃 · not fixed yet: your own superelf change was still open/);
+    assert.match(out.body, /\nFix: nothing was published: 0 handed to the dev session, 2 not started\n/);
     assert.match(out.body, /需要你 · Needs you[\s\S]*2 problems in superelf were not fixed: your own superelf change was still open/);
     assert.equal(gh.st.pulls.length, 0); assert.equal(pendingLeft(fx.root).length, 1, 'the owner\'s change is left as it is');
   } finally { await gh.close(); rmTemp(fx.d); }

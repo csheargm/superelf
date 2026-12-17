@@ -331,8 +331,9 @@ const JOBS = {
   // Nightly review（夜间代码审查）— lib/nightly-review, docs/adr/0046. Owner only, off unless nightly_review is set.
   // A superelf fix goes through the core lane as the owner's composer turn (ADR 0044), marked as the job's (ADR 0049 amendment).
   ...nightlyJobs({ cfg, root: ROOT, audit: (...a) => audit(...a), enqueue: (f) => enqueue(f), runClaude, trashConvo, version: appVersion,
-    // over: { cfg, runAgent } — the nightly fix's own checkout (another selfpub_root) or its put-together turn (docs/adr/0063).
-    coreTurn: (owner, request, convoId, startedBy, over = {}) => coreChatTurn({ ...coreTurnDeps(owner, { fromApp: false }, request, convoId, () => {}), ...over, startedBy }) }),
+    // over: { cfg, runAgent, enqueue } — the nightly fix's own checkout (another selfpub_root), its put-together turn, or its
+    // deadline-gated way into the agent queue (docs/adr/0063).
+    coreTurn: (owner, request, convoId, startedBy, { enqueue: gate, ...over } = {}) => coreChatTurn({ ...coreTurnDeps(owner, { fromApp: false }, request, convoId, () => {}, gate), ...over, startedBy }) }),
 };
 
 // ── The job set for ONE user, resolved FRESH on every use ──────────────────────────────
@@ -1822,7 +1823,7 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
 }
 
 // The core lane's wiring (lib/selfpub/chat.mjs): its jailed agent, the renderer, and how its answer is stored.
-const coreTurnDeps = (user, origin, request, convoId, line) => coreDeps({ cfg, enqueue, runClaude, demo: demoOn(cfg), user, origin, request, convoId, line });
+const coreTurnDeps = (user, origin, request, convoId, line, gate) => coreDeps({ cfg, enqueue: gate || enqueue, runClaude, demo: demoOn(cfg), user, origin, request, convoId, line });
 const endCoreTurn = (user, convo, sp, startedAt, line, res) => endCore({ convo, sp, startedAt, line, res, save: () => saveConvo(user, convo) });
 
 // Launch the detached Multi-LLM assessment for the turn just answered (fire-and-forget —

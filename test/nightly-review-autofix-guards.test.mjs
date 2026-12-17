@@ -46,8 +46,8 @@ test('a retry keeps every finding of the request; only the fed-back failure repo
   assert.ok(!out.includes('R'.repeat(RETRY_REPLY_MAX + 1)));
   const full = 'F'.repeat(FIX_REQUEST_MAX);
   assert.ok(retryRequest(full, 'boom', { attempt: 3 }).endsWith(full), 'a full-size request is kept whole too');
-  const short = retryRequest('Fix a.', 'boom', { attempt: 2, ci: true });
-  assert.match(short, /GitHub CI was red/); assert.match(short, /boom/); assert.ok(short.endsWith('Fix a.'));
+  const short = retryRequest('Fix a.', 'boom', { attempt: 2 });
+  assert.match(short, /checks on this change failed/); assert.match(short, /boom/); assert.ok(short.endsWith('Fix a.'));
 });
 
 test('cleanup trashes only the old flow\'s untouched two-message chat, never one the owner went on in', { skip: POSIX_ONLY }, async () => {
@@ -127,18 +127,6 @@ test('merged but no release cut, after the briefing: said once as "needs you", t
     assert.equal(st.final, true); assert.equal(st.publishFailed, true);
     assert.match(st.text, /NO_RELEASE/); assert.match(st.text, /pull\/8/);
   } finally { rmTemp(fx.d); }
-});
-
-test('a CI follow-up that changes nothing is not sent to CI again: failed, said why', { skip: POSIX_ONLY }, async () => {
-  const fx = setup(); const gh = await startFakeGitHub();
-  gh.st.checks = 'failure';
-  try {
-    const { d, published } = deps(fx, gh, agentOf(['same notes\n']).runAgent);
-    const out = await runSelfpubFix(opts({ ciRetries: 1 }), d);
-    assert.equal(out.state, 'failed', JSON.stringify(out));
-    assert.equal(published.length, 1, 'the identical tree is not published twice');
-    assert.match(out.text, /changed nothing/); assert.equal(out.discarded, true);
-  } finally { await gh.close(); rmTemp(fx.d); }
 });
 
 test('a fix that edits an existing test or CI is never published unattended: discarded, said why', { skip: POSIX_ONLY }, async () => {
