@@ -1,4 +1,13 @@
 {
+  "v5.76.0": {
+    "date": "2026-12-17",
+    "time": "2026-12-17T10:09:10.231Z",
+    "features": [
+      "横向双页中，选中的笔迹或图片可在左右两页之间自由拖动 · In the landscape two-page spread, selected writing or a picture drags freely between the left and the right page"
+    ],
+    "fixes": [],
+    "through": "c4f358dc7e747a729af99d96e24a269b1733a8a9"
+  },
   "v5.75.1": {
     "date": "2026-12-17",
     "time": "2026-12-17T08:00:46.232Z",
