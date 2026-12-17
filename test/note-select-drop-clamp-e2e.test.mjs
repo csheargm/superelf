@@ -2,7 +2,7 @@
 // to the other page"). The drop moved the items by the whole drag with no bound, so writing or a picture dropped past
 // the spine of the landscape spread, or past any edge of a single page, was stored at x>1, x<0 or above the top: drawn
 // nowhere, selectable nowhere, back only by undo. Now the drop pushes the selection's box back inside the page
-// (clampDrop). Moving between pages is NOT built here (it waits for the owner's word).
+// (clampDrop). In the spread a drop past the spine moves to the other page (web/note-xmove, its own e2e).
 // On a throwaway root (helpers-note-link: never a live node) with generated pages. PA_E2E_ENGINE=webkit runs it in iPad
 // Safari's engine. Pointer types touch, pen and mouse, each aimed at the ink layer as the browser's capture delivers
 // it (iPad touch and the Pencil keep sending to the element they began on). [webkit-ci]
@@ -91,7 +91,9 @@ async function edgeDrops(device, label) {
     if (label === 'spread') assert.match(lbl, /1–2/, `CONTROL: the spread is on (${lbl})`);
     else assert.doesNotMatch(lbl, /1–2/, `CONTROL: one page (${lbl})`);
     const b0 = bboxOf(pg);
-    for (const type of ['touch', 'mouse', 'pen']) for (const E of EDGES) {
+    // In the spread, past the spine is the OTHER page now: the cross-page move (note-spread-xmove-e2e) owns that drop.
+    const edges = label === 'spread' ? EDGES.filter((E) => E.edge !== 'right') : EDGES;
+    for (const type of ['touch', 'mouse', 'pen']) for (const E of edges) {
       const what = `${label} ${type} past the ${E.edge}`, H = await pageH(frame);
       await boxSel(frame, type, { x: b0.x - 0.03, y: b0.y - 0.03, w: b0.w + 0.06, h: b0.h + 0.06 });
       await drag(frame, type, b0.x + b0.w / 2, b0.y + b0.h / 2, E.dx, E.dy);

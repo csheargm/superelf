@@ -3605,6 +3605,9 @@
       get drawing(){ return drawing; }, get inkCtx(){ return inkCtx; }, get scrollView(){ return scrollView; }, get txtEdit(){ return txtEdit; },
       get undoStacks(){ return undoStacks; }, get redoStacks(){ return redoStacks; }, get textPanel(){ return textPanel; }, get guard(){ return guard; },
       get tool(){ return tool; }, get NO_TEXT_PANEL(){ return NO_TEXT_PANEL; },
+      // The spread's cross-page move (web/note-xmove). TODO(R4 seam): N grows this over-budget file; N itself → its own part.
+      get spread(){ return spreadView; }, get flipping(){ return flipping; }, get edgeBusy(){ return edgeBusy; }, get previewing(){ return previewing; },
+      stage,applySnap:(s,pg)=>applySnap(s,pg),goLive:(i)=>goLive(i),blankPg:(p)=>blankPg(p),
       ink,bg,flip,host,opts,textLayer,page,pageK,nX,nY,q,showRow,denorm,round4,freshPage,imTombstone,ico,TAU,HANDLE,PASTE_LBL,TOTAL_CANVAS_PX,
       backed,commitPageHtml,drawCommitted,drawImages,drawPens,drawStroke,dropPeeks,fitCanvas,flash,flipTo,mint,openImgMenu,pasteImage,placeHandleMenu,
       pushUndo,rebuildCommitted,redrawPage,renderTextLayer,retire,retireSel,setupCanvases,updatePageLabel,undo,redo,
@@ -3635,7 +3638,7 @@
     // Undo/redo by ids (docs/adr/0057), never a whole-page restore: an item the snapshot lacks goes only if THIS pad
     // made it (own; tombstoned), an item only the snapshot has comes back (under a new id when its old one is
     // tombstoned), and an item another tab or device added stays. So an undo never drops someone else's ink.
-    function applySnap(snap){ const pg=page();
+    function applySnap(snap,pg=page()){   // pg: another page of this note too (a cross-page move's undo; never while previewing)
       for(const [kind,list,clone] of [['strokes',snap.s||[],cloneStroke],['images',snap.i||[],im=>({...im})]]){
         const now=new Map(pg[kind].map(it=>[it.id,it])), want=new Set(list.map(it=>it.id)), out=[];
         for(const it0 of list){ const live=now.get(it0.id); if(live){ out.push(live); continue; }
@@ -3656,8 +3659,10 @@
     // Undo/redo can legitimately reduce a page's stroke count — an explicit user action, so both
     // disarm the shrink guard for the next write (it re-arms on the next confirmed save).
     function undo(){ const st=curUndo(); if(!st.length) return; if(st[st.length-1].dropPage&&NB.pages.length>1){ st.pop(); dropPastedPage(); return; }   // the paste's own new page goes with it
+      if(st[st.length-1].xmove){ sx.xmove.swap(st.pop(),curRedo()); return; }   // a cross-page move: both pages (web/note-xmove)
       curRedo().push(snapPage()); applySnap(st.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
     function redo(){ const rt=curRedo(); if(!rt.length) return; if(rt[rt.length-1].restorePage){ restorePastedPage(rt.pop().restorePage); return; }   // the pasted page comes back (REDO_PASTED_PAGE)
+      if(rt[rt.length-1].xmove){ sx.xmove.swap(rt.pop(),curUndo()); return; }
       curUndo().push(snapPage()); applySnap(rt.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
     const updateUndo=()=>{ undoBtn.disabled=curUndo().length===0; redoBtn.disabled=curRedo().length===0; };
 
@@ -3708,13 +3713,15 @@
     // swipes never pile up empty pages. Else (a next day, ‹, an inner spread) the usual turn.
     // TODO(R4 seam): grows this over-budget file; the seam is the spread glue (nextDay, nextSheet, spreadTurn) → its own part.
     const blankPg=p=>!(hasRealInk(p)||((p&&p.images)||[]).length||pageHasText(p));
+    // Page i of this note becomes live in place; the selection is the caller's (goPage clears it, a cross-page move keeps it).
+    function goLive(i){ if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
     function spreadTurn(dir){ const n=NB.pages.length, to=spreadView.stepTarget(dir);
       if(dir>0&&to>=n&&!edgeCan(1)&&(n%2===1||!blankPg(NB.pages[n-1]))) return addPage();
       return flipTo(to); }
     // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
     spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(true),relabel:()=>relabel(),flipTo,edgeCan:(d)=>edgeCan(d),
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
-      extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); },
+      extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },   // the spread's pages drawn ahead (its warm)
       photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet}):null;
@@ -4087,7 +4094,9 @@
       if(tool==='select'){
         if(e.pointerType==='touch'&&penNear()){ pdec('select-palm',e); return; }   // palm rejection: pen on/near surface
         e.preventDefault();
-        if(e.pointerType==='pen'){ penId=e.pointerId; try{ ink.setPointerCapture(e.pointerId); }catch(_){ /* best-effort */ } }
+        if(e.pointerType==='pen') penId=e.pointerId;
+        // EVERY pointer kind, not only the pen: a drag across the spread's spine passes over the facing picture (web/note-xmove).
+        try{ ink.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still arrive while the pointer is over the page */ }
         pdec('select',e); selDown(e); return;
       }
       if(e.pointerType==='touch'){
@@ -5899,3 +5908,4 @@
 <!--PA_NOTE_LAUNCH_UI-->
 <!--PA_NOTE_SELECT_UI-->
 <!--PA_NOTE_PASTE_UI-->
+<!--PA_NOTE_XMOVE_UI-->

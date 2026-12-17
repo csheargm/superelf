@@ -19,7 +19,8 @@
      day's first page from the host's read-ahead copy (picture only, never live).
      THE NEXT SHEET（同样纸张的新页, owner iPad 2026-12-16）: with no next day's copy (the year's end, today's blank page, a copy
      not read yet) the slot past the note is an empty page on the note's OWN paper (c.nextSheet), never plain white.
-       PANoteSpread.geom / fitK / pairOf / stepOf / labelOf — pure, pinned by test/note-spread.test.mjs. -->
+     slotAt(x) → {side,kind,i,shift,ph}|null: what the spread PAINTED under screen x, for the cross-page move (web/note-xmove).
+       PANoteSpread.geom / fitK / pairOf / stepOf / labelOf / slotOf / shiftOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
 .pnsp-leaf{position:absolute;z-index:8;pointer-events:none}
@@ -60,10 +61,15 @@
   // iOS WebKit leaves a canvas over this many pixels BLANK (no error): a tall photo page at 2x showed as an empty
   // box (owner iPad, 2026-12-09). 16,777,216 = 4096², the documented iOS Safari canvas area limit; 16e6 keeps a margin.
   const CANVAS_MAX_PX=16e6;
+  // CROSS-PAGE MOVE（跨页移动）: the slot on side 0/1 of the spread showing page cur. kindN: what the picture past the note shows
+  // ('day' the next day's first page, 'sheet' the empty next sheet, '' nothing painted → null).
+  const slotOf=(side,cur,n,kindN)=>{ const i=pairOf(cur)+side; return side===cur%2?{side,kind:'live',i:cur}:i<n?{side,kind:'page',i}:kindN?{side,kind:kindN,i}:null; };
+  // The other page's origin, in page widths of the live page: one page plus the spine gap (GAP_PX on screen at scale k).
+  const shiftOf=(from,to,k,W)=>(to-from)*(1+GAP_PX/(W*k));
 
   function attach(c){
     const stage=c.stage, host=c.host;
-    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=-1, lastK=0;   // picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first)
+    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=-1, lastK=0, picKind='';   // picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first)
     let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
     const prefs=()=>window.PAAppPrefs||null;
     // setupCanvases redraws, the redraw relabels, the label syncs here: one relayout at a time, or it recurses.
@@ -74,7 +80,7 @@
     function active(r){ const I=c.info(); return enabled()&&!focused&&!I.scroll&&fits(r); }
     const left=(r,kk,cur)=>Math.round(geom(r.width,kk,c.info().W).xs[cur%2]/kk);
     const nextOf=(i)=>{ const I=c.info(); if(i<I.n) return null;   // page n = the next day's first; else (and past it) the next sheet
-      return (i===I.n&&c.nextDay?c.nextDay():null)||(c.nextSheet?c.nextSheet():null); };
+      const d=i===I.n&&c.nextDay?c.nextDay():null; if(d) d.day=true; return d||(c.nextSheet?c.nextSheet():null); };
     const hOf=(i)=>{ const I=c.info(), nx=i>=I.n?nextOf(i):null;
       return Math.max(c.sheet,Math.ceil(((nx?nx.extent:c.extent(i<I.n?i:I.n-1))||0)*I.W)+c.tail); };
     const keyOf=I=>I.id+':'+I.cur+':'+I.n;
@@ -87,7 +93,7 @@
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
       // No 2D context (iOS under canvas-memory pressure returns null): show plain white paper, never throw (CTX_NULL_WHITE).
       cv.style.background='#fff'; if(!ctx) return;
-      const nx=i>=I.n?nextOf(i):null;
+      const nx=i>=I.n?nextOf(i):null; if(cv===pic) picKind=i<I.n?'page':nx?(nx.day?'day':'sheet'):'';   // what slotAt reads
       if(i<0||(i>=I.n&&!nx)){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there: plain paper
       if(nx) nx.print(ctx,dpr,h); else c.printPage(i,ctx,dpr,h,null,null); }
 
@@ -125,6 +131,11 @@
       if(!lastOn) return I.cur;
       const g=geom(r.width,I.k,I.W), sx=x-r.left, side=sx<g.xs[1]-GAP_PX/2?0:1, i=pairOf(I.cur)+side;
       return i<I.n?i:null; }
+    // What the spread PAINTED under screen x (never what edgeCan says: a next day with no copy held shows the sheet). null: no
+    // spread, a turn, or a layout that no longer matches (a rotation or pinch since): the drop stays on its own page.
+    function slotAt(x){ const I=c.info(); if(!lastOn||turning||picJ<0||keyOf(I)!==lastKey||I.k!==lastK) return null;
+      const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=x-r.left<g.xs[1]-GAP_PX/2?0:1, s=slotOf(side,I.cur,I.n,picKind);
+      return s&&Object.assign(s,{shift:shiftOf(I.cur%2,side,I.k,I.W),ph:hOf(s.i)/I.W}); }
 
     // ── The picture: a press makes its page live where it is ──
     function wirePicture(cv){
@@ -272,8 +283,8 @@
     if(window.PATips) window.PATips.register({id:'note-spread',anchor:()=>(lastOn&&pic&&pic.style.display!=='none')?pic:null,
       when:()=>lastOn,text:TXT.tip});
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
-    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picJ>=0) paintInto(pic,picJ,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning};
+    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picJ>=0) paintInto(pic,picJ,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning,slotAt};
   }
-  window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,labelOf,TXT,PREF_KEY,MIN_PAGE_PX};
+  window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,labelOf,slotOf,shiftOf,TXT,PREF_KEY,MIN_PAGE_PX};
 })();
 </script>
