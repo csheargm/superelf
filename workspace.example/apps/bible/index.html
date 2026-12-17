@@ -1238,7 +1238,8 @@ const chatData={
     // A summary thread (plan E) belongs to no verse: nothing in the chapter file names it (see docs/plans/note-features.md E limits).
     if(window.PADrawerSummary&&window.PADrawerSummary.isScope(k)) return {ok:true};
     if(k==='general'){ GEN.chat=id; r=await saveGen(); }
-    else { ANN.chat=ANN.chat||{}; ANN.chat[k]=id; r=await saveAnn(); renderDots(); }
+    else { if(ANN_LOADING||ANN_BLOCKED) return saveAnn();   // refused BEFORE ANN changes (as a verse mark is): a pointer left in the empty ANN of a chapter with no file yet was written into that chapter by its next save
+      ANN.chat=ANN.chat||{}; ANN.chat[k]=id; r=await saveAnn(); renderDots(); }
     return r; },
   listAugment:async()=>{
     const items=[];
