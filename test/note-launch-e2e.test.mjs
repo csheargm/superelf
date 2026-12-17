@@ -72,9 +72,13 @@ test('API hangs: after the read limit the copy stays, read-only, the page says w
 test('CONTROL, switch off: with the API hung no note text shows at all', { skip, timeout: 120000 }, async () => {
   N.off.reset(); const ctx = await ctxOf(); await warm(N.off, ctx);
   const { p } = await launch(N.off, ctx, (u) => (isData(u) ? 'hang' : 0));
+  // The Journal itself must be up (its page is no data read, so it loads): with no frame there is no note text to
+  // look for, and "nothing on screen" would pass without a Journal (R14).
+  await until(p, (s) => s.strokes >= 0, 30000, 'CONTROL: the Journal frame loaded, its pad is up');
   await p.waitForTimeout(READ_MS + 3000);
   const f = frameOf(p), s = f && await state(f);
-  assert.ok(!(s && s.text.includes(MARK)), 'nothing of the note on screen');
+  assert.ok(s && s.strokes >= 0, `CONTROL: the Journal frame is still up to be read (${JSON.stringify(s)})`);
+  assert.ok(!s.text.includes(MARK), 'nothing of the note on screen');
   await ctx.close();
 });
 
