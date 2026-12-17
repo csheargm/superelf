@@ -11,13 +11,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { skip, teardown, notesDir, openJournal } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
+import { skipIf } from './helpers-skip.mjs';
 import { ENGINE, SIZES, disk, seed, setupXmove, pageA, pageB, bboxOf, movedOnce, openXmove, shot, XD } from './helpers-xmove.mjs';
 
 before(async () => { if (skip) return; await setupXmove(); });
 after(teardown);
 
 const Y = new Date().getFullYear();
-const tooEarly = Date.now() < new Date(Y, 0, 4).getTime() ? 'needs two earlier days in this year (runs from Jan 4)' : false;
+// Tagged (test/helpers-skip.mjs): an untagged skip turns CI red, so Jan 1 to 3 would fail every run.
+const tooEarly = skipIf(Date.now() < new Date(Y, 0, 4).getTime(), 'env-moot', 'needs two earlier days in this year (runs from Jan 4)');
 const st = (f) => f.evaluate(() => __xd.state());
 const undo = (f) => f.evaluate(() => document.querySelector('.pan-undo').click());
 const redo = (f) => f.evaluate(() => document.querySelector('.pan-redo').click());
