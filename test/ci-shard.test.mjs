@@ -241,3 +241,20 @@ test('pre-push hook: creating main with no origin/main here runs the tests with 
     assert.match(r.stdout, /^# pass 2$/m); assert.match(r.stdout, /^# fail 0$/m);
   } finally { rmTemp(dir); }
 });
+
+// Nightly review 2026-12-17: git's rename detection listed a renamed file under its new path only, so a test that
+// still names the old path (and now fails on its import) was not picked.
+test('pre-push tests: a renamed file counts under its old path too, so a test that still names the old path runs', () => {
+  const { dir, g } = gitRepo({
+    'lib/old-module-name.mjs': 'export const value = 1;\n// a body long enough for git to see the rename as a rename\n',
+    'test/names-old.test.mjs': "import { test } from 'node:test';\nimport '../lib/old-module-name.mjs';\ntest('t', () => {});\n",
+    'test/names-none.test.mjs': "import { test } from 'node:test';\ntest('t', () => {});\n",
+  });
+  try {
+    const base = g('rev-parse', 'HEAD').trim();
+    g('mv', 'lib/old-module-name.mjs', 'lib/new-module-name.mjs'); g('commit', '-qm', 'rename');
+    assert.match(g('diff', '--name-status', '-M', base, 'HEAD'), /^R\d+\tlib\/old-module-name\.mjs\tlib\/new-module-name\.mjs$/m, 'CONTROL: git sees a rename');
+    assert.deepEqual(changedFiles(base, dir).sort(), ['lib/new-module-name.mjs', 'lib/old-module-name.mjs'], 'both paths changed');
+    assert.deepEqual(related(changedFiles(base, dir), dir), ['test/names-old.test.mjs'], 'the test that names the old path runs; the unrelated one does not');
+  } finally { rmTemp(dir); }
+});

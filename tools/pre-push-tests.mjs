@@ -61,7 +61,8 @@ export function changedFiles(base, root = ROOT) {
   const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   if (base === NO_BASE) return git('ls-tree', '-r', '--name-only', 'HEAD').split('\n').filter(Boolean);
   const mb = git('merge-base', base, 'HEAD').trim();
-  return git('diff', '--name-only', mb, 'HEAD').split('\n').filter(Boolean);
+  // --no-renames: a rename is a delete and an add, so the OLD path is listed too and a test that still names it runs.
+  return git('diff', '--name-only', '--no-renames', mb, 'HEAD').split('\n').filter(Boolean);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
