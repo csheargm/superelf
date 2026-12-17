@@ -5,8 +5,8 @@
 // in the page: Playwright's route() does not see the shell's data reads in WebKit) and the test ASSERTS the hold was hit
 // and still running when the press and the keys were over. Results are read from the notes ON DISK. Engines: Chromium
 // (default) and WebKit (PA_E2E_ENGINE=webkit). Throwaway root, generated data, never a live node.
-// INVARIANTS: the press that opens the day writes nothing anywhere and keeps the tool; words typed right after it land on
-// no page (never the day left behind); the next press edits the opened day, and typed text goes where the click fell
+// INVARIANTS: the press that opens the day writes nothing anywhere and keeps the tool; words typed right after it, or after
+// the open finished, land on no page (never the day left behind); the next press edits the opened day, and typed text goes where the click fell
 // inside existing text (not the end); unsaved text on the day left is saved before the switch; the one-time hint shows.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -131,8 +131,12 @@ for (const [W, H] of [[1280, 800], [1920, 1080]]) {
       const h = await A.holdState(); assert.ok(h.held >= 1 && h.holding >= 1, `control: the word was typed while d1's read was still held (${JSON.stringify(h)})`);
       await A.opened('d1'); await A.hold(false); await A.page.waitForTimeout(300);
       assert.equal(await A.toolNow(), 'text', 'the opened day keeps the T tool');
-      assert.equal(await A.frame.evaluate(() => { const a = document.activeElement; return !!(a && a.closest && a.closest('.pan-textlayer')); }), false, 'no caret from the press');
-      await A.flush(); await diskStays(A.page, want, 'QzEarly on no page: not on d0 (left behind), not on d1');
+      // No caret: neither focus nor a selection left inside the text layer (WebKit types into a selection with no focus).
+      assert.deepEqual(await A.frame.evaluate(() => { const a = document.activeElement, s = getSelection(), n = s && s.rangeCount ? s.anchorNode : null;
+        return { focus: !!(a && a.closest && a.closest('.pan-textlayer')), sel: !!(n && document.querySelector('.pan-textlayer').contains(n)) }; }), { focus: false, sel: false }, 'no caret from the press');
+      // Words typed once the open is over (the reviewer's 500 ms) land nowhere either.
+      await A.page.waitForTimeout(500); await A.page.keyboard.type('QzAfter', { delay: KEY_MS });
+      await A.flush(); await diskStays(A.page, want, 'QzEarly and QzAfter on no page: not on d0 (left behind), not on d1');
       // The next click, between "Day " and "2" of d1's first line, then a word: it goes in at the click.
       const c = await A.charAt('Day 2, page 1.', 4); await A.page.mouse.click(c.x, c.y);
       await A.frame.waitForFunction(() => { const a = document.activeElement; return !!(a && a.closest && a.closest('.pan-textlayer')); }, null, { timeout: WAIT_MS, polling: 50 });

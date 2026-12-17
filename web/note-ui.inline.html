@@ -5599,7 +5599,7 @@
         // pen (CI run 49165956285, webkit: the swipe after the switch was refused).
         if((rule||kept)&&tool==='text') exitTextMode();
         const nf=rule?applyOpenTool():kept;   // kept: no caret from the press that opened this day
-        if(tool==='text') enterTextMode(nf);
+        if(tool==='text') enterTextMode(nf); if(kept){ const s=window.getSelection&&getSelection(); if(s&&s.rangeCount&&textLayer.contains(s.anchorNode)) s.removeAllRanges(); }   // kept: WebKit types into a selection left in the layer with no focus (review, mini): no caret means none
         return r; },
       resize:()=>{ setupCanvases(); syncToolsTop(); },
       // Jump to page i of the open note at once, no animation (i<0 = its last page): the book's way in from
