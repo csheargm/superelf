@@ -6,7 +6,8 @@
      ONE TOOLBAR, TWO MODES. The mode button toggles Draw / Text (its icon is the current mode: pen / T).
        Draw: grip · mode · pen · highlighter · eraser · select · colour · undo · redo · scroll/flip · trash · ⋯ (owner 2026-12-08, 12-10)
        Text: grip · mode · B · I · U · S · link · Aa · undo · redo · scroll/flip · trash · ⋯
-       ‹ › and ＋ are ⋯ rows on every width (owner 2026-12-10). A phone (≤600 px) keeps ONE row: select, redo, S,
+       ‹ › and ＋ are ⋯ rows on every width (owner 2026-12-10), but a PC (a mouse, PC_MQ, wider than a phone) has ‹ n/m › in
+       the bar, one click a page, and no ‹ › rows in ⋯ (owner 2026-12-17). A phone (≤600 px) keeps ONE row: select, redo, S,
        link, scroll/flip, trash, Paste and an app's tool (the Bible's 📖) wait in ⋯ too: each, as a ninth button, wrapped ⋯
        onto a second row (press audit 2026-12-14).
      ONE PANEL: the pad's page bar (‹ n/m › + trash) is MOVED in too; the grip (⠿) minimises the panel to a dot,
@@ -38,6 +39,9 @@
 .panf>.pan-pages>.pan-delpage{order:29}
 /* ‹ n/m › and ＋ live in ⋯ on every width (owner 2026-12-10): the Scroll / Flip switch took their place. */
 .panf>.pan-pages>.pan-prev,.panf>.pan-pages>.pan-lbl,.panf>.pan-pages>.pan-next,.panf>.pan-pages>.pan-add{display:none!important}
+/* A PC (PC_MQ below; the phone row stays as it is): the pad's own ‹ n/m ›, beside the Scroll / Flip switch (owner 2026-12-17). */
+@media(hover:hover) and (pointer:fine) and (min-width:601px){.panf>.pan-pages>.pan-prev,.panf>.pan-pages>.pan-lbl,.panf>.pan-pages>.pan-next{display:inline-flex!important;align-items:center;justify-content:center}
+  .panf>.pan-pages>.pan-prev{order:23}.panf>.pan-pages>.pan-lbl{order:24;min-height:44px}.panf>.pan-pages>.pan-next{order:25}}
 .panf-btn[hidden]{display:none}.panf-scroll{order:22}
 .panf-grip{order:0}
 .panf-btn.panf-grip{color:var(--muted,#888);cursor:grab}
@@ -92,6 +96,7 @@
     pen:'钢笔 · Pen',transcript:'转写 · Transcript',settings:'设置 · Settings',home:'主页 · Home',today:'今天 · Today',todayTip:'新功能：点“今天”回到最新一页 · New: tap Today to jump back to your latest page',
     toScroll:'切换到上下滚动 · Switch to scrolling',toFlip:'切换到翻页 · Switch to flipping',
     scrollTip:'新功能：这个按钮在翻页和上下滚动之间切换 · New: this button switches between flipping and scrolling',
+    pageTip:'新功能：点 ‹ › 直接翻页 · New: click ‹ › to turn the page',
     tip:'工具栏可拖动，⋯ 里有更多操作和顶栏 · Drag the toolbar anywhere; ⋯ holds more actions and the top bar'};
   const PREF_KEY='floatBar';
   // The stored spot: "x,y,m,a" — x and y in thousandths of the free room (so a rotation keeps it in proportion), m = 1 minimised,
@@ -114,6 +119,8 @@
   const ARMED_CLS='pan-delconfirm';   // the pad's "tap again to confirm" look (web/note-ui's CSS and its trash handler): a ⋯ row wears the same class
   const ARMING_CLS='pan-delarming';   // the pad's first tap still working (Scroll view opens the day in view first): the menu stays open for the confirm
   const NARROW_MQ='(max-width:600px)';   // the same width the CSS @media uses for the one-row phone bar
+  // TODO(R4 seam): the PC page buttons (PC_MQ, its CSS rule, the titles, the tip) move out with the page bar's hosting.
+  const PC_MQ='(hover: hover) and (pointer: fine)';   // a PC: the primary pointer is a mouse (the CSS @media above says the same)
   const POP_MIN_PX=120;     // a popover beside the bar is never squeezed below this (guessed: about three menu rows)
   function parsePos(s){ const m=POS_RE.exec(String(s||'')); if(!m) return null;
     const c=v=>Math.max(0,Math.min(POS_MAX,+v)); return {x:c(m[1]),y:c(m[2]),min:m[3]==='1',all:m[4]==='1'}; }
@@ -223,7 +230,7 @@
     const armed=(sel)=>()=>{ const b=q(sel); return !!(b&&(b.classList.contains(ARMED_CLS)||b.classList.contains(ARMING_CLS))); };   // the twin waits for its second tap (or is still arming)
     const armedNow=(sel)=>()=>{ const b=q(sel); return !!(b&&b.classList.contains(ARMED_CLS)); };
     const shown=(sel)=>()=>{ const b=q(sel); return !!b&&getComputedStyle(b).display!=='none'; };
-    const narrow=()=>window.matchMedia(NARROW_MQ).matches, pagesNarrow=()=>narrow()&&!!x.pages;
+    const narrow=()=>window.matchMedia(NARROW_MQ).matches, pagesNarrow=()=>narrow()&&!!x.pages, pagesRows=()=>!!x.pages&&(narrow()||!window.matchMedia(PC_MQ).matches);   // read at use time
     // SETTINGS_ANY_GEAR: the ONE ⚙ (PASettings) the page has, in the pad's bar (the Journal) or the host's own header (the
     // Bible's #nav). Looking in the pad only left the Bible Note's ⋯ with no Settings, so Allow finger drawing could not be
     // changed there (iPad check 2026-12-10).
@@ -248,9 +255,9 @@
         {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:()=>{ const g=gear(); if(g) g.click(); },when:()=>!!gear()},   // SETTINGS_ANY_GEAR
         {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
-        // The page controls (every width, owner 2026-12-10), labelled with where you are (n / m).
-        {k:'prev',txt:()=>TXT.prev,note:pgLbl,icon:()=>ico('prev'),run:press('.pan-prev'),when:()=>!!x.pages,off:off('.pan-prev')},
-        {k:'next',txt:()=>TXT.next,note:pgLbl,icon:()=>ico('next'),run:press('.pan-next'),when:()=>!!x.pages,off:off('.pan-next')},
+        // The page controls (owner 2026-12-10), labelled with where you are (n / m); a PC has ‹ › in the bar instead (2026-12-17).
+        {k:'prev',txt:()=>TXT.prev,note:pgLbl,icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesRows,off:off('.pan-prev')},
+        {k:'next',txt:()=>TXT.next,note:pgLbl,icon:()=>ico('next'),run:press('.pan-next'),when:pagesRows,off:off('.pan-next')},
         {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:()=>!!x.pages,off:off('.pan-add')},
         {k:'scroll',txt:()=>x.scroll.label(),icon:()=>scrollIcon(x.scroll.on()),run:()=>x.scroll.toggle(),when:()=>narrow()&&x.scroll.can()},   // a phone: the bar has no room for it
         // TWO_TAP_ROW: the trash asks for a second tap, and on a phone this row is the only trash there is. The row stays open
@@ -307,6 +314,7 @@
     moreBtn.setAttribute('data-pan-toggler',''); moreBtn.setAttribute('aria-haspopup','menu');
     const pagesBar=q('.pan-pages'), pages=pagesBar&&pagesBar.style.display!=='none'?pagesBar:null;   // a single-page pad has no page bar
     el.append(gripBtn,modeBtn,tools,fmt); if(pages) el.append(pages);
+    for(const [s,k] of [['.pan-prev','prev'],['.pan-next','next']]){ const b=pages&&pages.querySelector(s); if(b){ b.title=TXT[k]; b.setAttribute('aria-label',TXT[k]); } }   // shown on a PC: bilingual, as its ⋯ row
     // A host's own title-row tools (opts.tools → .pan-happ, the Bible's 📖) are MOVED in beside ⋯, same button, same handler (R3).
     for(const b of topBar.querySelectorAll('.pan-happ')){ b.classList.add('panf-btn','panf-app'); el.append(b); }
     el.append(scrollBtn,moreBtn); host.appendChild(el);
@@ -356,6 +364,7 @@
     const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
     const fillMenu=()=>{ const y=menu.scrollTop; buildMenu(menu,[...rows[mode()],...rows.both],closeMenu,fillMenu); menu.scrollTop=y; };   // a refill keeps the list where it was
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
+    listen(window.matchMedia(PC_MQ),'change',()=>{ if(menu.classList.contains('on')) fillMenu(); });   // a mouse plugged in or out: an open ⋯ follows
     moreBtn.addEventListener('click',()=>{ const open=!menu.classList.contains('on');
       for(const p of host.querySelectorAll('.pan-pop.on')) p.classList.remove('on');
       if(open){ fillMenu(); menu.classList.add('on'); near(menu,moreBtn); requestAnimationFrame(()=>{ near(menu,moreBtn); if(window.PATips) window.PATips.check(); }); }   // check: the Today row's tip, once the row is placed   // again after layout settles (WebKit: the rows' width lands a frame late)
@@ -369,6 +378,8 @@
     if(window.PATips&&typeof c.onToday==='function') window.PATips.register({id:'note-today',anchor:()=>menu.classList.contains('on')?menu.querySelector('[data-panf=today]'):null,text:TXT.todayTip,beside:true});
     // The Scroll / Flip switch's tip: beside the button, or (a phone) beside its ⋯ row while the menu is open.
     if(window.PATips) window.PATips.register({id:'note-scroll-toggle',anchor:()=>scrollBtn.offsetParent?scrollBtn:(menu.classList.contains('on')?menu.querySelector('[data-panf=scroll]'):null),text:TXT.scrollTip,beside:true});
+    // The PC page buttons' tip: beside ›, only while it shows, never while a menu or popover is open (it waits its turn).
+    if(window.PATips&&pages) window.PATips.register({id:'note-page-btns',anchor:()=>{ const b=pages.querySelector('.pan-next'); return b&&b.getClientRects().length?b:null; },when:()=>!host.querySelector('.pan-pop.on'),text:TXT.pageTip,beside:true});
     window.PANoteDevice=exclusiveHosts(dev);
     const detach=()=>{ while(offs.length) offs.pop()(); pl.stop(); mo.disconnect(); if(menu._armMo) menu._armMo.disconnect(); };
     return {el,mode,topShown:top.shown,showTop:top.showTop,minimise,place:pl.place,detach};

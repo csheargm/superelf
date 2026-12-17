@@ -71,6 +71,14 @@ test('iPad 1210x834: the maximised Bible note is the Journal panel, not the old 
     assert.equal(ui.oldTopBar, false, 'no fixed top toolbar');
     assert.equal(ui.oldFmtOutside, false, 'no docked B I U S row outside the panel');
     assert.match(ui.text, /Old typed verse note 旧笔记/, 'the old-format note keeps its text');
+    // A mouse (this context): ‹ › sit in the panel and ⋯ has no page rows (owner 2026-12-17; the Journal's suite: note-pc-pages-e2e).
+    const pc = await frame.evaluate(() => { const panf = document.querySelector('.panf'), pr = panf.getBoundingClientRect();
+      return ['.pan-prev', '.pan-next'].map((s) => { const b = panf.querySelector(s), r = b && b.getBoundingClientRect();
+        return !!r && r.width >= 44 && r.left >= pr.left && r.right <= pr.right + 1 && r.bottom <= innerHeight; }); });
+    assert.deepEqual(pc, [true, true], 'a mouse: ‹ › in the panel, 44 px, inside it');
+    await frame.locator('.panf-more').click();
+    assert.equal(await frame.locator('.panf-menu [data-panf=prev], .panf-menu [data-panf=next]').count(), 0, 'and ⋯ has no page rows');
+    await frame.locator('.panf-more').click();
     if (process.env.PA_SHOT_DIR) await page.screenshot({ path: path.join(process.env.PA_SHOT_DIR, 'bible-note-float-1210.png') });
   } finally { await ctx.close(); }
 });

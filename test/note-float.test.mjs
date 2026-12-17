@@ -85,3 +85,18 @@ test('a ⋯ row whose pad control asks for a second tap stays open and is the co
   }
   assert.doesNotMatch(UI, /Tap ✕/, 'no message names a ✕ the pad does not show');
 });
+
+// A PC (a mouse) has ‹ n/m › in the panel and no ‹ › rows in ⋯ (owner 2026-12-17); touch keeps the rows. ONE rule says
+// "a PC" in CSS and in the rows (the same media query, read at use time); the bar shows the pad's OWN buttons (R3).
+// The real browser, both engines: test/note-pc-pages-e2e.test.mjs.
+test('a PC: the pad\'s own ‹ › show in the panel, the ⋯ page rows go, the same media query both places', () => {
+  const mq = /const PC_MQ='([^']+)'/.exec(JS)[1];
+  assert.equal(mq, '(hover: hover) and (pointer: fine)');
+  const css = /<style[^>]*>([\s\S]*?)<\/style>/.exec(SRC)[1];
+  assert.ok(css.includes(`@media${mq.replace(/: /g, ':')} and (min-width:601px){.panf>.pan-pages>.pan-prev,.panf>.pan-pages>.pan-lbl,.panf>.pan-pages>.pan-next{display:inline-flex!important`), 'the CSS shows the pad\'s ‹ n/m › on a PC wider than a phone');
+  assert.match(JS, /pagesRows=\(\)=>!!x\.pages&&\(narrow\(\)\|\|!window\.matchMedia\(PC_MQ\)\.matches\)/, 'the rows: a phone or touch only, read when ⋯ opens');
+  for (const k of ['prev', 'next']) assert.match(JS, new RegExp(`\\{k:'${k}',[^\\n]*run:press\\('\\.pan-${k}'\\),when:pagesRows,off:off\\('\\.pan-${k}'\\)\\}`), `${k}: the row presses the same pad button`);
+  assert.doesNotMatch(JS, /pan-prev'\)\.addEventListener|pan-next'\)\.addEventListener/, 'no second handler: the bar shows the pad\'s button itself');
+  assert.match(F.TXT.pageTip, /^新功能：[^·]+ · New: /, 'the tip: 中文 first');
+  assert.match(JS, /register\(\{id:'note-page-btns',anchor:[^\n]*when:\(\)=>!host\.querySelector\('\.pan-pop\.on'\),text:TXT\.pageTip,beside:true\}\)/, 'it waits while ⋯ or a popover is open');
+});
