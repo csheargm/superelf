@@ -1,4 +1,13 @@
 {
+  "v5.74.8": {
+    "date": "2026-12-16",
+    "time": "2026-12-17T02:34:42.708Z",
+    "features": [],
+    "fixes": [
+      "横屏双页最后一页旁是同样纸张的新空白页，左滑翻到这一页 · At the last page of the landscape spread, the right side now shows an empty page on the same paper as the left page; a left swipe turns to that new page"
+    ],
+    "through": "219f57e2fec69ff81cbd8fa59f48858724567209"
+  },
   "v5.74.7": {
     "date": "2026-12-16",
     "time": "2026-12-17T00:03:46.817Z",
