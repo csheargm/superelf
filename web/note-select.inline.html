@@ -20,7 +20,7 @@
     //    the full-page region now, not a selectable object — the T tool edits it in place.) ──
     let sel=[], marquee=null, moveDrag=null, resizeDrag=null;   // sel = [{kind,i}]; coords normalised by width
     const SEL_TAP_PX=4;          // a marquee this small (canvas px) is a tap, not a box
-    const clearSelection=()=>{ if(landLayer()) scheduleSave(); sel=[]; marquee=null; moveDrag=null; resizeDrag=null; };   // a drag cut short (tool, page): the move is kept and saved
+    const clearSelection=()=>{ if(landLayer()||landFlat()) scheduleSave(); sel=[]; marquee=null; moveDrag=null; resizeDrag=null; };   // a drag cut short (tool, page): the move is kept and saved
     const singleImage=()=> (sel.length===1&&sel[0].kind==='image')?page().images[sel[0].i]:null;
     // The TOP-MOST picture under a point. Pictures paint in array order (drawImages), so the newest
     // import sits over the older ones — and the hit-test must scan the same order backwards, or a tap
@@ -47,7 +47,7 @@
     const clampDrop=(b,ph)=>{ const c=(v,hi)=>Math.max(0,Math.min(v,hi)); return {dx:c(b.x,1-b.w)-b.x,dy:c(b.y,ph-b.h)-b.y}; };
     function moveItems(items,dx,dy){ for(const it of items){ if(it.p){ for(const pt of it.p){ pt[0]=round4(pt[0]+dx); pt[1]=round4(pt[1]+dy); } }
       else { it.x=round4(it.x+dx); it.y=round4(it.y+dy); } } }
-    function deleteSel(){ if(!sel.length) return; pushUndo(); const pg=page();
+    function deleteSel(){ if(!sel.length||N.roRefuse()) return; pushUndo(); const pg=page();
       const byKind=Object.assign(Object.create(null),{stroke:[],image:[]}); for(const it of sel) byKind[it.kind].push(it.i);
       const arrOf=k=> k==='stroke'?pg.strokes:pg.images;
       for(const k of ['stroke','image']) byKind[k].sort((a,b)=>b-a).forEach(i=>{ imTombstone(pg,arrOf(k)[i].id); arrOf(k).splice(i,1); });   // a tombstone: the merge never brings it back
@@ -136,7 +136,7 @@
       const nx=nX(e), ny=nY(e);
       if(resizeDrag){ if(!resizeDrag.started){ resizeDrag.started=true; pushUndo(); const pg=page(), i=pg.images.indexOf(resizeDrag.im); if(i>=0) resizeDrag.im=retire(pg,'images',i); } const w=Math.max(0.05,nx-resizeDrag.im.x);
         resizeDrag.im.w=round4(w); resizeDrag.im.h=round4(w*resizeDrag.ratio); rebuildCommitted(); redrawPage(); return; }
-      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; X.lift(); pushUndo(); retireSel(); liftLayer(); X.lifted(); }
+      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; X.lift(); pushUndo(); retireSel(); liftLayer(); X.lifted(); if(!dragLayer) moveDrag.flat=selItems(); }
         const dx=nx-moveDrag.lx, dy=ny-moveDrag.ly, L=dragLayer; moveDrag.lx=nx; moveDrag.ly=ny;
         if(L){ L.dx+=dx; L.dy+=dy; } else translateSel(dx,dy);   // with a layer the items move once, at the drop
         if(!frameRaf) frameRaf=requestAnimationFrame(paintFrame); return; }
@@ -183,6 +183,14 @@
     // The items take the whole offset, the layer's memory goes, `committed` is the whole page again. → false: no layer.
     function landLayer(){ const L=takeLayer(); if(!L) return false;
       const c=clampDrop({...L.b,x:L.b.x+L.dx,y:L.b.y+L.dy},N.H/N.W); moveItems(L.items,L.dx+c.dx,L.dy+c.dy); rebuildCommitted(); return true; }
+    // NO LAYER (the canvas memory fallback), and the drag is cut short with no lift (clearSelection: a tool or a page
+    // change under the finger; nightly review 2026-12-17). The items took every move as it came, with no bound, so they
+    // could be left outside the page, and nothing was saved. They go back inside it here, as dropSel does at a lift. By
+    // the items themselves, kept at the lift (moveDrag.flat): another page may already be the live one. → false: no such drag.
+    function landFlat(){ const items=moveDrag&&moveDrag.flat; if(!items||!items.length) return false;
+      let x0=1/0,y0=1/0,x1=-1/0,y1=-1/0;
+      for(const it of items){ const b=it.p?strokeBBoxN(it):it; x0=Math.min(x0,b.x); y0=Math.min(y0,b.y); x1=Math.max(x1,b.x+b.w); y1=Math.max(y1,b.y+b.h); }
+      const c=clampDrop({x:x0,y:y0,w:x1-x0,h:y1-y0},N.H/N.W); if(c.dx||c.dy){ moveItems(items,c.dx,c.dy); rebuildCommitted(); } return true; }
     // The layer ends, its items NOT moved (the cross-page move places them itself): off the stage if it was the ghost, memory freed.
     function takeLayer(){ const L=dragLayer; if(!L) return null; dragLayer=null; L.cv.remove(); L.cv.width=0; L.cv.height=0; backFlip(); return L; }
     // The page-turn canvas backed at the page's size again, when liftLayer let it go (the scroll view keeps none).
