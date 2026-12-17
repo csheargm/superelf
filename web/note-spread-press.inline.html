@@ -1,0 +1,73 @@
+<!-- PANoteSpreadPress — 双页每页都能写 · Every page the landscape spread SHOWS takes the press (owner PC 2026-12-17, mouse,
+     Journal: "if I flip to previous day pages, I can only edit on the left page in text mode or draw mode"). The slot past a
+     day's last page showed the next day's first page or an empty sheet, both pictures that dropped a mouse or pen press.
+     Carried by web/note-spread.inline.html (its PA_NOTE_SPREAD_PRESS_UI marker), registered in web.mjs PA_COMPONENTS,
+     attached by PANoteSpread. Only the Journal's spread uses it: the Bible note has no spread.
+       PANoteSpreadPress.attach(c, P) → {take(e, tap)}
+         c = the spread's pad interface (web/note-spread: info, goPage, tapText, flipTo, addSheet, useTool, pageInner, flash),
+         P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'', page()→i|-1, painted()→j, turning(), laidOut(I)}.
+     take(e, tap): a mouse or pen down (tap false) or a finger tap (tap true) on the facing picture. ONE path for pen, mouse,
+     finger, Draw, Text and Select: the page the picture shows goes live, then the SAME press goes on there (the down handed
+     on, so a stroke or a select box starts; in T the caret on the tapped line, SPREAD_TAP_CARET; a finger tap only goes live
+     and places the caret). By what the picture painted:
+       · 'page' (this note's other page): live in place.
+       · 'sheet' (the empty next sheet): it becomes this note's next page first (c.addSheet, as a cross-page drop), in place.
+       · 'day' (the next day's first page, another note): carry(). -->
+<script>
+(function(){
+  if(window.PANoteSpreadPress) return;
+  const TXT={ slow:'下一天还没打开，请再按一次 · The next day is not open yet; press again' };
+  const OPEN_MS=10000;      // a press on the next day's page waits at most 10 s for that day to open (guessed: a slow network's read)
+  const OPEN_POLL_MS=30;    // how often that wait looks (chosen: about two frames)
+  const MOVES=['pointermove','pointerup','pointercancel'];
+  function attach(c,P){
+    function take(e,tap){ const I=c.info(), kind=P.kind(); let i=P.page();
+      if(kind==='day') return carry(e,tap);
+      if(kind==='sheet'){ if(P.painted()!==I.n||!c.addSheet||!c.addSheet()) return; i=I.n; }   // the sheet is always the slot just past the note
+      if(i<0) return;
+      c.goPage(i);                                             // live in place (the spread re-lays out), then the SAME press starts there
+      if(c.info().typing&&c.tapText){ c.tapText(e.clientX,e.clientY); return; }
+      const under=tap?null:document.elementFromPoint(e.clientX,e.clientY);
+      if(under&&under!==P.pic()&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
+    // THE NEXT DAY'S PAGE: that day opens as › opens it (this note saved first: c.flipTo past the end, note-ui edgeGo), and
+    // its first page then lies on the LEFT (a note's pages pair from its first). So the press goes on at the SAME point of
+    // that page: this pointer's moves and lift, held while the day opens, are replayed there and then passed on shifted by
+    // the page's move (dx, dy) until the lift. Nothing is lost or doubled: the real events stop here (window, capture).
+    function carry(e,tap){ const pic=P.pic(), pr=pic.getBoundingClientRect(), u=(e.clientX-pr.left)/pr.width, v=(e.clientY-pr.top)/pr.width;
+      const id=e.pointerId, I0=c.info(), held=[]; let to=null, dx=0, dy=0, up=!!tap;
+      const send=ev=>to.dispatchEvent(new PointerEvent(ev.type,{bubbles:true,cancelable:true,composed:true,pointerId:id,pointerType:ev.pointerType,
+        isPrimary:ev.isPrimary,button:ev.button,buttons:ev.buttons,pressure:ev.pressure,tiltX:ev.tiltX,tiltY:ev.tiltY,width:ev.width,height:ev.height,
+        clientX:ev.clientX+dx,clientY:ev.clientY+dy}));
+      const off=()=>MOVES.forEach(n=>window.removeEventListener(n,on,true));
+      function on(ev){ if(ev.pointerId!==id||!ev.isTrusted) return; ev.stopPropagation(); if(ev.cancelable) ev.preventDefault();
+        if(ev.type!=='pointermove') up=true;
+        if(to) send(ev); else held.push(ev);
+        if(up&&to) off(); }
+      if(!tap) MOVES.forEach(n=>window.addEventListener(n,on,true));
+      // T: the caret leaves this day's page at once, so keys typed while the next day opens never land on the page left
+      // behind (WebKit saved them there, measured 2026-12-17); the caret comes back on the tapped line once the day is open.
+      const ae=document.activeElement; if(I0.typing&&ae&&c.pageInner.contains(ae)&&ae.blur) ae.blur();
+      c.flipTo(I0.n);
+      // The opened day picks its own opening tool (note-ui reload): the press keeps the one it was made with.
+      opened(I0.id).then(ok=>ok&&c.useTool?Promise.resolve(c.useTool(I0.tool)).then(()=>true,(err)=>{ if(c.flash) c.flash(String((err&&err.message)||err)); return false; }):ok).then(ok=>{ if(!ok){ off(); return; }
+        const ink=c.pageInner.querySelector('.pan-ink')||c.pageInner, ir=ink.getBoundingClientRect();
+        const x=ir.left+u*ir.width, y=ir.top+v*ir.width; dx=x-e.clientX; dy=y-e.clientY;   // the same page point, where the page is now
+        if(c.info().typing&&c.tapText){ off(); c.tapText(x,y); return; }
+        if(tap||typeof PointerEvent!=='function'){ off(); return; }
+        to=document.elementFromPoint(x,y); if(!to||to===P.pic()){ to=null; off(); return; }
+        send(e); for(const ev of held.splice(0)) send(ev);
+        if(up) off(); }); }
+    // → true once another note is on the page and takes input (its open, slide and fresh read all over, laid out as a spread);
+    // false when the open did not start or ended on this note (note-ui said why), or after OPEN_MS (said here, R5).
+    function opened(id0){ const t0=Date.now(); return new Promise(ok=>{
+      const tick=()=>{ const I=c.info(), idle=!I.busy&&!I.flipping&&!P.turning();
+        if(I.id!==id0&&idle&&P.laidOut(I)) return ok(true);
+        if(I.id===id0&&idle) return ok(false);
+        if(Date.now()-t0>OPEN_MS){ if(c.flash) c.flash(TXT.slow); return ok(false); }
+        setTimeout(tick,OPEN_POLL_MS); };
+      tick(); }); }
+    return {take};
+  }
+  window.PANoteSpreadPress={attach,TXT,OPEN_MS};
+})();
+</script>
