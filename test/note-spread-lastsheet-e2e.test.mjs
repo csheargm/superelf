@@ -101,6 +101,7 @@ for (const [W, H] of [[1180, 820], [1366, 1024]]) {
       seed(tpl);
       const ctx = await newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true });
       try {
+        const disk = snapshot();   // before the Journal opens: a save made while the sheet comes up counts too
         const page = await ctx.newPage(), frame = await open(page, W, H, false), h = helpers(page, frame);
         await frame.evaluate(async () => { await openEntry('d1'); await pad.goPage(0); });
         await h.reach('d1 1 / 1', `${tpl}: d1 open on its only page`);
@@ -108,7 +109,7 @@ for (const [W, H] of [[1180, 820], [1366, 1024]]) {
         assert.ok(sheet, `${tpl}: the spread shows a right-hand picture`);
         assert.ok(sheet.cream > sheet.n * 0.5, `${tpl}: the page beside the last page is on the note's cream paper, not plain white (${JSON.stringify(brief(sheet))})`);
         if (tpl !== 'plain') assert.ok(sheet.other > 200, `${tpl}: the page beside the last page carries the template's lines or dots (${JSON.stringify(brief(sheet))})`);
-        const disk = snapshot(); await page.waitForTimeout(800);   // a save that a mere showing would schedule has had its time
+        await page.waitForTimeout(800);   // a save that a mere showing would schedule has had its time
         assert.deepEqual(snapshot(), disk, `${tpl}: nothing is written while the sheet is only shown`);
         await h.swipe();
         await h.reach('d1 2 / 2', `${tpl}: a left swipe at the last page adds the page and turns to it`);
@@ -133,12 +134,12 @@ for (const [W, H] of [[1180, 820], [1366, 1024]]) {
     seed('ruled');
     const ctx = await newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true });
     try {
+      const disk = snapshot();   // before the Journal opens: showing the sheet must write nothing either
       const page = await ctx.newPage(), frame = await open(page, W, H, true), h = helpers(page, frame);
       await frame.evaluate(async () => { await openEntry('d1'); await pad.goPage(0); });
       await h.quiet(); await page.waitForTimeout(1500);   // the read-ahead has had its time: what shows now is what stays
       const sheet = await h.pic();
       assert.ok(sheet && sheet.cream > sheet.n * 0.5 && sheet.other > 200, `the page past the year's last day is d1's ruled cream paper (${JSON.stringify(brief(sheet))})`);
-      const disk = snapshot();
       await h.swipe();
       await frame.waitForFunction(() => curId === null && !document.querySelector('.pan-lock.on'), null, { timeout: SHOW_MS }).catch(() => { /* asserted below */ });
       await h.quiet();
