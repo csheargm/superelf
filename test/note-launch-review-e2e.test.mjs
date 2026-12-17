@@ -104,3 +104,37 @@ test('the list read hangs and fails while the note answered: no ink taken, no sa
   assert.equal(fs.statSync(path.join(N.dir, 'entry-n0.json')).mtimeMs, mt, 'the note file is untouched');
   await b.close();
 });
+
+// Review 2026-12-17: the kept copy's Retry read only the NOTE again. The list's failure had settled the copy's gate for
+// good (PANoteLaunch failed → the pad's hold), so each Retry locked again and the Journal stayed read-only until it was
+// reopened. Retry now reads the list again (the Journal's listAgain); once it reads, the Journal starts as on a launch.
+// The button is disabled while a Retry's read is out (READ_MS at most here): wait for it, then press it.
+const retry = async (p) => { let hit = false;
+  for (const t0 = Date.now(); !hit && Date.now() - t0 < READ_MS + 15000; hit || await p.waitForTimeout(50)) hit = await frameOf(p).evaluate(() => { const b = document.querySelector('.pan-lock.on .pan-lockbtn'); if (!b || b.disabled || !b.offsetWidth) return false; b.click(); return true; });
+  return hit; };
+
+test('the list read failed and the copy is kept: Retry reads the list again; still failing it stays read-only, once it reads the pen writes and saves', { skip, timeout: 180000 }, async () => {
+  N.reset(); const b = await ctxOf(browser); await warm(N, b);
+  const { p } = await launch(N, b, (u) => (isData(u) ? (isIdx(u) ? 'hang' : 100) : 0));   // the note in 100 ms; the list never
+  await until(p, (s) => s.text.includes(MARK), 15000, 'B\'s copy');
+  await until(p, (s) => s.lock && s.locked === true && s.lockText.includes(TXT.readOnly), READ_MS + 15000, 'the list failed: the copy is kept');
+  const idxReads = () => N.proxy.log.seen.filter((k) => k.startsWith('GET ') && isIdx(k)).length;
+  const r0 = idxReads();
+  assert.equal(await retry(p), true, 'CONTROL: the curtain shows Retry');
+  await until(p, () => idxReads() > r0, 5000, 'the list asked for again');
+  await frameOf(p).waitForFunction(() => { const b = document.querySelector('.pan-lock.on .pan-lockbtn'); return b && !b.disabled; }, null, { timeout: READ_MS + 15000 });   // that read ended (it hung to the read limit)
+  const still = await until(p, (s) => s.lock && s.locked === true && s.lockText.includes(TXT.readOnly), 5000, 'the list still fails: kept again');
+  assert.ok(idxReads() > r0, `that Retry asked the node for the LIST again (${r0} to ${idxReads()} reads)`);
+  assert.ok(still.s.text.includes(MARK), 'the copy is still on screen'); assert.equal(await penStroke(still.f), false, 'and still takes no ink');
+  assert.deepEqual(writes(), [], 'no save was sent meanwhile');
+  N.proxy.rule = () => 0;   // the node is in reach again
+  assert.equal(await retry(p), true, 'CONTROL: Retry again');
+  const open = await until(p, (s) => !s.lock && s.locked === false && s.text.includes(MARK), 20000, 'the list read: the Journal opened on the node\'s note');
+  assert.equal(await open.f.evaluate(() => pad.scroll.info().readOnly), false, 'the copy is released');   // eslint-disable-line no-undef
+  assert.equal(await penStroke(open.f, 0.5), true, 'the pen writes');
+  for (let i = 0; i < 100 && !(N.disk().pages[0].strokes || []).length; i++) await p.waitForTimeout(100);
+  assert.equal(N.disk().pages[0].strokes.length, 1, 'and the stroke is saved on the node');
+  assert.ok(writes().length > 0, 'CONTROL: the write detector sees that save');
+  assert.ok(!/无法读取笔记列表/.test((await state(frameOf(p))).notice), 'the "could not open your notes" line is gone');
+  await b.close();
+});

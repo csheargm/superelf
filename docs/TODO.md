@@ -4,6 +4,18 @@ Problems found while doing an asked-for task, not needed for that task. One line
 that found it in brackets. Pick from here; do not open a side session per item.
 
 ## Review of the 2026-12-17 nightly fixes, the rest · 夜间修复复查的余项 (2026-12-17, nightly-1217-ship)
+- Journal launch copy kept after a failed list read: Retry now reads the list again (boot's first early.failed site). The
+  two other sites that keep the copy (a list that is not an index, a failed read of the pre-Tier-2 notebook on a first
+  run) still have no way back but reopening the Journal: Retry reads only the note and the gate stays shut. Read in the code.
+- Flaky, WebKit, test/note-launch-review-e2e.test.mjs 'the list read hangs and fails...': its warm open timed out twice in
+  six runs of the three launch suites side by side (0 in three runs of the file alone). The Journal had opened the
+  "New Note" of the test before it (2 strokes), so that test's last list write reached the node after this test's
+  N.reset(). Fix: the test before waits for its list write (N.index() names the new note with its final state) before
+  it closes its context. Not caused by the 2026-12-17 changes as read in the code; not verified on the base.
+- The pad's save backstop for a strict launch copy (roFrozen in the guard's write) stops the save, not a change made in
+  memory by a control that forgets roRefuse; such a change is saved by the guard's retry once the copy is released.
+  Each control must still ask roRefuse. A scan test for controls that call scheduleSave or guard.touch with no
+  roRefuse on their path would catch a third one. Read in the code.
 - Bible: a thread named by the node after the reader moved to another chapter is now refused (setConvoId with PAChat's
   scopeAt) and said, so the verse it was asked on gets no pointer and its next Ask AI starts a new thread; the
   conversation stays in the ☰ list. Better: write the pointer into the chapter it was asked on (read that file, set
