@@ -136,7 +136,7 @@
       const nx=nX(e), ny=nY(e);
       if(resizeDrag){ if(!resizeDrag.started){ resizeDrag.started=true; pushUndo(); const pg=page(), i=pg.images.indexOf(resizeDrag.im); if(i>=0) resizeDrag.im=retire(pg,'images',i); } const w=Math.max(0.05,nx-resizeDrag.im.x);
         resizeDrag.im.w=round4(w); resizeDrag.im.h=round4(w*resizeDrag.ratio); rebuildCommitted(); redrawPage(); return; }
-      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; X.lift(); pushUndo(); retireSel(); liftLayer(); if(!dragLayer) moveDrag.flat=selItems(); X.lifted(); }
+      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; X.lift(); pushUndo(); retireSel(); liftLayer(); X.lifted(); if(!dragLayer) moveDrag.flat=selItems(); }
         const dx=nx-moveDrag.lx, dy=ny-moveDrag.ly, L=dragLayer; moveDrag.lx=nx; moveDrag.ly=ny;
         if(L){ L.dx+=dx; L.dy+=dy; } else translateSel(dx,dy);   // with a layer the items move once, at the drop
         if(!frameRaf) frameRaf=requestAnimationFrame(paintFrame); return; }
