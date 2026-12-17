@@ -1,4 +1,13 @@
 {
+  "v5.74.9": {
+    "date": "2026-12-16",
+    "time": "2026-12-17T06:40:14.996Z",
+    "features": [],
+    "fixes": [
+      "选中的笔迹或图片拖到页边外时留在本页内，不再消失 · A selected writing or picture dropped past the page edge stays on the page instead of vanishing"
+    ],
+    "through": "dc7edd67561c32a2ee214838b4080bb9a14839cd"
+  },
   "v5.74.8": {
     "date": "2026-12-16",
     "time": "2026-12-17T02:34:42.708Z",
