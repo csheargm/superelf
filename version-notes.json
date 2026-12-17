@@ -1,4 +1,13 @@
 {
+  "v5.75.0": {
+    "date": "2026-12-16",
+    "time": "2026-12-17T07:23:23.005Z",
+    "features": [
+      "夜间自动修复逐条修复每个问题，首个发布或合并后当夜停止，整个运行限定在 deadline_min 内 · The nightly auto-fix fixes each finding as its own change, stops the night's fixing after the first release or merge, and keeps the whole run inside deadline_min"
+    ],
+    "fixes": [],
+    "through": "033b36ec9c7fc3c9c680c87531cfad7e14ada148"
+  },
   "v5.74.9": {
     "date": "2026-12-16",
     "time": "2026-12-17T06:40:14.996Z",
