@@ -118,6 +118,8 @@ test('the Bible places a verse key in its chapter file and the whole-Bible and s
     const f = scopeAt('notes/43-3.json', { PADrawerSummary: PS }, PS);
     assert.equal(f('v5'), 'notes/43-3.json', `${rel}: a verse belongs to the open chapter`);
     assert.equal(f('general'), undefined, `${rel}: the whole-Bible chat belongs to no chapter`);
+    assert.equal(f(null), undefined, `${rel}: an unkeyed New Chat belongs to no chapter (setConvoId binds it nowhere)`);
+    assert.equal(f(''), undefined, `${rel}: an empty key belongs to no chapter`);
     assert.equal(f('summary:2026-11'), undefined, `${rel}: a summary thread belongs to no chapter`);
   }
 });

@@ -1218,7 +1218,7 @@ const chatData={
   getLabel:(k)=> (window.PADrawerSummary&&PADrawerSummary.isScope(k)) ? PADrawerSummary.titleOf(PADrawerSummary.periodOfScope(k)) : k==='general' ? 'Bible '+"圣经" : scopeRef(),   // chip in the chat list
   enhance:(el)=>linkifyVerses(el),   // make verse references in AI replies clickable (fullscreen's ✕ closes)
   getConvoId:convoIdFor,
-  scopeAt:(k)=>(k==='general'||(window.PADrawerSummary&&PADrawerSummary.isScope(k)))?undefined:ANN_PATH,   // the chapter file a verse key belongs to (PAChat hands it back to setConvoId and keeps a loaded thread by it); the whole-Bible chat and a summary belong to no chapter
+  scopeAt:(k)=>(k==null||k===''||k==='general'||(window.PADrawerSummary&&PADrawerSummary.isScope(k)))?undefined:ANN_PATH,   // the chapter file a verse key belongs to (PAChat hands it back to setConvoId and keeps a loaded thread by it); the whole-Bible chat, a summary and an unkeyed New Chat belong to no chapter
   // Deleting a conversation from the ☰ list must release the verse that points at it. Without
   // this the chapter file keeps naming a tombstoned file: the next ask sends a dead id, the
   // server quietly starts a fresh thread, and the list fills with one-exchange rows for the same
