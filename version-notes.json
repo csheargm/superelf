@@ -1,4 +1,13 @@
 {
+  "v5.78.0": {
+    "date": "2026-12-17",
+    "time": "2026-12-17T20:49:06.735Z",
+    "features": [
+      "夜间复核的问题并行修复，通过的合成一次发布 · Nightly fixes run in parallel, the passing ones ship as one change"
+    ],
+    "fixes": [],
+    "through": "843fbdf315bf4d2b4302ab7cb538d0b31b085ba2"
+  },
   "v5.77.0": {
     "date": "2026-12-17",
     "time": "2026-12-17T19:18:54.728Z",
