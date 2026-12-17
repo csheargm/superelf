@@ -1,0 +1,81 @@
+// 整晚的停止与时限 · Two night-wide rules of the per-finding fix (docs/adr/0062, GPT review round 3, 2026-12-16):
+//   1. a fix merged with no release stops the fixing in EVERY later repo, not only its own (job.mjs nightStop), so a
+//      later repo's release never ships that code unannounced. The real core lane (lib/selfpub) and a FAKE GitHub that
+//      runs the real publish gate, CI wait and release step; it merges without touching main, so no release is cut.
+//   2. the whole run, fixes included, stays inside deadline_min (the scheduler tick waits for it): no separate fix budget.
+import { test, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { rmTemp } from './helpers-tmp.mjs';
+import { startFakeGitHub } from './helpers-fake-github.mjs';
+import { loadState } from '../lib/selfpub/state.mjs';
+import { forgetTries } from '../lib/selfpub/try.mjs';
+import { runSelfpubFix } from '../lib/nightly-review/fix.mjs';
+import { runNightlyReview, readState } from '../lib/nightly-review/job.mjs';
+import { nightlySetting } from '../lib/nightly-review/config.mjs';
+import { POSIX_ONLY, NOTES, setup, cfgOf, deps } from './helpers-nightly-autofix.mjs';
+
+beforeEach(() => forgetTries());
+const MIN = 60000;
+const finding = (claim) => ({ file: 'web/home.css', line: 1, severity: 'medium', claim, evidence: 'e' });
+const REPOS = (fx) => [{ name: 'superelf', url: fx.bare, fix: 'selfpub' }, { name: 'superelf-two', url: fx.bare, fix: 'selfpub' }];
+const verify = async (a) => (/does not code/.test(a.prompt) ? { ok: false, text: 'plain-words pass off in this test' } : { ok: true, text: 'CONFIRMED\nchecked the line' });
+// Each repo's clone gets its own findings once (the folder is repos/<slug>); a later chunk or night finds none.
+function codexOf(byRepo) {
+  const done = new Set();
+  return async ({ cwd }) => {
+    const name = path.basename(cwd), first = !done.has(name); done.add(name);
+    return { ok: true, text: first ? JSON.stringify(byRepo[name] || []) : '[]' };
+  };
+}
+const lineOf = (body, n) => body.split('技术细节 · Technical details')[1].split('\n').filter((l) => new RegExp(`^- ${n}\\. web/home\\.css:1: `).test(l));
+
+test('a fix merged with no release in the first repo stops the fixing in the second repo too: its finding is never tried', { skip: POSIX_ONLY }, async () => {
+  const fx = setup(); const gh = await startFakeGitHub();
+  try {
+    const seen = [], dir = path.join(fx.d, 'nr');
+    const runAgent = async ({ cwd, message }) => {
+      seen.push(message);
+      const notes = path.join(cwd, NOTES), before = fs.existsSync(notes) ? fs.readFileSync(notes, 'utf8') : '';
+      fs.writeFileSync(notes, `${before}${/case-two/.test(message) ? 'fix two' : 'fix one'}\n`);
+      return { reply: `I changed ${NOTES}.`, toolCalls: [{ name: 'Edit', input: { file_path: notes } }] };
+    };
+    const lane = deps(fx, gh, runAgent).d;
+    const out = await runNightlyReview({ cfg: { ...cfgOf(fx, gh), nightly_review: { enabled: true, dir, repos: REPOS(fx), fix_retries: 1 } },
+      env: {}, now: Date.now, audit: () => {}, verify, startFix: (a) => runSelfpubFix(a, lane),
+      codex: codexOf({ superelf: [finding('case-one')], 'superelf-two': [finding('case-two')] }) });
+    assert.equal(seen.length, 1, 'only the first repo\'s finding reached the agent'); assert.match(seen[0], /case-one/);
+    assert.equal(gh.st.pulls.length, 1, 'the second repo opened no PR'); assert.equal(gh.st.pulls[0].merged, true);
+    const merged = Object.values(loadState(fx.root).changes).find((c) => c.state === 'merged');
+    assert.ok(merged); assert.equal(merged.publish.code, 'NO_RELEASE', 'the real release step cut nothing');
+    const ones = lineOf(out.body, 1);
+    assert.equal(ones.length, 2, out.body);
+    assert.match(ones[0], /已合并但没有发布新版本.* · .*merged but no release was cut/);
+    assert.match(ones[1], /今晚有一个修复已合并但没有发布新版本.* · .*a fix tonight was merged but not released/);
+    const st = readState(dir).repos;
+    assert.equal(st.superelf.fixId, merged.id, 'the merged change is kept for the next night\'s line');
+    assert.equal(st['superelf-two'].lastSha.length, 40, 'the second repo is still marked reviewed');
+  } finally { await gh.close(); rmTemp(fx.d); }
+});
+
+test('the whole run, fixes included, ends inside deadline_min: no separate fix budget; a finding with no time left is "ran out of time", 中文 first', { skip: POSIX_ONLY }, async () => {
+  const s = nightlySetting({}, {});
+  const fx = setup(), dir = path.join(fx.d, 'nr');
+  try {
+    let clock = Date.now();
+    const start = clock, deadlines = [];
+    const findings = [finding('case-a'), finding('case-b'), finding('case-c')];
+    const out = await runNightlyReview({ cfg: { nightly_review: { enabled: true, dir, repos: REPOS(fx).slice(0, 1) } },
+      env: {}, now: () => clock, audit: () => {}, verify, codex: codexOf({ superelf: findings }),
+      // The first fix runs to the run's deadline and is cut off there (fix.mjs: "the run deadline was reached").
+      startFix: async (a) => { deadlines.push(a.deadline); clock = a.deadline + 1; return { state: 'failed', why: 'the run deadline was reached', text: 'Could not fix', log: [], tries: 1 }; } });
+    assert.equal(deadlines.length, 1, 'nothing is tried after the deadline');
+    assert.ok(deadlines[0] <= start + s.deadline_min * MIN, `the fix deadline ${(deadlines[0] - start) / MIN} min is inside deadline_min`);
+    const lines = [1, 2, 3].map((n) => lineOf(out.body, n)[0]);
+    for (const l of lines) assert.match(l, /时间用完了.* · not fixed automatically: ran out of time/, out.body);
+    assert.match(out.body, /handed to the dev session/);
+    assert.equal(readState(dir).repos.superelf.lastSha.length, 40, 'the briefing and state are still written');
+    assert.equal(s.deadline_min, 60, 'the scheduler\'s limit is unchanged'); assert.equal('fix_budget_min' in s, false, 'no fix budget setting');
+  } finally { rmTemp(fx.d); }
+});

@@ -125,3 +125,8 @@ while saying "Nothing is waiting for you". Now (lib/nightly-review/check-guard.m
    Auto-fix didn't finish; handed to the dev session." and is never a Needs-you item (nor is a serious finding whose
    fix failed). Needs you holds only what the owner can act on (a stuck setting, an own open change, a report-only
    serious finding, a fix that failed after the email went out).
+
+## Amendment 2026-12-16 — one change per finding
+
+The fix no longer bundles every finding into one change: each confirmed finding is its own change through the same
+lane and guards, and a finding about a test itself goes straight to the dev session. See docs/adr/0062.
