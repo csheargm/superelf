@@ -35,7 +35,10 @@ for (const [name, dir, word] of CASES) {
       assert.ok(out.length >= 2, `${name}: the browser wrapped the run (${out.length} pieces)`);
       for (const p of out) {
         assert.ok(Math.abs(p.left - p.uLeft) < 1 && Math.abs(p.right - p.uRight) < 1, `${p.txt}: box ${p.left}..${p.right}, characters ${p.uLeft}..${p.uRight}`);
-        assert.ok(p.width > 3 * (p.uRight - p.uLeft) / p.txt.length, `${p.txt}: wider than one character`);
+        // Wider than up to 3 of its characters, and never asked to be wider than the line it holds: a wrapped run's
+        // last line can be 1 to 3 characters, and such a piece is exactly as wide as they are.
+        const chars = Math.min(3, p.txt.length - 1);
+        assert.ok(p.width > chars * (p.uRight - p.uLeft) / p.txt.length, `${p.txt}: wider than ${chars} of its ${p.txt.length} characters`);
       }
       console.log(`# ${process.env.PA_E2E_ENGINE || 'chromium'} ${name}: ${out.length} pieces, widths ${out.map((p) => Math.round(p.width)).join(', ')}`);
     } finally { await page.close(); }
