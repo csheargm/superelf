@@ -10,7 +10,7 @@
 // Each gate is mutation-tested: the old plain table is put back and the same value gets through.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINE, mutated } from './helpers-app.mjs';
+import { ENGINE, SELECT_SRC, mutated } from './helpers-app.mjs';
 import { codeOnly } from './helpers-code.mjs';
 import { PROTO_KEYS, plainIndexed, plainAgain, oldTable } from './helpers-proto.mjs';
 
@@ -70,9 +70,10 @@ test('mutation: with the old HTML_DROP its text is dropped; with only the old HT
 // ── The invariant, over ALL of note-ui ───────────────────────────────────────────────────────
 // The scan and its limits: plainIndexed in test/helpers-proto.mjs, whose shapes are pinned by
 // test/stationery-proto-keys.test.mjs. Comments are stripped first (codeOnly), so prose is not code.
-const NOTE_UI = codeOnly(ENGINE);
+const NOTE_UI = codeOnly(ENGINE + SELECT_SRC);   // + the Box-select parts note-ui inlines (web/note-select, web/note-paste: byKind)
 const TABLES = ['ICON', 'ICON_FILL', 'INKS', 'VALID_TOOL', 'VALID_TPL', 'RULED_TPL', 'MARGIN_TPL', 'STATIONERY_SRC', 'HTML_TAGS',
-  'HTML_DROP', 'STYLE_OK', 'LINK_PAIR', 'LOAD_NOT_FOUND', 'pages', 'toolInk', 'imgCache', 'byKind', 'undoStacks', 'redoStacks', 'peekShots'];
+  'HTML_DROP', 'STYLE_OK', 'LINK_PAIR', 'LOAD_NOT_FOUND', 'pages', 'toolInk', 'imgCache', 'undoStacks', 'redoStacks', 'peekShots',
+  'byKind'];   // byKind: deleteSel, in web/note-select.inline.html (scanned after note-ui)
 test('invariant: no plain-object table is indexed with [ ] or tested with `in`, anywhere in note-ui', () => {
   assert.deepEqual(plainIndexed(NOTE_UI), []);
 });

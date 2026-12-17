@@ -65,7 +65,7 @@ test('front and lifted parts tile the page; the stops of a gradient sit on the f
 
 test('wired: registered last, the book and the spread draw through it, no flat rotateY card left', () => {
   assert.match(WEB, /\{ marker: '<!--PA_NOTE_CURL_UI-->', file: 'note-curl\.inline\.html' \},\n  \/\/[^\n]*\n  \{ marker: '<!--PA_NOTE_VISITS_UI-->', file: 'note-visits\.inline\.html' \},\n  \/\/[^\n]*\n  \{ marker: '<!--PA_NOTE_PHONETYPE_UI-->', file: 'note-phonetype\.inline\.html' \},\n/);   // PANoteVisits appended after it
-  assert.ok(UI.trimEnd().endsWith('<!--PA_NOTE_CURL_UI-->\n<!--PA_NOTE_VISITS_UI-->\n<!--PA_NOTE_LAUNCH_UI-->'));   // PANoteLaunch (ADR 0060 P4) appended since
+  assert.ok(UI.trimEnd().endsWith('<!--PA_NOTE_CURL_UI-->\n<!--PA_NOTE_VISITS_UI-->\n<!--PA_NOTE_LAUNCH_UI-->\n<!--PA_NOTE_SELECT_UI-->\n<!--PA_NOTE_PASTE_UI-->'));   // PANoteLaunch (ADR 0060 P4) appended since
   assert.match(BOOK, /window\.PANoteCurl\.make\(\{[^}]*seeThrough:true/, 'one page: its own ink mirrored, see-through');
   assert.match(SPREAD, /window\.PANoteCurl\.make\(\{[^}]*src:front,mirrorSrc:false,seeThrough:true/, 'spread: the leaf back is its own page, mirrored and faint (never the next page)');
   assert.doesNotMatch(SPREAD.slice(SPREAD.indexOf('function prepare('), SPREAD.indexOf('function cleanup(')), /goPage/, 'the live page stays put mid-turn (the counter moves on commit)');

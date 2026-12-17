@@ -12,9 +12,9 @@
 // outside the viewBox where nothing is visible, and both look exactly like a styling problem.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINE, stripComments } from './helpers-app.mjs';
+import { ENGINE, SELECT_SRC, stripComments } from './helpers-app.mjs';
 
-const E = stripComments(ENGINE);
+const E = stripComments(ENGINE + SELECT_SRC);   // the paste rows live in web/note-paste.inline.html (PANotePaste)
 const ICON = new Function(`${/const ICON=[\s\S]*?\n  \}\)?;/.exec(E)[0]}; return ICON;`)();
 const FILL = new Function(`${/const ICON_FILL=[^;\n]*;/.exec(E)[0]}; return ICON_FILL;`)();
 const paths = (v) => (Array.isArray(v) ? v : [v]);

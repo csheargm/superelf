@@ -6,9 +6,9 @@
 // R11 — searched: "findIndex(im", "findLastIndex", "imageAt", "SEL_TAP_PX" — no duplicates.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINE, stripComments } from './helpers-app.mjs';
+import { ENGINE, SELECT_SRC, stripComments } from './helpers-app.mjs';
 
-const E = stripComments(ENGINE);
+const E = stripComments(ENGINE + SELECT_SRC);   // imageAt and selUp live in web/note-select.inline.html (PANoteSelect)
 const helper = /const imageAt=\(nx,ny\)=>page\(\)\.images\.findLastIndex\((im=>[^\n]*?)\);\n/.exec(E);
 
 test('imageAt returns the top-most (last-painted) picture under the point', () => {
@@ -29,7 +29,7 @@ test('every picture hit-test goes through imageAt — no bottom-first findIndex 
 test('a TAP with the select tool picks the top picture; a DRAG still box-selects everything', () => {
   const up = /function selUp\(\)\{[\s\S]*?\n    \}/.exec(E);
   assert.ok(up, 'selUp must be findable');
-  assert.match(up[0], /tap=r\.w\*W<SEL_TAP_PX&&r\.h\*W<SEL_TAP_PX, top=tap\?imageAt\(r\.x,r\.y\):-1/, 'a tap is a marquee under SEL_TAP_PX in both directions');
+  assert.match(up[0], /tap=r\.w\*N\.W<SEL_TAP_PX&&r\.h\*N\.W<SEL_TAP_PX, top=tap\?imageAt\(r\.x,r\.y\):-1/, 'a tap is a marquee under SEL_TAP_PX in both directions');
   assert.match(up[0], /sel= top>=0\?\[\{kind:'image',i:top\}\]:itemsInRect\(r\)/, 'top picture wins; otherwise the old box-select');
   assert.match(E, /const SEL_TAP_PX=4;/, 'the tap threshold is a named constant');
 });

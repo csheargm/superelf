@@ -877,6 +877,10 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_LAUNCH_UI-->', file: 'note-launch.inline.html' },
   // PABibleFirst, the Bible's chapter text before its verse notes (ADR 0060 P3): the Bible carries its marker. Appended last. TODO(R4 seam): PA_COMPONENTS → lib/components.mjs.
   { marker: '<!--PA_BIBLE_FIRST_UI-->', file: 'bible-first.inline.html' },
+  // PANoteSelect, PANote's box select（框选: marquee, drag as a layer, resize, delete, shortcuts): note-ui carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_SELECT_UI-->', file: 'note-select.inline.html' },
+  // PANotePaste, the box select's copy, cut and paste (clipboard, placement, Paste button and pill): note-ui carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_PASTE_UI-->', file: 'note-paste.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

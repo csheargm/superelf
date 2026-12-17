@@ -22,19 +22,19 @@
 // invariant over all of note-ui: test/note-proto-gates.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINE, INK_MERGE, settle, mutated } from './helpers-app.mjs';
+import { ENGINE, SELECT_SRC, INK_MERGE, settle, mutated } from './helpers-app.mjs';
 import { FakeImage } from './helpers-stationery.mjs';
 import { PROTO_KEYS, oldTable } from './helpers-proto.mjs';
 
-const cut = (from, to) => {
-  const i = ENGINE.indexOf(from), j = ENGINE.indexOf(to, i + from.length);
+const cut = (from, to, src = ENGINE) => {
+  const i = src.indexOf(from), j = src.indexOf(to, i + from.length);
   assert.ok(i >= 0 && j > i, `note-ui still has ${from.trim()}`);
-  return ENGINE.slice(i, j);
+  return src.slice(i, j);
 };
 const CORE = INK_MERGE + cut('  const SCHEMA=', '\n  function Note(host, opts){');
 const PAD = [
   cut('    const page=()=>NB.pages[cur];', '\n'),
-  cut('    const clearSelection=', '\n'),
+  cut('    const clearSelection=', '\n', SELECT_SRC),   // PANoteSelect's (web/note-select.inline.html), as note-ui gets it
   cut('    const denorm=', '\n'),
   cut('    const imgCache=', '\n    // A photo is stored outside'),
   cut('    function startStroke(e){', '\n    // ── Eraser'),
@@ -47,6 +47,7 @@ const PAD = [
 const STUBS = `
   const setTimeout=()=>0, clearTimeout=()=>{};                // inert: every write is an explicit flushSave()
   let txtEdit=false, sel=[], marquee=null, moveDrag=null, resizeDrag=null, _sizeWarned='';
+  const sx={ get sel(){ return sel; } };                     // note-ui reads the selection through PANoteSelect (snapPage, retireSel)
   let drawing=false, curTool='pen', curPts=[], drawnUpto=0, rafId=0, tool='pen', color='#111111';
   const W=816, H=1056, inkCtx=null, committedCtx=null, undoBtn={}, redoBtn={}, Image=env.Image, ptm=()=>{};
   const pointAt=(e)=>({x:e.x,y:e.y,p:0.5}), baseFor=()=>3, colorFor=()=>color, requestAnimationFrame=()=>0, cancelAnimationFrame=()=>{};

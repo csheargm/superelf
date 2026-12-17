@@ -7,6 +7,7 @@ import fs from 'node:fs';
 
 const ui = fs.readFileSync(new URL('../web/note-ui.inline.html', import.meta.url), 'utf8');
 const fl = fs.readFileSync(new URL('../web/note-float.inline.html', import.meta.url), 'utf8');
+const paste = fs.readFileSync(new URL('../web/note-paste.inline.html', import.meta.url), 'utf8');   // the page menu's handlers (PANotePaste)
 const app = fs.readFileSync(new URL('../workspace/apps/notes/index.html', import.meta.url), 'utf8');
 
 test('the ⋯ menu has its own Settings row that presses the app\'s ⚙, and a Transcript row through the pad API', () => {
@@ -19,7 +20,7 @@ test('page settings has a Transcript row only on a pad with no float toolbar (th
   const pop = ui.slice(ui.indexOf("'<div class=\"pan-pop pan-paperpop\">'"), ui.indexOf("'<div class=\"pan-customlbl\">模板 · Template</div>'"));
   assert.ok(pop.length > 0, 'CONTROL: found the page-settings markup');
   assert.match(pop, /\(FLOAT\?'':'<button class="pan-photoopt pan-pgtext" data-pg="text">/, 'the float pad (Journal) has none; others keep it');
-  assert.match(ui, /else if\(a==='text'\)\{ if\(textPanel\) textPanel\.open\(\); else flash\(NO_TEXT_PANEL\); \}/, 'and the row opens the panel');
+  assert.match(paste, /else if\(a==='text'\)\{ if\(N\.textPanel\) N\.textPanel\.open\(\); else flash\(N\.NO_TEXT_PANEL\); \}/, 'and the row opens the panel');
 });
 
 test('no Marker tool in the row or the menu; saved marker strokes still draw thicker', () => {
