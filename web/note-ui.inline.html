@@ -3712,6 +3712,9 @@
     // while the sheet shows or the last page holds something (no pile of empty pages). Else (a next day, ‹, inner) the usual turn.
     // TODO(R4 seam): grows this over-budget file; the seam is the spread glue (nextDay, nextSheet, spreadTurn) → its own part.
     const blankPg=p=>!(hasRealInk(p)||((p&&p.images)||[]).length||pageHasText(p));
+    // The press-made sheet is dropped at save ONLY with nothing on it at all: any stroke counts, a click dot too (blankPg skips
+    // dots under STRAY_INK_SPAN, so a period or a tick on the sheet was silently lost; review, 2026-12-17).
+    const sheetEmpty=p=>!(((p&&p.strokes)||[]).length||((p&&p.images)||[]).length||pageHasText(p));
     // Page i of this note becomes live in place; the selection is the caller's (goPage clears it, a cross-page move keeps it).
     function goLive(i){ if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
     function spreadTurn(dir){ const n=NB.pages.length, to=spreadView.stepTarget(dir);
@@ -3723,7 +3726,7 @@
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },   // the spread's pages drawn ahead (its warm)
-      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext:()=>{ if(edgeBusy||flipping) return false; keepTool=NB.id; return flipTo(NB.pages.length); },
+      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext:()=>{ if(edgeBusy||flipping) return false; keepTool=NB.id; const r=flipTo(NB.pages.length); if(!edgeBusy) keepTool=null; return r; },   // no open started (flipTo's edgeGo sets edgeBusy at once): nothing to keep
       takeSheet:()=>{ if(roRefuse()) return false; if(drawing) endStroke(); NB.pages.push(sheetPg=freshPage()); return true; }}):null;   // web/note-spread-press
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
@@ -4913,7 +4916,7 @@
     const guard=makeSaveGuard({
       // Committing the live text region here means a save can never persist a stale page, and
       // it happens synchronously so the census baseline matches exactly what is written.
-      serialize:()=>{ commitPageHtml(); return sheetPg&&NB.pages.length>1&&NB.pages.includes(sheetPg)&&blankPg(sheetPg)?Object.assign({},NB,{pages:NB.pages.filter(p=>p!==sheetPg)}):NB; },   // a blank sheet a press made live is not stored (takeSheet)
+      serialize:()=>{ commitPageHtml(); return sheetPg&&NB.pages.length>1&&NB.pages.includes(sheetPg)&&sheetEmpty(sheetPg)?Object.assign({},NB,{pages:NB.pages.filter(p=>p!==sheetPg)}):NB; },   // a blank sheet a press made live is not stored (takeSheet)
       busy:()=>penBusy()||flipBusy(),   // an autosave waits out a writing pen or a finger turn (capped at PEN_HOLD_MAX_MS)
       // ONE atomic write of the WHOLE notebook. No plan, no page list, no index: the store gets
       // exactly what the pad holds and either takes all of it or takes none of it.

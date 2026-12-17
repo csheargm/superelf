@@ -109,13 +109,15 @@ test('a press on the facing picture: one path (take); the sheet becomes a page, 
   // The carried press is gone (owner rule after two failed review rounds): nothing held, nothing replayed, no key captured.
   assert.doesNotMatch(PRESS, /keydown|execCommand|setTimeout|OPEN_MS|new PointerEvent\(ev\.type/, 'no hold, no replay, no wait');
   // The next day opens as › does (note-ui flipTo past the end: edgeGo, this note saved first), the tool kept for that open only.
-  assert.match(UI, /openNext:\(\)=>\{ if\(edgeBusy\|\|flipping\) return false; keepTool=NB\.id; return flipTo\(NB\.pages\.length\); \}/);
+  assert.match(UI, /openNext:\(\)=>\{ if\(edgeBusy\|\|flipping\) return false; keepTool=NB\.id; const r=flipTo\(NB\.pages\.length\); if\(!edgeBusy\) keepTool=null; return r; \}/, 'a flip that starts no open (no next day) keeps nothing (GPT #5)');
   assert.match(UI, /const kept=edgeBusy&&keepTool===wasId, rule=NB\.id!==wasId&&!userPicked&&!kept; keepTool=null;/, 'only the open that press started keeps the tool');
   assert.match(UI, /const nf=rule\?applyOpenTool\(\):kept;/, 'and puts no caret on the opened day');
   assert.match(UI, /edgeBusy=false; keepTool=null;/, 'an open that never ran keeps nothing for a later one');
   // The sheet: a page in memory only; a save leaves it out while it is blank (review S6: a plain click left a stray page).
   assert.match(UI, /takeSheet:\(\)=>\{ if\(roRefuse\(\)\) return false; if\(drawing\) endStroke\(\); NB\.pages\.push\(sheetPg=freshPage\(\)\); return true; \}/);
-  assert.match(UI, /serialize:\(\)=>\{ commitPageHtml\(\); return sheetPg&&NB\.pages\.length>1&&NB\.pages\.includes\(sheetPg\)&&blankPg\(sheetPg\)\?Object\.assign\(\{\},NB,\{pages:NB\.pages\.filter\(p=>p!==sheetPg\)\}\):NB; \}/);
+  assert.match(UI, /serialize:\(\)=>\{ commitPageHtml\(\); return sheetPg&&NB\.pages\.length>1&&NB\.pages\.includes\(sheetPg\)&&sheetEmpty\(sheetPg\)\?Object\.assign\(\{\},NB,\{pages:NB\.pages\.filter\(p=>p!==sheetPg\)\}\):NB; \}/);
+  // Blank for the sheet means NO stroke at all: a dot, a period or a short tick under STRAY_INK_SPAN is kept (review blocker).
+  assert.match(UI, /const sheetEmpty=p=>!\(\(\(p&&p\.strokes\)\|\|\[\]\)\.length\|\|\(\(p&&p\.images\)\|\|\[\]\)\.length\|\|pageHasText\(p\)\);/);
   for (const f of ['note-spread', 'note-spread-press']) assert.ok(read(`web/${f}.inline.html`).split('\n').length <= 300, `${f} within the 300-line budget`);
 });
 test('the Bible note host is unchanged: it passes no book, so no spread and no facing-page press attach there', () => {

@@ -6,7 +6,7 @@
 // touch PointerEvents (as test/note-spread-lastsheet-e2e). Throwaway root, generated data, never a live node.
 // INVARIANTS: every edit lands once, on the page it was made on; work on the live page is never lost or doubled by a press
 // on the facing page; a press on the next day's page writes nothing (online or offline); the empty sheet is stored only once
-// it holds ink or text (a plain click, an empty box or a caret leave no page).
+// it holds a stroke (any, a click dot or a period too), a photo or text (a Select click, an empty box or a caret leave no page).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -168,7 +168,7 @@ test(`${ENGINE} spread, mouse, offline: the empty sheet takes the stroke; the ne
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} spread, mouse: the empty sheet is stored only once it holds something; a plain click, an empty box or a caret leave no page`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} spread, mouse: the empty sheet is stored only once it holds something; a Select click, an empty box or a caret leave no page`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: VP });
   try {
     const A = await open(ctx); const want = SEEDED();
@@ -176,22 +176,42 @@ test(`${ENGINE} spread, mouse: the empty sheet is stored only once it holds some
     const click = async (fx, fy) => { const p = await A.at(1, fx, fy); await A.page.mouse.click(p.x, p.y); await A.page.waitForTimeout(300); };
     // Each press first on a fresh d2 (today, one page; the right is the empty sheet), then ink on d2's own page 1, which
     // saves the note: that save must not carry the sheet the press made live while it is still blank.
-    for (const [k, how] of ['pen click', 'select box', 'text caret'].entries()) {
+    for (const [k, how] of ['select click', 'select box', 'text caret'].entries()) {
       await A.day('d2');
       if (how === 'text caret') { await textMode(A.frame); await click(0.3, 0.45); }
       else if (how === 'select box') { await A.tool('select'); const m0 = await A.at(1, 0.1, 0.55), m1 = await A.at(1, 0.6, 0.7);
         await A.page.mouse.move(m0.x, m0.y); await A.page.mouse.down(); for (let i = 1; i <= 8; i++) await A.page.mouse.move(m0.x + (m1.x - m0.x) * i / 8, m0.y + (m1.y - m0.y) * i / 8); await A.page.mouse.up(); }
-      else { await A.tool('pen'); await click(0.4, 0.6); }
+      else { await A.tool('select'); await click(0.4, 0.6); }
       assert.equal(await pages(), 2, `${how}: control, the press made the sheet d2's live page 2 (in memory)`);
       if (how === 'text caret') await drawMode(A.frame);
       // Page 1 is the picture now (on the left; the sheet, live, on the right): its first press draws there.
       await A.tool('pen'); await A.stroke(1, 0.5 + 0.08 * k);
       want.d2[0] = `${parseInt(want.d2[0], 10) + 1}s`;
       await A.flush(); await diskIs(A.page, want, `${how}: d2's own stroke saved, and no blank page 2 with it`); }
-    // A real stroke on the sheet: now it is a page, saved.
-    await A.day('d2'); await A.tool('pen'); await A.stroke(1, 0.6);
+    // A Draw-tool click on the sheet leaves a dot: that is ink the user made, so the sheet is a page now, saved.
+    await A.day('d2'); await A.tool('pen'); await click(0.4, 0.6);
     want.d2.push('1s');
-    await A.flush(); await diskIs(A.page, want, 'ink on the sheet: it is stored as d2#2');
+    await A.flush(); await diskIs(A.page, want, 'a pen click dot on the sheet: it is stored as d2#2');
+    assert.deepEqual(A.errs, [], 'no page error');
+  } finally { await ctx.close(); }
+});
+
+// Review blocker: marks under STRAY_INK_SPAN (1% of the page width) on the sheet were dropped at save. Three 3 px marks, the
+// first one the press that takes the sheet, the next two on the sheet now live (side 0 = the live page, wherever it sits).
+test(`${ENGINE} spread, mouse: tiny marks on the empty sheet (a dot, a period, a tick) are stored, on disk and after a reload`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+  seed(); const ctx = await newContext({ viewport: VP });
+  try {
+    let A = await open(ctx); const want = SEEDED();
+    await A.day('d2'); await A.tool('pen');
+    for (const [k, fx] of [0.3, 0.4, 0.5].entries()) { const p = await A.at(k ? 0 : 1, fx, 0.6);
+      await A.page.mouse.move(p.x, p.y); await A.page.mouse.down(); await A.page.mouse.move(p.x + 1.5, p.y + 1); await A.page.mouse.move(p.x + 3, p.y + 1); await A.page.mouse.up(); await A.page.waitForTimeout(200); }
+    want.d2.push('3s');
+    await A.flush(); await diskIs(A.page, want, 'the sheet with three tiny marks is stored as d2#2');
+    const j = readNoteJson(path.join(notesDir(), 'entry-d2.json')), span = (s) => { const xs = s.p.map((q) => q[0]), ys = s.p.map((q) => q[1]); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
+    assert.ok(j.pages[1].strokes.every((s) => span(s) < 0.01), 'control: each mark is under STRAY_INK_SPAN (the case that was lost)');
+    await A.page.close(); A = await open(ctx); await A.day('d2');
+    const got = await A.frame.evaluate(async () => { const out = []; const n = pad.inkBoxes().pages; for (let i = 0; i < n; i++) { await pad.goPage(i); out.push(pad.inkBoxes().strokes.length); } return out; });
+    assert.deepEqual(got, [1, 3], 'after a reload d2 has 2 pages, its sheet with the 3 marks');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });
