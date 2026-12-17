@@ -3,6 +3,13 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Review of the 2026-12-17 nightly fixes, the rest · 夜间修复复查的余项 (2026-12-17, nightly-1217-ship)
+- Bible unit tests that call loadAnn() themselves race the page's own boot read (load() calls loadAnn a few ms after
+  runApp returns, so the test's read is superseded and a save is refused while ANN_LOADING). Three tests seen failing
+  under load now wait for `_booted` (app-load x2, note-summary-hosts), as app-load's titles test already did. The other
+  files that start a Bible page in test/helpers-app.mjs runApp and then save were not checked one by one; the one-place
+  fix is a boot wait inside runApp for a Bible page. Seen failing 3 times in 2 runs before the wait, 0 in 3 after.
+
 ## Read-only copy, the rest · 只读副本的余项 (2026-12-17, nightly-1217-notes)
 - The read-ahead copy of a cross-note turn (previewing, not strict) is not covered by roRefuse: a toolbar Paste, add page,
   photo or paper change made while its read is in flight is replaced by the node's copy with no message (pull: NB=clean;

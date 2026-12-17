@@ -284,8 +284,9 @@ test('CONTROL: a healthy first run DOES create the index and DOES save a note', 
 test('CONTROL: a healthy Bible chapter with no annotations yet accepts its first write', async () => {
   const h = await startHarness('bible');
   try {
-    const A = runApp('bible (template)', h.relay, ['DATA', 'loadAnn', 'saveAnn', 'annPath',
+    const A = runApp('bible (template)', h.relay, ['DATA', 'loadAnn', 'saveAnn', 'annPath', 'get booted(){return _booted}',
       'get ANN(){return ANN}', 'get ANN_BLOCKED(){return ANN_BLOCKED}', 'setCh:(b,c)=>{bookIdx=b;chapter=c;}'], { clampTimers: true });
+    await until(() => A.booted, 'the app finished its own boot chapter load');   // its loadAnn() would supersede the read below, and a save is refused for the whole of a read (ANN_LOADING)
     A.setCh(42, 3);
     await A.loadAnn();
     assert.equal(A.ANN_BLOCKED, '', 'a proven-absent chapter is writable');
@@ -643,7 +644,8 @@ test('bible: the chat-pointer write reports its own outcome (PAChat drops the pr
   try {
     const rel = 'notes/43-3.json';
     h.put(rel, { notes: { v16: 'keep' }, draws: {}, chat: {} });
-    const A = runApp('bible (live)', h.relay, ['DATA', 'loadAnn', 'setCh:(b,c)=>{bookIdx=b;chapter=c;}'], { clampTimers: true });
+    const A = runApp('bible (live)', h.relay, ['DATA', 'loadAnn', 'get booted(){return _booted}', 'setCh:(b,c)=>{bookIdx=b;chapter=c;}'], { clampTimers: true });
+    await until(() => A.booted, 'the app finished its own boot chapter load');   // its loadAnn() would supersede the read below, and a save is refused for the whole of a read (ANN_LOADING)
     A.setCh(42, 3);
     await A.loadAnn();
     const chat = A.captured.chats[0];
