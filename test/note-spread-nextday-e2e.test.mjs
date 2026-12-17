@@ -6,7 +6,7 @@
 // blank, every one beside a day's last page; after: 0 of 63.
 // INVARIANT on every landing: the right-hand picture shows the next page of the book, told by colour (each day's ink has
 // its own), never the open day's colour and never blank; the year's last written day (next: today's unsaved blank page)
-// keeps plain paper (control). Both engines: Chromium (default) and WebKit (PA_E2E_ENGINE=webkit). The finger is in-page
+// shows no ink there, only its own empty paper (control; note-spread-lastsheet-e2e pins that paper). Both engines: Chromium (default) and WebKit (PA_E2E_ENGINE=webkit). The finger is in-page
 // PointerEvents from rAF, as the other spread swipe suites send on WebKit. Throwaway root, generated data, never a live node.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -99,11 +99,11 @@ for (const [W, H] of [[1180, 820], [1366, 1024]]) {
       await turn('button', -1, 'n3 1 /');  await expectRight(4, 3, 'n3 after ‹');
       await turn('swipe', -1, 'n2 2 /');   // back onto a two-page day: it opens on its last page, the live page is on the right
       await turn('swipe', -1, 'n1 1 /');   await expectRight(2, 1, 'n1 after a swipe back');
-      // Control: the year's last written day. The page past it is today's blank page (unsaved), so plain paper stays.
+      // Control: the year's last written day. The page past it is today's blank page (unsaved): empty paper, no day's ink.
       await frame.evaluate(async () => { await openEntry('n5'); await pad.goPage(0); });
       await quiet(); await page.waitForTimeout(1500);   // the read-ahead has had its time: what shows now is what stays
       const last = await frame.evaluate(([cols]) => window.__right(cols), [COLS]);
-      assert.ok(last.pic && last.hits.every((h) => h === 0), `the last written day has plain paper beside it (${JSON.stringify(last)})`);
+      assert.ok(last.pic && last.hits.every((h) => h === 0), `the last written day has empty paper beside it (${JSON.stringify(last)})`);
     } finally { await ctx.close(); }
   });
 }

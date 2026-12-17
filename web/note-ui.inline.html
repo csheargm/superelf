@@ -2405,8 +2405,10 @@
     function printFor(raw){ const nb=sanitize(raw); if(!nb) return null;
       const on=(fn)=>(...a)=>{ const keep=NB; NB=nb; try{ return fn(...a); } finally{ NB=keep; } };
       return {nb,printInfo:on(printInfo),printPrime:on(printPrime),printPage:on(printPage)}; }
-    function printPage(i,ctx,scale,hCss,paper,fit){
-      const pg=(NB.pages||[])[i]; if(!pg||!ctx) return false;
+    function printPage(i,ctx,scale,hCss,paper,fit){ return printPg((NB.pages||[])[i],ctx,scale,hCss,paper,fit); }
+    // The same picture for a page that is not in the note: the spread's next sheet (an empty page on this note's paper).
+    function printPg(pg,ctx,scale,hCss,paper,fit){
+      if(!pg||!ctx) return false;
       ctx.save();
       ctx.setTransform(scale,0,0,scale,0,0);                    // draw in CSS px; the transform buys the DPI
       ctx.lineCap='round'; ctx.lineJoin='round';                // setupCanvases sets these per context; a fresh one must too
@@ -4096,13 +4098,25 @@
       if(!raw||typeof raw!=='object') return null;
       if(!nextPf||nextPf.raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; nextPf={raw,pf,extent:pageExtent(pf.nb.pages[0])}; }
       const p=nextPf; return {extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(0,ctx,dpr,h,null,null)}; }
+    // THE NEXT SHEET（最后一页旁是同样纸张的新页, owner iPad 2026-12-16: "a new page, an empty page, with the same template as
+    // the left page"): past the note's last page, with no next day's copy to show, the spread paints an EMPTY page on this
+    // note's own paper (template, colour, stationery) through the one page printer; display only, nothing is stored.
+    const nextSheet=()=>({extent:0,print:(ctx,dpr,h)=>printPg(freshPage(),ctx,dpr,h,null,null)});
+    // A left swipe past the last spread with no day after it adds that sheet and turns to it (addPage: this note's paper),
+    // as turning a paper notebook's leaf. Only while the sheet is in view or the last page holds something, so repeated
+    // swipes never pile up empty pages. Else (a next day, ‹, an inner spread) the usual turn.
+    // TODO(R4 seam): grows this over-budget file; the seam is the spread glue (nextDay, nextSheet, spreadTurn) → its own part.
+    const blankPg=p=>!(hasRealInk(p)||((p&&p.images)||[]).length||pageHasText(p));
+    function spreadTurn(dir){ const n=NB.pages.length, to=spreadView.stepTarget(dir);
+      if(dir>0&&to>=n&&!edgeCan(1)&&(n%2===1||!blankPg(NB.pages[n-1]))) return addPage();
+      return flipTo(to); }
     // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
     spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(true),relabel:()=>relabel(),flipTo,edgeCan:(d)=>edgeCan(d),
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },   // the spread's pages drawn ahead (its warm)
-      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay}):null;
+      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet}):null;
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
     const NO_TEXT_PANEL='此页面没有转写 · Transcript is not on this page';   // the component was not inlined (a page without the marker)
@@ -4373,7 +4387,7 @@
       const dx=e.clientX-t.x0, dt=evMs(e)-t.t0, prog=(-t.dir*dx)/swipeW();   // a screen distance, measured against the screen width
       const commit=e.type==='pointerup' && !bigContact(e) && (prog>FLIP_THRESH || (prog>FLICK_PROG && (dt<FLICK_MS || flickSpeed(t,e)>=FLICK_SPEED)));   // settle vs snap back
       if(t.spread){ if(commit&&t.spread.edge){ t.spread.land(); edgeGo(t.dir,{spread:t.spread}); } else t.spread.end(commit); return; }   // past the day's edge: the leaf lands and waits for the next day (edgeGo)
-      if(t.spreadWait){ if(commit&&spreadView) flipTo(spreadView.stepTarget(t.dir)); return; }
+      if(t.spreadWait){ if(commit&&spreadView) spreadTurn(t.dir); return; }
       endFlipDrag(commit); }
     // The pen's whole footprint in the finger-flip logic, installed ONCE on the pad in the capture
     // phase so a nib landing on the ink canvas, on an edge gutter or on the text region is treated
