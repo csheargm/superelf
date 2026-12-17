@@ -2328,7 +2328,7 @@
       fitTextToView();
       drawPaper(); host.style.setProperty('--pan-paperc',paperColor());   // a phone's stage wears the paper (web/note-phone.inline.html)
       inkCtx.clearRect(0,0,W,H);
-      if(committedCtx) inkCtx.drawImage(committed,0,0,W,H);   // O(1) blit of committed strokes
+      if(committedCtx){ inkCtx.drawImage(committed,0,0,W,H); if(dragLayer) drawLayer(); }   // O(1) blit of committed strokes (a selection in flight: the page without it, plus its layer)
       else { const pg=page(); drawImages(pg); for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t,s.a); drawPens(inkCtx,pg.strokes,s=>s.p.map(denorm),s=>s.w*W); }
       // A STROKE UNDER THE NIB SURVIVES A RE-RENDER（重绘不擦掉正在写的笔画）: the clear above wiped the live stroke's drawn
       // part until the lift (a resize, a late picture, the read of a day landing). Pen and marker redraw it here; the
@@ -2342,8 +2342,9 @@
     // Call whenever committed strokes change: endStroke, undo, redo, erase, delete, page flip, image load.
     function rebuildCommitted(){
       if(!committedCtx) return;
-      drawCommitted(committedCtx,page());
-      builtKey=paintKey();
+      const L=dragLayer, pg=page();
+      drawCommitted(committedCtx,L?{...pg,strokes:pg.strokes.filter(s=>!L.S.has(s)),images:pg.images.filter(im=>!L.S.has(im))}:pg);
+      builtKey=L?null:paintKey();                              // without the selection in flight it is no picture of the page
     }
     // A page's committed layer into ctx (backed like `committed`): the ONE drawing of it, for the live page and for the
     // neighbour shots drawn ahead (pageShots, R3).
@@ -3502,6 +3503,7 @@
 
     // ── Drawing pipeline (pen + marker + highlighter; mouse or pen) ──
     let committed=null, committedCtx=null;   // offscreen canvas: images + all committed strokes (O(1) blit for redrawPage)
+    let dragLayer=null, frameRaf=0;          // a selection in flight (liftLayer) and its one pending paint a frame (paintFrame)
     let drawing=false, penId=null, curPts=[], drawnUpto=0, rafId=0, curTool='pen';
     let ptm=()=>{};   // the Pencil log's timing mark (set where the log attaches, PA_PENCIL_LOG below)
     const pressureOf=e=>{ const p=e.pressure; return (p&&p>0)?p:0.5; };   // some pens report 0 on the first sample
@@ -3595,7 +3597,7 @@
     const SEL_TAP_PX=4;          // a marquee this small (canvas px) is a tap, not a box
     const nX=e=>{ const r=ink.getBoundingClientRect(); return (e.clientX-r.left)/(W*pageK(r)); };
     const nY=e=>{ const r=ink.getBoundingClientRect(); return (e.clientY-r.top)/(W*pageK(r)); };
-    const clearSelection=()=>{ sel=[]; marquee=null; moveDrag=null; resizeDrag=null; };
+    const clearSelection=()=>{ if(landLayer()) scheduleSave(); sel=[]; marquee=null; moveDrag=null; resizeDrag=null; };   // a drag cut short (tool, page): the move is kept and saved
     const singleImage=()=> (sel.length===1&&sel[0].kind==='image')?page().images[sel[0].i]:null;
     // The TOP-MOST picture under a point. Pictures paint in array order (drawImages), so the newest
     // import sits over the older ones — and the hit-test must scan the same order backwards, or a tap
@@ -3608,7 +3610,8 @@
     function strokeBBoxN(s){ let x0=1/0,y0=1/0,x1=-1/0,y1=-1/0; for(const pt of s.p){ if(pt[0]<x0)x0=pt[0]; if(pt[0]>x1)x1=pt[0]; if(pt[1]<y0)y0=pt[1]; if(pt[1]>y1)y1=pt[1]; }
       if(x0>x1) return {x:0,y:0,w:0,h:0}; return {x:x0,y:y0,w:x1-x0,h:y1-y0}; }
     const itemBBox=it=> it.kind==='stroke'?strokeBBoxN(page().strokes[it.i]) : (im=>({x:im.x,y:im.y,w:im.w,h:im.h}))(page().images[it.i]);
-    function selBBox(){ if(!sel.length) return null; let x0=1/0,y0=1/0,x1=-1/0,y1=-1/0;
+    function selBBox(){ if(!sel.length) return null; const L=dragLayer; if(L) return {x:L.b.x+L.dx,y:L.b.y+L.dy,w:L.b.w,h:L.b.h};   // in flight: O(1)
+      let x0=1/0,y0=1/0,x1=-1/0,y1=-1/0;
       for(const it of sel){ const b=itemBBox(it); x0=Math.min(x0,b.x); y0=Math.min(y0,b.y); x1=Math.max(x1,b.x+b.w); y1=Math.max(y1,b.y+b.h); }
       if(x0>x1) return null; return {x:x0,y:y0,w:x1-x0,h:y1-y0}; }
     function inSelBBox(nx,ny){ const b=selBBox(); if(!b) return false; const pad=10/W; return nx>=b.x-pad&&nx<=b.x+b.w+pad&&ny>=b.y-pad&&ny<=b.y+b.h+pad; }
@@ -3616,9 +3619,10 @@
       pg.strokes.forEach((s,i)=>{ if(rectsIntersect(r,strokeBBoxN(s))) out.push({kind:'stroke',i}); });
       pg.images.forEach((im,i)=>{ if(rectsIntersect(r,{x:im.x,y:im.y,w:im.w,h:im.h})) out.push({kind:'image',i}); });
       return out; }
-    function translateSel(dx,dy){ const pg=page();
-      for(const it of sel){ if(it.kind==='stroke'){ for(const pt of pg.strokes[it.i].p){ pt[0]=round4(pt[0]+dx); pt[1]=round4(pt[1]+dy); } }
-        else { const im=pg.images[it.i]; im.x=round4(im.x+dx); im.y=round4(im.y+dy); } } }
+    const selItems=()=>{ const pg=page(); return sel.map(it=>it.kind==='stroke'?pg.strokes[it.i]:pg.images[it.i]).filter(Boolean); };
+    const translateSel=(dx,dy)=>moveItems(selItems(),dx,dy);
+    function moveItems(items,dx,dy){ for(const it of items){ if(it.p){ for(const pt of it.p){ pt[0]=round4(pt[0]+dx); pt[1]=round4(pt[1]+dy); } }
+      else { it.x=round4(it.x+dx); it.y=round4(it.y+dy); } } }
     function deleteSel(){ if(!sel.length) return; pushUndo(); const pg=page();
       const byKind=Object.assign(Object.create(null),{stroke:[],image:[]}); for(const it of sel) byKind[it.kind].push(it.i);
       const arrOf=k=> k==='stroke'?pg.strokes:pg.images;
@@ -3643,7 +3647,7 @@
     function syncPasteRows(){ const has=!!clipKind();
       showRow(q('.pan-pgpaste'), has); showRow(q('.pan-selpasteopt'), has); showRow(q('.pan-pasteopt'), !!_imgClip); }
     function copySel(cut){
-      const b=selBBox(); if(!b||!sel.length) return;
+      landLayer(); const b=selBBox(); if(!b||!sel.length) return;   // mid-drag: the items take the move so far first
       const pg=page();
       // Stored RELATIVE to the selection's own box, so a paste lands as a unit wherever it goes —
       // including on a different page, which is the whole point.
@@ -3806,7 +3810,7 @@
     // rather than a screenshot of a page. Images in the selection are drawn through the pad's own
     // renderer (a fake page carrying only them) rather than a second copy of that code (R3).
     function renderSelPng(){
-      const b=selBBox(); if(!b) return null;
+      landLayer(); const b=selBBox(); if(!b) return null;   // mid-drag: the items take the move so far first
       const pad=14, scale=2;
       const w=Math.round((b.w*W+pad*2)*scale), h=Math.round((b.h*W+pad*2)*scale);
       if(!(w>0&&h>0)||w*h>12e6) return null;            // a canvas past this comes back BLANK on iOS
@@ -3932,13 +3936,16 @@
       const nx=nX(e), ny=nY(e);
       if(resizeDrag){ if(!resizeDrag.started){ resizeDrag.started=true; pushUndo(); const pg=page(), i=pg.images.indexOf(resizeDrag.im); if(i>=0) resizeDrag.im=retire(pg,'images',i); } const w=Math.max(0.05,nx-resizeDrag.im.x);
         resizeDrag.im.w=round4(w); resizeDrag.im.h=round4(w*resizeDrag.ratio); rebuildCommitted(); redrawPage(); return; }
-      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; pushUndo(); retireSel(); } translateSel(nx-moveDrag.lx,ny-moveDrag.ly); moveDrag.lx=nx; moveDrag.ly=ny; rebuildCommitted(); redrawPage(); return; }
+      if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; pushUndo(); retireSel(); liftLayer(); }
+        const dx=nx-moveDrag.lx, dy=ny-moveDrag.ly, L=dragLayer; moveDrag.lx=nx; moveDrag.ly=ny;
+        if(L){ L.dx+=dx; L.dy+=dy; } else translateSel(dx,dy);   // with a layer the items move once, at the drop
+        if(!frameRaf) frameRaf=requestAnimationFrame(paintFrame); return; }
       if(marquee){ marquee.x1=nx; marquee.y1=ny; redrawPage(); }
     }
     function selUp(){
       clearTimeout(_lpT);
       if(resizeDrag){ const chg=resizeDrag.started; resizeDrag=null; if(chg){ touchPage(); scheduleSave(); } return; }
-      if(moveDrag){ const {moved,lx,ly}=moveDrag; moveDrag=null; if(moved){ touchPage(); scheduleSave(); return; }
+      if(moveDrag){ const {moved,lx,ly}=moveDrag; moveDrag=null; if(moved){ dropSel(); touchPage(); scheduleSave(); return; }
         // A tap inside the selection box that did not move: if a picture lies on top under the finger,
         // the selection switches to it — so a picture over an already-selected one can still be picked.
         const top=imageAt(lx,ly); if(top>=0&&!(sel.length===1&&sel[0].kind==='image'&&sel[0].i===top)){ sel=[{kind:'image',i:top}]; redrawPage(); } return; }
@@ -3948,6 +3955,41 @@
         // A TAP is where the next toolbar Paste goes, and it ends "paste puts the cut back".
         if(tap){ _tapAt={id:page().id,x:r.x,y:r.y}; _cutHome=null; } }
     }
+    // ── SELECTION DRAG AS A LAYER（选区作为一层拖动, owner iPad 2026-12-14 and 2026-12-16: moving selected writing was
+    // "very slow"; a crash while dragging on the older 12.9-inch iPad). Every pointermove used to move every point,
+    // redraw the WHOLE page into `committed` (every stroke and photo) and the paper, with no frame limit. Now the first
+    // move draws the selection once into a canvas of its own box and the page once without it; a move only adds to an
+    // offset, and one paint a frame blits the two. The items move once, at the drop, by the whole offset, and the page is
+    // drawn once. No offscreen copy or no room for the layer: the old full draw, but once a frame.
+    // TODO(R4): grows this over-budget file; seam: the Box-select block → web/note-select.inline.js.
+    function liftLayer(){
+      const b=selBBox(); if(!committedCtx||!b) return;
+      const items=selItems(); let pad=4; for(const it of items) if(it.p) pad=Math.max(pad,it.w*W+4);   // a stroke's width (1.7x its base at full pressure, round caps) reaches past its points
+      const k=committed.width/W, ox=Math.floor((b.x*W-pad)*k)/k, oy=Math.floor((b.y*W-pad)*k)/k;   // device-px aligned: drawn at offset 0 it matches the page
+      const cw=(b.x+b.w)*W+pad-ox, ch=(b.y+b.h)*W+pad-oy, px=Math.ceil(cw*k)*Math.ceil(ch*k);   // not clipped to the page: ink dragged off it and back stays whole
+      if(TOTAL_CANVAS_PX-padUsedPx()<px) dropPeeks();           // the neighbour pictures go first (CANVAS BACKSTOP); they are drawn again at idle
+      // Then the page-turn canvas: hidden and idle while a selection is held (a turn paints it first, paintShot), and a whole
+      // page of memory. The landscape one-page view of the 12.9-inch iPad holds past the budget at rest (bg, ink, flip and
+      // `committed` at 2732x3536 each), so without this the layer never fit there (R13 review, measured on the mini).
+      if(TOTAL_CANVAS_PX-padUsedPx()<px){ flip.width=0; flip.height=0; }
+      if(TOTAL_CANVAS_PX-padUsedPx()<px){ backFlip(); return; }   // still no room: the full draw, once a frame
+      const cv=document.createElement('canvas'); cv.width=Math.ceil(cw*k); cv.height=Math.ceil(ch*k);
+      const x=cv.getContext('2d'); if(!backed(x)){ cv.width=0; cv.height=0; backFlip(); return; }
+      x.setTransform(k,0,0,k,-ox*k,-oy*k); x.lineCap='round'; x.lineJoin='round';
+      drawCommitted(x,{strokes:items.filter(it=>it.p),images:items.filter(it=>!it.p)});
+      dragLayer={cv,S:new Set(items),items,b,ox,oy,cw:cv.width/k,ch:cv.height/k,dx:0,dy:0};
+      rebuildCommitted();                                       // the page without the selection, once
+    }
+    function drawLayer(){ const L=dragLayer; inkCtx.drawImage(L.cv,L.ox+L.dx*W,L.oy+L.dy*W,L.cw,L.ch); }
+    // The items take the whole offset, the layer's memory goes, `committed` is the whole page again. → false: no layer.
+    function landLayer(){ const L=dragLayer; if(!L) return false; dragLayer=null;
+      moveItems(L.items,L.dx,L.dy); L.cv.width=0; L.cv.height=0; backFlip(); rebuildCommitted(); return true; }
+    // The page-turn canvas backed at the page's size again, when liftLayer let it go (the scroll view keeps none).
+    function backFlip(){ if(!scrollView&&(flip.width!==bg.width||flip.height!==bg.height)) fitCanvas(flip,bg.width,bg.height); }
+    function paintFrame(){ frameRaf=0;
+      if(!dragLayer||drawing){ if(!dragLayer) rebuildCommitted(); redrawPage(); return; }   // no layer: the full draw (once a frame)
+      inkCtx.clearRect(0,0,W,H); inkCtx.drawImage(committed,0,0,W,H); drawLayer(); drawOverlay(); }   // paper, labels and pickers did not change
+    function dropSel(){ if(frameRaf){ cancelAnimationFrame(frameRaf); frameRaf=0; } if(!landLayer()) rebuildCommitted(); redrawPage(); }
     function drawOverlay(){ const ctx=inkCtx;
       if(marquee){ const r=normRect(marquee); ctx.save(); ctx.setLineDash([6,4]); ctx.strokeStyle='#2f6fed'; ctx.lineWidth=1;
         ctx.strokeRect(r.x*W,r.y*W,r.w*W,r.h*W); ctx.setLineDash([]); ctx.fillStyle='rgba(47,111,237,.08)'; ctx.fillRect(r.x*W,r.y*W,r.w*W,r.h*W); ctx.restore(); return; }
@@ -3959,7 +4001,7 @@
           ctx.fillStyle='#2f6fed'; ctx.beginPath(); ctx.arc((b.x+b.w)*W,b.y*W,7,0,TAU); ctx.fill();
           ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 12px system-ui';
           ctx.fillText('⋯',(b.x+b.w)*W,b.y*W-1); }
-        const im=singleImage(); if(im){
+        const im=singleImage()&&b; if(im){                       // the box: in flight the picture itself moves only at the drop
           ctx.fillStyle='#2f6fed'; ctx.beginPath(); ctx.arc((im.x+im.w)*W,(im.y+im.h)*W,7,0,TAU); ctx.fill();     // resize (bottom-right)
           // ⋯ opens the image menu. It replaced a bare delete ✕: once a picture could also be
           // cropped, copied and cut, four handles on a thumbnail was four things to mis-tap, and
@@ -3981,7 +4023,7 @@
     const pruneOtherPageHistory=()=>{ const id=page().id; for(const k of Object.keys(undoStacks)) if(k!==id) delete undoStacks[k]; for(const k of Object.keys(redoStacks)) if(k!==id) delete redoStacks[k]; };;
     // Deep-clone a stroke: spread the object + clone the p array and each point (translateSel mutates pts in-place).
     const cloneStroke=s=>({...s,p:s.p.map(pt=>[...pt])});
-    const snapPage=()=>{ commitPageHtml(); const pg=page();
+    const snapPage=()=>{ landLayer(); commitPageHtml(); const pg=page();   // a snapshot mid-drag sees the move so far
       // Shallow-copy during normal drawing (no selection): pen strokes are only appended, never
       // mutated in place. Deep-clone only when a selection is active because translateSel mutates
       // stroke.p coordinates directly. applySnap always deep-clones on restore.
@@ -4873,7 +4915,7 @@
       return {img, html:textLayer.childNodes.length?textLayer.innerHTML:''};
     }
     function snapshotOutgoing(){ return showOutgoing(captureOutgoing()); }
-    function paintShot(shot){ flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);
+    function paintShot(shot){ backFlip(); flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);   // backFlip: a selection drag may have let it go
       flipCtx.drawImage(shot.img,0,0); }                       // natural size: a taller/shorter incoming note must not stretch the outgoing ink
     function showOutgoing(shot){
       paintShot(shot);
@@ -4990,6 +5032,8 @@
     }
     function dropShot(k){ const o=peekShots[k]; peekShots[k]=null; if(o&&!o.shot.img.isConnected){ o.shot.img.width=0; o.shot.img.height=0; } }   // zeroed: iOS frees canvas memory late
     function dropPeeks(){ dropShot('f'); dropShot('b'); dropPageShots(); }
+    const padUsedPx=()=>{ const s=new Set(host.querySelectorAll('canvas')); if(committed) s.add(committed); if(dragLayer) s.add(dragLayer.cv);   // every canvas the pad holds now
+      let n=0; for(const c of s) n+=c.width*c.height; return n+peekPx(); }
     const peekPx=()=>['f','b'].reduce((n,k)=>n+(peekShots[k]?peekShots[k].shot.img.width*peekShots[k].shot.img.height:0),0)+pageShots.reduce((n,x)=>n+x.cv.width*x.cv.height,0);
     // Warms what a drag from here can show, and only that: the host's neighbour copy each way, when it is this copy (a copy
     // the reader has moved away from meanwhile is not painted at all, and a day's other edge page never was used).
@@ -5925,7 +5969,7 @@
         setupCanvases(); syncToolsTop(); syncPan(); relabel(); },   // the counter and ‹ › name the live page again in flip view
         info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         // Canvas pixels the pictures may still take: TOTAL_CANVAS_PX less what the live page holds (CANVAS BACKSTOP).
-        canvasRoom:()=>TOTAL_CANVAS_PX-peekPx()-[bg,ink,flip,committed].reduce((n,c)=>n+(c?c.width*c.height:0),0),
+        canvasRoom:()=>TOTAL_CANVAS_PX-peekPx()-[bg,ink,flip,committed,dragLayer&&dragLayer.cv].reduce((n,c)=>n+(c?c.width*c.height:0),0),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
         edgeCan, edgeGo:(d)=>opts.edge.go(d), flash,
         // The page in view, of the open day or of another (o.d): labels only, the live page stays. Text only, no layer moves.
