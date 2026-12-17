@@ -3,9 +3,9 @@
 // pinned by note-select-drop-clamp-e2e.test.mjs; this pins the helper itself and where it runs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINE, stripComments } from './helpers-app.mjs';
+import { ENGINE, SELECT_SRC, stripComments } from './helpers-app.mjs';
 
-const E = stripComments(ENGINE);
+const E = stripComments(ENGINE + SELECT_SRC);   // the Box-select code lives in web/note-select.inline.html (PANoteSelect)
 const src = /const clampDrop=\(b,ph\)=>\{[^\n]*\};/.exec(E);
 const clampDrop = new Function(`${src && src[0]} return clampDrop;`)();
 const fnOf = (name) => new RegExp(`function ${name}\\([^)]*\\)\\{[\\s\\S]*?\\n    (?=function|const|//|let)`).exec(E)[0];
@@ -42,8 +42,8 @@ test('a selection wider or taller than the page is aligned to the left and top e
 });
 
 test('the clamp runs at the drop only: both drop paths use it with the live page height, a move never does', () => {
-  assert.match(fnOf('landLayer'), /clampDrop\(\{\.\.\.L\.b,x:L\.b\.x\+L\.dx,y:L\.b\.y\+L\.dy\},H\/W\); moveItems\(L\.items,L\.dx\+c\.dx,L\.dy\+c\.dy\)/,
+  assert.match(fnOf('landLayer'), /clampDrop\(\{\.\.\.L\.b,x:L\.b\.x\+L\.dx,y:L\.b\.y\+L\.dy\},N\.H\/N\.W\); moveItems\(L\.items,L\.dx\+c\.dx,L\.dy\+c\.dy\)/,
     'the layer lands by its whole offset plus the clamp (O(1): the box was measured at the lift)');
-  assert.match(fnOf('dropSel'), /if\(!landLayer\(\)\)\{ const b=selBBox\(\), c=b&&clampDrop\(b,H\/W\);/, 'the no-layer path is clamped at the drop too');
+  assert.match(fnOf('dropSel'), /if\(!landLayer\(\)\)\{ const b=selBBox\(\), c=b&&clampDrop\(b,N\.H\/N\.W\);/, 'the no-layer path is clamped at the drop too');
   assert.doesNotMatch(fnOf('selMove'), /clampDrop/, 'a move only adds to the offset (the v5.74.7 fast path stays O(1) per move)');
 });

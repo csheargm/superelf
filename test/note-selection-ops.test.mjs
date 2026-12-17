@@ -7,9 +7,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ENGINE, ROOT, stripComments } from './helpers-app.mjs';
+import { ENGINE, SELECT_SRC, ROOT, stripComments } from './helpers-app.mjs';
 
-const E = stripComments(ENGINE);
+const E = stripComments(ENGINE + SELECT_SRC);   // the selection's copy, paste, menu and shortcuts live in web/note-select.inline.html and web/note-paste.inline.html
 
 test('the clipboard stores the selection RELATIVE to its own box', () => {
   // Absolute coordinates would paste a copy back on top of the original, and land nowhere sensible
@@ -33,7 +33,7 @@ test('paste lands as a unit, placed by pasteOrigin and clamped', () => {
   const po = /function pasteOrigin\(w,h,at\)\{[\s\S]*?\n    \}/.exec(E)[0];
   assert.match(po, /!at&&_cutHome&&_cutHome\.id===pg\.id/, 'a cut on THIS page with no press goes back home');
   assert.match(po, /at\|\|visibleCentreN\(\)/, 'else the pressed point, else the visible centre');
-  assert.match(po, /c\.x-w\/2,1-w\).*c\.y-h\/2,H\/W-h\)/, 'centred on the point and clamped onto the page');
+  assert.match(po, /c\.x-w\/2,1-w\).*c\.y-h\/2,N\.H\/N\.W-h\)/, 'centred on the point and clamped onto the page');
   assert.doesNotMatch(E, /0\.06\+PASTE_NUDGE|0\.08\+PASTE_NUDGE|0\.18\+PASTE_NUDGE/, 'no fixed top-of-page spot is left');
   assert.match(/function pasteImage\(at,onNew\)\{[\s\S]*?\n    \}/.exec(E)[0], /pasteOrigin\(/, 'pictures follow the same rule');
   assert.match(fn[0], /sel=added;/, 'the paste is selected, so it can be dragged into place at once');
@@ -57,7 +57,7 @@ test('Ask AI renders the selection to ink on white, not a screenshot', () => {
   assert.match(fn[0], /w\*h>12e6/, 'with a canvas-area guard — iOS returns a BLANK canvas past its cap');
   // Images inside the selection go through the pad's own renderer, given a fake page carrying
   // only them, rather than a second copy of that drawing code (R3).
-  assert.match(fn[0], /drawImages\(\{images:sel\.filter/, 'images reuse drawImages');
+  assert.match(fn[0], /drawImages\(\{images:S\.sel\.filter/, 'images reuse drawImages');
   assert.match(fn[0], /s\.t==='highlighter'[\s\S]*?drawPens\(ctx,strokes,/, 'highlighter behind the ink, as on screen (drawPens draws the pens after it)');
   assert.match(/function drawPens\([\s\S]*?\n  \}/.exec(E)[0], /s\.t==='highlighter'\) continue/, 'drawPens leaves highlighters to the pass before it');
 });
@@ -77,7 +77,7 @@ test('the ⋯ handle means the same thing whatever is selected', () => {
   // than two affordances.
   assert.match(E, /if\(!im && sel\.length\)\{ const b=selBBox\(\);/, 'the handle is hit-tested for a non-image selection');
   assert.match(E, /openSelMenu\(\); return;/, 'and opens the selection menu');
-  assert.match(E, /if\(!singleImage\(\)\)\{\n\s*ctx\.fillStyle='#2f6fed'; ctx\.beginPath\(\); ctx\.arc\(\(b\.x\+b\.w\)\*W,b\.y\*W,7/,
+  assert.match(E, /if\(!singleImage\(\)\)\{\n\s*ctx\.fillStyle='#2f6fed'; ctx\.beginPath\(\); ctx\.arc\(\(b\.x\+b\.w\)\*N\.W,b\.y\*N\.W,7/,
     'drawn at the selection box top-right, like the image one');
 });
 
@@ -103,7 +103,7 @@ test('Ask AI is offered only where the host can service it', () => {
   assert.match(E, /function syncPasteRows\(\)\{ const has=!!clipKind\(\);/, 'one function shows every Paste row');
   assert.match(E, /showRow\(q\('\.pan-pgpaste'\), has\); showRow\(q\('\.pan-selpasteopt'\), has\);/,
     'the page menu and the selection menu agree');
-  assert.match(E, /function clipKind\(\)\{ return _selClip\?'sel':\(_imgClip\?'img':null\); \}/,
+  assert.match(E, /function clipKind\(\)\{ return _selClip\?'sel':\(N\._imgClip\?'img':null\); \}/,
     'and which clipboard is live has one definition');
 });
 
@@ -148,7 +148,7 @@ test('right-click opens the same menu, under the pointer', () => {
   assert.match(fn[0], /sel=\[hit\[hit\.length-1\]\]/, 'the topmost item under the pointer is selected');
   assert.match(fn[0], /if\(!hit\.length\)\{ if\(!clipKind\(\)\) return;/, 'empty paper keeps the browser menu when nothing is copied');
   assert.match(fn[0], /showPastePill\(\{x:nx,y:ny\}\)/, '…and offers Paste at that point when something is');
-  assert.match(fn[0], /if\(tool==='text'\) return;/, 'and the text region keeps its native menu');
+  assert.match(fn[0], /if\(N\.tool==='text'\) return;/, 'and the text region keeps its native menu');
 });
 
 test('the clipboard shortcuts never fire while typing', () => {
@@ -157,7 +157,7 @@ test('the clipboard shortcuts never fire while typing', () => {
   // is active, and not when the event came from a field.
   const fn = /const onShortcut=\(e\)=>\{[\s\S]*?\n    \};/.exec(E);
   assert.ok(fn, 'the shortcut handler must be findable');
-  assert.match(fn[0], /if\(txtEdit\|\|isTyping\(e\.target\)\) return;/, 'both guards');
+  assert.match(fn[0], /if\(N\.txtEdit\|\|isTyping\(e\.target\)\) return;/, 'both guards');
   assert.match(E, /isTyping=\(t\)=> !!\(t&&\(t\.isContentEditable\|\|\/\^\(INPUT\|TEXTAREA\|SELECT\)\$\//,
     'a field is a field however it is spelled');
   // preventDefault only when it actually acts, so an unhandled ⌘C still reaches the browser.
@@ -185,7 +185,7 @@ function mount(over = {}) {
   const env = { txtEdit: null, sel: [], moveDrag: null, resizeDrag: null, marquee: null,
     undoLen: 1, redoLen: 1, clip: 'sel', ...over };
   const scope = {
-    txtEdit: env.txtEdit, sel: env.sel,
+    N: { txtEdit: env.txtEdit }, sel: env.sel,   // N: the pad's live state as PANoteSelect reads it
     moveDrag: env.moveDrag, resizeDrag: env.resizeDrag, marquee: env.marquee,
     isTyping: (t) => !!(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || ''))),
     curUndo: () => ({ length: env.undoLen }), curRedo: () => ({ length: env.redoLen }),
@@ -283,11 +283,11 @@ test('Paste is findable: ONE toolbar button beside Select while something is cop
   assert.match(E, /'<button class="pan-tbtn pan-pastebtn" title="'\+PASTE_LBL/, 'a toolbar button, right after the tools');
   const sync = /function syncPastePill\(\)\{[\s\S]*?\n    \}/.exec(E)[0];
   assert.match(sync, /pasteBtn\.classList\.toggle\('pan-has',has\)/, 'shown only while the clipboard holds something');
-  assert.match(sync, /const on=has&&!txtEdit&&!!_pillAt;/, 'the pill only at a long-press / right-click point, never after a Cut');
+  assert.match(sync, /const on=has&&!N\.txtEdit&&!!_pillAt;/, 'the pill only at a long-press / right-click point, never after a Cut');
   assert.doesNotMatch(E, /hidePastePill|PILL_IDLE_MS/, 'a paste or idle time never takes the clipboard away');
   assert.match(E, /pasteAny\(tapHere\(\)\)/, 'the button pastes at the last tap on this page');
-  assert.match(E, /if\(tap\)\{ _tapAt=\{id:page\(\)\.id,x:r\.x,y:r\.y\}; _cutHome=null; \}/, 'a tap is remembered, and ends "paste puts the cut back"');
-  assert.match(E, /updatePageLabel\(\); if\(pillReady\) syncPastePill\(\);/, 'it follows every redraw: page turn, note switch');
+  assert.match(E, /if\(tap\)\{ P\._tapAt=\{id:page\(\)\.id,x:r\.x,y:r\.y\}; P\._cutHome=null; \}/, 'a tap is remembered, and ends "paste puts the cut back"');
+  assert.match(E, /updatePageLabel\(\); if\(sx\) syncPastePill\(\);/, 'it follows every redraw: page turn, note switch');
   assert.match(E, /id:'note-paste',anchor:\(\)=>pasteBtn,text:PASTE_TIP/, 'with a one-time bilingual tip beside it');
   const F = fs.readFileSync(path.join(ROOT, 'web', 'note-float.inline.html'), 'utf8');
   assert.match(F, /\.pan-tools>\.pan-pastebtn\.pan-has\{display:inline-flex!important\}\.panf \.pan-pastebtn\{order:5\}/, 'the floating Draw toolbar shows it next to Select');
@@ -319,6 +319,6 @@ test('a paste never lands on existing ink, text or photos; no room → a new pag
     assert.match(fn, /if\(!o\)\{ pasteOnNewPage\(/, `${f}: no room → a new page`);
     assert.match(fn, /if\(onNew\) pushDropPage\(\); else pushUndo\(\);/, `${f}: one undo entry either way`);
   }
-  assert.match(E, /NB\.pages\.splice\(cur\+1,0,np\)/, 'the new page goes right AFTER this one');
+  assert.match(E, /N\.NB\.pages\.splice\(N\.cur\+1,0,np\)/, 'the new page goes right AFTER this one');
   assert.match(E, /function undo\(\)\{[^\n]*st\[st\.length-1\]\.dropPage[^\n]*dropPastedPage\(\)/, 'undo removes the paste and its page together');
 });

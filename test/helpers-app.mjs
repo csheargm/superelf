@@ -27,6 +27,9 @@ import { settle, until, deferred } from './helpers-timing.mjs';   // re-exported
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const ENGINE = read('web', 'note-ui.inline.html');
+// PANote's box select and its copy/paste half (split out of note-ui with no change in behaviour, R4): a scan of what PANote
+// does with a selection reads ENGINE + SELECT_SRC, as the served page inlines both at note-ui's markers.
+const SELECT_SRC = read('web', 'note-select.inline.html') + '\n' + read('web', 'note-paste.inline.html');
 // web/ink-merge.js, which PANote's page inlines above its script (docs/adr/0057): a harness that evals a slice of the
 // engine prepends it, as the served page does.
 const INK_MERGE = read('web', 'ink-merge.js');
@@ -618,6 +621,6 @@ function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = f
   });
 }
 
-export { ROOT, ENGINE, INK_MERGE, SHELL, CHAT, SPLIT, PRINT, APPS, APP_SRC, between, stripComments, scriptOf, servedScriptOf, mediaMatches,
+export { ROOT, ENGINE, SELECT_SRC, INK_MERGE, SHELL, CHAT, SPLIT, PRINT, APPS, APP_SRC, between, stripComments, scriptOf, servedScriptOf, mediaMatches,
   ENG, ENG_INK, ENG_PALETTE, engineModule, inkModule, mutated, TITLE_API, GUARD, guardModule, coreModule, startServer, makeRelay, startHarness, settle, until, deferred, runApp,
   fakeEl, scopeProxy };
