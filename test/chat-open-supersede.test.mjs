@@ -40,6 +40,6 @@ test('GPT round 13: replays recheck after addAI; boot Draw waits on a live load;
 });
 test('GPT round 16: a turn that finishes after another thread opened saves its id to its own scope but never adopts it', () => {
   assert.match(S, /const k=key, myLoad=_loadSeq;/);
-  assert.match(S, /setCid\(k,ev\.id\); if\(myLoad===_loadSeq\|\|key===k\)\{ curConvo=ev\.id; _sel=ev\.id; \}/);
+  assert.match(S, /setCid\(k,ev\.id,at\); if\(myLoad===_loadSeq\|\|key===k\)\{ curConvo=ev\.id; _sel=ev\.id; \}/);
   assert.match(S, /if\(!cid&&\(myLoad===_loadSeq\|\|key===k\)\) setTitle\(/);
 });

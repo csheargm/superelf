@@ -9,6 +9,11 @@ that found it in brackets. Pick from here; do not open a side session per item.
   under load now wait for `_booted` (app-load x2, note-summary-hosts), as app-load's titles test already did. The other
   files that start a Bible page in test/helpers-app.mjs runApp and then save were not checked one by one; the one-place
   fix is a boot wait inside runApp for a Bible page. Seen failing 3 times in 2 runs before the wait, 0 in 3 after.
+- Bible: a thread named by the node after the reader moved to another chapter is now refused (setConvoId with PAChat's
+  scopeAt) and said, so the verse it was asked on gets no pointer and its next Ask AI starts a new thread; the
+  conversation stays in the ☰ list. Better: write the pointer into the chapter it was asked on (read that file, set
+  chat[k], write, as summaryOffChapter does for a note). Tested on the unit harness with the real page source; not run
+  with a real chat turn in a browser.
 
 ## Read-only copy, the rest · 只读副本的余项 (2026-12-17, nightly-1217-notes)
 - The read-ahead copy of a cross-note turn (previewing, not strict) is not covered by roRefuse: a toolbar Paste, add page,

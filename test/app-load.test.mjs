@@ -636,7 +636,7 @@ test('bible: the chat-pointer write reports its own outcome (PAChat drops the pr
   // The PROPERTY, not the formatting: setConvoId is invoked WITHOUT await/then, so the app's
   // closure is the only consumer there will ever be. Pinning the exact shape broke when a
   // non-key guard was added above it — same un-awaited call, a false regression.
-  assert.match(CHAT, /opts\.setConvoId\(k,id\);\s*return;/,
+  assert.match(CHAT, /opts\.setConvoId\(k,id,at\);\s*return;/,
     'the caller still drops the promise — this test exists because of that');
   assert.ok(!/await\s+opts\.setConvoId|opts\.setConvoId\([^)]*\)\s*\.then/.test(CHAT),
     'and it is genuinely un-awaited, not merely written on one line');

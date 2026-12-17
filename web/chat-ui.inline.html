@@ -9,7 +9,7 @@
        <div id="mychat"></div>            (any container, gets height:100%)
        PA_CHAT_UI                         (the HTML-comment marker, once in <body>)
        <script> const c = PAChat.mount(document.getElementById('mychat'), {
-                  placeholder, greeting, contextPrefix, getConvoId, setConvoId, onConvo });
+                  placeholder, greeting, contextPrefix, getConvoId, setConvoId, scopeAt, onConvo });
                 c.open('some-key');        // load/switch a conversation thread
        </script>
 -->
@@ -1072,12 +1072,12 @@
       if(changed&&opts.persist) req({kind:'save-data',path:opts.persist+'.json',data:JSON.stringify(convoMap)});
     }
 
-    function setCid(k,id){
+    function setCid(k,id,at){   // at: the host's place for the scope when the turn was sent (opts.scopeAt), or undefined
       // An unkeyed chat binds to nothing. Without this, `k` of null was written as the STRING
       // "null" — a real entry named "null" exists in live Bible data — and every later unkeyed
       // chat overwrote it, so they all collapsed onto one bogus scope.
       if(k===null||k===undefined||k==='') return;
-      if(opts.setConvoId){ opts.setConvoId(k,id); return; }
+      if(opts.setConvoId){ opts.setConvoId(k,id,at); return; }
       convoMap=convoMap||{}; convoMap[k]=id;
       if(opts.persist) req({kind:'save-data',path:opts.persist+'.json',data:JSON.stringify(convoMap)}); }
 
@@ -1153,6 +1153,9 @@
       const ext=!!(o&&Array.isArray(o.attachments)); const q=(typeof text==='string'?text:el.inp.value).trim(); const mine=ext?o.attachments.slice():atts.slice();
       if(!q&&!mine.length) return false;        // nothing to send
       const k=key, myLoad=_loadSeq;           // snapshot: the user may switch threads mid-send (myLoad: the thread shown when this turn began)
+      // The host's own place for this scope NOW, handed back with the thread id (setCid): a key need not name it. The Bible's
+      // key is the verse number alone, so an id that arrived after the reader moved on was bound to the next chapter's verse.
+      const at=opts.scopeAt?opts.scopeAt(k):undefined;
       const cid = curConvo;
       const first=!cid;
       const lbl = opts.getLabel ? opts.getLabel(k) : undefined;
@@ -1191,7 +1194,7 @@
           // so every later turn asked for a dead id, got a fresh conversation, and never rebound.
           // Measured: 4 of 9 Bible pointers dangling, 45 conversations holding exactly one
           // exchange each. Adopting on DIFFERENCE makes a stale binding heal itself on first use.
-          if(ev.type==='convo'&&ev.id&&ev.id!==cid){ setCid(k,ev.id); if(myLoad===_loadSeq||key===k){ curConvo=ev.id; _sel=ev.id; }   // adopted only while this scope is shown (still, or reopened); another thread open meanwhile keeps its own
+          if(ev.type==='convo'&&ev.id&&ev.id!==cid){ setCid(k,ev.id,at); if(myLoad===_loadSeq||key===k){ curConvo=ev.id; _sel=ev.id; }   // adopted only while this scope is shown (still, or reopened); another thread open meanwhile keeps its own
             opts.onConvo&&opts.onConvo(ev.id,k); if(!cid&&(myLoad===_loadSeq||key===k)) setTitle(lbl||q.slice(0,40)||'Chat'); }
           if(ev.type==='status'&&ev.keep){ if(!thinking.isConnected) return; const d=addMsg('status',ev.text); thinking.parentNode.insertBefore(d,thinking); pin(); updateScroll(); }
           else if(ev.type==='status'){ thinking.className='pac-m status'; thinking.textContent='🔧 '+ev.text; pin(); updateScroll(); }
