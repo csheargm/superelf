@@ -1,4 +1,13 @@
 {
+  "v5.77.0": {
+    "date": "2026-12-17",
+    "time": "2026-12-17T19:18:54.728Z",
+    "features": [
+      "电脑上翻页按钮放进浮动工具栏，一次点击翻页 · On a PC the page buttons sit in the floating panel, one click a page"
+    ],
+    "fixes": [],
+    "through": "4964dd19aaec40c4356b2aee276eb19f1b975d5c"
+  },
   "v5.76.3": {
     "date": "2026-12-17",
     "time": "2026-12-17T14:11:07.054Z",
