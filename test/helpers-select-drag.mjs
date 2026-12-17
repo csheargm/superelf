@@ -27,19 +27,20 @@ export const PROBE = () => {
 export const DRAG = () => {
   const ink = () => document.querySelector('.pan-ink');
   const frame = () => new Promise((r) => requestAnimationFrame(r));
-  const pe = (t, [x, y]) => ink().dispatchEvent(new PointerEvent(t, { pointerId: 31, pointerType: 'touch', isPrimary: true, bubbles: true, cancelable: true,
+  const pe = (t, [x, y], type = 'touch') => ink().dispatchEvent(new PointerEvent(t, { pointerId: 31, pointerType: type, isPrimary: true, bubbles: true, cancelable: true,
     composed: true, clientX: x, clientY: y, buttons: t === 'pointerup' || t === 'pointercancel' ? 0 : 1, pressure: t === 'pointerup' ? 0 : 0.5, width: 20, height: 20 }));
   const snap = () => ({ ...window.__C });
   const sub = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, b[k] - a[k]]));
   window.__drag = {
     at: (x, y) => { const r = ink().getBoundingClientRect(); return [r.left + x * r.width, r.top + y * r.width]; },   // page point (normalised by WIDTH) → client px
     // pts: client points, the first is the touch down. One move per frame. end: 'pointerup' or 'pointercancel'.
+    // type: the pointerType ('touch', 'pen' or 'mouse'), each aimed at the ink layer as the browser's capture sends it.
     // → counters for the first move, the rest of the moves, and the drop; the drag in page units (dx, dy).
-    async run(pts, { end = 'pointerup' } = {}) {
-      const s0 = snap(); pe('pointerdown', pts[0]); let s1 = null, frames = 0;
-      for (let i = 1; i < pts.length; i++) { await frame(); if (s1) frames++; pe('pointermove', pts[i]); if (i === 1) { await frame(); s1 = snap(); } }
+    async run(pts, { end = 'pointerup', type = 'touch' } = {}) {
+      const s0 = snap(); pe('pointerdown', pts[0], type); let s1 = null, frames = 0;
+      for (let i = 1; i < pts.length; i++) { await frame(); if (s1) frames++; pe('pointermove', pts[i], type); if (i === 1) { await frame(); s1 = snap(); } }
       await frame(); frames++;
-      const s2 = snap(); pe(end, pts[pts.length - 1]); const s3 = snap(); await frame();
+      const s2 = snap(); pe(end, pts[pts.length - 1], type); const s3 = snap(); await frame();
       const w = ink().getBoundingClientRect().width, n = pts.length - 1;
       return { first: sub(s0, s1 || s2), during: sub(s1 || s2, s2), drop: sub(s2, s3), frames, moves: n,
         dx: (pts[n][0] - pts[0][0]) / w, dy: (pts[n][1] - pts[0][1]) / w };

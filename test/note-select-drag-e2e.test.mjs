@@ -72,7 +72,7 @@ test('heavy page (350 strokes, 2 photos): no stroke, photo or paper drawn per mo
     await box(frame, HEAVY_BOX);
     const { strokes: sel, photo } = heavySel(pg), rest = pg.strokes.slice(150);
     const n0 = saves.length;
-    const r = await frame.evaluate((pts) => __drag.run(pts), await line(frame, 0.5, 0.07, -150, 330, 30));
+    const r = await frame.evaluate((pts) => __drag.run(pts), await line(frame, 0.5, 0.07, 12, 330, 30));   // dx small: the box spans x 0.02-0.95, and a drop past an edge is clamped (note-select-drop-clamp-e2e)
     assert.ok(r.first.quad > 0, 'CONTROL (R14): the counter counts (the first move draws the page and the selection once)');
     assert.equal(r.during.quad, 0, `no stroke drawn per move (was ~3,850 curve segments a move); got ${r.during.quad} in ${r.moves} moves`);
     assert.equal(r.during.photo, 0, 'no photo drawn per move');
@@ -121,7 +121,7 @@ test('a tap inside the selection changes and saves nothing; a cancelled touch ke
     await settled();
     assert.equal(saves.length, n0, 'a tap saves nothing');
     assert.equal(JSON.stringify(onDisk(id).strokes.map((s) => s.p)), before0, 'a tap moves nothing');
-    const r = await frame.evaluate((pts) => __drag.run(pts, { end: 'pointercancel' }), await line(frame, 0.5, 0.06, 120, 160, 20));
+    const r = await frame.evaluate((pts) => __drag.run(pts, { end: 'pointercancel' }), await line(frame, 0.5, 0.06, 12, 160, 20));   // stays on the page (drops are clamped)
     await waitFor(() => { const d = onDisk(id); return d && countMoved(pg.strokes, d, r.dx, r.dy) === pg.strokes.length; }, 'the cancelled drag kept its move (unchanged behaviour)', { timeoutMs: 20000 });
     await settled();
     assert.equal(saves.length - n0, 1, `saved once: ${JSON.stringify(saves.slice(n0))}`);
@@ -136,7 +136,7 @@ test('Scroll view: the drag draws nothing per move and the writing lands and sav
   try {
     await frame.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on'));
     await box(frame, HEAVY_BOX);
-    const r = await frame.evaluate((pts) => __drag.run(pts), await line(frame, 0.5, 0.07, 100, 200, 30));
+    const r = await frame.evaluate((pts) => __drag.run(pts), await line(frame, 0.5, 0.07, 12, 200, 30));   // stays on the page (drops are clamped)
     assert.ok(r.first.quad > 0, 'CONTROL (R14): the counter counts');
     assert.deepEqual([r.during.quad, r.during.photo, r.during.bgFill], [0, 0, 0], 'no stroke, photo or paper drawn per move');
     const { strokes: sel, photo } = heavySel(pg);
@@ -155,7 +155,7 @@ test('two-page spread: the live page\'s selection drags with no per-move drawing
     const lbl = await frame.evaluate(() => document.querySelector('.pan-lbl').textContent);
     assert.match(lbl, /1–2/, `CONTROL: the spread is on (the counter names both pages: ${lbl})`);
     await box(frame, [0.28, 0.02, 0.97, 0.12]);
-    const r = await frame.evaluate((pts) => __drag.run(pts), await line(frame, 0.5, 0.07, 80, 200, 30));
+    const r = await frame.evaluate((pts) => __drag.run(pts), await line(frame, 0.5, 0.07, 12, 200, 30));   // stays on the page (drops are clamped)
     assert.ok(r.first.quad > 0, 'CONTROL (R14): the counter counts');
     assert.deepEqual([r.during.quad, r.during.bgFill], [0, 0], 'no stroke or paper drawn per move');
     await waitFor(() => { const d = onDisk(id); return d && countMoved(pg.strokes, d, r.dx, r.dy) === pg.strokes.length; }, 'saved where dropped', { timeoutMs: 20000 });
@@ -183,7 +183,7 @@ test('landscape one page (pinched out of the spread, 12.9-inch): 250 strokes and
     assert.ok(px > 40e6, `CONTROL (R14): the state the review found, canvases past the 40M px budget at rest (${px})`);
     await box(frame, [0.01, 0.01, 0.97, 0.145]);
     const sel = pg.strokes.slice(0, 250), photo = pg.images[0];
-    const r = await frame.evaluate((pts) => __drag.run(pts), await line(frame, 0.5, 0.07, -150, 330, 30));
+    const r = await frame.evaluate((pts) => __drag.run(pts), await line(frame, 0.5, 0.07, 12, 330, 30));   // stays on the page (drops are clamped)
     assert.ok(r.first.quad > 0, 'CONTROL (R14): the counter counts');
     assert.deepEqual([r.during.quad, r.during.photo, r.during.bgFill], [0, 0, 0], `no stroke, photo or paper drawn per move: ${JSON.stringify(r.during)} in ${r.moves} moves`);
     await waitFor(() => { const d = onDisk(id); return d && countMoved(sel, d, r.dx, r.dy) === sel.length; }, 'the 250 strokes saved where dropped', { timeoutMs: 20000 });
