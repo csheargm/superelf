@@ -148,3 +148,15 @@ test('applyMove works on the node\'s list, so an older tab never writes its old 
   assert.deepEqual(applyMove(['a', 'b'], ['b', 'a', ['b', 'a']]), ['b', 'a']);
   assert.deepEqual(applyMove(undefined, null), []);
 });
+
+test('an open\'s answer that arrives after a move does not undo the shown move (put\'s m===movesMade guard)', async () => {
+  const node = fakeNode(), t = tab(node);
+  t.o.opened('bible'); await tick();   // the open's PUT is out; its answer will carry the order before the move
+  const [shown, a, b] = swap(t.o.order(), 'bible', 1);
+  const p = t.o.moved(a, b, shown);
+  await node.release(0);   // the open's answer: the node has not seen the move yet (one PUT at a time)
+  assert.notDeepEqual(applyOpened(START, ['bible']), shown, 'that answer really is older than the move (no vacuous pass)');
+  assert.deepEqual(t.me.appOrder, shown, 'the move stays shown while its own PUT is out');
+  await tick(); await node.release(1); assert.equal(await p, true);
+  assert.deepEqual(t.me.appOrder, node.order, 'the move\'s own answer is taken');
+});

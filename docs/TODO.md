@@ -11,6 +11,13 @@ that found it in brackets. Pick from here; do not open a side session per item.
   (never opened nor moved) falls back to the tab's list, so an older tab can still write its order back then. Read in the code.
 - Two tabs of one device sending opens at the same moment: if their PUTs reach the node in the other order, an older open
   can land above a newer one (one tab sends one PUT at a time; tabs do not share a queue). Read in the code.
+- An offline device keeps an open and resends it when it is back (web/app-order.js send at boot), so an old open can land
+  above a newer ▲/▼ move made on another device meanwhile. Fix idea: send each open's time and let the node skip opens
+  older than its last move. Read in the code.
+- A freshly created app is first in the drawer (sortBySavedOrder's fresh rank) but not among the home's three large cards
+  until it is opened. Already so on main. Read in the code.
+- The whole-list PUT {appOrder} (web.mjs) still takes any strings, not only own apps; the shell no longer sends it for an
+  open or a move. Check it like appOpened (lib/app-order.mjs appOrderChange) or retire it. Read in the code.
 
 ## Move to the next day, known limits · 移到下一天的已知限制 (2026-12-17, feat/xmove-next-day, ADR 0064)
 - Undo cannot move items back across days; the source page's undo and redo are cleared after a move. The way back is Cut,

@@ -68,7 +68,8 @@ import { laneRunner } from './lib/model-review-agent.mjs';
 import { appOriginated, agentConfined, convoTag, convoReachable, laneArgs, appJailArgs, appReadArgs, ownerCodeDenies } from './lib/agent-origin.mjs';
 import { makeJailWatch } from './lib/app-edit-jail.mjs';
 import { cleanReply, scrubPaths, pathScrubStream, REPLY_EMPTY_TEXT } from './lib/reply-clean.mjs';
-import { applyOpened, applyMove, APP_OPENED_MAX } from './lib/app-order.mjs';
+import { applyOpened, applyMove, appOrderChange, APP_ORDER_MAX, APP_ORDER_NO_OWN_APP } from './lib/app-order.mjs';
+import { ownApps } from './lib/demo-app.mjs';
 import { consumeMemberAiCall, MEMBER_QUOTA_FILE } from './lib/member-quota.mjs';
 import { runAssessment, pickPanel } from './lib/assess.mjs';
 import { runResearch } from './lib/research.mjs';
@@ -2814,16 +2815,14 @@ async function handleRequest(req, res) {
         if (typeof b.prefs === 'string') prof.prefs = b.prefs.slice(0, 1000);
         // My-Apps display order (client ▲/▼). Per-device UI pref stored on the account so
         // it syncs across the user's devices. Validate: array of slug strings, capped at 200.
-        if (Array.isArray(b.appOrder)) prof.appOrder = b.appOrder.filter((s) => typeof s === 'string').slice(0, 200);
-        // Apps just opened (web/app-order.js): moved to the front of the NODE's list, never a tab's older copy of it. TODO(R4
-        // seam): web.mjs is over budget; the profile route moves to lib/profile-route.mjs.
-        const opened = Array.isArray(b.appOpened) ? b.appOpened.filter((s) => typeof s === 'string' && slugOk(s)).slice(-APP_OPENED_MAX) : null;
-        if (opened) prof.appOrder = applyOpened(Array.isArray(prof.appOrder) ? prof.appOrder : [], opened).slice(0, 200);
-        // A ▲/▼ move [a, b, shown] (web/app-order.js applyMove): a goes directly before b on the node's list, after the opens.
-        const mv = Array.isArray(b.appMove) && b.appMove.length === 3 && Array.isArray(b.appMove[2])
-          && [b.appMove[0], b.appMove[1]].every((s) => typeof s === 'string' && slugOk(s))
-          ? [b.appMove[0], b.appMove[1], b.appMove[2].filter((s) => typeof s === 'string' && slugOk(s)).slice(0, 200)] : null;
-        if (mv) prof.appOrder = applyMove(Array.isArray(prof.appOrder) ? prof.appOrder : [], mv).slice(0, 200);
+        if (Array.isArray(b.appOrder)) prof.appOrder = b.appOrder.filter((s) => typeof s === 'string').slice(0, APP_ORDER_MAX);
+        // Apps just opened, then a ▲/▼ move [a, b, shown] (web/app-order.js), applied to the NODE's list; checked in
+        // lib/app-order.mjs: 400 when malformed or oversized, own apps only. TODO(R4 seam): web.mjs is over budget; the
+        // profile route moves to lib/profile-route.mjs.
+        const ch = appOrderChange(b, ownApps(appsDir(user)));
+        if (ch && ch.error) return send(res, 400, 'application/json', JSON.stringify(ch));
+        if (ch && ch.opened.length) prof.appOrder = applyOpened(Array.isArray(prof.appOrder) ? prof.appOrder : [], ch.opened).slice(0, APP_ORDER_MAX);
+        if (ch && ch.move) prof.appOrder = applyMove(Array.isArray(prof.appOrder) ? prof.appOrder : [], ch.move).slice(0, APP_ORDER_MAX);
         // AI system-prompt overrides (Advanced settings), server-stored so they sync across
         // devices. Full-object replace when present: only NON-BLANK strings are kept, each
         // capped at OVERRIDABLE_PROMPT_MAX; a blank/absent field drops that override → default is used.
@@ -2952,7 +2951,7 @@ async function handleRequest(req, res) {
         // Written BEFORE the PIN's await: the profile's load-modify-write stays free of awaits (no lost update).
         saveProfile(wsDir(user), prof);
         if (setPin) { user.passHash = hashPassword(b.password); await upsertUser(user); cfg.sessions.destroyUserExcept(user.id, bearerOf(req)); audit('set-pin', { who: user.id }); }
-        return send(res, 200, 'application/json', JSON.stringify({ ok: true, ...(opened || mv ? { appOrder: prof.appOrder } : {}) }));   // the order after the opens and the move: the shell shows the node's
+        return send(res, 200, 'application/json', JSON.stringify({ ok: true, ...(ch ? { appOrder: prof.appOrder, ...(ch.changed ? {} : { unchanged: APP_ORDER_NO_OWN_APP }) } : {}) }));   // the order after the opens and the move: the shell shows the node's
       }
     }
     // Family management — owner only.
