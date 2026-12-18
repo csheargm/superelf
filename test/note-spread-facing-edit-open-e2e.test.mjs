@@ -167,22 +167,34 @@ test(`${ENGINE} T: unsaved text on the day left is saved before the next day ope
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} with no 2D context for the picture, a press on the note's own page 2 goes there, never to the next day`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
-  // d0 of two pages: d1 starts on the left (continuous pages), its page 2 is the picture beside it
-  PCS = [2, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
+test(`${ENGINE} with no 2D context for the picture, a press on the note's own page goes there, never to the next day`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+  // The SAME picture first shows the next day ('day'), then, painted with no 2D context, this note's own page: a press
+  // there must follow what the slot holds now (picKind is set before the context check), not the stale next day.
+  PCS = [1, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
   try {
     const A = await open(ctx); const want = SEEDED();
-    await A.day('d0');                             // the picture painted the next day ('day')
+    await A.day('d0');                             // waits until the picture shows a seeded stroke
+    const was = await A.frame.evaluate(() => { const b = pad.inkBoxes(), p = document.querySelector('.pnsp-pic').getBoundingClientRect(), k = document.querySelector('.pan-ink').getBoundingClientRect();
+      return { pages: b.pages, cur: b.cur, picRight: p.left > k.left }; });
+    // d0 has one page, live on the left; the picture on its right lies past the note and shows a stroke (an empty sheet has
+    // none): it painted the next day's first page ('day').
+    assert.deepEqual(was, { pages: 1, cur: 0, picRight: true }, 'control: the picture first showed the next day (\'day\')');
     await A.frame.evaluate(() => { const g = HTMLCanvasElement.prototype.getContext;   // iOS under canvas-memory pressure (CTX_NULL_WHITE)
       window.__nullCtx = 0; HTMLCanvasElement.prototype.getContext = function (...a) { if (this.classList && this.classList.contains('pnsp-pic')) { window.__nullCtx++; return null; } return g.apply(this, a); }; });
-    await A.frame.evaluate((id) => openEntry(id), 'd1'); await A.frame.waitForFunction(() => curId === 'd1' && pad.inkBoxes().cur === 0, null, { timeout: WAIT_MS });
+    await A.frame.evaluate(() => pad.addPage());   // d0's page 2, live on the right: the picture is d0's own page 1 now ('page')
+    await A.frame.waitForFunction(() => pad.inkBoxes().cur === 1 && !document.querySelector('.pnsp-leaf') && !document.querySelector('.pan-lock.on'), null, { timeout: WAIT_MS, polling: 50 });
     await A.page.waitForTimeout(800); await A.tool('pen');
-    assert.ok(await A.frame.evaluate(() => window.__nullCtx) >= 1, 'control: the picture was painted with no 2D context');
+    const now = await A.frame.evaluate(() => { const p = document.querySelector('.pnsp-pic').getBoundingClientRect(), k = document.querySelector('.pan-ink').getBoundingClientRect();
+      return { n: window.__nullCtx, shown: document.querySelector('.pnsp-pic').style.display === 'block', picLeft: p.right <= k.left + 1 }; });
+    assert.ok(now.n >= 1 && now.shown && now.picLeft, `control: the picture, now d0's own page 1 on the left, was painted with no 2D context (${JSON.stringify(now)})`);
     await A.stroke(await A.at(1, 0.2, 0.6), await A.at(1, 0.7, 0.62));
     await A.page.waitForTimeout(800);
-    assert.equal(await A.frame.evaluate(() => curId), 'd1', 'still d1: the press did not open another day');
-    want.d1[1] = want.d1[1].replace('1s', '2s');
-    await A.flush(); await diskIs(A.page, want, 'the stroke on d1#2');
+    assert.equal(await A.frame.evaluate(() => curId), 'd0', 'still d0: the press did not open the next day');
+    assert.equal(await A.frame.evaluate(() => pad.inkBoxes().cur), 0, 'the press made d0\'s page 1 live');
+    await A.flush();
+    let got = null; for (const t0 = Date.now(); Date.now() - t0 < WAIT_MS;) { got = disk(); if (got.d0 && got.d0[0] === want.d0[0].replace('1s', '2s')) break; await A.page.waitForTimeout(200); }
+    assert.equal(got.d0[0], want.d0[0].replace('1s', '2s'), 'the stroke on d0#1');
+    assert.deepEqual([got.d1, got.d2], [want.d1, want.d2], 'nothing on the next day, nor the one after');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });

@@ -16,6 +16,10 @@ import vm from 'node:vm';
 
 const SRC = fs.readFileSync(new URL('../web/note-spread-press.inline.html', import.meta.url), 'utf8');
 const JS = SRC.slice(SRC.indexOf('<script>') + 8, SRC.lastIndexOf('</script>'));
+// The pad's REAL lift-point rule (web/note-ui liftTail and its UP_TAIL_PX), so this fake hands the press what the page does.
+const UI = fs.readFileSync(new URL('../web/note-ui.inline.html', import.meta.url), 'utf8');
+const TAIL = ['const UP_TAIL_PX=', 'function liftTail('].map((h) => UI.slice(UI.indexOf(h), UI.indexOf('\n', UI.indexOf(h)))).join('\n');
+const liftTail = vm.runInNewContext(`${TAIL}\nliftTail`);
 
 function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true, pen = null, open = true, held = true } = {}) {
   const caps = {}, log = [], tips = [], timers = [], kept = [], joined = [];
@@ -42,6 +46,7 @@ function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true
     openDay: (d) => { log.push(`openDay:${d}`); return open === null ? null : new Promise((r) => { S.resolve = () => { if (open) S.id = d > 0 ? 'd1' : 'dz'; r(open); }; }); },
     pen: (e) => (pen && !(e && e.pointerType === 'touch' && !pen.finger) ? pen : null), flash: (m) => log.push(`flash:${m.slice(0, 8)}`),
     dayInk: (pts, t) => { const s = { id: `s${kept.length}`, pts: pts.map((q) => [q.x, q.y]) }; kept.push(JSON.parse(JSON.stringify({ ...s, t }))); log.push(`dayInk:${s.id}`); return { s, held }; },
+    liftTail: (pts, q) => liftTail(pts, q),
     joinInk: (t, list) => { joined.push(JSON.parse(JSON.stringify({ t, ids: list.map((x) => x.id) }))); log.push(`join:${list.map((x) => x.id)}`); return S.id === t.day; } };
   c.stage = Object.assign(c.stage, {});
   const P = { pic: () => pic, kind: () => kind, page: () => (kind === 'page' ? 1 : -1), painted: () => painted,
@@ -74,13 +79,21 @@ test('Draw: the stroke is DATA at its lift (handed to that day\'s held ink), the
     A.S.resolve(); await settle(); await settle();
     assert.equal(A.joined.length, liftFirst ? 1 : 0, `${kind}: a stroke still down waits for its lift`);
     if (!liftFirst) { A.fire('pointerup', 800, 400); assert.equal(A.joined.length, 1); }
-    const k = A.kept[0]; assert.deepEqual(k.pts, [[200, 400], [280, 480]], 'page points: (screen - picture rect) / scale (400 / 800)');
+    const k = A.kept[0]; assert.deepEqual(k.pts, [[200, 400], [280, 480], [400, 600]], 'page points: (screen - picture rect) / scale (400 / 800); the stroke ends at its lift point');
     assert.deepEqual(k.t, { day: kind === 'day' ? 'd1' : 'dz', entry: kind === 'day' ? 'e1' : 'ez', pg: kind === 'day' ? 'd1p0' : 'dzp2', i: kind === 'day' ? 0 : -1, tool: 'pen' });
-    assert.deepEqual(A.joined, [{ t: { day: kind === 'day' ? 'd1' : 'dz', pg: kind === 'day' ? 'd1p0' : 'dzp2' }, ids: ['s0'] }], 'joined once, on that day and page');
+    assert.deepEqual(A.joined, [{ t: { day: kind === 'day' ? 'd1' : 'dz', pg: kind === 'day' ? 'd1p0' : 'dzp2', i: kind === 'day' ? 0 : -1 }, ids: ['s0'] }], 'joined once, on that day and page (its place too, for a page with no stored id)');
     assert.ok(A.log.includes('overlay:removed') && !A.log.some((l) => l.startsWith('flash')), 'the layer goes, no word');
     A.fire('pointermove', 900, 500); A.fire('pointerup', 900, 500); assert.equal(A.kept.length + A.joined.length, 2, 'later events add nothing');
     assert.ok(!A.log.some((l) => /:pointerdown/.test(l)), 'no pointer event is replayed');
   }
+});
+
+test('Draw: a quick flick (no move between down and up) keeps its lift point: a line, not a dot; a lift on the last move adds none', () => {
+  const pen = { tool: 'pen', color: '#000', width: 3 };
+  let A = page({ pen }); A.take(A.press, false); A.fire('pointerup', 760, 340);
+  assert.deepEqual(A.kept[0].pts, [[200, 400], [320, 480]], 'down (700,300) and lift (760,340): two points');
+  A = page({ pen }); A.take(A.press, false); A.fire('pointermove', 740, 340); A.fire('pointerup', 740, 340);
+  assert.deepEqual(A.kept[0].pts, [[200, 400], [280, 480]], 'a lift where the last move was: no repeated point');
 });
 
 test('Draw: strokes begun while the day opens are kept too, in order, joined in one go; the day opens once', async () => {

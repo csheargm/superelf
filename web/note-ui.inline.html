@@ -3703,12 +3703,18 @@
     // THE SPREAD'S NEIGHBOUR DAYS（双页两侧的邻日）: the book's next day's first page (dir 1) or the day before's last page (dir -1,
     // continuous pages: beside a day that starts on the right), from the host's display-only copy (opts.edge.peek, the
     // read-ahead), for the slot past / before this note; null when the book has no such day or holds no copy.
-    const dayPf=Object.create(null); let keepTool=null;   // dayPf[dir] {raw, pf, j, extent}: the last copy's printer, so a repaint does not sanitize it again; keepTool: the note a press on a neighbour day's page left (openDay: that open keeps the tool)
+    const dayPf=Object.create(null); let keepTool=null;   // dayPf[dir] {raw, pf, j, pg, extent}: the last copy's printer, so a repaint does not sanitize it again; keepTool: the note a press on a neighbour day's page left (openDay: that open keeps the tool)
     function dayPic(dir){ let raw=null, entry=null;   // entry: that day's id in the host's list (edge.entry), not the copy's notebook id
       try{ raw=edgeCan(dir)&&opts.edge.peek?opts.edge.peek(dir):null; entry=raw&&opts.edge.entry?opts.edge.entry(dir):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
       if(!raw||typeof raw!=='object') return null;
-      if(!dayPf[dir]||dayPf[dir].raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; const j=dir>0?0:pf.nb.pages.length-1; dayPf[dir]={raw,pf,j,extent:pageExtent(pf.nb.pages[j])}; }
-      const p=dayPf[dir]; return {id:raw.id,pg:p.pf.nb.pages[p.j].id||null,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(p.j,ctx,dpr,h,null,null)}; }
+      if(!dayPf[dir]||dayPf[dir].raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; const j=dir>0?0:pf.nb.pages.length-1; dayPf[dir]={raw,pf,j,pg:storedPgId(raw,j),extent:pageExtent(pf.nb.pages[j])}; }
+      const p=dayPf[dir]; return {id:raw.id,pg:p.pg,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(p.j,ctx,dpr,h,null,null)}; }
+    // The page id the NODE holds for page j of that copy, or null. Not the printed copy's: sanitize gives a page saved before
+    // page ids (an old entry) a fresh random id, and the open's own sanitize another, so ink kept for it would match no page
+    // here and the node would make a new page for it (review 2026-12-18). null: nothing is held on the device; the stroke joins
+    // that page in memory by its place once the day opens (joinInk), else the layer goes with the true "not kept" word.
+    function storedPgId(raw,j){ const rp=Array.isArray(raw.pages)?raw.pages.filter(p=>p&&typeof p==='object')[j]:null, id=rp&&rp.id;   // the filter sanitize uses
+      return typeof id==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(id)?id:null; }
     const nextDay=()=>dayPic(1);
     // THE NEXT SHEET（最后一页旁是同样纸张的新页, owner iPad 2026-12-16）: past the note's last page, with no next day's copy to
     // show, the spread paints an EMPTY page on this note's own paper (the one page printer). A press makes it the note's next
@@ -3742,7 +3748,8 @@
     // joinInk: that day is live now: its strokes go onto that page in memory, in order, each once (by id: one the read already
     // joined from the pending adds is not added twice), as ONE undo step. A stroke open on the glass ends first (afterStroke).
     // → false when that day and page are not the open note's (the pending adds still bring them when it opens).
-    function joinInk(t,list){ const pg=NB.id===t.day&&!roFrozen()?NB.pages.find(p=>p.id===t.pg):null; if(!pg) return false;
+    // t.pg null (that page had no stored id, storedPgId; nothing was held): the page by its place, t.i (0 first, -1 last).
+    function joinInk(t,list){ const pg=NB.id===t.day&&!roFrozen()?(t.pg?NB.pages.find(p=>p.id===t.pg):NB.pages[t.i<0?NB.pages.length-1:t.i]):null; if(!pg) return false;
       afterStroke(()=>{ if(!NB.pages.includes(pg)) return;
         const ids=new Set(list.map(s=>s.id)), live=pg===page();
         if(live){ pushUndo(); const st=curUndo(), top=st[st.length-1]; top.s=top.s.filter(x=>!ids.has(x.id)); }   // undo takes them away (this pad made them)
@@ -3763,7 +3770,7 @@
       place:()=>opts.edge&&opts.edge.place?opts.edge.place():null,target:(d)=>opts.edge&&opts.edge.entry?opts.edge.entry(d):null,   // web/note-spread-side
       // A drawing tool for this press, or null: a finger only where Draw mode lets a finger draw (finger drawing on, no pen down: the palm rule of onDown).
       pen:(e)=>(tool==='pen'||tool==='marker'||tool==='highlighter')&&!(e&&e.pointerType==='touch'&&!(fingerDraw&&penId===null))?{tool,color:colorFor(tool),width:baseFor(tool),alpha:tool==='highlighter'?HILITE_ALPHA:1}:null,
-      dayInk:(pts,t)=>dayInk(pts,t),joinInk:(t,list)=>joinInk(t,list),
+      dayInk:(pts,t)=>dayInk(pts,t),joinInk:(t,list)=>joinInk(t,list),liftTail,
       takeSheet:()=>{ if(roRefuse()) return false; if(drawing) endStroke(); NB.pages.push(sheetPg=freshPage()); return true; }}):null;   // web/note-spread-press
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).

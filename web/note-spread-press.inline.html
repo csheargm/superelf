@@ -7,7 +7,7 @@
        PANoteSpreadPress.attach(c, P) → {take(e, tap)}
          c = the spread's pad interface (web/note-spread: stage, pageInner, info, goPage, tapText, takeSheet, openDay(dir)→
              Promise<opened>|null, pen(e)→{tool,color,width,alpha}|null (null: not a drawing tool, or a finger where Draw lets
-             no finger draw), dayInk(pts,{day,entry,pg,i,tool})→{s,held}, joinInk({day,pg},[s])→bool, flash),
+             no finger draw), liftTail(pts,q)→bool (the pad's own lift point rule, PANote.ink.liftTail), dayInk(pts,{day,entry,pg,i,tool})→{s,held}, joinInk({day,pg,i},[s])→bool, flash),
          P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'prev'|'', page()→i|-1, painted()→j, day()→id|null,
              pg()→page id|null, entry()→the host's entry id of that day|null}.
      take(e, tap): a mouse or pen down, a finger down where Draw lets a finger draw (tap false), or a finger tap (tap true) on
@@ -63,7 +63,7 @@
     function settle(o){ if(o.ok===null) return; const ready=[];
       for(const k of o.strokes){ if(!k.s) break; ready.push(k); }
       if(!ready.length) return;
-      const ok=o.ok&&c.joinInk({day:o.day,pg:o.pg},ready.map(k=>k.s.s));
+      const ok=o.ok&&c.joinInk({day:o.day,pg:o.pg,i:o.dir>0?0:-1},ready.map(k=>k.s.s));
       drop(o,ready,ok?'':ready.some(k=>!k.s.held)?TXT.lost:TXT.later); }
     // Their layers go (each once); word: what the reader is told ('' when the strokes are on the page).
     function drop(o,ks,word){ for(const k of ks){ clearTimeout(k.timer); k.cv.remove(); k.cv.width=k.cv.height=0; const i=o.strokes.indexOf(k); if(i>=0) o.strokes.splice(i,1); }
@@ -81,7 +81,7 @@
       line(pts[0],pts[0]); o.strokes.push(k);
       const ls=[['pointermove',ev=>{ if(ev.pointerId!==id) return; ev.preventDefault(); ev.stopPropagation();
           for(const x of (ev.getCoalescedEvents&&ev.getCoalescedEvents().length?ev.getCoalescedEvents():[ev])){ const q=pt(x); line(pts[pts.length-1],q); pts.push(q); } }],
-        ['pointerup',ev=>{ if(ev.pointerId===id) lift(true); }],
+        ['pointerup',ev=>{ if(ev.pointerId!==id) return; const q=pt(ev); if(c.liftTail(pts,q)) line(pts[pts.length-2],q); lift(true); }],   // the lift point (a flick's tail), as the pad's own onUp
         ['pointercancel',ev=>{ if(ev.pointerId===id) lift(!finger); }],   // a finger cancelled is a gesture or a palm: no ink
         ['pointerdown',ev=>{ if(finger&&ev.pointerType==='touch'&&ev.pointerId!==id) lift(false); }]];   // a second finger: a pinch, no ink
       for(const [t,f] of ls) window.addEventListener(t,f,true);
