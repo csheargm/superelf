@@ -106,6 +106,13 @@ function makeLocalSave(d){
     return postBody({path,pages:batch,...last},opt);
   }
   const mapOf=(split,hashes)=>{ const m={}; split.pages.forEach((p,i)=>{ (m[p.at]||(m[p.at]={}))[p.id]=hashes[i]; }); return m; };
+  // Each page's text version (its `hv`) beside its hash: the node's three-way text rule (web/copy-page.js cpMergeRef) reads
+  // the version of this device's base page from it once the node has collected that page (review r2: after the node's
+  // page collection, an ink-only save of a stale device put a deleted copy's text back). A page with no `hv`: none sent.
+  const hvMapOf=(split)=>{ const m={}; for(const p of split.pages){ let v=null; try{ v=JSON.parse(p.text).hv; }catch(_){ v=null; /* an unreadable page: no version, the node merges two-way */ }
+    if(typeof v==='string'&&v) (m[p.at]||(m[p.at]={}))[p.id]=v; } return m; };
+  const baseHvOf=(row)=>{ if(row.sent) return row.sentHv||null; if(row.base==null) return null;
+    try{ return hvMapOf(psSplit(JSON.parse(row.base))); }catch(_){ return null; /* an unreadable base: the node merges two-way */ } };
   function baseMapOf(row){
     if(row.sent) return row.sent;
     if(row.base==null) return null;
@@ -114,13 +121,13 @@ function makeLocalSave(d){
   }
   // → 'ok' | 'failed' | 'unreachable'
   // One notebook text → the node, merged there against `base` (its page map). Answers {r, split, hashes, all}.
-  async function pushText(slug,path,text,base,opt){
+  async function pushText(slug,path,text,base,opt,bhv){
     const doc=JSON.parse(text);
     const split=psSplit(doc), hashes=split.pages.map((p)=>hash(p.text));
     const known=new Set(); for(const at of Object.keys(base||{})) for(const h of Object.values(base[at])) known.add(h);
     const all=split.pages.map((p,i)=>({hash:hashes[i],text:p.text}));
     const skel=split.split?psSkeletonText(split,hashes):text;
-    const commit={skel,base};
+    const commit=bhv?{skel,base,bhv}:{skel,base};
     sentBytes=0;
     const wire=offDataPath(slug,path);   // the broker's appData namespace (web/offline-sync.js)
     let r=await sendPages(wire,all.filter((p)=>!known.has(p.hash)),commit,opt);
@@ -130,7 +137,7 @@ function makeLocalSave(d){
     return {r,split,hashes,all};
   }
   async function syncRow(row,opt){
-    let got; try{ got=await pushText(row.slug,row.path,row.text,baseMapOf(row),opt); }
+    let got; try{ got=await pushText(row.slug,row.path,row.text,baseMapOf(row),opt,baseHvOf(row)); }
     catch(err){ return fail({code:'bad_data',error:'本机副本无法解析 · the copy on this device is unreadable'}); }
     const {r,split,hashes,all}=got;
     if(r&&!r.ok&&r.code==='note_deleted'){ await d.db.update(LS_ROWS,row.key,(cur)=>cur&&cur.rev===row.rev?null:undefined); return 'ok'; }   // deleted on the node: never resurrected
@@ -139,7 +146,7 @@ function makeLocalSave(d){
     // One transaction, keyed on the row's revision: a save that landed under the POST keeps its text
     // and stays dirty (only its base advances). A synced orphan row stays, clean: it is this device's newest copy
     // for an offline reopen until a node read or a newer row retires it (syncable, readRows; GPT review 2026-12-12).
-    await d.db.update(LS_ROWS,row.key,(cur)=>!cur?undefined:{...cur,sent,base:null,dirty:cur.rev!==row.rev});
+    await d.db.update(LS_ROWS,row.key,(cur)=>!cur?undefined:{...cur,sent,sentHv:hvMapOf(split),base:null,dirty:cur.rev!==row.rev});
     lastSync={path:row.path,bytes:sentBytes,pages:all.length};   // what this sync put on the wire (the ADR's measurement)
     return 'ok';
   }
@@ -236,7 +243,7 @@ function makeLocalSave(d){
     try{
       const rb=readBase.get(pathKey(slug,path));
       await d.db.update(LS_ROWS,key,(prev)=>({key,uid:d.uid(),slug,path,tab:d.tab,text,ts:d.now(),dirty:true,rev:(prev&&prev.rev||0)+1,
-        sent:prev?prev.sent:null,base:prev?prev.base:(rb==null?null:rb)}));
+        sent:prev?prev.sent:null,sentHv:prev?prev.sentHv:null,base:prev?prev.base:(rb==null?null:rb)}));
     }catch(err){ return pushMerged(slug,path,text,direct); }   // this device could not keep it (store blocked or full)
     schedule();
     return {ok:true,local:true,bytes:offBytes(text)};
@@ -251,9 +258,9 @@ function makeLocalSave(d){
     const text=offText(data), mine=(r)=>slug===r.slug&&r.path===path;
     if(d.db){ let left=true; try{ await withDeadline(syncNow(mine)); left=(await noteRows(slug,path)).some((r)=>r.dirty); }catch(_){ left=true; /* the store failed: unknown, so refused */ }
       if(left) return {ok:false,code:'not_synced',error:LS_TXT_NOT_SYNCED}; }
-    const rb=readBase.get(pathKey(slug,path)); let base=null, got;
-    if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); }catch(_){ base=null; /* no base: the node merges every page stroke by stroke */ } }
-    try{ got=await pushText(slug,path,text,base,opts(false)); }catch(err){ return {ok:false,code:'bad_data',error:offMsg(err)}; }
+    const rb=readBase.get(pathKey(slug,path)); let base=null, bhv=null, got;
+    if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); bhv=hvMapOf(s); }catch(_){ base=null; /* no base: the node merges every page stroke by stroke */ } }
+    try{ got=await pushText(slug,path,text,base,opts(false),bhv); }catch(err){ return {ok:false,code:'bad_data',error:offMsg(err)}; }
     if(!got.r||!got.r.ok) return lsNotWritten(got.r)?got.r:{code:'error',error:'no answer',...got.r,ok:false,sent:true};
     readBase.set(pathKey(slug,path),text);
     if(d.db) try{ for(const r of await noteRows(slug,path)) await d.db.update(LS_ROWS,r.key,(cur)=>cur&&!cur.dirty?null:undefined); }
@@ -264,9 +271,9 @@ function makeLocalSave(d){
   // Unreachable: the offline queue, as before. On success the base moves to what was sent, so a page deleted next is
   // deleted, not kept as the node's own.
   async function pushMerged(slug,path,text,direct){
-    const rb=readBase.get(pathKey(slug,path)); let base=null;
-    if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); }catch(_){ base=null; /* no base: the node keeps every page it has */ } }
-    let got=null; try{ got=await pushText(slug,path,text,base,opts(false)); }catch(_){ got=null; /* unparsable: the whole-file path reports it */ }
+    const rb=readBase.get(pathKey(slug,path)); let base=null, bhv=null;
+    if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); bhv=hvMapOf(s); }catch(_){ base=null; /* no base: the node keeps every page it has */ } }
+    let got=null; try{ got=await pushText(slug,path,text,base,opts(false),bhv); }catch(_){ got=null; /* unparsable: the whole-file path reports it */ }
     if(got&&got.r&&got.r.ok){ readBase.set(pathKey(slug,path),text); return {ok:true,bytes:offBytes(text)}; }
     if(got&&got.r&&got.r.code!=='network') return got.r;
     return direct();   // unreachable: the offline queue (its own merge on sync, rule A) keeps it; its own failure is loud

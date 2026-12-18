@@ -24,10 +24,14 @@ page, 2026-12-18); the user deletes the page they do not want. Typed text on a c
    text versions `hv` and `hh` (ADR 0057). A text whose history holds the other's version is newer and wins, as
    before; the same text twice is one text, as before. Only when neither descends from the other are they concurrent.
 3. **Which text stays.** The one whose text hash (imHash) is larger; equal hashes: the larger string. It keeps its own
-   version, and its history gains the other text's version (the node decided that version's fate: it is on the copy).
-   So the same version sent again, by a device still showing it that only drew ink or by a retried save whose answer
-   was lost, is OLDER than the page and makes no copy; without it a deleted copy came back from such a save (review
-   round 1). Both orders of one merge give the same page.
+   version and history, and gains SETTLED marks (`'~' + version`, web/ink-merge.js `IM_SETTLED`): the other text's
+   version, that text's own ancestors the page does not descend from, and the marks the other text already carried
+   (the node decided those versions' fate: they are on copies). A settled mark is NOT an ancestor. So the same version
+   sent again, by a device still showing it that only drew ink or by a retried save whose answer was lost, is OLDER
+   than the page and makes no copy, also after the page loses a later conflict (review round 2, B2 and GPT #3: the
+   winner had taken only the loser's version and forgot the rest). A device that typed on the page that stayed carries
+   the marks only, so it never reads as a device that typed on the copy (round 2 B3: a version the page had taken in,
+   read as an ancestor, let an unrelated edit replace a copy's text). Both orders of one merge give the same page.
 4. **The other text** goes on a new page, placed right after the page, whose text is a title line
    `<div><b>冲突副本 · Conflict copy</b></div>` (the ONE title: web/offline-merge.js `OFF_CONFLICT_TITLE`) followed by
    the text, with that text's version and history. Ink and photos stay on the page (merged by id, as before). The title
@@ -40,14 +44,23 @@ page, 2026-12-18); the user deletes the page they do not want. Typed text on a c
    images, hv, hh). A device that opens the note and saves it untouched sends the copy back byte for byte. (An extra
    field made every device's copy look edited, and a deleted copy came back; found by the e2e, pinned by a unit test.)
 7. **A device still showing the text that went to the copy** (it saved, but has not read the note since) keeps typing
-   on its page. Its next save shares the copy's line and holds none of the versions the page made that the copy lacks
-   (a device that read the page since holds one), so it is put on THAT copy page (of several such copies, the one
-   whose line it is furthest along), on top of it or as a conflict of the copy if someone edited the copy meanwhile.
-   The page keeps its text and takes the device's version into its history (a retry of that save is older than the
-   page), and the device's ink still joins the page. One copy per losing line of edits, however long the
-   device types.
+   on its page. Its next save holds, as an ANCESTOR, a version the page holds as SETTLED; so it is put on the copy
+   whose line holds that version (of several, the one whose line it is furthest along), on top of it or as a conflict
+   of the copy if someone edited the copy meanwhile. Only the device's ancestors go to the copy, never the page's
+   settled marks it carries (one of them can name the copy's own version and would replace it; fuzz seed 31). Routing
+   reads the two pages only, never the sender's base page, which the node collects 10 minutes after nothing names it
+   (round 2 GPT #5: a pad left open made one new copy per collection). The page keeps its text and settles the device's
+   version (a retry of that save is older than the page), and the device's ink still joins the page. One copy per
+   losing line of edits, however long the device types.
+7a. **Three-way text.** A sender whose page text is still its base page's text (same version: it only drew ink since)
+   typed nothing, so the node's text stands. The base version comes from the base page on the node, else from the
+   sender: web/local-save.js sends `bhv` ({array: {page id: version}}) beside its base hashes, since a pad left open
+   outlives the node's 10-minute page collection. Without it, a page deleted and brought back by a device that never
+   saw the copy lost its settled marks, and a stale device's ink-only save put the deleted copy's text back on the page
+   (round 2 B1). An older shell that sends no `bhv` falls back to the two-way merge after a collection.
 8. **Identical text never makes a second copy**: no copy is made when a copy of this page already holds the same
-   text. (Round 1 removed the rule "the sender had the id in its base": no test could tell it from its absence, and a
+   text AND this same save leaves that copy as it is (round 2 GPT #1: a save that put the copy's text back on the page
+   and deleted or rewrote the copy dropped that text). (Round 1 removed the rule "the sender had the id in its base": no test could tell it from its absence, and a
    text that is concurrent again must be kept, not dropped.)
 9. **A copy page edited on two devices** is merged like any page: a copy of the copy, with the copy's id as source,
    right after it. Each level needs a new concurrent edit, so copies stay bounded by edits (the fuzz asserts
@@ -60,7 +73,9 @@ page, 2026-12-18); the user deletes the page they do not want. Typed text on a c
 11. **Three and four devices**: each concurrent arrival is one pairwise merge at the node: the page keeps one text,
     each other text gets its own copy (or joins its line's copy, 7). Every text is kept once.
 12. **Placement**: `psMerge` places a new copy right after its page; a copy the sender does not have yet goes right
-    after the nearest page before it on the node (other node-only pages still go to the end, as before). A copy page
+    after the nearest page before it on the node (other node-only pages still go to the end, as before). Placement runs
+    in passes, so a copy of a copy whose parent is itself being placed waits for it (round 2 BLOCKING 1, B4: it went
+    to the end of the note). A copy page
     this sender sent before the page whose merge changed it is decided again against the new version (`PS_REDO_MAX`).
 13. **Switch**: `offline.text_copy` (default true), read at each save (web.mjs, lib/offline.mjs). Off: ADR 0057's
     paragraph join.
@@ -79,6 +94,8 @@ with the switch off finds two texts joined on a page. Fixed cases: the old desig
 402159453 (2, 3, 4 devices each) and its GPT 3-device sequence (test/copy-page.test.mjs). Round 1 added retries (a save
 sent again with its old base) to the model and the assertion that a deleted copy's text comes back only from a device
 holding it on a page the node deleted; its reviewer sequences are fixed cases in test/copy-page-regress.test.mjs.
+Round 2's reviewer and GPT sequences, and two seeds found while fixing them, are fixed cases in
+test/copy-page-regress2.test.mjs.
 
 ## Editing on the cached copy (`offline.edit_on_copy`)
 
@@ -97,6 +114,14 @@ merge; the copy page closes neither.
 - Text history keeps 50 versions (IM_HIST_MAX): a device more than 50 versions behind looks concurrent and makes a
   copy (nothing lost; one extra page). The same holds for a lost version taken into the page's history (3): past 50
   later versions, a device re-sending it untouched makes a copy again.
+- **Not decidable without node memory (proof by two runs).** A save whose answer was lost and is sent again, after
+  the page or copy it edited was deleted AND brought back by a device that never saw that save, brings that save's
+  text back. Run 1: the first send arrived and the user later deleted its copy. Run 2: the first send never arrived.
+  After the revive, the node's pages are byte-equal in both runs (the deleting and reviving saves erased every trace,
+  and nothing else is kept: no tombstones, by the owner's choice) and the re-sent request is byte-equal to a first
+  send; but run 1 needs the text gone and run 2 needs it kept (nothing deleted it). The merge keeps it: a deleted copy
+  can come back, a typed text is never lost. Measured in the review model with retries of the last save only (what
+  web/local-save.js sends): 1 of 6000 runs at 3 and 4 devices.
 - A device on the page's text from BEFORE a copy was made (it read nothing since) that types is put on that copy's
   line (7), not on a copy of the page: nothing is lost, the page it lands next to is the older copy.
 - A merged page (ink or text) is stored in merge key order, not PANote's; after a device opens it, its next save

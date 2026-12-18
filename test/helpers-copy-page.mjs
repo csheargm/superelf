@@ -11,17 +11,21 @@ export const clone = (x) => JSON.parse(JSON.stringify(x));
 export const TITLE_HEAD = cpHead();   // the ONE title (web/offline-merge.js OFF_CONFLICT_TITLE)
 
 export function makeNode(doc, { copyText = true } = {}) {
-  const store = new Map();
-  const put = (text) => { const h = sha(text); store.set(h, text); return h; };
+  // hvOf: every page text's version by hash, never forgotten: what a device knows of its own base pages (it sends their
+  // versions, web/local-save.js hvMapOf), even after the node collected them (forget).
+  const store = new Map(), hvOf = new Map();
+  const put = (text) => { const h = sha(text); store.set(h, text); const v = JSON.parse(text).hv; if (typeof v === 'string') hvOf.set(h, v); return h; };
+  const bhvOf = (base) => { const m = {}; for (const at of Object.keys(base || {})) for (const [id, h] of Object.entries(base[at])) if (hvOf.has(h)) (m[at] || (m[at] = {}))[id] = hvOf.get(h); return m; };
+  let bhv = {};
   const read = (h) => unpackPage(JSON.parse(store.get(h)));
   const storePg = (pg) => put(JSON.stringify(packPage(pg)));
   const skelOf = (d) => { const s = psSplit(d); return JSON.parse(psSkeletonText(s, s.pages.map((p) => put(p.text)))); };
   let skel = skelOf(doc);
   const opts = { copyText };
-  const mergeRef = (ch, mh, ctx) => (copyText ? cpMergeRef(ch, mh, ctx, { read, store: storePg, has: (h) => store.has(h), opts }) : storePg(imMergePage(read(ch), read(mh), opts)));
+  const mergeRef = (ch, mh, ctx) => (copyText ? cpMergeRef(ch, mh, { ...ctx, bhv: (bhv[ctx.at] || {})[ctx.id] || null }, { read, store: storePg, has: (h) => store.has(h), opts }) : storePg(imMergePage(read(ch), read(mh), opts)));
   return {
     // One save of a device: its notebook against its base. → the base it holds next (what it sent).
-    push(d, base) { const mine = skelOf(d); skel = psMerge(skel, mine, base, mergeRef, copyText ? cpIsCopyId : null); return psRefMap(mine); },
+    push(d, base) { const mine = skelOf(d); bhv = bhvOf(base); skel = psMerge(skel, mine, base, mergeRef, copyText ? cpIsCopyId : null); return psRefMap(mine); },
     read() { return { doc: openedBy(psAssemble(skel, (h) => store.get(h))), base: psRefMap(skel) }; },   // as PANote shows it
     skel: () => JSON.stringify(skel),
     forget: (h) => store.delete(h),   // a page the node collected (lib/page-store.mjs collectPages)

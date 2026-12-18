@@ -120,7 +120,7 @@ function psAssemble(skel,pageText){
 // cur: the node's skeleton (or null), mine: the sender's, base: its {at:{id:hash}} (null: it read nothing, so it
 // deleted nothing). mergeRef(curHash,mineHash,ctx) → the hash of the two pages merged; absent: the sender's page.
 // It may answer {hash, set:{id:hash}, after:[{id,src}]} instead (a copy page, docs/adr/0065): `set` are pages of the same
-// array it made or changed, `after` the new ones, each placed right after its `src`. ctx = {id, node, base, mine}.
+// array it made or changed, `after` the new ones, each placed right after its `src`. ctx = {id, at, node, base, mine, sent}.
 // keepPlace(id) → true: a page only the node has goes right after the page before it on the node, not at the end.
 function psMerge(cur,mine,base,mergeRef,keepPlace){
   if(!psIsSkeleton(cur)||!psIsSkeleton(mine)) return mine;   // nothing to keep from the node: the sender's text stands
@@ -131,8 +131,8 @@ function psMerge(cur,mine,base,mergeRef,keepPlace){
     const o={};
     for(const key of Object.keys(v)){ const x=v[key], here=psPath(at,key);
       if(key!==PS_PAGES_KEY||!Array.isArray(x)||!(x.some(psIsRef)||here in base||here in curMap)){ o[key]=walk(x,here); continue; }
-      const b=base[here]||{}, c={...(curMap[here]||{})}, seen=new Set(), out=[], place=[], slot=new Map(), mineById=new Map();
-      for(const pg of x) if(psIsRef(pg)) mineById.set(pg.id,pg);
+      const b=base[here]||{}, c={...(curMap[here]||{})}, seen=new Set(), out=[], place=[], slot=new Map(), mineById=new Map(), sent={};
+      for(const pg of x) if(psIsRef(pg)){ mineById.set(pg.id,pg); sent[pg.id]=pg[PS_REF]; }
       const mineIds=new Set(mineById.keys()), redo=[];
       const decide=(pg)=>{
         const untouched=b[pg.id]===pg[PS_REF];
@@ -140,7 +140,7 @@ function psMerge(cur,mine,base,mergeRef,keepPlace){
         if(untouched) return {[PS_REF]:c[pg.id],id:pg.id};          // untouched here: the node's current version
         const both=mergeRef&&(pg.id in c)&&c[pg.id]!==pg[PS_REF]&&c[pg.id]!==b[pg.id];   // changed here AND on the node since the base: both kept
         if(!both) return pg;
-        const m=mergeRef(c[pg.id],pg[PS_REF],{id:pg.id,node:c,base:b,mine:mineIds});
+        const m=mergeRef(c[pg.id],pg[PS_REF],{id:pg.id,at:here,node:c,base:b,mine:mineIds,sent});
         if(!psIsObj(m)) return {[PS_REF]:m,id:pg.id};
         for(const id of Object.keys(m.set||{})){ c[id]=m.set[id]; if(slot.has(id)) redo.push(id); }   // a copy page made or changed: the node's version from now on
         for(const a of m.after||[]) if(!seen.has(a.id)&&!mineIds.has(a.id)){ seen.add(a.id); place.push({id:a.id,after:a.src}); }
@@ -158,9 +158,14 @@ function psMerge(cur,mine,base,mergeRef,keepPlace){
         seen.add(id); const i=ord.indexOf(id);
         if(keepPlace&&keepPlace(id)) place.push({id,after:ord.slice(0,i).reverse()}); else out.push({[PS_REF]:c[id],id}); }   // the nearest page before it that stays
       for(let i=out.length-1;i>=0;i--) if(out[i]===null) out.splice(i,1);
-      for(const p of place){ let i=-1; for(const a of [].concat(p.after)){ i=out.findIndex((r)=>psIsObj(r)&&r.id===a); if(i>=0) break; }
-        const ref={[PS_REF]:c[p.id],id:p.id};   // its version now: a later page of this save may have changed it
-        if(i<0) out.push(ref); else out.splice(i+1,0,ref); }
+      // In passes: a copy of a copy whose parent is itself placed here (a node-only copy the sender does not hold) waits for
+      // its parent, so it sits right after it, never at the end (review r2 BLOCKING 1, B4). What finds no page is appended.
+      const anchor=(p)=>{ for(const a of [].concat(p.after)){ const i=out.findIndex((r)=>psIsObj(r)&&r.id===a); if(i>=0) return i; } return -1; };
+      const ref=(p)=>({[PS_REF]:c[p.id],id:p.id});   // its version now: a later page of this save may have changed it
+      for(let left=place;left.length;){ const wait=[];
+        for(const p of left){ const i=anchor(p); if(i<0) wait.push(p); else out.splice(i+1,0,ref(p)); }
+        if(wait.length===left.length){ for(const p of wait) out.push(ref(p)); break; }
+        left=wait; }
       o[key]=out;
     }
     return o; };

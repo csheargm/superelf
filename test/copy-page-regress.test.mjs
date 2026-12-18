@@ -139,7 +139,9 @@ test('a copy of a copy carries the title once', () => {
 
 // The home copy is found by the sender's base page. When the node has collected that page (lib/page-store.mjs
 // collectPages), the typing is not routed: it becomes its own copy, nothing lost.
-test('a base page the node no longer has: the stale typing becomes its own copy, nothing lost', () => {
+// Review r2 (GPT #5): routing no longer reads the sender's base page, so a collected base changes nothing: the stale
+// device's typing on its own lost text is an edit of ITS copy (it had seen that text), never one more copy.
+test('a base page the node no longer has: the stale typing still goes onto its own copy', () => {
   const node = makeNode(start());
   const { stays, goes } = pickPair('<div>B wins xxxxx</div>', '<div>A loses</div>');
   const A = node.read(), B = node.read();
@@ -148,8 +150,9 @@ test('a base page the node no longer has: the stale typing becomes its own copy,
   typeOn(A.doc.pages[0], '<div>G</div>', 'g1');
   const real = node.forget(Object.values(A.base)[0].p0);   // the node collected A's base page
   A.base = node.push(A.doc, A.base);
-  const texts = node.read().doc.pages.map(textOf);
-  assert.ok(texts.includes(goes) && texts.includes('<div>G</div>') && texts.includes(stays), texts.join(' | '));
+  const pages = node.read().doc.pages, texts = pages.map(textOf);
+  assert.ok(texts.includes('<div>G</div>') && texts.includes(stays), texts.join(' | '));
+  assert.equal(copiesOf(pages).length, 1, texts.join(' | '));
   assert.ok(real, 'CONTROL: the base page was on the node');
 });
 
