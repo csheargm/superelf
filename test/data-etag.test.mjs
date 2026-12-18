@@ -201,6 +201,6 @@ test('a quoted tag holding a comma and a star is one ordinary tag, never the wil
   assert.equal(noneMatchHas('"abc,*,def"', '"abc,*,def"'), true, 'the tag itself still matches');
   assert.equal(noneMatchHas('"a,b", "c"', '"zzz"'), false); assert.equal(noneMatchHas('"a,b",W/"zzz"', '"zzz"'), true);
   assert.equal(noneMatchHas('"a", *', '"zzz"'), true, 'CONTROL: a star outside quotes is the wildcard');
-  for (const bad of ['"old"*', '"old""zzz"', '"old" "zzz"', '"zzz']) assert.equal(noneMatchHas(bad, '"zzz"'), false, `a malformed list names nothing: ${bad}`);
+  for (const bad of ['"old"*', '"old""zzz"', '"old" "zzz"', '"zzz', 'bogus, *', 'W/, *', 'zzz']) assert.equal(noneMatchHas(bad, '"zzz"'), false, `a malformed list names nothing: ${bad}`);
   assert.equal(noneMatchHas('"a" , "zzz" ,', '"zzz"'), true, 'CONTROL: spaces and a trailing comma are a list');
 });
