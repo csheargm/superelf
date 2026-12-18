@@ -1522,3 +1522,16 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - GPT points rejected as blocking: two selfpub repo entries publishing twice (config allows several fix:'selfpub' entries, main behaves the same, item (e) of the ADR 0063 limits); publisher poll-timeout letting a later repo publish (the first PR is left unmerged and the node never merges it, so main never gets two overlapping changes); verify and plain-words turns starting after the deadline (outside this diff, pre-existing).
 - Design limit for the owner (from ADR 0063, read in the code): code fixes are CI-only, so 'checked alone' in phase A means the static guards and the gate preview only; one bad code fix turns the single combined CI red and costs every fix of that repo that night. Owner point (3), 'a fix that fails is dropped alone', holds for guards and checks, not for CI (ADR 0063 and limit (a) above).
 - Not verified: nothing was run on a node. Parallel headless Chromium renders and agent-queue contention with the owner's chat were not measured. Local trusted test runs in parallel slots (data-only changes) could collide on fixed ports; that would fail closed.
+
+## Nightly handoff 2026-12-18: left open after the GPT review of the ten fixes
+- Save guard, shrink allowance (web/note-ui.inline.html makeSaveGuard, about line 1510; pre-existing, GPT reproduced it
+  with the real guard): a write that succeeds resets `shrinkOk=false` whatever edit it was for. An autosave in flight at a
+  cross-page drop (web/note-xmove.inline.html drop calls allowShrink, then scheduleSave) ends after the drop and takes the
+  allowance, so the queued save of the drop is refused ("strokes 1→0") and the node keeps the lifted items on the source
+  page until another allowed shrink. Fix at its root: tie the allowance to an edit generation, so an older write's answer
+  cannot use up a newer allowance. Rare race; not fixed in the handoff (R8: the guard is its own change).
+- The spread's sheet: a stroke drawn on it and undone before any save leaves a tombstone, so the blank sheet is now stored
+  as a page (safe; works against "no pile of empty pages"). Read in the code.
+- test/note-launch-readonly-e2e.test.mjs: the Paste button is now always pressed, but a button whose handler is
+  disconnected would still pass (nothing pastes). A control that the same press pastes once the note is the node's is
+  missing. test/nightly-review-fix-parallel.test.mjs: the Windows path compare is read in the code, never run on Windows.

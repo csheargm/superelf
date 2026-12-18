@@ -71,9 +71,15 @@ export function wiredNight(fx, gh, runAgent, findings, nightly = {}) {
 }
 
 // What a real GitHub merge does: main gets exactly the PR's files (gh.files reads the PR's tree from the fake).
+// A tree entry with sha null is a deletion (lib/publish/github.mjs sends those; the fake holds no blob for it): the
+// file goes from main too. Skipped, main kept a file the published change removed (nightly review 2026-12-18).
 export function applyPr(fx, gh, pr) {
   tgit(fx.work, 'fetch', '-q', 'origin'); tgit(fx.work, 'checkout', '-q', '-B', 'main', 'origin/main'); tgit(fx.work, 'checkout', '-qb', 'selfbranch');
-  for (const [rel, buf] of Object.entries(gh.files(pr))) if (buf) { fs.mkdirSync(path.dirname(path.join(fx.work, rel)), { recursive: true }); fs.writeFileSync(path.join(fx.work, rel), buf); }
+  const gone = new Set(gh.st.trees.get(gh.st.commits.get(pr.headSha).tree.sha).tree.filter((e) => e.sha === null).map((e) => e.path));
+  for (const [rel, buf] of Object.entries(gh.files(pr))) {
+    if (!buf && !gone.has(rel)) throw new Error(`applyPr: no blob for ${rel} and it is not a deletion`);
+    if (!buf) { fs.rmSync(path.join(fx.work, rel), { force: true }); continue; }
+    fs.mkdirSync(path.dirname(path.join(fx.work, rel)), { recursive: true }); fs.writeFileSync(path.join(fx.work, rel), buf); }
   tgit(fx.work, 'add', '-A'); tgit(fx.work, 'commit', '-qm', 'feat(self): change'); tgit(fx.work, 'checkout', '-q', 'main');
   tgit(fx.work, 'merge', '-q', '--no-ff', 'selfbranch', '-m', pr.mergeTitle); tgit(fx.work, 'push', '-q', 'origin', 'main'); tgit(fx.work, 'branch', '-qD', 'selfbranch');
 }

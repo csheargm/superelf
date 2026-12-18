@@ -109,3 +109,10 @@ test('book.today: a failed save stops it; the target is read after the save (a j
   assert.deepEqual(bad, [], 'a failed save opens nothing');
   assert.match(SRC, /if\(c\.curId\(\)!==from&&from!=null\) return;/, 'a list open during the save wins');
 });
+
+// Nightly review 2026-12-18 (GPT round): a blank day whose only mark is a bookmark was "empty", so the host wrote nothing and the bookmark was lost.
+test('isEmpty: a bookmark alone is the reader\'s mark, so a bookmarked blank day is written', () => {
+  const blank = { strokes: [], images: [], pageHtml: '' };
+  assert.equal(YB.isEmpty({ pages: [blank, { ...blank, bm: { at: 1, th: '' } }] }), false);
+  assert.equal(YB.isEmpty({ pages: [blank, blank] }), true, 'CONTROL: no bookmark, still empty');
+});

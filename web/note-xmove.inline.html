@@ -89,7 +89,10 @@
       // t.shift: the target page's origin in live-page widths, so a point there is (live x - shift) in the target's own units.
       const c=S.clampDrop({...L.b,x:L.b.x+L.dx-t.shift,y:L.b.y+L.dy},t.ph), tgtSnap=snapOf(tgt);
       // The old ids were tombstoned on the source at the lift (retireSel); the items, re-minted then, move as they are.
-      for(const it of L.items){ const a=it.p?src.strokes:src.images, k=a.indexOf(it); if(k>=0) a.splice(k,1); }
+      // The ids the lift gave them are tombstoned on the source too: a save between the lift and the drop stored them
+      // there, and without it a merge kept that copy beside the moved one (nightly review 2026-12-18). Tombstones are
+      // per page, so the target keeps the items under the same ids.
+      for(const it of L.items){ const a=it.p?src.strokes:src.images, k=a.indexOf(it); if(k>=0) a.splice(k,1); N.imTombstone(src,it.id); }
       S.moveItems(L.items,L.dx-t.shift+c.dx,L.dy+c.dy);
       for(const it of L.items) (it.p?tgt.strokes:tgt.images).push(it);
       N.guard.allowShrink(); src.updated=tgt.updated=Date.now();   // the source lost items on purpose; both pages changed (merge)

@@ -148,8 +148,14 @@ for (const [W, H] of [[1280, 800], [1920, 1080]]) {
       // 1) The book's end (as the owner opens it), then ‹ day by day to the first day's first page.
       let S = await spread('open');
       for (let g = 0; g < 12 && !(S.id === ids[0] && S.cur < 2); g++) { await prev(); await settle(); S = await spread('back'); }
+      // The walk is bounded, so each end is asserted: a ‹ or › that did nothing left the loop early and passed (nightly review 2026-12-18).
+      assert.ok(S.id === ids[0] && S.cur < 2, `‹ reached the first day's first spread (at ${S.id} #${S.cur + 1})`);
       // 2) › forward again to the end.
       for (let g = 0; g < 12 && !(S.id === ids[ids.length - 1] && S.cur >= S.n - 2); g++) { await next(); await settle(); S = await spread('fwd'); }
+      assert.ok(S.id === ids[ids.length - 1] && S.cur >= S.n - 2, `› reached the last day's last spread (at ${S.id} #${S.cur + 1})`);
+      const seen = (...hows) => new Set(rows.filter((r) => hows.includes(r.how)).map((r) => r.day));
+      for (const id of ids) assert.ok(seen('open', 'back').has(id), `the way back visited ${id}`);
+      for (const id of ids.slice(1)) assert.ok(seen('fwd').has(id), `the way forward visited ${id}`);
       // 3) Each earlier day opened from the list (openEntry: the day's first page).
       for (const id of ids.slice(0, -1)) { await frame.evaluate((id) => openEntry(id), id); await spread('list'); }
     } finally {
