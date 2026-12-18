@@ -50,7 +50,7 @@ const notice = (f) => f.evaluate(() => { const n = document.getElementById('pa-n
 
 // The shell with IndexedDB hidden (as storage blocked) or not; the Journal's note opened on a fast link.
 async function openNote(noIdb) {
-  proxy.rule = () => 0;
+  proxy.rule = () => 0; const from = proxy.log.answers.length;   // answers to THIS open only (the log spans the file)
   const ctx = await browser.newContext({ viewport: PHONE, hasTouch: true });
   await ctx.addInitScript(([t, hide]) => {
     try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ }
@@ -65,6 +65,11 @@ async function openNote(noIdb) {
     assert.ok(Date.now() - t0 < OPEN_MS, 'the note opens online'); await p.waitForTimeout(100); f = appFrame(p);
   }
   await f.evaluate(() => document.querySelectorAll('.pat-tip').forEach((e) => e.remove()));
+  // The Journal reads "My templates" after the note shows, last templates/pictures.json (web/stationery-ui loadMine). A link
+  // cut while that read is in flight shows "My templates could not be read" in the notice the tests read (CI 2026-12-17,
+  // docs/TODO.md). With no device store every read goes over the link, so wait for that answer before any cut.
+  if (noIdb) for (const t1 = Date.now(); !proxy.log.answers.slice(from).some((a) => /templates(%2F|\/)pictures\.json/i.test(a.key));) {
+    assert.ok(Date.now() - t1 < OPEN_MS, 'the templates read is answered before the link is cut'); await p.waitForTimeout(100); }
   return { ctx, p, f };
 }
 // A line typed at the end of the note's text in Text mode, as a user would (the same in both engines).

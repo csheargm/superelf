@@ -19,7 +19,9 @@ that found it in brackets. Pick from here; do not open a side session per item.
   (node pushes; the edge glue).
 
 ## Spread facing page edit, known limits · 对开页另一页书写的已知限制 (2026-12-17, fix/spread-facing-page-edit)
-- A stroke made within about 1 s after a day opens is dropped. Also on main before this change.
+- A stroke made within about 1 s after a day opens is dropped. Also on main before this change. The
+  pen is refused while the day's copy is shown and its read has not landed (.pans-ro); the facing-edit-more e2e now waits
+  for that read (CI 2026-12-17).
 - A pen on the facing picture during a page slide inks both pages (penLandsInFlip). Also on main before this change.
 - An eraser press on the next day's picture that is dragged onto live ink erases after the open. Also on main before this change.
 - Undo of the sheet's ink while its first save is still in flight makes the next save refused until allowShrink. Read in the code.
@@ -172,8 +174,8 @@ Flakes NOT fixed (each needs its own root-cause task; never skip, retry or lengt
   re-measures; the test waits a fixed 300 ms. Not verified.
 - revision-update-e2e (boot update check race); note-link test; lazy chat input.
 - note-flip-redraws-e2e:165, the spread-turn test: 2 of 20 under heavy Chromium load.
-- not-kept-e2e test 1: should wait for the templates read before it cuts the link; lang-data-e2e 'two tabs'. Both flaked in
-  CI during the v5.75.1 to v5.76.1 releases, in files those changes do not touch. Not verified.
+- lang-data-e2e 'two tabs': flaked in CI during the v5.75.1 to v5.76.1 releases. Not verified. (not-kept-e2e now waits for the
+  templates read before it cuts the link, v5.79.0.)
 - note-scroll-evict-e2e 'flicks across days settle' (3 of 20, Chromium 4x CPU throttle); note-scroll-e2e test 1 (4 of 20
   Chromium, 1 of 20 WebKit). Not verified as product bugs.
 - follow() in the Scroll view returns for good when a scroll is not counted (pressAt>=scrollAt, both 0) for a relayout that
