@@ -53,7 +53,7 @@
     if(n<M.length) return false;
     pg.updated=nb.updated=Date.now(); return true; }
   // The hint for a refused move into the next day (r: the host's answer, or the backstop's {late}). The offline text
-  // only when nothing was sent: a write that left (r.sent) and got no answer may be on that day, so it names the copy.
+  // only when nothing was sent: a write that left (r.sent: no node verdict proves nothing was written) may be on that day, so it names the copy.
   const failText=r=>!r?TXT.fail:(r.late||r.code==='timeout'||r.sent)?TXT.timeout:(r.code==='network'||r.code==='offline')?TXT.offline
     :r.code==='note_deleted'?TXT.gone:TXT.fail+(r.error||'');
   const within=(p,ms)=>{ let t; return Promise.race([p,new Promise(r=>{ t=setTimeout(()=>r({ok:false,late:true}),ms); })]).finally(()=>clearTimeout(t)); };

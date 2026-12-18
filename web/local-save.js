@@ -28,6 +28,13 @@ const LS_HASH_CACHE_MAX=4000;
 // leaves a real outage unsaid. Not a data risk either way: the note is on this device.
 const LS_CALM_MS=60000;
 const LS_TRANSIENT=new Set(['network','server-error','cancelled','timeout','demo_busy','error']);
+// A save-pages POST the node refused BEFORE its atomic commit (web.mjs SAVE_PAGES_PATH route: 409 note_deleted, no_note,
+// missing_pages; 400 bad_path, bad_data; lib/webutil.mjs bodyErrorResponse: 400, 408, 413; the auth gate: 401, 403; an
+// unknown route: 404), as lsPost names them: nothing was written. The three 409s come as the node's own JSON (no status);
+// the rest via relayHttpFail, and only with a 4xx status: a 5xx (the node's write_failed, or a proxy's 502/524 after the
+// node committed) never counts. saveNode marks every other failure after its POST sent.
+const LS_NOT_WRITTEN_409=new Set(['note_deleted','no_note','missing_pages']), LS_NOT_WRITTEN_4XX=new Set(['bad-request','too-large','unauthorized','not-found']);
+const lsNotWritten=(r)=>!!r&&(LS_NOT_WRITTEN_409.has(r.code)&&r.status==null||LS_NOT_WRITTEN_4XX.has(r.code)&&r.status>=400&&r.status<500);
 const LS_TXT_NOT_SYNCED='未同步，已保存在本机 · Not synced yet, saved on this device — 联网后自动同步 · it syncs by itself once connected';
 const LS_TXT_TOO_LARGE='一页过大，未同步 · A page is too large to sync — 请把内容分到新页 · move some of it to a new page';
 const LS_TXT_REFUSED='同步被拒绝 · Sync refused — 笔记仍在本机，请勿清除浏览器数据 · the note is still on this device; do not clear browser data';
@@ -235,9 +242,10 @@ function makeLocalSave(d){
     return {ok:true,local:true,bytes:offBytes(text)};
   }
   // kind 'save-node': a notebook write only the NODE may answer ok (the Journal's next-day move, docs/adr/0064): no row
-  // kept here, no offline queue. This note's own rows go first; one still unsynced refuses. Offline answers the code
-  // 'network' with sent:true (the POST left: the node may hold the write although no answer came back; known offline,
-  // the broker refused before this ran, PAOffline.refuse); a note deleted on the node 'note_deleted'. Merged by pages.
+  // kept here, no offline queue. This note's own rows go first; one still unsynced refuses. Once the POST left, only a
+  // verdict lsNotWritten names is answered as is; EVERY other failure (network, timeout, a 5xx from a proxy, an unknown
+  // code, no answer) carries sent:true: the node may hold the write. Known offline, the broker refused before this ran
+  // (PAOffline.refuse). Merged by pages.
   // TODO(R4 seam): this file is over budget; the node pushes (pushText, pushMerged, saveNode) can move to their own part.
   async function saveNode(slug,path,data){
     const text=offText(data), mine=(r)=>slug===r.slug&&r.path===path;
@@ -246,7 +254,7 @@ function makeLocalSave(d){
     const rb=readBase.get(pathKey(slug,path)); let base=null, got;
     if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); }catch(_){ base=null; /* no base: the node merges every page stroke by stroke */ } }
     try{ got=await pushText(slug,path,text,base,opts(false)); }catch(err){ return {ok:false,code:'bad_data',error:offMsg(err)}; }
-    if(!got.r||!got.r.ok) return !got.r?{ok:false,code:'error',error:'no answer'}:got.r.code==='network'?{...got.r,sent:true}:got.r;
+    if(!got.r||!got.r.ok) return lsNotWritten(got.r)?got.r:{code:'error',error:'no answer',...got.r,ok:false,sent:true};
     readBase.set(pathKey(slug,path),text);
     if(d.db) try{ for(const r of await noteRows(slug,path)) await d.db.update(LS_ROWS,r.key,(cur)=>cur&&!cur.dirty?null:undefined); }
       catch(_){ /* an older clean row left here: a node read retires it (readRows); the node holds the write */ }
@@ -323,7 +331,7 @@ async function lsPost(text,{keepalive,timeout}){
   const ac=new AbortController(), t=setTimeout(()=>ac.abort(),timeout);
   try{
     const r=await api(LS_SAVE_PAGES_URL,{method:'POST',headers:{'content-type':'application/json'},body:text,signal:ac.signal,keepalive:!!keepalive&&text.length<=LS_KEEPALIVE_MAX});
-    if(r.status===409){ const j=await r.clone().json().catch(()=>null); if(j&&(j.code==='missing_pages'||j.code==='note_deleted'||j.code==='no_note')) return j; }
+    if(r.status===409){ const j=await r.clone().json().catch(()=>null); if(j&&LS_NOT_WRITTEN_409.has(j.code)) return j; }
     if(!r.ok) return await relayHttpFail(r);
     return await r.json();
   }catch(err){ return relayNetFail(err,'save-pages'); }   // a timeout aborts: a network failure, retried next tick

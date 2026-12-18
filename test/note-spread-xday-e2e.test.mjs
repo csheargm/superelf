@@ -38,14 +38,17 @@ const WAIT = 25000;      // a write, a save and a day's open under load (guessed
 
 // The shell's fetch of d1's note, as a test switch: __x.mode '' (pass), '500', 'hang' (never answers), 'slow' (answers after
 // __x.ms). __x.hits counts the fetches it touched; __x.holding the ones still held. __x.post: d1's node write (POST
-// /api/save-pages naming d1) answers '500' or 'deleted' (409 note_deleted, as lib/page-store.mjs), or 'drop': the real
-// POST goes to the node (which commits it) and its answer is replaced by a network error (__x.dropped counts those).
+// /api/save-pages naming d1) answers '500' or 'deleted' (409 note_deleted, as lib/page-store.mjs) without reaching the node,
+// or 'drop' / '502': the real POST goes to the node (which commits it), THEN its answer is replaced by a network error
+// or by a tunnel's 502 (__x.dropped counts those; __x.real holds the node's own status, read before the injection).
 // __x.posts counts them all. Init script: every frame, before the app.
 // TODO(R4 seam): this file is over 300 lines; the refusal tests (assertBack and its callers) can move to their own file.
 const FETCH = () => { const f = window.fetch; window.__x = { mode: '', hits: 0, holding: 0, ms: 3000, post: '', posts: 0, dropped: 0 };
   window.fetch = async (u, o) => { const x = window.__x, s = String((u && u.url) || u);
     if (x.post && /\/api\/save-pages$/.test(s) && o && typeof o.body === 'string' && o.body.includes('entry-d1.json')) { x.posts++;
-      if (x.post === 'drop') { const r = await f(u, o); await r.text(); x.dropped++; throw new TypeError('Failed to fetch (test: the answer was lost)'); }
+      if (x.post === 'drop' || x.post === '502') { const r = await f(u, o); await r.text(); x.real = r.status; x.dropped++;
+        if (x.post === '502') return new Response('<html>502 Bad Gateway</html>', { status: 502, headers: { 'content-type': 'text/html' } });
+        throw new TypeError('Failed to fetch (test: the answer was lost)'); }
       if (x.post === '500') return new Response('{"ok":false,"error":"test 500"}', { status: 500, headers: { 'content-type': 'application/json' } });
       return new Response('{"ok":false,"code":"note_deleted","error":"this note was deleted · 此笔记已删除"}', { status: 409, headers: { 'content-type': 'application/json' } }); }
     if (x.mode && /entry-d1\.json/.test(s) && !(o && o.method && o.method !== 'GET')) { x.hits++;
@@ -182,29 +185,31 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d1's read never answers → the move's bac
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: the node refuses d1's write (500) → the items stay on d0, d1 unchanged, a bilingual flash`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: a 500 answers d1's write (it may have committed) → the hint names the possible copy; the items stay on d0, d1 unchanged`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
   const { A } = seedDays(), items = all(A), d1b = bytes('d1');
   const { ctx, p, frame: f } = await openD0();
   try {
     await p.evaluate(() => { window.__x.post = '500'; window.__x.posts = 0; });
     await dropOnDay(f, 'touch', items);
-    await assertBack(f, p, items, d1b, /^没能移到下一天，内容留在原处/, 'write');
+    await assertBack(f, p, items, d1b, /^移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可/, 'write');   // a 5xx never proves nothing was written
     assert.ok((await p.evaluate(() => window.__x.posts)) >= 1, 'the injected refusal of d1\'s node write was hit');
   } finally { await ctx.close(); }
 });
 
-// The node COMMITS d1's write but the answer is lost (a network error after the POST left): the move may be on d1, so
-// the hint must name the possible copy, never the offline text ("the items stay here" alone: a silent duplicate).
-test(`[webkit-ci] ${ENGINE} 1180x820: d1's write commits on the node but its answer is lost → the hint names the copy on d1; every item still on d0; nothing lost`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+// The node COMMITS d1's write, THEN its answer is lost (a network error) or replaced by a tunnel's 502: the move may be
+// on d1, so the hint must name the possible copy, never a plain "the items stay here" (a silent duplicate).
+for (const how of ['drop', '502']) test(`[webkit-ci] ${ENGINE} 1180x820: d1's write commits on the node, then ${how === 'drop' ? 'its answer is lost' : 'a 502 replaces its answer'} → the hint names the copy on d1; every item still on d0; nothing lost`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
   const { A, green } = seedDays(), items = all(A), d1b = bytes('d1');
   const { ctx, p, frame: f } = await openD0();
   try {
-    await p.evaluate(() => { window.__x.post = 'drop'; window.__x.posts = 0; window.__x.dropped = 0; });
+    await p.evaluate((h) => { window.__x.post = h; window.__x.posts = 0; window.__x.dropped = 0; window.__x.real = 0; }, how);
     const mv = await dropOnDay(f, 'touch', items);
     let s = null; await waitFor(async () => { s = await st(f); return /^(移到下一天未获确认|离线|没能|那一天)/.test(s.flash); }, 'the flash', { timeoutMs: WAIT }).catch(() => {});
     assert.match(s.flash, /^移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可/, `names the possible copy, Chinese first (${s.flash})`);
     assert.doesNotMatch(s.flash, /^离线/, 'never the offline text after a sent write');
-    assert.ok((await p.evaluate(() => window.__x.dropped)) >= 1, 'the injected lost answer was hit (the real POST went to the node)');
+    assert.ok((await p.evaluate(() => window.__x.dropped)) >= 1, `${how}: the injection was hit`);
+    assert.equal(await p.evaluate(() => window.__x.real), 200, `${how}: injected AFTER the node answered the real POST (200: committed)`);
+    assert.doesNotMatch(s.flash, /^没能/, `${how}: never the plain "could not move" after a sent write`);
     assert.notEqual(bytes('d1'), d1b, 'CONTROL: d1 really changed on disk (the node committed the write), else the test is vacuous (R14)');
     const d1 = disk('d1'); assert.ok(movedOnce(items, all(d1.pages[0]), mv.dx, mv.dy, 0.004), 'd1 holds the items once, where released');
     assert.ok(green.strokes.every((g) => d1.pages[0].strokes.some((x) => x.id === g.id)), "d1's own ink kept");

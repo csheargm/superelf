@@ -74,6 +74,27 @@ test('the refusal hint follows the host answer: offline, deleted elsewhere, a ti
   assert.match(X.TXT.timeout, /^移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可 · .*delete one copy$/, 'Chinese first; names the copy');
   assert.doesNotMatch(X.TXT.offline, /delete|删掉/, 'CONTROL: the offline text names no copy (so it must never follow a sent write)');
   assert.equal(ft({ ok: false, code: 'server-error', error: 'x' }), X.TXT.fail + 'x');
+  // After a send, an unknown code or a proxy's 5xx (saveNode marks both sent) names the copy, never "stay here".
+  assert.equal(ft({ ok: false, code: 'mystery', error: 'x', sent: true }), X.TXT.timeout);
+  assert.equal(ft({ ok: false, code: 'server-error', status: 502, error: 'x', sent: true }), X.TXT.timeout);
+});
+test('saveNode verdicts (allowlist): only a node refusal made before its commit is "not written"; anything else after a send is sent', () => {
+  const LS = read('web/local-save.js'), src = LS.match(/^const LS_NOT_WRITTEN_409=[^\n]*\n^const lsNotWritten=[^\n]*$/m); assert.ok(src);
+  const notWritten = vm.runInNewContext(src[0] + '\nlsNotWritten', {});
+  const answer = (r) => (!r || !r.ok) && (notWritten(r) ? r : { code: 'error', error: 'no answer', ...r, ok: false, sent: true });   // saveNode's line (pinned below)
+  const ft = vm.runInNewContext(XM.match(/const failText=(r=>[\s\S]*?TXT\.fail\+\(r\.error\|\|''\));/)[1], { TXT: X.TXT });
+  for (const r of [{ ok: false, code: 'note_deleted' }, { ok: false, code: 'missing_pages', missing: [] }, { ok: false, code: 'no_note' },
+    { ok: false, code: 'bad-request', status: 400 }, { ok: false, code: 'bad-request', status: 408 }, { ok: false, code: 'too-large', status: 413 },
+    { ok: false, code: 'unauthorized', status: 401 }, { ok: false, code: 'unauthorized', status: 403 }, { ok: false, code: 'not-found', status: 404 }]) {
+    assert.equal(notWritten(r), true, JSON.stringify(r)); assert.ok(!answer(r).sent, `${JSON.stringify(r)}: nothing written, the plain text is true`);
+  }
+  for (const r of [{ ok: false, code: 'network' }, { ok: false, code: 'timeout' }, { ok: false, code: 'server-error', status: 502 },
+    { ok: false, code: 'server-error', status: 524 }, { ok: false, code: 'server-error', status: 500 }, { ok: false, code: 'mystery' },
+    { ok: false, code: 'bad-request', status: 502 }, { ok: false, code: 'note_deleted', status: 500 }, { ok: false }, { foo: 1 }, null]) {
+    assert.equal(notWritten(r), false, JSON.stringify(r));
+    const a = answer(r); assert.equal(a.ok, false); assert.equal(a.sent, true, JSON.stringify(r));
+    assert.equal(ft(a), X.TXT.timeout, `${JSON.stringify(r)} after a send: the text names the possible copy`);
+  }
 });
 test('note-ui glue: the hooks on N; Undo and Redo wait while a move or an open runs; openNext is one named const', () => {
   assert.match(UI, /edgeEdit:opts\.edge&&opts\.edge\.edit\?\(id,fn\)=>opts\.edge\.edit\(id,fn\):null,holdEdge:v=>\{ edgeBusy=!!v; \}/);
@@ -106,8 +127,8 @@ test('shell: kind save-node goes to PALocalSave.saveNode (no local row, no queue
   const f = LS.slice(LS.indexOf('async function saveNode('), LS.indexOf('// A notebook this device cannot keep'));
   assert.ok(f.indexOf('syncNow(mine)') < f.indexOf('pushText(') && f.indexOf("code:'not_synced'") < f.indexOf('pushText('), 'this note\'s rows first; a dirty one left refuses');
   assert.doesNotMatch(f, /direct\(|PAOffline|d\.db\.update\(LS_ROWS,key/, 'never the offline queue, never a new local row');
-  assert.match(f, /if\(!got\.r\|\|!got\.r\.ok\) return !got\.r\?\{ok:false,code:'error',error:'no answer'\}:got\.r\.code==='network'\?\{\.\.\.got\.r,sent:true\}:got\.r;/,
-    'the node\'s refusal is the answer; a network failure of the write itself carries sent (it may be on the node)');
+  assert.match(f, /if\(!got\.r\|\|!got\.r\.ok\) return lsNotWritten\(got\.r\)\?got\.r:\{code:'error',error:'no answer',\.\.\.got\.r,ok:false,sent:true\};/,
+    'INVERTED: only a definitive node verdict is the answer as is; every other failure after the POST carries sent');
   assert.match(f, /return \{ok:true,node:true,/);
 });
 test('budgets: note-xmove within 300 lines and every function within 50', () => {
