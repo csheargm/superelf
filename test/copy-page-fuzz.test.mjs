@@ -30,6 +30,9 @@ for (const nd of [2, 3, 4]) test(`fuzz: ${nd} devices, ${RUNS} runs x ${STEPS} s
 for (const seed of [20201384, 9844588, 402159453]) for (const nd of [2, 3, 4]) {
   test(`fuzz regression: seed ${seed}, ${nd} devices`, () => { run(seed, nd); });
 }
+// Review round 1: a device that typed on the page that stayed carried the copy's version in its history (the page took
+// it in) and was routed onto the copy as an edit of it, replacing the copy's text (seed 39927602, 4 devices, window 0).
+test('fuzz regression: seed 39927602, 4 devices (routing by history alone lost a copy\'s text)', () => { run(39927602, 4); });
 
 // CONTROL (R14): the same model with the switch off (offline.text_copy = false, ADR 0057's paragraph join) fails
 // assertion 3 (two typed versions joined on one page), so the model sees what this change changes.

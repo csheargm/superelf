@@ -104,8 +104,13 @@ function imBlocks(html){
 // copy (offline.text_copy, docs/adr/0065): two concurrent edits are NOT joined. The text whose hash is larger stays (so
 // both merge orders, and every device, pick the same one) with its own version and history; the other is answered as
 // `lost` {pageHtml,hv,hh}, for the caller to keep on a Conflict copy page (web/copy-page.js). Off: the paragraph join below.
+// The lost version goes into the kept page's history: the node has decided its fate (kept on a copy), so the same version
+// sent again (a device still showing it that only drew ink, or a retried save whose answer never arrived) is OLDER than
+// the page, never a new conflict. Without it a deleted copy came back from such a re-send (review r1, BLOCKING 1, B2, B3).
+// A pageHtml that is not a string is no text (PANote's pageTextHtml reads it as ''): never hashed or joined as one.
+const imTextOf=(p)=>typeof p.pageHtml==='string'?p.pageHtml:'';
 function imMergeText(a,b,copy){
-  const ha=imHvOf(a), hb=imHvOf(b), ta=a.pageHtml||'', tb=b.pageHtml||'';
+  const ha=imHvOf(a), hb=imHvOf(b), ta=imTextOf(a), tb=imTextOf(b);
   const hist=(p)=>Array.isArray(p[IM_HH])?p[IM_HH]:[];
   const [older,newer]=ha<=hb?[a,b]:[b,a];   // by version, not by argument: the same history in both merge orders
   const cap=(list)=>[...new Set(list)].slice(-IM_HIST_MAX);
@@ -123,7 +128,7 @@ function imMergeText(a,b,copy){
   // with-the-text id, met by an edit made on the same merge under today's id, brought the deleted paragraph back):
   // x|y in either order, and lo|hi|<the merge's own text>, which is the text of the copy that carries the id.
   // x may equal y: two copies of ONE version with different text merge under the id of v|v.
-  const atop=(p,q,hv)=>{ if(hv[0]!=='m') return false; const h=hist(p), tq=q.pageHtml||'';
+  const atop=(p,q,hv)=>{ if(hv[0]!=='m') return false; const h=hist(p), tq=imTextOf(q);
     return h.some((x)=>h.some((y)=>'m'+imHash(x+'|'+y)===hv||(x<=y&&'m'+imHash(x+'|'+y+'|'+tq)===hv))); };
   const aTop=atop(a,b,hb), bTop=atop(b,a,ha);
   if(aTop!==bTop) return aTop?{pageHtml:ta,hv:ha,hh:cap(hist(b).concat([hb],hist(a)))}:{pageHtml:tb,hv:hb,hh:cap(hist(a).concat([ha],hist(b)))};
@@ -131,7 +136,7 @@ function imMergeText(a,b,copy){
   // of one merge give the same text AND the same version id (nightly review 2026-12-13: 'm'+hash(ha|hb) differed by
   // order, the two results looked concurrent again, and a paragraph the user deleted came back).
   if(copy){ const xa=imHash(ta), xb=imHash(tb), aStays=xa!==xb?xa>xb:ta>tb, [w,l]=aStays?[a,b]:[b,a];
-    return {pageHtml:w.pageHtml||'',hv:imHvOf(w),hh:cap(hist(w)),lost:{pageHtml:l.pageHtml||'',hv:imHvOf(l),hh:cap(hist(l))}}; }
+    return {pageHtml:imTextOf(w),hv:imHvOf(w),hh:cap(hist(w).concat([imHvOf(l)])),lost:{pageHtml:imTextOf(l),hv:imHvOf(l),hh:cap(hist(l))}}; }
   const aLeads=ha!==hb?ha>hb:ta>=tb, [win,lose]=aLeads?[ta,tb]:[tb,ta], [hi,lo]=ha>=hb?[ha,hb]:[hb,ha];
   const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
   const extra=imBlocks(lose).filter((blk)=>!have.has(blk.trim()));   // whole paragraphs, never a substring (GPT r2)

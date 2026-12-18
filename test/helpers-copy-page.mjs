@@ -18,12 +18,13 @@ export function makeNode(doc, { copyText = true } = {}) {
   const skelOf = (d) => { const s = psSplit(d); return JSON.parse(psSkeletonText(s, s.pages.map((p) => put(p.text)))); };
   let skel = skelOf(doc);
   const opts = { copyText };
-  const mergeRef = (ch, mh, ctx) => (copyText ? cpMergeRef(ch, mh, ctx, { read, store: storePg, opts }) : storePg(imMergePage(read(ch), read(mh), opts)));
+  const mergeRef = (ch, mh, ctx) => (copyText ? cpMergeRef(ch, mh, ctx, { read, store: storePg, has: (h) => store.has(h), opts }) : storePg(imMergePage(read(ch), read(mh), opts)));
   return {
     // One save of a device: its notebook against its base. → the base it holds next (what it sent).
     push(d, base) { const mine = skelOf(d); skel = psMerge(skel, mine, base, mergeRef, copyText ? cpIsCopyId : null); return psRefMap(mine); },
     read() { return { doc: openedBy(psAssemble(skel, (h) => store.get(h))), base: psRefMap(skel) }; },   // as PANote shows it
     skel: () => JSON.stringify(skel),
+    forget: (h) => store.delete(h),   // a page the node collected (lib/page-store.mjs collectPages)
   };
 }
 
@@ -36,5 +37,6 @@ export const openedBy = (doc) => ({ ...doc, pages: doc.pages.map(asPanote) });
 export const page = (id, html, hv, hh) => ({ id, created: 1, updated: 1, strokes: [], images: [], pageHtml: html, hv, hh: hh || [] });
 // A typed edit, as PANote's commitPageHtml + imTextEdited make it.
 export function typeOn(p, html, hv) { p.hh = [...(p.hh || []), p.hv].slice(-50); p.hv = hv; p.pageHtml = html; }
-export const textOf = (p) => { let t = p.pageHtml || ''; while (t.startsWith(TITLE_HEAD)) t = t.slice(TITLE_HEAD.length); return t; };
+// One title off, never more: a copy page that shows the title twice must fail a test (review r1 B5).
+export const textOf = (p) => { const t = typeof p.pageHtml === 'string' ? p.pageHtml : ''; return t.startsWith(TITLE_HEAD) ? t.slice(TITLE_HEAD.length) : t; };
 export const isCopy = (p) => cpIsCopyId(p.id);

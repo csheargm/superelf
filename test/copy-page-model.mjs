@@ -24,7 +24,25 @@ export function run(seed, ndev, { copyText = true, steps = STEPS } = {}) {
     for (const t of must) if (!gone.has(t)) assert.ok(all.has(t), `LOST text ${t} (${when})\n${ctx()}`);
     for (const s of ink) if (!inkGone.has(s)) assert.ok(allInk.has(s), `LOST stroke ${s} (${when})\n${ctx()}`);
   }
-  const save = (d) => { d.base = node.push(d.doc, d.base); d.dirty = false; };
+  // A deleted copy stays deleted (review r1 BLOCKING 1): once a device's delete of a copy page reaches the node, its
+  // text may come back on the node only from a device that holds that text on a page the node deleted (psMerge: an edit
+  // of a page beats a delete it never saw; a retry of such an edit). A merge never makes it again.
+  const deadText = new Map(), deletedIds = new Set();
+  const push = (d, doc, base, what) => {
+    const pre = node.read().doc.pages, preIds = new Set(pre.map((p) => p.id)), preText = new Set(pre.map(textOf));
+    const b = node.push(doc, base), post = node.read().doc.pages, postIds = new Set(post.map((p) => p.id));
+    for (const id of preIds) if (!postIds.has(id)) deletedIds.add(id);
+    for (const x of d.pendingDel || []) if (preIds.has(x.id) && !postIds.has(x.id)) deadText.set(x.text, x.id);
+    for (const p of post) {
+      const t = textOf(p); if (!deadText.has(t) || preText.has(t)) continue;
+      const revived = doc.pages.some((q) => textOf(q) === t && deletedIds.has(q.id));
+      assert.ok(revived, `a deleted copy page came back: ${deadText.get(t)} ${t} as ${p.id} (${what})\n${ctx()}`);
+    }
+    return b;
+  };
+  const save = (d) => { d.last = { doc: clone(d.doc), base: d.base }; d.base = push(d, d.doc, d.base, 'save'); d.pendingDel = []; d.dirty = false; };
+  // A save whose answer was lost, sent again byte for byte with its old base (web/local-save.js retries a row).
+  const retry = (d) => { if (d.last) push(d, clone(d.last.doc), d.last.base, 'retry'); };
   // A read with unsaved changes answers this device's own copy and syncs it (web/local-save.js readRows).
   const readOn = (d) => { if (d.dirty) { save(d); return; } Object.assign(d, node.read()); };
   for (let s = 0; s < steps; s++) {
@@ -38,8 +56,10 @@ export function run(seed, ndev, { copyText = true, steps = STEPS } = {}) {
     } else if (op < 0.44 && pages.length > 1) {
       const copies = pages.filter(isCopy), pool = copies.length && R() < 0.7 ? copies : pages, p = pool[Math.floor(R() * pool.length)];
       gone.add(textOf(p)); for (const st of p.strokes) inkGone.add(st.id);
+      if (isCopy(p)) (d.pendingDel || (d.pendingDel = [])).push({ id: p.id, text: textOf(p) });
       d.doc.pages = pages.filter((x) => x !== p); d.dirty = true; log.push(`d${i} delete ${p.id}`);
-    } else if (op < 0.7) { save(d); log.push(`d${i} save`); check('after a save', docs()); }
+    } else if (op < 0.64) { save(d); log.push(`d${i} save`); check('after a save', docs()); }
+    else if (op < 0.7) { retry(d); log.push(`d${i} retry`); check('after a retry', docs()); }
     else if (op < 0.85) { readOn(d); log.push(`d${i} read`); check('after a read', docs()); }
     else { save(d); readOn(d); log.push(`d${i} save+read`); check('after a save', docs()); }
   }
@@ -48,7 +68,7 @@ export function run(seed, ndev, { copyText = true, steps = STEPS } = {}) {
   check('after a full sync', [fin]);
   for (const d of dev) assert.deepEqual(d.doc, fin, `not converged\n${ctx()}`);
   const before = node.skel();
-  for (const d of dev) d.base = node.push(d.doc, d.base);
+  for (const d of dev) save(d);
   assert.equal(node.skel(), before, `one more round changed the node\n${ctx()}`);
   const copies = fin.pages.filter(isCopy), seen = new Set();
   for (const p of copies) { const k = p.id.split('.')[0] + '|' + p.pageHtml; assert.ok(!seen.has(k), `two copies of one page hold the same text\n${ctx()}`); seen.add(k); }
