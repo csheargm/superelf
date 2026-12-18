@@ -3559,16 +3559,19 @@
       drawnUpto=curPts.length;
     }
     function tailStroke(e){ if(drawing) liftTail(curPts,pointAt(e)); }   // the lift point joins the open stroke; endStroke draws and saves it
+    // A finished stroke as it is stored: page px → fractions of the page width (one builder, R3: the pad's own strokes and the
+    // spread's kept strokes on a neighbour day, web/note-spread-press).
+    function strokeOf(pts,t){ const s={c:colorFor(t),w:round4(baseFor(t)/W),p:pts.map(pt=>[round4(pt.x/W),round4(pt.y/W),round2(pt.p)])};
+      if(t!=='pen') s.t=t;                                       // pen stays v1-shaped (lean + back-compat)
+      if(t==='highlighter') s.a=HILITE_ALPHA;
+      return s; }
     function endStroke(){
       if(!drawing) return;
       drawing=false;
       if(rafId){ cancelAnimationFrame(rafId); rafId=0; renderLive(); }   // flush any pending samples
       if(curPts.length){
         pushUndo();
-        const base=baseFor(curTool);
-        const s={c:colorFor(curTool),w:round4(base/W),p:curPts.map(pt=>[round4(pt.x/W),round4(pt.y/W),round2(pt.p)])};
-        if(curTool!=='pen') s.t=curTool;                        // pen stays v1-shaped (lean + back-compat)
-        if(curTool==='highlighter') s.a=HILITE_ALPHA;
+        const s=strokeOf(curPts,curTool);
         page().strokes.push(mint(s));
         if(previewing){ if(pvHeld) pvHeld.list.push([page().id,s]);   // held: joins the fresh copy by its id (replayInk)
           if(opts.onHeldInk) try{ opts.onHeldInk([[page().id,cur,s]]); }catch(_){ /* the in-memory hold still joins it at this open; the host reports its own store failure */ } }   // the host keeps it on this device at once (survives a switch, a reload, offline)
@@ -3728,6 +3731,25 @@
     // that day is open), or null when no open started (busy, no such day): nothing to keep.
     const openDay=(dir)=>{ if(edgeBusy||flipping||!PAGES||!edgeCan(dir)) return null; keepTool=NB.id; return edgeGo(dir,{still:true})||(keepTool=null); };
     const openNext=()=>openDay(1);
+    // A STROKE KEPT FOR A NEIGHBOUR DAY (docs/adr/0065 step 2): drawn on that day's picture before the day was live. dayInk
+    // makes it DATA at its lift (an id, page units) and hands it to the host's held ink (opts.onHeldInk with that day's entry:
+    // the device's pending adds, docs/adr/0057), so a failed open, a reload or offline loses none and the node joins it once
+    // by its id. → {s, held}: held false = no host store (only the in-memory join below keeps it).
+    // TODO(R4 seam): grows this over-budget file; dayInk/joinInk go with the spread glue (nextDay, nextSheet, spreadTurn) to its own part.
+    function dayInk(pts,t){ const s=mint(strokeOf(pts,t.tool)); let held=false;
+      if(opts.onHeldInk&&t.entry&&t.pg) try{ opts.onHeldInk([[t.pg,t.i,s]],t.entry); held=true; }catch(_){ held=false; /* no store: the caller says so if the in-memory join cannot run (R5) */ }
+      return {s,held}; }
+    // joinInk: that day is live now: its strokes go onto that page in memory, in order, each once (by id: one the read already
+    // joined from the pending adds is not added twice), as ONE undo step. A stroke open on the glass ends first (afterStroke).
+    // → false when that day and page are not the open note's (the pending adds still bring them when it opens).
+    function joinInk(t,list){ const pg=NB.id===t.day&&!roFrozen()?NB.pages.find(p=>p.id===t.pg):null; if(!pg) return false;
+      afterStroke(()=>{ if(!NB.pages.includes(pg)) return;
+        const ids=new Set(list.map(s=>s.id)), live=pg===page();
+        if(live){ pushUndo(); const st=curUndo(), top=st[st.length-1]; top.s=top.s.filter(x=>!ids.has(x.id)); }   // undo takes them away (this pad made them)
+        imApplyAdds(pg,'strokes',list);
+        if(previewing&&pvHeld) for(const s of list) pvHeld.list.push([pg.id,s]);   // a shown copy: they join its fresh read too
+        pg.updated=Date.now(); if(live){ rebuildCommitted(); redrawPage(); } scheduleSave(); });
+      return true; }
     function spreadTurn(dir){ const n=NB.pages.length, to=spreadView.stepTarget(dir);
       if(dir>0&&to>=n&&!edgeCan(1)&&(spreadView.side(n-1)===0||!blankPg(NB.pages[n-1]))) return addPage();
       return flipTo(to); }
@@ -3739,9 +3761,9 @@
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },   // the spread's pages drawn ahead (its warm)
       photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,openDay,prevDay:()=>dayPic(-1),
       place:()=>opts.edge&&opts.edge.place?opts.edge.place():null,target:(d)=>opts.edge&&opts.edge.entry?opts.edge.entry(d):null,   // web/note-spread-side
-      pen:()=>tool==='pen'||tool==='marker'||tool==='highlighter'?{tool,color:colorFor(tool),width:baseFor(tool),alpha:tool==='highlighter'?HILITE_ALPHA:1}:null,
-      strokeOn:(pts,t)=>{ if(drawing||NB.id!==t.day||!pts.length||(t.pg?page().id!==t.pg:cur!==(t.i<0?NB.pages.length-1:t.i))) return false;   // a kept stroke: that day, that page, or not at all
-        drawing=true; curTool=t.tool; curPts=pts; drawnUpto=0; endStroke(); return true; },
+      // A drawing tool for this press, or null: a finger only where Draw mode lets a finger draw (finger drawing on, no pen down: the palm rule of onDown).
+      pen:(e)=>(tool==='pen'||tool==='marker'||tool==='highlighter')&&!(e&&e.pointerType==='touch'&&!(fingerDraw&&penId===null))?{tool,color:colorFor(tool),width:baseFor(tool),alpha:tool==='highlighter'?HILITE_ALPHA:1}:null,
+      dayInk:(pts,t)=>dayInk(pts,t),joinInk:(t,list)=>joinInk(t,list),
       takeSheet:()=>{ if(roRefuse()) return false; if(drawing) endStroke(); NB.pages.push(sheetPg=freshPage()); return true; }}):null;   // web/note-spread-press
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).

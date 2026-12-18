@@ -6,30 +6,37 @@
      attached by PANoteSpread. Only the Journal's spread uses it: the Bible note has no spread.
        PANoteSpreadPress.attach(c, P) → {take(e, tap)}
          c = the spread's pad interface (web/note-spread: stage, pageInner, info, goPage, tapText, takeSheet, openDay(dir)→
-             Promise<opened>|null, pen()→{tool,color,width,alpha}|null (null: not a drawing tool), strokeOn(pts,{day,pg,i,tool})→bool, flash),
-         P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'prev'|'', page()→i|-1, painted()→j, day()→id|null, pg()→page id|null}.
-     take(e, tap): a mouse or pen down (tap false) or a finger tap (tap true) on the picture. By what the picture painted:
+             Promise<opened>|null, pen(e)→{tool,color,width,alpha}|null (null: not a drawing tool, or a finger where Draw lets
+             no finger draw), dayInk(pts,{day,entry,pg,i,tool})→{s,held}, joinInk({day,pg},[s])→bool, flash),
+         P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'prev'|'', page()→i|-1, painted()→j, day()→id|null,
+             pg()→page id|null, entry()→the host's entry id of that day|null}.
+     take(e, tap): a mouse or pen down, a finger down where Draw lets a finger draw (tap false), or a finger tap (tap true) on
+     the picture. By what the picture painted:
        · 'page' (this note's other page): it goes live in place and the SAME press goes on there (a stroke or a select box
          starts; in T the caret on the tapped line, SPREAD_TAP_CARET; a finger tap only goes live and places the caret).
        · 'sheet' (the empty sheet past the note): it becomes the note's next page in memory (c.takeSheet; stored only once it
          holds ink, a photo or text), then as 'page'.
        · 'day' / 'prev' (the next day's first page / the day before's last page, another note): that day opens IN PLACE (its
          page stays where it was painted: no slide, no jump), the open day saved first, the tool kept (c.openDay).
-         DRAW (pen, marker, highlighter; a pen or mouse): the press's own stroke is KEPT. Its points are recorded on the
-         picture until the lift (drawn on a see-through layer above it) and, once that day is open on that very page, added
-         there as ONE stroke by the pad's own stroke code (c.strokeOn). No pointer event is replayed (the replayed press,
-         acb38f48, failed two reviews): one stroke, one day, one page, or nothing and a word (R5).
+         DRAW (pen, marker, highlighter): the stroke is KEPT AS DATA (docs/adr/0065 step 2). Its points are drawn live on a
+         see-through layer above the picture; at the lift c.dayInk makes it a stroke (an id, page units) and hands it to the
+         host's held ink for THAT day's page (opts.onHeldInk → the device's pending adds, docs/adr/0057): it survives a failed
+         open, a reload and offline, and the node joins it once by its id. Once that day is live, c.joinInk puts it on the page
+         in memory (by id: never twice). Further strokes on the picture while that day opens are kept the same way, in order.
+         No pointer event is replayed (the replayed press, acb38f48, failed two reviews). A second finger (a pinch) or a
+         cancelled finger drops the finger's stroke: nothing is kept.
          TEXT: the press only opens the day; the next click places the caret. A one-time hint says so (Text only).
-         Eraser, select, a finger tap: the press only opens the day. -->
+         Eraser, select, a finger that may not draw, a finger tap: the press only opens the day. -->
 <script>
 (function(){
   if(window.PANoteSpreadPress) return;
   const TXT={ dayTip:'已打开这一天；文字模式下再按一下放置光标 · Opened this day; in Text mode, press again to place the caret',
+    later:'那一天还没有打开；这一笔已存在本机，打开那一天时会出现（那一天若已在别处删除则不保留）· That day has not opened; the stroke is kept on this device and shows when that day opens (not if that day was deleted elsewhere)',
     lost:'这一笔没有记下（那一天没有打开），请再写一次 · That stroke was not kept (the day did not open); please write it again' };
-  const KEEP_MS=20000;   // a stroke waits this long after its lift for its day to open, then is dropped with a word (guessed: an open under a slow node; R19 backstop)
+  const KEEP_MS=20000;   // a lifted stroke's layer waits this long for its day to open, then goes with a word (guessed: an open under a slow node; R19 backstop)
   function attach(c,P){
     let dayOpen=null;   // {to: the day a Text press opened, up: the press is over}: the hint waits for both (a click would close it at once)
-    let held=null;      // the one stroke being kept (keep): a second press on a day picture meanwhile only opens nothing
+    let opening=null;   // the day a press opened, while it opens: {day, entry, pg, dir, ok: null|bool, strokes: [kept strokes, in order]}
     function take(e,tap){ const I=c.info(), kind=P.kind(); let i=P.page();
       if(kind==='day'||kind==='prev') return openDay(e,tap,kind==='day'?1:-1);
       if(kind==='sheet'){ if(P.painted()!==I.n||!c.takeSheet||!c.takeSheet()) return; i=I.n; }   // the sheet is always the slot just past the note
@@ -39,35 +46,51 @@
       const under=tap?null:document.elementFromPoint(e.clientX,e.clientY);
       if(under&&under!==P.pic()&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
     // T: the caret leaves this day's page at once, so no key typed while the day opens lands on the page left behind.
-    function openDay(e,tap,dir){ if(held) return;
+    function openDay(e,tap,dir){ const to=P.day();
+      if(opening&&opening.day!==to) return;                    // another day is opening: this press does nothing
       const text=!!c.info().typing;   // read BEFORE the blur below, which may end the text edit
       const ae=document.activeElement; if(ae&&c.pageInner.contains(ae)&&ae.blur) ae.blur();
-      const pen=!tap&&!text&&c.pen?c.pen():null, to=P.day();
-      const k=pen?keep(e,pen,{day:to,pg:P.pg(),dir}):null;
+      const pen=!tap&&!text&&c.pen?c.pen(e):null;
       if(text){ const o=dayOpen={to,up:!!tap};
         if(!tap) window.addEventListener('pointerup',()=>{ o.up=true; if(window.PATips) window.PATips.check(); },{once:true,capture:true}); }
-      const p=c.openDay?c.openDay(dir):null;
-      if(k) Promise.resolve(p).then(ok=>k.opened(ok===true),()=>k.opened(false)); }
+      if(!opening){ const p=c.openDay?c.openDay(dir):null;
+        if(!p){ if(pen&&c.flash) c.flash(TXT.lost); return; }   // no open started (busy): nothing is recorded, said at once (R5)
+        const o=opening={day:to,entry:P.entry?P.entry():null,pg:P.pg(),dir,ok:null,strokes:[]};
+        Promise.resolve(p).then(v=>v===true,()=>false).then(ok=>{ o.ok=ok; if(opening===o) opening=null; settle(o); }); }
+      if(pen) keep(e,pen,opening); }
+    // That day opened (or did not): the lifted strokes, in order up to the first still down, go onto its page in memory
+    // (c.joinInk: each by id, once), or their layers go with ONE word. A stroke still down settles at its lift.
+    function settle(o){ if(o.ok===null) return; const ready=[];
+      for(const k of o.strokes){ if(!k.s) break; ready.push(k); }
+      if(!ready.length) return;
+      const ok=o.ok&&c.joinInk({day:o.day,pg:o.pg},ready.map(k=>k.s.s));
+      drop(o,ready,ok?'':ready.some(k=>!k.s.held)?TXT.lost:TXT.later); }
+    // Their layers go (each once); word: what the reader is told ('' when the strokes are on the page).
+    function drop(o,ks,word){ for(const k of ks){ clearTimeout(k.timer); k.cv.remove(); k.cv.width=k.cv.height=0; const i=o.strokes.indexOf(k); if(i>=0) o.strokes.splice(i,1); }
+      if(word&&c.flash) c.flash(word); }
     // KEEP THE STROKE: page points (the picture is that page at the live page's scale, in the very rect it will have).
-    function keep(e,pen,t){ const pic=P.pic(), r=pic.getBoundingClientRect(), W=c.info().W, k=r.width/W||1;
-      const pt=ev=>({x:(ev.clientX-r.left)/k,y:(ev.clientY-r.top)/k,p:ev.pressure>0?ev.pressure:0.5});
+    function keep(e,pen,o){ const pic=P.pic(), r=pic.getBoundingClientRect(), W=c.info().W, sc=r.width/W||1, finger=e.pointerType==='touch';
+      if(finger&&o.strokes.some(x=>x.nib&&!x.s)) return;     // a pen or mouse stroke is down here: this finger is the palm, no ink
+      const pt=ev=>({x:(ev.clientX-r.left)/sc,y:(ev.clientY-r.top)/sc,p:ev.pressure>0?ev.pressure:0.5});
       const cv=document.createElement('canvas'), dpr=Math.min(window.devicePixelRatio||1,2);
       cv.className='pnsp-keep'; Object.assign(cv.style,{position:'absolute',left:pic.style.left,top:pic.style.top,width:pic.style.width,height:pic.style.height,zIndex:8,pointerEvents:'none'});
       cv.width=Math.round(r.width*dpr); cv.height=Math.round(r.height*dpr); c.stage.appendChild(cv);
-      const g=cv.getContext('2d'); if(g){ g.scale(dpr*k,dpr*k); g.lineCap=g.lineJoin='round'; g.strokeStyle=pen.color; g.lineWidth=pen.width; g.globalAlpha=pen.alpha||1; }
-      const pts=[pt(e)], id=e.pointerId; let up=false, ok=null, timer=0;
+      const g=cv.getContext('2d'); if(g){ g.scale(dpr*sc,dpr*sc); g.lineCap=g.lineJoin='round'; g.strokeStyle=pen.color; g.lineWidth=pen.width; g.globalAlpha=pen.alpha||1; }
+      const pts=[pt(e)], id=e.pointerId, k={cv,s:null,timer:0,nib:!finger}; let up=false;
       const line=(a,b)=>{ if(!g) return; g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y); g.stroke(); };
-      line(pts[0],pts[0]);
-      const move=ev=>{ if(ev.pointerId!==id||up) return; ev.preventDefault(); ev.stopPropagation();
-        for(const x of (ev.getCoalescedEvents&&ev.getCoalescedEvents().length?ev.getCoalescedEvents():[ev])){ const q=pt(x); line(pts[pts.length-1],q); pts.push(q); } };
-      const lift=ev=>{ if(ev.pointerId!==id||up) return; up=true; window.removeEventListener('pointermove',move,true); window.removeEventListener('pointerup',lift,true); window.removeEventListener('pointercancel',lift,true);
-        timer=setTimeout(()=>end(false),KEEP_MS); settle(); };
-      window.addEventListener('pointermove',move,true); window.addEventListener('pointerup',lift,true); window.addEventListener('pointercancel',lift,true);
+      line(pts[0],pts[0]); o.strokes.push(k);
+      const ls=[['pointermove',ev=>{ if(ev.pointerId!==id) return; ev.preventDefault(); ev.stopPropagation();
+          for(const x of (ev.getCoalescedEvents&&ev.getCoalescedEvents().length?ev.getCoalescedEvents():[ev])){ const q=pt(x); line(pts[pts.length-1],q); pts.push(q); } }],
+        ['pointerup',ev=>{ if(ev.pointerId===id) lift(true); }],
+        ['pointercancel',ev=>{ if(ev.pointerId===id) lift(!finger); }],   // a finger cancelled is a gesture or a palm: no ink
+        ['pointerdown',ev=>{ if(finger&&ev.pointerType==='touch'&&ev.pointerId!==id) lift(false); }]];   // a second finger: a pinch, no ink
+      for(const [t,f] of ls) window.addEventListener(t,f,true);
       try{ pic.setPointerCapture(id); }catch(_){ /* best-effort: window capture listeners still see the moves */ }
-      function settle(){ if(up&&ok!==null&&held&&held.cv===cv) end(ok&&c.strokeOn(pts,{day:t.day,pg:t.pg,i:t.dir>0?0:-1,tool:pen.tool})); }
-      function end(kept){ if(!held||held.cv!==cv) return; held=null; clearTimeout(timer); cv.remove(); cv.width=cv.height=0;
-        if(!kept&&c.flash) c.flash(TXT.lost); }
-      held={cv}; return {opened(v){ ok=!!v; settle(); }}; }
+      function lift(kept){ if(up) return; up=true; for(const [t,f] of ls) window.removeEventListener(t,f,true);
+        if(!kept){ drop(o,[k],''); settle(o); return; }
+        k.s=c.dayInk(pts,{day:o.day,entry:o.entry,pg:o.pg,i:o.dir>0?0:-1,tool:pen.tool});   // DATA now: on this device for that day (held ink)
+        k.timer=setTimeout(()=>drop(o,[k],k.s.held?TXT.later:TXT.lost),KEEP_MS);
+        settle(o); } }
     if(window.PATips) window.PATips.register({id:'note-spread-day-open',dismissOnUse:true,text:TXT.dayTip,
       anchor:()=>c.stage.querySelector('.pan-ink'),when:()=>!!(dayOpen&&dayOpen.up&&dayOpen.to&&c.info().id===dayOpen.to)});
     return {take};

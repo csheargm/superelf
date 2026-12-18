@@ -66,7 +66,7 @@
 
   function attach(c){
     const stage=c.stage, host=c.host;
-    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=null, lastK=0, picKind='', picDay=null, picPg=null;   // picPg: that day's painted page id (a stroke there goes onto it); picDay: the id of the next day painted there; picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first, -1 the day before's last; null none)
+    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=null, lastK=0, picKind='', picDay=null, picPg=null, picEntry=null;   // picEntry: that day's id in the host's list (its held ink); picPg: that day's painted page id (a stroke there goes onto it); picDay: the id of the next day painted there; picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first, -1 the day before's last; null none)
     const side=SS.track({info:()=>c.info(),place:c.place,target:c.target}), off=()=>side.off();   // this day's offset, fixed while it is open
     const pairOf=i=>SS.pairOf(i,off()), sideOf=i=>SS.sideOf(i,off()), stepOf=(i,d)=>SS.stepOf(i,d,off());
     let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
@@ -93,7 +93,7 @@
       const dpr=Math.min(Math.min(window.devicePixelRatio||1,2)*s,Math.sqrt(CANVAS_MAX_PX/Math.max(1,I.W*h)));
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
       // What slotAt and a press read, set BEFORE the context check: a press on white paper still goes to the page that slot holds.
-      const nx=out(i,I)?nextOf(i):null; if(cv===pic){ picKind=!out(i,I)?'page':nx?(nx.day?(i<0?'prev':'day'):'sheet'):''; picDay=nx&&nx.day?nx.id:null; picPg=nx&&nx.day?nx.pg:null; }
+      const nx=out(i,I)?nextOf(i):null; if(cv===pic){ picKind=!out(i,I)?'page':nx?(nx.day?(i<0?'prev':'day'):'sheet'):''; picDay=nx&&nx.day?nx.id:null; picPg=nx&&nx.day?nx.pg:null; picEntry=nx&&nx.day?nx.entry:null; }
       // No 2D context (iOS under canvas-memory pressure returns null): show plain white paper, never throw (CTX_NULL_WHITE).
       cv.style.background='#fff'; if(!ctx) return;
       if(out(i,I)&&!nx){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there: plain paper
@@ -147,7 +147,7 @@
       let t=null;
       cv.addEventListener('pointerdown',(e)=>{ if(turning){ e.preventDefault(); e.stopPropagation(); t=null; return; }   // mid-turn the picture is the page going away
         if(!picKind&&e.pointerType!=='touch') return;          // nothing painted: a finger may still swipe there
-        if(e.pointerType==='touch'){ t={id:e.pointerId,x:e.clientX,y:e.clientY,at:Date.now()}; return; }
+        if(e.pointerType==='touch'&&!((picKind==='day'||picKind==='prev')&&c.pen&&c.pen(e))){ t={id:e.pointerId,x:e.clientX,y:e.clientY,at:Date.now()}; return; }   // a finger draws on a neighbour day only where Draw lets a finger draw
         e.preventDefault(); e.stopPropagation(); take(e,false); });
       cv.addEventListener('pointerup',(e)=>{ if(!t||t.id!==e.pointerId) return; if(turning){ t=null; return; } const dx=e.clientX-t.x, dy=e.clientY-t.y, dt=Date.now()-t.at; t=null;
         // A swipe here is note-ui's (its stage route arms the same live turn as on the ink); only a tap is the picture's.
@@ -155,7 +155,7 @@
       cv.addEventListener('pointercancel',()=>{ t=null; });
     }
     if(!window.PANoteSpreadPress) throw new Error('PANoteSpread: web/note-spread-press.inline.html is not on the page (its PA_NOTE_SPREAD_PRESS_UI marker)');
-    const {take}=window.PANoteSpreadPress.attach(c,{pic:()=>pic,kind:()=>picKind,page:()=>picI,painted:()=>picJ,day:()=>picDay,pg:()=>picPg});
+    const {take}=window.PANoteSpreadPress.attach(c,{pic:()=>pic,kind:()=>picKind,page:()=>picI,painted:()=>picJ,day:()=>picDay,pg:()=>picPg,entry:()=>picEntry});
 
     // ── Zoom to one page and back ──
     const pill=document.createElement('button'); pill.type='button'; pill.className='pnsp-pill'; pill.textContent=TXT.back; host.appendChild(pill);

@@ -544,7 +544,9 @@ pad=PANote.fullscreen({
     if(!prev) return null;
     const r=await DATA.read(entryPath(prev.id));               // read failures stay silent: the new note opens on the default paper (R5 c)
     return (r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true)?r.data:null; },
-  onHeldInk:(pages)=>{ if(curId) heldAdd(entryPath(curId),pages); },   // ink written on a shown copy: kept on this device at once
+  // ink written on a shown copy: kept on this device at once. id: another day's entry (a stroke drawn on that day's page in
+  // the spread before it opened, docs/adr/0065), else the open note.
+  onHeldInk:(pages,id)=>{ const e=id&&entryById(id)?id:id?null:curId; if(e) heldAdd(entryPath(e),pages); else if(id) throw new Error('no such day'); },
   load:async()=>{
     if(S.listFail) return listAgain();   // the list never arrived (network): the calm curtain, not a blank pad
     if(!curId) return DATA.LOAD.absent();

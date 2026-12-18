@@ -1,6 +1,6 @@
 # ADR 0065: Continuous pages in the landscape two-page spread
 
-Date: 2026-12-18 · Status: accepted (owner: "copy page, continuous pages"; step 1, the page numbering) · Builds on the
+Date: 2026-12-18 · Status: accepted (owner: "copy page, continuous pages"; step 1, the page numbering; step 2, the first stroke kept as data) · Builds on the
 spread (web/note-spread), its press on the facing page (web/note-spread-press) and the cross-day move (docs/adr/0064).
 
 ## Context
@@ -27,11 +27,33 @@ day jumped from the right to the left. The owner reads the year as one notebook:
    (button or swipe) opens that day IN PLACE (`edgeGo` held `{still, cont}`: no slide) and then turns on from it, so no
    spread is shown twice and none is skipped.
 5. **A press on the neighbour day's page** (the next day's first page, or the day before's last page beside a day that
-   starts on the right) opens that day in place, its page where it was painted, the tool kept. Draw (pen, marker,
-   highlighter; pen or mouse): the press's own stroke is recorded over the picture until the lift and then added ONCE
-   on that day and page through the pad's own stroke code (`strokeOn`); no pointer event is replayed. If the day does
-   not open, the stroke is dropped and the user is told (R5; `KEEP_MS` 20 s backstop, guessed). Text: the press only
-   opens the day; a one-time hint (Text mode only) says the next press places the caret.
+   starts on the right) opens that day in place, its page where it was painted, the tool kept. Text: the press only
+   opens the day; a one-time hint (Text mode only) says the next press places the caret. Eraser, select (lasso) and the
+   other tools: the press only opens the day.
+6. **Step 2: a Draw stroke there is kept as DATA** (pen, marker, highlighter; a pen, a mouse, or a finger where Draw lets a
+   finger draw: finger drawing on and no pen down). It is drawn live on a see-through layer above the picture; at the
+   lift it becomes a stored stroke (a fresh stable `id`, points in fractions of the page width) and goes at once to the
+   held-ink path of ADR 0057 for THAT day's page: `opts.onHeldInk(pages, entryId)` → the host's `heldAdd` for that day's
+   file → the shell's pending adds (`ink-add`, one record per stroke on this device). Once the day is live, `joinInk`
+   puts the strokes on its page in memory, in order, as one undo step, each by id (one the read already joined from the
+   pending adds is not added twice). Strokes begun on the picture while the day opens are kept the same way, in order.
+   No pointer event is replayed. A second finger (a pinch), a cancelled finger, or a finger while a pen stroke is down
+   there (the palm) keeps no ink.
+   - The outgoing day's save still finishes before the next day opens (unchanged `edgeGo` → `edge.go`, which waits for
+     `pad.flush()`). The stroke's record is a write to this device's store, not a note save; its upload rides the
+     shell's one-at-a-time sync (rows first, then pending adds), so no two note saves run at once.
+   - The day does not open, the tab reloads, the device is offline: the same rule as held ink today. The record stays on
+     this device and is sent when the node is reachable; the node joins it unless the page holds its id or a tombstone
+     for it; a page gone on the node is made again with it; a note not on the node yet keeps it until its first sync;
+     a note deleted on the node drops it (it was deleted on purpose). A read of that day joins pending adds, so it shows
+     before the node has it. If the open fails or takes over `KEEP_MS` (20 s, guessed) the layer goes with a true word:
+     "那一天还没有打开；这一笔已存在本机，打开那一天时会出现（那一天若已在别处删除则不保留）· That day has not opened;
+     the stroke is kept on this device and shows when that day opens (not if that day was deleted elsewhere)". A host
+     with no store for it (no `onHeldInk`, a page without an id) keeps it in memory only, and a failed open drops it
+     with "这一笔没有记下……please write it again".
+   - Order: the in-memory join and the pad's save keep the drawing order. Through the pending adds alone (the day never
+     opened here) the node joins them in the order of their ids, which start with the time in ms (`imNewId`); that
+     prefix wraps every ~16.8 hours, so two strokes made across that instant could be joined swapped (read in the code).
 
 ## Unchanged (read in the code)
 
@@ -48,10 +70,14 @@ day jumped from the right to the left. The owner reads the year as one notebook:
   open in place, and the plain turn runs.
 - The day before's page is no target for the cross-page move (it moves forward only, ADR 0064).
 - A day reached by a turn keeps its carried side even if the index disagrees; reopening it from the list uses the index.
+- The eraser and the lasso on the neighbour day's picture only open the day (no erase, no selection there).
 
 ## Consequences
 
 Tests: test/note-spread-side.test.mjs (the rule, missing counts, carry, seam steps), test/note-spread-continuous-e2e
 (days of 1, 2 and 3 pages, both engines: page boxes before and after the press, no slide, the kept stroke, the mirrored
 press on the day before, three days turned with buttons and swipes, labels). The spread suites that assumed
-"every day starts on the left" were updated to the rule.
+"every day starts on the left" were updated to the rule. Step 2: test/note-spread-press.test.mjs (the kept strokes as data,
+in order, the words, the finger rules) and test/note-spread-firststroke-e2e.test.mjs (both engines, on disk: once where
+pressed, two fast strokes in order, a reload, offline with the tab closed, a stroke crossing onto the live page, the
+next day deleted elsewhere).

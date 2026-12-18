@@ -3,6 +3,14 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## First stroke on the neighbour day's page, known limits · 邻日第一笔的已知限制 (2026-12-18, feat/one-press-next-day, ADR 0065 step 2)
+- Playwright WebKit: a tab reopened right after setOffline(false) got 503 from the service worker for the app page and the
+  Journal never loaded (test machine). The offline e2e case blocks the worker. Not verified on iPad Safari; may be the
+  emulation only.
+- Strokes kept only through the pending adds (the day never opened here) are joined by the node in the order of their
+  ids; the id's ms-time prefix wraps every ~16.8 h, so two strokes made across that instant could be swapped. Read in the code.
+- The eraser and the lasso on the neighbour day's picture only open the day. By design (step 2 scope).
+
 ## Move to the next day, known limits · 移到下一天的已知限制 (2026-12-17, feat/xmove-next-day, ADR 0064)
 - Undo cannot move items back across days; the source page's undo and redo are cleared after a move. The way back is Cut,
   turn back a day, Paste. Dragging back to the previous day is not in scope.

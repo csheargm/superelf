@@ -178,19 +178,20 @@ test(`${ENGINE} spread, mouse, offline: the empty sheet takes the stroke; the ne
     want.d3[0] = '2s'; want.d3.push('1s');
     await diskIs(A.page, want, 'back online: both strokes of d3 on disk, on their pages');
     // The next day's page offline: the press opens the day from its copy, or the open fails and says so; the live page's
-    // unsaved stroke is kept either way; the press's own stroke is on d1#1 once if the day opened, else nowhere (told).
+    // unsaved stroke is kept either way; the press's own stroke is on d1#1 once either way: it went to this device's
+    // pending adds at its lift (docs/adr/0065 step 2) and syncs once back online (told, when the day did not open).
     await A.day('d0', true); await A.tool('pen');
     await ctx.setOffline(true);
     await A.stroke(0, 0.55); await A.stroke(1, 0.6);
-    // 'opened': d1 is open with its pages; else the flash said why (the open failed offline, WebKit on the test machine: 'not on
-    // this device', and the stroke not kept, said so). Read once the open has ended.
+    // 'opened': d1 is open with its pages; else the flash said why (the open failed offline, WebKit on the test machine: the
+    // stroke kept on this device, shown when that day opens). Read once the open has ended.
     const how = await A.frame.waitForFunction(() => { const fl = document.querySelector('.pan-flash.on'), ls = pad.loadState();
       if (curId === 'd1' && !ls.opening && ls.status === 'loaded') return 'opened';
       return fl && (curId !== 'd1' || !ls.opening) ? 'said: ' + fl.textContent : null; }, null, { timeout: WAIT_MS, polling: 100 }).then((h) => h.jsonValue());
     console.log(`OFFLINE ${ENGINE} next-day press: ${how}`);
     await A.page.waitForTimeout(1500); await ctx.setOffline(false); await A.page.waitForTimeout(500);
     await A.flush();
-    want.d0[0] = '2s'; if (how === 'opened') want.d1[0] = '2s';
+    want.d0[0] = '2s'; want.d1[0] = '2s';
     await diskIs(A.page, want, `offline next-day press (${how}): d0 kept its stroke`); await A.page.waitForTimeout(1500);
     assert.deepEqual(disk(), want, 'and the press wrote nothing else');
     assert.deepEqual(A.errs, [], 'no page error');
