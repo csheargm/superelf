@@ -1,4 +1,13 @@
 {
+  "v5.79.4": {
+    "date": "2026-12-18",
+    "time": "2026-12-18T23:25:08.697Z",
+    "features": [],
+    "fixes": [
+      "首次使用提示在弹出菜单打开时等待，访客不发送应用顺序请求 · A first-use tip waits while a shell pop-up is open; a guest sends no app-order request"
+    ],
+    "through": "c3e30c0cf5bdaa7ed19d7261d26114143d031271"
+  },
   "v5.79.3": {
     "date": "2026-12-18",
     "time": "2026-12-18T21:50:12.427Z",
