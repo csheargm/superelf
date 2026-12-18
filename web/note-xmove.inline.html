@@ -40,8 +40,9 @@
   // waited for to select the items (guessed: the read deadline plus margin; the items are saved either way).
   const CFG={dayMs:45000,selMs:25000,pollMs:100};
   // PURE: the moved items (copies, ids kept) into the next day's first page, once each (imApplyAdds skips an id the page
-  // holds or has tombstoned, so a retry adds nothing twice). → false: no page to put them on.
-  function intoDay(nb,M){ const pg=nb&&Array.isArray(nb.pages)&&nb.pages[0]; if(!pg) return false;
+  // holds or has tombstoned, so a retry adds nothing twice). → false: no page to put them on, or the note read is not the
+  // one painted (nbId: its notebook id), so nothing is ever written into another note.
+  function intoDay(nb,M,nbId){ const pg=nb&&Array.isArray(nb.pages)&&nb.pages[0]; if(!pg||(nbId&&nb.id!==nbId)) return false;
     imApplyAdds(pg,'strokes',M.filter(it=>it.p)); imApplyAdds(pg,'images',M.filter(it=>!it.p));
     pg.updated=nb.updated=Date.now(); return true; }
   const within=(p,ms)=>{ let t; return Promise.race([p,new Promise(r=>{ t=setTimeout(()=>r({ok:false,late:true}),ms); })]).finally(()=>clearTimeout(t)); };
@@ -95,15 +96,16 @@
     // items are copied at the drop point in the next day's units, the pad is held (no pen, select, turn or undo; edgeBusy)
     // and the ghost stays where released while the next day is written. A crash here leaves both notes as they were.
     function dayDrop(L,was,t,src){
-      if(!N.edgeEdit||!t.day||t.day!==N.nextDayId()) return refuse(was,src,TXT.fail+TXT.stale);
+      const d=N.nextDayIds();   // t.day: the notebook id painted there; d.entry: that day's id in the host's list (edit)
+      if(!N.edgeEdit||!t.day||!d||t.day!==d.nb) return refuse(was,src,TXT.fail+TXT.stale);
       N.curUndo().pop(); N.updateUndo();
       const c=S.clampDrop({...L.b,x:L.b.x+L.dx-t.shift,y:L.b.y+L.dy},t.ph), M=L.items.map(it=>it.p?N.cloneStroke(it):{...it});
       S.moveItems(M,L.dx-t.shift+c.dx,L.dy+c.dy);
       S.sel=[]; N.holdEdge(true); N.flash(TXT.busy);             // no selection: no key acts on the items while they are in flight
-      dayRun({L,src,nb0:N.NB,redo:was.redo,day:t.day,ids:M.map(it=>it.id)},M); return true; }
+      dayRun({L,src,nb0:N.NB,redo:was.redo,day:d.entry,nb:d.nb,ids:M.map(it=>it.id)},M); return true; }
     // The next day first: written there (with its own read and write deadlines, under one backstop) or nothing moves.
     async function dayRun(j,M){ let r;
-      try{ r=await within(Promise.resolve().then(()=>N.edgeEdit(j.day,nb=>intoDay(nb,M))),CFG.dayMs); }
+      try{ r=await within(Promise.resolve().then(()=>N.edgeEdit(j.day,nb=>intoDay(nb,M,j.nb))),CFG.dayMs); }
       catch(err){ r={ok:false,error:String((err&&err.message)||err)}; }
       if(!r||!r.ok) return landBack(j,r&&r.late?TXT.timeout:TXT.fail+((r&&r.error)||''));
       return dayFinish(j); }
@@ -124,12 +126,12 @@
       let r; try{ r=await N.flushSave(); }catch(err){ r={ok:false,error:String((err&&err.message)||err)}; }
       N.holdEdge(false);
       if(!r||!r.ok){ N.flash(TXT.srcFail); return; }            // the guard keeps this day unsaved and retries (its red line)
-      if(N.NB!==nb0||N.nextDayId()!==j.day){ N.flash(TXT.movedElse); return; }
-      pend={day:j.day,ids:new Set(j.ids),until:Date.now()+CFG.selMs}; N.openNext(); pickUp(); }
+      const d=N.nextDayIds(); if(N.NB!==nb0||!d||d.entry!==j.day){ N.flash(TXT.movedElse); return; }
+      pend={nb:j.nb,ids:new Set(j.ids),until:Date.now()+CFG.selMs}; N.openNext(); pickUp(); }
     // The opened day: once it is the live note (not a shown copy, no open running) the items are selected on its first page.
     let pend=null, pickT=0, justMoved=false;
     function pickUp(){ clearTimeout(pickT); const p=pend; if(!p) return; if(Date.now()>p.until){ pend=null; return; }
-      const NB=N.NB, pg=NB&&NB.id===p.day&&!N.previewing&&!N.edgeBusy&&N.tool==='select'?NB.pages[0]:null, sel=[];
+      const NB=N.NB, pg=NB&&NB.id===p.nb&&!N.previewing&&!N.edgeBusy&&N.tool==='select'?NB.pages[0]:null, sel=[];
       if(pg){ pg.strokes.forEach((s,i)=>{ if(p.ids.has(s.id)) sel.push({kind:'stroke',i}); }); pg.images.forEach((im,i)=>{ if(p.ids.has(im.id)) sel.push({kind:'image',i}); }); }
       if(!sel.length){ pickT=setTimeout(pickUp,CFG.pollMs); return; }
       pend=null; if(N.cur!==0) N.goLive(0); S.sel=sel; N.redrawPage(); justMoved=true; tip(); }

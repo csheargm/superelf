@@ -19,9 +19,12 @@ export async function setupXmove() {
   const up = path.join(path.dirname(path.dirname(notesDir())), 'uploads'); fs.mkdirSync(up, { recursive: true });
   fs.writeFileSync(path.join(up, 'selphoto0.png'), solidPng(zlib, 800, 600));
 }
-// entries: [{id, created, pages, color?}], the journal index lists them all (the newest opens).
+// entries: [{id, created, pages, nbId?}], the journal index lists them all (the newest opens).
+// The day's file carries its NOTEBOOK id, which in real Journals is never the entry id (promoteNote mints the entry id,
+// freshNotebook the notebook's; nothing copies one onto the other). Seeding them equal hid a wrong-id bug (R14, review B1).
+export const nbIdOf = (e) => e.nbId || `nb-${e.id}`;
 export function seed(entries) {
-  for (const e of entries) fs.writeFileSync(entryFile(e.id), JSON.stringify({ v: 2, id: e.id, created: e.created, updated: e.created, pages: e.pages }));
+  for (const e of entries) fs.writeFileSync(entryFile(e.id), JSON.stringify({ v: 2, id: nbIdOf(e), created: e.created, updated: e.created, pages: e.pages }));
   fs.writeFileSync(path.join(notesDir(), 'journal.json'), JSON.stringify({ v: 1, entries: entries.map((e) => ({ id: e.id, title: '', created: e.created, updated: e.created, preview: '', pc: e.pages.length })) }));
 }
 // Page A: 10 strokes (x 0.30-0.44, y ~0.30) and a picture beside them; page B: 5 strokes lower down (y ~0.60).

@@ -478,6 +478,8 @@ async function writeNote(id,nb){
 }
 // The row of a note just written: its time, preview, title and the book's year count + bookmarks, with no note loads.
 // One place for the save hook and the next-day move (edge.edit) (R3).
+// The book's day d steps from the open one (null: no book, or a blank day): one place for edge.peek and edge.entry (R3).
+const edgeStep=(d)=>{ const t=book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null; return t&&!t.blank?t:null; };
 function stampEntry(e,nb){ e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
   e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex(); }
 pad=PANote.fullscreen({
@@ -485,7 +487,10 @@ pad=PANote.fullscreen({
   float:true,                            // a bare page: the floating toolbar (PANoteFloat) and an overlay title bar
   toolByContent:false,                   // …which opens in Draw (owner 2026-12-07: "Default mode Draw"), whatever the page holds
   edge:{can:(d)=>!!book&&book.edge.can(d), go:(d)=>book?book.edge.go(d):undefined,
-    peek:(d)=>{ const t=book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null; return t&&!t.blank?seen(t.id):null; },   // peek: the visited / read-ahead copy a cross-day drag paints under the finger (display only)
+    peek:(d)=>{ const t=edgeStep(d); return t?seen(t.id):null; },   // peek: the visited / read-ahead copy a cross-day drag paints under the finger (display only)
+    // entry: that day's ENTRY id (the one entryById and edit take). The copy peek returns carries its NOTEBOOK id, which in a
+    // real Journal is never the entry id (promoteNote mints one, freshNotebook the other): a move keyed on it was refused.
+    entry:(d)=>{ const t=edgeStep(d); return t?t.id:null; },
     // edit: a selection moved onto the next day's page (web/note-xmove dayDrop) is written into THAT note, which is not open
     // here, as updateSummaryNote writes one: read it, change a copy (VISITS holds the read), write it, then its copy and row.
     // TODO(R4 seam): this file is over budget; the edge glue (can, go, peek, edit) moves to its own part when it is split.

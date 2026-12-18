@@ -38,7 +38,13 @@ own note, the pad edits one note at a time, and both notes sync with other devic
    cannot bring a copy back; the open clears the next day's history. Undo and Redo are refused while a move or a day's
    open runs. The tip `note-xday` says that Undo cannot move it back, and to Cut, turn back a day and Paste. Dragging
    back to the previous day is not in scope.
-5. **Journal only.** Only the owner Journal (workspace/apps/notes) paints the next day (`edge.peek`), so only it has
+5. **Two ids per day, each where it belongs (review B1).** A day's notebook file carries its own notebook id, which in
+   a real Journal is never its entry id (`promoteNote` mints the entry id, `freshNotebook` the notebook's). `edge.edit`
+   looks days up by ENTRY id, so the pad asks the host for it (`edge.entry(1)`, the same book step as `edge.peek`) and
+   calls edit with it; the NOTEBOOK id stays for the checks against what was painted (`slotAt` day), the note edit read
+   (`intoDay` refuses another note's id, so nothing is ever written into the wrong note) and the opened pad (`pickUp`).
+   The e2e suites seed days with differing ids, as production stores them; equal ids had hidden this.
+6. **Journal only.** Only the owner Journal (workspace/apps/notes) paints the next day (`edge.peek`), so only it has
    a day slot; the Bible note has no spread.
 
 ## Consequences

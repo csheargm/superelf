@@ -73,6 +73,7 @@ async function assertMoved(items, green, { dx, dy }, tag) {
   await waitFor(() => { const d = disk('d1'); got = d && movedOnce(items, all(d.pages[0]), dx, dy, 0.004); return !!got; }, `${tag}: every item on d1 once, where released`, { timeoutMs: WAIT });
   await waitFor(() => { const d = disk('d0'); return d && !d.pages[0].strokes.length && !d.pages[0].images.length; }, `${tag}: d0 keeps none of them`, { timeoutMs: WAIT });
   const d0 = disk('d0'), d1 = disk('d1');
+  assert.ok(d0.id !== 'd0' && d1.id !== 'd1', `${tag}: seeded as real Journals store days (notebook id != entry id), else the test is vacuous (R14)`);
   for (const it of items) assert.ok(has(d0.pages[0].del, it.id), `${tag}: ${it.id} (old id) tombstoned on d0`);
   for (const it of got) { assert.ok(!items.some((o) => o.id === it.id), `${tag}: a new id on d1 (the lift's)`); assert.ok(has(d0.pages[0].del, it.id), `${tag}: ${it.id} (lift id) tombstoned on d0`); }
   assert.ok(green.strokes.every((g) => d1.pages[0].strokes.some((s) => s.id === g.id)), `${tag}: d1's own ink kept`);

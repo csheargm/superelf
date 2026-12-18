@@ -40,7 +40,7 @@ test('texts: bilingual, Chinese first; the old "cannot move to another day" refu
 });
 test('the backstop and waits are config read at use time, the backstop above the host read deadline (20 s)', () => {
   assert.ok(X.CFG.dayMs > 20000 && X.CFG.selMs > 0);
-  assert.match(XM, /within\(Promise\.resolve\(\)\.then\(\(\)=>N\.edgeEdit\(j\.day,nb=>intoDay\(nb,M\)\)\),CFG\.dayMs\)/);
+  assert.match(XM, /within\(Promise\.resolve\(\)\.then\(\(\)=>N\.edgeEdit\(j\.day,nb=>intoDay\(nb,M,j\.nb\)\)\),CFG\.dayMs\)/);
 });
 test('order: the next day is written BEFORE the items leave this page, and this note saved BEFORE that day opens', () => {
   const run = XM.indexOf('async function dayRun'), fin = XM.indexOf('async function dayFinish');
@@ -59,7 +59,7 @@ test('order: the next day is written BEFORE the items leave this page, and this 
 });
 test('note-ui glue: the hooks on N; Undo and Redo wait while a move or an open runs; openNext is one named const', () => {
   assert.match(UI, /edgeEdit:opts\.edge&&opts\.edge\.edit\?\(id,fn\)=>opts\.edge\.edit\(id,fn\):null,holdEdge:v=>\{ edgeBusy=!!v; \}/);
-  assert.match(UI, /nextDayId:\(\)=>\{ const d=nextDay\(\); return d&&d\.id\|\|null; \}/);
+  assert.match(UI, /nextDayIds:\(\)=>\{ const d=nextDay\(\); return d&&d\.entry&&d\.id\?\{entry:d\.entry,nb:d\.id\}:null; \}/);
   assert.match(UI, /function undo\(\)\{ const st=curUndo\(\); if\(!st\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.match(UI, /function redo\(\)\{ const rt=curRedo\(\); if\(!rt\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.equal((UI.match(/const openNext=\(\)=>\{/g) || []).length, 1);
@@ -81,4 +81,26 @@ test('budgets: note-xmove within 300 lines and every function within 50', () => 
     let j = i + 1; while (j < lines.length && !/^\s{4}(\/\/|function|async function|let |const |if\(|return )/.test(lines[j])) j++;
     assert.ok(j - i <= 50, `${name}: ${j - i} lines`);
   }
+});
+
+// Review B1 (2026-12-17): the move keyed the next day on the copy's NOTEBOOK id, but the host's edit looks days up by their
+// ENTRY id, and in real Journals the two always differ, so every move was refused. Each id now goes where it belongs.
+test('ids: edit gets the ENTRY id (host edge.entry), the painted-copy check and pickUp the NOTEBOOK id', () => {
+  assert.match(UI, /entry=raw&&opts\.edge\.entry\?opts\.edge\.entry\(1\):null;/, 'nextDay asks the host for the entry id of the same step');
+  assert.match(UI, /return \{id:raw\.id,entry:typeof entry==='string'\?entry:null,/);
+  assert.match(XM, /const d=N\.nextDayIds\(\);[^\n]*\n\s*if\(!N\.edgeEdit\|\|!t\.day\|\|!d\|\|t\.day!==d\.nb\) return refuse\(/, 'the painted notebook id must be the next day\'s, else refused');
+  assert.match(XM, /day:d\.entry,nb:d\.nb,/, 'edit is called with the entry id');
+  assert.match(XM, /const d=N\.nextDayIds\(\); if\(N\.NB!==nb0\|\|!d\|\|d\.entry!==j\.day\)/);
+  assert.match(XM, /NB&&NB\.id===p\.nb&&/, 'pickUp matches the opened pad by its notebook id');
+  assert.doesNotMatch(XM + UI, /nextDayId\b/, 'the one-id hook is gone');
+  assert.match(HOST, /const edgeStep=\(d\)=>\{[^\n]*PAYearBook\.step\(S\.entries,curId,d,Date\.now\(\)\)/);
+  assert.match(HOST, /peek:\(d\)=>\{ const t=edgeStep\(d\); return t\?seen\(t\.id\):null; \}/);
+  assert.match(HOST, /entry:\(d\)=>\{ const t=edgeStep\(d\); return t\?t\.id:null; \}/, 'the entry hook names the same step\'s entry id');
+});
+test('intoDay: a note read that is not the one painted (another notebook id) is refused, never written into', () => {
+  const nb = day([stroke('a', 0.1)]); nb.id = 'nbD1';
+  assert.equal(X.intoDay(nb, [stroke('m1', 0.2)], 'nbOther'), false);
+  assert.deepEqual(plain(nb.pages[0].strokes).map((x) => x.id), ['a'], 'nothing added');
+  assert.equal(X.intoDay(nb, [stroke('m1', 0.2)], 'nbD1'), true);
+  assert.deepEqual(plain(nb.pages[0].strokes).map((x) => x.id), ['a', 'm1']);
 });
