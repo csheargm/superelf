@@ -189,6 +189,13 @@ Flakes NOT fixed (each needs its own root-cause task; never skip, retry or lengt
   tests at :89 and :176 failed with ERR_FS_EISDIR from rmSync on a workspace-kid/data path (a link replaced by a directory
   under the shared temp root?), and ci-shard 'pre-push hook: creating main with no origin/main' got no '# pass 2' in its
   child's output. Both files pass alone and the second full run was 0 fail. Not verified.
+- not-kept-e2e:107 test 2 (v5.79.1 CI run 50268619288, Chromium shard 1/5, attempt 1; green on the rerun): the notice read
+  "My templates could not be read — pictures: a previous version exists — refusing to start blank" instead of "Could not
+  keep it on this device". The v5.79.0 fix made test 1 wait for the templates read; test 2 opens its own note and cuts the
+  link without that wait, and the stationery pictures read raced it. Fix at its root: the same wait in test 2. Not verified.
+- Move to the next day (seen at 1280x800 on a throwaway node, v5.79.1): the "正在移到下一天… · Moving to the next day…"
+  flash still shows after the move is done and the next day is open with the items selected; flash() clears only after its
+  fixed 2.2 s, and the success path does not replace or clear it (web/note-xmove.inline.html openDay). Read in the code.
 Speed follow-ups:
 - After the first green main run with ADR 0061, refresh .github/ci-times.json from that run's log
   (tools/gen-ci-times.mjs); the first times are estimates.
