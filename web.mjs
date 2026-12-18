@@ -68,7 +68,7 @@ import { laneRunner } from './lib/model-review-agent.mjs';
 import { appOriginated, agentConfined, convoTag, convoReachable, laneArgs, appJailArgs, appReadArgs, ownerCodeDenies } from './lib/agent-origin.mjs';
 import { makeJailWatch } from './lib/app-edit-jail.mjs';
 import { cleanReply, scrubPaths, pathScrubStream, REPLY_EMPTY_TEXT } from './lib/reply-clean.mjs';
-import { applyOpened, applyMove, appOrderChange, APP_ORDER_MAX, APP_ORDER_NO_OWN_APP } from './lib/app-order.mjs';
+import { appOrderChange, nextAppOrder, APP_ORDER_NO_OWN_APP } from './lib/app-order.mjs';
 import { ownApps } from './lib/demo-app.mjs';
 import { consumeMemberAiCall, MEMBER_QUOTA_FILE } from './lib/member-quota.mjs';
 import { runAssessment, pickPanel } from './lib/assess.mjs';
@@ -2776,6 +2776,7 @@ async function handleRequest(req, res) {
       // load and the write: two overlapping PUTs (a drawer tap and a settings save) cannot both start from the
       // same old profile and erase each other's change (GPT review 2026-11-24).
       const b = req.method === 'PUT' ? await readBody(req, BODY_LIMITS.profile) : null;
+      if (req.method === 'PUT' && (!b || typeof b !== 'object' || Array.isArray(b))) return send(res, 400, 'application/json', JSON.stringify({ code: 'profile_not_object', error: 'profile change must be an object · 资料须为对象' }));
       const prof = req.method === 'PUT' ? loadProfileForUpdate(wsDir(user), defaults) : (loadProfile(wsDir(user)) || defaults);
       if (req.method === 'GET') return send(res, 200, 'application/json', JSON.stringify({ ...prof, name: user.demo && String(prof.name || '').trim() === user.name ? '' : prof.name, id: user.id, role: user.role, age: ageFromYear(prof.birthYear, thisYear()), appOrder: Array.isArray(prof.appOrder) ? prof.appOrder : [],
         // The user's own prompt overrides (may be empty), plus the config defaults so the
@@ -2813,16 +2814,13 @@ async function handleRequest(req, res) {
         if (typeof b.name === 'string' && b.name.trim()) prof.name = b.name.trim().slice(0, 60);
         if (typeof b.about === 'string') prof.about = b.about.slice(0, 1000);
         if (typeof b.prefs === 'string') prof.prefs = b.prefs.slice(0, 1000);
-        // My-Apps display order (client ▲/▼). Per-device UI pref stored on the account so
-        // it syncs across the user's devices. Validate: array of slug strings, capped at 200.
-        if (Array.isArray(b.appOrder)) prof.appOrder = b.appOrder.filter((s) => typeof s === 'string').slice(0, APP_ORDER_MAX);
-        // Apps just opened, then a ▲/▼ move [a, b, shown] (web/app-order.js), applied to the NODE's list; checked in
-        // lib/app-order.mjs: 400 when malformed or oversized, own apps only. TODO(R4 seam): web.mjs is over budget; the
-        // profile route moves to lib/profile-route.mjs.
-        const ch = appOrderChange(b, ownApps(appsDir(user)));
+        // My-Apps order (account-wide): a whole list {appOrder}, apps just opened, then a ▲/▼ move [a, b] (web/app-order.js),
+        // applied to the NODE's list. lib/app-order.mjs checks them (400 when malformed or oversized) and normalises every
+        // write: own apps only, each once. TODO(R4 seam): web.mjs is over budget; the profile route moves to lib/profile-route.mjs.
+        const ch = appOrderChange(b);
         if (ch && ch.error) return send(res, 400, 'application/json', JSON.stringify(ch));
-        if (ch && ch.opened.length) prof.appOrder = applyOpened(Array.isArray(prof.appOrder) ? prof.appOrder : [], ch.opened).slice(0, APP_ORDER_MAX);
-        if (ch && ch.move) prof.appOrder = applyMove(Array.isArray(prof.appOrder) ? prof.appOrder : [], ch.move).slice(0, APP_ORDER_MAX);
+        const next = ch && nextAppOrder(prof.appOrder, ch, ownApps(appsDir(user)));
+        if (next) prof.appOrder = next.order;
         // AI system-prompt overrides (Advanced settings), server-stored so they sync across
         // devices. Full-object replace when present: only NON-BLANK strings are kept, each
         // capped at OVERRIDABLE_PROMPT_MAX; a blank/absent field drops that override → default is used.
@@ -2951,7 +2949,7 @@ async function handleRequest(req, res) {
         // Written BEFORE the PIN's await: the profile's load-modify-write stays free of awaits (no lost update).
         saveProfile(wsDir(user), prof);
         if (setPin) { user.passHash = hashPassword(b.password); await upsertUser(user); cfg.sessions.destroyUserExcept(user.id, bearerOf(req)); audit('set-pin', { who: user.id }); }
-        return send(res, 200, 'application/json', JSON.stringify({ ok: true, ...(ch ? { appOrder: prof.appOrder, ...(ch.changed ? {} : { unchanged: APP_ORDER_NO_OWN_APP }) } : {}) }));   // the order after the opens and the move: the shell shows the node's
+        return send(res, 200, 'application/json', JSON.stringify({ ok: true, ...(next ? { appOrder: prof.appOrder, ...(next.changed ? {} : { unchanged: APP_ORDER_NO_OWN_APP }) } : {}) }));   // the order after the opens and the move: the shell shows the node's
       }
     }
     // Family management — owner only.

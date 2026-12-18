@@ -8,18 +8,18 @@
 //  · another tab or device holding an older list wrote it back over the open;
 //  · an open before the profile arrived sent [that app] alone and wiped the rest of the order.
 // Now an open sends only WHICH apps opened ({appOpened:[slug,…]}, oldest first) and a ▲/▼ move only WHICH app went
-// before which ({appMove}); the node applies both to ITS list with the functions below and answers the result. Until the
+// before which ({appMove:[a,b]}); the node applies both to ITS list with the functions below and answers the result. Until the
 // node confirms, each open stays on this device with its own number (q) and is laid over ME.appOrder (order()), so a
 // reload still shows it first, and the next boot or open sends it again (R5). An answer drops exactly the opens it carried.
 function mruOrder(name,current){ return [name,...(Array.isArray(current)?current:[]).filter((n)=>n!==name)]; }
 // Opens laid over an order, oldest first. Sending the same opens twice gives the same order (a retry is harmless).
 function applyOpened(order,opened){ return (Array.isArray(opened)?opened:[]).reduce((o,s)=>mruOrder(s,o),Array.isArray(order)?order:[]); }
-// A ▲/▼ move [a,b,shown]: a goes directly before b on the node's own list, so a tab's older list never comes back. When
-// that list lacks a or b (an app never opened nor moved yet), it takes shown, the tab's list after the move, as before.
+// A ▲/▼ move [a,b]: a goes directly before b on the node's own list, so a tab's older list never comes back. Both must be
+// on the list (the node first adds its own apps missing from it, lib/app-order.mjs nextAppOrder); else it is unchanged.
 function applyMove(order,mv){
-  const o=Array.isArray(order)?order:[], [a,b,shown]=Array.isArray(mv)?mv:[], sh=Array.isArray(shown)?shown:[];
-  if(a!==b&&o.includes(a)&&o.includes(b)){ const r=o.filter((s)=>s!==a); r.splice(r.indexOf(b),0,a); return r; }
-  return [...sh,...o.filter((s)=>!sh.includes(s))];
+  const o=Array.isArray(order)?order:[], [a,b]=Array.isArray(mv)?mv:[];
+  if(a===b||!o.includes(a)||!o.includes(b)) return o;
+  const r=o.filter((s)=>s!==a); r.splice(r.indexOf(b),0,a); return r;
 }
 const APP_OPENED_KEY='pa_app_opened';   // per device: {uid:[{s:slug,q:number},…]} opened but not yet confirmed by the node
 const APP_OPENED_MAX=20;   // GUESSED: the home shows a head of three; older unconfirmed opens than this change nothing seen
@@ -60,11 +60,12 @@ function makeAppOpened(d){
     const now=pending(); lastQ=Math.max(Date.now(),lastQ+1,...now.map((e)=>e.q+1));
     keep([...now.filter((e)=>e.s!==slug),{s:slug,q:lastQ}]); return send();
   }
-  // ▲/▼ (moveApp): a now sits directly above b in shown. A move is a later, explicit choice than any open, so the kept opens
-  // go out with it (the node applies them first) and are no longer kept: no later resend can undo the move.
-  function moved(a,b,shown){
-    const was=pending(); keep([]); movesMade++; d.setOrder(shown);
-    return queue(async(m)=>{ try{ await put({appOpened:slugs(was),appMove:[a,b,shown]},()=>{},m); return true; }catch(_){
+  // ▲/▼ (moveApp): a now sits directly above b in list, the tab's list after the move, shown at once and never sent (the
+  // node keeps no client list). A move is a later, explicit choice than any open, so the kept opens go out with it (the
+  // node applies them first) and are no longer kept: no later resend can undo the move.
+  function moved(a,b,list){
+    const was=pending(); keep([]); movesMade++; d.setOrder(list);
+    return queue(async(m)=>{ try{ await put({appOpened:slugs(was),appMove:[a,b]},()=>{},m); return true; }catch(_){
       // Silent on purpose (R5 c), as main's ▲/▼ was: the move shows now and is lost at a reload, like any unsaved edit;
       // the opens it carried are kept again, so the next send still delivers them.
       keep([...was.filter((e)=>!pending().some((p)=>p.s===e.s)),...pending()]); return false; } });

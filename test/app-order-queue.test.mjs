@@ -5,19 +5,19 @@
 // drops exactly the opens it carried, a move clears the kept opens, and a move is sent as {appMove}, not a whole list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOpened, applyMove, makeAppOpened, APP_OPENED_MAX } from '../lib/app-order.mjs';
+import { applyOpened, applyMove, makeAppOpened, nextAppOrder, APP_OPENED_MAX } from '../lib/app-order.mjs';
 
 const START = ['redflags', 'school', 'technews', 'notes', 'bible'];
-// The node's rules as web.mjs PUT /api/profile applies them: opens first, then the move; it applies a PUT when the PUT
-// arrives (in call order) and its answer is released by the test, in any order. fail: the next PUTs answer 500.
+// The node's rules as web.mjs PUT /api/profile applies them (lib/app-order.mjs nextAppOrder, START as the own apps): opens
+// first, then the move; it applies a PUT when the PUT arrives (in call order) and its answer is released by the test, in any order. fail: the next PUTs answer 500.
 function fakeNode() {
   const n = { order: [...START], calls: [], held: [], fail: false };
   n.put = (body, signal) => {
     assert.ok(signal instanceof AbortSignal, 'every PUT has a time limit (R19)');
     n.calls.push(body);
     if (n.fail) return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
-    n.order = applyOpened(n.order, body.appOpened.slice(-APP_OPENED_MAX));
-    if (body.appMove) n.order = applyMove(n.order, body.appMove);
+    assert.ok(body.appOpened.length <= APP_OPENED_MAX && (!body.appMove || body.appMove.length === 2), 'the node would answer 400');
+    n.order = nextAppOrder(n.order, { opened: body.appOpened, move: body.appMove || null }, START).order;
     const answer = { ok: true, json: async () => ({ ok: true, appOrder: [...n.order] }) };
     return new Promise((res) => n.held.push(() => res(answer)));
   };
@@ -112,7 +112,7 @@ test('open, then move down, then reload and boot resend: the move stays (blocker
   const p = t.o.moved(a, b, shown);
   assert.deepEqual(t.o.pending(), [], 'a move clears the kept opens');
   assert.deepEqual(t.o.order(), shown, 'the move shows at once');
-  await tick(); assert.deepEqual(node.calls[1], { appOpened: ['notes'], appMove: ['redflags', 'notes', shown] });
+  await tick(); assert.deepEqual(node.calls[1], { appOpened: ['notes'], appMove: ['redflags', 'notes'] }, 'only which app went before which, never a list');
   await node.release(0); assert.equal(await p, true);
   const re = tab(node, t.store);   // reload: the node's order, the same device store
   assert.equal(await re.o.send(), false, 'the boot has nothing to resend');
@@ -141,12 +141,19 @@ test('a failed move keeps the opens it carried for the next send', async () => {
 
 test('applyMove works on the node\'s list, so an older tab never writes its old order back', () => {
   // The node already has bible first (opened on another device); this tab still shows the older order.
-  assert.deepEqual(applyMove(['bible', 'redflags', 'school', 'notes'], ['school', 'redflags', ['school', 'redflags', 'notes', 'bible']]),
-    ['bible', 'school', 'redflags', 'notes']);
-  // An app the node never ordered: the tab's list after the move, then the node's other entries.
-  assert.deepEqual(applyMove(['bible'], ['tasks', 'school', ['bible', 'tasks', 'school']]), ['bible', 'tasks', 'school']);
-  assert.deepEqual(applyMove(['a', 'b'], ['b', 'a', ['b', 'a']]), ['b', 'a']);
+  assert.deepEqual(applyMove(['bible', 'redflags', 'school', 'notes'], ['school', 'redflags']), ['bible', 'school', 'redflags', 'notes']);
+  assert.deepEqual(applyMove(['a', 'b'], ['b', 'a']), ['b', 'a']);
+  assert.deepEqual(applyMove(['bible'], ['tasks', 'bible']), ['bible'], 'an app not on the list: unchanged (the node appends first)');
+  assert.deepEqual(applyMove(['a', 'b'], ['a', 'a']), ['a', 'b']);
   assert.deepEqual(applyMove(undefined, null), []);
+});
+
+test('nextAppOrder: an own app missing from the order is appended in listing order, then the move applies', () => {
+  const own = ['bible', 'tasks', 'school'];
+  assert.deepEqual(nextAppOrder(['bible'], { opened: [], move: ['tasks', 'school'] }, own), { order: ['bible', 'tasks', 'school'], changed: true });
+  assert.deepEqual(nextAppOrder(['bible'], { opened: [], move: ['school', 'tasks'] }, own).order, ['bible', 'school', 'tasks']);
+  assert.deepEqual(nextAppOrder(['bible', 'zz', 'bible'], { opened: ['zz'], move: null }, own), { order: ['bible'], changed: false },
+    'a foreign open names no own app; the stored repeat and the foreign entry are dropped');
 });
 
 test('an open\'s answer that arrives after a move does not undo the shown move (put\'s m===movesMade guard)', async () => {
