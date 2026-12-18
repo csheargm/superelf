@@ -1,38 +1,73 @@
 <!-- PANoteSpreadPress — 双页每页都能写 · A press on each page the landscape spread SHOWS (owner PC 2026-12-17, mouse, Journal:
      "if I flip to previous day pages, I can only edit on the left page in text mode or draw mode"). The slot past a day's last
-     page shows the next day's first page or an empty sheet, both pictures that dropped a mouse or pen press.
+     page shows the next day's first page or an empty sheet; the slot before a day that starts on the right shows the day
+     before's last page (continuous pages, docs/adr/0065).
      Carried by web/note-spread.inline.html (its PA_NOTE_SPREAD_PRESS_UI marker), registered in web.mjs PA_COMPONENTS,
      attached by PANoteSpread. Only the Journal's spread uses it: the Bible note has no spread.
        PANoteSpreadPress.attach(c, P) → {take(e, tap)}
-         c = the spread's pad interface (web/note-spread: stage, pageInner, info, goPage, tapText, takeSheet, openNext),
-         P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'', page()→i|-1, painted()→j, day()→id|null}.
+         c = the spread's pad interface (web/note-spread: stage, pageInner, info, goPage, tapText, takeSheet, openDay(dir)→
+             Promise<opened>|null, pen()→{tool,color,width,alpha}|null (null: not a drawing tool), strokeOn(pts,{day,pg,i,tool})→bool, flash),
+         P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'prev'|'', page()→i|-1, painted()→j, day()→id|null, pg()→page id|null}.
      take(e, tap): a mouse or pen down (tap false) or a finger tap (tap true) on the picture. By what the picture painted:
        · 'page' (this note's other page): it goes live in place and the SAME press goes on there (a stroke or a select box
          starts; in T the caret on the tapped line, SPREAD_TAP_CARET; a finger tap only goes live and places the caret).
        · 'sheet' (the empty sheet past the note): it becomes the note's next page in memory (c.takeSheet; stored only once it
          holds ink, a photo or text), then as 'page'.
-       · 'day' (the next day's first page, another note): the press ONLY opens that day, as › does (this note saved first,
-         the tool kept: c.openNext). Nothing of the press is replayed; the next press edits. A one-time hint says so.
-     (A carried press, held and replayed onto the opened day, failed two review rounds: owner rule, simplified.) -->
+       · 'day' / 'prev' (the next day's first page / the day before's last page, another note): that day opens IN PLACE (its
+         page stays where it was painted: no slide, no jump), the open day saved first, the tool kept (c.openDay).
+         DRAW (pen, marker, highlighter; a pen or mouse): the press's own stroke is KEPT. Its points are recorded on the
+         picture until the lift (drawn on a see-through layer above it) and, once that day is open on that very page, added
+         there as ONE stroke by the pad's own stroke code (c.strokeOn). No pointer event is replayed (the replayed press,
+         acb38f48, failed two reviews): one stroke, one day, one page, or nothing and a word (R5).
+         TEXT: the press only opens the day; the next click places the caret. A one-time hint says so (Text only).
+         Eraser, select, a finger tap: the press only opens the day. -->
 <script>
 (function(){
   if(window.PANoteSpreadPress) return;
-  const TXT={ dayTip:'已打开这一天，再点一下即可编辑 · Opened this day; press again to edit' };
+  const TXT={ dayTip:'已打开这一天；文字模式下再按一下放置光标 · Opened this day; in Text mode, press again to place the caret',
+    lost:'这一笔没有记下（那一天没有打开），请再写一次 · That stroke was not kept (the day did not open); please write it again' };
+  const KEEP_MS=20000;   // a stroke waits this long after its lift for its day to open, then is dropped with a word (guessed: an open under a slow node; R19 backstop)
   function attach(c,P){
-    let dayOpen=null;   // {to: the day a press opened, up: the press is over}: the hint waits for both (a click would close it at once)
+    let dayOpen=null;   // {to: the day a Text press opened, up: the press is over}: the hint waits for both (a click would close it at once)
+    let held=null;      // the one stroke being kept (keep): a second press on a day picture meanwhile only opens nothing
     function take(e,tap){ const I=c.info(), kind=P.kind(); let i=P.page();
-      if(kind==='day') return openDay(tap);
+      if(kind==='day'||kind==='prev') return openDay(e,tap,kind==='day'?1:-1);
       if(kind==='sheet'){ if(P.painted()!==I.n||!c.takeSheet||!c.takeSheet()) return; i=I.n; }   // the sheet is always the slot just past the note
       if(i<0) return;
       c.goPage(i);                                             // live in place (the spread re-lays out), then the SAME press starts there
       if(c.info().typing&&c.tapText){ c.tapText(e.clientX,e.clientY); return; }
       const under=tap?null:document.elementFromPoint(e.clientX,e.clientY);
       if(under&&under!==P.pic()&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
-    // T: the caret leaves this day's page at once, so no key typed while the next day opens lands on the page left behind.
-    function openDay(tap){ const ae=document.activeElement; if(ae&&c.pageInner.contains(ae)&&ae.blur) ae.blur();
-      const o=dayOpen={to:P.day(),up:!!tap};
-      if(!tap) window.addEventListener('pointerup',()=>{ o.up=true; if(window.PATips) window.PATips.check(); },{once:true,capture:true});
-      c.openNext(); }
+    // T: the caret leaves this day's page at once, so no key typed while the day opens lands on the page left behind.
+    function openDay(e,tap,dir){ if(held) return;
+      const text=!!c.info().typing;   // read BEFORE the blur below, which may end the text edit
+      const ae=document.activeElement; if(ae&&c.pageInner.contains(ae)&&ae.blur) ae.blur();
+      const pen=!tap&&!text&&c.pen?c.pen():null, to=P.day();
+      const k=pen?keep(e,pen,{day:to,pg:P.pg(),dir}):null;
+      if(text){ const o=dayOpen={to,up:!!tap};
+        if(!tap) window.addEventListener('pointerup',()=>{ o.up=true; if(window.PATips) window.PATips.check(); },{once:true,capture:true}); }
+      const p=c.openDay?c.openDay(dir):null;
+      if(k) Promise.resolve(p).then(ok=>k.opened(ok===true),()=>k.opened(false)); }
+    // KEEP THE STROKE: page points (the picture is that page at the live page's scale, in the very rect it will have).
+    function keep(e,pen,t){ const pic=P.pic(), r=pic.getBoundingClientRect(), W=c.info().W, k=r.width/W||1;
+      const pt=ev=>({x:(ev.clientX-r.left)/k,y:(ev.clientY-r.top)/k,p:ev.pressure>0?ev.pressure:0.5});
+      const cv=document.createElement('canvas'), dpr=Math.min(window.devicePixelRatio||1,2);
+      cv.className='pnsp-keep'; Object.assign(cv.style,{position:'absolute',left:pic.style.left,top:pic.style.top,width:pic.style.width,height:pic.style.height,zIndex:8,pointerEvents:'none'});
+      cv.width=Math.round(r.width*dpr); cv.height=Math.round(r.height*dpr); c.stage.appendChild(cv);
+      const g=cv.getContext('2d'); if(g){ g.scale(dpr*k,dpr*k); g.lineCap=g.lineJoin='round'; g.strokeStyle=pen.color; g.lineWidth=pen.width; g.globalAlpha=pen.alpha||1; }
+      const pts=[pt(e)], id=e.pointerId; let up=false, ok=null, timer=0;
+      const line=(a,b)=>{ if(!g) return; g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y); g.stroke(); };
+      line(pts[0],pts[0]);
+      const move=ev=>{ if(ev.pointerId!==id||up) return; ev.preventDefault(); ev.stopPropagation();
+        for(const x of (ev.getCoalescedEvents&&ev.getCoalescedEvents().length?ev.getCoalescedEvents():[ev])){ const q=pt(x); line(pts[pts.length-1],q); pts.push(q); } };
+      const lift=ev=>{ if(ev.pointerId!==id||up) return; up=true; window.removeEventListener('pointermove',move,true); window.removeEventListener('pointerup',lift,true); window.removeEventListener('pointercancel',lift,true);
+        timer=setTimeout(()=>end(false),KEEP_MS); settle(); };
+      window.addEventListener('pointermove',move,true); window.addEventListener('pointerup',lift,true); window.addEventListener('pointercancel',lift,true);
+      try{ pic.setPointerCapture(id); }catch(_){ /* best-effort: window capture listeners still see the moves */ }
+      function settle(){ if(up&&ok!==null&&held&&held.cv===cv) end(ok&&c.strokeOn(pts,{day:t.day,pg:t.pg,i:t.dir>0?0:-1,tool:pen.tool})); }
+      function end(kept){ if(!held||held.cv!==cv) return; held=null; clearTimeout(timer); cv.remove(); cv.width=cv.height=0;
+        if(!kept&&c.flash) c.flash(TXT.lost); }
+      held={cv}; return {opened(v){ ok=!!v; settle(); }}; }
     if(window.PATips) window.PATips.register({id:'note-spread-day-open',dismissOnUse:true,text:TXT.dayTip,
       anchor:()=>c.stage.querySelector('.pan-ink'),when:()=>!!(dayOpen&&dayOpen.up&&dayOpen.to&&c.info().id===dayOpen.to)});
     return {take};

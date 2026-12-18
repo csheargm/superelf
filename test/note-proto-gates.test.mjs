@@ -72,8 +72,8 @@ test('mutation: with the old HTML_DROP its text is dropped; with only the old HT
 // test/stationery-proto-keys.test.mjs. Comments are stripped first (codeOnly), so prose is not code.
 const NOTE_UI = codeOnly(ENGINE + SELECT_SRC);   // + the Box-select parts note-ui inlines (web/note-select, web/note-paste: byKind)
 const TABLES = ['ICON', 'ICON_FILL', 'INKS', 'VALID_TOOL', 'VALID_TPL', 'RULED_TPL', 'MARGIN_TPL', 'STATIONERY_SRC', 'HTML_TAGS',
-  'HTML_DROP', 'STYLE_OK', 'LINK_PAIR', 'LOAD_NOT_FOUND', 'pages', 'toolInk', 'imgCache', 'undoStacks', 'redoStacks', 'peekShots',
-  'byKind'];   // byKind: deleteSel, in web/note-select.inline.html (scanned after note-ui)
+  'HTML_DROP', 'STYLE_OK', 'LINK_PAIR', 'LOAD_NOT_FOUND', 'pages', 'toolInk', 'imgCache', 'undoStacks', 'redoStacks', 'dayPf',
+  'peekShots', 'byKind'];   // dayPf: the spread's neighbour-day printers (continuous pages)   // byKind: deleteSel, in web/note-select.inline.html (scanned after note-ui)
 test('invariant: no plain-object table is indexed with [ ] or tested with `in`, anywhere in note-ui', () => {
   assert.deepEqual(plainIndexed(NOTE_UI), []);
 });

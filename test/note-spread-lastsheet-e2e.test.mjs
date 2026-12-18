@@ -131,25 +131,26 @@ for (const [W, H] of [[1180, 820], [1366, 1024]]) {
   });
 
   test(`[webkit-ci] ${ENGINE} spread ${W}x${H}: Continuous book, past the year's last day today's blank page on the same paper, nothing stored`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
-    seed('ruled');
+    seed('ruled');   // continuous pages (docs/adr/0065): d0 left, d1 right; today's blank page then starts on the left
     const ctx = await newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true });
     try {
       const disk = snapshot();   // before the Journal opens: showing the sheet must write nothing either
       const page = await ctx.newPage(), frame = await open(page, W, H, true), h = helpers(page, frame);
       await frame.evaluate(async () => { await openEntry('d1'); await pad.goPage(0); });
-      await h.quiet(); await page.waitForTimeout(1500);   // the read-ahead has had its time: what shows now is what stays
-      const sheet = await h.pic();
-      assert.ok(sheet && sheet.cream > sheet.n * 0.5 && sheet.other > 200, `the page past the year's last day is d1's ruled cream paper (${JSON.stringify(brief(sheet))})`);
+      await h.reach('d1 1 / 1', 'd1 open on its only page');
+      assert.ok(await frame.evaluate(() => document.querySelector('.pnsp-pic').getBoundingClientRect().left < document.querySelector('.pan-ink').getBoundingClientRect().left), 'd1 (after d0\'s one page) is on the right');
       await h.swipe();
       await frame.waitForFunction(() => curId === null && !document.querySelector('.pan-lock.on'), null, { timeout: SHOW_MS }).catch(() => { /* asserted below */ });
       await h.quiet();
       assert.equal(await h.where(), 'blank 1 / 1', 'the swipe opens today\'s blank page (the book\'s rule, as portrait)');
-      const beside = await h.pic();
-      assert.ok(same(sheet, beside) < 0.002, `today's blank page has the next sheet beside it on the same paper (${JSON.stringify(brief(beside))})`);
+      await page.waitForTimeout(1500);   // the read-ahead has had its time: what shows now is what stays
+      const sheet = await h.pic();
+      assert.ok(sheet && sheet.left > await frame.evaluate(() => document.querySelector('.pan-ink').getBoundingClientRect().left), 'today\'s blank page is on the left, the sheet beside it');
+      assert.ok(sheet.cream > sheet.n * 0.5 && sheet.other > 200, `beside today's blank page, the next sheet on d1's ruled cream paper (${JSON.stringify(brief(sheet))})`);
       await h.swipe();
       await h.reach('blank 2 / 2', 'a left swipe on today\'s blank page adds its page 2');
       const left = await frame.evaluate(() => window.__pic());
-      assert.ok(same(sheet, left) < 0.002, `today's blank page is on d1's paper (${JSON.stringify(brief(left))})`);
+      assert.ok(same(sheet, left) < 0.002, `today's blank page is on the same paper as the sheet shown beside it (${JSON.stringify(brief(left))})`);
       await page.waitForTimeout(800);
       assert.deepEqual(snapshot(), disk, 'nothing is written to the node: today\'s blank page is stored only once written on');
     } finally { await ctx.close(); }

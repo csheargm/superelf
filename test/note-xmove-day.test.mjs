@@ -101,7 +101,7 @@ test('note-ui glue: the hooks on N; Undo and Redo wait while a move or an open r
   assert.match(UI, /nextDayIds:\(\)=>\{ const d=nextDay\(\); return d&&d\.entry&&d\.id\?\{entry:d\.entry,nb:d\.id\}:null; \}/);
   assert.match(UI, /function undo\(\)\{ const st=curUndo\(\); if\(!st\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.match(UI, /function redo\(\)\{ const rt=curRedo\(\); if\(!rt\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
-  assert.equal((UI.match(/const openNext=\(\)=>\{/g) || []).length, 1);
+  assert.equal((UI.match(/const openNext=\(\)=>/g) || []).length, 1);
   assert.match(UI, /async function setTool\(t\)\{[\s\S]{0,400}if\(sx&&sx\.xmove&&sx\.xmove\.busy\(\)\)\{ flash\(window\.PANoteXMove\.TXT\.busy\); return; \}/, 'RV9: no tool switch while the move runs');
   assert.match(XM, /return \{lift,lifted,frame,drop,swap,tip,busy:\(\)=>moving\};/);
 });
@@ -143,8 +143,8 @@ test('budgets: note-xmove within 300 lines and every function within 50', () => 
 // Review B1 (2026-12-17): the move keyed the next day on the copy's NOTEBOOK id, but the host's edit looks days up by their
 // ENTRY id, and in real Journals the two always differ, so every move was refused. Each id now goes where it belongs.
 test('ids: edit gets the ENTRY id (host edge.entry), the painted-copy check and pickUp the NOTEBOOK id', () => {
-  assert.match(UI, /entry=raw&&opts\.edge\.entry\?opts\.edge\.entry\(1\):null;/, 'nextDay asks the host for the entry id of the same step');
-  assert.match(UI, /return \{id:raw\.id,entry:typeof entry==='string'\?entry:null,/);
+  assert.match(UI, /entry=raw&&opts\.edge\.entry\?opts\.edge\.entry\(dir\):null;/, 'nextDay (dayPic) asks the host for the entry id of the same step');
+  assert.match(UI, /return \{id:raw\.id,pg:[^,]*,entry:typeof entry==='string'\?entry:null,/);
   assert.match(XM, /const d=N\.nextDayIds\(\);[^\n]*\n\s*if\(!N\.edgeEdit\|\|!t\.day\|\|!d\|\|t\.day!==d\.nb\) return refuse\(/, 'the painted notebook id must be the next day\'s, else refused');
   assert.match(XM, /day:d\.entry,nb:d\.nb,/, 'edit is called with the entry id');
   assert.match(XM, /const d=N\.nextDayIds\(\); if\(N\.NB!==j\.nb0\|\|!d\|\|d\.entry!==j\.day\)/);

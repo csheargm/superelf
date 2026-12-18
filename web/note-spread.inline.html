@@ -21,7 +21,10 @@
      not read yet) the slot past the note is an empty page on the note's OWN paper (c.nextSheet), never plain white; a press
      there makes it this note's next page (c.takeSheet; stored once it holds something) and edits it.
      slotAt(x) → {side,kind,i,shift,ph,day}|null: what the spread PAINTED under screen x (day: the NOTEBOOK id of the next day painted there; the move takes the host's entry id from N.nextDayIds), for the cross-page move (web/note-xmove).
-       PANoteSpread.geom / fitK / pairOf / stepOf / labelOf / slotOf / shiftOf — pure, pinned by test/note-spread.test.mjs. -->
+       PANoteSpread.geom / fitK / shiftOf: pure, pinned by test/note-spread.test.mjs. WHICH SIDE a page takes (the pairing
+       1+2, 3+4 shifted by the pages before the day, CONTINUOUS PAGES): web/note-spread-side (PANoteSpreadSide), the one copy.
+       c.prevDay() → as nextDay, the book's previous day's LAST page: painted left of a day that starts on the right. -->
+<!--PA_NOTE_SPREAD_SIDE_UI-->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
 .pnsp-leaf{position:absolute;z-index:8;pointer-events:none}
@@ -50,27 +53,22 @@
   const TURN_MS=300, SNAP_MS=200;       // a released / tapped turn completes in 300 ms, a short drag springs back in 200 (close-up video: 250-350 / ~200 ms; guessed inside that)
   const BUTTON_Y=1.15, LIFT=0.25;       // a ‹ › turn grabs near the bottom corner (page widths down) and lifts it a quarter width mid-turn (guessed, as web/note-book)
 
-  // ── Pure ──
-  const pairOf=i=>i-(i%2);                                  // pages 0+1, 2+3, …: the spread a page sits in
-  // ‹ › / swipe from page cur: the next spread's left page, or the previous spread's left page (off the note = past an edge).
-  const stepOf=(cur,dir)=>dir>0?pairOf(cur)+2:pairOf(cur)-2;
-  // The counter for a spread: both pages it shows ("1–2 / 3"), or the lone last page of an odd note ("3 / 3").
-  const labelOf=(cur,n)=>{ const a=pairOf(cur)+1; return (a+1<=n?a+'–'+(a+1):String(a))+' / '+n; };
+  // ── Pure ── (the pairing: PANoteSpreadSide, web/note-spread-side)
+  const SS=window.PANoteSpreadSide; if(!SS) throw new Error('PANoteSpread: web/note-spread-side.inline.html is not on the page (its PA_NOTE_SPREAD_SIDE_UI marker)');
   function fitK(rw,rh,clear,W,sheet){ return Math.max(0.05,Math.min((rw-GAP_PX-2*MARGIN_PX)/2/W,(rh-clear-MARGIN_PX)/sheet)); }
   // The screen x of the left and right page in a stage rw wide, at scale k.
   function geom(rw,k,W){ const pw=W*k, x0=Math.max(MARGIN_PX,(rw-2*pw-GAP_PX)/2); return {pw,xs:[x0,x0+pw+GAP_PX]}; }
   // iOS WebKit leaves a canvas over this many pixels BLANK (no error): a tall photo page at 2x showed as an empty
   // box (owner iPad, 2026-12-09). 16,777,216 = 4096², the documented iOS Safari canvas area limit; 16e6 keeps a margin.
   const CANVAS_MAX_PX=16e6;
-  // CROSS-PAGE MOVE（跨页移动）: the slot on side 0/1 of the spread showing page cur. kindN: what the picture past the note shows
-  // ('day' the next day's first page, 'sheet' the empty next sheet, '' nothing painted → null).
-  const slotOf=(side,cur,n,kindN)=>{ const i=pairOf(cur)+side; return side===cur%2?{side,kind:'live',i:cur}:i<n?{side,kind:'page',i}:kindN?{side,kind:kindN,i}:null; };
   // The other page's origin, in page widths of the live page: one page plus the spine gap (GAP_PX on screen at scale k).
   const shiftOf=(from,to,k,W)=>(to-from)*(1+GAP_PX/(W*k));
 
   function attach(c){
     const stage=c.stage, host=c.host;
-    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=-1, lastK=0, picKind='', picDay=null;   // picDay: the id of the next day painted there; picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first)
+    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=null, lastK=0, picKind='', picDay=null, picPg=null;   // picPg: that day's painted page id (a stroke there goes onto it); picDay: the id of the next day painted there; picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first, -1 the day before's last; null none)
+    const side=SS.track({info:()=>c.info(),place:c.place,target:c.target}), off=()=>side.off();   // this day's offset, fixed while it is open
+    const pairOf=i=>SS.pairOf(i,off()), sideOf=i=>SS.sideOf(i,off()), stepOf=(i,d)=>SS.stepOf(i,d,off());
     let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
     const prefs=()=>window.PAAppPrefs||null;
     // setupCanvases redraws, the redraw relabels, the label syncs here: one relayout at a time, or it recurses.
@@ -79,11 +77,13 @@
     const k=(r)=>{ const I=c.info(); return fitK(r.width,r.height,I.clear,I.W,c.sheet); };
     const fits=(r)=>r.width>r.height&&k(r)*c.info().W>=MIN_PAGE_PX;
     function active(r){ const I=c.info(); return enabled()&&!focused&&!I.scroll&&fits(r); }
-    const left=(r,kk,cur)=>Math.round(geom(r.width,kk,c.info().W).xs[cur%2]/kk);
-    const nextOf=(i)=>{ const I=c.info(); if(i<I.n) return null;   // page n = the next day's first; else (and past it) the next sheet
-      const d=i===I.n&&c.nextDay?c.nextDay():null; if(d) d.day=true; return d||(c.nextSheet?c.nextSheet():null); };
-    const hOf=(i)=>{ const I=c.info(), nx=i>=I.n?nextOf(i):null;
-      return Math.max(c.sheet,Math.ceil(((nx?nx.extent:c.extent(i<I.n?i:I.n-1))||0)*I.W)+c.tail); };
+    const left=(r,kk,cur)=>Math.round(geom(r.width,kk,c.info().W).xs[sideOf(cur)]/kk);
+    const out=(i,I)=>i<0||i>=I.n;
+    // Page n = the next day's first, else (and past it) the next sheet; page -1 = the previous day's last (none: plain paper).
+    const nextOf=(i)=>{ const I=c.info(); if(!out(i,I)||i<-1) return null;
+      const d=i===-1?(c.prevDay?c.prevDay():null):i===I.n&&c.nextDay?c.nextDay():null; if(d) d.day=true; return d||(i<0?null:c.nextSheet?c.nextSheet():null); };
+    const hOf=(i)=>{ const I=c.info(), nx=out(i,I)?nextOf(i):null;
+      return Math.max(c.sheet,Math.ceil(((nx?nx.extent:c.extent(Math.max(0,Math.min(i,I.n-1))))||0)*I.W)+c.tail); };
     const keyOf=I=>I.id+':'+I.cur+':'+I.n;
     const spreadOf=I=>I.id+':'+pairOf(I.cur);
     let focusKey='';    // the note and spread zoomed into (focus); a turn away from it unzooms
@@ -93,10 +93,10 @@
       const dpr=Math.min(Math.min(window.devicePixelRatio||1,2)*s,Math.sqrt(CANVAS_MAX_PX/Math.max(1,I.W*h)));
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
       // What slotAt and a press read, set BEFORE the context check: a press on white paper still goes to the page that slot holds.
-      const nx=i>=I.n?nextOf(i):null; if(cv===pic){ picKind=i<I.n?'page':nx?(nx.day?'day':'sheet'):''; picDay=nx&&nx.day?nx.id:null; }
+      const nx=out(i,I)?nextOf(i):null; if(cv===pic){ picKind=!out(i,I)?'page':nx?(nx.day?(i<0?'prev':'day'):'sheet'):''; picDay=nx&&nx.day?nx.id:null; picPg=nx&&nx.day?nx.pg:null; }
       // No 2D context (iOS under canvas-memory pressure returns null): show plain white paper, never throw (CTX_NULL_WHITE).
       cv.style.background='#fff'; if(!ctx) return;
-      if(i<0||(i>=I.n&&!nx)){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there: plain paper
+      if(out(i,I)&&!nx){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there: plain paper
       if(nx) nx.print(ctx,dpr,h); else c.printPage(i,ctx,dpr,h,null,null); }
 
     function layout(on){
@@ -105,12 +105,12 @@
       lastOn=!!on; const I=c.info(); lastKey=keyOf(I); lastK=I.k;
       pill.classList.toggle('on',focused&&fits(stage.getBoundingClientRect()));
       if(c.relabel) c.relabel();                               // the counter and ‹ › follow the mode (a rotation re-lays out)
-      if(!on){ if(pic) pic.style.display='none'; picI=picJ=-1; dropAhead(); return; }
-      const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=I.cur%2, j=pairOf(I.cur)+(1-side);
+      if(!on){ if(pic) pic.style.display='none'; picI=-1; picJ=null; dropAhead(); return; }
+      const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=sideOf(I.cur), j=pairOf(I.cur)+(1-side);
       if(!pic){ pic=document.createElement('canvas'); pic.className='pnsp-pic'; stage.appendChild(pic); wirePicture(pic); }
       // The last page of an odd note: the next day's first page beside it, or the next sheet on this note's paper (picI -1: a
       // tap there makes no page live; a left swipe adds that sheet, note-ui spreadTurn), never the bare stage.
-      const h=hOf(j); picI=j<I.n?j:-1; picJ=j;
+      const h=hOf(j); picI=out(j,I)?-1:j; picJ=j;
       Object.assign(pic.style,{display:'block',left:g.xs[1-side]+'px',top:(I.top*I.k)+'px',width:(I.W*I.k)+'px',height:(h*I.k)+'px'});
       paintInto(pic,j,I.k);
     }
@@ -132,12 +132,15 @@
     function pageAt(x){ const I=c.info(), r=stage.getBoundingClientRect();
       if(!lastOn) return I.cur;
       const g=geom(r.width,I.k,I.W), sx=x-r.left, side=sx<g.xs[1]-GAP_PX/2?0:1, i=pairOf(I.cur)+side;
-      return i<I.n?i:null; }
+      return out(i,I)?null:i; }
     // What the spread PAINTED under screen x (never what edgeCan says: a next day with no copy held shows the sheet). null: no
     // spread, a turn, or a layout that no longer matches (a rotation or pinch since): the drop stays on its own page.
-    function slotAt(x){ const I=c.info(); if(!lastOn||turning||picJ<0||keyOf(I)!==lastKey||I.k!==lastK) return null;
-      const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=x-r.left<g.xs[1]-GAP_PX/2?0:1, s=slotOf(side,I.cur,I.n,picKind);
-      return s&&Object.assign(s,{shift:shiftOf(I.cur%2,side,I.k,I.W),ph:hOf(s.i)/I.W,day:s.kind==='day'?picDay:null}); }
+    function slotAt(x){ const I=c.info(); if(!lastOn||turning||picJ===null||keyOf(I)!==lastKey||I.k!==lastK) return null;
+      const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=x-r.left<g.xs[1]-GAP_PX/2?0:1, s=SS.slotOf(side,I.cur,I.n,picKind,off());
+      return s&&Object.assign(s,{shift:shiftOf(sideOf(I.cur),side,I.k,I.W),ph:hOf(s.i)/I.W,day:s.kind==='day'?picDay:null}); }
+    // A turn from here onto a spread whose other side ALREADY shows that neighbour day's page (its picture, painted): that day
+    // opens in place first (note-ui edgeGo still), then the turn goes on from it, so no spread is shown twice.
+    const seam=(dir)=>{ const I=c.info(), a=pairOf(I.cur); return lastOn&&(dir>0?a+1===I.n&&picJ===I.n&&picKind==='day':a===-1&&picJ===-1&&picKind==='prev'); };
 
     // ── The picture: a press makes its page live and goes on there (web/note-spread-press: take) ──
     function wirePicture(cv){
@@ -152,7 +155,7 @@
       cv.addEventListener('pointercancel',()=>{ t=null; });
     }
     if(!window.PANoteSpreadPress) throw new Error('PANoteSpread: web/note-spread-press.inline.html is not on the page (its PA_NOTE_SPREAD_PRESS_UI marker)');
-    const {take}=window.PANoteSpreadPress.attach(c,{pic:()=>pic,kind:()=>picKind,page:()=>picI,painted:()=>picJ,day:()=>picDay});
+    const {take}=window.PANoteSpreadPress.attach(c,{pic:()=>pic,kind:()=>picKind,page:()=>picI,painted:()=>picJ,day:()=>picDay,pg:()=>picPg});
 
     // ── Zoom to one page and back ──
     const pill=document.createElement('button'); pill.type='button'; pill.className='pnsp-pill'; pill.textContent=TXT.back; host.appendChild(pill);
@@ -206,7 +209,7 @@
     // is not read yet) until the day opens. edge=true: on a committed release note-ui calls land() then finish(turned)
     // when the day is on the page (turned) or the open failed (back), never end(true): cur stays in this note.
     function drag(dir,x0,y0){
-      if(turning||!c.curl()||!lastOn||!window.PANoteCurl) return null;
+      if(turning||!c.curl()||!lastOn||!window.PANoteCurl||seam(dir)) return null;   // a seam: the release runs the button turn (spreadTurn)
       const target=stepOf(c.info().cur,dir), edge=target<0||target>=c.info().n;
       if(edge&&!(c.edgeCan&&c.edgeCan(dir))) return null;
       turning=true; let t=null, ended=false, landed=null;
@@ -259,7 +262,7 @@
     function warm(){ if(turning) return false;
       if(!lastOn||!c.pageKey){ dropAhead(); return false; }
       const I=c.info();
-      for(const d of [1,-1]){ const t=stepOf(I.cur,d), i=t+(d>0?1:0), key=t>=0&&t<I.n&&i<I.n?aheadKey(i,I.k):null, e=ahead[d];
+      for(const d of [1,-1]){ const t=stepOf(I.cur,d), i=pairOf(I.cur)+2*d+(d>0?1:0), key=!out(t,I)&&!out(i,I)?aheadKey(i,I.k):null, e=ahead[d];
         if(!key){ if(e){ e.cv.width=e.cv.height=0; ahead[d]=null; } continue; }
         if(e&&e.i===i&&sameKey(e.key,key)&&(e.ready||!c.pageReady(i))) continue;   // current (a photo still loading: painted again once it is in)
         const cv=e?e.cv:document.createElement('canvas'); paintInto(cv,i,I.k);
@@ -283,9 +286,10 @@
     if(window.PATips) window.PATips.register({id:'note-spread',anchor:()=>(lastOn&&pic&&pic.style.display!=='none')?pic:null,
       when:()=>lastOn,text:TXT.tip});
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
-    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picJ>=0) paintInto(pic,picJ,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning,slotAt};
+    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picJ!==null) paintInto(pic,picJ,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning,slotAt,
+      seam,side:sideOf,label:()=>{ const I=c.info(); return SS.labelOf(I.cur,I.n,off()); },leaving:(d)=>side.leaving(d),settled:()=>side.done()};
   }
-  window.PANoteSpread={attach,geom,fitK,pairOf,stepOf,labelOf,slotOf,shiftOf,TXT,PREF_KEY,MIN_PAGE_PX};
+  window.PANoteSpread={attach,geom,fitK,shiftOf,TXT,PREF_KEY,MIN_PAGE_PX};
 })();
 </script>
 <!--PA_NOTE_SPREAD_PRESS_UI-->

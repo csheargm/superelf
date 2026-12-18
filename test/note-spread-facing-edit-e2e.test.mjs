@@ -6,8 +6,10 @@
 // on BOTH slots: a mouse stroke with the pen, a click + typing in the T tool, a marquee with the select tool. The result
 // is read from the notes ON DISK (which note and page gained the stroke / the typed word), never from the screen.
 // INVARIANTS: a mouse edit on this note's other page or on the empty sheet lands on the page that slot shows, at the first
-// press; a first press on the NEXT DAY's page only opens that day (nothing written or selected anywhere, a word typed at
-// once lands nowhere, the tool kept), and the same edit then lands on that day's first page. Engines: Chromium (default) and WebKit
+// press; a first press on a NEIGHBOUR DAY's page (the next day's first, or the day before's last beside a day that starts on
+// the right: continuous pages, docs/adr/0065) opens that day in place: a pen stroke is kept on that page; a click in T or a
+// select only opens it (nothing written or selected anywhere, a word typed at once lands nowhere, the tool kept), and the
+// same edit then lands on that page. Engines: Chromium (default) and WebKit
 // (PA_E2E_ENGINE=webkit). Throwaway root, generated data, never a live node. Prints the measured table (PA_E2E_TABLE=1).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,9 +78,11 @@ for (const [W, H] of [[1280, 800], [1920, 1080]]) {
       const hit = (p) => frame.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? String(e.className || e.tagName).split(' ')[0] : ''; }, [p.x - fr.x, p.y - fr.y]);
       const under = (s) => frame.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e ? e.className || e.tagName : ''; }, [s.x + s.w / 2, s.y + s.h * 0.85]);
       // What a slot SHOWS: this note's page i (1-based), the next day's first page, or the empty next sheet (read from the data).
-      const shows = (S, side) => { const i = S.cur - (S.cur % 2) + side, n = S.n, k = ids.indexOf(S.id);
+      // The notebook's pairing, from the seeded page counts (the index is exact here): day k starts after PCS[0..k) pages.
+      const shows = (S, side) => { const k = ids.indexOf(S.id), off = PCS.slice(0, k).reduce((a, b) => a + b, 0) % 2, i = S.cur - ((S.cur + off) % 2) + side, n = S.n;
+        if (i < 0) return { label: 'day before', page: `${ids[k - 1]}#${PCS[k - 1]}`, day: ids[k - 1], at: PCS[k - 1] - 1 };
         if (i < n) return { label: 'same note', page: `${S.id}#${i + 1}`, blank: i >= PCS[k] };   // blank: a page a sheet press added (no seeded ink)
-        return k >= 0 && k < ids.length - 1 ? { label: 'next day', page: `${ids[k + 1]}#1` } : { label: 'empty sheet', page: `${S.id}#${n + 1}`, sheet: true }; };
+        return k >= 0 && k < ids.length - 1 ? { label: 'next day', page: `${ids[k + 1]}#1`, day: ids[k + 1], at: 0 } : { label: 'empty sheet', page: `${S.id}#${n + 1}`, sheet: true }; };
       let tagN = 0, last = null;
       // Where an edit reached the disk: polled, as the first save after the Journal opens can trail the flush (WebKit, measured
       // on the mini: the opening day's first stroke reached the disk only seconds later, never lost).
@@ -114,23 +118,25 @@ for (const [W, H] of [[1280, 800], [1920, 1080]]) {
       async function trySlot(S, side, how) {
         const s = S.slots[side]; if (!s) return { draw: 'no slot', text: 'no slot', select: 'no slot' };
         const w = shows(S, side), r = { side: side ? 'right' : 'left', shows: `${w.label} ${w.page}`, want: w.page, sheet: !!(w.sheet || w.blank), slotLive: s.live, under: await under(s) }; last = r;
-        const nextDay = w.label === 'next day', toolOf = { draw: 'pen', text: 'text', select: 'select' };
+        const nextDay = !!w.day, toolOf = { draw: 'pen', text: 'text', select: 'select' };
         // Each edit is a FIRST press on the slot as arrived at, so the spread goes back to the day and page it was arrived
-        // at before each one. On the next day's page the first press only OPENS that day (nothing written, nothing selected,
-        // the word typed at once lands nowhere, the tool kept); the same edit is then made on that page, now live on the left.
+        // at before each one. On a neighbour day's page the first press OPENS that day in place, the tool kept: a pen stroke
+        // is kept there; a T click or a select writes and selects nothing (the word typed at once lands nowhere), and the
+        // same edit is then made on that page, now live on the same side.
         const again = async () => { await frame.evaluate(async ([id, c]) => { if (curId !== id) await openEntry(id); if (pad.inkBoxes().cur !== c) await pad.goPage(c); }, [S.id, S.cur]); await settle(); };
         for (const kind of ['draw', 'text', 'select']) {
           await again(); if (kind === 'text') await textMode(frame); else { await drawMode(frame); await tool(toolOf[kind]); }
           const tag = `Qz${how}${++tagN}`; let a = disk(), S2 = await state(), sl = await need(S2, side, kind);
           r[kind + 'On'] = await act(kind, sl, tag, !nextDay);
           if (nextDay) {
-            await frame.waitForFunction((id) => curId === id && pad.inkBoxes().cur === 0 && !document.querySelector('.pnsp-leaf') && !document.querySelector('.pan-lock.on'), w.page.split('#')[0], { timeout: WAIT_MS, polling: 50 });
+            await frame.waitForFunction(([id, at]) => curId === id && pad.inkBoxes().cur === at && !document.querySelector('.pnsp-leaf') && !document.querySelector('.pan-lock.on'), [w.day, w.at], { timeout: WAIT_MS, polling: 50 });
             await page.waitForTimeout(300);
             r[kind + 'First'] = await result(kind, a, tag); r[kind + 'Tool'] = await toolNow();
+            if (kind === 'draw') { r.draw = r.drawFirst; continue; }   // the stroke that opened the day is that day's
             S2 = await state(); sl = await need(S2, S2.liveSide, kind + ' again'); a = disk();
             await act(kind, sl, tag + 'b', true); }
           r[kind] = await result(kind, a, nextDay ? tag + 'b' : tag); }
-        if (nextDay) r.firstOk = ['draw', 'text', 'select'].every((k) => r[k + 'First'] === 'none' && r[k + 'Tool'] === toolOf[k]);
+        if (nextDay) r.firstOk = ['draw', 'text', 'select'].every((k) => r[k + 'First'] === (k === 'draw' ? r.want : 'none') && r[k + 'Tool'] === toolOf[k]);
         await drawMode(frame); await tool('pen'); await settle();
         return r; }
       async function spread(how) { await settle(); const S = await state();

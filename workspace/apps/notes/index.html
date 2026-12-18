@@ -500,6 +500,8 @@ pad=PANote.fullscreen({
     // entry: that day's ENTRY id (the one entryById and edit take). The copy peek returns carries its NOTEBOOK id, which in a
     // real Journal is never the entry id (promoteNote mints one, freshNotebook the other): a move keyed on it was refused.
     entry:(d)=>{ const t=edgeStep(d); return t?t.id:null; },
+    // place: the open day's place in the book, the pages before it (web/note-spread-side: which side its first page takes).
+    place:()=>book&&book.on()&&window.PAYearBook?{id:curId,before:PAYearBook.pagesBefore(bookRows(),curId,Date.now())}:null,
     // edit: a selection moved onto the next day's page (web/note-xmove dayDrop) is written into THAT note, which is not open
     // here, as updateSummaryNote writes one: read it, change a copy (VISITS holds the read), write it, then its copy and row.
     // TODO(R4 seam): this file is over budget; the edge glue (can, go, peek, edit) moves to its own part when it is split.

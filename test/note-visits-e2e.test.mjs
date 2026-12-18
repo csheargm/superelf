@@ -33,9 +33,9 @@ after(teardown);
 const shows = (f, txt) => f.evaluate((t) => document.querySelector('.pan-textlayer').textContent.includes(t), txt);
 const strokes = (f) => f.evaluate(() => pad.inkBoxes().strokes.length);   // eslint-disable-line no-undef -- the Journal's own pad
 const unlocked = (f) => f.waitForFunction(() => !document.querySelector('.pan-lock.on'), null, { timeout: 20000 });
-async function run(book, go) {
+async function run(book, go, viewport) {
   seed();
-  const ctx = await newContext(); const p = await ctx.newPage();
+  const ctx = await newContext(viewport ? { viewport } : {}); const p = await ctx.newPage();
   await p.addInitScript((on) => { try { localStorage.setItem('pa_yearbook', on ? '1' : '0'); } catch { /* app frame: no storage */ } }, book);
   // The slow network, in the page: route() does not see the shell's data reads in WebKit, so the shell's own fetch
   // is delayed for note A while window.__slow is set (both engines take the same path).
@@ -71,11 +71,26 @@ test('book OFF: A → B → A on a slow read shows A at once; the real read repl
   await run(false, (f, k) => f.evaluate((id) => { openEntry(id); }, 'vis' + k));   // eslint-disable-line no-undef -- the drawer's own open
 });
 
-test('book ON: prev / next across the day boundary, then back on a slow read, the same', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('book ON, one page: prev / next across the day boundary, then back on a slow read, the same', { skip: skip || tooEarly, timeout: 120000 }, async () => {
   let first = true;   // the first open goes through the drawer's open (the book opens on today's blank page); then the book's own turns
   await run(true, async (f, k) => { if (first) { first = false; return f.evaluate(() => { openEntry('visA'); }); }   // eslint-disable-line no-undef
     await new Promise((x) => setTimeout(x, 700));   // past the page turn's slide: a press mid-slide is ignored
-    await pageCmd(f, k === 'A' ? 'prev' : 'next'); });
+    await pageCmd(f, k === 'A' ? 'prev' : 'next'); }, { width: 850, height: 1100 });   // portrait: one page, so › from A is B
+});
+
+// The landscape spread with continuous pages (docs/adr/0065): A (one page) on the left, B beside it on the right. › there
+// would show a new spread past B, so the way between the two days is a tap on the other day's page, which opens it in place.
+// The tap on A's page from B is the way BACK, and it must show A at once from the visited copy too.
+test('book ON, two-page spread: a tap on the other day\'s page opens it in place, and back on a slow read, the same', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  let first = true;
+  await run(true, async (f) => { if (first) { first = false; return f.evaluate(() => { openEntry('visA'); }); }   // eslint-disable-line no-undef
+    // The facing picture painted with the other day's ink (its copy read), then a finger tap on it: a tap only opens.
+    await f.waitForFunction(() => { const p = document.querySelector('.pnsp-pic'); if (!p || p.style.display !== 'block' || !p.width) return false;
+      const d = p.getContext('2d').getImageData(0, 0, p.width, p.height).data; for (let i = 0; i < d.length; i += 16) if (d[i] < 90 && d[i + 3] > 200) return true; return false; }, null, { timeout: 15000, polling: 100 });
+    await new Promise((x) => setTimeout(x, 300));
+    await f.evaluate(() => { const r = document.querySelector('.pnsp-pic').getBoundingClientRect(), x = r.left + r.width * 0.5, y = r.top + r.height * 0.6, tgt = document.elementFromPoint(x, y);
+      const ev = (ty) => new PointerEvent(ty, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 97, isPrimary: true, clientX: x, clientY: y, pressure: ty === 'pointerup' ? 0 : 0.5, buttons: ty === 'pointerup' ? 0 : 1 });
+      tgt.dispatchEvent(ev('pointerdown')); tgt.dispatchEvent(ev('pointerup')); }); });
 });
 
 // Nightly review 2026-12-11. (1) A note deleted on another device: the read that PROVES it gone must drop the kept

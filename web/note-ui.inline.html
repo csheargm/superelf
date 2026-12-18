@@ -3697,14 +3697,16 @@
     // TODO(R4 seam): grows this over-budget file; the seam is the component-glue block (plog, reveal, book) and the flip code.
     book=(PAGES&&opts.book&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
       changed:()=>{ touchPage(); scheduleSave(); },roRefuse:()=>roRefuse(),book:opts.book}):null;
-    // THE SPREAD'S NEXT DAY（双页右侧的下一天）: the book's next day's first page, from the host's display-only copy (opts.edge
-    // .peek, the read-ahead), for the slot past this note's last page; null when the book has no next day or holds no copy.
-    let nextPf=null, keepTool=null;   // nextPf {raw, pf, extent}: the last copy's printer, so a repaint does not sanitize it again; keepTool: the note a press on the next day's page left (openNext: that open keeps the tool)
-    function nextDay(){ let raw=null, entry=null;   // entry: that day's id in the host's list (edge.entry), not the copy's notebook id
-      try{ raw=edgeCan(1)&&opts.edge.peek?opts.edge.peek(1):null; entry=raw&&opts.edge.entry?opts.edge.entry(1):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
+    // THE SPREAD'S NEIGHBOUR DAYS（双页两侧的邻日）: the book's next day's first page (dir 1) or the day before's last page (dir -1,
+    // continuous pages: beside a day that starts on the right), from the host's display-only copy (opts.edge.peek, the
+    // read-ahead), for the slot past / before this note; null when the book has no such day or holds no copy.
+    const dayPf=Object.create(null); let keepTool=null;   // dayPf[dir] {raw, pf, j, extent}: the last copy's printer, so a repaint does not sanitize it again; keepTool: the note a press on a neighbour day's page left (openDay: that open keeps the tool)
+    function dayPic(dir){ let raw=null, entry=null;   // entry: that day's id in the host's list (edge.entry), not the copy's notebook id
+      try{ raw=edgeCan(dir)&&opts.edge.peek?opts.edge.peek(dir):null; entry=raw&&opts.edge.entry?opts.edge.entry(dir):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
       if(!raw||typeof raw!=='object') return null;
-      if(!nextPf||nextPf.raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; nextPf={raw,pf,extent:pageExtent(pf.nb.pages[0])}; }
-      const p=nextPf; return {id:raw.id,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(0,ctx,dpr,h,null,null)}; }
+      if(!dayPf[dir]||dayPf[dir].raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; const j=dir>0?0:pf.nb.pages.length-1; dayPf[dir]={raw,pf,j,extent:pageExtent(pf.nb.pages[j])}; }
+      const p=dayPf[dir]; return {id:raw.id,pg:p.pf.nb.pages[p.j].id||null,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(p.j,ctx,dpr,h,null,null)}; }
+    const nextDay=()=>dayPic(1);
     // THE NEXT SHEET（最后一页旁是同样纸张的新页, owner iPad 2026-12-16）: past the note's last page, with no next day's copy to
     // show, the spread paints an EMPTY page on this note's own paper (the one page printer). A press makes it the note's next
     // page (takeSheet), still not stored while blank (sheetPg: serialize leaves it out, review S6).
@@ -3721,9 +3723,13 @@
     const sheetEmpty=p=>!(((p&&p.strokes)||[]).length||((p&&p.images)||[]).length||pageHasText(p)||(p&&(p.bm||p.hv||(p.del&&Object.keys(p.del).length))));
     // Page i of this note becomes live in place; the selection is the caller's (goPage clears it, a cross-page move keeps it).
     function goLive(i){ if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
-    const openNext=()=>{ if(edgeBusy||flipping) return false; keepTool=NB.id; const r=flipTo(NB.pages.length); if(!edgeBusy) keepTool=null; return r; };   // no open started (flipTo's edgeGo sets edgeBusy at once): nothing to keep
+    // A press on a neighbour day's page (web/note-spread-press), or a move into the next day (web/note-xmove): that day opens IN
+    // PLACE (edgeGo still: no slide, its page stays where it was painted) and keeps the tool. → the open's promise (true:
+    // that day is open), or null when no open started (busy, no such day): nothing to keep.
+    const openDay=(dir)=>{ if(edgeBusy||flipping||!PAGES||!edgeCan(dir)) return null; keepTool=NB.id; return edgeGo(dir,{still:true})||(keepTool=null); };
+    const openNext=()=>openDay(1);
     function spreadTurn(dir){ const n=NB.pages.length, to=spreadView.stepTarget(dir);
-      if(dir>0&&to>=n&&!edgeCan(1)&&(n%2===1||!blankPg(NB.pages[n-1]))) return addPage();
+      if(dir>0&&to>=n&&!edgeCan(1)&&(spreadView.side(n-1)===0||!blankPg(NB.pages[n-1]))) return addPage();
       return flipTo(to); }
     // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
     spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(true),relabel:()=>relabel(),flipTo,edgeCan:(d)=>edgeCan(d),
@@ -3731,7 +3737,11 @@
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },   // the spread's pages drawn ahead (its warm)
-      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,
+      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,openDay,prevDay:()=>dayPic(-1),
+      place:()=>opts.edge&&opts.edge.place?opts.edge.place():null,target:(d)=>opts.edge&&opts.edge.entry?opts.edge.entry(d):null,   // web/note-spread-side
+      pen:()=>tool==='pen'||tool==='marker'||tool==='highlighter'?{tool,color:colorFor(tool),width:baseFor(tool),alpha:tool==='highlighter'?HILITE_ALPHA:1}:null,
+      strokeOn:(pts,t)=>{ if(drawing||NB.id!==t.day||!pts.length||(t.pg?page().id!==t.pg:cur!==(t.i<0?NB.pages.length-1:t.i))) return false;   // a kept stroke: that day, that page, or not at all
+        drawing=true; curTool=t.tool; curPts=pts; drawnUpto=0; endStroke(); return true; },
       takeSheet:()=>{ if(roRefuse()) return false; if(drawing) endStroke(); NB.pages.push(sheetPg=freshPage()); return true; }}):null;   // web/note-spread-press
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
@@ -4450,7 +4460,7 @@
     function relabel(){ viewKey='';
       const n=NB.pages.length, spr=!!(spreadView&&spreadView.on());
       const shown=scrollView&&viewI>=0&&viewNb===NB?Math.min(viewI,n-1):cur;   // viewI of another note (a day just opened) names nothing here
-      pageLbl.textContent=spr?window.PANoteSpread.labelOf(cur,n):(shown+1)+' / '+n;
+      pageLbl.textContent=spr?spreadView.label():(shown+1)+' / '+n;
       pageLbl.dataset.page=(cur+1)+' / '+n;                     // the LIVE page, whatever the counter shows (tests, a screen reader's title)
       const back=spr?spreadView.stepTarget(-1):shown-1, fwd=spr?spreadView.stepTarget(1):shown+1;
       prevBtn.disabled=back<0&&!edgeCan(-1); nextBtn.disabled=fwd>=n&&!edgeCan(1);
@@ -4471,17 +4481,22 @@
       // 2026-12-14). The page stays where the finger left it, over the day's preview or its "Opening…" paper, and turns when
       // the open in progress ends. One waits; a further one slides back.
       if(edgeBusy&&held&&!queuedEdge){ queuedEdge={dir,held}; pdec('edge-queued'); return; }
-      if((flipping&&!held)||edgeBusy){ if(held) dropHeld({held}); return; }
-      edgeBusy=true;
+      if((flipping&&!held)||edgeBusy){ if(held) dropHeld({held}); return null; }
+      // CONTINUOUS PAGES (docs/adr/0065): a turn onto a spread whose side already shows that day's page opens the day in place
+      // (still), then turns on from it (cont), so no spread shows twice. still: no slide, the page stays where it was painted.
+      if(!held&&spreadView&&spreadView.seam(dir)) held={still:true,cont:true};
+      edgeBusy=true; if(spreadView) spreadView.leaving(dir);   // the day turned to carries this day's side (web/note-spread-side)
       endStroke();          // a stroke still on the glass belongs to the OUTGOING page: commit it there before the save, never to the next note
       const nb0=NB, cur0=cur; edgeTurn={dir,nb0,cur0,shot:held?held.shot:captureOutgoing(),held:held||null};
-      Promise.resolve().then(()=>opts.edge.go(dir))
+      return Promise.resolve().then(()=>opts.edge.go(dir))
         // moved===true: the host itself made THIS turn (a list open that won meanwhile is not animated).
         // A read-ahead copy already ran the slide when it appeared (runEdgeTurn from reload); else it runs now.
-        .then(moved=>{ if(moved===true) runEdgeTurn(); })
-        .catch(e=>flash(String((e&&e.message)||e)))
+        .then(moved=>{ if(moved===true) runEdgeTurn(); return moved===true; })
+        .catch(e=>{ flash(String((e&&e.message)||e)); return false; })
         .finally(()=>{ const t=edgeTurn; edgeTurn=null; edgeBusy=false; keepTool=null; if(t&&t.held) dropHeld(t);   // never moved: the held page slides back
-          const q=queuedEdge; queuedEdge=null; if(q) edgeGo(q.dir,q.held); }); };
+          if(spreadView) spreadView.settled();
+          const q=queuedEdge; queuedEdge=null; if(q){ if(held) held.cont=false; edgeGo(q.dir,q.held); } })   // a queued turn goes instead of the continuation
+        .then(moved=>{ if(moved&&held&&held.cont&&spreadView&&spreadView.on()) flipTo(spreadView.stepTarget(dir)); return moved; }); };
     // The pending cross-note slide, run ONCE: when the new note first shows (its read-ahead copy, or the loaded note).
     let edgeTurn=null, previewing=false, pvAt=-1, queuedEdge=null;   // pvAt: the copy's page when its read landed (pull → reload); queuedEdge: a held day turn waiting for the open in progress (edgeGo)
     // Held ink (docs/adr/0057): strokes written on a shown copy before its fresh read landed. pvHeld {gen, list:[[pageId,
@@ -4540,13 +4555,14 @@
       heldInk=null; return n>0; }
     function runEdgeTurn(){ const t=edgeTurn; if(!t||(flipping&&!t.held)||(NB===t.nb0&&cur===t.cur0)) return;
       edgeTurn=null; if(t.held&&t.held.spread){ t.held.spread.finish(true); return; }   // the spread's leaf already turned with the finger: it lifts off the new day
+      if(t.held&&t.held.still) return;                         // opened in place: nothing slides
       flipping=true; hidePeek();
       if(!t.held){ turnSlide(t.dir,showOutgoing(t.shot)); return; }
       paintShot(t.shot);                                        // the reload re-sized (cleared) the flip canvas: repaint, transform kept
       turnSlide(t.dir,t.held.flipText,t.held.p); }
     // A held drag whose turn did not happen (host refused, save failed, a list open won): back where it started.
     // TODO(R4 seam): the spread's edge turn (held.spread) grew this over-budget file; it moves out with the flip code.
-    function dropHeld(t){ const h=t.held; if(h.spread){ h.spread.finish(t.nb0!==undefined&&(NB!==t.nb0||cur!==t.cur0)); return; }   // the spread's leaf turns back (another note open: it just goes)
+    function dropHeld(t){ const h=t.held; if(h.still) return; if(h.spread){ h.spread.finish(t.nb0!==undefined&&(NB!==t.nb0||cur!==t.cur0)); return; }   // the spread's leaf turns back (another note open: it just goes)
       const ft=h.flipText, same=NB===t.nb0&&cur===t.cur0;
       const done=()=>{ flip.style.display='none'; if(book) book.unpose(); if(ft) ft.remove(); hidePeek(); pageInner.style.transition='none'; pageInner.style.transform='translateX(0)'; flipping=false; };
       if(!same){ done(); setupCanvases(true); return; }             // another note is open now: no slide back over it
