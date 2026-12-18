@@ -14,7 +14,7 @@ const flush = async () => { for (let i = 0; i < 60; i++) await Promise.resolve()
 const mem = () => { const m = new Map(); return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { m.set(k, String(v)); }, m }; };
 const blocked = () => ({ getItem() { throw new Error('SecurityError'); }, setItem() { throw new Error('SecurityError'); } });
 // acct: {list, readOk, writeOk} — the account; null = no store at all.
-function page({ src = TIPS, acct = { list: [], readOk: true, writeOk: true }, local = mem(), session = mem(), ctrls = [], one = false, modal = null } = {}) {
+function page({ src = TIPS, acct = { list: [], readOk: true, writeOk: true }, local = mem(), session = mem(), ctrls = [], one = false, modal = null, pop = null } = {}) {
   const dh = {};
   const win = { innerWidth: 390, innerHeight: 844, addEventListener() {}, localStorage: local, sessionStorage: session };
   if (acct) win.PATipsStore = { oneAtATimeOnly: one, writes: [],
@@ -22,7 +22,7 @@ function page({ src = TIPS, acct = { list: [], readOk: true, writeOk: true }, lo
     write: async (l) => { win.PATipsStore.writes.push(l); if (!acct.writeOk) return { ok: false }; acct.list = l.slice(); return { ok: true }; },
     reset: async () => ({ ok: true }) };
   const html = fakeEl('html');
-  const doc = { body: fakeEl('body'), documentElement: html, createElement: (t) => fakeEl(t), querySelector: (q) => (/:modal/.test(q) ? modal : null),
+  const doc = { body: fakeEl('body'), documentElement: html, createElement: (t) => fakeEl(t), querySelector: (q) => (/:modal/.test(q) ? modal : /cmenu-pop/.test(q) ? pop : null),
     querySelectorAll: () => ctrls, addEventListener: (t, f) => { (dh[t] = dh[t] || []).push(f); } };
   new Function('window', 'document', 'parent', src)(win, doc, {});   // eslint-disable-line no-new-func
   const tip = () => html.children.find((c) => c.classList.contains('pat-tip'));
@@ -167,4 +167,15 @@ test('GPT r3: device copies are per account; hide() mutes only that tip; reset w
   r.win.PATipsStore.reset = async () => { order.push('reset'); return { ok: true }; };
   r.T.register({ id: 'w', anchor: anchor(), text: 'W' }); await flush(); r.tip().fire('click'); await r.T.reset(); await flush();
   assert.deepEqual(order, ['write', 'reset']);
+});
+
+test('an open shell pop-up (.cmenu-pop) holds back a tip anchored outside it, unseen; inside it the tip shows', async () => {
+  const pop = fakeEl('div', { top: 56, left: 12, width: 366, height: 300 });   // the demo sign-in popover at 390
+  const r = page({ pop }); r.T.register({ id: 'out', anchor: anchor(), text: 'O' }); await flush();
+  assert.equal(r.tip(), undefined, 'no tip over the open pop-up');
+  assert.deepEqual(r.T.seen(), [], 'not stored: it shows once the pop-up closes');
+  const s = page({ pop }); s.T.register({ id: 'in', anchor: anchor(100, 20, { closest: (sel) => (sel === '.cmenu-pop' ? pop : null) }), text: 'I' }); await flush();
+  assert.ok(s.tip(), 'CONTROL: an anchor inside the pop-up (a ⋯ menu row) gets its tip');
+  const c = page(); c.T.register({ id: 'none', anchor: anchor(), text: 'N' }); await flush();
+  assert.ok(c.tip(), 'CONTROL: no pop-up open, the tip shows');
 });

@@ -118,7 +118,13 @@
   const layerOff=el=>{ try{ return typeof el.closest==='function'&&!!el.closest('[inert],[hidden]'); }catch(_){ return false; } };
   // An open MODAL dialog makes everything outside it inert without an [inert] attribute (GPT r2).
   const underModal=el=>{ try{ if(typeof el.closest==='function'&&el.closest('dialog[open]:modal')) return false; return !!document.querySelector('dialog[open]:modal'); }catch(_){ return false; } };   // inside one (stacked modals: Settings → Activity log) is fine   // no :modal (old engine): not detected
-  const onScreen=el=>!!el.isConnected&&visible(el)&&!layerOff(el)&&!underModal(el);
+  // POP_OPEN: an open shell pop-up (.cmenu-pop: a ⋯ menu, the demo sign-in and waiting-list popovers, the Publish sheet) is
+  // what the user looks at now, and none is modal, so a tip placed before it opened stayed on top of it (CI run 50397157601:
+  // the language tip on the sign-in popover's ✕). A tip whose anchor is outside the open pop-up waits, UNSEEN, until it
+  // closes (an anchor inside it, like the app ⋯ menu's rows, keeps its tip). Closed pop-ups are removed or [hidden] (#hmenu).
+  const POP_OPEN='.cmenu-pop:not([hidden])';
+  const underPop=el=>{ try{ const p=document.querySelector(POP_OPEN); if(!p||!visible(p)) return false; return !(typeof el.closest==='function'&&el.closest('.cmenu-pop')); }catch(_){ return false; } };   // a stub document: no pop-up
+  const onScreen=el=>!!el.isConnected&&visible(el)&&!layerOff(el)&&!underModal(el)&&!underPop(el);
   function next(){
     if(!seen) return null;   // a re-read in flight (a prefs push): nothing decided yet
     // muted: hidden by a signal this page cannot trust (hide()); not stored, back on a later open.
@@ -409,7 +415,8 @@
     return Math.abs(r.top-cur.at.top)>MOVED_PX||Math.abs(r.left-cur.at.left)>MOVED_PX; };
   function layerWatch(){
     const MO=window.MutationObserver; if(typeof MO!=='function'||!document.documentElement) return null;
-    try{ const mo=new MO(recs=>{ if(!(recs&&recs.length)||recs.some(r=>r.type!=='childList')||anchorMoved()) onScroll(); });   // no records said: re-place
+    // A pop-up added to the page (POP_OPEN) also re-checks, so the tip leaves before the pop-up's first tap needs it gone.
+    try{ const mo=new MO(recs=>{ if(!(recs&&recs.length)||recs.some(r=>r.type!=='childList')||anchorMoved()||(cur&&underPop(cur.el))) onScroll(); });   // no records said: re-place
       mo.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['inert','hidden']}); return mo; }
     catch(_){ return null; }   // old engine: the click/scroll/resize re-checks remain (R5 c)
   }

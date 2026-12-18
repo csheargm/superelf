@@ -36,8 +36,11 @@ const APP_OPENED_KEY='pa_app_opened';   // per device: {uid:[{s:slug,q:number},�
 const APP_OPENED_MAX=20;   // GUESSED: the home shows a head of three; older unconfirmed opens than this change nothing seen
 const APP_OPENED_TIMEOUT_MS=10000;   // R19, GUESSED: a stuck PUT gives up; the open stays kept for the next try
 // deps: uid(), recall(k)/remember(k,v) (PASW), put(body,signal) → Promise<Response>, order() → ME.appOrder,
-// setOrder(list) → ME.appOrder=list, render() → the home again.
+// setOrder(list) → ME.appOrder=list, render() → the home again, guest() → true for a signed-out demo guest (PAHome.guest).
+// A GUEST sends no order request at all and keeps no open: its home shows fixed cards (web/home-v2.js layout), so an order
+// PUT only wrote a throwaway profile and re-rendered Home for nothing. A guest's ▲/▼ shows on this page only.
 function makeAppOpened(d){
+  const off=()=>!!(d.guest&&d.guest());
   // One PUT at a time from this tab (queue): the node applies opens and moves in the order they were made, and an open made
   // while a PUT is out goes with the next one. movesMade: a move shows its order at once, so an earlier answer is not taken.
   let lastQ=0, movesMade=0, chain=Promise.resolve();
@@ -61,13 +64,14 @@ function makeAppOpened(d){
   }
   // An answer drops exactly the opens it carried (by q): an open made, or sent by another tab, meanwhile stays kept.
   const send=()=>queue(async(m)=>{
-    const sent=pending(); if(!sent.length) return false;
+    const sent=off()?[]:pending(); if(!sent.length) return false;
     const qs=new Set(sent.map((e)=>e.q));
     // Silent on purpose (R5 c): the app itself opened fine; only its place on the home waits. The open is kept on this
     // device, shown first already (order()), and sent again by the next open or the next boot (PROFILE_READY).
     try{ await put({appOpened:slugs(sent)},()=>keep(pending().filter((e)=>!qs.has(e.q))),m); return true; }catch(_){ return false; }
   });
   function opened(slug){
+    if(off()) return Promise.resolve(false);
     const now=pending(); lastQ=Math.max(Date.now(),lastQ+1,...now.map((e)=>e.q+1));
     keep([...now.filter((e)=>e.s!==slug),{s:slug,q:lastQ}]); return send();
   }
@@ -77,6 +81,7 @@ function makeAppOpened(d){
   // choice than any open, so the kept opens go out with it (the node applies them first) and are no longer kept: no later
   // resend can undo the move.
   function moved(a,b,list,fresh){
+    if(off()){ d.setOrder(list); return Promise.resolve(false); }
     const was=pending(), f=(Array.isArray(fresh)?fresh:[]).slice(0,APP_FRESH_MAX); keep([]); movesMade++; d.setOrder(list);
     const body={appOpened:slugs(was),appMove:[a,b],...(f.length?{appFresh:f}:{})};
     return queue(async(m)=>{ try{ await put(body,()=>{},m); return true; }catch(_){

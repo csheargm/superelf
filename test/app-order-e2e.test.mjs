@@ -215,3 +215,29 @@ test('every legal press on fresh, never-ordered and ordered apps: drawer, node a
     assert.equal(presses, 2 * (SHOWN.length - 1), 'every legal press ran');
   } finally { dropApps(['fresh1', 'fresh2']); await ctx.close(); }
 });
+
+// The node's answer re-draws Home when it differs from this device's view (another device's opens): PROFILE_READY →
+// PAAppOpened.send → loadApps. That re-draw must leave what the member is doing alone: the text typed in the ask box and its
+// focus, the Home scroll position, an open ⋯ menu.
+async function redrawWithKeptOpen(p, slug, other) {
+  await putOrder(other);   // another device reordered meanwhile: the answer differs from what this page shows
+  const n = await p.evaluate((s) => { window.__renders = window.__renders || 0; if (!window.__wrapped) { window.__wrapped = 1; const r = PAHome.render; PAHome.render = (a) => { window.__renders++; return r(a); }; }
+    PASW.remember('pa_app_opened', { [UID]: [{ s, q: Date.now() }] }); PAAppOpened.send(); return window.__renders; }, slug);   // an open the node never confirmed
+  await p.waitForFunction(([k, second]) => window.__renders > k && document.querySelectorAll('#hStart .ecard')[1]?.dataset.es === second, [n, other[0]], { timeout: 5000 });
+}
+test('the re-draw after the node answers keeps typed text, focus, scroll and an open ⋯ menu', { skip, timeout: 60000 }, async () => {
+  const ctx = await context(), p = await ctx.newPage();
+  await p.setViewportSize({ width: 390, height: 520 }); await p.goto(`http://127.0.0.1:${port}/`); await homeUp(p);
+  await p.evaluate(() => PATips.dismiss());   // a first-use tip would take the first tap below
+  await p.fill('#box', 'half a question'); await p.focus('#box');
+  const at = await p.evaluate(() => { const e = document.querySelector('#emptyState'); e.scrollTop = 40; return e.scrollTop; });
+  assert.ok(at > 0, 'CONTROL: Home scrolls at this size');
+  await redrawWithKeptOpen(p, 'notes', ['tasks', ...ORDER.filter((s) => s !== 'tasks')]);
+  assert.deepEqual(await p.evaluate(() => ({ v: $('#box').value, f: document.activeElement === $('#box'), y: $('#emptyState').scrollTop })),
+    { v: 'half a question', f: true, y: at }, 'typed text, focus and scroll survive the re-draw');
+  await p.click('#hmore'); await p.locator('#hmenu').waitFor();
+  await redrawWithKeptOpen(p, 'bible', ['school', ...ORDER.filter((s) => s !== 'school')]);
+  assert.equal(await p.evaluate(() => !$('#hmenu').hidden), true, 'the open ⋯ menu stays open');
+  assert.equal(await p.evaluate(() => $('#box').value), 'half a question', 'and the text is still there');
+  await ctx.close();
+});
