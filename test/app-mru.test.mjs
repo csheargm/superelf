@@ -96,7 +96,10 @@ test('promoteApp hands the open to PAAppOpened and re-renders only when the orde
 });
 
 test('MRU reuses the ▲/▼ ordering, it does not introduce a second one (R3)', () => {
-  assert.equal((SHELL.match(/appOrder:/g) || []).length, 1, 'exactly one place writes appOrder to the profile');
+  // Opens and ▲/▼ moves go as ops the node applies to ITS list (web/app-order.js); no shell code PUTs a whole appOrder.
+  assert.equal((SHELL.match(/appOrder:/g) || []).length, 0, 'the shell never writes this tab\'s whole (maybe stale) list');
+  const move = SHELL.match(/function moveApp\([\s\S]*?\n\}/)[0];
+  assert.match(move, /PAAppOpened\.moved\(names\[Math\.min\(i,j\)\],names\[Math\.max\(i,j\)\],names\)/, 'a move is sent as a move');
   assert.ok(!/localStorage\.[gs]etItem\(['"][^'"]*(?:mru|recent)/i.test(SHELL),
     'recency must live in the profile so it follows the account across devices, not in localStorage');
 });

@@ -106,3 +106,46 @@ test('opened before the profile arrived: the rest of the order is kept', { skip,
   assert.ok(await settledFirst(p, 'notes'));
   await ctx.close();
 });
+
+// ── ▲/▼ after an open (review of 2c319557, blocker 1 and 2): the manual move must survive a reload ──
+const drawer = (p) => p.evaluate(() => [...document.querySelectorAll('#dApps .dapp')].map((d) => d.dataset.n));
+const drawerFirst = (p, s) => p.waitForFunction((x) => document.querySelector('#dApps .dapp')?.dataset.n === x, s, { timeout: 5000 });
+const cards = (p) => p.evaluate(() => [...document.querySelectorAll('#hStart .ecard')].map((e) => e.dataset.es));
+async function nodeHead(want) {   // the node's order, polled: a move PUT is answered after the tap
+  for (let i = 0; i < 50; i++) { const o = await nodeOrder(); if (want.every((s, k) => o[k] === s)) return o; await new Promise((r) => setTimeout(r, 100)); }
+  return nodeOrder();
+}
+async function reloadSettled(p) {
+  await p.reload(); await homeUp(p);
+  await p.waitForFunction(() => !PAAppOpened.pending().length, null, { timeout: 5000 });
+  await new Promise((r) => setTimeout(r, 600));   // GUESSED: longer than one local PUT; a boot resend would show by now
+  return cards(p);
+}
+
+test('move down after an open the node never confirmed, then reload: the move stays', { skip, timeout: 60000 }, async () => {
+  const ctx = await context(), p = await launch(ctx);
+  await p.evaluate(() => { window.__failPut = true; const f = window.fetch; window.fetch = (u, o) => (window.__failPut && o && o.method === 'PUT'
+    && String(u).endsWith('/api/profile') ? Promise.resolve(new Response('{}', { status: 500 })) : f(u, o)); });
+  await openJournal(p); await p.evaluate(() => goHome());
+  assert.ok(await settledFirst(p, 'notes')); await drawerFirst(p, 'notes');
+  assert.deepEqual(await p.evaluate(() => PAAppOpened.pending()), ['notes'], 'unconfirmed (no vacuous pass)');
+  await p.evaluate(() => { window.__failPut = false; moveApp('notes', 1); });
+  await drawerFirst(p, 'redflags'); assert.deepEqual((await drawer(p)).slice(0, 2), ['redflags', 'notes'], 'the move shows');
+  assert.deepEqual((await nodeHead(['redflags', 'notes'])).slice(0, 2), ['redflags', 'notes'], 'the node took the move');
+  assert.deepEqual((await reloadSettled(p)).slice(0, 2), ['redflags', 'notes'], 'after a reload the Journal stays moved down');
+  assert.deepEqual((await nodeOrder()).slice(0, 2), ['redflags', 'notes'], 'no boot resend undid it');
+  await ctx.close();
+});
+
+test('two quick opens, then a move, then reload: the move stays', { skip, timeout: 60000 }, async () => {
+  const ctx = await context(), p = await launch(ctx);
+  await p.evaluate(() => { openApp(UID, 'notes', 'Journal'); openApp(UID, 'bible', 'Bible'); goHome(); });
+  await drawerFirst(p, 'bible');
+  await p.evaluate(() => moveApp('bible', 1));
+  await drawerFirst(p, 'notes'); assert.deepEqual((await drawer(p)).slice(0, 2), ['notes', 'bible']);
+  assert.deepEqual((await nodeHead(['notes', 'bible'])).slice(0, 2), ['notes', 'bible'], 'the node took the move');
+  assert.deepEqual(await p.evaluate(() => PAAppOpened.pending()), [], 'no open is left kept');
+  assert.deepEqual((await reloadSettled(p)).slice(0, 2), ['notes', 'bible'], 'the Bible stays second after a reload');
+  assert.deepEqual((await nodeOrder()).slice(0, 2), ['notes', 'bible']);
+  await ctx.close();
+});

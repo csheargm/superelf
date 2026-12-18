@@ -1188,16 +1188,6 @@ function noteNewApps(names){
   _saveAppSets();
   return new Set(_NEW_APPS);
 }
-// Persist the order to the profile endpoint, debounced so rapid ▲/▼ taps coalesce into one PUT.
-let appOrderTimer=null;
-function saveAppOrder(names){
-  clearTimeout(appOrderTimer);
-  appOrderTimer=setTimeout(()=>{
-    // Best-effort: ME.appOrder is already applied locally, and the next boot re-reads the
-    // server copy — so a transient failure degrades to "not yet synced", not a broken UI.
-    api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({appOrder:names})}).catch(()=>{});
-  },400);
-}
 // Most-recently-opened first: opening one of your OWN apps moves it to the head of the same saved order the ▲/▼ menu
 // writes, one ordering (R3). Family-shelf apps are excluded at the call site: appOrder describes own apps only.
 /* PA_APP_ORDER_JS */
@@ -1216,8 +1206,9 @@ function moveApp(name,dir){
   const i=names.indexOf(name), j=i+dir;
   if(i<0||j<0||j>=names.length) return;
   [names[i],names[j]]=[names[j],names[i]];
-  ME.appOrder=names;   // optimistic local update so the re-render reflects the swap immediately
-  saveAppOrder(names); // server-side persistence (debounced)
+  // Sent as a move, not this tab's whole list: the node puts the upper app directly before the lower one on ITS list, so an
+  // older tab never writes its old order back; kept opens go with it and no longer float on top (web/app-order.js moved).
+  PAAppOpened.moved(names[Math.min(i,j)],names[Math.max(i,j)],names);
   loadApps();
 }
 

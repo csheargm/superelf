@@ -7,7 +7,10 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - Opening a Family-shelf copy (uid 'shared') of an app the member also owns does not move the member's own app up (by
   design: appOrder is own apps only). Proposed rule for the owner: "Opening a shelf app you also own counts as opening
   yours", or "the home's Family shelf does not list an app you already have" (the drawer already marks it ✓ copied).
-- The ▲/▼ menu (moveApp) still PUTs the whole list from this tab; a tab holding an older order writes it back. Read in the code.
+- The ▲/▼ menu now sends a move ({appMove}), applied to the node's list. Only the first move of an app the node never ordered
+  (never opened nor moved) falls back to the tab's list, so an older tab can still write its order back then. Read in the code.
+- Two tabs of one device sending opens at the same moment: if their PUTs reach the node in the other order, an older open
+  can land above a newer one (one tab sends one PUT at a time; tabs do not share a queue). Read in the code.
 
 ## Move to the next day, known limits · 移到下一天的已知限制 (2026-12-17, feat/xmove-next-day, ADR 0064)
 - Undo cannot move items back across days; the source page's undo and redo are cleared after a move. The way back is Cut,
