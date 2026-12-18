@@ -13,10 +13,12 @@
 // MERGE (per page, then per item): a page the sender did not change since its base keeps the node's
 // current version (another tab or device); a page only the node has is kept unless the sender's base had
 // it (then the sender deleted it); a page BOTH changed is merged stroke by stroke (mergeRef, web/ink-merge.js,
-// docs/adr/0057) — before that release the sender's copy replaced it whole.
+// docs/adr/0057) — before that release the sender's copy replaced it whole. Typed text changed on both: a copy page
+// right after it (docs/adr/0065, web/copy-page.js through mergeRef).
 const PS_MARK='$ps', PS_VERSION=1, PS_REF='$pg', PS_PAGES_KEY='pages';
 const PK_KEY='k', PK_VERSION='1';
 const PS_HASH_RE=/^[0-9a-f]{64}$/;
+const PS_REDO_MAX=16;
 const psIsObj=(v)=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const psIsRef=(v)=>psIsObj(v)&&typeof v[PS_REF]==='string';
 // A `pages` array is split only when every object page has a unique string id (a merge keys on it).
@@ -116,26 +118,49 @@ function psAssemble(skel,pageText){
   const o=walk(skel); delete o[PS_MARK]; return o;
 }
 // cur: the node's skeleton (or null), mine: the sender's, base: its {at:{id:hash}} (null: it read nothing, so it
-// deleted nothing). mergeRef(curHash,mineHash) → the hash of the two pages merged; absent: the sender's page.
-function psMerge(cur,mine,base,mergeRef){
+// deleted nothing). mergeRef(curHash,mineHash,ctx) → the hash of the two pages merged; absent: the sender's page.
+// It may answer {hash, set:{id:hash}, after:[{id,src}]} instead (a copy page, docs/adr/0065): `set` are pages of the same
+// array it made or changed, `after` the new ones, each placed right after its `src`. ctx = {id, node, base, mine}.
+// keepPlace(id) → true: a page only the node has goes right after the page before it on the node, not at the end.
+function psMerge(cur,mine,base,mergeRef,keepPlace){
   if(!psIsSkeleton(cur)||!psIsSkeleton(mine)) return mine;   // nothing to keep from the node: the sender's text stands
   if(!base) base={};
-  const curMap=psRefMap(cur);
+  const curMap=psRefMap(cur), curOrder={};
+  for(const r of psRefs(cur)) (curOrder[r.at]||(curOrder[r.at]=[])).push(r.id);
   const walk=(v,at)=>{ if(Array.isArray(v)) return v.map((x,i)=>walk(x,psPath(at,i))); if(!psIsObj(v)) return v;
     const o={};
     for(const key of Object.keys(v)){ const x=v[key], here=psPath(at,key);
       if(key!==PS_PAGES_KEY||!Array.isArray(x)||!(x.some(psIsRef)||here in base||here in curMap)){ o[key]=walk(x,here); continue; }
-      const b=base[here]||{}, c=curMap[here]||{}, seen=new Set(), out=[];
+      const b=base[here]||{}, c={...(curMap[here]||{})}, seen=new Set(), out=[], place=[], slot=new Map(), mineById=new Map();
+      for(const pg of x) if(psIsRef(pg)) mineById.set(pg.id,pg);
+      const mineIds=new Set(mineById.keys()), redo=[];
+      const decide=(pg)=>{
+        const untouched=b[pg.id]===pg[PS_REF];
+        if(untouched&&!(pg.id in c)) return null;                   // another writer deleted a page this sender never touched
+        if(untouched) return {[PS_REF]:c[pg.id],id:pg.id};          // untouched here: the node's current version
+        const both=mergeRef&&(pg.id in c)&&c[pg.id]!==pg[PS_REF]&&c[pg.id]!==b[pg.id];   // changed here AND on the node since the base: both kept
+        if(!both) return pg;
+        const m=mergeRef(c[pg.id],pg[PS_REF],{id:pg.id,node:c,base:b,mine:mineIds});
+        if(!psIsObj(m)) return {[PS_REF]:m,id:pg.id};
+        for(const id of Object.keys(m.set||{})){ c[id]=m.set[id]; if(slot.has(id)) redo.push(id); }   // a copy page made or changed: the node's version from now on
+        for(const a of m.after||[]) if(!seen.has(a.id)&&!mineIds.has(a.id)){ seen.add(a.id); place.push({id:a.id,after:a.src}); }
+        return {[PS_REF]:m.hash,id:pg.id};
+      };
+      // A copy page this sender sent BEFORE the page that changed it is decided again against the node's new version.
+      // PS_REDO_MAX bounds a chain of copies of copies; GUESSED far past one (web/copy-page.js CP_DEPTH_MAX is 3).
+      const settle=()=>{ for(let k=0;redo.length&&k<PS_REDO_MAX;k++){ const id=redo.shift(); out[slot.get(id)]=decide(mineById.get(id)); } };
       for(const pg of x){
         if(!psIsRef(pg)){ out.push(pg); continue; }
-        seen.add(pg.id);
-        const untouched=b[pg.id]===pg[PS_REF];
-        if(untouched&&!(pg.id in c)) continue;                     // another writer deleted a page this sender never touched
-        if(untouched){ out.push({[PS_REF]:c[pg.id],id:pg.id}); continue; }   // untouched here: the node's current version
-        const both=mergeRef&&(pg.id in c)&&c[pg.id]!==pg[PS_REF]&&c[pg.id]!==b[pg.id];   // changed here AND on the node since the base: both kept
-        out.push(both?{[PS_REF]:mergeRef(c[pg.id],pg[PS_REF]),id:pg.id}:pg);
+        seen.add(pg.id); slot.set(pg.id,out.length); out.push(decide(pg)); settle();
       }
-      for(const id of Object.keys(c)) if(!seen.has(id)&&(!(id in b)||c[id]!==b[id])) out.push({[PS_REF]:c[id],id});   // added by another writer, or changed there since this sender deleted it (its edits are kept; GPT r1)
+      const ord=(curOrder[here]||[]).concat(Object.keys(c));
+      for(const id of [...new Set(ord)]) if(!seen.has(id)&&(!(id in b)||c[id]!==b[id])){   // added by another writer, or changed there since this sender deleted it (its edits are kept; GPT r1)
+        seen.add(id); const i=ord.indexOf(id);
+        if(keepPlace&&keepPlace(id)) place.push({id,after:ord.slice(0,i).reverse()}); else out.push({[PS_REF]:c[id],id}); }   // the nearest page before it that stays
+      for(let i=out.length-1;i>=0;i--) if(out[i]===null) out.splice(i,1);
+      for(const p of place){ let i=-1; for(const a of [].concat(p.after)){ i=out.findIndex((r)=>psIsObj(r)&&r.id===a); if(i>=0) break; }
+        const ref={[PS_REF]:c[p.id],id:p.id};   // its version now: a later page of this save may have changed it
+        if(i<0) out.push(ref); else out.splice(i+1,0,ref); }
       o[key]=out;
     }
     return o; };

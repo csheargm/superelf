@@ -1,0 +1,28 @@
+<!-- PANoteCopyPage — 冲突副本页的一次性提示 · the one-time tip beside a Conflict copy page (docs/adr/0065). When the node
+     kept two versions of one page's typed text, the other version is a page right after it whose first line is the
+     conflict title (web/copy-page.js; the title is web/offline-merge.js OFF_CONFLICT_TITLE, put in by web.mjs at the
+     PA_COPY_TITLE marker, R3). The first time such a page is on screen, PATips shows one bilingual tip beside its
+     title, dismissed with one tap (PATips' 44 px ✕, a tap on it, or the first press elsewhere); never again on this
+     account. No buttons: the user deletes the page they do not want with the ordinary page delete.
+     Carried by note-ui (its PA_NOTE_COPYPAGE_UI marker), registered in web.mjs PA_COMPONENTS. Journal and Bible note
+     both mount PANote, so both get it. Driven by test/copy-page-e2e.test.mjs. -->
+<script>
+(function(){
+  if(window.PANoteCopyPage) return;
+  const TITLE=/* PA_COPY_TITLE */'';
+  const TIP='冲突副本：这页的文字在两台设备上都改过，另一版放在这一页。不要的那一页，删掉即可。 · '+
+    'Conflict copy: this page\'s text was changed on two devices, and the other version is kept on this page. Delete the page you do not want.';
+  // The title line of a copy page on screen: the first line of a page's text, bold, exactly the title.
+  function anchor(){
+    for(const b of document.querySelectorAll('.pan-textlayer > div:first-child > b')){
+      if(b.textContent!==TITLE) continue;
+      const r=b.getBoundingClientRect();
+      if(r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight) return b;
+    }
+    return null;
+  }
+  window.PANoteCopyPage={TITLE,TIP,anchor};
+  function register(){ if(window.PATips) window.PATips.register({id:'note-copy-page',anchor,text:TIP,dismissOnUse:true}); }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',register,{once:true}); else register();
+})();
+</script>

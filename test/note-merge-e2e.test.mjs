@@ -70,16 +70,18 @@ for (const offline of [false, true]) test(`two devices edit one page with pen, e
     assert.equal(s.filter((x) => x.c === '#111111').length, 0, 'A\'s erase is honoured');
     const moved = s.find((x) => x.c === '#222222'); assert.ok(moved && moved.p[0][1] > 0.55, 'B\'s lasso move is kept, once: ' + JSON.stringify(ys));
     assert.equal(s.filter((x) => x.c !== '#111111' && x.c !== '#222222').length, 2, 'both new pen strokes kept; B\'s undone stroke is gone');
-    const html = readNoteJson(file(cur)).pages[0].pageHtml;
-    assert.ok(html.includes('FROM-A') && html.includes('FROM-B') && html.split('BASE').length === 2, 'both typed paragraphs kept, the shared one once: ' + html);
+    // Typed text changed on both devices: one version stays on the page, the other is a Conflict copy right after it (ADR 0065).
+    const pg = readNoteJson(file(cur)).pages, html = pg[0].pageHtml, copy = (pg[1] || {}).pageHtml || '';
+    assert.equal(pg.length, 2, 'the page and its copy');
+    assert.ok((html + copy).includes('FROM-A') && (html + copy).includes('FROM-B') && html.split('BASE').length === 2, 'both typed versions kept, one per page: ' + html + ' | ' + copy);
     for (const d of [A, B]) {   // a reload on each device shows the node's union
       const f = await openJournal(d.p); await drawMode(f);
       // The open reads the node after the frame boots; openJournal only waits a guessed 300 ms (its PANotesBoot wait
       // is a no-op), so wait for the read itself, bounded. CI run 49169973127 (webkit 2/3) read the text before it.
-      const both = () => { const t = document.querySelector('.pan-textlayer').textContent; return t.includes('FROM-A') && t.includes('FROM-B'); };
+      const both = () => { const t = document.querySelector('.pan-textlayer').textContent; return (t.includes('FROM-A') || t.includes('FROM-B')) && document.querySelector('.pan-lbl').dataset.page === '1 / 2'; };
       await f.waitForFunction(both, null, { timeout: 15000 }).catch(() => { /* reported by the assert below, with the text */ });
       const n = await f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
-      assert.ok(n.includes('FROM-A') && n.includes('FROM-B'), 'reloaded page shows both texts: ' + n);
+      assert.ok(n === readNoteJson(file(cur)).pages[0].pageHtml.replace(/<[^>]+>/g, ''), 'the reloaded page shows the node\'s page: ' + n);
     }
   } finally { await A.ctx.close(); await B.ctx.close(); }
 });
