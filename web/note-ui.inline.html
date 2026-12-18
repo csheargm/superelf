@@ -4021,6 +4021,13 @@
     // pen's pointerdown, so its moves/hover are the only sign we get).
     host.addEventListener('pointermove',e=>{ if(e.pointerType==='pen'){ penSeenAt=Date.now(); if(flipTouch&&(flipTouch.canFlip||flipTouch.started)) dropFlip('flip-dropped-pen-move',e); } },{capture:true});
     host.addEventListener('pointerdown',e=>{ if(e.pointerType==='pen') penLandsInFlip(e); },{capture:true});   // after guard 1: a live flip is dropped first
+    // A MOUSE PRESS ENDS THE TURN TOO（鼠标按下也结束翻页）, as a nib and a finger do: a press on the spread's next-day page opens
+    // that day with the FLIP_MS slide, and a mouse stroke begun inside the slide was refused ('refused-flipping') for its whole
+    // drag, no ink and no word (CI 2026-12-18, test/note-spread-facing-edit-more-e2e). The one settle path; its log says -pen.
+    // Not on the facing picture: its own press (web/note-spread-press) takes that, and a reroute would ink the live page too.
+    // TODO(R4): grows this over-budget file; the split seam is the routing block (see PA_PENCIL_LOG).
+    listenG(window,'pointerdown',e=>{ if(e.pointerType==='mouse') turnAtNib=flipping; },{capture:true});
+    host.addEventListener('pointerdown',e=>{ if(e.pointerType==='mouse'&&!onSpreadPic(e)) penLandsInFlip(e); },{capture:true});
     // A FINGER ENDS THE SETTLE TOO（手指落下也结束翻页收尾）: a swipe that began within FLIP_MS+40 ms of the last lift was
     // refused ('refused-flipping'), so a reader turning page after page lost every other swipe (swipe review 2026-12-14,
     // WebKit: all 0-300 ms gaps refused). The settle runs now (as for the nib) and the same touch arms a new swipe; while
