@@ -7,9 +7,11 @@ import fs from 'node:fs';
 import { imMergePage, imTombstone } from '../lib/page-store.mjs';
 
 const UI = fs.readFileSync(new URL('../web/note-ui.inline.html', import.meta.url), 'utf8');
-const rule = /const sheetEmpty=(p=>[^;]*);/.exec(UI), ser = /serialize:\(\)=>\{ commitPageHtml\(\); return ([^;]*); \},/.exec(UI);
+const rule = /const sheetEmpty=(p=>[^;]*);/.exec(UI), ser = /serialize:\(\)=>\{ commitPageHtml\(\); (.*?:NB;) \},/.exec(UI);
 const sheetEmpty = new Function('pageHasText', `return ${rule[1]};`)((p) => !!(p && p.pageHtml));
-const serialize = (NB, sheetPg) => new Function('NB', 'sheetPg', 'sheetEmpty', `return ${ser[1]};`)(NB, sheetPg, sheetEmpty);
+// The pad's save, as the guard calls it time after time: sheetPg is the pad's own variable, so one pad keeps it between saves.
+const padOf = (NB, sheet) => new Function('NB', 'sheetPg', 'sheetEmpty', `return () => { ${ser[1]} };`)(NB, sheet, sheetEmpty);
+const serialize = (NB, sheetPg) => padOf(NB, sheetPg)();
 const fresh = (id) => ({ id, strokes: [], images: [], pageHtml: '' });
 const stroke = (id) => ({ id, p: [[0.1, 0.1, 0.5]] });
 
@@ -32,4 +34,16 @@ test('the flow: a sheet saved with a stroke, then erased, keeps the stroke gone 
   assert.ok(sent, 'the erased sheet is in the save');
   assert.deepEqual(imMergePage(stored, sent).strokes, [], 'the erased stroke does not come back');
   assert.equal(imMergePage(stored, fresh('sh')).strokes.length, 1, 'CONTROL: without the tombstone the merge keeps it');
+});
+
+// GPT review of this fix: the sheet was judged afresh at every save, so one stored with a bookmark and then un-bookmarked
+// was left out again and the save guard refused the write (pages 2→1), blocking every later save of the note.
+test('once the sheet has gone into a save it is a page like any other: emptied again, it stays in the next save', () => {
+  const first = { ...fresh('p0'), strokes: [stroke('s0')] }, sheet = { ...fresh('sh'), bm: { at: 1, th: '' } };
+  const save = padOf({ pages: [first, sheet] }, sheet);
+  assert.equal(save().pages.length, 2, 'CONTROL: the bookmarked sheet is saved');
+  delete sheet.bm;
+  assert.equal(save().pages.length, 2, 'the bookmark removed: the page count does not shrink under the guard');
+  const never = fresh('sh2'), save2 = padOf({ pages: [first, never] }, never);
+  assert.equal(save2().pages.length, 1); assert.equal(save2().pages.length, 1, 'CONTROL: a sheet never written on stays out, save after save');
 });

@@ -26,6 +26,7 @@ test('two findings whose request holds only one: the second is left out, said wh
   assert.match(seen.published.request, /lib\/a\.mjs/); assert.doesNotMatch(seen.published.request, /lib\/b\.mjs/);
   assert.equal(out[1].state, 'failed'); assert.equal(out[1].reason, 'noRoom');
   assert.equal(failedReason(NO_ROOM), 'noRoom');
+  assert.equal(failedReason('PATCH_STALE: main changed NO_ROOM.txt'), 'stale', 'only the reason line itself, never a file name inside another failure');
   assert.match(fixStatusWords(out[1]), /^没有自动修好：合并改动的修复请求放不下这一条.* · not fixed automatically: the combined fix request had no room for it/);
 });
 

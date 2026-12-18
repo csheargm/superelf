@@ -4928,7 +4928,7 @@
     const guard=makeSaveGuard({
       // Committing the live text region here means a save can never persist a stale page, and
       // it happens synchronously so the census baseline matches exactly what is written.
-      serialize:()=>{ commitPageHtml(); return sheetPg&&NB.pages.length>1&&NB.pages.includes(sheetPg)&&sheetEmpty(sheetPg)?Object.assign({},NB,{pages:NB.pages.filter(p=>p!==sheetPg)}):NB; },   // a blank sheet a press made live is not stored (takeSheet)
+      serialize:()=>{ commitPageHtml(); if(sheetPg&&!sheetEmpty(sheetPg)) sheetPg=null; return sheetPg&&NB.pages.length>1&&NB.pages.includes(sheetPg)?Object.assign({},NB,{pages:NB.pages.filter(p=>p!==sheetPg)}):NB; },   // a blank sheet a press made live is not stored (takeSheet); once it goes into a save it is a page like any other (left out again, the guard refused the save: pages 2→1)
       busy:()=>penBusy()||flipBusy(),   // an autosave waits out a writing pen or a finger turn (capped at PEN_HOLD_MAX_MS)
       // ONE atomic write of the WHOLE notebook. No plan, no page list, no index: the store gets
       // exactly what the pad holds and either takes all of it or takes none of it.

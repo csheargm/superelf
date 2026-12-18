@@ -128,7 +128,7 @@ test('one rule in the source: every check that keeps or adopts a thread by key a
   const src = stripComments(CHAT);
   assert.match(src, /const scopeNow=k=>opts\.scopeAt\?opts\.scopeAt\(k\):undefined;/, 'one reader of the host\'s place');
   assert.match(src, /if\(k===loadedKey&&scopeNow\(k\)===loadedAt\)\{/, 'open() keeps the loaded thread only in the scope it was loaded in');
-  assert.match(src, /const shownStill=\(\)=>\(myLoad===_loadSeq\|\|\(k!=null&&key===k\)\)&&scopeNow\(k\)===at;/, 'send() adopts and titles only while the scope it was sent in is the host\'s');
-  assert.equal(src.split('myLoad===_loadSeq||(k!=null&&key===k)').length, 2, 'and no second copy of the key-only check is left');
+  assert.match(src, /const shownStill=\(\)=>\(myLoad===_loadSeq\|\|\(k!=null&&k!==''&&key===k\)\)&&scopeNow\(k\)===at;/, 'send() adopts and titles only while the scope it was sent in is the host\'s');
+  assert.equal(src.split('myLoad===_loadSeq||(k!=null&&k!==\'\'&&key===k)').length, 2, 'and no second copy of the key-only check is left');
   assert.equal(src.split('k===loadedKey').length, 2, 'nor of the key-only cache check');
 });

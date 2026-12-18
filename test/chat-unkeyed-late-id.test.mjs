@@ -11,6 +11,7 @@ const shownStill = (v) => new Function('myLoad', '_loadSeq', 'key', 'k', 'scopeN
 test('send(): the late id of an unkeyed turn is adopted only by the load it was sent in', () => {
   assert.ok(m, 'shownStill is one expression in send()');
   assert.equal(shownStill({ myLoad: 1, loadSeq: 2, key: null, k: null }), false, 'another unkeyed chat was opened: its thread is not overwritten');
+  assert.equal(shownStill({ myLoad: 1, loadSeq: 2, key: '', k: '' }), false, 'an empty key is unkeyed too (setCid binds it nowhere)');
   assert.equal(shownStill({ myLoad: 1, loadSeq: 1, key: null, k: null }), true, 'CONTROL: the same unkeyed chat still adopts its id');
   assert.equal(shownStill({ myLoad: 1, loadSeq: 2, key: 'v3', k: 'v3', scope: 'c1', at: 'c1' }), true, 'CONTROL: a real key reopened in the same scope adopts');
   assert.equal(shownStill({ myLoad: 1, loadSeq: 2, key: 'v3', k: 'v3', scope: 'c2', at: 'c1' }), false, 'CONTROL: not once the host moved the scope');
