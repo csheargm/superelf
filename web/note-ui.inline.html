@@ -3715,7 +3715,10 @@
     const blankPg=p=>!(hasRealInk(p)||((p&&p.images)||[]).length||pageHasText(p));
     // The press-made sheet is dropped at save ONLY with nothing on it at all: any stroke counts, a click dot too (blankPg skips
     // dots under STRAY_INK_SPAN, so a period or a tick on the sheet was silently lost; review, 2026-12-17).
-    const sheetEmpty=p=>!(((p&&p.strokes)||[]).length||((p&&p.images)||[]).length||pageHasText(p));
+    // Nor with a bookmark on it (the ribbon tap was lost), nor once it has held anything: its tombstones (del) or a text
+    // version (hv) mean it was written on and may be stored, and leaving it out dropped those deletions, so a merge
+    // brought the deleted items back (nightly review 2026-12-18).
+    const sheetEmpty=p=>!(((p&&p.strokes)||[]).length||((p&&p.images)||[]).length||pageHasText(p)||(p&&(p.bm||p.hv||(p.del&&Object.keys(p.del).length))));
     // Page i of this note becomes live in place; the selection is the caller's (goPage clears it, a cross-page move keeps it).
     function goLive(i){ if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
     const openNext=()=>{ if(edgeBusy||flipping) return false; keepTool=NB.id; const r=flipTo(NB.pages.length); if(!edgeBusy) keepTool=null; return r; };   // no open started (flipTo's edgeGo sets edgeBusy at once): nothing to keep
@@ -4925,7 +4928,7 @@
     const guard=makeSaveGuard({
       // Committing the live text region here means a save can never persist a stale page, and
       // it happens synchronously so the census baseline matches exactly what is written.
-      serialize:()=>{ commitPageHtml(); return sheetPg&&NB.pages.length>1&&NB.pages.includes(sheetPg)&&sheetEmpty(sheetPg)?Object.assign({},NB,{pages:NB.pages.filter(p=>p!==sheetPg)}):NB; },   // a blank sheet a press made live is not stored (takeSheet)
+      serialize:()=>{ commitPageHtml(); if(sheetPg&&!sheetEmpty(sheetPg)) sheetPg=null; return sheetPg&&NB.pages.length>1&&NB.pages.includes(sheetPg)?Object.assign({},NB,{pages:NB.pages.filter(p=>p!==sheetPg)}):NB; },   // a blank sheet a press made live is not stored (takeSheet); once it goes into a save it is a page like any other (left out again, the guard refused the save: pages 2→1)
       busy:()=>penBusy()||flipBusy(),   // an autosave waits out a writing pen or a finger turn (capped at PEN_HOLD_MAX_MS)
       // ONE atomic write of the WHOLE notebook. No plan, no page list, no index: the store gets
       // exactly what the pad holds and either takes all of it or takes none of it.

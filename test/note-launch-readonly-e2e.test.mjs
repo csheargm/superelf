@@ -53,6 +53,11 @@ test('the launch copy takes no paste (Cmd V, the toolbar button) and no new page
   assert.equal(p1.strokes, 0, 'Cmd V pasted nothing on the copy');
   assert.ok(p1.flash.includes(TXT.updating), `and the reader is told why (${p1.flash})`);
   const reached = await clickAt(p, shown.f, '.pan-pastebtn');
+  // The curtain may cover the button (then no click was made above): its own handler is pressed as well, as the add-page
+  // and trash presses below, so this never passes without Paste being tried (nightly review 2026-12-18).
+  const pressed = await frameOf(p).evaluate(() => { const el = [...document.querySelectorAll('.pan-pastebtn')].find((e) => e.offsetWidth > 0); if (!el) return false; el.click(); return true; });
+  assert.equal(pressed, true, 'CONTROL: the toolbar Paste button is shown and was pressed');
+  await p.waitForTimeout(300);
   assert.equal((await pad(frameOf(p))).strokes, 0, `the toolbar's Paste pasted nothing either (button reachable: ${reached})`);
   await frameOf(p).evaluate(() => document.querySelector('.pan-add').click());   // the ⋯ menu's "add page" presses this button (PANoteFloat press)
   await p.waitForTimeout(300);

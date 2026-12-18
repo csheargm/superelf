@@ -1163,7 +1163,7 @@
       // The host's own place for this scope NOW, handed back with the thread id (setCid): a key need not name it. The Bible's
       // key is the verse number alone, so an id that arrived after the reader moved on was bound to the next chapter's verse.
       const at=scopeNow(k);
-      const shownStill=()=>(myLoad===_loadSeq||key===k)&&scopeNow(k)===at;   // this turn's scope is the one shown: same load or the key reopened, AND the host has not moved it elsewhere
+      const shownStill=()=>(myLoad===_loadSeq||(k!=null&&k!==''&&key===k))&&scopeNow(k)===at;   // this turn's scope is the one shown: same load or the key reopened (a real key only, as setCid: every unkeyed chat has key null, so null===null named another chat), AND the host has not moved it elsewhere
       const cid = curConvo;
       const first=!cid;
       const lbl = opts.getLabel ? opts.getLabel(k) : undefined;

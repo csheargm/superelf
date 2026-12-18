@@ -240,7 +240,11 @@ test('the owner chat\'s served-code deny covers every path the nightly fix uses 
   const denies = ownerCodeDenies('/data/superelf', selfpubRoot(cfg));
   const rule = denies.find((r) => r === `Edit(/${selfpubRoot(cfg)}/**)`);
   assert.ok(rule, 'the selfpub root is denied as a whole');
-  const covered = (p) => p.startsWith(`${rule.slice('Edit(/'.length, -'/**)'.length)}/`);
+  // In rule form (forward slashes), whatever the OS: path.join gives backslashes on Windows, where a plain startsWith
+  // against the rule never matched (nightly review 2026-12-18).
+  const slashed = (p, sep = path.sep) => p.split(sep).join('/');
+  assert.equal(slashed('\\data\\superelf-src\\w\\slot-1', '\\'), '/data/superelf-src/w/slot-1', 'CONTROL: a Windows path is compared in rule form');
+  const covered = (p) => slashed(p).startsWith(`${rule.slice('Edit(/'.length, -'/**)'.length)}/`);
   const used = [];
   const l = lane();
   const tryFix = async (a) => { used.push(a.slot); if (a.diffs) used.push(a.diffs); return l.tryFix(a); };
