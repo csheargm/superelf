@@ -2304,6 +2304,10 @@ window.addEventListener('message',async(e)=>{
         // Offline-first: a network failure queues the write on this device, {ok:true,offline:true} (web/offline-client.js §2).
         return PAOffline.write(appSlug,m.path,m.data,()=>relayCall('/api/save-data',{method:'POST',headers:packed.headers,body:packed.body},'raw'));
       }),sent);
+    } else if(m.kind==='save-node'){   // TODO(R4 seam): broker kinds → their own file
+      // A notebook write only the node may confirm (the Journal's next-day move, docs/adr/0064): no local row, no queue.
+      if(typeof m.path!=='string'||m.path.includes('..')||!/\.json$/.test(m.path)) return reply(relayBadPath());
+      reply(await PALocalSave.saveNode(appSlug,m.path,m.data));
     } else if(m.kind==='upload'){
       // THE attachment path — the notebook's photo insert, PAChat's paperclip and any
       // app's file picker all land here. LEFTOVER (e): an oversized photo used to reach the

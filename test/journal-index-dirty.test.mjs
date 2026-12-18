@@ -16,8 +16,11 @@ const between = (s, a, b) => { const i = s.indexOf(a); assert.ok(i >= 0, 'start 
 const indexBlock = (s) => between(s, 'async function writeIndexNow()', 'writeIndexNow() : {ok:true}; }');
 const refreshBody = (s) => between(s, '  onRefresh:async()=>{', '\n  },');
 const saveBody = (s) => between(s, '  save:async(nb)=>{', '\n  },');
-// The part of save() this fix touches (the rest differs by design until the owner's next shelf promote).
-const saveRelookup = (s) => between(saveBody(s), 'const r=await writeNote(e.id,nb);', 'scheduleIndex();');
+// The part of save() this fix touches: the re-lookup (the row stamp after it differs by design: the owner Journal stamps
+// through stampEntry, shared with its next-day move, until the owner's next shelf promote).
+const saveRelookup = (s) => between(saveBody(s), 'const r=await writeNote(e.id,nb);', 'else S.entries.unshift(e); }');
+// The owner Journal's row stamp (shared by its save hook and its next-day move, R3); the shelf copies stamp inline.
+const stampFn = (s) => (s.includes('function stampEntry(e,nb){') ? between(s, 'function stampEntry(e,nb){', 'scheduleIndex(); }') : '');
 
 function harness(rel, { writeOk }) {
   const s = src(rel);
@@ -51,7 +54,7 @@ for (const rel of COPIES) {
     const stale = { id: 'n1', title: 'x' }; const S = { entries: [stale] }; let fresh;
     const make = new Function('S', 'curId', 'DATA', 'book', 'entryById', 'writeNote', 'previewOf', 'derivedTitleOf',
       'scheduleIndex', 'pad', 'displayTitle', 'syncDrawer', 'window', 'paNotice', 'promoteNote', 'entryPath', 'VISITS',
-      'return {' + saveBody(s) + '}.save;');
+      stampFn(s) + '\nreturn {' + saveBody(s) + '}.save;');
     const save = make(S, 'n1', { blockedReason: () => '' }, null, (id) => S.entries.find((x) => x.id === id),
       async () => { fresh = { id: 'n1', title: 'x' }; S.entries = [fresh]; return { ok: true }; },   // a refresh swaps the list mid-save
       () => 'pv', () => 'dt', () => {}, null, () => '', () => {}, {}, () => {}, () => null, (id) => id, null);   // VISITS: no visit cache in this unit

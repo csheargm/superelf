@@ -3,7 +3,7 @@
      Carried by note-ui (its PA_NOTE_XMOVE_UI marker), registered in web.mjs PA_COMPONENTS, attached by PANoteSelect.
      Only the Journal's two-page spread uses it (N.spread, web/note-spread): the Bible note has no spread, so every hook
      below returns at once there and its select is unchanged.
-       PANoteXMove.attach(N,S) → {lift(), lifted(), frame(L)→bool, drop(e)→bool, swap(entry,toStack), tip()}
+       PANoteXMove.attach(N,S) → {lift(), lifted(), frame(L)→bool, drop(e)→bool, swap(entry,toStack), tip(), busy()→bool}
          N = the pad's interface (note-ui), S = the selection's (PANoteSelect: sel, dragLayer, takeLayer, moveItems, clampDrop).
      THE GHOST: in the spread a lifted selection is its drag layer's canvas laid over the stage (.pnxm-ghost, above the
      facing picture), so it stays visible over both pages; a move only sets its transform (O(1), no redraw).
@@ -12,8 +12,13 @@
          with them still selected; ONE undo entry on it carries both pages; one save; both pages' `updated` stamped;
        · the empty next sheet: that sheet becomes this note's next page first, then as above; undo keeps that page (empty)
          and its tombstones, so another device's copy of it loses the items too (GPT #3: a removed page carried none);
-       · the next day's page (another note): refused. The items go back where they were lifted, nothing is saved, and a
-         flash says to Cut, turn the page and Paste (moving into another day is not built);
+       · the next day's page (another note; owner 2026-12-17: "a continuous page irrespective of the days"): the items move
+         into THAT note (dayDrop, docs/adr/0064). Order: this day's own save settles, the next day is written and CONFIRMED
+         BY THE NODE (host edge.edit: read, add, save-node), then the items leave this page (tombstoned, its undo and redo
+         cleared) and that removal's own write is confirmed, then that day opens with them selected where released. Offline,
+         no node answer, that day deleted elsewhere, any refusal: the drop is refused, the items back where lifted, a
+         bilingual hint. A failed save of this day after that leaves a copy on both days, said so, never none. Undo cannot
+         move them back across days (its entry goes at the drop): a one-time tip says how;
        · the live page, a cancelled drag, a turn, a stale layout, or no layer (the canvas memory fallback, mostly the 12.9-inch
          iPad): the usual same-page drop, clamped. -->
 <style id="pnxm-style">
@@ -24,7 +29,34 @@
 (function(){
   if(window.PANoteXMove) return;
   const TXT={ tip:'拖过中缝可移到另一页 · Drag across the middle to move it to the other page',
-    day:'不能移到另一天：请剪切，翻页，再粘贴 · Can’t move to another day: Cut, turn the page, then Paste' };
+    busy:'正在移到下一天… · Moving to the next day…',
+    fail:'没能移到下一天，内容留在原处 · Could not move to the next day; the items stay here: ',
+    stale:'页面刚变过，请再拖一次 · the page just changed, drag again',
+    timeout:'移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可 · The move was not confirmed; the items stay here. If they also appear on that day, delete one copy',
+    offline:'离线时不能移到另一天，内容留在原处 · Can’t move to another day while offline; the items stay here',
+    gone:'那一天已在别的设备上删除，内容留在原处 · That day was deleted on another device; the items stay here',
+    idle:'这一天还在保存，内容留在原处，请稍后再拖 · This day is still saving; the items stay here. Drag again in a moment',
+    copied:'已复制到下一天，原处也保留 · Copied to the next day; they also stay here',
+    srcFail:'已放到下一天，但这里的移除还没保存好，会自动重试；在此之前别的设备上两天都有 · Put on the next day, but removing them here is not saved yet; it will retry. Until then other devices show them on both days',
+    movedElse:'已移到下一天的第一页 · Moved to the next day’s first page',
+    xday:'已移到这一天。撤销不能移回：要移回，请剪切，翻回前一天，再粘贴 · Moved to this day. Undo can’t move it back: Cut, turn back a day, then Paste' };
+  // Read at use time (tests shorten them). dayMs: the whole move's backstop, over the host's read (20 s, LOAD_TIMEOUT_MS) and
+  // write (SAVE_TIMEOUT_MS) deadlines, which stay; guessed: read + write + margin. selMs: how long the opened day is
+  // waited for to select the items (guessed: the read deadline plus margin; the items are saved either way). idleMs: how
+  // long this day's own save may take to settle (guessed: SAVE_TIMEOUT_MS, 20 s, plus margin).
+  const CFG={dayMs:45000,selMs:25000,pollMs:100,idleMs:25000};
+  // PURE: the moved items (copies, ids kept) into the next day's first page, once each (imApplyAdds skips an id the page
+  // holds or has tombstoned). → false: no page to put them on, the note read is not the one painted (nbId: its notebook id),
+  // so nothing is ever written into another note, or fewer items would arrive than were sent: the move is refused.
+  function intoDay(nb,M,nbId){ const pg=nb&&Array.isArray(nb.pages)&&nb.pages[0]; if(!pg||(nbId&&nb.id!==nbId)) return false;
+    const n=imApplyAdds(pg,'strokes',M.filter(it=>it.p))+imApplyAdds(pg,'images',M.filter(it=>!it.p));
+    if(n<M.length) return false;
+    pg.updated=nb.updated=Date.now(); return true; }
+  // The hint for a refused move into the next day (r: the host's answer, or the backstop's {late}). The offline text
+  // only when nothing was sent: a write that left (r.sent: no node verdict proves nothing was written) may be on that day, so it names the copy.
+  const failText=r=>!r?TXT.fail:(r.late||r.code==='timeout'||r.sent)?TXT.timeout:(r.code==='network'||r.code==='offline')?TXT.offline
+    :r.code==='note_deleted'?TXT.gone:TXT.fail+(r.error||'');
+  const within=(p,ms)=>{ let t; return Promise.race([p,new Promise(r=>{ t=setTimeout(()=>r({ok:false,late:true}),ms); })]).finally(()=>clearTimeout(t)); };
   function attach(N,S){
     const spread=()=>{ const sp=N.spread; return sp&&sp.on()&&!sp.turning()?sp:null; };
     const snapOf=pg=>({s:pg.strokes.map(N.cloneStroke),t:pg.pageHtml||'',i:pg.images.map(im=>({...im}))});
@@ -33,7 +65,7 @@
       return {x:ir.left-sr.left+st.scrollLeft,y:ir.top-sr.top+st.scrollTop,kz:ir.width/N.W}; };
     let pre=null;   // the live page before the lift (its arrays, tombstones and redo): a refused drop puts exactly this back
     // The first move of a drag, before pushUndo and retireSel. O(items) once per drag, as pushUndo's own snapshot.
-    function lift(){ const pg=N.page(); pre=spread()?{id:pg.id,s:pg.strokes.slice(),i:pg.images.slice(),
+    function lift(){ pend=null; clearTimeout(pickT); justMoved=false; const pg=N.page(); pre=spread()?{id:pg.id,s:pg.strokes.slice(),i:pg.images.slice(),
       del:pg[IM_DEL]?{...pg[IM_DEL]}:null,redo:N.curRedo().slice()}:null; }
     // After liftLayer: in the spread the layer's canvas goes onto the stage as the ghost (no layer: no ghost, no cross move).
     function lifted(){ const L=S.dragLayer; if(!L||!pre) return; const a=inkAt();
@@ -48,7 +80,7 @@
       if(!L||!L.ghost||!was||!sp||!e||e.type!=='pointerup'||N.flipping||N.edgeBusy||N.previewing) return false;
       const t=sp.slotAt(e.clientX), src=N.page(), NB=N.NB;
       if(!t||t.kind==='live'||was.id!==src.id) return false;
-      if(t.kind==='day') return refuse(was,src);
+      if(t.kind==='day') return dayDrop(L,was,t,src);
       if(t.kind==='sheet'&&t.i!==NB.pages.length) return false;   // the sheet is always the slot just past the note
       if(t.kind==='page'&&(!NB.pages[t.i]||NB.pages[t.i]===src)) return false;
       if(t.kind==='sheet'){ NB.pages.push(N.freshPage()); NB.updated=Date.now(); }   // nothing stored before the drop
@@ -65,11 +97,65 @@
       N.goLive(t.i);                                             // the target live, the selection kept (goPage would clear it)
       N.curUndo().push({xmove:{src:src.id,srcSnap:lift,tgtSnap}}); N.curRedo().length=0; N.updateUndo();
       N.scheduleSave(); tip(); return true; }
-    // The next day's page: the items go back exactly as they were before the lift, and nothing is saved.
-    function refuse(was,pg){ S.takeLayer(); pg.strokes=was.s; pg.images=was.i;
+    // No way into the next day (a host with no edit hook, a layout since changed): the items go back exactly as they were
+    // before the lift, and nothing is saved.
+    function refuse(was,pg,msg){ S.takeLayer(); pg.strokes=was.s; pg.images=was.i;
       if(was.del) pg[IM_DEL]=was.del; else delete pg[IM_DEL];
       N.curUndo().pop(); const rd=N.curRedo(); rd.length=0; rd.push(...was.redo); N.updateUndo();
-      N.rebuildCommitted(); N.redrawPage(); N.flash(TXT.day); return true; }
+      N.rebuildCommitted(); N.redrawPage(); N.flash(msg); return true; }
+    // ── INTO THE NEXT DAY ── synchronous part: the lift's undo entry goes (the items will not come back here by Undo), the
+    // items are copied at the drop point in the next day's units, the pad is held (no pen, select, turn, tool or undo;
+    // edgeBusy, moving) and the ghost stays where released while the next day is written. A crash here changes no note.
+    let moving=false;
+    function dayDrop(L,was,t,src){
+      const d=N.nextDayIds();   // t.day: the notebook id painted there; d.entry: that day's id in the host's list (edit)
+      if(!N.edgeEdit||!t.day||!d||t.day!==d.nb) return refuse(was,src,TXT.fail+TXT.stale);
+      N.curUndo().pop(); N.updateUndo();
+      const c=S.clampDrop({...L.b,x:L.b.x+L.dx-t.shift,y:L.b.y+L.dy},t.ph), M=L.items.map(it=>it.p?N.cloneStroke(it):{...it});
+      S.moveItems(M,L.dx-t.shift+c.dx,L.dy+c.dy);
+      S.sel=[]; moving=true; N.holdEdge(true); N.flash(TXT.busy);   // no selection: no key acts on the items while they are in flight
+      dayRun({L,src,nb0:N.NB,redo:was.redo,day:d.entry,nb:d.nb,ids:M.map(it=>it.id)},M); return true; }
+    const settle=()=>within(Promise.resolve().then(()=>N.flushSave()),CFG.idleMs);   // this day's writes settled (none in flight)
+    // First this day's own save settles (review B3), then the next day is written and confirmed by the node, under one
+    // backstop, or nothing moves (the drop refused). The pad is let go in every case (finally).
+    async function dayRun(j,M){ let r;
+      try{ const w=await settle(); if(w&&w.late) return landBack(j,TXT.idle);
+        r=await within(Promise.resolve().then(()=>N.edgeEdit(j.day,nb=>intoDay(nb,M,j.nb))),CFG.dayMs); }
+      catch(err){ r={ok:false,error:String((err&&err.message)||err)}; }
+      if(!r||!r.ok) return landBack(j,failText(r));
+      let saved=false; try{ saved=await leave(j); } finally { moving=false; N.holdEdge(false); }
+      if(saved) openDay(j); }
+    // REFUSED: the items stay on this page where they were lifted, under the ids the lift gave them (the old ones stay
+    // tombstoned), and that is saved; redo is as before the lift. Undo has no entry for the lift: nothing moved.
+    function landBack(j,msg){ if(S.dragLayer===j.L) S.takeLayer(); else j.L.cv.remove();
+      if(N.page()===j.src){ const rd=N.curRedo(); rd.length=0; rd.push(...j.redo); }
+      if(j.nb0.pages.includes(j.src)) j.src.updated=Date.now();
+      moving=false; N.holdEdge(false); N.updateUndo(); N.rebuildCommitted(); N.redrawPage(); N.scheduleSave(); N.flash(msg); }
+    // The node holds the items on the next day: they leave this page (tombstoned, so no device's copy brings them back) and
+    // this page's undo and redo go (an Undo restored them under new ids: a silent duplicate, review B1). This day's earlier
+    // writes are settled first, so the flush below is the removal's OWN write (review B3). → true: confirmed. Not confirmed:
+    // a copy on both days until the guard's retry (its shrink allowance kept until a write lands), and the flash says so.
+    async function leave(j){ const {L,src,nb0}=j, here=()=>N.NB===nb0&&nb0.pages.includes(src);
+      let w=null; try{ w=here()?await settle():null; }catch(_){ w=null; /* not settled: treated as stuck below (a copy on both) */ }
+      if(S.dragLayer===L) S.takeLayer(); else L.cv.remove();
+      if(!here()||!w||w.late){ N.flash(TXT.copied); return false; }   // another note opened (saved this one with them), or a write stuck
+      for(const it of L.items){ const a=it.p?src.strokes:src.images, k=a.indexOf(it); if(k>=0) a.splice(k,1); N.imTombstone(src,it.id); }
+      N.guard.allowShrink(); src.updated=nb0.updated=Date.now(); S.sel=[];
+      if(N.page()===src){ N.curUndo().length=0; N.curRedo().length=0; }
+      N.rebuildCommitted(); N.redrawPage(); N.updateUndo(); N.scheduleSave();   // marked dirty first: a flush of a clean pad writes nothing
+      let r; try{ r=await within(N.flushSave(),CFG.idleMs); }catch(err){ r={ok:false,error:String((err&&err.message)||err)}; }
+      if(!r||!r.ok){ N.flash(TXT.srcFail); return false; }
+      return true; }
+    // Saved on both days: that day opens, the items selected there once it is the live note.
+    function openDay(j){ const d=N.nextDayIds(); if(N.NB!==j.nb0||!d||d.entry!==j.day){ N.flash(TXT.movedElse); return; }
+      pend={nb:j.nb,ids:new Set(j.ids),until:Date.now()+CFG.selMs}; N.openNext(); pickUp(); }
+    // The opened day: once it is the live note (not a shown copy, no open running) the items are selected on its first page.
+    let pend=null, pickT=0, justMoved=false;
+    function pickUp(){ clearTimeout(pickT); const p=pend; if(!p) return; if(Date.now()>p.until){ pend=null; return; }
+      const NB=N.NB, pg=NB&&NB.id===p.nb&&!N.previewing&&!N.edgeBusy&&N.tool==='select'?NB.pages[0]:null, sel=[];
+      if(pg){ pg.strokes.forEach((s,i)=>{ if(p.ids.has(s.id)) sel.push({kind:'stroke',i}); }); pg.images.forEach((im,i)=>{ if(p.ids.has(im.id)) sel.push({kind:'image',i}); }); }
+      if(!sel.length){ pickT=setTimeout(pickUp,CFG.pollMs); return; }
+      pend=null; if(N.cur!==0) N.goLive(0); S.sel=sel; N.redrawPage(); justMoved=true; tip(); }
     // Undo (to = redo stack) or redo (to = undo stack) of a cross-page move, on the live page (the target): both pages go back
     // to their snapshots by ids (applySnap), and the mirror entry goes to `to`. A page the drop added stays, even when empty:
     // removing it sent no tombstones, so a node copy another device had written on kept the items, which were then on both
@@ -89,10 +175,12 @@
       if(!at.parentNode) N.stage.appendChild(at); return at; }
     // Not while a picture menu is open: one tip per open (ADR 0030), and that menu's own tip (stationery) explains what is on screen.
     const menuOpen=()=>!!N.stage.ownerDocument.querySelector('.pan-imgpop.on');
+    // Right after a move into the next day, first: Undo cannot move it back (its tip, once).
+    if(window.PATips) window.PATips.register({id:'note-xday',anchor,when:()=>justMoved&&!menuOpen(),text:TXT.xday});
     if(window.PATips) window.PATips.register({id:'note-xmove',anchor,when:()=>N.tool==='select'&&!menuOpen(),text:TXT.tip});
     function tip(){ if(window.PATips&&spread()) window.PATips.check(); }
-    return {lift,lifted,frame,drop,swap,tip};
+    return {lift,lifted,frame,drop,swap,tip,busy:()=>moving};
   }
-  window.PANoteXMove={attach,TXT};
+  window.PANoteXMove={attach,TXT,CFG,intoDay};
 })();
 </script>

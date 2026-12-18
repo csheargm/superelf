@@ -20,7 +20,7 @@
      THE NEXT SHEET（同样纸张的新页, owner iPad 2026-12-16）: with no next day's copy (the year's end, today's blank page, a copy
      not read yet) the slot past the note is an empty page on the note's OWN paper (c.nextSheet), never plain white; a press
      there makes it this note's next page (c.takeSheet; stored once it holds something) and edits it.
-     slotAt(x) → {side,kind,i,shift,ph}|null: what the spread PAINTED under screen x, for the cross-page move (web/note-xmove).
+     slotAt(x) → {side,kind,i,shift,ph,day}|null: what the spread PAINTED under screen x (day: the NOTEBOOK id of the next day painted there; the move takes the host's entry id from N.nextDayIds), for the cross-page move (web/note-xmove).
        PANoteSpread.geom / fitK / pairOf / stepOf / labelOf / slotOf / shiftOf — pure, pinned by test/note-spread.test.mjs. -->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
@@ -137,7 +137,7 @@
     // spread, a turn, or a layout that no longer matches (a rotation or pinch since): the drop stays on its own page.
     function slotAt(x){ const I=c.info(); if(!lastOn||turning||picJ<0||keyOf(I)!==lastKey||I.k!==lastK) return null;
       const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=x-r.left<g.xs[1]-GAP_PX/2?0:1, s=slotOf(side,I.cur,I.n,picKind);
-      return s&&Object.assign(s,{shift:shiftOf(I.cur%2,side,I.k,I.W),ph:hOf(s.i)/I.W}); }
+      return s&&Object.assign(s,{shift:shiftOf(I.cur%2,side,I.k,I.W),ph:hOf(s.i)/I.W,day:s.kind==='day'?picDay:null}); }
 
     // ── The picture: a press makes its page live and goes on there (web/note-spread-press: take) ──
     function wirePicture(cv){

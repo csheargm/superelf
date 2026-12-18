@@ -354,7 +354,8 @@ apps did, and one read the reply off the event instead of `e.data` and showed a 
 ever. `test/broker-helper.test.mjs` fails on any new app that posts to the broker itself.
 On the wire, for reading the shell's code: `{pa:'req', id, kind, …}` → `{pa:'res', id, ok, …}`
 
-Kinds: `data` `save-data` (auto-namespaced to your app), `ink-add` (PANote held ink, ADR 0057), `upload`, `attach-url`,
+Kinds: `data` `save-data` (auto-namespaced to your app), `ink-add` (PANote held ink, ADR 0057), `save-node` (a notebook
+write only the node may confirm: no local copy, no offline queue; the Journal's next-day move, ADR 0064), `upload`, `attach-url`,
 `chat` `chat-cancel` `ask` `convo` `app-convos` `convo-rename` `convo-delete` `set-model`, `render-md`,
 `notify` `notify-at` `notify-cancel` `notify-preview`, `speech-start` `speech-stop`,
 `notes-list` `note-search` `note-text` `note-page-image` `summary-followup`, `health`, `meals` `meal-photo`, `reminders` `reminder-remove`,

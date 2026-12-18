@@ -85,10 +85,19 @@ function paLoad(path,fresh){ return new Promise(res=>{ const id=++_id; _wait[id]
 // while the drawer showed a fresh "updated" time. It also had no deadline: a broker that never
 // replied left the promise pending forever, hanging flushAll() during pagehide. Both fixed here;
 // the ok-vs-not rule and the deadline are PANote's (R3 — one definition for every app).
+const SAVE_LATE='保存超时 · save timed out';   // paSave and paSaveNode (R3)
 function paSave(path,data){ return new Promise(res=>{ const id=++_id;
-  const t=setTimeout(()=>{ delete _wait[id]; res({ok:false,error:'保存超时 · save timed out'}); },PANote.SAVE_TIMEOUT_MS);
+  const t=setTimeout(()=>{ delete _wait[id]; res({ok:false,error:SAVE_LATE}); },PANote.SAVE_TIMEOUT_MS);
   _wait[id]=m=>{ clearTimeout(t); res(PANote.saveOutcome(m)); };
   parent.postMessage({pa:'req',id,kind:'save-data',path,data},'*'); }); }
+// A write only the NODE may confirm (kind save-node; the next-day move, docs/adr/0064): no local row, no offline queue.
+// The raw reply keeps its code ('offline': refused before sending; sent: the write left and no verdict proves it
+// was not written, e.g. 'network' or a 502; that day deleted elsewhere: 'note_deleted'). ok needs the node's word:
+// an older shell that does not know the kind never answers, so the deadline refuses and nothing was written.
+function paSaveNode(path,data){ return new Promise(res=>{ const id=++_id;
+  const t=setTimeout(()=>{ delete _wait[id]; res({ok:false,code:'timeout',error:SAVE_LATE}); },PANote.SAVE_TIMEOUT_MS);
+  _wait[id]=m=>{ clearTimeout(t); res(m&&m.ok===true&&m.node===true?{ok:true}:{ok:false,code:String((m&&m.code)||''),error:String((m&&m.error)||''),sent:!!(m&&m.sent===true)}); };
+  parent.postMessage({pa:'req',id,kind:'save-node',path,data},'*'); }); }
 // Image IO for PANote's photo hooks (same broker kinds as the Bible app's Draw pad — R3):
 // photo bytes go through the shell's uploads/ store, never into the entry JSON (body-size
 // capped). upload takes raw base64 and returns a path; attach-url resolves it to a data: URL.
@@ -476,12 +485,32 @@ async function writeNote(id,nb){
   else PANet.report(r,()=>paNotice(PANote.NOT_SAVED+' — '+r.error,'',ep));
   return r;
 }
+// The book's day d steps from the open one (null: no book, or a blank day): one place for edge.peek and edge.entry (R3).
+const edgeStep=(d)=>{ const t=book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null; return t&&!t.blank?t:null; };
+// The row of a note just written: its time, preview, title and the book's year count + bookmarks, with no note loads.
+// One place for the save hook and the next-day move (edge.edit) (R3).
+function stampEntry(e,nb){ e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
+  e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex(); }
 pad=PANote.fullscreen({
   pages:true,
   float:true,                            // a bare page: the floating toolbar (PANoteFloat) and an overlay title bar
   toolByContent:false,                   // …which opens in Draw (owner 2026-12-07: "Default mode Draw"), whatever the page holds
   edge:{can:(d)=>!!book&&book.edge.can(d), go:(d)=>book?book.edge.go(d):undefined,
-    peek:(d)=>{ const t=book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null; return t&&!t.blank?seen(t.id):null; }},   // peek: the visited / read-ahead copy a cross-day drag paints under the finger (display only)
+    peek:(d)=>{ const t=edgeStep(d); return t?seen(t.id):null; },   // peek: the visited / read-ahead copy a cross-day drag paints under the finger (display only)
+    // entry: that day's ENTRY id (the one entryById and edit take). The copy peek returns carries its NOTEBOOK id, which in a
+    // real Journal is never the entry id (promoteNote mints one, freshNotebook the other): a move keyed on it was refused.
+    entry:(d)=>{ const t=edgeStep(d); return t?t.id:null; },
+    // edit: a selection moved onto the next day's page (web/note-xmove dayDrop) is written into THAT note, which is not open
+    // here, as updateSummaryNote writes one: read it, change a copy (VISITS holds the read), write it, then its copy and row.
+    // TODO(R4 seam): this file is over budget; the edge glue (can, go, peek, edit) moves to its own part when it is split.
+    // The write must be CONFIRMED BY THE NODE (paSaveNode): a local-only copy could be deleted by another device's delete
+    // of that day after the items left this one. → {ok:false, code, sent}: 'offline', sent (maybe written: any failure after the POST but a node verdict), 'note_deleted', ...
+    edit:async(id,fn)=>{ const e=entryById(id); if(listWait()||!e||id===curId) return {ok:false,error:'那一天现在打不开 · That day cannot be opened now'};
+      const r=await loadNote(id); if(r.data&&r.data.deleted===true) return {ok:false,code:'note_deleted',error:NOT_LOADED};
+      if(r.status!==DATA.ST.loaded||!r.data||!(r.data.pages||[]).length) return {ok:false,error:r.error||NOT_LOADED,code:r.code};
+      const nb=structuredClone(r.data); if(!fn(nb)) return {ok:false,error:NOT_LOADED};
+      const w=await paSaveNode(entryPath(id),JSON.stringify(nb)); if(!w.ok) return w;
+      if(VISITS) VISITS.put(id,nb); stampEntry(entryById(id)||e,nb); syncDrawer(); return {ok:true}; }},
     // book mode: past a note's edge, the next / previous day
   stationery:STN_HOST||false,           // opt in: the 信纸 · Stationery group in page settings (+ its studio IO)
   // The safe opening tool is DIFFERENT on the two kinds of device, because the accident is
@@ -546,8 +575,7 @@ pad=PANote.fullscreen({
     if(!r.ok) return r;
     // A refresh may have swapped S.entries during the await: update the row that is in the list NOW (SAVE_RELOOKUP).
     { const cur=entryById(e.id); if(cur) e=cur; else S.entries.unshift(e); }
-    e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
-    e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex();   // the book's year count + bookmarks, with no note loads
+    stampEntry(e,nb);
     if(!e.title&&pad) pad.setTitle(displayTitle(e));   // no explicit title: bar tracks the derived/timestamped one
     syncDrawer();
     return r;

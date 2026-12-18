@@ -3607,7 +3607,8 @@
       get tool(){ return tool; }, get NO_TEXT_PANEL(){ return NO_TEXT_PANEL; },
       // The spread's cross-page move (web/note-xmove). TODO(R4 seam): N grows this over-budget file; N itself → its own part.
       get spread(){ return spreadView; }, get flipping(){ return flipping; }, get edgeBusy(){ return edgeBusy; }, get previewing(){ return previewing; },
-      stage,applySnap:(s,pg)=>applySnap(s,pg),goLive:(i)=>goLive(i),roRefuse:()=>roRefuse(),
+      stage,applySnap:(s,pg)=>applySnap(s,pg),goLive:(i)=>goLive(i),roRefuse:()=>roRefuse(),openNext:()=>openNext(),nextDayIds:()=>{ const d=nextDay(); return d&&d.entry&&d.id?{entry:d.entry,nb:d.id}:null; },   // entry: the host's (edit), nb: the copy's own
+      edgeEdit:opts.edge&&opts.edge.edit?(id,fn)=>opts.edge.edit(id,fn):null,holdEdge:v=>{ edgeBusy=!!v; },   // a move into the next day (web/note-xmove dayDrop)
       ink,bg,flip,host,opts,textLayer,page,pageK,nX,nY,q,showRow,denorm,round4,freshPage,imTombstone,ico,TAU,HANDLE,PASTE_LBL,TOTAL_CANVAS_PX,
       backed,commitPageHtml,drawCommitted,drawImages,drawPens,drawStroke,dropPeeks,fitCanvas,flash,flipTo,mint,openImgMenu,pasteImage,placeHandleMenu,
       pushUndo,rebuildCommitted,redrawPage,renderTextLayer,retire,retireSel,setupCanvases,updatePageLabel,undo,redo,
@@ -3658,10 +3659,10 @@
     function pushUndo(){ const st=curUndo(); st.push(snapPage()); if(st.length>MAX_UNDO) st.shift(); curRedo().length=0; updateUndo(); }
     // Undo/redo can legitimately reduce a page's stroke count — an explicit user action, so both
     // disarm the shrink guard for the next write (it re-arms on the next confirmed save).
-    function undo(){ const st=curUndo(); if(!st.length) return; if(st[st.length-1].dropPage&&NB.pages.length>1){ st.pop(); dropPastedPage(); return; }   // the paste's own new page goes with it
+    function undo(){ const st=curUndo(); if(!st.length||(edgeBusy&&!previewing)) return; if(st[st.length-1].dropPage&&NB.pages.length>1){ st.pop(); dropPastedPage(); return; }   // the paste's own new page goes with it
       if(st[st.length-1].xmove){ sx.xmove.swap(st.pop(),curRedo()); return; }   // a cross-page move: both pages (web/note-xmove)
       curRedo().push(snapPage()); applySnap(st.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
-    function redo(){ const rt=curRedo(); if(!rt.length) return; if(rt[rt.length-1].restorePage){ restorePastedPage(rt.pop().restorePage); return; }   // the pasted page comes back (REDO_PASTED_PAGE)
+    function redo(){ const rt=curRedo(); if(!rt.length||(edgeBusy&&!previewing)) return; if(rt[rt.length-1].restorePage){ restorePastedPage(rt.pop().restorePage); return; }   // the pasted page comes back (REDO_PASTED_PAGE)
       if(rt[rt.length-1].xmove){ sx.xmove.swap(rt.pop(),curUndo()); return; }
       curUndo().push(snapPage()); applySnap(rt.pop()); guard.allowShrink(); clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); touchPage(); scheduleSave(); updateUndo(); }
     const updateUndo=()=>{ undoBtn.disabled=curUndo().length===0; redoBtn.disabled=curRedo().length===0; };
@@ -3699,11 +3700,11 @@
     // THE SPREAD'S NEXT DAY（双页右侧的下一天）: the book's next day's first page, from the host's display-only copy (opts.edge
     // .peek, the read-ahead), for the slot past this note's last page; null when the book has no next day or holds no copy.
     let nextPf=null, keepTool=null;   // nextPf {raw, pf, extent}: the last copy's printer, so a repaint does not sanitize it again; keepTool: the note a press on the next day's page left (openNext: that open keeps the tool)
-    function nextDay(){ let raw=null;
-      try{ raw=edgeCan(1)&&opts.edge.peek?opts.edge.peek(1):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
+    function nextDay(){ let raw=null, entry=null;   // entry: that day's id in the host's list (edge.entry), not the copy's notebook id
+      try{ raw=edgeCan(1)&&opts.edge.peek?opts.edge.peek(1):null; entry=raw&&opts.edge.entry?opts.edge.entry(1):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
       if(!raw||typeof raw!=='object') return null;
       if(!nextPf||nextPf.raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; nextPf={raw,pf,extent:pageExtent(pf.nb.pages[0])}; }
-      const p=nextPf; return {id:raw.id,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(0,ctx,dpr,h,null,null)}; }
+      const p=nextPf; return {id:raw.id,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(0,ctx,dpr,h,null,null)}; }
     // THE NEXT SHEET（最后一页旁是同样纸张的新页, owner iPad 2026-12-16）: past the note's last page, with no next day's copy to
     // show, the spread paints an EMPTY page on this note's own paper (the one page printer). A press makes it the note's next
     // page (takeSheet), still not stored while blank (sheetPg: serialize leaves it out, review S6).
@@ -3717,6 +3718,7 @@
     const sheetEmpty=p=>!(((p&&p.strokes)||[]).length||((p&&p.images)||[]).length||pageHasText(p));
     // Page i of this note becomes live in place; the selection is the caller's (goPage clears it, a cross-page move keeps it).
     function goLive(i){ if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
+    const openNext=()=>{ if(edgeBusy||flipping) return false; keepTool=NB.id; const r=flipTo(NB.pages.length); if(!edgeBusy) keepTool=null; return r; };   // no open started (flipTo's edgeGo sets edgeBusy at once): nothing to keep
     function spreadTurn(dir){ const n=NB.pages.length, to=spreadView.stepTarget(dir);
       if(dir>0&&to>=n&&!edgeCan(1)&&(n%2===1||!blankPg(NB.pages[n-1]))) return addPage();
       return flipTo(to); }
@@ -3726,7 +3728,7 @@
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },   // the spread's pages drawn ahead (its warm)
-      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext:()=>{ if(edgeBusy||flipping) return false; keepTool=NB.id; const r=flipTo(NB.pages.length); if(!edgeBusy) keepTool=null; return r; },   // no open started (flipTo's edgeGo sets edgeBusy at once): nothing to keep
+      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,
       takeSheet:()=>{ if(roRefuse()) return false; if(drawing) endStroke(); NB.pages.push(sheetPg=freshPage()); return true; }}):null;   // web/note-spread-press
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
@@ -5142,6 +5144,7 @@
       // A locked guard means the page is a read-only copy (read-ahead or not yet loaded): typing there would be
       // thrown away silently when the server copy replaces it, so text mode is refused with a message (R5).
       if(t==='text'&&guard.state().locked){ flash(LOAD_TXT.pending); return; }
+      if(sx&&sx.xmove&&sx.xmove.busy()){ flash(window.PANoteXMove.TXT.busy); return; }   // a move into the next day runs: its items wait (review RV9)
       // The tool changes AT ONCE, the write is awaited after: input that arrives while the save is in flight goes to the
       // tool the user picked. It used to await the save first, so a stroke drawn right after tapping Pen was taken by
       // the OLD tool (Select: a lasso that dropped the selection, CI 2026-12-12 note-merge-e2e, read in the Pencil log).

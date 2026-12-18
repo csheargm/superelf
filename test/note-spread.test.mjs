@@ -89,7 +89,7 @@ test('the cross-page move is wired: slotAt reads what was painted, the part is r
   assert.match(SEL, /\n\s*if\(sel\.length\)\{ const b=selBBox\(\); if\(!b\|\|\(dragLayer&&dragLayer\.ghost\)\) return; ctx\.save\(\); ctx\.setLineDash\(\[6,4\]\); ctx\.strokeStyle='#2f6fed';/);
   assert.match(XM, /PATips\.register\(\{id:'note-xmove'/);
   assert.match(XM, /tip:'拖过中缝可移到另一页 · Drag across/, 'the tip: Chinese first');
-  assert.match(XM, /day:'不能移到另一天：请剪切，翻页，再粘贴 · /, 'the refusal: Chinese first');
+  assert.match(XM, /if\(t\.kind==='day'\) return dayDrop\(/, 'the next day\'s page: a move into that day (test/note-xmove-day.test.mjs)');
   assert.match(UI, /if\(st\[st\.length-1\]\.xmove\)\{ sx\.xmove\.swap\(st\.pop\(\),curRedo\(\)\); return; \}/, 'undo of a cross move: both pages');
   assert.match(UI, /if\(rt\[rt\.length-1\]\.xmove\)\{ sx\.xmove\.swap\(rt\.pop\(\),curUndo\(\)\); return; \}/, 'redo too');
   for (const f of ['note-xmove', 'note-select', 'note-spread']) assert.ok(read(`web/${f}.inline.html`).split('\n').length <= 300, `${f} within the 300-line budget`);
@@ -109,7 +109,8 @@ test('a press on the facing picture: one path (take); the sheet becomes a page, 
   // The carried press is gone (owner rule after two failed review rounds): nothing held, nothing replayed, no key captured.
   assert.doesNotMatch(PRESS, /keydown|execCommand|setTimeout|OPEN_MS|new PointerEvent\(ev\.type/, 'no hold, no replay, no wait');
   // The next day opens as › does (note-ui flipTo past the end: edgeGo, this note saved first), the tool kept for that open only.
-  assert.match(UI, /openNext:\(\)=>\{ if\(edgeBusy\|\|flipping\) return false; keepTool=NB\.id; const r=flipTo\(NB\.pages\.length\); if\(!edgeBusy\) keepTool=null; return r; \}/, 'a flip that starts no open (no next day) keeps nothing (GPT #5)');
+  assert.match(UI, /const openNext=\(\)=>\{ if\(edgeBusy\|\|flipping\) return false; keepTool=NB\.id; const r=flipTo\(NB\.pages\.length\); if\(!edgeBusy\) keepTool=null; return r; \};/, 'a flip that starts no open (no next day) keeps nothing (GPT #5)');
+  assert.match(UI, /nextDay,nextSheet,openNext,/, 'the spread gets that one openNext (so does N, for the move into the next day)');
   assert.match(UI, /const kept=edgeBusy&&keepTool===wasId, rule=NB\.id!==wasId&&!userPicked&&!kept; keepTool=null;/, 'only the open that press started keeps the tool');
   assert.match(UI, /const nf=rule\?applyOpenTool\(\):kept;/, 'and puts no caret on the opened day');
   assert.match(UI, /edgeBusy=false; keepTool=null;/, 'an open that never ran keeps nothing for a later one');

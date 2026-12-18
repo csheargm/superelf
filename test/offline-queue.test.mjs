@@ -133,7 +133,7 @@ test('no config yet and nothing remembered: no cap, nothing trimmed; a remembere
 
 test('greyed features: a kind that needs the node is refused only while offline, with the one sentence', () => {
   const h = harness();
-  for (const k of ['note-search', 'note-text', 'chat', 'ask', 'websearch', 'bible-search', 'upload', 'speech-start', 'summary-followup']) assert.ok(OFF_NODE_KINDS.has(k), k);
+  for (const k of ['note-search', 'note-text', 'chat', 'ask', 'websearch', 'bible-search', 'upload', 'speech-start', 'summary-followup', 'save-node']) assert.ok(OFF_NODE_KINDS.has(k), k);
   for (const k of ['data', 'save-data', 'bible', 'pref', 'render-md', 'notify']) assert.ok(!OFF_NODE_KINDS.has(k), `${k} works offline`);
   assert.equal(h.o.refuse('note-search'), null, 'online: the request goes to the node');
   h.o.noteNet(false);
