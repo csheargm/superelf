@@ -1,4 +1,13 @@
 {
+  "v5.79.0": {
+    "date": "2026-12-17",
+    "time": "2026-12-18T06:02:48.271Z",
+    "features": [
+      "双页对开时，选中的内容拖到下一天的页面会移进那一天 · In the two-page spread a selection dropped on the next day's page moves into that day"
+    ],
+    "fixes": [],
+    "through": "f0b8d79c3cc3b4f9f4a24f921b54369e5303faf8"
+  },
   "v5.78.1": {
     "date": "2026-12-17",
     "time": "2026-12-17T23:52:39.110Z",

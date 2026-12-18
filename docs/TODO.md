@@ -3,6 +3,21 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Move to the next day, known limits · 移到下一天的已知限制 (2026-12-17, feat/xmove-next-day, ADR 0064)
+- Undo cannot move items back across days; the source page's undo and redo are cleared after a move. The way back is Cut,
+  turn back a day, Paste. Dragging back to the previous day is not in scope.
+- A tab closed after the next day was written but before this day's removal was saved leaves a copy on both days, and
+  nothing says so when the Journal opens again. Not verified (from the release review).
+- Two devices that move the same selection at about the same time give two copies on the next day. Not verified (from the release review).
+- intoDay always writes to the next day's FIRST page, whichever page of that day the spread showed. Read in the code.
+- The move needs the node: offline it is refused with a hint (by design, ADR 0064 point 2).
+- Every failure after the next day's write was sent (any 5xx, a lost answer, an unknown code) shows the "not confirmed,
+  delete one copy if it appears twice" text, even when the node wrote nothing (for example its own write_failed 500).
+  Truthful but can name a copy that does not exist. Read in the code.
+- Only the owner Journal paints the next day; the shelf Journal copies and the Bible note have no next-day slot.
+- web/local-save.js and workspace/apps/notes/index.html grew while over the size budget; their TODOs name the seams
+  (node pushes; the edge glue).
+
 ## Spread facing page edit, known limits · 对开页另一页书写的已知限制 (2026-12-17, fix/spread-facing-page-edit)
 - A stroke made within about 1 s after a day opens is dropped. Also on main before this change.
 - A pen on the facing picture during a page slide inks both pages (penLandsInFlip). Also on main before this change.
