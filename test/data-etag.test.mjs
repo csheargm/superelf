@@ -194,3 +194,11 @@ test('two devices: A and B hold the same tag; A writes; B checks with its old ta
   const a = await get(N.on, 'entry-two.json', b1);
   assert.equal(a.status, 200); assert.equal(JSON.parse(await a.text()).pages[0].strokes.length, 3, 'A gets B\'s stroke; nothing lost');
 });
+
+// Nightly review 2026-12-18: the list was cut at every comma, so the quoted tag "a,*,b" left a bare `*` (the wildcard).
+test('a quoted tag holding a comma and a star is one ordinary tag, never the wildcard; real lists and the wildcard still work', () => {
+  assert.equal(noneMatchHas('"abc,*,def"', '"zzz"'), false, 'no false 304 for a changed answer');
+  assert.equal(noneMatchHas('"abc,*,def"', '"abc,*,def"'), true, 'the tag itself still matches');
+  assert.equal(noneMatchHas('"a,b", "c"', '"zzz"'), false); assert.equal(noneMatchHas('"a,b",W/"zzz"', '"zzz"'), true);
+  assert.equal(noneMatchHas('"a", *', '"zzz"'), true, 'CONTROL: a star outside quotes is the wildcard');
+});
