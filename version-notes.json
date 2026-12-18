@@ -1,4 +1,13 @@
 {
+  "v5.79.1": {
+    "date": "2026-12-18",
+    "time": "2026-12-18T09:27:44.815Z",
+    "features": [],
+    "fixes": [
+      "页面滑入时用鼠标开始的一笔不再丢失 · A mouse stroke begun while a page still slides in is no longer lost"
+    ],
+    "through": "b64caca0b575899ad289d52cc42c4bf05c8d73b4"
+  },
   "v5.79.0": {
     "date": "2026-12-17",
     "time": "2026-12-18T06:02:48.271Z",

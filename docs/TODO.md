@@ -185,6 +185,10 @@ Flakes NOT fixed (each needs its own root-cause task; never skip, retry or lengt
 - Fail on the Mac mini AND on the baseline (machine-specific, not CI): note-ocr-vision 'real Vision', home-ver 'USER FLOW
   owner iPhone 430x932', note-keyboard-lift-e2e:65, demo-signin-link and title-home apostrophe in WebKit; ink-enclosure-e2e (8 of 9)
   and ink-font-reflow-e2e (6 of 6) in WebKit (seen 2026-12-16, feat/cache-p3, same tests fail on origin/main eafbe40).
+- Unit job under load (v5.79.1 release, 2026-12-18, full `PA_E2E_SKIP=1 npm test`, 1 of 2 runs): workspace-write-paths
+  tests at :89 and :176 failed with ERR_FS_EISDIR from rmSync on a workspace-kid/data path (a link replaced by a directory
+  under the shared temp root?), and ci-shard 'pre-push hook: creating main with no origin/main' got no '# pass 2' in its
+  child's output. Both files pass alone and the second full run was 0 fail. Not verified.
 Speed follow-ups:
 - After the first green main run with ADR 0061, refresh .github/ci-times.json from that run's log
   (tools/gen-ci-times.mjs); the first times are estimates.
