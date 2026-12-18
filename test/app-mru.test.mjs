@@ -159,3 +159,15 @@ test('sending the same opens twice gives the same order (a retry is harmless)', 
   assert.deepEqual(applyOpened(once, ['c', 'b']), once);
   assert.equal(APP_OPENED_KEY, 'pa_app_opened');
 });
+
+test('a signed-out demo guest sends no order request and keeps no open (its home cards are fixed)', async () => {
+  const d = fakeDeps(); d.guest = () => true; const o = makeAppOpened(d);
+  assert.equal(await o.opened('notes'), false);
+  assert.equal(await o.send(), false);
+  assert.equal(await o.moved('notes', 'redflags', ['notes', 'redflags', 'school', 'technews'], []), false);
+  assert.deepEqual(d.calls, [], 'no PUT at all');
+  assert.deepEqual(o.pending(), [], 'nothing kept for a later resend');
+  assert.deepEqual(d.me.appOrder, ['notes', 'redflags', 'school', 'technews'], 'a ▲/▼ still shows on this page');
+  const m = fakeDeps(); m.guest = () => false; await makeAppOpened(m).opened('notes');
+  assert.deepEqual(m.calls, [{ appOpened: ['notes'] }], 'CONTROL: a member\'s open is sent');
+});
