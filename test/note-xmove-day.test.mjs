@@ -50,7 +50,7 @@ test('order: this day settles, the next day is written, the items leave this pag
   const r = XM.slice(run, land), at = (t, re) => { const m = t.match(re); assert.ok(m, `has ${re}`); return m.index; };
   assert.ok(at(r, /const w=await settle\(\); if\(w&&w\.late\) return landBack\(j,TXT\.idle\);/) < at(r, /N\.edgeEdit\(/), 'B3: this day settled before the next day is written; a stuck save refuses');
   assert.match(r, /if\(!r\|\|!r\.ok\) return landBack\(j,failText\(r\)\);/, 'a failed or unconfirmed write of the next day: refused, items back');
-  assert.match(r, /try\{ saved=await leave\(j\); \} finally \{ moving=false; N\.holdEdge\(false\); \}\n\s*if\(saved\) openDay\(j\);/, 'the pad is always let go; the open only after a confirmed save');
+  assert.match(r, /try\{ saved=await leave\(j\); \} finally \{ moving=false; N\.holdEdge\(false\); \}\n\s*if\(saved\)\{ unbusy\(\); openDay\(j\); \}/, 'the pad is always let go; the open only after a confirmed save');
   const f = XM.slice(lv, od);
   assert.ok(at(f, /await settle\(\)/) < at(f, /a\.splice\(k,1\); N\.imTombstone\(src,it\.id\)/), 'B3: earlier writes settled before the removal');
   assert.ok(at(f, /a\.splice\(k,1\); N\.imTombstone\(src,it\.id\)/) < at(f, /N\.guard\.allowShrink\(\)/) && at(f, /N\.guard\.allowShrink\(\)/) < at(f, /await within\(N\.flushSave\(\),CFG\.idleMs\)/));
