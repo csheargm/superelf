@@ -8,7 +8,7 @@
 //  · another tab or device holding an older list wrote it back over the open;
 //  · an open before the profile arrived sent [that app] alone and wiped the rest of the order.
 // Now an open sends only WHICH apps opened ({appOpened:[slug,…]}, oldest first) and a ▲/▼ move only WHICH app went
-// before which ({appMove:[a,b]}); the node applies both to ITS list with the functions below and answers the result. Until the
+// before which ({appMove:[a,b]}, with {appFresh} for shownOrder); the node applies both to ITS list with the functions below and answers the result. Until the
 // node confirms, each open stays on this device with its own number (q) and is laid over ME.appOrder (order()), so a
 // reload still shows it first, and the next boot or open sends it again (R5). An answer drops exactly the opens it carried.
 function mruOrder(name,current){ return [name,...(Array.isArray(current)?current:[]).filter((n)=>n!==name)]; }
@@ -21,6 +21,17 @@ function applyMove(order,mv){
   if(a===b||!o.includes(a)||!o.includes(b)) return o;
   const r=o.filter((s)=>s!==a); r.splice(r.indexOf(b),0,a); return r;
 }
+// THE ORDER SHOWN, one rule for the shell's drawer and the node's ▲/▼ (R3): the order the user SEES when they press is the
+// order the move applies to. own: the member's own apps in listing order; fresh: the apps this device shows as new (created,
+// never opened), in shown order. Fresh apps missing from the order come first, then the order (own apps only, each once),
+// then own apps never ordered (old, never opened) in listing order. A fresh app already in the order keeps its place there.
+// After a move the node stores this whole list, so every app involved, fresh ones too, keeps the place it was moved to.
+function shownOrder(order,own,fresh){
+  const mine=new Set(Array.isArray(own)?own:[]), o=(Array.isArray(order)?order:[]).filter((s)=>mine.has(s)), has=new Set(o);
+  const f=(Array.isArray(fresh)?fresh:[]).filter((s)=>mine.has(s)&&!has.has(s));
+  return [...new Set([...f,...o,...mine])];
+}
+const APP_FRESH_MAX=200;   // = lib/app-order.mjs APP_ORDER_MAX: fresh apps are own apps, and the stored order holds at most those
 const APP_OPENED_KEY='pa_app_opened';   // per device: {uid:[{s:slug,q:number},…]} opened but not yet confirmed by the node
 const APP_OPENED_MAX=20;   // GUESSED: the home shows a head of three; older unconfirmed opens than this change nothing seen
 const APP_OPENED_TIMEOUT_MS=10000;   // R19, GUESSED: a stuck PUT gives up; the open stays kept for the next try
@@ -61,11 +72,14 @@ function makeAppOpened(d){
     keep([...now.filter((e)=>e.s!==slug),{s:slug,q:lastQ}]); return send();
   }
   // ▲/▼ (moveApp): a now sits directly above b in list, the tab's list after the move, shown at once and never sent (the
-  // node keeps no client list). A move is a later, explicit choice than any open, so the kept opens go out with it (the
-  // node applies them first) and are no longer kept: no later resend can undo the move.
-  function moved(a,b,list){
-    const was=pending(); keep([]); movesMade++; d.setOrder(list);
-    return queue(async(m)=>{ try{ await put({appOpened:slugs(was),appMove:[a,b]},()=>{},m); return true; }catch(_){
+  // node keeps no client list). fresh: the apps shown as new, in shown order (shownOrder); the node uses them only to put
+  // those own apps it has not ordered at the head of ITS list, where this drawer shows them. A move is a later, explicit
+  // choice than any open, so the kept opens go out with it (the node applies them first) and are no longer kept: no later
+  // resend can undo the move.
+  function moved(a,b,list,fresh){
+    const was=pending(), f=(Array.isArray(fresh)?fresh:[]).slice(0,APP_FRESH_MAX); keep([]); movesMade++; d.setOrder(list);
+    const body={appOpened:slugs(was),appMove:[a,b],...(f.length?{appFresh:f}:{})};
+    return queue(async(m)=>{ try{ await put(body,()=>{},m); return true; }catch(_){
       // Silent on purpose (R5 c), as main's ▲/▼ was: the move shows now and is lost at a reload, like any unsaved edit;
       // the opens it carried are kept again, so the next send still delivers them.
       keep([...was.filter((e)=>!pending().some((p)=>p.s===e.s)),...pending()]); return false; } });

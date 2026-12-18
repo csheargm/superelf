@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readShell } from '../lib/shellhtml.mjs';   // the shell AS SERVED — settings parts inlined
-import { mruOrder, applyOpened, makeAppOpened, APP_OPENED_KEY, APP_OPENED_MAX } from '../lib/app-order.mjs';   // web/app-order.js, the same file the shell inlines
+import { mruOrder, applyOpened, shownOrder, makeAppOpened, APP_OPENED_KEY, APP_OPENED_MAX } from '../lib/app-order.mjs';   // web/app-order.js, the same file the shell inlines
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8'); // throws if moved — never pass vacuously (R14)
@@ -26,7 +26,7 @@ function extractFn(src, name, deps = {}) {
 }
 
 const SHELL = readShell(ROOT);
-const sortFor = (order) => extractFn(SHELL, 'sortBySavedOrder', { savedAppOrder: () => order });
+const sortFor = (order) => extractFn(SHELL, 'sortBySavedOrder', { savedAppOrder: () => order, shownOrder });   // shownOrder: web/app-order.js, the node's rule too
 const APPS = ['bible', 'journal', 'longevity', 'diabetes'].map((n) => ({ name: n }));
 
 test('mruOrder puts the opened app first', () => {
@@ -99,7 +99,7 @@ test('MRU reuses the ▲/▼ ordering, it does not introduce a second one (R3)',
   // Opens and ▲/▼ moves go as ops the node applies to ITS list (web/app-order.js); no shell code PUTs a whole appOrder.
   assert.equal((SHELL.match(/appOrder:/g) || []).length, 0, 'the shell never writes this tab\'s whole (maybe stale) list');
   const move = SHELL.match(/function moveApp\([\s\S]*?\n\}/)[0];
-  assert.match(move, /PAAppOpened\.moved\(names\[Math\.min\(i,j\)\],names\[Math\.max\(i,j\)\],names\)/, 'a move is sent as a move');
+  assert.match(move, /PAAppOpened\.moved\(names\[Math\.min\(i,j\)\],names\[Math\.max\(i,j\)\],names,fresh\)/, 'a move is sent as a move, with the apps shown as new');
   assert.ok(!/localStorage\.[gs]etItem\(['"][^'"]*(?:mru|recent)/i.test(SHELL),
     'recency must live in the profile so it follows the account across devices, not in localStorage');
 });

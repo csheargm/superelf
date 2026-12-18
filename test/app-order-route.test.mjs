@@ -12,7 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, api } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
-import { APP_OPENED_MAX, APP_ORDER_MAX, APP_ORDER_NO_OWN_APP } from '../lib/app-order.mjs';
+import { seeded } from './helpers-seeded.mjs';
+import { APP_OPENED_MAX, APP_ORDER_MAX, APP_ORDER_NO_OWN_APP, APP_FRESH_MAX } from '../lib/app-order.mjs';
 
 const OWN = ['redflags', 'school', 'notes', 'bible', 'tasks'];
 let port, root, web;
@@ -148,12 +149,25 @@ test('happy path: an open goes first, a move puts a directly before b', async ()
   assert.deepEqual(j, { ok: true }, 'a profile save without the fields says nothing about the order');
 });
 
+test('a move with appFresh: the own apps the node has not ordered go to its head first, as the drawer showed them', async () => {
+  await reset();
+  fs.mkdirSync(path.join(root, 'workspace', 'apps', 'fresh'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'workspace', 'apps', 'fresh', 'index.html'), '<!doctype html><title>f</title>');
+  try {
+    // The drawer shows [fresh, redflags, ...]; Move up on redflags sends [redflags, fresh] with fresh as shown fresh.
+    const j = await (await put({ appOpened: [], appMove: ['redflags', 'fresh'], appFresh: ['fresh', 'someoneelses'] })).json();
+    assert.deepEqual(j.appOrder, ['redflags', 'fresh', 'school', 'notes', 'bible', 'tasks'], 'redflags first, not last');
+    assert.deepEqual(await nodeOrder(), j.appOrder);
+    await refused({ appMove: ['redflags', 'fresh'], appFresh: 'fresh' }, 'app_fresh_not_slugs');
+    await refused({ appFresh: fake(APP_FRESH_MAX + 1) }, 'app_fresh_too_long');
+  } finally { fs.renameSync(path.join(root, 'workspace', 'apps', 'fresh'), path.join(root, 'fresh-gone')); }
+});
+
 // Property: whatever arrives, the stored order is unique, own apps only, never longer than the own apps (seeded, so a
 // failure repeats). Every answer is 200 or 400, never a 500.
 test('300 random well-formed and malformed requests keep the stored order unique and own-only', { timeout: 60000 }, async () => {
   await reset();
-  let seed = 20261218;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const rnd = seeded(20261218);   // helpers-seeded.mjs: the float LCG here gave only even picks
   const pool = [...OWN, 'zz', 'someoneelses', 'Not A Slug', 7, null, ['notes'], { a: 1 }, '', 'x'.repeat(41)];
   const pick = () => pool[rnd(pool.length)];
   const list = (n) => Array.from({ length: n }, pick);
@@ -161,7 +175,7 @@ test('300 random well-formed and malformed requests keep the stored order unique
     () => '['.repeat(rnd(3000)) + ']'][rnd(6)];
   for (let i = 0; i < 300; i++) {
     const parts = [];
-    for (const k of ['appOrder', 'appOpened', 'appMove']) {
+    for (const k of ['appOrder', 'appOpened', 'appMove', 'appFresh']) {
       if (rnd(3)) continue;
       const make = field(), v = make();
       parts.push(`"${k}":${typeof v === 'string' && v.startsWith('[') ? v : JSON.stringify(v)}`);

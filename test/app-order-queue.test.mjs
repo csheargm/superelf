@@ -17,7 +17,7 @@ function fakeNode() {
     n.calls.push(body);
     if (n.fail) return Promise.resolve({ ok: false, status: 500, json: async () => ({}) });
     assert.ok(body.appOpened.length <= APP_OPENED_MAX && (!body.appMove || body.appMove.length === 2), 'the node would answer 400');
-    n.order = nextAppOrder(n.order, { opened: body.appOpened, move: body.appMove || null }, START).order;
+    n.order = nextAppOrder(n.order, { opened: body.appOpened, move: body.appMove || null, fresh: body.appFresh || [] }, START).order;
     const answer = { ok: true, json: async () => ({ ok: true, appOrder: [...n.order] }) };
     return new Promise((res) => n.held.push(() => res(answer)));
   };
@@ -166,4 +166,15 @@ test('an open\'s answer that arrives after a move does not undo the shown move (
   assert.deepEqual(t.me.appOrder, shown, 'the move stays shown while its own PUT is out');
   await tick(); await node.release(1); assert.equal(await p, true);
   assert.deepEqual(t.me.appOrder, node.order, 'the move\'s own answer is taken');
+});
+
+test('moved() sends the fresh apps it was given with the move, and nothing extra without them', async () => {
+  const node = fakeNode(), t = tab(node);
+  const [shown, a, b] = swap(t.o.order(), 'school', -1);
+  const p = t.o.moved(a, b, shown, ['notes']); await tick();
+  assert.deepEqual(node.calls[0], { appOpened: [], appMove: ['school', 'redflags'], appFresh: ['notes'] });
+  await node.release(0); assert.equal(await p, true);
+  const q = t.o.moved('redflags', 'school', START); await tick();
+  assert.deepEqual(node.calls[1], { appOpened: [], appMove: ['redflags', 'school'] }, 'no fresh apps: no appFresh field');
+  await node.release(1); await q;
 });

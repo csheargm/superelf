@@ -7,16 +7,15 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - Opening a Family-shelf copy (uid 'shared') of an app the member also owns does not move the member's own app up (by
   design: appOrder is own apps only). Proposed rule for the owner: "Opening a shelf app you also own counts as opening
   yours", or "the home's Family shelf does not list an app you already have" (the drawer already marks it ✓ copied).
-- A freshly created app (never opened) is first in the drawer (sortBySavedOrder's fresh rank), but the node appends an app
-  missing from appOrder at the end before a ▲/▼ move ({appMove:[a,b]}). So a move next to a fresh app can land elsewhere
-  than shown once the node answers (moving the app below a fresh one up puts it near the bottom). Fix idea: a move ends
-  the fresh rank of both apps, or the shell sends an open of a fresh app before its move. Read in the code.
+- After a ▲/▼ move the node stores every own app in the order shown (web/app-order.js shownOrder), so a fresh app keeps
+  its shown place, but a later open of another app now goes above it (before, a fresh app stayed first until opened). A
+  fresh app another device already opened sits at its place in appOrder, not first. Tried locally (unit + e2e).
 - Two tabs of one device sending opens at the same moment: if their PUTs reach the node in the other order, an older open
   can land above a newer one (one tab sends one PUT at a time; tabs do not share a queue). Read in the code.
 - An offline device keeps an open and resends it when it is back (web/app-order.js send at boot), so an old open can land
   above a newer ▲/▼ move made on another device meanwhile. Fix idea: send each open's time and let the node skip opens
   older than its last move. Read in the code.
-- A freshly created app is first in the drawer (sortBySavedOrder's fresh rank) but not among the home's three large cards
+- A freshly created app is first in the drawer (web/app-order.js shownOrder) but not among the home's three large cards
   until it is opened. Already so on main. Read in the code.
 
 ## Move to the next day, known limits · 移到下一天的已知限制 (2026-12-17, feat/xmove-next-day, ADR 0064)

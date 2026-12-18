@@ -149,3 +149,69 @@ test('two quick opens, then a move, then reload: the move stays', { skip, timeou
   assert.deepEqual((await nodeOrder()).slice(0, 2), ['notes', 'bible']);
   await ctx.close();
 });
+
+// ── The order the user SEES is the order a ▲/▼ press applies to (web/app-order.js shownOrder), review of ee10488c ──
+// Apps made after this device's first listing are new to it (the fresh rank); they are created on disk after a first load.
+const appsDir = () => path.join(root, 'workspace', 'apps');
+function makeApps(slugs) {
+  for (const s of slugs) {
+    fs.mkdirSync(path.join(appsDir(), s), { recursive: true });
+    fs.writeFileSync(path.join(appsDir(), s, 'index.html'), `<!doctype html><title>${s}</title><body>${s}</body>`);
+  }
+}
+function dropApps(slugs) {   // moved out of the apps folder (not removed): the later tests see the six apps again
+  for (const s of slugs) fs.renameSync(path.join(appsDir(), s), path.join(root, `gone-${s}-${Date.now()}`));
+}
+const drawerIs = (p, want) => p.waitForFunction((w) => JSON.stringify([...document.querySelectorAll('#dApps .dapp')].map((d) => d.dataset.n)) === w,
+  JSON.stringify(want), { timeout: 5000 }).then(() => true, () => false);
+async function nodeIs(want) {   // polled: a move's PUT is answered after the press
+  for (let i = 0; i < 50; i++) { const o = await nodeOrder(); if (JSON.stringify(o) === JSON.stringify(want)) return o; await new Promise((r) => setTimeout(r, 100)); }
+  return nodeOrder();
+}
+// One press, checked: the drawer right after it, the node's stored order (restricted to what it holds), the drawer after a
+// reload, and the pressed app one place up or down with no other app changing place.
+async function pressAndCheck(p, before, slug, dir) {
+  const i = before.indexOf(slug), want = [...before];
+  [want[i], want[i + dir]] = [want[i + dir], want[i]];
+  await p.evaluate(([s, d]) => moveApp(s, d), [slug, dir]);
+  const label = `${slug} ${dir < 0 ? 'up' : 'down'} from ${before.join(',')}`;
+  assert.ok(await drawerIs(p, want), `${label}: the drawer right after the press ${JSON.stringify(await drawer(p))}`);
+  const node = await nodeIs(want);
+  assert.deepEqual(want.filter((s) => node.includes(s)), node, `${label}: the node's stored order`);
+  await p.reload(); await homeUp(p);
+  assert.ok(await drawerIs(p, want), `${label}: the drawer after a reload ${JSON.stringify(await drawer(p))}`);
+  assert.deepEqual(await p.evaluate(() => PAAppOpened.pending()), [], 'nothing kept that a boot could resend');
+}
+
+test('the reviewer\'s flow: a fresh app first, Move up on redflags puts redflags first and it stays after a reload', { skip, timeout: 60000 }, async () => {
+  const ctx = await context(), p = await launch(ctx);   // this device's first listing: the six apps
+  makeApps(['fresh']);
+  try {
+    await p.reload(); await homeUp(p);
+    const before = ['fresh', ...ORDER];
+    assert.ok(await drawerIs(p, before), `fresh is first in the drawer ${JSON.stringify(await drawer(p))}`);
+    await pressAndCheck(p, before, 'redflags', -1);
+    assert.deepEqual(await nodeOrder(), ['redflags', 'fresh', 'school', 'technews', 'bible', 'tasks', 'notes']);
+  } finally { dropApps(['fresh']); await ctx.close(); }
+});
+
+test('every legal press on fresh, never-ordered and ordered apps: drawer, node and reload agree', { skip, timeout: 240000 }, async () => {
+  // fresh1: new and not ordered; fresh2: new but ordered (opened on another device); tasks: old, never ordered.
+  const STORED = ['school', 'fresh2', 'redflags', 'technews', 'bible', 'notes'];
+  const SHOWN = ['fresh1', 'school', 'fresh2', 'redflags', 'technews', 'bible', 'notes', 'tasks'];
+  const ctx = await context(), p = await launch(ctx);
+  makeApps(['fresh1', 'fresh2']);
+  try {
+    let presses = 0;
+    for (let i = 0; i < SHOWN.length; i++) {
+      for (const dir of [-1, 1]) {
+        if (i + dir < 0 || i + dir >= SHOWN.length) continue;
+        assert.equal((await putOrder(STORED)).status, 200);
+        await p.reload(); await homeUp(p);
+        assert.ok(await drawerIs(p, SHOWN), `the arrangement before the press ${JSON.stringify(await drawer(p))}`);
+        await pressAndCheck(p, SHOWN, SHOWN[i], dir); presses++;
+      }
+    }
+    assert.equal(presses, 2 * (SHOWN.length - 1), 'every legal press ran');
+  } finally { dropApps(['fresh1', 'fresh2']); await ctx.close(); }
+});
