@@ -1161,7 +1161,7 @@ function hideEmptyState(){ $('#emptyState').style.display='none'; document.body.
 // order follows the account across devices (iPhone + Mac). Value is an array of app slugs
 // (a.name) in display order; apps missing from it (newly created) render after the saved
 // ones, keeping the server order among themselves. ME is fetched at boot (see loadProfile).
-function savedAppOrder(){ return Array.isArray(ME.appOrder) ? ME.appOrder : []; }
+function savedAppOrder(){ return PAAppOpened.order(); }   // ME.appOrder with this device's unconfirmed opens on top
 function sortBySavedOrder(list,fresh){
   const pos=new Map(savedAppOrder().map((n,i)=>[n,i]));
   // A freshly created app ranks above everything until it is opened — otherwise it lands at
@@ -1198,21 +1198,17 @@ function saveAppOrder(names){
     api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({appOrder:names})}).catch(()=>{});
   },400);
 }
-// Most-recently-opened first. Opening one of your OWN apps moves it to the head of the
-// same saved order the ▲/▼ menu writes — one ordering, not two (R3) — so the apps you
-// actually use stay reachable as the list grows past a phone screen. Family-shelf apps
-// are excluded at the call site: appOrder describes own apps only.
-// Pure list transform, unit-tested in test/app-mru.test.mjs.
-function mruOrder(name,current){
-  return [name,...(Array.isArray(current)?current:[]).filter(n=>n!==name)];
-}
+// Most-recently-opened first: opening one of your OWN apps moves it to the head of the same saved order the ▲/▼ menu
+// writes, one ordering (R3). Family-shelf apps are excluded at the call site: appOrder describes own apps only.
+/* PA_APP_ORDER_JS */
+const PAAppOpened=makeAppOpened({uid:()=>UID,recall:(k)=>PASW.recall(k),remember:(k,v)=>PASW.remember(k,v),
+  put:(body,signal)=>api('/api/profile',{method:'PUT',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify(body),signal}),
+  order:()=>ME.appOrder,setOrder:(l)=>{ ME.appOrder=l; },render:()=>loadApps()});
+PROFILE_READY.then(()=>PAAppOpened.send());   // an open the node never confirmed (closed, offline, failed): sent again
 function promoteApp(name){
-  const cur=savedAppOrder();
-  if(cur[0]===name) return;   // already on top: no re-render, no PUT
-  const names=mruOrder(name,cur);
-  ME.appOrder=names;          // optimistic local update, same contract as moveApp
-  saveAppOrder(names);        // debounced server PUT — follows the account across devices
-  loadApps();                 // re-render now, so Home is already sorted when the app closes
+  const top=savedAppOrder()[0]===name;
+  PAAppOpened.opened(name);   // kept on this device until the node moves it on ITS list (web/app-order.js)
+  if(!top) loadApps();        // re-render now, so Home is already sorted when the app closes
 }
 // Swap an own-app with its neighbour (dir -1 up / +1 down), persist, re-render.
 function moveApp(name,dir){
@@ -1276,7 +1272,7 @@ async function loadApps(){
     </div>`).join(''):'');
   PADrawerSections.count('secApps',$('#dApps').querySelectorAll('.dapp').length);   // own + shelf rows, as shown
   // Home: greeting, ask box, Start here, then the dock with the Family shelf (web/home-v2.js PAHome).
-  PAHome.render({own,shelf,uid:UID,esc});
+  PAHome.render({own,shelf,uid:UID,esc,mru:savedAppOrder()});   // mru: the ONE order, unconfirmed opens included (web/app-order.js)
   // Blue dot on each new app — the existing markNew system (key + _SEEN), so it clears on
   // first tap and stays cleared across reloads. The shelf is usually off-screen when an app
   // is created, so the ☰ that opens it is dotted too, or there is no cue to look.

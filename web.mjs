@@ -68,6 +68,7 @@ import { laneRunner } from './lib/model-review-agent.mjs';
 import { appOriginated, agentConfined, convoTag, convoReachable, laneArgs, appJailArgs, appReadArgs, ownerCodeDenies } from './lib/agent-origin.mjs';
 import { makeJailWatch } from './lib/app-edit-jail.mjs';
 import { cleanReply, scrubPaths, pathScrubStream, REPLY_EMPTY_TEXT } from './lib/reply-clean.mjs';
+import { applyOpened, APP_OPENED_MAX } from './lib/app-order.mjs';
 import { consumeMemberAiCall, MEMBER_QUOTA_FILE } from './lib/member-quota.mjs';
 import { runAssessment, pickPanel } from './lib/assess.mjs';
 import { runResearch } from './lib/research.mjs';
@@ -2814,6 +2815,10 @@ async function handleRequest(req, res) {
         // My-Apps display order (client ▲/▼). Per-device UI pref stored on the account so
         // it syncs across the user's devices. Validate: array of slug strings, capped at 200.
         if (Array.isArray(b.appOrder)) prof.appOrder = b.appOrder.filter((s) => typeof s === 'string').slice(0, 200);
+        // Apps just opened (web/app-order.js): moved to the front of the NODE's list, never a tab's older copy of it. TODO(R4
+        // seam): web.mjs is over budget; the profile route moves to lib/profile-route.mjs.
+        const opened = Array.isArray(b.appOpened) ? b.appOpened.filter((s) => typeof s === 'string' && slugOk(s)).slice(-APP_OPENED_MAX) : null;
+        if (opened) prof.appOrder = applyOpened(Array.isArray(prof.appOrder) ? prof.appOrder : [], opened).slice(0, 200);
         // AI system-prompt overrides (Advanced settings), server-stored so they sync across
         // devices. Full-object replace when present: only NON-BLANK strings are kept, each
         // capped at OVERRIDABLE_PROMPT_MAX; a blank/absent field drops that override → default is used.
@@ -2942,7 +2947,7 @@ async function handleRequest(req, res) {
         // Written BEFORE the PIN's await: the profile's load-modify-write stays free of awaits (no lost update).
         saveProfile(wsDir(user), prof);
         if (setPin) { user.passHash = hashPassword(b.password); await upsertUser(user); cfg.sessions.destroyUserExcept(user.id, bearerOf(req)); audit('set-pin', { who: user.id }); }
-        return send(res, 200, 'application/json', JSON.stringify({ ok: true }));
+        return send(res, 200, 'application/json', JSON.stringify({ ok: true, ...(opened ? { appOrder: prof.appOrder } : {}) }));   // the order after the opens: the shell shows the node's
       }
     }
     // Family management — owner only.
