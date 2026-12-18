@@ -90,8 +90,9 @@ export const XD = () => {
 };
 
 // The note's own writes, counted from the browser's requests (the Journal's index is another file).
-export async function openXmove(device, id, { openId = null, book = false, tips = false } = {}) {
-  const ctx = await newContext(device); await ctx.addInitScript(PROBE);
+// init: more init scripts (each frame, before the app): a fault injected on a path the app really uses (the next-day move's e2e).
+export async function openXmove(device, id, { openId = null, book = false, tips = false, init = [] } = {}) {
+  const ctx = await newContext(device); await ctx.addInitScript(PROBE); for (const s of init) await ctx.addInitScript(s);
   if (book) await ctx.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* the app's sandboxed frame has no storage */ } });
   const p = await ctx.newPage();
   const saves = []; p.on('request', (r) => { const body = r.method() === 'POST' && /\/api\/save-(data|pages)$/.test(r.url()) ? (r.postDataBuffer() || Buffer.alloc(0)).toString('latin1') : '';

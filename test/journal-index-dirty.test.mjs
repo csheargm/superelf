@@ -17,7 +17,9 @@ const indexBlock = (s) => between(s, 'async function writeIndexNow()', 'writeInd
 const refreshBody = (s) => between(s, '  onRefresh:async()=>{', '\n  },');
 const saveBody = (s) => between(s, '  save:async(nb)=>{', '\n  },');
 // The part of save() this fix touches (the rest differs by design until the owner's next shelf promote).
-const saveRelookup = (s) => between(saveBody(s), 'const r=await writeNote(e.id,nb);', 'scheduleIndex();');
+const saveRelookup = (s) => between(saveBody(s), 'const r=await writeNote(e.id,nb);', 'stampEntry(e,nb);');
+// The row stamp the save hook and the next-day move share (R3): one function, the same in every copy.
+const stampFn = (s) => between(s, 'function stampEntry(e,nb){', 'scheduleIndex(); }');
 
 function harness(rel, { writeOk }) {
   const s = src(rel);
@@ -51,7 +53,7 @@ for (const rel of COPIES) {
     const stale = { id: 'n1', title: 'x' }; const S = { entries: [stale] }; let fresh;
     const make = new Function('S', 'curId', 'DATA', 'book', 'entryById', 'writeNote', 'previewOf', 'derivedTitleOf',
       'scheduleIndex', 'pad', 'displayTitle', 'syncDrawer', 'window', 'paNotice', 'promoteNote', 'entryPath', 'VISITS',
-      'return {' + saveBody(s) + '}.save;');
+      stampFn(s) + '\nreturn {' + saveBody(s) + '}.save;');
     const save = make(S, 'n1', { blockedReason: () => '' }, null, (id) => S.entries.find((x) => x.id === id),
       async () => { fresh = { id: 'n1', title: 'x' }; S.entries = [fresh]; return { ok: true }; },   // a refresh swaps the list mid-save
       () => 'pv', () => 'dt', () => {}, null, () => '', () => {}, {}, () => {}, () => null, (id) => id, null);   // VISITS: no visit cache in this unit
@@ -63,7 +65,7 @@ for (const rel of COPIES) {
 }
 
 test('the three Journal copies keep the touched functions identical', () => {
-  for (const pick of [indexBlock, refreshBody, saveRelookup]) {
+  for (const pick of [indexBlock, refreshBody, saveRelookup, stampFn]) {
     const [a, ...rest] = COPIES.map((c) => pick(src(c)));
     for (const b of rest) assert.equal(b, a);
   }
