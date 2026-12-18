@@ -153,5 +153,5 @@ const PAHome=(function(){
       if(!_SEEN.has(MORE_TIP)) PATipsShell.tip(MORE_TIP,'#hmore',T.tip);   // the ONE tip mechanism (✕, Escape, outside tap); an old device-only dismissal still counts
       const s=$('#demoSignin'); if(s){ s.classList.add('h-signin'); $('#hmore').before(s); } syncHeader(); });
   }
-  return {label,layout,chips,render,rerender,setName,bind,startMake,dockInput,T};
+  return {label,layout,chips,render,rerender,setName,bind,startMake,dockInput,guest,T};
 })();

@@ -1187,9 +1187,10 @@ function noteNewApps(names){
 /* PA_APP_ORDER_JS */
 const PAAppOpened=makeAppOpened({uid:()=>UID,recall:(k)=>PASW.recall(k),remember:(k,v)=>PASW.remember(k,v),
   put:(body,signal)=>api('/api/profile',{method:'PUT',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify(body),signal}),
-  order:()=>ME.appOrder,setOrder:(l)=>{ ME.appOrder=l; },render:()=>loadApps()});
+  order:()=>ME.appOrder,setOrder:(l)=>{ ME.appOrder=l; },render:()=>loadApps(),guest:()=>PAHome.guest()});
 PROFILE_READY.then(()=>PAAppOpened.send());   // an open the node never confirmed (closed, offline, failed): sent again
 function promoteApp(name){
+  if(PAHome.guest()) return;  // a guest's home cards are fixed: no order to keep, no re-render (web/app-order.js guest)
   const top=savedAppOrder()[0]===name;
   PAAppOpened.opened(name);   // kept on this device until the node moves it on ITS list (web/app-order.js)
   if(!top) loadApps();        // re-render now, so Home is already sorted when the app closes

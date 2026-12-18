@@ -273,6 +273,11 @@ Fixed on that branch: findings 1-7 of the 2026-12-13 ink-loss investigation. Not
 ## Single WebKit CI failures, not analysed · 未分析的 WebKit 单次失败 (2026-12-13, IME swipe flake fix)
 Each failed once in a webkit shard today and passed on rerun; nobody has read its log yet. Reproduce with repeats under load.
 - note-scroll-rest-e2e "a fling started while a day opens": setup timed out at 30 s.
+- note-scroll-slow-e2e "a fast fling over 20+ pages" (Chromium shard 5/5, CI run 50397157601 on v5.79.3): the CONTROL
+  failed, 13 pages in all 240 frames (the fling never reached the top, so the view moved less than asked, not a page
+  write). Not caused by v5.79.3 (it changes no Journal code, read in the code). On the test machine 10 of 10 pass on
+  98e519a and 10 of 10 on 490252ac; in CI it is the only such failure in the last 20 failed runs (of 60). Seam: log
+  st.scrollTop against want per frame in the CONTROL message, to see whether the runner dropped scroll writes.
 - note-scroll-evict-e2e line 45 (the view/counter helper): timed out waiting for the day to open.
 - note-scroll-evict-e2e "a memory full by BYTES is left alone too…".
 - note-spread-keep-e2e "a zoom to one page ends when the page turns…".
@@ -348,8 +353,6 @@ Each failed once in a webkit shard today and passed on rerun; nobody has read it
 - An app frame has no storage: before the shell's first prefs post it shows the device language (one frame).
 - BILINGUAL_APPS (lib/ui-lang.mjs) is bible + sunday-study; other scripture apps opt in with meta.json "bilingual": true.
 - The job resolver asks (web.mjs resolvePrompt) return structured JSON, not prose, and carry no language line.
-- Demo at 390 on a 中文 device: the home ⋯ first-use tip (PATips, top-most z-index) covers the sign-in popover's ✕
-  until the tip is closed (test/demo-guest-ask-e2e.test.mjs closes it first). Hide tips while a demo popover is open.
 - The demo's inline "登录后获得回答 · Sign in to get an answer" button lives in #log, so it stays both.
 - R3: the weekday names ('日一二三四五六' / Sun..Sat) are spelled in web/chat-ui.inline.html listDay and web/index.html
   schedText; one shared helper when either is next touched. (lang-gaps review)
@@ -1241,10 +1244,10 @@ user's app (not in the repo) has no "send my change to its author" path; the lin
   releases on exit (flock / a held fd), which Node core does not offer without a native module (GPT review 2026-11-28).
 
 ## 先试用，再发布 · Try first, then Publish (ADR 0049 §5, 2026-11-28) — known limits
-- First-use tips can show over the Publish sheet's scrim: the sheet (web/publish.js `sheet`) is modal in look but does
-  not make the page behind inert, so a pending tip anchored behind it (the home ⋯, an unused 试用 · Try it tip after
-  a keyboard or script tap) still counts as on screen. The Try it preview does inert the page. Seam: `sheet()` inerts
-  body children (as web/selfpub-try.js `show`) and its removal observer restores them; covers app Publish too.
+- The Publish sheet (web/publish.js `sheet`) is modal in look but does not make the page behind inert. First-use tips
+  anchored behind it now wait while it is open (PATips POP_OPEN: any open .cmenu-pop, read in the code; tried in a
+  browser only for the demo popovers, test/demo-guest-ask-e2e). Keyboard focus can still reach the page behind it.
+  Seam: `sheet()` inerts body children (as web/selfpub-try.js `show`) and its removal observer restores them.
 - The "tried" record (lib/selfpub/try.mjs) lives in memory: after a node restart the owner opens Try it once more
   before Publish (the server answers 先试用 · Try this change first).
 
