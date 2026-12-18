@@ -19,9 +19,9 @@ that found it in brackets. Pick from here; do not open a side session per item.
   (node pushes; the edge glue).
 
 ## Spread facing page edit, known limits · 对开页另一页书写的已知限制 (2026-12-17, fix/spread-facing-page-edit)
-- A stroke made within about 1 s after a day opens is dropped. Also on main before this change. The
-  pen is refused while the day's copy is shown and its read has not landed (.pans-ro); the facing-edit-more e2e now waits
-  for that read (CI 2026-12-17).
+- A stroke made within about 1 s after a day opens is dropped. Also on main before this change. Cause
+  (tried in CI on the v5.78.1 code too): the pen is refused (onDown, edgeBusy) until the host's open resolves, after the day
+  already shows as loaded, and nothing says so. The facing-edit-more e2e now waits for pad.loadState().opening to end.
 - A pen on the facing picture during a page slide inks both pages (penLandsInFlip). Also on main before this change.
 - An eraser press on the next day's picture that is dragged onto live ink erases after the open. Also on main before this change.
 - Undo of the sheet's ink while its first save is still in flight makes the next save refused until allowShrink. Read in the code.

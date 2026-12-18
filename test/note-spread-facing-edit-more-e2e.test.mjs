@@ -52,8 +52,9 @@ async function open(ctx) {
   const frame = await openJournal(page);
   await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) })).catch(() => { /* no tips module */ });
   const fr = await page.locator('#fr').boundingBox();
-  // .pans-ro: the day's copy is still shown while its read lands, and a pen there is refused (down()); CI 2026-12-17 drew into it.
-  const quiet = () => frame.waitForFunction(() => !document.querySelector('.pnsp-leaf') && !document.querySelector('.pan-lock.on') && !document.querySelector('.pans-ro'), null, { timeout: WAIT_MS, polling: 50 });
+  // The day's open has ENDED: no leaf, no lock, no shown copy (.pans-ro), and the pad's turn is over (loadState().opening). A pen
+  // down before the host's open resolves is refused (onDown); CI 2026-12-17 drew there and lost the stroke, also on v5.78.1 code.
+  const quiet = () => frame.waitForFunction(() => !document.querySelector('.pnsp-leaf') && !document.querySelector('.pan-lock.on') && !document.querySelector('.pans-ro') && !pad.loadState().opening, null, { timeout: WAIT_MS, polling: 50 });
   // A day opened from the list, at its first page, laid out as a spread. inked: the facing picture must show a page with the
   // seeded stroke (the next day's copy, once read), never the empty sheet, so the press is on the slot meant.
   const day = async (id, inked = false) => { await frame.evaluate((id) => openEntry(id), id); await frame.waitForFunction((id) => curId === id && pad.inkBoxes().cur === 0, id, { timeout: WAIT_MS });
