@@ -1535,3 +1535,9 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - test/note-launch-readonly-e2e.test.mjs: the Paste button is now always pressed, but a button whose handler is
   disconnected would still pass (nothing pastes). A control that the same press pastes once the note is the node's is
   missing. test/nightly-review-fix-parallel.test.mjs: the Windows path compare is read in the code, never run on Windows.
+- Release v5.79.2, pre-push on the Mac (load 15 to 20, another session's tests running): chat-verify-keep-e2e "bible
+  390x844" timed out twice waiting for `.pac-vfy:visible` (60 s), once in the pre-push run and once alone, then passed 3
+  times on the same tree and once on main. The release does not touch that path (send() only). Not root-caused.
+- Ship clones: tools/pre-push.sh fails "the versions manifest lists every tracked built-in page" when the private overlay
+  (superelf-mine) is laid BEFORE the push, because the overlay's apps are then on disk. Lay the overlay after the push,
+  or teach the test to skip untracked app folders.
