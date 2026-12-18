@@ -445,10 +445,6 @@ async function writeNote(id,nb){
   else PANet.report(r,()=>paNotice(PANote.NOT_SAVED+' — '+r.error,'',ep));
   return r;
 }
-// The row of a note just written: its time, preview, title and the book's year count + bookmarks, with no note loads.
-// One place for the save hook and the next-day move (edge.edit) (R3).
-function stampEntry(e,nb){ e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
-  e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex(); }
 pad=PANote.fullscreen({
   pages:true,
   // The safe opening tool is DIFFERENT on the two kinds of device, because the accident is
@@ -505,7 +501,8 @@ pad=PANote.fullscreen({
     if(!r.ok) return r;
     // A refresh may have swapped S.entries during the await: update the row that is in the list NOW (SAVE_RELOOKUP).
     { const cur=entryById(e.id); if(cur) e=cur; else S.entries.unshift(e); }
-    stampEntry(e,nb);
+    e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
+    e.pc=nb.pages.length; e.bms=window.PANoteBook?PANoteBook.marksOf(nb):[]; scheduleIndex();   // the book's year count + bookmarks, with no note loads
     if(!e.title&&pad) pad.setTitle(displayTitle(e));   // no explicit title: bar tracks the derived/timestamped one
     syncDrawer();
     return r;

@@ -137,6 +137,48 @@ test('a refused whole-file save keeps the notebook rows; a delete that lands ret
   assert.equal(await onNode('entry-del.json'), '{"deleted":true}', 'not resurrected');
 });
 
+// ── save-node: a write only the node may confirm (the Journal's next-day move, docs/adr/0064, review B4) ──────────────
+const saveNode = (sh, p, data) => ask(sh, { kind: 'save-node', path: p, data: JSON.stringify(data) });
+test('save-node: answered ok only when the node holds it; merged against the read; no row is left on the device', async () => {
+  const idb = fakeIndexedDB().idb, s0 = shell(idb, { tab: 'seed' }), nb = notebook(2);
+  await save(s0, 'entry-sn.json', nb); assert.equal(await s0.localSave.syncNow(), 'ok');
+  const sh = shell(idb, { tab: 'A' }), got = await read(sh, 'entry-sn.json');
+  got.pages[0].pageHtml = 'moved in';
+  const r = await saveNode(sh, 'entry-sn.json', got);
+  assert.equal(r.ok, true); assert.equal(r.node, true, 'the node\'s word'); assert.equal(r.local, undefined);
+  assert.equal(JSON.parse(await onNode('entry-sn.json')).pages[0].pageHtml, 'moved in', 'on the node at once');
+  assert.equal(await sh.localSave.pending(), 0, 'nothing owed by this device');
+});
+test('save-node: this device\'s unsynced edit of that note is synced first, then the write merges with it', async () => {
+  const idb = fakeIndexedDB().idb, sh = shell(idb), nb = notebook(2);
+  await save(sh, 'entry-sn2.json', nb); assert.equal(await sh.localSave.syncNow(), 'ok');
+  nb.pages[1].pageHtml = 'owed edit'; await save(sh, 'entry-sn2.json', nb);   // a dirty row of this note
+  const got = await read(sh, 'entry-sn2.json'); got.pages[0].pageHtml = 'moved in';
+  const r = await saveNode(sh, 'entry-sn2.json', got);
+  assert.equal(r.ok, true);
+  assert.deepEqual(JSON.parse(await onNode('entry-sn2.json')).pages.slice(0, 2).map((p) => p.pageHtml), ['moved in', 'owed edit']);
+  assert.equal(await sh.localSave.pending(), 0);
+});
+test('save-node offline: refused with code network; nothing kept on the device, nothing queued', async () => {
+  const idb = fakeIndexedDB().idb, deadPort = await freePort(), nb = notebook(1);
+  const away = shell(idb, { at: `http://127.0.0.1:${deadPort}` });
+  const r = await saveNode(away, 'entry-snoff.json', nb);
+  assert.equal(r.ok, false); assert.equal(r.code, 'network', JSON.stringify(r));
+  assert.equal(await away.localSave.pending(), 0, 'no local row, no queued write: a refused move leaves no copy behind');
+  const back = shell(idb, { tab: 't1' }); assert.equal(await back.localSave.syncNow(), 'ok');
+  assert.equal(fs.existsSync(path.join(DATA(), 'entry-snoff.json')), false, 'never reaches the node later either');
+});
+test('save-node over a note deleted on the node: refused with code note_deleted; the delete stands', async () => {
+  const sh = shell(fakeIndexedDB().idb), nb = notebook(1);
+  await save(sh, 'entry-sngone.json', nb); assert.equal(await sh.localSave.syncNow(), 'ok');
+  const got = await read(sh, 'entry-sngone.json');
+  assert.equal((await ask(sh, { kind: 'save-data', path: 'entry-sngone.json', data: '{"deleted":true}' })).ok, true);   // another device's delete
+  got.pages[0].pageHtml = 'moved in';
+  const r = await saveNode(sh, 'entry-sngone.json', got);
+  assert.equal(r.ok, false); assert.equal(r.code, 'note_deleted', JSON.stringify(r));
+  assert.equal(await onNode('entry-sngone.json'), '{"deleted":true}', 'not resurrected');
+});
+
 test('every inline script of the shell as served parses (a comment must not swallow a line)', async () => {
   const vm = await import('node:vm');
   const re = /<script>([\s\S]*?)<\/script>/g; let m, n = 0;

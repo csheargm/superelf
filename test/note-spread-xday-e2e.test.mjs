@@ -4,12 +4,14 @@
 // Generated days d0 (Jan 1: 10 strokes and a photo) and d1 (Jan 2: 3 green strokes); d0 open, d1's first page painted
 // beside it. Results are read from the notes ON DISK of a throwaway node (helpers-note-link: never a live node).
 // Faults are injected on paths the app really uses, and each test asserts its injection was hit: the shell's own fetch
-// of d1 (answers 500, or never answers) and the app's one writer DATA.write (refuses d1, or d0).
+// of d1 (its read answers 500 or never answers; its node write answers 500 or "note deleted"), the browser offline, and
+// the app's one writer DATA.write (refuses d0, or holds d0's write 5 s).
 // INVARIANTS: after a move every item is on d1's first page ONCE, where released, under the ids the lift gave it, and on
-// d0 none, its old and its lift ids tombstoned; d1 is open with them selected; a reload shows the same. After any failure
-// of d1's read or write: a bilingual flash (Chinese first), every item on d0 where it was, d1 byte for byte unchanged. A
-// failed save of d0 after d1 was written: a copy on BOTH days (never none) until d0's retry lands. Undo is refused while
-// the move runs, and afterwards brings nothing back on either day.
+// d0 none, its old and its lift ids tombstoned; d1 is open with them selected; a reload shows the same. d1's write must
+// be confirmed by the node (docs/adr/0064): after any failure of d1's read or write, offline, or d1 deleted elsewhere, the
+// drop is refused: a bilingual flash (Chinese first), every item on d0 where it was, d1 byte for byte unchanged. A failed
+// save of d0 after d1 was written: a copy on BOTH days (never none) until d0's retry lands, and d0's history is gone (no
+// Undo brings them back under new ids, review B1). A d0 save in flight at the drop is waited for (review B3).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -35,16 +37,24 @@ const TO = [0.5, 0.5];   // the drop point on d1's first page (its own units)
 const WAIT = 25000;      // a write, a save and a day's open under load (guessed margin, as the other spread suites)
 
 // The shell's fetch of d1's note, as a test switch: __x.mode '' (pass), '500', 'hang' (never answers), 'slow' (answers after
-// __x.ms). __x.hits counts the fetches it touched; __x.holding the ones still held. Init script: every frame, before the app.
-const FETCH = () => { const f = window.fetch; window.__x = { mode: '', hits: 0, holding: 0, ms: 3000 };
+// __x.ms). __x.hits counts the fetches it touched; __x.holding the ones still held. __x.post: d1's node write (POST
+// /api/save-pages naming d1) answers '500' or 'deleted' (409 note_deleted, as lib/page-store.mjs); __x.posts counts them.
+// Init script: every frame, before the app.
+const FETCH = () => { const f = window.fetch; window.__x = { mode: '', hits: 0, holding: 0, ms: 3000, post: '', posts: 0 };
   window.fetch = async (u, o) => { const x = window.__x, s = String((u && u.url) || u);
+    if (x.post && /\/api\/save-pages$/.test(s) && o && typeof o.body === 'string' && o.body.includes('entry-d1.json')) { x.posts++;
+      if (x.post === '500') return new Response('{"ok":false,"error":"test 500"}', { status: 500, headers: { 'content-type': 'application/json' } });
+      return new Response('{"ok":false,"code":"note_deleted","error":"this note was deleted · 此笔记已删除"}', { status: 409, headers: { 'content-type': 'application/json' } }); }
     if (x.mode && /entry-d1\.json/.test(s) && !(o && o.method && o.method !== 'GET')) { x.hits++;
       if (x.mode === '500') return new Response('{"ok":false,"error":"test 500"}', { status: 500, headers: { 'content-type': 'application/json' } });
       x.holding++; try { await new Promise((r) => { if (x.mode !== 'hang') setTimeout(r, x.ms); }); } finally { x.holding--; } }
     return f(u, o); }; };
-// The app's one writer refuses one note's path while __wf.re is set; __wf.hits counts refusals.
-const WRITE_FAIL = (re) => { window.__wf = { re, hits: 0 }; const w = DATA.write;
-  DATA.write = (p, t, o) => { const x = window.__wf; if (x.re && new RegExp(x.re).test(p)) { x.hits++; return Promise.resolve({ ok: false, error: '测试写入失败 · test write refused' }); } return w(p, t, o); }; };
+// The app's one writer refuses one note's path while __wf.re is set (__wf.hits counts refusals), and holds a write of a
+// path matching __wf.slow for 5 s before sending it (__wf.slowHits, __wf.held: still held).
+const WRITE_FAIL = (re) => { window.__wf = { re, hits: 0, slow: '', slowHits: 0, held: 0 }; const w = DATA.write;
+  DATA.write = async (p, t, o) => { const x = window.__wf; if (x.re && new RegExp(x.re).test(p)) { x.hits++; return { ok: false, error: '测试写入失败 · test write refused' }; }
+    if (x.slow && new RegExp(x.slow).test(p)) { x.slowHits++; x.held++; try { await new Promise((r) => setTimeout(r, 5000)); } finally { x.held--; } }
+    return w(p, t, o); }; };
 
 function seedDays() {
   const green = { ...pageB('d1p0', T1), strokes: [0.3, 0.45, 0.6].map((y, s) => ({ id: `g${s}`, t: 'pen', c: '#10a010', w: 0.02, p: [[0.1, y, 0.5], [0.5, y + 0.01, 0.5], [0.9, y, 0.5]] })) };
@@ -169,29 +179,73 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d1's read never answers → the move's bac
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: d1's write is refused (DATA.write) → the items stay on d0, d1 unchanged, a bilingual flash`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: the node refuses d1's write (500) → the items stay on d0, d1 unchanged, a bilingual flash`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
   const { A } = seedDays(), items = all(A), d1b = bytes('d1');
   const { ctx, p, frame: f } = await openD0();
   try {
-    await f.evaluate(WRITE_FAIL, 'entry-d1\\.json');
+    await p.evaluate(() => { window.__x.post = '500'; window.__x.posts = 0; });
     await dropOnDay(f, 'touch', items);
     await assertBack(f, p, items, d1b, /^没能移到下一天，内容留在原处/, 'write');
-    assert.ok((await f.evaluate(() => window.__wf.hits)) >= 1, 'the injected write refusal was hit');
+    assert.ok((await p.evaluate(() => window.__x.posts)) >= 1, 'the injected refusal of d1\'s node write was hit');
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: d0's save fails after d1 was written → a copy on both days (never none), d1 not opened; d0's retry then removes them`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+// Review B4: d1 is written only when the NODE confirms it. (This run's locale is zh-CN: the flash shows the Chinese half;
+// both halves are pinned by test/note-xmove-day.test.mjs.) A copy kept only on this device could be deleted by another
+// device's delete of d1 after the items left d0: on neither day. So offline, or d1 deleted elsewhere, refuses the drop.
+test(`[webkit-ci] ${ENGINE} 1180x820: offline → the drop is refused with the offline hint; d0 and d1 unchanged on disk`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  const { A } = seedDays(), items = all(A), d1b = bytes('d1'), d0b = bytes('d0');
+  const { ctx, p, frame: f } = await openD0();
+  try {
+    await ctx.setOffline(true);
+    await dropOnDay(f, 'touch', items);
+    await assertBack(f, p, items, d1b, /^离线时不能移到另一天，内容留在原处/, 'offline');
+    assert.equal(bytes('d0'), d0b, 'offline: d0 on disk not touched either (the node was never reached)');
+    await ctx.setOffline(false); await f.evaluate(() => pad.flush()); await p.waitForTimeout(7000);   // back online: d0's own save syncs (sync_ms 5 s)
+    assert.ok(movedOnce(items, all(disk('d0').pages[0]), 0, 0, 2e-4), 'online again: d0 still holds every item where it was');
+    assert.equal(bytes('d1'), d1b, 'and d1 is still unchanged (nothing was queued for it)');
+  } finally { await ctx.close(); }
+});
+
+test(`[webkit-ci] ${ENGINE} 1180x820: the node answers that d1 was deleted → refused, d0 intact, a bilingual hint`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  const { A } = seedDays(), items = all(A), d1b = bytes('d1');
+  const { ctx, p, frame: f } = await openD0();
+  try {
+    await p.evaluate(() => { window.__x.post = 'deleted'; window.__x.posts = 0; });
+    await dropOnDay(f, 'touch', items);
+    await assertBack(f, p, items, d1b, /^那一天已在别的设备上删除，内容留在原处/, 'deleted');
+    assert.ok((await p.evaluate(() => window.__x.posts)) >= 1, 'the injected note_deleted answer was hit');
+  } finally { await ctx.close(); }
+});
+
+// A same-page move and back: d0 then has undo history (CONTROL for every Undo assertion below), saved back in place.
+async function withHistory(f, A, items) {
+  const b = bboxOf(A.strokes, A.images);
+  await f.evaluate(([r]) => __xd.box('touch', r), [pad3(b)]);
+  await f.evaluate(([a, c]) => __xd.drag('touch', a, c), [mid(b), [mid(b)[0], mid(b)[1] + 0.02]]);
+  await f.evaluate(([a, c]) => __xd.drag('touch', a, c), [[mid(b)[0], mid(b)[1] + 0.02], mid(b)]);
+  await waitFor(() => { const d = disk('d0'); return d && movedOnce(items, all(d.pages[0]), 0, 0, 2e-4); }, 'CONTROL: back in place, saved', { timeoutMs: WAIT });
+  assert.equal((await st(f)).undo, true, 'CONTROL: d0 has undo history before the move');
+}
+
+test(`[webkit-ci] ${ENGINE} 1180x820: d0's save fails after d1 was written → a copy on both days (never none), d1 not opened, d0's history gone (Undo brings nothing back); d0's retry then removes them`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
   const { A, green } = seedDays(), items = all(A);
   const { ctx, p, frame: f } = await openD0();
   try {
+    await withHistory(f, A, items);
     await f.evaluate(WRITE_FAIL, 'entry-d0\\.json');
     const mv = await dropOnDay(f, 'touch', items);
     await waitFor(() => { const d = disk('d1'); return d && movedOnce(items, all(d.pages[0]), mv.dx, mv.dy, 0.004); }, 'd1 holds the items once', { timeoutMs: WAIT });
-    await waitFor(async () => /^已放到下一天，但这一天还没保存好/.test((await st(f)).flash), 'the flash: put on d1, d0 not saved yet', { timeoutMs: WAIT });
+    await waitFor(async () => /^已放到下一天，但这里的移除还没保存好/.test((await st(f)).flash), 'the flash: put on d1, d0 not saved yet', { timeoutMs: WAIT });
     assert.ok((await f.evaluate(() => window.__wf.hits)) >= 1, 'the injected refusal of d0 was hit');
     await p.waitForTimeout(1500);
     const s = await st(f); assert.ok(s.id === 'd0' && s.strokes.length === 0, `d1 not opened; d0's page shows none of them (${s.id}, ${s.strokes.length})`);
     assert.ok(movedOnce(items, all(disk('d0').pages[0]), 0, 0, 2e-4), 'd0 on disk still holds every item: a copy on both days, never none');
+    // B1: the items left d0, so its history went with them (an Undo restored them under new ids: a silent duplicate).
+    assert.equal(s.undo, false, 'B1: Undo is off on d0 after the items left it (it was on before the move)');
+    await f.evaluate(() => { const b = document.querySelector('.pan-undo'); b.disabled = false; b.click(); b.click(); });   // the stack itself, not only the button
+    await p.waitForTimeout(800);
+    assert.equal((await st(f)).strokes.length, 0, 'B1: pressing Undo brings none of them back on d0');
     await f.evaluate(() => { window.__wf.re = ''; }); await f.evaluate(() => pad.flush());
     await waitFor(() => { const d = disk('d0'); return d && !all(d.pages[0]).length; }, "d0's retry landed: none left there", { timeoutMs: WAIT });
     assert.ok(movedOnce(items, all(disk('d1').pages[0]), mv.dx, mv.dy, 0.004), 'd1 still holds every item once');
@@ -199,7 +253,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d0's save fails after d1 was written → a
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: Undo during the move does nothing; after it Undo brings nothing back on either day`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: Undo during the move does nothing (it was on); d1 opens with no history`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
   const { A, green } = seedDays(), items = all(A);
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -218,13 +272,32 @@ test(`[webkit-ci] ${ENGINE} 1180x820: Undo during the move does nothing; after i
     await p.evaluate(() => { window.__x.mode = ''; });
     await assertMoved(cur, green, mv, 'undo-during');
     await f.waitForFunction(() => curId === 'd1' && !document.querySelector('.pan-lock.on'), null, { timeout: WAIT });
-    assert.equal((await st(f)).undo, false, 'Undo on d1: nothing');
-    await f.evaluate(() => document.querySelector('.pan-undo').click()); await p.waitForTimeout(1500);
-    await f.evaluate(async () => { await openEntry('d0'); await pad.goPage(0); }); await p.waitForTimeout(800);
-    await f.evaluate(() => { document.querySelector('.pan-undo').click(); document.querySelector('.pan-undo').click(); });
-    await f.evaluate(() => pad.flush()); await p.waitForTimeout(1500);
-    assert.equal(all(disk('d0').pages[0]).length, 0, 'Undo on d0 brings nothing back');
-    assert.ok(movedOnce(cur, all(disk('d1').pages[0]), mv.dx, mv.dy, 0.004), 'd1 still holds each item once');
+    assert.equal((await st(f)).undo, false, 'Undo on d1: nothing (the open starts that day with no history)');
     assert.equal(all(disk('d1').pages[0]).length, green.strokes.length + cur.length, 'no duplicate on d1');
+  } finally { await ctx.close(); }
+});
+
+// Review B3: a save of d0 in flight when d1's write lands. The removal's allowance was used up by that earlier write, the
+// removal's own write was then refused (a blocked save) and the items stayed on both days for good. Now the move waits
+// for d0's writes to settle first, and the removal's OWN write must be confirmed.
+test(`[webkit-ci] ${ENGINE} 1180x820: a d0 save held 5 s in flight at the drop → the move waits; d0 ends with none, d1 with each once`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+  const { A, green } = seedDays(), items = all(A);
+  const { ctx, p, frame: f } = await openD0();
+  try {
+    await f.evaluate(WRITE_FAIL, '');
+    const b = bboxOf(A.strokes, A.images);
+    await f.evaluate(([r]) => __xd.box('touch', r), [pad3(b)]);
+    await f.evaluate(([a, c]) => __xd.drag('touch', a, c), [mid(b), [mid(b)[0], mid(b)[1] + 0.02]]);
+    await waitFor(() => { const d = disk('d0'); return d && movedOnce(items, all(d.pages[0]), 0, 0.02, 2e-4); }, 'the same-page move saved', { timeoutMs: WAIT });
+    await f.evaluate(() => { window.__wf.slow = 'entry-d0\\.json'; });
+    await f.evaluate(([a, c]) => __xd.drag('touch', a, c), [[mid(b)[0], mid(b)[1] + 0.02], mid(b)]);   // a same-page move back: its save is held
+    await f.waitForFunction(() => window.__wf.held > 0, null, { timeout: 8000, polling: 50 });
+    const mv = await dropOnDay(f, 'touch', items);
+    assert.ok((await f.evaluate(() => window.__wf.held)) > 0 || (await f.evaluate(() => window.__wf.slowHits)) >= 1, 'CONTROL: d0\'s write was held while the drop happened');
+    await assertMoved(items, green, mv, 'b3');
+    await f.waitForFunction(() => curId === 'd1' && !document.querySelector('.pan-lock.on'), null, { timeout: WAIT });
+    await f.evaluate(() => { window.__wf.slow = ''; }); await p.waitForTimeout(7000);   // every pending save and sync has had its time
+    assert.equal(all(disk('d0').pages[0]).length, 0, 'd0 still none (no blocked save left them there)');
+    assert.equal(all(disk('d1').pages[0]).length, green.strokes.length + items.length, 'd1: its own ink and each item once');
   } finally { await ctx.close(); }
 });

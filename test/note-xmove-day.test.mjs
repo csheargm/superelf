@@ -22,40 +22,54 @@ test('intoDay: the moved strokes and photos join the first page once each, under
   assert.deepEqual(pg.strokes.map((s) => s.id), ['own1', 'm1', 'm2'], 'the day\'s own ink kept, the moved ink added');
   assert.deepEqual(pg.images.map((i) => i.id), ['mi']);
   assert.ok(pg.updated > 1 && nb.updated > 1, 'page and note stamped (the merge picks the changed page)');
-  assert.equal(X.intoDay(nb, M), true, 'again (a retry)');
-  assert.deepEqual(plain(nb.pages[0]).strokes.map((s) => s.id), ['own1', 'm1', 'm2'], 'a retry adds nothing twice');
+  assert.equal(X.intoDay(nb, M), false, 'again: nothing would arrive, so the move is refused');
+  assert.deepEqual(plain(nb.pages[0]).strokes.map((s) => s.id), ['own1', 'm1', 'm2'], 'and nothing is added twice');
 });
-test('intoDay: an id that day already tombstoned stays gone (never brought back); no page: refused', () => {
+test('intoDay: an id that day already tombstoned stays gone, and fewer arriving than sent refuses the move; no page: refused', () => {
   const nb = day(); imTombstone(nb.pages[0], 'm1');
-  X.intoDay(nb, [stroke('m1', 0.2), stroke('m2', 0.3)]);
-  assert.deepEqual(plain(nb.pages[0]).strokes.map((s) => s.id), ['m2']);
+  assert.equal(X.intoDay(nb, [stroke('m1', 0.2), stroke('m2', 0.3)]), false, 'one of two would arrive: refused (the caller writes nothing)');
+  assert.ok(!plain(nb.pages[0]).strokes.some((s) => s.id === 'm1'), 'm1 never brought back');
   assert.equal(X.intoDay({ v: 2, pages: [] }, [stroke('m3', 0.1)]), false);
   assert.equal(X.intoDay(null, []), false);
 });
-test('texts: bilingual, Chinese first; the old "cannot move to another day" refusal is gone', () => {
-  for (const k of ['busy', 'fail', 'timeout', 'copied', 'srcFail', 'movedElse', 'xday', 'stale']) assert.match(X.TXT[k], /^[一-鿿]/, `${k}: Chinese first`);
-  for (const k of ['busy', 'timeout', 'copied', 'srcFail', 'movedElse', 'xday']) assert.match(X.TXT[k], / · [A-Z]/, `${k}: then English`);
-  assert.equal(X.TXT.day, undefined); assert.doesNotMatch(XM, /TXT\.day\b|不能移到另一天/);
+test('texts: bilingual, Chinese first; the old "cut, turn, paste" refusal is gone', () => {
+  for (const k of ['busy', 'fail', 'timeout', 'offline', 'gone', 'idle', 'copied', 'srcFail', 'movedElse', 'xday', 'stale']) assert.match(X.TXT[k], /^[一-鿿]/, `${k}: Chinese first`);
+  for (const k of ['busy', 'timeout', 'offline', 'gone', 'idle', 'copied', 'srcFail', 'movedElse', 'xday']) assert.match(X.TXT[k], / · [A-Z]/, `${k}: then English`);
+  assert.equal(X.TXT.day, undefined); assert.doesNotMatch(XM, /TXT\.day\b|不能移到另一天：请剪切/);
+  assert.match(X.TXT.offline, /^离线时不能移到另一天.* · Can’t move to another day while offline/);
+  assert.match(X.TXT.srcFail, /两天都有.* · .*both days/, 'a failed save of this day says the items are on both days');
   assert.match(X.TXT.xday, /撤销不能移回.* · .*Undo can’t move it back/, 'the one-time tip says Undo cannot move it back');
 });
 test('the backstop and waits are config read at use time, the backstop above the host read deadline (20 s)', () => {
-  assert.ok(X.CFG.dayMs > 20000 && X.CFG.selMs > 0);
+  assert.ok(X.CFG.dayMs > 20000 && X.CFG.selMs > 0 && X.CFG.idleMs > 20000, 'idleMs above the guard write deadline (SAVE_TIMEOUT_MS 20 s)');
   assert.match(XM, /within\(Promise\.resolve\(\)\.then\(\(\)=>N\.edgeEdit\(j\.day,nb=>intoDay\(nb,M,j\.nb\)\)\),CFG\.dayMs\)/);
 });
-test('order: the next day is written BEFORE the items leave this page, and this note saved BEFORE that day opens', () => {
-  const run = XM.indexOf('async function dayRun'), fin = XM.indexOf('async function dayFinish');
-  assert.ok(run > 0 && fin > run);
-  assert.match(XM.slice(run, fin), /if\(!r\|\|!r\.ok\) return landBack\(/, 'a failed write of the next day lands the items back here');
-  const f = XM.slice(fin, XM.indexOf('let pend=null'));
-  const at = (re) => { const m = f.match(re); assert.ok(m, `dayFinish has ${re}`); return m.index; };
-  assert.ok(at(/a\.splice\(k,1\); N\.imTombstone\(src,it\.id\)/) < at(/await N\.flushSave\(\)/), 'removed (tombstoned) then saved');
-  assert.ok(at(/N\.scheduleSave\(\);/) < at(/await N\.flushSave\(\)/), 'marked dirty before the flush (a clean flush writes nothing: found on the mini)');
-  assert.ok(at(/await N\.flushSave\(\)/) < at(/N\.openNext\(\)/), 'saved before the open');
-  assert.match(f, /if\(!r\|\|!r\.ok\)\{ N\.flash\(TXT\.srcFail\); return; \}/, 'a failed save of this day: no open, the guard retries');
-  assert.match(f, /if\(N\.NB!==nb0\|\|!nb0\.pages\.includes\(src\)\)\{ N\.holdEdge\(false\); N\.flash\(TXT\.copied\); return; \}/, 'another note opened meanwhile: a copy on both, never none');
+test('order: this day settles, the next day is written, the items leave this page and that write is confirmed, then that day opens', () => {
+  const run = XM.indexOf('async function dayRun'), land = XM.indexOf('function landBack'), lv = XM.indexOf('async function leave'), od = XM.indexOf('function openDay');
+  assert.ok(run > 0 && land > run && lv > land && od > lv);
+  const r = XM.slice(run, land), at = (t, re) => { const m = t.match(re); assert.ok(m, `has ${re}`); return m.index; };
+  assert.ok(at(r, /const w=await settle\(\); if\(w&&w\.late\) return landBack\(j,TXT\.idle\);/) < at(r, /N\.edgeEdit\(/), 'B3: this day settled before the next day is written; a stuck save refuses');
+  assert.match(r, /if\(!r\|\|!r\.ok\) return landBack\(j,failText\(r\)\);/, 'a failed or unconfirmed write of the next day: refused, items back');
+  assert.match(r, /try\{ saved=await leave\(j\); \} finally \{ moving=false; N\.holdEdge\(false\); \}\n\s*if\(saved\) openDay\(j\);/, 'the pad is always let go; the open only after a confirmed save');
+  const f = XM.slice(lv, od);
+  assert.ok(at(f, /await settle\(\)/) < at(f, /a\.splice\(k,1\); N\.imTombstone\(src,it\.id\)/), 'B3: earlier writes settled before the removal');
+  assert.ok(at(f, /a\.splice\(k,1\); N\.imTombstone\(src,it\.id\)/) < at(f, /N\.guard\.allowShrink\(\)/) && at(f, /N\.guard\.allowShrink\(\)/) < at(f, /await within\(N\.flushSave\(\),CFG\.idleMs\)/));
+  assert.match(f, /if\(N\.page\(\)===src\)\{ N\.curUndo\(\)\.length=0; N\.curRedo\(\)\.length=0; \}/, 'B1: the source page history goes with the items');
+  assert.ok(at(f, /N\.scheduleSave\(\);/) < at(f, /await within\(N\.flushSave\(\)/), 'marked dirty before the flush (a clean flush writes nothing)');
+  assert.match(f, /if\(!r\|\|!r\.ok\)\{ N\.flash\(TXT\.srcFail\); return false; \}/, 'a failed save of this day: no open, said, the guard retries');
+  assert.match(f, /if\(!here\(\)\|\|!w\|\|w\.late\)\{ N\.flash\(TXT\.copied\); return false; \}/, 'another note opened, or a stuck write: a copy on both, never none');
+  assert.match(XM, /function landBack\(j,msg\)\{[^\n]*\n[^\n]*\n[^\n]*\n\s*moving=false; N\.holdEdge\(false\);/, 'a refusal lets the pad go');
   assert.match(XM, /if\(t\.kind==='day'\) return dayDrop\(L,was,t,src\);/);
   assert.match(read('web/note-spread.inline.html'), /ph:hOf\(s\.i\)\/I\.W,day:s\.kind==='day'\?picDay:null\}\); \}/, 'slotAt names the day painted there');
   assert.match(XM, /N\.curUndo\(\)\.pop\(\); N\.updateUndo\(\);/, 'the lift\'s undo entry goes at the drop (no undo brings a copy back here)');
+});
+test('the refusal hint follows the host answer: offline, deleted elsewhere, a timeout, anything else', () => {
+  const m = XM.match(/const failText=(r=>[\s\S]*?TXT\.fail\+\(r\.error\|\|''\));/); assert.ok(m);
+  const ft = vm.runInNewContext(m[1], { TXT: X.TXT });
+  assert.equal(ft({ ok: false, code: 'network' }), X.TXT.offline); assert.equal(ft({ ok: false, code: 'offline' }), X.TXT.offline);
+  assert.equal(ft({ ok: false, code: 'note_deleted' }), X.TXT.gone);
+  assert.equal(ft({ ok: false, late: true }), X.TXT.timeout); assert.equal(ft({ ok: false, code: 'timeout' }), X.TXT.timeout);
+  assert.equal(ft({ ok: false, code: 'server-error', error: 'x' }), X.TXT.fail + 'x');
 });
 test('note-ui glue: the hooks on N; Undo and Redo wait while a move or an open runs; openNext is one named const', () => {
   assert.match(UI, /edgeEdit:opts\.edge&&opts\.edge\.edit\?\(id,fn\)=>opts\.edge\.edit\(id,fn\):null,holdEdge:v=>\{ edgeBusy=!!v; \}/);
@@ -63,20 +77,37 @@ test('note-ui glue: the hooks on N; Undo and Redo wait while a move or an open r
   assert.match(UI, /function undo\(\)\{ const st=curUndo\(\); if\(!st\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.match(UI, /function redo\(\)\{ const rt=curRedo\(\); if\(!rt\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.equal((UI.match(/const openNext=\(\)=>\{/g) || []).length, 1);
+  assert.match(UI, /async function setTool\(t\)\{[\s\S]{0,400}if\(sx&&sx\.xmove&&sx\.xmove\.busy\(\)\)\{ flash\(window\.PANoteXMove\.TXT\.busy\); return; \}/, 'RV9: no tool switch while the move runs');
+  assert.match(XM, /return \{lift,lifted,frame,drop,swap,tip,busy:\(\)=>moving\};/);
 });
-test('host: edge.edit reads, changes a copy, writes, then the copy and the row; the save hook shares stampEntry (R3)', () => {
+test('host: edge.edit reads, changes a copy, has the NODE confirm the write, then the copy and the row (stampEntry, R3)', () => {
   const m = HOST.match(/edit:async\(id,fn\)=>\{[\s\S]*?return \{ok:true\}; \}\},/); assert.ok(m, 'the edit hook');
   const h = m[0], at = (s) => { const i = h.indexOf(s); assert.ok(i >= 0, s); return i; };
-  assert.ok(at('id===curId') < at('await loadNote(id)') && at('await loadNote(id)') < at('structuredClone(r.data)') && at('fn(nb)') < at('await writeNote(id,nb)')
-    && at('await writeNote(id,nb)') < at('VISITS.put(id,nb)') && at('VISITS.put(id,nb)') < at('stampEntry('), 'refuse the open note, read, copy, fn, write, copy, row');
+  assert.ok(at('id===curId') < at('await loadNote(id)') && at('await loadNote(id)') < at('structuredClone(r.data)') && at('fn(nb)') < at('await paSaveNode(entryPath(id),JSON.stringify(nb))')
+    && at('await paSaveNode(') < at('VISITS.put(id,nb)') && at('VISITS.put(id,nb)') < at('stampEntry('), 'refuse the open note, read, copy, fn, node write, copy, row');
+  assert.doesNotMatch(h, /writeNote\(/, 'B4: never the local-first writer (a local-only copy can be lost to another device\'s delete)');
+  assert.match(h, /if\(r\.data&&r\.data\.deleted===true\) return \{ok:false,code:'note_deleted'/, 'a day deleted elsewhere: refused with its code');
   assert.match(h, /if\(!w\.ok\) return w;/, 'a failed write changes no copy and no row');
+  assert.match(HOST, /_wait\[id\]=m=>\{ clearTimeout\(t\); res\(m&&m\.ok===true&&m\.node===true\?\{ok:true\}:\{ok:false,code:String\(\(m&&m\.code\)\|\|''\)/, 'ok only with the node\'s word; the code kept');
+  assert.match(HOST, /parent\.postMessage\(\{pa:'req',id,kind:'save-node',path,data\},'\*'\)/);
   assert.equal((HOST.match(/stampEntry\(e,nb\);/g) || []).length, 1, 'the save hook stamps through stampEntry');
-  assert.equal((HOST.match(/e\.preview=previewOf\(nb\); e\.derived=derivedTitleOf\(nb\);/g) || []).length, 1, 'one stamp, not two copies');
-  for (const f of ['shared-apps/notes/index.html', 'workspace.example/apps/notes/index.html']) assert.doesNotMatch(read(f), /peek:\(d\)=>/, `${f}: no next-day picture, so no day slot to drop on`);
+  assert.match(HOST, /\/\/ The row of a note just written[^\n]*\n\/\/ One place for the save hook and the next-day move \(edge\.edit\) \(R3\)\.\nfunction stampEntry\(e,nb\)\{/, 'its comment sits above it');
+  for (const f of ['shared-apps/notes/index.html', 'workspace.example/apps/notes/index.html']) {
+    const c = read(f); assert.doesNotMatch(c, /peek:\(d\)=>|stampEntry|save-node/, `${f}: untouched by the move (no day slot to drop on; B5)`);
+  }
+});
+test('shell: kind save-node goes to PALocalSave.saveNode (no local row, no queue); it syncs this note first and refuses an unsynced one', () => {
+  const SH = read('web/index.html'), LS = read('web/local-save.js');
+  assert.match(SH, /\} else if\(m\.kind==='save-node'\)\{[^\n]*\n[^\n]*\n[^\n]*relayBadPath\(\)\);\n\s*reply\(await PALocalSave\.saveNode\(appSlug,m\.path,m\.data\)\);/);
+  const f = LS.slice(LS.indexOf('async function saveNode('), LS.indexOf('// A notebook this device cannot keep'));
+  assert.ok(f.indexOf('syncNow(mine)') < f.indexOf('pushText(') && f.indexOf("code:'not_synced'") < f.indexOf('pushText('), 'this note\'s rows first; a dirty one left refuses');
+  assert.doesNotMatch(f, /direct\(|PAOffline|d\.db\.update\(LS_ROWS,key/, 'never the offline queue, never a new local row');
+  assert.match(f, /if\(!got\.r\|\|!got\.r\.ok\) return got\.r/, 'the node\'s refusal (network, note_deleted) is the answer');
+  assert.match(f, /return \{ok:true,node:true,/);
 });
 test('budgets: note-xmove within 300 lines and every function within 50', () => {
   const lines = XM.split('\n'); assert.ok(lines.length <= 300, `${lines.length} lines`);
-  for (const name of ['dayDrop', 'dayRun', 'landBack', 'dayFinish', 'pickUp', 'drop']) {
+  for (const name of ['dayDrop', 'dayRun', 'landBack', 'leave', 'openDay', 'pickUp', 'drop']) {
     const i = lines.findIndex((l) => new RegExp(`function ${name}\\(`).test(l)); assert.ok(i >= 0, name);
     let j = i + 1; while (j < lines.length && !/^\s{4}(\/\/|function|async function|let |const |if\(|return )/.test(lines[j])) j++;
     assert.ok(j - i <= 50, `${name}: ${j - i} lines`);
@@ -90,7 +121,7 @@ test('ids: edit gets the ENTRY id (host edge.entry), the painted-copy check and 
   assert.match(UI, /return \{id:raw\.id,entry:typeof entry==='string'\?entry:null,/);
   assert.match(XM, /const d=N\.nextDayIds\(\);[^\n]*\n\s*if\(!N\.edgeEdit\|\|!t\.day\|\|!d\|\|t\.day!==d\.nb\) return refuse\(/, 'the painted notebook id must be the next day\'s, else refused');
   assert.match(XM, /day:d\.entry,nb:d\.nb,/, 'edit is called with the entry id');
-  assert.match(XM, /const d=N\.nextDayIds\(\); if\(N\.NB!==nb0\|\|!d\|\|d\.entry!==j\.day\)/);
+  assert.match(XM, /const d=N\.nextDayIds\(\); if\(N\.NB!==j\.nb0\|\|!d\|\|d\.entry!==j\.day\)/);
   assert.match(XM, /NB&&NB\.id===p\.nb&&/, 'pickUp matches the opened pad by its notebook id');
   assert.doesNotMatch(XM + UI, /nextDayId\b/, 'the one-id hook is gone');
   assert.match(HOST, /const edgeStep=\(d\)=>\{[^\n]*PAYearBook\.step\(S\.entries,curId,d,Date\.now\(\)\)/);

@@ -234,6 +234,23 @@ function makeLocalSave(d){
     schedule();
     return {ok:true,local:true,bytes:offBytes(text)};
   }
+  // kind 'save-node': a notebook write only the NODE may answer ok (the Journal's next-day move, docs/adr/0064): no row
+  // kept here, no offline queue. This note's own rows go first; one still unsynced refuses. Offline answers the code
+  // 'network'; a note deleted on the node 'note_deleted'. Merged by pages against what was read, as every sync.
+  // TODO(R4 seam): this file is over budget; the node pushes (pushText, pushMerged, saveNode) can move to their own part.
+  async function saveNode(slug,path,data){
+    const text=offText(data), mine=(r)=>slug===r.slug&&r.path===path;
+    if(d.db){ let left=true; try{ await withDeadline(syncNow(mine)); left=(await noteRows(slug,path)).some((r)=>r.dirty); }catch(_){ left=true; /* the store failed: unknown, so refused */ }
+      if(left) return {ok:false,code:'not_synced',error:LS_TXT_NOT_SYNCED}; }
+    const rb=readBase.get(pathKey(slug,path)); let base=null, got;
+    if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); }catch(_){ base=null; /* no base: the node merges every page stroke by stroke */ } }
+    try{ got=await pushText(slug,path,text,base,opts(false)); }catch(err){ return {ok:false,code:'bad_data',error:offMsg(err)}; }
+    if(!got.r||!got.r.ok) return got.r||{ok:false,code:'error',error:'no answer'};
+    readBase.set(pathKey(slug,path),text);
+    if(d.db) try{ for(const r of await noteRows(slug,path)) await d.db.update(LS_ROWS,r.key,(cur)=>cur&&!cur.dirty?null:undefined); }
+      catch(_){ /* an older clean row left here: a node read retires it (readRows); the node holds the write */ }
+    return {ok:true,node:true,bytes:offBytes(text)};
+  }
   // A notebook this device cannot keep: straight to the node, still MERGED by pages against what was read (GPT r2-r4).
   // Unreachable: the offline queue, as before. On success the base moves to what was sent, so a page deleted next is
   // deleted, not kept as the node's own.
@@ -295,7 +312,7 @@ function makeLocalSave(d){
     if(reason==='visible'){ refreshConfig(); syncNow(); }
     else syncNow(()=>true,true);   // pagehide / hidden: keepalive where the body fits
   });
-  return { save, read, peek, addInk, flushSlug, syncNow, refreshConfig, config:()=>({...cfg}), last:()=>lastSync,
+  return { save, saveNode, read, peek, addInk, flushSlug, syncNow, refreshConfig, config:()=>({...cfg}), last:()=>lastSync,
     pending:async()=>d.db?(await syncable(()=>true)).length+(await addsOf(()=>true)).length:0 };
 }
 const LS_SAVE_PAGES_URL='/api/save-pages';   // lib/page-store.mjs SAVE_PAGES_PATH (pinned by test/local-save.test.mjs)
