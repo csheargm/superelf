@@ -265,6 +265,11 @@ Fixed on that branch: findings 1-7 of the 2026-12-13 ink-loss investigation. Not
 ## Single WebKit CI failures, not analysed · 未分析的 WebKit 单次失败 (2026-12-13, IME swipe flake fix)
 Each failed once in a webkit shard today and passed on rerun; nobody has read its log yet. Reproduce with repeats under load.
 - note-scroll-rest-e2e "a fling started while a day opens": setup timed out at 30 s.
+- note-scroll-slow-e2e "a fast fling over 20+ pages" (Chromium shard 5/5, CI run 50397157601 on v5.79.3): the CONTROL
+  failed, 13 pages in all 240 frames (the fling never reached the top, so the view moved less than asked, not a page
+  write). Not caused by v5.79.3 (it changes no Journal code, read in the code). On the test machine 10 of 10 pass on
+  98e519a and 10 of 10 on 490252ac; in CI it is the only such failure in the last 20 failed runs (of 60). Seam: log
+  st.scrollTop against want per frame in the CONTROL message, to see whether the runner dropped scroll writes.
 - note-scroll-evict-e2e line 45 (the view/counter helper): timed out waiting for the day to open.
 - note-scroll-evict-e2e "a memory full by BYTES is left alone too…".
 - note-spread-keep-e2e "a zoom to one page ends when the page turns…".
