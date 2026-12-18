@@ -176,7 +176,7 @@ test('a routing decision is recorded for each branch an event can take', () => {
   p.down(p.ink, { id: 1, pt: 'touch', x: 620, y: 700 }); for (const x of [590, 520]) p.move(p.ink, { id: 1, pt: 'touch', x, y: 700 });
   p.down(p.ink, { ...PEN, x: 1, y: 1 }); p.up(p.ink, { ...PEN, x: 1, y: 1 }); p.up(p.ink, { id: 1, pt: 'touch', x: 520, y: 700 }); p.at(C.FLIP_PEN_RECENT_MS);
   p.down(p.ink, { id: 6, pt: 'touch', x: 600, y: 400 }); for (const x of [500, 300, 150]) p.move(p.ink, { id: 6, pt: 'touch', x, y: 400 });
-  p.up(p.ink, { id: 6, pt: 'touch', x: 150, y: 400 }); p.down(p.ink, { id: 8, pt: 'mouse', x: 1, y: 1 });   // a mouse is refused inside the settle,
+  p.up(p.ink, { id: 6, pt: 'touch', x: 150, y: 400 }); p.move(p.ink, { id: 8, pt: 'mouse', x: 1, y: 1 }); // a mouse move is refused inside the settle,
   p.down(p.ink, { ...PEN, x: 1, y: 1 }); take(p);                                                              // a nib settles it at once
   p = runPad({ realFlip: true }); swipe(p, p.ink); p.down(p.flip, { ...PEN, x: 1, y: 1 }); take(p);   // a nib the overlay caught
   p = runPad(); p.move(p.ink, { ...PEN, x: 1, y: 1 }); take(p);                                                // a nib on the glass whose down was lost

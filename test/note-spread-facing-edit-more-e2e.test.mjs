@@ -53,7 +53,8 @@ async function open(ctx) {
   await frame.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) })).catch(() => { /* no tips module */ });
   const fr = await page.locator('#fr').boundingBox();
   // The day's open has ENDED: no leaf, no lock, no shown copy (.pans-ro), and the pad's turn is over (loadState().opening). A pen
-  // down before the host's open resolves is refused (onDown); CI 2026-12-17 drew there and lost the stroke, also on v5.78.1 code.
+  // down before the host's open resolves is refused (onDown, by design: the press only opens). The red CI of 2026-12-17/18 was
+  // NOT that: the open had ended and the day's slide still ran (a mouse did not end it; see the mid-slide test below).
   const quiet = () => frame.waitForFunction(() => !document.querySelector('.pnsp-leaf') && !document.querySelector('.pan-lock.on') && !document.querySelector('.pans-ro') && !pad.loadState().opening, null, { timeout: WAIT_MS, polling: 50 });
   // A day opened from the list, at its first page, laid out as a spread. inked: the facing picture must show a page with the
   // seeded stroke (the next day's copy, once read), never the empty sheet, so the press is on the slot meant.
@@ -111,6 +112,28 @@ test(`${ENGINE} spread, mouse: a press on the facing page with unsaved ink on th
       const got = await A.frame.evaluate(async () => { const out = []; const n = pad.inkBoxes().pages; for (let i = 0; i < n; i++) { await pad.goPage(i); out.push(pad.inkBoxes().strokes.length); } return out; });
       assert.deepEqual(got, want[id].map((s) => parseInt(s, 10)), `${id} after a reload`); }
     assert.deepEqual(disk(), want, 'the disk after the reload');
+  } finally { await ctx.close(); }
+});
+
+// The day a press opened slides in (FLIP_MS); a quick hand's next stroke begins INSIDE that slide. It was refused for its
+// whole drag, no ink and no word (CI 2026-12-18: 'refused-flipping' on the down and every move); a mouse press now ends
+// the slide as a nib does (test/note-flip-settle-mouse). The points are the left page's, read before the slide moves it.
+test(`${ENGINE} spread, mouse: a stroke begun while the opened day still slides in is drawn on that day, once`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+  seed(); const ctx = await newContext({ viewport: VP });
+  try {
+    const A = await open(ctx); const want = SEEDED();
+    await A.day('d0', true); await A.tool('pen');
+    const p0 = await A.at(0, 0.2, 0.6), p1 = await A.at(0, 0.7, 0.62), pic = await A.at(1, 0.5, 0.6);
+    await A.frame.evaluate(() => { window.__midTurn = []; window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') window.__midTurn.push(document.querySelector('.pan-flip').style.display === 'block'); }, true); });
+    await A.page.mouse.click(pic.x, pic.y);   // only opens d1
+    await A.frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'block', null, { timeout: WAIT_MS, polling: 'raf' });
+    await A.page.mouse.move(p0.x, p0.y); await A.page.mouse.down();
+    for (let i = 1; i <= 10; i++) await A.page.mouse.move(p0.x + (p1.x - p0.x) * i / 10, p0.y + (p1.y - p0.y) * i / 10);
+    await A.page.mouse.up();
+    assert.deepEqual(await A.frame.evaluate(() => window.__midTurn), [false, true], 'precondition: the stroke went down while the day slid in');
+    want.d1[0] = '2s';
+    await A.flush(); await diskIs(A.page, want, 'the stroke begun in the slide is on d1#1, once; d0 and d1#2 unchanged');
+    assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });
 

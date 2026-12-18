@@ -19,9 +19,10 @@ that found it in brackets. Pick from here; do not open a side session per item.
   (node pushes; the edge glue).
 
 ## Spread facing page edit, known limits · 对开页另一页书写的已知限制 (2026-12-17, fix/spread-facing-page-edit)
-- A stroke made within about 1 s after a day opens is dropped. Also on main before this change. Cause
-  (tried in CI on the v5.78.1 code too): the pen is refused (onDown, edgeBusy) until the host's open resolves, after the day
-  already shows as loaded, and nothing says so. The facing-edit-more e2e now waits for pad.loadState().opening to end.
+- FIXED 2026-12-18 (fix/facing-stroke-race): a MOUSE stroke begun while the opened day still slid in (FLIP_MS, about
+  320 ms after the day shows) was dropped whole. Cause (tried in CI, diagnostic run 50256190222): onDown refused it on
+  `flipping` (the slide), not on edgeBusy (the open had ended, edgeBusy false); a nib and a finger end the slide at once, a
+  mouse did not. The mouse now takes the same settle path (test/note-flip-settle-mouse, the facing-edit-more e2e).
 - A pen on the facing picture during a page slide inks both pages (penLandsInFlip). Also on main before this change.
 - An eraser press on the next day's picture that is dragged onto live ink erases after the open. Also on main before this change.
 - Undo of the sheet's ink while its first save is still in flight makes the next save refused until allowShrink. Read in the code.
