@@ -236,7 +236,8 @@ function makeLocalSave(d){
   }
   // kind 'save-node': a notebook write only the NODE may answer ok (the Journal's next-day move, docs/adr/0064): no row
   // kept here, no offline queue. This note's own rows go first; one still unsynced refuses. Offline answers the code
-  // 'network'; a note deleted on the node 'note_deleted'. Merged by pages against what was read, as every sync.
+  // 'network' with sent:true (the POST left: the node may hold the write although no answer came back; known offline,
+  // the broker refused before this ran, PAOffline.refuse); a note deleted on the node 'note_deleted'. Merged by pages.
   // TODO(R4 seam): this file is over budget; the node pushes (pushText, pushMerged, saveNode) can move to their own part.
   async function saveNode(slug,path,data){
     const text=offText(data), mine=(r)=>slug===r.slug&&r.path===path;
@@ -245,7 +246,7 @@ function makeLocalSave(d){
     const rb=readBase.get(pathKey(slug,path)); let base=null, got;
     if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); }catch(_){ base=null; /* no base: the node merges every page stroke by stroke */ } }
     try{ got=await pushText(slug,path,text,base,opts(false)); }catch(err){ return {ok:false,code:'bad_data',error:offMsg(err)}; }
-    if(!got.r||!got.r.ok) return got.r||{ok:false,code:'error',error:'no answer'};
+    if(!got.r||!got.r.ok) return !got.r?{ok:false,code:'error',error:'no answer'}:got.r.code==='network'?{...got.r,sent:true}:got.r;
     readBase.set(pathKey(slug,path),text);
     if(d.db) try{ for(const r of await noteRows(slug,path)) await d.db.update(LS_ROWS,r.key,(cur)=>cur&&!cur.dirty?null:undefined); }
       catch(_){ /* an older clean row left here: a node read retires it (readRows); the node holds the write */ }

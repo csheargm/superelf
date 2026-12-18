@@ -159,11 +159,15 @@ test('save-node: this device\'s unsynced edit of that note is synced first, then
   assert.deepEqual(JSON.parse(await onNode('entry-sn2.json')).pages.slice(0, 2).map((p) => p.pageHtml), ['moved in', 'owed edit']);
   assert.equal(await sh.localSave.pending(), 0);
 });
-test('save-node offline: refused with code network; nothing kept on the device, nothing queued', async () => {
+test('save-node unreachable: refused with code network and sent (the write left; no answer); nothing kept here, nothing queued', async () => {
   const idb = fakeIndexedDB().idb, deadPort = await freePort(), nb = notebook(1);
   const away = shell(idb, { at: `http://127.0.0.1:${deadPort}` });
   const r = await saveNode(away, 'entry-snoff.json', nb);
   assert.equal(r.ok, false); assert.equal(r.code, 'network', JSON.stringify(r));
+  assert.equal(r.sent, true, 'a network failure of the write itself may have reached the node: the move must name the copy');
+  away.offline.noteNet(false);   // the shell now knows it is offline: refused before anything is sent (PAOffline.refuse)
+  const r2 = await saveNode(away, 'entry-snoff.json', nb);
+  assert.equal(r2.code, 'offline', JSON.stringify(r2)); assert.ok(!r2.sent, 'nothing sent: the offline text is true');
   assert.equal(await away.localSave.pending(), 0, 'no local row, no queued write: a refused move leaves no copy behind');
   const back = shell(idb, { tab: 't1' }); assert.equal(await back.localSave.syncNow(), 'ok');
   assert.equal(fs.existsSync(path.join(DATA(), 'entry-snoff.json')), false, 'never reaches the node later either');

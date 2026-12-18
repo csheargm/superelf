@@ -30,7 +30,12 @@ bilingual hint, Chinese first) rather than add machinery.
 2. **Refuse rather than risk.** Offline (code `network`/`offline`): "离线时不能移到另一天 · Can't move to another day
    while offline". That day deleted elsewhere (`note_deleted`, at the read or at the node's write): "那一天已在别的设备上删除
    · That day was deleted on another device". No node answer within the deadlines or the move's backstop (`CFG.dayMs` 45
-   s): the timeout text, which says to delete one copy if a late write still lands. Any other refusal: "没能移到下一天".
+   s): the not-confirmed text, which says to delete one copy if a late write still lands. The same text when the
+   node's write was SENT and the connection dropped before its answer (code `network` with `sent`, from
+   `PALocalSave.saveNode`): the node may hold it, so the offline text ("the items stay here", nothing else) would hide a
+   duplicate. The offline text is shown only when nothing was sent: the read failed offline, or the shell already
+   knew it was offline (`save-node` is in `OFF_NODE_KINDS`, refused with code `offline` before anything leaves).
+   Any other refusal: "没能移到下一天".
    Each puts the items back where they were lifted and saves that. Why node-confirmed (review B4): a write kept only on
    this device was synced later; if another device deleted that day meanwhile, the sync answered note_deleted, the local
    row was dropped, and the items, already tombstoned on the source, were on neither note.

@@ -91,11 +91,12 @@ function paSave(path,data){ return new Promise(res=>{ const id=++_id;
   _wait[id]=m=>{ clearTimeout(t); res(PANote.saveOutcome(m)); };
   parent.postMessage({pa:'req',id,kind:'save-data',path,data},'*'); }); }
 // A write only the NODE may confirm (kind save-node; the next-day move, docs/adr/0064): no local row, no offline queue.
-// The raw reply keeps its code (offline: 'network'; that day deleted elsewhere: 'note_deleted'). ok needs the node's word:
+// The raw reply keeps its code ('offline': refused before sending; 'network' with sent: the write left, the answer did
+// not come; that day deleted elsewhere: 'note_deleted'). ok needs the node's word:
 // an older shell that does not know the kind never answers, so the deadline refuses and nothing was written.
 function paSaveNode(path,data){ return new Promise(res=>{ const id=++_id;
   const t=setTimeout(()=>{ delete _wait[id]; res({ok:false,code:'timeout',error:SAVE_LATE}); },PANote.SAVE_TIMEOUT_MS);
-  _wait[id]=m=>{ clearTimeout(t); res(m&&m.ok===true&&m.node===true?{ok:true}:{ok:false,code:String((m&&m.code)||''),error:String((m&&m.error)||'')}); };
+  _wait[id]=m=>{ clearTimeout(t); res(m&&m.ok===true&&m.node===true?{ok:true}:{ok:false,code:String((m&&m.code)||''),error:String((m&&m.error)||''),sent:!!(m&&m.sent===true)}); };
   parent.postMessage({pa:'req',id,kind:'save-node',path,data},'*'); }); }
 // Image IO for PANote's photo hooks (same broker kinds as the Bible app's Draw pad — R3):
 // photo bytes go through the shell's uploads/ store, never into the entry JSON (body-size
@@ -503,7 +504,7 @@ pad=PANote.fullscreen({
     // here, as updateSummaryNote writes one: read it, change a copy (VISITS holds the read), write it, then its copy and row.
     // TODO(R4 seam): this file is over budget; the edge glue (can, go, peek, edit) moves to its own part when it is split.
     // The write must be CONFIRMED BY THE NODE (paSaveNode): a local-only copy could be deleted by another device's delete
-    // of that day after the items left this one. → {ok:false, code}: 'network'/'offline' (offline), 'note_deleted', ...
+    // of that day after the items left this one. → {ok:false, code, sent}: 'offline', 'network' (sent: maybe written), 'note_deleted', ...
     edit:async(id,fn)=>{ const e=entryById(id); if(listWait()||!e||id===curId) return {ok:false,error:'那一天现在打不开 · That day cannot be opened now'};
       const r=await loadNote(id); if(r.data&&r.data.deleted===true) return {ok:false,code:'note_deleted',error:NOT_LOADED};
       if(r.status!==DATA.ST.loaded||!r.data||!(r.data.pages||[]).length) return {ok:false,error:r.error||NOT_LOADED,code:r.code};

@@ -32,7 +32,7 @@
     busy:'正在移到下一天… · Moving to the next day…',
     fail:'没能移到下一天，内容留在原处 · Could not move to the next day; the items stay here: ',
     stale:'页面刚变过，请再拖一次 · the page just changed, drag again',
-    timeout:'移到下一天超时，内容留在原处；若那一天也出现了，删掉一份即可 · Moving timed out; the items stay here. If they also appear on that day, delete one copy',
+    timeout:'移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可 · The move was not confirmed; the items stay here. If they also appear on that day, delete one copy',
     offline:'离线时不能移到另一天，内容留在原处 · Can’t move to another day while offline; the items stay here',
     gone:'那一天已在别的设备上删除，内容留在原处 · That day was deleted on another device; the items stay here',
     idle:'这一天还在保存，内容留在原处，请稍后再拖 · This day is still saving; the items stay here. Drag again in a moment',
@@ -52,8 +52,9 @@
     const n=imApplyAdds(pg,'strokes',M.filter(it=>it.p))+imApplyAdds(pg,'images',M.filter(it=>!it.p));
     if(n<M.length) return false;
     pg.updated=nb.updated=Date.now(); return true; }
-  // The hint for a refused move into the next day (r: the host's answer, or the backstop's {late}).
-  const failText=r=>!r?TXT.fail:(r.late||r.code==='timeout')?TXT.timeout:(r.code==='network'||r.code==='offline')?TXT.offline
+  // The hint for a refused move into the next day (r: the host's answer, or the backstop's {late}). The offline text
+  // only when nothing was sent: a write that left (r.sent) and got no answer may be on that day, so it names the copy.
+  const failText=r=>!r?TXT.fail:(r.late||r.code==='timeout'||r.sent)?TXT.timeout:(r.code==='network'||r.code==='offline')?TXT.offline
     :r.code==='note_deleted'?TXT.gone:TXT.fail+(r.error||'');
   const within=(p,ms)=>{ let t; return Promise.race([p,new Promise(r=>{ t=setTimeout(()=>r({ok:false,late:true}),ms); })]).finally(()=>clearTimeout(t)); };
   function attach(N,S){

@@ -38,11 +38,14 @@ const WAIT = 25000;      // a write, a save and a day's open under load (guessed
 
 // The shell's fetch of d1's note, as a test switch: __x.mode '' (pass), '500', 'hang' (never answers), 'slow' (answers after
 // __x.ms). __x.hits counts the fetches it touched; __x.holding the ones still held. __x.post: d1's node write (POST
-// /api/save-pages naming d1) answers '500' or 'deleted' (409 note_deleted, as lib/page-store.mjs); __x.posts counts them.
-// Init script: every frame, before the app.
-const FETCH = () => { const f = window.fetch; window.__x = { mode: '', hits: 0, holding: 0, ms: 3000, post: '', posts: 0 };
+// /api/save-pages naming d1) answers '500' or 'deleted' (409 note_deleted, as lib/page-store.mjs), or 'drop': the real
+// POST goes to the node (which commits it) and its answer is replaced by a network error (__x.dropped counts those).
+// __x.posts counts them all. Init script: every frame, before the app.
+// TODO(R4 seam): this file is over 300 lines; the refusal tests (assertBack and its callers) can move to their own file.
+const FETCH = () => { const f = window.fetch; window.__x = { mode: '', hits: 0, holding: 0, ms: 3000, post: '', posts: 0, dropped: 0 };
   window.fetch = async (u, o) => { const x = window.__x, s = String((u && u.url) || u);
     if (x.post && /\/api\/save-pages$/.test(s) && o && typeof o.body === 'string' && o.body.includes('entry-d1.json')) { x.posts++;
+      if (x.post === 'drop') { const r = await f(u, o); await r.text(); x.dropped++; throw new TypeError('Failed to fetch (test: the answer was lost)'); }
       if (x.post === '500') return new Response('{"ok":false,"error":"test 500"}', { status: 500, headers: { 'content-type': 'application/json' } });
       return new Response('{"ok":false,"code":"note_deleted","error":"this note was deleted · 此笔记已删除"}', { status: 409, headers: { 'content-type': 'application/json' } }); }
     if (x.mode && /entry-d1\.json/.test(s) && !(o && o.method && o.method !== 'GET')) { x.hits++;
@@ -164,14 +167,14 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d1's read answers 500 (the shell's fetch) 
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: d1's read never answers → the move's backstop says it timed out; the items stay on d0; d1 stays unchanged after the read's own deadline`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: d1's read never answers → the move's backstop says it was not confirmed; the items stay on d0; d1 stays unchanged after the read's own deadline`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
   const { A } = seedDays(), items = all(A), d1b = bytes('d1');
   const { ctx, p, frame: f } = await openD0();
   try {
     await f.evaluate(() => { PANoteXMove.CFG.dayMs = 4000; });   // the backstop shortened for the test (read at use time)
     await p.evaluate(() => { window.__x.mode = 'hang'; window.__x.hits = 0; });
     await dropOnDay(f, 'touch', items);
-    await assertBack(f, p, items, d1b, /^移到下一天超时，内容留在原处/, 'hang');
+    await assertBack(f, p, items, d1b, /^移到下一天未获确认，内容留在原处/, 'hang');
     assert.ok((await p.evaluate(() => window.__x.holding)) >= 1, 'the injected hang was hit and still held when the backstop fired');
     await p.waitForTimeout(22000);   // past the host read's own 20 s deadline (LOAD_TIMEOUT_MS): the late read writes nothing
     assert.equal(bytes('d1'), d1b, 'd1 still unchanged after the late read ended');
@@ -187,6 +190,29 @@ test(`[webkit-ci] ${ENGINE} 1180x820: the node refuses d1's write (500) → the 
     await dropOnDay(f, 'touch', items);
     await assertBack(f, p, items, d1b, /^没能移到下一天，内容留在原处/, 'write');
     assert.ok((await p.evaluate(() => window.__x.posts)) >= 1, 'the injected refusal of d1\'s node write was hit');
+  } finally { await ctx.close(); }
+});
+
+// The node COMMITS d1's write but the answer is lost (a network error after the POST left): the move may be on d1, so
+// the hint must name the possible copy, never the offline text ("the items stay here" alone: a silent duplicate).
+test(`[webkit-ci] ${ENGINE} 1180x820: d1's write commits on the node but its answer is lost → the hint names the copy on d1; every item still on d0; nothing lost`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  const { A, green } = seedDays(), items = all(A), d1b = bytes('d1');
+  const { ctx, p, frame: f } = await openD0();
+  try {
+    await p.evaluate(() => { window.__x.post = 'drop'; window.__x.posts = 0; window.__x.dropped = 0; });
+    const mv = await dropOnDay(f, 'touch', items);
+    let s = null; await waitFor(async () => { s = await st(f); return /^(移到下一天未获确认|离线|没能|那一天)/.test(s.flash); }, 'the flash', { timeoutMs: WAIT }).catch(() => {});
+    assert.match(s.flash, /^移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可/, `names the possible copy, Chinese first (${s.flash})`);
+    assert.doesNotMatch(s.flash, /^离线/, 'never the offline text after a sent write');
+    assert.ok((await p.evaluate(() => window.__x.dropped)) >= 1, 'the injected lost answer was hit (the real POST went to the node)');
+    assert.notEqual(bytes('d1'), d1b, 'CONTROL: d1 really changed on disk (the node committed the write), else the test is vacuous (R14)');
+    const d1 = disk('d1'); assert.ok(movedOnce(items, all(d1.pages[0]), mv.dx, mv.dy, 0.004), 'd1 holds the items once, where released');
+    assert.ok(green.strokes.every((g) => d1.pages[0].strokes.some((x) => x.id === g.id)), "d1's own ink kept");
+    assert.ok(s.id === 'd0' && s.ghosts === 0 && s.strokes.length === items.filter((x) => x.p).length, `still d0, every stroke there, no ghost (${JSON.stringify({ id: s.id, g: s.ghosts, n: s.strokes.length })})`);
+    await f.evaluate(() => pad.flush()); await p.waitForTimeout(1500);
+    const d0 = disk('d0'); assert.ok(movedOnce(items, all(d0.pages[0]), 0, 0, 2e-4), 'd0 on disk holds every item where it was: a copy on both days, said aloud, never none');
+    assert.equal(all(d0.pages[0]).length, items.length, 'nothing twice on d0');
+    assert.equal(all(d0.pages[0]).filter((x) => has(d0.pages[0].del, x.id)).length, 0, 'no live item tombstoned on d0');
   } finally { await ctx.close(); }
 });
 

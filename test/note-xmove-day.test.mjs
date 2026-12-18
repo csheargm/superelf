@@ -63,12 +63,16 @@ test('order: this day settles, the next day is written, the items leave this pag
   assert.match(read('web/note-spread.inline.html'), /ph:hOf\(s\.i\)\/I\.W,day:s\.kind==='day'\?picDay:null\}\); \}/, 'slotAt names the day painted there');
   assert.match(XM, /N\.curUndo\(\)\.pop\(\); N\.updateUndo\(\);/, 'the lift\'s undo entry goes at the drop (no undo brings a copy back here)');
 });
-test('the refusal hint follows the host answer: offline, deleted elsewhere, a timeout, anything else', () => {
+test('the refusal hint follows the host answer: offline, deleted elsewhere, a timeout or a sent write unanswered, anything else', () => {
   const m = XM.match(/const failText=(r=>[\s\S]*?TXT\.fail\+\(r\.error\|\|''\));/); assert.ok(m);
   const ft = vm.runInNewContext(m[1], { TXT: X.TXT });
   assert.equal(ft({ ok: false, code: 'network' }), X.TXT.offline); assert.equal(ft({ ok: false, code: 'offline' }), X.TXT.offline);
   assert.equal(ft({ ok: false, code: 'note_deleted' }), X.TXT.gone);
   assert.equal(ft({ ok: false, late: true }), X.TXT.timeout); assert.equal(ft({ ok: false, code: 'timeout' }), X.TXT.timeout);
+  // The write left and its answer was lost (the node may hold it): the text names the possible copy, never "offline".
+  assert.equal(ft({ ok: false, code: 'network', sent: true }), X.TXT.timeout);
+  assert.match(X.TXT.timeout, /^移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可 · .*delete one copy$/, 'Chinese first; names the copy');
+  assert.doesNotMatch(X.TXT.offline, /delete|删掉/, 'CONTROL: the offline text names no copy (so it must never follow a sent write)');
   assert.equal(ft({ ok: false, code: 'server-error', error: 'x' }), X.TXT.fail + 'x');
 });
 test('note-ui glue: the hooks on N; Undo and Redo wait while a move or an open runs; openNext is one named const', () => {
@@ -102,7 +106,8 @@ test('shell: kind save-node goes to PALocalSave.saveNode (no local row, no queue
   const f = LS.slice(LS.indexOf('async function saveNode('), LS.indexOf('// A notebook this device cannot keep'));
   assert.ok(f.indexOf('syncNow(mine)') < f.indexOf('pushText(') && f.indexOf("code:'not_synced'") < f.indexOf('pushText('), 'this note\'s rows first; a dirty one left refuses');
   assert.doesNotMatch(f, /direct\(|PAOffline|d\.db\.update\(LS_ROWS,key/, 'never the offline queue, never a new local row');
-  assert.match(f, /if\(!got\.r\|\|!got\.r\.ok\) return got\.r/, 'the node\'s refusal (network, note_deleted) is the answer');
+  assert.match(f, /if\(!got\.r\|\|!got\.r\.ok\) return !got\.r\?\{ok:false,code:'error',error:'no answer'\}:got\.r\.code==='network'\?\{\.\.\.got\.r,sent:true\}:got\.r;/,
+    'the node\'s refusal is the answer; a network failure of the write itself carries sent (it may be on the node)');
   assert.match(f, /return \{ok:true,node:true,/);
 });
 test('budgets: note-xmove within 300 lines and every function within 50', () => {

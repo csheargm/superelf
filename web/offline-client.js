@@ -34,7 +34,8 @@ const OFF_MINI_OFFLINE='离线 Offline';      // the line, briefly, when the bro
 // shows one honest sentence instead of a connection failure. Reads, writes, 'bible' (the worker's
 // cache) and the device prefs are not here.
 // attach-url is not here: it answers from this device's copy of a picture when it has one (web/offline-attach.js).
-const OFF_NODE_KINDS=new Set(['note-search','note-text','summary-followup','chat','ask','websearch','bible-search','upload','meal-photo','speech-start','note-page-image']);
+// save-node (the Journal's next-day move, docs/adr/0064): known offline, it is refused here before anything is sent.
+const OFF_NODE_KINDS=new Set(['note-search','note-text','summary-followup','chat','ask','websearch','bible-search','upload','meal-photo','speech-start','note-page-image','save-node']);
 const offKey=(uid,slug,path)=>uid+'/'+slug+'/'+path;
 // A save that reached neither the node nor this device (no store, or not queued): its cause may be the network, but
 // NOTHING was kept, so it must never be quiet (web/net-quiet.js hides these codes; OFF_NET_CODES is pinned to its
