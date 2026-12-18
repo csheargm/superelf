@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readShell } from '../lib/shellhtml.mjs';   // the shell AS SERVED — settings parts inlined
+import { shownOrder } from '../lib/app-order.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8'); // throws if moved (R14)
@@ -25,7 +26,7 @@ function extractFn(src, name, deps = {}) {
   const keys = Object.keys(deps);
   return new Function(...keys, `${m[0]}; return ${name};`)(...keys.map((k) => deps[k]));
 }
-const sortFor = (order) => extractFn(SHELL, 'sortBySavedOrder', { savedAppOrder: () => order });
+const sortFor = (order) => extractFn(SHELL, 'sortBySavedOrder', { savedAppOrder: () => order, shownOrder });   // shownOrder: web/app-order.js, the node's rule too
 
 // A fresh device: real Sets, a stubbed _SEEN, and a no-op persist.
 function mkNoteNewApps({ known = [], fresh = [], seen = [] } = {}) {
