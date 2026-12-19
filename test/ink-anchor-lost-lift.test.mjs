@@ -1,7 +1,7 @@
-// 快写丢笔画 · Verse ink ends a stroke on its lift OR on the first sign the nib is up (owner iPad + Apple Pencil,
-// 2026-12-18: "if I write fast, some drawings are automatically removed"). Driven on the SHIPPED PAInkAnchor over the fake
-// layout DOM (test/helpers-ink-dom.mjs) with the shipped PANote.ink (ENG_INK, its penLift the pad's own rule). Each REPRO
-// was red on main 57776f44. The e2e twin in a real browser: test/ink-verse-lost-lift-e2e.test.mjs.
+// 快写丢笔画 · Verse ink by THE STROKE RULE (web/ink-anchor.inline.html, top): owner iPad + Apple Pencil, 2026-12-18, "if I
+// write fast, some drawings are automatically removed". Driven on the SHIPPED PAInkAnchor over the fake layout DOM
+// (test/helpers-ink-dom.mjs) with the shipped PANote.ink (ENG_INK). One block per rule; each REPRO was red on main 57776f44,
+// each GHOST case red on b21672c3..9aa9f5cb (the 'late' restart). The e2e twin in a real browser: ink-verse-lost-lift-e2e.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -9,133 +9,176 @@ import path from 'node:path';
 import { ROOT, ENG_INK } from './helpers-app.mjs';
 import { makeDom, VERSES } from './helpers-ink-dom.mjs';
 
+const OUTSIDE = { id: 'floating-undo' };   // an element on document.body (the floating undo/redo/pen cluster), not in the list
+const OFF_Y = 700;                         // below the fake list's 600 px box: a point outside the container
+
 function mount() {
   const dom = makeDom({ width: 400 });
   for (const v of VERSES) dom.addVerse(...v);
   const I = dom.PAInkAnchor.attach({ container: dom.container, ink: ENG_INK });
   const y = dom.verses[0].en.getBoundingClientRect().top + 12;
   // One pen event at x (dy: px below the line's middle). buttons 1 = in contact, 0 = hovering (a lift reports 0).
-  const pen = (type, x, o = {}) => dom.fire(type === 'pointerdown' ? 'pointerdown:capture' : 'w:' + type,
-    dom.ev(type, { pointerType: 'pen', pointerId: o.id ?? 7, clientX: x, clientY: y + (o.dy || 0), buttons: o.buttons ?? (type === 'pointerup' ? 0 : 1), pressure: 0.6, timeStamp: o.ts ?? performance.now() }));
+  const ev = (type, x, o = {}) => dom.ev(type, { pointerType: 'pen', pointerId: o.id ?? 7, clientX: x, clientY: o.y ?? y + (o.dy || 0),
+    buttons: o.buttons ?? (type === 'pointerup' ? 0 : 1), pressure: 0.6, target: o.target ?? dom.container });
+  // A pen-down reaches the window's capture listener first, then the list's (only when its target is inside the list).
+  const pen = (type, x, o = {}) => {
+    const e = ev(type, x, o);
+    if (type !== 'pointerdown') return dom.fire('w:' + type, e);
+    if (dom.L.listeners.has('w:pointerdown')) dom.fire('w:pointerdown', e);   // absent in an older component (the red-first run)
+    if (e.target === dom.container) dom.fire('pointerdown:capture', e);
+  };
   // A short tick from x to x+12 (no x reversal: never a scrub), its lift left out when lift is false.
   const tick = (x, o = {}) => { pen('pointerdown', x, o); pen('pointermove', x + 4, o); pen('pointermove', x + 8, o); pen('pointermove', x + 12, o); if (o.lift !== false) pen('pointerup', x + 12, o); };
   return { dom, I, pen, tick };
 }
 const firstXs = (I) => I.groups().map((g) => g.strokes[0].p.length);
 const points = (I) => I.groups().reduce((a, g) => a + g.strokes.reduce((b, st) => b + st.p.length, 0), 0);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const REST_MS = 45;   // above HOVER_END_MS (30): the pen rests in contact, or the main thread stalls (a save, a reflow)
+const hover = (pen, x, n = 2, o = {}) => { for (let i = 0; i < n; i++) pen('pointermove', x + i * 3, { ...o, buttons: 0 }); };
 
-// A stroke ended by a lone hover sample HOVER_END_MS after the last contact (its lift lost) must not drop the REST of the
-// contact: the pad's lateStart begins a new stroke from those samples; verse ink dropped them at `if(!cur) return`
-// (reviewer probe: 120 of 280 points kept). Each case keeps every contact sample.
-for (const hoverId of [7, 1]) {
-  test(`REPRO a pen resting ${REST_MS} ms, then one stray hover sample (id ${hoverId}), then more contact: every contact sample is kept`, async () => {
+// ── Rule 1: a stroke starts only from a pen-down inside the list (or rule 4) ──────────────────────
+test('RULE 1 a contact move with no open stroke starts nothing, before or after a stroke and its hover', () => {
+  const { I, pen, tick } = mount();
+  for (const x of [20, 24, 28]) pen('pointermove', x);
+  assert.equal(I.groups().length, 0, 'no pen-down: no ink');
+  tick(40); hover(pen, 60);
+  for (const x of [70, 74, 78]) pen('pointermove', x); pen('pointerup', 78);
+  assert.deepEqual(firstXs(I), [4], 'only the stroke that had its own pen-down');
+});
+
+test('RULE 1 a contact sample under a new pointerId with no pen-down starts nothing; the open stroke is kept at its own lift', () => {
+  const { I, pen, tick } = mount();
+  tick(20, { id: 7, lift: false });
+  pen('pointermove', 60, { id: 9 }); pen('pointermove', 64, { id: 9 }); pen('pointerup', 68, { id: 9 });
+  assert.equal(I.groups().length, 0, 'another pointer\'s lift ends nothing (rule 5)');
+  pen('pointerup', 32, { id: 7 });
+  assert.deepEqual(firstXs(I), [4], 'the open stroke, its own samples only');
+});
+
+// ── The reviewer's ghost probes (b21672c3..9aa9f5cb), pinned ───────────────────────────────────
+test('GHOST a pen press on the floating undo after a stroke and some hover adds no stroke, and undo removes the owner\'s stroke', () => {
+  const { I, pen, tick } = mount();
+  tick(20); hover(pen, 40, 3);
+  const before = I.groups().length;
+  pen('pointerdown', 80, { target: OUTSIDE }); pen('pointermove', 81, { target: OUTSIDE }); pen('pointermove', 82, { target: OUTSIDE }); pen('pointerup', 82, { target: OUTSIDE });
+  assert.equal(I.groups().length, before, 'the press on the button is not ink');
+  assert.ok(!I.isDrawing(), 'no stroke is open');
+  assert.equal(I.undo(), true, 'the button\'s undo runs'); assert.equal(I.groups().length, 0, 'and removes the owner\'s stroke');
+});
+
+test('GHOST dragging the floating pen cluster with the pen draws nothing (with and without a stroke before)', () => {
+  for (const first of [false, true]) {
+    const { I, pen, tick } = mount();
+    if (first) { tick(20); hover(pen, 40, 3); }
+    const n0 = I.groups().length;
+    pen('pointerdown', 300, { target: OUTSIDE });
+    for (let i = 1; i <= 20; i++) pen('pointermove', 300 - i * 10, { target: OUTSIDE, dy: i * 4 });
+    pen('pointerup', 100, { target: OUTSIDE });
+    assert.equal(I.groups().length, n0, `no ink from the drag (stroke before: ${first})`);
+  }
+});
+
+// ── Rule 2: only the stroke's own contact samples are points; hover only sets liftedMaybe ───────
+test('RULE 2 hover samples are never points, and another pointer\'s samples are not this stroke\'s', () => {
+  const { I, pen } = mount();
+  pen('pointerdown', 20); pen('pointermove', 24);
+  pen('pointermove', 26, { id: 1, buttons: 0 }); pen('pointermove', 27, { id: 1 });   // a stray sample under another id: ignored
+  pen('pointermove', 28); pen('pointermove', 32); pen('pointerup', 32);
+  assert.deepEqual(firstXs(I), [4], 'one stroke, its own contact samples only');
+});
+
+// ── Rule 3: a pen-down while a stroke is open ──────────────────────────────────────────────────
+test('REPRO RULE 3 a pen-down before the last stroke\'s lift (fast writing) keeps BOTH strokes; the late lift ends nothing', () => {
+  const { I, pen, tick } = mount();
+  tick(20, { id: 7, lift: false });
+  pen('pointerdown', 60, { id: 8 });
+  pen('pointerup', 32, { id: 7 });   // the first stroke's lift arrives late, inside the second stroke
+  for (const x of [64, 68, 72]) pen('pointermove', x, { id: 8 });
+  pen('pointerup', 72, { id: 8 });
+  assert.deepEqual(firstXs(I), [4, 4], 'each stroke keeps exactly its own samples');
+});
+
+test('RULE 3 a pen-down outside the list while a stroke is open keeps that stroke and starts nothing', () => {
+  const { I, pen, tick } = mount();
+  tick(20, { lift: false });
+  pen('pointerdown', 80, { target: OUTSIDE });
+  assert.deepEqual(firstXs(I), [4], 'the open stroke is kept');
+  assert.ok(!I.isDrawing());
+  pen('pointermove', 84, { target: OUTSIDE }); pen('pointerup', 84, { target: OUTSIDE });
+  assert.equal(I.groups().length, 1, 'nothing started');
+});
+
+// ── Rule 4: contact after liftedMaybe ──────────────────────────────────────────────────────────
+for (const n of [1, 2]) {
+  test(`REPRO RULE 4 a contact after ${n} hover sample(s) of the same pointer starts the next piece: every contact sample kept, the hover none`, () => {
     const { I, pen } = mount();
     pen('pointerdown', 20); for (const x of [24, 28, 32, 36]) pen('pointermove', x);
-    await sleep(REST_MS);
-    pen('pointermove', 38, { id: hoverId, buttons: 0 });
+    hover(pen, 38, n);
     for (const x of [40, 44, 48, 52, 56, 60, 64, 68]) pen('pointermove', x);
     pen('pointerup', 68);
-    assert.equal(points(I), 13, `all 13 contact samples kept, the hover none: ${firstXs(I)}`);
+    assert.deepEqual(firstXs(I), [5, 8], 'two pieces');
+    assert.equal(points(I), 13);
   });
 }
 
-test('REPRO a main-thread stall: a stray hover sample whose EVENT time is inside the contact ends nothing', async () => {
-  const { I, pen } = mount();
-  const t0 = performance.now();
-  pen('pointerdown', 20, { ts: t0 }); pen('pointermove', 24, { ts: t0 + 8 });
-  await sleep(REST_MS);   // the handler runs late; the samples were taken 8 ms apart
-  pen('pointermove', 26, { ts: t0 + 12, buttons: 0 });
-  pen('pointermove', 28, { ts: t0 + 16 }); pen('pointermove', 32, { ts: t0 + 24 }); pen('pointerup', 32, { ts: t0 + 28 });
-  assert.deepEqual(firstXs(I), [4], 'one stroke, its contact samples only');
+test('RULE 4 a contact after hover OUTSIDE the list finishes the stroke and starts nothing', () => {
+  const { I, pen, tick } = mount();
+  tick(20, { lift: false }); hover(pen, 40);
+  for (const x of [50, 54, 58]) pen('pointermove', x, { y: OFF_Y });
+  pen('pointerup', 58, { y: OFF_Y });
+  assert.deepEqual(firstXs(I), [4], 'the open stroke kept, nothing from the samples off the list');
 });
 
-test('REPRO a pen pointercancel keeps the stroke already drawn (the pad keeps it too); a bare cancelled down keeps nothing', () => {
+test('REPRO RULE 4 a lost lift: hover then the next contact are two strokes, never glued by a connector', () => {
+  const { I, pen, tick } = mount();
+  tick(20, { lift: false });
+  hover(pen, 50);
+  tick(60);
+  assert.deepEqual(firstXs(I), [4, 4], 'no hover sample in either stroke');
+});
+
+// ── Rule 5: lift and cancel ────────────────────────────────────────────────────────────────────
+test('REPRO RULE 5 a pen pointercancel keeps the stroke already drawn; a bare cancelled down keeps nothing; a tapped dot is kept', () => {
   const { I, pen } = mount();
   pen('pointerdown', 20); pen('pointermove', 24); pen('pointermove', 28); pen('pointercancel', 28);
   assert.deepEqual(firstXs(I), [3], 'the drawn stroke stays');
   pen('pointerdown', 60); pen('pointercancel', 60);
   assert.equal(I.groups().length, 1, 'a down cancelled before any ink was drawn adds nothing');
+  pen('pointerdown', 90); pen('pointerup', 90);
+  assert.deepEqual(firstXs(I), [3, 1], 'a tap on the verse is a dot, as before');
+  assert.ok(!I.isDrawing());
 });
 
-test('REPRO a pen-down before the last stroke\'s lift (fast writing) keeps BOTH strokes', () => {
+// ── Rule 6: only a stroke's own lift can make it a scrub ───────────────────────────────────────
+const SCRUB_XS = [120, 96, 120, 96, 120, 96, 120, 96];
+test('REPRO RULE 6 strokes glued by lost lifts (rule 3) are never a scrub that erases the writing around them', () => {
   const { I, pen, tick } = mount();
-  tick(20, { id: 7, lift: false });
-  tick(60, { id: 8, lift: false });
-  pen('pointerup', 32, { id: 7 });   // the first stroke's lift arrives late
-  pen('pointerup', 72, { id: 8 });
-  assert.equal(I.groups().length, 2, 'the second stroke was ignored for its whole life');
-  assert.deepEqual(firstXs(I), [4, 4], 'each stroke keeps exactly its own samples');
-});
-
-test('REPRO a lost lift: two hover samples end the stroke, and the hover is never ink', () => {
-  const { I, pen, tick } = mount();
-  tick(20, { lift: false });
-  pen('pointermove', 50, { buttons: 0 }); pen('pointermove', 55, { buttons: 0 });   // the nib is up
-  tick(60);
-  assert.equal(I.groups().length, 2, 'two strokes, not one glued by a connector');
-  assert.deepEqual(firstXs(I), [4, 4], 'no hover sample was added to either stroke');
-});
-
-test('REPRO strokes glued by lost lifts are never a scrub that erases the writing around them', () => {
-  const { I, pen, tick } = mount();
-  tick(100);                                                                  // a kept stroke beside the writing
-  assert.equal(I.groups().length, 1);
-  // Three strokes over it, their lifts lost: glued, the back-and-forth joins read as a scrub and erased the stroke at 100.
+  tick(100);
   for (let k = 0; k < 4; k++) { pen('pointerdown', 96); pen('pointermove', 104); pen('pointermove', 112); pen('pointermove', 120); }
   pen('pointerup', 120);
   assert.equal(I.groups().length, 5, `nothing is erased and every stroke is kept: ${I.groups().length}`);
 });
 
-test('REPRO a contact sample under a new pointerId with no pointerdown ends the open stroke and starts a new one', () => {
-  const { I, pen, tick } = mount();
-  tick(20, { id: 7, lift: false });
-  pen('pointermove', 60, { id: 9 }); pen('pointermove', 64, { id: 9 }); pen('pointerup', 68, { id: 9 });
-  assert.equal(I.groups().length, 2);
-  assert.deepEqual(firstXs(I), [4, 3], 'the old stroke keeps its points; the new one starts at its first sample');
-});
-
-test('one stray hover sample inside a contact (another id, or the owner once) ends nothing and is never ink', () => {
-  const { I, pen } = mount();
-  pen('pointerdown', 20); pen('pointermove', 24);
-  pen('pointermove', 26, { id: 1, buttons: 0 });   // a stray sample under another id, inside the contact
-  pen('pointermove', 28);
-  pen('pointermove', 30, { buttons: 0 });          // one buttons-0 sample of the owner: the nib may still be down
-  pen('pointermove', 32); pen('pointerup', 32);
-  assert.equal(I.groups().length, 1, 'one stroke');
-  assert.deepEqual(firstXs(I), [4], 'its contact samples only');
-});
+for (const end of ['rule 4', 'cancel', 'a pen-down outside']) {
+  test(`RULE 6 a scrub-shaped stroke ended by ${end} erases nothing and is kept`, () => {
+    const { I, pen, tick } = mount();
+    tick(100);
+    pen('pointerdown', 96); for (const x of SCRUB_XS) pen('pointermove', x);
+    if (end === 'rule 4') { hover(pen, 96); pen('pointermove', 200); pen('pointerup', 200); }
+    else if (end === 'cancel') pen('pointercancel', 96);
+    else pen('pointerdown', 300, { target: OUTSIDE });
+    assert.equal(I.groups()[0].strokes[0].p.length, 4, 'the stroke under it is still there');
+    assert.ok(I.groups().length >= 2, 'the scrub-shaped stroke is ink');
+  });
+}
 
 test('CONTROL a real scrub, lifted, still erases the stroke under it', () => {
   const { I, pen, tick } = mount();
   tick(100);
-  pen('pointerdown', 96); for (const x of [120, 96, 120, 96, 120, 96, 120, 96]) pen('pointermove', x); pen('pointerup', 96);
+  pen('pointerdown', 96); for (const x of SCRUB_XS) pen('pointermove', x); pen('pointerup', 96);
   assert.equal(I.groups().length, 0, 'the scrub erased the stroke and is not kept');
 });
 
-test('penLift is the pad\'s rule: a late sample of the replaced pointer is skipped, a new contact restarts', () => {
-  const L = ENG_INK.penLift();
-  L.down({ pointerId: 7 });
-  assert.equal(L.move({ pointerId: 7, buttons: 1 }), 'extend');
-  L.down({ pointerId: 8 });
-  assert.equal(L.move({ pointerId: 7, buttons: 1 }), 'skip', 'the old contact\'s late sample');
-  assert.equal(L.move({ pointerId: 9, buttons: 1 }), 'restart');
-  assert.equal(L.move({ pointerId: 8, buttons: 0 }), 'skip', 'one stray buttons-0 sample');
-  assert.equal(L.move({ pointerId: 8, buttons: 0 }), 'end', 'two in a row: the nib is up');
-  assert.equal(ENG_INK.HOVER_END_MS, 30);
-  assert.equal(L.move({ pointerId: 8, buttons: 1 }), 'late', 'after a lift-less end, the same pointer in contact starts a new stroke');
-  L.up({ pointerId: 8 });
-  assert.notEqual(L.move({ pointerId: 8, buttons: 1 }), 'late', 'after its lift, nothing starts without a pen-down');
-  const T = ENG_INK.penLift();
-  T.down({ pointerId: 7, timeStamp: 100 });
-  assert.equal(T.move({ pointerId: 7, buttons: 0, timeStamp: 120 }), 'skip', 'event time, not handler time');
-  assert.equal(T.move({ pointerId: 7, buttons: 1, timeStamp: 128 }), 'extend');
-  assert.equal(T.move({ pointerId: 7, buttons: 0, timeStamp: 160 }), 'end', 'HOVER_END_MS after the last contact sample');
-});
-
-// The faulty pattern, scanned: a pen-capture handler that RETURNS on a pen-down while its own stroke is open
-// (`pointerType!=='pen'||cur||…`). Known limits: a regex over the shipped web/ sources; it finds this spelling only.
+// ── Scans over the shipped sources (known limits: regexes; they find these spellings only) ───────
 test('SCAN no ink surface ignores a pen-down because a stroke is still open', () => {
   const dir = path.join(ROOT, 'web'), bad = [];
   for (const f of fs.readdirSync(dir)) {
@@ -144,4 +187,12 @@ test('SCAN no ink surface ignores a pen-down because a stroke is still open', ()
     for (const m of src.matchAll(/pointerType\s*!==?\s*['"]pen['"]\s*\|\|\s*(cur|drawing|stroke\w*|open\w*)\s*\|\|/g)) bad.push(`${f}: ${m[0]}`);
   }
   assert.deepEqual(bad, [], 'a pen-down while a stroke is open means its lift was lost: save that stroke, then start the new one');
+});
+
+test('SCAN verse ink decides strokes by no timer and no time gap, and a move never calls the pen-down handler', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'web', 'ink-anchor.inline.html'), 'utf8');
+  const capture = src.slice(src.indexOf('// ── Pen capture'), src.indexOf('const onClick'));
+  assert.ok(capture.length > 200, 'the capture block is found');
+  assert.doesNotMatch(capture, /timeStamp|performance\.now|HOVER_|penLift/, 'no time gap or lift-guess helper');
+  assert.doesNotMatch(capture.slice(capture.indexOf('function onMove'), capture.indexOf('const onUp')), /onDown\(/, 'a move never starts a stroke through onDown');
 });

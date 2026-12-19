@@ -3849,7 +3849,8 @@
     // A HOVER SAMPLE INSIDE A CONTACT（书写中的悬停采样）. 34d6173c (v5.60.7) ended the stroke on ANY pen move with
     // buttons 0, before reading its id: one stray hover sample inside a contact split the stroke and lost the piece
     // between (owner iPad 2026-12-13, Chinese writing). Now only the OWNING pointer ends it, and only on a SECOND
-    // buttons-0 sample in a row or one that comes HOVER_END_MS (module scope, shared with penLift) after the last contact sample.
+    // buttons-0 sample in a row or one that comes HOVER_END_MS after the last contact sample (the lost-lift backstop).
+    const HOVER_END_MS=30;   // guessed, not measured on a device: ~4 Pencil samples at 120 Hz, far above one sample gap
     let penContactAt=0, penHoverRun=0;   // the owner's last contact sample (performance.now) and its buttons-0 run since
     let fingerEraser=null;   // pointerId of the finger erasing in finger-draw mode (it owns its drag, like strokePtr)
     function inkStart(e){ strokePtr=e.pointerId; strokeKind=e.pointerType; startStroke(e); }
@@ -5821,31 +5822,6 @@
   // sample, at that sample's pressure (a lift reports 0), and says whether it did. The pad and verse ink share it (R3).
   const UP_TAIL_PX=0.5;   // CSS px; guessed, not measured on a device: a lift on the last sample adds no point
   function liftTail(pts,q){ const l=pts[pts.length-1]; if(!l||(q.x-l.x)**2+(q.y-l.y)**2<=UP_TAIL_PX*UP_TAIL_PX) return false; pts.push({x:q.x,y:q.y,p:l.p}); return true; }
-  // THE NIB IS UP（抬笔规则）: the pad's lost-lift rule (its onMove, A STROKE ALWAYS ENDS ON LIFT OR HOVER) as one helper
-  // for a surface with one open pen stroke (verse ink, web/ink-anchor; R3). down(e) at each accepted pen-down; move(e)
-  // for each pen move while the stroke is open says: 'extend' (a contact sample of the owner), 'skip' (a stray hover
-  // sample inside a contact, or a late sample of the pointer a newer down replaced), 'end' (the nib is up: two buttons-0
-  // samples in a row, or one HOVER_END_MS after the last contact; save the stroke as its lift would) or 'restart' (a
-  // contact under a NEW pointerId: one Pencil, so the old contact is gone; save it and start this one). After a lift-less
-  // 'end', a contact sample of that same pointer says 'late' (start a new stroke there: the pad's lateStart; dropping it
-  // lost the rest of the stroke) until up(e), its lift or cancel. Gaps use the EVENT time (e.timeStamp): a main-thread
-  // stall (a save, a reflow) is not a pause of the nib. Only buttons 0 counts as no contact (a real browser always sets
-  // buttons; the first sample of a contact can report pressure 0).
-  // TODO(R3, R8): the pad's onMove and note-spread-press carry their own copies; move both onto it in a refactor session.
-  // TODO(R4 seam): grows this over-budget file; the shared ink helpers (liftTail, penLift, guardInk) → their own file.
-  const HOVER_END_MS=30;   // guessed, not measured on a device: ~4 Pencil samples at 120 Hz, far above one sample gap
-  function penLift(){
-    let id=null, old=null, at=0, run=0, lost=false; const now=e=>e.timeStamp>0?e.timeStamp:performance.now();
-    const end=()=>{ lost=true; return 'end'; };
-    return {
-      down(e){ if(id!==null&&id!==e.pointerId) old=id; id=e.pointerId; at=now(e); run=0; lost=false; },
-      up(e){ if(e.pointerId===id) lost=false; },
-      move(e){
-        if(lost) return e.pointerId===id&&e.buttons>0?'late':'skip';
-        if(e.pointerId===old&&old!==id) return 'skip';
-        if(e.buttons===0){ if(e.pointerId!==id) return now(e)-at<HOVER_END_MS?'skip':end(); return ++run<2&&now(e)-at<HOVER_END_MS?'skip':end(); }
-        run=0; at=now(e); return e.pointerId===id?'extend':'restart'; } };
-  }
   // One smoothed, pressure-weighted segment shared by the committed renderer and the live
   // renderer, so a stroke drawn live matches its committed re-render exactly (no drift).
   function segTo(ctx,base,prev,a,b){
@@ -5912,7 +5888,7 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
-    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,liftTail,penLift,HOVER_END_MS,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
+    ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,liftTail,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
     registerLink:(h)=>{ if(h&&typeof h.test==='function'&&typeof h.open==='function'&&!OWN_LINKS.includes(h)) OWN_LINKS.push(h); },   // ADR 0055

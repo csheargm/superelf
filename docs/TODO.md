@@ -7,12 +7,15 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - One fast connected stroke (连笔) with 4 or more left-right turns over existing ink is the scrub eraser by design, so it
   erases the writing under it (an earlier synthetic probe: 31 strokes sent, 24 kept; not re-run in this fix). Whether a scrub inside a burst of writing
   should erase is an owner decision; nothing changed. Not tried on a device.
-- R3: PANote.ink.penLift is the pad's lost-lift rule as one helper; the pad's own onMove (note-ui) and note-spread-press
-  still carry their own copies. Move both onto penLift in a refactor-only session (R8).
+- Verse ink now follows THE STROKE RULE (web/ink-anchor.inline.html, top: no timers); the Journal pad keeps its own
+  time-gap rule (HOVER_END_MS). Whether the pad should move to the same rule is an owner decision; nothing changed there.
 - Line writing wider than the column even at MIN_LINE_S (0.6) still runs off at the right: the slide stops at the line's
   start. Only reachable when one line was written across more than 1.67 of today's column (an iPad line on an iPhone).
-- A stroke ended without its own pointerup (hover, a new down, a new id) is kept as ink and never erases. If iPadOS sent
-  two hover samples before EVERY lift, a scrub would then draw instead of erase (visible, undoable). Not seen; not verified.
+- A stroke ended without its own pointerup (a hover sample then contact, a new down, a cancel) is kept as ink and never
+  erases (rule 6). If iPadOS sent one hover sample of the owner's pointer inside a scrub, the scrub would draw as pieces
+  instead of erasing (visible, undoable). Not seen; not verified.
+- Rule 1 trusts the pen-down's target. If a pen-down ever arrived retargeted to the list by a pointer capture left over
+  from a lift the page never saw, it would count as inside. Not seen; not verified.
 - Whether iPadOS sends overlapping pen sequences or lost lifts to the Bible page, and whether the owner's portrait
   layout reached the 0.6 floor, is not verified on a device (synthetic events only).
 

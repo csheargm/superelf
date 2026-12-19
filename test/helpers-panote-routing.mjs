@@ -58,7 +58,7 @@ function constants() {
   const flipMs = ENGINE.match(/\bFLIP_MS\s*=\s*(\d+)/);
   assert.ok(flipMs, 'the engine still declares FLIP_MS');
   // eslint-disable-next-line no-new-func
-  const c = new Function(`${line('FLIP_THRESH')}\n${line('PEN_GRACE_MS')}\n${line('FLIP_PEN_RECENT_MS')}\n${line('FLIP_FRAME_MS')}\n${line('HOVER_END_MS')}\nreturn {HOVER_END_MS,FLIP_THRESH,FLICK_MS,PEN_GRACE_MS,FLIP_PEN_RECENT_MS,FLIP_HOLD_MS,FLIP_ARM_PX,FLIP_MIN_SPEED,FLIP_MIN_RATIO,PALM_CONTACT_PX,FLIP_FRAME_MS,FLIP_STILL_PX};`)();
+  const c = new Function(`${line('FLIP_THRESH')}\n${line('PEN_GRACE_MS')}\n${line('FLIP_PEN_RECENT_MS')}\n${line('FLIP_FRAME_MS')}\nreturn {FLIP_THRESH,FLICK_MS,PEN_GRACE_MS,FLIP_PEN_RECENT_MS,FLIP_HOLD_MS,FLIP_ARM_PX,FLIP_MIN_SPEED,FLIP_MIN_RATIO,PALM_CONTACT_PX,FLIP_FRAME_MS,FLIP_STILL_PX};`)();
   return { ...c, FLIP_MS: Number(flipMs[1]) };
 }
 export const C = constants();
@@ -176,7 +176,7 @@ export function runPad({ mutate = null, mutateLog = null, mutateRecorder = null,
     extendBy: [], tail: [], erase: 0, setTool: [], flash: [], saveLog: [], closePops: 0 };
 
   const S = {
-    PAGES: true, flipping: false, penId: null, cur, W: 800, HOVER_END_MS: C.HOVER_END_MS,   // module scope in the engine (shared with PANote.ink.penLift), outside the routing block
+    PAGES: true, flipping: false, penId: null, cur, W: 800,
     NB: { pages: [{ id: 'p0' }, { id: 'p1' }, { id: 'p2' }] },
     tool, fingerDraw, txtEdit, drawing: false, sel: [],
     host, ink, gutterL, gutterR, textLayer,

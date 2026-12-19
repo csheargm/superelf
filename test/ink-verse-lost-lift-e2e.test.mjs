@@ -86,11 +86,11 @@ test('30 fast strokes whose pen-downs overlap the last lift are all kept: on scr
   assert.deepEqual(r, { screen: N, disk: N, reload: N }, `every stroke is kept: ${JSON.stringify(r)}`);
 });
 
-// REST: the pen rests in contact (or the main thread stalls) REST_MS past HOVER_END_MS, then ONE stray buttons-0 sample
-// (iPadOS sends them inside a contact, note-ui 2026-12-13; under the owner's id on even strokes, id 1 on odd), then the
-// contact goes on to its lift. The stray sample ends the stroke (HOVER_END_MS); the rest of the contact must start a new
-// stroke, not be dropped (reviewer probe on b21672c3: 120 of 280 points kept, on screen, on disk and after a reload).
-const REST_N = 40, REST_SAMPLES = 7, REST_MS = 45;   // REST_MS: above HOVER_END_MS (30); guessed, a short pause at a corner
+// REST: the pen rests in contact (or the main thread stalls) REST_MS, then ONE stray buttons-0 sample (iPadOS sends them
+// inside a contact, note-ui 2026-12-13; under the owner's id on even strokes, id 1 on odd), then the contact goes on to its
+// lift. The owner's stray sample sets liftedMaybe and the rest of the contact starts the next piece (THE STROKE RULE 4);
+// another id's is ignored (rule 2). No contact sample may be dropped (reviewer probe on b21672c3: 120 of 280 points kept).
+const REST_N = 40, REST_SAMPLES = 7, REST_MS = 45;   // REST_MS: guessed, a short pause at a corner; no time gap decides anything
 const drawRest = (frame, vi) => frame.evaluate(async ([VI, COUNT, SAMPLES, REST]) => {
   const el = document.querySelectorAll('#verses .verse')[VI].querySelector('.ven'); el.scrollIntoView({ block: 'center' }); await __pen.sleep(150);
   const r = el.getBoundingClientRect(), y0 = r.top + 4, x0 = r.left + 8, cols = 10, colW = Math.max(18, (r.width - 30) / cols);
@@ -128,3 +128,39 @@ test('30 fast strokes with lost lifts and hover between them are all kept and er
   const r = await run('lostlift', 18);
   assert.deepEqual(r, { screen: N, disk: N, reload: N }, `every stroke is kept: ${JSON.stringify(r)}`);
 });
+
+// GHOST INK (review of 9aa9f5cb, the 'late' restart): after a stroke and some hover, a pen press on the floating undo
+// button (.pip-cl on document.body) started a stroke, and so did a pen drag of the cluster. THE STROKE RULE 1: nothing
+// outside the verse list can start ink. Red on 9aa9f5cb; on main 57776f44 there was no ghost either.
+const ghost = (frame, kind) => frame.evaluate(async (KIND) => {
+  const el = document.querySelectorAll('#verses .verse')[6].querySelector('.ven'); el.scrollIntoView({ block: 'center' }); await __pen.sleep(150);
+  const r = el.getBoundingClientRect(), x = r.left + 20, y = r.top + 6;
+  const t = __pen.send('pointerdown', x, y, { target: el });
+  for (let i = 1; i <= 4; i++) { await __pen.sleep(8); __pen.send('pointermove', x + i * 3, y + i, { target: t }); }
+  __pen.send('pointerup', x + 12, y + 4, { target: t }); await __pen.sleep(30);
+  for (let i = 0; i < 3; i++) { await __pen.sleep(8); __pen.send('pointermove', x + 40 + i * 5, y, { buttons: 0, pressure: 0 }); }
+  const cl = document.querySelector('.pip-cl'), ub = cl && cl.querySelector('.pip-hb');
+  if (!ub || !cl.classList.contains('on')) return { error: 'the floating pen cluster is not shown' };
+  const n0 = INK.groups().length, b = (KIND === 'undo' ? ub : cl).getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+  const tgt = __pen.send('pointerdown', bx, by, { target: KIND === 'undo' ? ub : cl });
+  const steps = KIND === 'undo' ? [[1, 0], [2, 1]] : Array.from({ length: 12 }, (_, i) => [-(i + 1) * 15, (i + 1) * 10]);
+  for (const [dx, dy] of steps) { await __pen.sleep(8); __pen.send('pointermove', bx + dx, by + dy, { target: tgt }); }
+  const [ex, ey] = steps[steps.length - 1]; __pen.send('pointerup', bx + ex, by + ey, { target: tgt });
+  await __pen.sleep(50);
+  const n1 = INK.groups().length;
+  if (KIND === 'undo') { ub.click(); await __pen.sleep(50); }
+  return { n0, n1, n2: INK.groups().length, drawing: INK.isDrawing() };
+}, kind);
+
+for (const kind of ['undo', 'drag']) {
+  test(`GHOST a pen ${kind === 'undo' ? 'press on the floating undo' : 'drag of the floating pen cluster'} after a stroke and hover draws no ink`, { skip, timeout: 120000 }, async () => {
+    const { ctx, frame } = await openBible(bib);
+    try {
+      const r = await ghost(frame, kind);
+      assert.ok(!r.error, r.error);
+      assert.equal(r.n1, r.n0, `no stroke from the cluster: ${JSON.stringify(r)}`);
+      assert.equal(r.drawing, false, 'no stroke left open');
+      if (kind === 'undo') assert.equal(r.n2, r.n0 - 1, `undo removes the owner's stroke: ${JSON.stringify(r)}`);
+    } finally { await ctx.close(); }
+  });
+}
