@@ -157,7 +157,9 @@ function bootHarness(f, { restore, hash = false, dwell = 0 }) {
     RH: { restore, record: (b, c) => recorded.push([b, c]) }, BOOKS: Array.from({ length: 66 }, () => ['x', 'x', 50]),
     bookIdx: 42, chapter: 3, bookSel: { value: 42 }, selV: { clear() {} }, updateFab() {}, followSelection() {}, fillChapters() {},
     chLabel: {}, document: { getElementById: () => scroller }, clearTimeout, loadAnn: async () => true, INK: { load() {} }, ANN: {},
-    setTimeout, Promise, renderVerses() {}, PABibleFirst: { on: async () => false }, paFlags() {},   // P3 switch off: today's order
+    // The text's 10 s timeout can fire after a test ends (a hash boot whose read never lands): draw(null) then
+    // calls chapterFailed, which lives outside the sliced load(); stubbed so that late call stays harmless.
+    setTimeout, Promise, renderVerses() {}, chapterFailed(el, html) { el.innerHTML = html; }, PABibleFirst: { on: async () => false }, paFlags() {},   // P3 switch off: today's order
     paBible: (b, c) => new Promise((res) => { const k = `${b - 1}:${c}`, prev = pend.get(k); const go = () => res({ ok: true, data: { verses: [1] } }); pend.set(k, prev ? () => { prev(); go(); } : go); }),
   };
   vm.createContext(ctx);
