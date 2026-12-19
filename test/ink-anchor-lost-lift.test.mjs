@@ -11,6 +11,7 @@ import { makeDom, VERSES } from './helpers-ink-dom.mjs';
 
 const OUTSIDE = { id: 'floating-undo' };   // an element on document.body (the floating undo/redo/pen cluster), not in the list
 const OFF_Y = 700;                         // below the fake list's 600 px box: a point outside the container
+const ABOVE_Y = -8;                        // just above the list's top edge (the header bar): outside, near the first line
 
 function mount() {
   const dom = makeDom({ width: 400 });
@@ -108,17 +109,40 @@ test('RULE 3 a pen-down outside the list while a stroke is open keeps that strok
 });
 
 // ── Rule 4: contact after liftedMaybe ──────────────────────────────────────────────────────────
-for (const n of [1, 2]) {
-  test(`REPRO RULE 4 a contact after ${n} hover sample(s) of the same pointer starts the next piece: every contact sample kept, the hover none`, () => {
+// One stray buttons-0 sample of the owner's pointer inside a contact (iPadOS sends them; the pad's bug of 2026-12-13,
+// web/note-ui.inline.html) is ignored: the stroke stays ONE line, no dashed tick (reviewer probe on e1dc6cb5: 80 strokes from 40).
+for (const [n, want] of [[1, [13]], [2, [5, 8]]]) {
+  test(`REPRO RULE 2+4 a contact after ${n} hover sample(s) of the same pointer: ${want.length} piece(s), every contact sample kept, the hover none`, () => {
     const { I, pen } = mount();
     pen('pointerdown', 20); for (const x of [24, 28, 32, 36]) pen('pointermove', x);
     hover(pen, 38, n);
     for (const x of [40, 44, 48, 52, 56, 60, 64, 68]) pen('pointermove', x);
     pen('pointerup', 68);
-    assert.deepEqual(firstXs(I), [5, 8], 'two pieces');
+    assert.deepEqual(firstXs(I), want, n === 1 ? 'one stray hover sample never splits the stroke' : 'two in a row: a lift, two pieces');
     assert.equal(points(I), 13);
   });
 }
+
+test('REPRO RULE 2 a stroke that passes off the list (over the floating cluster) with one stray hover sample there keeps every contact sample', () => {
+  const { I, pen } = mount();
+  pen('pointerdown', 20); for (const x of [24, 28, 32, 36, 40]) pen('pointermove', x);
+  for (const x of [44, 48, 52, 56]) pen('pointermove', x, { y: ABOVE_Y });
+  pen('pointermove', 57, { y: ABOVE_Y, buttons: 0 });
+  for (const x of [60, 64, 68, 72]) pen('pointermove', x, { y: ABOVE_Y });
+  for (const x of [76, 80, 84, 88, 92, 96]) pen('pointermove', x);
+  pen('pointerup', 96);
+  assert.deepEqual(firstXs(I), [20], 'one stroke, all 20 contact samples (reviewer probe on e1dc6cb5: 8 of 21 kept)');
+});
+
+test('REPRO RULE 2 hover never adds a point: a late lift after hover adds no tail to where the pen hovered', () => {
+  const { I, pen } = mount();
+  pen('pointerdown', 20); for (const x of [24, 28, 32]) pen('pointermove', x);
+  hover(pen, 60, 3);
+  pen('pointerup', 120, { buttons: 0 });
+  assert.deepEqual(firstXs(I), [4], 'only the contact samples');
+  const s = I.groups()[0].strokes[0].p, span = Math.max(...s.map((p) => p[0])) - Math.min(...s.map((p) => p[0]));
+  assert.ok(span <= 12 + 1e-9, `no jump line to the hover side: span ${span} px`);
+});
 
 test('RULE 4 a contact after hover OUTSIDE the list finishes the stroke and starts nothing', () => {
   const { I, pen, tick } = mount();

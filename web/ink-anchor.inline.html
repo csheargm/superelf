@@ -5,8 +5,9 @@
      No timer and no time gap decides anything. Driven by test/ink-anchor-lost-lift.test.mjs.
        1. A stroke STARTS only from a pen pointerdown whose target is inside the container, or from rule 4. A move with no
           open stroke starts nothing; nothing outside the container can ever start ink.
-       2. While a stroke is open, a sample of ITS pointer with buttons>0 adds a point; buttons 0 (hover) adds no point and
-          only sets liftedMaybe on the stroke. Samples of any other pointer are not this stroke's.
+       2. While a stroke is open, a sample of ITS pointer with buttons>0 adds a point; buttons 0 (hover) never adds a point, not
+          even as the lift's tail. LIFT_RUN (2) buttons-0 samples IN A ROW set liftedMaybe; ONE is an iPadOS stray inside a contact,
+          ignored (a count, not a time: the pad's rule in web/note-ui.inline.html, 2026-12-13). Other pointers' samples are not this stroke's.
        3. A pen pointerdown while a stroke is open finishes it (kept); inside the container it then starts a new one, outside it starts nothing.
        4. A buttons>0 sample of the stroke's pointer while liftedMaybe finishes the stroke (kept) and starts a new one at
           this sample only if the element under the point is inside the container (a floating button over it is not).
@@ -244,10 +245,10 @@
     function drawLive(pts,from){ ctx.save(); ctx.strokeStyle=pen.c; ctx.lineCap='round'; for(let i=Math.max(1,from);i<pts.length;i++) ink.segTo(ctx,pen.w,i>=2?pts[i-2]:null,pts[i-1],pts[i]); ctx.restore(); }
 
     // ── Pen capture: pen only, capture phase (the list's tap and long-press never see the Pencil; touch and mouse pass), by THE STROKE RULE (top).
-    const inside=t=>!!t&&(t===container||(typeof container.contains==='function'&&container.contains(t)));
+    const LIFT_RUN=2, inside=t=>!!t&&(t===container||(typeof container.contains==='function'&&container.contains(t)));
     const insideAt=e=>{ if(typeof document.elementFromPoint==='function') return inside(document.elementFromPoint(e.clientX,e.clientY));   // the element on top: a floating button over the list is outside
       const c=container.getBoundingClientRect(); return e.clientX>=c.left&&e.clientX<=c.left+c.width&&e.clientY>=c.top&&e.clientY<=c.top+c.height; };
-    function start(e){ try{ container.setPointerCapture(e.pointerId); }catch(_){ /* best-effort: window listeners below still follow the pointer */ } cur={id:e.pointerId,pts:[point(e)],t0:Date.now(),liftedMaybe:false}; paint.inked(cur.pts[0],pen.w); }
+    function start(e){ try{ container.setPointerCapture(e.pointerId); }catch(_){ /* best-effort: window listeners below still follow the pointer */ } cur={id:e.pointerId,pts:[point(e)],t0:Date.now(),hov:0,liftedMaybe:false}; paint.inked(cur.pts[0],pen.w); }
     function onDown(e){   // rules 1 and 3, inside the container (this listener sits on it)
       if(e.pointerType==='pen'&&onPen) onPen();         // a Pencil is here: the host's pen sheet button appears (web/ink-pen.inline.html)
       if(e.pointerType!=='pen') return; if(cur) finish(null); if(!enabled()) return;
@@ -255,12 +256,12 @@
     }
     const onDownOut=e=>{ if(e.pointerType==='pen'&&cur&&!inside(e.target)) finish(null); };   // rule 3, outside: the open stroke is kept, nothing starts
     function onMove(e){ if(!cur||e.pointerId!==cur.id) return; e.preventDefault();   // rule 1: a move never opens a stroke; rule 2: only its own pointer's samples
-      if(e.buttons===0){ cur.liftedMaybe=true; return; }                          // rule 2: hover is never ink
+      if(e.buttons===0){ if(++cur.hov>=LIFT_RUN) cur.liftedMaybe=true; return; } cur.hov=0;   // rule 2: hover is never ink; LIFT_RUN in a row is a lift (the lost-lift shape sends 2+), one stray is not
       if(cur.liftedMaybe){ finish(null); if(enabled()&&insideAt(e)) start(e); return; }   // rule 4
       const n0=cur.pts.length, co=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[]; for(const ev of co.length?co:[e]){ cur.pts.push(point(ev)); paint.inked(cur.pts[cur.pts.length-1],pen.w); } if(pen.t==='pen') drawLive(cur.pts,n0); else if(pen.t==='highlighter') schedule(); }   // co: every sample iPadOS batched into this move (the pad's extendStroke reads them too)
     const onUp=e=>{ if(cur&&e.pointerId===cur.id) finish(e); };   // rule 5
     function finish(e){   // e: the stroke's own pointerup, or null (rules 3, 4, cancel: never a scrub, rule 6)
-      const pts=cur.pts, t0=cur.t0, id=cur.id; if(e&&ink.liftTail) ink.liftTail(pts,point(e)); cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink; a host's own older ink may lack it)
+      const pts=cur.pts, t0=cur.t0, id=cur.id; if(e&&!cur.liftedMaybe&&ink.liftTail) ink.liftTail(pts,point(e)); cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink; a host's own older ink may lack it); never after hover (rule 2)
       try{ container.releasePointerCapture(id); }catch(_){ /* harmless: the pointer is up either way */ }
       if(!enabled()){ reflow(); return; }   // the gate at the END too: a chapter read begun mid-stroke reset the store; saving now would write it empty
       if(pen.t==='erase'){ const gone=hitGroups(pts,placements(),o.eraseHit); if(gone.length) commit(groups.filter(g=>!gone.includes(g))); else reflow(); return; }   // the eraser tool: what it passes over leaves; it never adds ink
@@ -269,8 +270,7 @@
       const g=anchor(pts,t0), sw=swap; swap=null;   // anchor() first: a burst may move the last stroke onto the frame
       commit((sw?groups.map(x=>x===sw[0]?sw[1]:x):groups).concat([g]));            // a scrub over nothing is ink like any other
     }
-    // Rule 5: a cancelled pen (Scribble, a system gesture) keeps the ink already drawn, as the pad does; a bare down keeps nothing.
-    function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; if(cur.pts.length>1) return finish(null); cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }
+    function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; if(cur.pts.length>1) return finish(null); cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }   // rule 5: a cancelled pen (Scribble, a system gesture) keeps the ink drawn, as the pad does; a bare down keeps nothing
     const onClick=e=>{ if(swallowClick){ swallowClick=false; e.stopImmediatePropagation(); e.preventDefault(); } };
     const onMsg=e=>{ const m=e&&e.data; if(m&&m.pa==='prefs'&&typeof m.fontScale==='number'&&m.fontScale!==fs){ fs=m.fontScale; relaid(); } };   // only a NEW scale moves the text: the shell re-sends the same one (its models push ~3 s after load, every prefs toggle), and a relaid() then re-allocated the 16-megapixel canvas, the stall PAInkPaint removes
     const offs=[], listen=(t,type,fn,opt)=>{ t.addEventListener(type,fn,opt); offs.push(()=>t.removeEventListener(type,fn,opt)); };

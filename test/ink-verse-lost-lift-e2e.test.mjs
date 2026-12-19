@@ -88,8 +88,8 @@ test('30 fast strokes whose pen-downs overlap the last lift are all kept: on scr
 
 // REST: the pen rests in contact (or the main thread stalls) REST_MS, then ONE stray buttons-0 sample (iPadOS sends them
 // inside a contact, note-ui 2026-12-13; under the owner's id on even strokes, id 1 on odd), then the contact goes on to its
-// lift. The owner's stray sample sets liftedMaybe and the rest of the contact starts the next piece (THE STROKE RULE 4);
-// another id's is ignored (rule 2). No contact sample may be dropped (reviewer probe on b21672c3: 120 of 280 points kept).
+// lift. ONE stray sample is no lift (THE STROKE RULE 2), whoever's id: each contact stays ONE stroke (reviewer probe on
+// e1dc6cb5: 80 strokes from 40, a dashed tick) and no contact sample is dropped (probe on b21672c3: 120 of 280 points).
 const REST_N = 40, REST_SAMPLES = 7, REST_MS = 45;   // REST_MS: guessed, a short pause at a corner; no time gap decides anything
 const drawRest = (frame, vi) => frame.evaluate(async ([VI, COUNT, SAMPLES, REST]) => {
   const el = document.querySelectorAll('#verses .verse')[VI].querySelector('.ven'); el.scrollIntoView({ block: 'center' }); await __pen.sleep(150);
@@ -114,9 +114,10 @@ test('40 strokes with a rest and one stray hover sample inside each keep every c
   await ctx.route(/\/api\/save-(data|pages)/, async (r) => { await new Promise((res) => setTimeout(res, SLOW_SAVE_MS)); return r.continue(); });
   try {
     const { frame } = await openBible(bib, ctx);
-    const s0 = await pointsOnScreen(frame), d0 = pointsOnDisk();
+    const s0 = await pointsOnScreen(frame), d0 = pointsOnDisk(), g0 = await onScreen(frame);
     await drawRest(frame, 24);
-    const screen = (await pointsOnScreen(frame)) - s0;
+    const screen = (await pointsOnScreen(frame)) - s0, strokes = (await onScreen(frame)) - g0;
+    assert.equal(strokes, REST_N, 'one stroke per contact: a stray hover sample never splits it');
     const t0 = Date.now(); let disk = 0;
     while (Date.now() - t0 < SETTLE_MS) { disk = pointsOnDisk() - d0; if (disk >= want) break; await new Promise((r) => setTimeout(r, 200)); }
     const reload = (await pointsOnScreen((await openBible(bib, ctx)).frame)) - s0;
