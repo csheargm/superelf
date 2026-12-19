@@ -1,4 +1,13 @@
 {
+  "v5.82.6": {
+    "date": "2026-12-19",
+    "time": "2026-12-19T21:32:33.396Z",
+    "features": [],
+    "fixes": [
+      "移除来回涂抹擦除手势，笔画永远是墨迹 · The scrub-to-erase gesture is removed; a pen stroke is always ink"
+    ],
+    "through": "7b908d602d84d50c2a7b7b40052cf711d62a628b"
+  },
   "v5.82.5": {
     "date": "2026-12-19",
     "time": "2026-12-19T17:43:36.585Z",
