@@ -83,7 +83,7 @@ export async function installPen(frame) {
 // ~300 quick short strokes shaped like Chinese handwriting, 6 to a character, deterministic (a seeded LCG): dots (one
 // sample, or two at the same spot), 2-point ticks, short strokes of 3-7 samples, and flicks whose LIFT lies 8-14 px past
 // the last move. One stroke in five of 3+ samples carries a stray hover sample (buttons 0, another pointerId) inside the
-// contact. Directions never reverse, so no stroke is a scrub (the verse ink's eraser gesture). Offsets are CSS px from
+// contact. Directions never reverse (a habit from the removed scrub gesture; harmless). Offsets are CSS px from
 // the character's origin; dt is the sample gap (8-16 ms: 120 / 60 Hz), gap the pause before the next stroke (20-80 ms).
 export function chineseScript({ n = 300, seed = 20261213, scale = 1 } = {}) {
   let st = seed; const rnd = () => (st = (st * 16807) % 2147483647) / 2147483647;

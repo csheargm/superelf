@@ -32,13 +32,17 @@ the word.
    the pen-down-first order wiped notes on disk once, reproduced on the real broker).
 4. **Never drop ink.** A group whose verse line is gone or whose quote is no longer in the line goes
    to a labelled orphan bucket under the last verse (`Ink whose text changed · 经文已改动的笔迹`).
-   The eraser is a scrub-out stroke and the pen sheet's eraser tool; Safari exposes no Pencil double-tap to a page.
-   Amended 2026-12-19: joined small handwriting reverses x on every up-down letter and loop, so ordinary words
-   passed the scrub's turn test: the word was dropped and the ink within 12 px of it erased (owner iPad, John 7).
-   The gesture stays (the owner uses it) but erases only when most of its passes run sideways ACROSS ink older
-   than the current writing burst (`PAInkFrame.scrubHits`); otherwise it is ink. A word written beside ink, or
-   right after it, is never a scrub. Known limit: a word written sideways-scrubbing ON TOP of older ink could still
-   read as one (`test/ink-anchor-lost-lift.test.mjs` REPRO VANISH, CONTROL scrub).
+   The eraser is the pen sheet's eraser tool, and undo; Safari exposes no Pencil double-tap to a page.
+   Amended 2026-12-19: the scrub-out GESTURE (a back-and-forth pen stroke erased the ink it crossed) was
+   removed. Joined small handwriting reverses x on every up-down letter and loop, so ordinary words read as a
+   scrub: the word was dropped and the ink within 12 px of it erased (owner iPad, John 7). Any threshold that
+   lets a scrub through also lets some handwriting through, so the gesture went instead of the thresholds;
+   a pen stroke is now always ink (`test/ink-anchor-lost-lift.test.mjs` REPRO VANISH).
+   Decision 2026-12-19 (owner, final): v5.82.5 had brought the gesture back narrowed (it erased only older ink
+   crossed sideways by most passes). On the real iPad fast joined handwriting still erased ink, and fast shading
+   or hatching in a drawing is the same motion, so the gesture is removed for good, on every surface. Erasing is
+   the eraser tool in the pen sheet, and undo / redo. The Journal and Bible note pad (PANote) never had a
+   stroke-shape eraser; `test/ink-no-shape-erase.test.mjs` scans the known patterns so it does not come back.
 5. **The hosts are a twin.** `workspace/apps/bible/index.html` and the `workspace.example` template
    carry byte-identical ink hunks (one-line hooks with a `TODO(R4 seam)`), pinned by
    `test/ink-anchor-host.test.mjs`; the component reaches the page by serve-time inlining
@@ -74,8 +78,7 @@ Owner, 21:00: the ink works but there is no way to highlight, erase, or change p
 - **Records.** A stroke stores `c, w, t` and, for a highlighter, `a`; a stroke with no `t` (written before this)
   renders as a pen. Highlighter strokes draw in a first pass, pen ink over them — the pad's compose order.
 - **Eraser.** A touch or drag with the eraser removes every group it passes within `ERASE_HIT`; saved through the
-  same coalesced per-chapter chain. Scrub-out still erases in pen mode (not in highlighter mode, where a dense
-  back-and-forth is how one highlights).
+  same coalesced per-chapter chain. No pen or highlighter stroke erases by its shape (decision 2026-12-19, point 4).
 - **Prefs.** The choice `{t,size,c}` is the app pref `inkPen` on the server (`app-settings` / `set-app-settings`),
   read at attach and on every shell `prefs` push. A write re-reads the stored object, merges into it, and re-sends
   the app's prompt override, because `set-app-settings` replaces the whole prefs object and clears an override it

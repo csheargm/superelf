@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT, ENG_INK, scriptOf } from './helpers-app.mjs';
 import { makeDom, VERSES } from './helpers-ink-dom.mjs';
-import { word, bracket } from './helpers-handwriting.mjs';
+import { word, bracket, overInk } from './helpers-handwriting.mjs';
 
 const OUTSIDE = { id: 'floating-undo' };   // an element on document.body (the floating undo/redo/pen cluster), not in the list
 const OFF_Y = 700;                         // below the fake list's 600 px box: a point outside the container
@@ -173,12 +173,11 @@ test('REPRO RULE 5 a pen pointercancel keeps the stroke already drawn; a bare ca
   assert.ok(!I.isDrawing());
 });
 
-// ── Rule 6: a scrub erases only OLDER ink, only at its own lift, only when most passes cross it ─────────────────────
+// ── Rule 6: a pen stroke is always ink; only the eraser TOOL and undo erase ─────────────────────────────────────
 // VANISH (owner iPad, John 7, 2026-12-19: small fast words beside short verse lines never stayed, and a bracket drawn just
-// before vanished when the next word lifted). The scrub gesture classed joined slanted letters as a scrub: the word was
+// before vanished when the next word lifted). The old scrub gesture classed joined slanted letters as a scrub: the word was
 // not kept and every group within ERASE_HIT of it was erased. Red on v5.82.4 (2e7b3435). Shapes: test/helpers-handwriting.mjs.
-// Review of 91b27069 (which removed the gesture): the owner uses it, so it stays, narrowed (PAInkFrame.scrubHits).
-const BACK_XS = [120, 96, 120, 96, 120, 96, 120, 96];   // a back-and-forth over one spot (the scrub shape)
+const BACK_XS = [120, 96, 120, 96, 120, 96, 120, 96];   // a back-and-forth over one spot (the old scrub shape)
 const strokesOf = (I) => I.groups().reduce((a, g) => a + g.strokes.length, 0);
 // Plays each stroke ([[x,y]...] client px) as pen-down, contact moves, its own lift: the clean-lift path.
 function play(pen, strokes) { for (const s of strokes) { pen('pointerdown', s[0][0], { y: s[0][1] });
@@ -209,39 +208,32 @@ test('REPRO VANISH a bracket, then (at once or after a pause) a joined word just
     assert.equal(strokesOf(I), pieces + W.strokes.length, `bracket in ${pieces}, ${pause} ms, then "${w}" at ${dx},${dy}: nothing erased, nothing dropped`);
   });
 });
-test('RULE 6 a scrub over older ink ended by rule 4, a cancel or a pen-down outside erases nothing and is kept', () => {
-  for (const end of ['rule 4', 'cancel', 'a pen-down outside']) clock((wait) => {
+test('RULE 6 a back-and-forth over older ink is ink however it ends: its lift, rule 4, a cancel or a pen-down outside', () => {
+  for (const end of ['lift', 'rule 4', 'cancel', 'a pen-down outside']) clock((wait) => {
     const { I, pen, tick } = mount();
     tick(100); wait(PAUSE_MS);
     pen('pointerdown', 96); for (const x of BACK_XS) pen('pointermove', x);
-    if (end === 'rule 4') { hover(pen, 96); pen('pointermove', 200); pen('pointerup', 200); }
+    if (end === 'lift') pen('pointerup', 96);
+    else if (end === 'rule 4') { hover(pen, 96); pen('pointermove', 200); pen('pointerup', 200); }
     else if (end === 'cancel') pen('pointercancel', 96);
     else pen('pointerdown', 300, { target: OUTSIDE });
     assert.equal(I.groups()[0].strokes[0].p.length, 4, `the stroke under it is still there (${end})`);
-    assert.ok(I.groups().length >= 2, `the scrub-shaped stroke is ink (${end})`);
+    assert.ok(I.groups().length >= 2, `the back-and-forth stroke is kept (${end})`);
   });
 });
-test('RULE 6 a lifted scrub over the current burst\'s own writing is ink: it erases nothing', () => clock(() => {
-  const { I, pen, tick } = mount();
-  tick(100); pen('pointerdown', 96); for (const x of BACK_XS) pen('pointermove', x); pen('pointerup', 96);
-  assert.equal(I.groups().length, 2, 'the tick written just before stays and the scrub is kept as ink');
-}));
-// Red on 91b27069 (groups 1 -> 2: the scrub was kept as ink and erased nothing).
-test('CONTROL a lifted scrub over ink older than the writing burst erases it and is not kept', () => clock((wait) => {
-  const { I, pen, tick } = mount();
-  tick(100); wait(PAUSE_MS);
-  pen('pointerdown', 96); for (const x of BACK_XS) pen('pointermove', x); pen('pointerup', 96);
-  assert.equal(I.groups().length, 0, 'the scrub erased the stroke and is not kept');
-}));
-// The reviewer's probe of 91b27069: a back-and-forth scrub across the bracket erased it on 2e7b3435 and drew on it on 91b27069.
-test('CONTROL a scrub across a bracket drawn earlier erases the bracket, one piece or three', () => {
-  for (const pieces of [1, 3]) clock((wait) => {
+// Owner decision 2026-12-19: the scrub-to-erase gesture is removed (fast joined words on the iPad still erased ink after
+// v5.82.5 narrowed it, and hatching or shading in a drawing is the same motion). Red on v5.82.5 (1060b24e): there a
+// hatch, shading or strike over a word written 2 s before erased it and was not kept. Shapes: test/helpers-handwriting.mjs.
+test('OVER INK hatching, dense shading, a back-and-forth strike and a joined word drawn ON older ink are all kept; nothing erased', () => {
+  for (const pause of [0, PAUSE_MS]) for (const kind of ['hatch', 'shade', 'strike', 'word']) clock((wait) => {
     const { dom, I, pen } = mount();
-    const top = dom.verses[0].en.getBoundingClientRect().top, B = bracket({ x0: 300, y0: top, tall: 72, foot: 30, pieces });
-    play(pen, B); wait(PAUSE_MS);
-    const z = []; for (let k = 0; k < 10; k++) for (let i = 0; i <= 8; i++) z.push([k % 2 ? 320 - 5 * i : 280 + 5 * i, top - 2 + k * 8 + i * 0.5]);   // 10 passes down the whole bracket
-    play(pen, [z]);
-    assert.equal(strokesOf(I), 0, `the bracket in ${pieces} is erased and the scrub is not kept`);
+    const top = dom.verses[0].en.getBoundingClientRect().top + 4, base = word('missing', { x0: 60, y0: top, h: 14, slant: 0.18 });
+    play(pen, base.strokes); const n0 = strokesOf(I); wait(pause);
+    const box = { x0: 60, y0: top, w: base.w, h: 14 };
+    const add = kind === 'word' ? word('missing', { x0: 62, y0: top + 2, h: 14, slant: 0.18, seed: 11 }).strokes : [overInk(box)[kind]];
+    play(pen, add);
+    assert.equal(strokesOf(I), n0 + add.length, `${kind} after ${pause} ms: every stroke under it stays and the new one is kept`);
+    assert.ok(!I.isDrawing());
   });
 });
 test('CONTROL the eraser tool still erases the stroke it passes over, and adds no ink', () => {
@@ -250,6 +242,15 @@ test('CONTROL the eraser tool still erases the stroke it passes over, and adds n
   pen('pointerdown', 96); for (const x of [100, 104, 108, 112]) pen('pointermove', x); pen('pointerup', 112);
   assert.equal(I.groups().length, 0, 'the eraser removed the stroke under it');
 });
+test('CONTROL undo takes back a hatch drawn over older ink, and redo brings it back', () => clock((wait) => {
+  const { dom, I, pen } = mount();
+  const top = dom.verses[0].en.getBoundingClientRect().top + 4, base = word('is', { x0: 60, y0: top, h: 14 });
+  play(pen, base.strokes); const n0 = strokesOf(I); wait(PAUSE_MS);
+  play(pen, [overInk({ x0: 60, y0: top, w: base.w, h: 14 }).hatch]);
+  assert.equal(strokesOf(I), n0 + 1, 'precondition: the hatch is kept');
+  assert.equal(I.undo(), true); assert.equal(strokesOf(I), n0, 'undo removes the hatch, the ink under it stays');
+  assert.equal(I.redo(), true); assert.equal(strokesOf(I), n0 + 1, 'redo brings it back');
+}));
 
 // ── Scans over the shipped sources (known limits: regexes; they find these spellings only) ───────
 test('SCAN no ink surface ignores a pen-down because a stroke is still open', () => {
@@ -268,22 +269,6 @@ test('SCAN verse ink decides strokes by no timer and no time gap, and a move nev
   assert.ok(capture.length > 200, 'the capture block is found');
   assert.doesNotMatch(capture, /timeStamp|performance\.now|HOVER_|penLift/, 'no time gap or lift-guess helper');
   assert.doesNotMatch(capture.slice(capture.indexOf('function onMove'), capture.indexOf('const onUp')), /onDown\(/, 'a move never starts a stroke through onDown');
-});
-
-test('SCAN only verse ink has a stroke-shape eraser, and it asks scrubHits only at a pen stroke\'s own lift, sparing the burst', () => {
-  const bad = [];
-  for (const dir of ['web', 'shared-apps', 'workspace.example']) {
-    const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name);
-      if (e.isDirectory()) { if (e.name !== 'node_modules') walk(f); continue; }
-      if (/\.(html|js|mjs)$/.test(e.name) && /isScrub\s*\(|scrubHits\s*\(|\bSCRUB\s*=/.test(fs.readFileSync(f, 'utf8'))) bad.push(path.relative(ROOT, f)); } };
-    if (fs.existsSync(path.join(ROOT, dir))) walk(path.join(ROOT, dir));
-  }
-  assert.deepEqual(bad.sort(), ['web/ink-anchor.inline.html', 'web/ink-frame.inline.html'], 'the Journal pad has no stroke-shape eraser');
-  const src = fs.readFileSync(path.join(ROOT, 'web', 'ink-anchor.inline.html'), 'utf8');
-  const calls = src.split('\n').filter((l) => /hitGroups\(pts|scrubHits\(/.test(l));
-  assert.equal(calls.length, 2, 'one eraser-tool call, one scrub call');
-  assert.match(calls[0], /if\(pen\.t==='erase'\)/, 'hitGroups: inside the eraser tool\'s branch');
-  assert.match(calls[1], /why==='lift'&&pen\.t==='pen'\?Frame\.scrubHits\(pts,placements\(\),inBurst\?burst\.set:null/, 'scrubHits: own lift, pen, the burst spared');
 });
 
 // ── The on-device record (web/pencil-log.inline.html vink), sent by the note pad's "Send Pencil log" ──

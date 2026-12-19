@@ -68,9 +68,9 @@
   // A run of the same decision for one pointer (add, hover, no-stroke) folds into ONE entry (k: how many, te: its last t).
   const VINK_MAX=1500, VINK_KEYS={t:'ms since the page loaded',te:'t of the last sample folded into this entry',k:'samples folded into this entry',
     type:'event type (none: an action, undo / redo)',pt:'pointerType',id:'pointerId',b:'buttons',p:'pressure, 0.1 steps',in:'1: the element under the point is inside the verse list, 0: not',
-    d:'decision: start, add, hover, lift-maybe, no-stroke (a contact move with no open stroke), pass (not a pen), off (ink disabled), finish-kept:<why>, finish-dropped:<why>, erase:<groups gone>, scrub:<groups gone> (a pen scrub over older ink), undo, redo, undo-refused, redo-refused',
+    d:'decision: start, add, hover, lift-maybe, no-stroke (a contact move with no open stroke), pass (not a pen), off (ink disabled), finish-kept:<why>, finish-dropped:<why>, erase:<groups gone>, undo, redo, undo-refused, redo-refused',
     n:'points in the stroke at its finish',len:'the stroke\'s path length, px rounded to 10'};
-  const VINK_D=/^(start|add|hover|lift-maybe|no-stroke|pass|off|undo|redo|undo-refused|redo-refused|(finish-kept|finish-dropped):[a-z0-9-]{1,16}|(erase|scrub):\d{1,4})$/, FOLD=['add','hover','no-stroke'];
+  const VINK_D=/^(start|add|hover|lift-maybe|no-stroke|pass|off|undo|redo|undo-refused|redo-refused|(finish-kept|finish-dropped):[a-z0-9-]{1,16}|erase:\d{1,4})$/, FOLD=['add','hover','no-stroke'];
   const vRing=new Array(VINK_MAX); let vN=0;
   function vink(e,d,x){ if(typeof d!=='string'||!VINK_D.test(d)) return; const o={t:Math.round(performance.now()),d};
     if(e){ if(/^pointer[a-z]{2,6}$/.test(e.type)) o.type=e.type; if(/^(pen|touch|mouse)$/.test(e.pointerType)) o.pt=e.pointerType;
