@@ -10,7 +10,8 @@
 //   items  = every item of either copy whose id has no tombstone in either copy (union; delete wins);
 //   del    = both tombstone sets (a tombstone older than keepDays, whose id is in neither copy, is dropped);
 //   text   = pageHtml by its version `hv` and history `hh`: a copy whose history holds the other's version
-//            is newer and wins; two edits from one version keep the newer and add the other's paragraphs.
+//            is newer and wins; two edits from one version keep the newer and add the other's paragraphs (with
+//            offline.text_copy, docs/adr/0065: one stays, the other is answered as `lost` for a copy page).
 // A move or resize is a delete + an add: the moved item gets a new id, its old id a tombstone. So an item
 // never changes under its id, and the merge never has to choose between two versions of one item.
 // The merge is commutative and idempotent: sending the same adds twice, in any order, after any erase,
@@ -100,16 +101,37 @@ function imBlocks(html){
   out.push(s.slice(start));
   return out.filter((b)=>b.trim());
 }
-function imMergeText(a,b){
-  const ha=imHvOf(a), hb=imHvOf(b), ta=a.pageHtml||'', tb=b.pageHtml||'';
-  const hist=(p)=>Array.isArray(p[IM_HH])?p[IM_HH]:[];
+// copy (offline.text_copy, docs/adr/0065): two concurrent edits are NOT joined. The text whose hash is larger stays (so
+// both merge orders, and every device, pick the same one) with its own version and history; the other is answered as
+// `lost` {pageHtml,hv,hh}, for the caller to keep on a Conflict copy page (web/copy-page.js). Off: the paragraph join below.
+// The lost version goes into the kept page's history as SETTLED (below), with the loser's line: the node has decided
+// its fate (kept on a copy), so the same version
+// sent again (a device still showing it that only drew ink, or a retried save whose answer never arrived) is OLDER than
+// the page, never a new conflict. Without it a deleted copy came back from such a re-send (review r1, BLOCKING 1, B2, B3).
+// A pageHtml that is not a string is no text (PANote's pageTextHtml reads it as ''): never hashed or joined as one.
+const imTextOf=(p)=>typeof p.pageHtml==='string'?p.pageHtml:'';
+// A SETTLED version（已安置的版本）: IM_SETTLED+hv in a page's history says the node placed that version's text elsewhere
+// (a copy page) or kept the page's own text over it. It is NOT an ancestor: a device that typed on the page that stayed
+// carries the mark but never descended from that text, so it is never read as an edit of the copy (review r2 B3: a
+// taken-in version read as an ancestor replaced a copy's text and lost it). The mark travels with every later version,
+// the loser's too, so a re-send of that version stays old after the page loses a later conflict (review r2 B2).
+const IM_SETTLED='~';
+const imHistOf=(p)=>Array.isArray(p[IM_HH])?p[IM_HH]:[];
+const imAncOf=(p)=>imHistOf(p).filter((x)=>typeof x==='string'&&x[0]!==IM_SETTLED);
+const imSettledOf=(p)=>new Set(imHistOf(p).filter((x)=>typeof x==='string'&&x[0]===IM_SETTLED).map((x)=>x.slice(1)));
+function imMergeText(a,b,copy){
+  const ha=imHvOf(a), hb=imHvOf(b), ta=imTextOf(a), tb=imTextOf(b);
+  const hist=imHistOf;
   const [older,newer]=ha<=hb?[a,b]:[b,a];   // by version, not by argument: the same history in both merge orders
   const cap=(list)=>[...new Set(list)].slice(-IM_HIST_MAX);
   const both=()=>cap(hist(older).concat(hist(newer)));
   // An edit on top of the other wins, equal text or not (so a merge result met again with one of its own inputs stays
   // itself). The history is the ancestor's, then the descendant's: the cap cuts the oldest, never the ancestor's version.
-  if(ha!==hb&&hist(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))};   // a was edited on top of b
-  if(ha!==hb&&hist(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
+  if(ha!==hb&&imAncOf(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))};   // a was edited on top of b
+  if(ha!==hb&&imAncOf(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
+  // A version the other side settled is older than it: its text already has its place (a re-send, an ink-only save).
+  const sa=ha!==hb&&imSettledOf(a).has(hb), sb=ha!==hb&&imSettledOf(b).has(ha);
+  if(sa!==sb) return sa?{pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))}:{pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
   if(ta===tb) return ha===hb?{pageHtml:ta,hv:ha,hh:both()}:{pageHtml:ta,hv:ha>hb?ha:hb,hh:cap(both().concat([ha>hb?hb:ha]))};   // the same text reached twice: the other version is history
   // One copy is the merge of two versions the other already descends from: the other was edited on top of that merge.
   // The merge id has had three formulas (argument order, with the text, lo|hi), so a merge made before an update and
@@ -119,13 +141,18 @@ function imMergeText(a,b){
   // with-the-text id, met by an edit made on the same merge under today's id, brought the deleted paragraph back):
   // x|y in either order, and lo|hi|<the merge's own text>, which is the text of the copy that carries the id.
   // x may equal y: two copies of ONE version with different text merge under the id of v|v.
-  const atop=(p,q,hv)=>{ if(hv[0]!=='m') return false; const h=hist(p), tq=q.pageHtml||'';
+  const atop=(p,q,hv)=>{ if(hv[0]!=='m') return false; const h=hist(p), tq=imTextOf(q);
     return h.some((x)=>h.some((y)=>'m'+imHash(x+'|'+y)===hv||(x<=y&&'m'+imHash(x+'|'+y+'|'+tq)===hv))); };
   const aTop=atop(a,b,hb), bTop=atop(b,a,ha);
   if(aTop!==bTop) return aTop?{pageHtml:ta,hv:ha,hh:cap(hist(b).concat([hb],hist(a)))}:{pageHtml:tb,hv:hb,hh:cap(hist(a).concat([ha],hist(b)))};
   // Concurrent: the larger version leads (equal versions: the larger text), whichever copy is `a` — so both orders
   // of one merge give the same text AND the same version id (nightly review 2026-12-13: 'm'+hash(ha|hb) differed by
   // order, the two results looked concurrent again, and a paragraph the user deleted came back).
+  if(copy){ const xa=imHash(ta), xb=imHash(tb), aStays=xa!==xb?xa>xb:ta>tb, [w,l]=aStays?[a,b]:[b,a];
+    // The loser's line goes in as SETTLED marks, never as ancestors: its own marks, and each of its ancestors the winner
+    // does not descend from (a device that types on the page that stayed must not look like it typed on the copy).
+    const wa=new Set(imAncOf(w).concat([imHvOf(w)])), marks=[...imSettledOf(l)].concat(imAncOf(l).filter((v)=>!wa.has(v)),[imHvOf(l)]).map((v)=>IM_SETTLED+v);
+    return {pageHtml:imTextOf(w),hv:imHvOf(w),hh:cap(marks.slice(0,-1).concat(hist(w),marks.slice(-1))),lost:{pageHtml:imTextOf(l),hv:imHvOf(l),hh:cap(hist(l))}}; }
   const aLeads=ha!==hb?ha>hb:ta>=tb, [win,lose]=aLeads?[ta,tb]:[tb,ta], [hi,lo]=ha>=hb?[ha,hb]:[hb,ha];
   const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
   const extra=imBlocks(lose).filter((blk)=>!have.has(blk.trim()));   // whole paragraphs, never a substring (GPT r2)
@@ -139,9 +166,11 @@ function imMergeText(a,b){
 // Merge two copies of one page (objects as the app wrote them). `mine` leads the order; items only `cur` has
 // follow. o.keepDays: tombstones older than this whose id is in neither copy are dropped (the node passes its
 // config; the pad passes none and keeps them all). Answers a new page; the inputs are not changed.
-function imMergePage(cur,mine,o){
-  if(!imIsObj(cur)) return mine;
-  if(!imIsObj(mine)) return cur;
+const imMergePage=(cur,mine,o)=>imMergePageCopy(cur,mine,o).page;
+// The same, as {page, lost}: with o.copyText, `lost` is the typed text that did not stay (imMergeText), else null.
+function imMergePageCopy(cur,mine,o){
+  if(!imIsObj(cur)) return {page:mine,lost:null};
+  if(!imIsObj(mine)) return {page:cur,lost:null};
   const a=JSON.parse(JSON.stringify(cur)), b=JSON.parse(JSON.stringify(mine));
   imAssignIds(a); imAssignIds(b);
   // No prototype: an id such as 'constructor' or '__proto__' is a tombstone like any other, never an inherited
@@ -164,10 +193,11 @@ function imMergePage(cur,mine,o){
   const keep=o&&Number.isFinite(o.keepDays)?o.keepDays:Infinity, today=imToday(o&&o.now);
   for(const id of Object.keys(del)) if(today-del[id]>keep&&!live.has(id)) delete del[id];
   if(Object.keys(del).length){ out[IM_DEL]={}; for(const id of Object.keys(del)) imOwnSet(out[IM_DEL],id,del[id]); } else delete out[IM_DEL];
-  if('pageHtml' in a||'pageHtml' in b){ const t=imMergeText(a,b); out.pageHtml=t.pageHtml;
-    out[IM_HV]=t.hv;
+  let lost=null;
+  if('pageHtml' in a||'pageHtml' in b){ const t=imMergeText(a,b,!!(o&&o.copyText)); out.pageHtml=t.pageHtml;
+    out[IM_HV]=t.hv; lost=t.lost||null;
     if(t.hh.length) out[IM_HH]=t.hh; else delete out[IM_HH]; }
   if(Number.isFinite(a.updated)&&Number.isFinite(b.updated)) out.updated=Math.max(a.updated,b.updated);
-  return out;
+  return {page:out,lost};
 }
 /* ══ PA_INK_MERGE_END ══ */

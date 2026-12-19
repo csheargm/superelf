@@ -100,7 +100,7 @@ test('the cross-page move is wired: slotAt reads what was painted, the part is r
 test('a press on the facing picture: one path (take); the sheet becomes a page, unstored while blank; the next day only opens', () => {
   const PRESS = read('web/note-spread-press.inline.html');
   assert.ok(SRC.trimEnd().endsWith('<!--PA_NOTE_SPREAD_PRESS_UI-->'), 'note-spread carries the marker, after its own script');
-  assert.match(WEB, /\{ marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove\.inline\.html' \},\n  \/\/[^\n]*\n  \{ marker: '<!--PA_NOTE_SPREAD_PRESS_UI-->', file: 'note-spread-press\.inline\.html' \},\n\];/, 'appended last');
+  assert.match(WEB, /\{ marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove\.inline\.html' \},\n  \/\/[^\n]*\n  \{ marker: '<!--PA_NOTE_SPREAD_PRESS_UI-->', file: 'note-spread-press\.inline\.html' \},\n/, 'appended after the cross-page move (later components may follow)');
   assert.doesNotMatch(SRC, /picI<0&&e\.pointerType!=='touch'/, 'no press is dropped for a slot past the note');
   assert.match(SRC, /if\(!picKind&&e\.pointerType!=='touch'\) return;/, 'only a slot with nothing painted lets a mouse or pen press through');
   assert.equal((SRC.match(/take\(e,(true|false)\)/g) || []).length, 2, 'the pen/mouse down and the finger tap share take()');

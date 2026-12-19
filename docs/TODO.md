@@ -1559,3 +1559,15 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - Ship clones: tools/pre-push.sh fails "the versions manifest lists every tracked built-in page" when the private overlay
   (superelf-mine) is laid BEFORE the push, because the overlay's apps are then on disk. Lay the overlay after the push,
   or teach the test to skip untracked app folders.
+
+## Copy page, known limits · 冲突副本页的已知限制 (2026-12-18, feat/copy-page, ADR 0065)
+- An open pad is not refreshed after the node made a copy page: the device sees it on its next open of the note.
+- Which text stays on the page is chosen by hash, not by time.
+- A save whose answer was lost, retried after another device deleted a page that save had edited, brings that page
+  back (psMerge: an edit beats a delete it never saw; the same with offline.text_copy off). For a copy page this means
+  a deleted copy that a device had edited can return on a retry. Closing it needs the node to know a save was already
+  applied (a per-device save id), not a merge rule.
+- A merged page is stored in the merge's key order, not PANote's; a device's next save rewrites it (content equal).
+- `offline.edit_on_copy` stays off: its two typed-text loss paths (text only in pad memory when the copy's read fails;
+  the shrink floor armed before the replay) are not closed by the copy page.
+
