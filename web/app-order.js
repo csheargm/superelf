@@ -31,6 +31,16 @@ function shownOrder(order,own,fresh){
   const f=(Array.isArray(fresh)?fresh:[]).filter((s)=>mine.has(s)&&!has.has(s));
   return [...new Set([...f,...o,...mine])];
 }
+// ONE CARD PER APP（同一个应用只出现一次, owner 2026-12-18 "Hide duplicate"). The same app is the same SLUG: an app keeps its data
+// in the VIEWER's data/<slug>/ (the broker's appData in web/index.html), so a shelf or family entry named like one of the
+// member's own apps opens the very same notes, and only the own card is ordered and moved up by an open. Such an entry is
+// not listed: on Home and in the ☰ drawer (loadApps) and in the node's family list (web.mjs GET /api/apps). /api/apps keeps
+// the curated shelf entry itself, so a link to it (#open=shared/<slug>) and the last-app restore still open it.
+// key: the field holding the slug ('name' in /api/apps, 'slug' in listFamilyApps). → the entries kept, in their order.
+function shelfShown(ownNames,entries,key){
+  const k=key||'name', mine=new Set(Array.isArray(ownNames)?ownNames:[]);
+  return (Array.isArray(entries)?entries:[]).filter((a)=>!!a&&!mine.has(a[k]));
+}
 const APP_FRESH_MAX=200;   // = lib/app-order.mjs APP_ORDER_MAX: fresh apps are own apps, and the stored order holds at most those
 const APP_OPENED_KEY='pa_app_opened';   // per device: {uid:[{s:slug,q:number},…]} opened but not yet confirmed by the node
 const APP_OPENED_MAX=20;   // GUESSED: the home shows a head of three; older unconfirmed opens than this change nothing seen

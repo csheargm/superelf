@@ -19,9 +19,11 @@ that found it in brackets. Pick from here; do not open a side session per item.
   `const own` in PANote parsed nowhere and every Journal e2e timed out (round 3, caught on the test machine).
 
 ## Home top cards, known limits · 主页前三张卡的已知限制 (2026-12-18, fix/home-top-order)
-- Opening a Family-shelf copy (uid 'shared') of an app the member also owns does not move the member's own app up (by
-  design: appOrder is own apps only). Proposed rule for the owner: "Opening a shelf app you also own counts as opening
-  yours", or "the home's Family shelf does not list an app you already have" (the drawer already marks it ✓ copied).
+- DONE (owner 2026-12-18 "Hide duplicate", fix/shelf-hide-duplicates): Home and the ☰ drawer no longer list a shelf or
+  family entry whose slug is one of the member's own apps (web/app-order.js shelfShown), so the own card is the only one.
+  Known limit: a member whose own app shares a slug with a DIFFERENT shelf app (same name, other code) no longer sees
+  that shelf app on Home or in the drawer; it still opens by link (#open=shared/<slug>). Both use the member's one
+  data/<slug>/ folder anyway. The ☰ Family Apps catalogue (/api/family-apps) still lists such apps with its ✓ mark.
 - After a ▲/▼ move the node stores every own app in the order shown (web/app-order.js shownOrder), so a fresh app keeps
   its shown place, but a later open of another app now goes above it (before, a fresh app stayed first until opened). A
   fresh app another device already opened sits at its place in appOrder, not first. Tried locally (unit + e2e).
