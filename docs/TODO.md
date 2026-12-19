@@ -1662,3 +1662,6 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
   verified. From the review of fix/nightly-1219.
 - Copy page (web/ink-merge.js, about line 134): a device that types on top of the lost text under a shared version id
   reads as an edit of the page and replaces the kept text with no copy. Present before the 2026-12-19 fix. Read in the code.
+- Flake: test/config-watch.test.mjs:88 "a save that straddles a poll" counted 2 reloads once in the full unit job
+  (2026-12-19, Mac load about 10); passed 3 of 3 alone. Same family as the 'a burst' case at line 74. Needs a root fix
+  (the test's timing against the poll interval), not a retry.

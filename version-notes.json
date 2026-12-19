@@ -1,4 +1,13 @@
 {
+  "v5.82.4": {
+    "date": "2026-12-19",
+    "time": "2026-12-19T12:30:24.409Z",
+    "features": [],
+    "fixes": [
+      "夜间检查 12-19 的 8 个问题已修复 · Nightly review 2026-12-19: 8 confirmed findings fixed"
+    ],
+    "through": "988083ab0ada42e21c0ba8f0fdd65e724311896e"
+  },
   "v5.82.3": {
     "date": "2026-12-19",
     "time": "2026-12-19T09:17:46.241Z",
