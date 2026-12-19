@@ -13,16 +13,17 @@
      the flip could be older than a save made on another device (GPT review r1), so PANote shows it read-only and
      replaces it with the note's real read before any ink or save is allowed (pad.reload ro.preview).
      PER DEVICE, default OFF: the shell's pref store, the same round trip as swipe-to-flip (pa_yearbook).
-       PAYearBook.attach({pad, entries, curId, created, open, blank, now?, changed?}) → {on(), end(), sync(), ready(), empty(nb)}
+       PAYearBook.attach({pad, entries, curId, created, open, blank, now?, changed?}) → {on(), end(), sync(), ready(), empty(nb), dateOf(d)}
          entries() the host's index; curId() the open note id or null (a blank page); created() that page's time
          open(id, page) / blank() the host's own note switch
        empty(nb): true while a blank book page holds no ink, text or picture (the host does not save it then)
-       PAYearBook.step(entries, curId, dir, now) / end(entries, now) / latest(entries) / dateLine(t) / pagesBefore(entries, curId, now): pure, for tests.
+       PAYearBook.step(entries, curId, dir, now) / end(entries, now) / latest(entries) / dateLine(t) / pagesBefore(entries, curId, now) / dayDate(entries, curId, d, now, created): pure, for tests.
      Driven by test/note-yearbook.test.mjs (pure order) and test/note-yearbook-e2e.test.mjs (real shell). -->
 <style id="payb-style">
 .payb-date{position:absolute;top:6px;left:12px;z-index:5;font-size:12px;line-height:1;color:var(--muted,#6b7370);
   pointer-events:none;font-variant-numeric:tabular-nums;white-space:nowrap;display:none}
 .payb-date.on{display:block}
+[data-dside="1"]>.payb-date{left:auto;right:12px}   /* the spread's right page: its date at the top RIGHT (owner 2026-12-18; web/note-spread-side dates) */
 .payb-row{min-height:44px;user-select:none;font-size:16px}   /* the shared menu row (.pan-photoopt) gives the grid, padding and left edge */
 .payb-row input{width:19px;height:19px;margin:0;accent-color:var(--accent,#0a7a5a)}   /* 19px: the icon column's width (.pan-i) */
 </style>
@@ -81,6 +82,11 @@
   function dateLine(t){ const d=new Date(Number(t)); if(isNaN(d)) return '';
     const ymd=d.getFullYear()+'-'+two(d.getMonth()+1)+'-'+two(d.getDate());
     return WEEK_ZH[d.getDay()]+' '+ymd+' · '+WEEK_EN[d.getDay()]+' · '+ymd; }
+  // The date line of the day d steps from the open one (0 itself, created: its time; 1 the next; -1 the day before; past this
+  // year's last day, today's blank page: today), for each page of the two-page spread (web/note-spread-side dates); '' none.
+  function dayDate(entries,curId,d,now,created){ if(!d) return dateLine(created);
+    const t=step(entries,curId,d,now), e=t&&!t.blank?(entries||[]).find(x=>x&&x.id===t.id):null;
+    return t?dateLine(t.blank?now:e&&e.created):''; }
 
   function attach(c){
     const pad=c.pad, now=()=>(c.now?c.now():Date.now());
@@ -152,9 +158,10 @@
           await goTo(latest(c.entries())); }
         finally{ busy=false; } },
       sync,
+      dateOf:(d)=>on?dayDate(c.entries(),c.curId(),d,now(),c.created()):'',   // only while the date line shows (the book on)
       empty:(nb)=>isOn()&&c.curId()==null&&isEmpty(nb),
     };
   }
-  window.PAYearBook={attach,step,end,latest,dateLine,bookOf,isEmpty,pagesBefore,TXT,PREF_KEY};
+  window.PAYearBook={attach,step,end,latest,dateLine,dayDate,bookOf,isEmpty,pagesBefore,TXT,PREF_KEY};
 })();
 </script>

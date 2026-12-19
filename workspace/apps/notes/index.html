@@ -501,7 +501,7 @@ pad=PANote.fullscreen({
     peek:(d)=>{ const t=edgeStep(d); return t?seen(t.id):null; },   // peek: the visited / read-ahead copy a cross-day drag paints under the finger (display only)
     // entry: that day's ENTRY id (the one entryById and edit take). The copy peek returns carries its NOTEBOOK id, which in a
     // real Journal is never the entry id (promoteNote mints one, freshNotebook the other): a move keyed on it was refused.
-    entry:(d)=>{ const t=edgeStep(d); return t?t.id:null; },
+    entry:(d)=>{ const t=edgeStep(d); return t?t.id:null; }, date:(d)=>book?book.dateOf(d):'',   // date: the date line of the day d steps away (0 this one), for each page of the spread
     // blank: the day d steps away is today's blank page (no copy, no entry): the spread paints it beside the year's last day
     // and opens it in place (continuous pages, docs/adr/0066). Only past a last day dated EARLIER than today: past today's
     // own note the slot stays that note's next sheet, so a pen stroke there is its new page, as before (review round 4).

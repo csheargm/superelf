@@ -3774,6 +3774,7 @@
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },isCopy:(i)=>!!window.PANoteCopyPage&&PANoteCopyPage.isCopy(NB.pages[i]),   // the spread's pages drawn ahead (its warm)
       photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,openDay,prevDay:()=>dayPic(-1),
       place:()=>opts.edge&&opts.edge.place?opts.edge.place():null,target:(d)=>opts.edge&&opts.edge.entry?opts.edge.entry(d):null,   // web/note-spread-side
+      dateOf:(d)=>{ try{ return opts.edge&&opts.edge.date?String(opts.edge.date(d)||''):''; }catch(_){ return ''; /* a broken host hook: no label on that page, as before */ } },   // each page's date (web/note-spread-side dates). TODO(R4 seam): spread glue → its own part
       // A drawing tool for this press, or null: a finger only where Draw mode lets a finger draw (finger drawing on, no pen down: the palm rule of onDown).
       pen:(e)=>(tool==='pen'||tool==='marker'||tool==='highlighter')&&!(e&&e.pointerType==='touch'&&!(fingerDraw&&penId===null))?{tool,color:colorFor(tool),width:baseFor(tool),alpha:tool==='highlighter'?HILITE_ALPHA:1}:null,
       dayInk:(pts,t)=>dayInk(pts,t),joinInk:(t,list)=>joinInk(t,list),liftTail,
