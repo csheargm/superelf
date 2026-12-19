@@ -1,4 +1,13 @@
 {
+  "v5.81.0": {
+    "date": "2026-12-18",
+    "time": "2026-12-19T02:05:00.690Z",
+    "features": [
+      "双页视图把各天的页连成一本，次日的页留在右边、原地打开；在邻日页上画的笔画会保留 · The two-page view numbers pages across days as one notebook: the next day's page stays on the right and opens in place; a stroke drawn on the neighbour day's page is kept"
+    ],
+    "fixes": [],
+    "through": "e4aa70c150908063a90b3e06a34850ab1f45bce0"
+  },
   "v5.80.0": {
     "date": "2026-12-18",
     "time": "2026-12-19T00:40:58.750Z",
