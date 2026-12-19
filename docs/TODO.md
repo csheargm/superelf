@@ -1641,3 +1641,18 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - The repro harness was a scratch copy of test/note-spread-press.test.mjs with a settable picture (kind/day/pg/entry);
   it was not committed.
 
+
+## Nightly fixes 2026-12-19 (fix/nightly-1219), left open · 夜间修复后留下的小问题
+- App order, two tabs: an open a ▲/▼ move carries stays in the device store until the node answers the move (so a closed
+  tab loses no open). This tab holds it back (web/app-order.js `held`, in memory), but ANOTHER tab of the device still
+  sees it as a plain kept open and may send it while the move's PUT is out; the open then goes back on top of the move.
+  Same when the tab is closed after the move reached the node but before its answer: the next boot sends the open again.
+  Order of home cards only, no data. A full fix keeps the move itself in the store beside the opens. Read in the code.
+- Copy page, one version with two texts (web/ink-merge.js imSameMark): a shell from before this fix does not read the
+  version-and-text mark, so a retry merged on such a device is still a new conflict there. The node decides, so the
+  node's page is right once it runs the new code. Read in the code.
+- Continuous pages: PANoteSpreadSide.track asks the host's place() on every off() (a walk over the list of days) to see
+  the book's switch. Not measured on a real iPad during a page drag; if it shows in a profile, let the host report the
+  switch instead. Not verified.
+- workspace.example/apps/bible is an older Bible page with no finger counting; the chapter-end finger fix does not
+  apply to it. Read in the code.
