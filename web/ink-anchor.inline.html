@@ -1,34 +1,42 @@
-<!-- PAInkAnchor — Apple-Pencil ink ON the verse text（经文上的手写）, option (b) of
-     docs/plans/annotation-anchoring.md §3. Inlined by web.mjs into any page carrying the
-     PA_INK_ANCHOR_UI marker (the Bible carries it, after PANote: the stroke renderer and the Pencil
-     guard come from window.PANote.ink, never a second copy — R3).
-     One transparent canvas INSIDE the scrolling verse list, at its content origin, so it scrolls with
-     the text. It takes PEN input only (pointerType 'pen'); a finger or a mouse passes straight through
-     to the list (scroll, select, long-press explain) as before. A stroke is grouped into an ANCHOR
-     RECORD by the verse + character range under its bounding box, measured with a Range over the
-     line's text nodes (W3C TextPositionSelector + TextQuoteSelector, never a page fraction):
+<!-- PAInkAnchor — Apple-Pencil ink ON the verse text（经文上的手写）, option (b) of docs/plans/annotation-anchoring.md §3.
+     Inlined by web.mjs into any page carrying the PA_INK_ANCHOR_UI marker (the Bible carries it, after PANote: the stroke
+     renderer and the Pencil guard come from window.PANote.ink, never a second copy — R3).
+     THE STROKE RULE（笔画规则, owner iPad 2026-12-18: fast writing lost strokes; a pen press on a floating button made ghost ink).
+     No timer and no time gap decides anything. Driven by test/ink-anchor-lost-lift.test.mjs.
+       1. A stroke STARTS only from a pen pointerdown whose target is inside the container, or from rule 4. A move with no
+          open stroke starts nothing; nothing outside the container can ever start ink.
+       2. While a stroke is open, a sample of ITS pointer with buttons>0 adds a point; buttons 0 (hover) never adds a point, not
+          even as the lift's tail. LIFT_RUN (2) buttons-0 samples IN A ROW set liftedMaybe; ONE is an iPadOS stray inside a contact,
+          ignored (a count, not a time: the pad's rule in web/note-ui.inline.html, 2026-12-13). Other pointers' samples are not this stroke's.
+       3. A pen pointerdown while a stroke is open finishes it (kept); inside the container it then starts a new one, outside it starts nothing.
+       4. A buttons>0 sample of the stroke's pointer while liftedMaybe finishes the stroke (kept) and starts a new one at
+          this sample only if the element under the point is inside the container (a floating button over it is not).
+       5. The stroke's own pointerup finishes it (kept; a one-sample dot too, as before); its pointercancel keeps it with
+          more than one point, a bare down keeps nothing. Either clears all state; a late lift of another pointer ends nothing.
+       6. Only a stroke ended by its own pointerup can be a scrub that erases; rules 3, 4 and cancel never erase (the eraser TOOL is no gesture: what it passed over leaves on any finish).
+     One transparent canvas INSIDE the scrolling verse list, at its content origin, so it scrolls with the text. It takes PEN
+     input only (pointerType 'pen'); a finger or a mouse passes straight through to the list (scroll, select, long-press
+     explain) as before. A stroke is grouped into an ANCHOR RECORD by the verse + character range under its bounding box,
+     measured with a Range over the line's text nodes (W3C TextPositionSelector + TextQuoteSelector, never a page fraction):
        {verse:n, lang:'en'|'zh', charStart, charEnd, quote, dx, dy, w, strokes:[{p:[[x,y,p]…],c,w,t,a?}]}  (no t = pen; a = a highlighter's alpha)
-     dx/dy = the group's origin from the anchor's top-left and w = the anchor's width, all CSS px at
-     write time; points are px from the group origin. On every layout change (ResizeObserver on the
-     list, window resize/orientation, the shell's fontScale message, the host's render()) each anchor
-     is re-measured — offsets first, then the quote's new place — and the group is translated and
-     scaled by anchorWidthNow / w, so an underline or a circled word follows the word across iPad
-     sizes, orientation, the split rail and A-/A+. Honest limit (§3 b): ink does not re-wrap; a shape
-     spanning two lines keeps its shape and follows ONE end.
-     Phase 2 — store, erase, orphans: pack(groups) → {vN:[group…], unanchored:[…]} is the chapter-file
-     shape the host keeps beside its marks (ANN.ink); load() takes that object or a flat list. A SCRUB
-     stroke (SCRUB: back-and-forth over one spot) is the eraser: every group it crosses (ERASE_HIT px)
-     is removed and the scrub itself is not kept; a scrub over nothing is ordinary ink. A group whose
-     verse line is gone, whose quote is no longer in the line, or that never had a line (verse:null)
-     goes to the ORPHAN BUCKET: one labelled row appended under the last verse, the ink stacked inside
-     at scale 1 — shown, never dropped (BSB wording changes, renumbering).
-     API: PAInkAnchor.attach({container, ink?, pen?, enabled?, onChange?}) returns
-       {render(), reflow(), painted(), groups(), placements(), load(packedOrList), clear(), destroy(), canvas, isDrawing(), readout(),
-      undo(), redo(), canUndo(), canRedo(), onHistory(fn)}; undo/redo step back through this chapter's stroke/erase/clear
-     actions (HISTORY_MAX deep, reset by load(), redo cleared by a new action) and save like any action (onChange).
-     readout() is the device line for a host's settings sheet (READOUT, label READOUT_LABEL), phase 3.
-     onChange(packed, groups) after every stroke, erase or clear — never after a load (no write without
-     the user's hand). Driven by test/ink-anchor.test.mjs. -->
+     dx/dy = the group's origin from the anchor's top-left and w = the anchor's width, all CSS px at write time; points are px
+     from the group origin. On every layout change (ResizeObserver on the list, window resize/orientation, the shell's
+     fontScale message, the host's render()) each anchor is re-measured — offsets first, then the quote's new place — and the
+     group is translated and scaled by anchorWidthNow / w, so an underline or a circled word follows the word across iPad
+     sizes, orientation, the split rail and A-/A+. Honest limit (§3 b): ink does not re-wrap; a shape spanning two lines
+     keeps its shape and follows ONE end.
+     Phase 2 — store, erase, orphans: pack(groups) → {vN:[group…], unanchored:[…]} is the chapter-file shape the host keeps
+     beside its marks (ANN.ink); load() takes that object or a flat list. A SCRUB stroke (SCRUB: back-and-forth over one
+     spot) is the eraser: every group it crosses (ERASE_HIT px) is removed and the scrub itself is not kept; a scrub over
+     nothing is ordinary ink. A group whose verse line is gone, whose quote is no longer in the line, or that never had a
+     line (verse:null) goes to the ORPHAN BUCKET: one labelled row under the last verse, the ink stacked inside at scale 1 —
+     shown, never dropped (BSB wording changes, renumbering).
+     API: PAInkAnchor.attach({container, ink?, pen?, enabled?, onChange?}) returns {render(), reflow(), painted(), groups(),
+       placements(), load(packedOrList), clear(), destroy(), canvas, isDrawing(), readout(), undo(), redo(), canUndo(),
+       canRedo(), onHistory(fn)}; undo/redo step back through this chapter's stroke/erase/clear actions (HISTORY_MAX deep,
+       reset by load(), redo cleared by a new action) and save like any action (onChange). readout() is the device line for
+       a host's settings sheet (READOUT, label READOUT_LABEL), phase 3. onChange(packed, groups) after every stroke, erase or
+       clear — never after a load (no write without the user's hand). Driven by test/ink-anchor.test.mjs. -->
 <!--PA_INK_FRAME_UI-->
 <!--PA_INK_PAINT_UI-->
 <style id="pia-style">
@@ -44,8 +52,8 @@
   const TIP='用 Apple Pencil 直接在经文上书写；来回涂抹即可擦除 · Write on the verses with Apple Pencil; scrub back and forth over ink to erase it';
   const LINES=Object.freeze([['en','.ven'],['zh','.vzh']]);   // the host's text lines, by language (PAVerseMarks' LANGS)
   const DEFAULT_PEN=Object.freeze({c:'#0f6355',w:2.2,t:'pen'});   // the accent; a host may pass its own `pen`
-  // The ⚙ sheet's device line (the Journal's DEV_READOUT idea): what to screenshot on each iPad instead of
-  // describing it. Viewport, dpr, the shell's A-/A+ scale, the live text column and the ink count.
+  // The ⚙ sheet's device line (the Journal's DEV_READOUT idea): what to screenshot on each iPad instead of describing it. Viewport, dpr, the shell's A-/A+ scale, the live text column and the ink
+  // count.
   const READOUT_LABEL='设备读数 · Device readout';
   const READOUT=m=>'Device 设备: '+m.w+'×'+m.h+' px · dpr '+m.dpr+' · A '+(Math.round(m.fs*100)/100)+' · text '+Math.round(m.textW)+'px · ink 笔迹 '+m.n+' · orphan 孤立 '+m.orphans;
   const PAD=4, MIN_COVER=0.3;                                     // px above/below a stroke box, and how much of a character it must cover, to count the character
@@ -53,8 +61,7 @@
   const {bboxOf,isScrub,hitGroups,extentOf,SCRUB,ERASE_HIT}=window.PAInkFrame||{};
 
   // ── DOM-free geometry (the part that goes wrong, so it is pure and tested on numbers) ─────────
-  // The line a stroke box belongs to: the most vertical overlap, else the nearest line. `lines` are
-  // {n,lang,rect,text} in the SAME coordinate space as the box (the list's content space).
+  // The line a stroke box belongs to: the most vertical overlap, else the nearest line. `lines` are {n,lang,rect,text} in the SAME coordinate space as the box (the list's content space).
   function pickLine(box,lines){
     let best=null,bestOv=0,near=null,nearD=Infinity;
     for(const L of lines){
@@ -66,11 +73,9 @@
     }
     return best||near;
   }
-  // The character range under the box: a character counts when the box covers at least MIN_COVER of
-  // its width (a stroke that merely grazes the neighbour's edge does not take it) on a row the box
-  // touches (PAD: an underline sits just under the glyphs). None (a margin scribble) → the whole
-  // line, so a verse-level anchor still follows its verse. Surrounding whitespace is then trimmed
-  // off, as PAVerseMarks trims a selection, so the quote is the words themselves.
+  // The character range under the box: a character counts when the box covers at least MIN_COVER of its width (a stroke that merely grazes the neighbour's edge does not take it) on a row the box
+  // touches (PAD: an underline sits just under the glyphs). None (a margin scribble) → the whole line, so a verse-level anchor still follows its verse. Surrounding whitespace is then trimmed off, as
+  // PAVerseMarks trims a selection, so the quote is the words themselves.
   function pickChars(box,count,charRect){
     let s=-1,e=-1;
     for(let i=0;i<count;i++){ const c=charRect(i); if(!c||!(c.width>0)) continue;
@@ -83,10 +88,8 @@
     let {start,end}=r; while(start<end&&/\s/.test(text[start])) start++; while(end>start&&/\s/.test(text[end-1])) end--;
     return start<end?{start,end}:r;
   }
-  // A group against the CURRENT line text: offsets when they still hold the quote, else the quote's
-  // occurrence NEAREST the stored offset (a BSB wording change moved it), else the whole line, flagged
-  // (phase 2 buckets it). Nearest, not first: a quote that repeats in the verse ("God" twice) used to
-  // re-anchor to the first copy, moving the ink to another part of the verse. Two copies equally near
+  // A group against the CURRENT line text: offsets when they still hold the quote, else the quote's occurrence NEAREST the stored offset (a BSB wording change moved it), else the whole line, flagged
+  // (phase 2 buckets it). Nearest, not first: a quote that repeats in the verse ("God" twice) used to re-anchor to the first copy, moving the ink to another part of the verse. Two copies equally near
   // is a guess either way, so the group goes to the bucket instead.
   function resolveRange(text,g){
     if(text.slice(g.charStart,g.charEnd)===g.quote) return {start:g.charStart,end:g.charEnd,orphan:false};
@@ -108,21 +111,19 @@
     const nodes=textNodes(line,[]), text=nodes.map(n=>n.data||n.nodeValue||'').join('');
     const at=i=>{ let k=i; for(const n of nodes){ const len=(n.data||n.nodeValue||'').length; if(k<=len&&(k<len||n===nodes[nodes.length-1])) return [n,k]; k-=len; } return [nodes[nodes.length-1],0]; };
     const rangeRect=(s,e)=>{ if(!nodes.length) return null; const r=document.createRange(), a=at(s), b=at(Math.max(s,e)); r.setStart(a[0],a[1]); r.setEnd(b[0],b[1]); return r.getBoundingClientRect(); };
-    // The run: the FIRST row's origin and the rows' summed width. A word split across a wrap keeps its
-    // own width, where the union box (rangeRect) jumps to the whole column and blew the ink up 50x.
+    // The run: the FIRST row's origin and the rows' summed width. A word split across a wrap keeps its own width, where the union box (rangeRect) jumps to the whole column and blew the ink up 50x.
     const runRect=(s,e)=>{ const u=rangeRect(s,e); if(!u) return null; const r=document.createRange(), a=at(s), b=at(Math.max(s,e)); r.setStart(a[0],a[1]); r.setEnd(b[0],b[1]);
       const rs=r.getClientRects?[...r.getClientRects()].filter(x=>x.width>0):[]; return rs.length?{left:rs[0].left,top:rs[0].top,width:rs.reduce((a,x)=>a+x.width,0),height:rs[0].height}:u; };
-    // A stored group's anchor: the run, or the union box when that is what its width `w` was measured on
-    // (records written before the run, on a range that wrapped then too — a bracket down a long verse).
+    // A stored group's anchor: the run, or the union box when that is what its width `w` was measured on (records written before the run, on a range that wrapped then too — a bracket down a long
+    // verse).
     const anchorRect=(s,e,w)=>{ const run=runRect(s,e), u=rangeRect(s,e); return !(w>0)||!run||!u||Math.abs(run.width-w)<=Math.abs(u.width-w)?run:u; };
     // Each character's own row (its box's top): a range's rects also hold a sliver at the next row's start.
     const rowTops=(s,e)=>{ const out=[]; for(let i=s;i<e;i++){ const q=rangeRect(i,i+1); if(q&&q.width>0) out.push(q.top); } return out; };
     return {text,rangeRect,runRect,anchorRect,rowTops,charRect:i=>rangeRect(i,i+1)};
   }
 
-  // ── Store shape (the chapter file, beside the host's marks): one key per verse, as the host's
-  //    dots and ☰ list read keys ('v16'), the unanchored groups under UNANCHORED. pack/unpack is the
-  //    ONE conversion between that object and the flat list the overlay works on (R3).
+  // ── Store shape (the chapter file, beside the host's marks): one key per verse, as the host's dots and ☰ list read keys ('v16'), the unanchored groups under UNANCHORED. pack/unpack is the ONE
+  // conversion between that object and the flat list the overlay works on (R3).
   const UNANCHORED='unanchored';
   const keyOf=g=>g.verse==null?UNANCHORED:'v'+g.verse;
   function pack(groups){ const o={}; for(const g of groups){ const k=keyOf(g); (o[k]||(o[k]=[])).push(g); } return o; }
@@ -131,8 +132,7 @@
 
   const HISTORY_MAX=100;   // undo steps kept per chapter
 
-  // ── The orphan bucket: a labelled row under the last verse holding every group that has no place
-  //    on the text. English then 中文; one string, read by the host's tests.
+  // ── The orphan bucket: a labelled row under the last verse holding every group that has no place on the text. English then 中文; one string, read by the host's tests.
   const BUCKET_TXT='经文已改动的笔迹 · Ink whose text changed', BUCKET_CLS='pia-bucket', LABEL_H=22, ROW_GAP=8, BUCKET_PADX=8;
   function makeBucket(){ const b=document.createElement('div'); b.className=BUCKET_CLS; const l=document.createElement('div'); l.className=BUCKET_CLS+'-l'; l.textContent=BUCKET_TXT; b.appendChild(l); return b; }
   // Sizes the bucket for `orphans` ([{g,at:null}]) and fills their `at`: stacked rows at scale 1. Empty → the bucket leaves the DOM.
@@ -161,8 +161,7 @@
     const Paint=window.PAInkPaint; if(!Paint) throw new Error('PAInkAnchor.attach: PAInkPaint missing — web/ink-paint.inline.html must be inlined first');
     const paint=Paint.surface({canvas,container,maxPx:ink.MAX_CANVAS_PX}), relaid=()=>{ paint.reset(); schedule(); }, whole=()=>{ paint.reset(); reflow(); };   // the layout may have changed (a resize; the host's render()/load()): redo the whole canvas
     let ctx=null, cur=null, swallowClick=false, groups=[], scheduled=false, dead=false, fs=1;   // fs: the shell's last fontScale, for the readout
-    // First-use tip (ADR 0030), beside the first VERSE (not the list, taller than the screen; not the ink
-    // canvas or the orphan bucket, which are also children of the container).
+    // First-use tip (ADR 0030), beside the first VERSE (not the list, taller than the screen; not the ink canvas or the orphan bucket, which are also children of the container).
     if(window.PATips) window.PATips.register({id:'bible-pencil-verses',anchor:()=>container.querySelector('.verse'),text:TIP,pen:true});   // Pencil only (phone audit #3)
     const cs=container.style; if(!cs.position) cs.position='relative';   // the canvas is placed at the list's content origin
 
@@ -175,8 +174,8 @@
     // Anchor a finished stroke: the line under its box, the characters under it, the range's rect.
     function anchor(pts,t0){
       const box=bboxOf(pts), lines=lineEls().map(L=>({n:L.n,lang:L.lang,el:L.el,rect:local(L.el.getBoundingClientRect())}));
-      // No verse line under the box (an empty list, ink past the last verse): keep the record, unanchored
-      // (verse:null, dx/dy = the box origin in list space) — ink is never dropped (phase 2: the margin bucket).
+      // No verse line under the box (an empty list, ink past the last verse): keep the record, unanchored (verse:null, dx/dy = the box origin in list space) — ink is never dropped (phase 2: the
+      // margin bucket).
       const L=pickLine(box,lines); if(!L) return Object.assign({verse:null,lang:null,charStart:0,charEnd:0,quote:'',dx:round2(box.l),dy:round2(box.t),w:0},strokesOf(pts,box));
       const m=measurer(L.el), {start,end}=trimRange(m.text,pickChars(box,m.text.length,i=>{ const r=m.charRect(i); return r?local(r):null; }));
       const rr=m.text.length?m.runRect(start,end):null, rect=rr&&rr.width>0?local(rr):L.rect;
@@ -195,11 +194,11 @@
       if(bid!=null&&prev.g.bid==null) swap=[prev.g,Object.assign({},prev.g,{bid})];   // the anchor: a new record, never edited in place
       // A BIG stroke over the whole line (an underline of the verse, a bracket) is a mark on it, never writing.
       if(!burst&&!(Frame.isSmall(ext)&&env.wholeOf(g,L.el))){ last.g=tag(g,1); return g; }
-      const placed=Frame.places(groups,env); let s=1; for(const [x,a] of placed) if(Frame.sameLine(x,g)){ s=a.s; break; }
+      const placed=Frame.places(groups,env); let s=1, sh=0; for(const [x,a] of placed) if(Frame.sameLine(x,g)){ s=a.s; sh=a.sh||0; break; }   // sh: the line slid on screen (placeLine)
       if(burst&&!Frame.isLine(prev.g)){ const i=groups.indexOf(prev.g), pa=i>=0&&placements().find(p=>p.g===prev.g), keep={};
         for(const k of ['ww','bid','rel']) if(prev.g[k]!=null) keep[k]=prev.g[k];
-        if(pa&&pa.at) swap=[prev.g,Object.assign(Frame.toLine(prev.g,pa.at,lr,s,cw),keep)]; }   // applied in the stroke's own commit: one undo step
-      last.g=tag(Frame.toLine(g,at,lr,s,cw),s); return last.g;
+        if(pa&&pa.at) swap=[prev.g,Object.assign(Frame.toLine(prev.g,pa.at,lr,s,cw,sh),keep)]; }   // applied in the stroke's own commit: one undo step
+      last.g=tag(Frame.toLine(g,at,lr,s,cw,sh),s); return last.g;
     }
     const env=Frame.env({container,lineEl,local,measurer,trimRange}), colW=env.colW;
     const strokesOf=(pts,box)=>({strokes:[Object.assign({p:pts.map(p=>[round2(p.x-box.l),round2(p.y-box.t),round2(p.p)]),c:pen.c,w:pen.w,t:pen.t},pen.t==='highlighter'?{a:pen.a}:{})]});
@@ -245,36 +244,37 @@
     // segTo sets only the width: the live stroke takes the chosen colour here, or it paints canvas-default black until lift.
     function drawLive(pts,from){ ctx.save(); ctx.strokeStyle=pen.c; ctx.lineCap='round'; for(let i=Math.max(1,from);i<pts.length;i++) ink.segTo(ctx,pen.w,i>=2?pts[i-2]:null,pts[i-1],pts[i]); ctx.restore(); }
 
-    // ── Pen capture: pointerType 'pen' only, in the capture phase so the list's own handlers (tap to
-    //    select, long-press explain) never see the Pencil; touch and mouse are not touched at all.
-    function onDown(e){
+    // ── Pen capture: pen only, capture phase (the list's tap and long-press never see the Pencil; touch and mouse pass), by THE STROKE RULE (top).
+    const LIFT_RUN=2, inside=t=>!!t&&(t===container||(typeof container.contains==='function'&&container.contains(t)));
+    const insideAt=e=>{ if(typeof document.elementFromPoint==='function') return inside(document.elementFromPoint(e.clientX,e.clientY));   // the element on top: a floating button over the list is outside
+      const c=container.getBoundingClientRect(); return e.clientX>=c.left&&e.clientX<=c.left+c.width&&e.clientY>=c.top&&e.clientY<=c.top+c.height; };
+    function start(e){ try{ container.setPointerCapture(e.pointerId); }catch(_){ /* best-effort: window listeners below still follow the pointer */ } cur={id:e.pointerId,pts:[point(e)],t0:Date.now(),hov:0,liftedMaybe:false}; paint.inked(cur.pts[0],pen.w); }
+    function onDown(e){   // rules 1 and 3, inside the container (this listener sits on it)
       if(e.pointerType==='pen'&&onPen) onPen();         // a Pencil is here: the host's pen sheet button appears (web/ink-pen.inline.html)
-      if(e.pointerType!=='pen'||cur||!enabled()) return;
-      e.preventDefault(); e.stopPropagation();
-      try{ container.setPointerCapture(e.pointerId); }catch(_){ /* best-effort: window listeners below still follow the pointer */ }
-      cur={id:e.pointerId,pts:[point(e)],t0:Date.now()}; paint.inked(cur.pts[0],pen.w);
+      if(e.pointerType!=='pen') return; if(cur) finish(null); if(!enabled()) return;
+      e.preventDefault(); e.stopPropagation(); start(e);
     }
-    function onMove(e){ if(!cur||e.pointerId!==cur.id) return; e.preventDefault(); const n0=cur.pts.length, co=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[]; for(const ev of co.length?co:[e]){ cur.pts.push(point(ev)); paint.inked(cur.pts[cur.pts.length-1],pen.w); } if(pen.t==='pen') drawLive(cur.pts,n0); else if(pen.t==='highlighter') schedule(); }   // co: every sample iPadOS batched into this move (the pad's extendStroke reads them too)
-    function onUp(e){
-      if(!cur||e.pointerId!==cur.id) return;
-      if(ink.liftTail) ink.liftTail(cur.pts,point(e)); const pts=cur.pts, t0=cur.t0; cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink; a host's own older ink may lack it)
-      try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless: the pointer is up either way */ }
-      // Re-check the gate at the END too: a chapter read that started while the pen was down has already
-      // reset the host's store, and saving this stroke would write that empty store over the chapter file.
-      if(!enabled()){ reflow(); return; }
-      // The eraser tool: the groups the touch or drag passes over leave; it never adds ink.
-      if(pen.t==='erase'){ const gone=hitGroups(pts,placements(),o.eraseHit); if(gone.length) commit(groups.filter(g=>!gone.includes(g))); else reflow(); return; }
-      if(pen.t==='pen'&&isScrub(pts,o.scrub)){ const gone=hitGroups(pts,placements(),o.eraseHit); if(gone.length){ commit(groups.filter(g=>!gone.includes(g))); return; } }
+    const onDownOut=e=>{ if(e.pointerType==='pen'&&cur&&!inside(e.target)) finish(null); };   // rule 3, outside: the open stroke is kept, nothing starts
+    function onMove(e){ if(!cur||e.pointerId!==cur.id) return; e.preventDefault();   // rule 1: a move never opens a stroke; rule 2: only its own pointer's samples
+      if(e.buttons===0){ if(++cur.hov>=LIFT_RUN) cur.liftedMaybe=true; return; } cur.hov=0;   // rule 2: hover is never ink; LIFT_RUN in a row is a lift (the lost-lift shape sends 2+), one stray is not
+      if(cur.liftedMaybe){ finish(null); if(enabled()&&insideAt(e)) start(e); return; }   // rule 4
+      const n0=cur.pts.length, co=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[]; for(const ev of co.length?co:[e]){ cur.pts.push(point(ev)); paint.inked(cur.pts[cur.pts.length-1],pen.w); } if(pen.t==='pen') drawLive(cur.pts,n0); else if(pen.t==='highlighter') schedule(); }   // co: every sample iPadOS batched into this move (the pad's extendStroke reads them too)
+    const onUp=e=>{ if(cur&&e.pointerId===cur.id) finish(e); };   // rule 5
+    function finish(e){   // e: the stroke's own pointerup, or null (rules 3, 4, cancel: never a scrub, rule 6)
+      const pts=cur.pts, t0=cur.t0, id=cur.id; if(e&&!cur.liftedMaybe&&ink.liftTail) ink.liftTail(pts,point(e)); cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink; a host's own older ink may lack it); never after hover (rule 2)
+      try{ container.releasePointerCapture(id); }catch(_){ /* harmless: the pointer is up either way */ }
+      if(!enabled()){ reflow(); return; }   // the gate at the END too: a chapter read begun mid-stroke reset the store; saving now would write it empty
+      if(pen.t==='erase'){ const gone=hitGroups(pts,placements(),o.eraseHit); if(gone.length) commit(groups.filter(g=>!gone.includes(g))); else reflow(); return; }   // the eraser tool: what it passes over leaves; it never adds ink
+      if(e&&pen.t==='pen'&&isScrub(pts,o.scrub)){ const gone=hitGroups(pts,placements(),o.eraseHit); if(gone.length){ commit(groups.filter(g=>!gone.includes(g))); return; } }
       if(pen.t!=='pen') last=null;   // a highlight is a mark on the words, never a piece of writing
       const g=anchor(pts,t0), sw=swap; swap=null;   // anchor() first: a burst may move the last stroke onto the frame
       commit((sw?groups.map(x=>x===sw[0]?sw[1]:x):groups).concat([g]));            // a scrub over nothing is ink like any other
     }
-    // A cancelled pointer (palm, system gesture) is not a finished stroke: drop the live ink, keep nothing.
-    function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }
+    function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; if(cur.pts.length>1) return finish(null); cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }   // rule 5: a cancelled pen (Scribble, a system gesture) keeps the ink drawn, as the pad does; a bare down keeps nothing
     const onClick=e=>{ if(swallowClick){ swallowClick=false; e.stopImmediatePropagation(); e.preventDefault(); } };
     const onMsg=e=>{ const m=e&&e.data; if(m&&m.pa==='prefs'&&typeof m.fontScale==='number'&&m.fontScale!==fs){ fs=m.fontScale; relaid(); } };   // only a NEW scale moves the text: the shell re-sends the same one (its models push ~3 s after load, every prefs toggle), and a relaid() then re-allocated the 16-megapixel canvas, the stall PAInkPaint removes
     const offs=[], listen=(t,type,fn,opt)=>{ t.addEventListener(type,fn,opt); offs.push(()=>t.removeEventListener(type,fn,opt)); };
-    listen(container,'pointerdown',onDown,{capture:true,passive:false}); listen(container,'click',onClick,true);
+    listen(container,'pointerdown',onDown,{capture:true,passive:false}); listen(window,'pointerdown',onDownOut,true); listen(container,'click',onClick,true);
     listen(window,'pointermove',onMove,{passive:false}); listen(window,'pointerup',onUp); listen(window,'pointercancel',onCancel);
     listen(window,'resize',relaid); listen(window,'orientationchange',relaid); listen(window,'message',onMsg);
     // The Pencil guard set from the pad (R3), narrowed to the STYLUS: a finger touch still scrolls and

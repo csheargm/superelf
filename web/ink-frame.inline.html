@@ -78,15 +78,16 @@
     let w=0; for(const x of groups) if(sameLine(x,g)&&!isLine(x)&&wholeOf(x)&&x.w>w) w=x.w;
     return w>0?w:null;
   }
-  // A line's writing is never shrunk below this to fit a narrow column (owner, iPhone, 2026-11-25: ink
-  // written across a 1146px iPad line drew at 0.29x, too small to read); past it, it runs off the column.
+  // A line's writing is never shrunk below this (owner, iPhone, 2026-11-25: 0.29x was too small to read). ON SCREEN（不出屏,
+  // owner iPad 2026-12-18, a last character cut at the right edge): past the floor the writing slides left by `sh` until its right
+  // end meets the column's, never past the line's start (clusterShift's rule); only writing wider than the column runs off.
   const MIN_LINE_S=0.6;
-  // Every line-frame item of ONE line placed: {fx,fy,ext} in, {ox,oy,s} out, all sharing one scale.
+  // Every line-frame item of ONE line placed: {fx,fy,ext} in, {ox,oy,s} out (+ sh, the slide, when not 0), one scale.
   // `line`: the line's top-left now; `colW`: the column's width now.
   function placeLine(line,colW,items){
-    let right=0; for(const it of items) right=Math.max(right,it.fx+it.ext.w);
-    const s=right>0&&colW>0?Math.max(MIN_LINE_S,Math.min(1,colW/right)):1;
-    return items.map(it=>({ox:line.left+it.fx*s,oy:line.top+it.fy*s,s}));
+    let right=0, left=Infinity; for(const it of items){ right=Math.max(right,it.fx+it.ext.w); left=Math.min(left,it.fx); }
+    const s=right>0&&colW>0?Math.max(MIN_LINE_S,Math.min(1,colW/right)):1, sh=s===MIN_LINE_S&&colW>0?Math.max(0,Math.min(right*s-colW,left*s)):0;
+    return items.map(it=>Object.assign({ox:line.left+it.fx*s-sh,oy:line.top+it.fy*s,s},sh>0?{sh}:{}));
   }
   // A new stroke joins the writing in progress: same line, started soon after, both pieces small, and
   // drawn right beside the last one (boxes {l,t,r,b} in the list's px).
@@ -128,9 +129,9 @@
   // A group re-expressed on its line's frame, from where it draws now (`at`) and the line's scale `s`:
   // used for a new stroke (at = the pen's own px, s of the writing already there) and for the word-pinned
   // first stroke of a burst once the second stroke shows it was writing.
-  function toLine(g,at,line,s,colW){
+  function toLine(g,at,line,s,colW,sh){   // sh: the line's slide now (placeLine), so the stroke stays where the pen put it
     const k=at.s/s;
-    return {verse:g.verse,lang:g.lang,frame:'line',fx:Math.round((at.ox-line.left)/s*100)/100,fy:Math.round((at.oy-line.top)/s*100)/100,fw:Math.round(colW*100)/100,
+    return {verse:g.verse,lang:g.lang,frame:'line',fx:Math.round((at.ox-line.left+(sh||0))/s*100)/100,fy:Math.round((at.oy-line.top)/s*100)/100,fw:Math.round(colW*100)/100,
       strokes:g.strokes.map(st=>Object.assign({},st,{w:Math.round(st.w*k*100)/100,p:st.p.map(p=>[Math.round(p[0]*k*100)/100,Math.round(p[1]*k*100)/100,p[2]])}))};
   }
   // ── A word that crosses onto another line (owner, 2026-11-22: written in landscape, the dot of an "i"

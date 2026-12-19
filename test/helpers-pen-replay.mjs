@@ -23,7 +23,7 @@ export async function startBible() {
   for (const f of ['index.html', 'meta.json']) { const s = path.join(ROOT, 'shared-apps', 'bible', f); if (fs.existsSync(s)) fs.copyFileSync(s, path.join(d, f)); }
   const web = startWeb(root); await waitReady(port);
   const browser = await chromium.launch();
-  return { port, browser, stop: async () => { await browser.close(); await stopWeb(web); } };
+  return { port, root, browser, stop: async () => { await browser.close(); await stopWeb(web); } };
 }
 // The Bible open at John 3 (its first chapter) in an iPad-sized page, tips dismissed, the pen driver installed.
 export async function openBible(bib, ctxIn) {
