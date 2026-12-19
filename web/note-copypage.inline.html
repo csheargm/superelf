@@ -2,26 +2,29 @@
      kept two versions of one page's typed text, the other version is a page right after it whose first line is the
      conflict title (web/copy-page.js; the title is web/offline-merge.js OFF_CONFLICT_TITLE, put in by web.mjs at the
      PA_COPY_TITLE marker, R3). The first time such a page is on screen, PATips shows one bilingual tip beside its
-     title, dismissed with one tap (PATips' 44 px ✕, a tap on it, or the first press elsewhere); never again on this
+     title (or beside the facing page's picture in the two-page spread), dismissed with one tap (PATips' 44 px ✕, a tap on it, or the first press elsewhere); never again on this
      account. No buttons: the user deletes the page they do not want with the ordinary page delete.
      Carried by note-ui (its PA_NOTE_COPYPAGE_UI marker), registered in web.mjs PA_COMPONENTS. Journal and Bible note
-     both mount PANote, so both get it. Driven by test/copy-page-e2e.test.mjs. -->
+     both mount PANote, so both get it. Driven by test/copy-page-e2e.test.mjs and test/copy-page-spread-e2e.test.mjs. -->
 <script>
 (function(){
   if(window.PANoteCopyPage) return;
   const TITLE=/* PA_COPY_TITLE */'';
   const TIP='冲突副本：这页的文字在两台设备上都改过，另一版放在这一页。不要的那一页，删掉即可。 · '+
     'Conflict copy: this page\'s text was changed on two devices, and the other version is kept on this page. Delete the page you do not want.';
-  // The title line of a copy page on screen: the first line of a page's text, bold, exactly the title.
+  // A copy page: its text starts with the title line, as web/copy-page.js cpHead writes it.
+  const isCopy=(pg)=>String((pg&&pg.pageHtml)||'').startsWith('<div><b>'+TITLE+'</b></div>');
+  // Inside the viewport on BOTH axes: the print renderer's hidden text layer sits at x -10000 and holds the copy's
+  // title whenever the copy is printed (browser lens 2026-12-18), so the top and bottom alone are not "on screen".
+  const inView=(el)=>{ const r=el.getBoundingClientRect(); return r.width>0&&r.height>0&&r.bottom>0&&r.right>0&&r.top<innerHeight&&r.left<innerWidth; };
+  // The copy's title line when that page is live; in the two-page spread (web/note-spread) the facing page is a
+  // picture with no text on screen, so the tip goes beside that picture, which marks a copy with data-copy.
   function anchor(){
-    for(const b of document.querySelectorAll('.pan-textlayer > div:first-child > b')){
-      if(b.textContent!==TITLE) continue;
-      const r=b.getBoundingClientRect();
-      if(r.width>0&&r.height>0&&r.bottom>0&&r.top<innerHeight) return b;
-    }
+    for(const b of document.querySelectorAll('.pan-textlayer > div:first-child > b')) if(b.textContent===TITLE&&inView(b)) return b;
+    for(const p of document.querySelectorAll('.pnsp-pic[data-copy="1"]')) if(inView(p)) return p;
     return null;
   }
-  window.PANoteCopyPage={TITLE,TIP,anchor};
+  window.PANoteCopyPage={TITLE,TIP,anchor,isCopy};
   function register(){ if(window.PATips) window.PATips.register({id:'note-copy-page',anchor,text:TIP,dismissOnUse:true}); }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',register,{once:true}); else register();
 })();
