@@ -1656,3 +1656,9 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
   switch instead. Not verified.
 - workspace.example/apps/bible is an older Bible page with no finger counting; the chapter-end finger fix does not
   apply to it. Read in the code.
+- Bible finger count (shared-apps/bible/index.html, liveFingers): a finger whose lift event never arrives stays counted,
+  so long-press stays off until reload; before the 2026-12-19 fix any other finger lift lowered the count by accident.
+  Possible fix: set the count from liveFingers.size and clear it on visibilitychange. A lost touch lift on iPad is not
+  verified. From the review of fix/nightly-1219.
+- Copy page (web/ink-merge.js, about line 134): a device that types on top of the lost text under a shared version id
+  reads as an edit of the page and replaces the kept text with no copy. Present before the 2026-12-19 fix. Read in the code.
