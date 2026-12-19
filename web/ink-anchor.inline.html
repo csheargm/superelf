@@ -255,10 +255,10 @@
       try{ container.setPointerCapture(e.pointerId); }catch(_){ /* best-effort: window listeners below still follow the pointer */ }
       cur={id:e.pointerId,pts:[point(e)],t0:Date.now()}; paint.inked(cur.pts[0],pen.w);
     }
-    function onMove(e){ if(!cur) return; const v=lift&&e.pointerType==='pen'?lift.move(e):'';   // 'end': the nib is up; 'restart': a new contact
+    function onMove(e){ const v=lift&&e.pointerType==='pen'?lift.move(e):''; if(!cur){ if(v==='late') onDown(e); return; }   // 'end': the nib is up; 'restart': a new contact; 'late': still in contact after a lift-less end (a rest, one stray hover), the next piece
       if(v==='end'||v==='restart'){ finish(null); if(v==='restart') onDown(e); return; }
       if(v==='skip'||e.pointerId!==cur.id) return; e.preventDefault(); const n0=cur.pts.length, co=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[]; for(const ev of co.length?co:[e]){ cur.pts.push(point(ev)); paint.inked(cur.pts[cur.pts.length-1],pen.w); } if(pen.t==='pen') drawLive(cur.pts,n0); else if(pen.t==='highlighter') schedule(); }   // co: every sample iPadOS batched into this move (the pad's extendStroke reads them too)
-    const onUp=e=>{ if(cur&&e.pointerId===cur.id) finish(e); };
+    const onUp=e=>{ if(cur&&e.pointerId===cur.id) finish(e); if(lift) lift.up(e); };
     function finish(e){   // e: the stroke's pointerup, or null when its lift was lost
       const pts=cur.pts, t0=cur.t0, id=cur.id; if(e&&ink.liftTail) ink.liftTail(pts,point(e)); cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink; a host's own older ink may lack it)
       try{ container.releasePointerCapture(id); }catch(_){ /* harmless: the pointer is up either way */ }
@@ -269,8 +269,8 @@
       const g=anchor(pts,t0), sw=swap; swap=null;   // anchor() first: a burst may move the last stroke onto the frame
       commit((sw?groups.map(x=>x===sw[0]?sw[1]:x):groups).concat([g]));            // a scrub over nothing is ink like any other
     }
-    // A cancelled pointer (palm, system gesture) is not a finished stroke: drop the live ink, keep nothing.
-    function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }
+    // A cancelled pen (Scribble, a system gesture) keeps the ink already drawn, as the pad does; never a scrub; a bare down keeps nothing.
+    function onCancel(e){ if(lift) lift.up(e); if(!cur||e.pointerId!==cur.id) return; if(cur.pts.length>1) return finish(null); cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }
     const onClick=e=>{ if(swallowClick){ swallowClick=false; e.stopImmediatePropagation(); e.preventDefault(); } };
     const onMsg=e=>{ const m=e&&e.data; if(m&&m.pa==='prefs'&&typeof m.fontScale==='number'&&m.fontScale!==fs){ fs=m.fontScale; relaid(); } };   // only a NEW scale moves the text: the shell re-sends the same one (its models push ~3 s after load, every prefs toggle), and a relaid() then re-allocated the 16-megapixel canvas, the stall PAInkPaint removes
     const offs=[], listen=(t,type,fn,opt)=>{ t.addEventListener(type,fn,opt); offs.push(()=>t.removeEventListener(type,fn,opt)); };

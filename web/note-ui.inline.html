@@ -5826,19 +5826,25 @@
   // for each pen move while the stroke is open says: 'extend' (a contact sample of the owner), 'skip' (a stray hover
   // sample inside a contact, or a late sample of the pointer a newer down replaced), 'end' (the nib is up: two buttons-0
   // samples in a row, or one HOVER_END_MS after the last contact; save the stroke as its lift would) or 'restart' (a
-  // contact under a NEW pointerId: one Pencil, so the old contact is gone; save it and start this one). Only buttons 0
-  // counts as no contact (a real browser always sets buttons; the first sample of a contact can report pressure 0).
+  // contact under a NEW pointerId: one Pencil, so the old contact is gone; save it and start this one). After a lift-less
+  // 'end', a contact sample of that same pointer says 'late' (start a new stroke there: the pad's lateStart; dropping it
+  // lost the rest of the stroke) until up(e), its lift or cancel. Gaps use the EVENT time (e.timeStamp): a main-thread
+  // stall (a save, a reflow) is not a pause of the nib. Only buttons 0 counts as no contact (a real browser always sets
+  // buttons; the first sample of a contact can report pressure 0).
   // TODO(R3, R8): the pad's onMove and note-spread-press carry their own copies; move both onto it in a refactor session.
   // TODO(R4 seam): grows this over-budget file; the shared ink helpers (liftTail, penLift, guardInk) → their own file.
   const HOVER_END_MS=30;   // guessed, not measured on a device: ~4 Pencil samples at 120 Hz, far above one sample gap
   function penLift(){
-    let id=null, old=null, at=0, run=0; const now=()=>performance.now();
+    let id=null, old=null, at=0, run=0, lost=false; const now=e=>e.timeStamp>0?e.timeStamp:performance.now();
+    const end=()=>{ lost=true; return 'end'; };
     return {
-      down(e){ if(id!==null&&id!==e.pointerId) old=id; id=e.pointerId; at=now(); run=0; },
+      down(e){ if(id!==null&&id!==e.pointerId) old=id; id=e.pointerId; at=now(e); run=0; lost=false; },
+      up(e){ if(e.pointerId===id) lost=false; },
       move(e){
+        if(lost) return e.pointerId===id&&e.buttons>0?'late':'skip';
         if(e.pointerId===old&&old!==id) return 'skip';
-        if(e.buttons===0){ if(e.pointerId!==id) return now()-at<HOVER_END_MS?'skip':'end'; return ++run<2&&now()-at<HOVER_END_MS?'skip':'end'; }
-        run=0; at=now(); return e.pointerId===id?'extend':'restart'; } };
+        if(e.buttons===0){ if(e.pointerId!==id) return now(e)-at<HOVER_END_MS?'skip':end(); return ++run<2&&now(e)-at<HOVER_END_MS?'skip':end(); }
+        run=0; at=now(e); return e.pointerId===id?'extend':'restart'; } };
   }
   // One smoothed, pressure-weighted segment shared by the committed renderer and the live
   // renderer, so a stroke drawn live matches its committed re-render exactly (no drift).

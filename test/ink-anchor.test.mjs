@@ -113,7 +113,7 @@ test('attach needs PANote.ink (never a second renderer), takes PEN only, anchors
   dom.fire('pointerdown:capture', dom.ev('pointerdown', { pointerType: 'pen', pointerId: 9, clientX: 50, clientY: 50 }));
   dom.fire('selectstart', dom.ev('selectstart')); assert.deepEqual(dom.L.prevented.slice(2), ['pointerdown', 'selectstart'], 'mid-stroke: no selection');
   assert.ok(I.isDrawing()); dom.fire('w:pointercancel', dom.ev('pointercancel', { pointerId: 9, clientX: 50, clientY: 50 })); assert.ok(!I.isDrawing());
-  assert.equal(I.groups().length, 1, 'a cancelled pointer (palm, system gesture) anchors nothing');
+  assert.equal(I.groups().length, 1, 'a pen cancelled before any ink was drawn anchors nothing (drawn ink is kept: ink-anchor-lost-lift)');
 });
 
 test('a stroke with no verse line under it is kept unanchored (verse:null, box origin), shown in the orphan bucket once the list has verses, never dropped', () => {

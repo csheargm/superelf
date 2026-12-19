@@ -35,6 +35,11 @@ async function settledDisk(want) {
   return n;
 }
 const onScreen = (frame) => frame.evaluate(() => INK.groups().reduce((a, g) => a + g.strokes.length, 0));
+// Points, not only strokes: a stroke cut short still counts as one stroke.
+const pts = (gs) => gs.reduce((a, g) => a + (g.strokes || []).reduce((b, st) => b + ((st.p || []).length), 0), 0);
+const pointsOnScreen = (frame) => frame.evaluate(() => INK.groups().reduce((a, g) => a + g.strokes.reduce((b, st) => b + st.p.length, 0), 0));
+const pointsOnDisk = () => { let j; try { j = readNoteJson(chapterFile()); } catch { return 0; /* not written yet */ }
+  let n = 0; for (const k of Object.keys((j && j.ink) || {})) n += pts(j.ink[k] || []); return n; };
 
 // N short ticks (no x reversal: never a scrub) across verse `vi`'s English line, 5 samples 8 ms apart, 20 ms between
 // strokes. mode 'overlap': stroke k+1 goes down (a new pointerId) 3 ms before stroke k's lift. mode 'lostlift': every
@@ -79,6 +84,44 @@ async function run(mode, vi) {
 test('30 fast strokes whose pen-downs overlap the last lift are all kept: on screen, on disk, after a reload (slow save)', { skip, timeout: 240000 }, async () => {
   const r = await run('overlap', 12);
   assert.deepEqual(r, { screen: N, disk: N, reload: N }, `every stroke is kept: ${JSON.stringify(r)}`);
+});
+
+// REST: the pen rests in contact (or the main thread stalls) REST_MS past HOVER_END_MS, then ONE stray buttons-0 sample
+// (iPadOS sends them inside a contact, note-ui 2026-12-13; under the owner's id on even strokes, id 1 on odd), then the
+// contact goes on to its lift. The stray sample ends the stroke (HOVER_END_MS); the rest of the contact must start a new
+// stroke, not be dropped (reviewer probe on b21672c3: 120 of 280 points kept, on screen, on disk and after a reload).
+const REST_N = 40, REST_SAMPLES = 7, REST_MS = 45;   // REST_MS: above HOVER_END_MS (30); guessed, a short pause at a corner
+const drawRest = (frame, vi) => frame.evaluate(async ([VI, COUNT, SAMPLES, REST]) => {
+  const el = document.querySelectorAll('#verses .verse')[VI].querySelector('.ven'); el.scrollIntoView({ block: 'center' }); await __pen.sleep(150);
+  const r = el.getBoundingClientRect(), y0 = r.top + 4, x0 = r.left + 8, cols = 10, colW = Math.max(18, (r.width - 30) / cols);
+  for (let k = 0; k < COUNT; k++) {
+    const x = x0 + (k % cols) * colW, y = y0 + Math.floor(k / cols) * 6, half = Math.floor(SAMPLES / 2);
+    const tgt = __pen.send('pointerdown', x, y, { target: el });
+    let lx = x;
+    for (let i = 1; i < SAMPLES; i++) {
+      if (i === half) { await __pen.sleep(REST); __pen.send('pointermove', lx + 0.5, y, { id: k % 2 ? 1 : 7, buttons: 0, pressure: 0, target: tgt }); }
+      await __pen.sleep(8); lx = x + i * 2; __pen.send('pointermove', lx, y, { target: tgt });
+    }
+    __pen.send('pointerup', lx, y, { target: tgt });
+    await __pen.sleep(20);
+  }
+  await __pen.sleep(200);
+}, [vi, REST_N, REST_SAMPLES, REST_MS]);
+
+test('40 strokes with a rest and one stray hover sample inside each keep every contact point (slow save)', { skip, timeout: 240000 }, async () => {
+  const want = REST_N * REST_SAMPLES;
+  const ctx = await bib.browser.newContext({ viewport: { width: 1024, height: 1366 }, deviceScaleFactor: 2 });
+  await ctx.route(/\/api\/save-(data|pages)/, async (r) => { await new Promise((res) => setTimeout(res, SLOW_SAVE_MS)); return r.continue(); });
+  try {
+    const { frame } = await openBible(bib, ctx);
+    const s0 = await pointsOnScreen(frame), d0 = pointsOnDisk();
+    await drawRest(frame, 24);
+    const screen = (await pointsOnScreen(frame)) - s0;
+    const t0 = Date.now(); let disk = 0;
+    while (Date.now() - t0 < SETTLE_MS) { disk = pointsOnDisk() - d0; if (disk >= want) break; await new Promise((r) => setTimeout(r, 200)); }
+    const reload = (await pointsOnScreen((await openBible(bib, ctx)).frame)) - s0;
+    assert.deepEqual({ screen, disk, reload }, { screen: want, disk: want, reload: want }, 'every contact sample is kept, no hover sample is ink');
+  } finally { await ctx.close(); }
 });
 
 test('30 fast strokes with lost lifts and hover between them are all kept and erase nothing (slow save)', { skip, timeout: 240000 }, async () => {

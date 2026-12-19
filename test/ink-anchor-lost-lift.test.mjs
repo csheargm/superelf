@@ -16,12 +16,48 @@ function mount() {
   const y = dom.verses[0].en.getBoundingClientRect().top + 12;
   // One pen event at x (dy: px below the line's middle). buttons 1 = in contact, 0 = hovering (a lift reports 0).
   const pen = (type, x, o = {}) => dom.fire(type === 'pointerdown' ? 'pointerdown:capture' : 'w:' + type,
-    dom.ev(type, { pointerType: 'pen', pointerId: o.id ?? 7, clientX: x, clientY: y + (o.dy || 0), buttons: o.buttons ?? (type === 'pointerup' ? 0 : 1), pressure: 0.6 }));
+    dom.ev(type, { pointerType: 'pen', pointerId: o.id ?? 7, clientX: x, clientY: y + (o.dy || 0), buttons: o.buttons ?? (type === 'pointerup' ? 0 : 1), pressure: 0.6, timeStamp: o.ts ?? performance.now() }));
   // A short tick from x to x+12 (no x reversal: never a scrub), its lift left out when lift is false.
   const tick = (x, o = {}) => { pen('pointerdown', x, o); pen('pointermove', x + 4, o); pen('pointermove', x + 8, o); pen('pointermove', x + 12, o); if (o.lift !== false) pen('pointerup', x + 12, o); };
   return { dom, I, pen, tick };
 }
 const firstXs = (I) => I.groups().map((g) => g.strokes[0].p.length);
+const points = (I) => I.groups().reduce((a, g) => a + g.strokes.reduce((b, st) => b + st.p.length, 0), 0);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const REST_MS = 45;   // above HOVER_END_MS (30): the pen rests in contact, or the main thread stalls (a save, a reflow)
+
+// A stroke ended by a lone hover sample HOVER_END_MS after the last contact (its lift lost) must not drop the REST of the
+// contact: the pad's lateStart begins a new stroke from those samples; verse ink dropped them at `if(!cur) return`
+// (reviewer probe: 120 of 280 points kept). Each case keeps every contact sample.
+for (const hoverId of [7, 1]) {
+  test(`REPRO a pen resting ${REST_MS} ms, then one stray hover sample (id ${hoverId}), then more contact: every contact sample is kept`, async () => {
+    const { I, pen } = mount();
+    pen('pointerdown', 20); for (const x of [24, 28, 32, 36]) pen('pointermove', x);
+    await sleep(REST_MS);
+    pen('pointermove', 38, { id: hoverId, buttons: 0 });
+    for (const x of [40, 44, 48, 52, 56, 60, 64, 68]) pen('pointermove', x);
+    pen('pointerup', 68);
+    assert.equal(points(I), 13, `all 13 contact samples kept, the hover none: ${firstXs(I)}`);
+  });
+}
+
+test('REPRO a main-thread stall: a stray hover sample whose EVENT time is inside the contact ends nothing', async () => {
+  const { I, pen } = mount();
+  const t0 = performance.now();
+  pen('pointerdown', 20, { ts: t0 }); pen('pointermove', 24, { ts: t0 + 8 });
+  await sleep(REST_MS);   // the handler runs late; the samples were taken 8 ms apart
+  pen('pointermove', 26, { ts: t0 + 12, buttons: 0 });
+  pen('pointermove', 28, { ts: t0 + 16 }); pen('pointermove', 32, { ts: t0 + 24 }); pen('pointerup', 32, { ts: t0 + 28 });
+  assert.deepEqual(firstXs(I), [4], 'one stroke, its contact samples only');
+});
+
+test('REPRO a pen pointercancel keeps the stroke already drawn (the pad keeps it too); a bare cancelled down keeps nothing', () => {
+  const { I, pen } = mount();
+  pen('pointerdown', 20); pen('pointermove', 24); pen('pointermove', 28); pen('pointercancel', 28);
+  assert.deepEqual(firstXs(I), [3], 'the drawn stroke stays');
+  pen('pointerdown', 60); pen('pointercancel', 60);
+  assert.equal(I.groups().length, 1, 'a down cancelled before any ink was drawn adds nothing');
+});
 
 test('REPRO a pen-down before the last stroke\'s lift (fast writing) keeps BOTH strokes', () => {
   const { I, pen, tick } = mount();
@@ -88,6 +124,14 @@ test('penLift is the pad\'s rule: a late sample of the replaced pointer is skipp
   assert.equal(L.move({ pointerId: 8, buttons: 0 }), 'skip', 'one stray buttons-0 sample');
   assert.equal(L.move({ pointerId: 8, buttons: 0 }), 'end', 'two in a row: the nib is up');
   assert.equal(ENG_INK.HOVER_END_MS, 30);
+  assert.equal(L.move({ pointerId: 8, buttons: 1 }), 'late', 'after a lift-less end, the same pointer in contact starts a new stroke');
+  L.up({ pointerId: 8 });
+  assert.notEqual(L.move({ pointerId: 8, buttons: 1 }), 'late', 'after its lift, nothing starts without a pen-down');
+  const T = ENG_INK.penLift();
+  T.down({ pointerId: 7, timeStamp: 100 });
+  assert.equal(T.move({ pointerId: 7, buttons: 0, timeStamp: 120 }), 'skip', 'event time, not handler time');
+  assert.equal(T.move({ pointerId: 7, buttons: 1, timeStamp: 128 }), 'extend');
+  assert.equal(T.move({ pointerId: 7, buttons: 0, timeStamp: 160 }), 'end', 'HOVER_END_MS after the last contact sample');
 });
 
 // The faulty pattern, scanned: a pen-capture handler that RETURNS on a pen-down while its own stroke is open
