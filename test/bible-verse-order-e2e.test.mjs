@@ -124,7 +124,7 @@ const wordAt = (frame, n, lang, word) => frame.evaluate(([n, lang, word]) => {
 // A Pencil underline low across the word (client px; inside its row, so the PAD never reaches the next row), pointerdown on the line, moves + up on the window.
 const underline = (frame, w, id) => frame.evaluate(([w, id]) => {
   const y = w.cy + (w.b - w.cy) * 0.5, el = document.elementFromPoint(w.l + 1, w.cy);
-  const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: id, clientX: x, clientY: y, pressure: 0.6 });
+  const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', buttons: t === 'pointerup' ? 0 : 1, pointerId: id, clientX: x, clientY: y, pressure: 0.6 });
   el.dispatchEvent(ev('pointerdown', w.l)); for (const f of [0.25, 0.5, 0.75, 1]) window.dispatchEvent(ev('pointermove', w.l + (w.r - w.l) * f)); window.dispatchEvent(ev('pointerup', w.r));
 }, [w, id]);
 const TARGETS = [[1, 'en', 'Nicodemus'], [1, 'zh', '尼哥底母'], [2, 'en', 'teacher'], [2, 'zh', '师傅']];   // John 3, where the Bible opens

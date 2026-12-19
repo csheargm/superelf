@@ -46,7 +46,7 @@ const target = (p) => p.evaluate((T) => { const el = document.querySelector('[da
   r.setStart(n, s); r.setEnd(n, s + T.length); const c = document.getElementById('v').getBoundingClientRect();
   return [...r.getClientRects()].map((x) => ({ l: x.left - c.left, t: x.top - c.top, r: x.right - c.left, b: x.bottom - c.top })); }, TARGET);
 const stroke = (p, pts) => p.evaluate((pts) => { const c = document.getElementById('v'), cr = c.getBoundingClientRect();
-  const ev = (type, q) => new PointerEvent(type, { pointerType: 'pen', pointerId: 7, clientX: cr.left + q[0], clientY: cr.top + q[1], pressure: 0.5, bubbles: true, cancelable: true });
+  const ev = (type, q) => new PointerEvent(type, { pointerType: 'pen', buttons: type === 'pointerup' ? 0 : 1, pointerId: 7, clientX: cr.left + q[0], clientY: cr.top + q[1], pressure: 0.5, bubbles: true, cancelable: true });
   c.dispatchEvent(ev('pointerdown', pts[0])); for (const q of pts.slice(1)) window.dispatchEvent(ev('pointermove', q)); window.dispatchEvent(ev('pointerup', pts[pts.length - 1])); }, pts);
 // The owner's mark: an oval round the words (ry: how far it reaches above/below their row), then 1.7 s
 // later an arrow from its right side and four small letters after it.

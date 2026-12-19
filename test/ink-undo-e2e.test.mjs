@@ -45,13 +45,13 @@ async function open(viewport) {
 // A Pencil stroke across the n-th verse's English line (down on the line, moves and up on the window).
 const stroke = (frame, n) => frame.evaluate((k) => {
   const v = document.querySelectorAll('#verses .verse .ven')[k], r = v.getBoundingClientRect(), y = r.top + r.height / 2;
-  const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 20 + k, clientX: x, clientY: y, pressure: 0.6 });
+  const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', buttons: t === 'pointerup' ? 0 : 1, pointerId: 20 + k, clientX: x, clientY: y, pressure: 0.6 });
   v.dispatchEvent(ev('pointerdown', r.left + 4)); for (const f of [0.2, 0.3, 0.4]) v.dispatchEvent(ev('pointermove', r.left + r.width * f)); v.dispatchEvent(ev('pointerup', r.left + r.width * 0.4));
 }, n);
 // A Pencil press on the cluster's pen button, moved by (dx, dy) in steps, then lifted.
 const penDrag = (frame, dx, dy) => frame.evaluate(([ddx, ddy]) => {
   const b = document.querySelector('.pip-btn'), r = b.getBoundingClientRect(), x0 = r.left + r.width / 2, y0 = r.top + r.height / 2;
-  const ev = (t, x, y) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 77, clientX: x, clientY: y });
+  const ev = (t, x, y) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', buttons: t === 'pointerup' ? 0 : 1, pointerId: 77, clientX: x, clientY: y });
   b.dispatchEvent(ev('pointerdown', x0, y0)); for (let i = 1; i <= 5; i++) b.dispatchEvent(ev('pointermove', x0 + ddx * i / 5, y0 + ddy * i / 5));
   b.dispatchEvent(ev('pointerup', x0 + ddx, y0 + ddy));
 }, [dx, dy]);

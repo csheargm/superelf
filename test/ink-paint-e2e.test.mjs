@@ -50,7 +50,7 @@ const stroke = (frame, k, dx) => frame.evaluate(([i, x]) => {
   const v = document.querySelectorAll('#verses .verse')[i], el = v.querySelector('.vzh') || v.querySelector('.ven');
   el.scrollIntoView({ block: 'center' });
   const r = el.getBoundingClientRect(), x0 = r.left + x, y0 = r.top + 4;
-  const ev = (t, px, py) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 30, isPrimary: true, clientX: px, clientY: py, pressure: 0.5 });
+  const ev = (t, px, py) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', buttons: t === 'pointerup' ? 0 : 1, pointerId: 30, isPrimary: true, clientX: px, clientY: py, pressure: 0.5 });
   el.dispatchEvent(ev('pointerdown', x0, y0));
   for (let n = 1; n <= 12; n++) window.dispatchEvent(ev('pointermove', x0 + (n > 6 ? (n - 6) * 2 : 0), y0 + Math.min(n, 6) * 2));
   window.dispatchEvent(ev('pointerup', x0 + 12, y0 + 12));
