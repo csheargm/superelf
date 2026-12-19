@@ -1,4 +1,13 @@
 {
+  "v5.82.3": {
+    "date": "2026-12-19",
+    "time": "2026-12-19T09:17:46.241Z",
+    "features": [],
+    "fixes": [
+      "经文上快速手写不再丢笔画；旋转后笔迹不再跑出屏幕；不再出现幽灵笔迹 · Fast verse handwriting keeps every stroke; rotation never pushes ink off screen; no ghost ink"
+    ],
+    "through": "c7984926f8fb815eda5aa4923f8842b9625f9263"
+  },
   "v5.82.2": {
     "date": "2026-12-19",
     "time": "2026-12-19T08:34:46.598Z",
