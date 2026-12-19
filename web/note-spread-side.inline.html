@@ -51,10 +51,11 @@
   function track(c){
     let id, off=0, pend=null;   // id: the notebook off was fixed for; pend: a turn to the day beside (leaving)
     const ask=f=>{ try{ return f(); }catch(_){ return null; /* a broken host hook: the old pairing, never a trapped reader */ } };
-    function off_(){ const I=c.info(); if(I.id===id) return off;
-      const p=ask(()=>c.place?c.place():null), b=p&&Number.isFinite(p.before)?p.before:null;
+    let had=false;   // whether a book was there when off was fixed: the Continuous book turned on or off re-counts the open day
+    function off_(){ const I=c.info(), p=ask(()=>c.place?c.place():null); if(I.id===id&&!!p===had) return off;
+      const b=p&&Number.isFinite(p.before)?p.before:null;
       off=pend&&p&&p.id===pend.target?carry(pend.off,pend.dir,pend.dir>0?pend.n:I.n):b===null?0:par(b);
-      id=I.id; pend=null; return off; }
+      id=I.id; had=!!p; pend=null; return off; }
     // A turn to the day beside starts (note-ui edgeGo). target: the host's entry id of that day, so a list open that wins
     // meanwhile is counted afresh, not carried.
     // done(): that turn ended (moved or not): the day now open is fixed (carried when it is the one turned to, even with the

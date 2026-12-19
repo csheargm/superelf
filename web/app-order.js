@@ -73,13 +73,15 @@ function makeAppOpened(d){
     if(JSON.stringify(order())!==before) d.render();
   }
   // An answer drops exactly the opens it carried (by q): an open made, or sent by another tab, meanwhile stays kept.
-  const send=()=>queue(async(m)=>{
-    const sent=off()?[]:pending(); if(!sent.length) return false;
+  // A move made after this send was queued already carried the opens made before it; opens made after that move wait for
+  // their own send, so they are never applied ahead of the move (cut = the newest open when this send was asked for).
+  const send=()=>{ const cut=lastQ; return queue(async(m)=>{
+    const sent=off()?[]:pending().filter((e)=>m===movesMade||e.q<=cut); if(!sent.length) return false;
     const qs=new Set(sent.map((e)=>e.q));
     // Silent on purpose (R5 c): the app itself opened fine; only its place on the home waits. The open is kept on this
     // device, shown first already (order()), and sent again by the next open or the next boot (PROFILE_READY).
     try{ await put({appOpened:slugs(sent)},()=>keep(pending().filter((e)=>!qs.has(e.q))),m); return true; }catch(_){ return false; }
-  });
+  }); };
   function opened(slug){
     if(off()) return Promise.resolve(false);
     const now=pending(); lastQ=Math.max(Date.now(),lastQ+1,...now.map((e)=>e.q+1));
