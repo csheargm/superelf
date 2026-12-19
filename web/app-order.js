@@ -11,6 +11,7 @@
 // before which ({appMove:[a,b]}, with {appFresh} for shownOrder); the node applies both to ITS list with the functions below and answers the result. Until the
 // node confirms, each open stays on this device with its own number (q) and is laid over ME.appOrder (order()), so a
 // reload still shows it first, and the next boot or open sends it again (R5). An answer drops exactly the opens it carried.
+// An open that a ▲/▼ move carries stays on the device as well until the node answers that move (held, makeAppOpened).
 function mruOrder(name,current){ return [name,...(Array.isArray(current)?current:[]).filter((n)=>n!==name)]; }
 // Opens laid over an order, oldest first. Sending the same opens twice gives the same order (a retry is harmless).
 function applyOpened(order,opened){ return (Array.isArray(opened)?opened:[]).reduce((o,s)=>mruOrder(s,o),Array.isArray(order)?order:[]); }
@@ -54,11 +55,17 @@ function makeAppOpened(d){
   // One PUT at a time from this tab (queue): the node applies opens and moves in the order they were made, and an open made
   // while a PUT is out goes with the next one. movesMade: a move shows its order at once, so an earlier answer is not taken.
   let lastQ=0, movesMade=0, chain=Promise.resolve();
+  // held: the numbers (q) of the opens a move of THIS tab carries while that move's PUT is queued or out. Such an open
+  // stays in the device store (a tab closed before the node answers loses no open: the next boot sends it), but this tab
+  // neither shows it on top (the move's own list shows) nor sends it again. In memory only: a reload starts with none.
+  const held=new Set();
   // The caller gets fn's own result or error; the chain only must not stay broken by it, hence the empty catch.
   const queue=(fn)=>{ const m=movesMade, p=chain.then(()=>fn(m)); chain=p.catch(()=>{}); return p; };
   const all=()=>{ const m=d.recall(APP_OPENED_KEY); return m&&typeof m==='object'&&!Array.isArray(m)?m:{}; };
   const ok=(e)=>e&&typeof e.s==='string'&&Number.isFinite(e.q);
-  const pending=()=>{ const u=d.uid(), l=u?all()[u]:null; return Array.isArray(l)?l.filter(ok):[]; };
+  const kept=()=>{ const u=d.uid(), l=u?all()[u]:null; return Array.isArray(l)?l.filter(ok):[]; };   // every open in the store
+  const pending=()=>kept().filter((e)=>!held.has(e.q));   // those no move of this tab carries
+  const drop=(qs)=>keep(kept().filter((e)=>!qs.has(e.q)));
   const slugs=(l)=>l.map((e)=>e.s);
   function keep(list){ const u=d.uid(); if(!u) return; const m=all(); if(list.length) m[u]=list.slice(-APP_OPENED_MAX); else delete m[u]; d.remember(APP_OPENED_KEY,m); }
   // The order the home shows: the node's, with this device's unconfirmed opens on top.
@@ -73,31 +80,35 @@ function makeAppOpened(d){
     if(JSON.stringify(order())!==before) d.render();
   }
   // An answer drops exactly the opens it carried (by q): an open made, or sent by another tab, meanwhile stays kept.
+  // A send queued BEFORE a move (m!==movesMade) sends nothing: the opens made before that move go with the move, and an
+  // open made after it has its own send, queued behind the move, so the node never gets it ahead of the move.
   const send=()=>queue(async(m)=>{
-    const sent=off()?[]:pending(); if(!sent.length) return false;
+    const sent=off()||m!==movesMade?[]:pending(); if(!sent.length) return false;
     const qs=new Set(sent.map((e)=>e.q));
     // Silent on purpose (R5 c): the app itself opened fine; only its place on the home waits. The open is kept on this
     // device, shown first already (order()), and sent again by the next open or the next boot (PROFILE_READY).
-    try{ await put({appOpened:slugs(sent)},()=>keep(pending().filter((e)=>!qs.has(e.q))),m); return true; }catch(_){ return false; }
+    try{ await put({appOpened:slugs(sent)},()=>drop(qs),m); return true; }catch(_){ return false; }
   });
   function opened(slug){
     if(off()) return Promise.resolve(false);
-    const now=pending(); lastQ=Math.max(Date.now(),lastQ+1,...now.map((e)=>e.q+1));
+    const now=kept(); lastQ=Math.max(Date.now(),lastQ+1,...now.map((e)=>e.q+1));
     keep([...now.filter((e)=>e.s!==slug),{s:slug,q:lastQ}]); return send();
   }
   // ▲/▼ (moveApp): a now sits directly above b in list, the tab's list after the move, shown at once and never sent (the
   // node keeps no client list). fresh: the apps shown as new, in shown order (shownOrder); the node uses them only to put
   // those own apps it has not ordered at the head of ITS list, where this drawer shows them. A move is a later, explicit
-  // choice than any open, so the kept opens go out with it (the node applies them first) and are no longer kept: no later
-  // resend can undo the move.
+  // choice than any open, so the kept opens go out with it (the node applies them first) and are held from then on: this
+  // tab does not resend them, so no later resend can undo the move. They leave the store only when the node has answered.
   function moved(a,b,list,fresh){
     if(off()){ d.setOrder(list); return Promise.resolve(false); }
-    const was=pending(), f=(Array.isArray(fresh)?fresh:[]).slice(0,APP_FRESH_MAX); keep([]); movesMade++; d.setOrder(list);
+    const was=pending(), f=(Array.isArray(fresh)?fresh:[]).slice(0,APP_FRESH_MAX), qs=new Set(was.map((e)=>e.q));
+    const free=()=>qs.forEach((q)=>held.delete(q));
+    qs.forEach((q)=>held.add(q)); movesMade++; d.setOrder(list);
     const body={appOpened:slugs(was),appMove:[a,b],...(f.length?{appFresh:f}:{})};
-    return queue(async(m)=>{ try{ await put(body,()=>{},m); return true; }catch(_){
+    return queue(async(m)=>{ try{ await put(body,()=>{ drop(qs); free(); },m); return true; }catch(_){
       // Silent on purpose (R5 c), as main's ▲/▼ was: the move shows now and is lost at a reload, like any unsaved edit;
-      // the opens it carried are kept again, so the next send still delivers them.
-      keep([...was.filter((e)=>!pending().some((p)=>p.s===e.s)),...pending()]); return false; } });
+      // the opens it carried were never taken out of the store and are pending again, so the next send delivers them.
+      free(); return false; } });
   }
   return {order,opened,send,moved,pending:()=>slugs(pending())};   // pending(): the kept slugs, oldest first
 }
