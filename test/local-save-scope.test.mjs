@@ -31,9 +31,10 @@ function store(seed) {
 // 40 notebooks of ANOTHER app on this device, each a large full-text copy (the Journal), all synced (clean).
 const journal = Array.from({ length: 40 }, (_, i) => ({ key: `u1/journal/e${i}.json#t1`, uid: 'u1', slug: 'journal', path: `e${i}.json`,
   tab: 't1', text: '{"pages":[' + 'x'.repeat(200000) + ']}', ts: i, dirty: false, rev: 1 }));
-function local(seed = journal) {
+// post: the sync's write to the node (a test passes its own to see WHEN it runs).
+function local(seed = journal, post = async () => ({ ok: true })) {
   const s = store(seed), timers = [];
-  const ls = make({ db: s.db, tab: 't1', uid: () => 'u1', now: () => 1e12, post: async () => ({ ok: true }), state: () => {}, noteNet: () => {},
+  const ls = make({ db: s.db, tab: 't1', uid: () => 'u1', now: () => 1e12, post, state: () => {}, noteNet: () => {},
     liveTabs: async () => new Set(['t1']), setTimeout: (fn, ms) => { timers.push(ms); return timers.length; }, clearTimeout: () => {} });
   return { ls, ...s, timers };
 }
@@ -60,10 +61,13 @@ test('a notebook save and an ink add arm the sync without reading the store', as
 
 test('a save still syncs its own app\'s dirty notebook first (behaviour kept)', async () => {
   const dirty = { key: 'u1/bible/note-pad.json#t1', uid: 'u1', slug: 'bible', path: 'note-pad.json', tab: 't1', text: '{"pages":[{"s":1}]}', ts: 1, dirty: true, rev: 1 };
-  const { ls, st } = local([...journal, dirty]); const order = [];
-  await ls.save('bible', 'notes/43-7.json', { a: 1 }, async () => { order.push('direct'); return { ok: true }; });
-  assert.equal(st.rows.get(dirty.key).dirty, false, 'the Bible\'s own notebook went first');
-  assert.deepEqual(order, ['direct']);
+  const order = [], state = [];   // state: whether the notebook was still dirty at each step
+  const { ls, st } = local([...journal, dirty], async () => { order.push('sync'); state.push(st.rows.get(dirty.key).dirty); return { ok: true }; });
+  await ls.save('bible', 'notes/43-7.json', { a: 1 }, async () => { order.push('direct'); state.push(st.rows.get(dirty.key).dirty); return { ok: true }; });
+  assert.equal(st.rows.get(dirty.key).dirty, false, 'the Bible\'s own notebook was synced');
+  // The order itself (nightly review 2026-12-19: only 'direct' was recorded, so a sync AFTER the direct save passed too).
+  assert.deepEqual(order, ['sync', 'direct'], 'the notebook\'s sync goes to the node before the direct save');
+  assert.deepEqual(state, [true, false], 'and the notebook is already clean when the direct save is sent');
 });
 
 test('mutation control (R14): the timer\'s full sync does read the whole store, so the reads above are really counted', async () => {

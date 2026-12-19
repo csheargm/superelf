@@ -13,7 +13,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { skip, setup, teardown, newContext, textMode } from './helpers-note-link.mjs';
-import { ENGINE, tooEarly, ids, seed, disk, diskWait, open, near, WAIT_MS } from './helpers-spread-days.mjs';
+import { ENGINE, tooEarly, ids, seed, disk, diskText, diskWait, open, near, WAIT_MS } from './helpers-spread-days.mjs';
 
 before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
@@ -41,6 +41,8 @@ test(`${ENGINE} the next day's page on the right stays there when a stroke opens
     assert.ok(Math.abs(s.p[0][0] - want[0]) < 0.01 && Math.abs(s.p[0][1] - want[1]) < 0.01, `it starts where it was drawn (${s.p[0]} vs ${want})`);
     assert.ok(s.p.length >= 5, 'the whole stroke, not a dot');
     // Mirrored: d0's page on the left (a picture now) opens d0 in place; in Text mode only the open, no caret, nothing written.
+    const textWas = ids.map(diskText);   // every page's typed text before the Text click
+    assert.ok(textWas.flat().length === 6 && textWas.flat().every((t) => typeof t === 'string' && t.includes('Day ')), 'CONTROL: each page has its seeded text on disk');
     await textMode(A.frame); await A.watch();
     await A.page.mouse.click(A.toScreen(L, 0.5, 0.8).x, A.toScreen(L, 0.5, 0.8).y);
     await A.frame.waitForFunction(() => curId === 'd0', null, { timeout: WAIT_MS }); await A.quiet();
@@ -48,6 +50,9 @@ test(`${ENGINE} the next day's page on the right stays there when a stroke opens
     assert.equal(await A.moved(), 0, 'no slide while d0 opened'); assert.equal(s2[0].what, 'ink'); near(s2[0].r, L, 'd0\'s live page has the rect its picture had');
     await A.frame.evaluate(() => pad.flush()); await A.page.waitForTimeout(800);
     assert.deepEqual(ids.map(disk).map((d) => d.map((p) => p.length)), [[3], [4, 3], [3, 3, 3]], 'the Text click wrote nothing');
+    // The strokes alone cannot show a text write (nightly review 2026-12-19): the typed text of every page is unchanged too.
+    assert.deepEqual(ids.map(diskText), textWas, 'the Text click changed no typed text');
+    assert.equal(await A.frame.evaluate(() => document.querySelector('.pan-textlayer').innerHTML), textWas[0][0], 'and the open page shows that same text (nothing typed, waiting unsaved)');
     assert.match(await A.frame.evaluate(() => PATips.registered().find((t) => t.id === 'note-spread-day-open').text), /文字模式.* · .*in Text mode/, 'the hint says it is for Text mode');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }

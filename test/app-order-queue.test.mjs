@@ -178,3 +178,40 @@ test('moved() sends the fresh apps it was given with the move, and nothing extra
   assert.deepEqual(node.calls[1], { appOpened: [], appMove: ['redflags', 'school'] }, 'no fresh apps: no appFresh field');
   await node.release(1); await q;
 });
+
+// Nightly review 2026-12-19, finding 5: the send queued for open B ran after the move was made, found open C (made after
+// the move) in the store and sent C BEFORE the move, so the node put the moved apps over C.
+test('open A, open B, move, open C while the first PUT is out: the node gets A, then A+B with the move, then C', async () => {
+  const node = fakeNode(), t = tab(node);
+  const first = t.o.opened('school'); await tick();   // its PUT is out
+  const b = t.o.opened('notes');                      // queued behind it
+  const mv = t.o.moved('technews', 'notes', ['technews', 'notes', 'school', 'redflags', 'bible']);
+  const c = t.o.opened('bible');                      // opened after the move
+  for (let i = 0; i < 3; i++) { await tick(); assert.ok(node.held[i], `PUT ${i + 1} went out`); await node.release(i); }
+  assert.deepEqual(await Promise.all([first, b, mv, c]), [true, false, true, true]);
+  // The move carries school again (its answer had not come when the move was made): a second time changes nothing.
+  assert.deepEqual(node.calls, [{ appOpened: ['school'] }, { appOpened: ['school', 'notes'], appMove: ['technews', 'notes'] }, { appOpened: ['bible'] }]);
+  assert.deepEqual(node.order, ['bible', 'technews', 'notes', 'school', 'redflags'], 'the open made last is first; the move stands under it');
+  assert.deepEqual(t.me.appOrder, node.order); assert.deepEqual(t.o.pending(), []);
+});
+
+// Finding 6: moved() took the opens out of the device store before the node answered, so a tab closed (or a PUT lost)
+// in between lost them for good.
+test('a tab closed while a move is out loses no open: the store keeps it until the node answers', async () => {
+  const node = fakeNode(), t = tab(node);
+  node.fail = true; await t.o.opened('notes'); node.fail = false;   // an open the node never confirmed
+  const [shown, a, b] = swap(t.o.order(), 'notes', 1);
+  const p = t.o.moved(a, b, shown); await tick();                   // the move's PUT is out, not answered
+  assert.deepEqual(t.o.pending(), [], 'this tab shows the move and does not resend the open');
+  assert.deepEqual(t.o.order(), shown);
+  const lost = fakeNode();   // the tab is closed and that PUT never reached a node: the next boot, same device store
+  const re = tab(lost, t.store);
+  assert.deepEqual(re.o.pending(), ['notes'], 'the open is still on the device');
+  const s = re.o.send(); await tick(); await lost.release(0);
+  assert.equal(await s, true); assert.equal(lost.order[0], 'notes', 'and the boot delivers it');
+  // The first tab lives on instead: the node's answer to the move takes the open out of the store.
+  const node2 = fakeNode(), t2 = tab(node2);
+  node2.fail = true; await t2.o.opened('notes'); node2.fail = false;
+  const q = t2.o.moved(a, b, shown); await tick(); await node2.release(0);
+  assert.equal(await q, true); assert.deepEqual(tab(node2, t2.store).o.pending(), [], 'answered: nothing kept');
+});

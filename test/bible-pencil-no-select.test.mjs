@@ -24,7 +24,10 @@ function run({ inkStopsPen = true, src = block } = {}) {
   const touchstart = (touches, changed) => { let prevented = false;
     h.touchstart({ touches, changedTouches: changed, preventDefault() { prevented = true; } }); return prevented; };
   const selectstart = () => { let p = false; doc.selectstart({ target: verse, preventDefault() { p = true; } }); return p; };
-  return { down, up, hold, select, touchstart, selectstart, press: (t) => { down(t); up(t); }, timers: () => timers, asks: () => asks,
+  // A finger tap on a chapter-end button (#ch-end, inside #verses): its down is never counted, its lift reaches the window.
+  const endTap = (pointerId) => { doc.pointerdown({ target: { closest: (q) => (q === '#ch-end' ? {} : null) }, pointerType: 'touch', pointerId });
+    win.pointerup({ pointerType: 'touch', pointerId }); };
+  return { endTap, down, up, hold, select, touchstart, selectstart, press: (t) => { down(t); up(t); }, timers: () => timers, asks: () => asks,
     selected, click: (e) => h.click(e), tinted: () => cls.has('press'), move: (e) => doc.pointermove(e), wait: (ms) => { clock += ms; } };
 }
 test('a Pencil press starts no long-press and its click never reaches the verse (ink layer stops the down)', () => {
@@ -125,4 +128,13 @@ test('a click on the chapter-end buttons (#ch-end) is never swallowed, even righ
   const r = run(); r.press('pen'); r.wait(50);
   let stopped = false; const h = { target: { closest: (s) => (s === '#ch-end' ? {} : null) }, stopPropagation() { stopped = true; }, preventDefault() {} };
   r.down('pen', 9); r.click(h); assert.equal(stopped, false);
+});
+
+// Nightly review 2026-12-19: the lift of a finger pressed on a chapter-end button took one off the count of fingers on the
+// verses, so a second finger joining a resting one (a pinch) was read as a lone finger and started a long-press.
+test('a finger lifted from a chapter-end button leaves the count of fingers on the verses alone', () => {
+  const r = run(); r.down('touch', 1); assert.equal(r.timers(), 1, 'CONTROL: a lone finger on a verse starts its long-press timer');
+  r.endTap(3);                                   // another finger taps Next / Previous while the first one rests
+  r.down('touch', 2); assert.equal(r.timers(), 1, 'the second finger on the verses is a second finger: no long-press timer');
+  r.hold(600); assert.equal(r.asks(), 0, 'two fingers resting: the first timer asks nothing');
 });

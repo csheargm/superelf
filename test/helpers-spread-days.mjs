@@ -30,6 +30,8 @@ export function seed(pcs = PCS) {
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
 }
 export const disk = (id) => readNoteJson(path.join(notesDir(), `entry-${id}.json`)).pages.map((p) => p.strokes || []);
+// The typed text of each page of a day, as saved (a check that nothing was written reads this beside the strokes).
+export const diskText = (id) => readNoteJson(path.join(notesDir(), `entry-${id}.json`)).pages.map((p) => p.pageHtml);
 export async function diskWait(page, pred, what, days = ids) { let last = null;
   for (const t0 = Date.now(); Date.now() - t0 < WAIT_MS;) { try { last = days.map(disk); if (pred(last)) return last; } catch { /* a half-written file */ } await page.waitForTimeout(200); }
   assert.fail(`${what}: ${JSON.stringify(last && last.map((d) => d.map((p) => p.length)))}`); }

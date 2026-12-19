@@ -116,6 +116,10 @@ const imTextOf=(p)=>typeof p.pageHtml==='string'?p.pageHtml:'';
 // taken-in version read as an ancestor replaced a copy's text and lost it). The mark travels with every later version,
 // the loser's too, so a re-send of that version stays old after the page loses a later conflict (review r2 B2).
 const IM_SETTLED='~';
+// TWO TEXTS UNDER ONE VERSION（同一版本号的两段文字）: the version mark alone cannot name the one that went to a copy (it is the
+// page's own version too), so that copy is marked by version AND text. Only a re-send of exactly that text is older; any
+// other text under the same version is still a new conflict and gets its own copy.
+const imSameMark=(hv,text)=>hv+'='+imHash(text);
 const imHistOf=(p)=>Array.isArray(p[IM_HH])?p[IM_HH]:[];
 const imAncOf=(p)=>imHistOf(p).filter((x)=>typeof x==='string'&&x[0]!==IM_SETTLED);
 const imSettledOf=(p)=>new Set(imHistOf(p).filter((x)=>typeof x==='string'&&x[0]===IM_SETTLED).map((x)=>x.slice(1)));
@@ -130,7 +134,8 @@ function imMergeText(a,b,copy){
   if(ha!==hb&&imAncOf(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))};   // a was edited on top of b
   if(ha!==hb&&imAncOf(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
   // A version the other side settled is older than it: its text already has its place (a re-send, an ink-only save).
-  const sa=ha!==hb&&imSettledOf(a).has(hb), sb=ha!==hb&&imSettledOf(b).has(ha);
+  const sa=ha!==hb?imSettledOf(a).has(hb):ta!==tb&&imSettledOf(a).has(imSameMark(hb,tb));
+  const sb=ha!==hb?imSettledOf(b).has(ha):ta!==tb&&imSettledOf(b).has(imSameMark(ha,ta));
   if(sa!==sb) return sa?{pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))}:{pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
   if(ta===tb) return ha===hb?{pageHtml:ta,hv:ha,hh:both()}:{pageHtml:ta,hv:ha>hb?ha:hb,hh:cap(both().concat([ha>hb?hb:ha]))};   // the same text reached twice: the other version is history
   // One copy is the merge of two versions the other already descends from: the other was edited on top of that merge.
@@ -151,7 +156,8 @@ function imMergeText(a,b,copy){
   if(copy){ const xa=imHash(ta), xb=imHash(tb), aStays=xa!==xb?xa>xb:ta>tb, [w,l]=aStays?[a,b]:[b,a];
     // The loser's line goes in as SETTLED marks, never as ancestors: its own marks, and each of its ancestors the winner
     // does not descend from (a device that types on the page that stayed must not look like it typed on the copy).
-    const wa=new Set(imAncOf(w).concat([imHvOf(w)])), marks=[...imSettledOf(l)].concat(imAncOf(l).filter((v)=>!wa.has(v)),[imHvOf(l)]).map((v)=>IM_SETTLED+v);
+    const wa=new Set(imAncOf(w).concat([imHvOf(w)])), marks=[...imSettledOf(l)].concat(imAncOf(l).filter((v)=>!wa.has(v)),[imHvOf(l)],
+      imHvOf(l)===imHvOf(w)?[imSameMark(imHvOf(l),imTextOf(l))]:[]).map((v)=>IM_SETTLED+v);   // one version, two texts: imSameMark
     return {pageHtml:imTextOf(w),hv:imHvOf(w),hh:cap(marks.slice(0,-1).concat(hist(w),marks.slice(-1))),lost:{pageHtml:imTextOf(l),hv:imHvOf(l),hh:cap(hist(l))}}; }
   const aLeads=ha!==hb?ha>hb:ta>=tb, [win,lose]=aLeads?[ta,tb]:[tb,ta], [hi,lo]=ha>=hb?[ha,hb]:[hb,ha];
   const have=new Set(imBlocks(win).map((blk)=>blk.trim()));
