@@ -11,6 +11,8 @@
      No book (the Continuous book off, the Bible note, a host with no place hook): off 0, the old pairing 1+2, 3+4.
      FIXED PER DAY. off is decided once, when a day is opened or turned to (a new notebook id on the pad), and never moves
      while that day is open: a page added here, or an earlier day changed on another device, moves nothing under the user.
+     The one exception is the user's own switch: the Continuous book turned on or off while a day stays open (place() gains
+     or loses its answer) counts that day again, at once, so the spread never keeps the pairing of the other setting.
        · Turned to from the day beside it (note-ui edgeGo → leaving(dir)): CARRIED, so the seam is seamless: forward,
          off + the pages of the day left; backward, off − the pages of the day arrived at.
        · Opened any other way (the list, Today, a reload, a search hit): counted afresh from the host's index.
@@ -49,12 +51,13 @@
   const carry=(off,dir,n)=>par(dir>0?off+pcOf(n):off-pcOf(n));
 
   function track(c){
-    let id, off=0, pend=null;   // id: the notebook off was fixed for; pend: a turn to the day beside (leaving)
+    let id, off=0, pend=null, had=false;   // id: the notebook off was fixed for; pend: a turn to the day beside (leaving); had: a book answered then
     const ask=f=>{ try{ return f(); }catch(_){ return null; /* a broken host hook: the old pairing, never a trapped reader */ } };
-    function off_(){ const I=c.info(); if(I.id===id) return off;
-      const p=ask(()=>c.place?c.place():null), b=p&&Number.isFinite(p.before)?p.before:null;
+    // place() is asked on every call (the host walks its list of days; cost not measured, docs/TODO.md): only its answer tells the book's switch.
+    function off_(){ const I=c.info(), p=ask(()=>c.place?c.place():null); if(I.id===id&&!!p===had) return off;
+      const b=p&&Number.isFinite(p.before)?p.before:null;
       off=pend&&p&&p.id===pend.target?carry(pend.off,pend.dir,pend.dir>0?pend.n:I.n):b===null?0:par(b);
-      id=I.id; pend=null; return off; }
+      id=I.id; had=!!p; pend=null; return off; }
     // A turn to the day beside starts (note-ui edgeGo). target: the host's entry id of that day, so a list open that wins
     // meanwhile is counted afresh, not carried.
     // done(): that turn ended (moved or not): the day now open is fixed (carried when it is the one turned to, even with the

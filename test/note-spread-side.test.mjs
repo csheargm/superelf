@@ -98,6 +98,15 @@ test('tracker: no book (no place, a broken hook, a summary) is the old pairing',
   const v = S.track({ info: () => ({ id: 'x', n: 2 }), place: () => ({ id: 'x', before: null }) }); assert.equal(v.off(), 0);
 });
 
+// Nightly review 2026-12-19: the Continuous book turned on or off with the same day open kept the other setting's offset.
+test('tracker: the Continuous book turned on or off while a day stays open counts that day again; the index alone still moves nothing', () => {
+  const index = { a: 3 }; const P = pad(index); let on = false; const place = P.h.place; P.h.place = () => (on ? place() : null);
+  assert.equal(P.t.off(), 0, 'the book off: the old pairing');
+  on = true; assert.equal(P.t.off(), 1, 'turned on, the same day open: three pages before it, it starts on the right');
+  index.a = 4; assert.equal(P.t.off(), 1, 'the book still on: an index change moves nothing under the user');
+  on = false; assert.equal(P.t.off(), 0, 'turned off: back to 1+2, 3+4');
+  on = true; assert.equal(P.t.off(), 0, 'turned on again: counted afresh from the index (four pages before)');
+});
 test('PAYearBook.pagesBefore: this year\'s earlier days by page count (missing → 1); today\'s blank page after all; none for a summary', () => {
   const Y = 2026, t = (m, d) => new Date(Y, m, d, 9).getTime(), now = t(11, 18);
   const E = [{ id: 'c', created: t(0, 3), pc: 3 }, { id: 'a', created: t(0, 1), pc: 2 }, { id: 'b', created: t(0, 2) },
