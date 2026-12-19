@@ -1,4 +1,13 @@
 {
+  "v5.82.5": {
+    "date": "2026-12-19",
+    "time": "2026-12-19T17:43:36.585Z",
+    "features": [],
+    "fixes": [
+      "经文上快速书写的笔画不再消失 · Fast handwriting on the verses no longer vanishes"
+    ],
+    "through": "90d519a3128f2a1db90cb2f7d2ac86213e7d90a6"
+  },
   "v5.82.4": {
     "date": "2026-12-19",
     "time": "2026-12-19T12:30:24.409Z",
