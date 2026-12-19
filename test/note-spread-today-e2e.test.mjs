@@ -10,7 +10,8 @@
 // WebKit (PA_E2E_ENGINE=webkit). Throwaway root, generated data, never a live node.
 // INVARIANTS: today's page keeps the rect and side its picture had, nothing slides, the last day's page shows once; a stroke
 // on today's picture or on the legacy day's is not kept, the "not kept" word shows, the day opens, and nothing changes on
-// disk; a palm under the pen adds no stroke to either day.
+// disk; a palm under the pen adds no stroke to either day. A last day dated TODAY has no blank page past it: the facing
+// slot is its next sheet and a stroke there is kept as its new page (round 4, as main).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -78,6 +79,28 @@ test(`${ENGINE} a stroke on today's blank page beside the last day opens it in p
     assert.equal(await A.frame.evaluate(() => pad.inkBoxes().strokes.length), 0, 'today\'s live page holds no stroke (none placed by position)');
     assert.deepEqual(counts([disk('d3')]), [[3]], 'd3 keeps its one page and its ink');
     const sides = await A.sides(); assert.deepEqual(sides.map((x) => x.what), ['pic', 'ink'], 'today live on the right');
+    assert.deepEqual(A.errs, [], 'no page error');
+  } finally { await ctx.close(); }
+});
+
+// REVIEW ROUND 4 (a regression vs main): when the year's last day IS today, the slot past it is that note's next sheet, not
+// a second blank page for today, so the pen stroke there is kept as today's new page (main kept it; round 3 dropped it).
+test(`${ENGINE} the last day dated today: a stroke on the facing slot is kept as its new page, no new entry, no "not kept" word`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+  seed(LAST);
+  const today = new Date(); today.setHours(0, 0, 1, 0); const t = today.getTime();   // today, earlier than now
+  const f = path.join(notesDir(), 'entry-d3.json'), idx = path.join(notesDir(), 'journal.json');
+  fs.writeFileSync(f, JSON.stringify(Object.assign(readNoteJson(f), { created: t, updated: t })));
+  const j = readNoteJson(idx); j.entries.find((e) => e.id === 'd3').created = t; fs.writeFileSync(idx, JSON.stringify(j));
+  const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
+  try {
+    const { A, R } = await atYearEnd(ctx); await words(A);
+    await A.stroke(A.toScreen(R, 0.2, 0.7), A.toScreen(R, 0.6, 0.72));
+    await A.frame.evaluate(() => pad.flush());
+    const got = await diskWait(A.page, (d) => d[0].length === 2 && d[0][1].length === 1, 'the stroke reaches d3 as its page 2', ['d3']);
+    assert.deepEqual(counts(got), [[3, 1]], 'd3 keeps its page and gains the stroke on a new page 2');
+    assert.equal(await A.frame.evaluate(() => curId), 'd3', 'd3 stays open: no blank page for today opened');
+    assert.deepEqual(readNoteJson(idx).entries.filter((x) => !/^d\d$/.test(x.id)), [], 'no new entry for today');
+    assert.doesNotMatch(await A.frame.evaluate(() => window.__said.join(' | ')), NOT_KEPT, 'no "not kept" word');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });

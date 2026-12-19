@@ -503,8 +503,9 @@ pad=PANote.fullscreen({
     // real Journal is never the entry id (promoteNote mints one, freshNotebook the other): a move keyed on it was refused.
     entry:(d)=>{ const t=edgeStep(d); return t?t.id:null; },
     // blank: the day d steps away is today's blank page (no copy, no entry): the spread paints it beside the year's last day
-    // and opens it in place (continuous pages, docs/adr/0065).
-    blank:(d)=>{ const t=edgeAt(d); return !!(t&&t.blank); },
+    // and opens it in place (continuous pages, docs/adr/0065). Only past a last day dated EARLIER than today: past today's
+    // own note the slot stays that note's next sheet, so a pen stroke there is its new page, as before (review round 4).
+    blank:(d)=>{ const t=edgeAt(d), e=curId&&entryById(curId); return !!(t&&t.blank)&&!(e&&sameDay(e.created,Date.now())); },
     // place: the open day's place in the book, the pages before it (web/note-spread-side: which side its first page takes).
     place:()=>book&&book.on()&&window.PAYearBook?{id:curId,before:PAYearBook.pagesBefore(bookRows(),curId,Date.now())}:null,
     // edit: a selection moved onto the next day's page (web/note-xmove dayDrop) is written into THAT note, which is not open
@@ -1103,8 +1104,9 @@ async function newEntry(){
 // through deleteById (the drawer's own path: index first, then the tombstone, then the visited copy) and opens the page
 // next to it in the book. Today's note is kept (the pad clears its page instead): the book ends on today.
 // TODO(R4 seam): this file is over budget; the delete path (deleteById + these two) moves to a notes/delete part.
-const dayNum=t=>{ const d=new Date(Number(t)); return d.getFullYear()*10000+d.getMonth()*100+d.getDate(); };
-const sameDay=(a,b)=>dayNum(a)===dayNum(b);
+// Function declarations (hoisted): edge.blank, wired above in PANote.fullscreen, may ask before this line has run.
+function dayNum(t){ const d=new Date(Number(t)); return d.getFullYear()*10000+d.getMonth()*100+d.getDate(); }
+function sameDay(a,b){ return dayNum(a)===dayNum(b); }
 function canDeleteOpen(){ const e=curId&&entryById(curId); return !!e&&!sameDay(e.created,Date.now()); }
 async function deleteOpenNote(){ const id=curId;
   if(!canDeleteOpen()) return {ok:false,error:'不能删除这篇笔记 · This note cannot be deleted here'};

@@ -13,7 +13,8 @@ that found it in brackets. Pick from here; do not open a side session per item.
   (round 3, the one root rule: onMove/onUp act only for a pointer whose pointerdown the pad accepted). By design.
 - A Draw stroke on a day with no stored page id (a day saved before page ids, today's blank page) is not kept; the
   reader is told to write it again (round 3, simplified from a join by position). To keep it would need that day's
-  page ids stored first (a migration on read), not a third join path. Owner decision.
+  page ids stored first (a migration on read), not a third join path. Owner decision. Today's blank page shows only past
+  a last day dated earlier than today (round 4): past today's own note the slot is its next sheet and the stroke is kept.
 - test/scope-name-clash sees only the FIRST name of `const a=1,b=2`: a second name `own` clashing with an existing
   `const own` in PANote parsed nowhere and every Journal e2e timed out (round 3, caught on the test machine).
 

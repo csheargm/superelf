@@ -34,9 +34,10 @@ day jumped from the right to the left. The owner reads the year as one notebook:
    (review round 2, 2026-12-18): when the year's pages before today are odd, the last day starts on the left and today's
    page is painted on its right, on that day's paper (the paper the blank page opens with). A press or › opens it in
    place. It used to be the empty sheet there: › slid and showed the last day's page in two spreads in a row, and a press
-   added a page to the last day. This holds when the last day is itself dated today: the book's › already opened a new
-   blank page past it, so the press now does the same. No cross-page move goes into today's blank page (the drop stays).
-   A Draw stroke there is not kept (it has no stored page id; rule 7).
+   added a page to the last day. It is painted only past a last day dated EARLIER than today (review round 4, a
+   regression vs main): past today's own note the slot stays that note's next sheet, so writing today and moving onto
+   the facing page keeps the stroke as today's new page, as before. No cross-page move goes into today's blank page (the
+   drop stays). A Draw stroke there is not kept (it has no stored page id; rule 7).
 6. **Step 2: a Draw stroke there is kept as DATA** (pen, marker, highlighter; a pen, a mouse, or a finger where Draw lets a
    finger draw: finger drawing on and no pen down). It is drawn live on a see-through layer above the picture; at the
    lift it becomes a stored stroke (a fresh stable `id`, points in fractions of the page width) and goes at once to the
@@ -120,4 +121,5 @@ Round 3: test/note-spread-onerule.test.mjs (joinInk's refusals; the routing rule
 with controls and the lost-down nib), test/note-spread-onerule-e2e.test.mjs (both engines: an eraser or lasso drag held
 while the day opens under it changes nothing; an id-less day whose read fails keeps nothing and says so; a day with ids
 whose read fails keeps the stroke in the pending adds and it reaches that day once). The today, first-stroke and press
-suites now pin "not kept, said" for id-less days and today's blank page.
+suites now pin "not kept, said" for id-less days and today's blank page. Round 4: the today suite pins a last day dated
+today: the stroke on its facing slot is kept as its new page, with no new entry and no "not kept" word.
