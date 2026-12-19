@@ -130,7 +130,8 @@ function imMergeText(a,b,copy){
   if(ha!==hb&&imAncOf(a).includes(hb)) return {pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))};   // a was edited on top of b
   if(ha!==hb&&imAncOf(b).includes(ha)) return {pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
   // A version the other side settled is older than it: its text already has its place (a re-send, an ink-only save).
-  const sa=ha!==hb&&imSettledOf(a).has(hb), sb=ha!==hb&&imSettledOf(b).has(ha);
+  // Same version, different text: the copy carrying its own version's mark is the one that stayed; a retry of the loser is older.
+  const sa=(ha!==hb||ta!==tb)&&imSettledOf(a).has(hb), sb=(ha!==hb||ta!==tb)&&imSettledOf(b).has(ha);
   if(sa!==sb) return sa?{pageHtml:ta,hv:ha,hh:cap(hist(b).concat(hist(a)))}:{pageHtml:tb,hv:hb,hh:cap(hist(a).concat(hist(b)))};
   if(ta===tb) return ha===hb?{pageHtml:ta,hv:ha,hh:both()}:{pageHtml:ta,hv:ha>hb?ha:hb,hh:cap(both().concat([ha>hb?hb:ha]))};   // the same text reached twice: the other version is history
   // One copy is the merge of two versions the other already descends from: the other was edited on top of that merge.

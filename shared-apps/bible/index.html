@@ -1940,7 +1940,7 @@ function clearSel(){
   window.addEventListener('touchstart',function(e){ if(onChEnd(e.target)&&[...(e.touches||[])].some(t=>t.touchType==='stylus')) e.stopPropagation(); },{capture:true,passive:true});
   for(const t of ['pointerup','pointercancel']) window.addEventListener(t,function(e){
     if(e.pointerType==='pen'){ _penDown=false; _lastPen=Date.now(); return; }
-    if(e.pointerType==='touch'){ _fingers=Math.max(0,_fingers-1); liveFingers.delete(e.pointerId); }
+    if(e.pointerType==='touch'&&liveFingers.delete(e.pointerId)) _fingers=Math.max(0,_fingers-1);   // only a finger that was counted on press
     if(palmIds.delete(e.pointerId)){ _palmHeld=palmIds.size; _palmClick=true; _lastPen=Math.max(_lastPen,Date.now()); clearSel(); }   // the window runs on past a lifted palm
   },{capture:true,passive:true});
   // A palm resting on the glass while the Pencil is down: stop iOS's own long-press selection at the
