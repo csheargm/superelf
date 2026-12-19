@@ -70,7 +70,7 @@ import { laneRunner } from './lib/model-review-agent.mjs';
 import { appOriginated, agentConfined, convoTag, convoReachable, laneArgs, appJailArgs, appReadArgs, ownerCodeDenies } from './lib/agent-origin.mjs';
 import { makeJailWatch } from './lib/app-edit-jail.mjs';
 import { cleanReply, scrubPaths, pathScrubStream, REPLY_EMPTY_TEXT } from './lib/reply-clean.mjs';
-import { appOrderChange, nextAppOrder, APP_ORDER_NO_OWN_APP } from './lib/app-order.mjs';
+import { appOrderChange, nextAppOrder, shelfShown, APP_ORDER_NO_OWN_APP } from './lib/app-order.mjs';
 import { ownApps } from './lib/demo-app.mjs';
 import { consumeMemberAiCall, MEMBER_QUOTA_FILE } from './lib/member-quota.mjs';
 import { runAssessment, pickPanel } from './lib/assess.mjs';
@@ -2152,11 +2152,10 @@ async function handleRequest(req, res) {
     if (req.method === 'GET' && p === '/api/apps') {
       const links = openUrlApps();   // own apps only: a shelf or family app never opens links
       const own = listApps(user).map((a) => ({ ...a, uid: user.id, links: links.has(a.name) }));
-      const ownNames = new Set(own.map((a) => a.name));
       const promoted = demoOn(cfg) ? [] : shelfWithNames().map((a) => ({ ...a, uid: 'shared' }));   // demo: workspace.example apps only
       const promotedNames = new Set(promoted.map((a) => a.name));
-      const family = listFamilyApps()
-        .filter((a) => a.uid !== user.id && !ownNames.has(a.slug) && !promotedNames.has(a.slug))
+      const family = shelfShown(own.map((a) => a.name), listFamilyApps(), 'slug')   // ONE card per app (web/app-order.js)
+        .filter((a) => a.uid !== user.id && !promotedNames.has(a.slug))
         .map((a) => ({ name: a.slug, title: a.title, desc: a.desc, uid: a.uid, fromFamily: true, bilingual: a.bilingual }));   // bilingual: frameLang sends 'both' for it
       return send(res, 200, 'application/json', JSON.stringify([...own, ...promoted, ...family]));
     }

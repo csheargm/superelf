@@ -1244,8 +1244,8 @@ async function loadApps(){
   FORK_APPS=new Set(ownApps.filter(a=>!!a.forkedFrom).map(a=>a.name));   // PAPublish.item: a copy is not published
   const fresh=noteNewApps(ownApps.map(a=>a.name));
   const own=sortBySavedOrder(ownApps,fresh);
-  const shelf=apps.filter(a=>a.uid!==UID); // promoted (uid='shared') + family-shared (uid=owner id)
-  const ownNames=new Set(own.map(a=>a.name));
+  // promoted (uid='shared') + family-shared (uid=owner id), minus the member's own apps: ONE card per app (web/app-order.js shelfShown)
+  const shelf=shelfShown(ownApps.map(a=>a.name),apps.filter(a=>a.uid!==UID));
   // Drawer: own apps (share/delete) + a labelled Family shelf (open/fork, read-only)
   const promotedInShelf=shelf.filter(a=>a.uid==='shared');
   $('#dApps').innerHTML=(own.map((a,i,arr)=>
@@ -1256,7 +1256,7 @@ async function loadApps(){
     +(promotedInShelf.length?'<div class="shelf-head">家庭书架 · Family shelf</div>'+promotedInShelf.map(a=>
     `<div class="dapp" data-u="shared" data-n="${esc(a.name)}">
       ${PAIcons.tileIcon(a)}<span class="dapp-name">${esc(a.title)}${a.sharedBy?` <small style="color:var(--muted)">· ${esc(a.sharedBy)}</small>`:''}</span>
-      ${ownNames.has(a.name)?'<small style="color:var(--accent);font-size:11px">✓ copied</small>':`<button class="plain" style="font-size:12px;padding:3px 8px" data-fork="${esc(a.name)}">Fork</button>`}
+      <button class="plain" style="font-size:12px;padding:3px 8px" data-fork="${esc(a.name)}">Fork</button>
     </div>`).join(''):'');
   PADrawerSections.count('secApps',$('#dApps').querySelectorAll('.dapp').length);   // own + shelf rows, as shown
   // Home: greeting, ask box, Start here, then the dock with the Family shelf (web/home-v2.js PAHome).
