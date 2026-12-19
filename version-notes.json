@@ -1,4 +1,13 @@
 {
+  "v5.82.2": {
+    "date": "2026-12-19",
+    "time": "2026-12-19T08:34:46.598Z",
+    "features": [],
+    "fixes": [
+      "圣经的下一章/上一章按钮不再漏掉点按；保存或显示提示时滚动不再卡顿 · Bible Next / Previous never drop a tap; scrolling no longer stalls on saves or a shown tip"
+    ],
+    "through": "efc76a1ef58075ff3d2a6120f08d76996bbe5b28"
+  },
   "v5.82.1": {
     "date": "2026-12-18",
     "time": "2026-12-19T06:23:52.961Z",
