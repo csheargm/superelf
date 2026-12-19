@@ -125,7 +125,7 @@
       if(e.source===parent&&m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='boolean'&&m[PREF_KEY]!==on&&PICKED===null){ cb.checked=m[PREF_KEY]; set(m[PREF_KEY]); } };
     window.addEventListener('message',onMsg);
     // Hidden mid-stroke: no lift arrives, so the pen hold and the press count go, and a held layout runs (GPT r2).
-    const onHide=()=>{ if(document.visibilityState!=='hidden') return; pointerDown=0; fingers=0; penDown=false; if(held) layout(); };
+    const onHide=()=>{ if(document.visibilityState!=='hidden') return; downs.clear(); pointerDown=0; fingers=0; penDown=false; if(held) layout(); };
     document.addEventListener('visibilitychange',onHide);
 
     function printerOf(nb){ let pf=pfCache.get(nb); if(!pf){ pf=pad.printFor(nb); if(pf) pfCache.set(nb,pf); } return pf; }
@@ -431,14 +431,18 @@
       if(moving()){ stage.style.overflow='hidden'; void stage.offsetHeight; stage.style.overflow=''; }
       stage.scrollTop=(colTop()+b.y)*I.k-I.clear; label(); return true;
     }
+    // The presses down BY POINTER ID, not a count: a count that missed one lift (iPadOS drops some Pencil lifts) stayed above
+    // zero, and the column never followed again (the Bible's palm guard had the same fault, owner iPad 2026-12-18). There is
+    // one Pencil, so a new pen press or any pen lift also ends every older pen press.
+    const downs=new Map(), dropPens=()=>{ for(const [id,t] of downs) if(t==='pen') downs.delete(id); };
     // A press handed on (onPictureDown) is not a second finger: only trusted presses count. A pen down holds the layout.
     // While a day opens and before its copy shows, no pen or mouse may start ink: the stroke would land in the outgoing
     // note (GPT review 2026-12-12). Once this device's copy shows (readOnly), a pen writes on it: PANote holds those
     // strokes and adds them to the fresh copy (heldInk; coordinator 2026-12-12: a seen page never waits). A finger scrolls.
     const down=(e)=>{ if(!e.isTrusted) return;
       if(e.pointerType!=='touch'&&crossing&&!S.info().readOnly){ e.preventDefault(); e.stopPropagation(); return; }
-      pointerDown++; if(e.pointerType==='pen') penDown=true; if(e.pointerType!=='touch') pressAt=performance.now(); };
-    const up=(e)=>{ if(!e.isTrusted) return; pointerDown=Math.max(0,pointerDown-1); if(e.pointerType==='pen'||!pointerDown){ penDown=false; if(held) layout(); }
+      if(e.pointerType==='pen') dropPens(); downs.set(e.pointerId,e.pointerType); pointerDown=downs.size; if(e.pointerType==='pen') penDown=true; if(e.pointerType!=='touch') pressAt=performance.now(); };
+    const up=(e)=>{ if(!e.isTrusted) return; downs.delete(e.pointerId); if(e.pointerType==='pen') dropPens(); pointerDown=downs.size; if(e.pointerType==='pen'||!pointerDown){ penDown=false; if(held) layout(); }
       if(!pointerDown&&!fingers){ clearTimeout(idleT); idleT=setTimeout(follow,IDLE_MS); } };
     // FINGERS ON THE GLASS, by the touch list: when a resting finger's jitter starts a native pan, the browser CANCELS its
     // pointer (pointercancel) while the finger stays down. Counted by pointers alone, the view then thought no one was
@@ -463,7 +467,7 @@
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true); stage.removeEventListener('pointerdown',route,true); stage.removeEventListener('click',route,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);
         for(const t of TOUCH_TYPES) window.removeEventListener(t,touches,{capture:true});
-        clearTimeout(idleT); idleT=0; cancelAnimationFrame(rafT); rafT=0; pointerDown=0; fingers=0; penDown=held=false;
+        clearTimeout(idleT); idleT=0; cancelAnimationFrame(rafT); rafT=0; downs.clear(); pointerDown=0; fingers=0; penDown=held=false;
         for(const cv of pics.values()){ cv.width=0; cv.height=0; } pics.clear(); if(col){ col.remove(); col=null; } live.style.visibility=''; L=null; seen=null; S.set(null); stage.scrollTop=Math.max(0,inPage*k); }
       if(c.changed) c.changed();
     }

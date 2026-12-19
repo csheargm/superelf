@@ -62,14 +62,17 @@ function makeLocalSave(d){
     try{ const c=await d.fetchConfig(); for(const k of Object.keys(LS_DEFAULTS)) if(Number.isInteger(c[k])&&c[k]>0) cfg[k]=c[k]; }
     catch(_){ /* the node did not answer: the last values stand; a failed sync says so on the line */ }
   }
-  const rowsOf=async(pred)=>(await d.db.all(LS_ROWS)).filter((r)=>r.uid===d.uid()&&pred(r)).sort((a,b)=>a.ts-b.ts);
+  // `pre`: a key prefix (offKey(uid,slug,path?)). A scoped sync reads only the rows under it: every Bible save read the WHOLE
+  // store (every notebook's full text) three times on the frame's main thread (owner iPad 2026-12-18: sluggish scroll).
+  const readAll=(st,pre)=>(pre&&d.db.prefix?d.db.prefix(st,pre):d.db.all(st));
+  const rowsOf=async(pred,pre)=>(await readAll(LS_ROWS,pre)).filter((r)=>r.uid===d.uid()&&pred(r)).sort((a,b)=>a.ts-b.ts);
   async function orphanTest(){
     const live=d.liveTabs?await d.liveTabs():null, now=d.now();
     return (r)=>r.tab!==d.tab&&(live?!live.has(r.tab):now-r.ts>LS_ORPHAN_MS);
   }
   // The rows this tab may sync now: its own, and those no live tab owns.
-  async function syncable(pred){
-    const orphan=await orphanTest(), mine=await rowsOf(()=>true);
+  async function syncable(pred,pre){
+    const orphan=await orphanTest(), mine=await rowsOf(()=>true,pre);
     // A closed tab's synced copy goes only when this device holds a newer row of the same note: the newest one is what
     // an offline reopen shows, and the mirror may be older (nightly review 2026-12-12). A node read retires it (readRows).
     // TODO(R4 seam): this file is over budget; the row store (rowsOf, noteRows, peek, syncable, readRows) can move to its own part.
@@ -155,8 +158,8 @@ function makeLocalSave(d){
   // Pending adds go first, one request per note: the node joins each stroke unless it holds its id or a tombstone
   // for it (lib/page-store.mjs applyAdds), so sending one twice — a retry, two tabs — changes nothing. A note not
   // on the node yet keeps its strokes here; a deleted note drops them (it was deleted on purpose).
-  async function syncAdds(pred,opt){
-    const all=(await d.db.all(LS_ADDS)).filter((r)=>r.uid===d.uid()&&pred(r)), byPath=new Map();
+  async function syncAdds(pred,opt,pre){
+    const all=(await readAll(LS_ADDS,pre)).filter((r)=>r.uid===d.uid()&&pred(r)), byPath=new Map();
     for(const r of all){ const k=r.slug+'/'+r.path; (byPath.get(k)||byPath.set(k,[]).get(k)).push(r); }
     let res='ok';
     const chunks=[]; for(const rows of byPath.values()){ let cur=[], bytes=0;   // under the node's per-request cap and the batch size (GPT r1)
@@ -171,35 +174,37 @@ function makeLocalSave(d){
     }
     return res;
   }
-  async function syncWhere(pred,opt){
-    const rows=await syncable(pred), stopped=new Set(); let res='ok';
+  async function syncWhere(pred,opt,pre){
+    const rows=await syncable(pred,pre), stopped=new Set(); let res='ok';
     for(const row of rows){
       if(stopped.has(row.path)) continue;
       let one; try{ one=await syncRow(row,opt); }catch(err){ one=fail({code:'error',error:offMsg(err)}); }
       if(one!=='ok'){ stopped.add(row.path); res=one; if(one==='unreachable') break; }
     }
-    if(res!=='unreachable'){ let addRes='ok'; try{ addRes=await syncAdds(pred,opt); }catch(err){ addRes=fail({code:'error',error:offMsg(err)}); }   // the pending adds, after the rows (order does not matter: an id joins once)
+    if(res!=='unreachable'){ let addRes='ok'; try{ addRes=await syncAdds(pred,opt,pre); }catch(err){ addRes=fail({code:'error',error:offMsg(err)}); }   // the pending adds, after the rows (order does not matter: an id joins once)
       if(res==='ok') res=addRes; }
     if(res==='ok') failingSince=0;
     if(res==='ok'&&rows.length){ d.noteNet(true); if(failMine){ failMine=false; d.state({fail:''}); } }
     return res;
   }
   const opts=(keepalive)=>({keepalive,timeout:cfg.sync_timeout_ms});
-  function syncNow(pred=()=>true,keepalive=false){
+  function syncNow(pred=()=>true,keepalive=false,pre=''){   // pre: see readAll; '' = every row
     if(!d.db) return Promise.resolve('no-db');
-    const go=()=>(d.lock?d.lock(()=>syncWhere(pred,opts(keepalive))):syncWhere(pred,opts(keepalive)));   // one sync across tabs where locks exist: an orphan is never replayed twice
-    const p=(running?running.then(go,go):go()).finally(()=>{ if(running===p) running=null; schedule(); });   // one at a time per tab; only the tail clears the queue
+    const go=()=>(d.lock?d.lock(()=>syncWhere(pred,opts(keepalive),pre)):syncWhere(pred,opts(keepalive),pre));   // one sync across tabs where locks exist: an orphan is never replayed twice
+    const p=(running?running.then(go,go):go()).finally(()=>{ if(running===p) running=null; schedule(pre); });   // one at a time per tab; only the tail clears the queue
     running=p;
     return p;
   }
-  async function schedule(){
+  // After a scoped sync only its scope is re-checked: another note's dirty row armed the timer when it was saved, and the
+  // timer's full sync re-checks every row. A save that just wrote a dirty row arms it without reading anything (arm).
+  async function schedule(pre){
     if(timer||!d.db) return;
-    let rows; try{ rows=(await syncable(()=>true)).concat(await addsOf(()=>true)); }catch(_){ return; /* the store failed: the next save reschedules */ }
-    if(!rows.length||timer) return;
-    timer=later(()=>{ timer=null; syncNow(); },cfg.sync_ms);
+    let rows; try{ rows=(await syncable(()=>true,pre)).concat(await addsOf(()=>true,pre)); }catch(_){ return; /* the store failed: the next save reschedules */ }
+    if(rows.length) arm();
   }
+  function arm(){ if(!timer&&d.db) timer=later(()=>{ timer=null; syncNow(); },cfg.sync_ms); }
 
-  const addsOf=async(pred)=>(await d.db.all(LS_ADDS)).filter((r)=>r.uid===d.uid()&&pred(r));
+  const addsOf=async(pred,pre)=>(await readAll(LS_ADDS,pre)).filter((r)=>r.uid===d.uid()&&pred(r));
   // kind 'ink-add': strokes for one page of one note, kept on this device at once (one record each), then synced.
   async function addInk(slug,path,page,items){
     if(!imValidId(page)) return {ok:false,code:'bad-request',error:'页面编号错误 · bad page id'};
@@ -210,14 +215,14 @@ function makeLocalSave(d){
     try{ for(const item of list){ const key=lsAddKey(d.uid(),slug,path,page,item.id), del=item.del===true;
       await d.db.update(LS_ADDS,key,(cur)=>cur&&!del?undefined:{key,uid:d.uid(),slug,path,page,item,ts:d.now()}); } }   // written once; an undo's {id,del} replaces its own stroke's record
     catch(_){ return direct(); }   // the store refused (blocked upgrade, full): the node now, or a visible failure
-    schedule();
+    arm();
     return {ok:true,local:true,kept:list.length};
   }
   // The pending adds of one note joined to a text read for it (display and the pad's next save), so a reload or
   // a note switch shows them before the node has them. A page the text lacks: left to the node (it makes it again).
   async function withAdds(slug,path,r){
     if(!r||!r.ok||typeof r.text!=='string') return r;
-    let rows=[]; try{ rows=await addsOf((x)=>slug===x.slug&&path===x.path); }catch(_){ return r; /* the store failed: the node's copy is the answer */ }
+    let rows=[]; try{ rows=await addsOf((x)=>slug===x.slug&&path===x.path,offKey(d.uid(),slug,path)+'|'); }catch(_){ return r; /* the store failed: the node's copy is the answer */ }
     if(!rows.length) return r;
     let doc; try{ doc=JSON.parse(r.text); }catch(_){ return r; }
     if(!doc||!Array.isArray(doc.pages)) return r;
@@ -233,9 +238,9 @@ function makeLocalSave(d){
       if(!d.db) return direct();
       // A direct write (a tombstone, an index) lands after its slug's notebooks, and retires this path's
       // rows only once the node (or the offline queue) has it: a refused write erases nothing here.
-      try{ await withDeadline(syncNow((r)=>slug===r.slug&&r.path!==path)); }catch(_){ /* the store failed: the write below still goes */ }
+      try{ await withDeadline(syncNow((r)=>slug===r.slug&&r.path!==path,false,offKey(d.uid(),slug,''))); }catch(_){ /* the store failed: the write below still goes */ }
       const res=await direct();
-      if(res&&res.ok){ try{ for(const r of await rowsOf((r)=>slug===r.slug&&r.path===path)) await d.db.del(LS_ROWS,r.key); }
+      if(res&&res.ok){ try{ for(const r of await noteRows(slug,path)) await d.db.del(LS_ROWS,r.key); }
         catch(_){ /* a row left behind syncs later; the node refuses it over a tombstone (note_deleted) */ } }
       return res;
     }
@@ -245,7 +250,7 @@ function makeLocalSave(d){
       await d.db.update(LS_ROWS,key,(prev)=>({key,uid:d.uid(),slug,path,tab:d.tab,text,ts:d.now(),dirty:true,rev:(prev&&prev.rev||0)+1,
         sent:prev?prev.sent:null,sentHv:prev?prev.sentHv:null,base:prev?prev.base:(rb==null?null:rb)}));
     }catch(err){ return pushMerged(slug,path,text,direct); }   // this device could not keep it (store blocked or full)
-    schedule();
+    arm();
     return {ok:true,local:true,bytes:offBytes(text)};
   }
   // kind 'save-node': a notebook write only the NODE may answer ok (the Journal's next-day move, docs/adr/0064): no row
@@ -256,7 +261,7 @@ function makeLocalSave(d){
   // TODO(R4 seam): this file is over budget; the node pushes (pushText, pushMerged, saveNode) can move to their own part.
   async function saveNode(slug,path,data){
     const text=offText(data), mine=(r)=>slug===r.slug&&r.path===path;
-    if(d.db){ let left=true; try{ await withDeadline(syncNow(mine)); left=(await noteRows(slug,path)).some((r)=>r.dirty); }catch(_){ left=true; /* the store failed: unknown, so refused */ }
+    if(d.db){ let left=true; try{ await withDeadline(syncNow(mine,false,offKey(d.uid(),slug,path))); left=(await noteRows(slug,path)).some((r)=>r.dirty); }catch(_){ left=true; /* the store failed: unknown, so refused */ }
       if(left) return {ok:false,code:'not_synced',error:LS_TXT_NOT_SYNCED}; }
     const rb=readBase.get(pathKey(slug,path)); let base=null, bhv=null, got;
     if(rb!=null){ try{ const s=psSplit(JSON.parse(rb)); base=mapOf(s,s.pages.map((p)=>hash(p.text))); bhv=hvMapOf(s); }catch(_){ base=null; /* no base: the node merges every page stroke by stroke */ } }
@@ -301,7 +306,7 @@ function makeLocalSave(d){
     let rows=[];
     try{ rows=await rowsNow(); }catch(_){ /* the store failed: the node's copy is the answer */ }
     const dirty=rows.filter((r)=>r.dirty), newest=rows[rows.length-1];
-    if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); syncNow((r)=>slug===r.slug&&r.path===path); return {ok:true,text:t,local:true}; }
+    if(dirty.length){ const t=dirty[dirty.length-1].text; readBase.set(pathKey(slug,path),t); syncNow((r)=>slug===r.slug&&r.path===path,false,offKey(d.uid(),slug,path)); return {ok:true,text:t,local:true}; }
     const r=await call();
     if(r&&r.ok&&r.offline&&newest&&!(r.ts>newest.ts)) return {ok:true,text:newest.text,local:true};   // unless the mirror's copy is the newer one
     // From the mirror (a read-ahead's fresh read): a synced row of this device is newer than the mirror, which no
@@ -323,7 +328,7 @@ function makeLocalSave(d){
     return r;
   }
   // Before a kind that reads the note on the node (search, summary, ask): this app's notebooks land first.
-  const flushSlug=(slug)=>d.db?withDeadline(syncNow((r)=>slug===r.slug)):Promise.resolve('no-db');
+  const flushSlug=(slug)=>d.db?withDeadline(syncNow((r)=>slug===r.slug,false,offKey(d.uid(),slug,''))):Promise.resolve('no-db');
   if(d.onTrigger) d.onTrigger((reason)=>{
     if(reason==='visible'){ refreshConfig(); syncNow(); }
     else syncNow(()=>true,true);   // pagehide / hidden: keepalive where the body fits

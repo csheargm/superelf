@@ -3,6 +3,14 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Bible Next / Previous and scrolling, known limits · 圣经翻页与滚动的已知限制 (2026-12-18, fix/bible-nav-scroll)
+- Not tried on the iPad or in the iPad Simulator: a Pencil tap on Next / Previous, and scroll feel with a large local
+  store. Both proven in Chromium and WebKit with dispatched pen events and measured stores only.
+- PEN_STALE_MS (2 s) and SCROLL_SETTLE_MS (80 ms) are guessed. A Pencil held perfectly still on the glass for over 2 s
+  stops counting as down (the palm window then runs from its last move).
+- test/bible-press-e2e.test.mjs open() can fail with ENOTEMPTY when it clears notes/ while the node still writes the last
+  test's page store (.ps); seen once in WebKit on the test machine, passed on rerun. Wait for the save before clearing.
+
 ## First stroke on the neighbour day's page, known limits · 邻日第一笔的已知限制 (2026-12-18, feat/one-press-next-day, ADR 0066 step 2)
 - Playwright WebKit: a tab reopened right after setOffline(false) got 503 from the service worker for the app page and the
   Journal never loaded (test machine). The offline e2e case blocks the worker. Not verified on iPad Safari; may be the
@@ -296,9 +304,11 @@ Each failed once in a webkit shard today and passed on rerun; nobody has read it
 - test/helpers-note-link.mjs openJournal: `await window.PANotesBoot` waits on nothing (no code sets it; 6 suites use it), so a note's open is only a guessed 300 ms; give the Journal a real "open done" signal and wait on it.
 
 ## Background work after an open · 打开后的后台工作 (2026-12-13, Bible chapter cache + Journal leave fix)
-- Local-save index: web/local-save.js rowsOf() does a getAll of EVERY row (every note's text) per save. Measured
-  2026-12-13 on a 110 MB store: about 300 ms per read under 4x CPU slowdown in Chromium, 11 to 21 ms main-thread in
-  iOS Simulator WebKit. Read only the app's (or the note's) rows by a key range, as readRows() already does.
+- DONE 2026-12-18 (fix/bible-nav-scroll): a save, a notebook save and an ink add read only their own key range; only the
+  timer's, the boot's and a page show's full sync still read every row (test/local-save-scope.test.mjs). Left: that full
+  sync still reads every row's text; a uid+dirty index would end it (a store version bump).
+- Bible Next / Previous (2026-12-18): a Pencil tap on #ch-end now presses the button (the ink layer and guardInk never see
+  it). Proven with dispatched pen events in Chromium and WebKit only; check once on the iPad that a Pencil tap turns the page.
 - The Journal's idle fill still reads from the node every note the device's warm set (offline.warm_files, 40) does not
   hold, on every Journal open (a fill read no longer re-downloads a note it holds, and no longer churns the warm set).
 - Every online boot re-fetches the configured app pages (Notes, Bible) through the worker, release or not

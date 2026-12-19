@@ -14,7 +14,7 @@ function run({ inkStopsPen = true, src = block } = {}) {
     setTimeout: (fn, ms) => { if (ms === 500) { timers++; lp.push(fn); } else later.push(fn); return 1; },
     lpCancel() {}, _lpFired: false, _lpTimer: null, _lpX: 0, _lpY: 0, LONG_PRESS_MS: 500, LONG_PRESS_SLOP: 10, longPressVerse() { asks++; } };
   vm.runInNewContext(src.replace(';let _penPress', 'var _penPress'), ctx);
-  const down = (pointerType, pointerId = 1) => { const e = { target: { closest: () => verse }, pointerType, pointerId, clientX: 0, clientY: 0 };
+  const down = (pointerType, pointerId = 1) => { const e = { target: { closest: (s) => (s === "#ch-end" ? null : verse) }, pointerType, pointerId, clientX: 0, clientY: 0 };
     doc.pointerdown(e); if (!(inkStopsPen && pointerType === 'pen')) h.pointerdown(e); };   // the ink layer stops a Pencil down at #verses
   const up = (pointerType, pointerId = 1) => { win.pointerup({ pointerType, pointerId, target: verse });
     let stopped = false; h.click({ stopPropagation() { stopped = true; }, preventDefault() {} });
@@ -25,7 +25,7 @@ function run({ inkStopsPen = true, src = block } = {}) {
     h.touchstart({ touches, changedTouches: changed, preventDefault() { prevented = true; } }); return prevented; };
   const selectstart = () => { let p = false; doc.selectstart({ target: verse, preventDefault() { p = true; } }); return p; };
   return { down, up, hold, select, touchstart, selectstart, press: (t) => { down(t); up(t); }, timers: () => timers, asks: () => asks,
-    selected, tinted: () => cls.has('press'), move: (e) => doc.pointermove(e), wait: (ms) => { clock += ms; } };
+    selected, click: (e) => h.click(e), tinted: () => cls.has('press'), move: (e) => doc.pointermove(e), wait: (ms) => { clock += ms; } };
 }
 test('a Pencil press starts no long-press and its click never reaches the verse (ink layer stops the down)', () => {
   const r = run(); r.press('pen'); assert.equal(r.timers(), 0); assert.deepEqual(r.selected, []);
@@ -104,4 +104,25 @@ test('Pencil hover (no contact) does not swallow a finger tap or a deliberate ho
 test('Pencil drag ON the glass still refreshes the palm window', () => {
   const r = run(); r.wait(2000); r.move({ pointerType: 'pen', buttons: 1, pressure: 0.5 });
   r.down('touch', 2); r.hold(700); assert.equal(r.asks(), 0);
+});
+
+// ═══ a LOST Pencil lift (owner iPad 2026-12-18: taps dead "sometimes"): the guard must end, never stay on for good ═══
+// The old count (_penDown++ / --) stayed above zero after one lost lift; a later full pen tap left it there too.
+test('lost lift, then a full Pencil tap: a finger tap 700 ms later selects again', () => {
+  const r = run(); r.down('pen', 9); r.wait(100); r.press('pen'); r.wait(700); r.press('touch'); assert.deepEqual(r.selected, [3]);
+});
+test('lost lift, then a Pencil hover: the next finger tap selects', () => {
+  const r = run(); r.down('pen', 9); r.wait(700); r.move({ pointerType: 'pen', buttons: 0, pressure: 0 }); r.press('touch'); assert.deepEqual(r.selected, [3]);
+});
+test('lost lift and nothing after it: the guard ends once the Pencil is quiet (PEN_STALE_MS)', () => {
+  const r = run(); r.down('pen', 9); r.wait(2100); r.press('touch'); assert.deepEqual(r.selected, [3]);
+});
+test('mutation control (R14): a Pencil held down and moving still guards a palm', () => {
+  const r = run(); r.down('pen', 9); r.wait(1500); r.move({ pointerType: 'pen', buttons: 1, pressure: 0.5 }); r.wait(1500);
+  r.down('touch', 2); r.hold(700); assert.equal(r.asks(), 0);
+});
+test('a click on the chapter-end buttons (#ch-end) is never swallowed, even right after a Pencil stroke', () => {
+  const r = run(); r.press('pen'); r.wait(50);
+  let stopped = false; const h = { target: { closest: (s) => (s === '#ch-end' ? {} : null) }, stopPropagation() { stopped = true; }, preventDefault() {} };
+  r.down('pen', 9); r.click(h); assert.equal(stopped, false);
 });

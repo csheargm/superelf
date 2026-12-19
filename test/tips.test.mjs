@@ -18,7 +18,7 @@ const SLUG = 'notes', PROMPT = 'my override';
 const flush = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
 
 // One app page (an iframe) for an account `me`: PAAppPrefs + PATips, the shell answering each request on a microtask.
-function page(me, { width = 375, height = 812, refuseRead = false, tipsSrc = TIPS_SRC, raf = null, ro = null, mo = null, io = null, tipW = 220 } = {}) {
+function page(me, { width = 375, height = 812, refuseRead = false, tipsSrc = TIPS_SRC, raf = null, ro = null, mo = null, io = null, tipW = 220, timeout = () => 0 } = {}) {
   const shell = loadShellAppSettings({ me });
   const on = [], writes = [], reads = { n: 0 };
   const deliver = (m) => {
@@ -36,7 +36,7 @@ function page(me, { width = 375, height = 812, refuseRead = false, tipsSrc = TIP
   if (mo) win.MutationObserver = mo; if (io) win.IntersectionObserver = io;
   const body = fakeEl('body');
   const doc = { body, documentElement: fakeEl('html'), createElement: (t) => fakeEl(t, undefined, tipW), addEventListener: (t, f, cap) => { if (cap) (dh[t] = dh[t] || []).push(f); }, querySelector: () => null };
-  const run = (src) => new Function('window', 'document', 'parent', 'setTimeout', 'clearTimeout', src)(win, doc, parent, () => 0, () => {});   // eslint-disable-line no-new-func
+  const run = (src) => new Function('window', 'document', 'parent', 'setTimeout', 'clearTimeout', src)(win, doc, parent, timeout, () => {});   // eslint-disable-line no-new-func
   run(PREFS_SRC); run(tipsSrc);
   return { win, doc, body, writes, run, T: win.PATips, fireDoc: (t) => (dh[t] || []).forEach((f) => f({})), fireWin: (t) => (wh[t] || []).forEach((f) => f({})), tip: () => [...doc.documentElement.children, ...body.children].find((c) => c.classList.contains('pat-tip')),
     reads, push: (source = parent) => on.slice().forEach((f) => f({ data: { pa: 'prefs' }, source })) };
@@ -185,7 +185,7 @@ test('each of the 11 recent features registers its tip in its own file, 中文 t
 });
 
 // A shown tip follows its anchor (scroll / click / resize), and drops UNSEEN when the anchor is gone.
-const FOLLOW_OFF = TIPS_SRC.replace("document.addEventListener('scroll',onScroll,true);", '').replace("document.addEventListener('click',()=>{ follow(); later(check); },true);", "document.addEventListener('click',()=>later(check),true);");
+const FOLLOW_OFF = TIPS_SRC.replace("document.addEventListener('scroll',onScrollSlide,true);", '').replace("document.addEventListener('click',()=>{ follow(); later(check); },true);", "document.addEventListener('click',()=>later(check),true);");
 async function shownPage(id, a, opts = {}) {
   const raf = frames(); const p = page(meWith(), { raf, ...opts });
   p.T.register({ id, anchor: () => a, text: '跟 · F' });
@@ -221,6 +221,25 @@ test('anchor scrolled but still visible: the tip is re-placed next to it', async
     a.rect = { top: 400, left: 20, width: 40, height: 30 }; p.fireDoc('scroll'); raf.run();
     const top = parseFloat(p.tip().style.top);
     assert.equal(top === 400 + 30 + 6, src === TIPS_SRC, src === TIPS_SRC ? 'below the moved anchor' : 'R14: without the fix it stays put');
+  }
+});
+// Owner iPad 2026-12-18 (Bible scroll sluggish while a tip showed): a scroll SLIDES the placed tip with its anchor; the full
+// placement (every control and text line on the page) runs once, after the scroll stops, never once per scroll frame.
+// TODO(R4 seam): this file is over budget; the follow/scroll tests and page() can move to tips-follow.test.mjs + helpers-tips.mjs.
+const SCROLL_FULL = TIPS_SRC.replace("document.addEventListener('scroll',onScrollSlide,true);", "document.addEventListener('scroll',onScroll,true);");
+test('a burst of scroll frames measures the page 0 times; one full placement follows once the scroll stops', async () => {
+  assert.notEqual(SCROLL_FULL, TIPS_SRC, 'the R14 mutation matched');
+  for (const src of [TIPS_SRC, SCROLL_FULL]) {
+    const timers = []; const a = anchorAt(100);
+    const { p, raf } = await shownPage('sl', a, { tipsSrc: src, timeout: (fn) => { timers.push(fn); return timers.length; } });
+    let measured = 0; p.doc.querySelectorAll = () => { measured++; return []; };   // place() reads every control on the page through it
+    const top0 = parseFloat(p.tip().style.top);
+    for (let i = 1; i <= 10; i++) { a.rect = { top: 100 + 5 * i, left: 20, width: 40, height: 30 }; p.fireDoc('scroll'); raf.run(); }
+    if (src === SCROLL_FULL) { assert.ok(measured >= 10, 'R14: the old path measured the page every frame'); continue; }
+    assert.equal(measured, 0, 'no full measurement while scrolling');
+    assert.equal(parseFloat(p.tip().style.top), top0 + 50, 'the tip slid with its anchor');
+    timers.splice(0).forEach((fn) => fn());   // the scroll has stopped
+    assert.ok(measured > 0, 'then one full placement');
   }
 });
 test('the Bible pencil tip anchors on the first .verse, not the ink canvas or orphan bucket', () => {
