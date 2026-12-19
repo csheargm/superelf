@@ -1,4 +1,13 @@
 {
+  "v5.82.1": {
+    "date": "2026-12-18",
+    "time": "2026-12-19T06:23:52.961Z",
+    "features": [],
+    "fixes": [
+      "家庭书架隐藏成员已经有的应用 · The Family shelf hides an app the member already has"
+    ],
+    "through": "89325a14231151b0d2ad0f0bea14f131c39b2c7e"
+  },
   "v5.82.0": {
     "date": "2026-12-18",
     "time": "2026-12-19T04:04:26.953Z",
