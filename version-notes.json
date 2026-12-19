@@ -1,4 +1,13 @@
 {
+  "v5.82.0": {
+    "date": "2026-12-18",
+    "time": "2026-12-19T04:04:26.953Z",
+    "features": [
+      "双页视图的每一页显示它自己那天的日期；在邻日页上画的笔画落在那一天，丢失的抬笔会结束笔画 · Each page of the two-page spread shows its own day's date; a stroke on the neighbour day's page lands on that day, and a lost lift ends the stroke"
+    ],
+    "fixes": [],
+    "through": "8320261767ec1dedf867d3920438001aac6b1f78"
+  },
   "v5.81.0": {
     "date": "2026-12-18",
     "time": "2026-12-19T02:05:00.690Z",

@@ -1586,3 +1586,30 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - `offline.edit_on_copy` stays off: its two typed-text loss paths (text only in pad memory when the copy's read fails;
   the shrink floor armed before the replay) are not closed by the copy page.
 
+## GPT review of v5.81.0 continuous pages (4fb10115..6dd4aee4), minor points · 连续页 GPT 审查的小问题 (2026-12-18)
+- GPT review ran (ChatGPT via Codex CLI) on 4fb10115..6dd4aee4 within the 15 min limit, first try. The output was not
+  empty: 4 findings. Nothing was fixed or committed by the review job itself.
+- GPT #1 (wrong day when notebook ids are missing): CONFIRMED, blocking; fixed in the date-labels release (c90fd7fe).
+  Tried locally (harness).
+- GPT #2 (a missed lift contaminates the next stroke): CONFIRMED, blocking; fixed in the date-labels release
+  (c90fd7fe). Tried locally (harness, mouse id case); the Pencil new-id case was read in the code.
+- GPT #3 (dayInk sets held=true right after postMessage, before the store answers): REJECTED as a new serious bug.
+  Same pattern as the existing held-ink path (ADR 0057, heldAdd in workspace/apps/notes/index.html): a failed store
+  shows a NOT_SAVED notice and retries every 5 s. Loss needs a store failure plus closing the tab despite the notice.
+  Minor gap, open: TXT.later says 'kept on this device' even when the store failed. Read in the code.
+- GPT #4 (Continuous book turned off while a day is open keeps that day's offset until the next open): REJECTED as
+  serious. Layout only (page 1 shown alone on the right, counter '1 / 2'); no ink is misplaced because press, slotAt and
+  layout all use the same off(); it clears at the next open of a day. Read in the code (web/note-spread-side.inline.html).
+- Own check, accepted-pointer rule in onMove/onUp: no regression found. onPenGone (document capture) runs before the
+  window bubble-phase delete of accepted, so a pen lift seen off the ink still ends the stroke. finger-draw and
+  finger-erase return before the accepted check. lateStart re-enters onDown, which calls acceptPtr. Read in the code.
+- Own check, joinInk vs held pending adds: dedupe by stroke id through imApplyAdds, so ink is not added twice. Read in
+  the code, not run.
+- Own check, today's blank page: a pen stroke there is deliberately not kept (no entry, no page id) and TXT.lost tells
+  the user, by the ADR 0066 one rule. A design choice, not a bug. Read in the code.
+- Own check, carried pairing offset (open): off() is keyed on the notebook id. A legacy entry gets a fresh minted id at
+  each read, so between the preview copy and the loaded note the offset can be counted again and the page can switch
+  sides mid-open. Layout only, not serious. Read in the code.
+- The repro harness was a scratch copy of test/note-spread-press.test.mjs with a settable picture (kind/day/pg/entry);
+  it was not committed.
+
