@@ -20,8 +20,8 @@ button{font:inherit;color:inherit}
 #gearhost{display:flex;align-items:center;min-width:44px;min-height:44px}
 .pag-gear{min-width:44px;min-height:44px}
 #scroll{flex:1;overflow-y:auto;padding:0 16px calc(32px + var(--sab));-webkit-overflow-scrolling:touch}
-h1{font:700 34px/1.1 Georgia,"Times New Roman",serif;margin:10px 0 14px}
-h2{font:700 22px/1.2 Georgia,"Times New Roman",serif;margin:26px 0 4px}
+h1{font:700 34px/1.1 Georgia,"Times New Roman","PingFang SC","Hiragino Sans GB",serif;margin:10px 0 14px}
+h2{font:700 22px/1.2 Georgia,"Times New Roman","PingFang SC","Hiragino Sans GB",serif;margin:26px 0 4px}
 .sub{color:var(--muted);font-size:14px;margin-bottom:10px}
 .row{display:flex;gap:12px;overflow-x:auto;padding:6px 2px 14px;scroll-snap-type:x proximity}
 .row>*{flex:0 0 auto;scroll-snap-align:start}
@@ -34,7 +34,7 @@ h2{font:700 22px/1.2 Georgia,"Times New Roman",serif;margin:26px 0 4px}
 .tgt{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-size:14px;color:var(--muted)}
 .tgt select{flex:1;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);padding:0 10px;max-width:320px}
 .cover{width:132px;height:176px;border:0;border-radius:4px 10px 10px 4px;color:#fff;text-align:left;padding:14px 12px 12px 18px;display:flex;flex-direction:column;justify-content:space-between;position:relative;cursor:pointer;box-shadow:0 6px 14px rgba(0,0,0,.28),inset 7px 0 0 rgba(0,0,0,.22),inset 9px 0 6px -6px rgba(255,255,255,.25)}
-.cover .t{font:700 18px/1.15 Georgia,"Times New Roman",serif;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+.cover .t{font:700 18px/1.15 Georgia,"Times New Roman","PingFang SC","Hiragino Sans GB",serif;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
 .cover .c{font-size:12px;opacity:.9;text-transform:uppercase;letter-spacing:.06em}
 .cover .m{font-size:12px;opacity:.85}
 .cover.add{background:var(--card);color:var(--accent);box-shadow:0 0 0 2px var(--line) inset;align-items:center;justify-content:center;text-align:center;padding:10px;font-size:15px}
@@ -98,7 +98,7 @@ const TOOLS=[
 const TOOL_BY=Object.fromEntries(TOOLS.map(t=>[t.k,t]));
 const IDX_FILE='notebooks.json';
 const idxF=PAStore.file(IDX_FILE,{shape:(d)=>Array.isArray(d&&d.notebooks)?'':'no notebooks list',
-  unreadable:(why)=>'Notebook list unreadable · 笔记本列表无法读取 ('+why+')'});
+  unreadable:(why)=>'笔记本列表无法读取 · Notebook list unreadable ('+why+')'});
 let idx={notebooks:[]}, idxDirty=false, idxTimer=null, curId=null, tab='home', target=null, search='', ctxCache={};
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=(s)=>document.querySelector(s);
@@ -138,7 +138,7 @@ const pad=PANote.fullscreen({
   doc:()=>curId?{path:path(curId)}:null,
   load:async()=>{ if(!curId) return PANote.LOAD.absent(); return PANote.LOAD.fromBroker(await PA.req('data',{path:path(curId)})); },
   save:async(nb)=>{
-    if(!curId) return {ok:false,error:'no notebook open · 没有打开的笔记本'};
+    if(!curId) return {ok:false,error:'没有打开的笔记本 · no notebook open'};
     const id=curId, r=PANote.saveOutcome(await PA.req('save-data',{path:path(id),data:JSON.stringify(nb),what:'note'}));
     if(!r.ok){ paNotice(PANote.notSavedText(r)); return r; }
     const e=find(id); if(e){ e.updated=Date.now(); e.pages=(nb.pages||[]).length; e.preview=textOf(nb); persistIdx(); }
@@ -148,7 +148,7 @@ const pad=PANote.fullscreen({
     if(!window.PAPhoto){ const why=PANote.PHOTO_TXT.noComponent; paNotice(why); return {ok:false,error:why,text:why}; }
     const r=await PAPhoto.upload(file,{name:file.name||'image.png',what:'Photo',maxEdge:PAPhoto.DEFAULT_MAX_EDGE});
     if(r&&r.ok) return r.path;
-    const why=(r&&(r.text||r.error))||'Upload rejected · 上传被拒绝'; paNotice(why); return {ok:false,error:why,text:(r&&r.text)||''};
+    const why=(r&&(r.text||r.error))||'上传被拒绝 · Upload rejected'; paNotice(why); return {ok:false,error:why,text:(r&&r.text)||''};
   },
   imageUrl:async(p)=>{ const r=await PA.req('attach-url',{path:p}); return (r&&r.ok)?r.dataUrl:null; },
   onAsk:()=>askNotebook(curId),
@@ -160,7 +160,7 @@ async function openNb(id){
   curId=id; e.opened=Date.now(); persistIdx();
   const r=await pad.open(()=>{ curId=id; });
   pad.setTitle(e.title);
-  if(r&&r.ok===false) paNotice('Previous notebook may not have saved · 上一本可能未保存');
+  if(r&&r.ok===false) paNotice('上一本可能未保存 · Previous notebook may not have saved');
 }
 
 // ── the AI study buddy (PAChat) ───────────────────────────────────────────────────────────
@@ -181,8 +181,8 @@ const chat=PAChat.fullscreen({
   defaultModel:'claude',
   placeholder:'Ask about your notes… 问问你的笔记',
   system:()=>SYSTEM,
-  greeting:'Ask about this notebook, or pick a study tool on the Home page. · 可以问这本笔记，也可以用主页的学习工具。',
-  getLabel:(k)=>{ const e=find(keyId(k)); const t=TOOL_BY[keyTool(k)]; return (e?e.title:'Notebook')+(t?' · '+t.t.split(' ')[0]:''); },
+  greeting:'可以问这本笔记，也可以用主页的学习工具。 · Ask about this notebook, or pick a study tool on the Home page.',
+  getLabel:(k)=>{ const e=find(keyId(k)); const t=TOOL_BY[keyTool(k)]; return (e?e.title:'Notebook')+(t?' / '+t.t.split(' ')[0]:''); },
   contextPrefix:(body,k)=>{ const e=find(keyId(k)); if(!e) return body;
     return 'My notebook "'+e.title+'"'+(e.course?' (course: '+e.course+')':'')+', as transcribed:\n"""\n'+(ctxCache[e.id]||'')+'\n"""\n\n'+body; },
   persist:'notebook-chats',
@@ -190,7 +190,7 @@ const chat=PAChat.fullscreen({
 async function askNotebook(id){ if(!id) return; await loadCtx(id); chat.open('nb:'+id); }
 async function runTool(k){
   const id=target||(sorted()[0]||{}).id, t=TOOL_BY[k];
-  if(!id){ say('Make a notebook first · 请先新建笔记本'); return; }
+  if(!id){ say('请先新建笔记本 · Make a notebook first'); return; }
   await loadCtx(id);
   const key='nb:'+id+':'+k+':'+Date.now();
   const ok=await chat.open(key); if(ok===false) return;
@@ -200,7 +200,7 @@ async function runTool(k){
 // ── Books-style screens ──────────────────────────────────────────────────────────────────
 const sorted=()=>idx.notebooks.slice().sort((a,b)=>(b.opened||b.updated||b.created||0)-(a.opened||a.updated||a.created||0));
 function coverHtml(n,i){ return '<button type="button" class="cover" data-open="'+esc(n.id)+'" style="background:'+grad(n.color)+'">'+
-  '<div class="c">'+esc(n.course||'')+'</div><div class="t">'+esc(n.title)+'</div><div class="m">'+(n.pages||1)+' p · '+esc(ago(n.updated||n.created))+'</div></button>'; }
+  '<div class="c">'+esc(n.course||'')+'</div><div class="t">'+esc(n.title)+'</div><div class="m">'+(n.pages||1)+' p, '+esc(ago(n.updated||n.created))+'</div></button>'; }
 function shelfItem(n){ return '<div class="shelfitem">'+coverHtml(n)+'<button type="button" class="edit" data-edit="'+esc(n.id)+'">Edit 编辑</button></div>'; }
 const addCover='<button type="button" class="cover add" data-new="1"><div><div class="plus">＋</div>New notebook<br>新建笔记本</div></button>';
 function render(){
@@ -211,7 +211,7 @@ function render(){
     const q=search.trim().toLowerCase();
     const rows=list.filter(n=>!q||(n.title+' '+(n.course||'')+' '+(n.preview||'')).toLowerCase().includes(q));
     box.innerHTML='<h1>Library 书架</h1><input id="q" type="text" placeholder="Search notebooks 搜索" value="'+esc(search)+'">'+
-      '<div class="grid">'+rows.map(shelfItem).join('')+(q?'':addCover)+'</div>'+(rows.length||!q?'':'<div class="empty">No match · 没有找到</div>');
+      '<div class="grid">'+rows.map(shelfItem).join('')+(q?'':addCover)+'</div>'+(rows.length||!q?'':'<div class="empty">没有找到 · No match</div>');
     const qi=$('#q'); qi.addEventListener('input',()=>{ search=qi.value; const p=qi.selectionStart; render(); const n=$('#q'); n.focus(); n.setSelectionRange(p,p); });
     box.scrollTop=keep; return;
   }
@@ -221,7 +221,7 @@ function render(){
   }
   if(!target||!find(target)) target=list[0].id;
   box.innerHTML='<h1>Home 主页</h1>'+
-    '<h2>Continue 继续</h2><div class="row">'+list.slice(0,3).map(n=>'<button type="button" class="cont" data-open="'+esc(n.id)+'" style="background:'+grad(n.color)+'"><div class="mini"></div><div><b>'+esc(n.title)+'</b><span>'+esc(n.course||'Notebook')+'</span><span>'+(n.pages||1)+' pages · '+esc(ago(n.updated||n.created))+'</span></div></button>').join('')+'</div>'+
+    '<h2>Continue 继续</h2><div class="row">'+list.slice(0,3).map(n=>'<button type="button" class="cont" data-open="'+esc(n.id)+'" style="background:'+grad(n.color)+'"><div class="mini"></div><div><b>'+esc(n.title)+'</b><span>'+esc(n.course||'Notebook')+'</span><span>'+(n.pages||1)+' pages, '+esc(ago(n.updated||n.created))+'</span></div></button>').join('')+'</div>'+
     '<h2>Study Tools 学习工具</h2><div class="sub">AI reads your handwriting, typing and photos. AI 会读取你的手写、文字和照片。</div>'+
     '<div class="tgt">For 笔记本:<select id="tgt">'+list.map(n=>'<option value="'+esc(n.id)+'"'+(n.id===target?' selected':'')+'>'+esc(n.title)+'</option>').join('')+'</select></div>'+
     '<div class="row">'+TOOLS.map(t=>'<button type="button" class="tool" data-tool="'+t.k+'" style="background:linear-gradient(135deg,'+t.c[0]+','+t.c[1]+')"><div class="ic">'+t.ic+'</div><div><b>'+esc(t.t)+'</b><br><span>'+esc(t.d)+'</span></div></button>').join('')+'</div>'+
@@ -229,7 +229,7 @@ function render(){
     '<div class="row">'+list.map(shelfItem).join('')+addCover+'</div>';
   const sel=$('#tgt'); if(sel) sel.addEventListener('change',()=>{ target=sel.value; });
   box.scrollTop=keep;
-  if(window.PATips) PATips.register({id:'sn-tools',anchor:'.tool',text:'Pick a notebook, then tap a tool — the AI studies from your own notes. · 选一本笔记本，再点工具，AI 会根据你自己的笔记学习。'});
+  if(window.PATips) PATips.register({id:'sn-tools',anchor:'.tool',text:'选一本笔记本，再点工具，AI 会根据你自己的笔记学习。 · Pick a notebook, then tap a tool — the AI studies from your own notes.'});
 }
 $('#scroll').addEventListener('click',(ev)=>{
   const b=ev.target.closest('button'); if(!b) return;
@@ -248,7 +248,7 @@ $('#sheet').addEventListener('click',(e)=>{ if(e.target.id==='sheet') closeSheet
 function swatches(){ return COLORS.map((c,i)=>'<button type="button" data-sw="'+i+'" class="'+(i===sw?'on':'')+'" style="background:linear-gradient(135deg,'+c[0]+','+c[1]+')" aria-label="Color '+(i+1)+'"></button>').join(''); }
 function wireSheet(){ $('#sheetin').querySelectorAll('[data-sw]').forEach(b=>b.addEventListener('click',()=>{ sw=+b.dataset.sw; $('#sheetin .sw').innerHTML=swatches(); wireSheet(); })); }
 function sheetNew(){
-  if(!idxF.loaded){ say(idxF.error||'List not loaded yet · 列表尚未加载'); return; }
+  if(!idxF.loaded){ say(idxF.error||'列表尚未加载 · List not loaded yet'); return; }
   sw=idx.notebooks.length%COLORS.length;
   $('#sheetin').innerHTML='<h3>New notebook 新建笔记本</h3><label>Title 名称</label><input type="text" id="f-title" placeholder="e.g. Organic Chemistry" maxlength="80">'+
     '<label>Course 课程 (optional)</label><input type="text" id="f-course" placeholder="e.g. CHEM 201" maxlength="40">'+
@@ -260,7 +260,7 @@ function sheetNew(){
     const id=genId(), now=Date.now();
     const nb={v:2,id,created:now,updated:now,template:tpl,pages:[{id:genId(),created:now,updated:now,strokes:[],pageHtml:'',images:[]}]};
     const w=await PA.req('save-data',{path:path(id),data:JSON.stringify(nb),what:'note'});
-    if(!w||w.ok===false){ say((w&&w.text)||'Notebook not created · 未能创建'); return; }
+    if(!w||w.ok===false){ say((w&&w.text)||'未能创建 · Notebook not created'); return; }
     idx.notebooks.push({id,title,course,color:sw,template:tpl,created:now,updated:now,opened:now,pages:1,preview:''});
     persistIdx(); closeSheet(); render(); openNb(id); };
   $('#f-ok').onclick=go; $('#f-title').addEventListener('keydown',(e)=>{ if(e.key==='Enter') go(); }); $('#f-title').focus();
@@ -275,7 +275,7 @@ function sheetEdit(id){
   $('#f-ok').onclick=()=>{ n.title=$('#f-title').value.trim()||n.title; n.course=$('#f-course').value.trim(); n.color=sw; persistIdx(); closeSheet(); render(); };
   const del=$('#f-del'); del.onclick=async()=>{ if(!PATwoTap.press(del)) return;
     const w=await PA.req('save-data',{path:path(id),data:JSON.stringify({deleted:true}),what:'note'});   // a tombstone: there is no delete kind
-    if(!w||w.ok===false){ say((w&&w.text)||'Not deleted · 未能删除'); return; }
+    if(!w||w.ok===false){ say((w&&w.text)||'未能删除 · Not deleted'); return; }
     idx.notebooks=idx.notebooks.filter(x=>x.id!==id); persistIdx(); closeSheet(); render(); };
 }
 
