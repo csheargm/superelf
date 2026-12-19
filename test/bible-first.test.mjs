@@ -43,7 +43,7 @@ function harness(src, { on }) {
   const ctx = {
     _loadSeq: 0, _rhBoot: null, bookIdx: 42, chapter: 3, ANN: {}, ANN_LOADING: false,
     selV: { clear() {} }, updateFab() {}, fillChapters() {}, recordWhenRead() {}, followSelection() {},
-    document: { getElementById: () => ({ set innerHTML(v) { if (/无法加载/.test(v)) log.push('text-failed'); } }) },
+    document: { getElementById: () => ({ set innerHTML(v) { if (/无法加载/.test(v)) log.push('text-failed'); } }) }, chapterFailed: (el, html) => { el.innerHTML = html; },
     INK: { load: (x) => log.push(`ink ${JSON.stringify(x)}`) },
     VM: { render: () => log.push(`marks ${ctx.ANN.ch || '-'}`) },
     renderDots: () => log.push(`dots ${ctx.ANN.ch || '-'}`),

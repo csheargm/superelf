@@ -397,6 +397,21 @@
   }
   let pending=false;
   const onScroll=()=>{ if(pending) return; pending=true; later(()=>{ pending=false; follow(); }); };
+  // A SCROLL only slides the placed tip with its anchor (one rect read a frame); the full place() (every control, every text
+  // line, every clipping ancestor's style: ~2,000 text nodes on a Bible chapter) runs once the scroll has stopped. Per frame it
+  // made a shown tip cost every scroll frame its main thread (owner iPad 2026-12-18: verse scrolling sluggish while a tip showed).
+  const SCROLL_SETTLE_MS=80;   // guessed: a fling's frames come 8-16 ms apart, so this long with none is a stopped scroll
+  let sliding=false, settle=null;
+  function slide(){
+    if(!cur) return;
+    if(!onScreen(cur.el)){ follow(); return; }   // gone off screen: dropped unseen, as before
+    const r=cur.el.getBoundingClientRect(), t=cur.tip, dx=r.left-cur.at.left, dy=r.top-cur.at.top;
+    if(dx||dy){ const H=window.innerHeight||0, h=t.offsetHeight||0;
+      t.style.top=Math.round(Math.max(EDGE_PX,Math.min((parseFloat(t.style.top)||0)+dy,H-EDGE_PX-h)))+'px';
+      t.style.left=Math.round((parseFloat(t.style.left)||0)+dx)+'px'; cur.at=r; }
+  }
+  const onScrollSlide=()=>{ if(settle!==null) clearTimeout(settle); settle=setTimeout(()=>{ settle=null; follow(); },SCROLL_SETTLE_MS);
+    if(sliding) return; sliding=true; later(()=>{ sliding=false; slide(); }); };
   // A CSS layout change (drawer slide, toolbar settling) fires no window resize: observe the anchor AND the
   // root, re-placing through the same one-pending-frame guard. No ResizeObserver (old WebKit): skip it quietly
   // — scroll, click, resize and transitionend still re-place, so the tip is only late, never lost (R5 case c).
@@ -437,7 +452,7 @@
     // the tip closes a moment after, once the touch is over and iOS has already decided the click (TAP_NOT_EATEN).
     document.addEventListener('pointerup',e=>{ if(!e||e.pointerType==='pen'||!outside(e)) return; const t=cur;
       setTimeout(()=>{ if(cur===t&&shown) dismiss(); },TAP_SETTLE_MS); },true);
-    document.addEventListener('scroll',onScroll,true);
+    document.addEventListener('scroll',onScrollSlide,true);
     // dismissOnUse: a key press also dismisses it (a press already dismisses every tip, above).
     const used=e=>{ if(cur&&e&&e.key==='Escape'){ dismiss(); return; }   // Escape closes any tip
       if(cur&&cur.t.dismissOnUse&&!(e&&e.target&&cur.tip.contains&&cur.tip.contains(e.target))) dismiss(); };
