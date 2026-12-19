@@ -8,7 +8,7 @@
 // stopped; a finger touch is never prevented, a stylus touch is; without PANote.ink attach throws.
 // Then the shipped Bible hosts: boot mounts it, renderVerses re-appends the canvas and re-anchors.
 // Phase 2: pack/unpack is the chapter-file shape; the eraser TOOL erases exactly the groups it crosses
-// and a back-and-forth PEN stroke is ink (no stroke shape erases, 2026-12-19); a group whose quote or line is gone
+// and a back-and-forth PEN stroke over the writing burst's own ink is ink (a scrub erases only OLDER ink, 2026-12-19); a group whose quote or line is gone
 // sits in the labelled orphan bucket under the last verse, never dropped; the hosts round-trip
 // ANN.ink through the real broker file, reload it on load(), erase through the same save.
 import { test } from 'node:test';
@@ -245,12 +245,49 @@ test('pack/unpack: one key per verse (vN, the host\'s dot key) plus the unanchor
   assert.deepEqual(M.pack([]), {}, 'nothing drawn: an empty object in the chapter file');
 });
 
-// The scrub gesture is gone (owner iPad 2026-12-19: joined small words read as a scrub, vanished and erased the ink beside
-// them; test/ink-anchor-lost-lift.test.mjs REPRO VANISH). Only the eraser tool erases, within ERASE_HIT px.
-test('no stroke shape erases: no isScrub or SCRUB is exported; ERASE_HIT is the eraser tool\'s reach', () => {
-  const { PAInkAnchor: M, window: W } = makeDom();
-  assert.equal(M.isScrub, undefined); assert.equal(M.SCRUB, undefined); assert.equal(M.ERASE_HIT, 12);
-  if (W && W.PAInkFrame) { assert.equal(W.PAInkFrame.isScrub, undefined); assert.equal(W.PAInkFrame.SCRUB, undefined); }
+test('isScrub: an underline, a circle and a "w" are ink; a back-and-forth over one spot is a scrub; the thresholds are overridable', () => {
+  const { PAInkAnchor: M, window: W } = makeDom(), { isScrub } = W.PAInkFrame;
+  const line = Array.from({ length: 12 }, (_, i) => ({ x: i * 5, y: 10 }));
+  assert.equal(isScrub(line), false, 'an underline');
+  const circle = Array.from({ length: 24 }, (_, i) => ({ x: 20 + 20 * Math.cos(i / 24 * 2 * Math.PI), y: 20 + 20 * Math.sin(i / 24 * 2 * Math.PI) }));
+  assert.equal(isScrub(circle), false, 'a circled word');
+  const w = [[0, 0], [5, 20], [10, 0], [15, 20], [20, 0]].map(([x, y]) => ({ x, y }));
+  assert.equal(isScrub(w), false, 'a "w" (3 turns, short)');
+  const scrub = []; for (let i = 0; i < 12; i++) scrub.push({ x: i % 2 ? 50 : 0, y: 10 + (i % 3) });
+  assert.equal(isScrub(scrub), true, 'eleven reversals over a 50px box');
+  assert.equal(isScrub(scrub, { turns: 20 }), false, 'a host may raise the bar');
+  assert.equal(isScrub(scrub.slice(0, 6)), false, 'too few points to judge');
+  assert.deepEqual(W.PAInkFrame.SCRUB, { turns: 4, density: 3, minPts: 8, step: 2, minBox: 6, cover: 0.7 }); assert.equal(M.ERASE_HIT, 12);
+});
+
+// Review of fd8e6c38 (verse ink reads coalesced samples): a nib held still for a dot, ~40 ms at 240 samples/s with
+// +-0.2 px jitter, passed isScrub (many sub-pixel x turns, long path over a tiny box) and erased the dot and the ink
+// beside it. A real scrub with dense samples (1 px steps, 240/s) still counts.
+test('isScrub: a still nib\'s jitter is not a scrub; a dense, slow real scrub still is', () => {
+  const isScrub = makeDom().window.PAInkFrame.isScrub;
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5) * 0.4;
+  const dot = Array.from({ length: 11 }, () => ({ x: 100 + rnd(), y: 100 + rnd() }));
+  assert.equal(isScrub(dot), false, 'a jittering dot');
+  const zig = Array.from({ length: 30 }, (_, i) => ({ x: 100 + (i % 2) * 1.5, y: 100 + (i % 3) }));
+  assert.equal(isScrub(zig), false, 'turns under 2 px are jitter, not reversals');
+  const dense = []; for (let k = 0; k < 6; k++) for (let i = 0; i <= 30; i++) dense.push({ x: k % 2 ? 30 - i : i, y: 10 + (i % 2) * 0.3 });
+  assert.equal(isScrub(dense), true, 'five reversals over 30 px in 1 px steps');
+});
+
+// Review of 91b27069 (the scrub gesture was removed): keep it, narrowed. scrubHits erases only OLDER ink (not in `fresh`, the
+// current writing burst) and only when most passes cross it. Red on 91b27069: scrubHits did not exist.
+test('scrubHits: a scrub over older ink takes it; over the burst\'s own ink, beside ink, or over nothing it takes nothing', () => {
+  const { scrubHits } = makeDom().window.PAInkFrame;
+  const grp = (x0, y0, x1, y1) => ({ g: { strokes: [{ p: Array.from({ length: 21 }, (_, i) => [(x1 - x0) * i / 20, (y1 - y0) * i / 20]) }] }, at: { ox: x0, oy: y0, s: 1 } });
+  const stem = grp(100, 0, 100, 80), word = grp(200, 40, 260, 40);
+  const zig = (xa, xb, y0, n) => { const p = []; for (let k = 0; k < n; k++) for (let i = 0; i <= 10; i++) p.push({ x: k % 2 ? xb - (xb - xa) * i / 10 : xa + (xb - xa) * i / 10, y: y0 + k * 3 }); return p; };
+  const across = zig(85, 115, 20, 8);   // 7 turns, every pass across the stem
+  assert.deepEqual(scrubHits(across, [stem, word], null), [stem.g], 'every pass crosses the stem: it goes, the word stays');
+  assert.deepEqual(scrubHits(across, [stem, word], new Set([stem.g])), [], 'the stem is the current burst\'s own ink: no erase');
+  const beside = zig(104, 160, 20, 8).map((p, i) => (i < 11 ? p : { x: p.x + 20, y: p.y }));   // one pass reaches the stem, the rest run 24+ px clear
+  assert.deepEqual(scrubHits(beside, [stem, word], null), [], 'one pass of eight crosses older ink: it is ink');
+  assert.deepEqual(scrubHits(zig(300, 340, 20, 8), [stem, word], null), [], 'over nothing');
+  assert.deepEqual(scrubHits(across.slice(0, 22), [stem], null), [], 'not a scrub shape (one turn)');
 });
 
 test('the eraser tool over one of two groups erases exactly that group and adds no ink; a back-and-forth PEN stroke is ink', () => {
@@ -263,7 +300,7 @@ test('the eraser tool over one of two groups erases exactly that group and adds 
   assert.deepEqual(I.groups().map((g) => g.quote), ['loved', 'world']);
   assert.deepEqual(changes.at(-1), { packed: { v16: I.groups() }, n: 2 }, 'onChange hands the host the packed store');
   backForth(dom, v16.en, 21, 26);
-  assert.equal(I.groups().reduce((a, g) => a + g.strokes.length, 0), 3, 'a back-and-forth pen stroke over "world" is ink: nothing erased');
+  assert.equal(I.groups().reduce((a, g) => a + g.strokes.length, 0), 3, 'a back-and-forth right after writing "world" is ink: a scrub never erases the burst\'s own ink');
   assert.equal(changes.length, 3); I.undo();
   I.setPen({ t: 'erase' }); backForth(dom, v16.en, 11, 16);
   assert.deepEqual(I.groups().map((g) => g.quote), ['world'], 'exactly the erased group is gone; the eraser itself adds no ink');
@@ -276,6 +313,20 @@ test('the eraser tool over one of two groups erases exactly that group and adds 
   backForth(dom, v16.en, 0, 26);
   assert.deepEqual(I.groups(), []); assert.deepEqual(changes.at(-1), { packed: {}, n: 0 }, 'an empty store, not a missing key');
   assert.equal(dom.container.children.filter((c) => c.className === 'pia-bucket').length, 0, 'no orphans, no bucket');
+});
+
+// Red on 91b27069 (the scrub was kept as a scribble, groups 2 -> 3). Date.now is the component's clock: a pause past BURST_MS.
+test('scrub-out after a pause erases exactly the older group it crosses (the scrub is not kept); a scrub over nothing is ink', () => {
+  const real = Date.now; let t = real(); Date.now = () => t;
+  try {
+    const dom = makeDom({ width: 400 }); const v16 = dom.addVerse(...VERSES[0]); dom.addVerse(...VERSES[1]);
+    const I = dom.PAInkAnchor.attach({ container: dom.container, ink: ENG_INK });
+    penStroke(dom, v16.en, 11, 16, 1); penStroke(dom, v16.en, 21, 26, 2); t += dom.window.PAInkFrame.BURST_MS + 500;
+    backForth(dom, v16.en, 11, 16);
+    assert.deepEqual(I.groups().map((g) => g.quote), ['world'], 'exactly the scrubbed group is gone; the scrub itself was not kept');
+    backForth(dom, v16.en, 0, 4);
+    assert.deepEqual(I.groups().map((g) => g.quote), ['world', 'For'], 'CONTROL: over no ink, kept as ink on the word under it');
+  } finally { Date.now = real; }
 });
 
 test('orphan bucket: a quote that vanished or a verse that is gone sits in the labelled bucket under the last verse; the text coming back empties it', () => {

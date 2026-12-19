@@ -19,6 +19,7 @@ const SLOW_SAVE_MS = 1500;   // guessed: a slow home network, so strokes land wh
 const SETTLE_LOOK_MS = 3000; // the video: the bracket was gone ~2 s after it was drawn; look again past that
 const SETTLE_MS = 20000;     // the last coalesced save plus a write, with room for a slow CI disk
 const DT = 4, GAP = 60;      // ms between samples (240 Hz) and between strokes (fast writing); guessed, not measured on the iPad
+const PAUSE_MS = 2000;       // after the bracket, before the words: the video shows it about 2 s alone (over BURST_MS, 1500)
 
 let bib;
 before(async () => { if (skip) return; bib = await startBible(); });
@@ -44,7 +45,7 @@ function script({ x, y }) {
 }
 // Plays the strokes with a palm (pointerType touch) resting at the right edge from first to last; returns, for each stroke,
 // whether its middle sample is inked on the canvas, plus the strokes in memory, now and SETTLE_LOOK_MS later.
-const play = (frame, strokes, palm, look) => frame.evaluate(async ([S, P, DT_, GAP_, LOOK]) => {
+const play = (frame, strokes, palm, look, pause = PAUSE_MS) => frame.evaluate(async ([S, P, DT_, GAP_, LOOK, PAUSE_]) => {
   const c = document.getElementById('verses'), cv = INK.canvas, f = cv.width / parseFloat(cv.style.width);
   const dev = (x, y) => { const cr = c.getBoundingClientRect(); return [(x - cr.left - c.clientLeft + c.scrollLeft) * f, (y - cr.top - c.clientTop + c.scrollTop) * f]; };
   const mem = () => INK.groups().reduce((a, g) => a + g.strokes.length, 0), n0 = mem();
@@ -63,7 +64,7 @@ const play = (frame, strokes, palm, look) => frame.evaluate(async ([S, P, DT_, G
       __pen.send('pointermove', s[i][0], s[i][1], { id, target: on(tgt) }); }
     const z = s[s.length - 1]; if (!tgt.isConnected) det++; __pen.send('pointerup', z[0], z[1], { id, target: on(tgt) });
     __pen.send('pointermove', P.right + (k % 2), P.y + (k % 3), { id: 40, pt: 'touch', primary: false, w: 30, h: 40, target: palmAt });   // the palm shifts a little
-    await __pen.sleep(GAP_);
+    await __pen.sleep(GAP_); if (k === 1) await __pen.sleep(PAUSE_);   // the first stroke (the bracket) stands alone a while
   }
   await __pen.sleep(100); const now = { mem: mem() - n0, canvas: onCanvas() };
   await __pen.sleep(LOOK); const later = { mem: mem() - n0, canvas: onCanvas() };
@@ -72,7 +73,7 @@ const play = (frame, strokes, palm, look) => frame.evaluate(async ([S, P, DT_, G
   const ds = {}; if (window.PAPencilLog && PAPencilLog.vinkLog) for (const o of PAPencilLog.vinkLog()) ds[o.d] = (ds[o.d] || 0) + 1;
   const miss = S.map((s, i) => { const m = s[Math.floor(s.length / 2)], [dx, dy] = dev(m[0], m[1]); return __pen.inked(cv, dx, dy) ? -1 : i; }).filter((i) => i >= 0);
   return { now, later, drawing: INK.isDrawing(), kept, ds, miss, det };
-}, [strokes, palm, DT, GAP, look]);
+}, [strokes, palm, DT, GAP, look, pause]);
 
 test('VANISH a bracket, then small joined words written fast under it, a palm at the right edge, slow saves: every stroke stays (memory, canvas, disk, reload)', { skip, timeout: 240000 }, async () => {
   const ctx = await bib.browser.newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2 });   // iPad portrait
@@ -91,5 +92,19 @@ test('VANISH a bracket, then small joined words written fast under it, a palm at
     assert.equal(disk, N, 'every stroke on disk');
     const again = (await openBible(bib, ctx)).frame;
     assert.equal(await again.evaluate(() => INK.groups().reduce((a, g) => a + g.strokes.length, 0)) - d0, N, 'every stroke after a reload');
+  } finally { await ctx.close(); }
+});
+
+// Review of 91b27069 (the scrub gesture was removed): the owner's scrub over ink written earlier still erases it. The
+// reviewer's probe: a back-and-forth across the bracket erased it on 2e7b3435 and stayed as a scribble on 91b27069.
+test('SCRUB a back-and-forth across a bracket drawn 2 s before erases the bracket, and the scrub is not kept', { skip, timeout: 120000 }, async () => {
+  const ctx = await bib.browser.newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2 });
+  try {
+    const { frame } = await openBible(bib, ctx);
+    const at = await spot(frame, 1), z = [];   // verse 1: clear of the ink the test above left at verse 6
+    for (let k = 0; k < 10; k++) for (let i = 0; i <= 8; i++) z.push([k % 2 ? at.x + 20 - 5 * i : at.x - 20 + 5 * i, at.y - 2 + k * 8 + i * 0.5]);
+    const r = await play(frame, [...bracket({ x0: at.x, y0: at.y, tall: 72, foot: 30, pieces: 1 }), z], { right: at.right, y: at.y + 90 }, 200);
+    assert.deepEqual(r.now, { mem: 0, canvas: 0 }, `the bracket is gone and the scrub left no ink: ${JSON.stringify(r)}`);
+    assert.equal(r.ds['scrub:1'], 1, `the record names the scrub: ${JSON.stringify(r.ds)}`);
   } finally { await ctx.close(); }
 });

@@ -13,8 +13,8 @@
           this sample only if the element under the point is inside the container (a floating button over it is not).
        5. The stroke's own pointerup finishes it (kept; a one-sample dot too, as before); its pointercancel keeps it with
           more than one point, a bare down keeps nothing. Either clears all state; a late lift of another pointer ends nothing.
-       6. A pen stroke is always ink, however it ends: no stroke shape erases (owner iPad 2026-12-19: joined small words read as a
-          scrub, vanished and erased the ink beside them). Only the eraser TOOL erases: what it passed over leaves on any finish.
+       6. Only a stroke ended by its own pointerup can be a scrub that erases (rules 3, 4 and cancel never erase), and only OLDER ink than
+          the current writing burst, crossed by most of its passes (PAInkFrame.scrubHits). The eraser TOOL erases on any finish.
      One transparent canvas INSIDE the scrolling verse list, at its content origin, so it scrolls with the text. It takes PEN
      input only (pointerType 'pen'); a finger or a mouse passes straight through to the list (scroll, select, long-press
      explain) as before. A stroke is grouped into an ANCHOR RECORD by the verse + character range under its bounding box,
@@ -27,8 +27,8 @@
      sizes, orientation, the split rail and A-/A+. Honest limit (§3 b): ink does not re-wrap; a shape spanning two lines
      keeps its shape and follows ONE end.
      Phase 2 — store, erase, orphans: pack(groups) → {vN:[group…], unanchored:[…]} is the chapter-file shape the host keeps
-     beside its marks (ANN.ink); load() takes that object or a flat list. Erase: the pen sheet's eraser tool removes every
-     group it passes within ERASE_HIT px of, and undo. A group whose verse line is gone, whose quote is no longer in the line, or that never had a
+     beside its marks (ANN.ink); load() takes that object or a flat list. A SCRUB stroke (back and forth over older ink, rule 6)
+     and the pen sheet's eraser tool remove every group they pass within ERASE_HIT px of; else a scrub is ink. A group whose verse line is gone, whose quote is no longer in the line, or that never had a
      line (verse:null) goes to the ORPHAN BUCKET: one labelled row under the last verse, the ink stacked inside at scale 1 —
      shown, never dropped (BSB wording changes, renumbering).
      API: PAInkAnchor.attach({container, ink?, pen?, enabled?, onChange?}) returns {render(), reflow(), painted(), groups(),
@@ -49,7 +49,7 @@
 (function(){
   if(window.PAInkAnchor) return;
   const CLS='pia-ink';
-  const TIP='用 Apple Pencil 直接在经文上书写；用笔工具里的橡皮擦除 · Write on the verses with Apple Pencil; erase with the eraser in the pen tools';
+  const TIP='用 Apple Pencil 直接在经文上书写；来回涂抹即可擦除 · Write on the verses with Apple Pencil; scrub back and forth over ink to erase it';
   const LINES=Object.freeze([['en','.ven'],['zh','.vzh']]);   // the host's text lines, by language (PAVerseMarks' LANGS)
   const DEFAULT_PEN=Object.freeze({c:'#0f6355',w:2.2,t:'pen'});   // the accent; a host may pass its own `pen`
   // The ⚙ sheet's device line (the Journal's DEV_READOUT idea): what to screenshot on each iPad instead of describing it. Viewport, dpr, the shell's A-/A+ scale, the live text column and the ink
@@ -158,7 +158,7 @@
     // ONE path for every user action: snapshot, apply, repaint, save (onChange), tell the pen cluster.
     const commit=next=>{ undoS.push(groups); if(undoS.length>HISTORY_MAX) undoS.shift(); redoS=[]; groups=next; reflow(); changed(); hist(); };
     const step=(from,to,d)=>{ if(!from.length||cur||!enabled()){ rec(null,d+'-refused'); return false; } rec(null,d); to.push(groups); groups=from.pop(); reflow(); changed(); hist(); return true; };
-    let last=null, swap=null; const Frame=window.PAInkFrame;   // last: the latest pen stroke {g,t,ext}, for a burst
+    let last=null, swap=null, burst={end:-Infinity,set:new Set()}; const Frame=window.PAInkFrame;   // last: the latest pen stroke {g,t,ext}; burst: the current writing's groups, never a scrub's target (rule 6)
     if(!Frame) throw new Error('PAInkAnchor.attach: PAInkFrame missing — web/ink-frame.inline.html must be inlined first');
     const Paint=window.PAInkPaint; if(!Paint) throw new Error('PAInkAnchor.attach: PAInkPaint missing — web/ink-paint.inline.html must be inlined first');
     const paint=Paint.surface({canvas,container,maxPx:ink.MAX_CANVAS_PX}), relaid=()=>{ paint.reset(); schedule(); }, whole=()=>{ paint.reset(); reflow(); };   // the layout may have changed (a resize; the host's render()/load()): redo the whole canvas
@@ -264,11 +264,11 @@
     const onUp=e=>{ if(cur&&e.pointerId===cur.id) finish(e,'lift'); };   // rule 5
     function finish(e,why){   // e: the stroke's own pointerup, or null (rules 3, 4, cancel); why: the record's reason
       const pts=cur.pts, t0=cur.t0, id=cur.id; if(e&&!cur.liftedMaybe&&ink.liftTail) ink.liftTail(pts,point(e)); cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink; a host's own older ink may lack it); never after hover (rule 2)
-      try{ container.releasePointerCapture(id); }catch(_){ /* harmless: the pointer is up either way */ }
-      const fx={n:pts.length,len:pathLen(pts)}; e=e||{pointerId:id}; if(!enabled()){ rec(e,'finish-dropped:off',fx); reflow(); return; }   // the gate at the END too: a chapter read begun mid-stroke reset the store; saving now would write it empty
+      try{ container.releasePointerCapture(id); }catch(_){ /* harmless: the pointer is up either way */ } const fx={n:pts.length,len:pathLen(pts)}; e=e||{pointerId:id}; if(!enabled()){ rec(e,'finish-dropped:off',fx); reflow(); return; }   // the gate at the END too: a chapter read begun mid-stroke reset the store; saving now would write it empty
       if(pen.t==='erase'){ const gone=hitGroups(pts,placements(),o.eraseHit); rec(e,'erase:'+gone.length,fx); if(gone.length) commit(groups.filter(g=>!gone.includes(g))); else reflow(); return; }   // the eraser tool: what it passes over leaves; it never adds ink
-      if(pen.t!=='pen') last=null; const g=anchor(pts,t0), sw=swap; swap=null;   // a highlight is never writing; anchor() first: a burst may move the last stroke onto the frame
-      commit((sw?groups.map(x=>x===sw[0]?sw[1]:x):groups).concat([g])); rec(e,'finish-kept:'+why,fx);   // rule 6: always ink
+      const inBurst=t0-burst.end<=Frame.BURST_MS, gone=why==='lift'&&pen.t==='pen'?Frame.scrubHits(pts,placements(),inBurst?burst.set:null,Object.assign({hit:o.eraseHit},o.scrub)):[]; if(gone.length){ rec(e,'scrub:'+gone.length,fx); return commit(groups.filter(g=>!gone.includes(g))); }   // rule 6
+      if(pen.t!=='pen') last=null; const g=anchor(pts,t0), sw=swap; swap=null; if(!inBurst) burst.set=new Set(); if(pen.t==='pen'){ burst.set.add(g); if(sw) burst.set.add(sw[1]); burst.end=Date.now(); }   // a highlight is never writing; anchor() first: a burst may move the last stroke onto the frame
+      commit((sw?groups.map(x=>x===sw[0]?sw[1]:x):groups).concat([g])); rec(e,'finish-kept:'+why,fx);   // a scrub over no older ink is ink like any other
     }
     function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; if(cur.pts.length>1) return finish(null,'cancel'); rec(e,'finish-dropped:cancel-bare',{n:1}); cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }   // rule 5: a cancelled pen (Scribble, a system gesture) keeps the ink drawn, as the pad does; a bare down keeps nothing
     const onClick=e=>{ if(swallowClick){ swallowClick=false; e.stopImmediatePropagation(); e.preventDefault(); } };
