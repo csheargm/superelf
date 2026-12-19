@@ -63,6 +63,10 @@ case "$mode" in
   *) echo failed > "$S/active"; rm -f "$S/http" ;;
 esac
 `;
+// One deploy.sh run's backstop against a hang (killed: status null, so the test fails, never passes vacuously).
+// Measured: the crash-loop case walks all HEALTH_TRIES probes through the fake systemctl/curl and took 59 s alone
+// at Mac load 20 (release v5.81.0), against the old 60 s limit, so it failed under load; 180 s leaves 3x headroom.
+const DEPLOY_RUN_DEADLINE_MS = 180000;
 // Real git with nobody's config: no global hooks, no signing, no identity of whoever runs this.
 const GIT_ENV = { GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1' };
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false'];
@@ -112,7 +116,7 @@ export function world({ uname = 'Linux', state = ['userbus'], unit = true, realF
   // run(...args) → { code, out }. prefix: a command (argv) the script runs under, e.g. a real flock.
   const runWith = (prefix, args) => {
     const argv = [...prefix, path.join(bin, 'bash'), path.join(node, 'deploy.sh'), ...args];
-    const r = spawnSync(argv[0], argv.slice(1), { cwd: node, env, encoding: 'utf8', timeout: 60000, input: '' });
+    const r = spawnSync(argv[0], argv.slice(1), { cwd: node, env, encoding: 'utf8', timeout: DEPLOY_RUN_DEADLINE_MS, input: '' });
     return { code: r.status, out: (r.stdout || '') + (r.stderr || '') };
   };
   const run = (...args) => runWith([], args);
