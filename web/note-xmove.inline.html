@@ -127,7 +127,11 @@
       catch(err){ r={ok:false,error:String((err&&err.message)||err)}; }
       if(!r||!r.ok) return landBack(j,failText(r));
       let saved=false; try{ saved=await leave(j); } finally { moving=false; N.holdEdge(false); }
-      if(saved) openDay(j); }
+      if(saved){ unbusy(); openDay(j); } }
+    // The busy flash goes when the move ends, not after its fixed time (owner 2026-12-18). Only while it still says busy
+    // (a refusal's own flash replaced it); PALang may show one side of it (web/lang.js).
+    function unbusy(){ const el=N.host&&N.host.querySelector('.pan-flash'), L=window.PALang;
+      if(el&&(el.textContent===TXT.busy||(L&&el.textContent===L.t(TXT.busy)))) el.classList.remove('on'); }
     // REFUSED: the items stay on this page where they were lifted, under the ids the lift gave them (the old ones stay
     // tombstoned), and that is saved; redo is as before the lift. Undo has no entry for the lift: nothing moved.
     function landBack(j,msg){ if(S.dragLayer===j.L) S.takeLayer(); else j.L.cv.remove();

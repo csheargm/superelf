@@ -7,11 +7,13 @@ import vm from 'node:vm';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const SRC = read('web/note-spread.inline.html'), UI = read('web/note-ui.inline.html'), WEB = read('web.mjs');
-const win = {}; vm.runInNewContext(SRC.match(/<script id="pnsp-script">([\s\S]*?)<\/script>/)[1], { window: win, Date });
-const S = win.PANoteSpread;
+const SIDE = read('web/note-spread-side.inline.html');
+const win = {}; vm.runInNewContext(SIDE.match(/<script id="pnss-script">([\s\S]*?)<\/script>/)[1], { window: win });
+vm.runInNewContext(SRC.match(/<script id="pnsp-script">([\s\S]*?)<\/script>/)[1], { window: win, Date });
+const S = { ...win.PANoteSpreadSide, ...win.PANoteSpread };   // the pairing lives in note-spread-side (test/note-spread-side.test.mjs)
 
 test('pages pair as 1+2, 3+4: a step moves by a whole spread, past either end is off the note', () => {
-  assert.deepEqual([0, 1, 2, 3].map(S.pairOf), [0, 0, 2, 2]);
+  assert.deepEqual([0, 1, 2, 3].map((i) => S.pairOf(i)), [0, 0, 2, 2]);
   assert.equal(S.stepOf(0, 1), 2); assert.equal(S.stepOf(1, 1), 2); assert.equal(S.stepOf(3, -1), 0);
   assert.equal(S.stepOf(1, -1), -2, 'before the first spread: the edge (the previous day)');
 });
@@ -79,7 +81,7 @@ test('the cross-page move is wired: slotAt reads what was painted, the part is r
   assert.match(SRC, /if\(cv===pic\)\{ picKind=/, 'the kind is recorded where the picture is painted');
   // B4 (review 2026-12-17): with no 2D context (iOS canvas-memory pressure) a stale kind sent a press on d1's own page 2 to d2.
   assert.ok(SRC.indexOf('if(cv===pic){ picKind=') < SRC.indexOf("cv.style.background='#fff'; if(!ctx) return;"), 'the kind is set BEFORE the no-context return');
-  assert.match(SRC, /function slotAt\(x\)\{ const I=c\.info\(\); if\(!lastOn\|\|turning\|\|picJ<0\|\|keyOf\(I\)!==lastKey\|\|I\.k!==lastK\) return null;/, 'a stale layout or a turn: no slot');
+  assert.match(SRC, /function slotAt\(x\)\{ const I=c\.info\(\); if\(!lastOn\|\|turning\|\|picJ===null\|\|keyOf\(I\)!==lastKey\|\|I\.k!==lastK\) return null;/, 'a stale layout or a turn: no slot');
   assert.ok(UI.includes('<!--PA_NOTE_XMOVE_UI-->'));
   assert.match(WEB, /\{ marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove\.inline\.html' \}/);
   const SEL = read('web/note-select.inline.html'), XM = read('web/note-xmove.inline.html');
@@ -104,12 +106,13 @@ test('a press on the facing picture: one path (take); the sheet becomes a page, 
   assert.doesNotMatch(SRC, /picI<0&&e\.pointerType!=='touch'/, 'no press is dropped for a slot past the note');
   assert.match(SRC, /if\(!picKind&&e\.pointerType!=='touch'\) return;/, 'only a slot with nothing painted lets a mouse or pen press through');
   assert.equal((SRC.match(/take\(e,(true|false)\)/g) || []).length, 2, 'the pen/mouse down and the finger tap share take()');
-  assert.match(PRESS, /if\(kind==='day'\) return openDay\(tap\);/);
+  assert.match(PRESS, /if\(kind==='day'\|\|kind==='prev'\) return openDay\(e,tap,kind==='day'\?1:-1\);/);
   assert.match(PRESS, /if\(kind==='sheet'\)\{ if\(P\.painted\(\)!==I\.n\|\|!c\.takeSheet\|\|!c\.takeSheet\(\)\) return; i=I\.n; \}/);
   // The carried press is gone (owner rule after two failed review rounds): nothing held, nothing replayed, no key captured.
-  assert.doesNotMatch(PRESS, /keydown|execCommand|setTimeout|OPEN_MS|new PointerEvent\(ev\.type/, 'no hold, no replay, no wait');
+  assert.doesNotMatch(PRESS, /keydown|execCommand|OPEN_MS|new PointerEvent\(ev\.type/, 'no key hold, no replay');
+  assert.equal((PRESS.match(/dispatchEvent/g) || []).length, 1, 'the one handed-on press is this note\'s own page (never a neighbour day)');
   // The next day opens as › does (note-ui flipTo past the end: edgeGo, this note saved first), the tool kept for that open only.
-  assert.match(UI, /const openNext=\(\)=>\{ if\(edgeBusy\|\|flipping\) return false; keepTool=NB\.id; const r=flipTo\(NB\.pages\.length\); if\(!edgeBusy\) keepTool=null; return r; \};/, 'a flip that starts no open (no next day) keeps nothing (GPT #5)');
+  assert.match(UI, /const openDay=\(dir\)=>\{ if\(edgeBusy\|\|flipping\|\|!PAGES\|\|!edgeCan\(dir\)\) return null; keepTool=NB\.id; return edgeGo\(dir,\{still:true\}\)\|\|\(keepTool=null\); \};\n\s*const openNext=\(\)=>openDay\(1\);/, 'an open that never starts keeps nothing (GPT #5); the day opens in place (still)');
   assert.match(UI, /nextDay,nextSheet,openNext,/, 'the spread gets that one openNext (so does N, for the move into the next day)');
   assert.match(UI, /const kept=edgeBusy&&keepTool===wasId, rule=NB\.id!==wasId&&!userPicked&&!kept; keepTool=null;/, 'only the open that press started keeps the tool');
   assert.match(UI, /const nf=rule\?applyOpenTool\(\):kept;/, 'and puts no caret on the opened day');

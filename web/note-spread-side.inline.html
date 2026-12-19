@@ -1,0 +1,57 @@
+<!-- PANoteSpreadSide: 连续的页 · Continuous pages: which side of the landscape spread each page of a Journal day takes
+     (owner 2026-12-18, "continuous pages": from the user's standpoint the Journal is ONE notebook irrespective of days;
+     docs/adr/0066). Carried by web/note-spread.inline.html (its PA_NOTE_SPREAD_SIDE_UI marker, before its own script),
+     registered in web.mjs PA_COMPONENTS. THE ONE PLACE of the pairing rule (R3): every user of "which page sits beside which"
+     (the spread's pairOf, stepOf, labelOf, slotOf, layout, pageAt, slotAt, turns and warm; note-ui's left and relabel;
+     note-xmove through slotAt) goes through off() and the functions below.
+     THE RULE. off = the parity of the number of notebook pages BEFORE the open day's first page: page i of the day sits on
+     side (i + off) % 2 (0 left, 1 right), so a day after an odd count of pages starts on the RIGHT, beside the last page of
+     the day before. The notebook is the year book (web/note-yearbook: one calendar year, days oldest first), counted by
+     the host (opts.edge.place → {id, before}); a row with no page count (saved before counts existed) counts ONE page.
+     No book (the Continuous book off, the Bible note, a host with no place hook): off 0, the old pairing 1+2, 3+4.
+     FIXED PER DAY. off is decided once, when a day is opened or turned to (a new notebook id on the pad), and never moves
+     while that day is open: a page added here, or an earlier day changed on another device, moves nothing under the user.
+       · Turned to from the day beside it (note-ui edgeGo → leaving(dir)): CARRIED, so the seam is seamless: forward,
+         off + the pages of the day left; backward, off − the pages of the day arrived at.
+       · Opened any other way (the list, Today, a reload, a search hit): counted afresh from the host's index.
+     A day turned to keeps the carried side even when the index counts otherwise (a count still missing, or changed on
+     another device); the next fresh open uses the index.
+       PANoteSpreadSide.sideOf / pairOf / stepOf / labelOf / slotOf / offsetOf / carry: pure, pinned by test/note-spread-side.test.mjs.
+       PANoteSpreadSide.track(c) → {off(), leaving(dir), done()}; c = {info()→{id,n}, place()→{id,before}|null, target(dir)→entry id|null} -->
+<script id="pnss-script">
+(function(){
+  if(window.PANoteSpreadSide) return;
+  const par=x=>((x%2)+2)%2;
+  const sideOf=(i,off=0)=>par(i+off);                        // 0 left, 1 right
+  const pairOf=(i,off=0)=>i-sideOf(i,off);                   // the spread's left slot (-1: the day before's last page)
+  // ‹ › / swipe from page cur: the live page of the next spread (its left slot), or of the previous one: its left slot,
+  // or its right one when the left one is the day before's (a page off the note = past an edge).
+  const stepOf=(cur,dir,off=0)=>{ const p=pairOf(cur,off)+2*(dir>0?1:-1); return dir<0&&p<0&&p+1>=0?p+1:p; };
+  // The counter for a spread: this day's pages it shows ("1–2 / 3"), or a lone page ("3 / 3", "1 / 1").
+  const labelOf=(cur,n,off=0)=>{ const a=pairOf(cur,off), lo=Math.max(0,a)+1, hi=Math.min(n-1,a+1)+1; return (hi>lo?lo+'–'+hi:String(lo))+' / '+n; };
+  // CROSS-PAGE MOVE: the slot on side 0/1 of the spread showing page cur. kindN: what the picture past the note shows
+  // ('day', 'sheet', '' nothing). The day before's page is no target (null): a move goes forward only (docs/adr/0064).
+  const slotOf=(side,cur,n,kindN,off=0)=>{ const i=pairOf(cur,off)+side;
+    return side===sideOf(cur,off)?{side,kind:'live',i:cur}:i>=0&&i<n?{side,kind:'page',i}:i>=n&&kindN?{side,kind:kindN,i}:null; };
+  const pcOf=c=>Number.isInteger(c)&&c>0?c:1;                // no page count: the day stands as ONE page
+  const offsetOf=counts=>par((counts||[]).reduce((s,c)=>s+pcOf(c),0));
+  // The day turned to: forward, n = the pages of the day left; backward, n = the pages of the day arrived at.
+  const carry=(off,dir,n)=>par(dir>0?off+pcOf(n):off-pcOf(n));
+
+  function track(c){
+    let id, off=0, pend=null;   // id: the notebook off was fixed for; pend: a turn to the day beside (leaving)
+    const ask=f=>{ try{ return f(); }catch(_){ return null; /* a broken host hook: the old pairing, never a trapped reader */ } };
+    function off_(){ const I=c.info(); if(I.id===id) return off;
+      const p=ask(()=>c.place?c.place():null), b=p&&Number.isFinite(p.before)?p.before:null;
+      off=pend&&p&&p.id===pend.target?carry(pend.off,pend.dir,pend.dir>0?pend.n:I.n):b===null?0:par(b);
+      id=I.id; pend=null; return off; }
+    // A turn to the day beside starts (note-ui edgeGo). target: the host's entry id of that day, so a list open that wins
+    // meanwhile is counted afresh, not carried.
+    // done(): that turn ended (moved or not): the day now open is fixed (carried when it is the one turned to, even with the
+    // spread off, a portrait turn), and a later open is counted afresh.
+    function leaving(dir){ pend={dir,off:off_(),n:c.info().n,target:ask(()=>c.target?c.target(dir):null)}; }
+    return {off:off_,leaving,done:()=>{ off_(); pend=null; }};
+  }
+  window.PANoteSpreadSide={sideOf,pairOf,stepOf,labelOf,slotOf,offsetOf,carry,track};
+})();
+</script>

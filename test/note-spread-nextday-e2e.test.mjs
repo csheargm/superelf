@@ -4,8 +4,9 @@
 // plain paper on most spreads although the book's next page (the next day) was already read ahead. Measured on the mini
 // before the fix (WebKit 1180x820, 110 generated days, 72 turns by ›, fast and slow swipes): 51 of 63 right-hand pictures
 // blank, every one beside a day's last page; after: 0 of 63.
-// INVARIANT on every landing: the right-hand picture shows the next page of the book, told by colour (each day's ink has
-// its own), never the open day's colour and never blank; the year's last written day (next: today's unsaved blank page)
+// INVARIANT on every landing: the right-hand page is the next page of the book, told by colour (each day's ink has
+// its own): a picture never blank and never the open day again when it shows another day, or the live page itself when
+// the open day starts on the right (continuous pages, docs/adr/0066: n1, n4 sit on the right of the notebook); the year's last written day (next: today's unsaved blank page)
 // shows no ink there, only its own empty paper (control; note-spread-lastsheet-e2e pins that paper). Both engines: Chromium (default) and WebKit (PA_E2E_ENGINE=webkit). The finger is in-page
 // PointerEvents from rAF, as the other spread swipe suites send on WebKit. Throwaway root, generated data, never a live node.
 import { test, before, after } from 'node:test';
@@ -90,15 +91,17 @@ for (const [W, H] of [[1180, 820], [1366, 1024]]) {
       await frame.evaluate(async () => { await openEntry('n0'); await pad.goPage(0); });
       await quiet();
       await expectRight(1, 0, 'n0 opened (one page)');
-      await turn('button', 1, 'n1 1 /');   await expectRight(2, 1, 'n1 after ›');
-      await turn('swipe', 1, 'n2 1 /');    await expectRight(2, 2, 'n2 after a swipe (two pages: its own page 2)');
-      await turn('swipe', 1, 'n3 1 /');    await expectRight(4, 3, 'n3 after a swipe');
-      await turn('button', 1, 'n4 1 /');   await expectRight(4, 4, 'n4 after › (three pages: its own page 2)');
-      await turn('swipe', 1, 'n4 3 /');    await expectRight(5, 4, 'n4 page 3 after a swipe (the lone last page)');
-      await turn('swipe', -1, 'n4 1 /');   await expectRight(4, 4, 'n4 back to its first spread');
-      await turn('button', -1, 'n3 1 /');  await expectRight(4, 3, 'n3 after ‹');
-      await turn('swipe', -1, 'n2 2 /');   // back onto a two-page day: it opens on its last page, the live page is on the right
-      await turn('swipe', -1, 'n1 1 /');   await expectRight(2, 1, 'n1 after a swipe back');
+      // The notebook: (n0|n1) (n2#1|n2#2) (n3|n4#1) (n4#2|n4#3) (n5|today's sheet). A turn from a spread whose right side is
+      // already the next day opens that day in place and goes on, so each spread shows once.
+      const liveRight = async (what) => { const r = await frame.evaluate(([cols]) => window.__right(cols), [COLS]); assert.ok(r.live, `${what}: the live page is on the right (${JSON.stringify(r)})`); };
+      await turn('button', 1, 'n2 1 /');   await expectRight(2, 2, 'n2 after › past (n0|n1) (two pages: its own page 2)');
+      await turn('swipe', 1, 'n3 1 /');    await expectRight(4, 3, 'n3 after a swipe: n4\'s first page beside it');
+      await turn('button', 1, 'n4 2 /');   await expectRight(4, 4, 'n4 page 2 after › past (n3|n4#1) (its own page 3)');
+      await turn('swipe', 1, 'n5 1 /');
+      await turn('swipe', -1, 'n4 3 /');   await liveRight('n4 back on its last page, on the right');
+      await turn('button', -1, 'n4 1 /');  await liveRight('n4 page 1, on the right of (n3|n4#1)');
+      await turn('swipe', -1, 'n2 2 /');   await liveRight('back past (n3|n4#1): n2 on its last page, on the right');
+      await turn('swipe', -1, 'n1 1 /');   await liveRight('n1 after a swipe back: on the right of (n0|n1)');
       // Control: the year's last written day. The page past it is today's blank page (unsaved): empty paper, no day's ink.
       await frame.evaluate(async () => { await openEntry('n5'); await pad.goPage(0); });
       await quiet(); await page.waitForTimeout(1500);   // the read-ahead has had its time: what shows now is what stays

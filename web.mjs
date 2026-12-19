@@ -893,6 +893,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_SPREAD_PRESS_UI-->', file: 'note-spread-press.inline.html' },
   // PANoteCopyPage, the one-time tip beside a Conflict copy page (docs/adr/0065): note-ui carries its marker. Appended last.
   { marker: '<!--PA_NOTE_COPYPAGE_UI-->', file: 'note-copypage.inline.html' },
+  // PANoteSpreadSide, which side of the spread each page takes（连续的页: continuous pages, ADR 0066）: note-spread carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_SPREAD_SIDE_UI-->', file: 'note-spread-side.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

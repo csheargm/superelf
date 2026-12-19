@@ -1,11 +1,13 @@
-// 双页：按下一天的页只打开它 · A press on the NEXT DAY's page in the landscape spread only opens that day; the next press
-// edits it (owner rule 2026-12-17: the carried press, held and replayed onto the opened day, failed two review rounds).
+// 双页：按下一天的页打开它 · A press on the NEXT DAY's page in the landscape spread opens that day in place (continuous
+// pages, docs/adr/0066). In Text it only opens it; the next press edits. In Draw its own stroke is kept on that page (not
+// replayed: the carried press of 2026-12-17 failed two review rounds; test/note-spread-continuous-e2e pins the rect).
 // Generated days d0 (1 page), d1 (2 pages), d2 (1 page, today), each page with one seeded stroke and the line
 // "Day i, page j.". While a case needs the open still running, the shell's fresh read of d1 is held HOLD_MS (its own fetch,
 // in the page: Playwright's route() does not see the shell's data reads in WebKit) and the test ASSERTS the hold was hit
 // and still running when the press and the keys were over. Results are read from the notes ON DISK. Engines: Chromium
 // (default) and WebKit (PA_E2E_ENGINE=webkit). Throwaway root, generated data, never a live node.
-// INVARIANTS: the press that opens the day writes nothing anywhere and keeps the tool; words typed right after it, or after
+// INVARIANTS: a Text press that opens the day writes nothing anywhere and keeps the tool; a Draw press writes its one stroke
+// on the opened day's page only; words typed right after it, or after
 // the open finished, land on no page (never the day left behind); the next press edits the opened day, and typed text goes where the click fell
 // inside existing text (not the end); unsaved text on the day left is saved before the switch; the one-time hint shows.
 import { test, before, after } from 'node:test';
@@ -16,8 +18,8 @@ import { skip, setup, teardown, newContext, openJournal, notesDir, textMode } fr
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
-const PCS = [1, 2, 1];                           // pages per day, oldest first; the last day is today
-const ids = PCS.map((_, i) => `d${i}`);
+let PCS = [1, 2, 1];                             // pages per day, oldest first; the last day is today
+const ids = [0, 1, 2].map((i) => `d${i}`);
 const today = new Date(); today.setHours(9, 0, 0, 0);
 const createdOf = (i) => today.getTime() - (PCS.length - 1 - i) * 864e5;
 const tooEarly = new Date(createdOf(0)).getFullYear() !== today.getFullYear() ? 'needs three days of this year (runs from Jan 3)' : false;
@@ -94,8 +96,8 @@ async function open(ctx, { hint = false } = {}) {
   return { page, frame, errs, day, tool, toolNow, at, stroke, hold, holdState, opened, charAt, blurText, flush: () => frame.evaluate(() => pad.flush()) };
 }
 
-test(`${ENGINE} Draw: a stroke on the next day's page only opens it (nothing written, the pen kept, the hint shown); the next stroke draws there`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
-  seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
+test(`${ENGINE} Draw: a stroke on the next day's page opens it and is kept there, once (the pen kept, no hint); the next stroke draws there`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+  PCS = [1, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
   try {
     const A = await open(ctx, { hint: true }); const want = SEEDED();
     await A.day('d0'); await A.tool('pen');
@@ -104,25 +106,21 @@ test(`${ENGINE} Draw: a stroke on the next day's page only opens it (nothing wri
     const h = await A.holdState(); assert.ok(h.held >= 1 && h.holding >= 1, `control: d1's read was held and still running when the stroke ended (${JSON.stringify(h)})`);
     await A.opened('d1'); await A.hold(false);
     assert.equal(await A.toolNow(), 'pen', 'the opened day keeps the pen the press was made with');
-    await A.flush(); await diskStays(A.page, want, 'the press wrote nothing on any day');
-    // The one-time hint, Chinese first, on screen beside the page.
-    const tip = await A.frame.waitForFunction(() => { const t = document.querySelector('.pat-tip.on'); if (!t) return null; const r = t.getBoundingClientRect();
-      return { text: t.textContent, inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight }; }, null, { timeout: WAIT_MS, polling: 100 }).then((x) => x.jsonValue());
-    // Shown in the page's language (this run's locale is zh-CN, PALang picks the side); registered bilingual, Chinese first.
-    assert.match(tip.text, /^已打开这一天，再点一下即可编辑/); assert.ok(tip.inView, 'the hint lies inside the viewport');
-    assert.equal(await A.frame.evaluate((id) => PATips.registered().find((t) => t.id === id).text, HINT_ID), '已打开这一天，再点一下即可编辑 · Opened this day; press again to edit');
-    // The next stroke, on d1's first page (now live on the left), draws there.
-    await A.stroke(await A.at(0, 0.2, 0.6), await A.at(0, 0.7, 0.62));
     want.d1[0] = want.d1[0].replace('1s', '2s');
+    await A.flush(); await diskIs(A.page, want, 'the press\'s stroke on d1#1 only; nothing on d0');
+    await diskStays(A.page, want, 'and only once');
+    assert.equal(await A.frame.evaluate(() => !!document.querySelector('.pat-tip.on')), false, 'no Text hint after a Draw press');
+    // The next stroke, on d1's first page (live now, on the RIGHT where its picture was), draws there.
+    await A.stroke(await A.at(0, 0.2, 0.6), await A.at(0, 0.7, 0.62));
+    want.d1[0] = want.d1[0].replace('2s', '3s');
     await A.flush(); await diskIs(A.page, want, 'the second stroke on d1#1; d0 untouched');
-    assert.equal(await A.frame.evaluate(() => !!document.querySelector('.pat-tip.on')), false, 'the hint went with the next press');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });
 
 for (const [W, H] of [[1280, 800], [1920, 1080]]) {
   test(`${ENGINE} ${W}x${H} T: words typed right after the press land nowhere; the next click inside the text types at the click`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
-    seed(); const ctx = await newContext({ viewport: { width: W, height: H } });
+    PCS = [1, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: W, height: H } });
     try {
       const A = await open(ctx); const want = SEEDED();
       await A.day('d0'); await textMode(A.frame);
@@ -148,37 +146,55 @@ for (const [W, H] of [[1280, 800], [1920, 1080]]) {
   });
 }
 
-test(`${ENGINE} T: unsaved text on the day left is saved before the next day opens, and only there`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
-  seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
+test(`${ENGINE} T: unsaved text on the day left is saved before the next day opens, and only there; the Text hint shows`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+  PCS = [1, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
   try {
-    const A = await open(ctx); const want = SEEDED();
+    const A = await open(ctx, { hint: true }); const want = SEEDED();
     await A.day('d0'); await textMode(A.frame);
     const c = await A.charAt('Day 1, page 1.', 14); await A.page.mouse.click(c.x + 4, c.y);   // just past the line's end
     await A.frame.waitForFunction(() => { const a = document.activeElement; return !!(a && a.closest && a.closest('.pan-textlayer')); }, null, { timeout: WAIT_MS, polling: 50 });
     await A.page.keyboard.type(' Qzleft', { delay: KEY_MS });
     const p = await A.at(1, 0.3, 0.45); await A.page.mouse.click(p.x, p.y);   // at once: no flush, the word still in the text layer's draft
     await A.opened('d1');
+    {   // the one-time hint, Chinese first, on screen, saying it is for Text mode
+      const tip = await A.frame.waitForFunction(() => { const t = document.querySelector('.pat-tip.on'); if (!t) return null; const r = t.getBoundingClientRect();
+        return { text: t.textContent, inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight }; }, null, { timeout: WAIT_MS, polling: 100 }).then((x) => x.jsonValue());
+      assert.match(tip.text, /^已打开这一天；文字模式下再按一下放置光标/); assert.ok(tip.inView, 'the hint lies inside the viewport');
+      assert.equal(await A.frame.evaluate((id) => PATips.registered().find((t) => t.id === id).text, HINT_ID), '已打开这一天；文字模式下再按一下放置光标 · Opened this day; in Text mode, press again to place the caret'); }
     want.d0[0] = '1s|Day 1, page 1. Qzleft';
     await diskIs(A.page, want, 'the word typed on d0 reached d0 with the switch; d1 untouched');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} with no 2D context for the picture, a press on the note's own page 2 goes there, never to the next day`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
-  seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
+test(`${ENGINE} with no 2D context for the picture, a press on the note's own page goes there, never to the next day`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+  // The SAME picture first shows the next day ('day'), then, painted with no 2D context, this note's own page: a press
+  // there must follow what the slot holds now (picKind is set before the context check), not the stale next day.
+  PCS = [1, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
   try {
     const A = await open(ctx); const want = SEEDED();
-    await A.day('d0');                             // the picture painted the next day ('day')
+    await A.day('d0');                             // waits until the picture shows a seeded stroke
+    const was = await A.frame.evaluate(() => { const b = pad.inkBoxes(), p = document.querySelector('.pnsp-pic').getBoundingClientRect(), k = document.querySelector('.pan-ink').getBoundingClientRect();
+      return { pages: b.pages, cur: b.cur, picRight: p.left > k.left }; });
+    // d0 has one page, live on the left; the picture on its right lies past the note and shows a stroke (an empty sheet has
+    // none): it painted the next day's first page ('day').
+    assert.deepEqual(was, { pages: 1, cur: 0, picRight: true }, 'control: the picture first showed the next day (\'day\')');
     await A.frame.evaluate(() => { const g = HTMLCanvasElement.prototype.getContext;   // iOS under canvas-memory pressure (CTX_NULL_WHITE)
       window.__nullCtx = 0; HTMLCanvasElement.prototype.getContext = function (...a) { if (this.classList && this.classList.contains('pnsp-pic')) { window.__nullCtx++; return null; } return g.apply(this, a); }; });
-    await A.frame.evaluate((id) => openEntry(id), 'd1'); await A.frame.waitForFunction(() => curId === 'd1' && pad.inkBoxes().cur === 0, null, { timeout: WAIT_MS });
+    await A.frame.evaluate(() => pad.addPage());   // d0's page 2, live on the right: the picture is d0's own page 1 now ('page')
+    await A.frame.waitForFunction(() => pad.inkBoxes().cur === 1 && !document.querySelector('.pnsp-leaf') && !document.querySelector('.pan-lock.on'), null, { timeout: WAIT_MS, polling: 50 });
     await A.page.waitForTimeout(800); await A.tool('pen');
-    assert.ok(await A.frame.evaluate(() => window.__nullCtx) >= 1, 'control: the picture was painted with no 2D context');
+    const now = await A.frame.evaluate(() => { const p = document.querySelector('.pnsp-pic').getBoundingClientRect(), k = document.querySelector('.pan-ink').getBoundingClientRect();
+      return { n: window.__nullCtx, shown: document.querySelector('.pnsp-pic').style.display === 'block', picLeft: p.right <= k.left + 1 }; });
+    assert.ok(now.n >= 1 && now.shown && now.picLeft, `control: the picture, now d0's own page 1 on the left, was painted with no 2D context (${JSON.stringify(now)})`);
     await A.stroke(await A.at(1, 0.2, 0.6), await A.at(1, 0.7, 0.62));
     await A.page.waitForTimeout(800);
-    assert.equal(await A.frame.evaluate(() => curId), 'd1', 'still d1: the press did not open another day');
-    want.d1[1] = want.d1[1].replace('1s', '2s');
-    await A.flush(); await diskIs(A.page, want, 'the stroke on d1#2');
+    assert.equal(await A.frame.evaluate(() => curId), 'd0', 'still d0: the press did not open the next day');
+    assert.equal(await A.frame.evaluate(() => pad.inkBoxes().cur), 0, 'the press made d0\'s page 1 live');
+    await A.flush();
+    let got = null; for (const t0 = Date.now(); Date.now() - t0 < WAIT_MS;) { got = disk(); if (got.d0 && got.d0[0] === want.d0[0].replace('1s', '2s')) break; await A.page.waitForTimeout(200); }
+    assert.equal(got.d0[0], want.d0[0].replace('1s', '2s'), 'the stroke on d0#1');
+    assert.deepEqual([got.d1, got.d2], [want.d1, want.d2], 'nothing on the next day, nor the one after');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });

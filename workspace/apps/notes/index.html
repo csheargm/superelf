@@ -485,8 +485,10 @@ async function writeNote(id,nb){
   else PANet.report(r,()=>paNotice(PANote.NOT_SAVED+' — '+r.error,'',ep));
   return r;
 }
-// The book's day d steps from the open one (null: no book, or a blank day): one place for edge.peek and edge.entry (R3).
-const edgeStep=(d)=>{ const t=book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null; return t&&!t.blank?t:null; };
+// The book's day d steps from the open one (null: no book; {blank:true}: today's blank page): one place for edge.peek,
+// edge.entry and edge.blank (R3). edgeStep: a written day only.
+const edgeAt=(d)=>book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null;
+const edgeStep=(d)=>{ const t=edgeAt(d); return t&&!t.blank?t:null; };
 // The row of a note just written: its time, preview, title and the book's year count + bookmarks, with no note loads.
 // One place for the save hook and the next-day move (edge.edit) (R3).
 function stampEntry(e,nb){ e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
@@ -500,6 +502,12 @@ pad=PANote.fullscreen({
     // entry: that day's ENTRY id (the one entryById and edit take). The copy peek returns carries its NOTEBOOK id, which in a
     // real Journal is never the entry id (promoteNote mints one, freshNotebook the other): a move keyed on it was refused.
     entry:(d)=>{ const t=edgeStep(d); return t?t.id:null; },
+    // blank: the day d steps away is today's blank page (no copy, no entry): the spread paints it beside the year's last day
+    // and opens it in place (continuous pages, docs/adr/0066). Only past a last day dated EARLIER than today: past today's
+    // own note the slot stays that note's next sheet, so a pen stroke there is its new page, as before (review round 4).
+    blank:(d)=>{ const t=edgeAt(d), e=curId&&entryById(curId); return !!(t&&t.blank)&&!(e&&sameDay(e.created,Date.now())); },
+    // place: the open day's place in the book, the pages before it (web/note-spread-side: which side its first page takes).
+    place:()=>book&&book.on()&&window.PAYearBook?{id:curId,before:PAYearBook.pagesBefore(bookRows(),curId,Date.now())}:null,
     // edit: a selection moved onto the next day's page (web/note-xmove dayDrop) is written into THAT note, which is not open
     // here, as updateSummaryNote writes one: read it, change a copy (VISITS holds the read), write it, then its copy and row.
     // TODO(R4 seam): this file is over budget; the edge glue (can, go, peek, edit) moves to its own part when it is split.
@@ -542,7 +550,9 @@ pad=PANote.fullscreen({
     if(!prev) return null;
     const r=await DATA.read(entryPath(prev.id));               // read failures stay silent: the new note opens on the default paper (R5 c)
     return (r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true)?r.data:null; },
-  onHeldInk:(pages)=>{ if(curId) heldAdd(entryPath(curId),pages); },   // ink written on a shown copy: kept on this device at once
+  // ink written on a shown copy: kept on this device at once. id: another day's entry (a stroke drawn on that day's page in
+  // the spread before it opened, docs/adr/0066), else the open note.
+  onHeldInk:(pages,id)=>{ const e=id&&entryById(id)?id:id?null:curId; if(e) heldAdd(entryPath(e),pages); else if(id) throw new Error('no such day'); },
   load:async()=>{
     if(S.listFail) return listAgain();   // the list never arrived (network): the calm curtain, not a blank pad
     if(!curId) return DATA.LOAD.absent();
@@ -1094,8 +1104,9 @@ async function newEntry(){
 // through deleteById (the drawer's own path: index first, then the tombstone, then the visited copy) and opens the page
 // next to it in the book. Today's note is kept (the pad clears its page instead): the book ends on today.
 // TODO(R4 seam): this file is over budget; the delete path (deleteById + these two) moves to a notes/delete part.
-const dayNum=t=>{ const d=new Date(Number(t)); return d.getFullYear()*10000+d.getMonth()*100+d.getDate(); };
-const sameDay=(a,b)=>dayNum(a)===dayNum(b);
+// Function declarations (hoisted): edge.blank, wired above in PANote.fullscreen, may ask before this line has run.
+function dayNum(t){ const d=new Date(Number(t)); return d.getFullYear()*10000+d.getMonth()*100+d.getDate(); }
+function sameDay(a,b){ return dayNum(a)===dayNum(b); }
 function canDeleteOpen(){ const e=curId&&entryById(curId); return !!e&&!sameDay(e.created,Date.now()); }
 async function deleteOpenNote(){ const id=curId;
   if(!canDeleteOpen()) return {ok:false,error:'不能删除这篇笔记 · This note cannot be deleted here'};

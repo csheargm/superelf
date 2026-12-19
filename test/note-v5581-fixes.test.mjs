@@ -10,8 +10,8 @@ import { ROOT } from './helpers-app.mjs';
 
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const SPREAD = read('web', 'note-spread.inline.html'), UI = read('web', 'note-ui.inline.html'), PRINT = read('web', 'print-ui.inline.html');
-const sw = {}; vm.runInNewContext(SPREAD.match(/<script id="pnsp-script">([\s\S]*?)<\/script>/)[1], { window: sw, Date });
-const S = sw.PANoteSpread;
+const sw = {}; vm.runInNewContext(read('web', 'note-spread-side.inline.html').match(/<script id="pnss-script">([\s\S]*?)<\/script>/)[1], { window: sw });
+const S = sw.PANoteSpreadSide;   // the pairing (continuous pages: web/note-spread-side; with no offset, the pairing below)
 const PJS = [...PRINT.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((s) => s.includes('window.PAPrintRange='));
 const pw = {}; vm.runInNewContext(PJS, { window: pw, Date, Math, String, Number, Error, setTimeout });
 const R = pw.PAPrintRange;
@@ -21,11 +21,11 @@ test('A: the spread counter names both pages of the spread, or the lone last pag
   assert.equal(S.labelOf(2, 3), '3 / 3'); assert.equal(S.labelOf(3, 4), '3–4 / 4'); assert.equal(S.labelOf(4, 5), '5 / 5');
   assert.equal(S.labelOf(0, 1), '1 / 1');
   for (const n of [3, 4, 5]) for (let c = 0; c < n; c++) {
-    const f = S.stepOf(c, 1); if (f < n) assert.equal(f % 2, 0, 'a turn lands on a spread\'s left page');
+    const f = S.stepOf(c, 1); if (f < n) assert.equal(S.sideOf(f), 0, 'a turn lands on a spread\'s left page');
     assert.equal(S.pairOf(f) - S.pairOf(c), 2, 'forward by a whole spread'); }
 });
 test('A: note-ui relabels from the spread (after every spread layout, a rotation too) and ‹ › follow the spread step', () => {
-  assert.match(UI, /function relabel\(\)\{[\s\S]*?PANoteSpread\.labelOf\(cur,n\)[\s\S]*?prevBtn\.disabled=back<0&&!edgeCan\(-1\); nextBtn\.disabled=fwd>=n&&!edgeCan\(1\)/);
+  assert.match(UI, /function relabel\(\)\{[\s\S]*?spreadView\.label\(\)[\s\S]*?prevBtn\.disabled=back<0&&!edgeCan\(-1\); nextBtn\.disabled=fwd>=n&&!edgeCan\(1\)/);
   assert.match(UI, /relabel:\(\)=>relabel\(\)/, 'the spread is handed the relabel');
   assert.match(SPREAD, /lastOn=!!on;[\s\S]{0,200}if\(c\.relabel\) c\.relabel\(\);/, 'relabel runs after the mode is known');
 });

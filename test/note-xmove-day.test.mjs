@@ -50,7 +50,7 @@ test('order: this day settles, the next day is written, the items leave this pag
   const r = XM.slice(run, land), at = (t, re) => { const m = t.match(re); assert.ok(m, `has ${re}`); return m.index; };
   assert.ok(at(r, /const w=await settle\(\); if\(w&&w\.late\) return landBack\(j,TXT\.idle\);/) < at(r, /N\.edgeEdit\(/), 'B3: this day settled before the next day is written; a stuck save refuses');
   assert.match(r, /if\(!r\|\|!r\.ok\) return landBack\(j,failText\(r\)\);/, 'a failed or unconfirmed write of the next day: refused, items back');
-  assert.match(r, /try\{ saved=await leave\(j\); \} finally \{ moving=false; N\.holdEdge\(false\); \}\n\s*if\(saved\) openDay\(j\);/, 'the pad is always let go; the open only after a confirmed save');
+  assert.match(r, /try\{ saved=await leave\(j\); \} finally \{ moving=false; N\.holdEdge\(false\); \}\n\s*if\(saved\)\{ unbusy\(\); openDay\(j\); \}/, 'the pad is always let go; the open only after a confirmed save');
   const f = XM.slice(lv, od);
   assert.ok(at(f, /await settle\(\)/) < at(f, /a\.splice\(k,1\); N\.imTombstone\(src,it\.id\)/), 'B3: earlier writes settled before the removal');
   assert.ok(at(f, /a\.splice\(k,1\); N\.imTombstone\(src,it\.id\)/) < at(f, /N\.guard\.allowShrink\(\)/) && at(f, /N\.guard\.allowShrink\(\)/) < at(f, /await within\(N\.flushSave\(\),CFG\.idleMs\)/));
@@ -101,7 +101,7 @@ test('note-ui glue: the hooks on N; Undo and Redo wait while a move or an open r
   assert.match(UI, /nextDayIds:\(\)=>\{ const d=nextDay\(\); return d&&d\.entry&&d\.id\?\{entry:d\.entry,nb:d\.id\}:null; \}/);
   assert.match(UI, /function undo\(\)\{ const st=curUndo\(\); if\(!st\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.match(UI, /function redo\(\)\{ const rt=curRedo\(\); if\(!rt\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
-  assert.equal((UI.match(/const openNext=\(\)=>\{/g) || []).length, 1);
+  assert.equal((UI.match(/const openNext=\(\)=>/g) || []).length, 1);
   assert.match(UI, /async function setTool\(t\)\{[\s\S]{0,400}if\(sx&&sx\.xmove&&sx\.xmove\.busy\(\)\)\{ flash\(window\.PANoteXMove\.TXT\.busy\); return; \}/, 'RV9: no tool switch while the move runs');
   assert.match(XM, /return \{lift,lifted,frame,drop,swap,tip,busy:\(\)=>moving\};/);
 });
@@ -143,14 +143,16 @@ test('budgets: note-xmove within 300 lines and every function within 50', () => 
 // Review B1 (2026-12-17): the move keyed the next day on the copy's NOTEBOOK id, but the host's edit looks days up by their
 // ENTRY id, and in real Journals the two always differ, so every move was refused. Each id now goes where it belongs.
 test('ids: edit gets the ENTRY id (host edge.entry), the painted-copy check and pickUp the NOTEBOOK id', () => {
-  assert.match(UI, /entry=raw&&opts\.edge\.entry\?opts\.edge\.entry\(1\):null;/, 'nextDay asks the host for the entry id of the same step');
-  assert.match(UI, /return \{id:raw\.id,entry:typeof entry==='string'\?entry:null,/);
+  assert.match(UI, /entry=raw&&opts\.edge\.entry\?opts\.edge\.entry\(dir\):null;/, 'nextDay (dayPic) asks the host for the entry id of the same step');
+  assert.match(UI, /return \{id:raw\.id,pg:[^,]*,entry:typeof entry==='string'\?entry:null,/);
   assert.match(XM, /const d=N\.nextDayIds\(\);[^\n]*\n\s*if\(!N\.edgeEdit\|\|!t\.day\|\|!d\|\|t\.day!==d\.nb\) return refuse\(/, 'the painted notebook id must be the next day\'s, else refused');
   assert.match(XM, /day:d\.entry,nb:d\.nb,/, 'edit is called with the entry id');
   assert.match(XM, /const d=N\.nextDayIds\(\); if\(N\.NB!==j\.nb0\|\|!d\|\|d\.entry!==j\.day\)/);
   assert.match(XM, /NB&&NB\.id===p\.nb&&/, 'pickUp matches the opened pad by its notebook id');
   assert.doesNotMatch(XM + UI, /nextDayId\b/, 'the one-id hook is gone');
-  assert.match(HOST, /const edgeStep=\(d\)=>\{[^\n]*PAYearBook\.step\(S\.entries,curId,d,Date\.now\(\)\)/);
+  assert.match(HOST, /const edgeAt=\(d\)=>[^\n]*PAYearBook\.step\(S\.entries,curId,d,Date\.now\(\)\)/);
+  assert.match(HOST, /const edgeStep=\(d\)=>\{ const t=edgeAt\(d\); return t&&!t\.blank\?t:null; \}/, 'peek and entry name a written day only');
+  assert.match(UI, /Object\.assign\(nextSheet\(\),\{id:null,pg:null,entry:null,blank:true\}\)/, 'today\'s blank page has no ids: nextDayIds is null there, so no move goes into it');
   assert.match(HOST, /peek:\(d\)=>\{ const t=edgeStep\(d\); return t\?seen\(t\.id\):null; \}/);
   assert.match(HOST, /entry:\(d\)=>\{ const t=edgeStep\(d\); return t\?t\.id:null; \}/, 'the entry hook names the same step\'s entry id');
 });

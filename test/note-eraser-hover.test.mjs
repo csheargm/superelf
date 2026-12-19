@@ -43,24 +43,42 @@ function contactsErase(o = {}) {
   assert.equal(glide.calls.erase, 0, 'control: a mouse with no button pressed erases nothing');
 }
 
+// A mouse whose release the page never saw (let go outside the window): it was accepted at its down, so the one root rule
+// (only a pointer the pad accepted acts, docs/adr/0066) lets its moves through, and the contact check alone keeps the
+// strokes under a buttonless glide.
+function lostUpGlide(o = {}) {
+  const m = runPad({ tool: 'erase', ...o });
+  m.down(m.ink, { id: 1, pt: 'mouse', x: 300, y: 400 });
+  path(m, { id: 1, pt: 'mouse' }, 2);
+  const erased = m.calls.erase;
+  path(m, { id: 1, pt: 'mouse', buttons: 0 });
+  assert.equal(m.calls.erase, erased, 'a mouse with its release lost erases nothing while it glides with no button');
+}
+
 test('eraser: a hovering Pencil (buttons 0, pressure 0) keeps the stroke under it', () => hoverKeepsStrokes());
 test('eraser: a Pencil lifted after erasing, then hovering, erases nothing more', () => hoverAfterLiftKeepsStrokes());
 test('eraser: contacts still erase — Pencil on the glass and a mouse drag', () => contactsErase());
+test('eraser: a mouse whose release was lost erases nothing while it glides with no button', () => lostUpGlide());
 
 const SHIPPED = 'if(e.buttons>0) eraseAt(e);';
-const cut = (by) => (src) => { assert.ok(src.includes(SHIPPED), `the source still holds: ${SHIPPED}`); return src.split(SHIPPED).join(by); };
+// The one root rule's line on the erase path: a hover with no accepted down is stopped there first since round 3.
+const GATE = "if(!accepted.has(e.pointerId)){ pdec('not-accepted',e); return; }   // the one root rule: erase and extend too";
+const cutAll = (piece, by = '') => (src) => { assert.ok(src.includes(piece), `the source still holds: ${piece}`); return src.split(piece).join(by); };
+const cut = (by) => cutAll(SHIPPED, by);
+const noGate = (m) => (src) => cutAll(GATE)(m(src));
 const red = (fn, o) => assert.throws(() => fn(o), assert.AssertionError);
 
-test('MUTATION the old "any pen move erases" restored — CAUGHT by both hover scenarios', () => {
-  const m = cut("if(e.buttons>0||e.pointerType==='pen') eraseAt(e);");
+test('MUTATION the old "any pen move erases" restored with the root rule removed — CAUGHT by both hover scenarios', () => {
+  const m = noGate(cut("if(e.buttons>0||e.pointerType==='pen') eraseAt(e);"));
   contactsErase({ mutate: m });                                  // SURVIVED: contacts are not what it breaks
   red(hoverKeepsStrokes, { mutate: m });
   red(hoverAfterLiftKeepsStrokes, { mutate: m });
 });
-test('MUTATION the contact check removed — CAUGHT: hover and a buttonless mouse erase', () => {
+test('MUTATION the contact check removed — CAUGHT: a lost-release glide; with the root rule gone too, hover and a buttonless mouse', () => {
   const m = cut('eraseAt(e);');
-  red(hoverKeepsStrokes, { mutate: m });
-  red(contactsErase, { mutate: m });
+  red(lostUpGlide, { mutate: m });
+  red(hoverKeepsStrokes, { mutate: noGate(m) });
+  red(contactsErase, { mutate: noGate(m) });
 });
 test('MUTATION the check reads pointerType instead of buttons — CAUGHT: a mouse drag stops erasing', () => {
   red(contactsErase, { mutate: cut("if(e.pointerType==='pen') eraseAt(e);") });

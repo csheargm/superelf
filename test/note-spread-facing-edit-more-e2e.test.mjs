@@ -1,11 +1,14 @@
 // 双页两边都能编辑（续）· The facing page with work still unsaved on the live page, from a finger tap, offline, and the empty
 // sheet that must not leave a stray blank page (owner PC 2026-12-17; review S6; the slot sweep itself is
-// test/note-spread-facing-edit-e2e.test.mjs; a press on the next day's page only opens it: -open-e2e). Generated days d0 (1 page),
-// d1 (2 pages), d2 (1 page, today), each page with one seeded stroke and a typed line. Results are read from the notes ON DISK,
+// test/note-spread-facing-edit-e2e.test.mjs; a press on the next day's page opens it in place: -open-e2e). Generated days d0, d1
+// (1 page each), d2 (2 pages), d3 (1 page), so with continuous pages (docs/adr/0066) d1 starts on the right, d2 and d3
+// on the left; each page with one seeded stroke and a typed line. The days are LAST year's, so d3 ends its year's book and
+// the slot past it is the empty sheet (past THIS year's last day comes today's blank page, opened in place as a day:
+// test/note-spread-today-e2e). Results are read from the notes ON DISK,
 // and again after the page is reloaded. Engines: Chromium (default) and WebKit (PA_E2E_ENGINE=webkit). The finger is in-page
 // touch PointerEvents (as test/note-spread-lastsheet-e2e). Throwaway root, generated data, never a live node.
 // INVARIANTS: every edit lands once, on the page it was made on; work on the live page is never lost or doubled by a press
-// on the facing page; a press on the next day's page writes nothing (online or offline); the empty sheet is stored only once
+// on the facing page; a pen stroke on the next day's page is kept there once, a tap there writes nothing (online or offline); the empty sheet is stored only once
 // it holds a stroke (any, a click dot or a period too), a photo or text (a Select click, an empty box or a caret leave no page).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,11 +18,11 @@ import { skip, setup, teardown, newContext, openJournal, notesDir, textMode, dra
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
-const PCS = [1, 2, 1];                           // pages per day, oldest first; the last day is today
+const PCS = [1, 1, 2, 1];                        // pages per day, oldest first; the last day ends last year's book
 const ids = PCS.map((_, i) => `d${i}`);
-const today = new Date(); today.setHours(9, 0, 0, 0);
+const today = new Date(); today.setHours(9, 0, 0, 0); today.setFullYear(today.getFullYear() - 1);   // this date, last year
 const createdOf = (i) => today.getTime() - (PCS.length - 1 - i) * 864e5;
-const tooEarly = new Date(createdOf(0)).getFullYear() !== today.getFullYear() ? 'needs three days of this year (runs from Jan 3)' : false;
+const tooEarly = new Date(createdOf(0)).getFullYear() !== today.getFullYear() ? 'needs four days of this year (runs from Jan 4)' : false;
 const WAIT_MS = 15000;   // a day's open, a save, under load: as the other spread suites (guessed margin)
 const VP = { width: 1280, height: 800 };
 function seed() {
@@ -86,25 +89,25 @@ test(`${ENGINE} spread, mouse: a press on the facing page with unsaved ink on th
   try {
     let A = await open(ctx); const want = SEEDED();
     // 1) d0 (one page): the right shows the NEXT DAY d1#1. Ink on the live page, then at once a stroke on d1's page: that
-    // press only opens d1 (d0's stroke saved first); the next stroke, on d1's first page now on the left, draws there.
+    // press opens d1 in place (d0's stroke saved first) and is kept on d1#1; the next stroke, on d1#1 now live, draws there.
     await A.day('d0', true); await A.tool('pen');
     await A.stroke(0, 0.55); await A.stroke(1, 0.6);   // no flush between: the live page's stroke is still unsaved
     await A.frame.waitForFunction(() => curId === 'd1' && pad.inkBoxes().cur === 0, null, { timeout: WAIT_MS }); await A.quiet();
-    want.d0[0] = '2s';
-    await A.flush(); await diskIs(A.page, want, 'd0#1 kept its new stroke; the press on d1\'s page wrote nothing');
-    await A.stroke(0, 0.6); want.d1[0] = '2s';
+    want.d0[0] = '2s'; want.d1[0] = '2s';
+    await A.flush(); await diskIs(A.page, want, 'd0#1 kept its new stroke; the press\'s stroke is on d1#1, once');
+    await A.stroke(0, 0.7); want.d1[0] = '3s';
     await A.flush(); await diskIs(A.page, want, 'the next stroke on d1#1, once');
-    // 2) d1 (two pages): the right is this note's page 2. Ink on the left, then a stroke on the right.
-    await A.day('d1', true); await A.tool('pen');
+    // 2) d2 (two pages): the right is this note's page 2. Ink on the left, then a stroke on the right.
+    await A.day('d2', true); await A.tool('pen');
     await A.stroke(0, 0.7); await A.stroke(1, 0.6);
-    want.d1[0] = '3s'; want.d1[1] = '2s';
-    await A.flush(); await diskIs(A.page, want, 'both pages of d1 took their stroke');
-    // 3) d2 (today, one page): the right is the empty next sheet. Ink on the left, then a click there in T and a word.
-    await A.day('d2'); await A.tool('pen'); await A.stroke(0, 0.55);
+    want.d2[0] = '2s'; want.d2[1] = '2s';
+    await A.flush(); await diskIs(A.page, want, 'both pages of d2 took their stroke');
+    // 3) d3 (one page, the end of its year's book): the right is the empty next sheet. Ink on the left, then a click there in T and a word.
+    await A.day('d3'); await A.tool('pen'); await A.stroke(0, 0.55);
     await textMode(A.frame); const p = await (async () => { const r = await A.frame.evaluate(() => { const e = document.querySelector('.pnsp-pic').getBoundingClientRect(); return { x: e.left + e.width * 0.3, y: e.top + e.height * 0.4 }; }); const f = await A.page.locator('#fr').boundingBox(); return { x: f.x + r.x, y: f.y + r.y }; })();
     await A.page.mouse.click(p.x, p.y); await A.typeWord('Qzsheet');
-    want.d2[0] = '2s'; want.d2[1] = '0s Qzsheet';
-    await A.flush(); await diskIs(A.page, want, 'the sheet became d2#2 and holds the word; d2#1 kept its stroke');
+    want.d3[0] = '2s'; want.d3[1] = '0s Qzsheet';
+    await A.flush(); await diskIs(A.page, want, 'the sheet became d3#2 and holds the word; d3#1 kept its stroke');
     assert.deepEqual(A.errs, [], 'no page error');
     // 4) Reloaded: the same notes come back from the node, nothing lost, nothing doubled.
     await A.page.close(); A = await open(ctx);
@@ -115,24 +118,23 @@ test(`${ENGINE} spread, mouse: a press on the facing page with unsaved ink on th
   } finally { await ctx.close(); }
 });
 
-// The day a press opened slides in (FLIP_MS); a quick hand's next stroke begins INSIDE that slide. It was refused for its
-// whole drag, no ink and no word (CI 2026-12-18: 'refused-flipping' on the down and every move); a mouse press now ends
-// the slide as a nib does (test/note-flip-settle-mouse). The points are the left page's, read before the slide moves it.
-test(`${ENGINE} spread, mouse: a stroke begun while the opened day still slides in is drawn on that day, once`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+// A press on the next day's page opened that day with the FLIP_MS slide, and a quick hand's next stroke began INSIDE that
+// slide and was refused (CI 2026-12-18: 'refused-flipping'; a mouse press now ends a slide as a nib does,
+// test/note-flip-settle-mouse). With continuous pages (docs/adr/0066) that press opens the day IN PLACE, with no slide: the
+// press's own stroke and a stroke made at once after it are both on that day, once each, and no slide ever shows.
+test(`${ENGINE} spread, mouse: a stroke made at once after the press that opened the next day is drawn on that day, once; no slide`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: VP });
   try {
     const A = await open(ctx); const want = SEEDED();
     await A.day('d0', true); await A.tool('pen');
-    const p0 = await A.at(0, 0.2, 0.6), p1 = await A.at(0, 0.7, 0.62), pic = await A.at(1, 0.5, 0.6);
-    await A.frame.evaluate(() => { window.__midTurn = []; window.addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') window.__midTurn.push(document.querySelector('.pan-flip').style.display === 'block'); }, true); });
-    await A.page.mouse.click(pic.x, pic.y);   // only opens d1
-    await A.frame.waitForFunction(() => document.querySelector('.pan-flip').style.display === 'block', null, { timeout: WAIT_MS, polling: 'raf' });
-    await A.page.mouse.move(p0.x, p0.y); await A.page.mouse.down();
-    for (let i = 1; i <= 10; i++) await A.page.mouse.move(p0.x + (p1.x - p0.x) * i / 10, p0.y + (p1.y - p0.y) * i / 10);
-    await A.page.mouse.up();
-    assert.deepEqual(await A.frame.evaluate(() => window.__midTurn), [false, true], 'precondition: the stroke went down while the day slid in');
-    want.d1[0] = '2s';
-    await A.flush(); await diskIs(A.page, want, 'the stroke begun in the slide is on d1#1, once; d0 and d1#2 unchanged');
+    await A.frame.evaluate(() => { window.__slid = false; const f = document.querySelector('.pan-flip');
+      const mo = new MutationObserver(() => { if (f.style.display === 'block') window.__slid = true; }); mo.observe(f, { attributes: true, attributeFilter: ['style'] }); });
+    await A.stroke(1, 0.6);   // on d1#1's picture: opens d1 where it is, the stroke kept there
+    await A.stroke(0, 0.7);   // at once, on the live page (at()'s side 0): d1#1, live now where its picture was
+    await A.frame.waitForFunction(() => curId === 'd1', null, { timeout: WAIT_MS });
+    want.d1[0] = '3s';
+    await A.flush(); await diskIs(A.page, want, 'both strokes on d1#1, once each; d0 unchanged');
+    assert.equal(await A.frame.evaluate(() => window.__slid), false, 'no slide showed');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });
@@ -141,12 +143,12 @@ test(`${ENGINE} spread, finger: in T a tap on this note's page or the sheet plac
   seed(); const ctx = await newContext({ viewport: VP, hasTouch: true });
   try {
     const A = await open(ctx); const want = SEEDED();
-    // This note's other page (d1#2) and the empty next sheet (d2 → d2#2): the caret, and the word typed lands there.
-    for (const [id, word, note, pg] of [['d1', 'Qzpage', 'd1', 1], ['d2', 'Qzsheet', 'd2', 1]]) {
-      await A.day(id, id !== 'd2'); await textMode(A.frame);
+    // This note's other page (d2#2) and the empty next sheet (d3 → d3#2): the caret, and the word typed lands there.
+    for (const [id, word, note, pg] of [['d2', 'Qzpage', 'd2', 1], ['d3', 'Qzsheet', 'd3', 1]]) {
+      await A.day(id, id !== 'd3'); await textMode(A.frame);
       const on = await A.fingerTap(0.3, 0.45); assert.match(on, /pnsp-pic/, `${id}: the tap fell on the facing picture`);
       await A.typeWord(word);
-      if (note === 'd2') want.d2[1] = '0s';
+      if (note === 'd3') want.d3[1] = '0s';
       want[note][pg] += ' ' + word;
       await A.flush(); await diskIs(A.page, want, `${id}: the word typed after the tap is on ${note}#${pg + 1}`); }
     // The next day's page (d0 → d1#1): the tap only opens d1, with no caret; a word typed then lands on no page.
@@ -168,27 +170,32 @@ test(`${ENGINE} spread, mouse, offline: the empty sheet takes the stroke; the ne
   seed(); const ctx = await newContext({ viewport: VP });
   try {
     const A = await open(ctx); const want = SEEDED();
-    // The empty next sheet needs no network: offline it becomes d2#2 with the stroke, saved once the network is back.
-    await A.day('d2'); await A.tool('pen');
+    // The empty next sheet needs no network: offline it becomes d3#2 with the stroke, saved once the network is back.
+    await A.day('d3'); await A.tool('pen');
     await ctx.setOffline(true);
     const before = disk(); await A.stroke(0, 0.55); await A.stroke(1, 0.6); await A.flush().catch(() => { /* offline: the save fails and is kept */ }); await A.page.waitForTimeout(800);
     assert.equal(await A.frame.evaluate(() => pad.inkBoxes().pages), 2, 'offline, the sheet became the note\'s second page');
     assert.deepEqual(disk(), before, 'really offline: nothing reached the node yet');
     await ctx.setOffline(false); await A.flush();
-    want.d2[0] = '2s'; want.d2.push('1s');
-    await diskIs(A.page, want, 'back online: both strokes of d2 on disk, on their pages');
+    want.d3[0] = '2s'; want.d3.push('1s');
+    await diskIs(A.page, want, 'back online: both strokes of d3 on disk, on their pages');
     // The next day's page offline: the press opens the day from its copy, or the open fails and says so; the live page's
-    // unsaved stroke is kept either way and the press writes nothing anywhere.
+    // unsaved stroke is kept either way; the press's own stroke is on d1#1 once either way: it went to this device's
+    // pending adds at its lift (docs/adr/0066 step 2) and syncs once back online (told, when the day did not open).
     await A.day('d0', true); await A.tool('pen');
     await ctx.setOffline(true);
     await A.stroke(0, 0.55); await A.stroke(1, 0.6);
-    const how = await A.frame.waitForFunction(() => curId === 'd1' ? 'opened' : (document.querySelector('.pan-flash.on') ? 'said: ' + document.querySelector('.pan-flash.on').textContent : null), null, { timeout: WAIT_MS, polling: 100 }).then((h) => h.jsonValue());
+    // 'opened': d1 is open with its pages; else the flash said why (the open failed offline, WebKit on the test machine: the
+    // stroke kept on this device, shown when that day opens). Read once the open has ended.
+    const how = await A.frame.waitForFunction(() => { const fl = document.querySelector('.pan-flash.on'), ls = pad.loadState();
+      if (curId === 'd1' && !ls.opening && ls.status === 'loaded') return 'opened';
+      return fl && (curId !== 'd1' || !ls.opening) ? 'said: ' + fl.textContent : null; }, null, { timeout: WAIT_MS, polling: 100 }).then((h) => h.jsonValue());
     console.log(`OFFLINE ${ENGINE} next-day press: ${how}`);
     await A.page.waitForTimeout(1500); await ctx.setOffline(false); await A.page.waitForTimeout(500);
     await A.flush();
-    want.d0[0] = '2s';
+    want.d0[0] = '2s'; want.d1[0] = '2s';
     await diskIs(A.page, want, `offline next-day press (${how}): d0 kept its stroke`); await A.page.waitForTimeout(1500);
-    assert.deepEqual(disk(), want, 'and the press wrote nothing on d1');
+    assert.deepEqual(disk(), want, 'and the press wrote nothing else');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });
@@ -199,24 +206,24 @@ test(`${ENGINE} spread, mouse: the empty sheet is stored only once it holds some
     const A = await open(ctx); const want = SEEDED();
     const pages = () => A.frame.evaluate(() => pad.inkBoxes().pages);
     const click = async (fx, fy) => { const p = await A.at(1, fx, fy); await A.page.mouse.click(p.x, p.y); await A.page.waitForTimeout(300); };
-    // Each press first on a fresh d2 (today, one page; the right is the empty sheet), then ink on d2's own page 1, which
+    // Each press first on a fresh d3 (one page, the end of its year; the right is the empty sheet), then ink on d3's own page 1, which
     // saves the note: that save must not carry the sheet the press made live while it is still blank.
     for (const [k, how] of ['select click', 'select box', 'text caret'].entries()) {
-      await A.day('d2');
+      await A.day('d3');
       if (how === 'text caret') { await textMode(A.frame); await click(0.3, 0.45); }
       else if (how === 'select box') { await A.tool('select'); const m0 = await A.at(1, 0.1, 0.55), m1 = await A.at(1, 0.6, 0.7);
         await A.page.mouse.move(m0.x, m0.y); await A.page.mouse.down(); for (let i = 1; i <= 8; i++) await A.page.mouse.move(m0.x + (m1.x - m0.x) * i / 8, m0.y + (m1.y - m0.y) * i / 8); await A.page.mouse.up(); }
       else { await A.tool('select'); await click(0.4, 0.6); }
-      assert.equal(await pages(), 2, `${how}: control, the press made the sheet d2's live page 2 (in memory)`);
+      assert.equal(await pages(), 2, `${how}: control, the press made the sheet d3's live page 2 (in memory)`);
       if (how === 'text caret') await drawMode(A.frame);
       // Page 1 is the picture now (on the left; the sheet, live, on the right): its first press draws there.
       await A.tool('pen'); await A.stroke(1, 0.5 + 0.08 * k);
-      want.d2[0] = `${parseInt(want.d2[0], 10) + 1}s`;
-      await A.flush(); await diskIs(A.page, want, `${how}: d2's own stroke saved, and no blank page 2 with it`); }
+      want.d3[0] = `${parseInt(want.d3[0], 10) + 1}s`;
+      await A.flush(); await diskIs(A.page, want, `${how}: d3's own stroke saved, and no blank page 2 with it`); }
     // A Draw-tool click on the sheet leaves a dot: that is ink the user made, so the sheet is a page now, saved.
-    await A.day('d2'); await A.tool('pen'); await click(0.4, 0.6);
-    want.d2.push('1s');
-    await A.flush(); await diskIs(A.page, want, 'a pen click dot on the sheet: it is stored as d2#2');
+    await A.day('d3'); await A.tool('pen'); await click(0.4, 0.6);
+    want.d3.push('1s');
+    await A.flush(); await diskIs(A.page, want, 'a pen click dot on the sheet: it is stored as d3#2');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });
@@ -227,16 +234,16 @@ test(`${ENGINE} spread, mouse: tiny marks on the empty sheet (a dot, a period, a
   seed(); const ctx = await newContext({ viewport: VP });
   try {
     let A = await open(ctx); const want = SEEDED();
-    await A.day('d2'); await A.tool('pen');
+    await A.day('d3'); await A.tool('pen');
     for (const [k, fx] of [0.3, 0.4, 0.5].entries()) { const p = await A.at(k ? 0 : 1, fx, 0.6);
       await A.page.mouse.move(p.x, p.y); await A.page.mouse.down(); await A.page.mouse.move(p.x + 1.5, p.y + 1); await A.page.mouse.move(p.x + 3, p.y + 1); await A.page.mouse.up(); await A.page.waitForTimeout(200); }
-    want.d2.push('3s');
-    await A.flush(); await diskIs(A.page, want, 'the sheet with three tiny marks is stored as d2#2');
-    const j = readNoteJson(path.join(notesDir(), 'entry-d2.json')), span = (s) => { const xs = s.p.map((q) => q[0]), ys = s.p.map((q) => q[1]); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
+    want.d3.push('3s');
+    await A.flush(); await diskIs(A.page, want, 'the sheet with three tiny marks is stored as d3#2');
+    const j = readNoteJson(path.join(notesDir(), 'entry-d3.json')), span = (s) => { const xs = s.p.map((q) => q[0]), ys = s.p.map((q) => q[1]); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
     assert.ok(j.pages[1].strokes.every((s) => span(s) < 0.01), 'control: each mark is under STRAY_INK_SPAN (the case that was lost)');
-    await A.page.close(); A = await open(ctx); await A.day('d2');
+    await A.page.close(); A = await open(ctx); await A.day('d3');
     const got = await A.frame.evaluate(async () => { const out = []; const n = pad.inkBoxes().pages; for (let i = 0; i < n; i++) { await pad.goPage(i); out.push(pad.inkBoxes().strokes.length); } return out; });
-    assert.deepEqual(got, [1, 3], 'after a reload d2 has 2 pages, its sheet with the 3 marks');
+    assert.deepEqual(got, [1, 3], 'after a reload d3 has 2 pages, its sheet with the 3 marks');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });
