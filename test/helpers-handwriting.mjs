@@ -1,8 +1,8 @@
 // Small joined (cursive) handwriting, as point lists · 连笔小字的笔画模型
 //
-// Shared by test/ink-anchor-lost-lift.test.mjs (fake layout DOM) and test/ink-verse-vanish-e2e.test.mjs (a real browser).
+// Shared by test/ink-anchor-lost-lift.test.mjs and test/ink-no-shape-erase.test.mjs (fake DOM), ink-verse-vanish-e2e and note-no-shape-erase-e2e.
 // WHY: owner iPad, John 7, 2026-12-19: small fast words written beside short verse lines vanished, and a bracket drawn
-// just before vanished when the next word lifted. The scrub-to-erase gesture classed joined letters as a scrub (every
+// just before vanished when the next word lifted. The scrub-to-erase gesture (removed 2026-12-19) classed joined letters as a scrub (every
 // up-down letter and every loop reverses x when the writing slants). These are MODELS of slanted joined writing, not
 // recordings of the owner's hand (R14: what they prove is that ordinary joined shapes reach the old thresholds).
 // A word is one stroke: Catmull-Rom through per-letter key points, resampled every STEP px (about a 500 px/s hand at 240 Hz).
@@ -52,4 +52,16 @@ export function bracket({ x0 = 0, y0 = 0, tall = 72, foot = 30, pieces = 1 } = {
   const top = [[x0 + foot, y0], [x0, y0]], stem = [[x0, y0], [x0, y0 + tall]], ft = [[x0, y0 + tall], [x0 + foot, y0 + tall]];
   const seg = (k) => resample(k, STEP);
   return pieces === 1 ? [seg([...top, ...stem.slice(1), ...ft.slice(1)])] : [seg(top), seg(stem), seg(ft)];
+}
+// Marks drawn ON ink already there, each ONE fast stroke that goes back and forth: the motion the removed scrub-to-erase
+// gesture read as "erase" (owner decision 2026-12-19: hatching and shading in a drawing are that same motion, so no
+// threshold is safe). {x0,y0,w,h}: the box of the ink under it, caller px. Pass counts and gaps are guessed from a fast hand.
+export function overInk({ x0 = 0, y0 = 0, w = 60, h = 14 } = {}) {
+  const zig = (rows) => resample(rows, STEP);
+  const hatch = [], shade = [], strike = [];
+  for (let y = y0 + 1, k = 0; y <= y0 + h - 1; y += 2.5, k++) hatch.push(k % 2 ? [x0 - 4, y + 1] : [x0 + w + 4, y]);   // sideways lines down the box
+  for (let k = 0; k < 16; k++) shade.push([k % 2 ? x0 + 2 : x0 + w - 2, y0 + 2 + (h - 4) * Math.abs(Math.sin(k * 0.4))]);   // dense, up and down again
+  for (let k = 0; k < 8; k++) strike.push([k % 2 ? x0 - 2 : x0 + w + 2, y0 + h / 2 + (k % 3) - 1]);   // a back-and-forth through the middle
+  const start = (pts) => [[pts[0][0] < x0 + w / 2 ? x0 + w + 4 : x0 - 4, pts[0][1]], ...pts];
+  return { hatch: zig(start(hatch)), shade: zig(start(shade)), strike: zig(start(strike)) };
 }

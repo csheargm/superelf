@@ -26,9 +26,8 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - test/ink-verse-lost-lift-e2e.test.mjs and its siblings dismiss only the first tip; a tip that shows later (one waits for
   the first pen) can take a pen-down on its close button (seen in the new vanish e2e, 1 run in 8, fixed there by
   dismissing before each pen-down). Same fix for the siblings if they flake.
-- The scrub eraser is narrowed, not removed (owner uses it): it erases only when most passes run sideways across ink older
-  than the writing burst (PAInkFrame.scrubHits; SCRUB.cover 0.7 guessed from joined-word models, at most 0.56 sideways).
-  Known limit: a word written ON older ink with mostly sideways passes could still erase it. Not tried on a device.
+- Scrub-to-erase removed for good (owner decision 2026-12-19, ADR 0028 point 4): the verse-ink TIP now points at the pen
+  sheet's eraser and undo. Its tip id is unchanged, so a device that dismissed the old tip will not see the new text.
 
 ## Verse ink lost strokes, the rest · 经文笔迹丢笔画的余项 (2026-12-18, fix/verse-ink-lost-strokes)
 - Verse ink now follows THE STROKE RULE (web/ink-anchor.inline.html, top: no timers); the Journal pad keeps its own
@@ -902,9 +901,9 @@ CI=true); only the next Actions run can confirm these on the runner itself:
   asks after the device check (PASettings extra or the fab bar; `enabled()` is already the gate).
 - The device readout (`Device readout · 设备读数` in the ⚙ sheet) is to be screenshotted on both iPads (11" and 13",
   portrait and landscape, rail open/closed, A- and A+) — plan §5 for the Bible; pending like the Journal's.
-- Erase is scrub-out over older ink (narrowed 2026-12-19) and the pen sheet's eraser tool: Safari exposes no Pencil
-  double-tap event to a page, so there is no double-tap eraser. The scrub thresholds (`SCRUB`, `ERASE_HIT`) are component
-  constants with an `attach({scrub, eraseHit})` override, not yet a config tunable; confirm them on the real iPad.
+- Erase is the pen sheet's eraser tool and undo (the scrub gesture was removed 2026-12-19). Safari exposes no Pencil
+  double-tap event to a page, so there is no double-tap eraser. `ERASE_HIT` is a component constant with an
+  `attach({eraseHit})` override, not yet a config tunable.
 - The ☰ list and `/api/notes` do not count `ANN.ink`: an ink-only verse has a dot in the chapter but no
   row in the list, and deleting a row leaves its ink. The dot is pinned; the row is not.
 - `PAInkAnchor.attach` is one closure well over R4's 50 lines (state shared by capture, anchor, erase and

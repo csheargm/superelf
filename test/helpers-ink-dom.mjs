@@ -84,8 +84,10 @@ export function makeDom({ width = 400, childrenCount = false, src = COMPONENT, f
   };
   const window = { devicePixelRatio: 2, innerWidth: width, innerHeight: 600, addEventListener: (t, f) => L.listeners.set('w:' + t, f), removeEventListener() {}, requestAnimationFrame: (f) => L.raf.push(f) };
   const setTimeout = (f) => L.timers.push(f);
+  // The fixed font every fake line uses (PAInkFrame keys an enclosure's memo by it; a browser always has getComputedStyle).
+  const getComputedStyle = () => ({ fontFamily: 'fake-mono', fontSize: '16px', letterSpacing: 'normal', lineHeight: '24px' });
   // eslint-disable-next-line no-new-func
-  new Function('window', 'document', 'setTimeout', scriptOf(frame) + '\n' + scriptOf(PAINT) + '\n' + scriptOf(src))(window, document, setTimeout);
+  new Function('window', 'document', 'setTimeout', 'getComputedStyle', scriptOf(frame) + '\n' + scriptOf(PAINT) + '\n' + scriptOf(src))(window, document, setTimeout, getComputedStyle);
   const ev = (type, extra) => Object.assign({ type, preventDefault() { L.prevented.push(type); }, stopPropagation() { L.stopped++; }, stopImmediatePropagation() { L.stopped++; } }, extra);
   const fire = (key, e) => { const f = L.listeners.get(key); if (!f) throw new Error('no listener ' + key); return f(e); };
   const flush = () => { while (L.raf.length || L.timers.length) { (L.raf.shift() || L.timers.shift())(); } };

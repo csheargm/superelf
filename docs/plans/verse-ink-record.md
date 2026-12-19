@@ -44,12 +44,12 @@ Each entry has `d`, the decision:
 | `finish-dropped:off` | ended while ink was disabled: not kept (a chapter read began under the pen) |
 | `finish-dropped:cancel-bare` | a pointercancel on a bare pen-down: nothing to keep |
 | `erase:<n>` | the eraser tool removed n groups |
-| `scrub:<n>` | a lifted pen stroke was a scrub over older ink (rule 6) and removed n groups; the scrub itself is not kept |
+| `scrub:<n>` | only in a log from v5.82.5 or older (a scrub over older ink removed n groups); the gesture was removed 2026-12-19 and no newer build writes it |
 | `undo` / `redo` / `undo-refused` / `redo-refused` | the floating undo / redo buttons (or another caller) stepped history; refused while a stroke is open |
 
 What to look for:
 
-- Strokes that vanish with no `finish-dropped`, no `erase`, no `scrub` and no `undo` around them: the ink was never lost by the
+- Strokes that vanish with no `finish-dropped`, no `erase` and no `undo` around them: the ink was never lost by the
   verse ink. Look at the chapter save or reload instead.
 - `undo` entries the owner did not tap: something (a resting palm?) pressed the floating undo button. The entry has
   no pointer type; its time against the strokes around it is the evidence.

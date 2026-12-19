@@ -52,7 +52,7 @@ test('a verse dot whose samples all lie on one spot shows after the lift', { ski
 
 // Review of fd8e6c38 (verse ink reads coalesced samples): a dot held still ~40 ms, each move carrying 2 coalesced samples
 // with +-0.2 px jitter, passed isScrub and erased itself and the stroke 6 px away (red then: groups 1 -> 0). The scrub
-// is narrowed since 2026-12-19 (older ink only); this stays as a guard that a still nib is ink. getCoalescedEvents is set on each event, so both engines see the same samples.
+// gesture is gone since 2026-12-19; this stays as a guard that a still nib is ink. getCoalescedEvents is set on each event, so both engines see the same samples.
 test('a still-nib verse dot with jittered coalesced samples is ink, not a scrub that erases the stroke beside it', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await openBible(bib);
   try {
