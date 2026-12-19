@@ -81,6 +81,13 @@ for (const offline of [false, true]) test(`two devices edit one page with pen, e
       const both = () => { const t = document.querySelector('.pan-textlayer').textContent; return (t.includes('FROM-A') || t.includes('FROM-B')) && document.querySelector('.pan-lbl').dataset.page === '1 / 2'; };
       await f.waitForFunction(both, null, { timeout: 15000 }).catch(() => { /* reported by the assert below, with the text */ });
       const n = await f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
+      // The wait above only reports; the copy is asserted here (nightly review 2026-12-19: a device that never got the
+      // Conflict copy passed, its page text alone matched). The counter names two pages and the second one shows the copy's text.
+      assert.equal(await f.evaluate(() => document.querySelector('.pan-lbl').dataset.page), '1 / 2', 'the reloaded device has the page and its Conflict copy');
+      const copyText = readNoteJson(file(cur)).pages[1].pageHtml.replace(/<[^>]+>/g, '');
+      await f.evaluate(() => pad.goPage(1));   // eslint-disable-line no-undef -- the Journal's pad
+      await f.waitForFunction((t) => document.querySelector('.pan-textlayer').textContent === t, copyText, { timeout: 15000 }).catch(() => { /* reported by the assert below, with the text */ });
+      assert.equal(await f.evaluate(() => document.querySelector('.pan-textlayer').textContent), copyText, 'its second page shows the copy\'s text, as the node holds it');
       assert.ok(n === readNoteJson(file(cur)).pages[0].pageHtml.replace(/<[^>]+>/g, ''), 'the reloaded page shows the node\'s page: ' + n);
     }
   } finally { await A.ctx.close(); await B.ctx.close(); }
