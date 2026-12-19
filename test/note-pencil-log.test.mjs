@@ -213,7 +213,8 @@ test('the exported JSON carries no text content, ids or titles — and no field 
   const log = privatePad();
   const json = JSON.stringify(log);
   assert.ok(!json.includes('SECRET') && !json.includes('秘密'), 'no text from the text layer, the note id or its title');
-  assert.deepEqual(Object.keys(log).sort(), ['at', 'build', 'dpr', 'events', 'focus', 'keys', 'kind', 'perf', 'perfKeys', 'thinned', 'touchPoints', 'ua', 'v']);
+  assert.deepEqual(Object.keys(log).sort(), ['at', 'build', 'dpr', 'events', 'focus', 'keys', 'kind', 'perf', 'perfKeys', 'thinned', 'touchPoints', 'ua', 'v', 'vink', 'vinkKeys']);
+  for (const e of log.vink) for (const k of Object.keys(e)) assert.ok(k in log.vinkKeys, `undocumented verse-ink field "${k}"`);
   assert.ok(log.events.length >= 6, 'and the session WAS recorded');
   for (const e of log.perf) for (const k of Object.keys(e)) assert.ok(k in log.perfKeys, `undocumented perf field "${k}"`);
   for (const e of log.events) for (const k of Object.keys(e)) assert.ok(KEYS.includes(k), `undocumented field "${k}"`);

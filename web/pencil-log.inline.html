@@ -62,6 +62,24 @@
     if(k==='task'){ const r={}; for(const w of WORK) if(pend[w]) r[w]=Math.round(pend[w]); o.ran=r; pend={}; }
     perfRing[perfN++%PERF_MAX]=o; }
   function perfLog(){ const out=[]; for(let i=Math.max(0,perfN-PERF_MAX);i<perfN;i++) out.push(Object.assign({},perfRing[i%PERF_MAX])); return out; }
+  // VERSE INK RECORD（经文笔迹记录, owner iPad 2026-12-19: words written on the verses vanished; every proof was synthetic).
+  // PAPencilLog.vink(event,decision,extra) from web/ink-anchor.inline.html into its own ring, exported as `vink` by the same
+  // "Send Pencil log" (the Bible's note pad). Built field by field from fixed words and finite numbers: no x/y, no verse text.
+  // A run of the same decision for one pointer (add, hover, no-stroke) folds into ONE entry (k: how many, te: its last t).
+  const VINK_MAX=1500, VINK_KEYS={t:'ms since the page loaded',te:'t of the last sample folded into this entry',k:'samples folded into this entry',
+    type:'event type (none: an action, undo / redo)',pt:'pointerType',id:'pointerId',b:'buttons',p:'pressure, 0.1 steps',in:'1: the element under the point is inside the verse list, 0: not',
+    d:'decision: start, add, hover, lift-maybe, no-stroke (a contact move with no open stroke), pass (not a pen), off (ink disabled), finish-kept:<why>, finish-dropped:<why>, erase:<groups gone>, undo, redo, undo-refused, redo-refused',
+    n:'points in the stroke at its finish',len:'the stroke\'s path length, px rounded to 10'};
+  const VINK_D=/^(start|add|hover|lift-maybe|no-stroke|pass|off|undo|redo|undo-refused|redo-refused|(finish-kept|finish-dropped):[a-z0-9-]{1,16}|erase:\d{1,4})$/, FOLD=['add','hover','no-stroke'];
+  const vRing=new Array(VINK_MAX); let vN=0;
+  function vink(e,d,x){ if(typeof d!=='string'||!VINK_D.test(d)) return; const o={t:Math.round(performance.now()),d};
+    if(e){ if(/^pointer[a-z]{2,6}$/.test(e.type)) o.type=e.type; if(/^(pen|touch|mouse)$/.test(e.pointerType)) o.pt=e.pointerType;
+      for(const [k,v] of [['id',e.pointerId],['b',e.buttons]]) if(Number.isFinite(v)) o[k]=v; if(Number.isFinite(e.pressure)) o.p=Math.round(e.pressure*10)/10; }
+    if(x){ if(typeof x.in==='boolean') o.in=x.in?1:0; if(Number.isFinite(x.n)) o.n=x.n; if(Number.isFinite(x.len)) o.len=Math.round(x.len/10)*10; }
+    const prev=vN?vRing[(vN-1)%VINK_MAX]:null;
+    if(prev&&FOLD.includes(d)&&prev.d===d&&prev.id===o.id&&prev.in===o.in){ prev.k=(prev.k||1)+1; prev.te=o.t; return; }
+    vRing[vN++%VINK_MAX]=o; }
+  function vinkLog(){ const out=[]; for(let i=Math.max(0,vN-VINK_MAX);i<vN;i++) out.push(Object.assign({},vRing[i%VINK_MAX])); return out; }
   const TYPES=['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture','touchstart','touchend','touchcancel'];
   const OPT={capture:true,passive:true};
   // A move that draws: a pen/mouse contact move, or a finger's when finger drawing extends with it.
@@ -148,11 +166,11 @@
       settle(cur);
       for(let i=Math.max(0,n-MAX);i<n;i++){ const o=ring[i%MAX]; inRing.add(o); if(t-o.t<=WINDOW_MS) full.push(o); }
       for(let i=Math.max(0,kn-KEY_MAX);i<kn;i++){ const o=kring[i%KEY_MAX]; if(!inRing.has(o)&&t-o.t<=WINDOW_MS) head.push(o); }
-      return {kind:'pa-pencil-log',v:3,build:BUILD.charAt(0)==='%'?'unstamped':BUILD,at:new Date().toISOString(),
+      return {kind:'pa-pencil-log',v:4,build:BUILD.charAt(0)==='%'?'unstamped':BUILD,at:new Date().toISOString(),
         ua:navigator.userAgent,dpr:window.devicePixelRatio||1,touchPoints:navigator.maxTouchPoints||0,keys:KEYS,
-        focus:{mount:hfMount,ever:hfEver},thinned:head.length,events:head.concat(full).map(scrub),perfKeys:PERF_KEYS,perf:perfLog()}; }
+        focus:{mount:hfMount,ever:hfEver},thinned:head.length,events:head.concat(full).map(scrub),perfKeys:PERF_KEYS,perf:perfLog(),vinkKeys:VINK_KEYS,vink:vinkLog()}; }
     return {dec,log,tm};
   }
-  window.PAPencilLog={attach,perf,perfLog,work,workClear,MAX,KEY_MAX,WINDOW_MS,HOVER_MS,KEYS,PERF_KEYS};
+  window.PAPencilLog={attach,perf,perfLog,work,workClear,vink,vinkLog,VINK_MAX,VINK_KEYS,MAX,KEY_MAX,WINDOW_MS,HOVER_MS,KEYS,PERF_KEYS};
 })();
 </script>

@@ -23,28 +23,16 @@
   const NEAR=16;         // px: and it starts this close to the last stroke's box (two quick underlines on two words are not writing)
   const SMALL=60;        // px: a stroke this small either way is a piece of a letter, not a mark around a word
   const NEIGHBOR=2;      // an old letter-piece joins the writing when a whole-line piece is this near in the list
-  // ── Moved here unchanged from ink-anchor (R4 split): the stroke box, the scrub eraser, a group's extent.
+  // ── Moved here unchanged from ink-anchor (R4 split): the stroke box, the eraser's hit test, a group's extent.
   function bboxOf(pts){
     let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity;
     for(const p of pts){ if(p.x<l)l=p.x; if(p.x>r)r=p.x; if(p.y<t)t=p.y; if(p.y>b)b=p.y; }
     return {l,t,r,b};
   }
-  // ── Scrub-out eraser: a stroke that goes back and forth over one spot (SCRUB.turns reversals in x
-  //    and a path SCRUB.density times longer than its box's diagonal). An underline turns 0 times, a
-  //    circle once, a "w" three; a scrub many. ERASE_HIT px: how near a scrub point must pass a
-  //    group's placed point to take that group. A still nib's jitter is no scrub (it erased a dot and the ink beside it
-  //    once coalesced samples doubled the rate): a turn counts only after SCRUB.step px back from the furthest x, and a
-  //    box under SCRUB.minBox px is never a scrub. step 2 and minBox 6 are guessed, not measured on a device.
-  const SCRUB=Object.freeze({turns:4,density:3,minPts:8,step:2,minBox:6}), ERASE_HIT=12;
-  function isScrub(pts,opt){
-    const t=Object.assign({},SCRUB,opt||{}); if(pts.length<t.minPts) return false;
-    const b=bboxOf(pts), diag=Math.hypot(b.r-b.l,b.b-b.t)||1; if(Math.max(b.r-b.l,b.b-b.t)<t.minBox) return false;
-    let len=0,turns=0,dir=0,ext=pts[0].x;   // ext: the furthest x in the current direction
-    for(let i=1;i<pts.length;i++){ const x=pts[i].x; len+=Math.hypot(x-pts[i-1].x,pts[i].y-pts[i-1].y);
-      if(!dir){ if(Math.abs(x-ext)>=t.step){ dir=Math.sign(x-ext); ext=x; } } else if((x-ext)*dir>0) ext=x; else if((ext-x)*dir>=t.step){ turns++; dir=-dir; ext=x; } }
-    return turns>=t.turns&&len/diag>=t.density;
-  }
-  // The groups a scrub crosses, given where each group draws now ({g,at}); a group with no place is never hit.
+  // ── The eraser TOOL's reach: ERASE_HIT px, how near an eraser point must pass a group's placed point to take it.
+  //    No stroke SHAPE erases (the scrub gesture was removed, owner iPad 2026-12-19: joined small words read as a scrub).
+  const ERASE_HIT=12;
+  // The groups an eraser stroke crosses, given where each group draws now ({g,at}); a group with no place is never hit.
   function hitGroups(pts,placed,hit){
     const h2=(hit||ERASE_HIT)**2, out=[];
     for(const {g,at} of placed){ if(!at) continue;
@@ -295,6 +283,6 @@
     const fontKey=el=>{ const cs=getComputedStyle(el); return [cs.fontFamily,cs.fontSize,cs.letterSpacing,cs.lineHeight].join(';'); };
     return {lineEl:o.lineEl,local:o.local,colW,fontKey,measureAt,wholeOf,extentOf,enclosedAt,runNow,memo:new WeakMap(),encMemo:new WeakMap(),nowMemo:new WeakMap()};
   }
-  window.PAInkFrame={env,NEAR,isSmall,bboxOf,isScrub,hitGroups,extentOf,SCRUB,ERASE_HIT,BURST_MS,SMALL,NEIGHBOR,isLine,sameLine,handwriting,writtenWidth,placeLine,joinsBurst,frameOf,places,toLine,EPS_W,MIN_LINE_S,clusterOf,relOf,widthChanged,shiftClusters,ENC_GAP,isEnclosure,followEnclosures};
+  window.PAInkFrame={env,NEAR,isSmall,bboxOf,hitGroups,extentOf,ERASE_HIT,BURST_MS,SMALL,NEIGHBOR,isLine,sameLine,handwriting,writtenWidth,placeLine,joinsBurst,frameOf,places,toLine,EPS_W,MIN_LINE_S,clusterOf,relOf,widthChanged,shiftClusters,ENC_GAP,isEnclosure,followEnclosures};
 })();
 </script>

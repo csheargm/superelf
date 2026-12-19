@@ -7,8 +7,8 @@
 // reflows at one layout move nothing. CONTROLS: a finger or a mouse never draws and is never
 // stopped; a finger touch is never prevented, a stylus touch is; without PANote.ink attach throws.
 // Then the shipped Bible hosts: boot mounts it, renderVerses re-appends the canvas and re-anchors.
-// Phase 2: pack/unpack is the chapter-file shape; a scrub stroke erases exactly the groups it crosses
-// and is itself not kept (a scrub over nothing is ink — control); a group whose quote or line is gone
+// Phase 2: pack/unpack is the chapter-file shape; the eraser TOOL erases exactly the groups it crosses
+// and a back-and-forth PEN stroke is ink (no stroke shape erases, 2026-12-19); a group whose quote or line is gone
 // sits in the labelled orphan bucket under the last verse, never dropped; the hosts round-trip
 // ANN.ink through the real broker file, reload it on load(), erase through the same save.
 import { test } from 'node:test';
@@ -224,8 +224,8 @@ test('re-anchor: the word wraps to the next row → the ink follows; the font gr
   I.destroy(); assert.equal(dom.container.children.length, 0, 'destroy takes the canvas down');
 });
 
-// A scrub-out: `laps` passes back and forth over chars s..e of a line, at the row's middle.
-function scrubStroke(dom, line, s, e, laps = 5, id = 8) {
+// A back-and-forth: `laps` passes over chars s..e of a line, at the row's middle (the old scrub-out shape).
+function backForth(dom, line, s, e, laps = 5, id = 8) {
   const a = dom.charRect(line, s), b = dom.charRect(line, e - 1), y = a.top + RH / 2, x0 = a.left + 1, x1 = b.left + CW - 1;
   dom.fire('pointerdown:capture', dom.ev('pointerdown', { pointerType: 'pen', pointerId: id, clientX: x0, clientY: y, pressure: 0.5 }));
   for (let i = 1; i <= laps * 2; i++) { const x = i % 2 ? x1 : x0; dom.fire('w:pointermove', dom.ev('pointermove', { pointerId: id, clientX: x, clientY: y + (i % 2), pressure: 0.5 })); }
@@ -245,36 +245,15 @@ test('pack/unpack: one key per verse (vN, the host\'s dot key) plus the unanchor
   assert.deepEqual(M.pack([]), {}, 'nothing drawn: an empty object in the chapter file');
 });
 
-test('isScrub: an underline, a circle and a "w" are ink; a back-and-forth over one spot is a scrub; the thresholds are overridable', () => {
-  const { PAInkAnchor: M } = makeDom();
-  const line = Array.from({ length: 12 }, (_, i) => ({ x: i * 5, y: 10 }));
-  assert.equal(M.isScrub(line), false, 'an underline');
-  const circle = Array.from({ length: 24 }, (_, i) => ({ x: 20 + 20 * Math.cos(i / 24 * 2 * Math.PI), y: 20 + 20 * Math.sin(i / 24 * 2 * Math.PI) }));
-  assert.equal(M.isScrub(circle), false, 'a circled word');
-  const w = [[0, 0], [5, 20], [10, 0], [15, 20], [20, 0]].map(([x, y]) => ({ x, y }));
-  assert.equal(M.isScrub(w), false, 'a "w" (3 turns, short)');
-  const scrub = []; for (let i = 0; i < 12; i++) scrub.push({ x: i % 2 ? 50 : 0, y: 10 + (i % 3) });
-  assert.equal(M.isScrub(scrub), true, 'eleven reversals over a 50px box');
-  assert.equal(M.isScrub(scrub, { turns: 20 }), false, 'a host may raise the bar');
-  assert.equal(M.isScrub(scrub.slice(0, 6)), false, 'too few points to judge');
-  assert.deepEqual(M.SCRUB, { turns: 4, density: 3, minPts: 8, step: 2, minBox: 6 }); assert.equal(M.ERASE_HIT, 12);
+// The scrub gesture is gone (owner iPad 2026-12-19: joined small words read as a scrub, vanished and erased the ink beside
+// them; test/ink-anchor-lost-lift.test.mjs REPRO VANISH). Only the eraser tool erases, within ERASE_HIT px.
+test('no stroke shape erases: no isScrub or SCRUB is exported; ERASE_HIT is the eraser tool\'s reach', () => {
+  const { PAInkAnchor: M, window: W } = makeDom();
+  assert.equal(M.isScrub, undefined); assert.equal(M.SCRUB, undefined); assert.equal(M.ERASE_HIT, 12);
+  if (W && W.PAInkFrame) { assert.equal(W.PAInkFrame.isScrub, undefined); assert.equal(W.PAInkFrame.SCRUB, undefined); }
 });
 
-// Review of fd8e6c38 (verse ink reads coalesced samples): a nib held still for a dot, ~40 ms at 240 samples/s with
-// +-0.2 px jitter, passed isScrub (many sub-pixel x turns, long path over a tiny box) and erased the dot and the ink
-// beside it. Red before: true. A real scrub with dense samples (1 px steps, 240/s) still counts.
-test('isScrub: a still nib\'s jitter is not a scrub; a dense, slow real scrub still is', () => {
-  const { PAInkAnchor: M } = makeDom();
-  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5) * 0.4;
-  const dot = Array.from({ length: 11 }, () => ({ x: 100 + rnd(), y: 100 + rnd() }));
-  assert.equal(M.isScrub(dot), false, 'a jittering dot');
-  const zig = Array.from({ length: 30 }, (_, i) => ({ x: 100 + (i % 2) * 1.5, y: 100 + (i % 3) }));
-  assert.equal(M.isScrub(zig), false, 'turns under 2 px are jitter, not reversals');
-  const dense = []; for (let k = 0; k < 6; k++) for (let i = 0; i <= 30; i++) dense.push({ x: k % 2 ? 30 - i : i, y: 10 + (i % 2) * 0.3 });
-  assert.equal(M.isScrub(dense), true, 'five reversals over 30 px in 1 px steps');
-});
-
-test('scrub-out over one of two groups erases exactly that group (the scrub is not kept); a scrub over nothing is ink', () => {
+test('the eraser tool over one of two groups erases exactly that group and adds no ink; a back-and-forth PEN stroke is ink', () => {
   const dom = makeDom({ width: 400 });
   const v16 = dom.addVerse(...VERSES[0]); dom.addVerse(...VERSES[1]);
   const changes = [];
@@ -283,15 +262,18 @@ test('scrub-out over one of two groups erases exactly that group (the scrub is n
   penStroke(dom, v16.en, 21, 26, 2);   // "world"
   assert.deepEqual(I.groups().map((g) => g.quote), ['loved', 'world']);
   assert.deepEqual(changes.at(-1), { packed: { v16: I.groups() }, n: 2 }, 'onChange hands the host the packed store');
-  scrubStroke(dom, v16.en, 11, 16);
-  assert.deepEqual(I.groups().map((g) => g.quote), ['world'], 'exactly the scrubbed group is gone; the scrub itself was not kept');
-  assert.equal(changes.length, 3); assert.deepEqual(changes.at(-1).packed, { v16: I.groups() });
-  // CONTROL: the same scrub where no ink lies is a stroke like any other (a dense scribble is a legitimate mark)
-  scrubStroke(dom, v16.en, 0, 4);
-  assert.deepEqual(I.groups().map((g) => g.quote), ['world', 'For'], 'kept as ink, anchored to the word under it');
-  assert.equal(changes.length, 4);
-  // a scrub across BOTH remaining groups takes both — the user scrubbed over them
-  scrubStroke(dom, v16.en, 0, 26);
+  backForth(dom, v16.en, 21, 26);
+  assert.equal(I.groups().reduce((a, g) => a + g.strokes.length, 0), 3, 'a back-and-forth pen stroke over "world" is ink: nothing erased');
+  assert.equal(changes.length, 3); I.undo();
+  I.setPen({ t: 'erase' }); backForth(dom, v16.en, 11, 16);
+  assert.deepEqual(I.groups().map((g) => g.quote), ['world'], 'exactly the erased group is gone; the eraser itself adds no ink');
+  assert.equal(changes.length, 5); assert.deepEqual(changes.at(-1).packed, { v16: I.groups() });
+  // CONTROL: the eraser where no ink lies changes nothing and saves nothing
+  backForth(dom, v16.en, 0, 4);
+  assert.deepEqual(I.groups().map((g) => g.quote), ['world']); assert.equal(changes.length, 5);
+  I.setPen({ t: 'pen' }); penStroke(dom, v16.en, 0, 3, 3); I.setPen({ t: 'erase' });
+  // the eraser across BOTH groups takes both
+  backForth(dom, v16.en, 0, 26);
   assert.deepEqual(I.groups(), []); assert.deepEqual(changes.at(-1), { packed: {}, n: 0 }, 'an empty store, not a missing key');
   assert.equal(dom.container.children.filter((c) => c.className === 'pia-bucket').length, 0, 'no orphans, no bucket');
 });
@@ -363,7 +345,7 @@ test('web.mjs registers PAInkAnchor then its pen sheet, then PAAppPrefs (only la
 
 const CHAPTER = 'notes/43-3.json';   // John 3, the app's boot chapter
 for (const app of ['bible (template)', 'bible (live)']) {
-  test(`${app}: a Pencil stroke lands in ANN.ink of the chapter file through the app's own save; load() reads it back; a wording change re-anchors, a lost phrase buckets, a scrub erases one group`, async () => {
+  test(`${app}: a Pencil stroke lands in ANN.ink of the chapter file through the app's own save; load() reads it back; a wording change re-anchors, a lost phrase buckets, the eraser erases one group`, async () => {
     const h = await startHarness('bible');
     try {
       const dom = makeDom({ width: 400 });
@@ -393,10 +375,10 @@ for (const app of ['bible (template)', 'bible (live)']) {
       A.renderVerses([{ n: 16, en: 'God cherished the world', zh: VERSES[0][2] }]);
       assert.deepEqual([A.INK.placements()[0].orphan, A.INK.placements()[0].at], [true, bucketAt(dom)], 'the phrase is gone: the bucket, never dropped');
       assert.equal(JSON.parse(fs.readFileSync(h.file(CHAPTER), 'utf8')).ink.v16.length, 1, 'a render never writes');
-      // a second group, then a scrub over the first row of the bucket: exactly that group goes, through the same save
+      // a second group, then the eraser tool over the first row of the bucket: exactly that group goes, through the same save
       penStroke(dom, v16.en, 0, 3);
       await until(() => JSON.parse(fs.readFileSync(h.file(CHAPTER), 'utf8')).ink.v16.length === 2, 'two groups saved');
-      const at = bucketAt(dom), ext = dom.PAInkAnchor.extentOf(A.INK.groups()[0]), id = 5, y = at.oy + ext.h / 2;
+      const at = bucketAt(dom), ext = dom.PAInkAnchor.extentOf(A.INK.groups()[0]), id = 5, y = at.oy + ext.h / 2; A.INK.setPen({ t: 'erase' });
       dom.fire('pointerdown:capture', dom.ev('pointerdown', { pointerType: 'pen', pointerId: id, clientX: at.ox, clientY: y }));
       for (let i = 1; i <= 10; i++) dom.fire('w:pointermove', dom.ev('pointermove', { pointerId: id, clientX: i % 2 ? at.ox + ext.w : at.ox, clientY: y + (i % 2) }));
       dom.fire('w:pointerup', dom.ev('pointerup', { pointerId: id, clientX: at.ox, clientY: y }));

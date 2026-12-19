@@ -212,7 +212,7 @@ and Pencil guard — never a second renderer), then `PAInkAnchor.attach({contain
 scrolling list of `.verse` blocks. Pen only; a finger or mouse passes through. Each stroke becomes an anchor
 record (verse + character range + quote, px from the word's top-left, scaled by its width) and is re-placed
 on every layout change. `onChange(packed)` hands the host the chapter-file shape (`{vN:[group…]}`) to store beside
-its other annotations and `load(packed)` takes it back; a scrub-out stroke erases the groups it crosses; a group
+its other annotations and `load(packed)` takes it back; the pen sheet's eraser tool erases the groups it crosses (no stroke shape erases); a group
 whose text is gone shows in a labelled orphan bucket under the list, never dropped. `readout()` is one line for the
 host's ⚙ sheet (`PASettings` extra `{label:PAInkAnchor.READOUT_LABEL, readout:true, getValue}` — a line the sheet shows,
 not a box it saves): viewport, dpr, the shell's A-/A+ scale, the text column width, the ink and orphan counts — what to
