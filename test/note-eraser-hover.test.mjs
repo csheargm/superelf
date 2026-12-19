@@ -44,7 +44,7 @@ function contactsErase(o = {}) {
 }
 
 // A mouse whose release the page never saw (let go outside the window): it was accepted at its down, so the one root rule
-// (only a pointer the pad accepted acts, docs/adr/0065) lets its moves through, and the contact check alone keeps the
+// (only a pointer the pad accepted acts, docs/adr/0066) lets its moves through, and the contact check alone keeps the
 // strokes under a buttonless glide.
 function lostUpGlide(o = {}) {
   const m = runPad({ tool: 'erase', ...o });

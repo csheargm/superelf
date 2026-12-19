@@ -1,4 +1,4 @@
-// 邻日第一笔 · The first stroke on the neighbour day's page (owner 2026-12-18, "continuous pages", docs/adr/0065 step 2).
+// 邻日第一笔 · The first stroke on the neighbour day's page (owner 2026-12-18, "continuous pages", docs/adr/0066 step 2).
 // In the landscape spread the next day's first page is painted on the right of the open day. A Draw stroke there is kept
 // as DATA: drawn live on the picture, handed at its lift to the held ink of THAT day's page (the device's pending adds,
 // docs/adr/0057) with a stable id, and put on that page once the day is live. Generated days d0, d1, d2 of 1, 2 and 3

@@ -1,7 +1,7 @@
 // 双页两边都能编辑（续）· The facing page with work still unsaved on the live page, from a finger tap, offline, and the empty
 // sheet that must not leave a stray blank page (owner PC 2026-12-17; review S6; the slot sweep itself is
 // test/note-spread-facing-edit-e2e.test.mjs; a press on the next day's page opens it in place: -open-e2e). Generated days d0, d1
-// (1 page each), d2 (2 pages), d3 (1 page), so with continuous pages (docs/adr/0065) d1 starts on the right, d2 and d3
+// (1 page each), d2 (2 pages), d3 (1 page), so with continuous pages (docs/adr/0066) d1 starts on the right, d2 and d3
 // on the left; each page with one seeded stroke and a typed line. The days are LAST year's, so d3 ends its year's book and
 // the slot past it is the empty sheet (past THIS year's last day comes today's blank page, opened in place as a day:
 // test/note-spread-today-e2e). Results are read from the notes ON DISK,
@@ -120,7 +120,7 @@ test(`${ENGINE} spread, mouse: a press on the facing page with unsaved ink on th
 
 // A press on the next day's page opened that day with the FLIP_MS slide, and a quick hand's next stroke began INSIDE that
 // slide and was refused (CI 2026-12-18: 'refused-flipping'; a mouse press now ends a slide as a nib does,
-// test/note-flip-settle-mouse). With continuous pages (docs/adr/0065) that press opens the day IN PLACE, with no slide: the
+// test/note-flip-settle-mouse). With continuous pages (docs/adr/0066) that press opens the day IN PLACE, with no slide: the
 // press's own stroke and a stroke made at once after it are both on that day, once each, and no slide ever shows.
 test(`${ENGINE} spread, mouse: a stroke made at once after the press that opened the next day is drawn on that day, once; no slide`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: VP });
@@ -181,7 +181,7 @@ test(`${ENGINE} spread, mouse, offline: the empty sheet takes the stroke; the ne
     await diskIs(A.page, want, 'back online: both strokes of d3 on disk, on their pages');
     // The next day's page offline: the press opens the day from its copy, or the open fails and says so; the live page's
     // unsaved stroke is kept either way; the press's own stroke is on d1#1 once either way: it went to this device's
-    // pending adds at its lift (docs/adr/0065 step 2) and syncs once back online (told, when the day did not open).
+    // pending adds at its lift (docs/adr/0066 step 2) and syncs once back online (told, when the day did not open).
     await A.day('d0', true); await A.tool('pen');
     await ctx.setOffline(true);
     await A.stroke(0, 0.55); await A.stroke(1, 0.6);

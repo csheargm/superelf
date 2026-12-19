@@ -77,7 +77,7 @@ for (const how of ['swipe', 'button']) {
       // oldest note, so a run whose forward turns were all ignored stays on D1A and fails here (it used to pass on the
       // back leg's visits alone: nightly review 2026-12-11).
       for (const dir of [-1, 1]) { const leg = legs[dir], went = leg.at.join(' '), name = dir > 0 ? 'forward' : 'back';
-        // Continuous pages (docs/adr/0065): D2's one page sits on the RIGHT, beside D1B-3, so the forward turn that shows
+        // Continuous pages (docs/adr/0066): D2's one page sits on the RIGHT, beside D1B-3, so the forward turn that shows
         // D1B-3 shows D2 too, and the next › goes on to D3 (D2 is never shown twice); that spread counts as reaching D2.
         const shown = (id) => went.includes(id) || id === 'D2-PHOTO' && went.includes('D1B-3');
         for (const id of ['D1A', 'D1B', 'D2-PHOTO', 'D3']) assert.ok(leg.from.startsWith(id) || shown(id), `control: the ${name} turns reached ${id} (${seen.join(' | ')})`);

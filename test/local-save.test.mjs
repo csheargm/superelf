@@ -327,3 +327,20 @@ test('no device store and no node: ink-add and save-data answer "not kept", whic
   assert.equal(saved.ok, false); assert.equal(saved.code, 'offline-store', JSON.stringify(saved));
   assert.equal(PANet.quiet(saved), false, 'writeNote / flushAll show "not saved"');
 });
+
+// Copy page, review round 2 (docs/adr/0065 7a): each sync sends its base pages' text versions (bhv) beside their
+// hashes, so the node's three-way text rule still holds after it collected those base pages.
+test('a sync sends its base pages\' text versions beside their hashes', async () => {
+  const commits = [], real = globalThis.fetch;
+  globalThis.fetch = (u, o) => { if (String(u).includes(SAVE_PAGES_PATH) && o && typeof o.body === 'string') { const b = JSON.parse(o.body); if (b.skel) commits.push(b); } return real(u, o); };
+  try {
+    const sh = shell(fakeIndexedDB().idb), pg = (id, html, hv, hh) => ({ id, created: 1, updated: 1, strokes: [], pageHtml: html, images: [], hv, hh });
+    const nb = { title: 'n', pages: [pg('a', '<div>A</div>', 'va', []), pg('b', '<div>B</div>', 'vb', [])] };
+    await save(sh, 'entry-bhv.json', nb); assert.equal(await sh.localSave.syncNow(), 'ok');
+    nb.pages[0] = pg('a', '<div>A2</div>', 'va2', ['va']);
+    await save(sh, 'entry-bhv.json', nb); assert.equal(await sh.localSave.syncNow(), 'ok');
+  } finally { globalThis.fetch = real; }
+  assert.equal(commits.length, 2, 'CONTROL: two commits seen on the wire');
+  assert.equal(commits[0].bhv, undefined, 'the first save has no base');
+  assert.deepEqual(commits[1].bhv, { '/pages': { a: 'va', b: 'vb' } }, 'the second names the versions it sent first');
+});

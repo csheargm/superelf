@@ -1,4 +1,4 @@
-# ADR 0065: Continuous pages in the landscape two-page spread
+# ADR 0066: Continuous pages in the landscape two-page spread
 
 Date: 2026-12-18 · Status: accepted (owner: "copy page, continuous pages"; step 1, the page numbering; step 2, the first stroke kept as data) · Builds on the
 spread (web/note-spread), its press on the facing page (web/note-spread-press) and the cross-day move (docs/adr/0064).

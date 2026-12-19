@@ -3,10 +3,10 @@
 // The real flow in both engines, on disk: test/note-spread-facing-edit-e2e.test.mjs and its -more / -open siblings.
 // INVARIANTS: a press on a neighbour day's page (next day's first, day before's last) opens that day once and hands no
 // pointer event on (no page goes live here, no caret, no key held); the caret leaves the old page at once; in Draw each
-// stroke on that picture is kept AS DATA (docs/adr/0065 step 2): made a stroke at its lift and handed at once to the host's
+// stroke on that picture is kept AS DATA (docs/adr/0066 step 2): made a stroke at its lift and handed at once to the host's
 // held ink for that day's page (c.dayInk), then, once that day is open, put on its page in memory ONCE, all strokes in
 // order (c.joinInk); a stroke that could not be held (no stored page id, no store) is NOT kept, said at its lift, and the
-// day still opens (docs/adr/0065, the one rule); a day that does not open, or a join refused (a failed load), drops only
+// day still opens (docs/adr/0066, the one rule); a day that does not open, or a join refused (a failed load), drops only
 // the layers with the true "kept on this device" word; a second finger or a cancelled finger keeps no ink; a finger under a pen stroke is the palm;
 // this note's other page and the empty sheet take the same press; the sheet is made a page only when the press can go on
 // there; the Text-only hint waits for the press to end AND that day to be open.

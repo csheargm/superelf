@@ -1,7 +1,7 @@
 <!-- PANoteSpreadPress — 双页每页都能写 · A press on each page the landscape spread SHOWS (owner PC 2026-12-17, mouse, Journal:
      "if I flip to previous day pages, I can only edit on the left page in text mode or draw mode"). The slot past a day's last
      page shows the next day's first page or an empty sheet; the slot before a day that starts on the right shows the day
-     before's last page (continuous pages, docs/adr/0065).
+     before's last page (continuous pages, docs/adr/0066).
      Carried by web/note-spread.inline.html (its PA_NOTE_SPREAD_PRESS_UI marker), registered in web.mjs PA_COMPONENTS,
      attached by PANoteSpread. Only the Journal's spread uses it: the Bible note has no spread.
        PANoteSpreadPress.attach(c, P) → {take(e, tap)}
@@ -19,7 +19,7 @@
          holds ink, a photo or text), then as 'page'.
        · 'day' / 'prev' (the next day's first page / the day before's last page, another note): that day opens IN PLACE (its
          page stays where it was painted: no slide, no jump), the open day saved first, the tool kept (c.openDay).
-         DRAW (pen, marker, highlighter): the stroke is KEPT AS DATA (docs/adr/0065 step 2). Its points are drawn live on a
+         DRAW (pen, marker, highlighter): the stroke is KEPT AS DATA (docs/adr/0066 step 2). Its points are drawn live on a
          see-through layer above the picture; at the lift c.dayInk makes it a stroke (an id, page units) and hands it to the
          host's held ink for THAT day's page (opts.onHeldInk → the device's pending adds, docs/adr/0057): it survives a failed
          open, a reload and offline, and the node joins it once by its id. ONE RULE: a stroke is kept only when it is held so,

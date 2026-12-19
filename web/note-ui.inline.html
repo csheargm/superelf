@@ -3712,7 +3712,7 @@
     // The page id the NODE holds for page j of that copy, or null. Not the printed copy's: sanitize gives a page saved before
     // page ids (an old entry) a fresh random id, and the open's own sanitize another, so ink kept for it would match no page
     // here and the node would make a new page for it (review 2026-12-18). null: nothing can be held, so a stroke there is not
-    // kept (the one rule, docs/adr/0065: kept only when held on the device by a stored page id; never placed by position).
+    // kept (the one rule, docs/adr/0066: kept only when held on the device by a stored page id; never placed by position).
     function storedPgId(raw,j){ const rp=Array.isArray(raw.pages)?raw.pages.filter(p=>p&&typeof p==='object')[j]:null, id=rp&&rp.id;   // the filter sanitize uses
       return typeof id==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(id)?id:null; }
     // TODAY'S BLANK PAGE（今天的空白页）, past the year's last day (opts.edge.blank): no copy and no entry, but a day of the
@@ -3743,7 +3743,7 @@
     // that day is open), or null when no open started (busy, no such day): nothing to keep.
     const openDay=(dir)=>{ if(edgeBusy||flipping||!PAGES||!edgeCan(dir)) return null; keepTool=NB.id; return edgeGo(dir,{still:true})||(keepTool=null); };
     const openNext=()=>openDay(1);
-    // A STROKE KEPT FOR A NEIGHBOUR DAY (docs/adr/0065 step 2): drawn on that day's picture before the day was live. dayInk
+    // A STROKE KEPT FOR A NEIGHBOUR DAY (docs/adr/0066 step 2): drawn on that day's picture before the day was live. dayInk
     // makes it DATA at its lift (an id, page units) and hands it to the host's held ink (opts.onHeldInk with that day's entry:
     // the device's pending adds, docs/adr/0057), so a failed open, a reload or offline loses none and the node joins it once
     // by its id. → {s, held}: held false = not held (no store, no stored page id, or the hold threw): the press drops it, said.
@@ -3771,7 +3771,7 @@
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
-      pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },   // the spread's pages drawn ahead (its warm)
+      pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },isCopy:(i)=>!!window.PANoteCopyPage&&PANoteCopyPage.isCopy(NB.pages[i]),   // the spread's pages drawn ahead (its warm)
       photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,openDay,prevDay:()=>dayPic(-1),
       place:()=>opts.edge&&opts.edge.place?opts.edge.place():null,target:(d)=>opts.edge&&opts.edge.entry?opts.edge.entry(d):null,   // web/note-spread-side
       // A drawing tool for this press, or null: a finger only where Draw mode lets a finger draw (finger drawing on, no pen down: the palm rule of onDown).
@@ -3837,7 +3837,7 @@
     // stroke (a stray line to the palm), and a palm that landed first then lifted killed the stroke
     // the nib had taken over. One owner model, consulted by every touch path below.
     let strokePtr=null, strokeKind='';
-    // ONE ROOT RULE FOR MOVES AND LIFTS（只认自己接下的指针, docs/adr/0065）: the pad's onMove/onUp act (draw, erase, lasso) only
+    // ONE ROOT RULE FOR MOVES AND LIFTS（只认自己接下的指针, docs/adr/0066）: the pad's onMove/onUp act (draw, erase, lasso) only
     // for a pointer whose pointerdown onDown accepted (acceptPtr); lateStart, a nib whose down never came, accepts through onDown.
     // A drag that began on the spread's neighbour-day picture is never one (an eraser drag erased the day it opened, r2 B).
     // TODO(R4): grows this over-budget file; the split seam is the routing block (see PA_PENCIL_LOG).
@@ -3942,7 +3942,7 @@
     function penLandsInFlip(e){
       if(!stage.contains(e.target)) return;
       if(settleFlipNow()) pdec('flip-settled-pen',e);
-      if(onSpreadPic(e)) return;                                // the picture's own press owns its pointer (one root rule, ADR 0065)
+      if(onSpreadPic(e)) return;                                // the picture's own press owns its pointer (one root rule, ADR 0066)
       if(turnAtNib&&!ownRoute(e.target)&&!txtEdit){ pdec('pen-off-ink',e); onDown(e); }   // T tool: the text region owns the pen, never the ink
     }
     // LAYER 3 — THE LATE START（迟到落笔）. A pen moving ON the glass over the ink — buttons AND
@@ -4534,7 +4534,7 @@
       // the open in progress ends. One waits; a further one slides back.
       if(edgeBusy&&held&&!queuedEdge){ queuedEdge={dir,held}; pdec('edge-queued'); return; }
       if((flipping&&!held)||edgeBusy){ if(held) dropHeld({held}); return null; }
-      // CONTINUOUS PAGES (docs/adr/0065): a turn onto a spread whose side already shows that day's page opens the day in place
+      // CONTINUOUS PAGES (docs/adr/0066): a turn onto a spread whose side already shows that day's page opens the day in place
       // (still), then turns on from it (cont), so no spread shows twice. still: no slide, the page stays where it was painted.
       if(!held&&spreadView&&spreadView.seam(dir)) held={still:true,cont:true};
       edgeBusy=true; if(spreadView) spreadView.leaving(dir);   // the day turned to carries this day's side (web/note-spread-side)
@@ -6017,3 +6017,4 @@
 <!--PA_NOTE_SELECT_UI-->
 <!--PA_NOTE_PASTE_UI-->
 <!--PA_NOTE_XMOVE_UI-->
+<!--PA_NOTE_COPYPAGE_UI-->

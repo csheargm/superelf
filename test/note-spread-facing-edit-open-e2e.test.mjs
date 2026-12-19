@@ -1,5 +1,5 @@
 // 双页：按下一天的页打开它 · A press on the NEXT DAY's page in the landscape spread opens that day in place (continuous
-// pages, docs/adr/0065). In Text it only opens it; the next press edits. In Draw its own stroke is kept on that page (not
+// pages, docs/adr/0066). In Text it only opens it; the next press edits. In Draw its own stroke is kept on that page (not
 // replayed: the carried press of 2026-12-17 failed two review rounds; test/note-spread-continuous-e2e pins the rect).
 // Generated days d0 (1 page), d1 (2 pages), d2 (1 page, today), each page with one seeded stroke and the line
 // "Day i, page j.". While a case needs the open still running, the shell's fresh read of d1 is held HOLD_MS (its own fetch,

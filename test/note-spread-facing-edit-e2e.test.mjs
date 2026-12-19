@@ -7,7 +7,7 @@
 // is read from the notes ON DISK (which note and page gained the stroke / the typed word), never from the screen.
 // INVARIANTS: a mouse edit on this note's other page or on the empty sheet lands on the page that slot shows, at the first
 // press; a first press on a NEIGHBOUR DAY's page (the next day's first, or the day before's last beside a day that starts on
-// the right: continuous pages, docs/adr/0065) opens that day in place: a pen stroke is kept on that page; a click in T or a
+// the right: continuous pages, docs/adr/0066) opens that day in place: a pen stroke is kept on that page; a click in T or a
 // select only opens it (nothing written or selected anywhere, a word typed at once lands nowhere, the tool kept), and the
 // same edit then lands on that page. Engines: Chromium (default) and WebKit
 // (PA_E2E_ENGINE=webkit). Throwaway root, generated data, never a live node. Prints the measured table (PA_E2E_TABLE=1).

@@ -78,7 +78,7 @@ test('book ON, one page: prev / next across the day boundary, then back on a slo
     await pageCmd(f, k === 'A' ? 'prev' : 'next'); }, { width: 850, height: 1100 });   // portrait: one page, so › from A is B
 });
 
-// The landscape spread with continuous pages (docs/adr/0065): A (one page) on the left, B beside it on the right. › there
+// The landscape spread with continuous pages (docs/adr/0066): A (one page) on the left, B beside it on the right. › there
 // would show a new spread past B, so the way between the two days is a tap on the other day's page, which opens it in place.
 // The tap on A's page from B is the way BACK, and it must show A at once from the visited copy too.
 test('book ON, two-page spread: a tap on the other day\'s page opens it in place, and back on a slow read, the same', { skip: skip || tooEarly, timeout: 120000 }, async () => {

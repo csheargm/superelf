@@ -59,7 +59,7 @@
     if(j>=0&&j<b.length) return {id:b[j].id,page:dir>0?0:-1};
     return (dir>0&&y===thisYear)?{blank:true}:null;    // past this year's last page: today's blank page; never into another year
   }
-  // CONTINUOUS PAGES (web/note-spread-side, docs/adr/0065): the pages of the book BEFORE the open day's first page: its year's
+  // CONTINUOUS PAGES (web/note-spread-side, docs/adr/0066): the pages of the book BEFORE the open day's first page: its year's
   // earlier days, each counted by its row's page count (pc); a row with none (saved before counts existed) counts ONE page.
   // curId null: today's blank page, after every day of this year. null: not a book page (a summary).
   function pagesBefore(entries,curId,now){ const pc=e=>Number.isInteger(e.pc)&&e.pc>0?e.pc:1;

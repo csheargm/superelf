@@ -47,6 +47,8 @@ import { readJsonState, readJsonForUpdate, FILE_OK, FILE_ABSENT, FILE_UNREADABLE
 import { saveAppData, restoreAppData, appDataFile, noLinkOnTheWay, APP_DATA_DIR, UPLOADS_DIR, DATA_ABSENT_QUERY } from './lib/appdata.mjs';
 import { noneMatchHas, sendTagged } from './lib/data-etag.mjs';   // ADR 0060 P5
 import { SAVE_PAGES_PATH, storePages, commitPages, assembledText, afterWholeSave, applyAdds, importHeldBeside } from './lib/page-store.mjs';
+import { OFF_CONFLICT_TITLE } from './lib/offline-merge.mjs';
+const PA_COPY_TITLE_MARKER = "/* PA_COPY_TITLE */''";   // a valid expression, so the file parses on its own (test/app-scripts)   // web/note-copypage.inline.html (docs/adr/0065)
 import { loadProfile, loadProfileForUpdate, saveProfile, displayName, ageFromYear, sanitizeHealthThresholds, effectiveHealthThresholds, emailOk } from './lib/users.mjs';
 import { updateBuiltinApps, updateVisitorApps } from './lib/builtin-app-update.mjs';
 import { promote, rollback, unshare, listShared, fork, copyNoLinks, LINKED_SOURCE, FORK_REFUSED } from './lib/sharedapps.mjs';
@@ -889,7 +891,9 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_XMOVE_UI-->', file: 'note-xmove.inline.html' },
   // PANoteSpreadPress, a press on the spread's facing page（双页每页都能写）: note-spread carries its marker. Appended last.
   { marker: '<!--PA_NOTE_SPREAD_PRESS_UI-->', file: 'note-spread-press.inline.html' },
-  // PANoteSpreadSide, which side of the spread each page takes（连续的页: continuous pages, ADR 0065）: note-spread carries its marker. Appended last.
+  // PANoteCopyPage, the one-time tip beside a Conflict copy page (docs/adr/0065): note-ui carries its marker. Appended last.
+  { marker: '<!--PA_NOTE_COPYPAGE_UI-->', file: 'note-copypage.inline.html' },
+  // PANoteSpreadSide, which side of the spread each page takes（连续的页: continuous pages, ADR 0066）: note-spread carries its marker. Appended last.
   { marker: '<!--PA_NOTE_SPREAD_SIDE_UI-->', file: 'note-spread-side.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
@@ -964,6 +968,7 @@ function sendAppHtml(res, file, type, extra, bilingual = false) {
       catch (e) { return send(res, 500, 'text/plain', 'component unavailable'); } // fail loud, don't ship a broken marker (R5)
       html = html.split(c.marker).join(snippet);
     }
+    html = html.split(PA_COPY_TITLE_MARKER).join(JSON.stringify(OFF_CONFLICT_TITLE));   // the copy page's title, ONE source (R3; TODO(R4 seam) with PA_COMPONENTS)
     // web/reply-clean.js, what a bubble may show of a reply (lib/reply-clean.mjs runs the same file): inside chat-ui's
     // script, so after the components; never a PA_COMPONENTS entry (those pin their order, append-only).
     // web/lang.js (PALang), the same way: the shell inlines the same file (R3).
@@ -3155,7 +3160,7 @@ async function handleRequest(req, res) {
       let r;
       const keep = { keepDays: cfg.offline.tombstone_days };   // read at use time (lib/offline.mjs)
       heldImport(f, rel);
-      try { r = b.adds != null ? applyAdds(f, b.adds, keep) : b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b, keep); }
+      try { r = b.adds != null ? applyAdds(f, b.adds, keep) : b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b, { ...keep, copyText: cfg.offline.text_copy }); }
       catch (e) {
         if (e.code === 'bad_data') return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'bad_data' }));
         if (e.code === 'note_deleted' || e.code === 'bad_path' || e.code === 'no_note') return send(res, e.code === 'bad_path' ? 400 : 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code }));

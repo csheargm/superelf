@@ -1,4 +1,4 @@
-// 连续的页 · Continuous pages (owner 2026-12-18; docs/adr/0065): in the landscape spread a day's first page takes the side its
+// 连续的页 · Continuous pages (owner 2026-12-18; docs/adr/0066): in the landscape spread a day's first page takes the side its
 // place in the notebook gives it, so the Journal reads as ONE notebook. The rule, run from the real files:
 // web/note-spread-side.inline.html (PANoteSpreadSide) and web/note-yearbook.inline.html (PAYearBook.pagesBefore).
 // The real flow, both engines, on disk: test/note-spread-continuous-e2e.test.mjs.

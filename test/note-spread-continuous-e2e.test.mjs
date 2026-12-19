@@ -1,4 +1,4 @@
-// 连续的页 · Continuous pages (owner 2026-12-18; docs/adr/0065): in the landscape spread the Journal reads as ONE notebook
+// 连续的页 · Continuous pages (owner 2026-12-18; docs/adr/0066): in the landscape spread the Journal reads as ONE notebook
 // irrespective of days. A day's first page takes the side its place in the notebook gives it, so the next day's page shown
 // on the right STAYS on the right when it is opened (no jump, no slide), and a stroke that opened it is kept there.
 // The generated days d0, d1, d2 of 1, 2 and 3 pages and the page helpers: test/helpers-spread-days.mjs.

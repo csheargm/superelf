@@ -1,4 +1,4 @@
-// 今天的空白页与第一笔 · Today's blank page and the first stroke (continuous pages, docs/adr/0065; review round 2, 2026-12-18).
+// 今天的空白页与第一笔 · Today's blank page and the first stroke (continuous pages, docs/adr/0066; review round 2, 2026-12-18).
 // In the landscape spread the Journal is ONE notebook: past the year's last day comes today's blank page (never stored
 // until written on). When the year's pages before today are odd, that last day starts on the LEFT and today's page sits on
 // its right. It must open in place like any day's page: › and a pen stroke there open today with no slide and no page shown

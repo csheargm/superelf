@@ -1,4 +1,4 @@
-// 邻日一笔的两条规则 · The two simple rules for a press on the spread's neighbour-day picture, in the real app (docs/adr/0065,
+// 邻日一笔的两条规则 · The two simple rules for a press on the spread's neighbour-day picture, in the real app (docs/adr/0066,
 // review round 3). Generated days d0, d1, d2 of 1, 2 and 3 pages (test/helpers-spread-days.mjs); results read from the notes
 // ON DISK. Engines: Chromium (default) and WebKit (PA_E2E_ENGINE=webkit). Throwaway root, generated data, never a live node.
 // RULE 2 (blocker B, a regression vs main): a drag that began on the next day's picture never acts on the live page: the

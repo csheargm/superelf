@@ -6,7 +6,7 @@
 // blank, every one beside a day's last page; after: 0 of 63.
 // INVARIANT on every landing: the right-hand page is the next page of the book, told by colour (each day's ink has
 // its own): a picture never blank and never the open day again when it shows another day, or the live page itself when
-// the open day starts on the right (continuous pages, docs/adr/0065: n1, n4 sit on the right of the notebook); the year's last written day (next: today's unsaved blank page)
+// the open day starts on the right (continuous pages, docs/adr/0066: n1, n4 sit on the right of the notebook); the year's last written day (next: today's unsaved blank page)
 // shows no ink there, only its own empty paper (control; note-spread-lastsheet-e2e pins that paper). Both engines: Chromium (default) and WebKit (PA_E2E_ENGINE=webkit). The finger is in-page
 // PointerEvents from rAF, as the other spread swipe suites send on WebKit. Throwaway root, generated data, never a live node.
 import { test, before, after } from 'node:test';

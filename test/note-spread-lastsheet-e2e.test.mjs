@@ -131,7 +131,7 @@ for (const [W, H] of [[1180, 820], [1366, 1024]]) {
   });
 
   test(`[webkit-ci] ${ENGINE} spread ${W}x${H}: Continuous book, past the year's last day today's blank page on the same paper, nothing stored`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
-    seed('ruled');   // continuous pages (docs/adr/0065): d0 left, d1 right; today's blank page then starts on the left
+    seed('ruled');   // continuous pages (docs/adr/0066): d0 left, d1 right; today's blank page then starts on the left
     const ctx = await newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true });
     try {
       const disk = snapshot();   // before the Journal opens: showing the sheet must write nothing either

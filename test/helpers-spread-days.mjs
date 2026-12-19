@@ -1,4 +1,4 @@
-// 连续的页的测试日子 · The generated days and the page helpers of the continuous-pages e2e suites (docs/adr/0065):
+// 连续的页的测试日子 · The generated days and the page helpers of the continuous-pages e2e suites (docs/adr/0066):
 // test/note-spread-continuous-e2e.test.mjs, test/note-spread-firststroke-e2e.test.mjs and test/note-spread-today-e2e.test.mjs
 // (ONE copy, R3).
 // Days d0, d1, d2 (Jan 1-3 of this year) of 1, 2 and 3 pages; every page inked in its own colour, so what each side of the

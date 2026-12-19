@@ -1,4 +1,13 @@
 {
+  "v5.80.0": {
+    "date": "2026-12-18",
+    "time": "2026-12-19T00:40:58.750Z",
+    "features": [
+      "两台设备改动同一页的文字时两份都保留，另一份放在其后的新页「冲突副本」 · Typed text changed on two devices keeps both, the other version on a new page right after it titled Conflict copy"
+    ],
+    "fixes": [],
+    "through": "e2afbd7f64a098c1f790eb5e4e6264511ce9db3c"
+  },
   "v5.79.4": {
     "date": "2026-12-18",
     "time": "2026-12-18T23:25:08.697Z",

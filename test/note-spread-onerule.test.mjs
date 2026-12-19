@@ -1,4 +1,4 @@
-// 邻日一笔的两条规则 · The two simple rules for a press on the spread's neighbour-day picture (docs/adr/0065, review round 3:
+// 邻日一笔的两条规则 · The two simple rules for a press on the spread's neighbour-day picture (docs/adr/0066, review round 3:
 // after two fix rounds the owner's rule applies, simplify, do not patch a third time). Runs the SHIPPED code: the pad's
 // pointer routing (test/helpers-panote-routing.mjs runPad) and joinInk cut verbatim from web/note-ui.inline.html.
 // RULE 1 (blocker A): a stroke there is kept only when it is held on the device by a page id that day stored. joinInk
