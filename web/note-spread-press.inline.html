@@ -59,8 +59,11 @@
     // T: the caret leaves this day's page at once, so no key typed while the day opens lands on the page left behind.
     // THE DAY OPENED is the note live when its open answered true (o.live): the picture's notebook id names no day for an
     // entry saved before notebook ids (sanitize mints one at each read); joinInk matches the stored page id on it.
+    // THE SAME DAY is the same side (dir) AND the same day id: the live day stays put while an open is pending, so each side
+    // shows one day; the id alone is undefined for every day saved before notebook ids (GPT review 2026-12-18: a stroke on
+    // the other side's day joined the pending open and was kept on the wrong day).
     function openDay(e,tap,dir){ const to=P.day();
-      if(opening&&opening.day!==to) return;                    // another day is opening: this press does nothing
+      if(opening&&(opening.dir!==dir||opening.day!==to)) return;   // another day is opening: this press does nothing
       const text=!!c.info().typing;   // read BEFORE the blur below, which may end the text edit
       const ae=document.activeElement; if(ae&&c.pageInner.contains(ae)&&ae.blur) ae.blur();
       const pen=!tap&&!text&&c.pen?c.pen(e):null;
@@ -96,14 +99,24 @@
       const pts=[pt(e)], id=e.pointerId, k={cv,s:null,timer:0,nib:!finger}; let up=false;
       const line=(a,b)=>{ if(!g) return; g.beginPath(); g.moveTo(a.x,a.y); g.lineTo(b.x,b.y); g.stroke(); };
       line(pts[0],pts[0]); o.strokes.push(k);
-      const ls=[['pointermove',ev=>{ if(ev.pointerId!==id) return; ev.preventDefault(); ev.stopPropagation();
+      // A LOST LIFT（抬笔丢失）ends the stroke at the first sign its contact is over, kept with its own points, as the pad's
+      // own flush (note-ui flush-open-stroke, hover-ends-stroke, hidden-pen-released): a mouse moving with no button, two
+      // pen hover samples in a row (one is a stray sample inside a contact), a new mouse or pen down (one mouse, one Pencil),
+      // the page hidden. Else these listeners swallowed the next contact's moves into this stroke, on the neighbour day.
+      let hover=0;
+      const ls=[['pointermove',ev=>{ if(ev.pointerId!==id) return;
+          if(!finger&&ev.buttons===0){ if(ev.pointerType==='mouse'||++hover>=2) lift(true); return; }   // not a contact: never ink
+          hover=0; ev.preventDefault(); ev.stopPropagation();
           for(const x of (ev.getCoalescedEvents&&ev.getCoalescedEvents().length?ev.getCoalescedEvents():[ev])){ const q=pt(x); line(pts[pts.length-1],q); pts.push(q); } }],
         ['pointerup',ev=>{ if(ev.pointerId!==id) return; const q=pt(ev); if(c.liftTail(pts,q)) line(pts[pts.length-2],q); lift(true); }],   // the lift point (a flick's tail), as the pad's own onUp
         ['pointercancel',ev=>{ if(ev.pointerId===id) lift(!finger); }],   // a finger cancelled is a gesture or a palm: no ink
-        ['pointerdown',ev=>{ if(finger&&ev.pointerType==='touch'&&ev.pointerId!==id) lift(false); }]];   // a second finger: a pinch, no ink
+        ['pointerdown',ev=>{ if(finger){ if(ev.pointerType==='touch'&&ev.pointerId!==id) lift(false); }   // a second finger: a pinch, no ink
+          else if(ev.pointerType!=='touch') lift(true); }]];   // a new mouse or pen down: this contact's lift was lost (a palm is not one)
+      const hid=()=>{ if(document.visibilityState==='hidden') lift(true); };   // no lift reaches a hidden page
       for(const [t,f] of ls) window.addEventListener(t,f,true);
+      document.addEventListener('visibilitychange',hid);
       try{ pic.setPointerCapture(id); }catch(_){ /* best-effort: window capture listeners still see the moves */ }
-      function lift(kept){ if(up) return; up=true; for(const [t,f] of ls) window.removeEventListener(t,f,true);
+      function lift(kept){ if(up) return; up=true; for(const [t,f] of ls) window.removeEventListener(t,f,true); document.removeEventListener('visibilitychange',hid);
         if(!kept){ drop(o,[k],''); settle(o); return; }
         k.s=c.dayInk(pts,{day:o.day,entry:o.entry,pg:o.pg,i:o.dir>0?0:-1,tool:pen.tool});   // DATA now: on this device for that day (held ink)
         if(!k.s.held){ drop(o,[k],TXT.lost); settle(o); return; }   // not held on this device: not kept (the one rule), said (R5)

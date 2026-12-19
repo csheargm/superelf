@@ -17,7 +17,17 @@
      A day turned to keeps the carried side even when the index counts otherwise (a count still missing, or changed on
      another device); the next fresh open uses the index.
        PANoteSpreadSide.sideOf / pairOf / stepOf / labelOf / slotOf / offsetOf / carry: pure, pinned by test/note-spread-side.test.mjs.
-       PANoteSpreadSide.track(c) → {off(), leaving(dir), done()}; c = {info()→{id,n}, place()→{id,before}|null, target(dir)→entry id|null} -->
+       PANoteSpreadSide.track(c) → {off(), leaving(dir), done()}; c = {info()→{id,n}, place()→{id,before}|null, target(dir)→entry id|null}
+     DATE ON BOTH PAGES（双页都显示日期, owner 2026-12-18: "I prefer the date label always show regardless"; "on the right page,
+     date label should be shown on the top right side"). The two pages of a spread may belong to two days, so EACH page shows
+     its day's date, the left page's at its top-left, the right page's at its top-right. ONE label: the book's (PAYearBook,
+     web/note-yearbook: its .payb-date style and dateLine format); the live page carries the book's own element (data-dside
+     on .pan-pageInner moves it to the right), the facing picture gets one more element of that class, never pressed.
+       PANoteSpreadSide.datesOf(liveSide, kind) → [left, right]: pure, pinned by test/note-spread-dates.test.mjs.
+       PANoteSpreadSide.dates(c) → set(o|null); c = {stage, pageInner, dateOf(d)→text}; o = {side, kind, k, top, x, W} -->
+<style id="pnss-style">
+.pnss-date{position:absolute;z-index:4;height:0;pointer-events:none}   /* over the picture (3), under a turning leaf (7, 8) */
+</style>
 <script id="pnss-script">
 (function(){
   if(window.PANoteSpreadSide) return;
@@ -52,6 +62,21 @@
     function leaving(dir){ pend={dir,off:off_(),n:c.info().n,target:ask(()=>c.target?c.target(dir):null)}; }
     return {off:off_,leaving,done:()=>{ off_(); pend=null; }};
   }
-  window.PANoteSpreadSide={sideOf,pairOf,stepOf,labelOf,slotOf,offsetOf,carry,track};
+  // The day each side of the spread shows, as a step from the open day: the live side is this day; the picture beside it
+  // (kind: what the spread painted there) this day's own page or the sheet on its paper (0), the next day's first page (1),
+  // the day before's last (-1); plain paper (no page there): null, no label.
+  const STEP={page:0,sheet:0,day:1,prev:-1};
+  const datesOf=(live,kind)=>{ const f=kind in STEP?STEP[kind]:null; return live===0?[0,f]:[f,0]; };
+  // Places the facing picture's label and moves the live page's label to the side it sits on; o null: no spread (one page).
+  // The box takes the page's zoom (k), so the label has the size and inset it has on the live page.
+  function dates(c){ let box=null;
+    return function set(o){ const lbl=o?c.dateOf(datesOf(o.side,o.kind)[1-o.side]):'';
+      if(o) c.pageInner.dataset.dside=String(o.side); else delete c.pageInner.dataset.dside;
+      if(!lbl){ if(box) box.style.display='none'; return; }
+      if(!box){ box=document.createElement('div'); box.className='pnss-date'; const d=document.createElement('div'); d.className='payb-date on'; box.appendChild(d); c.stage.appendChild(box); }
+      box.dataset.dside=String(1-o.side); if(box.dataset.t!==lbl){ box.dataset.t=lbl; box.firstChild.textContent=lbl; }   // set once per change: PALang rewrites it to the device's side
+      Object.assign(box.style,{display:'block',zoom:String(o.k),left:(o.x/o.k)+'px',top:o.top+'px',width:o.W+'px'}); };   // left on a zoomed box is scaled too (note-ui setupCanvases)
+  }
+  window.PANoteSpreadSide={sideOf,pairOf,stepOf,labelOf,slotOf,offsetOf,carry,track,datesOf,dates};
 })();
 </script>

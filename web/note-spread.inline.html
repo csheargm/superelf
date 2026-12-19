@@ -24,7 +24,8 @@
      slotAt(x) → {side,kind,i,shift,ph,day}|null: what the spread PAINTED under screen x (day: the NOTEBOOK id of the next day painted there; the move takes the host's entry id from N.nextDayIds), for the cross-page move (web/note-xmove).
        PANoteSpread.geom / fitK / shiftOf: pure, pinned by test/note-spread.test.mjs. WHICH SIDE a page takes (the pairing
        1+2, 3+4 shifted by the pages before the day, CONTINUOUS PAGES): web/note-spread-side (PANoteSpreadSide), the one copy.
-       c.prevDay() → as nextDay, the book's previous day's LAST page: painted left of a day that starts on the right. -->
+       c.prevDay() → as nextDay, the book's previous day's LAST page: painted left of a day that starts on the right.
+       c.dateOf(d) → the date line of the day d steps away: EACH page shows its own day's date (web/note-spread-side dates). -->
 <!--PA_NOTE_SPREAD_SIDE_UI-->
 <style id="pnsp-style">
 .pnsp-pic{position:absolute;display:block;z-index:3;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18);touch-action:none}
@@ -70,6 +71,7 @@
     let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=null, lastK=0, picKind='', picDay=null, picPg=null, picEntry=null, picBlank=false;   // picBlank: today's blank page (a day, no id); picEntry: that day's id in the host's list (its held ink); picPg: that day's painted page id (a stroke there goes onto it); picDay: the id of the next day painted there; picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first, -1 the day before's last; null none)
     const side=SS.track({info:()=>c.info(),place:c.place,target:c.target}), off=()=>side.off();   // this day's offset, fixed while it is open
     const pairOf=i=>SS.pairOf(i,off()), sideOf=i=>SS.sideOf(i,off()), stepOf=(i,d)=>SS.stepOf(i,d,off());
+    const dates=SS.dates(c), showDates=()=>{ const I=c.info(); dates(lastOn&&pic&&picJ!==null?{side:sideOf(I.cur),kind:picKind,k:I.k,top:I.top,x:parseFloat(pic.style.left)||0,W:I.W}:null); };   // each page's date (note-spread-side)
     let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
     const prefs=()=>window.PAAppPrefs||null;
     // setupCanvases redraws, the redraw relabels, the label syncs here: one relayout at a time, or it recurses.
@@ -106,14 +108,14 @@
       lastOn=!!on; const I=c.info(); lastKey=keyOf(I); lastK=I.k;
       pill.classList.toggle('on',focused&&fits(stage.getBoundingClientRect()));
       if(c.relabel) c.relabel();                               // the counter and ‹ › follow the mode (a rotation re-lays out)
-      if(!on){ if(pic) pic.style.display='none'; picI=-1; picJ=null; dropAhead(); return; }
+      if(!on){ if(pic) pic.style.display='none'; picI=-1; picJ=null; dropAhead(); showDates(); return; }
       const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=sideOf(I.cur), j=pairOf(I.cur)+(1-side);
       if(!pic){ pic=document.createElement('canvas'); pic.className='pnsp-pic'; stage.appendChild(pic); wirePicture(pic); }
       // The last page of an odd note: the next day's first page beside it, or the next sheet on this note's paper (picI -1: a
       // tap there makes no page live; a left swipe adds that sheet, note-ui spreadTurn), never the bare stage.
       const h=hOf(j); picI=out(j,I)?-1:j; picJ=j;
       Object.assign(pic.style,{display:'block',left:g.xs[1-side]+'px',top:(I.top*I.k)+'px',width:(I.W*I.k)+'px',height:(h*I.k)+'px'});
-      paintInto(pic,j,I.k);
+      paintInto(pic,j,I.k); showDates();
     }
     // ONE DRAW PER PAGE（双页翻页每页只画一次, owner iPad 2026-12-14）: the turning leaf is the facing page on screen, so its
     // picture is copied, not painted again. Only the picture on screen is copied: layout() and repaint() keep it current
@@ -128,7 +130,7 @@
     // (owner iPad 13-inch 2026-12-10: "two pages should not be disabled when I flip the page").
     function sync(){ const I=c.info();
       if(focused&&spreadOf(I)!==focusKey){ focused=false; relayout(); return; }
-      if(lastOn&&keyOf(I)!==lastKey) relayout(); }
+      if(lastOn&&keyOf(I)!==lastKey) relayout(); showDates(); }
     // Which page of the spread is under screen x (null = none).
     function pageAt(x){ const I=c.info(), r=stage.getBoundingClientRect();
       if(!lastOn) return I.cur;
@@ -288,7 +290,7 @@
     if(window.PATips) window.PATips.register({id:'note-spread',anchor:()=>(lastOn&&pic&&pic.style.display!=='none')?pic:null,
       when:()=>lastOn,text:TXT.tip});
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
-    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picJ!==null) paintInto(pic,picJ,c.info().k); },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning,slotAt,
+    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picJ!==null){ paintInto(pic,picJ,c.info().k); showDates(); } },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning,slotAt,
       seam,side:sideOf,label:()=>{ const I=c.info(); return SS.labelOf(I.cur,I.n,off()); },leaving:(d)=>side.leaving(d),settled:()=>side.done()};
   }
   window.PANoteSpread={attach,geom,fitK,shiftOf,TXT,PREF_KEY,MIN_PAGE_PX};
