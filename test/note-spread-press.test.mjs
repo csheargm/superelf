@@ -23,8 +23,10 @@ const TAIL = ['const UP_TAIL_PX=', 'function liftTail('].map((h) => UI.slice(UI.
 const liftTail = vm.runInNewContext(`${TAIL}\nliftTail`);
 
 // noId: the picture names no notebook id (an entry saved before ids, or today's blank page): the open mints one ('n1').
-function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true, pen = null, open = true, held = true, noId = false, loaded = true } = {}) {
-  const caps = {}, fixed = {}, log = [], tips = [], timers = [], kept = [], joined = [], pens = [];
+// legacy: both neighbour days were stored without a notebook id, so the picture's day() is undefined on EITHER side (dayPic
+// returns raw.id), yet each has its own entry and stored page id (the GPT review's wrong-day repro, 2026-12-18).
+function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true, pen = null, open = true, held = true, noId = false, loaded = true, legacy = false } = {}) {
+  const caps = {}, fixed = {}, log = [], tips = [], timers = [], kept = [], joined = [], pens = [], docCaps = {};
   let attached = false;   // listeners the module adds when attached (its finger tracking) are kept apart from a press's own
   const el = (name) => ({ name, dispatchEvent: (ev) => { log.push(`${name}:${ev.type}`); return true; }, blur: () => log.push(`${name}:blur`) });
   const pic = Object.assign(el('pic'), { style: { left: '600px', top: '0px', width: '400px', height: '520px' },
@@ -33,7 +35,8 @@ function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true
   const S = { id: 'd0', cur: 0, n, typing, W: 800 };
   const canvas = () => ({ style: {}, width: 0, height: 0, removed: false, remove() { this.removed = true; log.push('overlay:removed'); },
     getContext: () => ({ scale() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {} }) });
-  const doc = { activeElement: typing ? txt : null, elementFromPoint: () => ink, createElement: canvas };
+  const doc = { activeElement: typing ? txt : null, elementFromPoint: () => ink, createElement: canvas, visibilityState: 'visible',
+    addEventListener: (t, f) => { (docCaps[t] ||= []).push(f); }, removeEventListener: (t, f) => { docCaps[t] = (docCaps[t] || []).filter((x) => x !== f); } };
   class PointerEvent { constructor(type, init) { Object.assign(this, init, { type }); } }
   const ctx = vm.createContext({ PointerEvent, document: doc, Promise,
     setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (i) => { if (timers[i - 1]) timers[i - 1].f = null; } });
@@ -53,13 +56,15 @@ function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true
     liftTail: (pts, q) => liftTail(pts, q),
     joinInk: (t, list) => { joined.push(JSON.parse(JSON.stringify({ t, ids: list.map((x) => x.id) }))); log.push(`join:${list.map((x) => x.id)}`); return loaded && S.id === t.day; } };
   c.stage = Object.assign(c.stage, {});
-  const P = { pic: () => pic, kind: () => kind, page: () => (kind === 'page' ? 1 : -1), painted: () => painted,
+  const L = { day: ['eB', 'B_p0'], prev: ['eA', 'A_p2'] };
+  const P = legacy ? { pic: () => pic, kind: () => kind, page: () => -1, painted: () => painted, day: () => undefined, pg: () => L[kind][1], entry: () => L[kind][0] } : { pic: () => pic, kind: () => kind, page: () => (kind === 'page' ? 1 : -1), painted: () => painted,
     day: () => (noId ? (kind === 'day' ? null : undefined) : kind === 'day' ? 'd1' : kind === 'prev' ? 'dz' : null), pg: () => (noId ? null : kind === 'day' ? 'd1p0' : kind === 'prev' ? 'dzp2' : null),
     entry: () => (noId ? null : kind === 'day' ? 'e1' : kind === 'prev' ? 'ez' : null) };
   const { take } = ctx.PANoteSpreadPress.attach(c, P); attached = true;
   // Every window capture listener, the module's own first (added at attach, as on the page), then a press's.
   const fire = (t, x, y, id = 1, pointerType = 'mouse', more = {}) => [...(fixed[t] || []), ...(caps[t] || [])].forEach((h) => h.f({ type: t, pointerId: id, pointerType, clientX: x, clientY: y, pressure: 0.5, ...more, preventDefault() {}, stopPropagation() {} }));
-  return { take, log, caps, fixed, tips, S, kept, joined, pens, timers, fire, press: { clientX: 700, clientY: 300, pointerId: 1, pointerType: 'mouse', pressure: 0.5 } };
+  const hide = () => { doc.visibilityState = 'hidden'; (docCaps.visibilitychange || []).slice().forEach((f) => f({ type: 'visibilitychange' })); };
+  return { take, log, caps, fixed, tips, S, kept, joined, pens, timers, fire, hide, docCaps, setKind: (k) => { kind = k; }, press: { clientX: 700, clientY: 300, pointerId: 1, pointerType: 'mouse', pressure: 0.5 } };
 }
 const settle = () => new Promise((r) => setImmediate(r));
 
@@ -228,4 +233,58 @@ test('a pen stroke on the picture is the pad\'s pen until its lift (its palm rul
   assert.deepEqual(A.pens, [4], 'the pen is down for the pad');
   A = page({ pen }); A.take(A.press, false); assert.deepEqual(A.pens, [], 'a mouse: no pen');
   A = page({ pen }); A.take({ clientX: 700, clientY: 300, pointerId: 7, pointerType: 'touch', pressure: 0.5 }, false); assert.deepEqual(A.pens, [], 'a finger: no pen');
+});
+
+// GPT review of the continuous-pages release (2026-12-18). F1: two days stored without a notebook id both paint day()
+// undefined, so "another day is opening" never matched and a press on the OTHER day's picture reused the pending open:
+// its stroke was kept with that open's entry and page id (the wrong day).
+test('a press on the other neighbour day while one opens does nothing, even when neither day has a notebook id', async () => {
+  const pen = { tool: 'pen', color: '#000', width: 3 };
+  const A = page({ pen, legacy: true });
+  A.take(A.press, false); A.fire('pointermove', 720, 320); A.fire('pointerup', 720, 320);   // B (the next day) opens in place
+  A.setKind('prev'); A.take({ ...A.press, clientX: 300 }, false); A.fire('pointermove', 320, 320); A.fire('pointerup', 320, 320);
+  assert.deepEqual(A.kept.map((k) => [k.t.entry, k.t.pg]), [['eB', 'B_p0']], 'only the stroke on B is kept, and on B');
+  assert.equal(A.log.filter((l) => l.startsWith('openDay')).length, 1, 'no second open while B opens');
+  A.S.resolve(); await settle(); await settle();
+  assert.deepEqual(A.joined.map((j) => j.ids), [['s0']], 'B gets its own stroke only');
+  // The same day pressed again while it opens is still kept (the control).
+  const C = page({ pen, legacy: true }); C.take(C.press, false); C.fire('pointerup', 720, 320);
+  C.take({ ...C.press, pointerId: 2 }, false); C.fire('pointerup', 740, 330, 2);
+  assert.deepEqual(C.kept.map((k) => k.t.entry), ['eB', 'eB'], 'a second press on B while B opens: kept on B');
+});
+
+// F2: the stroke's window listeners ended only at its own lift. A lost lift (a mouse released outside the window, the
+// page hidden, Scribble taking the Pencil's lift) left them on: the next contact's moves were swallowed and appended to the
+// old stroke (kept on the NEIGHBOUR day), or the stroke was never kept and its layer stayed with no word.
+test('a lost lift: the stroke ends at the first sign the contact is over, keeps its own points only, and lets go', async () => {
+  const pen = { tool: 'pen', color: '#000', width: 3 };
+  const live = (A, id, type) => { A.fire('pointerdown', 40, 140, id, type, { buttons: 1 }); A.fire('pointermove', 80, 180, id, type, { buttons: 1 }); };
+  // A mouse (pointerId always 1): its button came up unseen; it hovers back, then presses on the live page.
+  let A = page({ pen }); A.take(A.press, false); A.fire('pointermove', 720, 320, 1, 'mouse', { buttons: 1 });
+  A.fire('pointermove', 100, 140, 1, 'mouse', { buttons: 0 }); live(A, 1, 'mouse');
+  assert.deepEqual(A.kept.map((k) => k.pts), [[[200, 400], [240, 440]]], 'mouse: only its own points, ended at the hover');
+  assert.deepEqual(Object.values(A.caps).flat().length, 0, 'no listener left to swallow the live page\'s moves');
+  // The same mouse pressing again with no hover between: the new down ends the old stroke first.
+  A = page({ pen }); A.take(A.press, false); A.fire('pointermove', 720, 320, 1, 'mouse', { buttons: 1 }); live(A, 1, 'mouse');
+  assert.deepEqual(A.kept.map((k) => k.pts), [[[200, 400], [240, 440]]], 'a new down of the same mouse: the old stroke ends first');
+  // A Pencil (a new pointerId each contact): Scribble took the lift; the next contact ends the old stroke, kept.
+  A = page({ pen }); A.take({ ...A.press, pointerType: 'pen', pointerId: 4 }, false); A.fire('pointermove', 720, 320, 4, 'pen', { buttons: 1 });
+  live(A, 5, 'pen');
+  assert.deepEqual(A.kept.map((k) => k.pts), [[[200, 400], [240, 440]]], 'pen: the next contact (another id) ends it, kept');
+  assert.equal(A.log.filter((l) => l.startsWith('flash')).length, 0, 'held: no word');
+  // A palm (a touch) under a pen stroke does NOT end it.
+  A = page({ pen }); A.take({ ...A.press, pointerType: 'pen', pointerId: 4 }, false); A.fire('pointerdown', 40, 140, 9, 'touch');
+  assert.equal(A.kept.length, 0, 'a palm is not the end of the pen stroke');
+  // One stray hover sample inside a Pencil contact ends nothing and adds no point; two in a row end it.
+  A = page({ pen }); A.take({ ...A.press, pointerType: 'pen', pointerId: 4 }, false);
+  A.fire('pointermove', 710, 310, 4, 'pen', { buttons: 0 }); A.fire('pointermove', 720, 320, 4, 'pen', { buttons: 1 });
+  assert.equal(A.kept.length, 0, 'one stray hover sample: still down');
+  A.fire('pointermove', 730, 330, 4, 'pen', { buttons: 0 }); A.fire('pointermove', 740, 340, 4, 'pen', { buttons: 0 });
+  assert.deepEqual(A.kept.map((k) => k.pts), [[[200, 400], [240, 440]]], 'two hover samples in a row: ended; no hover point is ink');
+  // The page hidden mid-stroke: no lift will come, so the stroke is kept there, and its layer goes once the day opens.
+  A = page({ pen }); A.take({ ...A.press, pointerType: 'pen', pointerId: 4 }, false); A.fire('pointermove', 720, 320, 4, 'pen', { buttons: 1 });
+  A.hide(); assert.deepEqual(A.kept.map((k) => k.pts), [[[200, 400], [240, 440]]], 'hidden: kept');
+  assert.deepEqual(Object.values(A.docCaps).flat().length + Object.values(A.caps).flat().length, 0, 'every listener gone');
+  A.S.resolve(); await settle(); await settle();
+  assert.deepEqual(A.joined.map((j) => j.ids), [['s0']]); assert.ok(A.log.includes('overlay:removed'), 'its layer goes');
 });
