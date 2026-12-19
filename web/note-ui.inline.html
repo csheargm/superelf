@@ -3715,7 +3715,13 @@
     // that page in memory by its place once the day opens (joinInk), else the layer goes with the true "not kept" word.
     function storedPgId(raw,j){ const rp=Array.isArray(raw.pages)?raw.pages.filter(p=>p&&typeof p==='object')[j]:null, id=rp&&rp.id;   // the filter sanitize uses
       return typeof id==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(id)?id:null; }
-    const nextDay=()=>dayPic(1);
+    // TODAY'S BLANK PAGE（今天的空白页）, past the year's last day (opts.edge.blank): no copy and no entry, but a day of the
+    // notebook all the same, so it is painted as one (id null) on this note's paper, the paper it opens with (inheritPaper),
+    // and › or a press opens it in place. As a plain sheet the turn slid and showed the last day's page twice (review r2).
+    // TODO(R4 seam): grows this over-budget file; it goes with the spread glue (nextDay, nextSheet, spreadTurn) to its own part.
+    const todayPic=()=>{ let b=false; try{ b=edgeCan(1)&&!!(opts.edge.blank&&opts.edge.blank(1)); }catch(_){ b=false; /* a broken host hook: the sheet, as before */ }
+      return b?Object.assign(nextSheet(),{id:null,pg:null,entry:null,blank:true}):null; };
+    const nextDay=()=>dayPic(1)||todayPic();
     // THE NEXT SHEET（最后一页旁是同样纸张的新页, owner iPad 2026-12-16）: past the note's last page, with no next day's copy to
     // show, the spread paints an EMPTY page on this note's own paper (the one page printer). A press makes it the note's next
     // page (takeSheet), still not stored while blank (sheetPg: serialize leaves it out, review S6).
@@ -3771,6 +3777,10 @@
       // A drawing tool for this press, or null: a finger only where Draw mode lets a finger draw (finger drawing on, no pen down: the palm rule of onDown).
       pen:(e)=>(tool==='pen'||tool==='marker'||tool==='highlighter')&&!(e&&e.pointerType==='touch'&&!(fingerDraw&&penId===null))?{tool,color:colorFor(tool),width:baseFor(tool),alpha:tool==='highlighter'?HILITE_ALPHA:1}:null,
       dayInk:(pts,t)=>dayInk(pts,t),joinInk:(t,list)=>joinInk(t,list),liftTail,
+      // A pen stroke kept on the picture owns the surface as one on the ink does (penId: the palm rule of onDown, the flip and
+      // scroll guards), so a palm on the live page (this day, or that day once open) draws nothing; its lift anywhere lets it
+      // go (onPenGone). Review r2 B3. TODO(R4 seam): spread glue, as above.
+      penDown:(id)=>{ if(penId!==null) return; penId=id; penContactAt=performance.now(); penHoverRun=0; syncPan(); },
       takeSheet:()=>{ if(roRefuse()) return false; if(drawing) endStroke(); NB.pages.push(sheetPg=freshPage()); return true; }}):null;   // web/note-spread-press
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).

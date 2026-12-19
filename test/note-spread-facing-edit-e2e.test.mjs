@@ -1,7 +1,7 @@
 // 双页两边都能编辑 · Every page the landscape spread shows takes a mouse's pen stroke, typed text and a box select.
 // Owner report 2026-12-17 (a PC with a mouse, Journal, landscape two-page spread): the newest two pages edit, but after
 // turning back to earlier days only the LEFT page edits, in Draw mode and in Text mode; "for some other pages, both pages
-// can be edited". Generated days with 1, 2, 3, 2, 1 pages (ink + a typed line each, the last one today), opened at the
+// can be edited". Generated days with 1, 2, 3, 2, 2 pages (ink + a typed line each, the last one today), opened at the
 // book's end as the owner does, then turned back day by day with the page command, and forward again. On every spread,
 // on BOTH slots: a mouse stroke with the pen, a click + typing in the T tool, a marquee with the select tool. The result
 // is read from the notes ON DISK (which note and page gained the stroke / the typed word), never from the screen.
@@ -19,7 +19,9 @@ import { skip, setup, teardown, newContext, openJournal, notesDir, textMode, dra
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
-const PCS = [1, 2, 3, 2, 1];                     // pages per day, oldest first; the last day is today
+// The last day fills its spread: past the year's last day comes today's blank page, which a press opens in place as any
+// day (continuous pages; test/note-spread-today-e2e), so the sweep ends on the last day's own two pages.
+const PCS = [1, 2, 3, 2, 2];                     // pages per day, oldest first; the last day is today
 const ids = PCS.map((_, i) => `d${i}`);
 const DAY_MS = 864e5;
 const today = new Date(); today.setHours(9, 0, 0, 0);

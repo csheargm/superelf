@@ -21,8 +21,10 @@ const UI = fs.readFileSync(new URL('../web/note-ui.inline.html', import.meta.url
 const TAIL = ['const UP_TAIL_PX=', 'function liftTail('].map((h) => UI.slice(UI.indexOf(h), UI.indexOf('\n', UI.indexOf(h)))).join('\n');
 const liftTail = vm.runInNewContext(`${TAIL}\nliftTail`);
 
-function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true, pen = null, open = true, held = true } = {}) {
-  const caps = {}, log = [], tips = [], timers = [], kept = [], joined = [];
+// noId: the picture names no notebook id (an entry saved before ids, or today's blank page): the open mints one ('n1').
+function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true, pen = null, open = true, held = true, noId = false } = {}) {
+  const caps = {}, fixed = {}, log = [], tips = [], timers = [], kept = [], joined = [], pens = [];
+  let attached = false;   // listeners the module adds when attached (its finger tracking) are kept apart from a press's own
   const el = (name) => ({ name, dispatchEvent: (ev) => { log.push(`${name}:${ev.type}`); return true; }, blur: () => log.push(`${name}:blur`) });
   const pic = Object.assign(el('pic'), { style: { left: '600px', top: '0px', width: '400px', height: '520px' },
     getBoundingClientRect: () => ({ left: 600, top: 100, width: 400, height: 520 }), setPointerCapture: (id) => log.push(`capture:${id}`) });
@@ -35,7 +37,7 @@ function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true
   const ctx = vm.createContext({ PointerEvent, document: doc, Promise,
     setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; }, clearTimeout: (i) => { if (timers[i - 1]) timers[i - 1].f = null; } });
   ctx.window = ctx;
-  ctx.addEventListener = (t, f, o) => { (caps[t] ||= []).push({ f, o }); };
+  ctx.addEventListener = (t, f, o) => { ((attached ? caps : fixed)[t] ||= []).push({ f, o }); };
   ctx.removeEventListener = (t, f) => { caps[t] = (caps[t] || []).filter((x) => x.f !== f); };
   ctx.PATips = { register: (t) => tips.push(t), check: () => log.push('tips:check') };
   vm.runInContext(JS, ctx);
@@ -43,18 +45,20 @@ function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true
     info: () => ({ ...S }), goPage: (i) => { log.push(`goPage:${i}`); S.cur = i; },
     tapText: (x, y) => log.push(`caret@${x},${y}`), takeSheet: () => { log.push('takeSheet'); if (sheetOk) S.n++; return sheetOk; },
     stage: { querySelector: () => ink, appendChild: () => log.push('overlay') },
-    openDay: (d) => { log.push(`openDay:${d}`); return open === null ? null : new Promise((r) => { S.resolve = () => { if (open) S.id = d > 0 ? 'd1' : 'dz'; r(open); }; }); },
+    openDay: (d) => { log.push(`openDay:${d}`); return open === null ? null : new Promise((r) => { S.resolve = () => { if (open) S.id = noId ? 'n1' : d > 0 ? 'd1' : 'dz'; r(open); }; }); },
+    penDown: (id) => { pens.push(id); log.push(`penDown:${id}`); },
     pen: (e) => (pen && !(e && e.pointerType === 'touch' && !pen.finger) ? pen : null), flash: (m) => log.push(`flash:${m.slice(0, 8)}`),
     dayInk: (pts, t) => { const s = { id: `s${kept.length}`, pts: pts.map((q) => [q.x, q.y]) }; kept.push(JSON.parse(JSON.stringify({ ...s, t }))); log.push(`dayInk:${s.id}`); return { s, held }; },
     liftTail: (pts, q) => liftTail(pts, q),
     joinInk: (t, list) => { joined.push(JSON.parse(JSON.stringify({ t, ids: list.map((x) => x.id) }))); log.push(`join:${list.map((x) => x.id)}`); return S.id === t.day; } };
   c.stage = Object.assign(c.stage, {});
   const P = { pic: () => pic, kind: () => kind, page: () => (kind === 'page' ? 1 : -1), painted: () => painted,
-    day: () => (kind === 'day' ? 'd1' : kind === 'prev' ? 'dz' : null), pg: () => (kind === 'day' ? 'd1p0' : kind === 'prev' ? 'dzp2' : null),
-    entry: () => (kind === 'day' ? 'e1' : kind === 'prev' ? 'ez' : null) };
-  const { take } = ctx.PANoteSpreadPress.attach(c, P);
-  const fire = (t, x, y, id = 1, pointerType = 'mouse') => (caps[t] || []).slice().forEach((h) => h.f({ type: t, pointerId: id, pointerType, clientX: x, clientY: y, pressure: 0.5, preventDefault() {}, stopPropagation() {} }));
-  return { take, log, caps, tips, S, kept, joined, timers, fire, press: { clientX: 700, clientY: 300, pointerId: 1, pointerType: 'mouse', pressure: 0.5 } };
+    day: () => (noId ? (kind === 'day' ? null : undefined) : kind === 'day' ? 'd1' : kind === 'prev' ? 'dz' : null), pg: () => (noId ? null : kind === 'day' ? 'd1p0' : kind === 'prev' ? 'dzp2' : null),
+    entry: () => (noId ? null : kind === 'day' ? 'e1' : kind === 'prev' ? 'ez' : null) };
+  const { take } = ctx.PANoteSpreadPress.attach(c, P); attached = true;
+  // Every window capture listener, the module's own first (added at attach, as on the page), then a press's.
+  const fire = (t, x, y, id = 1, pointerType = 'mouse', more = {}) => [...(fixed[t] || []), ...(caps[t] || [])].forEach((h) => h.f({ type: t, pointerId: id, pointerType, clientX: x, clientY: y, pressure: 0.5, ...more, preventDefault() {}, stopPropagation() {} }));
+  return { take, log, caps, fixed, tips, S, kept, joined, pens, timers, fire, press: { clientX: 700, clientY: 300, pointerId: 1, pointerType: 'mouse', pressure: 0.5 } };
 }
 const settle = () => new Promise((r) => setImmediate(r));
 
@@ -63,6 +67,7 @@ test('the next day\'s page: the press only opens it, once; nothing goes live, no
     const A = page({ typing }); A.take(A.press, tap);
     assert.deepEqual(A.log, [...(typing ? ['textlayer:blur'] : []), 'openDay:1'], `typing=${typing} tap=${tap}: blur the old caret (T), then open`);
     assert.deepEqual(Object.keys(A.caps).filter((t) => t !== 'pointerup'), [], 'no key or move listener: nothing is held or replayed');
+    assert.deepEqual(Object.keys(A.fixed).sort(), ['pointercancel', 'pointerdown', 'pointerup'], 'the module itself only counts the fingers down');
     assert.equal((A.caps.pointerup || []).length, typing && !tap ? 1 : 0, 'only a Text press waits for its own lift (for the hint)');
     if (typing && !tap) assert.deepEqual({ ...A.caps.pointerup[0].o }, { once: true, capture: true });
   }
@@ -143,7 +148,7 @@ test('Draw with a finger: only where Draw lets a finger draw; a pinch, a cancell
   A.fire('pointerup', 720, 320, 1, 'pen'); assert.deepEqual(A.kept.map((k) => k.id), ['s0']);
 });
 
-test('the hint: one bilingual tip, Chinese first, shown only after the press ended and the day painted is the one open', () => {
+test('the hint: one bilingual tip, Chinese first, shown only after the press ended and the day it opened is the one open', async () => {
   const A = page(); assert.equal(A.tips.length, 1); const t = A.tips[0];
   assert.equal(t.id, 'note-spread-day-open'); assert.equal(t.dismissOnUse, true);
   assert.match(t.text, /^[一-鿿][^·]*文字模式[^·]*再按一下[^·]* · [A-Z][^一-鿿]*in Text mode, press again/, 'it says it is for Text mode');
@@ -151,9 +156,13 @@ test('the hint: one bilingual tip, Chinese first, shown only after the press end
   const D = page({ pen: { tool: 'pen', color: '#000', width: 3 } }); D.take(D.press, false); D.S.id = 'd1'; assert.equal(D.tips[0].when(), false, 'a Draw press: no hint (its stroke is kept)');
   A.S.typing = true; A.take(A.press, false); assert.equal(t.when(), false, 'pressed, still down, still on d0');
   A.caps.pointerup[0].f(); assert.ok(A.log.includes('tips:check')); assert.equal(t.when(), false, 'lifted, d1 not open yet');
-  A.S.id = 'd2'; assert.equal(t.when(), false, 'another day opened: not this hint');
-  A.S.id = 'd1'; assert.equal(t.when(), true, 'lifted and d1 open');
-  const B = page({ typing: true }); B.take(B.press, true); B.S.id = 'd1'; assert.equal(B.tips[0].when(), true, 'a finger tap is lifted already');
+  A.S.id = 'd1'; assert.equal(t.when(), false, 'd1 on the pad, but its open has not answered: not yet');
+  A.S.resolve(); await settle(); await settle(); assert.equal(t.when(), true, 'lifted and the day it opened is open');
+  A.S.id = 'd2'; assert.equal(t.when(), false, 'another day open now: not this hint');
+  const B = page({ typing: true }); B.take(B.press, true); B.S.resolve(); await settle(); await settle(); assert.equal(B.tips[0].when(), true, 'a finger tap is lifted already');
+  // A day with no notebook id on its picture (saved before ids; today's blank page): the hint names the day the open made live.
+  const C = page({ typing: true, noId: true }); C.take(C.press, true); C.S.resolve(); await settle(); await settle();
+  assert.equal(C.tips[0].when(), true, 'no id painted: still shown once that day is open');
 });
 
 test('this note\'s other page: live in place, the same press goes on (a stroke or a box); in T the caret; a finger tap only goes live', () => {
@@ -168,4 +177,46 @@ test('the empty sheet: it becomes the next page and the same press goes on there
   A = page({ kind: 'sheet', painted: 1, n: 1, sheetOk: false }); A.take(A.press, false); assert.deepEqual(A.log, ['takeSheet'], 'a read-only copy: no page, no press');
   A = page({ kind: 'sheet', painted: 3, n: 1 }); A.take(A.press, false); assert.deepEqual(A.log, [], 'a sheet painted for another layout: nothing');
   A = page({ kind: '' }); A.take(A.press, false); assert.deepEqual(A.log, [], 'nothing painted: nothing');
+});
+
+// Review round 2 (2026-12-18): B1, a pinch's second finger reaches the picture's own handler too (take), after the window
+// listener dropped the first finger's stroke; B2, a day whose picture names no notebook id; B3, the pen owns the pad.
+test('Draw with a finger: a pinch keeps no ink from EITHER finger, the second one routed through the picture (take) as on the page', async () => {
+  const pen = { tool: 'pen', color: '#000', width: 3, finger: true };
+  const touch = (id, x = 700, more = {}) => ({ clientX: x, clientY: 300, pointerId: id, pointerType: 'touch', pressure: 0.5, ...more });
+  const down = (A, e) => { A.fire('pointerdown', e.clientX, e.clientY, e.pointerId, 'touch', { isPrimary: !!e.isPrimary }); A.take(e, false); };
+  let A = page({ pen }); down(A, touch(7, 700, { isPrimary: true })); down(A, touch(8, 760));
+  A.fire('pointermove', 780, 340, 8, 'touch'); A.fire('pointermove', 720, 320, 7, 'touch');
+  A.fire('pointerup', 780, 340, 8, 'touch'); A.fire('pointerup', 720, 320, 7, 'touch');
+  A.S.resolve(); await settle(); await settle();
+  assert.equal(A.kept.length, 0, 'no stroke from either finger'); assert.equal(A.joined.length, 0);
+  // The reviewer's break test as written: the first finger's own down never passes the window listener here.
+  A = page({ pen }); A.take(touch(7), false); A.fire('pointerdown', 760, 320, 8, 'touch'); A.take(touch(8, 760), false);
+  A.fire('pointermove', 780, 340, 8, 'touch'); A.fire('pointerup', 780, 340, 8, 'touch');
+  assert.equal(A.kept.length, 0, 'the second finger is not a new stroke');
+  // Control: once both are lifted, the next finger alone draws again (a primary touch clears any lift never seen).
+  down(A, touch(9, 700, { isPrimary: true })); A.fire('pointermove', 730, 330, 9, 'touch'); A.fire('pointerup', 730, 330, 9, 'touch');
+  assert.equal(A.kept.length, 1, 'a lone finger afterwards is kept');
+});
+
+test('a day whose picture names no notebook id (saved before ids; today\'s blank page): the stroke joins the day the open made live', async () => {
+  const pen = { tool: 'pen', color: '#000', width: 3 };
+  for (const liftFirst of [true, false]) {
+    const A = page({ pen, noId: true, held: false }); A.take(A.press, false); A.fire('pointermove', 740, 340);
+    if (liftFirst) A.fire('pointerup', 800, 400);
+    A.S.resolve(); await settle(); await settle();
+    if (!liftFirst) A.fire('pointerup', 800, 400);
+    assert.deepEqual(A.joined.map((j) => j.t), [{ day: 'n1', pg: null, i: 0 }], 'joined by place on the note live after the open');
+    assert.ok(!A.log.some((l) => l.startsWith('flash')), `no "not kept" word: the day opened and the stroke is on it (${A.log})`);
+  }
+  const B = page({ pen, noId: true, held: false, open: false }); B.take(B.press, false); B.fire('pointerup', 701, 301); B.S.resolve(); await settle(); await settle();
+  assert.equal(B.joined.length, 0); assert.ok(B.log.some((l) => l.startsWith('flash:这一笔没有记下')), 'not opened, nothing held: the true word');
+});
+
+test('a pen stroke on the picture is the pad\'s pen until its lift (its palm rule); a mouse or a finger is not', () => {
+  const pen = { tool: 'pen', color: '#000', width: 3, finger: true };
+  let A = page({ pen }); A.take({ ...A.press, pointerId: 4, pointerType: 'pen' }, false);
+  assert.deepEqual(A.pens, [4], 'the pen is down for the pad');
+  A = page({ pen }); A.take(A.press, false); assert.deepEqual(A.pens, [], 'a mouse: no pen');
+  A = page({ pen }); A.take({ clientX: 700, clientY: 300, pointerId: 7, pointerType: 'touch', pressure: 0.5 }, false); assert.deepEqual(A.pens, [], 'a finger: no pen');
 });

@@ -150,7 +150,9 @@ test('ids: edit gets the ENTRY id (host edge.entry), the painted-copy check and 
   assert.match(XM, /const d=N\.nextDayIds\(\); if\(N\.NB!==j\.nb0\|\|!d\|\|d\.entry!==j\.day\)/);
   assert.match(XM, /NB&&NB\.id===p\.nb&&/, 'pickUp matches the opened pad by its notebook id');
   assert.doesNotMatch(XM + UI, /nextDayId\b/, 'the one-id hook is gone');
-  assert.match(HOST, /const edgeStep=\(d\)=>\{[^\n]*PAYearBook\.step\(S\.entries,curId,d,Date\.now\(\)\)/);
+  assert.match(HOST, /const edgeAt=\(d\)=>[^\n]*PAYearBook\.step\(S\.entries,curId,d,Date\.now\(\)\)/);
+  assert.match(HOST, /const edgeStep=\(d\)=>\{ const t=edgeAt\(d\); return t&&!t\.blank\?t:null; \}/, 'peek and entry name a written day only');
+  assert.match(UI, /Object\.assign\(nextSheet\(\),\{id:null,pg:null,entry:null,blank:true\}\)/, 'today\'s blank page has no ids: nextDayIds is null there, so no move goes into it');
   assert.match(HOST, /peek:\(d\)=>\{ const t=edgeStep\(d\); return t\?seen\(t\.id\):null; \}/);
   assert.match(HOST, /entry:\(d\)=>\{ const t=edgeStep\(d\); return t\?t\.id:null; \}/, 'the entry hook names the same step\'s entry id');
 });

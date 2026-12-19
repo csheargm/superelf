@@ -30,6 +30,12 @@ day jumped from the right to the left. The owner reads the year as one notebook:
    starts on the right) opens that day in place, its page where it was painted, the tool kept. Text: the press only
    opens the day; a one-time hint (Text mode only) says the next press places the caret. Eraser, select (lasso) and the
    other tools: the press only opens the day.
+   **Today's blank page** (past the year's last day; never stored until written on, no copy, no entry) is such a day too
+   (review round 2, 2026-12-18): when the year's pages before today are odd, the last day starts on the left and today's
+   page is painted on its right, on that day's paper (the paper the blank page opens with). A press or › opens it in
+   place. It used to be the empty sheet there: › slid and showed the last day's page in two spreads in a row, and a press
+   added a page to the last day. This holds when the last day is itself dated today: the book's › already opened a new
+   blank page past it, so the press now does the same. No cross-page move goes into today's blank page (the drop stays).
 6. **Step 2: a Draw stroke there is kept as DATA** (pen, marker, highlighter; a pen, a mouse, or a finger where Draw lets a
    finger draw: finger drawing on and no pen down). It is drawn live on a see-through layer above the picture; at the
    lift it becomes a stored stroke (a fresh stable `id`, points in fractions of the page width) and goes at once to the
@@ -38,7 +44,11 @@ day jumped from the right to the left. The owner reads the year as one notebook:
    puts the strokes on its page in memory, in order, as one undo step, each by id (one the read already joined from the
    pending adds is not added twice). Strokes begun on the picture while the day opens are kept the same way, in order.
    No pointer event is replayed. A second finger (a pinch), a cancelled finger, or a finger while a pen stroke is down
-   there (the palm) keeps no ink.
+   there (the palm) keeps no ink; nor does the pinch's second finger, which reaches the picture's own handler too.
+   A pen stroke on the picture is the pad's pen until its lift (`penId`, `c.penDown`): a palm on the live page draws
+   nothing, on this day or on that day once it is open.
+   - The day the strokes join is the note live when the open answered true, not the picture's notebook id: an entry
+     saved before notebook ids gets a fresh id at each read, and today's blank page has none (review round 2).
    - The outgoing day's save still finishes before the next day opens (unchanged `edgeGo` → `edge.go`, which waits for
      `pad.flush()`). The stroke's record is a write to this device's store, not a note save; its upload rides the
      shell's one-at-a-time sync (rows first, then pending adds), so no two note saves run at once.
@@ -67,7 +77,7 @@ day jumped from the right to the left. The owner reads the year as one notebook:
 
 - ‹ on the year's first spread when its second page is live only makes the first page live (same spread).
 - Until the next day's copy is read, the slot past the last page shows the empty sheet; the seam turn then cannot
-  open in place, and the plain turn runs.
+  open in place, and the plain turn runs. Today's blank page needs no copy, so this never applies to it.
 - The day before's page is no target for the cross-page move (it moves forward only, ADR 0064).
 - A day reached by a turn keeps its carried side even if the index disagrees; reopening it from the list uses the index.
 - The eraser and the lasso on the neighbour day's picture only open the day (no erase, no selection there).
@@ -80,4 +90,8 @@ press on the day before, three days turned with buttons and swipes, labels). The
 "every day starts on the left" were updated to the rule. Step 2: test/note-spread-press.test.mjs (the kept strokes as data,
 in order, the words, the finger rules) and test/note-spread-firststroke-e2e.test.mjs (both engines, on disk: once where
 pressed, two fast strokes in order, a reload, offline with the tab closed, a stroke crossing onto the live page, the
-next day deleted elsewhere).
+next day deleted elsewhere). Review round 2: test/note-spread-today-e2e.test.mjs (both engines: › and a swipe from the
+year's last day open today's blank page in place with no slide, motion watched by every style change; a stroke there is
+on today's page; Text and Select only open it; a text-only entry saved before ids keeps the first stroke; a palm under a
+pen stroke from the picture draws nothing). The facing-edit sweep now ends on a last day that fills its spread, and its
+sibling suite seeds last year's days, so its empty sheet (past the end of that year's book) is still the slot it tests.

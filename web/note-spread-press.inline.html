@@ -7,7 +7,8 @@
        PANoteSpreadPress.attach(c, P) → {take(e, tap)}
          c = the spread's pad interface (web/note-spread: stage, pageInner, info, goPage, tapText, takeSheet, openDay(dir)→
              Promise<opened>|null, pen(e)→{tool,color,width,alpha}|null (null: not a drawing tool, or a finger where Draw lets
-             no finger draw), liftTail(pts,q)→bool (the pad's own lift point rule, PANote.ink.liftTail), dayInk(pts,{day,entry,pg,i,tool})→{s,held}, joinInk({day,pg,i},[s])→bool, flash),
+             no finger draw), liftTail(pts,q)→bool (the pad's own lift point rule, PANote.ink.liftTail), dayInk(pts,{day,entry,pg,i,tool})→{s,held}, joinInk({day,pg,i},[s])→bool
+             (day: the note live when the open answered), penDown(id) (a pen stroke here owns the pad's surface: its palm rule), flash),
          P = the spread's picture: {pic(), kind()→'page'|'sheet'|'day'|'prev'|'', page()→i|-1, painted()→j, day()→id|null,
              pg()→page id|null, entry()→the host's entry id of that day|null}.
      take(e, tap): a mouse or pen down, a finger down where Draw lets a finger draw (tap false), or a finger tap (tap true) on
@@ -24,7 +25,9 @@
          open, a reload and offline, and the node joins it once by its id. Once that day is live, c.joinInk puts it on the page
          in memory (by id: never twice). Further strokes on the picture while that day opens are kept the same way, in order.
          No pointer event is replayed (the replayed press, acb38f48, failed two reviews). A second finger (a pinch) or a
-         cancelled finger drops the finger's stroke: nothing is kept.
+         cancelled finger drops the finger's stroke: nothing is kept, nor from the second finger. A pen stroke here is the
+         pad's pen until its lift (c.penDown): a palm on the live page draws nothing, before or after that day opens.
+         Today's blank page (past the year's last day, no id) opens the same way; its strokes go onto its first page.
          TEXT: the press only opens the day; the next click places the caret. A one-time hint says so (Text only).
          Eraser, select, a finger that may not draw, a finger tap: the press only opens the day. -->
 <script>
@@ -35,7 +38,13 @@
     lost:'这一笔没有记下（那一天没有打开），请再写一次 · That stroke was not kept (the day did not open); please write it again' };
   const KEEP_MS=20000;   // a lifted stroke's layer waits this long for its day to open, then goes with a word (guessed: an open under a slow node; R19 backstop)
   function attach(c,P){
-    let dayOpen=null;   // {to: the day a Text press opened, up: the press is over}: the hint waits for both (a click would close it at once)
+    let dayOpen=null;   // {o: the open it waits for, to: the day it opened (set when it did), up: the press is over}: the hint waits for both (a click would close it at once)
+    // The fingers on the glass (window capture: before the picture's own handler), so a finger that comes down while another
+    // is down keeps no ink, whichever handler sees it first. A primary touch means none other is down: a lift never seen
+    // (its target removed mid-gesture, as SPREAD_STALE_TOUCH in web/note-spread) is dropped there.
+    const touches=new Set();
+    window.addEventListener('pointerdown',ev=>{ if(ev.pointerType!=='touch') return; if(ev.isPrimary) touches.clear(); touches.add(ev.pointerId); },true);
+    for(const t of ['pointerup','pointercancel']) window.addEventListener(t,ev=>{ if(ev.pointerType==='touch') touches.delete(ev.pointerId); },true);
     let opening=null;   // the day a press opened, while it opens: {day, entry, pg, dir, ok: null|bool, strokes: [kept strokes, in order]}
     function take(e,tap){ const I=c.info(), kind=P.kind(); let i=P.page();
       if(kind==='day'||kind==='prev') return openDay(e,tap,kind==='day'?1:-1);
@@ -46,24 +55,28 @@
       const under=tap?null:document.elementFromPoint(e.clientX,e.clientY);
       if(under&&under!==P.pic()&&typeof PointerEvent==='function') under.dispatchEvent(new PointerEvent('pointerdown',e)); }
     // T: the caret leaves this day's page at once, so no key typed while the day opens lands on the page left behind.
+    // THE DAY OPENED is the note live when its open answered true (o.live): the picture's notebook id names no day for an
+    // entry saved before notebook ids (sanitize mints one at each read) nor for today's blank page (no id), review r2 B2.
     function openDay(e,tap,dir){ const to=P.day();
       if(opening&&opening.day!==to) return;                    // another day is opening: this press does nothing
       const text=!!c.info().typing;   // read BEFORE the blur below, which may end the text edit
       const ae=document.activeElement; if(ae&&c.pageInner.contains(ae)&&ae.blur) ae.blur();
       const pen=!tap&&!text&&c.pen?c.pen(e):null;
-      if(text){ const o=dayOpen={to,up:!!tap};
-        if(!tap) window.addEventListener('pointerup',()=>{ o.up=true; if(window.PATips) window.PATips.check(); },{once:true,capture:true}); }
       if(!opening){ const p=c.openDay?c.openDay(dir):null;
         if(!p){ if(pen&&c.flash) c.flash(TXT.lost); return; }   // no open started (busy): nothing is recorded, said at once (R5)
-        const o=opening={day:to,entry:P.entry?P.entry():null,pg:P.pg(),dir,ok:null,strokes:[]};
-        Promise.resolve(p).then(v=>v===true,()=>false).then(ok=>{ o.ok=ok; if(opening===o) opening=null; settle(o); }); }
+        const o=opening={day:to,entry:P.entry?P.entry():null,pg:P.pg(),dir,ok:null,live:null,strokes:[]};
+        Promise.resolve(p).then(v=>v===true,()=>false).then(ok=>{ o.ok=ok; if(ok) o.live=c.info().id; if(opening===o) opening=null;
+          if(ok&&dayOpen&&dayOpen.o===o){ dayOpen.to=o.live; if(window.PATips) window.PATips.check(); }
+          settle(o); }); }
+      if(text){ const d=dayOpen={o:opening,to:null,up:!!tap};
+        if(!tap) window.addEventListener('pointerup',()=>{ d.up=true; if(window.PATips) window.PATips.check(); },{once:true,capture:true}); }
       if(pen) keep(e,pen,opening); }
     // That day opened (or did not): the lifted strokes, in order up to the first still down, go onto its page in memory
     // (c.joinInk: each by id, once), or their layers go with ONE word. A stroke still down settles at its lift.
     function settle(o){ if(o.ok===null) return; const ready=[];
       for(const k of o.strokes){ if(!k.s) break; ready.push(k); }
       if(!ready.length) return;
-      const ok=o.ok&&c.joinInk({day:o.day,pg:o.pg,i:o.dir>0?0:-1},ready.map(k=>k.s.s));
+      const ok=o.ok&&c.joinInk({day:o.live,pg:o.pg,i:o.dir>0?0:-1},ready.map(k=>k.s.s));
       drop(o,ready,ok?'':ready.some(k=>!k.s.held)?TXT.lost:TXT.later); }
     // Their layers go (each once); word: what the reader is told ('' when the strokes are on the page).
     function drop(o,ks,word){ for(const k of ks){ clearTimeout(k.timer); k.cv.remove(); k.cv.width=k.cv.height=0; const i=o.strokes.indexOf(k); if(i>=0) o.strokes.splice(i,1); }
@@ -71,6 +84,8 @@
     // KEEP THE STROKE: page points (the picture is that page at the live page's scale, in the very rect it will have).
     function keep(e,pen,o){ const pic=P.pic(), r=pic.getBoundingClientRect(), W=c.info().W, sc=r.width/W||1, finger=e.pointerType==='touch';
       if(finger&&o.strokes.some(x=>x.nib&&!x.s)) return;     // a pen or mouse stroke is down here: this finger is the palm, no ink
+      if(finger){ touches.add(e.pointerId); if(touches.size>1) return; }   // another finger is down: a pinch (its own stroke was dropped), no ink (review r2 B1)
+      if(e.pointerType==='pen'&&c.penDown) c.penDown(e.pointerId);   // the pad's palm rule sees this pen as down until its lift (review r2 B3)
       const pt=ev=>({x:(ev.clientX-r.left)/sc,y:(ev.clientY-r.top)/sc,p:ev.pressure>0?ev.pressure:0.5});
       const cv=document.createElement('canvas'), dpr=Math.min(window.devicePixelRatio||1,2);
       cv.className='pnsp-keep'; Object.assign(cv.style,{position:'absolute',left:pic.style.left,top:pic.style.top,width:pic.style.width,height:pic.style.height,zIndex:8,pointerEvents:'none'});

@@ -485,8 +485,10 @@ async function writeNote(id,nb){
   else PANet.report(r,()=>paNotice(PANote.NOT_SAVED+' — '+r.error,'',ep));
   return r;
 }
-// The book's day d steps from the open one (null: no book, or a blank day): one place for edge.peek and edge.entry (R3).
-const edgeStep=(d)=>{ const t=book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null; return t&&!t.blank?t:null; };
+// The book's day d steps from the open one (null: no book; {blank:true}: today's blank page): one place for edge.peek,
+// edge.entry and edge.blank (R3). edgeStep: a written day only.
+const edgeAt=(d)=>book&&book.on()&&window.PAYearBook?PAYearBook.step(S.entries,curId,d,Date.now()):null;
+const edgeStep=(d)=>{ const t=edgeAt(d); return t&&!t.blank?t:null; };
 // The row of a note just written: its time, preview, title and the book's year count + bookmarks, with no note loads.
 // One place for the save hook and the next-day move (edge.edit) (R3).
 function stampEntry(e,nb){ e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
@@ -500,6 +502,9 @@ pad=PANote.fullscreen({
     // entry: that day's ENTRY id (the one entryById and edit take). The copy peek returns carries its NOTEBOOK id, which in a
     // real Journal is never the entry id (promoteNote mints one, freshNotebook the other): a move keyed on it was refused.
     entry:(d)=>{ const t=edgeStep(d); return t?t.id:null; },
+    // blank: the day d steps away is today's blank page (no copy, no entry): the spread paints it beside the year's last day
+    // and opens it in place (continuous pages, docs/adr/0065).
+    blank:(d)=>{ const t=edgeAt(d); return !!(t&&t.blank); },
     // place: the open day's place in the book, the pages before it (web/note-spread-side: which side its first page takes).
     place:()=>book&&book.on()&&window.PAYearBook?{id:curId,before:PAYearBook.pagesBefore(bookRows(),curId,Date.now())}:null,
     // edit: a selection moved onto the next day's page (web/note-xmove dayDrop) is written into THAT note, which is not open

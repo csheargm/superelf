@@ -1,8 +1,10 @@
 // 双页两边都能编辑（续）· The facing page with work still unsaved on the live page, from a finger tap, offline, and the empty
 // sheet that must not leave a stray blank page (owner PC 2026-12-17; review S6; the slot sweep itself is
 // test/note-spread-facing-edit-e2e.test.mjs; a press on the next day's page opens it in place: -open-e2e). Generated days d0, d1
-// (1 page each), d2 (2 pages), d3 (1 page, today), so with continuous pages (docs/adr/0065) d1 starts on the right, d2 and d3
-// on the left; each page with one seeded stroke and a typed line. Results are read from the notes ON DISK,
+// (1 page each), d2 (2 pages), d3 (1 page), so with continuous pages (docs/adr/0065) d1 starts on the right, d2 and d3
+// on the left; each page with one seeded stroke and a typed line. The days are LAST year's, so d3 ends its year's book and
+// the slot past it is the empty sheet (past THIS year's last day comes today's blank page, opened in place as a day:
+// test/note-spread-today-e2e). Results are read from the notes ON DISK,
 // and again after the page is reloaded. Engines: Chromium (default) and WebKit (PA_E2E_ENGINE=webkit). The finger is in-page
 // touch PointerEvents (as test/note-spread-lastsheet-e2e). Throwaway root, generated data, never a live node.
 // INVARIANTS: every edit lands once, on the page it was made on; work on the live page is never lost or doubled by a press
@@ -16,9 +18,9 @@ import { skip, setup, teardown, newContext, openJournal, notesDir, textMode, dra
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
-const PCS = [1, 1, 2, 1];                        // pages per day, oldest first; the last day is today
+const PCS = [1, 1, 2, 1];                        // pages per day, oldest first; the last day ends last year's book
 const ids = PCS.map((_, i) => `d${i}`);
-const today = new Date(); today.setHours(9, 0, 0, 0);
+const today = new Date(); today.setHours(9, 0, 0, 0); today.setFullYear(today.getFullYear() - 1);   // this date, last year
 const createdOf = (i) => today.getTime() - (PCS.length - 1 - i) * 864e5;
 const tooEarly = new Date(createdOf(0)).getFullYear() !== today.getFullYear() ? 'needs four days of this year (runs from Jan 4)' : false;
 const WAIT_MS = 15000;   // a day's open, a save, under load: as the other spread suites (guessed margin)
@@ -100,7 +102,7 @@ test(`${ENGINE} spread, mouse: a press on the facing page with unsaved ink on th
     await A.stroke(0, 0.7); await A.stroke(1, 0.6);
     want.d2[0] = '2s'; want.d2[1] = '2s';
     await A.flush(); await diskIs(A.page, want, 'both pages of d2 took their stroke');
-    // 3) d3 (today, one page): the right is the empty next sheet. Ink on the left, then a click there in T and a word.
+    // 3) d3 (one page, the end of its year's book): the right is the empty next sheet. Ink on the left, then a click there in T and a word.
     await A.day('d3'); await A.tool('pen'); await A.stroke(0, 0.55);
     await textMode(A.frame); const p = await (async () => { const r = await A.frame.evaluate(() => { const e = document.querySelector('.pnsp-pic').getBoundingClientRect(); return { x: e.left + e.width * 0.3, y: e.top + e.height * 0.4 }; }); const f = await A.page.locator('#fr').boundingBox(); return { x: f.x + r.x, y: f.y + r.y }; })();
     await A.page.mouse.click(p.x, p.y); await A.typeWord('Qzsheet');
@@ -204,7 +206,7 @@ test(`${ENGINE} spread, mouse: the empty sheet is stored only once it holds some
     const A = await open(ctx); const want = SEEDED();
     const pages = () => A.frame.evaluate(() => pad.inkBoxes().pages);
     const click = async (fx, fy) => { const p = await A.at(1, fx, fy); await A.page.mouse.click(p.x, p.y); await A.page.waitForTimeout(300); };
-    // Each press first on a fresh d3 (today, one page; the right is the empty sheet), then ink on d3's own page 1, which
+    // Each press first on a fresh d3 (one page, the end of its year; the right is the empty sheet), then ink on d3's own page 1, which
     // saves the note: that save must not carry the sheet the press made live while it is still blank.
     for (const [k, how] of ['select click', 'select box', 'text caret'].entries()) {
       await A.day('d3');

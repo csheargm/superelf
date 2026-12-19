@@ -12,13 +12,14 @@
        PANoteSpread.attach(c) → {on(), active(r), k(r), left(r,k,cur), layout(active), sync(), warm()→bool, stepTarget(dir), turn(target), drag(dir,x0,y0)→{edge,move(x,y),end(commit),land(),finish(turned)}|null}
          c = {host, stage, pageInner, printPage, relayout(), flipTo, edgeCan(dir), info()→{W,H,cur,n,k,top,id,flipping,scroll,typing,clear},
               extent(i), goPage(i), tail, sheet, curl(), pageKey(i)→array|null, pageReady(i)→bool, photoAt(e)→bool, tapText(x,y) (T tool: caret at a screen point),
-              nextDay()→{id, print(ctx,dpr,h), extent}|null (the book's next day's first page; id: that note; null = none held),
+              nextDay()→{id, print(ctx,dpr,h), extent, blank?}|null (the book's next day's first page; id: that note; blank: today's blank page, id null; null = none held),
               nextSheet()→{print, extent} (an empty page on this note's own paper), takeSheet()→bool (it becomes this note's next page), openNext()}
      THE BOOK'S NEXT PAGE（右页是下一天, owner iPad 2026-12-16: "after flipping, the right side page is often blank"): most
      Journal days have ONE page, so the slot past a day's last page was plain paper on most spreads. It now shows the next
-     day's first page from the host's read-ahead copy. A press there only opens that day; the next press edits (web/note-spread-press).
-     THE NEXT SHEET（同样纸张的新页, owner iPad 2026-12-16）: with no next day's copy (the year's end, today's blank page, a copy
-     not read yet) the slot past the note is an empty page on the note's OWN paper (c.nextSheet), never plain white; a press
+     day's first page from the host's read-ahead copy, or today's blank page past the year's last day (nextDay blank: no id,
+     this note's paper); a press there opens that day in place (web/note-spread-press), and so does › (seam).
+     THE NEXT SHEET（同样纸张的新页, owner iPad 2026-12-16）: with no next day (today's blank page itself) or its copy not read
+     yet, the slot past the note is an empty page on the note's OWN paper (c.nextSheet), never plain white; a press
      there makes it this note's next page (c.takeSheet; stored once it holds something) and edits it.
      slotAt(x) → {side,kind,i,shift,ph,day}|null: what the spread PAINTED under screen x (day: the NOTEBOOK id of the next day painted there; the move takes the host's entry id from N.nextDayIds), for the cross-page move (web/note-xmove).
        PANoteSpread.geom / fitK / shiftOf: pure, pinned by test/note-spread.test.mjs. WHICH SIDE a page takes (the pairing
@@ -66,7 +67,7 @@
 
   function attach(c){
     const stage=c.stage, host=c.host;
-    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=null, lastK=0, picKind='', picDay=null, picPg=null, picEntry=null;   // picEntry: that day's id in the host's list (its held ink); picPg: that day's painted page id (a stroke there goes onto it); picDay: the id of the next day painted there; picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first, -1 the day before's last; null none)
+    let focused=false, lastOn=false, lastKey='', localPref=true, pic=null, picI=-1, picJ=null, lastK=0, picKind='', picDay=null, picPg=null, picEntry=null, picBlank=false;   // picBlank: today's blank page (a day, no id); picEntry: that day's id in the host's list (its held ink); picPg: that day's painted page id (a stroke there goes onto it); picDay: the id of the next day painted there; picI: the page a tap makes live (-1 none); picJ: the page painted there (n = the next day's first, -1 the day before's last; null none)
     const side=SS.track({info:()=>c.info(),place:c.place,target:c.target}), off=()=>side.off();   // this day's offset, fixed while it is open
     const pairOf=i=>SS.pairOf(i,off()), sideOf=i=>SS.sideOf(i,off()), stepOf=(i,d)=>SS.stepOf(i,d,off());
     let turning=false;   // a curl is running: a second ‹ › / swipe, or a tap on the picture, waits it out (one turn at a time)
@@ -93,7 +94,7 @@
       const dpr=Math.min(Math.min(window.devicePixelRatio||1,2)*s,Math.sqrt(CANVAS_MAX_PX/Math.max(1,I.W*h)));
       cv.width=Math.round(I.W*dpr); cv.height=Math.round(h*dpr); const ctx=cv.getContext('2d');
       // What slotAt and a press read, set BEFORE the context check: a press on white paper still goes to the page that slot holds.
-      const nx=out(i,I)?nextOf(i):null; if(cv===pic){ picKind=!out(i,I)?'page':nx?(nx.day?(i<0?'prev':'day'):'sheet'):''; picDay=nx&&nx.day?nx.id:null; picPg=nx&&nx.day?nx.pg:null; picEntry=nx&&nx.day?nx.entry:null; }
+      const nx=out(i,I)?nextOf(i):null; if(cv===pic){ picKind=!out(i,I)?'page':nx?(nx.day?(i<0?'prev':'day'):'sheet'):''; picDay=nx&&nx.day?nx.id:null; picPg=nx&&nx.day?nx.pg:null; picEntry=nx&&nx.day?nx.entry:null; picBlank=!!(nx&&nx.blank); }
       // No 2D context (iOS under canvas-memory pressure returns null): show plain white paper, never throw (CTX_NULL_WHITE).
       cv.style.background='#fff'; if(!ctx) return;
       if(out(i,I)&&!nx){ ctx.fillStyle='#fff'; ctx.fillRect(0,0,cv.width,cv.height); return; }   // no page there: plain paper
@@ -137,6 +138,7 @@
     // spread, a turn, or a layout that no longer matches (a rotation or pinch since): the drop stays on its own page.
     function slotAt(x){ const I=c.info(); if(!lastOn||turning||picJ===null||keyOf(I)!==lastKey||I.k!==lastK) return null;
       const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=x-r.left<g.xs[1]-GAP_PX/2?0:1, s=SS.slotOf(side,I.cur,I.n,picKind,off());
+      if(s&&s.kind==='day'&&picBlank) return null;   // today's blank page: not stored, no move into it (the drop stays)
       return s&&Object.assign(s,{shift:shiftOf(sideOf(I.cur),side,I.k,I.W),ph:hOf(s.i)/I.W,day:s.kind==='day'?picDay:null}); }
     // A turn from here onto a spread whose other side ALREADY shows that neighbour day's page (its picture, painted): that day
     // opens in place first (note-ui edgeGo still), then the turn goes on from it, so no spread is shown twice.
