@@ -19,6 +19,7 @@ const ALLOWED = [
   [/web\/chat-ui\.inline\.html$/, /if\(document\.visibilityState==='hidden'\) return;/, 'onWake: one list refresh per focus/visibilitychange, no loop'],
   [/web\/leave\.inline\.html$/, /away: function \(\) \{ return leaving \|\| /, 'the gate itself'],
   [/web\/note-ui\.inline\.html$/, /const onHide=\(\)=>\{ if\(document\.visibilityState==='hidden'\)\{ commitPageHtml\(\); flushDurable\(\); \} \};/, 'saves on hide, no loop'],
+  [/web\/note-spread-press\.inline\.html$/, /const hid=\(\)=>\{ if\(document\.visibilityState==='hidden'\) lift\(true\); \};/, 'its visibilitychange handler: ends the facing-page stroke once on hide, no loop'],
   [/web\/note-scroll\.inline\.html$/, /const onHide=\(\)=>\{ if\(document\.visibilityState!=='hidden'\) return;/, 'resets the touch state on hide, no loop'],
   [/web\/pencil-log\.inline\.html$/, /vs:'visibilityState'|o\.vs=document\.visibilityState; \}/, 'the log legend\'s label, and the log recording the event'],
 ];
