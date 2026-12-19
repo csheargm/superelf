@@ -13,7 +13,8 @@
           this sample only if the element under the point is inside the container (a floating button over it is not).
        5. The stroke's own pointerup finishes it (kept; a one-sample dot too, as before); its pointercancel keeps it with
           more than one point, a bare down keeps nothing. Either clears all state; a late lift of another pointer ends nothing.
-       6. Only a stroke ended by its own pointerup can be a scrub that erases; rules 3, 4 and cancel never erase (the eraser TOOL is no gesture: what it passed over leaves on any finish).
+       6. Only a stroke ended by its own pointerup can be a scrub that erases (rules 3, 4 and cancel never erase), and only OLDER ink than
+          the current writing burst, crossed by most of its passes (PAInkFrame.scrubHits). The eraser TOOL erases on any finish.
      One transparent canvas INSIDE the scrolling verse list, at its content origin, so it scrolls with the text. It takes PEN
      input only (pointerType 'pen'); a finger or a mouse passes straight through to the list (scroll, select, long-press
      explain) as before. A stroke is grouped into an ANCHOR RECORD by the verse + character range under its bounding box,
@@ -26,9 +27,8 @@
      sizes, orientation, the split rail and A-/A+. Honest limit (§3 b): ink does not re-wrap; a shape spanning two lines
      keeps its shape and follows ONE end.
      Phase 2 — store, erase, orphans: pack(groups) → {vN:[group…], unanchored:[…]} is the chapter-file shape the host keeps
-     beside its marks (ANN.ink); load() takes that object or a flat list. A SCRUB stroke (SCRUB: back-and-forth over one
-     spot) is the eraser: every group it crosses (ERASE_HIT px) is removed and the scrub itself is not kept; a scrub over
-     nothing is ordinary ink. A group whose verse line is gone, whose quote is no longer in the line, or that never had a
+     beside its marks (ANN.ink); load() takes that object or a flat list. A SCRUB stroke (back and forth over older ink, rule 6)
+     and the pen sheet's eraser tool remove every group they pass within ERASE_HIT px of; else a scrub is ink. A group whose verse line is gone, whose quote is no longer in the line, or that never had a
      line (verse:null) goes to the ORPHAN BUCKET: one labelled row under the last verse, the ink stacked inside at scale 1 —
      shown, never dropped (BSB wording changes, renumbering).
      API: PAInkAnchor.attach({container, ink?, pen?, enabled?, onChange?}) returns {render(), reflow(), painted(), groups(),
@@ -58,7 +58,9 @@
   const READOUT=m=>'Device 设备: '+m.w+'×'+m.h+' px · dpr '+m.dpr+' · A '+(Math.round(m.fs*100)/100)+' · text '+Math.round(m.textW)+'px · ink 笔迹 '+m.n+' · orphan 孤立 '+m.orphans;
   const PAD=4, MIN_COVER=0.3;                                     // px above/below a stroke box, and how much of a character it must cover, to count the character
   const round2=n=>Math.round(n*100)/100;
-  const {bboxOf,isScrub,hitGroups,extentOf,SCRUB,ERASE_HIT}=window.PAInkFrame||{};
+  const {bboxOf,hitGroups,extentOf,ERASE_HIT}=window.PAInkFrame||{};
+  // The verse-ink record (web/pencil-log.inline.html vink: decisions only, no x/y, no text), sent by the note pad's "Send Pencil log".
+  const rec=(e,d,x)=>{ const L=window.PAPencilLog; if(L&&L.vink) L.vink(e,d,x); }, pathLen=pts=>pts.reduce((a,p,i)=>i?a+Math.hypot(p.x-pts[i-1].x,p.y-pts[i-1].y):0,0);
 
   // ── DOM-free geometry (the part that goes wrong, so it is pure and tested on numbers) ─────────
   // The line a stroke box belongs to: the most vertical overlap, else the nearest line. `lines` are {n,lang,rect,text} in the SAME coordinate space as the box (the list's content space).
@@ -155,8 +157,8 @@
     let undoS=[], redoS=[], onHist=null; const hist=()=>{ if(onHist) onHist(); };   // whole-list snapshots (groups are never mutated in place)
     // ONE path for every user action: snapshot, apply, repaint, save (onChange), tell the pen cluster.
     const commit=next=>{ undoS.push(groups); if(undoS.length>HISTORY_MAX) undoS.shift(); redoS=[]; groups=next; reflow(); changed(); hist(); };
-    const step=(from,to)=>{ if(!from.length||cur||!enabled()) return false; to.push(groups); groups=from.pop(); reflow(); changed(); hist(); return true; };
-    let last=null, swap=null; const Frame=window.PAInkFrame;   // last: the latest pen stroke {g,t,ext}, for a burst
+    const step=(from,to,d)=>{ if(!from.length||cur||!enabled()){ rec(null,d+'-refused'); return false; } rec(null,d); to.push(groups); groups=from.pop(); reflow(); changed(); hist(); return true; };
+    let last=null, swap=null, burst={end:-Infinity,set:new Set()}; const Frame=window.PAInkFrame;   // last: the latest pen stroke {g,t,ext}; burst: the current writing's groups, never a scrub's target (rule 6)
     if(!Frame) throw new Error('PAInkAnchor.attach: PAInkFrame missing — web/ink-frame.inline.html must be inlined first');
     const Paint=window.PAInkPaint; if(!Paint) throw new Error('PAInkAnchor.attach: PAInkPaint missing — web/ink-paint.inline.html must be inlined first');
     const paint=Paint.surface({canvas,container,maxPx:ink.MAX_CANVAS_PX}), relaid=()=>{ paint.reset(); schedule(); }, whole=()=>{ paint.reset(); reflow(); };   // the layout may have changed (a resize; the host's render()/load()): redo the whole canvas
@@ -248,29 +250,27 @@
     const LIFT_RUN=2, inside=t=>!!t&&(t===container||(typeof container.contains==='function'&&container.contains(t)));
     const insideAt=e=>{ if(typeof document.elementFromPoint==='function') return inside(document.elementFromPoint(e.clientX,e.clientY));   // the element on top: a floating button over the list is outside
       const c=container.getBoundingClientRect(); return e.clientX>=c.left&&e.clientX<=c.left+c.width&&e.clientY>=c.top&&e.clientY<=c.top+c.height; };
-    function start(e){ try{ container.setPointerCapture(e.pointerId); }catch(_){ /* best-effort: window listeners below still follow the pointer */ } cur={id:e.pointerId,pts:[point(e)],t0:Date.now(),hov:0,liftedMaybe:false}; paint.inked(cur.pts[0],pen.w); }
+    function start(e){ try{ container.setPointerCapture(e.pointerId); }catch(_){ /* best-effort: window listeners below still follow the pointer */ } cur={id:e.pointerId,pts:[point(e)],t0:Date.now(),hov:0,liftedMaybe:false}; paint.inked(cur.pts[0],pen.w); rec(e,'start',{in:true}); }
     function onDown(e){   // rules 1 and 3, inside the container (this listener sits on it)
       if(e.pointerType==='pen'&&onPen) onPen();         // a Pencil is here: the host's pen sheet button appears (web/ink-pen.inline.html)
-      if(e.pointerType!=='pen') return; if(cur) finish(null); if(!enabled()) return;
+      if(e.pointerType!=='pen') return rec(e,'pass'); if(cur) finish(null,'rule3'); if(!enabled()) return rec(e,'off');
       e.preventDefault(); e.stopPropagation(); start(e);
     }
-    const onDownOut=e=>{ if(e.pointerType==='pen'&&cur&&!inside(e.target)) finish(null); };   // rule 3, outside: the open stroke is kept, nothing starts
-    function onMove(e){ if(!cur||e.pointerId!==cur.id) return; e.preventDefault();   // rule 1: a move never opens a stroke; rule 2: only its own pointer's samples
-      if(e.buttons===0){ if(++cur.hov>=LIFT_RUN) cur.liftedMaybe=true; return; } cur.hov=0;   // rule 2: hover is never ink; LIFT_RUN in a row is a lift (the lost-lift shape sends 2+), one stray is not
-      if(cur.liftedMaybe){ finish(null); if(enabled()&&insideAt(e)) start(e); return; }   // rule 4
+    const onDownOut=e=>{ if(e.pointerType==='pen'&&cur&&!inside(e.target)) finish(null,'outside'); };   // rule 3, outside: the open stroke is kept, nothing starts
+    function onMove(e){ if(!cur&&e.pointerType==='pen'&&e.buttons>0) rec(e,'no-stroke',{in:inside(e.target)}); if(!cur||e.pointerId!==cur.id) return; e.preventDefault();   // rule 1: a move never opens a stroke; rule 2: only its own pointer's samples
+      if(e.buttons===0){ if(++cur.hov>=LIFT_RUN&&!cur.liftedMaybe){ cur.liftedMaybe=true; rec(e,'lift-maybe'); } else rec(e,'hover'); return; } cur.hov=0;   // rule 2: hover is never ink; LIFT_RUN in a row is a lift (the lost-lift shape sends 2+), one stray is not
+      if(cur.liftedMaybe){ finish(null,'rule4'); if(enabled()&&insideAt(e)) start(e); else rec(e,'no-stroke',{in:false}); return; } rec(e,'add');   // rule 4
       const n0=cur.pts.length, co=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[]; for(const ev of co.length?co:[e]){ cur.pts.push(point(ev)); paint.inked(cur.pts[cur.pts.length-1],pen.w); } if(pen.t==='pen') drawLive(cur.pts,n0); else if(pen.t==='highlighter') schedule(); }   // co: every sample iPadOS batched into this move (the pad's extendStroke reads them too)
-    const onUp=e=>{ if(cur&&e.pointerId===cur.id) finish(e); };   // rule 5
-    function finish(e){   // e: the stroke's own pointerup, or null (rules 3, 4, cancel: never a scrub, rule 6)
+    const onUp=e=>{ if(cur&&e.pointerId===cur.id) finish(e,'lift'); };   // rule 5
+    function finish(e,why){   // e: the stroke's own pointerup, or null (rules 3, 4, cancel); why: the record's reason
       const pts=cur.pts, t0=cur.t0, id=cur.id; if(e&&!cur.liftedMaybe&&ink.liftTail) ink.liftTail(pts,point(e)); cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink; a host's own older ink may lack it); never after hover (rule 2)
-      try{ container.releasePointerCapture(id); }catch(_){ /* harmless: the pointer is up either way */ }
-      if(!enabled()){ reflow(); return; }   // the gate at the END too: a chapter read begun mid-stroke reset the store; saving now would write it empty
-      if(pen.t==='erase'){ const gone=hitGroups(pts,placements(),o.eraseHit); if(gone.length) commit(groups.filter(g=>!gone.includes(g))); else reflow(); return; }   // the eraser tool: what it passes over leaves; it never adds ink
-      if(e&&pen.t==='pen'&&isScrub(pts,o.scrub)){ const gone=hitGroups(pts,placements(),o.eraseHit); if(gone.length){ commit(groups.filter(g=>!gone.includes(g))); return; } }
-      if(pen.t!=='pen') last=null;   // a highlight is a mark on the words, never a piece of writing
-      const g=anchor(pts,t0), sw=swap; swap=null;   // anchor() first: a burst may move the last stroke onto the frame
-      commit((sw?groups.map(x=>x===sw[0]?sw[1]:x):groups).concat([g]));            // a scrub over nothing is ink like any other
+      try{ container.releasePointerCapture(id); }catch(_){ /* harmless: the pointer is up either way */ } const fx={n:pts.length,len:pathLen(pts)}; e=e||{pointerId:id}; if(!enabled()){ rec(e,'finish-dropped:off',fx); reflow(); return; }   // the gate at the END too: a chapter read begun mid-stroke reset the store; saving now would write it empty
+      if(pen.t==='erase'){ const gone=hitGroups(pts,placements(),o.eraseHit); rec(e,'erase:'+gone.length,fx); if(gone.length) commit(groups.filter(g=>!gone.includes(g))); else reflow(); return; }   // the eraser tool: what it passes over leaves; it never adds ink
+      const inBurst=t0-burst.end<=Frame.BURST_MS, gone=why==='lift'&&pen.t==='pen'?Frame.scrubHits(pts,placements(),inBurst?burst.set:null,Object.assign({hit:o.eraseHit},o.scrub)):[]; if(gone.length){ rec(e,'scrub:'+gone.length,fx); return commit(groups.filter(g=>!gone.includes(g))); }   // rule 6
+      if(pen.t!=='pen') last=null; const g=anchor(pts,t0), sw=swap; swap=null; if(!inBurst) burst.set=new Set(); if(pen.t==='pen'){ burst.set.add(g); if(sw) burst.set.add(sw[1]); burst.end=Date.now(); }   // a highlight is never writing; anchor() first: a burst may move the last stroke onto the frame
+      commit((sw?groups.map(x=>x===sw[0]?sw[1]:x):groups).concat([g])); rec(e,'finish-kept:'+why,fx);   // a scrub over no older ink is ink like any other
     }
-    function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; if(cur.pts.length>1) return finish(null); cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }   // rule 5: a cancelled pen (Scribble, a system gesture) keeps the ink drawn, as the pad does; a bare down keeps nothing
+    function onCancel(e){ if(!cur||e.pointerId!==cur.id) return; if(cur.pts.length>1) return finish(null,'cancel'); rec(e,'finish-dropped:cancel-bare',{n:1}); cur=null; try{ container.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } reflow(); }   // rule 5: a cancelled pen (Scribble, a system gesture) keeps the ink drawn, as the pad does; a bare down keeps nothing
     const onClick=e=>{ if(swallowClick){ swallowClick=false; e.stopImmediatePropagation(); e.preventDefault(); } };
     const onMsg=e=>{ const m=e&&e.data; if(m&&m.pa==='prefs'&&typeof m.fontScale==='number'&&m.fontScale!==fs){ fs=m.fontScale; relaid(); } };   // only a NEW scale moves the text: the shell re-sends the same one (its models push ~3 s after load, every prefs toggle), and a relaid() then re-allocated the 16-megapixel canvas, the stall PAInkPaint removes
     const offs=[], listen=(t,type,fn,opt)=>{ t.addEventListener(type,fn,opt); offs.push(()=>t.removeEventListener(type,fn,opt)); };
@@ -288,13 +288,13 @@
       render:whole, reflow:whole, canvas, painted:paint.last, isDrawing:()=>!!cur,
       setPen:p=>{ pen=Object.assign({},DEFAULT_PEN,p||{}); }, pen:()=>Object.assign({},pen), onPen:f=>{ onPen=typeof f==='function'?f:null; },
       groups:()=>groups.slice(), load:x=>{ groups=unpack(x); undoS=[]; redoS=[]; whole(); hist(); }, clear:()=>commit([]),
-      undo:()=>step(undoS,redoS), redo:()=>step(redoS,undoS), canUndo:()=>undoS.length>0, canRedo:()=>redoS.length>0, onHistory:f=>{ onHist=typeof f==='function'?f:null; },
+      undo:()=>step(undoS,redoS,'undo'), redo:()=>step(redoS,undoS,'redo'), canUndo:()=>undoS.length>0, canRedo:()=>redoS.length>0, onHistory:f=>{ onHist=typeof f==='function'?f:null; },
       placements, bucket,
       readout:()=>READOUT({w:window.innerWidth,h:window.innerHeight,dpr:window.devicePixelRatio||1,fs,textW:container.getBoundingClientRect().width,n:groups.length,orphans:placements().filter(p=>p.orphan).length}),
       destroy:()=>{ dead=true; if(ro) ro.disconnect(); offs.forEach(f=>f()); for(const el of [canvas,bucket]) if(el.parentNode) el.parentNode.removeChild(el); },
     };
   }
-  window.PAInkAnchor={TIP,attach,bboxOf,pickLine,pickChars,trimRange,resolveRange,place,measurer,pack,unpack,isScrub,hitGroups,extentOf,
-    HISTORY_MAX,READOUT,READOUT_LABEL,DEFAULT_PEN,PAD,MIN_COVER,LINES,SCRUB,ERASE_HIT,UNANCHORED,BUCKET_TXT,BUCKET_CLS,LABEL_H,ROW_GAP,BUCKET_PADX};
+  window.PAInkAnchor={TIP,attach,bboxOf,pickLine,pickChars,trimRange,resolveRange,place,measurer,pack,unpack,hitGroups,extentOf,
+    HISTORY_MAX,READOUT,READOUT_LABEL,DEFAULT_PEN,PAD,MIN_COVER,LINES,ERASE_HIT,UNANCHORED,BUCKET_TXT,BUCKET_CLS,LABEL_H,ROW_GAP,BUCKET_PADX};
 })();
 </script>

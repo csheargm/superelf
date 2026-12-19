@@ -6,8 +6,8 @@ Status: §7 Bible row SHIPPED (option d, verse marks) 2026-11-10 — see §7. Op
 anchor records `{verse,lang,charStart,charEnd,quote,dx,dy,w,strokes}` and re-anchoring on resize / orientation / rail /
 fontScale / render (`test/ink-anchor.test.mjs`). Phase 2 (2026-11-11) = the ink is SAVED: `ANN.ink` in the chapter file
 beside the marks (`{vN:[group…], unanchored:[…]}`, `PAInkAnchor.pack`), loaded in `load()` after `loadAnn`, written
-through `saveAnn` (an unreadable chapter takes no ink); the eraser is a scrub-out stroke (back and forth over one
-spot: every group it crosses goes, the scrub is not kept, a scrub over nothing is ink); a group whose quote or verse
+through `saveAnn` (an unreadable chapter takes no ink); the eraser is a scrub-out stroke over older ink (narrowed 2026-12-19: joined handwriting read as a scrub, ADR 0028
+point 4) and the pen sheet's eraser tool; a group whose quote or verse
 line is gone sits in the labelled orphan bucket under the last verse (`Ink whose text changed · 经文已改动的笔迹`),
 never dropped. Phase 3 (2026-11-11) = both Bible copies carry identical hunks (`test/ink-anchor-host.test.mjs` pins
 the twin and the served page), a device readout line in the Bible's ⚙ sheet (`PAInkAnchor.READOUT`, a `readout:true`

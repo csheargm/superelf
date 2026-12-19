@@ -32,7 +32,13 @@ the word.
    the pen-down-first order wiped notes on disk once, reproduced on the real broker).
 4. **Never drop ink.** A group whose verse line is gone or whose quote is no longer in the line goes
    to a labelled orphan bucket under the last verse (`Ink whose text changed · 经文已改动的笔迹`).
-   The eraser is a scrub-out stroke; Safari exposes no Pencil double-tap to a page.
+   The eraser is a scrub-out stroke and the pen sheet's eraser tool; Safari exposes no Pencil double-tap to a page.
+   Amended 2026-12-19: joined small handwriting reverses x on every up-down letter and loop, so ordinary words
+   passed the scrub's turn test: the word was dropped and the ink within 12 px of it erased (owner iPad, John 7).
+   The gesture stays (the owner uses it) but erases only when most of its passes run sideways ACROSS ink older
+   than the current writing burst (`PAInkFrame.scrubHits`); otherwise it is ink. A word written beside ink, or
+   right after it, is never a scrub. Known limit: a word written sideways-scrubbing ON TOP of older ink could still
+   read as one (`test/ink-anchor-lost-lift.test.mjs` REPRO VANISH, CONTROL scrub).
 5. **The hosts are a twin.** `workspace/apps/bible/index.html` and the `workspace.example` template
    carry byte-identical ink hunks (one-line hooks with a `TODO(R4 seam)`), pinned by
    `test/ink-anchor-host.test.mjs`; the component reaches the page by serve-time inlining

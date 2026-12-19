@@ -11,17 +11,30 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - test/bible-press-e2e.test.mjs open() can fail with ENOTEMPTY when it clears notes/ while the node still writes the last
   test's page store (.ps); seen once in WebKit on the test machine, passed on rerun. Wait for the save before clearing.
 
+## Verse ink vanish, the rest · 经文笔迹消失的余项 (2026-12-19, fix/verse-ink-vanish)
+- STALE INK CODE after a deploy (proven locally in Playwright WebKit with a real service worker, not on the iPad): a Bible
+  page left open over a deploy keeps its old frame until visibilitychange or the 15-minute poll; a relaunch whose shell
+  answer takes over shell_timeout_ms (2 s) runs the cached old build, and with "open last app on launch" on, the boot
+  check only offers "Update ready" (PABootFirst.holds()) instead of reloading. An ink fix can then be tested on old code.
+  Root fix (its own session, update subsystem, R2): run PAUpdate.check() once the early-opened app answers busy:false
+  instead of prompt-only (keep prompt-only for the afterReload loop breaker), and also check on pageshow/focus.
+  Meanwhile the release report names the footer build the owner must see before trying an ink fix.
+- Palm on the floating undo / redo cluster: a finger tap on undo removes the newest stroke (one per tap; read in the code,
+  tried in Chromium only). Whether iPadOS lets a resting palm click it is NOT verified; the verse-ink record
+  (docs/plans/verse-ink-record.md) now logs every undo with its time (not the tap's
+  pointer type), so an undo the owner did not tap shows in the next owner log.
+- test/ink-verse-lost-lift-e2e.test.mjs and its siblings dismiss only the first tip; a tip that shows later (one waits for
+  the first pen) can take a pen-down on its close button (seen in the new vanish e2e, 1 run in 8, fixed there by
+  dismissing before each pen-down). Same fix for the siblings if they flake.
+- The scrub eraser is narrowed, not removed (owner uses it): it erases only when most passes run sideways across ink older
+  than the writing burst (PAInkFrame.scrubHits; SCRUB.cover 0.7 guessed from joined-word models, at most 0.56 sideways).
+  Known limit: a word written ON older ink with mostly sideways passes could still erase it. Not tried on a device.
+
 ## Verse ink lost strokes, the rest · 经文笔迹丢笔画的余项 (2026-12-18, fix/verse-ink-lost-strokes)
-- One fast connected stroke (连笔) with 4 or more left-right turns over existing ink is the scrub eraser by design, so it
-  erases the writing under it (an earlier synthetic probe: 31 strokes sent, 24 kept; not re-run in this fix). Whether a scrub inside a burst of writing
-  should erase is an owner decision; nothing changed. Not tried on a device.
 - Verse ink now follows THE STROKE RULE (web/ink-anchor.inline.html, top: no timers); the Journal pad keeps its own
   time-gap rule (HOVER_END_MS). Whether the pad should move to the same rule is an owner decision; nothing changed there.
 - Line writing wider than the column even at MIN_LINE_S (0.6) still runs off at the right: the slide stops at the line's
   start. Only reachable when one line was written across more than 1.67 of today's column (an iPad line on an iPhone).
-- A stroke ended without its own pointerup (a hover sample then contact, a new down, a cancel) is kept as ink and never
-  erases (rule 6). If iPadOS sent one hover sample of the owner's pointer inside a scrub, the scrub would draw as pieces
-  instead of erasing (visible, undoable). Not seen; not verified.
 - Rule 1 trusts the pen-down's target. If a pen-down ever arrived retargeted to the list by a pointer capture left over
   from a lift the page never saw, it would count as inside. Not seen; not verified.
 - Whether iPadOS sends overlapping pen sequences or lost lifts to the Bible page, and whether the owner's portrait
@@ -889,10 +902,9 @@ CI=true); only the next Actions run can confirm these on the runner itself:
   asks after the device check (PASettings extra or the fab bar; `enabled()` is already the gate).
 - The device readout (`Device readout · 设备读数` in the ⚙ sheet) is to be screenshotted on both iPads (11" and 13",
   portrait and landscape, rail open/closed, A- and A+) — plan §5 for the Bible; pending like the Journal's.
-- Erase is scrub-out only: Safari exposes no Pencil double-tap event to a page, so there is no double-tap
-  eraser. The scrub thresholds (`SCRUB`, `ERASE_HIT`) are component constants with an `attach({scrub,
-  eraseHit})` override, not yet a config tunable; confirm the thresholds on the real iPad (a dense shading
-  scribble that crosses old ink would erase it).
+- Erase is scrub-out over older ink (narrowed 2026-12-19) and the pen sheet's eraser tool: Safari exposes no Pencil
+  double-tap event to a page, so there is no double-tap eraser. The scrub thresholds (`SCRUB`, `ERASE_HIT`) are component
+  constants with an `attach({scrub, eraseHit})` override, not yet a config tunable; confirm them on the real iPad.
 - The ☰ list and `/api/notes` do not count `ANN.ink`: an ink-only verse has a dot in the chapter but no
   row in the list, and deleting a row leaves its ink. The dot is pinned; the row is not.
 - `PAInkAnchor.attach` is one closure well over R4's 50 lines (state shared by capture, anchor, erase and
