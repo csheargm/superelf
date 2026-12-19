@@ -2,14 +2,15 @@
 // In the landscape spread the Journal is ONE notebook: past the year's last day comes today's blank page (never stored
 // until written on). When the year's pages before today are odd, that last day starts on the LEFT and today's page sits on
 // its right. It must open in place like any day's page: › and a pen stroke there open today with no slide and no page shown
-// twice (it slid, and showed the last day's page in two spreads in a row); the stroke is on today's page.
-// Also: a next day saved before notebook ids (a text-only entry) keeps the first stroke (B2), and a palm on the live page
+// twice (it slid, and showed the last day's page in two spreads in a row). A stroke there is NOT kept (round 3, the one rule:
+// kept only when held on the device by a page id that day stored; today's blank page has none), and the reader is told.
+// Also: a next day saved before notebook ids (a text-only entry) does not keep it either, said; and a palm on the live page
 // while a pen stroke that began on the next day's picture is down draws nothing, before or after that day opens (B3).
 // Generated days (test/helpers-spread-days.mjs), results read from the notes ON DISK. Engines: Chromium (default) and
 // WebKit (PA_E2E_ENGINE=webkit). Throwaway root, generated data, never a live node.
 // INVARIANTS: today's page keeps the rect and side its picture had, nothing slides, the last day's page shows once; a stroke
-// on today's picture is on today's page once, where pressed, and the last day keeps its one page; the legacy day gets the
-// stroke on its page with no "not kept" word; a palm under the pen adds no stroke to either day.
+// on today's picture or on the legacy day's is not kept, the "not kept" word shows, the day opens, and nothing changes on
+// disk; a palm under the pen adds no stroke to either day.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,7 +19,6 @@ import { skip, setup, teardown, newContext, notesDir, textMode, drawMode } from 
 import { ENGINE, tooEarly, seed, disk, diskWait, open, near, WAIT_MS } from './helpers-spread-days.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
-const TOL = 0.01;              // page widths: a stored point vs the point pressed (rounding, the scale), as the first-stroke suite
 const LAST = [1, 2, 3, 1];     // seven pages before today: d3 starts on the left, today's blank page on its right
 const D3 = 6;                  // d3's page colour (COLS index: the seventh notebook page)
 const counts = (all) => all.map((d) => d.map((p) => p.length));
@@ -57,22 +57,25 @@ test(`${ENGINE} › from the year's last day opens today's blank page in place: 
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} a stroke on today's blank page beside the last day opens it in place and is kept on it, once, where pressed`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+// Every word shown (the flash element is made at its first word).
+const words = (A) => A.frame.evaluate(() => { const w = window.__said = [];
+  new MutationObserver(() => { const f = document.querySelector('.pan-flash'); if (f && f.textContent && w[w.length - 1] !== f.textContent) w.push(f.textContent); })
+    .observe(document.body, { childList: true, characterData: true, subtree: true }); });
+const NOT_KEPT = /这一笔没有记下，请再写一次/;
+
+test(`${ENGINE} a stroke on today's blank page beside the last day opens it in place; the stroke is not kept, and the reader is told`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
   seed(LAST); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
-    const { A, R } = await atYearEnd(ctx);
+    const { A, R } = await atYearEnd(ctx); await words(A);
     await A.watch();
     await A.stroke(A.toScreen(R, 0.2, 0.7), A.toScreen(R, 0.6, 0.72));
-    const idx = path.join(notesDir(), 'journal.json');
-    let id = null;
-    for (const t0 = Date.now(); !id && Date.now() - t0 < WAIT_MS;) { await A.page.waitForTimeout(200);
-      try { const e = readNoteJson(idx).entries.find((x) => !/^d\d$/.test(x.id)); id = e ? e.id : null; } catch { /* a half-written index */ } }
-    assert.ok(id, 'today was stored (promoted) by the stroke');
+    await A.frame.waitForFunction(() => curId === null, null, { timeout: WAIT_MS }); await A.quiet();
     assert.equal(await A.moved(), 0, 'nothing slid while today opened');
-    const got = await diskWait(A.page, (d) => d[0][0] && d[0][0].length === 1, 'the stroke reaches today\'s page', [id]);
-    assert.deepEqual(counts(got), [[1]], 'one stroke, on today\'s one page');
-    const s = got[0][0][0], k = R.h / R.w;
-    assert.ok(Math.abs(s.p[0][0] - 0.2) <= TOL && Math.abs(s.p[0][1] - 0.7 * k) <= TOL, `it starts where pressed (${s.p[0]})`);
+    await A.frame.waitForFunction(() => /这一笔没有记下/.test(window.__said.join('|')), null, { timeout: WAIT_MS, polling: 100 });
+    assert.match(await A.frame.evaluate(() => window.__said.join(' | ')), NOT_KEPT, 'the true bilingual word');
+    await A.frame.evaluate(() => pad.flush()); await A.page.waitForTimeout(800);
+    assert.deepEqual(readNoteJson(path.join(notesDir(), 'journal.json')).entries.filter((x) => !/^d\d$/.test(x.id)), [], 'today is not stored: nothing was written on it');
+    assert.equal(await A.frame.evaluate(() => pad.inkBoxes().strokes.length), 0, 'today\'s live page holds no stroke (none placed by position)');
     assert.deepEqual(counts([disk('d3')]), [[3]], 'd3 keeps its one page and its ink');
     const sides = await A.sides(); assert.deepEqual(sides.map((x) => x.what), ['pic', 'ink'], 'today live on the right');
     assert.deepEqual(A.errs, [], 'no page error');
@@ -110,7 +113,7 @@ test(`${ENGINE} Text and Select on today's blank page beside the last day: the p
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} a next day saved before notebook ids (text only): the first stroke is kept on it, with no "not kept" word`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a next day saved before notebook ids (text only): the first stroke is not kept, said; the day opens unchanged`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
   seed([1, 1]);
   const f = path.join(notesDir(), 'entry-d1.json'), old = readNoteJson(f);
   fs.writeFileSync(f, JSON.stringify({ v: 1, id: 'd1', created: old.created, updated: old.updated, text: '<p>An old day.</p>', draw: null }));
@@ -120,20 +123,18 @@ test(`${ENGINE} a next day saved before notebook ids (text only): the first stro
     await A.openDay('d0'); await A.tool('pen');
     await A.frame.waitForFunction(() => VISITS.has('d1'), null, { timeout: WAIT_MS }); await A.quiet();
     const s = await A.sides(); assert.equal(s[1].what, 'pic', 'control: d1\'s page painted on the right');
-    await A.frame.evaluate(() => { const w = window.__said = [];
-      new MutationObserver(() => { const f = document.querySelector('.pan-flash'); if (f && f.textContent && w[w.length - 1] !== f.textContent) w.push(f.textContent); })
-        .observe(document.body, { childList: true, characterData: true, subtree: true }); });
+    await words(A);
     // The open waits so the stroke is surely made on the picture, before d1 is live (a slow device or node).
     await A.frame.evaluate(() => { const r0 = pad.reload; pad.reload = async (...a) => { await new Promise((r) => setTimeout(r, 2500)); return r0(...a); }; });
     await A.stroke(A.toScreen(s[1].r, 0.2, 0.7), A.toScreen(s[1].r, 0.6, 0.72));
     assert.equal(await A.frame.evaluate(() => curId), 'd0', 'control: d1 was not live at the lift');
     await A.frame.waitForFunction(() => curId === 'd1', null, { timeout: WAIT_MS }); await A.quiet();
-    await A.frame.evaluate(() => pad.flush());
-    const got = await diskWait(A.page, (d) => d[0][0] && d[0][0].length === 1, 'the stroke reaches d1', ['d1']);
-    assert.deepEqual(counts(got), [[1]], 'one stroke on d1\'s one page');
-    assert.match(readNoteJson(f).pages[0].pageHtml, /An old day/, 'its text kept');
-    const said = await A.frame.evaluate(() => window.__said.join(' | '));
-    assert.ok(!/这一笔没有记下|那一天还没有打开/.test(said), `no "not kept" word (${said})`);
+    await A.frame.evaluate(() => pad.flush()); await A.page.waitForTimeout(1500);
+    assert.match(await A.frame.evaluate(() => window.__said.join(' | ')), NOT_KEPT, 'the true bilingual word');
+    assert.equal(await A.frame.evaluate(() => pad.inkBoxes().strokes.length), 0, 'no stroke on d1 (none placed by position)');
+    assert.equal(await A.page.evaluate(() => PALocalSave.pending()), 0, 'nothing held on the device for it');
+    const now = readNoteJson(f); assert.ok(!(now.pages || []).some((p) => (p.strokes || []).length), 'd1 on disk holds no stroke');
+    assert.match(JSON.stringify(now), /An old day/, 'its text kept');
     assert.deepEqual(counts([disk('d0')]), [[3]], 'd0 unchanged');
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }

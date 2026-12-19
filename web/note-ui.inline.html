@@ -3711,8 +3711,8 @@
       const p=dayPf[dir]; return {id:raw.id,pg:p.pg,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(p.j,ctx,dpr,h,null,null)}; }
     // The page id the NODE holds for page j of that copy, or null. Not the printed copy's: sanitize gives a page saved before
     // page ids (an old entry) a fresh random id, and the open's own sanitize another, so ink kept for it would match no page
-    // here and the node would make a new page for it (review 2026-12-18). null: nothing is held on the device; the stroke joins
-    // that page in memory by its place once the day opens (joinInk), else the layer goes with the true "not kept" word.
+    // here and the node would make a new page for it (review 2026-12-18). null: nothing can be held, so a stroke there is not
+    // kept (the one rule, docs/adr/0065: kept only when held on the device by a stored page id; never placed by position).
     function storedPgId(raw,j){ const rp=Array.isArray(raw.pages)?raw.pages.filter(p=>p&&typeof p==='object')[j]:null, id=rp&&rp.id;   // the filter sanitize uses
       return typeof id==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(id)?id:null; }
     // TODAY'S BLANK PAGE（今天的空白页）, past the year's last day (opts.edge.blank): no copy and no entry, but a day of the
@@ -3746,16 +3746,16 @@
     // A STROKE KEPT FOR A NEIGHBOUR DAY (docs/adr/0065 step 2): drawn on that day's picture before the day was live. dayInk
     // makes it DATA at its lift (an id, page units) and hands it to the host's held ink (opts.onHeldInk with that day's entry:
     // the device's pending adds, docs/adr/0057), so a failed open, a reload or offline loses none and the node joins it once
-    // by its id. → {s, held}: held false = no host store (only the in-memory join below keeps it).
+    // by its id. → {s, held}: held false = not held (no store, no stored page id, or the hold threw): the press drops it, said.
     // TODO(R4 seam): grows this over-budget file; dayInk/joinInk go with the spread glue (nextDay, nextSheet, spreadTurn) to its own part.
     function dayInk(pts,t){ const s=mint(strokeOf(pts,t.tool)); let held=false;
       if(opts.onHeldInk&&t.entry&&t.pg) try{ opts.onHeldInk([[t.pg,t.i,s]],t.entry); held=true; }catch(_){ held=false; /* no store: the caller says so if the in-memory join cannot run (R5) */ }
       return {s,held}; }
     // joinInk: that day is live now: its strokes go onto that page in memory, in order, each once (by id: one the read already
     // joined from the pending adds is not added twice), as ONE undo step. A stroke open on the glass ends first (afterStroke).
-    // → false when that day and page are not the open note's (the pending adds still bring them when it opens).
-    // t.pg null (that page had no stored id, storedPgId; nothing was held): the page by its place, t.i (0 first, -1 last).
-    function joinInk(t,list){ const pg=NB.id===t.day&&!roFrozen()?(t.pg?NB.pages.find(p=>p.id===t.pg):NB.pages[t.i<0?NB.pages.length-1:t.i]):null; if(!pg) return false;
+    // → false (the pending adds still bring them when that day opens) unless that stored page id is on the open note, and that
+    // note LOADED: no page id is never placed by position, and a note a failed load left (guard locked, a fresh page) takes none.
+    function joinInk(t,list){ const pg=t.pg&&NB.id===t.day&&!roFrozen()&&!guard.state().locked?NB.pages.find(p=>p.id===t.pg):null; if(!pg) return false;
       afterStroke(()=>{ if(!NB.pages.includes(pg)) return;
         const ids=new Set(list.map(s=>s.id)), live=pg===page();
         if(live){ pushUndo(); const st=curUndo(), top=st[st.length-1]; top.s=top.s.filter(x=>!ids.has(x.id)); }   // undo takes them away (this pad made them)
@@ -3837,6 +3837,14 @@
     // stroke (a stray line to the palm), and a palm that landed first then lifted killed the stroke
     // the nib had taken over. One owner model, consulted by every touch path below.
     let strokePtr=null, strokeKind='';
+    // ONE ROOT RULE FOR MOVES AND LIFTS（只认自己接下的指针, docs/adr/0065）: the pad's onMove/onUp act (draw, erase, lasso) only
+    // for a pointer whose pointerdown onDown accepted (acceptPtr); lateStart, a nib whose down never came, accepts through onDown.
+    // A drag that began on the spread's neighbour-day picture is never one (an eraser drag erased the day it opened, r2 B).
+    // TODO(R4): grows this over-budget file; the split seam is the routing block (see PA_PENCIL_LOG).
+    const accepted=new Set();
+    const acceptPtr=e=>accepted.add(e.pointerId);   // one name per const: test/scope-name-clash sees only the first
+    listenG(window,'pointerdown',e=>accepted.delete(e.pointerId),{capture:true});
+    for(const t of ['pointerup','pointercancel']) listenG(window,t,e=>accepted.delete(e.pointerId));   // bubble: after onUp read it
     // A HOVER SAMPLE INSIDE A CONTACT（书写中的悬停采样）. 34d6173c (v5.60.7) ended the stroke on ANY pen move with
     // buttons 0, before reading its id: one stray hover sample inside a contact split the stroke and lost the piece
     // between (owner iPad 2026-12-13, Chinese writing). Now only the OWNING pointer ends it, and only on a SECOND
@@ -3934,6 +3942,7 @@
     function penLandsInFlip(e){
       if(!stage.contains(e.target)) return;
       if(settleFlipNow()) pdec('flip-settled-pen',e);
+      if(onSpreadPic(e)) return;                                // the picture's own press owns its pointer (one root rule, ADR 0065)
       if(turnAtNib&&!ownRoute(e.target)&&!txtEdit){ pdec('pen-off-ink',e); onDown(e); }   // T tool: the text region owns the pen, never the ink
     }
     // LAYER 3 — THE LATE START（迟到落笔）. A pen moving ON the glass over the ink — buttons AND
@@ -3950,7 +3959,7 @@
     const POPS_OPEN='.pan-pop.on,.pan-hlpop.on';   // "a popover is open" — onPopOutside's too (R3)
     const popsOpen=()=>!!host.querySelector(POPS_OPEN);
     let penContact=null;   // {id,ok}: the last pen pointerdown / lift seen, and whether that contact may still start ink
-    listenG(window,'pointerdown',e=>{ if(e.pointerType==='pen') penContact={id:e.pointerId,ok:stage.contains(e.target)&&!popsOpen()&&!inkBlocked()}; },{capture:true});
+    listenG(window,'pointerdown',e=>{ if(e.pointerType==='pen') penContact={id:e.pointerId,ok:stage.contains(e.target)&&!popsOpen()&&!inkBlocked()&&!onSpreadPic(e)}; },{capture:true});
     const penContactEnds=e=>{ if(e.pointerType==='pen') penContact={id:e.pointerId,ok:false}; };
     listenG(window,'pointerup',penContactEnds,{capture:true});
     listenG(window,'pointercancel',penContactEnds,{capture:true});
@@ -4161,7 +4170,7 @@
         if(e.pointerType==='pen') penId=e.pointerId;
         // EVERY pointer kind, not only the pen: a drag across the spread's spine passes over the facing picture (web/note-xmove).
         try{ ink.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still arrive while the pointer is over the page */ }
-        pdec('select',e); selDown(e); return;
+        acceptPtr(e); pdec('select',e); selDown(e); return;
       }
       if(e.pointerType==='touch'){
         if(phoneGest&&phoneGest.down(e)){ e.preventDefault(); return; }   // phone: a second finger pans/zooms
@@ -4187,7 +4196,7 @@
         pdec(fingerFlipStart(e,0)?'gesture-armed':'gesture-refused',e);
         return;
       }
-      e.preventDefault();                                       // pen or mouse → draw
+      e.preventDefault(); acceptPtr(e);                         // pen or mouse → draw
       // A pen-down while a stroke is still open means its lift never arrived (Scribble took it): SAVE that
       // stroke first. startStroke would otherwise replace its points and the word written before was lost.
       if(drawing&&e.pointerType!=='touch'){ pdec('flush-open-stroke',e); penLetGo(); }
@@ -4211,6 +4220,7 @@
       if(flipping||(spreadView&&spreadView.turning())){ pdec('refused-flipping',e); return; }        // pen/mouse (and select): don't draw into a turning page
       if(tool==='select'){
         if(e.pointerType==='touch'){ if(penNear()) return; } else if(penId!==null&&e.pointerId!==penId) return;
+        if(!accepted.has(e.pointerId)){ pdec('not-accepted',e); return; }   // the one root rule (see `accepted`)
         e.preventDefault(); selMove(e); return;
       }
       // A STROKE ALWAYS ENDS ON LIFT OR HOVER（抬笔即收笔）. A lost pointerup left drawing=true, and the next
@@ -4236,6 +4246,7 @@
       if(inkBlocked()&&!drawing){ pdec('ink-blocked',e); return; }   // no late start and no erase while a day opens or a copy shows
       if(lateStart(e)) return;                                  // LAYER 3: a nib on the glass whose start was lost
       if(!drawing && tool!=='erase'){ pdec('no-stroke',e); return; }
+      if(!accepted.has(e.pointerId)){ pdec('not-accepted',e); return; }   // the one root rule: erase and extend too
       if(penId!==null && e.pointerId!==penId){ pdec('other-pointer',e); return; }
       e.preventDefault();
       // Only a contact erases: a HOVERING Pencil (buttons 0 — the recorder's own hover test) never does.
@@ -4249,6 +4260,7 @@
         // A stroke begun BEFORE a switch to Select ends with its own lift. It used to be skipped
         // here, leaving drawing=true: back in a drawing tool a HOVERING Pencil extended it.
         if(drawing&&strokePtr===e.pointerId) inkEnd();
+        if(!accepted.has(e.pointerId)){ pdec('not-accepted',e); return; }
         pdec('select-up',e); selUp(e); return;
       }
       if(e.pointerType==='touch'){                              // settle/snap the edge-swipe (pointercancel → snap back)
@@ -4258,6 +4270,7 @@
         fingerFlipEnd(e); return; }
       if(penId!==null && e.pointerId!==penId && e.pointerType==='pen'){ pdec('other-pen',e); return; }
       if(e.pointerType==='pen'){ try{ ink.releasePointerCapture(e.pointerId); }catch(_){ /* penId is reset regardless; a failed release is harmless */ } penId=null; }
+      if(!accepted.has(e.pointerId)){ pdec('not-accepted',e); return; }   // the one root rule: no lift ends what this pointer never began
       if(e.type==='pointerup'&&strokePtr===e.pointerId&&e.target===ink) tailStroke(e);   // a flick's tail: the lift point (not a cancel's, nor a lift seen off ink by onPenGone: its moves were missed)
       pdec('end',e); inkEnd();
     }

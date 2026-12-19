@@ -8,7 +8,7 @@
 // begun before d1 is live are both kept, in order; a reload right after the lift loses nothing; a stroke made offline and
 // a tab closed before d1 opened reach d1 once back online; a stroke that crosses from the picture onto d0's live page
 // stays one stroke on d1 and draws nothing on d0; d1 deleted elsewhere: nothing comes back to d1, d0 is unchanged, and
-// the reader is told; a next day saved before page ids gets the stroke on its first page, with no new page.
+// the reader is told; a next day saved before page ids does not keep it (the one rule, round 3), says so, and is unchanged.
 // SLOW OPEN: some cases hold the day's open (the host's pad.reload) for HOLD_MS, so the strokes surely land on the picture
 // before that day is live, as on a slow device or node.
 import { test, before, after } from 'node:test';
@@ -83,7 +83,7 @@ test(`${ENGINE} two fast strokes before the day is live are both kept, in order`
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} a next day saved before page ids: the stroke goes on its first page (in memory, by place), no new page, nothing held`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a next day saved before page ids: the stroke is not kept (never placed by position), said; no new page, nothing held`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
   // An older entry: its pages carry no id. The picture's copy and the open each give such a page a fresh random id, so an
   // id taken from the picture matched no page and the node made a NEW page for the held stroke (review 2026-12-18).
   seed(); const f = path.join(notesDir(), 'entry-d1.json'), old = readNoteJson(f);
@@ -98,12 +98,11 @@ test(`${ENGINE} a next day saved before page ids: the stroke goes on its first p
     await A.stroke(at(A, R, 0.2, 0.7), at(A, R, 0.6, 0.72));
     assert.equal(await pendingWait(A.page, 1500), 0, 'no page id the node holds: nothing is held on the device for it');
     await A.frame.waitForFunction(() => curId === 'd1', null, { timeout: WAIT_MS }); await A.quiet();
-    const got = await diskWait(A.page, (d) => d[1][0].length === 4, 'the stroke reaches d1#1');
+    await A.frame.evaluate(() => pad.flush());
     await A.page.waitForTimeout(7000);   // the shell's sync (sync_ms 5 s) has run: a held add would have made its page by now
-    assert.deepEqual(counts(ids.map(disk)), [[3], [4, 3], [3, 3, 3]], 'one new stroke, on d1#1; d1 keeps two pages');
-    newOn(got, R, [0.2, 0.7], [0.6, 0.72], 'd1#1 (no stored page id)');
+    assert.deepEqual(counts(ids.map(disk)), BASE, 'no new stroke anywhere; d1 keeps two pages');
     const said = await A.frame.evaluate(() => window.__said.join(' | '));
-    assert.ok(!/那一天还没有打开|这一笔没有记下/.test(said), `no "kept for later" or "not kept" word: the stroke is on the page (${said})`);
+    assert.match(said, /这一笔没有记下，请再写一次/, `the true "not kept" word (${said})`);
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });

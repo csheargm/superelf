@@ -9,7 +9,13 @@ that found it in brackets. Pick from here; do not open a side session per item.
   emulation only.
 - Strokes kept only through the pending adds (the day never opened here) are joined by the node in the order of their
   ids; the id's ms-time prefix wraps every ~16.8 h, so two strokes made across that instant could be swapped. Read in the code.
-- The eraser and the lasso on the neighbour day's picture only open the day. By design (step 2 scope).
+- The eraser and the lasso on the neighbour day's picture only open the day, and the rest of that drag does nothing
+  (round 3, the one root rule: onMove/onUp act only for a pointer whose pointerdown the pad accepted). By design.
+- A Draw stroke on a day with no stored page id (a day saved before page ids, today's blank page) is not kept; the
+  reader is told to write it again (round 3, simplified from a join by position). To keep it would need that day's
+  page ids stored first (a migration on read), not a third join path. Owner decision.
+- test/scope-name-clash sees only the FIRST name of `const a=1,b=2`: a second name `own` clashing with an existing
+  `const own` in PANote parsed nowhere and every Journal e2e timed out (round 3, caught on the test machine).
 
 ## Home top cards, known limits · 主页前三张卡的已知限制 (2026-12-18, fix/home-top-order)
 - Opening a Family-shelf copy (uid 'shared') of an app the member also owns does not move the member's own app up (by

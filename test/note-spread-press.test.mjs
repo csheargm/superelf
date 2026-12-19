@@ -5,8 +5,9 @@
 // pointer event on (no page goes live here, no caret, no key held); the caret leaves the old page at once; in Draw each
 // stroke on that picture is kept AS DATA (docs/adr/0065 step 2): made a stroke at its lift and handed at once to the host's
 // held ink for that day's page (c.dayInk), then, once that day is open, put on its page in memory ONCE, all strokes in
-// order (c.joinInk); a day that does not open drops only the layers, with a true word (kept on the device, or not kept
-// when there is no store); a second finger or a cancelled finger keeps no ink; a finger under a pen stroke is the palm;
+// order (c.joinInk); a stroke that could not be held (no stored page id, no store) is NOT kept, said at its lift, and the
+// day still opens (docs/adr/0065, the one rule); a day that does not open, or a join refused (a failed load), drops only
+// the layers with the true "kept on this device" word; a second finger or a cancelled finger keeps no ink; a finger under a pen stroke is the palm;
 // this note's other page and the empty sheet take the same press; the sheet is made a page only when the press can go on
 // there; the Text-only hint waits for the press to end AND that day to be open.
 import { test } from 'node:test';
@@ -22,7 +23,7 @@ const TAIL = ['const UP_TAIL_PX=', 'function liftTail('].map((h) => UI.slice(UI.
 const liftTail = vm.runInNewContext(`${TAIL}\nliftTail`);
 
 // noId: the picture names no notebook id (an entry saved before ids, or today's blank page): the open mints one ('n1').
-function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true, pen = null, open = true, held = true, noId = false } = {}) {
+function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true, pen = null, open = true, held = true, noId = false, loaded = true } = {}) {
   const caps = {}, fixed = {}, log = [], tips = [], timers = [], kept = [], joined = [], pens = [];
   let attached = false;   // listeners the module adds when attached (its finger tracking) are kept apart from a press's own
   const el = (name) => ({ name, dispatchEvent: (ev) => { log.push(`${name}:${ev.type}`); return true; }, blur: () => log.push(`${name}:blur`) });
@@ -50,7 +51,7 @@ function page({ kind = 'day', typing = false, painted = 1, n = 1, sheetOk = true
     pen: (e) => (pen && !(e && e.pointerType === 'touch' && !pen.finger) ? pen : null), flash: (m) => log.push(`flash:${m.slice(0, 8)}`),
     dayInk: (pts, t) => { const s = { id: `s${kept.length}`, pts: pts.map((q) => [q.x, q.y]) }; kept.push(JSON.parse(JSON.stringify({ ...s, t }))); log.push(`dayInk:${s.id}`); return { s, held }; },
     liftTail: (pts, q) => liftTail(pts, q),
-    joinInk: (t, list) => { joined.push(JSON.parse(JSON.stringify({ t, ids: list.map((x) => x.id) }))); log.push(`join:${list.map((x) => x.id)}`); return S.id === t.day; } };
+    joinInk: (t, list) => { joined.push(JSON.parse(JSON.stringify({ t, ids: list.map((x) => x.id) }))); log.push(`join:${list.map((x) => x.id)}`); return loaded && S.id === t.day; } };
   c.stage = Object.assign(c.stage, {});
   const P = { pic: () => pic, kind: () => kind, page: () => (kind === 'page' ? 1 : -1), painted: () => painted,
     day: () => (noId ? (kind === 'day' ? null : undefined) : kind === 'day' ? 'd1' : kind === 'prev' ? 'dz' : null), pg: () => (noId ? null : kind === 'day' ? 'd1p0' : kind === 'prev' ? 'dzp2' : null),
@@ -86,7 +87,7 @@ test('Draw: the stroke is DATA at its lift (handed to that day\'s held ink), the
     if (!liftFirst) { A.fire('pointerup', 800, 400); assert.equal(A.joined.length, 1); }
     const k = A.kept[0]; assert.deepEqual(k.pts, [[200, 400], [280, 480], [400, 600]], 'page points: (screen - picture rect) / scale (400 / 800); the stroke ends at its lift point');
     assert.deepEqual(k.t, { day: kind === 'day' ? 'd1' : 'dz', entry: kind === 'day' ? 'e1' : 'ez', pg: kind === 'day' ? 'd1p0' : 'dzp2', i: kind === 'day' ? 0 : -1, tool: 'pen' });
-    assert.deepEqual(A.joined, [{ t: { day: kind === 'day' ? 'd1' : 'dz', pg: kind === 'day' ? 'd1p0' : 'dzp2', i: kind === 'day' ? 0 : -1 }, ids: ['s0'] }], 'joined once, on that day and page (its place too, for a page with no stored id)');
+    assert.deepEqual(A.joined, [{ t: { day: kind === 'day' ? 'd1' : 'dz', pg: kind === 'day' ? 'd1p0' : 'dzp2' }, ids: ['s0'] }], 'joined once, on that day and its stored page id (never a place)');
     assert.ok(A.log.includes('overlay:removed') && !A.log.some((l) => l.startsWith('flash')), 'the layer goes, no word');
     A.fire('pointermove', 900, 500); A.fire('pointerup', 900, 500); assert.equal(A.kept.length + A.joined.length, 2, 'later events add nothing');
     assert.ok(!A.log.some((l) => /:pointerdown/.test(l)), 'no pointer event is replayed');
@@ -199,18 +200,26 @@ test('Draw with a finger: a pinch keeps no ink from EITHER finger, the second on
   assert.equal(A.kept.length, 1, 'a lone finger afterwards is kept');
 });
 
-test('a day whose picture names no notebook id (saved before ids; today\'s blank page): the stroke joins the day the open made live', async () => {
+test('the one rule: a stroke that cannot be held (no stored page id; no store) is not kept, said at its lift; the day still opens', async () => {
   const pen = { tool: 'pen', color: '#000', width: 3 };
-  for (const liftFirst of [true, false]) {
-    const A = page({ pen, noId: true, held: false }); A.take(A.press, false); A.fire('pointermove', 740, 340);
+  for (const noId of [true, false]) for (const liftFirst of [true, false]) {
+    // held false: the real dayInk holds nothing without a page id; with one, the store threw.
+    const A = page({ pen, noId, held: false }); A.take(A.press, false); A.fire('pointermove', 740, 340);
     if (liftFirst) A.fire('pointerup', 800, 400);
     A.S.resolve(); await settle(); await settle();
     if (!liftFirst) A.fire('pointerup', 800, 400);
-    assert.deepEqual(A.joined.map((j) => j.t), [{ day: 'n1', pg: null, i: 0 }], 'joined by place on the note live after the open');
-    assert.ok(!A.log.some((l) => l.startsWith('flash')), `no "not kept" word: the day opened and the stroke is on it (${A.log})`);
+    assert.equal(A.log.filter((l) => l.startsWith('openDay')).length, 1, 'the day still opens');
+    assert.deepEqual(A.joined, [], `noId=${noId}: never joined (no place by position)`);
+    assert.deepEqual(A.log.filter((l) => l.startsWith('flash')), ['flash:这一笔没有记下，'], 'the "not kept" word, once');
+    assert.ok(A.log.includes('overlay:removed'), 'its layer goes at the lift');
   }
-  const B = page({ pen, noId: true, held: false, open: false }); B.take(B.press, false); B.fire('pointerup', 701, 301); B.S.resolve(); await settle(); await settle();
-  assert.equal(B.joined.length, 0); assert.ok(B.log.some((l) => l.startsWith('flash:这一笔没有记下')), 'not opened, nothing held: the true word');
+});
+
+test('a held stroke whose join is refused (that day\'s load failed: guard locked) is kept on the device, and the reader is told so', async () => {
+  const A = page({ pen: { tool: 'pen', color: '#000', width: 3 }, loaded: false }); A.take(A.press, false); A.fire('pointerup', 760, 340);
+  A.S.resolve(); await settle(); await settle();
+  assert.equal(A.kept.length, 1, 'held at the lift'); assert.equal(A.joined.length, 1, 'the join was tried once');
+  assert.deepEqual(A.log.filter((l) => l.startsWith('flash')), ['flash:那一天还没有打开'], 'not silent: kept on this device, said');
 });
 
 test('a pen stroke on the picture is the pad\'s pen until its lift (its palm rule); a mouse or a finger is not', () => {
