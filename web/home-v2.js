@@ -92,8 +92,8 @@ const PAHome=(function(){
     if(l==='zh') return `${esc(gz)}，${nm}<span class="en pa-keep">${esc(dz)}</span>`;
     return `${esc(gz)}，${nm}<span class="en">${esc(ge)} · ${esc(dz)} · ${esc(de)}</span>`; }
   function render(args){
-    LAST=args; const {own,shelf,uid,esc}=args;
-    const g=guest(), lay=layout(own,shelf,{guest:g,hide:hideList(),mru:(typeof ME!=='undefined'&&ME&&ME.appOrder)||[]});
+    LAST=args; const {own,shelf,uid,esc,mru}=args;
+    const g=guest(), lay=layout(own,shelf,{guest:g,hide:hideList(),mru:mru||[]});   // mru: savedAppOrder() from loadApps (web/app-order.js)
     $('#hHello').innerHTML=hello(g,esc);
     $('#hChips').innerHTML=g?'':chips(own).map((c)=>`<button type="button" class="chip-t" data-eu="${esc(uid)}" data-es="${esc(c.app.name)}" data-et="${esc(c.app.title)}">${esc(lang()==='en'?c.en||c.zh:lang()==='zh'?c.zh:c.zh+(c.en?' · '+c.en:''))}</button>`).join('');
     $('#hWelcome').hidden=!g; $('#hKeep').hidden=!g;
@@ -153,5 +153,5 @@ const PAHome=(function(){
       if(!_SEEN.has(MORE_TIP)) PATipsShell.tip(MORE_TIP,'#hmore',T.tip);   // the ONE tip mechanism (✕, Escape, outside tap); an old device-only dismissal still counts
       const s=$('#demoSignin'); if(s){ s.classList.add('h-signin'); $('#hmore').before(s); } syncHeader(); });
   }
-  return {label,layout,chips,render,rerender,setName,bind,startMake,dockInput,T};
+  return {label,layout,chips,render,rerender,setName,bind,startMake,dockInput,guest,T};
 })();
