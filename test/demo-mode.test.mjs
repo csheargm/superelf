@@ -282,3 +282,23 @@ test('a new visitor gets all eight starter apps; a returning one gets the new on
   const again = await visit(v.ip, v.cookie);
   assert.ok(!(await names(again.token)).includes('allergy'), 'a starter is offered once');
 });
+
+// DEMO_STARTERS_ON_LIST (lib/demo-routes.mjs): a guest with a live session never calls start again, so the app list
+// itself offers a starter added in a release (live v5.83.0: Smart Notebook missing for a returning guest).
+test('a returning guest with a live session gets a new starter from the app list alone; deleted stays gone; over-cap later', async () => {
+  const v = await visit();
+  const ws = path.join(root, `workspace-${v.j.uid}`), apps = path.join(ws, 'apps'), marker = path.join(ws, '.starter-apps.json');
+  const has = async (slug) => (await (await req('/api/apps', { token: v.token, ip: v.ip })).json()).some((a) => a.name === slug);
+  const beforeRelease = (slug) => { fs.rmSync(path.join(apps, slug), { recursive: true });   // seeded before the image had it
+    fs.writeFileSync(marker, JSON.stringify({ offered: JSON.parse(fs.readFileSync(marker, 'utf8')).offered.filter((s) => s !== slug) })); };
+  assert.ok(await has('bible') && fs.existsSync(marker), 'the first list records what this guest was given (the marker)');
+  beforeRelease('smart-notebook');
+  assert.ok(await has('smart-notebook'), 'the list alone (no start call) adds the new starter');
+  fs.rmSync(path.join(apps, 'smart-notebook'), { recursive: true });   // the guest deletes it
+  assert.ok(!(await has('smart-notebook')), 'a deleted starter is not brought back by the list');
+  beforeRelease('sunday-study');
+  const pad = path.join(ws, 'pad.bin'); fs.writeFileSync(pad, Buffer.alloc((DEMO.user_disk_mb + 1) * 1024 * 1024));
+  assert.ok(!(await has('sunday-study')), 'over the disk cap: no new files');
+  fs.rmSync(pad);
+  assert.ok(await has('sunday-study'), 'under the cap again: offered on the next list');
+});
