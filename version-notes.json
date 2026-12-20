@@ -1,4 +1,13 @@
 {
+  "v5.86.1": {
+    "date": "2026-12-20",
+    "time": "2026-12-20T20:14:26.293Z",
+    "features": [],
+    "fixes": [
+      "智能笔记本可选卷页翻页（开启“减少动态效果”也能卷页） · Smart Notebook offers the page-turn choice (Curl works with Reduce Motion on)"
+    ],
+    "through": "a35a8d0255c5699d62e7b22a98375ac16321cec5"
+  },
   "v5.86.0": {
     "date": "2026-12-20",
     "time": "2026-12-20T18:54:04.986Z",
