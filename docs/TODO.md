@@ -3,6 +3,29 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Built-in app follows the repo, the rest · 内置应用随版本更新的余项 (2026-12-20, fix/smart-notebook-owner-follows)
+- No control takes the built-in copy of an app the user edited: the start-up update keeps an edited page and only writes
+  'builtin-apps-update' with "edited" to the audit log; nothing tells the user. The only way back today is 撤销 · Undo
+  (lib/app-versions.mjs undoLastEdit) once per edit turn, at most VERSIONS_KEPT (20) turns, until the page is the
+  unedited one again; the next start then updates it. A "use the built-in version" control (it keeps data/) would close this.
+- The owner's meta.json is never updated (only index.html is): an owner copy published before 6b20bf14 has no
+  "langFirst": "en". Read in the code: only test/zh-first and test/lang read langFirst, so nothing the user sees changes.
+- Git-updated nodes (git pull or deploy.sh; read in the code, not tried): .gitignore tracks workspace/apps/*/index.html
+  and meta.json, so an owner who already has an untracked workspace/apps/smart-notebook sees git refuse the fast-forward
+  ('untracked working tree files would be overwritten') until that folder is moved. No data lost; same as Tasks, Sunday Study.
+- Test nit: smart-notebook-owner-follows PAGES replaces 5 of the 7 old pages; 3ee5e689 (2a3e7082) and 811e48d9 (1cc6b1e2)
+  are only pinned as known versions, not replaced (a review probe replaced both correctly).
+- BUG (iPhone, Playwright WebKit 390x844, not the Simulator; cause read in the code): a new phone user's finger swipe in
+  Smart Notebook draws an ink line instead of the curl turn. web/note-ui.inline.html fingerDefaulted exempts only
+  opts.book (the Journal, fixed 2026-12-09), not opts.curl. The ‹ › buttons do curl.
+- BUG (iPhone, same fallback): the swipe turn is not discoverable. It needs the hand/pen toggle, hidden until Draw is
+  tapped; its labels and the note-finger-pen tip say "a finger scrolls", never "turns pages"; no tip showed for a new visitor.
+- BUG (test gap, read in the code): test/smart-notebook-curl-e2e.test.mjs posts fingerDraw:false before its phone swipe,
+  so CI passes while a default phone user only draws.
+- iPad Simulator (iPad Pro 13-inch Safari, finger drawing off by default): the drag, flick and ‹ › turns all show the
+  curl. A drag released short of about 35% springs back; a finger held over FLIP_HOLD_MS (350 ms) turns nothing; no tip
+  mentions swiping to turn.
+
 ## Update at launch or return, the rest · 启动或返回时更新的余项 (2026-12-19, fix/stale-build-simple, ADR 0068)
 - Five apps keep typed text in a box that lost focus only for a Save button (Brainstorm, Calendar, Church, Family,
   Rise); the busy check does not see that text, so a reload at launch or return can drop it. test/busy-typed-text lists them.
