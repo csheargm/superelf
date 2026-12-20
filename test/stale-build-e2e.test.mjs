@@ -19,6 +19,8 @@
 //  j. NEW  F1: the new page does not replace the old one within the commit limit: stopped, the line, and never a reload later.
 //  k. NEW  F2 (review B2): a word typed in the Bible note and in the Journal, the page hidden and shown at once with a newer
 //          build on the node: the word is on the node afterwards.
+//  l. NEW  K1: the Bible note's text layer focused, the cover raised: keys typed on it reach neither the app frame nor the
+//          note (WebKit kept sending them to the box focused inside the blurred frame).
 // f (the node still serves the old shell after the reload: one reload, then the line, no loop) is in
 // test/boot-first-e2e.test.mjs, beside the boot-first case it changes. The harness: test/helpers-stale-build.mjs.
 import { test, before, after } from 'node:test';
@@ -256,3 +258,26 @@ for (const [name, slug, digit] of [['the Bible note', 'bible', '4'], ['the Journ
     await ctx.close();
   });
 }
+
+// ── K1 (docs/adr/0068 item 7): the cover takes the keys from a box focused inside the app frame. ──
+test('l. NEW the Bible note text layer focused, the cover raised: keys typed on it reach neither the frame nor the note', { skip, timeout: 150000 }, async () => {
+  const ctx = await context(), p = await shell(N, ctx);
+  const f = await bibleAt(p, 42, 4, false); await f.locator('#top-note').click();   // John 4, its note
+  await textMode(f); await f.locator('.pan-textlayer').click();
+  await f.evaluate(() => { window.__keys = 0; window.addEventListener('keydown', () => { window.__keys++; }, true); });
+  const text = () => f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
+  await p.keyboard.type('q'); await p.waitForTimeout(400);
+  const k0 = await f.evaluate(() => window.__keys), t0 = await text();
+  assert.equal(k0, 1, 'before the cover a key reaches the note: the text layer has the focus (R14)');
+  assert.ok(t0.includes('q'), 'the control key is in the note (R14)');
+  await p.evaluate(() => updCover(true));   // eslint-disable-line no-undef -- the shell's cover, as updAutoReload raises it
+  const on = await p.evaluate(() => document.activeElement && document.activeElement.id);
+  await p.keyboard.type('zz'); await p.waitForTimeout(600);   // past the note's 200 ms commit
+  const k1 = await f.evaluate(() => window.__keys), t1 = await text();
+  console.log(`# ${ENG} l: shell focus on ${on}; keys in the frame ${k1 - k0} after the cover; note text unchanged ${t1 === t0}`);
+  assert.equal(k1 - k0, 0, 'no key reached the app frame under the cover');
+  assert.equal(t1, t0, 'the note text is unchanged');
+  assert.equal(on, 'updCover', 'the cover holds the focus (how: web/update.js updCover)');
+  await p.evaluate(() => updCover(false));   // eslint-disable-line no-undef
+  await ctx.close();
+});

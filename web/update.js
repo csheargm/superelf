@@ -110,9 +110,10 @@ function updateReload(){
   if(!PACacheFirst.raceOn()){ location.reload(); return true; }
   PACacheFirst.beforeReload().then(()=>location.reload(),()=>location.reload()); return true;
 }
-// The reload by itself (F1), in the task of the last check: the page is covered at once (the app frame too; focus leaves
-// it, so keys go nowhere), then reloaded; the worker answers from the shell it made ready. Not replaced within the commit
-// limit: the navigation is stopped, the cover goes and the line shows: never a usable old page that reloads later.
+// The reload by itself (F1), in the task of the last check: the page is covered at once (the app frame too; the cover
+// takes focus, so keys reach neither the shell nor the frame: test/stale-build-e2e.test.mjs l), then reloaded; the
+// worker answers from the shell it made ready. Not replaced within the commit limit: the navigation is stopped, the
+// cover goes and the line shows: never a usable old page that reloads later.
 function updAutoReload(){
   if(typeof PASync!=='undefined'&&PASync.inFlight()) return false;   // never kept for later under a drain (updateReload would retry blind)
   try{ sessionStorage.setItem('pa_refreshing','1'); const a=frameApp(); if(a) sessionStorage.setItem(REOPEN_KEY,JSON.stringify(a)); }catch(_){ /* private mode: a plain reload, the user reopens the app */ }
@@ -127,8 +128,11 @@ function updCover(on){
   let c=document.getElementById(UPD_COVER_ID); if(!on){ if(c) c.remove(); return; }
   if(!c){ c=document.createElement('div'); c.id=UPD_COVER_ID; c.setAttribute('role','status'); c.textContent=UPD_COVER_TXT;
     c.style.cssText='position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);color:#fff;font:600 18px system-ui,-apple-system,"PingFang SC",sans-serif;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none';
-    document.body.appendChild(c); }
+    c.tabIndex=-1; document.body.appendChild(c); }
   const a=document.activeElement; if(a&&a!==document.body&&typeof a.blur==='function') a.blur();
+  // WebKit (K1, tried on the test machine): blurring the frame element leaves keys going to the box focused inside it,
+  // and inert on the frame does not help; focusing the cover takes them from the frame in Chromium and WebKit alike.
+  c.focus({preventScroll:true});
 }
 window.addEventListener('keydown',(e)=>{ if(document.getElementById(UPD_COVER_ID)){ e.preventDefault(); e.stopImmediatePropagation(); } },true);
 // After boot: the app that was open when the page reloaded itself.

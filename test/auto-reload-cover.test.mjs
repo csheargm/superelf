@@ -1,7 +1,11 @@
 // F1 of docs/adr/0068 (B1): from the last check until the new page replaces the old one, input must not reach the old
 // page. updAutoReload (web/update.js) covers the whole page in the task of the last check, then reloads; if the new page
 // has not replaced it within the commit limit, the navigation is stopped, the cover goes and the line shows.
-// Run as written on a fake document; the browser proof is test/stale-build-e2e.test.mjs (Chromium and WebKit).
+// Run as written on a FAKE document: this checks the calls only (the cover is appended, the frame blurred, the cover
+// focused, then the reload), not their effect. The effect is checked in a real browser, Chromium and WebKit, by
+// test/stale-build-e2e.test.mjs: h and i (nothing reaches the old page after its last check) and l (keys typed on the
+// cover never reach a box focused inside the frame). A fake cannot show that WebKit keeps sending keys to the box
+// focused inside a blurred frame (K1).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SHELL, between } from './helpers-app.mjs';
@@ -12,7 +16,7 @@ const konst = (name) => new RegExp(`\\b${name}='([^']*)'`).exec(BLOCK)[1];
 
 function run({ drain = false, commitMs = 0 } = {}) {
   const seq = [], timers = [], store = new Map(), body = { kids: [], appendChild: (c) => { body.kids.push(c); seq.push('cover'); } };
-  const el = (tag) => { const e = { tag, style: {}, attrs: {}, setAttribute: (k, v) => { e.attrs[k] = v; }, remove: () => { body.kids.splice(body.kids.indexOf(e), 1); seq.push('uncover'); } }; return e; };
+  const el = (tag) => { const e = { tag, style: {}, attrs: {}, focus: (o) => seq.push(`focus-cover:${JSON.stringify(o)}`), setAttribute: (k, v) => { e.attrs[k] = v; }, remove: () => { body.kids.splice(body.kids.indexOf(e), 1); seq.push('uncover'); } }; return e; };
   const frame = { blur: () => seq.push('blur-frame') };
   const document = { body, activeElement: frame, createElement: el, getElementById: (id) => body.kids.find((k) => k.id === id) || null };
   const env = {
@@ -27,11 +31,12 @@ function run({ drain = false, commitMs = 0 } = {}) {
   return { out: f(), seq, timers, store, body };
 }
 
-test('the reload by itself covers the page FIRST (focus leaves the app frame), then reloads, in one task', () => {
+test('the reload by itself CALLS the cover first (appended, frame blurred, cover focused), then reloads, in one task', () => {
   const r = run();
   assert.equal(r.out, true);
-  assert.deepEqual(r.seq, ['fresh', 'cover', 'blur-frame', 'reload'], 'covered and the frame blurred before the reload starts; nothing waits between');
+  assert.deepEqual(r.seq, ['fresh', 'cover', 'blur-frame', 'focus-cover:{"preventScroll":true}', 'reload'], 'the calls, in this order, before the reload starts; nothing waits between (the effect: the e2e l)');
   const c = r.body.kids[0];
+  assert.equal(c.tabIndex, -1, 'the cover can take focus (not in the tab order)');
   assert.equal(c.textContent, '更新中… · Updating…', 'bilingual, 中文 first');
   assert.match(c.style.cssText, /position:fixed;inset:0;z-index:2147483647;/, 'the whole page, above the app frame');
   assert.match(c.style.cssText, /pointer-events:auto;touch-action:none;/, 'it takes every press and touch');
@@ -43,7 +48,7 @@ test('the reload by itself covers the page FIRST (focus leaves the app frame), t
 test('not replaced within the commit limit: the navigation is stopped, the cover goes, the line shows; the marks are undone', () => {
   const r = run();
   r.timers[0].f();
-  assert.deepEqual(r.seq.slice(4), ['stop', 'uncover', 'fresh-cleared', 'line'], 'stop BEFORE the cover goes: never a usable old page that reloads later');
+  assert.deepEqual(r.seq.slice(5), ['stop', 'uncover', 'fresh-cleared', 'line'], 'stop BEFORE the cover goes: never a usable old page that reloads later');
   assert.equal(r.body.kids.length, 0);
   assert.equal(r.store.has('pa_refreshing'), false); assert.equal(r.store.has(konst('REOPEN_KEY')), false);
 });

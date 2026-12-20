@@ -53,11 +53,17 @@ The owner's rule after two failed rounds: simplify, do not patch a third time.
 7. **F1 (review B1): the new shell is in hand before the page leaves.** After the decision the worker reads the node's
    shell whole within offline.update_ready_ms (5 s, guessed) and keeps it for that reload (a launch's request still
    running is the one waited for). Not in hand in time, a failure, no worker: no reload, the line (`last()` 'slow').
-   Then THE LAST CHECK: (a), (c) and (d) again. In the same task the page is covered ("更新中… · Updating…", above the
-   app frame, takes every press, touch and key, focus leaves the frame) and reloaded; the worker answers from the shell
-   it holds. If the new page has not replaced the old one within offline.update_commit_ms (3 s, guessed), the navigation
-   is stopped (`window.stop()`), the cover goes and the line shows. An open dialog counts as busy: a modal sits in the
-   top layer above any cover, and Settings holds typed text.
+   Then THE LAST CHECK: (a), (c) and (d) again. In the same task the page is covered ("更新中… · Updating…", above the app
+   frame; it takes presses and touches, and it takes the focus, so keys reach neither the shell nor a box focused inside
+   the frame) and reloaded; the worker answers from the shell it holds. Checked in a real browser, Chromium and WebKit
+   (test/stale-build-e2e.test.mjs): h and i find no press, stroke or key reaching the old page after its last check, but
+   in the runs so far the cover stood about 7 ms, so they put little or no input ON it; keys from a box focused inside
+   the frame are proved by l alone (the Bible note's text layer focused, the cover raised by updCover itself, keys typed
+   on it reach neither the frame nor the note; fails in WebKit without the cover's focus). Blurring the frame element
+   alone, or inert on it, is NOT enough in WebKit: keys kept reaching the box focused inside it (K1); the cover's own
+   focus is what holds them. If the new page has not replaced the old one within offline.update_commit_ms (3 s,
+   guessed), the navigation is stopped (`window.stop()`), the cover goes and the line shows. An open dialog counts as
+   busy: a modal sits in the top layer above any cover, and Settings holds typed text.
 8. **F2 (review B2): typed text counts as busy.** PANote reports text waiting on its 200 ms commit (and its save,
    waiting or in flight, through its guard); PABusy itself counts text in the focused box on every app page; the
    Journal, Smart Notebook, Productivity Hub and Tasks watch their own waiting or in-flight saves. PANote already commits
