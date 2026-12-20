@@ -69,7 +69,10 @@ for (const [name, opts] of [['iPad landscape 1180x820 touch', { viewport: { widt
       assert.match(t.text, /冲突副本：/, 'a 中文 device reads it in 中文');
       if (touch) await f.locator('.pat-tip .pat-x').tap(); else await f.locator('.pat-tip .pat-x').click();
       await f.waitForFunction(() => !PATips.current());   // eslint-disable-line no-undef
-      assert.ok((await f.evaluate(() => PATips.seen())).includes(TIP), 'one tap stores it as seen');   // eslint-disable-line no-undef
+      // A shell {pa:'prefs'} push sets seen to null while it re-reads the list (web/tips.inline.html), so wait for the
+      // re-read list rather than reading it once (CI 50572901977: null right after the tap).
+      const stored = await f.waitForFunction((x) => (PATips.seen() || []).includes(x), TIP, { timeout: 5000 }).then(() => true, () => false);   // eslint-disable-line no-undef
+      assert.ok(stored, 'one tap stores it as seen: ' + JSON.stringify(await f.evaluate(() => PATips.seen())));   // eslint-disable-line no-undef
       assert.equal(await f.evaluate(() => document.querySelectorAll('.pat-tip.on').length), 0, 'gone from the screen');
 
       await p.reload(); f = await openJournal(p, { touch });

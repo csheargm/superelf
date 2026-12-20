@@ -86,7 +86,8 @@ test('two devices type on one page offline: one text stays, the other is a Confl
     assert.equal(await P.p.evaluate(() => document.scrollingElement.scrollWidth > innerWidth), false, 'the shell does not scroll sideways');
     await P.f.locator('.pat-tip .pat-x').tap();
     await P.f.waitForFunction(() => !PATips.current());
-    assert.ok((await P.f.evaluate(() => PATips.seen())).includes('note-copy-page'), 'one tap dismisses it for good');
+    // wait for the re-read list: a shell {pa:'prefs'} push sets seen to null while it re-reads (web/tips.inline.html)
+    assert.ok(await P.f.waitForFunction(() => (PATips.seen() || []).includes('note-copy-page'), null, { timeout: 5000 }).then(() => true, () => false), 'one tap dismisses it for good');
     const again = await openJournal(P.p, { touch: true }); await pageCmd(again, 'next');
     await again.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '2 / 3'); await again.waitForTimeout(800);
     assert.notEqual(await again.evaluate(() => PATips.current()), 'note-copy-page', 'not again on a reopen');

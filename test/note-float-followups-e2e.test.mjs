@@ -66,7 +66,8 @@ test('(b) a pen stroke that starts on the toolbar tip draws, and the tip is dism
   assert.ok(r.onTip, 'precondition: the stroke starts on the tip');
   assert.equal(r.tip, null, 'the tip is gone');
   assert.equal(r.undo, false, 'the stroke was drawn (Undo is live)');
-  assert.ok((await frame.evaluate(() => PATips.seen())).includes('note-float-bar'), 'and remembered as seen');
+  // wait for the re-read list: a shell {pa:'prefs'} push sets seen to null while it re-reads (web/tips.inline.html)
+  assert.ok(await frame.waitForFunction(() => (PATips.seen() || []).includes('note-float-bar'), null, { timeout: 5000 }).then(() => true, () => false), 'and remembered as seen');
   await ctx.close();
 });
 
