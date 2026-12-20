@@ -1,4 +1,13 @@
 {
+  "v5.83.0": {
+    "date": "2026-12-19",
+    "time": "2026-12-20T00:16:16.118Z",
+    "features": [
+      "新的内置应用：智能笔记本 · New built-in app: Smart Notebook"
+    ],
+    "fixes": [],
+    "through": "dcc512adcd8f0901c792ad72af09af0c0cf8eac3"
+  },
   "v5.82.6": {
     "date": "2026-12-19",
     "time": "2026-12-19T21:32:33.396Z",
