@@ -18,6 +18,34 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - Not verified: whether the focused cover shows a focus ring.
 - stale-build-e2e case d failed once in WebKit ('every stroke reached the node 2 !== 16'), then passed 3 of 3 alone;
   case d never raises the cover. May exist on main too, not verified.
+- note-keyboard-lift-e2e:65 (listed below) failed 2 of 7 Chromium runs on the v5.85.2 tree on the test machine and 0 of 6
+  on v5.85.1, always at its CONTROL wait 'the caret line inside the keyboard band' (before any keyboard step). Not analysed.
+- New CI flake, not yet root-fixed: note-scroll-pen-e2e:87 'pinky on the upper page, Pencil on the upper page' timed out
+  waiting for the stroke saved to the upper page (CI run 50600234277, Chromium shard 4/5, v5.85.2). On the test machine it
+  passed 3 of 3 file runs on v5.85.2 and on v5.85.1, and 32 of 32 pinky cases with two runs at once. The change does
+  not touch pen routing or saves (read in the code). Next step: log the pen's refusal reason on a diagnostic branch in CI.
+
+## GPT review of v5.85.2 (573bcde6..6dde39c9), confirmed in the code, not fixed · GPT 复核 v5.85.2 的余项
+Data-loss class, older than v5.85.2 (v5.85.1 reloaded on any poll with fewer checks; v5.85.2 narrows it to launch or return):
+- web/update.js shellBusy omits composer `attachments` (web/index.html): a picked file with no text is lost on a reload at a return.
+- productivity-hub and tasks (workspace, workspace.example, shared-apps): a FAILED save clears hubSaving / saving and keeps no
+  dirty flag, so the watcher says idle and a reload at a return drops the unsaved edit. Not tried.
+- web/busy.inline.html: the app's busy:false reply and a later pa-input are separate messages; a key or stroke in the ms
+  between the reply and the parent's last check reaches the old page and is lost. Not tried.
+Wrong build taken or missed, no loop, no data loss (new in v5.85.2):
+- web/sw.js prepareShell reuses lateShell with no age or build check: a launch's old in-flight shell (build A) can be
+  the "ready" shell for build B at a later return; the page reloads into A and marks B, so the line shows instead.
+- web/sw.js readyShell is one worker-wide slot taken by any fetch of the same URL: another tab opening / within 10 s takes
+  it and the reloading tab goes the normal network-first way.
+- web/cache-first.js prepare: a worker replaced between the ready answer and the reload has no ready shell; the ack is
+  matched by kind only.
+- web/sw.js FRESH_KIND accepts any same-origin URL as the shell to prepare (also /app/ pages); restrict to shell paths.
+Minor:
+- web/update.js reloadedTo keeps only the last build: B, then C, then B again (a rollback) allows a second reload to B.
+- auto_update: a device's remembered true can authorize a reload before the node's new false arrives at boot.
+- Settings opened during a launch check stays on "Reading the node's build…" (check returns busy-checking, no redraw).
+- lib/offline.mjs: update_poll_ms, update_ready_ms and update_commit_ms have no upper bound; past 2^31 ms a browser
+  timer fires at once, so a huge update_poll_ms polls /api/build in a tight loop.
 
 ## Smart Notebook curl page turn, the rest · 智能笔记本卷页翻页的余项 (2026-12-19, feat/curl-default)
 - Already on main before the curl (same on both builds, Chromium and WebKit, synthetic events): in landscape, a finger
