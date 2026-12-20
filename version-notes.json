@@ -1,4 +1,13 @@
 {
+  "v5.86.0": {
+    "date": "2026-12-20",
+    "time": "2026-12-20T18:54:04.986Z",
+    "features": [
+      "改过的应用可换回最新内置版（数据保留，可撤销） · An edited app can take its latest built-in version again (data kept, undo brings it back)"
+    ],
+    "fixes": [],
+    "through": "12fddb3a8a77701da02dfabb33180319666f5129"
+  },
   "v5.85.6": {
     "date": "2026-12-20",
     "time": "2026-12-20T12:20:43.401Z",
