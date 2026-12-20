@@ -2,8 +2,9 @@
 // "At the beginning the scrolling is sluggish; once the handwriting is loaded and passed, the scrolling seems smooth."
 // The chapter's ink arrives (INK.load) while the reader already scrolls, and the whole chapter's ink was measured and drawn
 // in ONE task the scroll waited behind (harness, Romans 8 with 936 synthetic groups: one 550 ms frame at 4x CPU in Chromium,
-// 209 ms in WebKit; the second pass ran no ink code at all). Now a load draws only the band round the view at once and the
-// rest in bands, nearest the view first, a few ms per frame (web/ink-paint.inline.html, PAInkPaint.CFG).
+// 209 ms in WebKit; the second pass ran no ink code at all). Review (same day): drawing in bands was not enough, the load task
+// in WebKit was nearly all MEASURING (placements()). Now a load is progressive: verse units are placed and drawn a slice a
+// frame, nearest the view first (web/ink-paint.inline.html, PAInkPaint.progress and CFG); placements are those of one pass.
 // In a REAL browser on a throwaway root (helpers-pen-replay startBible: never the live node, empty data, the shipped Bible),
 // John 3 at 1180x820 (iPad 11" landscape), dpr 2. The ink is SYNTHETIC, built on the lines as they lie (records shaped as
 // the pen path writes them): per verse line 12 handwritten strokes of 50 points on the line frame, a circle round a word,
@@ -29,12 +30,14 @@ const SLACK_MS = 50;       // first pass worst frame <= second pass worst x FACT
 const FACTOR = 3;          // see SLACK_MS; the second pass runs no ink code
 const LONG_MS = 50;        // a frame this long is a visible step; at most ONE in the first pass (the load's own frame)
 const NOTES = '43-3.json'; // John 3, the Bible's first chapter
+const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
+const FRINGE = 3;          // WebKit only: the most a pixel may differ from a whole repaint (of 255, premultiplied); measured 1-2 (see check())
 
 let bib;
 before(async () => { if (skip) return; bib = await startBible(); });
 after(async () => { if (bib) await bib.stop(); });
 
-// In the frame: window.__fp = {synth, pass, drain, look, hash, whole, pending}.
+// In the frame: window.__fp = {synth, pass, drain, look, versusWhole, pending, identity, measured}.
 const install = (frame) => frame.evaluate(() => {
   const list = document.getElementById('verses'), r2 = (n) => Math.round(n * 100) / 100;
   const frameDone = () => new Promise((r) => requestAnimationFrame(() => r()));
@@ -64,18 +67,21 @@ const install = (frame) => frame.evaluate(() => {
     return out;
   }
   // Draw calls on the ink canvas (a stroke() or fill() per drawn piece): counts what a task drew.
-  const ctx = INK.canvas.getContext('2d'); let draws = 0;
+  const ctx = INK.canvas.getContext('2d'); let draws = 0, rects = 0;
   for (const k of ['stroke', 'fill']) { const f = ctx[k]; ctx[k] = function () { draws++; return f.apply(this, arguments); }; }
+  // Measuring: every Range rect read (placements() anchors words with Ranges). Counts, not time: the speed pin below.
+  for (const k of ['getBoundingClientRect', 'getClientRects']) { const f = Range.prototype[k]; Range.prototype[k] = function () { rects++; return f.apply(this, arguments); }; }
+  function measured(fn) { const r0 = rects; fn(); return rects - r0; }
   // One pass top to bottom, STEP_PX a frame; with `ink`, INK.load(ink) at frame `loadAt` (timed, its draws counted).
   async function pass({ ink, loadAt, step, long }) {
     list.scrollTop = 0; await frameDone(); await frameDone();
-    const gaps = []; let last = performance.now(), loadMs = null, syncDraws = null, draws0 = draws;
+    const gaps = []; let last = performance.now(), loadMs = null, syncDraws = null, syncRects = null, draws0 = draws;
     for (let i = 0; i < 3000 && list.scrollTop < list.scrollHeight - list.clientHeight - 1; i++) {
-      if (ink && i === loadAt) { const d0 = draws, a = performance.now(); INK.load(ink); loadMs = performance.now() - a; syncDraws = draws - d0; }
+      if (ink && i === loadAt) { const d0 = draws, r0 = rects, a = performance.now(); INK.load(ink); loadMs = performance.now() - a; syncDraws = draws - d0; syncRects = rects - r0; }
       list.scrollTop += step; await frameDone(); const t = performance.now(); gaps.push(t - last); last = t;
     }
     const worst = Math.max(...gaps.slice(1)), over50 = gaps.slice(1).filter((g) => g > long).length;
-    return { frames: gaps.length, worst: Math.round(worst), over50, loadMs: loadMs && Math.round(loadMs), syncDraws, passDraws: draws - draws0, pending: pending() };
+    return { frames: gaps.length, worst: Math.round(worst), over50, loadMs: loadMs && Math.round(loadMs), syncDraws, syncRects, passDraws: draws - draws0, pending: pending() };
   }
   async function drain() { for (let i = 0; i < 600 && pending() > 0; i++) await frameDone(); await frameDone(); return pending(); }
   // Every placed group: is the canvas inked at the middle of its first stroke? (device px, a 7x7 box; scrolled to it first)
@@ -89,13 +95,27 @@ const install = (frame) => frame.evaluate(() => {
     }
     return { placed: pl.length, groups: INK.groups().length, miss };
   }
-  // The canvas pixels as one number per band of rows (the whole store, summed in the page).
-  function hash() { const c = INK.canvas, x = c.getContext('2d'), out = []; let inked = 0;
-    for (let y = 0; y < c.height; y += 512) { const d = x.getImageData(0, y, c.width, Math.min(512, c.height - y)).data; let h = 0; for (let i = 0; i < d.length; i++) if (d[i]) { h = (h * 31 + d[i] + i) | 0; inked++; } out.push(h); }
-    return { bands: out, inked }; }
-  // The same canvas drawn in ONE whole repaint (render(): the layout changed), for the pixel comparison.
-  async function whole() { INK.render(); await frameDone(); return hash(); }
-  window.__fp = { synth, pass, drain, look, hash, whole, pending };
+  // The canvas against the same canvas drawn in ONE whole repaint (render(): the layout changed). Per pixel, premultiplied
+  // (an alpha-1 pixel's colour is noise): how many differ, by how much at most, and how many are inked.
+  async function versusWhole() {
+    const c = INK.canvas, x = c.getContext('2d'), A = x.getImageData(0, 0, c.width, c.height).data;
+    INK.render(); await frameDone(); const B = x.getImageData(0, 0, c.width, c.height).data;
+    let n = 0, max = 0, inked = 0;
+    for (let i = 0; i < A.length; i += 4) { if (A[i + 3]) inked++; if (A[i] === B[i] && A[i + 1] === B[i + 1] && A[i + 2] === B[i + 2] && A[i + 3] === B[i + 3]) continue;
+      let d = Math.abs(A[i + 3] - B[i + 3]); for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(A[i + k] * A[i + 3] - B[i + k] * B[i + 3]) / 255);
+      n++; max = Math.max(max, d); }
+    return { n, max: Math.round(max * 10) / 10, inked };
+  }
+  // The slice identity in this browser's layout: each verse unit's placements (INK.placements(keep), what a progressive load
+  // measures) against one whole pass, byte for byte. Units as PAInkPaint makes them (verses joined by a cluster).
+  function identity() {
+    const gs = INK.groups(), rows = new Map(); for (const v of list.querySelectorAll('.verse')) rows.set(+v.dataset.n, { top: 0, height: 1 });
+    const units = PAInkPaint.unitsOf(gs, rows, () => false), got = new Map(), key = (g) => (g.verse == null ? '-' : g.verse);
+    for (const u of units) for (const p of INK.placements((g) => u.keep.has(key(g)))) got.set(p.g, p);
+    const js = (pl) => JSON.stringify(pl.map((p) => p && [p.g.verse, p.g.lang, p.at, p.orphan]));
+    return { units: units.length, same: js(gs.map((g) => got.get(g))) === js(INK.placements()) };
+  }
+  window.__fp = { synth, pass, drain, look, versusWhole, pending, identity, measured };
 });
 
 async function openJohn3(ctx) {
@@ -106,7 +126,7 @@ async function openJohn3(ctx) {
 }
 const strokesOf = (ink) => Object.values(ink).reduce((a, arr) => a + arr.reduce((b, g) => b + g.strokes.length, 0), 0);
 
-test('ink that arrives mid-scroll: the load draws only round the view, the rest follows in bands, and the first pass is as smooth as the second', { skip, timeout: 240000 }, async () => {
+test('ink that arrives mid-scroll: the load measures and draws one slice, the rest follows a slice a frame, and the first pass is as smooth as the second', { skip, timeout: 240000 }, async () => {
   const ctx = await bib.browser.newContext({ viewport: VIEW, deviceScaleFactor: 2 });
   try {
     const { frame, ink } = await openJohn3(ctx);
@@ -115,44 +135,71 @@ test('ink that arrives mid-scroll: the load draws only round the view, the rest 
     const p1 = await frame.evaluate(([k, at, st, lg]) => __fp.pass({ ink: k, loadAt: at, step: st, long: lg }), [ink, LOAD_AT, STEP_PX, LONG_MS]);
     assert.equal(await frame.evaluate(() => __fp.drain()), 0, 'every band was drawn after the pass');
     const p2 = await frame.evaluate(([st, lg]) => __fp.pass({ step: st, long: lg }), [STEP_PX, LONG_MS]);
-    console.log(JSON.stringify({ engine: process.env.PA_E2E_ENGINE || 'chromium', view: VIEW, strokes: total, pass1: p1, pass2: p2 }));
+    console.log(JSON.stringify({ engine: ENGINE, view: VIEW, strokes: total, pass1: p1, pass2: p2 }));
+    assert.deepEqual(await frame.evaluate(() => __fp.identity()).then((x) => x.same), true, 'each verse unit placed alone is placed as in one whole pass');
     assert.ok(p1.frames > 100 && p2.frames > 100, `CONTROL: both passes scrolled the chapter (${p1.frames}, ${p2.frames} frames)`);
-    assert.ok(p1.syncDraws > 0, 'the ink in view is drawn inside the load, at once (never delayed)');
-    assert.ok(p1.syncDraws <= total * IN_VIEW_PART, `the load's own task drew ${p1.syncDraws} of ${total} strokes: only the view's band`);
+    assert.ok(p1.syncDraws > 0, 'the ink nearest the view starts inside the load (never delayed a frame)');
+    assert.ok(p1.syncDraws <= total * IN_VIEW_PART, `the load's own task drew ${p1.syncDraws} of ${total} strokes: one slice`);
+    // THE MEASURING PIN (review 2026-12-20): a whole pass's Range reads against the load's own. Reverting the progressive
+    // measuring makes the load read them all.
+    const wholeRects = await frame.evaluate(() => __fp.measured(() => INK.render()));
+    assert.ok(wholeRects > 100, `CONTROL: a whole pass reads Ranges (${wholeRects})`);
+    assert.ok(p1.syncRects <= wholeRects * IN_VIEW_PART, `the load's own task read ${p1.syncRects} Range rects, a whole pass ${wholeRects}: one slice`);
     assert.ok(p1.passDraws >= total, `every stroke was drawn during the first pass (${p1.passDraws} draws for ${total} strokes)`);
     assert.equal(p2.passDraws, 0, 'the second pass draws nothing');
     assert.ok(p1.worst <= p2.worst * FACTOR + SLACK_MS, `first pass worst frame ${p1.worst} ms vs second pass ${p2.worst} ms`);
-    assert.ok(p1.over50 <= 1, `frames over ${LONG_MS} ms in the first pass: ${p1.over50} (the bands must not stall)`);
+    assert.ok(p1.over50 <= 1, `frames over ${LONG_MS} ms in the first pass: ${p1.over50} (the slices must not stall)`);
   } finally { await ctx.close(); }
 });
 
-test('after the bands: every stroke is drawn where it is placed, the pixels are those of one whole repaint, and a rotation and a language switch mid-bands too', { skip, timeout: 300000 }, async () => {
+test('after a progressive load: every stroke is drawn where it is placed, placements and pixels are one whole pass\'s; a rotation, a language switch, A+ and a chapter change mid-load too', { skip, timeout: 300000 }, async () => {
   const ctx = await bib.browser.newContext({ viewport: VIEW, deviceScaleFactor: 2 });
   try {
     const { page, frame, ink } = await openJohn3(ctx);
     const loadMid = () => frame.evaluate((k) => { document.getElementById('verses').scrollTop = 1500; INK.load(k); return __fp.pending(); }, ink);
     const check = async (tag) => {
       assert.equal(await frame.evaluate(() => __fp.drain()), 0, `${tag}: every band drawn`);
-      const banded = await frame.evaluate(() => __fp.hash()), lk = await frame.evaluate(() => __fp.look());
+      const lk = await frame.evaluate(() => __fp.look());
       assert.equal(lk.placed, lk.groups, `${tag}: every group is placed`);
       assert.deepEqual(lk.miss, [], `${tag}: every group is on the canvas where it is placed`);
-      assert.deepEqual(await frame.evaluate(() => __fp.whole()), banded, `${tag}: the banded canvas is the whole repaint's, pixel for pixel`);
-      assert.ok(banded.inked > 10000, `${tag}: CONTROL: ink is on the canvas (${banded.inked} px)`);
+      const id = await frame.evaluate(() => __fp.identity());
+      assert.ok(id.units > 10 && id.same, `${tag}: each of ${id.units} verse units placed alone is placed as in one whole pass`);
+      const vs = await frame.evaluate(() => __fp.versusWhole()); console.log(JSON.stringify({ engine: ENGINE, tag, versusWhole: vs }));
+      assert.ok(vs.inked > 10000, `${tag}: CONTROL: ink is on the canvas (${vs.inked} px)`);
+      if (ENGINE !== 'webkit') assert.equal(vs.n, 0, `${tag}: the progressive canvas is the whole repaint's, pixel for pixel (${JSON.stringify(vs)})`);
+      // WebKit: a translucent highlighter's faintest edge pixels depend on the OTHER highlighters in the same flush, even far ones
+      // (measured 2026-12-20: one highlight drawn alone, or with its own region, leaves a cap pixel at alpha 0; drawn with the
+      // highlights of verses 1-4, 1,500 px away, the same pixel is alpha 1). Any partial repaint meets this, the pen lift's too.
+      else assert.ok(vs.max <= FRINGE && vs.n * 1000 < vs.inked, `${tag}: the progressive canvas is the whole repaint's but for faint highlight fringe (${JSON.stringify(vs)})`);
     };
-    assert.ok(await loadMid() > 0, 'CONTROL: bands were left for later (the load is sliced)');
+    assert.ok(await loadMid() > 0, 'CONTROL: units were left for later (the load is progressive)');
     await check('landscape');
-    assert.ok(await loadMid() > 0, 'CONTROL: bands pending before the rotation');
+    assert.ok(await loadMid() > 0, 'CONTROL: units pending before the rotation');
     await page.setViewportSize(PORTRAIT);
-    await check('rotated to portrait mid-bands');
+    await check('rotated to portrait mid-load');
     await page.setViewportSize(VIEW);
-    assert.ok(await loadMid() > 0, 'CONTROL: bands pending before the language switch');
+    assert.ok(await loadMid() > 0, 'CONTROL: units pending before the language switch');
     await frame.evaluate(() => setOrder(true));   // 经文顺序: English first; the lines swap, the ink follows
-    await check('English first mid-bands');
+    await check('English first mid-load');
     await frame.evaluate(() => setOrder(false));
+    assert.ok(await loadMid() > 0, 'CONTROL: units pending before the font size change');
+    await frame.evaluate(() => { document.documentElement.style.setProperty('--fs', '1.2'); window.postMessage({ pa: 'prefs', fontScale: 1.2 }, '*'); });   // the shell's A+ (the lines re-wrap)
+    await new Promise((r) => setTimeout(r, 300));
+    await check('A+ mid-load');
+    await frame.evaluate(() => { document.documentElement.style.setProperty('--fs', '1'); window.postMessage({ pa: 'prefs', fontScale: 1 }, '*'); });
+    assert.ok(await loadMid() > 0, 'CONTROL: units pending before the chapter change');
+    await frame.evaluate(() => goChapter(42, 4));   // John 4, and back: the pending load is dropped with its chapter
+    await frame.waitForFunction(() => chapter === 4 && document.querySelectorAll('.verse').length > 20 && !ANN_LOADING, null, { timeout: 30000 });
+    assert.equal(await frame.evaluate(() => __fp.pending()), 0, 'nothing of John 3 is still being placed on John 4');
+    assert.equal(await frame.evaluate(() => INK.groups().length), 0, 'John 4 has no ink here');
+    await frame.evaluate(() => goChapter(42, 3));
+    await frame.waitForFunction(() => chapter === 3 && document.querySelectorAll('.verse').length > 20 && !ANN_LOADING, null, { timeout: 30000 });
+    assert.ok(await loadMid() > 0, 'CONTROL: John 3 again, loaded mid-chapter');
+    await check('John 3 again');
   } finally { await ctx.close(); }
 });
 
-test('a stroke written while the bands are still being drawn is kept: on the canvas, in memory and on disk', { skip, timeout: 240000 }, async () => {
+test('a stroke, the eraser and undo while a load is still placed and drawn: each kept, on the canvas, in memory and on disk', { skip, timeout: 240000 }, async () => {
   const ctx = await bib.browser.newContext({ viewport: VIEW, deviceScaleFactor: 2 });
   try {
     const { frame, ink } = await openJohn3(ctx);
@@ -164,7 +211,7 @@ test('a stroke written while the bands are still being drawn is kept: on the can
       await __pen.stroke({ pts, id: 77, dt: 8 }, (x, yy) => [x, yy]);
       return { pend, groups: INK.groups().length };
     }, ink);
-    assert.ok(r.pend > 0, 'CONTROL: the stroke went in while bands were pending');
+    assert.ok(r.pend > 0, 'CONTROL: the stroke went in while units were pending');
     assert.equal(r.groups, n0 + 1, 'the stroke is in memory beside the loaded ink');
     assert.equal(await frame.evaluate(() => __fp.drain()), 0, 'every band drawn');
     const lk = await frame.evaluate(() => __fp.look());
@@ -172,5 +219,19 @@ test('a stroke written while the bands are still being drawn is kept: on the can
     const file = path.join(bib.root, 'workspace', 'data', 'bible', 'notes', NOTES), t0 = Date.now(); let disk = 0;
     while (Date.now() - t0 < 20000) { try { const j = readNoteJson(file); disk = Object.values((j && j.ink) || {}).reduce((a, arr) => a + arr.length, 0); } catch { /* not written yet */ } if (disk === n0 + 1) break; await new Promise((res) => setTimeout(res, 200)); }
     assert.equal(disk, n0 + 1, 'the save carries the loaded ink and the new stroke');
+    // The eraser across a verse while units are pending, then undo: what it crossed goes, and comes back, nothing else moves.
+    const e = await frame.evaluate(async (k) => {
+      const list = document.getElementById('verses'); list.scrollTop = 0; INK.load(k); const pend = __fp.pending(), n1 = INK.groups().length;
+      INK.setPen({ t: 'erase' }); const el = list.querySelectorAll('.verse')[1].querySelector('.ven'), b = el.getBoundingClientRect(), pts = [];
+      for (let x = b.left + 4; x < b.right - 4; x += 4) pts.push([x, b.top - 2]);
+      await __pen.stroke({ pts, id: 78, dt: 2 }, (x, y) => [x, y]); const n2 = INK.groups().length;
+      INK.undo(); INK.setPen({ t: 'pen' }); return { pend, n1, n2, n3: INK.groups().length };
+    }, ink);
+    assert.ok(e.pend > 0, 'CONTROL: the eraser went in while units were pending');
+    assert.ok(e.n2 < e.n1, `the eraser took what it crossed (${e.n1} -> ${e.n2})`);
+    assert.equal(e.n3, e.n1, 'undo brought it back');
+    assert.equal(await frame.evaluate(() => __fp.drain()), 0, 'every unit placed');
+    const lk2 = await frame.evaluate(() => __fp.look());
+    assert.equal(lk2.groups, e.n1); assert.deepEqual(lk2.miss, [], 'after erase and undo every group is on the canvas');
   } finally { await ctx.close(); }
 });

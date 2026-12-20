@@ -159,8 +159,9 @@
     let last=null, swap=null; const Frame=window.PAInkFrame;   // last: the latest pen stroke {g,t,ext}, for a burst
     if(!Frame) throw new Error('PAInkAnchor.attach: PAInkFrame missing — web/ink-frame.inline.html must be inlined first');
     const Paint=window.PAInkPaint; if(!Paint) throw new Error('PAInkAnchor.attach: PAInkPaint missing — web/ink-paint.inline.html must be inlined first');
-    const paint=Paint.surface({canvas,container,maxPx:ink.MAX_CANVAS_PX,fill}), relaid=()=>{ paint.reset(); schedule(); }, whole=sl=>{ paint.reset(sl); reflow(); };   // the layout may have changed (a resize; the host's render()/load()): redo the whole canvas; sl: sliced, the view first (load)
-    let ctx=null, cur=null, swallowClick=false, groups=[], scheduled=false, dead=false, fs=1;   // fs: the shell's last fontScale, for the readout
+    const paint=Paint.surface({canvas,container,maxPx:ink.MAX_CANVAS_PX,ink,live:()=>cur&&cur.pts,pen:()=>pen,drawGroup,drawLive}), relaid=()=>{ paint.reset(); schedule(); };   // the layout may have changed (a resize, the shell's font): redo the whole canvas
+    const whole=()=>{ paint.reset(); if(unseen) fresh(); else reflow(); };   // the host's render(): the layout changed; a load not shown yet (no verses then) starts now, progressively
+    let cur=null, swallowClick=false, groups=[], scheduled=false, dead=false, fs=1, unseen=false;   // fs: the shell's last fontScale, for the readout; unseen: a load came before the verses
     // First-use tip (ADR 0030), beside the first VERSE (not the list, taller than the screen; not the ink canvas or the orphan bucket, which are also children of the container).
     if(window.PATips) window.PATips.register({id:'bible-pencil-verses',anchor:()=>container.querySelector('.verse'),text:TIP,pen:true});   // Pencil only (phone audit #3)
     const cs=container.style; if(!cs.position) cs.position='relative';   // the canvas is placed at the list's content origin
@@ -171,7 +172,8 @@
     const lineEls=()=>{ const out=[]; for(const v of container.querySelectorAll('.verse')){ const n=+v.dataset.n; for(const [lang,sel] of LINES){ const el=v.querySelector(sel); if(el) out.push({n,lang,el}); } } return out; };
     // memo: within ONE placements() (first-scroll fix, 2026-12-20), the lines by verse|lang and each element's measurer (its text, read once; rects stay live). It was a query of every verse per lookup.
     let memo=null; const lineEl=(n,lang)=>{ if(memo) return memo.lines.get(n+'|'+lang)||null; for(const L of lineEls()) if(L.n===n&&L.lang===lang) return L.el; return null; };
-    const mz=el=>{ if(!memo) return measurer(el); let m=memo.ms.get(el); if(!m) memo.ms.set(el,m=measurer(el)); return m; };
+    const mz=el=>{ if(!memo) return measurer(el); let m=memo.ms.get(el); if(!m) memo.ms.set(el,m=measurer(el)); return m; };   // reversed below: the FIRST line of a verse|lang wins, as lineEl's search
+    function scoped(f){ if(memo) return f(); const all=lineEls(); memo={all,lines:new Map(all.slice().reverse().map(L=>[L.n+'|'+L.lang,L.el])),ms:new Map()}; try{ return f(); }finally{ memo=null; } }
 
     // Anchor a finished stroke: the line under its box, the characters under it, the range's rect.
     function anchor(pts,t0){
@@ -203,16 +205,15 @@
     }
     const env=Frame.env({container,lineEl,local,measurer:mz,trimRange}), colW=env.colW;
     const strokesOf=(pts,box)=>({strokes:[Object.assign({p:pts.map(p=>[round2(p.x-box.l),round2(p.y-box.t),round2(p.p)]),c:pen.c,w:pen.w,t:pen.t},pen.t==='highlighter'?{a:pen.a}:{})]});
-    // Where every group draws now. An orphan (no line, quote gone, or never anchored) has no place on
-    // the text and gets a row in the bucket, which this also lays out (so the canvas sizes after it).
-    function placements(){ const lines=lineEls(); if(memo) return placed(lines);   // reversed: the FIRST line of a verse|lang wins, as lineEl's search
-      memo={lines:new Map(lines.slice().reverse().map(L=>[L.n+'|'+L.lang,L.el])),ms:new Map()}; try{ return placed(lines); }finally{ memo=null; } }
-    function placed(lines){
+    // Where every group draws now. An orphan (no line, quote gone, or never anchored) has no place on the text and gets a row in the bucket,
+    // which this also lays out (so the canvas sizes after it). keep(g): a progressive load's slice, only those verses (PAInkPaint.progress), no bucket.
+    const placements=keep=>scoped(()=>placed(memo.all,keep));
+    function placed(lines,keep){
       const out=[];
       // No .verse at all: the list is not laid out yet ('Loading…' / 'Could not load'), so nothing is an orphan — nothing is drawn and the bucket is taken away until the chapter's text is in.
       if(!lines.length){ layoutBucket(container,bucket,[],local); return groups.map(g=>({g,at:null,orphan:false})); }
-      const writing=Frame.places(groups,env);
-      for(const g of groups){
+      const writing=Frame.places(groups,env,keep);
+      for(const g of groups){ if(keep&&!keep(g)) continue;
         if(writing.has(g)){ out.push({g,at:writing.get(g),orphan:false}); continue; }
         const el=g.verse==null||Frame.isLine(g)?null:lineEl(g.verse,g.lang); if(!el){ out.push({g,at:null,orphan:true}); continue; }
         const m=mz(el), r=resolveRange(m.text,g);
@@ -221,30 +222,28 @@
         out.push({g,at:place(g,rect),orphan:false});
       }
       const fin=Frame.followEnclosures(Frame.shiftClusters(out,env),groups,env);   // a word across lines stays one word; a circle keeps its words
-      layoutBucket(container,bucket,fin.filter(p=>p.orphan),local);
+      if(!keep) layoutBucket(container,bucket,fin.filter(p=>p.orphan),local);
       return fin;
     }
-    // Two passes, the pad's compose order: every highlighter stroke first, then the ink over it. A
-    // stroke with no t (written before the pen sheet) is a pen stroke.
-    const isHl=s=>s.t==='highlighter';
-    function drawGroup(g,at,hl){
-      if(!at) return;
-      for(const s of g.strokes) if(isHl(s)===hl) ink.drawStroke(ctx,s.p.map(p=>({x:at.ox+p[0]*at.s,y:at.oy+p[1]*at.s,p:p[2]})),s.c,s.w*at.s,s.t||'pen',s.a);
-    }
+    // A load is shown nowhere yet, so it is placed AND drawn progressively, the view's verses first (PAInkPaint.progress); with no verses yet, the host's render() after them starts it.
+    function fresh(){ if(dead) return; paint.reset(); if(canvas.parentNode!==container) container.appendChild(canvas); unseen=!container.querySelectorAll('.verse').length; if(unseen||!groups.length) return reflow();
+      scoped(()=>{ const rows=new Map(); for(const L of memo.all){ const r=local(L.el.getBoundingClientRect()), o=rows.get(L.n); rows.set(L.n,!o?r:{top:Math.min(o.top,r.top),height:Math.max(o.top+o.height,r.top+r.height)-Math.min(o.top,r.top)}); }
+        paint.progress({groups,rows,place:placements,batch:scoped,sync:loose,bucket:ps=>layoutBucket(container,bucket,ps,local)}); }); }
+    // May be an orphan (no line, or a word-pinned quote no longer at its place): placed with the view, so the bucket is laid out once (PAInkPaint.progress).
+    const loose=g=>{ const el=g.verse!=null&&lineEl(g.verse,g.lang); return !el||(!Frame.isLine(g)&&resolveRange(mz(el).text,g).orphan); };
     // Re-measure every anchor and repaint only the box that changed (PAInkPaint): a pen lift on a long chapter
     // must not redo the whole 16-megapixel canvas. The canvas is re-appended when the host rebuilt the list.
     function reflow(){
       if(dead) return; if(canvas.parentNode!==container){ container.appendChild(canvas); paint.reset(); }
-      const placed=placements(), p=paint.begin(placed); fill(p.ctx,placed,p.hit); paint.end(!!cur);   // placements() lays the bucket out first: the canvas must cover it
+      paint.paint(placements(),!!cur);   // placements() lays the bucket out first: the canvas must cover it; the drawing pass is PAInkPaint's
     }
-    // The drawing pass, also run by PAInkPaint for each later band of a sliced repaint (clipped to it).
-    function fill(c,placed,hit){ ctx=c; for(const {g,at} of placed) if(hit(g)) drawGroup(g,at,true);
-      if(cur&&pen.t==='highlighter') ink.drawStroke(ctx,cur.pts,pen.c,pen.w,pen.t,pen.a);   // live highlighter: behind the ink too
-      for(const {g,at} of placed) if(hit(g)) drawGroup(g,at,false);
-      if(cur&&pen.t==='pen') drawLive(cur.pts,0); }
-    function schedule(){ if(scheduled||dead) return; scheduled=true; const raf=window.requestAnimationFrame||(f=>setTimeout(f,0)); raf(()=>{ scheduled=false; reflow(); }); }
+    // Two passes, the pad's compose order (PAInkPaint's fill): every highlighter stroke first, then the ink over it. A stroke with no t (written before the pen sheet) is a pen stroke.
+    const isHl=s=>s.t==='highlighter';
+    function drawGroup(ctx,g,at,hl){ if(!at) return;
+      for(const s of g.strokes) if(isHl(s)===hl) ink.drawStroke(ctx,s.p.map(p=>({x:at.ox+p[0]*at.s,y:at.oy+p[1]*at.s,p:p[2]})),s.c,s.w*at.s,s.t||'pen',s.a); }
     // segTo sets only the width: the live stroke takes the chosen colour here, or it paints canvas-default black until lift.
-    function drawLive(pts,from){ ctx.save(); ctx.strokeStyle=pen.c; ctx.lineCap='round'; for(let i=Math.max(1,from);i<pts.length;i++) ink.segTo(ctx,pen.w,i>=2?pts[i-2]:null,pts[i-1],pts[i]); ctx.restore(); }
+    function drawLive(ctx,pts,from){ ctx.save(); ctx.strokeStyle=pen.c; ctx.lineCap='round'; for(let i=Math.max(1,from);i<pts.length;i++) ink.segTo(ctx,pen.w,i>=2?pts[i-2]:null,pts[i-1],pts[i]); ctx.restore(); }
+    function schedule(){ if(scheduled||dead) return; scheduled=true; const raf=window.requestAnimationFrame||(f=>setTimeout(f,0)); raf(()=>{ scheduled=false; reflow(); }); }
 
     // ── Pen capture: pen only, capture phase (the list's tap and long-press never see the Pencil; touch and mouse pass), by THE STROKE RULE (top).
     const LIFT_RUN=2, inside=t=>!!t&&(t===container||(typeof container.contains==='function'&&container.contains(t)));
@@ -260,7 +259,7 @@
     function onMove(e){ if(!cur&&e.pointerType==='pen'&&e.buttons>0) rec(e,'no-stroke',{in:inside(e.target)}); if(!cur||e.pointerId!==cur.id) return; e.preventDefault();   // rule 1: a move never opens a stroke; rule 2: only its own pointer's samples
       if(e.buttons===0){ if(++cur.hov>=LIFT_RUN&&!cur.liftedMaybe){ cur.liftedMaybe=true; rec(e,'lift-maybe'); } else rec(e,'hover'); return; } cur.hov=0;   // rule 2: hover is never ink; LIFT_RUN in a row is a lift (the lost-lift shape sends 2+), one stray is not
       if(cur.liftedMaybe){ finish(null,'rule4'); if(enabled()&&insideAt(e)) start(e); else rec(e,'no-stroke',{in:false}); return; } rec(e,'add');   // rule 4
-      const n0=cur.pts.length, co=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[]; for(const ev of co.length?co:[e]){ cur.pts.push(point(ev)); paint.inked(cur.pts[cur.pts.length-1],pen.w); } if(pen.t==='pen') drawLive(cur.pts,n0); else if(pen.t==='highlighter') schedule(); }   // co: every sample iPadOS batched into this move (the pad's extendStroke reads them too)
+      const n0=cur.pts.length, co=typeof e.getCoalescedEvents==='function'?e.getCoalescedEvents():[]; for(const ev of co.length?co:[e]){ cur.pts.push(point(ev)); paint.inked(cur.pts[cur.pts.length-1],pen.w); } if(pen.t==='pen') paint.live(cur.pts,n0); else if(pen.t==='highlighter') schedule(); }   // co: every sample iPadOS batched into this move (the pad's extendStroke reads them too)
     const onUp=e=>{ if(cur&&e.pointerId===cur.id) finish(e,'lift'); };   // rule 5
     function finish(e,why){   // e: the stroke's own pointerup, or null (rules 3, 4, cancel); why: the record's reason
       const pts=cur.pts, t0=cur.t0, id=cur.id; if(e&&!cur.liftedMaybe&&ink.liftTail) ink.liftTail(pts,point(e)); cur=null; swallowClick=true; setTimeout(()=>{ swallowClick=false; },0);   // liftTail: a flick's tail (PANote.ink; a host's own older ink may lack it); never after hover (rule 2)
@@ -287,9 +286,9 @@
     return {
       render:()=>whole(), reflow:()=>whole(), canvas, painted:paint.last, pending:paint.pending, isDrawing:()=>!!cur,
       setPen:p=>{ pen=Object.assign({},DEFAULT_PEN,p||{}); }, pen:()=>Object.assign({},pen), onPen:f=>{ onPen=typeof f==='function'?f:null; },
-      groups:()=>groups.slice(), load:x=>{ if(cur){ rec({pointerId:cur.id},'finish-dropped:load',{n:cur.pts.length}); try{ container.releasePointerCapture(cur.id); }catch(_){ /* harmless: the pointer may be up already */ } cur=null; } /* an open stroke (its lift was lost) belongs to the ink load() replaces: dropped, or the next pen-down saved it into the new chapter */ groups=unpack(x); undoS=[]; redoS=[]; whole(true); hist(); }, clear:()=>commit([]),
+      groups:()=>groups.slice(), load:x=>{ if(cur){ rec({pointerId:cur.id},'finish-dropped:load',{n:cur.pts.length}); try{ container.releasePointerCapture(cur.id); }catch(_){ /* harmless: the pointer may be up already */ } cur=null; } /* an open stroke (its lift was lost) belongs to the ink load() replaces: dropped, or the next pen-down saved it into the new chapter */ groups=unpack(x); undoS=[]; redoS=[]; fresh(); hist(); }, clear:()=>commit([]),
       undo:()=>step(undoS,redoS,'undo'), redo:()=>step(redoS,undoS,'redo'), canUndo:()=>undoS.length>0, canRedo:()=>redoS.length>0, onHistory:f=>{ onHist=typeof f==='function'?f:null; },
-      placements, bucket,
+      placements:k=>(paint.drain(),placements(k)), bucket,   // a caller reads every placement as drawn: the pending load first
       readout:()=>READOUT({w:window.innerWidth,h:window.innerHeight,dpr:window.devicePixelRatio||1,fs,textW:container.getBoundingClientRect().width,n:groups.length,orphans:placements().filter(p=>p.orphan).length}),
       destroy:()=>{ dead=true; if(ro) ro.disconnect(); offs.forEach(f=>f()); for(const el of [canvas,bucket]) if(el.parentNode) el.parentNode.removeChild(el); },
     };

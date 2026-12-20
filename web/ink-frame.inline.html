@@ -99,12 +99,13 @@
   // Where every handwriting group draws now: Map group → {ox,oy,s}. A group whose line is gone is left
   // out (the caller buckets it). env: {lineEl(n,lang), local(rect), colW(lineRect), measureAt(el,w,s,e),
   // wholeOf(g,el), extentOf(g), memo: WeakMap} — memo keeps an old record's measured frame with the
-  // width it was measured at (records are never mutated; a changed width re-measures).
-  function places(groups,env){
+  // width it was measured at (records are never mutated; a changed width re-measures). keep(g): place only those groups (whole lines:
+  // a progressive load keeps whole verses); `hand` still reads ALL groups, its neighbours by list index.
+  function places(groups,env,keep){
     const hand=handwriting(groups,g=>{ const el=env.lineEl(g.verse,g.lang); return !!el&&env.wholeOf(g,el); },env.extentOf);
     const lines=new Map(), out=new Map();
     groups.forEach((g,i)=>{
-      if(!isLine(g)&&!hand[i]) return;
+      if((!isLine(g)&&!hand[i])||(keep&&!keep(g))) return;
       const el=env.lineEl(g.verse,g.lang); if(!el) return;
       const w=measuredAt(g,groups,el,env), m=env.memo.get(g);
       const f=m&&m.w===w?m.f:frameOf(g,groups,el,env); if(!m||m.w!==w) env.memo.set(g,{w,f}); if(!f) return;

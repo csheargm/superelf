@@ -12,36 +12,44 @@
      only when it was never painted, its size changed, or the host says the layout changed (reset()).
      FIRST SCROLL（首次滚动）(owner, 2026-12-20, iPad, v5.86.0, a chapter with heavy red and blue ink): "At the
      beginning the scrolling is sluggish; once the handwriting is loaded and passed, the scrolling seems
-     smooth". The chapter's ink arrives (load) while the reader already scrolls, and the whole canvas was
-     drawn in ONE task the scroll waited behind (Romans 8, 936 groups: 300 ms of drawing at 4x CPU, Chromium),
-     and a same-size canvas was re-allocated on every whole repaint. Now a whole repaint keeps a backing store
-     of the same size, and a SLICED one (reset(true): the host's load) draws only the band round the view at
-     once; the rest is drawn in bands, nearest the view first, a few ms per frame (CFG, read at use time).
-     Each band is cleared and drawn whole, highlighter first, so the pixels are those of one whole repaint.
-     API: PAInkPaint.surface({canvas, container, maxPx, fill}) returns
-       {begin(placed) → {ctx, hit(g)}, end(liveKept), inked(pt, w), reset(sliced), last(), pending()};
-     begin() sizes the canvas when needed, clips to the changed box and clears it; hit(g) says whether a
-     group must be drawn; end() lifts the clip. inked() records live ink drawn straight onto the canvas
-     between repaints (its box is cleared at the next one). last() → {full, box} of the latest repaint,
-     for tests; pending() → bands not drawn yet. fill(ctx, placed, hit) draws (the host's own pass; a band
-     calls it with the latest placements). Driven by test/ink-paint.test.mjs, test/ink-paint-e2e.test.mjs
-     and test/bible-ink-firstpass-e2e.test.mjs. -->
+     smooth". The chapter's ink arrives (load) while the reader already scrolls, and ALL of it was measured
+     (placements: Range rects, hidden line copies) and drawn in ONE task the scroll waited behind; WebKit then
+     rasterised every stroke in the next frame (the draw calls are recorded, the pixels come later: a second
+     stall as long as the first, gone when the strokes are not drawn). Now a load is PROGRESSIVE (progress()):
+     the ink is placed AND drawn a verse unit at a time, nearest the view first (the first slice in the load's own
+     task), in rAF slices bounded by time (SLICE_MS, the measuring) and by points drawn (POINTS, WebKit's deferred
+     rasterising), CFG read at use time. A unit is the verses tied by a word written
+     across them (bid): placements depend on the whole line and the cluster, never across units, so each
+     group's place is the one a whole pass gives (test/ink-paint.test.mjs pins it). A group is drawn only once
+     placed: each unit's region (its ink's rows, widened to end between known ink) is cleared and drawn with
+     every placed group meeting it, so a pixel's last draw had every group on it: the whole repaint's pixels.
+     A repaint while a load is still in progress (a pen lift, undo, a resize) is one whole repaint.
+     API: PAInkPaint.surface({canvas, container, maxPx, ink, live, pen, drawGroup, drawLive}) returns
+       {paint(placed, liveKept), progress(o), live(pts, from), inked(pt, w), reset(), last(), pending()};
+     paint() sizes the canvas when needed, clears and redraws the changed box (or all of it), drawing each
+     placed group the box meets: highlighters first, then the ink, then the live stroke (the host's
+     drawGroup/drawLive; live() → the live stroke's points, pen() → the pen). progress({groups, rows, place, sync, bucket, batch}) starts a progressive load
+     (see above; rows: verse → {top,height} in the list's px; place(keep) → placements of the kept groups;
+     sync(g): place it with the view; bucket(orphans) lays out the orphan row; batch(fn) runs fn in one
+     measuring scope). live() draws the live stroke's new segments; inked() records its box (cleared at the
+     next repaint). last() → {full, box} of the latest repaint, for tests; pending() → units not placed yet.
+     Driven by test/ink-paint.test.mjs, test/ink-paint-e2e.test.mjs and test/bible-ink-firstpass-e2e.test.mjs. -->
 <script id="pip-script">
 (function(){
   if(window.PAInkPaint) return;
   const EDGE=2;      // px kept around a stroke's widest line; guessed: covers the round caps' soft edge
   const SAME=0.05;   // px; a place that moved less is the same place (scroll offsets add float noise); guessed, far below what the eye sees
-  // The sliced repaint's tunables, read at use time (a test or a host may change them; no reload needed).
+  // The progressive load's tunables, read at use time (a test or a host may change them; no reload needed).
   const CFG={
-    NEAR_PX:120,   // CSS px drawn at once above and below the view; guessed: 4 frames of a 1500 px/s flick (24 px a frame)
-    BAND_PX:200,   // CSS px per band; measured: Romans 8 heavy ink is ~12 ms a band at 4x CPU (Chromium), ~3 ms at 1x
-    SLICE_MS:6,    // ms of band drawing per frame, at least one band; guessed: well under a 16.7 ms frame with room for the scroll
+    BAND_PX:200,   // CSS px a unit's region may be widened to end between ink; ink taller than that is cut through (a bracket down many verses)
+    SLICE_MS:4,    // ms of measuring per frame, at least one unit; measured: Romans 8 heavy ink, WebKit M-class Mac, ~1.5 ms a verse
+    POINTS:4000,   // stroke points drawn per frame; measured: WebKit rasterises ~1,000 points a ms after the task (M-class Mac), an iPad slower
   };
   const boxes=new WeakMap();   // a group's own box, px from its origin (groups are never edited in place)
   function ownBox(g){
     let b=boxes.get(g); if(b) return b;
-    b={l:Infinity,t:Infinity,r:-Infinity,b:-Infinity,sw:0};
-    for(const s of g.strokes){ if(s.w>b.sw) b.sw=s.w; for(const p of s.p){ if(p[0]<b.l) b.l=p[0]; if(p[0]>b.r) b.r=p[0]; if(p[1]<b.t) b.t=p[1]; if(p[1]>b.b) b.b=p[1]; } }
+    b={l:Infinity,t:Infinity,r:-Infinity,b:-Infinity,sw:0,n:0};
+    for(const s of g.strokes){ if(s.w>b.sw) b.sw=s.w; b.n+=s.p.length; for(const p of s.p){ if(p[0]<b.l) b.l=p[0]; if(p[0]>b.r) b.r=p[0]; if(p[1]<b.t) b.t=p[1]; if(p[1]>b.b) b.b=p[1]; } }
     if(!(b.r>=b.l)) b.l=b.t=b.r=b.b=0;
     boxes.set(g,b); return b;
   }
@@ -50,6 +58,7 @@
   const join=(a,b)=>!a?b:!b?a:{l:Math.min(a.l,b.l),t:Math.min(a.t,b.t),r:Math.max(a.r,b.r),b:Math.max(a.b,b.b)};
   const meets=(a,b)=>a.l<b.r&&b.l<a.r&&a.t<b.b&&b.t<a.b;
   const same=(a,b)=>Math.abs(a.ox-b.ox)<SAME&&Math.abs(a.oy-b.oy)<SAME&&Math.abs(a.s-b.s)<SAME/100;
+  const rec=(g,at)=>({ox:at.ox,oy:at.oy,s:at.s,box:boxOf(g,at)});
   // The changed box between what is shown (Map g → {ox,oy,s,box}) and `placed` ([{g,at}]); `next` is filled
   // with the new records. An unchanged group keeps its OLD record, so float noise never adds up.
   function changed(shown,placed,next){
@@ -57,17 +66,31 @@
     for(const {g,at} of placed){ const was=shown.get(g);
       if(!at){ if(was) d=join(d,was.box); continue; }
       if(was&&same(was,at)){ next.set(g,was); continue; }
-      const rec={ox:at.ox,oy:at.oy,s:at.s,box:boxOf(g,at)}; next.set(g,rec); d=join(join(d,rec.box),was&&was.box); }
+      const r=rec(g,at); next.set(g,r); d=join(join(d,r.box),was&&was.box); }
     for(const [g,was] of shown) if(!next.has(g)) d=join(d,was.box);
     return d;
   }
   // Whole device pixels, inside the canvas: a clip edge through a pixel would leave a seam in the ink it cuts.
   function snap(d,w,h,f){ const l=Math.max(0,Math.floor(d.l*f)/f), t=Math.max(0,Math.floor(d.t*f)/f); return {l,t,r:Math.max(l,Math.min(w,Math.ceil(d.r*f)/f)),b:Math.max(t,Math.min(h,Math.ceil(d.b*f)/f))}; }
+  // Rows [t,b] of boxes, merged where they touch (sorted by top).
+  function rowsOf(bs){ const iv=[]; for(const r of bs.slice().sort((a,b)=>a.t-b.t)){ const L=iv[iv.length-1]; if(L&&r.t<=L.b) L.b=Math.max(L.b,r.b); else iv.push({t:r.t,b:r.b}); } return iv; }
+  // The verse units of a load: verses tied by a cluster (bid: a word written across lines) are one unit, the
+  // orphan-bucket's groups (no verse) another. Each unit: {keep: Set of verse keys, t, b (its rows), sync}.
+  function unitsOf(groups,rows,sync){
+    const up=new Map(), top=k=>{ while(up.get(k)!==k) k=up.get(k); return k; }, key=g=>g.verse==null?'-':g.verse;
+    for(const g of groups){ const k=key(g); if(!up.has(k)) up.set(k,k); }
+    const byBid=new Map(); for(const g of groups) if(g.bid!=null){ const k=key(g), o=byBid.get(g.bid); if(o==null) byBid.set(g.bid,k); else up.set(top(k),top(o)); }
+    const out=new Map();
+    for(const g of groups){ const k=key(g), t=top(k); let u=out.get(t); if(!u) out.set(t,u={keep:new Set(),t:Infinity,b:-Infinity,sync:false});
+      if(!u.keep.has(k)){ u.keep.add(k); const r=rows.get(k); if(r){ u.t=Math.min(u.t,r.top); u.b=Math.max(u.b,r.top+r.height); } else u.sync=true; }
+      if(!u.sync&&sync(g)) u.sync=true; }
+    return [...out.values()];
+  }
 
   function surface(o){
-    const canvas=o.canvas, container=o.container;
+    const canvas=o.canvas, container=o.container, ink=o.ink;
     let ctx=null, f=1, shown=null, next=null, live=null, clipped=false, flow=null, dim=null, stat={full:false,box:null};
-    let sliced=false, pend=[], drawn=[], ticking=false;   // pend: bands {t,b} not drawn yet; drawn: the latest placements
+    let prog=null, ticking=false;   // prog: the progressive load in flight {p, left: units not placed, list: [{g,at}] in group order (at null until placed), idx: g → its index}
     // Where the content ends: the bottom of the last child in the flow, and the list's width. While that
     // has not moved, the content size has not either, and the canvas is left alone: resizing its box (the
     // zeroing below) makes the browser present the whole canvas again, the stall this file exists to avoid.
@@ -92,56 +115,80 @@
       const dpr=Math.max(1,window.devicePixelRatio||1), nf=Math.min(dpr,Math.sqrt(o.maxPx/(w*h))), cw=Math.round(w*nf), ch=Math.round(h*nf);
       f=nf; if(!ctx||canvas.width!==cw||canvas.height!==ch){ canvas.width=cw; canvas.height=ch; }
       ctx=canvas.getContext('2d'); ctx.setTransform(f,0,0,f,0,0);
-      // Round ends and joins, as the pad's setupCanvases and the live stroke (drawLive) use. A new backing store starts
+      // Round ends and joins, as the pad's setupCanvases and the live stroke (live()) use. A new backing store starts
       // with butt caps: every stroke's ends pulled back at the lift and a short Chinese dot shrank to ~20% (owner iPad 2026-12-13).
       ctx.lineCap='round'; ctx.lineJoin='round';
     }
-    // The view in the list's content px: scrollTop and the visible height (one read each, no layout loop).
-    const view=()=>{ const t=container.scrollTop||0; return {t,b:t+(container.clientHeight||window.innerHeight||0)}; };
-    // A whole repaint, sliced: the bands of [0,h] outside [lo,hi] (the view and NEAR_PX round it) wait in pend.
-    // Every band edge lies BETWEEN ink (cut): a path that crosses a clip edge is rasterised by Chromium with other
-    // anti-aliasing (measured: ~50 fringe pixels per crossing circle), so a band drawn later would not match a whole repaint.
-    function split(h,at){ const iv=[]; for(const r of [...at.values()].map(x=>x.box).sort((a,b)=>a.t-b.t)){ const L=iv[iv.length-1]; if(L&&r.t<=L.b) L.b=Math.max(L.b,r.b); else iv.push({t:r.t,b:r.b}); }
-      // Ink with no gap for more than a band (a bracket down many verses) is cut through all the same: a band stays a band.
-      const B=Math.max(1,CFG.BAND_PX), cut=(y,dn)=>{ for(const r of iv) if(y>r.t&&y<r.b){ const z=dn?r.b:r.t; return Math.abs(z-y)<=B?z:y; } return y; }, v=view(), out=[];
-      const lo=Math.max(0,cut(v.t-CFG.NEAR_PX,false)), hi=Math.min(h,cut(v.b+CFG.NEAR_PX,true));
-      for(let t=hi;t<h;){ const b=Math.min(h,cut(t+B,true)); out.push({t,b}); t=b; }
-      for(let b=lo;b>0;){ const t=Math.max(0,cut(b-B,false)); out.push({t,b}); b=t; }
-      return {lo,hi,out}; }
     // The clip is set in DEVICE px, whole numbers: a CSS-px rect times a fractional f lands a hair off the pixel grid, and
     // Chromium then rasterises everything under it with other anti-aliasing (measured: 7,500 fringe pixels off a whole repaint).
     function clip(d){ const L=Math.round(d.l*f), T=Math.round(d.t*f), R=Math.round(d.r*f), B=Math.round(d.b*f);
       ctx.save(); clipped=true; ctx.setTransform(1,0,0,1,0,0); ctx.beginPath(); ctx.rect(L,T,R-L,B-T); ctx.clip(); ctx.clearRect(L,T,R-L,B-T); ctx.setTransform(f,0,0,f,0,0); }
-    function begin(placed){
-      const {w,h}=measure(), whole=!ctx||!shown||shown.w!==w||shown.h!==h;
-      next={w,h,at:new Map()}; drawn=placed;
+    const unclip=()=>{ if(clipped){ ctx.restore(); clipped=false; } };
+    // The drawing pass over `placed` (group order), for the groups hit(g) says, and the live stroke; returns the points drawn.
+    // Highlighters first, then the ink, then the live stroke: the host's drawGroup(ctx, g, at, hl) and drawLive(ctx, pts, from).
+    function fill(placed,hit){ const cur=o.live(), pen=o.pen(); let n=0;
+      for(const {g,at} of placed) if(hit(g)){ o.drawGroup(ctx,g,at,true); n+=ownBox(g).n; }
+      if(cur&&pen.t==='highlighter') ink.drawStroke(ctx,cur,pen.c,pen.w,pen.t,pen.a);   // live highlighter: behind the ink too
+      for(const {g,at} of placed) if(hit(g)) o.drawGroup(ctx,g,at,false);
+      if(cur&&pen.t==='pen') o.drawLive(ctx,cur,0); return n; }
+    const drawLive=(pts,from)=>{ if(ctx) o.drawLive(ctx,pts,from); };
+    // A repaint: the changed box, or the whole canvas when it was never painted, its size changed, reset() was
+    // called or a progressive load is still in flight. liveKept: a stroke is still in progress and was redrawn,
+    // so its box stays marked for the next repaint.
+    function paint(placed,liveKept){
+      const {w,h}=measure(), whole=!ctx||!shown||!!prog||shown.w!==w||shown.h!==h; prog=null;
+      next={w,h,at:new Map()};
       let d=changed(whole?new Map():shown.at,placed,next.at);
-      if(whole){ back(w,h); ctx.clearRect(0,0,w,h); stat={full:true,box:{l:0,t:0,r:w,b:h}};
-        const s=sliced&&typeof o.fill==='function'?split(h,next.at):null; sliced=false; pend=s?s.out:[]; if(!pend.length) return {ctx,hit:()=>true};
-        d={l:0,t:s.lo,r:w,b:s.hi}; }   // the view's band now, clipped like a box; the rest after (tick)
-      else{ d=join(d,live); if(!d){ stat={full:false,box:null}; return {ctx,hit:()=>false}; } stat={full:false,box:null}; }
-      d=snap(d,w,h,f); if(!stat.full) stat.box=d; clip(d);
-      return {ctx,hit:g=>{ const r=next.at.get(g); return !!r&&meets(r.box,d); }};
+      if(whole){ back(w,h); ctx.clearRect(0,0,w,h); stat={full:true,box:{l:0,t:0,r:w,b:h}}; fill(placed,()=>true); }
+      else if((d=join(d,live))){ d=snap(d,w,h,f); stat={full:false,box:d}; clip(d); fill(placed,g=>{ const r=next.at.get(g); return !!r&&meets(r.box,d); }); }
+      else stat={full:false,box:null};
+      unclip(); shown=next; next=null; if(!liveKept) live=null;
     }
-    // One frame's bands, nearest the view first (below it before above on a tie: the reading direction), until
-    // SLICE_MS is spent. Each band is cleared and drawn with the LATEST placements (a pen lift or a box repaint
-    // in between only changes `drawn`); never inside a scroll handler, never a layout read per band.
+    // The view in the list's content px: scrollTop and the visible height (one read each, no layout loop).
+    const view=()=>{ const t=container.scrollTop||0; return {t,b:t+(container.clientHeight||window.innerHeight||0)}; };
+    const far=(u,v)=>u.t>=v.b?u.t-v.b:v.t>=u.b?v.t-u.b+0.5:0;   // below the view before above it on a tie: the reading direction
+    // Newly placed entries into what is shown, and each of their rows drawn whole: widened to end between the
+    // placed ink (within BAND_PX), cleared, and drawn with every placed group meeting it. Returns the points drawn.
+    function add(entries){
+      const at=shown.at, bs=[]; for(const e of entries){ const i=prog.idx.get(e.g); if(i!=null) prog.list[i]=e; if(e.at){ const r=rec(e.g,e.at); at.set(e.g,r); bs.push(r.box); } }
+      const known=rowsOf([...at.values()].map(r=>r.box)), B=Math.max(1,CFG.BAND_PX); let n=0;
+      const cut=(y,dn)=>{ for(const r of known) if(y>r.t&&y<r.b){ const z=dn?r.b:r.t; return Math.abs(z-y)<=B?z:y; } return y; };
+      for(const iv of rowsOf(bs.map(b=>({t:cut(b.t,false),b:cut(b.b,true)})))){
+        const d=snap({l:0,t:iv.t,r:shown.w,b:iv.b},shown.w,shown.h,f); clip(d);
+        try{ n+=fill(prog.list,g=>{ const r=at.get(g); return !!r&&meets(r.box,d); }); }finally{ unclip(); } }
+      return n;
+    }
+    // One unit's groups placed (o.place keeps only its verses), then drawn.
+    function placeUnit(p,u){ const keep=g=>u.keep.has(g.verse==null?'-':g.verse); return add(p.place(keep)); }
+    function progress(p){
+      prog=null; const units=unitsOf(p.groups,p.rows,p.sync), now=units.filter(u=>u.sync);
+      const first=now.length?p.place(g=>now.some(u=>u.keep.has(g.verse==null?'-':g.verse))):[];
+      p.bucket(first.filter(e=>e.orphan));   // every group that may be an orphan is in `now` (sync): the bucket is laid out once, before the canvas is sized
+      const {w,h}=measure(); back(w,h); ctx.clearRect(0,0,w,h); stat={full:true,box:{l:0,t:0,r:w,b:h}}; shown={w,h,at:new Map()}; live=null;
+      prog={p,left:units.filter(u=>!u.sync),list:p.groups.map(g=>({g,at:null})),idx:new Map(p.groups.map((g,i)=>[g,i]))};
+      add(first); slice(); if(prog) later();   // the first slice in the load's own task: the ink in view starts at once, and is never more than a slice
+    }
+    // One frame's units, nearest the view first, until SLICE_MS of measuring or POINTS drawn are spent (at least one).
+    // Not the view's whole ink at once: WebKit rasterises what a task drew in the NEXT frame (measured: the view's
+    // ~8,000 points in one task made a 40 ms frame after it), so the view's verses come in a few frames too.
+    function slice(){
+      const t0=performance.now(); let n=0;
+      if(prog.left.length) do{ const v=view(); let k=0; for(let i=1;i<prog.left.length;i++) if(far(prog.left[i],v)<far(prog.left[k],v)) k=i;
+        n+=placeUnit(prog.p,prog.left.splice(k,1)[0]); }while(prog.left.length&&performance.now()-t0<CFG.SLICE_MS&&n<CFG.POINTS);
+      if(!prog.left.length) prog=null;
+    }
     function tick(){
-      ticking=false; if(!pend.length||!shown||!ctx) return;
-      if(canvas.parentNode!==container){ pend=[]; return; }   // the host rebuilt the list: its next reflow repaints whole
-      const v=view(), dist=b=>b.t>=v.b?b.t-v.b:v.t>=b.b?v.t-b.b+0.5:0, t0=performance.now();
-      do{ let k=0; for(let i=1;i<pend.length;i++) if(dist(pend[i])<dist(pend[k])) k=i;
-        const d=snap({l:0,t:pend[k].t,r:shown.w,b:pend[k].b},shown.w,shown.h,f), at=shown.at; pend.splice(k,1);
-        clip(d); try{ o.fill(ctx,drawn,g=>{ const r=at.get(g); return !!r&&meets(r.box,d); }); } finally{ ctx.restore(); clipped=false; }
-      }while(pend.length&&performance.now()-t0<CFG.SLICE_MS);
+      ticking=false; if(!prog) return;
+      if(canvas.parentNode!==container){ prog=null; return; }   // the host rebuilt the list: its render() repaints whole
+      if(prog.p.batch) prog.p.batch(slice); else slice();
       later();
     }
-    function later(){ if(ticking||!pend.length||typeof o.fill!=='function') return; ticking=true; (window.requestAnimationFrame||(fn=>setTimeout(fn,0)))(tick); }
-    // liveKept: a stroke is still in progress and was redrawn, so its box stays marked for the next repaint.
-    function end(liveKept){ if(clipped){ ctx.restore(); clipped=false; } if(next){ shown=next; next=null; } if(!liveKept) live=null; later(); }
+    function later(){ if(ticking||!prog) return; ticking=true; (window.requestAnimationFrame||(fn=>setTimeout(fn,0)))(tick); }
     function inked(pt,w){ const p=(w||0)+EDGE; live=join(live,{l:pt.x-p,t:pt.y-p,r:pt.x+p,b:pt.y+p}); }
-    return {begin,end,inked,reset:s=>{ shown=null; flow=null; if(s) sliced=true; },last:()=>stat,pending:()=>pend.length};
+    // The rest of a progressive load now, in this task: for a caller that reads every placement as drawn (INK.placements()).
+    function drain(){ if(prog) (prog.p.batch||(f=>f()))(()=>{ while(prog) slice(); }); }   // each slice places at least one unit
+    return {paint,progress,drain,live:drawLive,inked,reset:()=>{ shown=null; flow=null; prog=null; },last:()=>stat,pending:()=>prog?prog.left.length:0};
   }
-  window.PAInkPaint={surface,boxOf,changed,snap,EDGE,SAME,CFG};
+  window.PAInkPaint={surface,boxOf,changed,snap,unitsOf,EDGE,SAME,CFG};
 })();
 </script>
