@@ -1,4 +1,13 @@
 {
+  "v5.85.0": {
+    "date": "2026-12-19",
+    "time": "2026-12-20T02:42:55.139Z",
+    "features": [
+      "智能笔记本翻页用纸张卷页动画 · Smart Notebook turns pages with the paper curl"
+    ],
+    "fixes": [],
+    "through": "040e3a10368af8d353f981ef07db52bfee9968fc"
+  },
   "v5.84.0": {
     "date": "2026-12-19",
     "time": "2026-12-20T02:33:19.638Z",
