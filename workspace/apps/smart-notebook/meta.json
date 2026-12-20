@@ -1,0 +1,9 @@
+{
+  "title": "Smart Notebook 智能笔记本",
+  "desc": "College notebooks: handwriting, photos & scans, with an AI study buddy",
+  "face": {
+    "label": "notebooks"
+  },
+  "version": "1.1.0",
+  "langFirst": "en"
+}

@@ -3,6 +3,14 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Built-in app follows the repo, the rest · 内置应用随版本更新的余项 (2026-12-20, fix/smart-notebook-owner-follows)
+- No control takes the built-in copy of an app the user edited: the start-up update keeps an edited page and only writes
+  'builtin-apps-update' with "edited" to the audit log; nothing tells the user. The only way back today is 撤销 · Undo
+  (lib/app-versions.mjs undoLastEdit) once per edit turn, at most VERSIONS_KEPT (20) turns, until the page is the
+  unedited one again; the next start then updates it. A "use the built-in version" control (it keeps data/) would close this.
+- The owner's meta.json is never updated (only index.html is): an owner copy published before 6b20bf14 has no
+  "langFirst": "en". Read in the code: only test/zh-first and test/lang read langFirst, so nothing the user sees changes.
+
 ## Update at launch or return, the rest · 启动或返回时更新的余项 (2026-12-19, fix/stale-build-simple, ADR 0068)
 - Five apps keep typed text in a box that lost focus only for a Save button (Brainstorm, Calendar, Church, Family,
   Rise); the busy check does not see that text, so a reload at launch or return can drop it. test/busy-typed-text lists them.
