@@ -3,6 +3,22 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Update at launch or return, the rest · 启动或返回时更新的余项 (2026-12-19, fix/stale-build-simple, ADR 0068)
+- Five apps keep typed text in a box that lost focus only for a Save button (Brainstorm, Calendar, Church, Family,
+  Rise); the busy check does not see that text, so a reload at launch or return can drop it. test/busy-typed-text lists them.
+- bible-note-chapter e2e fails 3 tests in WebKit on main too (seen on the test machine, not analysed).
+- Not tried on an iPad or a real link: the reload at launch or return, the cover, the stop path after update_commit_ms.
+- Possible UX gap (headless WebKit only): while the held reload is pending, requestAnimationFrame did not run, so the
+  cover "更新中… · Updating…" painted only after it was removed (Chromium painted in 16 to 48 ms). Input is still held
+  by the cover's focus. Needs one Simulator look on a stalled reload.
+- e2e case l raises the cover with updCover(true) only; a stronger l calls updAutoReload() with the shell held, reads
+  focus in the same evaluate, and avoids page.evaluate and mouse.move (both wait on the held navigation) until input ends.
+- Background requests while the cover is up (PUT /api/profile about 20 ms after, POST /api/save-data at 2 to 3.4 s):
+  not caused by input, note files unchanged; source not traced.
+- Not verified: whether the focused cover shows a focus ring.
+- stale-build-e2e case d failed once in WebKit ('every stroke reached the node 2 !== 16'), then passed 3 of 3 alone;
+  case d never raises the cover. May exist on main too, not verified.
+
 ## Smart Notebook curl page turn, the rest · 智能笔记本卷页翻页的余项 (2026-12-19, feat/curl-default)
 - Already on main before the curl (same on both builds, Chromium and WebKit, synthetic events): in landscape, a finger
   swipe made while a pen stroke is held turns the page and that pen stroke is not saved; in portrait and on the phone

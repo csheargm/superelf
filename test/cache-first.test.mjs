@@ -27,11 +27,11 @@ function unit({ remembered = null, standalone = false, storage = null } = {}) {
   });
   return { cf, clock, mem, posted, asked, calls, fetchFn };
 }
-const ON = { shell_timeout_ms: 2000, read_timeout_ms: 10000, persist_storage: true, boot_last_app_first: true, bible_verses_first: true, journal_preview: true, data_etag: true };
+const ON = { shell_timeout_ms: 2000, read_timeout_ms: 10000, persist_storage: true, boot_last_app_first: true, bible_verses_first: true, journal_preview: true, data_etag: true, auto_update: true, update_poll_ms: 120000, update_ready_ms: 5000, update_commit_ms: 3000 };
 
 test('one list of switches: web/cache-first.js CF_OFF has exactly the keys of lib/offline.mjs CACHE_FIRST_DEFAULTS, each OFF', () => {
   assert.deepEqual(Object.keys(M.CF_OFF).sort(), Object.keys(CACHE_FIRST_DEFAULTS).sort());
-  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false, boot_last_app_first: false, bible_verses_first: false, journal_preview: false, data_etag: false }, 'the OFF values are today\'s behaviour');
+  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false, boot_last_app_first: false, bible_verses_first: false, journal_preview: false, data_etag: false, auto_update: false, update_poll_ms: 0, update_ready_ms: 0, update_commit_ms: 0 }, 'the OFF values are today\'s behaviour (ADR 0068 off: only the line; PAUpdate\'s own 15 min poll)');
   for (const k of Object.keys(CACHE_FIRST_DEFAULTS)) assert.equal(OFFLINE_DEFAULTS[k], CACHE_FIRST_DEFAULTS[k], `${k} is in OFFLINE_DEFAULTS`);
   // In web/ the key names live in the one reader, plus the worker's message field (it cannot read the config).
   for (const f of fs.readdirSync(path.join(ROOT, 'web')).filter((n) => /\.(js|html)$/.test(n) && !['cache-first.js', 'sw.js'].includes(n))) {
@@ -148,6 +148,10 @@ test('take(): the node\'s answer is remembered, handed to the worker and used at
   assert.equal(await u.cf.beforeReload(), true); assert.deepEqual(u.asked, [{ kind: M.CF_FRESH_KIND }]);
   assert.equal(u.cf.afterReload(), true, 'the boot after an update reload knows it: the check then shows the line instead of reloading again');
   assert.equal(u.cf.afterReload(), false, 'once');
+  let told = 0; u.cf.onTake(() => { told++; }); u.cf.onTake(() => { throw new Error('a faulty listener'); });
+  u.cf.take({ ...ON, update_poll_ms: 3000 });
+  assert.equal(told, 1, 'onTake: each listener is told after a config answer (web/update.js re-arms its poll)');
+  assert.equal(u.cf.pollMs(), 3000, 'a listener that throws does not stop the hand-over');
 });
 
 test('persist_storage: navigator.storage.persist() once per load, only in the home-screen app and only with the switch on', async () => {
@@ -171,7 +175,7 @@ test('the composed shell: one part before api(), every read through it, the conf
   assert.match(SHELL, /const c=await r\.json\(\); PACacheFirst\.take\(c\); return c; \}/, 'PALocalSave\'s read at boot and on each return to the page');
   assert.match(SHELL, /if\(err&&err\.code===CF_TIMEOUT_CODE\) return \{ok:false,code:CF_TIMEOUT_CODE,/, 'a timed-out read is a failure, never "offline" (which would answer from a device copy)');
   assert.match(SHELL, /if\(!PACacheFirst\.raceOn\(\)\)\{ location\.reload\(\); return true; \}\s*PACacheFirst\.beforeReload\(\)\.then\(\(\)=>location\.reload\(\),\(\)=>location\.reload\(\)\);/);
-  assert.match(SHELL, /if\(PACacheFirst\.raceOn\(\)\) PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\)\|\|PABootFirst\.holds\(\)\}\);/, 'with the race on, a boot offers a newer build at once (the line under an app opened early, test/boot-first.test.mjs)');
+  assert.match(SHELL, /if\(PACacheFirst\.raceOn\(\)\) PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\),moment:updLaunch\}\);/, 'with the race on, a boot checks at once: by itself only at the launch moment (ADR 0068, test/auto-reload.test.mjs)');
 });
 
 test('the cache mark the worker writes is the one the shell looks for (one pair, pinned)', () => {

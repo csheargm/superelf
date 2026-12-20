@@ -2,7 +2,8 @@
 // Scar 2026-11-23: on the VM the node folder kept an old REVISION, so the footer read ca28633 on
 // new code and the shell never saw a new build — "we used to have auto update". Here a node with
 // no .git (as on the VM) runs from REVISION; the page loads with build A, the deploy swaps
-// REVISION to B, and the shell must notice and reload itself onto B, footer date included.
+// REVISION to B, and the shell must notice and offer B; a tap on the line takes it, footer date included. An open page
+// is never reloaded by a check of its own (ADR 0068: only at launch or a return, test/stale-build-e2e.test.mjs).
 // CONTROL: before the swap a check answers 'same' (no reload storm).
 // Without Playwright the browser test FAILS unless PA_E2E_SKIP=1. PA_E2E_ENGINE=webkit for Safari.
 import { test, before, after } from 'node:test';
@@ -26,7 +27,7 @@ before(async () => {
 });
 after(async () => { if (browser) await browser.close(); if (web) await stopWeb(web); if (root) rmTemp(root); });
 
-test('REVISION changes on the node → the open shell detects new code and reloads onto it', { skip, timeout: 90000 }, async () => {
+test('REVISION changes on the node → the open shell detects new code, offers it, and a tap reloads onto it', { skip, timeout: 90000 }, async () => {
   const ctx = await browser.newContext(); const page = await ctx.newPage();
   await page.goto(`http://127.0.0.1:${port}/`);
   await page.waitForSelector('#login[open]');
@@ -44,10 +45,11 @@ test('REVISION changes on the node → the open shell detects new code and reloa
   const deadline = Date.now() + HEAD_TTL_MS + 20000;
   let result = 'same';
   while (result === 'same' && Date.now() < deadline) {
-    result = await ownCheck().catch(() => 'reloaded');   // a reload mid-evaluate destroys the context
+    result = await ownCheck();
     if (result === 'same') await page.waitForTimeout(1000);
   }
-  assert.equal(result, 'reloaded', 'an idle shell reloads itself on new code');
+  assert.equal(result, 'ready', 'new code seen: the line, never a reload under an open page');
+  await page.click('#updBar.on');   // the tap
   await page.waitForFunction(() => /b4e5f60/.test((document.querySelector('#ver-lbl') || {}).textContent || ''), null, { timeout: 15000 });
   assert.match(await footer(), /· b4e5f60 · (note [0-9a-f]+ · )?11-23$/, 'the reloaded page shows build B and its date');
   await ctx.close();

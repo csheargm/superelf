@@ -1,6 +1,6 @@
 # ADR 0026 — Clients update themselves; the version counts merges
 
-Date: 2026-11-11 · Status: accepted (branch auto-update)
+Date: 2026-11-11 · Status: accepted (branch auto-update) · The reload rule and the poll are amended by docs/adr/0068 (by itself only at launch or a return, never while in use).
 
 ## Context
 

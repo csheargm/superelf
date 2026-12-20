@@ -15,6 +15,10 @@ assert.ok(BLOCK, 'the PA_UPDATE block is in the composed shell');
 const CORE = BLOCK.slice(0, BLOCK.indexOf('// Which app is open'));
 // eslint-disable-next-line no-new-func
 const { makeUpdate, UPDATE_POLL_MS, BUSY_REPLY_MS, BUSY_QUERY, UPDATE_READY_TXT, REOPEN_KEY, RELOAD_RETRY_MS, UPDATE_CHECK_MS } = new Function(`${CORE}\nreturn { makeUpdate, UPDATE_POLL_MS, BUSY_REPLY_MS, BUSY_QUERY, UPDATE_READY_TXT, REOPEN_KEY, RELOAD_RETRY_MS, UPDATE_CHECK_MS };`)();
+// A launch or return check with nothing touched since: the only kind that may reload by itself (ADR 0068, test/auto-reload.test.mjs).
+const AT = { moment: () => ({ moment: true, input: false }) };
+// The ADR 0068 deps: the switch on, no build reloaded to yet in this tab.
+const AUTO_DEPS = () => ({ auto: () => true, reloadedTo: () => null, markReloaded: () => true, node: () => {}, prepare: async () => true });   // prepare: the new shell in hand (F1, test/update-ready-shell.test.mjs)
 
 // A fake page: the version it loaded with, a server answer, an open app (or none) that answers
 // the busy query as told, and timers the test steps.
@@ -33,6 +37,7 @@ function harness({ loaded = '管家 · v5.0.0+3 · abc1234', server = { build: '
     markReady: () => { log.ready++; },
     setTimeout: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; },
     clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
+    ...AUTO_DEPS(),
   };
   const u = makeUpdate(d);
   const fireTimers = () => { for (const t of timers.splice(0)) t.fn(); };
@@ -45,44 +50,47 @@ test('same build → nothing: no query to the app, no reload, no bar', async () 
   assert.deepEqual(h.log, { reloads: 0, ready: 0, asked: [] });
 });
 
-test('new build, no app open → reload at once', async () => {
+test('new build, no app open, at the launch or return moment → reload at once; the poll (no moment) only shows the line', async () => {
+  const poll = harness({ server: { build: 'def5678', version: 'v5.0.0+4 · def5678' } });
+  assert.equal(await poll.u.check(), 'ready');
+  assert.deepEqual([poll.log.reloads, poll.log.ready], [0, 1], 'ADR 0068: the poll never reloads');
   const h = harness({ server: { build: 'def5678', version: 'v5.0.0+4 · def5678' } });
-  assert.equal(await h.u.check(), 'reloaded');
+  assert.equal(await h.u.check(AT), 'reloaded');
   assert.equal(h.log.reloads, 1);
   assert.equal(h.log.ready, 0);
 });
 
 test('new build, app answers busy:false → reload, keeping the app (the reload dep remembers it)', async () => {
   const h = harness({ server: { build: 'd', version: 'v5.0.0+4 · d' }, app: { answer: false } });
-  assert.equal(await h.u.check(), 'reloaded');
-  assert.deepEqual(h.log.asked, [BUSY_QUERY], 'ONE query, {kind:"pa-busy?"}');
+  assert.equal(await h.u.check(AT), 'reloaded');
+  assert.deepEqual(h.log.asked, [BUSY_QUERY, BUSY_QUERY], '{kind:"pa-busy?"} at the first check, and again at the last one once the new shell is in hand (F1)');
   assert.equal(h.log.reloads, 1);
 });
 
 test('new build, app busy → no reload; the bar line is shown; isReady; a later check with the app idle reloads', async () => {
   const app = { answer: true };
   const h = harness({ server: { build: 'd', version: 'v5.0.0+4 · d' }, app });
-  assert.equal(await h.u.check(), 'ready');
+  assert.equal(await h.u.check(AT), 'ready');
   assert.equal(h.log.reloads, 0);
   assert.equal(h.log.ready, 1, 'markReady lights ↺ and shows the line');
   assert.equal(h.u.isReady(), true);
   assert.equal(h.timers.length, 0, 'the busy deadline was cleared on the answer');
   app.answer = false;
-  assert.equal(await h.u.check(), 'reloaded', 'the user finished: the next check reloads');
+  assert.equal(await h.u.check(AT), 'reloaded', 'the user finished: the next launch or return check reloads');
 });
 
 test('a held (leaving) app frame still saving → ready, no reload, the frame is not even asked', async () => {
   const h = harness({ server: { build: 'd', version: 'v5.0.0+4 · d' }, app: { answer: false }, held: true });
-  assert.equal(await h.u.check(), 'ready');
+  assert.equal(await h.u.check(AT), 'ready');
   assert.deepEqual(h.log, { reloads: 0, ready: 1, asked: [] });
 });
 
 test('no app open but the shell composer holds a draft or a turn is in flight → ready, no reload; with an idle app open too', async () => {
   const alone = harness({ server: { build: 'd', version: 'v5.0.0+4 · d' }, shell: true });
-  assert.equal(await alone.u.check(), 'ready');
+  assert.equal(await alone.u.check(AT), 'ready');
   assert.deepEqual(alone.log, { reloads: 0, ready: 1, asked: [] });
   const withApp = harness({ server: { build: 'd', version: 'v5.0.0+4 · d' }, app: { answer: false }, shell: true });
-  assert.equal(await withApp.u.check(), 'ready', 'the shell\'s own draft is OR\'ed into the frame path');
+  assert.equal(await withApp.u.check(AT), 'ready', 'the shell\'s own draft is OR\'ed into the frame path');
   assert.equal(withApp.log.reloads, 0);
 });
 
@@ -91,9 +99,9 @@ test('a draft typed into the shell composer WHILE the app was being asked counts
   let draft = false, deadline = null, reply = null;
   const deps = { loaded: () => '管家 · v5.0.0+3 · abc1234', fetchJson: async () => ({ build: 'd', version: 'v5.0.0+4 · d' }), heldPages: () => false,
     shellBusy: () => { log.shellReads++; return draft; }, frameWin: () => ({ postMessage: () => {} }), onReply: (fn) => { reply = fn; return () => { reply = null; }; },
-    reload: () => { log.reloads++; }, markReady: () => { log.ready++; }, setTimeout: (fn) => { deadline = fn; return 1; }, clearTimeout: () => { deadline = null; } };
+    reload: () => { log.reloads++; }, markReady: () => { log.ready++; }, setTimeout: (fn) => { deadline = fn; return 1; }, clearTimeout: () => { deadline = null; }, ...AUTO_DEPS() };
   // No answer from the app: the deadline fires (busy, fail closed) — the draft typed meanwhile is read too.
-  const p = makeUpdate(deps).check(); await Promise.resolve(); await Promise.resolve();
+  const p = makeUpdate(deps).check(AT); await Promise.resolve(); await Promise.resolve();
   draft = true;            // the user typed while the app had BUSY_REPLY_MS to answer
   deadline();
   assert.equal(await p, 'ready');
@@ -101,21 +109,21 @@ test('a draft typed into the shell composer WHILE the app was being asked counts
   assert.equal(log.shellReads, 1, 'the app\'s busy already decided: the second read is not needed');
   // The app answers idle: only the SECOND shell read keeps the page (before the fix this reloaded).
   draft = false; log.shellReads = 0;
-  const q = makeUpdate(deps).check(); await Promise.resolve(); await Promise.resolve();
+  const q = makeUpdate(deps).check(AT); await Promise.resolve(); await Promise.resolve();
   draft = true; reply({ kind: 'pa-busy', busy: false });
   assert.equal(await q, 'ready', 'the app said idle, the shell did not');
   assert.equal(log.reloads, 0); assert.equal(log.ready, 2); assert.equal(log.shellReads, 2, 'read before AND after the app was asked');
-  // CONTROL: no draft at either read and an idle app → reload, as before.
+  // CONTROL: no draft at any read and an idle app → reload, as before; the last check (F1) reads the shell twice more.
   draft = false; log.shellReads = 0;
-  const r = makeUpdate(deps).check(); await Promise.resolve(); await Promise.resolve(); reply({ kind: 'pa-busy', busy: false });
-  assert.equal(await r, 'reloaded'); assert.equal(log.reloads, 1); assert.equal(log.shellReads, 2);
-  assert.match(CORE, /if\(\(o&&o\.prompt\)\|\|d\.shellBusy\(\)\|\|await appBusy\(\)\|\|d\.shellBusy\(\)\)/, 'pinned: the recheck after the await');
+  const r = makeUpdate({ ...deps, frameWin: () => ({ postMessage: () => Promise.resolve().then(() => reply({ kind: 'pa-busy', busy: false })) }) }).check(AT);
+  assert.equal(await r, 'reloaded'); assert.equal(log.reloads, 1); assert.equal(log.shellReads, 4);
+  assert.match(CORE, /last=why\(d\.shellBusy\(\)\|\|await appBusy\(\)\|\|d\.shellBusy\(\)\);/, 'pinned: the recheck after the await');
 });
 
 test('busy query with no answer within BUSY_REPLY_MS → treated busy (fail closed, R14)', async () => {
   const h = harness({ server: { build: 'd', version: 'v5.0.0+4 · d' }, app: { answer: 'silent' } });
-  const p = h.u.check();
-  await Promise.resolve();
+  const p = h.u.check(AT);
+  await Promise.resolve(); await Promise.resolve();
   assert.equal(h.timers.length, 1, 'one deadline armed');
   assert.equal(h.timers[0].ms, BUSY_REPLY_MS);
   assert.equal(BUSY_REPLY_MS, 500);
@@ -139,7 +147,7 @@ test('a /api/build read that never ends is cut at UPDATE_CHECK_MS → error, and
   let calls = 0, sig = null;
   const timers = [];   // fetchJson below ends only when its signal aborts: a stalled body
   const d2 = { loaded: () => 'v', heldPages: () => false, shellBusy: () => false, frameWin: () => null, onReply: () => () => {},
-    reload: () => {}, markReady: () => {},
+    reload: () => {}, markReady: () => {}, ...AUTO_DEPS(),
     setTimeout: (fn, ms) => { const t = { fn, ms }; timers.push(t); return t; },
     clearTimeout: (t) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
     fetchJson: (p, signal) => { calls++; sig = signal; return new Promise((_, rej) => signal.addEventListener('abort', () => rej(new Error('aborted')))); } };
@@ -164,8 +172,9 @@ test('UPDATE_CHECK_MS stays above the 10 s header read limit (lib/offline.mjs), 
 
 test('a check already in flight is not doubled (visibilitychange and the poll can coincide)', async () => {
   const h = harness({ server: { build: 'd', version: 'v5.0.0+4 · d' }, app: { answer: 'silent' } });
-  const p = h.u.check();
+  const p = h.u.check(AT);
   assert.equal(await h.u.check(), 'busy-checking');
+  await Promise.resolve(); await Promise.resolve();
   h.fireTimers();
   await p;
   assert.equal(h.log.asked.length, 1);
@@ -196,14 +205,15 @@ test('the wiring in the composed shell: polls while visible, lights ↺, one bar
   assert.equal(UPDATE_POLL_MS, 15 * 60 * 1000);
   assert.equal(UPDATE_READY_TXT, '有新版本 · Update ready — 点按刷新 · tap to reload');
   const wiring = BLOCK.slice(BLOCK.indexOf('const PAUpdate=makeUpdate('));
-  assert.match(wiring, /document\.addEventListener\('visibilitychange',\(\)=>\{ if\(document\.visibilityState==='visible'\) PAUpdate\.check\(\); \}\);/);
-  assert.match(wiring, /setInterval\(\(\)=>\{ if\(document\.visibilityState==='visible'\) PAUpdate\.check\(\); \},UPDATE_POLL_MS\);/);
+  assert.match(wiring, /document\.addEventListener\('visibilitychange',\(\)=>\{ updMomentId\+\+; updInput=false; if\(document\.visibilityState==='visible'\) PAUpdate\.check\(\{moment:updMoment\(updMomentId\)\}\); \}\);/, 'a return to the page is a moment; hidden ends it');
+  assert.match(wiring, /updPollT=setTimeout\(\(\)=>\{ updPollT=null; if\(document\.visibilityState==='visible'\) PAUpdate\.check\(\); updatePoll\(\); \},every\);/, 'the poll: no moment, its interval read at each tick');
+  assert.match(wiring, /PACacheFirst\.onTake\(updatePoll\);/, 'and re-armed when a config answer changes it (a first launch starts on the 15 min)');
   assert.match(wiring, /PACacheFirst\.read\(fetch,p,\{cache:'no-store',signal\}\)/, 'the question itself is never answered from a cache (under the read limit, ADR 0060), and the whole-call limit reaches the fetch');
-  assert.match(wiring, /loaded:\(\)=>\{ const vl=\$\('#ver-lbl'\);/, 'the version the page loaded with is read from the footer — the ONE place the server writes it');
-  assert.match(wiring, /markReady:\(\)=>\{ \$\('#reload'\)\.classList\.add\('upd'\); \$\('#reload'\)\.onclick=updateReload; const b=\$\('#updBar'\); b\.textContent=UPDATE_READY_TXT; b\.classList\.add\('on'\); b\.onclick=updateReload; \}/, 'the lit ↺ is rebound to updateReload, so it keeps the open app like the bar');
+  assert.match(BLOCK, /const loadedVersion=\(\)=>\{ const vl=\$\('#ver-lbl'\);/, 'the version the page loaded with is read from the footer — the ONE place the server writes it');
+  assert.match(BLOCK, /function updMarkReady\(\)\{ \$\('#reload'\)\.classList\.add\('upd'\); \$\('#reload'\)\.onclick=updateReload; const b=\$\('#updBar'\); b\.textContent=UPDATE_READY_TXT; b\.classList\.add\('on'\); b\.onclick=updateReload; \}/, 'the lit ↺ is rebound to updateReload, so it keeps the open app like the bar');
   assert.match(wiring, /heldPages:\(\)=>appFramesHeld\.size>0/, 'a leaving page held for its last save (web/app-frame.js, inlined before this block)');
   assert.ok(SHELL.indexOf('const appFramesHeld=new Set()') < SHELL.indexOf('/* ══ PA_UPDATE_BEGIN'), 'appFramesHeld is defined before PAUpdate reads it');
-  assert.match(wiring, /shellBusy:\(\)=>!!\(\$\('#box'\)\.value\.trim\(\)\|\|\$\('#log'\)\.querySelector\('\.msg\.status'\)\|\|\(typeof PASync!=='undefined'&&PASync\.inFlight\(\)\)\)/, 'the shell composer\'s draft, its in-flight status row, or a queue drain in flight (web/offline-sync.js)');
+  assert.match(wiring, /shellBusy:\(\)=>!!\(\$\('#box'\)\.value\.trim\(\)\|\|\$\('#log'\)\.querySelector\('\.msg\.status'\)\|\|\(typeof PASync!=='undefined'&&PASync\.inFlight\(\)\)\|\|document\.querySelector\('dialog\[open\]'\)\)/, 'the shell composer\'s draft, its in-flight status row, or a queue drain in flight (web/offline-sync.js)');
   assert.match(BLOCK, /sessionStorage\.setItem\('pa_refreshing','1'\)/, 'reloads the way ↺ does: the spinner carries across');
   const raw = fs.readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8');
   assert.match(raw, /const status=add\('status',''\);/, 'the status row submitSend adds is the in-flight marker shellBusy reads');

@@ -687,10 +687,10 @@ async function loadState() {
   setStatus(r.text || '');
 }
 
-let saveTimer = null;
+let saveTimer = null, hubSaving = 0;
 function scheduleSave() {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(saveState, 1200);
+  saveTimer = setTimeout(() => { saveTimer = null; saveState(); }, 1200);
 }
 // Answers whether the save landed, so an import can say so.
 async function saveState() {
@@ -698,7 +698,9 @@ async function saveState() {
   const sending = hubFile.loaded;
   if (sending) showSaving();
   const payload = sending ? { ...state, notes: state.notes.filter(n => n.body.trim()) } : null;
-  const why = await hubFile.save(payload && JSON.stringify(payload, null, 2));
+  hubSaving++;
+  let why = '';
+  try { why = await hubFile.save(payload && JSON.stringify(payload, null, 2)); } finally { hubSaving--; }
   if (sending) hideSaving();
   setStatus(why);
   return !why;
@@ -1061,6 +1063,8 @@ function renderTasks() {
 let activeNoteId = null;
 let noteIdCounter = 1;
 let noteAutoSave = null;
+// A typed note waiting on either timer, or its save in flight: the shell must not reload itself under it (web/busy.inline.html).
+if (window.PABusy) PABusy.watch(() => !!noteAutoSave || !!saveTimer || hubSaving > 0);
 
 function noteTimestamp(ts) {
   const d = new Date(ts);
@@ -1122,6 +1126,7 @@ function noteEdited() {
   note.updatedAt = Date.now();
   clearTimeout(noteAutoSave);
   noteAutoSave = setTimeout(() => {
+    noteAutoSave = null;
     renderNotesList();
     if (note.body.trim()) scheduleSave();
   }, 600);

@@ -796,6 +796,7 @@ async function flushAll(){
 }
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') flushAll(); });
 window.addEventListener('pagehide',()=>{ flushAll(); });
+if(window.PABusy) PABusy.watch(indexUnsaved);   // the Journal's own index write, waiting or in flight (the note itself: PANote's watcher)
 
 // ── Boot + one-time migration of the pre-Tier-2 single notebook ──
 // TODO(R4 seam): this file is over budget; listAgain() and boot() move to a notes-boot part when it is split.

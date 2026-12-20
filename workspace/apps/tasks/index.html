@@ -48,6 +48,8 @@ const esc=(s)=>String(s).replace(/[&<>]/g,(c)=>({'&':'&amp;','<':'&lt;','>':'&gt
 let lines=[]; // raw parsed lines: {kind:'heading'|'task'|'other', raw, done?, text?}
 let editingIdx=null;
 let saving=false;
+// An edit box open (its text is kept only on Save) or a save in flight: the shell must not reload itself under it (web/busy.inline.html).
+if(window.PABusy) PABusy.watch(()=>saving||editingIdx!==null);
 let again=false;                     // the list changed while a save was out: save it once more after
 const SAVED_CLEAR_MS=2000;           // how long "Saved ✓" stays; a failure stays until the next save
 let clearTimer=0;                    // the pending clear of a "Saved ✓"; a later save cancels it

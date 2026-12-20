@@ -35,6 +35,19 @@ test('no watcher → busy:false; a watcher that says so → busy:true; a watcher
   assert.equal(p.api.busy(), true);
 });
 
+test('built in (ADR 0068 F2): text in the focused box is busy on every app page, watcher or not; an empty, read-only or non-text box is not', () => {
+  const doc = { activeElement: null };
+  const win = { parent: { postMessage() {} }, addEventListener() {}, document: doc };
+  const ctx = vm.createContext(win); vm.runInContext(BUSY, ctx);
+  const at = (el) => { doc.activeElement = el; return ctx.PABusy.busy(); };
+  assert.equal(at(null), false, 'nothing focused');
+  assert.equal(at({ tagName: 'TEXTAREA', value: 'a word' }), true, 'a textarea with a typed word (its Save not pressed yet)');
+  assert.equal(at({ tagName: 'INPUT', type: 'text', value: 'x' }), true);
+  assert.equal(at({ tagName: 'DIV', isContentEditable: true, textContent: ' grace ' }), true, 'an editable region (PANote\'s text layer) with text');
+  for (const el of [{ tagName: 'TEXTAREA', value: '' }, { tagName: 'TEXTAREA', value: 'x', readOnly: true }, { tagName: 'INPUT', type: 'checkbox', value: 'on' },
+    { tagName: 'INPUT', type: 'range', value: '5' }, { tagName: 'DIV', isContentEditable: true, textContent: '  ' }, { tagName: 'BUTTON', value: 'Save' }]) assert.equal(at(el), false, JSON.stringify(el));
+});
+
 test('the reader\'s input (touch, scroll, wheel, keys) is posted to the shell as pa-input, at most once a second', () => {
   const listeners = {}, sent = []; let now = 5000;
   const win = { parent: { postMessage: (m) => sent.push(JSON.parse(JSON.stringify(m))) }, addEventListener: (t, fn, o) => { (listeners[t] ||= []).push([fn, o]); },
@@ -42,10 +55,15 @@ test('the reader\'s input (touch, scroll, wheel, keys) is posted to the shell as
   vm.runInContext(BUSY, vm.createContext(win));
   for (const t of ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'wheel', 'keydown', 'scroll']) {
     assert.equal(listeners[t].length, 1, t); assert.deepEqual(JSON.parse(JSON.stringify(listeners[t][0][1])), { capture: true, passive: true }, `${t}: passive, never slows a scroll`); }
-  listeners.scroll[0][0](); listeners.touchstart[0][0](); now += 999; listeners.wheel[0][0]();
-  assert.deepEqual(sent, [{ kind: 'pa-input' }], 'one post within the second');
-  now += 1; listeners.scroll[0][0]();
-  assert.deepEqual(sent, [{ kind: 'pa-input' }, { kind: 'pa-input' }]);
+  const ev = (t) => listeners[t][0][0]({ type: t });
+  ev('scroll'); ev('pointermove'); now += 999; ev('wheel');
+  assert.deepEqual(sent, [{ kind: 'pa-input', hard: false }], 'one post within the second for moves, scrolls and wheels');
+  now += 1; ev('scroll');
+  assert.deepEqual(sent, [{ kind: 'pa-input', hard: false }, { kind: 'pa-input', hard: false }]);
+  // A press, a touch or a key is posted EVERY time, marked hard (docs/adr/0068: the update check reloads by itself only
+  // with none since launch or the return; a scroll the app makes itself is not one).
+  sent.length = 0; ev('touchstart'); ev('pointerdown'); ev('keydown'); ev('pointerup');
+  assert.deepEqual(sent, [{ kind: 'pa-input', hard: true }, { kind: 'pa-input', hard: true }, { kind: 'pa-input', hard: true }], 'each hard one, never held back; the lift is not one');
 });
 
 test('inputAt() is the last input on the page, every event, though the posts to the shell are one a second', () => {
@@ -71,7 +89,7 @@ test('answers only the parent\'s pa-busy? — not another window, not another ki
 test('PANote registers a stroke in progress or its save guard\'s unsaved state, PAChat a streaming turn or a draft — one line each', () => {
   const note = fs.readFileSync(path.join(ROOT, 'web', 'note-ui.inline.html'), 'utf8');
   const chat = fs.readFileSync(path.join(ROOT, 'web', 'chat-ui.inline.html'), 'utf8');
-  assert.equal(note.split('PABusy.watch(()=>drawing||!!heldInk||!!(pvHeld&&pvHeld.list.length)||guard.state().unsaved)').length, 2, 'PANote: mid-stroke (the guard cannot see an uncommitted stroke), ink held on a shown copy, or the guard\'s unsaved (dirty, in flight or failed)');
+  assert.equal(note.split('PABusy.watch(()=>drawing||!!textTimer||!!heldInk||!!(pvHeld&&pvHeld.list.length)||guard.state().unsaved)').length, 2, 'PANote: mid-stroke (the guard cannot see an uncommitted stroke), typed text waiting on its commit (test/busy-typed-text.test.mjs), ink held on a shown copy, or the guard\'s unsaved (dirty, in flight or failed)');
   assert.equal(chat.split('PABusy.watch(()=>sending||!!el.inp.value.trim()||atts.length>0)').length, 2, 'PAChat: while a turn streams, or with typed text / attachments not yet sent');
 });
 
