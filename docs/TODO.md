@@ -3,6 +3,21 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Save backstop, the rest · 保存兜底的余项 (2026-12-20, review of fix/busy-gaps, ADR 0068 item 10)
+- Rare race, data loss only with no device store (tried locally, unit harness): a whole save-data of a path is in
+  flight, an ink-add of the same path is sent after it and succeeds, then the whole save fails; the partial add raised
+  e.sent, so the failed save is no longer "newest", appFrameUnsaved() is false and the entry is deleted. Contradicts
+  item 10 ("its success clears none"). Fix: partial writes get their own counter; pin with a unit test.
+- Save POSTs have no time limit (R19); a hung save keeps the page busy until the browser's own timeout or the app closes.
+  Fails closed, but needs a whole-call deadline that records the save as failed.
+- test/save-backstop-scan finds write kinds by a name regex (save|write|put|store|ink-add): a new kind named 'set-...' or
+  'append-...' that writes app data would not be flagged (its broker-side test does catch a new /api/save-* branch).
+- The record is cleared on any {pa:'here'} from the frame; only PALeave posts it today, but no scan pins that.
+- Writes not in the record (read in the code): pref, set-app-settings, convo-rename/delete, notify-at, reminder-remove,
+  action-decide (uploads and meal-photo are listed below).
+- Journal in WebKit (test machine): after the node recovered, 1 of 2 synthetic strokes was on the node; no reload
+  happened, so nothing was lost to an update; whether the second synthetic stroke was ever taken is not determined.
+
 ## Built-in app follows the repo, the rest · 内置应用随版本更新的余项 (2026-12-20, fix/smart-notebook-owner-follows)
 - No control takes the built-in copy of an app the user edited: the start-up update keeps an edited page and only writes
   'builtin-apps-update' with "edited" to the audit log; nothing tells the user. The only way back today is 撤销 · Undo
