@@ -51,7 +51,9 @@
   const TXT={ bm:'书签 · Bookmark this page', marks:'书签 · Bookmarks', none:'还没有书签 · No bookmarks yet — tap the ribbon on a page',
     turn:'翻页：卷页（不勾选为平移） · Page turn: Curl (off: Slide)', jump:'跳到页 · Go to page', close:'关闭 · Close',
     tipRib:'轻点丝带为本页加书签 · Tap the ribbon to bookmark this page',
-    tipCount:'轻点页码可跳到本年任意一页 · Tap the page count to jump anywhere in the year' };
+    tipCount:'轻点页码可跳到本年任意一页 · Tap the page count to jump anywhere in the year',
+    // Curl-only hosts only (Smart Notebook, meta.json langFirst en): English first.
+    tipReduced:'Pages slide because Reduce Motion is on. For the paper curl: close the notebook, ⚙ Settings, tick Page turn: Curl. · 已开启“减弱动态效果”，所以翻页为平移。要卷页：关闭笔记本，点 ⚙ 设置，勾选“翻页：卷页”。' };
   const THUMB_W=48, THUMB_H=64;  // px of the bookmark thumbnail; ~2 KB as JPEG, so the index row stays small
   const TICK_GAP_PX=44;          // bookmark markers closer than one 44 px tap target merge into one (the tap-target rule, not measured)
   const THUMB_MAX=12000;         // chars: a stored thumbnail larger than this is dropped on load (fail-closed size cap)
@@ -122,9 +124,24 @@
       if(o.d!=null) leaf.pose(o.d,o.y*W);                      // a finger: the fold follows it; anything else (a held drag's hand-over) keeps the pose
     }
     const ease=ms=>curl()?'none':'transform '+ms+'ms cubic-bezier(.4,0,.2,1)';
-    // CURL ONLY（只卷页）: a host with no book data (PANote opts.curl, Smart Notebook 2026-12-19) gets the turn above and
-    // nothing else: no ribbon, count, scrubber, bookmarks or Settings row. Reduced motion still means Slide (effMode).
-    if(!B) return {curl,pose,ease,unpose,refresh:()=>{ mode=effMode(); },viewAt:()=>{}};
+    // ── The turn choice lives in ⚙ Settings (owner 2026-12-09: one place for set-once switches): a pad checkbox the
+    // Settings row drives through PANoteDevice.pageTurn (web/note-float), hidden here. Ticked = Curl, off = Slide.
+    const turnRow=document.createElement('label'); turnRow.className='pnb-turnrow'; turnRow.style.display='none';
+    const turnCb=document.createElement('input'); turnCb.type='checkbox'; turnCb.className='pnb-curlcb';
+    turnRow.append(turnCb,document.createTextNode(TXT.turn)); c.host.appendChild(turnRow);
+    const syncTurn=()=>{ mode=effMode(); turnCb.checked=mode==='curl'; };
+    turnCb.addEventListener('change',()=>{ picked=mode=turnCb.checked?'curl':'slide';
+      const p=prefs(); if(p) p.patch({pageTurn:mode}).then(r=>{ if(r&&r.ok===false&&c.flash) c.flash(String(r.error||r.text||'')); }); });
+    // CURL ONLY（只卷页）: a host with no book data (PANote opts.curl, Smart Notebook 2026-12-19) gets the turn above and its
+    // choice, nothing else: no ribbon, count, scrubber or bookmarks. Reduced motion still means Slide (effMode). With no
+    // floating toolbar (Smart Notebook's float:false) nothing names the ⚙ row's host, so it is named here: the Journal's
+    // row, wording and pref key; the pref is THIS app's (appPrefs[slug]), so a Journal pick does not reach it (owner iPad
+    // v5.86.0: "No curl paging" with Reduce Motion on, and no way to pick Curl).
+    if(!B){ const d=window.PANoteDevice||{};
+      if(!d.pageTurn) window.PANoteDevice=Object.assign({},d,{pageTurn:{label:TXT.turn,get:()=>{ syncTurn(); return turnCb.checked; },
+        set:(v)=>{ syncTurn(); if(turnCb.checked===!!v) return; turnCb.checked=!!v; turnCb.dispatchEvent(new Event('change',{bubbles:true})); }}});
+      if(window.PATips) window.PATips.register({id:'note-curl-reduced',anchor:()=>c.host.querySelector('.pan-pages'),text:TXT.tipReduced,when:()=>effMode()==='slide'&&reduced()&&!chosen()});
+      return {curl,pose,ease,unpose,refresh:syncTurn,viewAt:()=>{}}; }
 
     // ── Ribbon: the page's top-right corner. Lives on the host (not the scrolling stage), placed at
     // the stage's top edge on every refresh.
@@ -173,14 +190,6 @@
     range.addEventListener('input',()=>{ if(yb) at.textContent=label(Number(range.value),yb); });
     range.addEventListener('change',()=>go(Number(range.value)));
 
-    // ── The turn choice lives in ⚙ Settings (owner 2026-12-09: one place for set-once switches): a pad checkbox the
-    // Settings row drives through PANoteDevice.pageTurn (web/note-float), hidden here. Ticked = Curl, off = Slide.
-    const turnRow=document.createElement('label'); turnRow.className='pnb-turnrow'; turnRow.style.display='none';
-    const turnCb=document.createElement('input'); turnCb.type='checkbox'; turnCb.className='pnb-curlcb';
-    turnRow.append(turnCb,document.createTextNode(TXT.turn)); c.host.appendChild(turnRow);
-    const syncTurn=()=>{ mode=effMode(); turnCb.checked=mode==='curl'; };
-    turnCb.addEventListener('change',()=>{ picked=mode=turnCb.checked?'curl':'slide';
-      const p=prefs(); if(p) p.patch({pageTurn:mode}).then(r=>{ if(r&&r.ok===false&&c.flash) c.flash(String(r.error||r.text||'')); }); });
     // ── Bookmarks · 书签: its own sheet, opened from the ⋯ row (web/note-float presses .pnb-bmopen) ──
     const pop=document.createElement('div'); pop.className='pan-pop pa-sheet pnb-bmpop'; pop.setAttribute('role','dialog'); pop.setAttribute('aria-label',TXT.marks);
     pop.innerHTML='<div class="pnb-row"><b>'+TXT.marks+'</b><button class="pnb-x" type="button" aria-label="'+TXT.close+'">✕</button></div><div class="pnb-bms"></div>';
