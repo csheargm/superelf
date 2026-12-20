@@ -234,7 +234,7 @@ test('the wiring in the composed shell: the part, openApp\'s one call, frameRef 
 test('lib/offline: the tunables validate and default; the meta CSP drops what a meta tag cannot carry; the corpus index reads the disk', () => {
   const SYNC_DEFAULTS = { attach_files: OFFLINE_DEFAULTS.attach_files, sync_ms: OFFLINE_DEFAULTS.sync_ms, sync_batch_bytes: OFFLINE_DEFAULTS.sync_batch_bytes, sync_timeout_ms: OFFLINE_DEFAULTS.sync_timeout_ms, tombstone_days: OFFLINE_DEFAULTS.tombstone_days, text_copy: OFFLINE_DEFAULTS.text_copy,
     shell_timeout_ms: OFFLINE_DEFAULTS.shell_timeout_ms, read_timeout_ms: OFFLINE_DEFAULTS.read_timeout_ms, persist_storage: OFFLINE_DEFAULTS.persist_storage, boot_last_app_first: OFFLINE_DEFAULTS.boot_last_app_first, bible_verses_first: OFFLINE_DEFAULTS.bible_verses_first, journal_preview: OFFLINE_DEFAULTS.journal_preview, data_etag: OFFLINE_DEFAULTS.data_etag,
-    auto_update: OFFLINE_DEFAULTS.auto_update, update_poll_ms: OFFLINE_DEFAULTS.update_poll_ms };   // ADR 0060, ADR 0067 (test/cache-first.test.mjs, test/auto-reload.test.mjs check these)
+    auto_update: OFFLINE_DEFAULTS.auto_update, update_poll_ms: OFFLINE_DEFAULTS.update_poll_ms };   // ADR 0060, ADR 0068 (test/cache-first.test.mjs, test/auto-reload.test.mjs check these)
   assert.deepEqual(offlineSettings(undefined), { apps: ['notes', 'bible'], bible_cap_bytes: 20 * 1024 * 1024, bible_prefetch: true, warm_files: 40, ...SYNC_DEFAULTS });
   assert.deepEqual(offlineSettings({ apps: ['x'], bible_cap_bytes: '7', bible_prefetch: false, warm_files: 3 }), { apps: ['x'], bible_cap_bytes: 7, bible_prefetch: false, warm_files: 3, ...SYNC_DEFAULTS });
   assert.throws(() => offlineSettings({ warm_files: 0 }), /warm_files/);

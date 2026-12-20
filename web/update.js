@@ -1,9 +1,9 @@
 /* ══ PA_UPDATE_BEGIN ══ */
-// PAUpdate — the shell keeps itself on the newest build（客户端自动更新, docs/adr/0026, docs/adr/0067).
+// PAUpdate — the shell keeps itself on the newest build（客户端自动更新, docs/adr/0026, docs/adr/0068).
 // An iPad runs this page as a home-screen app that stays alive for days. The page remembers the version it loaded with
 // (the footer line, the ONE place the server writes it) and asks /api/build at launch (the boot check, web/index.html),
 // each time it becomes visible, and at the poll interval of the node's config while visible (the poll; PACacheFirst.pollMs).
-// THE RULE (ADR 0067, scar 2026-12-19: the owner tested a handwriting fix on the iPad while the old ink code still ran):
+// THE RULE (ADR 0068, scar 2026-12-19: the owner tested a handwriting fix on the iPad while the old ink code still ran):
 //  · a page that is IN USE is never reloaded by itself;
 //  · it reloads by itself only at launch or on a return to the page, when the answer is in hand, no press, touch or key
 //    came since, nothing is unsaved or in flight, and it has not already done so for this build in this tab
@@ -118,9 +118,9 @@ function openFromLink(){
   appHistReplaceNext=true;   // a link's app: Back leaves for the page before (web/app-frame.js)
   openApp(m[1],m[2],m[2]); return true;
 }
-// The launch or return moment (ADR 0067): from the load, and from each return to the page, until it is hidden again.
+// The launch or return moment (ADR 0068): from the load, and from each return to the page, until it is hidden again.
 // A press, touch or key on the shell, or in the app in front (PABusy posts SW_INPUT_KIND, web/busy.inline.html), is
-// input: the page is in use and is not reloaded by itself. A post without `hard` (an app page from before ADR 0067)
+// input: the page is in use and is not reloaded by itself. A post without `hard` (an app page from before ADR 0068)
 // counts as input: it cannot tell a scroll from a tap (fail closed).
 let updMomentId=1, updInput=false;
 const updMoment=(id)=>()=>({moment:id===updMomentId&&document.visibilityState==='visible',input:updInput});

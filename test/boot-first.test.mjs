@@ -129,7 +129,7 @@ test('wiring in the composed shell: start before ensureToken, settled inside it 
   assert.ok(head > 0 && gate > SHELL.indexOf("m.kind==='open-url'", head), 'the broker waits on the gate, below the open-url branch');
   assert.match(SHELL.slice(gate, gate + 400), /\)\)\{[^]*?\n\s*return;\n\s*\} else if\(m\.kind==='data'\)\{/, 'a refused or undecided page gets nothing past the gate');
   assert.doesNotMatch(SHELL.slice(head, gate).replace(/^\s*\/\/.*$/gm, ''), /relayCall\(|\bapi\(|PALocalSave\.|PAOffline\.read|fetch\(/, 'nothing above the gate reaches the node or the notes');
-  assert.match(boot, /PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\),moment:updLaunch\}\)/, 'the boot\'s update check: by itself only at the launch moment (web/update.js, ADR 0067), under the early app too');
+  assert.match(boot, /PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\),moment:updLaunch\}\)/, 'the boot\'s update check: by itself only at the launch moment (web/update.js, ADR 0068), under the early app too');
   assert.match(SHELL, /preferDoc:\(probe\)=>PACacheFirst\.bootFirst\(\)&&[^\n]*\(PAOffline\.offline\(\)\|\|\(!probe&&PABootFirst\.opening\(\)&&!PACacheFirst\.raceOn\(\)\)\)/, 'srcdoc only offline, or for the early open when the shell race cannot tell (a cached shell takes srcdoc by itself); the switch read through the one reader');
 });
 

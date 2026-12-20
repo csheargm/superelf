@@ -31,7 +31,7 @@ const ON = { shell_timeout_ms: 2000, read_timeout_ms: 10000, persist_storage: tr
 
 test('one list of switches: web/cache-first.js CF_OFF has exactly the keys of lib/offline.mjs CACHE_FIRST_DEFAULTS, each OFF', () => {
   assert.deepEqual(Object.keys(M.CF_OFF).sort(), Object.keys(CACHE_FIRST_DEFAULTS).sort());
-  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false, boot_last_app_first: false, bible_verses_first: false, journal_preview: false, data_etag: false, auto_update: false, update_poll_ms: 0 }, 'the OFF values are today\'s behaviour (ADR 0067 off: only the line; PAUpdate\'s own 15 min poll)');
+  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false, boot_last_app_first: false, bible_verses_first: false, journal_preview: false, data_etag: false, auto_update: false, update_poll_ms: 0 }, 'the OFF values are today\'s behaviour (ADR 0068 off: only the line; PAUpdate\'s own 15 min poll)');
   for (const k of Object.keys(CACHE_FIRST_DEFAULTS)) assert.equal(OFFLINE_DEFAULTS[k], CACHE_FIRST_DEFAULTS[k], `${k} is in OFFLINE_DEFAULTS`);
   // In web/ the key names live in the one reader, plus the worker's message field (it cannot read the config).
   for (const f of fs.readdirSync(path.join(ROOT, 'web')).filter((n) => /\.(js|html)$/.test(n) && !['cache-first.js', 'sw.js'].includes(n))) {
@@ -175,7 +175,7 @@ test('the composed shell: one part before api(), every read through it, the conf
   assert.match(SHELL, /const c=await r\.json\(\); PACacheFirst\.take\(c\); return c; \}/, 'PALocalSave\'s read at boot and on each return to the page');
   assert.match(SHELL, /if\(err&&err\.code===CF_TIMEOUT_CODE\) return \{ok:false,code:CF_TIMEOUT_CODE,/, 'a timed-out read is a failure, never "offline" (which would answer from a device copy)');
   assert.match(SHELL, /if\(!PACacheFirst\.raceOn\(\)\)\{ location\.reload\(\); return true; \}\s*PACacheFirst\.beforeReload\(\)\.then\(\(\)=>location\.reload\(\),\(\)=>location\.reload\(\)\);/);
-  assert.match(SHELL, /if\(PACacheFirst\.raceOn\(\)\) PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\),moment:updLaunch\}\);/, 'with the race on, a boot checks at once: by itself only at the launch moment (ADR 0067, test/auto-reload.test.mjs)');
+  assert.match(SHELL, /if\(PACacheFirst\.raceOn\(\)\) PAUpdate\.check\(\{prompt:PACacheFirst\.afterReload\(\),moment:updLaunch\}\);/, 'with the race on, a boot checks at once: by itself only at the launch moment (ADR 0068, test/auto-reload.test.mjs)');
 });
 
 test('the cache mark the worker writes is the one the shell looks for (one pair, pinned)', () => {

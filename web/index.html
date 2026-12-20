@@ -2916,7 +2916,7 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   openFromLink();        // a direct app link opened while signed out (F2-11, web/update.js)
   await PABootFirst.after();   // an app opened early: gone from the fresh list → Home; else its prefs again (web/boot-first.js)
   if(!frameSlug()&&PABootFirst.needsRestore()) PALastApp.restore();   // Settings: open last app on launch, per device (web/last-app.js); Home if gone or silent
-  if(PACacheFirst.raceOn()) PAUpdate.check({prompt:PACacheFirst.afterReload(),moment:updLaunch});   // the shell may have come from this device's cache (the timed race, web/sw.js): a newer build now, by itself if nothing was touched since launch (web/update.js, ADR 0067)
+  if(PACacheFirst.raceOn()) PAUpdate.check({prompt:PACacheFirst.afterReload(),moment:updLaunch});   // the shell may have come from this device's cache (the timed race, web/sw.js): a newer build now, by itself if nothing was touched since launch (web/update.js, ADR 0068)
   PASW.prefetch(UID);    // background: the app pages and the Bible corpus into the bundle (web/sw-client.js)
   // Apply new-feature dots on shell elements after login
   markNewSel('#settings','ver-changelog');

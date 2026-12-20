@@ -1,4 +1,4 @@
-# ADR 0067: A new build is taken by itself only at launch or on a return, never while the page is in use
+# ADR 0068: A new build is taken by itself only at launch or on a return, never while the page is in use
 
 Date: 2026-12-19 · Status: accepted (the simplified rule; it replaces a "reload at a safe moment" design that was not
 merged) · Amends docs/adr/0026 (the update check) and docs/adr/0060 (the boot check under "open last app on launch").

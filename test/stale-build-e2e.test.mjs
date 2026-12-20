@@ -1,5 +1,5 @@
 // After a deploy the page moves to the new build only when nothing is in use（部署后自动更新，只在未使用时）, in a REAL
-// browser (docs/adr/0067, web/update.js, R6): the real web.mjs on a throwaway root behind a shaping proxy, the real worker
+// browser (docs/adr/0068, web/update.js, R6): the real web.mjs on a throwaway root behind a shaping proxy, the real worker
 // and its offline cache, the shipped Bible and Journal, generated data only. The poll goes in short through config
 // (offline.update_poll_ms), never by editing constants. PA_E2E_ENGINE=webkit runs it in iPad Safari's engine.
 // A return to the page is played by the page's own visibilitychange with document.visibilityState set (a headless tab

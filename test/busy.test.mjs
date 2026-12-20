@@ -47,7 +47,7 @@ test('the reader\'s input (touch, scroll, wheel, keys) is posted to the shell as
   assert.deepEqual(sent, [{ kind: 'pa-input', hard: false }], 'one post within the second for moves, scrolls and wheels');
   now += 1; ev('scroll');
   assert.deepEqual(sent, [{ kind: 'pa-input', hard: false }, { kind: 'pa-input', hard: false }]);
-  // A press, a touch or a key is posted EVERY time, marked hard (docs/adr/0067: the update check reloads by itself only
+  // A press, a touch or a key is posted EVERY time, marked hard (docs/adr/0068: the update check reloads by itself only
   // with none since launch or the return; a scroll the app makes itself is not one).
   sent.length = 0; ev('touchstart'); ev('pointerdown'); ev('keydown'); ev('pointerup');
   assert.deepEqual(sent, [{ kind: 'pa-input', hard: true }, { kind: 'pa-input', hard: true }, { kind: 'pa-input', hard: true }], 'each hard one, never held back; the lift is not one');

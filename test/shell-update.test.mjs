@@ -15,9 +15,9 @@ assert.ok(BLOCK, 'the PA_UPDATE block is in the composed shell');
 const CORE = BLOCK.slice(0, BLOCK.indexOf('// Which app is open'));
 // eslint-disable-next-line no-new-func
 const { makeUpdate, UPDATE_POLL_MS, BUSY_REPLY_MS, BUSY_QUERY, UPDATE_READY_TXT, REOPEN_KEY, RELOAD_RETRY_MS, UPDATE_CHECK_MS } = new Function(`${CORE}\nreturn { makeUpdate, UPDATE_POLL_MS, BUSY_REPLY_MS, BUSY_QUERY, UPDATE_READY_TXT, REOPEN_KEY, RELOAD_RETRY_MS, UPDATE_CHECK_MS };`)();
-// A launch or return check with nothing touched since: the only kind that may reload by itself (ADR 0067, test/auto-reload.test.mjs).
+// A launch or return check with nothing touched since: the only kind that may reload by itself (ADR 0068, test/auto-reload.test.mjs).
 const AT = { moment: () => ({ moment: true, input: false }) };
-// The ADR 0067 deps: the switch on, no build reloaded to yet in this tab.
+// The ADR 0068 deps: the switch on, no build reloaded to yet in this tab.
 const AUTO_DEPS = () => ({ auto: () => true, reloadedTo: () => null, markReloaded: () => true, node: () => {} });
 
 // A fake page: the version it loaded with, a server answer, an open app (or none) that answers
@@ -53,7 +53,7 @@ test('same build → nothing: no query to the app, no reload, no bar', async () 
 test('new build, no app open, at the launch or return moment → reload at once; the poll (no moment) only shows the line', async () => {
   const poll = harness({ server: { build: 'def5678', version: 'v5.0.0+4 · def5678' } });
   assert.equal(await poll.u.check(), 'ready');
-  assert.deepEqual([poll.log.reloads, poll.log.ready], [0, 1], 'ADR 0067: the poll never reloads');
+  assert.deepEqual([poll.log.reloads, poll.log.ready], [0, 1], 'ADR 0068: the poll never reloads');
   const h = harness({ server: { build: 'def5678', version: 'v5.0.0+4 · def5678' } });
   assert.equal(await h.u.check(AT), 'reloaded');
   assert.equal(h.log.reloads, 1);

@@ -26,7 +26,7 @@ var PABusy = PABusy || (function () {
   // every event, not only the posted ones): the Journal's idle fill holds off while a finger turns pages (2026-12-14).
   // hard: a press, a touch or a key (not a move, a scroll or a wheel). Each one is posted, never held back by the
   // once-a-second limit: the shell's update check reloads by itself only if NONE came since launch or the return to the
-  // page (web/update.js, docs/adr/0067), and a scroll the app makes itself (a restored chapter) must not count as one.
+  // page (web/update.js, docs/adr/0068), and a scroll the app makes itself (a restored chapter) must not count as one.
   const INPUT = 'pa-input', INPUT_EVERY_MS = 1000, HARD = ['pointerdown', 'touchstart', 'keydown'];
   let inputAt = -Infinity, lastAt = -Infinity;
   const onInput = function (e) { const t = Date.now(), hard = HARD.includes(e && e.type); lastAt = t; if (!hard && t - inputAt < INPUT_EVERY_MS) return; inputAt = t; parent.postMessage({ kind: INPUT, hard }, '*'); };

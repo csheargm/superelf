@@ -1,4 +1,4 @@
-// The automatic update reload, simplified (docs/adr/0067, web/update.js autoReloadWhy + makeUpdate): a page reloads
+// The automatic update reload, simplified (docs/adr/0068, web/update.js autoReloadWhy + makeUpdate): a page reloads
 // itself to a newer build ONLY at launch or on a return to the page, with the /api/build answer in hand, no press, touch
 // or key since, nothing unsaved or in flight, and once per build in a tab. Every other newer build shows the line.
 // The rule runs pure here, then through makeUpdate on fakes, then the wiring is pinned in the composed shell.

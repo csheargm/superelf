@@ -48,7 +48,7 @@ before(async () => {
   N.off = await node({ boot_last_app_first: false });               // P1 on, P2 off
   N.p2only = await node({ ...P1_OFF });                             // P1 off, P2 on (case e: P2 alone)
   N.none = await node({ ...P1_OFF, boot_last_app_first: false });   // both off: today before P1
-  N.noauto = await node({ auto_update: false });                    // P1 and P2 on, the automatic update off (ADR 0067)
+  N.noauto = await node({ auto_update: false });                    // P1 and P2 on, the automatic update off (ADR 0068)
   browser = await chromium.launch();
 });
 after(async () => { if (browser) await browser.close(); for (const n of Object.values(N)) { await n.proxy.close(); await stopWeb(n.web); rmTemp(n.root); } });
@@ -192,7 +192,7 @@ test('MUST HOLD: a signed-out boot and a first run open nothing, though the devi
 
 // Review finding, P2 round 1: after a deploy, with the shell from the device (its node answer hangs), the boot's update
 // check found the early app open and idle and reloaded the page under the user, into the same cached build. The answer
-// then was the line only (PABootFirst.holds, now removed). ADR 0067 (2026-12-19: the iPad ran old ink code after a deploy)
+// then was the line only (PABootFirst.holds, now removed). ADR 0068 (2026-12-19: the iPad ran old ink code after a deploy)
 // replaces it: with offline.auto_update on, the boot check reloads ONCE by itself when nothing was touched since launch
 // and nothing is unsaved; the launch's own restore brings the app back. A link that still serves the old shell then shows
 // the line (one automatic reload per build in a tab, never a loop: case f of test/stale-build-e2e.test.mjs). The 6 s

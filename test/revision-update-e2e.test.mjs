@@ -3,7 +3,7 @@
 // new code and the shell never saw a new build — "we used to have auto update". Here a node with
 // no .git (as on the VM) runs from REVISION; the page loads with build A, the deploy swaps
 // REVISION to B, and the shell must notice and offer B; a tap on the line takes it, footer date included. An open page
-// is never reloaded by a check of its own (ADR 0067: only at launch or a return, test/stale-build-e2e.test.mjs).
+// is never reloaded by a check of its own (ADR 0068: only at launch or a return, test/stale-build-e2e.test.mjs).
 // CONTROL: before the swap a check answers 'same' (no reload storm).
 // Without Playwright the browser test FAILS unless PA_E2E_SKIP=1. PA_E2E_ENGINE=webkit for Safari.
 import { test, before, after } from 'node:test';
