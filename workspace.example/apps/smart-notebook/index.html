@@ -131,7 +131,7 @@ if(window.PABusy) PABusy.watch(()=>idxDirty);
 // ── the pad: handwriting, photos, scans (PANote) ─────────────────────────────────────────
 const textOf=(nb)=>{ for(const p of (nb.pages||[])){ const t=String(p.pageHtml||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim(); if(t) return t.slice(0,120); } return ''; };
 const pad=PANote.fullscreen({
-  pages:true, float:false, toolByContent:false,
+  pages:true, float:false, toolByContent:false, curl:true,   // curl: the Journal's paper page turn, without its book (owner 2026-12-19)
   tool:'pen',
   title:'Notebook',
   noteKey:()=>curId||'none',
