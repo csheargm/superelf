@@ -178,7 +178,7 @@ const PAAppEdit=(()=>{
       m.querySelector('#aeItem').after(u); placeMenu(m,anchor); });
     PABuiltinTake.addTo(m,slug,anchor);   // 换成最新内置版 · Use the latest built-in version, when the server offers it (web/builtin-take.js)
     m.onclick=(ev)=>{ const b=ev.target.closest('button'); if(!b) return; closeMenuPop();
-      if(b.dataset.a==='edit-app') open(slug,title); else if(b.dataset.a==='undo-app') undoFromMenu(slug,b.dataset.v); else if(b.dataset.a==='builtin-take') PABuiltinTake.take(slug); else if(b.dataset.a==='publish') PAPublish.open(slug); else if(b.dataset.a==='share-link') PAShare.open(slug); };
+      if(b.dataset.a==='edit-app') open(slug,title); else if(b.dataset.a==='undo-app') undoFromMenu(slug,b.dataset.v); else if(b.dataset.a==='builtin-take') PABuiltinTake.take(slug,b.dataset.have); else if(b.dataset.a==='publish') PAPublish.open(slug); else if(b.dataset.a==='share-link') PAShare.open(slug); };
     armTip(); PAShare.armTip(); if(!window.PADemoAuth) PAPublish.armTip(slug); armMenuPop(anchor);
   }
   function bindBar(){

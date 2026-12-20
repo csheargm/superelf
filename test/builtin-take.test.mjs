@@ -36,10 +36,12 @@ const offer = (root, slug = 'notes', ws = 'workspace', role = 'owner', demo = fa
   !!builtinOffer({ src: builtinSource({ root, demo, role }), appsDir: path.join(root, ws, 'apps'), slug, known: KNOWN });
 
 // The route as web.mjs calls it, with a recording send. → {status, body} or null when the route did not answer.
-function call(root, { method = 'GET', slug = 'notes', user = OWNER, ws = 'workspace', headers = {}, demo = false } = {}) {
+// have: the hash the POST names; by default the installed page's own (what the ⋯ item carries from the offer).
+const pageHash = (root, ws, slug) => { try { return sha256(fs.readFileSync(path.join(root, ws, 'apps', slug, 'index.html'))); } catch { return ''; /* no page: the route refuses first */ } };
+function call(root, { method = 'GET', slug = 'notes', user = OWNER, ws = 'workspace', headers = {}, demo = false, have = pageHash(root, ws, slug) } = {}) {
   const out = { status: 0, body: null }, audits = [];
   const res = {};
-  const deps = { user, root, demo, appsDir: path.join(root, ws, 'apps'), wsDir: path.join(root, ws), audit: (k, v) => audits.push([k, v]),
+  const deps = { user, root, demo, have, appsDir: path.join(root, ws, 'apps'), wsDir: path.join(root, ws), audit: (k, v) => audits.push([k, v]),
     send: (_r, status, _t, body) => { out.status = status; out.body = JSON.parse(body); } };
   const hit = handleBuiltinTakeRoute({ method, headers }, res, `/api/apps/${slug}/builtin`, deps);
   return hit ? { ...out, audits } : null;
@@ -93,7 +95,7 @@ test('route guards: wrong user, from an app, unknown app, bad slug, a link: refu
     assert.equal(read(path.join(root, 'workspace-kid', 'apps', 'notes', 'index.html')), NEW);
     // The demo follows the edit feature: a guest (a member of their own workspace) takes the member template's page.
     put(path.join(root, 'workspace-kid', 'apps', 'notes', 'index.html'), EDITED);
-    assert.deepEqual(call(root, { user: { id: 'guest1', role: 'member', demo: true }, ws: 'workspace-kid', demo: true }).body, { ok: true, offer: true });
+    assert.deepEqual(call(root, { user: { id: 'guest1', role: 'member', demo: true }, ws: 'workspace-kid', demo: true }).body, { ok: true, offer: true, have: sha256(EDITED) });
     fs.renameSync(path.join(root, BUILTIN_DIR), path.join(root, 'gone'));
     assert.deepEqual(call(root).body, { ok: true, offer: false }, 'a git node (no builtin-apps/): never offered');
     assert.equal(call(root, { method: 'POST' }).body.code, 'not_offered');
@@ -107,7 +109,7 @@ test('take: the page becomes the built-in one, data and meta untouched, Undo bri
   const root = node();
   const ws = path.join(root, 'workspace'), app = path.join(ws, 'apps', 'notes'), data = path.join(ws, 'data', 'notes', 'nb', 'a.json');
   try {
-    assert.deepEqual(call(root).body, { ok: true, offer: true });
+    assert.deepEqual(call(root).body, { ok: true, offer: true, have: sha256(EDITED) });
     const r = call(root, { method: 'POST' });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.ok, true);
@@ -124,7 +126,7 @@ test('take: the page becomes the built-in one, data and meta untouched, Undo bri
     assert.equal(u.line.undone, true);
     assert.equal(read(path.join(app, 'index.html')), EDITED, 'Undo restores the edited page');
     assert.equal(read(data), '{"strokes":[1,2,3]}', 'data still untouched');
-    assert.deepEqual(call(root).body, { ok: true, offer: true }, 'edited again: offered again');
+    assert.deepEqual(call(root).body, { ok: true, offer: true, have: sha256(EDITED) }, 'edited again: offered again');
   } finally { rmTemp(root); }
 });
 
@@ -141,15 +143,48 @@ test('after a take, a later release updates the page automatically again (its ha
   } finally { rmTemp(root); }
 });
 
-test('take is refused, and the page kept, when the built-in page fails the inline checks (fail closed, R5)', () => {
+// Review B1: the built-in page is the trusted release, so a problem it has BY ITSELF never refuses the take. (The repo's
+// real pages: test/builtin-take-real-pages.test.mjs.) What the take would break beyond the page still rolls it back.
+test('a problem the built-in page has by itself never refuses the take', () => {
   const root = node();
   try {
-    put(path.join(root, BUILTIN_DIR, BUILTIN_OWNER, 'notes', 'index.html'), '<!doctype html><script>let = ;</script>');
+    const BAD = '<!doctype html><style>p{font-size:9px}</style><script>let = ;</script>';
+    put(path.join(root, BUILTIN_DIR, BUILTIN_OWNER, 'notes', 'index.html'), BAD);
     const r = call(root, { method: 'POST' });
-    assert.equal(r.status, 422);
-    assert.equal(r.body.code, 'checks_failed');
-    assert.match(r.body.error, /not applied/);
-    assert.equal(read(path.join(root, 'workspace', 'apps', 'notes', 'index.html')), EDITED, 'rolled back: the edited page stays');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(read(path.join(root, 'workspace', 'apps', 'notes', 'index.html')), BAD);
+  } finally { rmTemp(root); }
+});
+
+test('a take whose write fails is rolled back: the edited page stays, no undo copy, the error is reported (R5)', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const root = node();
+  const app = path.join(root, 'workspace', 'apps', 'notes'), ws = path.join(root, 'workspace');
+  try {
+    fs.chmodSync(app, 0o555);   // the page cannot be written in place (writeFileAtomic writes beside it)
+    assert.throws(() => call(root, { method: 'POST' }), /EACCES|EPERM/, 'not a refusal: the server reports it');
+    fs.chmodSync(app, 0o755);
+    assert.equal(read(path.join(app, 'index.html')), EDITED, 'the edited page stays');
+    assert.equal(read(path.join(ws, 'data', 'notes', 'nb', 'a.json')), '{"strokes":[1,2,3]}', 'data untouched');
+    const hist = path.join(ws, VERSIONS_DIR, 'notes');
+    assert.deepEqual(fs.existsSync(hist) ? fs.readdirSync(hist).filter((n) => !n.startsWith('.')) : [], [], 'no undo step that undoes nothing');
+    assert.equal(call(root, { method: 'POST' }).status, 200, 'not left busy: the next take runs');
+  } finally { try { fs.chmodSync(app, 0o755); } catch { /* already writable */ } rmTemp(root); }
+});
+
+test('a stale confirm (the page changed since the offer) is refused 409 and replaces nothing (review N3)', () => {
+  const root = node();
+  const f = path.join(root, 'workspace', 'apps', 'notes', 'index.html');
+  try {
+    const offered = call(root).body.have;
+    const NEWER_EDIT = page('a newer edit of mine');
+    put(f, NEWER_EDIT);   // an edit (or another device's take) after the menu opened
+    for (const have of [offered, '', null]) {
+      const r = call(root, { method: 'POST', have });
+      assert.equal(r.status, 409, String(have));
+      assert.equal(r.body.code, 'stale');
+    }
+    assert.equal(read(f), NEWER_EDIT, 'the newer page stays');
+    assert.equal(call(root, { method: 'POST', have: sha256(NEWER_EDIT) }).status, 200, 'a confirm for the page as it is goes through');
   } finally { rmTemp(root); }
 });
 

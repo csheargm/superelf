@@ -25,6 +25,9 @@ that found it in brackets. Pick from here; do not open a side session per item.
   (lib/builtin-take.mjs, web/builtin-take.js); Undo last change brings the edited page back. Left: its one-time tip
   waits until the app bar is shown (an app opens with the bar slid away), as every bar tip does; nothing tells the user
   at start-up that an edited app was kept (the audit line only). Not tried on a real iPad or iPhone (Playwright only).
+  Review B1: the take forgives every problem the built-in page has by itself (the trusted release); only what it would
+  break beyond the page (meta.json, the app's data) rolls it back. So a broken built-in page is caught before release
+  by the repo's own page tests (test/app-scripts, test/builtin-take-real-pages), not at take time.
 - The owner's meta.json is never updated (only index.html is): an owner copy published before 6b20bf14 has no
   "langFirst": "en". Read in the code: only test/zh-first and test/lang read langFirst, so nothing the user sees changes.
 - Git-updated nodes (git pull or deploy.sh; read in the code, not tried): .gitignore tracks workspace/apps/*/index.html

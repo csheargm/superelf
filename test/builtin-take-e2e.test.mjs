@@ -7,14 +7,17 @@
 //   the one-time tip shows beside ⋯; ⋯ shows the item; the confirm says what is replaced, what is kept and how to undo;
 //   OK → the app reloads with From PDF and the curl, the notebook and its ink intact; the ⋯ then offers no such item;
 //   撤销上次修改 · Undo last change restores the edited page; take it again, restart with a newer built-in page: updated.
+// The Bible (review B1): the built-in page has text under 12px by itself and the owner's edit fixed that; the take must
+// still go through (the built-in page is the trusted release), its data untouched.
 // PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. PA_SHOTS=<dir> keeps screenshots there (never in the repo).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium, skip } from './helpers-note-link.mjs';
-import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, api } from './helpers-web.mjs';
+import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, api, shellAppFrame } from './helpers-web.mjs';
 import { BUILTIN_DIR, BUILTIN_OWNER, sha256 } from '../lib/builtin-app-update.mjs';
+import { fixSmallText } from './helpers-builtin-take.mjs';
 import { SLUG, ORIGINAL, CURRENT, SHOW_MS, put, ownPage, dataDir, seed, ownerContext, openNotebook, notebookFrame, assertCurrentNotebook, strokesOnDisk } from './helpers-sn-owner-e2e.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
@@ -74,7 +77,7 @@ for (const w of [390, 820]) {
       // The one-time tip beside ⋯.
       const tip = await tipShows(s.page);
       assert.ok(await tip.isVisible(), 'the one-time tip shows beside ⋯');
-      assert.match(await tip.innerText(), /newer built-in version: tap ⋯ to use it, your data stays|更新的内置版/);
+      assert.match(await tip.innerText(), /This app has your own changes: tap ⋯ to switch to the built-in version, your data stays|有你自己的修改/);
       await shot(s.page, w, '1-tip');
       await s.page.keyboard.press('Escape');
       // ⋯ → the item.
@@ -119,7 +122,7 @@ for (const w of [390, 820]) {
       assert.deepEqual(strokesOnDisk(root), [1, 0, 0], 'the ink is still there after Undo');
       await ctx.close();
       // Take it again (the server route, as the item does), then a release with a newer built-in page: followed again.
-      const r = await api(port, `/api/apps/${SLUG}/builtin`, { method: 'POST' });
+      const r = await api(port, `/api/apps/${SLUG}/builtin?have=${sha256(EDITED)}`, { method: 'POST' });
       assert.equal(r.status, 200, await r.text());
       await halt(web);
       put(path.join(root, BUILTIN_DIR, BUILTIN_OWNER, SLUG, 'index.html'), NEWER);
@@ -129,3 +132,41 @@ for (const w of [390, 820]) {
       await halt(web);
     });
 }
+
+// Review B1, in a real browser: the Bible's built-in page trips 'text under 12px' by itself; the owner's edit fixed that.
+const BIBLE = 'bible', BIBLE_BUILTIN = fs.readFileSync(path.join(import.meta.dirname, '..', 'workspace', 'apps', BIBLE, 'index.html'));
+const BIBLE_EDITED = fixSmallText(BIBLE_BUILTIN.toString('utf8')).replace('</body>', '<!-- my own change --></body>');
+test(`[webkit-ci] ${ENGINE} 390px: an edited Bible whose edit fixed the small text takes the built-in Bible page`,
+  { skip, timeout: 180000 }, async () => {
+    const port = await freePort(), root = mkWebRoot({ port }); roots.push(root);
+    const app = path.join(root, 'workspace', 'apps', BIBLE), data = path.join(root, 'workspace', 'data', BIBLE, 'notes.json');
+    put(path.join(app, 'index.html'), BIBLE_EDITED);
+    put(path.join(app, 'meta.json'), '{"title":"Bible"}\n');
+    put(data, '{"notes":[{"ref":"John 3:16","text":"mine"}]}');
+    put(path.join(root, BUILTIN_DIR, BUILTIN_OWNER, BIBLE, 'index.html'), BIBLE_BUILTIN);
+    const web = await boot(root, port);
+    assert.notEqual(sha256(fs.readFileSync(path.join(app, 'index.html'))), sha256(BIBLE_BUILTIN), 'CONTROL (R14): the edited page is kept at start-up');
+    browser = browser || await chromium.launch();
+    const ctx = await ownerContext(browser, VIEWS[390]);
+    const page = await ctx.newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'), null, { timeout: SHOW_MS });
+    await page.evaluate((s) => openApp('owner', s, 'Bible'), BIBLE);
+    const edited = async () => { try { return await (await shellAppFrame(page)).evaluate(() => document.documentElement.outerHTML.includes('my own change')); } catch { return null; /* the frame is (re)loading */ } };
+    await waitFor(async () => (await edited()) === true, 'CONTROL (R14): the edited Bible page is open', { timeoutMs: SHOW_MS });
+    const tip = await tipShows(page);
+    if (await tip.isVisible()) await page.keyboard.press('Escape');
+    await openMore(page);
+    await page.waitForSelector('#btItem', { timeout: 5000 });
+    await page.click('#btItem');
+    await page.waitForSelector('#actConfirm[open]', { timeout: 5000 });
+    await page.click('#acOk');
+    await waitFor(() => sha256(fs.readFileSync(path.join(app, 'index.html'))) === sha256(BIBLE_BUILTIN), 'the built-in Bible page is written (not refused for its own small text)');
+    assert.equal(fs.readFileSync(data, 'utf8'), '{"notes":[{"ref":"John 3:16","text":"mine"}]}', 'data untouched');
+    await waitFor(async () => (await edited()) === false, 'the app reloaded with the built-in page', { timeoutMs: SHOW_MS });
+    assert.match((await inView(page, '#aeSay')).text, /Now on the latest built-in version, data kept|已换成最新内置版/);
+    assert.doesNotMatch(auditLog(root), /app-builtin-take[^\n]*"applied":false/, 'no refused take');
+    await shot(page, 390, 'bible-done');
+    await ctx.close();
+    await halt(web);
+  });
