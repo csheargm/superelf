@@ -15,6 +15,8 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - The record is cleared on any {pa:'here'} from the frame; only PALeave posts it today, but no scan pins that.
 - Writes not in the record (read in the code): pref, set-app-settings, convo-rename/delete, notify-at, reminder-remove,
   action-decide (uploads and meal-photo are listed below).
+- Flake seen once (WebKit, test machine, release run of v5.85.5): boot-first-e2e:144 "MUST HOLD (switch on): a refused
+  session" saw '/app/owner/probe/' asked after sign-out; passed on the next WebKit run of the same tree and in Chromium.
 - Journal in WebKit (test machine): after the node recovered, 1 of 2 synthetic strokes was on the node; no reload
   happened, so nothing was lost to an update; whether the second synthetic stroke was ever taken is not determined.
 
