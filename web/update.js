@@ -24,10 +24,15 @@ const RELOAD_RETRY_MS=1000;     // a tap on ↺/the bar under a queue drain: ask
 // no longer leaves `checking` set, which stopped every later check. 20 s GUESSED: the answer is a few dozen bytes;
 // above the 10 s header read limit (web/cache-first.js, a test pins the order), so that limit reports first.
 const UPDATE_CHECK_MS=20*1000;
+// F1 (B1 2026-12-19: the old page stayed usable 5 to 7 s while the reload waited on a slow shell; a pen wrote into it and
+// was then reloaded under). The defaults when the node's config sets 0 or is not known yet: lib/offline.mjs explains both.
+const UPDATE_READY_MS=5000, UPDATE_COMMIT_MS=3000;
+const UPD_COVER_ID='updCover', UPD_COVER_TXT='更新中… · Updating…';
 // THE RULE, pure. → 'reload', or the first thing that stops a reload by itself: 'off' (the switch off, PACacheFirst.autoUpdate) |
 // 'unread' (no build in hand: offline, unreachable, the limit) | 'same' | 'prompt' (this load followed an update reload) |
 // 'moment' (not at launch or a return to the page, or hidden since) | 'input' (a press, touch or key since) |
 // 'busy' (unsaved or in flight) | 'done' (this tab already reloaded itself to this build, or cannot remember that).
+// run() adds 'slow': the node's new shell was not in hand within the limit (F1), so the page stays and shows the line.
 // s: {on, build, running, prompt, moment, input, busy, reloadedTo: string|null, false when it cannot be kept}.
 function autoReloadWhy(s){
   if(!s.on) return 'off';
@@ -45,7 +50,7 @@ function autoReloadWhy(s){
 // shellBusy() → the shell composer holds a draft or a turn is in flight; onReply(fn) → unsubscribe,
 // fn gets that window's messages; reload({auto}) → false when refused; markReady(); setTimeout/clearTimeout;
 // auto() → the switch (PACacheFirst.autoUpdate); reloadedTo() / markReloaded(v) → the one-per-build mark (markReloaded → true when kept);
-// node(v) → Settings' line: the node's build, null when it could not be read.
+// node(v) → Settings' line: the node's build, null when it could not be read; prepare() → true once the new shell is in hand.
 function makeUpdate(d){
   let checking=null, ready=false, last='';
   // Resolves true when a held (leaving) page is still saving, when the open app says busy, when it
@@ -80,11 +85,13 @@ function makeUpdate(d){
     // Read at each call: the moment and the input are read AGAIN after the app answered (a tap during the wait counts).
     const why=(busy)=>{ const m=o.moment?o.moment():{}; return autoReloadWhy({on:d.auto(),build:j.version,running:d.loaded(),prompt:!!o.prompt,moment:!!m.moment,input:!!m.input,busy,reloadedTo:d.reloadedTo()}); };
     last=why(false);
-    if(last==='reload'){
-      // shellBusy is read AGAIN after the app answered: a draft typed during the BUSY_REPLY_MS wait counts too.
-      last=why(d.shellBusy()||await appBusy()||d.shellBusy());
-      if(last==='reload'){ if(d.markReloaded(j.version)&&d.reload({auto:true})!==false) return 'reloaded'; last='done'; }   // the mark is written only right before the reload; false: refused (a drain began), the line
-    }
+    // shellBusy is read AGAIN after the app answered: a draft typed during the BUSY_REPLY_MS wait counts too.
+    if(last==='reload') last=why(d.shellBusy()||await appBusy()||d.shellBusy());
+    if(last==='reload'&&!await d.prepare()) last='slow';   // F1: the new shell in hand BEFORE leaving, or no reload
+    // THE LAST CHECK, after the shell is in hand: moment, input and busy again. Nothing waits from here to the reload,
+    // which covers the page in the same task (updAutoReload): no input reaches the old page after this check.
+    if(last==='reload') last=why(d.shellBusy()||await appBusy()||d.shellBusy());
+    if(last==='reload'){ if(d.markReloaded(j.version)&&d.reload({auto:true})!==false) return 'reloaded'; last='done'; }   // the mark is written only right before the reload; false: refused (a drain began), the line
     ready=true; d.markReady(); return 'ready';
   }
   return { check, isReady:()=>ready, last:()=>last };
@@ -103,6 +110,27 @@ function updateReload(){
   if(!PACacheFirst.raceOn()){ location.reload(); return true; }
   PACacheFirst.beforeReload().then(()=>location.reload(),()=>location.reload()); return true;
 }
+// The reload by itself (F1), in the task of the last check: the page is covered at once (the app frame too; focus leaves
+// it, so keys go nowhere), then reloaded; the worker answers from the shell it made ready. Not replaced within the commit
+// limit: the navigation is stopped, the cover goes and the line shows: never a usable old page that reloads later.
+function updAutoReload(){
+  if(typeof PASync!=='undefined'&&PASync.inFlight()) return false;   // never kept for later under a drain (updateReload would retry blind)
+  try{ sessionStorage.setItem('pa_refreshing','1'); const a=frameApp(); if(a) sessionStorage.setItem(REOPEN_KEY,JSON.stringify(a)); }catch(_){ /* private mode: a plain reload, the user reopens the app */ }
+  PACacheFirst.markFresh(); updCover(true);
+  setTimeout(()=>{ try{ window.stop(); }catch(_){ /* no stop: the cover still goes, the line shows */ }
+    updCover(false); PACacheFirst.afterReload(); try{ sessionStorage.removeItem('pa_refreshing'); sessionStorage.removeItem(REOPEN_KEY); }catch(_){ /* nothing kept */ }
+    updMarkReady(); },PACacheFirst.commitMs()||UPDATE_COMMIT_MS);
+  location.reload(); return true;
+}
+// One full-page cover above everything, the app frame included; it takes every press and touch (pointer-events) and keys.
+function updCover(on){
+  let c=document.getElementById(UPD_COVER_ID); if(!on){ if(c) c.remove(); return; }
+  if(!c){ c=document.createElement('div'); c.id=UPD_COVER_ID; c.setAttribute('role','status'); c.textContent=UPD_COVER_TXT;
+    c.style.cssText='position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);color:#fff;font:600 18px system-ui,-apple-system,"PingFang SC",sans-serif;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none';
+    document.body.appendChild(c); }
+  const a=document.activeElement; if(a&&a!==document.body&&typeof a.blur==='function') a.blur();
+}
+window.addEventListener('keydown',(e)=>{ if(document.getElementById(UPD_COVER_ID)){ e.preventDefault(); e.stopImmediatePropagation(); } },true);
 // After boot: the app that was open when the page reloaded itself.
 function reopenAfterUpdate(){
   let a=null; try{ a=JSON.parse(sessionStorage.getItem(REOPEN_KEY)||'null'); sessionStorage.removeItem(REOPEN_KEY); }catch(_){ a=null; /* nothing remembered */ }
@@ -135,16 +163,19 @@ function showNodeBuild(v){
   const el=$('#ver-node'); if(!el) return;
   el.textContent=v===undefined?UPD_NODE_ASKING:v===null?UPD_NODE_UNREAD:UPD_NODE_TXT+v+(loadedVersion().endsWith(v)?UPD_NODE_SAME:UPD_NODE_NEWER); el.hidden=false;
 }
+function updMarkReady(){ $('#reload').classList.add('upd'); $('#reload').onclick=updateReload; const b=$('#updBar'); b.textContent=UPDATE_READY_TXT; b.classList.add('on'); b.onclick=updateReload; }   // the lit ↺ reloads the way the bar does: the open app is kept
 const PAUpdate=makeUpdate({
   loaded:loadedVersion,
   fetchJson:async(p,signal)=>{ const r=await PACacheFirst.read(fetch,p,{cache:'no-store',signal}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },   // signal: the whole-call limit, body too
   frameWin:()=>{ const u=frameRef(); return u&&u!=='about:blank'?$('#fr').contentWindow:null; },   // src, or data-app on the srcdoc route (web/sw-client.js)
   heldPages:()=>appFramesHeld.size>0,   // web/app-frame.js: a page that is leaving and not yet removed is mid-save
   // The composer with text, or a turn in flight: the status row (add('status') in submitSend) lives only until the reply settles.
-  shellBusy:()=>!!($('#box').value.trim()||$('#log').querySelector('.msg.status')||(typeof PASync!=='undefined'&&PASync.inFlight())),   // + a queue drain in flight (web/offline-sync.js): never reload under it
+  // + a queue drain in flight (web/offline-sync.js), + an open dialog (Settings' boxes hold typed text; a modal sits above the cover).
+  shellBusy:()=>!!($('#box').value.trim()||$('#log').querySelector('.msg.status')||(typeof PASync!=='undefined'&&PASync.inFlight())||document.querySelector('dialog[open]')),
   onReply:(fn)=>{ const h=(e)=>{ if(e.source===$('#fr').contentWindow) fn(e.data); }; window.addEventListener('message',h); return ()=>window.removeEventListener('message',h); },
-  reload:(o)=>o&&o.auto&&typeof PASync!=='undefined'&&PASync.inFlight()?false:updateReload(),   // by itself: never kept for later under a drain (updateReload would retry blind)
-  markReady:()=>{ $('#reload').classList.add('upd'); $('#reload').onclick=updateReload; const b=$('#updBar'); b.textContent=UPDATE_READY_TXT; b.classList.add('on'); b.onclick=updateReload; },   // the lit ↺ reloads the way the bar does: the open app is kept
+  reload:(o)=>o&&o.auto?updAutoReload():updateReload(),
+  prepare:()=>PACacheFirst.prepare(location.href,PACacheFirst.readyMs()||UPDATE_READY_MS),
+  markReady:()=>updMarkReady(),
   setTimeout:(fn,ms)=>setTimeout(fn,ms), clearTimeout:(t)=>clearTimeout(t),
   auto:()=>PACacheFirst.autoUpdate(),
   reloadedTo:()=>{ try{ return sessionStorage.getItem(AUTO_RELOADED_KEY); }catch(_){ return false; /* blocked: the one reload per build cannot be kept, so none by itself (no loop) */ } },

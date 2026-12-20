@@ -13,121 +13,31 @@
 //          the line shows, every stroke reaches the node, the note stays open, the draft stays.
 //  e.      the node unreachable on a return and at a launch: no reload, no loop, the cached page keeps working.
 //  g. NEW  Settings names the node's build under the running one, and says so when it cannot be read.
+//  h. NEW  F1 (review B1): a launch with the shell held 8 s while the reader taps and writes: either no reload (the line)
+//          or a cover within about 100 ms of the last check and no tap, stroke or key reaching the old page after it.
+//  i. NEW  F1: a return with a slow shell and the reader quiet: the cover comes, input on it never reaches the old page.
+//  j. NEW  F1: the new page does not replace the old one within the commit limit: stopped, the line, and never a reload later.
+//  k. NEW  F2 (review B2): a word typed in the Bible note and in the Journal, the page hidden and shown at once with a newer
+//          build on the node: the word is on the node afterwards.
 // f (the node still serves the old shell after the reload: one reload, then the line, no loop) is in
-// test/boot-first-e2e.test.mjs, beside the boot-first case it changes.
+// test/boot-first-e2e.test.mjs, beside the boot-first case it changes. The harness: test/helpers-stale-build.mjs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { ROOT } from './helpers-app.mjs';
-import { skip, chromium, drawMode, putListAway } from './helpers-note-link.mjs';
-import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
-import { startShapeProxy } from './helpers-shape-proxy.mjs';
-import { rmTemp } from './helpers-tmp.mjs';
-import { HEAD_TTL_MS } from '../lib/buildid.mjs';
-import { readNoteJson } from '../lib/page-store.mjs';
+import { skip, chromium, drawMode, textMode, putListAway } from './helpers-note-link.mjs';
+import { S, node, context, witness, judgeF1, loads, footerBuild, buildBy, lineOn, why, setVisible, shell, appFrame, openIn, bibleAt, sameChapter,
+  settingsLines, pen, useThePage, strokesOnDisk, notesText, JOURNAL_READY, POLL_MS } from './helpers-stale-build.mjs';
 
 const ENG = process.env.PA_E2E_ENGINE || 'chromium';
-const SHA = (c) => c.repeat(7).padEnd(40, '0');   // a..f: the build id's git half is hex (lib/buildid.mjs)
-const POLL_MS = 3000;          // offline.update_poll_ms here: 3 polls in 9 s
 const SHELL_SLOW_MS = 3000;    // past the shell limit (shell_timeout_ms 2000), under the read limit an update reload waits (10000)
-const DWELL_MS = 5000;         // the Bible keeps a chapter in its reading history after RH_DWELL_MS (4 s): the place a launch restores
+const SHELL_HELD_MS = 8000;    // F1 (h): longer than the shell's ready limit (offline.update_ready_ms 5000): no reload may follow a usable page
 const API_SLOW_MS = 2500;      // case c: the /api/build answer comes after the reader's tap
-let N, browser;
+let N;
 
-async function node() {
-  const port = await freePort(), root = mkWebRoot({ port, extraConfig: { offline: { apps: ['bible', 'notes'], bible_prefetch: false, sync_ms: 150, update_poll_ms: POLL_MS } } });
-  fs.writeFileSync(path.join(root, 'REVISION'), `${SHA('a')}\n2026-12-19\n`);
-  fs.symlinkSync(path.join(ROOT, 'bible-data'), path.join(root, 'bible-data'));
-  for (const slug of ['bible', 'notes']) {
-    const d = path.join(root, 'workspace', 'apps', slug); fs.mkdirSync(d, { recursive: true });
-    for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'workspace', 'apps', slug, f), path.join(d, f));
-  }
-  seedNotes(path.join(root, 'workspace', 'data', 'notes'));
-  const web = startWeb(root); await waitReady(port);
-  const proxy = await startShapeProxy(port);
-  // A deploy: the new REVISION (read by the node within HEAD_TTL_MS), and the app pages rebuilt (the node caches a built
-  // page by its file's stamp; a real deploy restarts it).
-  const deploy = async (c) => {
-    fs.writeFileSync(path.join(root, 'REVISION'), `${SHA(c)}\n2026-12-19\n`); const t = Date.now() / 1000 + 1;
-    for (const slug of ['bible', 'notes']) fs.utimesSync(path.join(root, 'workspace', 'apps', slug, 'index.html'), t, t);
-    await new Promise((r) => setTimeout(r, HEAD_TTL_MS + 500));
-  };
-  return { root, web, proxy, url: `http://127.0.0.1:${proxy.port}/`, deploy, notes: path.join(root, 'workspace', 'data', 'notes') };
-}
-// One note of 2 pages, one stroke on each (generated data).
-function seedNotes(d) {
-  fs.mkdirSync(d, { recursive: true });
-  const created = Date.UTC(2026, 0, 1, 9), id = 'n1';
-  const pages = [0, 1].map((j) => ({ id: `${id}p${j}`, created, updated: created, images: [], pageHtml: `<p>${id} page ${j + 1}</p>`,
-    strokes: [{ id: `${id}p${j}s0`, c: '#202020', w: 0.02, p: [[0.1, 0.3, 0.5], [0.9, 0.31, 0.5]] }] }));
-  fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created, updated: created, pages }));
-  fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [{ id, title: id, created, updated: created, preview: '', pc: 2 }] }));
-}
-const strokesOnDisk = (id) => readNoteJson(path.join(N.notes, `entry-${id}.json`)).pages.reduce((n, p) => n + (p.strokes || []).length, 0);
-
-before(async () => { if (skip) return; N = await node(); browser = await chromium.launch(); });
-after(async () => { if (browser) await browser.close(); if (N) { await N.proxy.close(); await stopWeb(N.web); rmTemp(N.root); } });
-
-// Each top-level load of a tab counts itself in that tab's sessionStorage: a reload is a load.
-async function context() {
-  const ctx = await browser.newContext({ viewport: { width: 820, height: 1180 } });
-  await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); if (window === window.top) sessionStorage.setItem('e2e_loads', String(Number(sessionStorage.getItem('e2e_loads') || 0) + 1)); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
-  return ctx;
-}
-const loads = async (p) => { for (let i = 0; i < 40; i++) { const n = await p.evaluate(() => Number(sessionStorage.getItem('e2e_loads'))).catch(() => null); if (n != null) return n; await p.waitForTimeout(250); } return null; };
-const footerBuild = (p) => p.evaluate(() => { const m = /\bv\d[^ ]* · (.+)$/.exec(((document.querySelector('#ver-lbl') || {}).textContent || '').trim()); return m ? m[1] : ''; }).catch(() => '');
-async function buildBy(p, c, ms) { let b = ''; for (const end = Date.now() + ms; Date.now() < end;) { b = await footerBuild(p); if (b.startsWith(c.repeat(7))) return b; await p.waitForTimeout(250); } return b; }
-const lineOn = (p) => p.evaluate(() => !!document.querySelector('#updBar.on')).catch(() => false);
-const why = (p) => p.evaluate(() => (typeof PAUpdate.last === 'function' ? PAUpdate.last() : '')).catch(() => '');
-// The page's return: the state a hidden page reports, and the event the browser sends.
-const setVisible = (p, on) => p.evaluate((v) => {
-  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (v ? 'visible' : 'hidden') });
-  Object.defineProperty(document, 'hidden', { configurable: true, get: () => !v });
-  document.dispatchEvent(new Event('visibilitychange'));
-}, on);
-// A shell on a fast link: signed in, the worker in control, the node's config in hand (origin/main has no pollMs: it runs on).
-async function shell(ctx) {
-  N.proxy.rule = () => 0;
-  const p = await ctx.newPage();
-  await p.goto(N.url);
-  await p.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'), null, { timeout: 30000 });
-  await p.waitForFunction((ms) => navigator.serviceWorker.controller && PASW.status().bundle === 'ok' && (typeof PACacheFirst.pollMs !== 'function' || PACacheFirst.pollMs() === ms), POLL_MS, { timeout: 30000 });
-  return p;
-}
-async function appFrame(p, isIt, ms = 30000) {
-  for (const end = Date.now() + ms; Date.now() < end;) {
-    for (const f of p.frames()) if (f !== p.mainFrame() && await f.evaluate(isIt).catch(() => false)) return f;
-    await p.waitForTimeout(100);
-  }
-  return null;
-}
-const BIBLE_READY = () => typeof goChapter === 'function' && document.querySelectorAll('.verse').length > 3 && !ANN_LOADING;   // eslint-disable-line no-undef
-const JOURNAL_READY = () => typeof openEntry === 'function' && typeof curId !== 'undefined' && !!document.querySelector('.pan-ink') && !document.querySelector('.pan-lock.on');   // eslint-disable-line no-undef
-async function openIn(p, slug, ready) { await p.evaluate((s) => openApp('owner', s, s), slug); const f = await appFrame(p, ready); assert.ok(f, `${slug} opened`); return f; }
-// The Bible on chapter [b, c], read long enough to be the chapter a launch brings back.
-async function bibleAt(p, b, c) {
-  const f = await openIn(p, 'bible', BIBLE_READY);
-  await f.evaluate(([b, c]) => goChapter(b, c), [b, c]);   // eslint-disable-line no-undef
-  await f.waitForFunction(([b, c]) => bookIdx === b && chapter === c && document.querySelectorAll('.verse').length > 3 && !ANN_LOADING, [b, c], { timeout: 20000 });   // eslint-disable-line no-undef
-  await p.waitForTimeout(DWELL_MS);
-  return f;
-}
-async function sameChapter(p, b, c) {
-  const f = await appFrame(p, BIBLE_READY);
-  assert.ok(f, 'the Bible is open again');
-  await f.waitForFunction(([b, c]) => bookIdx === b && chapter === c, [b, c], { timeout: 20000 }).catch(() => null);   // eslint-disable-line no-undef
-  assert.deepEqual(await f.evaluate(() => [bookIdx, chapter]), [b, c], 'the same chapter');   // eslint-disable-line no-undef
-}
-// Settings opened: → {run, node} (the footer line, and the node's line under it once it reads).
-async function settingsLines(p, want) {
-  await p.evaluate(() => document.querySelector('#settings').click());
-  await p.waitForFunction((re) => new RegExp(re).test((document.querySelector('#ver-node') || {}).textContent || ''), want.source, { timeout: 25000 }).catch(() => null);
-  return p.evaluate(() => ({ run: document.querySelector('#ver-lbl').textContent.trim(), node: ((document.querySelector('#ver-node') || {}).textContent || '').trim(), shown: !!document.querySelector('#ver-node:not([hidden])') }));
-}
+before(async () => { if (skip) return; N = await node(); S.browser = await chromium.launch(); });
+after(async () => { if (S.browser) await S.browser.close(); if (N) await N.close(); });
 
 test('a. NEW relaunch, the shell slower than its limit, "open last app on launch" on: the new build with no tap, the Bible on the same chapter', { skip, timeout: 150000 }, async () => {
-  const ctx = await context(), w = await shell(ctx);
+  const ctx = await context(), w = await shell(N, ctx);
   await w.evaluate(() => localStorage.setItem('pa_lastapp_on', '1'));
   await bibleAt(w, 18, 23);   // Psalm 23
   let kept = false;   // the prefetch keeps the Bible page of this build on the device: the launch opens it from there
@@ -152,7 +62,7 @@ test('a. NEW relaunch, the shell slower than its limit, "open last app on launch
 });
 
 test('b. a page hidden over a deploy, then shown: it reloads by itself to the new build, on the same chapter', { skip, timeout: 150000 }, async () => {
-  const ctx = await context(), p = await shell(ctx);
+  const ctx = await context(), p = await shell(N, ctx);
   await bibleAt(p, 44, 8);   // Romans 8
   const n0 = await loads(p);
   await setVisible(p, false);
@@ -168,7 +78,7 @@ test('b. a page hidden over a deploy, then shown: it reloads by itself to the ne
 });
 
 test('c, g. NEW a tap right after the return, before the answer: no reload, the line; Settings names both builds', { skip, timeout: 150000 }, async () => {
-  const ctx = await context(), p = await shell(ctx);
+  const ctx = await context(), p = await shell(N, ctx);
   const f = await bibleAt(p, 39, 5);   // Matthew 5
   await f.evaluate(() => { window.__samePage = true; });
   const n0 = await loads(p), from = await footerBuild(p);
@@ -194,18 +104,14 @@ test('c, g. NEW a tap right after the return, before the answer: no reload, the 
   await ctx.close();
 });
 
-// A pen on the live page, as the Pencil's PointerEvents (page-width units, as test/note-finger-erase-e2e.test.mjs).
-const pen = (f, t, fx, fy) => f.evaluate(([t, fx, fy]) => { const ink = document.querySelector('.pan-ink'), r = ink.getBoundingClientRect();
-  ink.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 71, isPrimary: true, clientX: r.left + fx * r.width, clientY: r.top + fy * r.width, buttons: t === 'pointerup' ? 0 : 1, pressure: t === 'pointerup' ? 0 : 0.5 })); }, [t, fx, fy]);
-
 test('d. NEW a page in use over a deploy (ink, the note open, a draft): no reload in 3 polls, the line, every stroke on the node', { skip, timeout: 180000 }, async () => {
-  const ctx = await context(), p = await shell(ctx);
+  const ctx = await context(), p = await shell(N, ctx);
   const f = await openIn(p, 'notes', JOURNAL_READY);
   await f.evaluate(() => { if (window.PAAppBar && PAAppBar.state().mounted) PAAppBar.hold(true); window.__samePage = true; });
   if (await putListAway(p, f)) await p.waitForTimeout(300);
   await drawMode(f);
   await f.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
-  const id = await f.evaluate(() => curId), before = strokesOnDisk(id), n0 = await loads(p), from = await footerBuild(p);   // eslint-disable-line no-undef
+  const id = await f.evaluate(() => curId), before = strokesOnDisk(N, id), n0 = await loads(p), from = await footerBuild(p);   // eslint-disable-line no-undef
   await p.evaluate(() => { document.querySelector('#box').value = 'a draft not yet sent'; });
   await N.deploy('e');
   let drawn = 0;
@@ -222,21 +128,25 @@ test('d. NEW a page in use over a deploy (ink, the note open, a draft): no reloa
   assert.equal(await lineOn(p), true, 'the poll saw the deploy: the line');
   assert.equal(await f.evaluate(() => window.__samePage && curId).catch(() => null), id, 'the note stays open, the same page');   // eslint-disable-line no-undef
   assert.equal(await p.evaluate(() => document.querySelector('#box').value), 'a draft not yet sent', 'the draft stays');
-  for (let i = 0; i < 60 && strokesOnDisk(id) < before + drawn; i++) await p.waitForTimeout(250);
-  assert.equal(strokesOnDisk(id), before + drawn, 'every stroke reached the node');
+  for (let i = 0; i < 60 && strokesOnDisk(N, id) < before + drawn; i++) await p.waitForTimeout(250);
+  assert.equal(strokesOnDisk(N, id), before + drawn, 'every stroke reached the node');
   await ctx.close();
 });
 
 test('e, g. the node unreachable on a return and at a launch: no reload, no loop, the cached page works; Settings says it cannot read', { skip, timeout: 180000 }, async () => {
-  const ctx = await context(), p = await shell(ctx);
+  const ctx = await context(), p = await shell(N, ctx);
   const from = await footerBuild(p), n0 = await loads(p);
   await setVisible(p, false);
   N.proxy.rule = () => 'drop';   // the node is gone (a cut connection), with a deploy behind it
   await N.deploy('f');
   const asked = N.proxy.log.seen.length;
+  await p.evaluate(() => { window.__askedBuild = 0; const f = window.fetch; window.fetch = function (u, ...a) { if (String((u && u.url) || u).includes('/api/build')) window.__askedBuild++; return f.call(this, u, ...a); }; });
   await setVisible(p, true); await p.waitForTimeout(8000);
-  const tried = N.proxy.log.seen.slice(asked).filter((k) => k.startsWith('GET /api/build')).length;
-  console.log(`# ${ENG} e: return: /api/build tried ${tried}; loads ${await loads(p)} (was ${n0}); why ${await why(p)}`);
+  const tried = N.proxy.log.seen.slice(asked).filter((k) => k.startsWith('GET /api/build')).length, js = await p.evaluate(() => window.__askedBuild);
+  // The page's own asks (PAUpdate's return and polls, PASync's reachability) against what reached the proxy: the rest is
+  // the browser's network layer trying a dropped connection again, not a loop in the page.
+  console.log(`# ${ENG} e: return: /api/build asked by the page ${js}, seen by the proxy ${tried}; loads ${await loads(p)} (was ${n0}); why ${await why(p)}`);
+  assert.ok(js <= 2 + Math.ceil(8000 / POLL_MS), `the page asks once per return, poll and drain, never in a loop (${js} in 8 s)`);
   assert.ok(tried >= 1, 'the return asked (R14: the case ran)');
   assert.equal(await loads(p), n0, 'no reload on the return');
   assert.equal(await lineOn(p), false, 'nothing known, nothing offered');
@@ -255,3 +165,89 @@ test('e, g. the node unreachable on a return and at a launch: no reload, no loop
   assert.equal(await q.evaluate(() => typeof openApp === 'function' && !!document.querySelector('#ver-lbl')), true, 'the page works');
   N.proxy.rule = () => 0; await ctx.close();
 });
+
+// ── F1 (docs/adr/0068, review B1): never a usable old page that then reloads. ──
+test('h. NEW a launch with the shell held 8 s while the reader taps and writes: no reload, or covered at once and nothing reaches the old page', { skip, timeout: 180000 }, async () => {
+  const ctx = await context(), ev = await witness(ctx), w = await shell(N, ctx);
+  await w.evaluate(() => localStorage.setItem('pa_lastapp_on', '1'));
+  await openIn(w, 'notes', JOURNAL_READY); await w.waitForTimeout(1000);
+  await w.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); });
+  await N.deploy('1');
+  N.proxy.rule = (u) => (u === '/' || u === '/index.html' ? SHELL_HELD_MS : 0);
+  const p = await ctx.newPage(), t0 = Date.now();
+  p.goto(N.url, { waitUntil: 'commit', timeout: 30000 }).catch(() => { /* the held shell is the case */ });
+  let first = ''; for (let i = 0; i < 300 && !first; i++) { first = await footerBuild(p); if (!first) await p.waitForTimeout(50); }
+  await w.close();
+  assert.match(first, /^aaaaaaa/, 'the launch came from the device: the case ran (R14)');
+  const f = await appFrame(p, JOURNAL_READY, 20000);
+  assert.ok(f, 'the Journal came back at launch');
+  let sent = 0;
+  for (let i = 0; Date.now() - t0 < SHELL_HELD_MS + 6000; i++) { sent += await useThePage(p, (i % 5) / 5); await p.waitForTimeout(150); }
+  const j = judgeF1(ev), n = await loads(p);
+  console.log(`# ${ENG} h: ${sent} inputs over ${Date.now() - t0} ms; loads ${n}; why ${await why(p)}; line ${await lineOn(p)}; reloads ${j.reloads}, cover ${j.worstCoverMs} ms, blocked ${j.blocked}`);
+  assert.ok(sent >= 20, `the reader used the page through the wait (${sent}; R14)`);
+  assert.ok(ev.some((e) => !e.top && e.kind === 'pointerdown'), 'the app frame reported its presses: the witness sees inside it (R14)');
+  assert.deepEqual(j.violations, [], 'never a usable old page that then reloads');
+  if (j.reloads) assert.ok(j.worstCoverMs <= 150, `covered within about 100 ms of the last check (${j.worstCoverMs} ms)`);
+  else { assert.equal(n, 1, 'no reload'); assert.equal(await lineOn(p), true, 'the line offers the new build'); }
+  N.proxy.rule = () => 0; await ctx.close();
+});
+
+test('i. NEW a return with a slow shell and the reader quiet: the cover comes at the last check; a tap, a stroke or a key on it never reaches the old page', { skip, timeout: 150000 }, async () => {
+  const ctx = await context(), ev = await witness(ctx), p = await shell(N, ctx);
+  const f = await openIn(p, 'notes', JOURNAL_READY);
+  if (await putListAway(p, f)) await p.waitForTimeout(300);
+  await drawMode(f);
+  const n0 = await loads(p);
+  await setVisible(p, false, true);
+  await N.deploy('2');
+  N.proxy.rule = (u) => (u === '/' || u === '/index.html' ? SHELL_SLOW_MS : 0);
+  const t0 = Date.now(); await setVisible(p, true, true);
+  while (!ev.some((e) => e.kind === 'cover' && e.t >= t0) && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 5));
+  let sent = 0; for (const end = Date.now() + 1500; Date.now() < end;) sent += await useThePage(p, Math.random());
+  const b = await buildBy(p, '2', 20000), j = judgeF1(ev);
+  console.log(`# ${ENG} i: the new build ${Date.now() - t0} ms after the return (shell held ${SHELL_SLOW_MS} ms); reloads ${j.reloads}; cover painted ${j.worstCoverMs} ms after the last check; ${sent} inputs, ${j.blocked} taken by the cover`);
+  assert.match(b, /^2222222/, 'the return took the new build');
+  assert.equal(await loads(p), n0 + 1, 'one reload');
+  assert.equal(j.reloads, 1, 'the witness saw the last check and the reload (R14)');
+  assert.deepEqual(j.violations, [], 'nothing reached the old page after its last check');
+  assert.ok(j.worstCoverMs <= 150, `covered within about 100 ms (${j.worstCoverMs} ms)`);
+  N.proxy.rule = () => 0; await ctx.close();
+});
+
+test('j. NEW the new page does not replace the old one within the commit limit: the navigation is stopped, the cover goes, the line shows, no reload later', { skip, timeout: 150000 }, async () => {
+  const M = await node({ update_commit_ms: 1 });   // 1 ms: the limit runs out before any navigation can commit
+  try {
+    const ctx = await context(), ev = await witness(ctx), p = await shell(M, ctx);
+    await bibleAt(p, 18, 1, false);
+    const n0 = await loads(p), from = await footerBuild(p);
+    await setVisible(p, false, true); await M.deploy('3'); await setVisible(p, true, true);
+    await p.waitForTimeout(12000);
+    const j = judgeF1(ev), line = await lineOn(p), n = await loads(p);
+    console.log(`# ${ENG} j: checks ${ev.filter((e) => e.kind === 'check').length}; loads ${n} (was ${n0}); line ${line}; reloads ${j.reloads}`);
+    assert.ok(ev.some((e) => e.kind === 'check'), 'the reload by itself was decided (R14)');
+    assert.deepEqual(j.violations, [], 'never a line and then a reload');
+    if (n === n0) { assert.equal(line, true, 'stopped: the line offers the new build'); assert.equal(await footerBuild(p), from); assert.equal(await p.evaluate(() => !document.getElementById('updCover')), true, 'the cover is gone: the page works'); }
+    else assert.match(await footerBuild(p), /^3333333/, 'it committed first: the new build, once');
+    await ctx.close();
+  } finally { await M.close(); }
+});
+
+// ── F2 (docs/adr/0068, review B2): a word typed just before the page is hidden reaches the node. ──
+for (const [name, slug, digit] of [['the Bible note', 'bible', '4'], ['the Journal', 'notes', '5'], ['the Journal (every document hidden)', 'notes', '6']]) {
+  test(`k. NEW ${name}: a word typed, the page hidden and shown at once with a newer build on the node: the word is on the node`, { skip, timeout: 150000 }, async () => {
+    const ctx = await context(), p = await shell(N, ctx);
+    let f;
+    if (slug === 'bible') { f = await bibleAt(p, 42, 3, false); await f.locator('#top-note').click(); }   // John 3, its note
+    else { f = await openIn(p, 'notes', JOURNAL_READY); if (await putListAway(p, f)) await p.waitForTimeout(300); }
+    await textMode(f); await f.locator('.pan-textlayer').click();
+    await N.deploy(digit);
+    const word = `typed${digit}x${Date.now()}`, dir = slug === 'bible' ? N.bibleNotes : N.notes, n0 = await loads(p);
+    await p.keyboard.type(word);
+    await setVisible(p, false, digit === '6'); await setVisible(p, true, digit === '6');   // at once: inside the note's 200 ms commit wait
+    let on = false; for (let i = 0; i < 80 && !on; i++) { on = notesText(dir).includes(word); if (!on) await p.waitForTimeout(250); }
+    console.log(`# ${ENG} k ${name}: the word on the node ${on}; loads ${await loads(p)} (was ${n0}); why ${await why(p)}; line ${await lineOn(p)}`);
+    assert.equal(on, true, 'the typed word reached the node');
+    await ctx.close();
+  });
+}

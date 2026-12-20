@@ -1163,6 +1163,7 @@ async function flushAll(){
 }
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') flushAll(); else if(!paAway()) fillSoon(); });   // back in front: the fill a hide stopped picks up again
 window.addEventListener('pagehide',()=>{ clearTimeout(fillT); fillT=0; flushAll(); });   // PALeave dispatches it on {pa:'leaving'}: no fill read is started after it
+if(window.PABusy) PABusy.watch(indexUnsaved);   // the Journal's own index write, waiting or in flight (the note itself: PANote's watcher)
 
 // While the list on screen is the launch copy (S.copyIdx), nothing that opens a note or changes the list runs: a note made
 // or renamed on the copy's list was dropped when the node's list replaced it, and its later saves found no row (review

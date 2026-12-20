@@ -99,7 +99,7 @@ const TOOL_BY=Object.fromEntries(TOOLS.map(t=>[t.k,t])); const IDX_FILE='noteboo
 const idxF=PAStore.file(IDX_FILE,{shape:(d)=>Array.isArray(d&&d.notebooks)?'':'no notebooks list',
   unreadable:(why)=>'Notebook list unreadable · 笔记本列表无法读取 ('+why+')'});
 let importing=null;   // the notebook a PDF import is filling now (its cover says so)
-let idx={notebooks:[]}, idxDirty=false, idxTimer=null, curId=null, tab='home', target=null, search='', ctxCache={};
+let idx={notebooks:[]}, idxDirty=false, idxSaving=0, idxTimer=null, curId=null, tab='home', target=null, search='', ctxCache={};
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=(s)=>document.querySelector(s);
 const path=(id)=>'nb/'+id+'.json';
@@ -118,11 +118,11 @@ async function loadIdx(){
   else say(r.text);
   writeFace(); render();
 }
-function persistIdx(){ idxDirty=true; clearTimeout(idxTimer); idxTimer=setTimeout(flushIdx,500); } async function flushIdx(){ clearTimeout(idxTimer); if(!idxDirty) return ''; idxDirty=false;   // '' = saved, else why not
-  const why=await idxF.save(idx); if(why){ idxDirty=true; say(why); } else writeFace(); return why||''; }
+function persistIdx(){ idxDirty=true; clearTimeout(idxTimer); idxTimer=setTimeout(flushIdx,500); } async function flushIdx(){ clearTimeout(idxTimer); if(!idxDirty) return ''; idxDirty=false; idxSaving++;   // '' = saved, else why not
+  let why=''; try{ why=await idxF.save(idx); } finally{ idxSaving--; } if(why){ idxDirty=true; say(why); } else writeFace(); return why||''; }
 function writeFace(){ if(!idxF.loaded) return;
   PA.req('save-data',{path:'face.json',what:'data',data:JSON.stringify({value:String(idx.notebooks.length),ts:Date.now()})}); }
-window.addEventListener('pagehide',()=>{ flushIdx(); }); if(window.PABusy) PABusy.watch(()=>idxDirty);
+window.addEventListener('pagehide',()=>{ flushIdx(); }); if(window.PABusy) PABusy.watch(()=>idxDirty||idxSaving>0);   // waiting OR in flight: the shell must not reload under it
 
 // ── the pad: handwriting, photos, scans (PANote) ─────────────────────────────────────────
 const textOf=(nb)=>{ for(const p of (nb.pages||[])){ const t=String(p.pageHtml||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim(); if(t) return t.slice(0,120); } return ''; };

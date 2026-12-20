@@ -35,8 +35,8 @@ test('the rule, pure: all hold → reload; each condition alone stops it, with i
 });
 
 // makeUpdate on fakes: a node answer (or an Error), an app that answers busy, a sessionStorage-like mark, a stepped clock.
-function page({ server = { version: NEW }, on = true, app = null, shell = false, store = new Map(), blocked = false } = {}) {
-  const log = { reloads: 0, ready: 0, node: [], marks: [] };
+function page({ server = { version: NEW }, on = true, app = null, shell = false, store = new Map(), blocked = false, ready = async () => true } = {}) {
+  const log = { reloads: 0, ready: 0, node: [], marks: [], prepared: 0 };
   let reply = null;
   const d = {
     loaded: () => OLD, heldPages: () => false, shellBusy: () => shell,
@@ -49,6 +49,7 @@ function page({ server = { version: NEW }, on = true, app = null, shell = false,
     reloadedTo: () => (blocked ? false : store.get(M.AUTO_RELOADED_KEY) ?? null),
     markReloaded: (v) => { log.marks.push(v); if (blocked) return false; store.set(M.AUTO_RELOADED_KEY, v); return true; },
     node: (v) => log.node.push(v),
+    prepare: () => { log.prepared++; return ready(); },
   };
   return { u: M.makeUpdate(d), log, store };
 }
@@ -86,7 +87,7 @@ test('a reload by itself that is refused at the last step (a queue drain began) 
   const p = page(); let asked = null;
   const u = M.makeUpdate({ loaded: () => OLD, heldPages: () => false, shellBusy: () => false, frameWin: () => null, onReply: () => () => {},
     fetchJson: async () => ({ version: NEW }), reload: (o) => { asked = o; return false; }, markReady: () => { p.log.ready++; },
-    setTimeout: () => 0, clearTimeout: () => {}, auto: () => true, reloadedTo: () => null, markReloaded: () => true, node: () => {} });
+    setTimeout: () => 0, clearTimeout: () => {}, auto: () => true, reloadedTo: () => null, markReloaded: () => true, node: () => {}, prepare: async () => true });
   assert.equal(await u.check(at()), 'ready');
   assert.deepEqual([asked, p.log.ready, u.last()], [{ auto: true }, 1, 'done']);
 });
@@ -118,7 +119,7 @@ test('a launch or return check that finds the poll\'s check in flight waits for 
   const real = { version: NEW };
   const u = M.makeUpdate({ ...{ loaded: () => OLD, heldPages: () => false, shellBusy: () => false, frameWin: () => null, onReply: () => () => {},
     reload: () => { p.log.reloads++; }, markReady: () => { p.log.ready++; }, setTimeout: () => 0, clearTimeout: () => {},
-    auto: () => true, reloadedTo: () => null, markReloaded: () => true, node: () => {} },
+    auto: () => true, reloadedTo: () => null, markReloaded: () => true, node: () => {}, prepare: async () => true },
   fetchJson: async () => { calls++; if (calls === 1) await gate; return real; } });
   const poll = u.check();
   assert.equal(await u.check(), 'busy-checking', 'a second poll is not doubled');
@@ -147,4 +148,43 @@ test('wiring: the shell\'s own presses, touches and keys and the app\'s hard pos
   assert.match(SHELL, /<div id="ver-node" data-pa-lang-skip hidden /, 'the Settings line under #ver-lbl');
   assert.match(wiring, /\$\('#settings'\)\.addEventListener\('click',\(\)=>\{ showNodeBuild\(undefined\); PAUpdate\.check\(\); \}\);/, 'asked again at each open; never a reload (no moment)');
   assert.ok(SHELL.indexOf('/* ══ PA_UPDATE_BEGIN') < SHELL.indexOf("const SW_INPUT_KIND='pa-input'"), 'SW_INPUT_KIND is read at run time only (a message), after the whole script ran');
+});
+
+// F1 (docs/adr/0068, B1): the new shell in hand BEFORE leaving, then the last check, then the reload with nothing between.
+test('F1: the shell not in hand within the limit → no reload, the line, no mark (why: slow); the poll never even asks for it', async () => {
+  const slow = page({ ready: async () => false });
+  assert.equal(await slow.u.check(at()), 'ready');
+  assert.deepEqual([slow.log.reloads, slow.log.ready, slow.log.marks, slow.u.last()], [0, 1, [], 'slow']);
+  const poll = page(); assert.equal(await poll.u.check(), 'ready');
+  assert.equal(poll.log.prepared, 0, 'no moment: no shell is fetched for a reload that cannot happen');
+  const busy = page({ app: { busy: true } }); assert.equal(await busy.u.check(at()), 'ready');
+  assert.equal(busy.log.prepared, 0, 'busy at the first check: nothing fetched');
+});
+
+test('F1: the last check runs AFTER the shell is in hand: a tap, a busy app or a draft during the wait stops the reload', async () => {
+  for (const what of ['input', 'busy', 'shell', 'hidden']) {
+    let input = false, moment = true, shellDraft = false, release, reply = null;
+    const app = { busy: false }, gate = new Promise((r) => { release = r; }), p = page();
+    const u = M.makeUpdate({ loaded: () => OLD, heldPages: () => false, shellBusy: () => shellDraft, frameWin: () => ({ postMessage: () => Promise.resolve().then(() => reply && reply({ kind: 'pa-busy', busy: app.busy })) }),
+      onReply: (fn) => { reply = fn; return () => { reply = null; }; }, fetchJson: async () => ({ version: NEW }), reload: () => { p.log.reloads++; }, markReady: () => { p.log.ready++; },
+      setTimeout: () => 0, clearTimeout: () => {}, auto: () => true, reloadedTo: () => null, markReloaded: () => true, node: () => {}, prepare: () => gate });
+    const c = u.check({ moment: () => ({ moment, input }) });
+    for (let i = 0; i < 6; i++) await Promise.resolve();
+    if (what === 'input') input = true; else if (what === 'busy') app.busy = true; else if (what === 'shell') shellDraft = true; else moment = false;
+    release(true);
+    assert.equal(await c, 'ready', what);
+    assert.deepEqual([p.log.reloads, u.last()], [0, { input: 'input', busy: 'busy', shell: 'busy', hidden: 'moment' }[what]], `${what} during the shell wait: no reload`);
+  }
+});
+
+test('F1: from the last moment read to the reload nothing waits: prepare, then the app asked, then moment, mark and reload in one go', async () => {
+  const seq = []; let reply = null;
+  const u = M.makeUpdate({ loaded: () => OLD, heldPages: () => false, shellBusy: () => false, onReply: (fn) => { reply = fn; return () => { reply = null; }; },
+    frameWin: () => ({ postMessage: () => { seq.push('ask'); Promise.resolve().then(() => reply({ kind: 'pa-busy', busy: false })); } }),
+    fetchJson: async () => ({ version: NEW }), markReady: () => seq.push('line'), setTimeout: () => 0, clearTimeout: () => {}, auto: () => true, reloadedTo: () => null,
+    markReloaded: () => { seq.push('mark'); return true; }, reload: (o) => { seq.push(o && o.auto ? 'reload-auto' : 'reload'); }, node: () => {},
+    prepare: async () => { seq.push('prepare'); return true; } });
+  assert.equal(await u.check({ moment: () => { seq.push('moment'); return { moment: true, input: false }; } }), 'reloaded');
+  assert.deepEqual(seq, ['moment', 'ask', 'moment', 'prepare', 'ask', 'moment', 'mark', 'reload-auto']);
+  assert.match(CORE, /if\(last==='reload'\) last=why\(d\.shellBusy\(\)\|\|await appBusy\(\)\|\|d\.shellBusy\(\)\);\n    if\(last==='reload'\)\{ if\(d\.markReloaded\(j\.version\)&&d\.reload\(\{auto:true\}\)!==false\) return 'reloaded';/, 'pinned: the last check, then the mark and the reload, no await between');
 });

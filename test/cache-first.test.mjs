@@ -27,11 +27,11 @@ function unit({ remembered = null, standalone = false, storage = null } = {}) {
   });
   return { cf, clock, mem, posted, asked, calls, fetchFn };
 }
-const ON = { shell_timeout_ms: 2000, read_timeout_ms: 10000, persist_storage: true, boot_last_app_first: true, bible_verses_first: true, journal_preview: true, data_etag: true, auto_update: true, update_poll_ms: 120000 };
+const ON = { shell_timeout_ms: 2000, read_timeout_ms: 10000, persist_storage: true, boot_last_app_first: true, bible_verses_first: true, journal_preview: true, data_etag: true, auto_update: true, update_poll_ms: 120000, update_ready_ms: 5000, update_commit_ms: 3000 };
 
 test('one list of switches: web/cache-first.js CF_OFF has exactly the keys of lib/offline.mjs CACHE_FIRST_DEFAULTS, each OFF', () => {
   assert.deepEqual(Object.keys(M.CF_OFF).sort(), Object.keys(CACHE_FIRST_DEFAULTS).sort());
-  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false, boot_last_app_first: false, bible_verses_first: false, journal_preview: false, data_etag: false, auto_update: false, update_poll_ms: 0 }, 'the OFF values are today\'s behaviour (ADR 0068 off: only the line; PAUpdate\'s own 15 min poll)');
+  assert.deepEqual(M.CF_OFF, { shell_timeout_ms: 0, read_timeout_ms: 0, persist_storage: false, boot_last_app_first: false, bible_verses_first: false, journal_preview: false, data_etag: false, auto_update: false, update_poll_ms: 0, update_ready_ms: 0, update_commit_ms: 0 }, 'the OFF values are today\'s behaviour (ADR 0068 off: only the line; PAUpdate\'s own 15 min poll)');
   for (const k of Object.keys(CACHE_FIRST_DEFAULTS)) assert.equal(OFFLINE_DEFAULTS[k], CACHE_FIRST_DEFAULTS[k], `${k} is in OFFLINE_DEFAULTS`);
   // In web/ the key names live in the one reader, plus the worker's message field (it cannot read the config).
   for (const f of fs.readdirSync(path.join(ROOT, 'web')).filter((n) => /\.(js|html)$/.test(n) && !['cache-first.js', 'sw.js'].includes(n))) {

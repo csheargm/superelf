@@ -13,7 +13,14 @@ var PABusy = PABusy || (function () {
   'use strict';
   const QUERY = 'pa-busy?', ANSWER = 'pa-busy';
   const watchers = [];
-  const busy = () => watchers.some((fn) => { try { return !!fn(); } catch (_) { return true; /* cannot prove idle */ } });
+  // Built in (docs/adr/0068 F2): text in the focused box (a textarea, a text field, an editable region) is busy on EVERY app
+  // page, watcher or not: the app's Save or its debounce may not have run yet. A save that waits after the box loses focus
+  // (a debounce, a write in flight) is the app's own watcher (test/busy-typed-text.test.mjs scans for it).
+  const TEXT_TYPES = ['text', 'search', 'email', 'url', 'tel', 'number'];
+  const typing = () => { const a = typeof document !== 'undefined' && document.activeElement; if (!a || a.readOnly || a.disabled) return false;
+    if (a.isContentEditable) return (a.textContent || '').trim() !== '';
+    return (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && TEXT_TYPES.includes(a.type))) && a.value !== ''; };
+  const busy = () => typing() || watchers.some((fn) => { try { return !!fn(); } catch (_) { return true; /* cannot prove idle */ } });
   addEventListener('message', function (e) {
     const m = e.data;
     if (e.source !== parent || !m || m.kind !== QUERY) return;

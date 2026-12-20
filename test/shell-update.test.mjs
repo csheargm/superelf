@@ -18,7 +18,7 @@ const { makeUpdate, UPDATE_POLL_MS, BUSY_REPLY_MS, BUSY_QUERY, UPDATE_READY_TXT,
 // A launch or return check with nothing touched since: the only kind that may reload by itself (ADR 0068, test/auto-reload.test.mjs).
 const AT = { moment: () => ({ moment: true, input: false }) };
 // The ADR 0068 deps: the switch on, no build reloaded to yet in this tab.
-const AUTO_DEPS = () => ({ auto: () => true, reloadedTo: () => null, markReloaded: () => true, node: () => {} });
+const AUTO_DEPS = () => ({ auto: () => true, reloadedTo: () => null, markReloaded: () => true, node: () => {}, prepare: async () => true });   // prepare: the new shell in hand (F1, test/update-ready-shell.test.mjs)
 
 // A fake page: the version it loaded with, a server answer, an open app (or none) that answers
 // the busy query as told, and timers the test steps.
@@ -63,7 +63,7 @@ test('new build, no app open, at the launch or return moment → reload at once;
 test('new build, app answers busy:false → reload, keeping the app (the reload dep remembers it)', async () => {
   const h = harness({ server: { build: 'd', version: 'v5.0.0+4 · d' }, app: { answer: false } });
   assert.equal(await h.u.check(AT), 'reloaded');
-  assert.deepEqual(h.log.asked, [BUSY_QUERY], 'ONE query, {kind:"pa-busy?"}');
+  assert.deepEqual(h.log.asked, [BUSY_QUERY, BUSY_QUERY], '{kind:"pa-busy?"} at the first check, and again at the last one once the new shell is in hand (F1)');
   assert.equal(h.log.reloads, 1);
 });
 
@@ -113,10 +113,10 @@ test('a draft typed into the shell composer WHILE the app was being asked counts
   draft = true; reply({ kind: 'pa-busy', busy: false });
   assert.equal(await q, 'ready', 'the app said idle, the shell did not');
   assert.equal(log.reloads, 0); assert.equal(log.ready, 2); assert.equal(log.shellReads, 2, 'read before AND after the app was asked');
-  // CONTROL: no draft at either read and an idle app → reload, as before.
+  // CONTROL: no draft at any read and an idle app → reload, as before; the last check (F1) reads the shell twice more.
   draft = false; log.shellReads = 0;
-  const r = makeUpdate(deps).check(AT); await Promise.resolve(); await Promise.resolve(); reply({ kind: 'pa-busy', busy: false });
-  assert.equal(await r, 'reloaded'); assert.equal(log.reloads, 1); assert.equal(log.shellReads, 2);
+  const r = makeUpdate({ ...deps, frameWin: () => ({ postMessage: () => Promise.resolve().then(() => reply({ kind: 'pa-busy', busy: false })) }) }).check(AT);
+  assert.equal(await r, 'reloaded'); assert.equal(log.reloads, 1); assert.equal(log.shellReads, 4);
   assert.match(CORE, /last=why\(d\.shellBusy\(\)\|\|await appBusy\(\)\|\|d\.shellBusy\(\)\);/, 'pinned: the recheck after the await');
 });
 
@@ -210,10 +210,10 @@ test('the wiring in the composed shell: polls while visible, lights ↺, one bar
   assert.match(wiring, /PACacheFirst\.onTake\(updatePoll\);/, 'and re-armed when a config answer changes it (a first launch starts on the 15 min)');
   assert.match(wiring, /PACacheFirst\.read\(fetch,p,\{cache:'no-store',signal\}\)/, 'the question itself is never answered from a cache (under the read limit, ADR 0060), and the whole-call limit reaches the fetch');
   assert.match(BLOCK, /const loadedVersion=\(\)=>\{ const vl=\$\('#ver-lbl'\);/, 'the version the page loaded with is read from the footer — the ONE place the server writes it');
-  assert.match(wiring, /markReady:\(\)=>\{ \$\('#reload'\)\.classList\.add\('upd'\); \$\('#reload'\)\.onclick=updateReload; const b=\$\('#updBar'\); b\.textContent=UPDATE_READY_TXT; b\.classList\.add\('on'\); b\.onclick=updateReload; \}/, 'the lit ↺ is rebound to updateReload, so it keeps the open app like the bar');
+  assert.match(BLOCK, /function updMarkReady\(\)\{ \$\('#reload'\)\.classList\.add\('upd'\); \$\('#reload'\)\.onclick=updateReload; const b=\$\('#updBar'\); b\.textContent=UPDATE_READY_TXT; b\.classList\.add\('on'\); b\.onclick=updateReload; \}/, 'the lit ↺ is rebound to updateReload, so it keeps the open app like the bar');
   assert.match(wiring, /heldPages:\(\)=>appFramesHeld\.size>0/, 'a leaving page held for its last save (web/app-frame.js, inlined before this block)');
   assert.ok(SHELL.indexOf('const appFramesHeld=new Set()') < SHELL.indexOf('/* ══ PA_UPDATE_BEGIN'), 'appFramesHeld is defined before PAUpdate reads it');
-  assert.match(wiring, /shellBusy:\(\)=>!!\(\$\('#box'\)\.value\.trim\(\)\|\|\$\('#log'\)\.querySelector\('\.msg\.status'\)\|\|\(typeof PASync!=='undefined'&&PASync\.inFlight\(\)\)\)/, 'the shell composer\'s draft, its in-flight status row, or a queue drain in flight (web/offline-sync.js)');
+  assert.match(wiring, /shellBusy:\(\)=>!!\(\$\('#box'\)\.value\.trim\(\)\|\|\$\('#log'\)\.querySelector\('\.msg\.status'\)\|\|\(typeof PASync!=='undefined'&&PASync\.inFlight\(\)\)\|\|document\.querySelector\('dialog\[open\]'\)\)/, 'the shell composer\'s draft, its in-flight status row, or a queue drain in flight (web/offline-sync.js)');
   assert.match(BLOCK, /sessionStorage\.setItem\('pa_refreshing','1'\)/, 'reloads the way ↺ does: the spinner carries across');
   const raw = fs.readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8');
   assert.match(raw, /const status=add\('status',''\);/, 'the status row submitSend adds is the in-flight marker shellBusy reads');
