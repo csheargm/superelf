@@ -104,6 +104,25 @@ test('the first N pages, then a failed page skipped', { skip, timeout: 180000 },
   await c2.close();
 });
 
+// GPT review of v5.84.0: the PDF text sidecar was keyed by page id alone, so a page the user CLEARED (same id, picture
+// tombstoned) still sent its old PDF text to the AI. The text now rides only while its picture is on the page.
+test('a cleared PDF page no longer sends its PDF text to the AI', { skip, timeout: 120000 }, async () => {
+  const { ctx, page, frame } = await openApp();
+  await pickPdf(page, frame, makePdf([{ lines: ['Quokka lecture notes'] }]), 'one.pdf');
+  await waitFor(() => frame.evaluate(() => !document.querySelector('.papdf-ov') && document.querySelector('.pan-fs.on')), 'the import finished and the notebook opened', { timeoutMs: 60000 });
+  const e = index().find((n) => n.src && n.src.name === 'one.pdf');
+  const ctxOf = () => frame.evaluate(async (id) => { await loadCtx(id); return ctxCache[id]; }, e.id);
+  assert.match(await ctxOf(), /\(PDF text\) Quokka lecture notes/, 'before: the page text reaches the AI');
+  const del = frame.locator('.pan-fs.on .pan-delpage').first();
+  await del.click();
+  await waitFor(() => frame.evaluate(() => !!document.querySelector('.pan-fs.on .pan-delpage.pan-delconfirm')), 'the trash is armed', { timeoutMs: 5000 });
+  await del.click();
+  await waitFor(() => { try { return notebook(e.id).pages[0].images.length === 0; } catch { return false; } }, 'the cleared page is saved', { timeoutMs: 15000 });
+  const got = await ctxOf();
+  assert.doesNotMatch(got, /Quokka/, `after: the erased text is gone from the AI context: ${JSON.stringify(got)}`);
+  await ctx.close();
+});
+
 // Regression: the broker's page field is 0-based (lib/note-index.mjs), so the AI context must number pages from it +1.
 // A PLAIN notebook (no PDF text to mask it): three typed pages must reach the AI as pages 1, 2 and 3, none dropped.
 test('AI context of a plain notebook: every typed page, numbered from 1, none dropped or shifted', { skip, timeout: 60000 }, async () => {

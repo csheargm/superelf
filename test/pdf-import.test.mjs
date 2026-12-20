@@ -137,3 +137,41 @@ test('a page that ran out of time is not retried automatically (that would doubl
   await h.press('stop'); await h.press('close');
   assert.equal((await p).state, 'stopped');
 });
+
+// GPT review of v5.84.0: pdf.js REMOVES an image above maxImageSize (max_image_px) with only a console warning, so a
+// full-page scan became a blank white JPEG counted as imported. The patched worker (lib/pdf-vendor.mjs PATCHES) calls
+// PAPdf._dropped() at that site; page() must then fail the page with a reason, never return a blank picture as ok.
+function pageHarness() {
+  const win = { setTimeout, clearTimeout, Promise, Object, JSON, Math, String, Number, Error, Set };
+  win.window = win; win.globalThis = win;
+  win.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({ fillRect() {} }), toBlob: (cb) => cb({ jpeg: true }) }) };
+  vm.createContext(win);
+  vm.runInContext(UI.split(PDF_LIMITS_TOKEN).join(JSON.stringify(PDF_LIMIT_DEFAULTS)), win);
+  // A fake document whose page `big` holds an image the worker removes: the same call the patched worker makes.
+  const doc = (big) => ({ getPage: async (num) => ({
+    getViewport: ({ scale }) => ({ width: 612 * scale, height: 792 * scale }),
+    render: () => { if (num === big) vm.runInContext('globalThis.PAPdf?._dropped?.()', win); return { promise: Promise.resolve(), cancel() {} }; },
+    getTextContent: async () => ({ items: [{ str: 'scan of page ' + num }] }), cleanup() {} }) });
+  return { win, doc };
+}
+
+test('a page whose image pdf.js removed (over max_image_px) fails with the reason; the next page is ok again', async () => {
+  const { win, doc } = pageHarness(), d = doc(2);
+  const ok1 = await win.PAPdf.page(d, 1);
+  assert.equal(ok1.ok, true, 'a page with no removed image is drawn');
+  const r = await win.PAPdf.page(d, 2);
+  assert.deepEqual([r.ok, r.code], [false, 'image-too-big'], 'a blank picture is never counted as imported');
+  assert.match(r.text, /Page 2 has a picture over the 50-megapixel limit/);
+  assert.match(r.text, /^第 2 页/, '中文 first');
+  assert.equal((await win.PAPdf.page(d, 3)).ok, true, 'the count starts again for each page');
+});
+
+test('a page with a picture over the limit is not retried automatically (the same file fails the same way)', async () => {
+  const h = harness({ page: (n) => (n === 2 ? { ok: false, code: 'image-too-big', text: 'Page 2 has a picture over the limit' } : { ok: true, blob: {}, w: 10, h: 10, text: '' }) });
+  const p = h.run();
+  await h.until(() => /Page 2 could not be imported/.test(h.lines()) && /over the limit/.test(h.lines()), 'the failed-page choice with the reason');
+  assert.equal(h.calls.page.filter((n) => n === 2).length, 1, 'drawn once, then asked');
+  await h.press('skip'); await h.press('ok');
+  const r = await p;
+  assert.deepEqual([...r.skipped], [2]); assert.match(h.calls.add[1].reason, /over the limit/);
+});
