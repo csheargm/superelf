@@ -54,3 +54,28 @@ test('curl only respects reduced motion as the Journal does: Slide', () => {
   assert.equal(b.curl(), false);
   assert.match(b.ease(300), /^transform 300ms/);
 });
+
+// A PHONE's finger turns the curl page like the Journal's (iPhone probe 2026-12-20: with curl:true and no book a new
+// phone user's swipe drew ink). The fingerDefaulted rule, evaluated as written in note-ui: who inks with the finger.
+const RULE = UI.match(/fingerDefaulted=(m\.fingerDrawSet===false[^;]*);/);
+const inksByDefault = (opts, m = { fingerDraw: false, fingerDrawSet: false }, penSeen = false, phone = true) =>
+  new Function('m', 'penSeen', 'phoneOn', 'opts', `return !!(${RULE[1]});`)(m, penSeen, () => phone, opts);   // eslint-disable-line no-new-func
+test('phone default: a host with the curl (or the book) keeps the finger for turning; any other host inks with it', () => {
+  assert.ok(RULE, 'the fingerDefaulted rule is in note-ui');
+  assert.equal(inksByDefault({ curl: true }), false, 'Smart Notebook (curl:true, no book): the finger turns');
+  assert.equal(inksByDefault({ book: {} }), false, 'the Journal (book): unchanged, the finger turns');
+  assert.equal(inksByDefault({}), true, 'an app passing neither option (the Bible note): unchanged, the finger inks');
+  assert.equal(inksByDefault({ curl: 'yes' }), true, 'only curl===true opts in');
+  assert.equal(inksByDefault({ curl: true }, { fingerDraw: false, fingerDrawSet: true }), false, 'a stored choice is never overridden');
+  assert.equal(inksByDefault({}, { fingerDraw: false, fingerDrawSet: false }, false, false), false, 'never off a phone');
+});
+
+// The swipe turn is told once, beside the page bar (ADR 0030 first-use tips), in the app's language order (English first).
+test('Smart Notebook registers a one-time swipe-turn tip on the page bar, English first, not while the finger draws', () => {
+  const m = SN.match(/PATips\.register\(\{id:'sn-swipe-turn',anchor:'\.pan-pages',text:'([^']+)',when:\(\)=>!document\.querySelector\('\.pan-fingerbtn\.on'\)\}\)/);
+  assert.ok(m, 'the sn-swipe-turn tip is registered on .pan-pages, held back while finger drawing is on');
+  const [en, zh] = m[1].split(' · ');
+  assert.match(en, /^Swipe .*turn/, 'English first (meta.json langFirst en)');
+  assert.match(zh, /[\u4e00-\u9fff]/, '中文 second');
+  assert.ok(SN.indexOf("id:'sn-swipe-turn'") < SN.indexOf('PANote.fullscreen({'), "registered before the pad's own tips, so it is the first tip on the open pad");
+});

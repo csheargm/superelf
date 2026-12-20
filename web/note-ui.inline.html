@@ -1901,8 +1901,8 @@
     // device never stored a choice (prefs.fingerDrawSet===false) and has seen no pen inks with the
     // finger by default; the first pen pointer hands it back to the stored off (an iPad in Split View).
     const fingerBtn=q('.pan-fingerbtn');
-    // NOT in a book (the Journal): there a finger swipe turns the page with the curl, so a phone keeps the finger for
-    // turning until the user taps the pen toggle (owner iPhone report 2026-12-09: the default ink ate every swipe).
+    // NOT in a book (the Journal) nor with the curl opt-in (Smart Notebook, 2026-12-20): there a finger swipe turns the page, so a
+    // phone keeps the finger for turning until the user taps the pen toggle (owner iPhone report 2026-12-09: the default ink ate every swipe).
     let fingerDefaulted=false, penSeen=false;
     // Pinch zoom per note, per device (the shell's pa_notezoom, pushed as prefs.noteZoom {id: z}).
     // 1 = fit; only phone mode ever changes it, so k is unchanged on an iPad or a desktop.
@@ -1953,7 +1953,7 @@
       const m=e.data;
       if(m&&m.pa==='prefs'&&!SEAMLESS_WITHDRAWN&&typeof m.seamless==='boolean'&&m.seamless!==seamless){ seamless=m.seamless; syncPaperPickers(); onResize(); }
       if(m&&m.pa==='prefs'&&typeof m.printInk==='boolean'){ printInk=m.printInk; if(inkCb) inkCb.checked=m.printInk; }
-      if(m&&m.pa==='prefs'&&typeof m.fingerDraw==='boolean'){ fingerDefaulted=m.fingerDrawSet===false&&!m.fingerDraw&&!penSeen&&phoneOn()&&!opts.book;
+      if(m&&m.pa==='prefs'&&typeof m.fingerDraw==='boolean'){ fingerDefaulted=m.fingerDrawSet===false&&!m.fingerDraw&&!penSeen&&phoneOn()&&!opts.book&&opts.curl!==true;
         fingerDraw=m.fingerDraw||fingerDefaulted; showFinger(); syncPan(); }
       if(m&&m.pa==='prefs'&&m.noteZoom&&typeof m.noteZoom==='object'){ const z0=zoomNow(); noteZooms=new Map(Object.entries(m.noteZoom));
         if(W&&!liveZoom&&zoomNow()!==z0) setupCanvases(); }   // prefs can land after the note rendered: re-fit now, not on some later layout

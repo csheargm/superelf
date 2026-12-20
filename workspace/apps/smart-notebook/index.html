@@ -109,7 +109,6 @@ const grad=(i)=>{ const c=COLORS[(i|0)%COLORS.length]; return 'linear-gradient(1
 function ago(t){ if(!t) return ''; const s=(Date.now()-t)/1000; if(s<60) return 'just now 刚刚'; if(s<3600) return Math.floor(s/60)+' min 分钟前'; if(s<86400) return Math.floor(s/3600)+' h 小时前'; return Math.floor(s/86400)+' d 天前'; }
 function say(t){ const el=$('#status'); el.textContent=t||''; el.classList.toggle('on',!!t); if(t) setTimeout(()=>{ if(el.textContent===t) say(''); },6000); } $('#status').addEventListener('click',()=>say(''));
 function paNotice(t){ const el=$('#pa-notice'); el.textContent=t; el.classList.add('on'); } $('#pa-notice').addEventListener('click',()=>$('#pa-notice').classList.remove('on'));
-
 // ── the notebook index (PAStore) ──────────────────────────────────────────────────────────
 async function loadIdx(){
   const r=await idxF.load();
@@ -126,6 +125,7 @@ window.addEventListener('pagehide',()=>{ flushIdx(); }); if(window.PABusy) PABus
 
 // ── the pad: handwriting, photos, scans (PANote) ─────────────────────────────────────────
 const textOf=(nb)=>{ for(const p of (nb.pages||[])){ const t=String(p.pageHtml||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim(); if(t) return t.slice(0,120); } return ''; };
+if(window.PATips) PATips.register({id:'sn-swipe-turn',anchor:'.pan-pages',text:'Swipe the page sideways to turn it. · 横向滑动页面即可翻页。',when:()=>!document.querySelector('.pan-fingerbtn.on')});   // before the pad's own tips; not while a finger draws
 const pad=PANote.fullscreen({
   pages:true, float:false, toolByContent:false, curl:true,   // curl: the Journal's paper page turn, without its book (owner 2026-12-19)
   tool:'pen',
