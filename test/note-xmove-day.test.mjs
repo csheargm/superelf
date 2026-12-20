@@ -123,7 +123,7 @@ test('host: edge.edit reads, changes a copy, has the NODE confirm the write, the
 });
 test('shell: kind save-node goes to PALocalSave.saveNode (no local row, no queue); it syncs this note first and refuses an unsynced one', () => {
   const SH = read('web/index.html'), LS = read('web/local-save.js');
-  assert.match(SH, /\} else if\(m\.kind==='save-node'\)\{[^\n]*\n[^\n]*\n[^\n]*relayBadPath\(\)\);\n\s*reply\(await PALocalSave\.saveNode\(appSlug,m\.path,m\.data\)\);/);
+  assert.match(SH, /\} else if\(m\.kind==='save-node'\)\{[^\n]*\n[^\n]*\n[^\n]*relayBadPath\(\)\);\n\s*reply\(await appFrameSave\(fr,m\.path,PALocalSave\.saveNode\(appSlug,m\.path,m\.data\)\)\);/);
   const f = LS.slice(LS.indexOf('async function saveNode('), LS.indexOf('// A notebook this device cannot keep'));
   assert.ok(f.indexOf('syncNow(mine)') < f.indexOf('pushText(') && f.indexOf("code:'not_synced'") < f.indexOf('pushText('), 'this note\'s rows first; a dirty one left refuses');
   assert.doesNotMatch(f, /direct\(|PAOffline|d\.db\.update\(LS_ROWS,key/, 'never the offline queue, never a new local row');
