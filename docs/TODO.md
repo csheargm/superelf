@@ -3,6 +3,14 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## Smart Notebook curl page turn, the rest · 智能笔记本卷页翻页的余项 (2026-12-19, feat/curl-default)
+- Already on main before the curl (same on both builds, Chromium and WebKit, synthetic events): in landscape, a finger
+  swipe made while a pen stroke is held turns the page and that pen stroke is not saved; in portrait and on the phone
+  the pen blocks the turn and its ink is kept. How often a real iPad hits this is not verified.
+- Already on main: on a 390x844 phone, a slow finger drag of 0.6 screen width in 150 ms steps turns no page.
+- Design point: on a phone Smart Notebook draws with the finger by default (that rule checks !opts.book), so a finger
+  swipe turns the page only after finger drawing is off. A user cannot choose Slide by hand; only reduced motion does.
+
 ## From PDF and PAPdf, known limits · 从 PDF 新建的已知限制 (2026-12-19, feat/smart-notebook-from-pdf, ADR 0067)
 - OWNER DECISION: a hostile PDF no longer freezes the tab (the parser yields; Stop and page_ms work) but its heap
   grows ~110 MB/s until page_ms (10 s) fires, and one huge operand still blocks. Accept that, or design real preemption
