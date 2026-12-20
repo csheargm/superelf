@@ -22,6 +22,10 @@
 //   await f.save(data) → '' once saved, otherwise why not: the refusal, or the shell's failure sentence
 //                        (r.text; a failure the shell did not word reads '保存失败 · Save failed: ' + r.error)
 //   f.loaded, f.error  → the last read's outcome, for an app that gates a button or a list on it
+//   f.unsaved          → a save of this file is in flight, or the LAST one sent failed (until a later one lands)
+//   PAStore.unsaved()  → any file's. PABusy (web/busy.inline.html) reads it as a built in: the edit lives only on the page,
+//                        so the shell must not reload itself under it (G6 of the GPT review of v5.85.2, ADR 0068). A
+//                        refused save (the file never read) sends nothing and is not counted: the app said "not saved".
 // `path` and `data` go to the broker as given (kind 'data', and 'save-data' with what 'data'). load() may be called again
 // (Daily Digest's 刷新 retries a failed read); until a read succeeds, the last failure is what save says.
 // `var`, and kept if already present, so the page has one instance even if the marker appears twice.
@@ -46,6 +50,7 @@ var PAStore = PAStore || (function () {
     const m = e && e.data;
     if (m && m.pa === 'res' && e.source === parent && waiting[m.id]) { const done = waiting[m.id]; delete waiting[m.id]; done(m); }
   });
+  const files = [];   // every file's state, for unsaved()
   const ask = (o) => new Promise((res) => {
     const id = 'pas' + (++seq);
     waiting[id] = res;
@@ -57,7 +62,7 @@ var PAStore = PAStore || (function () {
   // read "未保存 · Note not saved". 'data' is the neutral key of RELAY_NOUNS in web/index.html.
   function file(path, { shape = () => '', parse = JSON.parse,
     unreadable = (why) => why, failed = (text) => text, loading = LOADING } = {}) {
-    let loaded = false, error = '';
+    let loaded = false, error = '', sent = 0, out = 0, lastFailed = false;   // sent: saves numbered in order; out: in flight
 
     function outcome(r) {
       if (!r.ok) return r.code === 'not-found' ? { state: 'first' } : { state: 'failed', text: failed(r.text || r.error || NO_READ_REASON) };
@@ -79,15 +84,19 @@ var PAStore = PAStore || (function () {
 
     async function save(data) {
       if (!loaded) return (error || loading) + NOT_SAVED;
+      const n = ++sent; out++;
       const r = await ask({ kind: 'save-data', what: 'data', path, data });
+      out--; if (n === sent) lastFailed = !r.ok;   // only the newest save sent decides: it carries every change before it
       return r.ok ? '' : (r.text || SAVE_FAILED + (r.error || r.code || '?'));
     }
 
-    return { load, save, get loaded() { return loaded; }, get error() { return error; } };
+    const f = { load, save, get loaded() { return loaded; }, get error() { return error; }, get unsaved() { return out > 0 || lastFailed; } };
+    files.push(f);
+    return f;
   }
 
   // `ask` is exported for the other shared components (PANote.search): one postMessage round-trip
   // on every app page, not a copy per component (R3).
-  return { file, ask };
+  return { file, ask, unsaved: () => files.some((f) => f.unsaved) };
 })();
 </script>

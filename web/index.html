@@ -2548,7 +2548,7 @@ function addActions(el,kind,rawText,prompt){
 }
 
 /* ── File attachments ── */
-let attachments=[]; // [{name, text?} | {name, path}]
+let attachments=[], attachingFiles=0; // [{name, text?} | {name, path}]; attachingFiles: picks still read or uploaded (busy: web/update.js shellBusy)
 
 function renderChips(){
   $('#chips').innerHTML=attachments.map((a,i)=>a.thumb?PAShellCam.chipHtml(a,i,esc):
@@ -2566,13 +2566,13 @@ lb.addEventListener('click',(e)=>{ if(e.target===lb) closeLightbox(); });
 document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') closeLightbox(); });
 
 // The public demo refuses /api/upload (lib/demo.mjs) and the ＋ only picks photos: no ＋ there, as the 📷 (web/shell-cam.js).
-// TODO(R4 seam): this fix grows the over-budget shell by five lines; the file-attachment block (renderChips..buildMessage) is the split seam.
+// TODO(R4 seam): the shell is over budget; the file-attachment block (renderChips..buildMessage) is the split seam.
 if(window.PADemoAuth) $('#plus').remove();
 else $('#plus').onclick=()=>$('#filein-photo').click();
 
 async function handleFiles(e){
   const files=[...e.target.files]; e.target.value='';
-  for(const file of files){
+  attachingFiles++; try{ for(const file of files){
     const isText=file.type.startsWith('text/')||/\.(md|json|csv|js|ts|mjs|py|sh|txt|html|css|xml|yaml|yml)$/i.test(file.name);
     if(isText){
       const text=await file.text();
@@ -2596,7 +2596,7 @@ async function handleFiles(e){
       if(g&&g.ok) attachments.push({name:file.name,path:g.path});
       else add('err','⚠ '+file.name+' — '+relayText(g,relayBodyBytes(body),what));
     }
-  }
+  } } finally{ attachingFiles--; }
   renderChips();
 }
 $('#filein-photo').addEventListener('change',handleFiles);

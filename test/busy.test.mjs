@@ -90,7 +90,7 @@ test('PANote registers a stroke in progress or its save guard\'s unsaved state, 
   const note = fs.readFileSync(path.join(ROOT, 'web', 'note-ui.inline.html'), 'utf8');
   const chat = fs.readFileSync(path.join(ROOT, 'web', 'chat-ui.inline.html'), 'utf8');
   assert.equal(note.split('PABusy.watch(()=>drawing||!!textTimer||!!heldInk||!!(pvHeld&&pvHeld.list.length)||guard.state().unsaved)').length, 2, 'PANote: mid-stroke (the guard cannot see an uncommitted stroke), typed text waiting on its commit (test/busy-typed-text.test.mjs), ink held on a shown copy, or the guard\'s unsaved (dirty, in flight or failed)');
-  assert.equal(chat.split('PABusy.watch(()=>sending||!!el.inp.value.trim()||atts.length>0)').length, 2, 'PAChat: while a turn streams, or with typed text / attachments not yet sent');
+  assert.equal(chat.split('PABusy.watch(()=>sending||!!el.inp.value.trim()||atts.length>0||uploading>0)').length, 2, 'PAChat: while a turn streams, or with typed text / attachments not yet sent or still uploading (G7)');
 });
 
 test('every committed app page gets PABusy once, after PA, ahead of its own script (real web.mjs)', async () => {

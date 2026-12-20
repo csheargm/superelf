@@ -16,12 +16,13 @@ export const SHA = (c) => c.repeat(7).padEnd(40, '0');   // c: one hex digit (th
 export const POLL_MS = 3000;          // offline.update_poll_ms here: 3 polls in 9 s
 export const S = { browser: null };   // the browser of the suite; each node is a value of its own
 
-// offline: extra node config (e.g. update_commit_ms). → {root, web, proxy, url, deploy(c), notes, bibleNotes, close()}
-export async function node(offline = {}) {
+// offline: extra node config (e.g. update_commit_ms); slugs: the shipped apps the node carries (Tasks for
+// test/busy-gaps-e2e.test.mjs). → {root, web, proxy, url, deploy(c), notes, bibleNotes, close()}
+export async function node(offline = {}, slugs = ['bible', 'notes']) {
   const port = await freePort(), root = mkWebRoot({ port, extraConfig: { offline: { apps: ['bible', 'notes'], bible_prefetch: false, sync_ms: 150, update_poll_ms: POLL_MS, ...offline } } });
   fs.writeFileSync(path.join(root, 'REVISION'), `${SHA('a')}\n2026-12-19\n`);
   fs.symlinkSync(path.join(ROOT, 'bible-data'), path.join(root, 'bible-data'));
-  for (const slug of ['bible', 'notes']) {
+  for (const slug of slugs) {
     const d = path.join(root, 'workspace', 'apps', slug); fs.mkdirSync(d, { recursive: true });
     for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'workspace', 'apps', slug, f), path.join(d, f));
   }
@@ -32,7 +33,7 @@ export async function node(offline = {}) {
   // page by its file's stamp; a real deploy restarts it).
   const deploy = async (c) => {
     fs.writeFileSync(path.join(root, 'REVISION'), `${SHA(c)}\n2026-12-19\n`); const t = Date.now() / 1000 + 1;
-    for (const slug of ['bible', 'notes']) fs.utimesSync(path.join(root, 'workspace', 'apps', slug, 'index.html'), t, t);
+    for (const slug of slugs) fs.utimesSync(path.join(root, 'workspace', 'apps', slug, 'index.html'), t, t);
     await new Promise((r) => setTimeout(r, HEAD_TTL_MS + 500));
   };
   const close = async () => { await proxy.close(); await stopWeb(web); rmTemp(root); };

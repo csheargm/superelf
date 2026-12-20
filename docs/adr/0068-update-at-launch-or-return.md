@@ -68,8 +68,18 @@ The owner's rule after two failed rounds: simplify, do not patch a third time.
    waiting or in flight, through its guard); PABusy itself counts text in the focused box on every app page; the
    Journal, Smart Notebook, Productivity Hub and Tasks watch their own waiting or in-flight saves. PANote already commits
    and sends typed text on `visibilitychange` hidden and on `pagehide`.
+9. **G6, G7, G1 (GPT review of v5.85.2).** A FAILED save stays busy: PAStore counts each file's saves in flight and
+   remembers whether the newest one sent failed; PABusy reads `PAStore.unsaved()` as a built in on every app page. So
+   every app that saves through PAStore (Tasks, Productivity Hub, Sunday Study, and the apps with no watcher of their
+   own) stays busy from a save until a later save of that file lands. Chosen over a mark in each app: one mechanism in
+   the shared component, no copy per app (R3). A refused save (the file never read) sends nothing and is not counted.
+   Every composer counts its chips and its uploads in flight (the shell's `attachments`, `attachingFiles` and the 📷
+   shot; PAChat's `atts` and `uploading`). The worker takes a launch's request still running as the ready shell only
+   while it is young and only when it carries the build the page decided on (`pa-fresh` carries `build`).
 
 ## Known limits
+- G6: after a failed save the page stays busy until a later save of that file lands; none of these apps retries by
+  itself, so until the reader's next change saves, the page shows the line and never reloads by itself (the tap does).
 
 - **A page that stays open and in use keeps the old build** until the user taps "Update ready" or returns to the app.
   That is the price of never reloading under the user.
@@ -101,6 +111,7 @@ The owner's rule after two failed rounds: simplify, do not patch a third time.
 test/auto-reload.test.mjs (the rule: each of a to e blocks; all true reloads; unreachable never; one per build; the
 off switch; F1's order: the shell, then the last check, then the mark and the reload); test/auto-reload-cover.test.mjs;
 test/update-ready-shell.test.mjs (the worker's ready shell, PACacheFirst.prepare, the two limits);
-test/busy-typed-text.test.mjs (F2, with a scan of every app page); test/shell-update.test.mjs;
+test/busy-typed-text.test.mjs (F2, with a scan of every app page); test/busy-gaps.test.mjs and test/busy-gaps-e2e.test.mjs
+(G6, G7); test/shell-update.test.mjs;
 test/stale-build-e2e.test.mjs (cases h to k: F1 and F2) and test/boot-first-e2e.test.mjs (real worker and cache,
 Chromium and WebKit).

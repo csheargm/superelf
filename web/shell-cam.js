@@ -86,5 +86,5 @@ var PAShellCam=(function(){
     document.addEventListener('DOMContentLoaded',()=>{ b.innerHTML=PASnap.CAM_SVG; if(!_SEEN.has(TIP_KEY)) PATipsShell.tip(TIP_KEY,'#cam',T.tip,{priority:true,dismissOnUse:true}); });   // the ONE tip mechanism, beside the button
   }
   const cancel=()=>{ epoch++; };
-  return {bind,chipHtml,take,say,cancel,T,TIP_KEY};
+  return {bind,chipHtml,take,say,cancel,busy:()=>busy,T,TIP_KEY};   // busy: a shot on its way to the draft (web/update.js shellBusy)
 })();

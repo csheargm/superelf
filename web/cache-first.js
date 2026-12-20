@@ -91,7 +91,8 @@ function makeCacheFirst(d){
   }
   // PAUpdate's reload by itself (ADR 0068 F1): the worker reads the node's shell for url whole within ms and keeps it for
   // that reload. → true only when the worker says it is in hand (no worker, an older worker, a failure or past ms: false).
-  async function prepare(url,ms){ const a=await d.ask({kind:CF_FRESH_KIND,shell:url,ms},ms+CF_FRESH_ACK_MS); return !!(a&&a.ready===true); }
+  // build: the node's build the reload is for; a launch's request still answering with another one is not taken (G1).
+  async function prepare(url,ms,build){ const a=await d.ask(Object.assign({kind:CF_FRESH_KIND,shell:url,ms},build?{build}:{}),ms+CF_FRESH_ACK_MS); return !!(a&&a.ready===true); }
   // Right before that reload: the next boot follows an update reload (afterReload), as beforeReload marks it.
   function markFresh(){ try{ if(d.session) d.session.setItem(CF_FRESH_KEY,'1'); }catch(_){ /* not kept: the one-per-build mark still stops a second reload */ } }
   // Read once at boot, then cleared: true when this load followed an update reload. If the node was slower than even

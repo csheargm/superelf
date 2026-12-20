@@ -50,7 +50,7 @@ function autoReloadWhy(s){
 // shellBusy() → the shell composer holds a draft or a turn is in flight; onReply(fn) → unsubscribe,
 // fn gets that window's messages; reload({auto}) → false when refused; markReady(); setTimeout/clearTimeout;
 // auto() → the switch (PACacheFirst.autoUpdate); reloadedTo() / markReloaded(v) → the one-per-build mark (markReloaded → true when kept);
-// node(v) → Settings' line: the node's build, null when it could not be read; prepare() → true once the new shell is in hand.
+// node(v) → Settings' line: the node's build, null when it could not be read; prepare(build) → true once the new shell is in hand.
 function makeUpdate(d){
   let checking=null, ready=false, last='';
   // Resolves true when a held (leaving) page is still saving, when the open app says busy, when it
@@ -87,7 +87,7 @@ function makeUpdate(d){
     last=why(false);
     // shellBusy is read AGAIN after the app answered: a draft typed during the BUSY_REPLY_MS wait counts too.
     if(last==='reload') last=why(d.shellBusy()||await appBusy()||d.shellBusy());
-    if(last==='reload'&&!await d.prepare()) last='slow';   // F1: the new shell in hand BEFORE leaving, or no reload
+    if(last==='reload'&&!await d.prepare(j.version)) last='slow';   // F1: the new shell in hand BEFORE leaving, or no reload
     // THE LAST CHECK, after the shell is in hand: moment, input and busy again. Nothing waits from here to the reload,
     // which covers the page in the same task (updAutoReload): no input reaches the old page after this check.
     if(last==='reload') last=why(d.shellBusy()||await appBusy()||d.shellBusy());
@@ -175,10 +175,11 @@ const PAUpdate=makeUpdate({
   heldPages:()=>appFramesHeld.size>0,   // web/app-frame.js: a page that is leaving and not yet removed is mid-save
   // The composer with text, or a turn in flight: the status row (add('status') in submitSend) lives only until the reply settles.
   // + a queue drain in flight (web/offline-sync.js), + an open dialog (Settings' boxes hold typed text; a modal sits above the cover).
-  shellBusy:()=>!!($('#box').value.trim()||$('#log').querySelector('.msg.status')||(typeof PASync!=='undefined'&&PASync.inFlight())||document.querySelector('dialog[open]')),
+  // + the composer's chips with no text, a picked file or a 📷 shot still uploading (G7, GPT review of v5.85.2).
+  shellBusy:()=>!!($('#box').value.trim()||$('#log').querySelector('.msg.status')||(typeof PASync!=='undefined'&&PASync.inFlight())||document.querySelector('dialog[open]')||attachments.length>0||attachingFiles>0||PAShellCam.busy()),
   onReply:(fn)=>{ const h=(e)=>{ if(e.source===$('#fr').contentWindow) fn(e.data); }; window.addEventListener('message',h); return ()=>window.removeEventListener('message',h); },
   reload:(o)=>o&&o.auto?updAutoReload():updateReload(),
-  prepare:()=>PACacheFirst.prepare(location.href,PACacheFirst.readyMs()||UPDATE_READY_MS),
+  prepare:(b)=>PACacheFirst.prepare(location.href,PACacheFirst.readyMs()||UPDATE_READY_MS,b),
   markReady:()=>updMarkReady(),
   setTimeout:(fn,ms)=>setTimeout(fn,ms), clearTimeout:(t)=>clearTimeout(t),
   auto:()=>PACacheFirst.autoUpdate(),

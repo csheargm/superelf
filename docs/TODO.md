@@ -52,14 +52,9 @@ that found it in brackets. Pick from here; do not open a side session per item.
 
 ## GPT review of v5.85.2 (573bcde6..6dde39c9), confirmed in the code, not fixed · GPT 复核 v5.85.2 的余项
 Data-loss class, older than v5.85.2 (v5.85.1 reloaded on any poll with fewer checks; v5.85.2 narrows it to launch or return):
-- web/update.js shellBusy omits composer `attachments` (web/index.html): a picked file with no text is lost on a reload at a return.
-- productivity-hub and tasks (workspace, workspace.example, shared-apps): a FAILED save clears hubSaving / saving and keeps no
-  dirty flag, so the watcher says idle and a reload at a return drops the unsaved edit. Not tried.
 - web/busy.inline.html: the app's busy:false reply and a later pa-input are separate messages; a key or stroke in the ms
   between the reply and the parent's last check reaches the old page and is lost. Not tried.
 Wrong build taken or missed, no loop, no data loss (new in v5.85.2):
-- web/sw.js prepareShell reuses lateShell with no age or build check: a launch's old in-flight shell (build A) can be
-  the "ready" shell for build B at a later return; the page reloads into A and marks B, so the line shows instead.
 - web/sw.js readyShell is one worker-wide slot taken by any fetch of the same URL: another tab opening / within 10 s takes
   it and the reloading tab goes the normal network-first way.
 - web/cache-first.js prepare: a worker replaced between the ready answer and the reload has no ready shell; the ack is

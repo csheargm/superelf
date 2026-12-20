@@ -916,8 +916,8 @@
     // in the chooser always wins afterwards — this only chooses the STARTING lane.
     if(opts&&opts.defaultModel&&!PAC_CURMODEL) PAC_WANTMODEL=String(opts.defaultModel);
     const el=render(host);
-    let key=null, atts=[]/*[{name,path,thumb}]*/, sending=false, loadedKey=null, lastUser=null, curConvo=null, _sel=null, _loadSeq=0;   // _sel = the ONE active id (a convo or a note) the ☰ drawer highlights; _loadSeq = monotonic convo-load token (mirrors send()'s _rseq) so a slow load can't overwrite a newer selection
-    if(typeof PABusy!=='undefined') PABusy.watch(()=>sending||!!el.inp.value.trim()||atts.length>0);   // a streaming turn or a draft (text or attachments): the shell must not reload itself under it (web/busy.inline.html)
+    let key=null, atts=[]/*[{name,path,thumb}]*/, uploading=0/*picked files on their way to atts*/, sending=false, loadedKey=null, lastUser=null, curConvo=null, _sel=null, _loadSeq=0;   // _sel = the ONE active id (a convo or a note) the ☰ drawer highlights; _loadSeq = monotonic convo-load token (mirrors send()'s _rseq) so a slow load can't overwrite a newer selection
+    if(typeof PABusy!=='undefined') PABusy.watch(()=>sending||!!el.inp.value.trim()||atts.length>0||uploading>0);   // a streaming turn or a draft (text, attachments or one uploading): the shell must not reload itself under it (web/busy.inline.html)
     function setTitle(t){ el.title.textContent=t||'Chat'; }
     // opts.showMe: the host's view of its own user turns (Bible shows an explain turn's header + verse, not its instructions).
     const shownMe=t=>(typeof opts.showMe==='function'?opts.showMe(t):t);
@@ -1364,8 +1364,8 @@
         let up;
         // PAPhoto answers with an outcome for every failure it knows about, so a THROW here is a
         // bug in it — and a bug must still reach the user rather than an unhandled rejection (R5).
-        try{ up=await window.PAPhoto.upload(f,{what:pacWhatForFile(f.name)}); }
-        catch(err){ up={ok:false,text:'无法读取该文件 · Could not read that file — '+((err&&err.message)||'unknown error 未知错误')}; }
+        uploading++; try{ up=await window.PAPhoto.upload(f,{what:pacWhatForFile(f.name)}); }
+        catch(err){ up={ok:false,text:'无法读取该文件 · Could not read that file — '+((err&&err.message)||'unknown error 未知错误')}; } finally{ uploading--; }
         if(up.ok){ atts.push({name:f.name,path:up.path,thumb:up.dataUrl}); renderChips(); }
         else{ addMsg('status','⚠ '+up.text); updateScroll(); }
       } };
