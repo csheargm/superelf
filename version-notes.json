@@ -1,4 +1,13 @@
 {
+  "v5.86.2": {
+    "date": "2026-12-20",
+    "time": "2026-12-20T23:38:41.789Z",
+    "features": [],
+    "fixes": [
+      "圣经章节笔迹分片绘制，首次滚动不再卡顿 · Bible chapter ink is drawn in slices, so the first scroll no longer stalls"
+    ],
+    "through": "5ffc19ef2247b11822e2749f8b64bba12dd36ccb"
+  },
   "v5.86.1": {
     "date": "2026-12-20",
     "time": "2026-12-20T20:14:26.293Z",
