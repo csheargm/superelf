@@ -89,6 +89,7 @@
     return [...out.values()];
   }
 
+  // TODO(R4): surface() is over the 50-line budget; split progress, slice and drain into their own block (docs/TODO.md).
   function surface(o){
     const canvas=o.canvas, container=o.container, ink=o.ink;
     let ctx=null, f=1, shown=null, next=null, live=null, clipped=false, flow=null, dim=null, stat={full:false,box:null};

@@ -496,6 +496,20 @@ Fixed on that branch: findings 1-7 of the 2026-12-13 ink-loss investigation. Not
   Known limit of the progressive load (read in the code, counted in test/ink-paint-progressive.test.mjs): each slice's
   PAInkFrame.places() still runs handwriting() over ALL groups, which reads every inked line's text once (no Range rects).
   If a profile shows it, cache handwriting()'s result per load.
+- Bible first scroll, after v5.86.2 (2026-12-20 review of fix/bible-first-scroll-ink): repeated scroll steps on a real
+  iPad were not reproduced anywhere (Simulator, WebKit on the Mac, the test machine); confirm on the owner's iPad after this release.
+- Test gap 1: reverting the banded drawing (each slice redraws the whole canvas region) passes every unit test and
+  bible-ink-firstpass-e2e, yet drew 17,982 pieces instead of 972 (tried on the test machine). Fix: bound p1.passDraws
+  above in the e2e (for example `<= 2 * total`), or count strokes drawn after drain() in ink-paint-progressive.test.mjs.
+- Test gap 2: removing the POINTS cap per slice fails no test (SLICE_MS binds first; the unit test sets SLICE_MS=0).
+  Pin it with a unit case that sets SLICE_MS large and POINTS small.
+- R4: PAInkPaint.surface() in web/ink-paint.inline.html is about 102 lines (budget 50). Seam: progress, slice, drain and
+  unitsOf into their own block (a TODO in the code names it). ink-anchor.inline.html is at exactly 300 lines: split first.
+- Not covered by a test: the real Next/Previous buttons (the e2e calls goChapter, the same load() path) and a full page
+  reload after a save. The re-load e2e checks the canvas at the end of the load task, not the frames after it (a
+  per-frame probe on the test machine found 0 missing strokes).
+- Matches main, not from the branch: a font-scale change (the shell's prefs message) leaves 66 to 128 strokes off for
+  exactly one frame, because relaid() repaints in the next animation frame (tried on the test machine, both trees).
 
 ## Single WebKit CI failures, not analysed · 未分析的 WebKit 单次失败 (2026-12-13, IME swipe flake fix)
 Each failed once in a webkit shard today and passed on rerun; nobody has read its log yet. Reproduce with repeats under load.
