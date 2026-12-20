@@ -62,6 +62,27 @@ test('worker: a cached launch\'s shell request still running is the one waited f
   assert.deepEqual(h.log.net, [], 'the request already made, not a new one');
 });
 
+// G1 (GPT review of v5.85.2): the launch's request was reused with no age or build check, so a later return could reload
+// into that OLD build (one missed update, then the line). Now: reused only while young (the same age rule as a shell
+// load, the larger of the two limits) and only when it carries the build the page asked for; else the node is asked again.
+const prepareFor = (h, build, ms = 300) => h.message({ kind: 'pa-fresh', shell: 'https://node.test/', ms, build });
+test('worker G1: a launch\'s request answered with ANOTHER build than the one asked for is not the ready shell', async () => {
+  const h = swHarness(); await warm(h, true);
+  h.state.routes['/'] = page('<p>shell b2', 'b2', 150);
+  await (await h.request('/')).text();   // the race answered from the cache; b2 is still on its way (the launch's request)
+  h.state.routes['/'] = page('<p>shell b3', 'b3');   // a newer deploy since
+  assert.deepEqual(await prepareFor(h, 'b3'), [{ kind: 'pa-fresh', ok: true, ready: true }]);
+  assert.equal(await (await h.request('/')).text(), '<p>shell b3', 'the reload gets the build it was decided for');
+});
+test('worker G1: a launch\'s request older than the shell limits is not reused', async () => {
+  const h = swHarness(); await warm(h, true);
+  h.state.routes['/'] = page('<p>shell b2', 'b2', 150);
+  await (await h.request('/')).text(); await sleep(READ_MS + 300);   // the cache answered (past SHELL_MS); b2 came long ago
+  h.state.routes['/'] = page('<p>shell b3', 'b3');
+  assert.deepEqual(await prepare(h), [{ kind: 'pa-fresh', ok: true, ready: true }]);
+  assert.equal(await (await h.request('/')).text(), '<p>shell b3', 'the node was asked again');
+});
+
 test('worker: a ready shell the page did not take in time (its last check found input) is dropped, never served late', async () => {
   const h = swHarness(); await warm(h, true);
   h.state.routes['/'] = page('<p>shell b2', 'b2');

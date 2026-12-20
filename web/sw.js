@@ -75,11 +75,11 @@ const offlineResponse=()=>new Response(OFFLINE_HTML,{status:503,headers:{'conten
 async function bundleFetch(req,ids){ const c=await limits(), r=takeReady(req.url);
   if(r){ if(c.shell) await noteRun(ids.result||'',buildOf(r)||build,false); return r; } return c.shell?timedBundleFetch(req,c,ids):bundleFetchNet(req); }
 const takeReady=(url)=>{ const r=readyShell; if(!r||r.url!==url) return null; readyShell=null; return Date.now()-r.at<READY_SHELL_MS?r.res:null; };
-// → true once the node's shell is in hand within ms (a cached launch's request still running first, as lateShell); else false.
-async function prepareShell(url,ms){ const u=new URL(url,self.location.origin), key=u.href.split('#')[0], late=lateShell&&lateShell.url===key?lateShell:null;
-  if(u.origin!==self.location.origin||!(Number.isInteger(ms)&&ms>0)) return false;
-  const res=await within(late?late.net:fetch(new Request(key,{cache:'no-store',redirect:'manual'})).then(whole),ms).catch(()=>null);
-  if(!res||res.status!==200) return false; if(late) lateShell=null; readyShell={url:key,res,at:Date.now()}; return true; }
+// → true once the node's shell is in hand within ms; a cached launch's request still running (lateShell) only if young and of `want`, the page's build (G1).
+async function prepareShell(url,ms,want){ const u=new URL(url,self.location.origin), key=u.href.split('#')[0], c=await limits(), t0=Date.now(), late=lateShell&&lateShell.url===key&&t0-lateShell.at<Math.max(c.read,c.shell)?lateShell:null;
+  if(u.origin!==self.location.origin||!(Number.isInteger(ms)&&ms>0)) return false; const ask=()=>fetch(new Request(key,{cache:'no-store',redirect:'manual'})).then(whole);
+  let res=await within(late?late.net:ask(),ms).catch(()=>null); if(late&&res){ lateShell=null; if(typeof want==='string'&&want&&buildOf(res)!==want) res=await within(ask(),ms-(Date.now()-t0)).catch(()=>null); }
+  if(!res||res.status!==200) return false; readyShell={url:key,res,at:Date.now()}; return true; }
 // The limits the shell handed over, kept in CFG_CACHE for a worker that restarts; absent or unreadable: 0 (switch off).
 const wholeMs=(v)=>Number.isInteger(v)&&v>=0?v:0;
 async function limits(){
@@ -292,7 +292,7 @@ self.addEventListener('message',(e)=>{
   else if(m.kind===BIBLE_STATUS_KIND) e.waitUntil(bibleStatus(e.source));
   else if(m.kind===BIBLE_DONE_KIND) e.waitUntil(markBibleDone(m.bytes,m.chapters));
   else if(m.kind===CFG_KIND) e.waitUntil(setLimits(m));
-  else if(m.kind===FRESH_KIND&&typeof m.shell==='string') e.waitUntil(prepareShell(m.shell,m.ms).then((ready)=>tell(e.source,{kind:FRESH_KIND,ok:true,ready})));
+  else if(m.kind===FRESH_KIND&&typeof m.shell==='string') e.waitUntil(prepareShell(m.shell,m.ms,m.build).then((ready)=>tell(e.source,{kind:FRESH_KIND,ok:true,ready})));
   else if(m.kind===FRESH_KIND){ freshNext=true; tell(e.source,{kind:FRESH_KIND,ok:true}); }
   else if(m.kind===SKIP_KIND) e.waitUntil(self.skipWaiting());   // the shell's decision, after its own hand-off — never ours
 });

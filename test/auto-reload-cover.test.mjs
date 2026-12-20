@@ -60,7 +60,7 @@ test('a queue drain at the last step: refused, nothing covered, nothing reloaded
 
 test('wiring: the reload by itself goes through updAutoReload; a tap on the line or ↺ still reloads the plain way; keys are held while covered', () => {
   assert.match(BLOCK, /reload:\(o\)=>o&&o\.auto\?updAutoReload\(\):updateReload\(\),/);
-  assert.match(BLOCK, /prepare:\(\)=>PACacheFirst\.prepare\(location\.href,PACacheFirst\.readyMs\(\)\|\|UPDATE_READY_MS\),/, 'the shell this navigation will load, under the config limit');
+  assert.match(BLOCK, /prepare:\(b\)=>PACacheFirst\.prepare\(location\.href,PACacheFirst\.readyMs\(\)\|\|UPDATE_READY_MS,b\),/, 'the shell this navigation will load, under the config limit, of the build decided on (G1)');
   assert.match(BLOCK, /window\.addEventListener\('keydown',\(e\)=>\{ if\(document\.getElementById\(UPD_COVER_ID\)\)\{ e\.preventDefault\(\); e\.stopImmediatePropagation\(\); \} \},true\);/);
-  assert.match(BLOCK, /document\.querySelector\('dialog\[open\]'\)\),/, 'an open dialog is busy: a modal sits in the top layer, above any cover, and Settings holds typed text');
+  assert.match(BLOCK, /document\.querySelector\('dialog\[open\]'\)\|\|attachments\.length>0/, 'an open dialog is busy: a modal sits in the top layer, above any cover, and Settings holds typed text');
 });

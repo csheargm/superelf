@@ -2096,7 +2096,7 @@ window.addEventListener('message',async(e)=>{
       // Pending adds (docs/adr/0057): strokes drawn on a copy shown before its read landed, kept on this device at
       // once and synced; the node joins each by its id, so none is lost or doubled (web/local-save.js addInk).
       if(typeof m.path!=='string'||m.path.includes('..')||!/\.json$/.test(m.path)||typeof m.page!=='string'||!Array.isArray(m.items)) return reply(relayBadPath());
-      reply(await PALocalSave.addInk(appSlug,m.path,m.page,m.items));
+      reply(await appFrameSave(fr,m.path,PALocalSave.addInk(appSlug,m.path,m.page,m.items),true));   // partial: web/app-frame.js
     } else if(m.kind==='attach-url'){
       // Return an uploaded attachment as a data URL so a sandboxed app can re-display it on
       // reload (apps can't fetch; blob URLs don't cross origins). Same source as renderAtts.
@@ -2277,8 +2277,9 @@ window.addEventListener('message',async(e)=>{
       if(typeof m.path!=='string'||m.path.includes('..')||!/\.(json|md)$/.test(m.path)) return reply(relayBadPath());   // .md: ADR 0014; the server's rule decides the rest
       // Local-first (web/local-save.js, ADR 0056): a notebook is kept on this device and synced by pages;
       // anything else takes the whole-file path below, unchanged.
+      // appFrameSave (web/app-frame.js, ADR 0068 item 10): busy from here until a save of this path lands.
       let sent=0;
-      reply(await PALocalSave.save(appSlug,m.path,m.data,async()=>{
+      reply(await appFrameSave(fr,m.path,PALocalSave.save(appSlug,m.path,m.data,async()=>{
         const body=JSON.stringify({path:appData(m.path),data:m.data});
         // Sent gzipped when the browser can (relayGzipBody). The size reported alongside the reply
         // stays the UNCOMPRESSED one: that is what the server's cap counts and what a "too large"
@@ -2287,11 +2288,11 @@ window.addEventListener('message',async(e)=>{
         const packed=await relayGzipBody(body); sent=relayBodyBytes(body);
         // Offline-first: a network failure queues the write on this device, {ok:true,offline:true} (web/offline-client.js §2).
         return PAOffline.write(appSlug,m.path,m.data,()=>relayCall('/api/save-data',{method:'POST',headers:packed.headers,body:packed.body},'raw'));
-      }),sent);
+      })),sent);
     } else if(m.kind==='save-node'){   // TODO(R4 seam): broker kinds → their own file
       // A notebook write only the node may confirm (the Journal's next-day move, docs/adr/0064): no local row, no queue.
       if(typeof m.path!=='string'||m.path.includes('..')||!/\.json$/.test(m.path)) return reply(relayBadPath());
-      reply(await PALocalSave.saveNode(appSlug,m.path,m.data));
+      reply(await appFrameSave(fr,m.path,PALocalSave.saveNode(appSlug,m.path,m.data)));
     } else if(m.kind==='upload'){
       // THE attachment path — the notebook's photo insert, PAChat's paperclip and any
       // app's file picker all land here. LEFTOVER (e): an oversized photo used to reach the
@@ -2548,7 +2549,7 @@ function addActions(el,kind,rawText,prompt){
 }
 
 /* ── File attachments ── */
-let attachments=[]; // [{name, text?} | {name, path}]
+let attachments=[], attachingFiles=0; // [{name, text?} | {name, path}]; attachingFiles: picks still read or uploaded (busy: web/update.js shellBusy)
 
 function renderChips(){
   $('#chips').innerHTML=attachments.map((a,i)=>a.thumb?PAShellCam.chipHtml(a,i,esc):
@@ -2566,13 +2567,13 @@ lb.addEventListener('click',(e)=>{ if(e.target===lb) closeLightbox(); });
 document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') closeLightbox(); });
 
 // The public demo refuses /api/upload (lib/demo.mjs) and the ＋ only picks photos: no ＋ there, as the 📷 (web/shell-cam.js).
-// TODO(R4 seam): this fix grows the over-budget shell by five lines; the file-attachment block (renderChips..buildMessage) is the split seam.
+// TODO(R4 seam): the shell is over budget; the file-attachment block (renderChips..buildMessage) is the split seam.
 if(window.PADemoAuth) $('#plus').remove();
 else $('#plus').onclick=()=>$('#filein-photo').click();
 
 async function handleFiles(e){
   const files=[...e.target.files]; e.target.value='';
-  for(const file of files){
+  attachingFiles++; try{ for(const file of files){
     const isText=file.type.startsWith('text/')||/\.(md|json|csv|js|ts|mjs|py|sh|txt|html|css|xml|yaml|yml)$/i.test(file.name);
     if(isText){
       const text=await file.text();
@@ -2596,7 +2597,7 @@ async function handleFiles(e){
       if(g&&g.ok) attachments.push({name:file.name,path:g.path});
       else add('err','⚠ '+file.name+' — '+relayText(g,relayBodyBytes(body),what));
     }
-  }
+  } } finally{ attachingFiles--; }
   renderChips();
 }
 $('#filein-photo').addEventListener('change',handleFiles);

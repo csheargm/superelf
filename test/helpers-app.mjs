@@ -299,7 +299,7 @@ function makeRelay(port, slug) {
     if (msg.code === 'relay-error') faults.push(`the shell's broker threw on '${m.kind}': ${msg.error}`);
     return { ...msg, id: m.id };
   };
-  return Object.assign(relay, { faults });
+  return Object.assign(relay, { faults, broker });   // broker: its save record (unsaved()) for the busy suites
 }
 
 async function startHarness(slug = 'notes') {
