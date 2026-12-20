@@ -163,9 +163,9 @@ async function openNb(id){
 // The notebook's transcript (typed + handwriting + photo text, read on the node) rides on the FIRST turn of a thread. A PDF page
 // (ADR 0067), one rule with no guess: BOTH its picture transcript and its text layer, labelled, once when equal, each cut at page_ctx_chars.
 const keyId=(k)=>String(k||'').split(':')[1]; const keyTool=(k)=>String(k||'').split(':')[2]; const tpath=(id)=>'nb/'+id+'.pdftext.json', isPdf=(e)=>!!(e&&e.src&&e.src.kind==='pdf');
-async function pdfTexts(id,e){ if(!isPdf(e)) return [];   // a PDF notebook's page text, by page position (sidecar keyed by page id)
-  const [a,b]=await Promise.all([PA.req('data',{path:path(id)}),PA.req('data',{path:tpath(id)})]);
-  try{ const m=JSON.parse(b.text).pages||{}; return JSON.parse(a.text).pages.map(p=>m[p.id]||''); }catch(_){ return []; } }   // no sidecar: pictures are read like photos
+async function pdfTexts(id,e){ if(!isPdf(e)) return [];   // a PDF notebook's page text, by page position (sidecar keyed by page id), only while the page still holds the picture it came with (GPT review: a cleared or cropped page kept sending it)
+  const [a,b]=await Promise.all([PA.req('data',{path:path(id)}),PA.req('data',{path:tpath(id)})]), own=(x,p)=>{ const ims=p.images||[]; return typeof x==='string'?(ims.length?x:''):x&&ims.some(im=>im&&im.path===x.img)?String(x.t||''):''; };   // a v1 entry (a string) names no picture: any picture keeps it
+  try{ const m=JSON.parse(b.text).pages||{}; return JSON.parse(a.text).pages.map(p=>own(m[p.id],p)); }catch(_){ return []; } }   // no sidecar: pictures are read like photos
 async function loadCtx(id){   const e=find(id); if(!e) return;
   const [r,pt]=await Promise.all([PA.req('note-text',{paths:[path(id)],fields:['src']}),pdfTexts(id,e)]);
   const L=isPdf(e)&&window.PAPdf?PAPdf.limits():{ctx_chars:14000}, cut=(s)=>s.length>L.page_ctx_chars?s.slice(0,L.page_ctx_chars)+'…':s, sq=(s)=>s.replace(/\s+/g,' ');
@@ -266,18 +266,18 @@ async function create(title,course,tpl,pages,src){ const id=genId(), now=Date.no
 function fromPdf(){   // PAPdf (docs/adr/0067) runs the picker, the checks, the progress and Stop; this saves each page as it arrives
   if(!window.PAPdf){ say('PDF reader not available on this node · 此节点没有 PDF 阅读器'); return; }
   const f={title:$('#f-title').value.trim(),course:$('#f-course').value.trim(),tpl:$('#f-tpl').value}, texts={}; let nb=null, e=null;
-  const saveTexts=()=>PA.req('save-data',{path:tpath(nb.id),data:JSON.stringify({v:1,pages:texts}),what:'data'}).then(w=>w&&w.ok!==false?'':((w&&w.text)||'Page text not saved · 页面文字未保存'));
+  const saveTexts=()=>PA.req('save-data',{path:tpath(nb.id),data:JSON.stringify({v:2,pages:texts}),what:'data'}).then(w=>w&&w.ok!==false?'':((w&&w.text)||'Page text not saved · 页面文字未保存'));
   PAPdf.importPdf({ratio:PANote.PAGE_H/PANote.PAGE_W,
     onStart:(s)=>{ f.title=f.title||s.name.replace(/\.pdf$/i,''); f.src={kind:'pdf',name:s.name,total:s.total,done:0,state:'importing'}; },
     addPage:async(p)=>{ const pg=newPage(p.skipped?{pageHtml:esc('PDF page '+p.num+' was not imported ('+p.reason+') · 第 '+p.num+' 页未能导入')}:{images:[Object.assign({path:p.path},p.place)]});
       if(!nb){ nb=await create(f.title,f.course,f.tpl,[pg],f.src); if(!nb) return {ok:false,text:'Notebook not created · 未能创建'}; e=find(nb.id); importing=nb.id; }
       else { nb.pages.push(pg); const why=await saveNb(nb); if(why) return {ok:false,text:why}; }
-      if(p.text){ texts[pg.id]=p.text; if(!e.preview) e.preview=p.text.slice(0,120); }
+      if(p.text){ texts[pg.id]={t:p.text,img:p.path}; if(!e.preview) e.preview=p.text.slice(0,120); }
       e.src.done=p.num; e.pages=nb.pages.length; e.updated=Date.now(); idxDirty=true;   // the index is written WITH each page (a debounce never fires while pages arrive): a crash leaves the notebook listed, "import stopped at k/n"
       const why=await flushIdx()||(p.num%5?'':await saveTexts()); return why?{ok:false,text:why}:{ok:true}; },
   }).then(async(r)=>{ importing=null; if(!nb){ if(r.text) say(r.text); return; }
     e.src.state=r.state==='done'?'done':'stopped'; const why=await saveTexts(); persistIdx(); await flushIdx(); if(why) say(why);
-    closeSheet(); render(); if(r.open) openNb(nb.id); });
+    closeSheet(); render(); if(r.open) openNb(nb.id); }).catch((x)=>{ importing=null; say((x&&x.message)||'Import not finished · 导入未完成'); closeSheet(); render(); });   // R5: a rejected save is shown, never a sheet left open
 }
 function sheetEdit(id){
   const n=find(id); if(!n) return; sw=n.color|0;

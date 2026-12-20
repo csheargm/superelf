@@ -4,14 +4,16 @@
 //   - a reload mid-import keeps the notebook in the list, its cover saying where the import stopped;
 //   - Stop works with a human tap (pointer down, 120 ms, up) while pages arrive every ~50 ms;
 //   - a hostile PDF (one content stream that inflates to 40 MB of path operators) does not freeze the tab: the page
-//     time limit fires, no automatic retry doubles it, and Stop works while that page is being read.
+//     time limit fires, no automatic retry doubles it, and Stop works while that page is being read;
+//   - a picture over max_image_px is not imported as a blank page: the user is told (GPT review of v5.84.0).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { manyPages, bombPdf } from './helpers-pdf-fixture.mjs';
+import { manyPages, bombPdf, imagePage } from './helpers-pdf-fixture.mjs';
 import { snHarness, skip, waitFor } from './helpers-sn-pdf-e2e.mjs';
 
 const PAGE_MS = 4000;   // the node's page time limit for this suite (config pdf.page_ms): a normal page takes 50-120 ms
-const H = snHarness({ extraConfig: { pdf: { page_ms: PAGE_MS } } });
+const MAX_IMAGE_PX = 40000;   // this suite's picture cap (config pdf.max_image_px): a 200 x 200 picture, so the files stay small
+const H = snHarness({ extraConfig: { pdf: { page_ms: PAGE_MS, max_image_px: MAX_IMAGE_PX } } });
 before(async () => { if (!skip) await H.start(); });
 after(() => H.stop());
 const { index, notebook, openApp, pickPdf, sheetText, waitSheet, press } = H;
@@ -81,4 +83,27 @@ test('a hostile PDF does not freeze the tab: the time limit fires once, then Sto
   await press(frame, 'close');
   assert.equal(entry('drawing.pdf'), undefined, 'no notebook was made');
   await ctx.close();
+});
+
+test('a picture over max_image_px is never imported as a blank page: the user is told and can skip it', { skip, timeout: 120000 }, async () => {
+  const { ctx, page, frame } = await openApp();
+  // Control: a picture under the cap imports as a page with its picture (the cap does not refuse every picture).
+  await pickPdf(page, frame, imagePage(150, 150), 'small-scan.pdf');
+  await waitFor(() => { const e = entry('small-scan.pdf'); return e && e.src.state === 'done'; }, 'the small scan imported', { timeoutMs: 30000 });
+  assert.equal(notebook(entry('small-scan.pdf').id).pages[0].images.length, 1, 'the small scan keeps its picture');
+  await ctx.close();
+  const { ctx: c2, page: p2, frame: f2 } = await openApp();
+  await f2.evaluate(() => { const real = PAPdf.page; window.__pages = 0; PAPdf.page = (...a) => { window.__pages++; return real(...a); }; });
+  await pickPdf(p2, f2, imagePage(400, 300), 'big-scan.pdf');
+  await waitSheet(f2, /Page 1 could not be imported/, 'the failed-page choice');
+  assert.match(await sheetText(f2), /Page 1 has a picture over the 0\.04-megapixel limit/, 'the reason is named');
+  assert.equal(await f2.evaluate(() => window.__pages), 1, 'no automatic retry: the same file fails the same way');
+  await press(f2, 'skip');
+  await waitSheet(f2, /Imported 0 of 1 pages/, 'the summary counts no page as imported'); await press(f2, 'ok');
+  const e = entry('big-scan.pdf');
+  await waitFor(() => entry('big-scan.pdf').src.state === 'done', 'the import is done', { timeoutMs: 5000 });
+  const nb = notebook(e.id);
+  assert.equal(nb.pages[0].images.length, 0, 'no blank picture was saved as the page');
+  assert.match(nb.pages[0].pageHtml, /PDF page 1 was not imported/);
+  await c2.close();
 });

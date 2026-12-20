@@ -43,6 +43,17 @@ that found it in brackets. Pick from here; do not open a side session per item.
 - Page weight: Smart Notebook grows by ~3.1 MB raw / 1.2 MB gzip. If more apps adopt PDF, hand one shared copy over
   through the broker instead (a new broker kind, its own review).
 
+## GPT review of From PDF, the rest · 从 PDF 新建 GPT 审查的余项 (2026-12-19, fix/pdf-review)
+- SECURITY NOT REVIEWED BY GPT: run 1 failed (3.3 MB diff over Codex's input limit), run 2 declined sandbox escape,
+  script and prompt injection and hostile PDFs; only my own reading of the code covers them. Rerun that scope alone.
+- Prompt injection: PDF text goes into the chat turn verbatim inside `"""` (contextPrefix); a PDF holding `"""` closes
+  it and its rest reads as the user's request. Escape or fence it and mark it untrusted (photo transcripts too).
+- The final sidecar save is never retried: a PDF of 4 pages or fewer writes its text only at the end, so one failed
+  write loses all of it for the AI (the user sees the message; the pages are saved). A rejected save now shows (.catch).
+- Stop during an upload, or a failed addPage, leaves that page's uploaded picture in uploads/ (the orphan class above).
+- No single-import guard: two importPdf calls at once share PAPdf's canvas and the sheet state. The sheet covers the
+  page, so only a second caller in code (the Journal, next) could hit it.
+
 ## Bible Next / Previous and scrolling, known limits · 圣经翻页与滚动的已知限制 (2026-12-18, fix/bible-nav-scroll)
 - Not tried on the iPad or in the iPad Simulator: a Pencil tap on Next / Previous, and scroll feel with a large local
   store. Both proven in Chromium and WebKit with dispatched pen events and measured stores only.

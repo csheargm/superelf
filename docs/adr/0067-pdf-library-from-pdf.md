@@ -48,7 +48,7 @@ users that a library is impossible.
    the page count after opening (offering "Import pages 1-N"), then per page: render on white at 1600 px width (height
    capped), JPEG, upload through PAPhoto (no second re-encode), hand to the app. The app writes each page as it arrives
    (an ordinary photo page placed "contain" on PANote's sheet, `PANote.PAGE_W/PAGE_H`), keeps the page text in a
-   sidecar `nb/<id>.pdftext.json` keyed by page id, and marks the index entry `src:{kind:'pdf',state,done,total}`.
+   sidecar `nb/<id>.pdftext.json` keyed by page id (v2: each entry `{t, img}` names its picture; the AI gets the text only while the page still holds that picture, so a cleared, cropped or replaced page drops it), and marks the index entry `src:{kind:'pdf',state,done,total}`.
    A failed page is retried once, then Retry / Skip / Stop; Skip leaves a page that says so, keeping numbers aligned.
    A failed save stops the import with its reason; Stop and the deadline end with "Stopped: d of n" and Open / Close.
    A cover shows ", PDF" or "import stopped at d/n". The AI gets ONE rule with no guess about scans: a page gives
@@ -62,7 +62,7 @@ users that a library is impossible.
    page_width_px 1600, page_max_height_px 2400, jpeg_quality 0.8, load_ms 20000, open_ms 60000, page_ms 10000,
    text_ms 5000, backstop_ms_per_page 60000 (the whole import's fail-closed deadline), ctx_chars 60000,
    page_ctx_chars 6000 (each source of one page), image_decoder false, max_image_px 50000000 (pdf.js
-   `maxImageSize`: a bigger image is skipped). The demo node should set a lower max_pages (its visitors have 20 MB).
+   `maxImageSize`: pdf.js removes a bigger image; a patched worker call tells PAPdf, which fails that page with the reason, never a blank page counted as imported). The demo node should set a lower max_pages (its visitors have 20 MB).
 
 7. **Crash, Stop and hostile files (review round 1).** The app writes each page AND its notebook-list entry before the
    import goes on (a 500 ms debounce never fired while pages arrived every ~50 ms, so a reload mid-import used to leave

@@ -56,6 +56,14 @@ test('the parser resumes on a TASK (PAPdf.yieldTask), never a bare microtask: St
   assert.match(ui, /maxImageSize:LIMITS\.max_image_px/, 'the image cap reaches getDocument');
 });
 
+test('an image removed for its size is reported to PAPdf (GPT review: it was only a console warning)', () => {
+  const worker = read('pdf.worker.min.mjs');
+  const site = worker.indexOf('"Image exceeded maximum allowed size and was removed."');
+  assert.ok(site > 0, 'the size check is in the worker');
+  assert.equal(worker.split('globalThis.PAPdf?._dropped?.()').length, 2, 'patched once');
+  assert.ok(worker.indexOf('globalThis.PAPdf?._dropped?.()') - site < 200, 'at the size check, not elsewhere');
+});
+
 test('yieldTask lets a timer queued before it run first (a microtask would not)', async () => {
   const ui = fs.readFileSync(path.join(REPO, 'web', 'pdf-ui.inline.html'), 'utf8');
   const src = ui.slice(ui.indexOf('<script id="pa-pdf-script">'), ui.lastIndexOf('</script>')).replace(/^<script[^>]*>/, '');

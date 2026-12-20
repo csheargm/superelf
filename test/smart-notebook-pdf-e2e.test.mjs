@@ -34,9 +34,10 @@ test('From PDF: pages become notebook pages; ink on page 2, text and pages survi
     const jpg = fs.readFileSync(path.join(H.root, 'workspace', im.path)); assert.equal(jpg.readUInt16BE(0), 0xffd8, 'a JPEG');
   }
   assert.ok(Math.abs(nb.pages[2].images[0].h - 0.5625) < 0.01, 'the 16:9 slide keeps its shape');
-  const texts = sidecar(e.id).pages;
-  assert.match(texts[nb.pages[0].id], new RegExp(PAGE_TEXT[0])); assert.ok(texts[nb.pages[0].id].includes(ZH_LINE), 'Chinese text through the shipped cMaps');
-  assert.match(texts[nb.pages[1].id], /membrane/);
+  const texts = sidecar(e.id).pages, t0 = texts[nb.pages[0].id];
+  assert.match(t0.t, new RegExp(PAGE_TEXT[0])); assert.ok(t0.t.includes(ZH_LINE), 'Chinese text through the shipped cMaps');
+  assert.equal(t0.img, nb.pages[0].images[0].path, 'each page text names the picture it came with');
+  assert.match(texts[nb.pages[1].id].t, /membrane/);
   // Ink on page 2.
   await frame.locator('.pan-fs.on .pan-next').first().click(); await page.waitForTimeout(400);
   const fr = await page.locator('#fr').boundingBox();
@@ -102,6 +103,25 @@ test('the first N pages, then a failed page skipped', { skip, timeout: 180000 },
   assert.match(nb.pages[1].pageHtml, /PDF page 2 was not imported/); assert.equal(nb.pages[1].images.length, 0);
   assert.equal(nb.pages[2].images.length, 1);
   await c2.close();
+});
+
+// GPT review of v5.84.0: the PDF text sidecar was keyed by page id alone, so a page the user CLEARED (same id, picture
+// tombstoned) still sent its old PDF text to the AI. The text now rides only while its picture is on the page.
+test('a cleared PDF page no longer sends its PDF text to the AI', { skip, timeout: 120000 }, async () => {
+  const { ctx, page, frame } = await openApp();
+  await pickPdf(page, frame, makePdf([{ lines: ['Quokka lecture notes'] }]), 'one.pdf');
+  await waitFor(() => frame.evaluate(() => !document.querySelector('.papdf-ov') && document.querySelector('.pan-fs.on')), 'the import finished and the notebook opened', { timeoutMs: 60000 });
+  const e = index().find((n) => n.src && n.src.name === 'one.pdf');
+  const ctxOf = () => frame.evaluate(async (id) => { await loadCtx(id); return ctxCache[id]; }, e.id);
+  assert.match(await ctxOf(), /\(PDF text\) Quokka lecture notes/, 'before: the page text reaches the AI');
+  const del = frame.locator('.pan-fs.on .pan-delpage').first();
+  await del.click();
+  await waitFor(() => frame.evaluate(() => !!document.querySelector('.pan-fs.on .pan-delpage.pan-delconfirm')), 'the trash is armed', { timeoutMs: 5000 });
+  await del.click();
+  await waitFor(() => { try { return notebook(e.id).pages[0].images.length === 0; } catch { return false; } }, 'the cleared page is saved', { timeoutMs: 15000 });
+  const got = await ctxOf();
+  assert.doesNotMatch(got, /Quokka/, `after: the erased text is gone from the AI context: ${JSON.stringify(got)}`);
+  await ctx.close();
 });
 
 // Regression: the broker's page field is 0-based (lib/note-index.mjs), so the AI context must number pages from it +1.

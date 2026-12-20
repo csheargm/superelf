@@ -14,7 +14,8 @@
        PAPdf.limits()                      → the node's limits (lib/pdf-vendor.mjs PDF_LIMIT_DEFAULTS + config)
        PAPdf.load()                        → Promise of pdfjsLib (once; LIMITS.load_ms)
        PAPdf.open(file)                    → {ok, doc, n, close(), missing()}  size checked BEFORE reading
-       PAPdf.page(doc, num, {signal})      → {ok, blob, w, h, text}  JPEG on white, text '' when the page has none
+       PAPdf.page(doc, num, {signal})      → {ok, blob, w, h, text}  JPEG on white, text '' when the page has none;
+                                             code 'image-too-big' when pdf.js removed a picture over max_image_px
        PAPdf.placeOnSheet(w, h, ratio)     → {x,y,w,h} as fractions of the sheet WIDTH ("contain" in a w:1 × h:ratio sheet)
        PAPdf.importPdf(opts)               → the import sheet (web/pdf-import.inline.html, carried below)
      Driven by test/pdf-vendor.test.mjs (unit) and test/smart-notebook-pdf-e2e.test.mjs (Chromium and WebKit). -->
@@ -23,7 +24,7 @@
 (function(){
   if(window.PAPdf) return;   // the marker placed twice: one component
   const LIMITS=Object.freeze(Object.assign({}, /*PA_PDF_LIMITS*/null));
-  const MB=1024*1024, PAGE_TEXT_MAX=6000;   // a page's text is cut at 6000 (guessed)
+  const MB=1024*1024, PAGE_TEXT_MAX=Math.max(6000,LIMITS.page_ctx_chars||0);   // a page's text is cut at 6000 (guessed), or at page_ctx_chars when config raises it above (GPT review)
   const TXT={
     noLib:'此节点没有 PDF 阅读器 · PDF reader not available on this node',
     loadSlow:'PDF 阅读器启动超时 · The PDF reader took too long to start',
@@ -35,6 +36,7 @@
     pageSlow:(n)=>'第 '+n+' 页超时 · Page '+n+' took too long',
     pageBad:(n)=>'第 '+n+' 页无法显示 · Page '+n+' could not be drawn',
     missing:'部分文字所用的字体本阅读器没有，可能缺字 · Some text uses fonts this reader lacks; characters may be missing',
+    imageBig:(n,mp)=>'第 '+n+' 页的图片超过 '+mp+' 百万像素上限 · Page '+n+' has a picture over the '+mp+'-megapixel limit',
   };
   const err=(code,text)=>({ok:false,code,text});
   const ready={}, mods={};
@@ -97,7 +99,8 @@
       if(n==='PasswordException') return err('locked',TXT.locked);
       return err('bad',TXT.bad); }
   }
-  let canvas=null;
+  let canvas=null, dropped=0;   // dropped: pictures the patched worker removed for their size (max_image_px) while this page drew
+  const megapixels=()=>String(+(LIMITS.max_image_px/1e6).toPrecision(2));
   async function page(doc,num,o){
     const opts=o||{}, signal=opts.signal;
     let pg, task=null;
@@ -112,8 +115,9 @@
       canvas.width=Math.max(1,Math.floor(vp.width)); canvas.height=Math.max(1,Math.floor(vp.height));
       const ctx=canvas.getContext('2d');
       ctx.fillStyle='#fff'; ctx.fillRect(0,0,canvas.width,canvas.height);   // pdf.js leaves it transparent: black in a JPEG
-      task=pg.render({canvasContext:ctx,viewport:vp,background:'#fff'});
+      dropped=0; task=pg.render({canvasContext:ctx,viewport:vp,background:'#fff'});
       await within(task.promise,LIMITS.page_ms,TXT.pageSlow(num)).catch((e)=>{ task.cancel(); throw e; });
+      if(dropped) return err('image-too-big',TXT.imageBig(num,megapixels()));   // never a blank page counted as imported (GPT review)
       const blob=await within(new Promise((r)=>canvas.toBlob(r,'image/jpeg',LIMITS.jpeg_quality)),LIMITS.page_ms,TXT.pageSlow(num));
       if(!blob) return err('draw',TXT.pageBad(num));
       const w=canvas.width, h=canvas.height;
@@ -138,7 +142,7 @@
     return {x:(1-fw)/2,y:0,w:fw,h:fh};
   }
   window.PAPdf={TXT,limits:()=>Object.assign({},LIMITS),load,open,page,placeOnSheet,within,yieldTask,
-    noWasm,_mods:mods,_ready:(id)=>{ if(ready[id]) ready[id].res(); }};
+    noWasm,_mods:mods,_ready:(id)=>{ if(ready[id]) ready[id].res(); },_dropped:()=>{ dropped++; }};
 })();
 </script>
 <!--PA_PDF_IMPORT_UI-->
