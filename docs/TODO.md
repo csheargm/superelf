@@ -51,6 +51,11 @@ that found it in brackets. Pick from here; do not open a side session per item.
   not touch pen routing or saves (read in the code). Next step: log the pen's refusal reason on a diagnostic branch in CI.
 
 ## GPT review of v5.85.2 (573bcde6..6dde39c9), confirmed in the code, not fixed · GPT 复核 v5.85.2 的余项
+Left by the save backstop (ADR 0068 item 10), not data loss:
+- The Bible: a chapter whose verse-mark save failed and that the reader then left keeps the page busy until the app
+  closes (its retry ladder runs only on that chapter). Not tried.
+- `upload` and `meal-photo` failures are not in the broker's record (the picture is reported where it was picked);
+  review whether a picture inserted in a note before its upload failed should count. Not tried.
 Data-loss class, older than v5.85.2 (v5.85.1 reloaded on any poll with fewer checks; v5.85.2 narrows it to launch or return):
 - web/busy.inline.html: the app's busy:false reply and a later pa-input are separate messages; a key or stroke in the ms
   between the reply and the parent's last check reaches the old page and is lost. Not tried.

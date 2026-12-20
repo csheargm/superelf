@@ -10,7 +10,8 @@
 //    (autoReloadWhy below). The place comes back the way every launch brings it back (last app, chapter, Journal page);
 //  · every other newer build lights the ↺ and shows the "Update ready" line; a tap reloads.
 // Unsaved / in flight = the open app answers {kind:'pa-busy'} with busy:true or not within BUSY_REPLY_MS (fail closed,
-// web/busy.inline.html), a leaving app still held for its last save (web/app-frame.js), or the shell's composer with a
+// web/busy.inline.html), a leaving app still held for its last save, the open app's save in flight or failed (web/app-frame.js,
+// the broker's record of every app data write), or the shell's composer with a
 // draft, a turn or a queue drain in flight. Offline or the node unreachable: the read fails, nothing reloads.
 const UPDATE_POLL_MS=15*60*1000;   // the poll when the node sets none (0) or before its config is known (a first boot)
 const UPDATE_POLL_FLOOR_MS=1000;   // == lib/offline.mjs UPDATE_POLL_MIN_MS (test pins): never a tight loop
@@ -46,7 +47,7 @@ function autoReloadWhy(s){
   return 'reload';
 }
 // deps: loaded() → the version this page loaded with; fetchJson(path,signal) → parsed JSON or throws (signal cuts it);
-// frameWin() → the open app's window or null; heldPages() → a leaving app is still saving;
+// frameWin() → the open app's window or null; heldPages() → a leaving app is still saving, or the open app's save is in flight or failed;
 // shellBusy() → the shell composer holds a draft or a turn is in flight; onReply(fn) → unsubscribe,
 // fn gets that window's messages; reload({auto}) → false when refused; markReady(); setTimeout/clearTimeout;
 // auto() → the switch (PACacheFirst.autoUpdate); reloadedTo() / markReloaded(v) → the one-per-build mark (markReloaded → true when kept);
@@ -172,7 +173,7 @@ const PAUpdate=makeUpdate({
   loaded:loadedVersion,
   fetchJson:async(p,signal)=>{ const r=await PACacheFirst.read(fetch,p,{cache:'no-store',signal}); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); },   // signal: the whole-call limit, body too
   frameWin:()=>{ const u=frameRef(); return u&&u!=='about:blank'?$('#fr').contentWindow:null; },   // src, or data-app on the srcdoc route (web/sw-client.js)
-  heldPages:()=>appFramesHeld.size>0,   // web/app-frame.js: a page that is leaving and not yet removed is mid-save
+  heldPages:()=>appFramesHeld.size>0||appFrameUnsaved(),   // web/app-frame.js: a leaving page not yet removed is mid-save; the open app's save of a file in flight or its newest failed
   // The composer with text, or a turn in flight: the status row (add('status') in submitSend) lives only until the reply settles.
   // + a queue drain in flight (web/offline-sync.js), + an open dialog (Settings' boxes hold typed text; a modal sits above the cover).
   // + the composer's chips with no text, a picked file or a 📷 shot still uploading (G7, GPT review of v5.85.2).

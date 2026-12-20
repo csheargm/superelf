@@ -20,9 +20,7 @@ var PABusy = PABusy || (function () {
   const typing = () => { const a = typeof document !== 'undefined' && document.activeElement; if (!a || a.readOnly || a.disabled) return false;
     if (a.isContentEditable) return (a.textContent || '').trim() !== '';
     return (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && TEXT_TYPES.includes(a.type))) && a.value !== ''; };
-  // Built in too (G6, GPT review of v5.85.2): a PAStore save in flight or failed (web/store.inline.html), watcher or not.
-  const storeUnsaved = () => typeof PAStore !== 'undefined' && typeof PAStore.unsaved === 'function' && PAStore.unsaved();
-  const busy = () => typing() || [storeUnsaved, ...watchers].some((fn) => { try { return !!fn(); } catch (_) { return true; /* cannot prove idle */ } });
+  const busy = () => typing() || watchers.some((fn) => { try { return !!fn(); } catch (_) { return true; /* cannot prove idle */ } });
   addEventListener('message', function (e) {
     const m = e.data;
     if (e.source !== parent || !m || m.kind !== QUERY) return;

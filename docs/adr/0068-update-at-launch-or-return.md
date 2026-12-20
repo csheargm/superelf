@@ -68,18 +68,38 @@ The owner's rule after two failed rounds: simplify, do not patch a third time.
    waiting or in flight, through its guard); PABusy itself counts text in the focused box on every app page; the
    Journal, Smart Notebook, Productivity Hub and Tasks watch their own waiting or in-flight saves. PANote already commits
    and sends typed text on `visibilitychange` hidden and on `pagehide`.
-9. **G6, G7, G1 (GPT review of v5.85.2).** A FAILED save stays busy: PAStore counts each file's saves in flight and
-   remembers whether the newest one sent failed; PABusy reads `PAStore.unsaved()` as a built in on every app page. So
-   every app that saves through PAStore (Tasks, Productivity Hub, Sunday Study, and the apps with no watcher of their
-   own) stays busy from a save until a later save of that file lands. Chosen over a mark in each app: one mechanism in
-   the shared component, no copy per app (R3). A refused save (the file never read) sends nothing and is not counted.
-   Every composer counts its chips and its uploads in flight (the shell's `attachments`, `attachingFiles` and the 📷
-   shot; PAChat's `atts` and `uploading`). The worker takes a launch's request still running as the ready shell only
-   while it is young and only when it carries the build the page decided on (`pa-fresh` carries `build`).
+9. **G7, G1 (GPT review of v5.85.2).** Every composer counts its chips and its uploads in flight (the shell's
+   `attachments`, `attachingFiles` and the 📷 shot; PAChat's `atts` and `uploading`). The worker takes a launch's request
+   still running as the ready shell only while it is young and only when it carries the build the page decided on
+   (`pa-fresh` carries `build`).
+10. **G6: a save in flight or failed is busy, one backstop in the shell (review of fix/busy-gaps).** A FAILED save
+   cleared each app's own mark (Tasks' `saving`, Productivity Hub's `hubSaving`, Sunday Study's open editor), and
+   Diabetes and the Bible never had one: Diabetes, tried on the test machine (Chromium and WebKit): the node answered its
+   save with a 500, PABusy said idle, a return with a newer build reloaded the page and the reading was gone. A first fix
+   counted saves inside PAStore; it covered only the apps that save through PAStore. Every app data write leaves its
+   sandboxed page through the shell's broker (the page has no network: `APP_CSP` connect-src 'none'), so the record is
+   there, with no code in any app: `appFrameSave` (web/app-frame.js) wraps the broker's write branches (`save-data`,
+   `save-node`, `ink-add`) and keeps, per app page and path, the saves in flight and whether the NEWEST one failed. The
+   shell's busy check (web/update.js `heldPages`) reads `appFrameUnsaved()`: busy until a later save of that path lands,
+   the app is closed (a fresh frame, a fresh record; the leaving page counts while it is held for its last save), or a new
+   page loads in the frame (`{pa:'here'}`; the old page and its edit are gone with it). A reload by the user's own tap
+   clears it with the page. A write the broker refuses before sending (a bad path, no app, the node needed and offline) is
+   never recorded. An ink add carries some strokes, not the whole note: it marks a failure but its success clears none.
+   PAStore's own count is dropped (one mechanism; the broker sees every PAStore save). test/save-backstop-scan.test.mjs
+   fails on any app write path that does not pass through it. Derived values (caches, tile values) are counted like any
+   other write: a failed one only delays a reload by itself until the next success of that path. Three never get a later
+   write by themselves, so a failure would hold the page busy until the app closes; they are exempt by exact path, since
+   a reload loses nothing of the user's: `face.json` (the home tile's value, any app, rewritten after each save), Allergy's `pollen.json`
+   (written once per check the user starts) and Daily Digest's cache (once per load or 刷新).
 
 ## Known limits
-- G6: after a failed save the page stays busy until a later save of that file lands; none of these apps retries by
-  itself, so until the reader's next change saves, the page shows the line and never reloads by itself (the tap does).
+- G6: after a failed save the page stays busy until a later save of that path lands. Most apps do not retry by themselves
+  (the Bible and PANote retry on a ladder that ends), so until the reader's next change of that file saves, or the app is
+  closed, the page shows the line and never reloads by itself (the tap does). The Bible's reading history (`reading.json`) is
+  counted too: a failed record holds the page until the next chapter's record lands (tried on the test machine). A Bible chapter whose mark failed and that
+  the reader has left keeps the page busy until the app closes: the notice stays up too. A write refused by the node as
+  too large never succeeds by retrying; the same applies. Uploads (`upload`, `meal-photo`) and Settings writes are not
+  in the record: their failure is shown where they were made and nothing waits on them as an edit.
 
 - **A page that stays open and in use keeps the old build** until the user taps "Update ready" or returns to the app.
   That is the price of never reloading under the user.
@@ -112,6 +132,6 @@ test/auto-reload.test.mjs (the rule: each of a to e blocks; all true reloads; un
 off switch; F1's order: the shell, then the last check, then the mark and the reload); test/auto-reload-cover.test.mjs;
 test/update-ready-shell.test.mjs (the worker's ready shell, PACacheFirst.prepare, the two limits);
 test/busy-typed-text.test.mjs (F2, with a scan of every app page); test/busy-gaps.test.mjs and test/busy-gaps-e2e.test.mjs
-(G6, G7); test/shell-update.test.mjs;
+(G6, G7); test/broker-save-record.test.mjs and test/save-backstop-scan.test.mjs (item 10); test/shell-update.test.mjs;
 test/stale-build-e2e.test.mjs (cases h to k: F1 and F2) and test/boot-first-e2e.test.mjs (real worker and cache,
 Chromium and WebKit).

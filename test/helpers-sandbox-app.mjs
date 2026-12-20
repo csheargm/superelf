@@ -110,6 +110,11 @@ export function boot(src, relay, extra = {}) {
     setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, setInterval: () => 0, clearInterval() {},
     ...extra,
   });
+  // window.parent and removeEventListener, as a page that posts through `window.parent` and drops its one-shot listener has
+  // them (Diabetes' pa()): the same parent and the same listener list, so neither path is a second, more lenient one.
+  const unlisten = (type, fn) => { const i = onMessage.indexOf(fn); if (type === 'message' && i >= 0) onMessage.splice(i, 1); };
+  if (!extra.window) Object.assign(ctx.window, { parent: ctx.parent, removeEventListener: unlisten });
+  if (!extra.removeEventListener) ctx.removeEventListener = unlisten;
   vm.runInContext(src, ctx);
   return { els, created, clock, run: (code) => vm.runInContext(code, ctx) };
 }

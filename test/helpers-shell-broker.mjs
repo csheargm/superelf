@@ -113,7 +113,7 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
     '  post:lsPost, fetchConfig:async()=>{ throw new Error("no config in the broker harness"); }, state:PAOffline.syncState, noteNet:PAOffline.noteNet, liveTabs:null, setTimeout, clearTimeout, onTrigger:null });',
     cut('/* ── Broker (for sandboxed apps) ── */', '/* ── Chat log helpers ── */'),
     MERGE_BLOCK, ORIGIN_BLOCK, SYNC_BLOCK,
-    'return { appFrameLeave, held: appFramesHeld, offline: PAOffline, sync: PASync, origin: PAOrigin, localSave: PALocalSave, cacheFirst: PACacheFirst, base:()=>API_BASE };'].join('\n');
+    'return { appFrameLeave, held: appFramesHeld, unsaved: appFrameUnsaved, offline: PAOffline, sync: PASync, origin: PAOrigin, localSave: PALocalSave, cacheFirst: PACacheFirst, base:()=>API_BASE };'].join('\n');
   const out = [], routes = new Map(), listeners = [], frames = [];
   const frameEl = (url) => {
     const el = { id: 'fr', src: url, style: {}, onload: null, onfocus: null, removed: false, got: [] };
@@ -143,7 +143,7 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
   // A message as the shell's window receives it, to every listener (a browser delivers it to all).
   const deliver = (source, data) => Promise.all(listeners.map((fn) => fn({ source, data })));
   const post = (m, from = live()) => deliver(from ? from.win : null, { pa: 'req', ...m });
-  return { out, post, deliver, frames, live, leave: shell.appFrameLeave, held: shell.held, offline: shell.offline, sync: shell.sync, origin: shell.origin, localSave: shell.localSave, cacheFirst: shell.cacheFirst, base: shell.base, triggers,
+  return { out, post, deliver, frames, live, leave: shell.appFrameLeave, held: shell.held, unsaved: shell.unsaved, offline: shell.offline, sync: shell.sync, origin: shell.origin, localSave: shell.localSave, cacheFirst: shell.cacheFirst, base: shell.base, triggers,
     route: (m, reply) => { routes.set(m.id, reply); return post(m); },
     reply: (id) => out.find((x) => x.id === id && !x.ev && !x.done),
     done: (id) => out.find((x) => x.id === id && x.done),
