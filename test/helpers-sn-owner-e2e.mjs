@@ -16,6 +16,8 @@ export const ORIGINAL = fs.readFileSync(path.join(REPO, 'test', 'fixtures', 'sma
 export const ORIGINAL_SHA = '793251cce2a827649f51b28e463dc4afbadc8cd8a67cf974ae668decda784369';   // that blob's sha256: a changed fixture is not the published page
 export const ORIGINAL_META = { title: 'Smart Notebook 智能笔记本', desc: 'College notebooks: handwriting, photos & scans, with an AI study buddy', face: { label: 'notebooks' }, version: '1.0.0' };   // its meta.json at that commit
 export const CURRENT = fs.readFileSync(path.join(REPO, 'workspace', 'apps', SLUG, 'index.html'));
+// The app's REAL meta.json in the repo now, byte for byte (no ownBar: the app shows the shell bar and its ⋯).
+export const CURRENT_META = fs.readFileSync(path.join(REPO, 'workspace', 'apps', SLUG, 'meta.json'));
 export const SHOW_MS = 20000;   // the first open on a loaded test machine (as test/smart-notebook-curl-e2e.test.mjs)
 export const IPAD = { viewport: { width: 820, height: 1180 }, hasTouch: true, deviceScaleFactor: 2, locale: 'en-US' };
 
@@ -23,10 +25,11 @@ export const put = (f, body) => { fs.mkdirSync(path.dirname(f), { recursive: tru
 export const ownPage = (root) => path.join(root, 'workspace', 'apps', SLUG, 'index.html');
 export const dataDir = (root) => path.join(root, 'workspace', 'data', SLUG);
 // The app (page + meta) and a 3-page notebook with ink on page 1, as the app saves it.
-export function seed(root, page = ORIGINAL) {
+// meta: the bytes to write (CURRENT_META), or an object (ORIGINAL_META, the owner's published meta.json).
+export function seed(root, page = ORIGINAL, meta = ORIGINAL_META) {
   const now = Date.now(), at = (p) => path.join(root, 'workspace', p);
   put(at(`apps/${SLUG}/index.html`), page);
-  put(at(`apps/${SLUG}/meta.json`), JSON.stringify(ORIGINAL_META, null, 2) + '\n');
+  put(at(`apps/${SLUG}/meta.json`), Buffer.isBuffer(meta) ? meta : JSON.stringify(meta, null, 2) + '\n');
   const ink = { id: 'ink1', t: 'pen', c: '#111111', w: 0.006, p: [[0.1, 0.1, 0.5], [0.4, 0.15, 0.5], [0.6, 0.3, 0.5]] };
   put(path.join(dataDir(root), 'nb', `${NB}.json`), JSON.stringify({ v: 2, id: NB, created: now, updated: now, template: 'college',
     pages: [...Array(PAGES)].map((_, i) => ({ id: `${NB}p${i}`, created: now, updated: now, strokes: i === 0 ? [ink] : [], pageHtml: `<div>Page ${i + 1}</div>`, images: [] })) }));

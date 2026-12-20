@@ -29,16 +29,18 @@ const slugsOf = (dir) => fs.readdirSync(dir, { withFileTypes: true })
   .filter((e) => e.isDirectory() && fs.existsSync(path.join(dir, e.name, 'index.html'))).map((e) => e.name).sort();
 const put = (f, body) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); };
 
-// A Docker-shaped throwaway node with the real built-in page of slug and the user's edited copy. → {root, app, data}
+// A Docker-shaped throwaway node with the real built-in page of slug, the user's edited copy and the app's REAL meta.json
+// from the repo (R14: never a hand-written one; ownBar and the rest come as the user has them). → {root, app, data, meta}
 function nodeWith(src, slug, edited) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-take-real-'));
   fs.mkdirSync(path.join(root, BUILTIN_DIR), { recursive: true });   // an image node (a git node offers nothing)
   put(path.join(root, src.image, slug, 'index.html'), fs.readFileSync(path.join(src.repo, slug, 'index.html')));
   const app = path.join(root, src.ws, 'apps', slug), data = path.join(root, src.ws, 'data', slug, 'a.json');
   put(path.join(app, 'index.html'), edited);
-  put(path.join(app, 'meta.json'), '{"title":"Mine"}\n');
+  const meta = fs.readFileSync(path.join(src.repo, slug, 'meta.json'));
+  put(path.join(app, 'meta.json'), meta);
   put(data, DATA);
-  return { root, app, data };
+  return { root, app, data, meta };
 }
 function take(src, root) {
   const out = {};
@@ -60,12 +62,13 @@ for (const src of SOURCES) {
   test(`${path.relative(REPO, src.repo)}: has built-in pages to test`, () => assert.ok(slugs.length > 0));
   for (const slug of slugs) {
     test(`${path.relative(REPO, src.repo)}/${slug}: a clean edited copy takes the real built-in page`, () => {
-      const { root, app, data } = nodeWith(src, slug, CLEAN);
+      const { root, app, data, meta } = nodeWith(src, slug, CLEAN);
       try {
         const r = take(src, root)(slug);
         assert.equal(r.status, 200, JSON.stringify(r.body));
         assert.ok(fs.readFileSync(path.join(app, 'index.html')).equals(fs.readFileSync(path.join(src.repo, slug, 'index.html'))), 'the built-in page, byte for byte');
         assert.equal(fs.readFileSync(data, 'utf8'), DATA, 'data untouched');
+        assert.ok(fs.readFileSync(path.join(app, 'meta.json')).equals(meta), 'meta.json untouched');
       } finally { rmTemp(root); }
     });
   }

@@ -2,13 +2,18 @@
 // in private node", candidate C1: an app page the owner changed through 改这个应用 · Change this app is kept by every
 // start-up update, so their Smart Notebook never got the curl, and nothing offered a way back).
 // A throwaway OWNER node (never the live node) laid out like a Docker node: the image carries the current Smart Notebook;
-// the owner's page is the published one with an edit of their own; a 3-page notebook with ink on page 1.
+// the owner's page is the published one with an edit of their own, beside the app's REAL meta.json from the repo (R14: a
+// hand-written meta.json once hid that own-bar apps have no shell ⋯); a 3-page notebook with ink on page 1.
+// HOW A USER REACHES IT in Smart Notebook (asserted below): the app opens with the shell bar slid away; a tap on the small
+// grab handle at the top centre (#barpeek, 显示应用栏 · Show the app bar) slides the bar in; ⋯ sits in that bar.
 // USER FLOW, at 390 (phone) and 820 (iPad):
 //   the one-time tip shows beside ⋯; ⋯ shows the item; the confirm says what is replaced, what is kept and how to undo;
 //   OK → the app reloads with From PDF and the curl, the notebook and its ink intact; the ⋯ then offers no such item;
 //   撤销上次修改 · Undo last change restores the edited page; take it again, restart with a newer built-in page: updated.
-// The Bible (review B1): the built-in page has text under 12px by itself and the owner's edit fixed that; the take must
-// still go through (the built-in page is the trusted release), its data untouched.
+// The Bible: KNOWN GAP (docs/TODO.md). With its real meta.json ("ownBar": true) the Bible draws its own bar and the shell
+// bar, its ⋯ and the item are hidden: the take cannot be reached there today. The case asserts that, and is flipped
+// (to the full flow) when the own-bar path is built. The server side for the Bible (review B1) is in
+// test/builtin-take-real-pages.test.mjs.
 // PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. PA_SHOTS=<dir> keeps screenshots there (never in the repo).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +23,7 @@ import { chromium, skip } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, api, shellAppFrame } from './helpers-web.mjs';
 import { BUILTIN_DIR, BUILTIN_OWNER, sha256 } from '../lib/builtin-app-update.mjs';
 import { fixSmallText } from './helpers-builtin-take.mjs';
-import { SLUG, ORIGINAL, CURRENT, SHOW_MS, put, ownPage, dataDir, seed, ownerContext, openNotebook, notebookFrame, assertCurrentNotebook, strokesOnDisk } from './helpers-sn-owner-e2e.mjs';
+import { SLUG, ORIGINAL, CURRENT, CURRENT_META, SHOW_MS, put, ownPage, dataDir, seed, ownerContext, openNotebook, notebookFrame, assertCurrentNotebook, strokesOnDisk } from './helpers-sn-owner-e2e.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
 const SHOTS = process.env.PA_SHOTS || '';
@@ -65,7 +70,9 @@ for (const w of [390, 820]) {
     { skip, timeout: 240000 }, async () => {
       assert.notEqual(sha256(EDITED), sha256(ORIGINAL), 'CONTROL (R14): the edit changed the page');
       const port = await freePort(), root = mkWebRoot({ port }); roots.push(root);
-      seed(root, EDITED);
+      seed(root, EDITED, CURRENT_META);
+      const metaFile = path.join(root, 'workspace', 'apps', SLUG, 'meta.json');
+      assert.notEqual(JSON.parse(CURRENT_META).ownBar, true, 'CONTROL (R14): the real Smart Notebook meta.json has no ownBar');
       put(path.join(root, BUILTIN_DIR, BUILTIN_OWNER, SLUG, 'index.html'), CURRENT);   // the image's owner copy (ops/demo/Dockerfile)
       let web = await boot(root, port);
       await waitFor(() => /builtin-apps-update[^\n]*"edited":\["smart-notebook"\]/.test(auditLog(root)), 'CONTROL (R14): the start-up update kept the edited page');
@@ -74,6 +81,12 @@ for (const w of [390, 820]) {
       const ctx = await ownerContext(browser, VIEWS[w]);
       const s = await openNotebook(browser, port, ctx);
       assert.equal(await s.frame.evaluate(() => !!window.PAPdf), false, 'CONTROL (R14): the edited old page has no PDF.js');
+      // How the user gets to ⋯: on open the shell bar is slid away (peek), not replaced by an own bar; the grab handle shows.
+      const bar = await s.page.evaluate(() => { const f = document.querySelector('#frame'), h = document.querySelector('#barpeek'), r = h.getBoundingClientRect();
+        return { peek: f.classList.contains('peek'), ownbar: f.classList.contains('ownbar'), handle: getComputedStyle(h).display !== 'none' && r.width > 0 && r.top >= 0, label: h.getAttribute('aria-label') }; });
+      assert.match(bar.label, /Show the app bar|显示应用栏/, 'the grab handle is the Show the app bar control');
+      assert.deepEqual({ ...bar, label: undefined }, { peek: true, ownbar: false, handle: true, label: undefined }, 'Smart Notebook opens with the shell bar slid away and the grab handle shown');
+      assert.ok(await barHidden(s.page), 'the bar is slid away on open');
       // The one-time tip beside ⋯.
       const tip = await tipShows(s.page);
       assert.ok(await tip.isVisible(), 'the one-time tip shows beside ⋯');
@@ -100,6 +113,7 @@ for (const w of [390, 820]) {
       await s.page.click('#acOk');
       await waitFor(() => diskSha(root) === sha256(CURRENT), 'the built-in page is written');
       assert.deepEqual(fs.readFileSync(path.join(dataDir(root), 'notebooks.json')), before, 'notebooks.json untouched');
+      assert.deepEqual(fs.readFileSync(metaFile), CURRENT_META, 'meta.json untouched');
       assert.deepEqual(strokesOnDisk(root), [1, 0, 0], 'the ink is untouched on disk');
       // The app reloads in place, by itself: the new page, the notebook and its ink, From PDF, the curl.
       await waitFor(async () => { try { const f = await notebookFrame(s.page); return await f.evaluate(() => !!window.PAPdf); } catch { return false; } }, 'the app reloaded with the new page', { timeoutMs: SHOW_MS });
@@ -133,19 +147,24 @@ for (const w of [390, 820]) {
     });
 }
 
-// Review B1, in a real browser: the Bible's built-in page trips 'text under 12px' by itself; the owner's edit fixed that.
-const BIBLE = 'bible', BIBLE_BUILTIN = fs.readFileSync(path.join(import.meta.dirname, '..', 'workspace', 'apps', BIBLE, 'index.html'));
+// KNOWN GAP (docs/TODO.md, own-bar apps): the Bible with its REAL meta.json ("ownBar": true). The server offers the take,
+// but the shell bar (and its ⋯, the item, the tip) is hidden for an app that draws its own bar, so the user cannot reach
+// it. This asserts today's behaviour; FLIP it to the full flow (tip, item, confirm, done, Undo) when the own-bar path is built.
+const BIBLE = 'bible', BIBLE_DIR = path.join(import.meta.dirname, '..', 'workspace', 'apps', BIBLE);
+const BIBLE_BUILTIN = fs.readFileSync(path.join(BIBLE_DIR, 'index.html')), BIBLE_META = fs.readFileSync(path.join(BIBLE_DIR, 'meta.json'));
 const BIBLE_EDITED = fixSmallText(BIBLE_BUILTIN.toString('utf8')).replace('</body>', '<!-- my own change --></body>');
-test(`[webkit-ci] ${ENGINE} 390px: an edited Bible whose edit fixed the small text takes the built-in Bible page`,
+test(`[webkit-ci] ${ENGINE} 390px: KNOWN GAP: an edited Bible (real meta.json, ownBar) is offered the take, but its ⋯ cannot be reached`,
   { skip, timeout: 180000 }, async () => {
+    assert.equal(JSON.parse(BIBLE_META).ownBar, true, 'CONTROL (R14): the real Bible meta.json says ownBar');
     const port = await freePort(), root = mkWebRoot({ port }); roots.push(root);
     const app = path.join(root, 'workspace', 'apps', BIBLE), data = path.join(root, 'workspace', 'data', BIBLE, 'notes.json');
     put(path.join(app, 'index.html'), BIBLE_EDITED);
-    put(path.join(app, 'meta.json'), '{"title":"Bible"}\n');
+    put(path.join(app, 'meta.json'), BIBLE_META);
     put(data, '{"notes":[{"ref":"John 3:16","text":"mine"}]}');
     put(path.join(root, BUILTIN_DIR, BUILTIN_OWNER, BIBLE, 'index.html'), BIBLE_BUILTIN);
     const web = await boot(root, port);
-    assert.notEqual(sha256(fs.readFileSync(path.join(app, 'index.html'))), sha256(BIBLE_BUILTIN), 'CONTROL (R14): the edited page is kept at start-up');
+    const offer = await (await api(port, `/api/apps/${BIBLE}/builtin`)).json();
+    assert.equal(offer.offer, true, 'the server offers the take (the gap is in the shell, not the server)');
     browser = browser || await chromium.launch();
     const ctx = await ownerContext(browser, VIEWS[390]);
     const page = await ctx.newPage();
@@ -154,19 +173,15 @@ test(`[webkit-ci] ${ENGINE} 390px: an edited Bible whose edit fixed the small te
     await page.evaluate((s) => openApp('owner', s, 'Bible'), BIBLE);
     const edited = async () => { try { return await (await shellAppFrame(page)).evaluate(() => document.documentElement.outerHTML.includes('my own change')); } catch { return null; /* the frame is (re)loading */ } };
     await waitFor(async () => (await edited()) === true, 'CONTROL (R14): the edited Bible page is open', { timeoutMs: SHOW_MS });
-    const tip = await tipShows(page);
-    if (await tip.isVisible()) await page.keyboard.press('Escape');
-    await openMore(page);
-    await page.waitForSelector('#btItem', { timeout: 5000 });
-    await page.click('#btItem');
-    await page.waitForSelector('#actConfirm[open]', { timeout: 5000 });
-    await page.click('#acOk');
-    await waitFor(() => sha256(fs.readFileSync(path.join(app, 'index.html'))) === sha256(BIBLE_BUILTIN), 'the built-in Bible page is written (not refused for its own small text)');
+    await page.waitForSelector('#frame.ownbar', { timeout: SHOW_MS });   // the Bible said ready: its own bar replaces the shell bar
+    await page.waitForTimeout(2500);   // the offer's question (ASK_MS 3 s at most) has had time to answer and place a tip
+    const reach = await page.evaluate(() => { const vis = (sel) => { const e = document.querySelector(sel); if (!e) return false; const r = e.getBoundingClientRect(); return getComputedStyle(e).display !== 'none' && r.width > 0 && r.height > 0; };
+      return { bar: vis('#frame .bar'), handle: vis('#barpeek'), more: vis('#fmore'), item: !!document.querySelector('#btItem'), tip: vis('.pat-tip[data-tip="tip:builtin-take"]') }; });
+    assert.deepEqual(reach, { bar: false, handle: false, more: false, item: false, tip: false },
+      'KNOWN GAP: no shell bar, handle, ⋯, item or tip for an own-bar app (flip when the own-bar path is built)');
+    await shot(page, 390, 'bible-known-gap');
+    assert.equal(fs.readFileSync(path.join(app, 'index.html'), 'utf8'), BIBLE_EDITED, 'the edited page stays (nothing was taken)');
     assert.equal(fs.readFileSync(data, 'utf8'), '{"notes":[{"ref":"John 3:16","text":"mine"}]}', 'data untouched');
-    await waitFor(async () => (await edited()) === false, 'the app reloaded with the built-in page', { timeoutMs: SHOW_MS });
-    assert.match((await inView(page, '#aeSay')).text, /Now on the latest built-in version, data kept|已换成最新内置版/);
-    assert.doesNotMatch(auditLog(root), /app-builtin-take[^\n]*"applied":false/, 'no refused take');
-    await shot(page, 390, 'bible-done');
     await ctx.close();
     await halt(web);
   });
