@@ -15,12 +15,15 @@ that found it in brackets. Pick from here; do not open a side session per item.
   ('untracked working tree files would be overwritten') until that folder is moved. No data lost; same as Tasks, Sunday Study.
 - Test nit: smart-notebook-owner-follows PAGES replaces 5 of the 7 old pages; 3ee5e689 (2a3e7082) and 811e48d9 (1cc6b1e2)
   are only pinned as known versions, not replaced (a review probe replaced both correctly).
-- FIXED (fix/smart-notebook-phone-turn): the phone swipe draws (fingerDefaulted now exempts opts.curl===true too), no
-  swipe-turn tip (sn-swipe-turn beside the page bar), and the e2e that forced fingerDraw:false (now real defaults).
 - Still as in the Journal: the hand/pen toggle shows only under Draw, and its labels say "Finger scrolls", not "turns pages".
-- Tips component (web/tips.inline.html, seen in WebKit at 390x844): the home's cover buttons under Smart Notebook's
-  full-screen pad count as controls in the way, so the sn-swipe-turn tip sits about 140 px above the page bar on a phone.
-  Controls covered by an overlay should not count.
+- Tips component (web/tips.inline.html): the home's cover buttons under Smart Notebook's full-screen pad count as
+  controls in the way, so the sn-swipe-turn tip sits above the page bar by about 140 px (WebKit 390x844), 76 px
+  (Chromium 390x844) and 6 px (820x1180). Controls covered by an overlay should not count.
+- Not verified: the phone swipe turn and the sn-swipe-turn tip in the iPhone Simulator or on a real phone (tried only
+  in Playwright WebKit and Chromium with touch). The tip's English half was not seen in a browser run (the test
+  browser shows Chinese only); its order is pinned by test/smart-notebook-curl.test.mjs.
+- Test gap (smart-notebook-curl-e2e, phone hand/pen case): after the reload the stroke is checked on disk only; the
+  canvas check reads page 1, not page 2 where the stroke was drawn.
 - iPad Simulator (iPad Pro 13-inch Safari, finger drawing off by default): the drag, flick and ‹ › turns all show the
   curl. A drag released short of about 35% springs back; a finger held over FLIP_HOLD_MS (350 ms) turns nothing. (The
   swipe-turn tip was added later, fix/smart-notebook-phone-turn.)
