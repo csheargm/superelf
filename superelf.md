@@ -241,6 +241,17 @@ collapse or orientation handling.
 `<!--PA_PHOTO_UI-->`. Already reached through PAChat's ＋ button, so an app that mounts
 PAChat has it; mount it directly only for a photo flow outside a chat.
 
+### PAPdf — reading a PDF on the device (PDF.js, shipped by the node)
+`<!--PA_PDF-->`. The node inlines ONE reviewed copy of PDF.js (pinned version, checksum
+checked; docs/adr/0067) into an app that carries this marker, and into no other. The sandbox
+stays as it is: you never load a library from a CDN, and you cannot add one yourself. Ask
+for a library the node does not ship as a node change (`PA_CHANGE_SUPERELF:`), never as a
+`<script src>` or a pasted copy. `PAPdf.open(file)` → `{ok, doc, n, close()}` (size checked
+first), `PAPdf.page(doc, num)` → `{ok, blob, w, h, text}` (a JPEG on white plus the page's
+text), `PAPdf.limits()` (the node's limits, from config), and
+`PAPdf.importPdf({addPage, onStart, ratio})`, the whole import sheet with progress, Stop and
+Retry/Skip, called synchronously from a tap. No `window.PAPdf` (an older node): say so.
+
 ### PANewDot — the blue "this is new" dot
 `PANewDot.mark(el, 'feature-key')`. Available wherever PAChat is mounted. Clears on first
 tap, through the shell, and stays cleared across reloads.
@@ -340,7 +351,8 @@ Each broke a generated app once.
 
 ## Broker API — the ONLY way out of the sandbox
 Apps are sandboxed: opaque origin, `connect-src 'none'`, no token. `fetch`, XHR, CDNs and
-web fonts are impossible by design. Everything goes through the broker, and the ONE way to call
+web fonts are impossible by design (a library the node ships, like PDF.js behind `<!--PA_PDF-->`,
+arrives inlined; nothing is fetched). Everything goes through the broker, and the ONE way to call
 it is `PA.req`, already on every app page (no marker, usable at top level):
 
 ```js

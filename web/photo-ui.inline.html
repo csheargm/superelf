@@ -42,7 +42,7 @@
 
      API (every result is a shaped object — never a bare null)
        PAPhoto.MAX_BYTES                     file bytes that fit right now, 0 when unknown
-       PAPhoto.pick({accept,camera,multiple})      → {ok, files, cancelled}
+       PAPhoto.pick({accept,camera,multiple,cancelMs}) → {ok, files, cancelled}
        PAPhoto.toBase64(file,{maxEdge,quality,maxBytes})
                                              → {ok, data, dataUrl, bytes, name} | {ok:false,…}
        PAPhoto.upload(file,{maxEdge,maxBytes,name,what})
@@ -264,7 +264,7 @@
       // then RE-CHECKS the input rather than declaring a cancel that would drop a real photo.
       const onFocus=()=>{ clearTimeout(timer); timer=setTimeout(()=>{
         if(inp.files&&inp.files.length) return finish([...inp.files]);
-        finish([]); }, PAP_CANCEL_MS); };
+        finish([]); }, Number(o.cancelMs)>0?Number(o.cancelMs):PAP_CANCEL_MS); };   // o.cancelMs: a slow file source (a cloud PDF) needs longer
       inp.addEventListener('change',()=>finish([...(inp.files||[])]));
       inp.addEventListener('cancel',()=>finish([]));
       document.body.appendChild(inp);

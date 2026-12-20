@@ -1,0 +1,134 @@
+<!-- PAPdf.importPdf — the PDF import sheet（PDF 导入）: pick → check → one page at a time → progress, Stop, Retry/Skip.
+     Carried by web/pdf-ui.inline.html (its PA_PDF_IMPORT_UI marker), so every page with PAPdf has it. Shared, so
+     an app adds only a button and two callbacks (Smart Notebook first; the Journal could be next).
+     PAPdf.importPdf({addPage, onStart?})   CALL IT SYNCHRONOUSLY from the button's click: the file picker opens
+       before any await (iOS drops the user's tap otherwise).
+       onStart({name, total})                once the PDF opened and its page count was accepted
+       addPage({num, of, path, w, h, text, skipped, reason}) → {ok} | {ok:false, text}
+                                             write-through: the app saves each page, AND its list entry, before it
+                                             answers, so a crash or a Stop keeps every finished page reachable (Smart
+                                             Notebook: test/smart-notebook-pdf-robust-e2e). A failed addPage STOPS the import.
+     → Promise of {state:'done'|'stopped'|'refused'|'cancelled', done, total, skipped:[num], text, open}
+       open:true when the user asked to open what was imported.
+     Rules (docs/adr/0067): limits from PAPdf.limits(); a refusal (size, pages, locked, damaged) creates nothing;
+     a failed page is retried once (a page that ran out of time is NOT: it would only double the wait), then the user
+     picks Retry / Skip / Stop; Skip still calls addPage (skipped:true)
+     so page numbers keep matching the PDF; a fail-closed deadline of pages × backstop_ms_per_page ends it (R19).
+     While it runs the sheet covers the page (pdf.js runs on this thread: the pen would stutter anyway). -->
+<style id="papdf-style">
+.papdf-ov{position:fixed;inset:0;z-index:2147482000;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.papdf-box{background:var(--card,#fff);color:var(--text,#1c1e1d);width:100%;max-width:520px;border-radius:18px 18px 0 0;
+  padding:18px 18px calc(18px + env(safe-area-inset-bottom,0px));font:16px/1.4 -apple-system,system-ui,"PingFang SC",sans-serif}
+.papdf-box h3{font-size:18px;margin:0 0 8px;overflow-wrap:anywhere}
+.papdf-file{font-size:14px;color:var(--muted,#6b7370);margin:-4px 0 8px;overflow-wrap:anywhere}
+.papdf-line{font-size:16px;margin:0 0 6px;overflow-wrap:anywhere}
+.papdf-bar{height:6px;border-radius:3px;background:var(--line,#e2e2de);overflow:hidden;margin:8px 0 4px}
+.papdf-bar>i{display:block;height:100%;width:0;background:var(--accent,#0a6cff);transition:width .2s}
+.papdf-btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.papdf-btns button{flex:1 1 120px;min-height:48px;border-radius:12px;border:1px solid var(--line,#e2e2de);background:var(--bg,#f4f4f2);
+  color:inherit;font:inherit;font-size:16px;cursor:pointer}
+.papdf-btns .go{background:var(--accent,#0a6cff);border-color:var(--accent,#0a6cff);color:#fff;font-weight:600}
+</style>
+<script id="papdf-import-script">
+(function(){
+  if(!window.PAPdf||window.PAPdf.importPdf) return;
+  const P=window.PAPdf;
+  const T={
+    title:'从 PDF 新建 · From PDF',
+    opening:'正在打开 PDF… · Opening the PDF…',
+    page:(i,n)=>'正在导入第 '+i+'/'+n+' 页 · Importing page '+i+' of '+n,
+    tooMany:(n,m)=>'此 PDF 共 '+n+' 页，上限 '+m+' 页 · This PDF has '+n+' pages; the limit is '+m,
+    first:(m)=>'导入前 '+m+' 页 · Import pages 1-'+m,
+    failed:(i,why)=>'第 '+i+' 页未能导入：'+why+' · Page '+i+' could not be imported',
+    stopped:(d,n)=>'已停止：已导入 '+d+'/'+n+' 页 · Stopped: '+d+' of '+n+' pages imported',
+    delHint:'不需要的话，可在“编辑”里删除 · Delete it from Edit if you do not want it',
+    slow:'导入超时 · The import took too long',
+    done:(d,n)=>'已导入 '+d+'/'+n+' 页 · Imported '+d+' of '+n+' pages',
+    stop:'停止 · Stop', retry:'重试 · Retry', skip:'跳过此页 · Skip this page', cancel:'取消 · Cancel',
+    open:'打开笔记本 · Open notebook', close:'关闭 · Close', ok:'好 · OK',
+  };
+  const PICK_CANCEL_MS=10000;   // guessed: a large iCloud PDF downloads after the picker closes; 800 ms (the photo default) drops it
+  let ov=null, prog=null;   // prog: the parts of the progress sheet while it shows (see progress below)
+  function sheet(title,line,buttons,frac){ prog=null;
+    if(!ov){ ov=document.createElement('div'); ov.className='papdf-ov'; ov.setAttribute('role','dialog'); document.body.appendChild(ov); }
+    ov.innerHTML='<div class="papdf-box"><h3></h3><div class="papdf-file" data-pa-lang-skip></div><div class="papdf-line"></div>'+(frac==null?'':'<div class="papdf-bar"><i></i></div>')+'<div class="papdf-btns"></div></div>';
+    ov.querySelector('h3').textContent=T.title; ov.querySelector('.papdf-file').textContent=title;   // the file name on its own: PALang never splits it
+    const box=ov.querySelector('.papdf-line');   // one element per line: PALang switches each "中文 · English" pair on its own
+    for(const l of String(line||'').split('\n')){ const d=document.createElement('div'); d.textContent=l; box.appendChild(d); }
+    if(frac!=null) ov.querySelector('.papdf-bar>i').style.width=Math.round(frac*100)+'%';
+    return new Promise((res)=>{ const row=ov.querySelector('.papdf-btns');
+      for(const b of buttons||[]){ const el=document.createElement('button'); el.type='button'; el.textContent=b.t; if(b.go) el.className='go';
+        if(b.id) el.dataset.papdf=b.id; el.onclick=()=>res(b.id); row.appendChild(el); } }); }
+  // The progress sheet is built ONCE and then only its line and bar change: Stop stays one element. Rebuilt per page, a
+  // tap (pointer down, ~100 ms, up) never hit the same button twice and Stop did nothing while pages arrived every 50 ms.
+  function progress(title,line,frac,onStop){
+    if(!prog){ sheet(title,line,[{id:'stop',t:T.stop}],frac).then(onStop); prog={line:ov.querySelector('.papdf-line'),bar:ov.querySelector('.papdf-bar>i')}; return; }
+    const d=document.createElement('div'); d.textContent=line; prog.line.replaceChildren(d);   // a new line element: PALang switches it like any other
+    prog.bar.style.width=Math.round(frac*100)+'%';
+  }
+  const shut=()=>{ if(ov){ ov.remove(); ov=null; } prog=null; };
+  const ask=(title,line,buttons)=>sheet(title,line,buttons);
+  async function upload(r,num,name){
+    if(!window.PAPhoto) return {ok:false,text:P.TXT.noLib};
+    const file=new File([r.blob],name.replace(/\.pdf$/i,'').replace(/[^\w.-]+/g,'_').slice(0,40)+'-p'+String(num).padStart(3,'0')+'.jpg',{type:'image/jpeg'});
+    const up=await window.PAPhoto.upload(file,{name:file.name,what:'Page',maxEdge:0});   // encoded once above: no second re-encode
+    return up&&up.ok?{ok:true,path:up.path}:{ok:false,text:(up&&(up.text||up.error))||P.TXT.pageBad(num)};
+  }
+  async function run(file,o){
+    const title=file.name;
+    sheet(title,T.opening,[]);
+    const L=P.limits(), opened=await P.open(file);
+    if(!opened.ok){ await ask(title,opened.text,[{id:'close',t:T.close,go:true}]); shut(); return {state:'refused',done:0,total:0,skipped:[],text:opened.text}; }
+    let total=opened.n;
+    if(total>L.max_pages){
+      const c=await ask(title,T.tooMany(total,L.max_pages),[{id:'first',t:T.first(L.max_pages),go:true},{id:'cancel',t:T.cancel}]);
+      if(c!=='first'){ opened.close(); shut(); return {state:'cancelled',done:0,total,skipped:[],text:''}; }
+      total=L.max_pages;
+    }
+    const ac=new AbortController(), deadline=Date.now()+total*L.backstop_ms_per_page;
+    let done=0, why='', stop=false; const skipped=[], onStop=()=>{ stop=true; ac.abort(); };
+    if(o.onStart) await o.onStart({name:file.name,total});
+    for(let i=1;i<=total&&!stop;i++){
+      let tries=0;
+      for(;;){
+        if(Date.now()>deadline){ why=T.slow; stop=true; break; }
+        progress(title,T.page(i,total),(i-1)/total,onStop);
+        await new Promise((r)=>setTimeout(r,0));   // let the progress line paint: pdf.js holds this thread while it draws
+        const r=await P.page(opened.doc,i,{signal:ac.signal});
+        if(stop) break;
+        const up=r.ok?await upload(r,i,file.name):r;
+        if(stop) break;
+        if(up.ok){ const pg=P.placeOnSheet(r.w,r.h,o.ratio);
+          const a=await o.addPage({num:i,of:total,path:up.path,w:r.w,h:r.h,place:pg,text:r.text});
+          if(!a||!a.ok){ why=(a&&a.text)||''; stop=true; break; }
+          done++; break; }
+        if(++tries<2&&up.code!=='page-timeout') continue;   // one automatic retry; not after a time-out (it would double the wait)
+        const c=await ask(title,T.failed(i,up.text||''),[{id:'retry',t:T.retry,go:true},{id:'skip',t:T.skip},{id:'stop',t:T.stop}]);
+        if(c==='retry'){ tries=0; continue; }
+        if(c==='skip'){ const a=await o.addPage({num:i,of:total,skipped:true,reason:up.text||''});
+          if(!a||!a.ok){ why=(a&&a.text)||''; stop=true; break; }
+          skipped.push(i); done++; break; }
+        stop=true; break;
+      }
+    }
+    opened.close();
+    const imported=done-skipped.length, missing=opened.missing().length?P.TXT.missing:'';
+    if(stop){
+      const line=[why,T.stopped(imported,total),done?T.delHint:''].filter(Boolean).join('\n');
+      const c=await ask(title,line,done?[{id:'open',t:T.open,go:true},{id:'close',t:T.close}]:[{id:'close',t:T.close,go:true}]);
+      shut(); return {state:'stopped',done,total,skipped,text:why,open:c==='open'};
+    }
+    if(missing||skipped.length) await ask(title,[T.done(imported,total),missing].filter(Boolean).join('\n'),[{id:'ok',t:T.ok,go:true}]);
+    shut(); return {state:'done',done,total,skipped,text:'',open:true};
+  }
+  P.importPdf=function(opts){
+    const o=opts||{};
+    if(!window.PAPhoto) return Promise.resolve({state:'refused',done:0,total:0,skipped:[],text:P.TXT.noLib});
+    const picked=window.PAPhoto.pick({accept:'application/pdf,.pdf',cancelMs:PICK_CANCEL_MS});   // before any await (iOS)
+    return picked.then((p)=>{ if(!p.ok) return {state:'cancelled',done:0,total:0,skipped:[],text:''};
+      return run(p.files[0],o).catch((e)=>{ shut(); const t=(e&&e.message)||P.TXT.bad;   // R5: an unexpected throw is shown, not lost
+        return {state:'stopped',done:0,total:0,skipped:[],text:t}; }); });
+  };
+  P.IMPORT_TXT=T;
+})();
+</script>

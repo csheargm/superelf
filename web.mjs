@@ -87,6 +87,7 @@ import { notifyBriefingEmail } from './lib/notify.mjs';
 import { readShell, fillShellMarkers } from './lib/shellhtml.mjs';
 import { makeBuildId, BUILD_MARKER, readRevision, readRevisionDate } from './lib/buildid.mjs';
 import { releaseTime } from './lib/version-time.mjs';
+import { PDF_STAMP_FILES, pdfLimits, expandPdfVendor } from './lib/pdf-vendor.mjs';   // TODO(R4 seam): with PA_COMPONENTS → lib/components.mjs
 import { SW_PATH, SW_PROBE_PATH, OFFLINE_CONFIG_PATH, BUILD_HEADER, offlineAppsFor, bibleIndex, withCspMeta, APP_CSP } from './lib/offline.mjs';
 import { corsHeaders } from './lib/local-origin.mjs';
 import { loadJobs as loadJobFiles, saveJob, deleteJob, validateJob } from './lib/jobs/store.mjs';
@@ -895,6 +896,10 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_COPYPAGE_UI-->', file: 'note-copypage.inline.html' },
   // PANoteSpreadSide, which side of the spread each page takes（连续的页: continuous pages, ADR 0066）: note-spread carries its marker. Appended last.
   { marker: '<!--PA_NOTE_SPREAD_SIDE_UI-->', file: 'note-spread-side.inline.html' },
+  // PAPdf, PDF pages as pictures and text (ADR 0067): only an app that carries the marker; its vendored PDF.js is expanded after the loop. Appended last; a literal like its neighbours, pinned equal to PDF_MARKER (R3).
+  { marker: '<!--PA_PDF-->', file: 'pdf-ui.inline.html' },
+  // PAPdf.importPdf, the import sheet: pdf-ui carries its marker. Appended last.
+  { marker: '<!--PA_PDF_IMPORT_UI-->', file: 'pdf-import.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,
@@ -932,14 +937,14 @@ function appStamp(file) {
   let k;
   try { const st = fs.statSync(file); k = file + ':' + st.mtimeMs + ':' + st.size; }
   catch { return null; }                                  // unreadable: fall through to the live path
-  for (const c of [...PA_COMPONENTS, { file: PA_THEME_FILE }, { file: PA_TOUCH_FILE }, { file: PA_REPLY_CLEAN_FILE }, { file: PA_LANG_JS_FILE }, { file: PA_INK_MERGE_FILE }, { file: PA_NET_JS_FILE }]) {
+  for (const c of [...PA_COMPONENTS, { file: PA_THEME_FILE }, { file: PA_TOUCH_FILE }, { file: PA_REPLY_CLEAN_FILE }, { file: PA_LANG_JS_FILE }, { file: PA_INK_MERGE_FILE }, { file: PA_NET_JS_FILE }, ...PDF_STAMP_FILES]) {
     try { const st = fs.statSync(path.join(ROOT, 'web', c.file)); k += '|' + c.file + ':' + st.mtimeMs + ':' + st.size; }
     catch { return null; }
   }
   return k;
 }
 function sendAppHtml(res, file, type, extra, bilingual = false) {
-  const s0 = appStamp(file), stamp = s0 && s0 + (bilingual ? '|both' : '');   // a bilingual flip rebuilds the page
+  const s0 = appStamp(file), stamp = s0 && s0 + (bilingual ? '|both' : '') + '|pdf:' + JSON.stringify(pdfLimits(cfg));   // a bilingual flip or a PDF-limit edit rebuilds the page
   const hit = stamp && APP_CACHE.get(file);
   if (hit && hit.stamp === stamp) return sendHtml(res, hit.html, extra, hit);
   fs.readFile(file, 'utf8', (err, html) => {
@@ -968,6 +973,7 @@ function sendAppHtml(res, file, type, extra, bilingual = false) {
       catch (e) { return send(res, 500, 'text/plain', 'component unavailable'); } // fail loud, don't ship a broken marker (R5)
       html = html.split(c.marker).join(snippet);
     }
+    try { html = expandPdfVendor(html, ROOT, cfg); } catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // PAPdf's library, checked against its MANIFEST (R5)
     html = html.split(PA_COPY_TITLE_MARKER).join(JSON.stringify(OFF_CONFLICT_TITLE));   // the copy page's title, ONE source (R3; TODO(R4 seam) with PA_COMPONENTS)
     // web/reply-clean.js, what a bubble may show of a reply (lib/reply-clean.mjs runs the same file): inside chat-ui's
     // script, so after the components; never a PA_COMPONENTS entry (those pin their order, append-only).

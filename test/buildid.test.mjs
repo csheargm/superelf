@@ -72,7 +72,7 @@ test('the Pencil recorder is a registered component after note-ui, and the ONLY 
   assert.ok(list.indexOf("'note-ui.inline.html'") < list.indexOf("'pencil-log.inline.html'"), 'after note-ui, which carries its marker');
   const note = fs.readFileSync(path.join(ROOT, 'web', 'note-ui.inline.html'), 'utf8');
   assert.equal(note.split('<!--PA_PENCIL_LOG_UI-->').length, 2, 'note-ui carries the recorder marker once');
-  const carriers = fs.readdirSync(path.join(ROOT, 'web')).filter((f) => fs.readFileSync(path.join(ROOT, 'web', f), 'utf8').includes(BUILD_MARKER));
+  const carriers = fs.readdirSync(path.join(ROOT, 'web')).filter((f) => fs.statSync(path.join(ROOT, 'web', f)).isFile() && fs.readFileSync(path.join(ROOT, 'web', f), 'utf8').includes(BUILD_MARKER));
   assert.deepEqual(carriers, ['pencil-log.inline.html']);
 });
 

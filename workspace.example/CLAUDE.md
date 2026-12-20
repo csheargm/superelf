@@ -22,6 +22,9 @@ The app framework — what every app must have, the shared components, the broke
 sandbox limits and the iOS rules — lives in ONE file at the repo root: `../superelf.md`.
 It is a CONTRACT, not advice: `test/app-contract.test.mjs` enumerates every app and
 asserts it. Read it before creating or changing anything under `apps/`.
+Libraries: an app cannot load one from a CDN, but the node ships reviewed ones behind a
+marker. Today that is PDF.js: put `<!--PA_PDF-->` in the app and use `PAPdf` (see
+`../superelf.md`). Do not tell the user a library is impossible; say which ones the node ships.
 
 ## Hard limits
 - No prescription dosing advice. Red-flag symptoms → "seek care now", nothing else.

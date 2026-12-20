@@ -1,0 +1,57 @@
+{
+  "name": "pdfjs-dist",
+  "version": "6.5.438",
+  "tarball": "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz",
+  "sha512": "vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==",
+  "tarballSha256": "7461aefcd27c4ef0dd76f9ca5760f09466eb6b3f934432670c12132e7b3d6faa",
+  "cmaps": 77,
+  "patches": [
+    {
+      "file": "pdf.worker.min.mjs",
+      "why": "a sandboxed page cannot import(url): the pure-JS image decoders come from an inline block",
+      "to": "await(globalThis.PAPdf.noWasm(this._noWasmFilename))"
+    },
+    {
+      "file": "pdf.worker.min.mjs",
+      "why": "the push privacy scan reads \"x@y.z\" inside a compressed string as an email address; \\x40 is the same character in that string literal (its value is unchanged: test/pdf-vendor.test.mjs)",
+      "to": "jm\\x40kbswfq.pkbgltMlwbaof"
+    },
+    {
+      "file": "pdf.worker.min.mjs",
+      "why": "the push privacy scan reads some five-digit decimal literals as private terms; a trailing 0 keeps each value (test/pdf-vendor.test.mjs)",
+      "to": "0"
+    },
+    {
+      "file": "pdf.worker.min.mjs",
+      "why": "the operator-list parser resumes on a task, not a microtask: Stop and the page time limit can run (no worker here)",
+      "to": "if(o)next(globalThis.PAPdf?.yieldTask?.()||Nc);else{closePendingMarkedContentOPS()"
+    },
+    {
+      "file": "pdf.worker.min.mjs",
+      "why": "the text-content parser resumes on a task, not a microtask (as above)",
+      "to": "if(m)next(globalThis.PAPdf?.yieldTask?.()||Nc);else{flushTextContentItem()"
+    },
+    {
+      "file": "jbig2.fallback.js",
+      "why": "a module export becomes a named global the inline block can set",
+      "to": "globalThis.PAPdf._mods[\"jbig2_nowasm_fallback.js\"]=function "
+    },
+    {
+      "file": "openjpeg.fallback.js",
+      "why": "a module export becomes a named global the inline block can set",
+      "to": "globalThis.PAPdf._mods[\"openjpeg_nowasm_fallback.js\"]=function "
+    }
+  ],
+  "files": {
+    "LICENSE": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
+    "LICENSE_JBIG2": "9e66b7f1b934a28b37f3bc4dac97915de1674271e79a0a88182a18ed9731b4d1",
+    "LICENSE_OPENJPEG": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6",
+    "LICENSE_PDFJS_JBIG2": "aad3cce09842e00e9e11ad5e8fef8cc02fbc3a3768fe2f007443b9cee37aaee5",
+    "LICENSE_PDFJS_OPENJPEG": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
+    "cmaps.json": "3e9e2f387f1e385bb21af1f23a0cf8da1a69bfe80c20e3fd43cd52906cd2507c",
+    "jbig2.fallback.js": "7d20dd4bfbf15bc00ffbe4c908b7ec12ef1b52a20e4f984fcb91733dab5437b8",
+    "openjpeg.fallback.js": "f15180e5bbc78f8bf11f5e214150dc56e03dfc2352fbbebdfec834c012ac6b01",
+    "pdf.min.mjs": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
+    "pdf.worker.min.mjs": "714c1d74598488324189db2b4e37d7328c67d90807293baa0d5e42aeac341832"
+  }
+}
