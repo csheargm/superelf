@@ -107,7 +107,9 @@
     const abort=()=>{ if(task) task.cancel(); };
     if(signal) signal.addEventListener('abort',abort);
     try{
+      if(signal&&signal.aborted) return err('stopped','');   // Stop before this call: nothing is opened
       pg=await within(doc.getPage(num),LIMITS.page_ms,TXT.pageSlow(num));
+      if(signal&&signal.aborted) return err('stopped','');   // Stop while the page opened: abort() had no render task to cancel yet, so the page would still be drawn
       const vp0=pg.getViewport({scale:1});
       const scale=Math.min(LIMITS.page_width_px/vp0.width, LIMITS.page_max_height_px/vp0.height);
       const vp=pg.getViewport({scale});

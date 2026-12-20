@@ -59,6 +59,12 @@ function makeAppOpened(d){
   // stays in the device store (a tab closed before the node answers loses no open: the next boot sends it), but this tab
   // neither shows it on top (the move's own list shows) nor sends it again. In memory only: a reload starts with none.
   const held=new Set();
+  // stale: the opens of a FAILED move that a newer move followed. That newer move did not carry them, so sending them
+  // after it would undo it: they stay held, leave the store when a newer move is answered, and are pending again only
+  // when the newest move fails too (no move reached the node: nothing to undo).
+  // TODO(R4): makeAppOpened is past 50 lines; seam: held + stale (which opens a move carries) into a maker of their own.
+  const stale=new Set();
+  const unstale=()=>{ stale.forEach((q)=>held.delete(q)); stale.clear(); };
   // The caller gets fn's own result or error; the chain only must not stay broken by it, hence the empty catch.
   const queue=(fn)=>{ const m=movesMade, p=chain.then(()=>fn(m)); chain=p.catch(()=>{}); return p; };
   const all=()=>{ const m=d.recall(APP_OPENED_KEY); return m&&typeof m==='object'&&!Array.isArray(m)?m:{}; };
@@ -105,10 +111,12 @@ function makeAppOpened(d){
     const free=()=>qs.forEach((q)=>held.delete(q));
     qs.forEach((q)=>held.add(q)); movesMade++; d.setOrder(list);
     const body={appOpened:slugs(was),appMove:[a,b],...(f.length?{appFresh:f}:{})};
-    return queue(async(m)=>{ try{ await put(body,()=>{ drop(qs); free(); },m); return true; }catch(_){
+    return queue(async(m)=>{ try{ await put(body,()=>{ drop(new Set([...qs,...stale])); free(); unstale(); },m); return true; }catch(_){
       // Silent on purpose (R5 c), as main's ▲/▼ was: the move shows now and is lost at a reload, like any unsaved edit;
       // the opens it carried were never taken out of the store and are pending again, so the next send delivers them.
-      free(); return false; } });
+      // Not when a newer move was made meanwhile (m!==movesMade): then they wait for that move's answer (stale).
+      if(m===movesMade){ free(); unstale(); } else qs.forEach((q)=>stale.add(q));
+      return false; } });
   }
   return {order,opened,send,moved,pending:()=>slugs(pending())};   // pending(): the kept slugs, oldest first
 }

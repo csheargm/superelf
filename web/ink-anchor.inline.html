@@ -287,7 +287,7 @@
     return {
       render:whole, reflow:whole, canvas, painted:paint.last, isDrawing:()=>!!cur,
       setPen:p=>{ pen=Object.assign({},DEFAULT_PEN,p||{}); }, pen:()=>Object.assign({},pen), onPen:f=>{ onPen=typeof f==='function'?f:null; },
-      groups:()=>groups.slice(), load:x=>{ groups=unpack(x); undoS=[]; redoS=[]; whole(); hist(); }, clear:()=>commit([]),
+      groups:()=>groups.slice(), load:x=>{ if(cur){ rec({pointerId:cur.id},'finish-dropped:load',{n:cur.pts.length}); try{ container.releasePointerCapture(cur.id); }catch(_){ /* harmless: the pointer may be up already */ } cur=null; } /* an open stroke (its lift was lost) belongs to the ink load() replaces: dropped, or the next pen-down saved it into the new chapter */ groups=unpack(x); undoS=[]; redoS=[]; whole(); hist(); }, clear:()=>commit([]),
       undo:()=>step(undoS,redoS,'undo'), redo:()=>step(redoS,undoS,'redo'), canUndo:()=>undoS.length>0, canRedo:()=>redoS.length>0, onHistory:f=>{ onHist=typeof f==='function'?f:null; },
       placements, bucket,
       readout:()=>READOUT({w:window.innerWidth,h:window.innerHeight,dpr:window.devicePixelRatio||1,fs,textW:container.getBoundingClientRect().width,n:groups.length,orphans:placements().filter(p=>p.orphan).length}),

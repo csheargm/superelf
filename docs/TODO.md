@@ -109,6 +109,14 @@ Minor:
   every decoded page (~1 GB estimated) and may crash an iPad tab. Needs a shared LRU at the note-images seam; the file
   is over budget and under the writing freeze, so it waits for the owner.
 - No real JBIG2-encoded PDF was tried (no encoder at hand); only the decoder wiring is tested. Get a fixture.
+- Nightly review 2026-12-20, three findings inside the vendored pdfjs-dist 6.5.438 files, NOT patched here: the files
+  are an exact, hash-pinned upstream copy (tools/vendor-pdfjs.mjs), a hand patch of minified upstream logic has no
+  fixture to prove it, and each belongs upstream. Re-check all three at the next PIN upgrade.
+  (1) jbig2.fallback.js: the refinement-region decoder is said to check the first referenced segment again and again
+  instead of walking the reference list; scanned (JBIG2) images may draw wrongly. Needs the JBIG2 fixture above first.
+  (2) pdf.min.mjs: moving different annotations within one second merges into one wrong undo command. The import
+  never turns the annotation editor on, so no user reaches this code.
+  (3) pdf.min.mjs: a contrast calculation uses nonlinear RGB values. Same editor/highlight code, not reached.
 - Japanese and Korean cMaps are not shipped: such text loses glyphs (the import warns). Symbol/ZapfDingbats without
   embedded fonts use system fonts.
 - Orphan uploads: a page uploaded but never saved (a crash between the two, or a notebook deleted after a stop) stays
@@ -307,6 +315,16 @@ Minor:
 - A photo read that ran past its time limit while the shell still says online (code 'timeout' never flips the Offline
   pill) stays grey until the next offline-to-online change or a reopen: imgRetry runs only on PANet.onBack. Read in the code.
 - Chat thumbnails (web/chat-ui.inline.html attach-url) that failed offline are not asked for again when back. Read in the code.
+
+## Nightly handoff 2026-12-20, open points from the review · 夜间交接的遗留点
+- web/app-order.js: when move 1 fails and move 2 succeeds, the open that move 1 carried never reaches the node (the app
+  no longer jumps back on top, but that open is lost). Fuller fix: build the move body inside the queued function so a
+  newer move carries the stale opens first. Also `stale` is in memory only: a reload between the failed move and the
+  newer move's answer resends the old open after it (the old bug, in a narrow window). No fail/fail/succeed test yet.
+- web/ink-anchor.inline.html: load() now also drops a stroke really in progress when the Bible app rereads the SAME
+  chapter (shared-apps/bible/index.html). Rare; under the writing freeze.
+- web/pdf-import.inline.html: the Stopped sheet shows a thrown error's message as is (English only beside bilingual lines).
+- test/pdf-import-throw-stop.test.mjs copies the sheet harness of test/pdf-import.test.mjs (TODO(R3) there): share it.
 
 ## Nightly auto-fix · 夜间自动修复 (2026-12-16, nightly 1216 release)
 - The nightly auto-fix failed 3 times with 'touched files outside the checkout' (recurring); the 7 findings were fixed by

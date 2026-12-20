@@ -53,7 +53,10 @@ function autoReloadWhy(s){
 // auto() → the switch (PACacheFirst.autoUpdate); reloadedTo() / markReloaded(v) → the one-per-build mark (markReloaded → true when kept);
 // node(v) → Settings' line: the node's build, null when it could not be read; prepare(build) → true once the new shell is in hand.
 function makeUpdate(d){
-  let checking=null, ready=false, last='';
+  let checking=null, ready=false, last='', told;
+  // told: what the check in flight has already said about the node's build (undefined: nothing yet). A check refused as
+  // 'busy-checking' says it again: Settings, opened while that check waits on prepare, had put its "reading" line back.
+  const tell=(v)=>{ told=v; d.node(v); };
   // Resolves true when a held (leaving) page is still saving, when the open app says busy, when it
   // does not answer in time, or when there is no way to ask; false only on an explicit {busy:false}.
   // No open app and nothing held → nothing to lose → false.
@@ -72,16 +75,16 @@ function makeUpdate(d){
   // A launch or return check that finds another in flight waits for it and asks again (its moment must not be lost).
   async function check(o){
     o=o||{};
-    while(checking){ if(!o.moment) return 'busy-checking'; await checking; }
-    let done=null; checking=new Promise((r)=>{ done=r; });
+    while(checking){ if(!o.moment){ if(told!==undefined) d.node(told); return 'busy-checking'; } await checking; }
+    let done=null; told=undefined; checking=new Promise((r)=>{ done=r; });
     try{ return await run(o); } finally{ checking=null; done(); }
   }
   async function run(o){
     const ac=new AbortController(), stop=d.setTimeout(()=>ac.abort(),UPDATE_CHECK_MS);
-    let j; try{ j=await d.fetchJson('/api/build',ac.signal); }catch(_){ last='unread'; d.node(null); return 'error'; /* offline, the node restarting or the limit: nothing reloads; the next check asks again */ }
+    let j; try{ j=await d.fetchJson('/api/build',ac.signal); }catch(_){ last='unread'; tell(null); return 'error'; /* offline, the node restarting or the limit: nothing reloads; the next check asks again */ }
     finally{ d.clearTimeout(stop); }
-    if(!j||typeof j.version!=='string'||!j.version){ last='unread'; d.node(null); return 'unknown'; }
-    d.node(j.version);
+    if(!j||typeof j.version!=='string'||!j.version){ last='unread'; tell(null); return 'unknown'; }
+    tell(j.version);
     if(d.loaded().endsWith(j.version)){ last='same'; return 'same'; }
     // Read at each call: the moment and the input are read AGAIN after the app answered (a tap during the wait counts).
     const why=(busy)=>{ const m=o.moment?o.moment():{}; return autoReloadWhy({on:d.auto(),build:j.version,running:d.loaded(),prompt:!!o.prompt,moment:!!m.moment,input:!!m.input,busy,reloadedTo:d.reloadedTo()}); };
