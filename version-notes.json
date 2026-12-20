@@ -1,4 +1,13 @@
 {
+  "v5.83.1": {
+    "date": "2026-12-19",
+    "time": "2026-12-20T02:06:23.336Z",
+    "features": [],
+    "fixes": [
+      "回访访客在首页看到新加入的入门应用 · A returning demo guest sees a newly added starter app on Home"
+    ],
+    "through": "1eb92c629afd3547a0fc07cad9dacbff1b6ce8db"
+  },
   "v5.83.0": {
     "date": "2026-12-19",
     "time": "2026-12-20T00:16:16.118Z",
