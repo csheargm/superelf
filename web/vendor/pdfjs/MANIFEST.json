@@ -32,6 +32,11 @@
       "to": "if(m)next(globalThis.PAPdf?.yieldTask?.()||Nc);else{flushTextContentItem()"
     },
     {
+      "file": "pdf.worker.min.mjs",
+      "why": "a picture removed for its size is reported to PAPdf, which fails that page instead of importing a blank one",
+      "to": "const e=\"Image exceeded maximum allowed size and was removed.\";if(!l)throw new Error(e);warn(e);globalThis.PAPdf?._dropped?.();return}"
+    },
+    {
       "file": "jbig2.fallback.js",
       "why": "a module export becomes a named global the inline block can set",
       "to": "globalThis.PAPdf._mods[\"jbig2_nowasm_fallback.js\"]=function "
@@ -52,6 +57,6 @@
     "jbig2.fallback.js": "7d20dd4bfbf15bc00ffbe4c908b7ec12ef1b52a20e4f984fcb91733dab5437b8",
     "openjpeg.fallback.js": "f15180e5bbc78f8bf11f5e214150dc56e03dfc2352fbbebdfec834c012ac6b01",
     "pdf.min.mjs": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
-    "pdf.worker.min.mjs": "714c1d74598488324189db2b4e37d7328c67d90807293baa0d5e42aeac341832"
+    "pdf.worker.min.mjs": "d63027c24627f6642c203761be981ae515e8f1659c5b71e1f0a0a2ebfa517ea2"
   }
 }

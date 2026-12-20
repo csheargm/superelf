@@ -34,9 +34,10 @@ test('From PDF: pages become notebook pages; ink on page 2, text and pages survi
     const jpg = fs.readFileSync(path.join(H.root, 'workspace', im.path)); assert.equal(jpg.readUInt16BE(0), 0xffd8, 'a JPEG');
   }
   assert.ok(Math.abs(nb.pages[2].images[0].h - 0.5625) < 0.01, 'the 16:9 slide keeps its shape');
-  const texts = sidecar(e.id).pages;
-  assert.match(texts[nb.pages[0].id], new RegExp(PAGE_TEXT[0])); assert.ok(texts[nb.pages[0].id].includes(ZH_LINE), 'Chinese text through the shipped cMaps');
-  assert.match(texts[nb.pages[1].id], /membrane/);
+  const texts = sidecar(e.id).pages, t0 = texts[nb.pages[0].id];
+  assert.match(t0.t, new RegExp(PAGE_TEXT[0])); assert.ok(t0.t.includes(ZH_LINE), 'Chinese text through the shipped cMaps');
+  assert.equal(t0.img, nb.pages[0].images[0].path, 'each page text names the picture it came with');
+  assert.match(texts[nb.pages[1].id].t, /membrane/);
   // Ink on page 2.
   await frame.locator('.pan-fs.on .pan-next').first().click(); await page.waitForTimeout(400);
   const fr = await page.locator('#fr').boundingBox();

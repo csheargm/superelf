@@ -102,7 +102,7 @@
           const a=await o.addPage({num:i,of:total,path:up.path,w:r.w,h:r.h,place:pg,text:r.text});
           if(!a||!a.ok){ why=(a&&a.text)||''; stop=true; break; }
           done++; break; }
-        if(++tries<2&&up.code!=='page-timeout') continue;   // one automatic retry; not after a time-out (it would double the wait)
+        if(++tries<2&&up.code!=='page-timeout'&&up.code!=='image-too-big') continue;   // one automatic retry; not after a time-out (it would double the wait) nor a picture over the limit (it fails the same way)
         const c=await ask(title,T.failed(i,up.text||''),[{id:'retry',t:T.retry,go:true},{id:'skip',t:T.skip},{id:'stop',t:T.stop}]);
         if(c==='retry'){ tries=0; continue; }
         if(c==='skip'){ const a=await o.addPage({num:i,of:total,skipped:true,reason:up.text||''});
