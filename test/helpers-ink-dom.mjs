@@ -4,7 +4,11 @@
 // shipped component (web/ink-anchor.inline.html) for real against this DOM; nothing here decides an outcome.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, scriptOf } from './helpers-app.mjs';
+import { ROOT, scriptOf, ENG_INK } from './helpers-app.mjs';
+
+// A renderer that records which strokes were drawn (by their first point), with the real one's surface.
+// liftTail is the shipped one: the lift point changes what is stored, so a fake would be a more lenient mock (R14).
+export function recorder() { const drawn = []; return { drawn, ink: { MAX_CANVAS_PX: 16e6, drawStroke: (ctx, pts) => drawn.push(pts[0]), segTo() {}, guardInk() {}, liftTail: ENG_INK.liftTail } }; }
 
 export const COMPONENT = fs.readFileSync(path.join(ROOT, 'web', 'ink-anchor.inline.html'), 'utf8');
 export const FRAME = fs.readFileSync(path.join(ROOT, 'web', 'ink-frame.inline.html'), 'utf8');   // runs first, as served

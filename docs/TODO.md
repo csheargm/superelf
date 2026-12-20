@@ -493,6 +493,9 @@ Fixed on that branch: findings 1-7 of the 2026-12-13 ink-loss investigation. Not
   shows no frozen frame inside a drag on v5.86.1 or on the progressive load, so large-canvas tiling and the touch
   listeners were NOT reproduced there; the Simulator runs on the Mac's GPU. Only the opening differs (v5.86.1: two 398 ms
   freezes, branch: at most 133 ms). Confirm on the owner's iPad; if steps remain, profile tiling there with the Web Inspector.
+  Known limit of the progressive load (read in the code, counted in test/ink-paint-progressive.test.mjs): each slice's
+  PAInkFrame.places() still runs handwriting() over ALL groups, which reads every inked line's text once (no Range rects).
+  If a profile shows it, cache handwriting()'s result per load.
 
 ## Single WebKit CI failures, not analysed · 未分析的 WebKit 单次失败 (2026-12-13, IME swipe flake fix)
 Each failed once in a webkit shard today and passed on rerun; nobody has read its log yet. Reproduce with repeats under load.

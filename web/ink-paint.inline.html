@@ -15,15 +15,17 @@
      smooth". The chapter's ink arrives (load) while the reader already scrolls, and ALL of it was measured
      (placements: Range rects, hidden line copies) and drawn in ONE task the scroll waited behind; WebKit then
      rasterised every stroke in the next frame (the draw calls are recorded, the pixels come later: a second
-     stall as long as the first, gone when the strokes are not drawn). Now a load is PROGRESSIVE (progress()):
+     stall as long as the first, gone when the strokes are not drawn). Now a load into an EMPTY canvas (a chapter
+     open; the caller decides, after reset()) is PROGRESSIVE (progress()):
      the ink is placed AND drawn a verse unit at a time, nearest the view first (the first slice in the load's own
      task), in rAF slices bounded by time (SLICE_MS, the measuring) and by points drawn (POINTS, WebKit's deferred
      rasterising), CFG read at use time. A unit is the verses tied by a word written
      across them (bid): placements depend on the whole line and the cluster, never across units, so each
-     group's place is the one a whole pass gives (test/ink-paint.test.mjs pins it). A group is drawn only once
+     group's place is the one a whole pass gives (test/ink-paint-progressive.test.mjs pins it). A group is drawn only once
      placed: each unit's region (its ink's rows, widened to end between known ink) is cleared and drawn with
      every placed group meeting it, so a pixel's last draw had every group on it: the whole repaint's pixels.
-     A repaint while a load is still in progress (a pen lift, undo, a resize) is one whole repaint.
+     A repaint while a load is still in progress (a pen lift, undo, a resize) is one whole repaint. A load while
+     ink is shown is paint() (one whole repaint): a slice there cleared the ink in view for 1-2 frames (review round 3).
      API: PAInkPaint.surface({canvas, container, maxPx, ink, live, pen, drawGroup, drawLive}) returns
        {paint(placed, liveKept), progress(o), live(pts, from), inked(pt, w), reset(), last(), pending()};
      paint() sizes the canvas when needed, clears and redraws the changed box (or all of it), drawing each
@@ -33,7 +35,7 @@
      sync(g): place it with the view; bucket(orphans) lays out the orphan row; batch(fn) runs fn in one
      measuring scope). live() draws the live stroke's new segments; inked() records its box (cleared at the
      next repaint). last() → {full, box} of the latest repaint, for tests; pending() → units not placed yet.
-     Driven by test/ink-paint.test.mjs, test/ink-paint-e2e.test.mjs and test/bible-ink-firstpass-e2e.test.mjs. -->
+     Driven by test/ink-paint.test.mjs, test/ink-paint-progressive.test.mjs, test/ink-paint-e2e.test.mjs and test/bible-ink-firstpass-e2e.test.mjs. -->
 <script id="pip-script">
 (function(){
   if(window.PAInkPaint) return;
@@ -161,7 +163,7 @@
     // One unit's groups placed (o.place keeps only its verses), then drawn.
     function placeUnit(p,u){ const keep=g=>u.keep.has(g.verse==null?'-':g.verse); return add(p.place(keep)); }
     function progress(p){
-      prog=null; const units=unitsOf(p.groups,p.rows,p.sync), now=units.filter(u=>u.sync);
+      const units=unitsOf(p.groups,p.rows,p.sync), now=units.filter(u=>u.sync);
       const first=now.length?p.place(g=>now.some(u=>u.keep.has(g.verse==null?'-':g.verse))):[];
       p.bucket(first.filter(e=>e.orphan));   // every group that may be an orphan is in `now` (sync): the bucket is laid out once, before the canvas is sized
       const {w,h}=measure(); back(w,h); ctx.clearRect(0,0,w,h); stat={full:true,box:{l:0,t:0,r:w,b:h}}; shown={w,h,at:new Map()}; live=null;

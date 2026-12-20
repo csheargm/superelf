@@ -37,7 +37,7 @@ let bib;
 before(async () => { if (skip) return; bib = await startBible(); });
 after(async () => { if (bib) await bib.stop(); });
 
-// In the frame: window.__fp = {synth, pass, drain, look, versusWhole, pending, identity, measured}.
+// In the frame: window.__fp = {synth, pass, drain, look, versusWhole, pending, identity, measured, draws, open}.
 const install = (frame) => frame.evaluate(() => {
   const list = document.getElementById('verses'), r2 = (n) => Math.round(n * 100) / 100;
   const frameDone = () => new Promise((r) => requestAnimationFrame(() => r()));
@@ -72,6 +72,8 @@ const install = (frame) => frame.evaluate(() => {
   // Measuring: every Range rect read (placements() anchors words with Ranges). Counts, not time: the speed pin below.
   for (const k of ['getBoundingClientRect', 'getClientRects']) { const f = Range.prototype[k]; Range.prototype[k] = function () { rects++; return f.apply(this, arguments); }; }
   function measured(fn) { const r0 = rects; fn(); return rects - r0; }
+  // A chapter open as the host does it (loadChapter): the last chapter's ink goes first, so this one loads into an empty canvas.
+  const open = (k) => { INK.load({}); INK.load(k); };
   // One pass top to bottom, STEP_PX a frame; with `ink`, INK.load(ink) at frame `loadAt` (timed, its draws counted).
   async function pass({ ink, loadAt, step, long }) {
     list.scrollTop = 0; await frameDone(); await frameDone();
@@ -115,7 +117,7 @@ const install = (frame) => frame.evaluate(() => {
     const js = (pl) => JSON.stringify(pl.map((p) => p && [p.g.verse, p.g.lang, p.at, p.orphan]));
     return { units: units.length, same: js(gs.map((g) => got.get(g))) === js(INK.placements()) };
   }
-  window.__fp = { synth, pass, drain, look, versusWhole, pending, identity, measured };
+  window.__fp = { synth, pass, drain, look, versusWhole, pending, identity, measured, draws: () => draws, open };
 });
 
 async function openJohn3(ctx) {
@@ -156,7 +158,7 @@ test('after a progressive load: every stroke is drawn where it is placed, placem
   const ctx = await bib.browser.newContext({ viewport: VIEW, deviceScaleFactor: 2 });
   try {
     const { page, frame, ink } = await openJohn3(ctx);
-    const loadMid = () => frame.evaluate((k) => { document.getElementById('verses').scrollTop = 1500; INK.load(k); return __fp.pending(); }, ink);
+    const loadMid = () => frame.evaluate((k) => { document.getElementById('verses').scrollTop = 1500; __fp.open(k); return __fp.pending(); }, ink);
     const check = async (tag) => {
       assert.equal(await frame.evaluate(() => __fp.drain()), 0, `${tag}: every band drawn`);
       const lk = await frame.evaluate(() => __fp.look());
@@ -205,7 +207,7 @@ test('a stroke, the eraser and undo while a load is still placed and drawn: each
     const { frame, ink } = await openJohn3(ctx);
     const n0 = Object.values(ink).reduce((a, arr) => a + arr.length, 0);
     const r = await frame.evaluate(async (k) => {
-      const list = document.getElementById('verses'); list.scrollTop = 0; INK.load(k); const pend = __fp.pending();
+      const list = document.getElementById('verses'); list.scrollTop = 0; __fp.open(k); const pend = __fp.pending();
       const el = list.querySelectorAll('.verse')[2].querySelector('.ven'), b = el.getBoundingClientRect(), y = b.top + b.height - 3;
       const pts = []; for (let i = 0; i <= 12; i++) pts.push([b.left + 20 + i * 8, y]);
       await __pen.stroke({ pts, id: 77, dt: 8 }, (x, yy) => [x, yy]);
@@ -221,7 +223,7 @@ test('a stroke, the eraser and undo while a load is still placed and drawn: each
     assert.equal(disk, n0 + 1, 'the save carries the loaded ink and the new stroke');
     // The eraser across a verse while units are pending, then undo: what it crossed goes, and comes back, nothing else moves.
     const e = await frame.evaluate(async (k) => {
-      const list = document.getElementById('verses'); list.scrollTop = 0; INK.load(k); const pend = __fp.pending(), n1 = INK.groups().length;
+      const list = document.getElementById('verses'); list.scrollTop = 0; __fp.open(k); const pend = __fp.pending(), n1 = INK.groups().length;
       INK.setPen({ t: 'erase' }); const el = list.querySelectorAll('.verse')[1].querySelector('.ven'), b = el.getBoundingClientRect(), pts = [];
       for (let x = b.left + 4; x < b.right - 4; x += 4) pts.push([x, b.top - 2]);
       await __pen.stroke({ pts, id: 78, dt: 2 }, (x, y) => [x, y]); const n2 = INK.groups().length;
@@ -233,5 +235,47 @@ test('a stroke, the eraser and undo while a load is still placed and drawn: each
     assert.equal(await frame.evaluate(() => __fp.drain()), 0, 'every unit placed');
     const lk2 = await frame.evaluate(() => __fp.look());
     assert.equal(lk2.groups, e.n1); assert.deepEqual(lk2.miss, [], 'after erase and undo every group is on the canvas');
+  } finally { await ctx.close(); }
+});
+
+// Review round 3 (2026-12-20): the host loads the SAME ink again while it is on screen, at two sites (shared-apps/bible/index.html):
+// deleteChapterNote (a note deleted in the drawer: its marks must leave the text) and annReread (the network is back). The
+// progressive path cleared the canvas and drew one slice there: 100-136 of ~205 strokes in view blinked off for 1-2 frames
+// (WebKit). A load while ink is shown is one whole repaint: every stroke in view is on the canvas when the load's task ends.
+test('a re-read of the chapter while its ink is on screen (a note deleted in the drawer; annReread) draws every stroke in view inside the load', { skip, timeout: 240000 }, async () => {
+  const ctx = await bib.browser.newContext({ viewport: VIEW, deviceScaleFactor: 2 });
+  try {
+    const { frame, ink } = await openJohn3(ctx);
+    await frame.evaluate(async (k) => {   // the synthetic ink on disk through the host's own writer, then read as a chapter open reads it
+      const r = await DATA.write(chapterFile(bookIdx, chapter), JSON.stringify({ ink: k })); if (!r.ok) throw new Error('write: ' + r.error);
+      await annReread(); if (ANN_BLOCKED) throw new Error('read: ' + ANN_BLOCKED);
+    }, ink);
+    assert.ok(await frame.evaluate(() => __fp.pending()) > 0, 'CONTROL: the first read (into an empty canvas) is progressive');
+    assert.equal(await frame.evaluate(() => __fp.drain()), 0, 'CONTROL: all of it drawn');
+    const seen = [];   // both sites measured first, then judged: a failure names every site it hits
+    for (const site of ['drawer note delete', 'annReread']) {
+      await frame.evaluate(() => __fp.drain());
+      const r = await frame.evaluate(async (site) => {
+        const list = document.getElementById('verses'), cv = INK.canvas, f = cv.width / parseFloat(cv.style.width);
+        list.scrollTop = 1500; await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+        // Probes taken BEFORE the load (INK.placements() would finish a pending load): each group in view, its first stroke's middle.
+        const top = list.scrollTop, bot = top + list.clientHeight, probes = [];
+        for (const { g, at } of INK.placements()) { if (!at) continue; const s = g.strokes[0], q = s.p[Math.floor(s.p.length / 2)], x = at.ox + q[0] * at.s, y = at.oy + q[1] * at.s;
+          if (y > top && y < bot) probes.push({ x: x * f, y: y * f, n: g.strokes.length }); }
+        const load = INK.load; let got = null;
+        INK.load = function (x) { const d0 = __fp.draws(); load.call(this, x);   // still the load's own task: what is on the canvas now
+          got = { draws: __fp.draws() - d0, pending: __fp.pending(), miss: probes.filter((p) => !__pen.inked(cv, p.x, p.y)).length }; };
+        try { if (site === 'annReread') await annReread(); else { const r = await deleteChapterNote({ bookIdx, chapter }); if (!r.ok) throw new Error(r.error); } } finally { INK.load = load; }
+        return { probes: probes.length, inView: probes.reduce((a, p) => a + p.n, 0), got };
+      }, site);
+      console.log(JSON.stringify({ engine: ENGINE, site, ...r })); seen.push([site, r]);
+    }
+    for (const [site, r] of seen) {
+      assert.ok(r.got, `${site}: the host loaded the ink again`);
+      assert.ok(r.probes > 50, `${site}: CONTROL: ink in view (${r.probes} groups)`);
+      assert.equal(r.got.pending, 0, `${site}: nothing left for later frames`);
+      assert.equal(r.got.miss, 0, `${site}: every group in view is on the canvas at the end of the load (${r.got.miss} of ${r.probes} missing)`);
+      assert.ok(r.got.draws >= r.inView, `${site}: the load drew ${r.got.draws} pieces for the ${r.inView} strokes in view`);
+    }
   } finally { await ctx.close(); }
 });

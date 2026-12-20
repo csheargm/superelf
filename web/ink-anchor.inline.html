@@ -225,7 +225,8 @@
       if(!keep) layoutBucket(container,bucket,fin.filter(p=>p.orphan),local);
       return fin;
     }
-    // A load is shown nowhere yet, so it is placed AND drawn progressively, the view's verses first (PAInkPaint.progress); with no verses yet, the host's render() after them starts it.
+    // A load into an EMPTY canvas (every chapter open: the host's load([]) runs first) is placed AND drawn progressively, the view's verses first (PAInkPaint.progress);
+    // with no verses yet, the host's render() after them starts it. A load while ink is shown (the host's re-read) is the whole repaint: a slice there blanked the ink in view.
     function fresh(){ if(dead) return; paint.reset(); if(canvas.parentNode!==container) container.appendChild(canvas); unseen=!container.querySelectorAll('.verse').length; if(unseen||!groups.length) return reflow();
       scoped(()=>{ const rows=new Map(); for(const L of memo.all){ const r=local(L.el.getBoundingClientRect()), o=rows.get(L.n); rows.set(L.n,!o?r:{top:Math.min(o.top,r.top),height:Math.max(o.top+o.height,r.top+r.height)-Math.min(o.top,r.top)}); }
         paint.progress({groups,rows,place:placements,batch:scoped,sync:loose,bucket:ps=>layoutBucket(container,bucket,ps,local)}); }); }
@@ -286,7 +287,7 @@
     return {
       render:()=>whole(), reflow:()=>whole(), canvas, painted:paint.last, pending:paint.pending, isDrawing:()=>!!cur,
       setPen:p=>{ pen=Object.assign({},DEFAULT_PEN,p||{}); }, pen:()=>Object.assign({},pen), onPen:f=>{ onPen=typeof f==='function'?f:null; },
-      groups:()=>groups.slice(), load:x=>{ if(cur){ rec({pointerId:cur.id},'finish-dropped:load',{n:cur.pts.length}); try{ container.releasePointerCapture(cur.id); }catch(_){ /* harmless: the pointer may be up already */ } cur=null; } /* an open stroke (its lift was lost) belongs to the ink load() replaces: dropped, or the next pen-down saved it into the new chapter */ groups=unpack(x); undoS=[]; redoS=[]; fresh(); hist(); }, clear:()=>commit([]),
+      groups:()=>groups.slice(), load:x=>{ if(cur){ rec({pointerId:cur.id},'finish-dropped:load',{n:cur.pts.length}); try{ container.releasePointerCapture(cur.id); }catch(_){ /* harmless: the pointer may be up already */ } cur=null; } /* an open stroke (its lift was lost) belongs to the ink load() replaces: dropped, or the next pen-down saved it into the new chapter */ const shown=groups.length>0; groups=unpack(x); undoS=[]; redoS=[]; if(shown) whole(); else fresh(); hist(); }, clear:()=>commit([]),
       undo:()=>step(undoS,redoS,'undo'), redo:()=>step(redoS,undoS,'redo'), canUndo:()=>undoS.length>0, canRedo:()=>redoS.length>0, onHistory:f=>{ onHist=typeof f==='function'?f:null; },
       placements:k=>(paint.drain(),placements(k)), bucket,   // a caller reads every placement as drawn: the pending load first
       readout:()=>READOUT({w:window.innerWidth,h:window.innerHeight,dpr:window.devicePixelRatio||1,fs,textW:container.getBoundingClientRect().width,n:groups.length,orphans:placements().filter(p=>p.orphan).length}),
