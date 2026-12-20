@@ -1,4 +1,13 @@
 {
+  "v5.85.1": {
+    "date": "2026-12-19",
+    "time": "2026-12-20T03:14:08.726Z",
+    "features": [],
+    "fixes": [
+      "PDF 导入时超大图片的页面会提示；清空的页面不再把旧文字给 AI · From PDF: a page with a picture over the limit is reported; a cleared page no longer sends its old text to the AI"
+    ],
+    "through": "4c29e61f2f1b652ce31925ebd096d256a7ec5558"
+  },
   "v5.85.0": {
     "date": "2026-12-19",
     "time": "2026-12-20T02:42:55.139Z",
