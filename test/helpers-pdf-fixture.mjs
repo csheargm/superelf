@@ -31,7 +31,7 @@ export function makePdf(pages, { pad = 0 } = {}) {
       const im = add(`<< /Type /XObject /Subtype /Image /Width ${pg.image.w} /Height ${pg.image.h} /ColorSpace /DeviceGray /BitsPerComponent 8 /Length ${px.length} /Filter /FlateDecode >>\nstream\n${px}\nendstream`);
       xobj = ` /XObject << /Im1 ${im} 0 R >>`; ops += `q ${w - 144} 0 0 ${Math.round(h / 3)} 72 100 cm /Im1 Do Q\n`; }
     const z = pg.flate ? zlib.deflateSync(Buffer.from(ops + pg.flate, 'latin1'), { level: 9 }).toString('latin1') : null;   // flate: extra ops, compressed
-    const content = add(z ? `<< /Length ${z.length} /Filter /FlateDecode >>\nstream\n${z}\nendstream` : `<< /Length ${Buffer.byteLength(ops)} >>\nstream\n${ops}endstream`);
+    const content = add(z ? `<< /Length ${z.length} /Filter /FlateDecode >>\nstream\n${z}\nendstream` : `<< /Length ${Buffer.byteLength(ops, 'latin1')} >>\nstream\n${ops}endstream`);
     kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${w} ${h}] /Resources << /Font << /F1 ${helv} 0 R /F2 ${zhFont} 0 R >>${xobj} >> /Contents ${content} 0 R >>`));
   }
   objs[catalog - 1] = `<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;

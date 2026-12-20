@@ -63,9 +63,11 @@ test('a hostile PDF does not freeze the tab: the time limit fires once, then Sto
   await frame.evaluate(() => { window.__hb = { last: performance.now(), max: 0, on: false };
     setInterval(() => { const t = performance.now(); if (window.__hb.on) window.__hb.max = Math.max(window.__hb.max, t - window.__hb.last); window.__hb.last = t; }, 50);
     const real = PAPdf.page; window.__pages = 0; PAPdf.page = (...a) => { window.__pages++; return real(...a); }; });
+  // The heartbeat is on BEFORE the file is picked: a freeze while the file is opened, before "Importing page 1"
+  // shows, is a freeze the person feels too (measuring from the sheet's first line missed it).
+  await frame.evaluate(() => { window.__hb.on = true; window.__hb.last = performance.now(); });
   await pickPdf(page, frame, bombPdf(40), 'drawing.pdf');
   await waitSheet(frame, /Importing page 1 of 1/, 'page 1 importing');
-  await frame.evaluate(() => { window.__hb.on = true; window.__hb.last = performance.now(); });
   await waitSheet(frame, /Page 1 could not be imported/, 'the time-limit question', PAGE_MS * 4);
   const first = await frame.evaluate(() => ({ stall: window.__hb.max, pages: window.__pages }));
   assert.match(await sheetText(frame), /Page 1 took too long/);
