@@ -3696,10 +3696,10 @@
     // owns the overlay; this glue only lends it the page and the flip.
     // TODO(R4 seam): grows this over-budget file by two lines; the seam is the component-glue block (plog, reveal).
     const reveal=window.PANoteReveal?window.PANoteReveal.attach({host,stage,pageInner,textLayer,flipTo,listen:listenG}):null;
-    // The book（书本感）: curl turn, year page count, bookmarks (web/note-book.inline.html) — only for a host passing opts.book.
-    // TODO(R4 seam): grows this over-budget file; the seam is the component-glue block (plog, reveal, book) and the flip code.
-    book=(PAGES&&opts.book&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
-      changed:()=>{ touchPage(); scheduleSave(); },roRefuse:()=>roRefuse(),book:opts.book}):null;
+    // The book（书本感）: curl turn, year page count, bookmarks (web/note-book.inline.html) — only for a host passing opts.book;
+    // opts.curl===true with no book = the curl turn alone (opt-in, Smart Notebook). TODO(R4 seam): component-glue block (plog, reveal, book) and the flip code.
+    book=(PAGES&&(opts.book||opts.curl===true)&&window.PANoteBook)?window.PANoteBook.attach({host,stage,pageInner,flip,bg,ink,nb:()=>NB,cur:()=>cur,flipTo,flash:m=>flash(m),
+      changed:()=>{ touchPage(); scheduleSave(); },roRefuse:()=>roRefuse(),book:opts.book||null}):null;
     // THE SPREAD'S NEIGHBOUR DAYS（双页两侧的邻日）: the book's next day's first page (dir 1) or the day before's last page (dir -1,
     // continuous pages: beside a day that starts on the right), from the host's display-only copy (opts.edge.peek, the
     // read-ahead), for the slot past / before this note; null when the book has no such day or holds no copy.
@@ -3766,8 +3766,8 @@
     function spreadTurn(dir){ const n=NB.pages.length, to=spreadView.stepTarget(dir);
       if(dir>0&&to>=n&&!edgeCan(1)&&(spreadView.side(n-1)===0||!blankPg(NB.pages[n-1]))) return addPage();
       return flipTo(to); }
-    // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only. TODO(R4 seam): component glue.
-    spreadView=(book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(true),relabel:()=>relabel(),flipTo,edgeCan:(d)=>edgeCan(d),
+    // The two-page spread (web/note-spread.inline.html) rides with the book: the Journal only (not opts.curl). TODO(R4 seam): component glue.
+    spreadView=(book&&opts.book&&window.PANoteSpread)?window.PANoteSpread.attach({host,stage,pageInner,printPage,relayout:()=>setupCanvases(true),relabel:()=>relabel(),flipTo,edgeCan:(d)=>edgeCan(d),
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),

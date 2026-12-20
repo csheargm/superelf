@@ -1,6 +1,7 @@
 <!-- PANoteBook — the Journal feels like a book（书本感）: page-curl turn, year page count + scrubber,
      bookmarks. Inlined by web.mjs into any page carrying the PA_NOTE_BOOK_UI marker (note-ui carries it).
      PANote attaches it ONLY for a host that passes opts.book (the Journal); the Bible stays as it was.
+     A host that passes opts.curl:true and no book (Smart Notebook) gets the curl turn alone (c.book null, see CURL ONLY).
        PANoteBook.attach(c) → {curl(), pose(dir,p,flipText,o), ease(ms), unpose(), refresh(), viewAt(created,i)}
          c = {host, stage, pageInner, flip, bg, ink, nb(), cur(), flipTo(i), changed(), roRefuse(), book}
          book = {entries() → index rows {id,created,pc,bms}, current() → {id,created}, open(id,page)}
@@ -121,6 +122,9 @@
       if(o.d!=null) leaf.pose(o.d,o.y*W);                      // a finger: the fold follows it; anything else (a held drag's hand-over) keeps the pose
     }
     const ease=ms=>curl()?'none':'transform '+ms+'ms cubic-bezier(.4,0,.2,1)';
+    // CURL ONLY（只卷页）: a host with no book data (PANote opts.curl, Smart Notebook 2026-12-19) gets the turn above and
+    // nothing else: no ribbon, count, scrubber, bookmarks or Settings row. Reduced motion still means Slide (effMode).
+    if(!B) return {curl,pose,ease,unpose,refresh:()=>{ mode=effMode(); },viewAt:()=>{}};
 
     // ── Ribbon: the page's top-right corner. Lives on the host (not the scrolling stage), placed at
     // the stage's top edge on every refresh.

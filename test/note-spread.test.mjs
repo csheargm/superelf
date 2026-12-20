@@ -35,7 +35,7 @@ test('the switch and tip are bilingual; the pref is read at use time, default on
 test('wired like the other note parts: marker, registration, and the note-ui hooks', () => {
   assert.ok(UI.includes('<!--PA_NOTE_SPREAD_UI-->'));
   assert.ok(WEB.indexOf("file: 'note-spread.inline.html'") > WEB.indexOf("file: 'note-book.inline.html'"));
-  assert.match(UI, /spreadView=\(book&&window\.PANoteSpread\)/, 'only beside the book (the Journal)');
+  assert.match(UI, /spreadView=\(book&&opts\.book&&window\.PANoteSpread\)/, 'only beside the book (the Journal)');
   assert.match(UI, /const spr=!scrollView&&spreadView&&spreadView\.active\(r\)/, 'the scroll view wins over the spread');
   assert.match(UI, /return spreadView\.turn\(target\)/, 'flipTo hands a spread turn over');
   assert.match(UI, /if\(commit&&spreadView\) spreadTurn\(t\.dir\)/, 'a swipe moves by the spread, at release');
@@ -125,8 +125,8 @@ test('a press on the facing picture: one path (take); the sheet becomes a page, 
   for (const f of ['note-spread', 'note-spread-press']) assert.ok(read(`web/${f}.inline.html`).split('\n').length <= 300, `${f} within the 300-line budget`);
 });
 test('the Bible note host is unchanged: it passes no book, so no spread and no facing-page press attach there', () => {
-  assert.match(UI, /spreadView=\(book&&window\.PANoteSpread\)\?window\.PANoteSpread\.attach\(/, 'the spread rides with the book only');
-  assert.match(UI, /book=\(PAGES&&opts\.book&&window\.PANoteBook\)\?/, 'the book only for a host passing opts.book');
+  assert.match(UI, /spreadView=\(book&&opts\.book&&window\.PANoteSpread\)\?window\.PANoteSpread\.attach\(/, 'the spread rides with the book only');
+  assert.match(UI, /book=\(PAGES&&\(opts\.book\|\|opts\.curl===true\)&&window\.PANoteBook\)\?/, 'the book (or the curl alone) only for a host passing opts.book or opts.curl');
   for (const f of ['workspace/apps/bible/index.html', 'shared-apps/bible/index.html']) {
     const B = read(f), i = B.indexOf('const NOTE_OPTS={'), opts = B.slice(i, B.indexOf('\n};', i));
     assert.ok(i >= 0 && opts.length > 50, `${f}: NOTE_OPTS found`);
