@@ -46,21 +46,55 @@ The owner's rule after two failed rounds: simplify, do not patch a third time.
 5. **Settings shows the node's build** under the running one ("On the node: … · not running yet" or "· running"),
    read again each time Settings opens. When the node cannot be read it says "Cannot read the node's build"; it never
    shows a guess.
-6. Offline or the node unreachable: the read fails within its limit and nothing reloads. A reload whose new shell does
-   not arrive (the node still serves the old one, or is stuck) lands on the device's copy; the mark of 2e then keeps it
-   to the line. No loop.
+6. Offline or the node unreachable: the read fails within its limit and nothing reloads. A new shell that does not
+   arrive in time (a stuck node) means no reload at all (F1 below); a node that still serves the OLD shell is reloaded
+   onto once, and the mark of 2e then keeps it to the line. No loop.
+
+7. **F1 (review B1): the new shell is in hand before the page leaves.** After the decision the worker reads the node's
+   shell whole within offline.update_ready_ms (5 s, guessed) and keeps it for that reload (a launch's request still
+   running is the one waited for). Not in hand in time, a failure, no worker: no reload, the line (`last()` 'slow').
+   Then THE LAST CHECK: (a), (c) and (d) again. In the same task the page is covered ("更新中… · Updating…", above the
+   app frame, takes every press, touch and key, focus leaves the frame) and reloaded; the worker answers from the shell
+   it holds. If the new page has not replaced the old one within offline.update_commit_ms (3 s, guessed), the navigation
+   is stopped (`window.stop()`), the cover goes and the line shows. An open dialog counts as busy: a modal sits in the
+   top layer above any cover, and Settings holds typed text.
+8. **F2 (review B2): typed text counts as busy.** PANote reports text waiting on its 200 ms commit (and its save,
+   waiting or in flight, through its guard); PABusy itself counts text in the focused box on every app page; the
+   Journal, Smart Notebook, Productivity Hub and Tasks watch their own waiting or in-flight saves. PANote already commits
+   and sends typed text on `visibilitychange` hidden and on `pagehide`.
 
 ## Known limits
 
 - **A page that stays open and in use keeps the old build** until the user taps "Update ready" or returns to the app.
   That is the price of never reloading under the user.
 - The return to the page is a `visibilitychange`; a page restored from the back/forward cache without one is not a
-  moment. A tap in the up-to-500 ms the worker takes to confirm the reload (web/cache-first.js `beforeReload`) does not
-  stop that reload; the checks of (c) and (d) ran just before it.
+  moment.
+- **Before F1 the old page stayed usable for seconds after the decision** (measured 5.8 to 5.9 s on the test machine,
+  Chromium and WebKit, shell held 8 s at launch: a press reached the old Journal 24 ms after the last check and the page
+  was then reloaded under it; the ADR said 500 ms). Now: while the worker reads the new shell (up to update_ready_ms) the
+  page stays usable, but any press, touch or key in that time stops the reload (the last check runs after the read).
+  From the last check to the new page: measured 6 to 7 ms on loopback in both engines (the shell answered from the
+  worker's memory), covered in the same task as the check. Not measured on an iPad or on a real link.
+- The cover's taking of input is proven in a unit test (it is placed before the reload, in the check's task) and by the
+  e2e invariant (no press after the last check reached the old page), but no e2e press ever landed on it: the old page
+  was replaced within 7 ms. The stop path (`window.stop()` then the line, never a reload after it) was tried with a 1 ms
+  commit limit in Chromium and WebKit (Playwright) on the test machine; not on an iPad.
+- A shell slower than update_ready_ms is never taken by itself (the line), where before one reload landed on the device's
+  copy. A box that lost focus and keeps its text only for a Save button (Brainstorm, Calendar, Church, Family, Rise) is
+  not seen by the busy check; test/busy-typed-text.test.mjs lists them and fails on a new page with typed text that is
+  neither watched nor reviewed.
+- WebKit with the node unreachable: the page asked /api/build 4 times in 8 s (the return, two polls, PASync's
+  reachability), the proxy saw 12 and 21 requests in two runs (the review saw 12). The rest are the browser's network
+  layer trying a cut connection again, not a loop in the page: a probe of one fetch() against a server that cuts every
+  connection reached it 3 times in WebKit and 2 in Chromium (tried on the test machine). Case e logs both counts and
+  bounds the page's own.
 - The e2e plays a return by setting `document.visibilityState` and sending the event (a headless tab cannot be hidden).
 
 ## Tests
 
 test/auto-reload.test.mjs (the rule: each of a to e blocks; all true reloads; unreachable never; one per build; the
-off switch); test/shell-update.test.mjs; test/stale-build-e2e.test.mjs and test/boot-first-e2e.test.mjs (real worker
-and cache, Chromium and WebKit).
+off switch; F1's order: the shell, then the last check, then the mark and the reload); test/auto-reload-cover.test.mjs;
+test/update-ready-shell.test.mjs (the worker's ready shell, PACacheFirst.prepare, the two limits);
+test/busy-typed-text.test.mjs (F2, with a scan of every app page); test/shell-update.test.mjs;
+test/stale-build-e2e.test.mjs (cases h to k: F1 and F2) and test/boot-first-e2e.test.mjs (real worker and cache,
+Chromium and WebKit).

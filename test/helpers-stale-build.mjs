@@ -83,8 +83,8 @@ export async function witness(ctx) {
 }
 // The F1 rule over a witness list. A check followed by a new shell document is a reload by itself: from that check on, no
 // press or key may reach any document that was alive at it (the cover takes them: target 'updCover'), and the cover is
-// painted within about 100 ms. A line shown in a document after its check (the cover gone) must never be followed by a
-// reload of it. → {reloads, worstCoverMs, blocked, violations}
+// painted (or the old page replaced) within about 100 ms. A line shown in a document after its check (the cover gone) must never be followed by a
+// reload of it. → {reloads, worstCoverMs, replacedMs (the check to the new document), blocked, violations}
 export function judgeF1(ev) {
   const born = new Map(); for (const e of ev) if (e.kind === 'born' && !born.has(e.doc)) born.set(e.doc, e.t);
   const tops = ev.filter((e) => e.kind === 'born' && e.top).map((e) => e.t);
@@ -96,8 +96,11 @@ export function judgeF1(ev) {
     if (next === undefined) continue;
     out.reloads++;
     if (lineAfter && lineAfter.t < next) out.violations.push(`the line showed at +${lineAfter.t - c.t} ms and the page still reloaded at +${next - c.t} ms`);
-    if (!painted) out.violations.push('no cover painted before the reload');
-    else out.worstCoverMs = Math.max(out.worstCoverMs, painted.t - c.t);
+    const cover = ev.find((e) => e.kind === 'cover' && e.doc === c.doc && e.t >= c.t && e.t <= next);
+    if (!cover) out.violations.push('no cover before the reload');
+    // Covered: painted, or the old page already replaced before a frame could be painted (the shell came from the worker).
+    out.worstCoverMs = Math.max(out.worstCoverMs, (painted && painted.t < next ? painted.t : next) - c.t);
+    out.replacedMs = Math.max(out.replacedMs || 0, next - c.t);
     for (const e of ev) {
       if (!['pointerdown', 'keydown'].includes(e.kind) || e.t <= c.t || !alive.includes(e.doc)) continue;
       if (e.target === 'updCover') out.blocked++; else out.violations.push(`${e.kind} reached the old ${e.top ? 'shell' : 'app'} at +${e.t - c.t} ms (target '${e.target}')`);

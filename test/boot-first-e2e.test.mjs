@@ -194,13 +194,13 @@ test('MUST HOLD: a signed-out boot and a first run open nothing, though the devi
 // check found the early app open and idle and reloaded the page under the user, into the same cached build. The answer
 // then was the line only (PABootFirst.holds, now removed). ADR 0068 (2026-12-19: the iPad ran old ink code after a deploy)
 // replaces it: with offline.auto_update on, the boot check reloads ONCE by itself when nothing was touched since launch
-// and nothing is unsaved; the launch's own restore brings the app back. A link that still serves the old shell then shows
-// the line (one automatic reload per build in a tab, never a loop: case f of test/stale-build-e2e.test.mjs). The 6 s
-// shell reaches the new build with no tap. CONTROL (offline.auto_update off): the line, no reload, as before.
+// and nothing is unsaved; the launch's own restore brings the app back. F1 (ADR 0068): the new shell must be in hand
+// first (offline.update_ready_ms), so a stuck shell gives no reload at all, only the line (no reload onto the same cached
+// build, no loop). The 6 s shell reaches the new build with no tap. CONTROL (offline.auto_update off): the line, no reload.
 const footerBuild = (p) => p.evaluate(() => { const m = /\bv\d[^ ]* · (.+)$/.exec(((document.querySelector('#ver-lbl') || {}).textContent || '').trim()); return m ? m[1] : ''; }).catch(() => '');
 for (const [name, shell, rev, n] of [['stuck', 'hang', 'b', 'on'], ['slower than the shell limit (6 s)', 6000, 'c', 'on'], ['stuck, CONTROL auto update off', 'hang', 'b', 'noauto'], ['slower than the shell limit (6 s), CONTROL auto update off', 6000, 'c', 'noauto']]) {
   const auto = n === 'on', stuck = shell === 'hang';
-  test(`a deploy with the shell ${name}: ${!auto ? 'the line, no reload under the user' : stuck ? 'one automatic reload, then the line, no loop' : 'the new build by itself, no tap, the app open'}`, { skip, timeout: 150000 }, async () => {
+  test(`a deploy with the shell ${name}: ${!auto ? 'the line, no reload under the user' : stuck ? 'the new shell never in hand: no reload, the line, no loop' : 'the new build by itself, no tap, the app open'}`, { skip, timeout: 150000 }, async () => {
     const ctx = await context(), w = await warm(N[n], ctx);   // open over the deploy: Playwright's WebKit quirk (test/cache-first-e2e.test.mjs slowDeploy)
     await N[n].deploy(rev);
     N[n].proxy.rule = (u) => (u === '/' || u === '/index.html' ? shell : 0);   // /api/build and the app page answer at once
@@ -217,8 +217,8 @@ for (const [name, shell, rev, n] of [['stuck', 'hang', 'b', 'on'], ['slower than
       assert.equal(line, true, 'the newer build is offered by the line (the deploy was seen)');
       assert.equal(shells.length, 1, 'no update reload under the open app');
     } else if (stuck) {
-      assert.equal(line, true, 'the reload landed on the same cached build: the line');
-      assert.equal(shells.length, 2, 'exactly one automatic reload');
+      assert.equal(line, true, 'the newer build is offered by the line');
+      assert.equal(shells.length, 1, 'no reload: the new shell was never in hand (F1)');
       const at = shells.length; await p.waitForTimeout(10000);
       assert.equal(shells.length, at, 'no loop');
     } else {

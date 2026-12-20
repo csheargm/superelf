@@ -31,6 +31,9 @@ const ENG = process.env.PA_E2E_ENGINE || 'chromium';
 const SHELL_SLOW_MS = 3000;    // past the shell limit (shell_timeout_ms 2000), under the read limit an update reload waits (10000)
 const SHELL_HELD_MS = 8000;    // F1 (h): longer than the shell's ready limit (offline.update_ready_ms 5000): no reload may follow a usable page
 const API_SLOW_MS = 2500;      // case c: the /api/build answer comes after the reader's tap
+// k: the keys' own input posts reach the shell first (a return resets the input mark; a post landing after it would stop
+// the reload for the wrong reason), and the typed text still waits in the note's 200 ms commit (review B2's window).
+const TYPE_GAP_MS = 80;
 let N;
 
 before(async () => { if (skip) return; N = await node(); S.browser = await chromium.launch(); });
@@ -111,6 +114,7 @@ test('d. NEW a page in use over a deploy (ink, the note open, a draft): no reloa
   if (await putListAway(p, f)) await p.waitForTimeout(300);
   await drawMode(f);
   await f.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+  await f.waitForFunction(() => typeof curId === 'string' && curId, null, { timeout: 20000 });   // eslint-disable-line no-undef -- the note is open (WebKit can report ready a beat before)
   const id = await f.evaluate(() => curId), before = strokesOnDisk(N, id), n0 = await loads(p), from = await footerBuild(p);   // eslint-disable-line no-undef
   await p.evaluate(() => { document.querySelector('#box').value = 'a draft not yet sent'; });
   await N.deploy('e');
@@ -172,19 +176,20 @@ test('h. NEW a launch with the shell held 8 s while the reader taps and writes: 
   await w.evaluate(() => localStorage.setItem('pa_lastapp_on', '1'));
   await openIn(w, 'notes', JOURNAL_READY); await w.waitForTimeout(1000);
   await w.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); });
+  const from = await footerBuild(w);
   await N.deploy('1');
   N.proxy.rule = (u) => (u === '/' || u === '/index.html' ? SHELL_HELD_MS : 0);
   const p = await ctx.newPage(), t0 = Date.now();
   p.goto(N.url, { waitUntil: 'commit', timeout: 30000 }).catch(() => { /* the held shell is the case */ });
   let first = ''; for (let i = 0; i < 300 && !first; i++) { first = await footerBuild(p); if (!first) await p.waitForTimeout(50); }
   await w.close();
-  assert.match(first, /^aaaaaaa/, 'the launch came from the device: the case ran (R14)');
+  assert.equal(first, from, 'the launch came from the device (the build before the deploy): the case ran (R14)');
   const f = await appFrame(p, JOURNAL_READY, 20000);
   assert.ok(f, 'the Journal came back at launch');
   let sent = 0;
   for (let i = 0; Date.now() - t0 < SHELL_HELD_MS + 6000; i++) { sent += await useThePage(p, (i % 5) / 5); await p.waitForTimeout(150); }
   const j = judgeF1(ev), n = await loads(p);
-  console.log(`# ${ENG} h: ${sent} inputs over ${Date.now() - t0} ms; loads ${n}; why ${await why(p)}; line ${await lineOn(p)}; reloads ${j.reloads}, cover ${j.worstCoverMs} ms, blocked ${j.blocked}`);
+  console.log(`# ${ENG} h: ${sent} inputs over ${Date.now() - t0} ms; loads ${n}; why ${await why(p)}; line ${await lineOn(p)}; reloads ${j.reloads}, covered ${j.worstCoverMs} ms, replaced ${j.replacedMs} ms, blocked ${j.blocked}`);
   assert.ok(sent >= 20, `the reader used the page through the wait (${sent}; R14)`);
   assert.ok(ev.some((e) => !e.top && e.kind === 'pointerdown'), 'the app frame reported its presses: the witness sees inside it (R14)');
   assert.deepEqual(j.violations, [], 'never a usable old page that then reloads');
@@ -206,7 +211,7 @@ test('i. NEW a return with a slow shell and the reader quiet: the cover comes at
   while (!ev.some((e) => e.kind === 'cover' && e.t >= t0) && Date.now() - t0 < 20000) await new Promise((r) => setTimeout(r, 5));
   let sent = 0; for (const end = Date.now() + 1500; Date.now() < end;) sent += await useThePage(p, Math.random());
   const b = await buildBy(p, '2', 20000), j = judgeF1(ev);
-  console.log(`# ${ENG} i: the new build ${Date.now() - t0} ms after the return (shell held ${SHELL_SLOW_MS} ms); reloads ${j.reloads}; cover painted ${j.worstCoverMs} ms after the last check; ${sent} inputs, ${j.blocked} taken by the cover`);
+  console.log(`# ${ENG} i: the new build ${Date.now() - t0} ms after the return (shell held ${SHELL_SLOW_MS} ms); reloads ${j.reloads}; covered ${j.worstCoverMs} ms and replaced ${j.replacedMs} ms after the last check; ${sent} inputs, ${j.blocked} taken by the cover`);
   assert.match(b, /^2222222/, 'the return took the new build');
   assert.equal(await loads(p), n0 + 1, 'one reload');
   assert.equal(j.reloads, 1, 'the witness saw the last check and the reload (R14)');
@@ -243,7 +248,7 @@ for (const [name, slug, digit] of [['the Bible note', 'bible', '4'], ['the Journ
     await textMode(f); await f.locator('.pan-textlayer').click();
     await N.deploy(digit);
     const word = `typed${digit}x${Date.now()}`, dir = slug === 'bible' ? N.bibleNotes : N.notes, n0 = await loads(p);
-    await p.keyboard.type(word);
+    await p.keyboard.type(word); await p.waitForTimeout(TYPE_GAP_MS);
     await setVisible(p, false, digit === '6'); await setVisible(p, true, digit === '6');   // at once: inside the note's 200 ms commit wait
     let on = false; for (let i = 0; i < 80 && !on; i++) { on = notesText(dir).includes(word); if (!on) await p.waitForTimeout(250); }
     console.log(`# ${ENG} k ${name}: the word on the node ${on}; loads ${await loads(p)} (was ${n0}); why ${await why(p)}; line ${await lineOn(p)}`);
