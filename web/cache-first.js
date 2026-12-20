@@ -9,7 +9,7 @@
 // turns it into a visible error, R5); it holds nothing else back (R19). The limit runs until the answer
 // STARTS (the fetch resolves): a big photo on a slow link is not cut off half way.
 // Deps come in so test/cache-first.test.mjs runs makeCacheFirst on fakes.
-const CF_OFF=Object.freeze({shell_timeout_ms:0,read_timeout_ms:0,persist_storage:false,boot_last_app_first:false,bible_verses_first:false,journal_preview:false,data_etag:false});   // the switch off; its keys == lib/offline.mjs CACHE_FIRST_DEFAULTS (test pins)
+const CF_OFF=Object.freeze({shell_timeout_ms:0,read_timeout_ms:0,persist_storage:false,boot_last_app_first:false,bible_verses_first:false,journal_preview:false,data_etag:false,auto_update:false,update_poll_ms:0});   // the switch off; its keys == lib/offline.mjs CACHE_FIRST_DEFAULTS (test pins). update_poll_ms 0: PAUpdate's own 15 min
 const CF_REMEMBER_KEY='pa_cache_first';   // localStorage: the node's last answer, for the reads of a boot before the node answers
 const CF_CFG_KIND='pa-cfg';               // == web/sw.js CFG_KIND: the shell hands the worker its time limits
 const CF_FRESH_KIND='pa-fresh';           // == web/sw.js FRESH_KIND: the next shell load waits for the node (an update reload)
@@ -25,7 +25,7 @@ const cfMs=(v)=>Number.isInteger(v)&&v>=0?v:null;
 // The node's config (or a remembered copy) → the three settings; anything missing or malformed is the OFF value.
 function cfClean(raw){
   const o={...CF_OFF}; if(!raw||typeof raw!=='object') return o;
-  for(const k of ['shell_timeout_ms','read_timeout_ms']) if(cfMs(raw[k])!=null) o[k]=raw[k];
+  for(const k of ['shell_timeout_ms','read_timeout_ms','update_poll_ms']) if(cfMs(raw[k])!=null) o[k]=raw[k];
   for(const k of Object.keys(CF_OFF)) if(typeof CF_OFF[k]==='boolean'&&typeof raw[k]==='boolean') o[k]=raw[k];   // the on/off switches
   return o;
 }
@@ -43,6 +43,7 @@ const cfIsRead=(opt)=>{ const m=String(opt&&opt.method||'GET').toUpperCase(); re
 // setTimeout/clearTimeout.
 function makeCacheFirst(d){
   let cfg=cfClean(d.recall(CF_REMEMBER_KEY)), persistAsked=false;
+  const takers=[];   // onTake(fn): told after each config answer (web/update.js re-arms its poll when the interval changed)
   const status={persist:'',error:'',timeouts:0};
   // One read under the limit. fetchFn(url,init) is the browser's fetch; the init object is passed through
   // untouched when no limit applies (switch off, a write, a long read): exactly today's call.
@@ -72,6 +73,7 @@ function makeCacheFirst(d){
     cfg=cfClean(raw); d.remember(CF_REMEMBER_KEY,Object.keys(CF_OFF).some((k)=>cfg[k])?cfg:null);   // off: nothing kept, as today
     d.post({kind:CF_CFG_KIND,shell_timeout_ms:cfg.shell_timeout_ms,read_timeout_ms:cfg.read_timeout_ms});
     persist();
+    for(const fn of takers){ try{ fn(); }catch(_){ /* a listener's fault must not stop the hand-over; that listener keeps its old setting */ } }
   }
   // navigator.storage.persist() once per load in the home-screen app: WebKit spares a persisted origin from eviction.
   function persist(){
@@ -103,7 +105,7 @@ function makeCacheFirst(d){
   // P3: the app-side switches by app (the key names stay in this file, R3), answered from this shell's memory, never the node,
   // so an app asks at each use. bible: offline.bible_verses_first (web/bible-first.inline.html).
   const flags=()=>({ok:true,bible:cfg.bible_verses_first});
-  return { read, take, beforeReload, afterReload, peek, flags, FLAGS_KIND:CF_FLAGS_KIND, raceOn:()=>cfg.shell_timeout_ms>0, bootFirst:()=>cfg.boot_last_app_first, dataTag:()=>cfg.data_etag, settings:()=>({...cfg}), status:()=>({...status}) };
+  return { read, take, beforeReload, afterReload, peek, flags, FLAGS_KIND:CF_FLAGS_KIND, raceOn:()=>cfg.shell_timeout_ms>0, bootFirst:()=>cfg.boot_last_app_first, dataTag:()=>cfg.data_etag, autoUpdate:()=>cfg.auto_update, pollMs:()=>cfg.update_poll_ms, onTake:(fn)=>{ takers.push(fn); }, settings:()=>({...cfg}), status:()=>({...status}) };
 }
 const PACacheFirst=makeCacheFirst({
   recall:(k)=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(_){ return null; /* blocked or unreadable: the OFF values */ } },

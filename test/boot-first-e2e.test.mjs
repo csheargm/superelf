@@ -48,6 +48,7 @@ before(async () => {
   N.off = await node({ boot_last_app_first: false });               // P1 on, P2 off
   N.p2only = await node({ ...P1_OFF });                             // P1 off, P2 on (case e: P2 alone)
   N.none = await node({ ...P1_OFF, boot_last_app_first: false });   // both off: today before P1
+  N.noauto = await node({ auto_update: false });                    // P1 and P2 on, the automatic update off (ADR 0067)
   browser = await chromium.launch();
 });
 after(async () => { if (browser) await browser.close(); for (const n of Object.values(N)) { await n.proxy.close(); await stopWeb(n.web); rmTemp(n.root); } });
@@ -190,29 +191,41 @@ test('MUST HOLD: a signed-out boot and a first run open nothing, though the devi
 });
 
 // Review finding, P2 round 1: after a deploy, with the shell from the device (its node answer hangs), the boot's update
-// check found the early app open and idle and reloaded the page under the user, into the same cached build (that reload
-// waits the read limit for the stuck node, and the page is torn down about 10 s after the app was usable). origin/main
-// shows the update line instead: its app has only just opened and does not answer in BUSY_REPLY_MS. The early app keeps
-// that answer. The page's navigation requests count the reloads (a page evaluate cannot: it waits while a reload is
-// pending; the proxy cannot: the worker may still hold the first, stuck shell request).
-// Before the fix both cases failed in Chromium and WebKit on the Mac mini: a second shell load at ~2.1 s. No switch-off control:
-// with this tiny probe app the switch-off boot (as origin/main) may also reload, since its app can answer idle in time.
-for (const [name, shell, rev] of [['stuck', 'hang', 'b'], ['slower than the shell limit (6 s)', 6000, 'c']]) {
-  const n = 'on';   // the shipped defaults
-  test(`a deploy with the shell ${name}, switch on: the app opened at launch stays; the update line shows, no reload under the user`, { skip, timeout: 150000 }, async () => {
+// check found the early app open and idle and reloaded the page under the user, into the same cached build. The answer
+// then was the line only (PABootFirst.holds, now removed). ADR 0067 (2026-12-19: the iPad ran old ink code after a deploy)
+// replaces it: with offline.auto_update on, the boot check reloads ONCE by itself when nothing was touched since launch
+// and nothing is unsaved; the launch's own restore brings the app back. A link that still serves the old shell then shows
+// the line (one automatic reload per build in a tab, never a loop: case f of test/stale-build-e2e.test.mjs). The 6 s
+// shell reaches the new build with no tap. CONTROL (offline.auto_update off): the line, no reload, as before.
+const footerBuild = (p) => p.evaluate(() => { const m = /\bv\d[^ ]* · (.+)$/.exec(((document.querySelector('#ver-lbl') || {}).textContent || '').trim()); return m ? m[1] : ''; }).catch(() => '');
+for (const [name, shell, rev, n] of [['stuck', 'hang', 'b', 'on'], ['slower than the shell limit (6 s)', 6000, 'c', 'on'], ['stuck, CONTROL auto update off', 'hang', 'b', 'noauto'], ['slower than the shell limit (6 s), CONTROL auto update off', 6000, 'c', 'noauto']]) {
+  const auto = n === 'on', stuck = shell === 'hang';
+  test(`a deploy with the shell ${name}: ${!auto ? 'the line, no reload under the user' : stuck ? 'one automatic reload, then the line, no loop' : 'the new build by itself, no tap, the app open'}`, { skip, timeout: 150000 }, async () => {
     const ctx = await context(), w = await warm(N[n], ctx);   // open over the deploy: Playwright's WebKit quirk (test/cache-first-e2e.test.mjs slowDeploy)
     await N[n].deploy(rev);
     N[n].proxy.rule = (u) => (u === '/' || u === '/index.html' ? shell : 0);   // /api/build and the app page answer at once
     const p = await ctx.newPage(), t0 = Date.now(), shells = [];
     p.on('request', (r) => { if (r.isNavigationRequest() && r.frame() === p.mainFrame()) shells.push(Date.now() - t0); });
     p.goto(N[n].url, { waitUntil: 'commit', timeout: 30000 }).catch(() => { /* the stuck shell is the case */ });
-    await p.waitForTimeout(25000);   // past the shell limit, the loaders, the check, and the 10 s read limit an update reload waits
-    const line = await p.evaluate(() => !!document.querySelector('#updBar.on')).catch(() => false), up = await appShown(p);
-    console.log(`# ${ENG} deploy, shell ${name}: shell loads asked at ${shells.join(', ')} ms; line ${line}; app ${up}`);
+    // Past the shell limit, the loaders, the check, the 10 s read limit an update reload waits, and its boot.
+    await p.waitForTimeout(auto ? 40000 : 25000);
+    const line = await p.evaluate(() => !!document.querySelector('#updBar.on')).catch(() => false), up = await appShown(p), build = await footerBuild(p);
+    console.log(`# ${ENG} deploy, shell ${name}: shell loads asked at ${shells.join(', ')} ms; line ${line}; app ${up}; build ${build}`);
     assert.ok(shells.length >= 1, 'the launch was seen (R14: the case ran)');
-    assert.equal(line, true, 'the newer build is offered by the line (the deploy was seen)');
     assert.equal(up, true, 'the last app is open');
-    assert.equal(shells.length, 1, 'no update reload under the open app: nothing done in it is lost');
+    if (!auto) {
+      assert.equal(line, true, 'the newer build is offered by the line (the deploy was seen)');
+      assert.equal(shells.length, 1, 'no update reload under the open app');
+    } else if (stuck) {
+      assert.equal(line, true, 'the reload landed on the same cached build: the line');
+      assert.equal(shells.length, 2, 'exactly one automatic reload');
+      const at = shells.length; await p.waitForTimeout(10000);
+      assert.equal(shells.length, at, 'no loop');
+    } else {
+      assert.ok(build.startsWith(rev.repeat(7)), `the new build, no tap (${build})`);
+      assert.equal(line, false, 'nothing to tap');
+      assert.equal(shells.length, 2, 'one automatic reload');
+    }
     N[n].proxy.rule = () => 0; await p.close(); await w.close(); await ctx.close();
   });
 }
