@@ -68,7 +68,7 @@ h2{font:700 22px/1.2 Georgia,"Times New Roman","PingFang SC","Hiragino Sans GB",
 <div id="pa-notice" class="pa-notice"></div>
 <!--PA_NOTE_UI-->
 <!--PA_CHAT_UI-->
-<!--PA_SETTINGS_UI-->
+<!--PA_SETTINGS_UI--><!--PA_PDF-->
 
 <div id="app">
   <div id="top">
@@ -95,10 +95,10 @@ const TOOLS=[
   {k:'explain',ic:'💡',t:'Explain 讲解',d:'Hard parts, simply',c:['#16a085','#55efc4'],p:'Find the hardest or most confusing ideas in my notes and explain each simply, with an everyday example.'},
   {k:'plan',ic:'📅',t:'Exam plan 复习计划',d:'What to review first',c:['#c0392b','#ff7675'],p:'Turn my notes into a 3-day exam review plan: what to study each day, in what order, and what to practice.'},
 ];
-const TOOL_BY=Object.fromEntries(TOOLS.map(t=>[t.k,t]));
-const IDX_FILE='notebooks.json';
+const TOOL_BY=Object.fromEntries(TOOLS.map(t=>[t.k,t])); const IDX_FILE='notebooks.json';
 const idxF=PAStore.file(IDX_FILE,{shape:(d)=>Array.isArray(d&&d.notebooks)?'':'no notebooks list',
   unreadable:(why)=>'Notebook list unreadable · 笔记本列表无法读取 ('+why+')'});
+let importing=null;   // the notebook a PDF import is filling now (its cover says so)
 let idx={notebooks:[]}, idxDirty=false, idxTimer=null, curId=null, tab='home', target=null, search='', ctxCache={};
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $=(s)=>document.querySelector(s);
@@ -107,10 +107,8 @@ const find=(id)=>idx.notebooks.find(n=>n.id===id);
 const genId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const grad=(i)=>{ const c=COLORS[(i|0)%COLORS.length]; return 'linear-gradient(135deg,'+c[0]+','+c[1]+')'; };
 function ago(t){ if(!t) return ''; const s=(Date.now()-t)/1000; if(s<60) return 'just now 刚刚'; if(s<3600) return Math.floor(s/60)+' min 分钟前'; if(s<86400) return Math.floor(s/3600)+' h 小时前'; return Math.floor(s/86400)+' d 天前'; }
-function say(t){ const el=$('#status'); el.textContent=t||''; el.classList.toggle('on',!!t); if(t) setTimeout(()=>{ if(el.textContent===t) say(''); },6000); }
-$('#status').addEventListener('click',()=>say(''));
-function paNotice(t){ const el=$('#pa-notice'); el.textContent=t; el.classList.add('on'); }
-$('#pa-notice').addEventListener('click',()=>$('#pa-notice').classList.remove('on'));
+function say(t){ const el=$('#status'); el.textContent=t||''; el.classList.toggle('on',!!t); if(t) setTimeout(()=>{ if(el.textContent===t) say(''); },6000); } $('#status').addEventListener('click',()=>say(''));
+function paNotice(t){ const el=$('#pa-notice'); el.textContent=t; el.classList.add('on'); } $('#pa-notice').addEventListener('click',()=>$('#pa-notice').classList.remove('on'));
 
 // ── the notebook index (PAStore) ──────────────────────────────────────────────────────────
 async function loadIdx(){
@@ -120,13 +118,11 @@ async function loadIdx(){
   else say(r.text);
   writeFace(); render();
 }
-function persistIdx(){ idxDirty=true; clearTimeout(idxTimer); idxTimer=setTimeout(flushIdx,500); }
-async function flushIdx(){ clearTimeout(idxTimer); if(!idxDirty) return; idxDirty=false;
-  const why=await idxF.save(idx); if(why){ idxDirty=true; say(why); } else writeFace(); }
+function persistIdx(){ idxDirty=true; clearTimeout(idxTimer); idxTimer=setTimeout(flushIdx,500); } async function flushIdx(){ clearTimeout(idxTimer); if(!idxDirty) return ''; idxDirty=false;   // '' = saved, else why not
+  const why=await idxF.save(idx); if(why){ idxDirty=true; say(why); } else writeFace(); return why||''; }
 function writeFace(){ if(!idxF.loaded) return;
   PA.req('save-data',{path:'face.json',what:'data',data:JSON.stringify({value:String(idx.notebooks.length),ts:Date.now()})}); }
-window.addEventListener('pagehide',()=>{ flushIdx(); });
-if(window.PABusy) PABusy.watch(()=>idxDirty);
+window.addEventListener('pagehide',()=>{ flushIdx(); }); if(window.PABusy) PABusy.watch(()=>idxDirty);
 
 // ── the pad: handwriting, photos, scans (PANote) ─────────────────────────────────────────
 const textOf=(nb)=>{ for(const p of (nb.pages||[])){ const t=String(p.pageHtml||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim(); if(t) return t.slice(0,120); } return ''; };
@@ -164,17 +160,20 @@ async function openNb(id){
 }
 
 // ── the AI study buddy (PAChat) ───────────────────────────────────────────────────────────
-// The notebook's transcript (typed + handwriting + photo text, read on the node) rides on the FIRST turn of a thread.
-const keyId=(k)=>String(k||'').split(':')[1];
-const keyTool=(k)=>String(k||'').split(':')[2];
-async function loadCtx(id){
-  const e=find(id); if(!e) return;
-  const r=await PA.req('note-text',{paths:[path(id)],fields:['src']});
-  let txt='', pending=0;
-  if(r&&r.ok){ pending=r.pending|0;
-    (r.pages||[]).forEach((p,i)=>{ const s=p.src||{}; const parts=[s.typed,s.ink&&('(handwriting) '+s.ink),s.photo&&('(photo) '+s.photo)].filter(x=>x&&String(x).trim());
-      if(parts.length) txt+='\n[Page '+(i+1)+'] '+parts.join('\n'); }); }
-  txt=txt.trim().slice(0,14000);
+// The notebook's transcript (typed + handwriting + photo text, read on the node) rides on the FIRST turn of a thread. A PDF page
+// (ADR 0067), one rule with no guess: BOTH its picture transcript and its text layer, labelled, once when equal, each cut at page_ctx_chars.
+const keyId=(k)=>String(k||'').split(':')[1]; const keyTool=(k)=>String(k||'').split(':')[2]; const tpath=(id)=>'nb/'+id+'.pdftext.json', isPdf=(e)=>!!(e&&e.src&&e.src.kind==='pdf');
+async function pdfTexts(id,e){ if(!isPdf(e)) return [];   // a PDF notebook's page text, by page position (sidecar keyed by page id)
+  const [a,b]=await Promise.all([PA.req('data',{path:path(id)}),PA.req('data',{path:tpath(id)})]);
+  try{ const m=JSON.parse(b.text).pages||{}; return JSON.parse(a.text).pages.map(p=>m[p.id]||''); }catch(_){ return []; } }   // no sidecar: pictures are read like photos
+async function loadCtx(id){   const e=find(id); if(!e) return;
+  const [r,pt]=await Promise.all([PA.req('note-text',{paths:[path(id)],fields:['src']}),pdfTexts(id,e)]);
+  const L=isPdf(e)&&window.PAPdf?PAPdf.limits():{ctx_chars:14000}, cut=(s)=>s.length>L.page_ctx_chars?s.slice(0,L.page_ctx_chars)+'…':s, sq=(s)=>s.replace(/\s+/g,' ');
+  let txt='', pending=0, any=false; const recs={}; if(r&&r.ok) (r.pages||[]).forEach((p,i)=>{ recs[Number.isInteger(p.page)?p.page+1:i+1]=p;   /* the broker's page is 0-based */ });
+  for(let n=1,N=Math.max(pt.length,...Object.keys(recs).map(Number),0);n<=N;n++){ const p=recs[n]||{}, s=p.src||{}, t=String(pt[n-1]||'').trim(), ph=String(s.photo||'').trim(); if(p.pending) pending++;
+    const parts=[s.typed,s.ink&&('(handwriting) '+s.ink),ph&&sq(ph)!==sq(t)&&('(photo) '+cut(ph)),t&&('(PDF text) '+cut(t))].filter(x=>x&&String(x).trim());
+    any=any||parts.length>0; txt+='\n[Page '+n+'] '+(parts.length?parts.join('\n'):p.pending?'(still being transcribed)':'(nothing readable on this page)'); } if(!any) txt='';
+  const cap=L.ctx_chars; txt=txt.trim(); if(txt.length>cap) txt=txt.slice(0,cap)+'\n(The rest of the notebook was left out: too long.)';
   ctxCache[id]=txt?txt+(pending?'\n(Some pages are still being transcribed.)':''):'(The notebook has no readable text yet'+(pending?' — pages are still being transcribed':'')+'.)';
 }
 const chat=PAChat.fullscreen({
@@ -198,9 +197,9 @@ async function runTool(k){
 }
 
 // ── Books-style screens ──────────────────────────────────────────────────────────────────
-const sorted=()=>idx.notebooks.slice().sort((a,b)=>(b.opened||b.updated||b.created||0)-(a.opened||a.updated||a.created||0));
-function coverHtml(n,i){ return '<button type="button" class="cover" data-open="'+esc(n.id)+'" style="background:'+grad(n.color)+'">'+
-  '<div class="c">'+esc(n.course||'')+'</div><div class="t">'+esc(n.title)+'</div><div class="m">'+(n.pages||1)+' p, '+esc(ago(n.updated||n.created))+'</div></button>'; }
+const sorted=()=>idx.notebooks.slice().sort((a,b)=>(b.opened||b.updated||b.created||0)-(a.opened||a.updated||a.created||0)); function coverHtml(n,i){ return '<button type="button" class="cover" data-open="'+esc(n.id)+'" style="background:'+grad(n.color)+'">'+
+  '<div class="c">'+esc(n.course||'')+'</div><div class="t">'+esc(n.title)+'</div><div class="m">'+(n.pages||1)+' p, '+esc(ago(n.updated||n.created))+pdfBadge(n)+'</div></button>'; }
+const pdfBadge=(n)=>!isPdf(n)?'':n.src.state==='done'?', PDF':n.id===importing?', importing 导入中':', import stopped at '+n.src.done+'/'+n.src.total+' 导入停于 '+n.src.done+'/'+n.src.total;   // ',' not ' · ': PALang would split the line
 function shelfItem(n){ return '<div class="shelfitem">'+coverHtml(n)+'<button type="button" class="edit" data-edit="'+esc(n.id)+'">Edit 编辑</button></div>'; }
 const addCover='<button type="button" class="cover add" data-new="1"><div><div class="plus">＋</div>New notebook<br>新建笔记本</div></button>';
 function render(){
@@ -238,13 +237,11 @@ $('#scroll').addEventListener('click',(ev)=>{
   else if(b.dataset.edit) sheetEdit(b.dataset.edit);
   else if(b.dataset.tool) runTool(b.dataset.tool);
 });
-$('#tab-home').addEventListener('click',()=>{ tab='home'; render(); });
-$('#tab-lib').addEventListener('click',()=>{ tab='lib'; render(); });
+$('#tab-home').addEventListener('click',()=>{ tab='home'; render(); }); $('#tab-lib').addEventListener('click',()=>{ tab='lib'; render(); });
 
 // ── new / edit sheet (in-page, no browser dialogs) ─────────────────────────────────────
 let sw=0;
-function closeSheet(){ $('#sheet').classList.remove('on'); $('#sheetin').innerHTML=''; }
-$('#sheet').addEventListener('click',(e)=>{ if(e.target.id==='sheet') closeSheet(); });
+function closeSheet(){ $('#sheet').classList.remove('on'); $('#sheetin').innerHTML=''; } $('#sheet').addEventListener('click',(e)=>{ if(e.target.id==='sheet') closeSheet(); });
 function swatches(){ return COLORS.map((c,i)=>'<button type="button" data-sw="'+i+'" class="'+(i===sw?'on':'')+'" style="background:linear-gradient(135deg,'+c[0]+','+c[1]+')" aria-label="Color '+(i+1)+'"></button>').join(''); }
 function wireSheet(){ $('#sheetin').querySelectorAll('[data-sw]').forEach(b=>b.addEventListener('click',()=>{ sw=+b.dataset.sw; $('#sheetin .sw').innerHTML=swatches(); wireSheet(); })); }
 function sheetNew(){
@@ -254,16 +251,33 @@ function sheetNew(){
     '<label>Course 课程 (optional)</label><input type="text" id="f-course" placeholder="e.g. CHEM 201" maxlength="40">'+
     '<label>Paper 纸张</label><select id="f-tpl">'+TEMPLATES.map(t=>'<option value="'+t[0]+'">'+t[1]+'</option>').join('')+'</select>'+
     '<label>Cover 封面</label><div class="sw">'+swatches()+'</div>'+
-    '<div class="btns"><button type="button" id="f-cancel">Cancel 取消</button><button type="button" class="go" id="f-ok">Create 创建</button></div>';
+    '<div class="btns"><button type="button" id="f-pdf">From PDF · 从 PDF 新建</button></div><div class="btns"><button type="button" id="f-cancel">Cancel 取消</button><button type="button" class="go" id="f-ok">Create 创建</button></div>';
   $('#sheet').classList.add('on'); wireSheet(); $('#f-cancel').onclick=closeSheet;
-  const go=async()=>{ const title=$('#f-title').value.trim()||'Untitled 未命名', course=$('#f-course').value.trim(), tpl=$('#f-tpl').value;
-    const id=genId(), now=Date.now();
-    const nb={v:2,id,created:now,updated:now,template:tpl,pages:[{id:genId(),created:now,updated:now,strokes:[],pageHtml:'',images:[]}]};
-    const w=await PA.req('save-data',{path:path(id),data:JSON.stringify(nb),what:'note'});
-    if(!w||w.ok===false){ say((w&&w.text)||'Notebook not created · 未能创建'); return; }
-    idx.notebooks.push({id,title,course,color:sw,template:tpl,created:now,updated:now,opened:now,pages:1,preview:''});
-    persistIdx(); closeSheet(); render(); openNb(id); };
-  $('#f-ok').onclick=go; $('#f-title').addEventListener('keydown',(e)=>{ if(e.key==='Enter') go(); }); $('#f-title').focus();
+  const go=async()=>{ const nb=await create($('#f-title').value.trim()||'Untitled 未命名',$('#f-course').value.trim(),$('#f-tpl').value,[newPage()]);
+    if(nb){ closeSheet(); render(); openNb(nb.id); } };
+  $('#f-ok').onclick=go; $('#f-pdf').onclick=fromPdf; $('#f-title').addEventListener('keydown',(e)=>{ if(e.key==='Enter') go(); }); $('#f-title').focus();
+  if(window.PATips&&window.PAPdf){ PATips.register({id:'sn-pdf',anchor:'#f-pdf',text:'From PDF: each page becomes a notebook page you can write on. · 从 PDF 新建：每一页都变成可以手写的笔记页。'}); PATips.check(); }
+}
+const newPage=(x)=>Object.assign({id:genId(),created:Date.now(),updated:Date.now(),strokes:[],pageHtml:'',images:[]},x);
+const saveNb=async(nb)=>{ const w=await PA.req('save-data',{path:path(nb.id),data:JSON.stringify(nb),what:'note'}); return w&&w.ok!==false?'':((w&&w.text)||'Not saved · 未保存'); };
+async function create(title,course,tpl,pages,src){ const id=genId(), now=Date.now(), nb={v:2,id,created:now,updated:now,template:tpl,pages};
+  const why=await saveNb(nb); if(why){ say(why); return null; }
+  idx.notebooks.push({id,title,course,color:sw,template:tpl,created:now,updated:now,opened:now,pages:pages.length,preview:'',src}); persistIdx(); return nb; }
+function fromPdf(){   // PAPdf (docs/adr/0067) runs the picker, the checks, the progress and Stop; this saves each page as it arrives
+  if(!window.PAPdf){ say('PDF reader not available on this node · 此节点没有 PDF 阅读器'); return; }
+  const f={title:$('#f-title').value.trim(),course:$('#f-course').value.trim(),tpl:$('#f-tpl').value}, texts={}; let nb=null, e=null;
+  const saveTexts=()=>PA.req('save-data',{path:tpath(nb.id),data:JSON.stringify({v:1,pages:texts}),what:'data'}).then(w=>w&&w.ok!==false?'':((w&&w.text)||'Page text not saved · 页面文字未保存'));
+  PAPdf.importPdf({ratio:PANote.PAGE_H/PANote.PAGE_W,
+    onStart:(s)=>{ f.title=f.title||s.name.replace(/\.pdf$/i,''); f.src={kind:'pdf',name:s.name,total:s.total,done:0,state:'importing'}; },
+    addPage:async(p)=>{ const pg=newPage(p.skipped?{pageHtml:esc('PDF page '+p.num+' was not imported ('+p.reason+') · 第 '+p.num+' 页未能导入')}:{images:[Object.assign({path:p.path},p.place)]});
+      if(!nb){ nb=await create(f.title,f.course,f.tpl,[pg],f.src); if(!nb) return {ok:false,text:'Notebook not created · 未能创建'}; e=find(nb.id); importing=nb.id; }
+      else { nb.pages.push(pg); const why=await saveNb(nb); if(why) return {ok:false,text:why}; }
+      if(p.text){ texts[pg.id]=p.text; if(!e.preview) e.preview=p.text.slice(0,120); }
+      e.src.done=p.num; e.pages=nb.pages.length; e.updated=Date.now(); idxDirty=true;   // the index is written WITH each page (a debounce never fires while pages arrive): a crash leaves the notebook listed, "import stopped at k/n"
+      const why=await flushIdx()||(p.num%5?'':await saveTexts()); return why?{ok:false,text:why}:{ok:true}; },
+  }).then(async(r)=>{ importing=null; if(!nb){ if(r.text) say(r.text); return; }
+    e.src.state=r.state==='done'?'done':'stopped'; const why=await saveTexts(); persistIdx(); await flushIdx(); if(why) say(why);
+    closeSheet(); render(); if(r.open) openNb(nb.id); });
 }
 function sheetEdit(id){
   const n=find(id); if(!n) return; sw=n.color|0;
@@ -280,8 +294,7 @@ function sheetEdit(id){
 }
 
 // ── ⚙ settings: the app's own system prompt, editable and resettable ─────────────────────
-if(window.PASettings&&PASettings.available) PASettings.attach({host:$('#gearhost'),appPrompt:SYSTEM});
-loadIdx();
+if(window.PASettings&&PASettings.available) PASettings.attach({host:$('#gearhost'),appPrompt:SYSTEM}); loadIdx();
 </script>
 </body>
 </html>

@@ -1,0 +1,144 @@
+<!-- PAPdf — PDF pages as pictures and text（PDF 转图片和文字）, on the device, inside the app sandbox (docs/adr/0067).
+     An app asks for it with ONE marker, PA_PDF (an HTML comment, once in <body>; written here without the comment
+     delimiters, or web.mjs would replace it inside this header). web.mjs then puts the vendored PDF.js below this
+     header as INERT text blocks (lib/pdf-vendor.mjs; the PA_PDF_VENDOR marker) and the node's limits into LIMITS.
+     Apps without the marker get none of it.
+     WHY SO (the sandbox, lib/offline.mjs APP_CSP, is unchanged): no Worker, no wasm, no eval, no fetch, no import(url).
+       - pdf.js's worker code runs on the page's own thread: the worker block sets globalThis.pdfjsWorker first;
+       - useWasm:false: the JBIG2/CCITT and JPEG 2000 decoders are the pure-JS ones, loaded from their own block only
+         when such an image appears (noWasm below; the one patch to the worker, tools/vendor-pdfjs.mjs);
+       - the cMaps come from a JSON block (Chinese only: a refused one is counted, see missing()); standard fonts are
+         not shipped (system fonts stand in);
+       - isEvalSupported:false (the CSP blocks eval anyway: the font-eval class of bugs is closed twice).
+     API (every failure is {ok:false, code, text}; text is "中文 · English", PALang shows the user's side)
+       PAPdf.limits()                      → the node's limits (lib/pdf-vendor.mjs PDF_LIMIT_DEFAULTS + config)
+       PAPdf.load()                        → Promise of pdfjsLib (once; LIMITS.load_ms)
+       PAPdf.open(file)                    → {ok, doc, n, close(), missing()}  size checked BEFORE reading
+       PAPdf.page(doc, num, {signal})      → {ok, blob, w, h, text}  JPEG on white, text '' when the page has none
+       PAPdf.placeOnSheet(w, h, ratio)     → {x,y,w,h} as fractions of the sheet WIDTH ("contain" in a w:1 × h:ratio sheet)
+       PAPdf.importPdf(opts)               → the import sheet (web/pdf-import.inline.html, carried below)
+     Driven by test/pdf-vendor.test.mjs (unit) and test/smart-notebook-pdf-e2e.test.mjs (Chromium and WebKit). -->
+<!--PA_PDF_VENDOR-->
+<script id="pa-pdf-script">
+(function(){
+  if(window.PAPdf) return;   // the marker placed twice: one component
+  const LIMITS=Object.freeze(Object.assign({}, /*PA_PDF_LIMITS*/null));
+  const MB=1024*1024, PAGE_TEXT_MAX=6000;   // a page's text is cut at 6000 (guessed)
+  const TXT={
+    noLib:'此节点没有 PDF 阅读器 · PDF reader not available on this node',
+    loadSlow:'PDF 阅读器启动超时 · The PDF reader took too long to start',
+    noFile:'未选择 PDF · No PDF chosen',
+    locked:'此 PDF 已加密 · This PDF is locked',
+    bad:'无法读取此 PDF · Not a readable PDF',
+    openSlow:'打开 PDF 超时 · Opening the PDF took too long',
+    tooBig:(mb,lim)=>'此 PDF 为 '+mb+' MB，上限 '+lim+' MB · This PDF is '+mb+' MB; the limit is '+lim+' MB',
+    pageSlow:(n)=>'第 '+n+' 页超时 · Page '+n+' took too long',
+    pageBad:(n)=>'第 '+n+' 页无法显示 · Page '+n+' could not be drawn',
+    missing:'部分文字所用的字体本阅读器没有，可能缺字 · Some text uses fonts this reader lacks; characters may be missing',
+  };
+  const err=(code,text)=>({ok:false,code,text});
+  const ready={}, mods={};
+  let loading=null;
+  // A deadline that rejects with a named error (R19). A timer runs only between tasks: pdf.js's parser yields one every
+  // ~20 ms (yieldTask below), but ONE huge operand or image still runs to its end first (ADR 0067, known limits).
+  const within=(p,ms,text)=>new Promise((res,rej)=>{ const t=setTimeout(()=>rej(Object.assign(new Error(text),{timeout:true})),ms);
+    Promise.resolve(p).then((v)=>{ clearTimeout(t); res(v); },(e)=>{ clearTimeout(t); rej(e); }); });
+  // The patched worker (lib/pdf-vendor.mjs PATCHES) resumes its parser on this: a real task, so a tap, Stop and the
+  // time limits run between slices instead of waiting for the whole page (a microtask resume starved them all).
+  const yieldTask=()=>new Promise((r)=>setTimeout(r,0));
+  // An inert block becomes a module script once; the text block is removed to free its memory.
+  function runBlock(id){
+    if(ready[id]) return ready[id].p;
+    const src=document.getElementById('pa-pdf-'+id);
+    if(!src) return Promise.reject(new Error(TXT.noLib));
+    let res; const p=new Promise((r)=>{ res=r; }); ready[id]={p,res};
+    const s=document.createElement('script'); s.type='module';
+    s.textContent=src.textContent+'\n;globalThis.PAPdf._ready('+JSON.stringify(id)+');';
+    src.remove(); document.head.appendChild(s);
+    return p.then(()=>{ s.remove(); });
+  }
+  function load(){
+    if(loading) return loading;
+    loading=within(runBlock('worker').then(()=>runBlock('lib')).then(()=>{
+      if(!window.pdfjsLib||!window.pdfjsWorker) throw new Error(TXT.noLib);
+      return window.pdfjsLib; }), LIMITS.load_ms, TXT.loadSlow);
+    loading.catch(()=>{ /* reported to each caller through the same promise (open() turns it into {ok:false}) */ });
+    return loading;
+  }
+  // The patched worker asks for a decoder by its file name (jbig2_nowasm_fallback.js / openjpeg_nowasm_fallback.js).
+  async function noWasm(name){
+    const id=/^jbig2/.test(name)?'jbig2':/^openjpeg/.test(name)?'openjpeg':'';
+    if(!id) throw new Error('unknown decoder '+name);
+    if(!mods[name]) await within(runBlock(id), LIMITS.load_ms, TXT.loadSlow);
+    if(typeof mods[name]!=='function') throw new Error(TXT.noLib);
+    return {default:mods[name]};
+  }
+  let cmapTable=null;
+  const cmaps=()=>{ if(cmapTable) return cmapTable; const el=document.getElementById('pa-pdf-cmaps');
+    cmapTable=el?JSON.parse(el.textContent):{}; if(el) el.remove(); return cmapTable; };
+  const b64=(s)=>{ const raw=atob(s), out=new Uint8Array(raw.length); for(let i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i); return out; };
+  async function open(file){
+    if(!file) return err('no-file',TXT.noFile);
+    if(file.size>LIMITS.max_mb*MB) return err('too-big',TXT.tooBig(Math.ceil(file.size/MB),LIMITS.max_mb));
+    let lib; try{ lib=await load(); }catch(e){ return err(e.timeout?'load-timeout':'no-lib',e.message||TXT.noLib); }
+    let bytes; try{ bytes=new Uint8Array(await file.arrayBuffer()); }catch(_){ return err('unreadable',TXT.bad); }
+    const refused=new Set();
+    class Factory{ async fetch({kind,filename}){
+      const k=String(filename||'').replace(/\.bcmap$/,'');
+      if(kind==='cMapUrl'){ const t=cmaps()[k]; if(t) return b64(t); refused.add(k); }
+      throw new Error('not shipped: '+filename); } }   // a standard font: pdf.js falls back to a system font
+    const task=lib.getDocument({data:bytes,isEvalSupported:false,useWasm:false,BinaryDataFactory:Factory,cMapUrl:'pa-pdf:/cmaps/',
+      cMapPacked:true,enableXfa:false,isImageDecoderSupported:!!LIMITS.image_decoder,maxImageSize:LIMITS.max_image_px});
+    try{ const doc=await within(task.promise,LIMITS.open_ms,TXT.openSlow);
+      return {ok:true,doc,n:doc.numPages,close:()=>task.destroy(),missing:()=>[...refused]}; }
+    catch(e){ try{ task.destroy(); }catch(_){ /* already torn down by the failure */ }
+      const n=e&&e.name;
+      if(e&&e.timeout) return err('open-timeout',TXT.openSlow);
+      if(n==='PasswordException') return err('locked',TXT.locked);
+      return err('bad',TXT.bad); }
+  }
+  let canvas=null;
+  async function page(doc,num,o){
+    const opts=o||{}, signal=opts.signal;
+    let pg, task=null;
+    const abort=()=>{ if(task) task.cancel(); };
+    if(signal) signal.addEventListener('abort',abort);
+    try{
+      pg=await within(doc.getPage(num),LIMITS.page_ms,TXT.pageSlow(num));
+      const vp0=pg.getViewport({scale:1});
+      const scale=Math.min(LIMITS.page_width_px/vp0.width, LIMITS.page_max_height_px/vp0.height);
+      const vp=pg.getViewport({scale});
+      canvas=canvas||document.createElement('canvas');
+      canvas.width=Math.max(1,Math.floor(vp.width)); canvas.height=Math.max(1,Math.floor(vp.height));
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle='#fff'; ctx.fillRect(0,0,canvas.width,canvas.height);   // pdf.js leaves it transparent: black in a JPEG
+      task=pg.render({canvasContext:ctx,viewport:vp,background:'#fff'});
+      await within(task.promise,LIMITS.page_ms,TXT.pageSlow(num)).catch((e)=>{ task.cancel(); throw e; });
+      const blob=await within(new Promise((r)=>canvas.toBlob(r,'image/jpeg',LIMITS.jpeg_quality)),LIMITS.page_ms,TXT.pageSlow(num));
+      if(!blob) return err('draw',TXT.pageBad(num));
+      const w=canvas.width, h=canvas.height;
+      let text='';
+      try{ const tc=await within(pg.getTextContent(),LIMITS.text_ms,TXT.pageSlow(num));
+        text=tc.items.map((it)=>(it.str||'')+(it.hasEOL?'\n':'')).join('').replace(/[ \t]+\n/g,'\n').trim().slice(0,PAGE_TEXT_MAX); }
+      catch(_){ text=''; /* no text layer: the page is still read from its picture, like a photo */ }
+      return {ok:true,blob,w,h,text};
+    }catch(e){
+      if(signal&&signal.aborted) return err('stopped','');
+      return err(e&&e.timeout?'page-timeout':'draw',(e&&e.timeout&&e.message)||TXT.pageBad(num));
+    }finally{
+      if(signal) signal.removeEventListener('abort',abort);
+      if(canvas) canvas.width=0;   // release the bitmap between pages
+      try{ if(pg) pg.cleanup(); }catch(_){ /* a page that never opened has nothing to clean */ }
+    }
+  }
+  // "contain" inside a sheet of width 1 and height ratio (PANote's page: PAGE_H/PAGE_W), centred across.
+  function placeOnSheet(w,h,ratio){
+    const W=Number(w)||1, H=Number(h)||1, R=Number(ratio)||1;
+    const s=Math.min(1/W, R/H), fw=W*s, fh=H*s;
+    return {x:(1-fw)/2,y:0,w:fw,h:fh};
+  }
+  window.PAPdf={TXT,limits:()=>Object.assign({},LIMITS),load,open,page,placeOnSheet,within,yieldTask,
+    noWasm,_mods:mods,_ready:(id)=>{ if(ready[id]) ready[id].res(); }};
+})();
+</script>
+<!--PA_PDF_IMPORT_UI-->

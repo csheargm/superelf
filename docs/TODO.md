@@ -3,6 +3,38 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+## From PDF and PAPdf, known limits · 从 PDF 新建的已知限制 (2026-12-19, feat/smart-notebook-from-pdf, ADR 0067)
+- OWNER DECISION: a hostile PDF no longer freezes the tab (the parser yields; Stop and page_ms work) but its heap
+  grows ~110 MB/s until page_ms (10 s) fires, and one huge operand still blocks. Accept that, or design real preemption
+  (read the PDF on the node with a process timeout; a worker is forbidden by the sandbox). ADR 0067 known limits.
+- After a crash mid-import, up to 4 pages lose their PDF text (the sidecar is written every 5 pages); the AI reads
+  those pages' pictures instead.
+- Not tried on an iPad: the Files picker inside the sandboxed frame with accept=application/pdf, a large iCloud PDF
+  (pick waits 10 s for it, guessed), import time and memory. Measured only on a Mac in Chromium and WebKit.
+- PANote's picture cache (imgCache, web/note-ui.inline.html) never evicts: paging through an 80-page PDF notebook keeps
+  every decoded page (~1 GB estimated) and may crash an iPad tab. Needs a shared LRU at the note-images seam; the file
+  is over budget and under the writing freeze, so it waits for the owner.
+- No real JBIG2-encoded PDF was tried (no encoder at hand); only the decoder wiring is tested. Get a fixture.
+- Japanese and Korean cMaps are not shipped: such text loses glyphs (the import warns). Symbol/ZapfDingbats without
+  embedded fonts use system fonts.
+- Orphan uploads: a page uploaded but never saved (a crash between the two, or a notebook deleted after a stop) stays
+  in uploads/; there is no broker delete kind.
+- The node OCRs every PDF page, also those with a text layer; the AI gets both sources by design (one rule, no scan
+  guess), so the cost is local Vision time per page, not a wrong answer.
+- The AI context keeps pages in order and cuts at ctx_chars with a note; it does not centre on the open page.
+- Test gap (review, mutation check): in smart-notebook-pdf-e2e test 8 the "each source is cut at page_ctx_chars"
+  assertion passes without the cut, because pdf.js drops the end of the 270-letter line past the Letter page edge.
+  Put the long text on a wide page or over several lines. Also add a pending-picture-with-PDF-text case and an
+  equal-except-spaces case (both mutations survived). With default settings PAGE_TEXT_MAX (6000) equals
+  page_ctx_chars, so the cut only acts on picture transcripts today.
+- UI nits from the review screenshots: the sn-pdf first-use tip sits about 360 px above the New notebook sheet at 820
+  (the shared tips component keeps tips off controls); behind the "Stopped" sheet the shelf still reads "Your shelf is
+  empty" until the sheet closes; on a 390 cover tile the "import stopped at k/n" line is cut off.
+- The Select tool can move or resize a PDF page picture (undoable): a locked-image flag would be a PANote change.
+- The demo node needs pdf.max_pages lowered in its config (visitors have 20 MB), not yet set.
+- Page weight: Smart Notebook grows by ~3.1 MB raw / 1.2 MB gzip. If more apps adopt PDF, hand one shared copy over
+  through the broker instead (a new broker kind, its own review).
+
 ## Bible Next / Previous and scrolling, known limits · 圣经翻页与滚动的已知限制 (2026-12-18, fix/bible-nav-scroll)
 - Not tried on the iPad or in the iPad Simulator: a Pencil tap on Next / Previous, and scroll feel with a large local
   store. Both proven in Chromium and WebKit with dispatched pen events and measured stores only.
