@@ -32,7 +32,7 @@ test('Smart Notebook passes curl:true and no book option', () => {
   assert.ok(i >= 0, 'the pad is made by PANote.fullscreen');
   assert.match(opts, /\bcurl:true\b/, 'the curl opt-in');
   assert.doesNotMatch(opts, /\n\s*book\s*:/, 'no Journal book data');
-  assert.ok(SN.split('\n').length <= 300, 'the app file stays within 300 lines');
+  assert.ok(SN.replace(/\n$/, '').split('\n').length <= 300, 'the app file stays within 300 lines (counted as wc -l: a final newline ends the last line)');
 });
 
 test('note-ui: the curl is opt-in (opts.curl===true), and the spread still needs the Journal book', () => {
