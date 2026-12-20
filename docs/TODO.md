@@ -105,8 +105,15 @@ Minor:
   swipe made while a pen stroke is held turns the page and that pen stroke is not saved; in portrait and on the phone
   the pen blocks the turn and its ink is kept. How often a real iPad hits this is not verified.
 - Already on main: on a 390x844 phone, a slow finger drag of 0.6 screen width in 150 ms steps turns no page.
-- Design point: a user cannot choose Slide by hand; only reduced motion does. (The phone finger-draws default no longer
-  applies to Smart Notebook: fix/smart-notebook-phone-turn.)
+- DONE (fix/smart-notebook-turn-choice): the shelf ⚙ now shows the Journal's 翻页：卷页（不勾选为平移） · Page turn:
+  Curl (off: Slide) row, so a user picks Curl or Slide by hand, also under Reduce Motion. (The phone finger-draws
+  default no longer applies to Smart Notebook: fix/smart-notebook-phone-turn.)
+- Not verified: whether the reporting iPad really has Reduce Motion on (the most likely cause of "no curl").
+- Test gap (review of fix/smart-notebook-turn-choice): smart-notebook-turn-choice-e2e does not test "Slide picked
+  without reduced motion slides" and does not check ink after turns under a picked Curl (a review probe did both).
+- Test note: on a 390 phone the ink canvas rescales after a page gets ink (fit-width), so a fixed pixel-position ink
+  check across turns misses real ink; check "any ink on the page" instead.
+- Mid-curl in the iOS Simulator a stray 'Page 1' label sits at the far top-left of the incoming page.
 
 ## From PDF and PAPdf, known limits · 从 PDF 新建的已知限制 (2026-12-19, feat/smart-notebook-from-pdf, ADR 0067)
 - OWNER DECISION: a hostile PDF no longer freezes the tab (the parser yields; Stop and page_ms work) but its heap
