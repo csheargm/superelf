@@ -108,7 +108,8 @@ function makeAppOpened(d){
     return queue(async(m)=>{ try{ await put(body,()=>{ drop(qs); free(); },m); return true; }catch(_){
       // Silent on purpose (R5 c), as main's ▲/▼ was: the move shows now and is lost at a reload, like any unsaved edit;
       // the opens it carried were never taken out of the store and are pending again, so the next send delivers them.
-      free(); return false; } });
+      // A newer move (m!==movesMade) did not carry them and may be applied: resending them would undo it, so they stay held.
+      if(m===movesMade) held.clear(); return false; } });
   }
   return {order,opened,send,moved,pending:()=>slugs(pending())};   // pending(): the kept slugs, oldest first
 }

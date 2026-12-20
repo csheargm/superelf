@@ -21,7 +21,7 @@ const CF_TIMEOUT_CODE='timeout';
 const CF_TIMEOUT_TXT='读取超时 · Read timed out';
 const CF_FLAGS_KIND='cf-flags';           // == web/bible-first.inline.html KIND: an app asks which of its own switches are on (test pins)
 const CF_LONG_READ='longRead';            // an init flag: this read does its own long work on the node (web search) and keeps no limit here
-const cfMs=(v)=>Number.isInteger(v)&&v>=0?v:null;
+const cfMs=(v)=>Number.isInteger(v)&&v>=0&&v<=2147483647?v:null;
 // The node's config (or a remembered copy) → the three settings; anything missing or malformed is the OFF value.
 function cfClean(raw){
   const o={...CF_OFF}; if(!raw||typeof raw!=='object') return o;
