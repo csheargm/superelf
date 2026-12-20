@@ -41,10 +41,10 @@ const write = (frame, vi, x0) => frame.evaluate(async ([VI, X0, G, P]) => {
 // Every placed stroke point against the canvas and the list's own width (CSS px), plus the stored records.
 const measure = (frame) => frame.evaluate(() => {
   const list = document.getElementById('verses'), cw = parseFloat(INK.canvas.style.width), vis = list.clientWidth;
-  let n = 0, offCanvas = 0, offList = 0, maxX = 0;
-  for (const { g, at } of INK.placements()) { if (!at) continue; for (const s of g.strokes) { n++; for (const p of s.p) { const x = at.ox + p[0] * at.s;
+  let n = 0, pts = 0, offCanvas = 0, offList = 0, maxX = 0;
+  for (const { g, at } of INK.placements()) { if (!at) continue; for (const s of g.strokes) { n++; for (const p of s.p) { pts++; const x = at.ox + p[0] * at.s;
     maxX = Math.max(maxX, x); if (x < 0 || x > cw) offCanvas++; if (x > vis) offList++; } } }
-  return { n, offCanvas, offList, maxX: Math.round(maxX), canvasW: Math.round(cw), listW: vis, records: JSON.stringify(INK.groups()) };
+  return { n, pts, offCanvas, offList, maxX: Math.round(maxX), canvasW: Math.round(cw), listW: vis, records: JSON.stringify(INK.groups()) };
 });
 
 async function settled(want) { const t0 = Date.now(); let s = stored(); while (Date.now() - t0 < SETTLE_MS && strokesIn(s) < want) { await new Promise((r) => setTimeout(r, 200)); s = stored(); } return s; }
@@ -71,10 +71,15 @@ async function rotate(sizes, x0, vi) {
 function check(r) {
   assert.equal(strokesIn(r.disk) - r.base, N, `every stroke reached the disk: ${strokesIn(r.disk) - r.base}`);
   const first = r.out[0];
+  assert.equal(r.out.length, 5, 'CONTROL (R14): all five views were measured');
+  // Not just "the same count in every view": a count that is 0, or short, in ALL of them would agree with itself.
+  assert.equal(first.n, r.base + N, `every stroke on the disk is placed (this run's ${N} and the ${r.base} already there): ${first.n}`);
+  assert.ok(first.pts >= first.n * 2, `every placed stroke carries points to check (${first.pts} points in ${first.n} strokes)`);
   for (const o of r.out) {
     assert.equal(o.disk, r.disk, `${o.tag}: the stored ink never changes`);
     assert.equal(o.records, first.records, `${o.tag}: the records in memory never change`);
     assert.equal(o.n, first.n, `${o.tag}: every stroke is placed`);
+    assert.equal(o.pts, first.pts, `${o.tag}: every stroke point is checked`);
     assert.equal(o.offCanvas, 0, `${o.tag}: no stroke point falls off the canvas: ${JSON.stringify({ ...o, records: undefined, disk: undefined })}`);
     assert.equal(o.offList, 0, `${o.tag}: no stroke point falls past the list's width: ${JSON.stringify({ ...o, records: undefined, disk: undefined })}`);
   }

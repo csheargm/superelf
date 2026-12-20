@@ -21,11 +21,14 @@ const CF_TIMEOUT_CODE='timeout';
 const CF_TIMEOUT_TXT='读取超时 · Read timed out';
 const CF_FLAGS_KIND='cf-flags';           // == web/bible-first.inline.html KIND: an app asks which of its own switches are on (test pins)
 const CF_LONG_READ='longRead';            // an init flag: this read does its own long work on the node (web search) and keeps no limit here
-const cfMs=(v)=>Number.isInteger(v)&&v>=0?v:null;
+// A browser timer holds at most 2^31-1 ms (a fact of setTimeout, not measured here); a longer wait overflows and fires
+// at once, again and again (the update poll). A larger setting is used as this most; less CF_FRESH_ACK_MS, which prepare adds.
+const CF_TIMER_MAX_MS=2147483647-CF_FRESH_ACK_MS;
+const cfMs=(v)=>Number.isInteger(v)&&v>=0?Math.min(v,CF_TIMER_MAX_MS):null;
 // The node's config (or a remembered copy) → the three settings; anything missing or malformed is the OFF value.
 function cfClean(raw){
   const o={...CF_OFF}; if(!raw||typeof raw!=='object') return o;
-  for(const k of ['shell_timeout_ms','read_timeout_ms','update_poll_ms','update_ready_ms','update_commit_ms']) if(cfMs(raw[k])!=null) o[k]=raw[k];
+  for(const k of ['shell_timeout_ms','read_timeout_ms','update_poll_ms','update_ready_ms','update_commit_ms']) if(cfMs(raw[k])!=null) o[k]=cfMs(raw[k]);
   for(const k of Object.keys(CF_OFF)) if(typeof CF_OFF[k]==='boolean'&&typeof raw[k]==='boolean') o[k]=raw[k];   // the on/off switches
   return o;
 }

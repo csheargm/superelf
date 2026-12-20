@@ -5,21 +5,26 @@
 //   boot 1 (the image has no Smart Notebook): CONTROL (R14), the old page opens the notebook but has no From PDF;
 //   boot 2 (the image carries the repo's workspace/apps/smart-notebook, as ops/demo/Dockerfile lays it out): the
 //   start-up update replaced the page; the notebook and its ink are there, From PDF shows, a swipe turns with the curl.
+// The published page is a FILE in the repo (test/fixtures), not read from git history: a shallow clone or a tarball
+// has no commit 9872732a, and this test must run there too. Its hash is pinned, and must be a known version.
 // PA_E2E_ENGINE=webkit runs it in iPad Safari's engine (Chromium by default).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium, skip } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor, shellAppFrame, OWNER_TOKEN } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
-import { BUILTIN_DIR, BUILTIN_OWNER, sha256 } from '../lib/builtin-app-update.mjs';
+import { BUILTIN_DIR, BUILTIN_OWNER, VERSIONS_FILE, sha256 } from '../lib/builtin-app-update.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
-const SLUG = 'smart-notebook', NB = 'nbA', PAGES = 3, ORIGINAL = '9872732a';   // the owner's page as published (PR 12)
+const SLUG = 'smart-notebook', NB = 'nbA', PAGES = 3;
+// The owner's page as published (PR 12, commit 9872732a), byte for byte: `git show 9872732a:workspace.example/apps/smart-notebook/index.html`.
+const ORIGINAL = fs.readFileSync(path.join(REPO, 'test', 'fixtures', 'smart-notebook-published-9872732a.html'));
+const ORIGINAL_SHA = '793251cce2a827649f51b28e463dc4afbadc8cd8a67cf974ae668decda784369';   // that blob's sha256: a changed fixture is not the published page
+const ORIGINAL_META = { title: 'Smart Notebook 智能笔记本', desc: 'College notebooks: handwriting, photos & scans, with an AI study buddy', face: { label: 'notebooks' }, version: '1.0.0' };   // its meta.json at that commit
 const SHOW_MS = 20000;   // the first open on a loaded test machine (as test/smart-notebook-curl-e2e.test.mjs)
 const IPAD = { viewport: { width: 820, height: 1180 }, hasTouch: true, deviceScaleFactor: 2, locale: 'en-US' };
 const CURRENT = fs.readFileSync(path.join(REPO, 'workspace', 'apps', SLUG, 'index.html'));
@@ -31,8 +36,8 @@ const ownPage = () => path.join(root, 'workspace', 'apps', SLUG, 'index.html');
 const dataDir = () => path.join(root, 'workspace', 'data', SLUG);
 function seed() {
   const now = Date.now(), at = (p) => path.join(root, 'workspace', p);
-  put(at(`apps/${SLUG}/index.html`), execFileSync('git', ['show', `${ORIGINAL}:workspace.example/apps/${SLUG}/index.html`], { cwd: REPO }));
-  put(at(`apps/${SLUG}/meta.json`), execFileSync('git', ['show', `${ORIGINAL}:workspace.example/apps/${SLUG}/meta.json`], { cwd: REPO }));
+  put(at(`apps/${SLUG}/index.html`), ORIGINAL);
+  put(at(`apps/${SLUG}/meta.json`), JSON.stringify(ORIGINAL_META, null, 2) + '\n');
   const ink = { id: 'ink1', t: 'pen', c: '#111111', w: 0.006, p: [[0.1, 0.1, 0.5], [0.4, 0.15, 0.5], [0.6, 0.3, 0.5]] };
   put(path.join(dataDir(), 'nb', `${NB}.json`), JSON.stringify({ v: 2, id: NB, created: now, updated: now, template: 'college',
     pages: [...Array(PAGES)].map((_, i) => ({ id: `${NB}p${i}`, created: now, updated: now, strokes: i === 0 ? [ink] : [], pageHtml: `<div>Page ${i + 1}</div>`, images: [] })) }));
@@ -81,6 +86,9 @@ const swipeForward = (frame) => frame.evaluate(async () => {
 
 test(`[webkit-ci] ${ENGINE} owner node: the published original Smart Notebook is replaced at restart; notebook, ink, From PDF and the curl all there`,
   { skip, timeout: 180000 }, async () => {
+    assert.equal(sha256(ORIGINAL), ORIGINAL_SHA, 'CONTROL (R14): the fixture is the page as published, byte for byte');
+    assert.ok(JSON.parse(fs.readFileSync(VERSIONS_FILE, 'utf8'))[SLUG].includes(ORIGINAL_SHA), 'CONTROL (R14): the published page is a known version (lib/builtin-app-versions.json)');
+    assert.notEqual(ORIGINAL_SHA, sha256(CURRENT), 'CONTROL (R14): the published page is not the current one');
     port = await freePort(); root = mkWebRoot({ port });
     seed();
     browser = await chromium.launch();

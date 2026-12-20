@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Smart Notebook 智能笔记本</title>
+<style>
+html{font-size:calc(17px * var(--fs,1))}
+:root{--bg:#f4f4f2;--card:#fff;--text:#1c1e1d;--muted:#6b7370;--line:#e2e2de;--accent:#0a6cff;--pan-bg:#eceded;--danger:#c8433b;--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1110;--card:#1b201f;--text:#e5e8e6;--muted:#8f9894;--line:#2a302e;--accent:#4d9bff;--pan-bg:#0d1110;--danger:#e5706a}}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:-apple-system,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;font-size:16px;line-height:1.4}
+button{font:inherit;color:inherit}
+#app{position:absolute;inset:0;display:flex;flex-direction:column}
+#top{display:flex;align-items:center;gap:8px;padding:calc(8px + var(--sat)) 14px 8px;flex-shrink:0}
+#tabs{flex:1;display:flex;gap:4px;background:var(--card);border-radius:999px;padding:4px;box-shadow:0 1px 4px rgba(0,0,0,.08);max-width:420px}
+#tabs button{flex:1;min-height:44px;border:0;background:none;border-radius:999px;font-size:16px;color:var(--muted)}
+#tabs button.on{background:var(--bg);color:var(--text);font-weight:600}
+#gearhost{display:flex;align-items:center;min-width:44px;min-height:44px}
+.pag-gear{min-width:44px;min-height:44px}
+#scroll{flex:1;overflow-y:auto;padding:0 16px calc(32px + var(--sab));-webkit-overflow-scrolling:touch}
+h1{font:700 34px/1.1 Georgia,"Times New Roman",serif;margin:10px 0 14px}
+h2{font:700 22px/1.2 Georgia,"Times New Roman",serif;margin:26px 0 4px}
+.sub{color:var(--muted);font-size:14px;margin-bottom:10px}
+.row{display:flex;gap:12px;overflow-x:auto;padding:6px 2px 14px;scroll-snap-type:x proximity}
+.row>*{flex:0 0 auto;scroll-snap-align:start}
+.cont{display:flex;align-items:center;gap:10px;min-width:260px;max-width:82vw;min-height:76px;padding:10px;border:0;border-radius:14px;color:#fff;text-align:left;cursor:pointer}
+.cont .mini{width:40px;height:56px;border-radius:3px 6px 6px 3px;background:rgba(255,255,255,.25);box-shadow:inset 3px 0 0 rgba(0,0,0,.25)}
+.cont b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
+.cont span{font-size:13px;opacity:.85;display:block}
+.tool{width:168px;min-height:150px;border:0;border-radius:18px;padding:14px;color:#fff;text-align:left;display:flex;flex-direction:column;justify-content:space-between;cursor:pointer}
+.tool .ic{font-size:30px}.tool b{font-size:17px}.tool span{font-size:13px;opacity:.9}
+.tgt{display:flex;align-items:center;gap:8px;margin:2px 0 8px;font-size:14px;color:var(--muted)}
+.tgt select{flex:1;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--text);padding:0 10px;max-width:320px}
+.cover{width:132px;height:176px;border:0;border-radius:4px 10px 10px 4px;color:#fff;text-align:left;padding:14px 12px 12px 18px;display:flex;flex-direction:column;justify-content:space-between;position:relative;cursor:pointer;box-shadow:0 6px 14px rgba(0,0,0,.28),inset 7px 0 0 rgba(0,0,0,.22),inset 9px 0 6px -6px rgba(255,255,255,.25)}
+.cover .t{font:700 18px/1.15 Georgia,"Times New Roman",serif;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+.cover .c{font-size:12px;opacity:.9;text-transform:uppercase;letter-spacing:.06em}
+.cover .m{font-size:12px;opacity:.85}
+.cover.add{background:var(--card);color:var(--accent);box-shadow:0 0 0 2px var(--line) inset;align-items:center;justify-content:center;text-align:center;padding:10px;font-size:15px}
+.cover.add .plus{font-size:40px;line-height:1}
+.shelfitem{display:flex;flex-direction:column;gap:6px;width:132px}
+.edit{min-height:44px;background:none;border:0;color:var(--accent);font-size:14px;text-align:left;padding:0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:18px 12px;justify-items:center;padding-top:8px}
+#q{width:100%;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);padding:0 12px;margin:6px 0 4px}
+.empty{color:var(--muted);text-align:center;padding:36px 16px;font-size:16px}
+#status{position:fixed;left:12px;right:12px;bottom:calc(10px + var(--sab));z-index:70;background:var(--danger);color:#fff;border-radius:12px;padding:10px 14px;font-size:14px;display:none}
+#status.on{display:block}
+#sheet{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
+#sheet.on{display:flex}
+#sheetin{background:var(--card);width:100%;max-width:520px;max-height:100dvh;overflow-y:auto;border-radius:18px 18px 0 0;padding:18px 18px calc(18px + var(--sab))}
+#sheetin h3{font-size:20px;margin-bottom:10px}
+#sheetin label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+#sheetin input[type=text],#sheetin select{width:100%;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--text);padding:0 12px}
+.sw{display:flex;gap:10px;flex-wrap:wrap}
+.sw button{width:44px;height:44px;border-radius:50%;border:3px solid transparent;cursor:pointer}
+.sw button.on{border-color:var(--text)}
+.btns{display:flex;gap:10px;margin-top:18px;flex-wrap:wrap}
+.btns button{flex:1;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-size:16px;cursor:pointer}
+.btns .go{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.btns .arm,.arm{background:var(--danger)!important;border-color:var(--danger)!important;color:#fff!important}
+/* PANote hides nothing here: its ✕ returns to the shelf. */
+.pa-notice{position:fixed;top:calc(118px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:2147483001;max-width:calc(100vw - 24px);width:max-content;display:none;cursor:pointer;padding:8px 14px;border-radius:999px;background:var(--danger);color:#fff;font-size:12.5px;font-weight:600;text-align:center;box-shadow:0 3px 14px rgba(0,0,0,.3)}
+.pa-notice.on{display:block}
+</style>
+</head>
+<body>
+<div id="pa-notice" class="pa-notice"></div>
+<!--PA_NOTE_UI-->
+<!--PA_CHAT_UI-->
+<!--PA_SETTINGS_UI-->
+
+<div id="app">
+  <div id="top">
+    <div id="tabs">
+      <button type="button" id="tab-home" class="on">Home 主页</button>
+      <button type="button" id="tab-lib">Library 书架</button>
+    </div>
+    <div id="gearhost"></div>
+  </div>
+  <div id="scroll"></div>
+</div>
+<div id="status"></div>
+<div id="sheet"><div id="sheetin"></div></div>
+
+<script>
+// ── data ──────────────────────────────────────────────────────────────────────────────────
+const COLORS=[['#1f6f4a','#2e9a66'],['#1a3f8f','#3a6fd8'],['#8f1f3a','#d84a6c'],['#8a4b0f','#d98a2b'],['#5b2a86','#9a5bd6'],['#14606b','#2bb0c0'],['#2b2f36','#59616e'],['#8f6f00','#d8b400']];
+const TEMPLATES=[['college','College ruled 横线'],['ruled','Ruled 横线'],['grid','Grid 方格'],['dot','Dot 点阵'],['plain','Plain 空白']];
+const SYSTEM='You are a study buddy for a college student, working from the student\'s own notebook (handwriting, typed text and photos, transcribed for you). Stay faithful to the notes: say when the notes are thin or unclear instead of inventing content. Be concise, use short headings and bullets, and put key terms in bold. Where the notes are wrong or incomplete, say so kindly. 用用户使用的语言回答 · Reply in the language the user writes in.';
+const TOOLS=[
+  {k:'summary',ic:'📝',t:'Summarize 总结',d:'Key points & terms',c:['#0a6cff','#5ac8fa'],p:'Summarize my notes: the big ideas, key terms with one-line definitions, and anything that looks unfinished or unclear.'},
+  {k:'cards',ic:'🗂️',t:'Flashcards 闪卡',d:'Q/A from your notes',c:['#8e44ad','#d980fa'],p:'Make flashcards from my notes. Give 12 cards as "Q: … / A: …" pairs, most important first.'},
+  {k:'quiz',ic:'❓',t:'Quiz me 测验',d:'One question at a time',c:['#e67e22','#f9ca24'],p:'Quiz me on my notes. Ask ONE question at a time, wait for my answer, then tell me if I was right and explain. Start now with an easy one.'},
+  {k:'explain',ic:'💡',t:'Explain 讲解',d:'Hard parts, simply',c:['#16a085','#55efc4'],p:'Find the hardest or most confusing ideas in my notes and explain each simply, with an everyday example.'},
+  {k:'plan',ic:'📅',t:'Exam plan 复习计划',d:'What to review first',c:['#c0392b','#ff7675'],p:'Turn my notes into a 3-day exam review plan: what to study each day, in what order, and what to practice.'},
+];
+const TOOL_BY=Object.fromEntries(TOOLS.map(t=>[t.k,t]));
+const IDX_FILE='notebooks.json';
+const idxF=PAStore.file(IDX_FILE,{shape:(d)=>Array.isArray(d&&d.notebooks)?'':'no notebooks list',
+  unreadable:(why)=>'Notebook list unreadable · 笔记本列表无法读取 ('+why+')'});
+let idx={notebooks:[]}, idxDirty=false, idxTimer=null, curId=null, tab='home', target=null, search='', ctxCache={};
+const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=(s)=>document.querySelector(s);
+const path=(id)=>'nb/'+id+'.json';
+const find=(id)=>idx.notebooks.find(n=>n.id===id);
+const genId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const grad=(i)=>{ const c=COLORS[(i|0)%COLORS.length]; return 'linear-gradient(135deg,'+c[0]+','+c[1]+')'; };
+function ago(t){ if(!t) return ''; const s=(Date.now()-t)/1000; if(s<60) return 'just now 刚刚'; if(s<3600) return Math.floor(s/60)+' min 分钟前'; if(s<86400) return Math.floor(s/3600)+' h 小时前'; return Math.floor(s/86400)+' d 天前'; }
+function say(t){ const el=$('#status'); el.textContent=t||''; el.classList.toggle('on',!!t); if(t) setTimeout(()=>{ if(el.textContent===t) say(''); },6000); }
+$('#status').addEventListener('click',()=>say(''));
+function paNotice(t){ const el=$('#pa-notice'); el.textContent=t; el.classList.add('on'); }
+$('#pa-notice').addEventListener('click',()=>$('#pa-notice').classList.remove('on'));
+
+// ── the notebook index (PAStore) ──────────────────────────────────────────────────────────
+async function loadIdx(){
+  const r=await idxF.load();
+  if(r.state==='ok') idx=r.value;
+  else if(r.state==='first') idx={notebooks:[]};
+  else say(r.text);
+  writeFace(); render();
+}
+function persistIdx(){ idxDirty=true; clearTimeout(idxTimer); idxTimer=setTimeout(flushIdx,500); }
+async function flushIdx(){ clearTimeout(idxTimer); if(!idxDirty) return; idxDirty=false;
+  const why=await idxF.save(idx); if(why){ idxDirty=true; say(why); } else writeFace(); }
+function writeFace(){ if(!idxF.loaded) return;
+  PA.req('save-data',{path:'face.json',what:'data',data:JSON.stringify({value:String(idx.notebooks.length),ts:Date.now()})}); }
+window.addEventListener('pagehide',()=>{ flushIdx(); });
+if(window.PABusy) PABusy.watch(()=>idxDirty);
+
+// ── the pad: handwriting, photos, scans (PANote) ─────────────────────────────────────────
+const textOf=(nb)=>{ for(const p of (nb.pages||[])){ const t=String(p.pageHtml||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim(); if(t) return t.slice(0,120); } return ''; };
+const pad=PANote.fullscreen({
+  pages:true, float:false, toolByContent:false,
+  tool:'pen',
+  title:'Notebook',
+  noteKey:()=>curId||'none',
+  doc:()=>curId?{path:path(curId)}:null,
+  load:async()=>{ if(!curId) return PANote.LOAD.absent(); return PANote.LOAD.fromBroker(await PA.req('data',{path:path(curId)})); },
+  save:async(nb)=>{
+    if(!curId) return {ok:false,error:'no notebook open · 没有打开的笔记本'};
+    const id=curId, r=PANote.saveOutcome(await PA.req('save-data',{path:path(id),data:JSON.stringify(nb),what:'note'}));
+    if(!r.ok){ paNotice(PANote.notSavedText(r)); return r; }
+    const e=find(id); if(e){ e.updated=Date.now(); e.pages=(nb.pages||[]).length; e.preview=textOf(nb); persistIdx(); }
+    return r;
+  },
+  uploadImage:async(file)=>{
+    if(!window.PAPhoto){ const why=PANote.PHOTO_TXT.noComponent; paNotice(why); return {ok:false,error:why,text:why}; }
+    const r=await PAPhoto.upload(file,{name:file.name||'image.png',what:'Photo',maxEdge:PAPhoto.DEFAULT_MAX_EDGE});
+    if(r&&r.ok) return r.path;
+    const why=(r&&(r.text||r.error))||'Upload rejected · 上传被拒绝'; paNotice(why); return {ok:false,error:why,text:(r&&r.text)||''};
+  },
+  imageUrl:async(p)=>{ const r=await PA.req('attach-url',{path:p}); return (r&&r.ok)?r.dataUrl:null; },
+  onAsk:()=>askNotebook(curId),
+  onClose:()=>{ flushIdx(); render(); },
+});
+
+async function openNb(id){
+  const e=find(id); if(!e) return;
+  curId=id; e.opened=Date.now(); persistIdx();
+  const r=await pad.open(()=>{ curId=id; });
+  pad.setTitle(e.title);
+  if(r&&r.ok===false) paNotice('Previous notebook may not have saved · 上一本可能未保存');
+}
+
+// ── the AI study buddy (PAChat) ───────────────────────────────────────────────────────────
+// The notebook's transcript (typed + handwriting + photo text, read on the node) rides on the FIRST turn of a thread.
+const keyId=(k)=>String(k||'').split(':')[1];
+const keyTool=(k)=>String(k||'').split(':')[2];
+async function loadCtx(id){
+  const e=find(id); if(!e) return;
+  const r=await PA.req('note-text',{paths:[path(id)],fields:['src']});
+  let txt='', pending=0;
+  if(r&&r.ok){ pending=r.pending|0;
+    (r.pages||[]).forEach((p,i)=>{ const s=p.src||{}; const parts=[s.typed,s.ink&&('(handwriting) '+s.ink),s.photo&&('(photo) '+s.photo)].filter(x=>x&&String(x).trim());
+      if(parts.length) txt+='\n[Page '+(i+1)+'] '+parts.join('\n'); }); }
+  txt=txt.trim().slice(0,14000);
+  ctxCache[id]=txt?txt+(pending?'\n(Some pages are still being transcribed.)':''):'(The notebook has no readable text yet'+(pending?' — pages are still being transcribed':'')+'.)';
+}
+const chat=PAChat.fullscreen({
+  defaultModel:'claude',
+  placeholder:'Ask about your notes… 问问你的笔记',
+  system:()=>SYSTEM,
+  greeting:'Ask about this notebook, or pick a study tool on the Home page. · 可以问这本笔记，也可以用主页的学习工具。',
+  getLabel:(k)=>{ const e=find(keyId(k)); const t=TOOL_BY[keyTool(k)]; return (e?e.title:'Notebook')+(t?' · '+t.t.split(' ')[0]:''); },
+  contextPrefix:(body,k)=>{ const e=find(keyId(k)); if(!e) return body;
+    return 'My notebook "'+e.title+'"'+(e.course?' (course: '+e.course+')':'')+', as transcribed:\n"""\n'+(ctxCache[e.id]||'')+'\n"""\n\n'+body; },
+  persist:'notebook-chats',
+});
+async function askNotebook(id){ if(!id) return; await loadCtx(id); chat.open('nb:'+id); }
+async function runTool(k){
+  const id=target||(sorted()[0]||{}).id, t=TOOL_BY[k];
+  if(!id){ say('Make a notebook first · 请先新建笔记本'); return; }
+  await loadCtx(id);
+  const key='nb:'+id+':'+k+':'+Date.now();
+  const ok=await chat.open(key); if(ok===false) return;
+  chat.send(t.p);
+}
+
+// ── Books-style screens ──────────────────────────────────────────────────────────────────
+const sorted=()=>idx.notebooks.slice().sort((a,b)=>(b.opened||b.updated||b.created||0)-(a.opened||a.updated||a.created||0));
+function coverHtml(n,i){ return '<button type="button" class="cover" data-open="'+esc(n.id)+'" style="background:'+grad(n.color)+'">'+
+  '<div class="c">'+esc(n.course||'')+'</div><div class="t">'+esc(n.title)+'</div><div class="m">'+(n.pages||1)+' p · '+esc(ago(n.updated||n.created))+'</div></button>'; }
+function shelfItem(n){ return '<div class="shelfitem">'+coverHtml(n)+'<button type="button" class="edit" data-edit="'+esc(n.id)+'">Edit 编辑</button></div>'; }
+const addCover='<button type="button" class="cover add" data-new="1"><div><div class="plus">＋</div>New notebook<br>新建笔记本</div></button>';
+function render(){
+  $('#tab-home').classList.toggle('on',tab==='home'); $('#tab-lib').classList.toggle('on',tab==='lib');
+  const box=$('#scroll'), list=sorted(), keep=box.scrollTop;
+  if(!idxF.loaded&&!idxF.error){ box.innerHTML='<div class="empty">Loading… 加载中</div>'; return; }
+  if(tab==='lib'){
+    const q=search.trim().toLowerCase();
+    const rows=list.filter(n=>!q||(n.title+' '+(n.course||'')+' '+(n.preview||'')).toLowerCase().includes(q));
+    box.innerHTML='<h1>Library 书架</h1><input id="q" type="text" placeholder="Search notebooks 搜索" value="'+esc(search)+'">'+
+      '<div class="grid">'+rows.map(shelfItem).join('')+(q?'':addCover)+'</div>'+(rows.length||!q?'':'<div class="empty">No match · 没有找到</div>');
+    const qi=$('#q'); qi.addEventListener('input',()=>{ search=qi.value; const p=qi.selectionStart; render(); const n=$('#q'); n.focus(); n.setSelectionRange(p,p); });
+    box.scrollTop=keep; return;
+  }
+  if(!list.length){
+    box.innerHTML='<h1>Home 主页</h1><div class="empty">Your shelf is empty.<br>Make a notebook for each class — write with Apple Pencil, snap photos of the whiteboard, scan handouts, then ask the AI to quiz you.<br>为每门课建一本笔记本：手写、拍照、扫描，再让 AI 帮你复习。</div><div class="grid">'+addCover+'</div>';
+    return;
+  }
+  if(!target||!find(target)) target=list[0].id;
+  box.innerHTML='<h1>Home 主页</h1>'+
+    '<h2>Continue 继续</h2><div class="row">'+list.slice(0,3).map(n=>'<button type="button" class="cont" data-open="'+esc(n.id)+'" style="background:'+grad(n.color)+'"><div class="mini"></div><div><b>'+esc(n.title)+'</b><span>'+esc(n.course||'Notebook')+'</span><span>'+(n.pages||1)+' pages · '+esc(ago(n.updated||n.created))+'</span></div></button>').join('')+'</div>'+
+    '<h2>Study Tools 学习工具</h2><div class="sub">AI reads your handwriting, typing and photos. AI 会读取你的手写、文字和照片。</div>'+
+    '<div class="tgt">For 笔记本:<select id="tgt">'+list.map(n=>'<option value="'+esc(n.id)+'"'+(n.id===target?' selected':'')+'>'+esc(n.title)+'</option>').join('')+'</select></div>'+
+    '<div class="row">'+TOOLS.map(t=>'<button type="button" class="tool" data-tool="'+t.k+'" style="background:linear-gradient(135deg,'+t.c[0]+','+t.c[1]+')"><div class="ic">'+t.ic+'</div><div><b>'+esc(t.t)+'</b><br><span>'+esc(t.d)+'</span></div></button>').join('')+'</div>'+
+    '<h2>My Notebooks 我的笔记本</h2><div class="sub">Tap a cover to write. 点封面开始记笔记。</div>'+
+    '<div class="row">'+list.map(shelfItem).join('')+addCover+'</div>';
+  const sel=$('#tgt'); if(sel) sel.addEventListener('change',()=>{ target=sel.value; });
+  box.scrollTop=keep;
+  if(window.PATips) PATips.register({id:'sn-tools',anchor:'.tool',text:'Pick a notebook, then tap a tool — the AI studies from your own notes. · 选一本笔记本，再点工具，AI 会根据你自己的笔记学习。'});
+}
+$('#scroll').addEventListener('click',(ev)=>{
+  const b=ev.target.closest('button'); if(!b) return;
+  if(b.dataset.open) openNb(b.dataset.open);
+  else if(b.dataset.new) sheetNew();
+  else if(b.dataset.edit) sheetEdit(b.dataset.edit);
+  else if(b.dataset.tool) runTool(b.dataset.tool);
+});
+$('#tab-home').addEventListener('click',()=>{ tab='home'; render(); });
+$('#tab-lib').addEventListener('click',()=>{ tab='lib'; render(); });
+
+// ── new / edit sheet (in-page, no browser dialogs) ─────────────────────────────────────
+let sw=0;
+function closeSheet(){ $('#sheet').classList.remove('on'); $('#sheetin').innerHTML=''; }
+$('#sheet').addEventListener('click',(e)=>{ if(e.target.id==='sheet') closeSheet(); });
+function swatches(){ return COLORS.map((c,i)=>'<button type="button" data-sw="'+i+'" class="'+(i===sw?'on':'')+'" style="background:linear-gradient(135deg,'+c[0]+','+c[1]+')" aria-label="Color '+(i+1)+'"></button>').join(''); }
+function wireSheet(){ $('#sheetin').querySelectorAll('[data-sw]').forEach(b=>b.addEventListener('click',()=>{ sw=+b.dataset.sw; $('#sheetin .sw').innerHTML=swatches(); wireSheet(); })); }
+function sheetNew(){
+  if(!idxF.loaded){ say(idxF.error||'List not loaded yet · 列表尚未加载'); return; }
+  sw=idx.notebooks.length%COLORS.length;
+  $('#sheetin').innerHTML='<h3>New notebook 新建笔记本</h3><label>Title 名称</label><input type="text" id="f-title" placeholder="e.g. Organic Chemistry" maxlength="80">'+
+    '<label>Course 课程 (optional)</label><input type="text" id="f-course" placeholder="e.g. CHEM 201" maxlength="40">'+
+    '<label>Paper 纸张</label><select id="f-tpl">'+TEMPLATES.map(t=>'<option value="'+t[0]+'">'+t[1]+'</option>').join('')+'</select>'+
+    '<label>Cover 封面</label><div class="sw">'+swatches()+'</div>'+
+    '<div class="btns"><button type="button" id="f-cancel">Cancel 取消</button><button type="button" class="go" id="f-ok">Create 创建</button></div>';
+  $('#sheet').classList.add('on'); wireSheet(); $('#f-cancel').onclick=closeSheet;
+  const go=async()=>{ const title=$('#f-title').value.trim()||'Untitled 未命名', course=$('#f-course').value.trim(), tpl=$('#f-tpl').value;
+    const id=genId(), now=Date.now();
+    const nb={v:2,id,created:now,updated:now,template:tpl,pages:[{id:genId(),created:now,updated:now,strokes:[],pageHtml:'',images:[]}]};
+    const w=await PA.req('save-data',{path:path(id),data:JSON.stringify(nb),what:'note'});
+    if(!w||w.ok===false){ say((w&&w.text)||'Notebook not created · 未能创建'); return; }
+    idx.notebooks.push({id,title,course,color:sw,template:tpl,created:now,updated:now,opened:now,pages:1,preview:''});
+    persistIdx(); closeSheet(); render(); openNb(id); };
+  $('#f-ok').onclick=go; $('#f-title').addEventListener('keydown',(e)=>{ if(e.key==='Enter') go(); }); $('#f-title').focus();
+}
+function sheetEdit(id){
+  const n=find(id); if(!n) return; sw=n.color|0;
+  $('#sheetin').innerHTML='<h3>Edit notebook 编辑</h3><label>Title 名称</label><input type="text" id="f-title" maxlength="80" value="'+esc(n.title)+'">'+
+    '<label>Course 课程</label><input type="text" id="f-course" maxlength="40" value="'+esc(n.course||'')+'">'+
+    '<label>Cover 封面</label><div class="sw">'+swatches()+'</div>'+
+    '<div class="btns"><button type="button" id="f-del">Delete 删除</button><button type="button" id="f-cancel">Cancel 取消</button><button type="button" class="go" id="f-ok">Save 保存</button></div>';
+  $('#sheet').classList.add('on'); wireSheet(); $('#f-cancel').onclick=closeSheet;
+  $('#f-ok').onclick=()=>{ n.title=$('#f-title').value.trim()||n.title; n.course=$('#f-course').value.trim(); n.color=sw; persistIdx(); closeSheet(); render(); };
+  const del=$('#f-del'); del.onclick=async()=>{ if(!PATwoTap.press(del)) return;
+    const w=await PA.req('save-data',{path:path(id),data:JSON.stringify({deleted:true}),what:'note'});   // a tombstone: there is no delete kind
+    if(!w||w.ok===false){ say((w&&w.text)||'Not deleted · 未能删除'); return; }
+    idx.notebooks=idx.notebooks.filter(x=>x.id!==id); persistIdx(); closeSheet(); render(); };
+}
+
+// ── ⚙ settings: the app's own system prompt, editable and resettable ─────────────────────
+if(window.PASettings&&PASettings.available) PASettings.attach({host:$('#gearhost'),appPrompt:SYSTEM});
+loadIdx();
+</script>
+</body>
+</html>

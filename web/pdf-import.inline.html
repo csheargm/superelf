@@ -87,6 +87,7 @@
     }
     const ac=new AbortController(), deadline=Date.now()+total*L.backstop_ms_per_page;
     let done=0, why='', stop=false; const skipped=[], onStop=()=>{ stop=true; ac.abort(); };
+    try{
     if(o.onStart) await o.onStart({name:file.name,total});
     for(let i=1;i<=total&&!stop;i++){
       let tries=0;
@@ -111,7 +112,8 @@
         stop=true; break;
       }
     }
-    opened.close();
+    }catch(e){ why=(e&&e.message)||P.TXT.bad; stop=true; }   // R5: a throw (onStart, addPage, the upload) is shown on the Stopped sheet below, WITH the pages already saved (it used to end as done:0)
+    finally{ opened.close(); }   // the PDF document is destroyed on every way out
     const imported=done-skipped.length, missing=opened.missing().length?P.TXT.missing:'';
     if(stop){
       const line=[why,T.stopped(imported,total),done?T.delHint:''].filter(Boolean).join('\n');
