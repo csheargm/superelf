@@ -21,10 +21,10 @@ that found it in brackets. Pick from here; do not open a side session per item.
   happened, so nothing was lost to an update; whether the second synthetic stroke was ever taken is not determined.
 
 ## Built-in app follows the repo, the rest · 内置应用随版本更新的余项 (2026-12-20, fix/smart-notebook-owner-follows)
-- No control takes the built-in copy of an app the user edited: the start-up update keeps an edited page and only writes
-  'builtin-apps-update' with "edited" to the audit log; nothing tells the user. The only way back today is 撤销 · Undo
-  (lib/app-versions.mjs undoLastEdit) once per edit turn, at most VERSIONS_KEPT (20) turns, until the page is the
-  unedited one again; the next start then updates it. A "use the built-in version" control (it keeps data/) would close this.
+- DONE (fix/take-builtin-version): an edited app's ⋯ offers 换成最新内置版 · Use the latest built-in version
+  (lib/builtin-take.mjs, web/builtin-take.js); Undo last change brings the edited page back. Left: its one-time tip
+  waits until the app bar is shown (an app opens with the bar slid away), as every bar tip does; nothing tells the user
+  at start-up that an edited app was kept (the audit line only). Not tried on a real iPad or iPhone (Playwright only).
 - The owner's meta.json is never updated (only index.html is): an owner copy published before 6b20bf14 has no
   "langFirst": "en". Read in the code: only test/zh-first and test/lang read langFirst, so nothing the user sees changes.
 - Git-updated nodes (git pull or deploy.sh; read in the code, not tried): .gitignore tracks workspace/apps/*/index.html

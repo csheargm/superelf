@@ -51,6 +51,7 @@ import { OFF_CONFLICT_TITLE } from './lib/offline-merge.mjs';
 const PA_COPY_TITLE_MARKER = "/* PA_COPY_TITLE */''";   // a valid expression, so the file parses on its own (test/app-scripts)   // web/note-copypage.inline.html (docs/adr/0065)
 import { loadProfile, loadProfileForUpdate, saveProfile, displayName, ageFromYear, sanitizeHealthThresholds, effectiveHealthThresholds, emailOk } from './lib/users.mjs';
 import { updateBuiltinApps, updateVisitorApps } from './lib/builtin-app-update.mjs';
+import { handleBuiltinTakeRoute } from './lib/builtin-take.mjs';
 import { promote, rollback, unshare, listShared, fork, copyNoLinks, LINKED_SOURCE, FORK_REFUSED } from './lib/sharedapps.mjs';
 import { getChapter, bibleSearchWire, BIBLE_DATA_DIR } from './lib/bible.mjs';
 import { listBriefings, getBriefing, saveBriefing, pruneBriefings, pendingActions, runJob } from './lib/autonomy.mjs';
@@ -2136,6 +2137,7 @@ async function handleRequest(req, res) {
         return send(res, 200, 'application/json', JSON.stringify({ ok: true, text: u.text, undone: !!u.line.undone, left: u.line.left }));
       } catch (e) { if (!e.status) throw e; return send(res, e.status, 'application/json', JSON.stringify({ error: e.message, code: e.code })); }
     }
+    if (handleBuiltinTakeRoute(req, res, p, { user, root: ROOT, demo: demoOn(cfg), appsDir: appsDir(user), wsDir: wsDir(user), send, audit })) return;   // ⋯ → 换成最新内置版 · Use the latest built-in version (lib/builtin-take.mjs)
     if (req.method === 'PATCH' && p.endsWith('/share') && p.startsWith('/api/apps/')) {
       const slug = p.slice('/api/apps/'.length, -'/share'.length);
       if (!slugOk(slug)) return send(res, 400, 'application/json', '{"error":"bad name"}');

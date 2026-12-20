@@ -31,6 +31,7 @@
   {"marker":"/* PA_SELFPUB_JS */","file":"selfpub.js","why":"PASelfPub: 发布 · Publish under a 改 superelf reply (docs/adr/0044), after PAPublish (it reuses its sheet)"},
   {"marker":"/* PA_APP_SHARE_JS */","file":"app-share.js","why":"PAShare: ⋯ → 分享 · Share by link (docs/adr/0047), after PAPublish (it reuses its sheet)"},
   {"marker":"/* PA_APP_EDIT_JS */","file":"app-edit.js","why":"PAAppEdit: ⋯ → 改这个应用 · Change this app (docs/adr/0040)"},
+  {"marker":"/* PA_BUILTIN_TAKE_JS */","file":"builtin-take.js","why":"PABuiltinTake: ⋯ → 换成最新内置版 · Use the latest built-in version (lib/builtin-take.mjs), after PAAppEdit (its menu)"},
   {"marker":"<!--PA_SNAP_UI-->","file":"snap.inline.html","why":"PASnap + PAShotFresh: the app chat's capture engine, also the main chat's camera (R3)"},
   {"marker":"/* PA_SHELL_CAM_JS */","file":"shell-cam.js","why":"PAShellCam: the main chat's 📷, after PASnap"},
   {"marker":"/* PA_SW_CLIENT_JS */","file":"sw-client.js","why":"PASW, after PAUpdate: both read the footer line (offline-first)"},
