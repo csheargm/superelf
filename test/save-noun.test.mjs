@@ -161,7 +161,7 @@ test('no PANote host composes its own not-saved wording over a reply', () => {
       .filter(([, f]) => fs.existsSync(f) && fs.readFileSync(f, 'utf8').includes('PANote.saveOutcome'));
   };
   const templates = hostsIn('workspace.example/apps');
-  assert.deepEqual(templates.map(([s]) => s).sort(), ['bible', 'notes'], 'the PANote hosts this test knows');
+  assert.deepEqual(templates.map(([s]) => s).sort(), ['bible', 'notes', 'smart-notebook'], 'the PANote hosts this test knows');
   const live = hostsIn('workspace/apps').filter(([s]) => !LIVE_PENDING.has(`${s} (live)`));
   for (const [slug, f] of [...templates, ...live]) assert.doesNotMatch(fs.readFileSync(f, 'utf8'), OWN_WORDING, `${slug}: ${f}`);
 });
