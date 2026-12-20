@@ -21,10 +21,21 @@ that found it in brackets. Pick from here; do not open a side session per item.
   happened, so nothing was lost to an update; whether the second synthetic stroke was ever taken is not determined.
 
 ## Built-in app follows the repo, the rest · 内置应用随版本更新的余项 (2026-12-20, fix/smart-notebook-owner-follows)
-- No control takes the built-in copy of an app the user edited: the start-up update keeps an edited page and only writes
-  'builtin-apps-update' with "edited" to the audit log; nothing tells the user. The only way back today is 撤销 · Undo
-  (lib/app-versions.mjs undoLastEdit) once per edit turn, at most VERSIONS_KEPT (20) turns, until the page is the
-  unedited one again; the next start then updates it. A "use the built-in version" control (it keeps data/) would close this.
+- BUG, own-bar apps (Bible, Journal/Notes: meta.json "ownBar": true) cannot reach 换成最新内置版 · Use the latest
+  built-in version: the server offers it, but the shell bar with its ⋯ (and the item, the tip) is hidden while the app
+  draws its own bar. Fix direction: an item in the own bar's menu (as its Home long press asks for Change this app), or
+  a message from the own bar that opens the shell's ⋯ menu. Then flip the KNOWN GAP case in test/builtin-take-e2e.
+- DONE for apps that show the shell bar (fix/take-builtin-version; not the own-bar apps above): an edited app's ⋯ offers
+  换成最新内置版 · Use the latest built-in version
+  (lib/builtin-take.mjs, web/builtin-take.js); Undo last change brings the edited page back. Left: its one-time tip
+  waits until the app bar is shown (an app opens with the bar slid away), as every bar tip does; nothing tells the user
+  at start-up that an edited app was kept (the audit line only). Not tried on a real iPad or iPhone (Playwright only).
+  Review B1: the take forgives every problem the built-in page has by itself (the trusted release); only what it would
+  break beyond the page (meta.json, the app's data) rolls it back. So a broken built-in page is caught before release
+  by the repo's own page tests (test/app-scripts, test/builtin-take-real-pages), not at take time.
+- Pre-existing, WebKit only (test machine, 2 of 2 runs on v5.85.6 and 2 of 2 on the v5.86.0 release tree; CI's WebKit
+  job does not run it, as it has no [webkit-ci] tag): app-edit-e2e:267 "mouse: the bar brought back by the handle
+  stays" fails at its touch CONTROL, the bar shown by a tap on #barpeek does not slide away within 6 s. Chromium passes.
 - The owner's meta.json is never updated (only index.html is): an owner copy published before 6b20bf14 has no
   "langFirst": "en". Read in the code: only test/zh-first and test/lang read langFirst, so nothing the user sees changes.
 - Git-updated nodes (git pull or deploy.sh; read in the code, not tried): .gitignore tracks workspace/apps/*/index.html

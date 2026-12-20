@@ -151,3 +151,33 @@ test('a page copied into the repo from a node (PAST_VERSIONS) is a known version
     assert.equal(fs.readFileSync(path.join(d, 'dest', 'sunday-study', 'index.html'), 'utf8'), 'new page');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
+
+// Owner report 2026-12-20 ("Curl paging is not alive in private node"), candidate C3: does the start-up step handle an
+// app as the in-app builder lays it out (superelf.md "Building an app": apps/<slug>/index.html + meta.json, data in
+// data/<slug>/), with extra files beside the page, a meta.json carrying the fields sharing adds, a shelf-style `files`
+// manifest, and a workspace reached through a linked path? Each case: the page is updated, nothing else is touched.
+test('start-up update: the in-app builder\'s layout (extra files, shared meta, a files manifest, a linked workspace path)', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-layout-'));
+  try {
+    put(path.join(d, 'src', 'notes', 'index.html'), 'NEW');
+    const builderMeta = '{\n  "title": "Notes",\n  "desc": "one line",\n  "face": { "label": "notes" },\n  "shared": true,\n  "version": "1.0.0",\n  "gitRef": "abc"\n}\n';
+    const real = path.join(d, 'volume', 'workspace');
+    put(path.join(real, 'apps', 'notes', 'index.html'), 'OLD');
+    put(path.join(real, 'apps', 'notes', 'meta.json'), builderMeta);
+    put(path.join(real, 'apps', 'notes', 'assets', 'logo.svg'), '<svg/>');
+    put(path.join(real, 'data', 'notes', 'nb', 'a.json'), '{"strokes":[1]}');
+    put(path.join(real, 'apps', 'shelfstyle', 'index.html'), 'OLD-S');
+    put(path.join(real, 'apps', 'shelfstyle', 'meta.json'), JSON.stringify({ title: 'S', files: { 'index.html': 'old' } }));
+    put(path.join(d, 'src', 'shelfstyle', 'index.html'), 'NEW-S');
+    fs.symlinkSync(real, path.join(d, 'workspace'));   // the configured workspace path is a link to the volume
+    const r = updateInstalledApps(path.join(d, 'src'), path.join(d, 'workspace', 'apps'), { notes: [sha256('OLD')], shelfstyle: [sha256('OLD-S')] });
+    assert.deepEqual(r.updated.sort(), ['notes', 'shelfstyle']);
+    assert.equal(fs.readFileSync(path.join(real, 'apps', 'notes', 'index.html'), 'utf8'), 'NEW');
+    assert.equal(fs.readFileSync(path.join(real, 'apps', 'notes', 'meta.json'), 'utf8'), builderMeta, 'the builder\'s meta is byte-identical');
+    assert.equal(fs.readFileSync(path.join(real, 'apps', 'notes', 'assets', 'logo.svg'), 'utf8'), '<svg/>', 'a file beside the page is untouched');
+    assert.equal(fs.readFileSync(path.join(real, 'data', 'notes', 'nb', 'a.json'), 'utf8'), '{"strokes":[1]}', 'data untouched');
+    const m = JSON.parse(fs.readFileSync(path.join(real, 'apps', 'shelfstyle', 'meta.json'), 'utf8'));
+    assert.equal(m.title, 'S', 'a manifest meta keeps its other fields');
+    assert.notEqual(m.files['index.html'], 'old', 'and its manifest names the new page');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});

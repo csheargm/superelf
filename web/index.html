@@ -1109,7 +1109,7 @@ window.addEventListener('message',(e)=>{
 
 /* PA_USAGE_JS */   /* TODO(R4 seam): grows this over-budget file by one line; part markers move into a parts-only include */
 /* PA_APP_FRAME_JS */
-function openApp(uid,slug,title){ if(uid===UID) promoteApp(slug); PALastApp.remember(uid,slug,title); if(typeof closeAllPops==='function') closeAllPops(); if(typeof PAAppEdit!=='undefined'){ PAAppEdit.close(); PAAppEdit.syncBar(uid); } appFrameLeave(); $('#ftitle').textContent=title||slug; refreshChatModels(); PASW.frameLoad(uid,slug); if(typeof appHistoryOpened==='function') appHistoryOpened(uid,slug,title); $('#frame').classList.remove('ownbar'); $('#frame').classList.add('peek'); $('#frame').style.display='flex'; closeDrawer(); shellBehindApp(true); }
+function openApp(uid,slug,title){ if(uid===UID) promoteApp(slug); PALastApp.remember(uid,slug,title); if(typeof closeAllPops==='function') closeAllPops(); if(typeof PAAppEdit!=='undefined'){ PAAppEdit.close(); PAAppEdit.syncBar(uid,slug); } appFrameLeave(); $('#ftitle').textContent=title||slug; refreshChatModels(); PASW.frameLoad(uid,slug); if(typeof appHistoryOpened==='function') appHistoryOpened(uid,slug,title); $('#frame').classList.remove('ownbar'); $('#frame').classList.add('peek'); $('#frame').style.display='flex'; closeDrawer(); shellBehindApp(true); }
 /* ══ SHELL_BEHIND_APP_BEGIN — cut out and run by runShell() in test/helpers-shell-dom.mjs, for every suite that calls it ══ */
 // TODO(R4): this file is far over the 300-line budget. Split seam: the app-frame section (bar peek,
 // openApp, this block) moves into web/app-frame.js, the inlined shell part that already holds
@@ -2871,6 +2871,7 @@ $('#reload').onclick=()=>{ try{ sessionStorage.setItem('pa_refreshing','1'); }ca
 /* PA_SELFPUB_JS */
 /* PA_APP_SHARE_JS */
 /* PA_APP_EDIT_JS */
+/* PA_BUILTIN_TAKE_JS */   // TODO(R4 seam): as PA_SELFPUB_TRY_JS above, the part markers move into a parts-only include.
 PAAppEdit.bindBar();
 /* PA_SHELL_CAM_JS */
 PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say('⚠ '+t),

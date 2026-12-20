@@ -154,11 +154,16 @@ const PAAppEdit=(()=>{
   // v: the change the menu offered; the server refuses (409) if a newer one arrived since, never undoing that one instead.
   async function undoFromMenu(slug,v){
     if(undoing) return; undoing=true;
-    try{ const r=await api('/api/apps/'+encodeURIComponent(slug)+'/undo?v='+encodeURIComponent(v),{method:'POST'}); const j=await r.json(); const t=j.text||j.error||('HTTP '+r.status);
-      if(S&&slug===S.slug){ say(t); undoLeft(j.left); } else shout(t);
-      if(j.undone&&frameSlug()===slug&&frameUid()===UID){ bumpGen(); appFrameLeave(); PASW.frameLoad(UID,slug); } }
+    try{ const r=await api('/api/apps/'+encodeURIComponent(slug)+'/undo?v='+encodeURIComponent(v),{method:'POST'}); const j=await r.json();
+      if(S&&slug===S.slug) undoLeft(j.left); menuDone(slug,j.text||j.error||('HTTP '+r.status),j.undone); }
     catch(err){ shout('撤销失败 · Undo failed: '+((err&&err.message)||'')); }
     finally{ undoing=false; }
+  }
+  // A change made from the ⋯ (Undo, or 换成最新内置版 · Use the latest built-in version, web/builtin-take.js): its line goes
+  // to the panel when open, else over the app; a change reloads the app whether or not its page still has a chat.
+  function menuDone(slug,t,changed){
+    if(S&&slug===S.slug) say(t); else shout(t);
+    if(changed&&frameSlug()===slug&&frameUid()===UID){ bumpGen(); appFrameLeave(); PASW.frameLoad(UID,slug); }
   }
   // The menu opens at once; 撤销上次修改 · Undo last change joins it (after Change this app) when the server says one exists.
   function frameMenu(anchor){
@@ -171,8 +176,9 @@ const PAAppEdit=(()=>{
     editsLeftOf(slug).then(({left,v})=>{ if(!(left>0)||!v||!m.isConnected||frameSlug()!==slug||m.querySelector('#aeUndoItem')) return;
       const u=document.createElement('button'); u.dataset.a='undo-app'; u.id='aeUndoItem'; u.dataset.v=v; u.textContent=UNDO_ITEM;
       m.querySelector('#aeItem').after(u); placeMenu(m,anchor); });
+    PABuiltinTake.addTo(m,slug,anchor);   // 换成最新内置版 · Use the latest built-in version, when the server offers it (web/builtin-take.js)
     m.onclick=(ev)=>{ const b=ev.target.closest('button'); if(!b) return; closeMenuPop();
-      if(b.dataset.a==='edit-app') open(slug,title); else if(b.dataset.a==='undo-app') undoFromMenu(slug,b.dataset.v); else if(b.dataset.a==='publish') PAPublish.open(slug); else if(b.dataset.a==='share-link') PAShare.open(slug); };
+      if(b.dataset.a==='edit-app') open(slug,title); else if(b.dataset.a==='undo-app') undoFromMenu(slug,b.dataset.v); else if(b.dataset.a==='builtin-take') PABuiltinTake.take(slug,b.dataset.have); else if(b.dataset.a==='publish') PAPublish.open(slug); else if(b.dataset.a==='share-link') PAShare.open(slug); };
     armTip(); PAShare.armTip(); if(!window.PADemoAuth) PAPublish.armTip(slug); armMenuPop(anchor);
   }
   function bindBar(){
@@ -184,7 +190,8 @@ const PAAppEdit=(()=>{
     t.addEventListener('contextmenu',(e)=>e.preventDefault());
   }
   // Shown only where it can work: the owner, on their own app (openApp passes the uid it opens).
-  function syncBar(uid){ const more=$('#fmore'); if(more) more.style.display=owner()&&uid===UID?'':'none'; }
+  // slug (openApp): the one-time tip at the ⋯ when this app can take its latest built-in version (web/builtin-take.js).
+  function syncBar(uid,slug){ const more=$('#fmore'); if(more) more.style.display=owner()&&uid===UID?'':'none'; if(slug&&owner()&&uid===UID) PABuiltinTake.opened(slug); }
   // The app's chat said it cannot change the app and offered this button (lib/app-chat-honesty.mjs). Only the page
   // open in #fr, only on a real tap (an app cannot open the owner's panel by itself), only where the panel works.
   // Only a request the SERVER offered to this frame's chat may prefill the panel (GPT review): a tap anywhere in an
@@ -202,5 +209,5 @@ const PAAppEdit=(()=>{
   // An app's own Ask AI asked for the one app chat ({pa:'shell',type:'app-chat'}): the page open in #fr, on a real tap.
   function fromAppChat(e){ const fr=$('#fr'); if(!fr||e.source!==fr.contentWindow||e.origin!=='null'||!canEdit()) return;
     if(!(navigator.userActivation&&navigator.userActivation.isActive)) return; open(frameSlug(),$('#ftitle').textContent); }
-  return {item,armTip,open,fromAppChat,close,onEvent,frameRec,kindOk,bindBar,syncBar,fromApp,noteOffer,editAppFromBar:()=>{ if(canEdit()) open(frameSlug(),$('#ftitle').textContent); }};
+  return {item,armTip,open,fromAppChat,close,onEvent,frameRec,kindOk,bindBar,syncBar,fromApp,noteOffer,menuDone,shout,editAppFromBar:()=>{ if(canEdit()) open(frameSlug(),$('#ftitle').textContent); }};
 })();
