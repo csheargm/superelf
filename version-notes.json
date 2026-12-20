@@ -1,4 +1,13 @@
 {
+  "v5.84.0": {
+    "date": "2026-12-19",
+    "time": "2026-12-20T02:33:19.638Z",
+    "features": [
+      "智能笔记本可从 PDF 新建；节点内置 PDF.js · Smart Notebook: From PDF; the node ships PDF.js"
+    ],
+    "fixes": [],
+    "through": "e09c0f283be3da22362935a011ff06f249ba68b2"
+  },
   "v5.83.1": {
     "date": "2026-12-19",
     "time": "2026-12-20T02:06:23.336Z",
