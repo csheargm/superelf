@@ -1,4 +1,13 @@
 {
+  "v5.85.2": {
+    "date": "2026-12-19",
+    "time": "2026-12-20T07:48:03.379Z",
+    "features": [],
+    "fixes": [
+      "新版本只在启动或返回时自动载入，载入时整页遮罩；输入中的文字算作未保存 · A new build loads by itself only at launch or on return, behind a full-page cover; typed note text counts as unsaved"
+    ],
+    "through": "2574b2b7da39f55432b2100f46e3dd5047aa360d"
+  },
   "v5.85.1": {
     "date": "2026-12-19",
     "time": "2026-12-20T03:14:08.726Z",
