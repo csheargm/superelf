@@ -92,6 +92,19 @@ test('a reload by itself that is refused at the last step (a queue drain began) 
   assert.deepEqual([asked, p.log.ready, u.last()], [{ auto: true }, 1, 'done']);
 });
 
+// Release check of fix/busy-gaps (boot-first-e2e "shell slower than the shell limit", both engines): the shell asked
+// the worker for the build "v… · id" while the shell's x-pa-build header carries the id alone, so a launch's late
+// shell never matched and the 6 s case missed its reload. The worker must be asked for /api/build's `build`.
+test('prepare is asked for the node\'s build id (what x-pa-build carries), never the version line', async () => {
+  const asked = [];
+  const mk = (server) => M.makeUpdate({ loaded: () => OLD, heldPages: () => false, shellBusy: () => false, frameWin: () => null, onReply: () => () => {},
+    fetchJson: async () => server, reload: () => true, markReady: () => {}, setTimeout: () => 0, clearTimeout: () => {}, auto: () => true,
+    reloadedTo: () => null, markReloaded: () => true, node: () => {}, prepare: async (b) => { asked.push(b); return true; } });
+  assert.equal(await mk({ version: NEW, build: 'bbbbbbb' }).check(at()), 'reloaded');
+  assert.equal(await mk({ version: NEW }).check(at()), 'reloaded');
+  assert.deepEqual(asked, ['bbbbbbb', ''], 'the id; no id: \'\' (the worker then checks no build)');
+});
+
 test('(b) unreachable or malformed: no reload, no line, no loop; Settings is told the build cannot be read', async () => {
   for (const server of [new Error('offline'), { nope: 1 }]) {
     const p = page({ server });

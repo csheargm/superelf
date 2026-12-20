@@ -88,7 +88,9 @@ function makeUpdate(d){
     last=why(false);
     // shellBusy is read AGAIN after the app answered: a draft typed during the BUSY_REPLY_MS wait counts too.
     if(last==='reload') last=why(d.shellBusy()||await appBusy()||d.shellBusy());
-    if(last==='reload'&&!await d.prepare(j.version)) last='slow';   // F1: the new shell in hand BEFORE leaving, or no reload
+    // F1: the new shell in hand BEFORE leaving, or no reload. j.build, not j.version: the worker compares it with the
+    // shell's x-pa-build header, which carries the build id alone (web.mjs buildHeader); '' or none: no build check.
+    if(last==='reload'&&!await d.prepare(typeof j.build==='string'?j.build:'')) last='slow';
     // THE LAST CHECK, after the shell is in hand: moment, input and busy again. Nothing waits from here to the reload,
     // which covers the page in the same task (updAutoReload): no input reaches the old page after this check.
     if(last==='reload') last=why(d.shellBusy()||await appBusy()||d.shellBusy());
