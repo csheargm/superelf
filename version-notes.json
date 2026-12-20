@@ -1,4 +1,13 @@
 {
+  "v5.85.5": {
+    "date": "2026-12-20",
+    "time": "2026-12-20T11:04:47.047Z",
+    "features": [],
+    "fixes": [
+      "保存失败或保存中，页面不会自动载入新版本（外壳统一兜底，覆盖所有应用） · A failed or in-flight save keeps the page from loading a new build by itself (one shell backstop for every app)"
+    ],
+    "through": "1005fb201c9cb5385020c9c461f9608733f9ebc0"
+  },
   "v5.85.4": {
     "date": "2026-12-20",
     "time": "2026-12-20T09:42:01.594Z",
