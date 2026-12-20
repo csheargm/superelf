@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { rmTemp } from './helpers-tmp.mjs';
+import { skipIf } from './helpers-skip.mjs';
 import { builtinSource, builtinOffer, handleBuiltinTakeRoute, TAKE_REQUEST } from '../lib/builtin-take.mjs';
 import { BUILTIN_DIR, BUILTIN_OWNER, MEMBER_TEMPLATE, sha256, updateInstalledApps } from '../lib/builtin-app-update.mjs';
 import { undoAppEdit, appEditOf, VERSIONS_DIR } from '../lib/app-edit.mjs';
@@ -156,7 +157,7 @@ test('a problem the built-in page has by itself never refuses the take', () => {
   } finally { rmTemp(root); }
 });
 
-test('a take whose write fails is rolled back: the edited page stays, no undo copy, the error is reported (R5)', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+test('a take whose write fails is rolled back: the edited page stays, no undo copy, the error is reported (R5)', { skip: skipIf(process.platform === 'win32' || process.getuid?.() === 0, 'posix-only', 'needs a POSIX read-only folder the (non-root) user cannot write') }, () => {
   const root = node();
   const app = path.join(root, 'workspace', 'apps', 'notes'), ws = path.join(root, 'workspace');
   try {
