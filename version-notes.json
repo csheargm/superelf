@@ -1,4 +1,13 @@
 {
+  "v5.85.6": {
+    "date": "2026-12-20",
+    "time": "2026-12-20T12:20:43.401Z",
+    "features": [],
+    "fixes": [
+      "夜间审查 2026-12-20 的 11 个问题已修复（笔迹不再存错章节、PDF 导入出错保留进度等） · Nightly review 2026-12-20: 11 findings fixed (ink no longer saved into the wrong chapter, a failed PDF import keeps its progress, and more)"
+    ],
+    "through": "960a325ad1d51e0829777ad6ac10b4a132d78bd2"
+  },
   "v5.85.5": {
     "date": "2026-12-20",
     "time": "2026-12-20T11:04:47.047Z",
