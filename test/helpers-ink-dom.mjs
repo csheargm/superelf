@@ -4,7 +4,11 @@
 // shipped component (web/ink-anchor.inline.html) for real against this DOM; nothing here decides an outcome.
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, scriptOf } from './helpers-app.mjs';
+import { ROOT, scriptOf, ENG_INK } from './helpers-app.mjs';
+
+// A renderer that records which strokes were drawn (by their first point), with the real one's surface.
+// liftTail is the shipped one: the lift point changes what is stored, so a fake would be a more lenient mock (R14).
+export function recorder() { const drawn = []; return { drawn, ink: { MAX_CANVAS_PX: 16e6, drawStroke: (ctx, pts) => drawn.push(pts[0]), segTo() {}, guardInk() {}, liftTail: ENG_INK.liftTail } }; }
 
 export const COMPONENT = fs.readFileSync(path.join(ROOT, 'web', 'ink-anchor.inline.html'), 'utf8');
 export const FRAME = fs.readFileSync(path.join(ROOT, 'web', 'ink-frame.inline.html'), 'utf8');   // runs first, as served
@@ -12,8 +16,8 @@ export const PAINT = fs.readFileSync(path.join(ROOT, 'web', 'ink-paint.inline.ht
 // ── a DOM with a layout: CW px per character, RH px per row, rows wrap at the list's width ──────
 export const CW = 10, RH = 24, PADL = 12;
 const VNUM = 20, GAP = 6, PADT = 8;
-// `src`/`frame`: the component sources to run (a control hands an older or rewritten copy; default the shipped ones).
-export function makeDom({ width = 400, childrenCount = false, src = COMPONENT, frame = FRAME } = {}) {
+// `src`/`frame`/`paint`: the component sources to run (a control hands an older or rewritten copy; default the shipped ones).
+export function makeDom({ width = 400, childrenCount = false, src = COMPONENT, frame = FRAME, paint = PAINT } = {}) {
   const L = { width, cw: CW, scrollTop: 0, listeners: new Map(), prevented: [], stopped: 0, raf: [], timers: [] };
   const cols = () => Math.max(1, Math.floor((L.width - 2 * PADL) / L.cw));
   const rowsOf = (text, c = cols()) => Math.max(1, Math.ceil(text.length / c));
@@ -87,7 +91,7 @@ export function makeDom({ width = 400, childrenCount = false, src = COMPONENT, f
   // The fixed font every fake line uses (PAInkFrame keys an enclosure's memo by it; a browser always has getComputedStyle).
   const getComputedStyle = () => ({ fontFamily: 'fake-mono', fontSize: '16px', letterSpacing: 'normal', lineHeight: '24px' });
   // eslint-disable-next-line no-new-func
-  new Function('window', 'document', 'setTimeout', 'getComputedStyle', scriptOf(frame) + '\n' + scriptOf(PAINT) + '\n' + scriptOf(src))(window, document, setTimeout, getComputedStyle);
+  new Function('window', 'document', 'setTimeout', 'getComputedStyle', scriptOf(frame) + '\n' + scriptOf(paint) + '\n' + scriptOf(src))(window, document, setTimeout, getComputedStyle);
   const ev = (type, extra) => Object.assign({ type, preventDefault() { L.prevented.push(type); }, stopPropagation() { L.stopped++; }, stopImmediatePropagation() { L.stopped++; } }, extra);
   const fire = (key, e) => { const f = L.listeners.get(key); if (!f) throw new Error('no listener ' + key); return f(e); };
   const flush = () => { while (L.raf.length || L.timers.length) { (L.raf.shift() || L.timers.shift())(); } };

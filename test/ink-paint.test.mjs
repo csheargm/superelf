@@ -8,12 +8,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT, ENG_INK } from './helpers-app.mjs';
-import { makeDom, VERSES, penStroke, PAINT, COMPONENT } from './helpers-ink-dom.mjs';
+import { ROOT } from './helpers-app.mjs';
+import { makeDom, VERSES, penStroke, PAINT, COMPONENT, recorder } from './helpers-ink-dom.mjs';
 
-// A renderer that records which strokes were drawn (by their first point), with the real one's surface.
-// liftTail is the shipped one: the lift point changes what is stored, so a fake would be a more lenient mock (R14).
-function recorder() { const drawn = []; return { drawn, ink: { MAX_CANVAS_PX: 16e6, drawStroke: (ctx, pts) => drawn.push(pts[0]), segTo() {}, guardInk() {}, liftTail: ENG_INK.liftTail } }; }
+// The progressive load (a chapter's ink placed and drawn a slice a frame): test/ink-paint-progressive.test.mjs.
 function mount() {
   const dom = makeDom({ width: 400 }), rec = recorder();
   for (const v of VERSES) dom.addVerse(...v);
