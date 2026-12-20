@@ -52,8 +52,7 @@
   const TIP='用 Apple Pencil 直接在经文上书写；擦除请用笔工具里的橡皮擦，或撤销 · Write on the verses with Apple Pencil; to erase, use the eraser in the pen tools, or undo';
   const LINES=Object.freeze([['en','.ven'],['zh','.vzh']]);   // the host's text lines, by language (PAVerseMarks' LANGS)
   const DEFAULT_PEN=Object.freeze({c:'#0f6355',w:2.2,t:'pen'});   // the accent; a host may pass its own `pen`
-  // The ⚙ sheet's device line (the Journal's DEV_READOUT idea): what to screenshot on each iPad instead of describing it. Viewport, dpr, the shell's A-/A+ scale, the live text column and the ink
-  // count.
+  // The ⚙ sheet's device line (the Journal's DEV_READOUT idea): what to screenshot on each iPad instead of describing it. Viewport, dpr, the shell's A-/A+ scale, the live text column and the ink count.
   const READOUT_LABEL='设备读数 · Device readout';
   const READOUT=m=>'Device 设备: '+m.w+'×'+m.h+' px · dpr '+m.dpr+' · A '+(Math.round(m.fs*100)/100)+' · text '+Math.round(m.textW)+'px · ink 笔迹 '+m.n+' · orphan 孤立 '+m.orphans;
   const PAD=4, MIN_COVER=0.3;                                     // px above/below a stroke box, and how much of a character it must cover, to count the character
@@ -116,8 +115,7 @@
     // The run: the FIRST row's origin and the rows' summed width. A word split across a wrap keeps its own width, where the union box (rangeRect) jumps to the whole column and blew the ink up 50x.
     const runRect=(s,e)=>{ const u=rangeRect(s,e); if(!u) return null; const r=document.createRange(), a=at(s), b=at(Math.max(s,e)); r.setStart(a[0],a[1]); r.setEnd(b[0],b[1]);
       const rs=r.getClientRects?[...r.getClientRects()].filter(x=>x.width>0):[]; return rs.length?{left:rs[0].left,top:rs[0].top,width:rs.reduce((a,x)=>a+x.width,0),height:rs[0].height}:u; };
-    // A stored group's anchor: the run, or the union box when that is what its width `w` was measured on (records written before the run, on a range that wrapped then too — a bracket down a long
-    // verse).
+    // A stored group's anchor: the run, or the union box when that is what its width `w` was measured on (records written before the run, on a range that wrapped then too — a bracket down a long verse).
     const anchorRect=(s,e,w)=>{ const run=runRect(s,e), u=rangeRect(s,e); return !(w>0)||!run||!u||Math.abs(run.width-w)<=Math.abs(u.width-w)?run:u; };
     // Each character's own row (its box's top): a range's rects also hold a sliver at the next row's start.
     const rowTops=(s,e)=>{ const out=[]; for(let i=s;i<e;i++){ const q=rangeRect(i,i+1); if(q&&q.width>0) out.push(q.top); } return out; };
@@ -161,7 +159,7 @@
     let last=null, swap=null; const Frame=window.PAInkFrame;   // last: the latest pen stroke {g,t,ext}, for a burst
     if(!Frame) throw new Error('PAInkAnchor.attach: PAInkFrame missing — web/ink-frame.inline.html must be inlined first');
     const Paint=window.PAInkPaint; if(!Paint) throw new Error('PAInkAnchor.attach: PAInkPaint missing — web/ink-paint.inline.html must be inlined first');
-    const paint=Paint.surface({canvas,container,maxPx:ink.MAX_CANVAS_PX}), relaid=()=>{ paint.reset(); schedule(); }, whole=()=>{ paint.reset(); reflow(); };   // the layout may have changed (a resize; the host's render()/load()): redo the whole canvas
+    const paint=Paint.surface({canvas,container,maxPx:ink.MAX_CANVAS_PX,fill}), relaid=()=>{ paint.reset(); schedule(); }, whole=sl=>{ paint.reset(sl); reflow(); };   // the layout may have changed (a resize; the host's render()/load()): redo the whole canvas; sl: sliced, the view first (load)
     let ctx=null, cur=null, swallowClick=false, groups=[], scheduled=false, dead=false, fs=1;   // fs: the shell's last fontScale, for the readout
     // First-use tip (ADR 0030), beside the first VERSE (not the list, taller than the screen; not the ink canvas or the orphan bucket, which are also children of the container).
     if(window.PATips) window.PATips.register({id:'bible-pencil-verses',anchor:()=>container.querySelector('.verse'),text:TIP,pen:true});   // Pencil only (phone audit #3)
@@ -171,13 +169,14 @@
     const local=r=>{ const c=container.getBoundingClientRect(); return {left:r.left-c.left-(container.clientLeft||0)+(container.scrollLeft||0),top:r.top-c.top-(container.clientTop||0)+(container.scrollTop||0),width:r.width,height:r.height}; };
     const point=e=>{ const c=container.getBoundingClientRect(); return {x:e.clientX-c.left-(container.clientLeft||0)+(container.scrollLeft||0),y:e.clientY-c.top-(container.clientTop||0)+(container.scrollTop||0),p:e.pressure>0?e.pressure:0.5}; };
     const lineEls=()=>{ const out=[]; for(const v of container.querySelectorAll('.verse')){ const n=+v.dataset.n; for(const [lang,sel] of LINES){ const el=v.querySelector(sel); if(el) out.push({n,lang,el}); } } return out; };
-    const lineEl=(n,lang)=>{ for(const L of lineEls()) if(L.n===n&&L.lang===lang) return L.el; return null; };
+    // memo: within ONE placements() (first-scroll fix, 2026-12-20), the lines by verse|lang and each element's measurer (its text, read once; rects stay live). It was a query of every verse per lookup.
+    let memo=null; const lineEl=(n,lang)=>{ if(memo) return memo.lines.get(n+'|'+lang)||null; for(const L of lineEls()) if(L.n===n&&L.lang===lang) return L.el; return null; };
+    const mz=el=>{ if(!memo) return measurer(el); let m=memo.ms.get(el); if(!m) memo.ms.set(el,m=measurer(el)); return m; };
 
     // Anchor a finished stroke: the line under its box, the characters under it, the range's rect.
     function anchor(pts,t0){
       const box=bboxOf(pts), lines=lineEls().map(L=>({n:L.n,lang:L.lang,el:L.el,rect:local(L.el.getBoundingClientRect())}));
-      // No verse line under the box (an empty list, ink past the last verse): keep the record, unanchored (verse:null, dx/dy = the box origin in list space) — ink is never dropped (phase 2: the
-      // margin bucket).
+      // No verse line under the box (an empty list, ink past the last verse): keep the record, unanchored (verse:null, dx/dy = the box origin in list space) — ink is never dropped (phase 2: the margin bucket).
       const L=pickLine(box,lines); if(!L) return Object.assign({verse:null,lang:null,charStart:0,charEnd:0,quote:'',dx:round2(box.l),dy:round2(box.t),w:0},strokesOf(pts,box));
       const m=measurer(L.el), {start,end}=trimRange(m.text,pickChars(box,m.text.length,i=>{ const r=m.charRect(i); return r?local(r):null; }));
       const rr=m.text.length?m.runRect(start,end):null, rect=rr&&rr.width>0?local(rr):L.rect;
@@ -202,20 +201,21 @@
         if(pa&&pa.at) swap=[prev.g,Object.assign(Frame.toLine(prev.g,pa.at,lr,s,cw,sh),keep)]; }   // applied in the stroke's own commit: one undo step
       last.g=tag(Frame.toLine(g,at,lr,s,cw,sh),s); return last.g;
     }
-    const env=Frame.env({container,lineEl,local,measurer,trimRange}), colW=env.colW;
+    const env=Frame.env({container,lineEl,local,measurer:mz,trimRange}), colW=env.colW;
     const strokesOf=(pts,box)=>({strokes:[Object.assign({p:pts.map(p=>[round2(p.x-box.l),round2(p.y-box.t),round2(p.p)]),c:pen.c,w:pen.w,t:pen.t},pen.t==='highlighter'?{a:pen.a}:{})]});
     // Where every group draws now. An orphan (no line, quote gone, or never anchored) has no place on
     // the text and gets a row in the bucket, which this also lays out (so the canvas sizes after it).
-    function placements(){
-      const out=[], lines=lineEls();
-      // No .verse at all: the list is not laid out yet ('Loading…' / 'Could not load'), so nothing is an
-      // orphan — nothing is drawn and the bucket is taken away until the chapter's text is in.
+    function placements(){ const lines=lineEls(); if(memo) return placed(lines);   // reversed: the FIRST line of a verse|lang wins, as lineEl's search
+      memo={lines:new Map(lines.slice().reverse().map(L=>[L.n+'|'+L.lang,L.el])),ms:new Map()}; try{ return placed(lines); }finally{ memo=null; } }
+    function placed(lines){
+      const out=[];
+      // No .verse at all: the list is not laid out yet ('Loading…' / 'Could not load'), so nothing is an orphan — nothing is drawn and the bucket is taken away until the chapter's text is in.
       if(!lines.length){ layoutBucket(container,bucket,[],local); return groups.map(g=>({g,at:null,orphan:false})); }
       const writing=Frame.places(groups,env);
       for(const g of groups){
         if(writing.has(g)){ out.push({g,at:writing.get(g),orphan:false}); continue; }
         const el=g.verse==null||Frame.isLine(g)?null:lineEl(g.verse,g.lang); if(!el){ out.push({g,at:null,orphan:true}); continue; }
-        const m=measurer(el), r=resolveRange(m.text,g);
+        const m=mz(el), r=resolveRange(m.text,g);
         if(r.orphan){ out.push({g,at:null,orphan:true}); continue; }
         const rr=m.text.length?m.anchorRect(r.start,r.end,g.w):null, rect=rr&&rr.width>0?local(rr):local(el.getBoundingClientRect());
         out.push({g,at:place(g,rect),orphan:false});
@@ -235,13 +235,13 @@
     // must not redo the whole 16-megapixel canvas. The canvas is re-appended when the host rebuilt the list.
     function reflow(){
       if(dead) return; if(canvas.parentNode!==container){ container.appendChild(canvas); paint.reset(); }
-      const placed=placements(), p=paint.begin(placed); ctx=p.ctx;   // placements() lays the bucket out first: the canvas must cover it
-      for(const {g,at} of placed) if(p.hit(g)) drawGroup(g,at,true);
-      if(cur&&pen.t==='highlighter') ink.drawStroke(ctx,cur.pts,pen.c,pen.w,pen.t,pen.a);   // live highlighter: behind the ink too
-      for(const {g,at} of placed) if(p.hit(g)) drawGroup(g,at,false);
-      if(cur&&pen.t==='pen') drawLive(cur.pts,0);
-      paint.end(!!cur);
+      const placed=placements(), p=paint.begin(placed); fill(p.ctx,placed,p.hit); paint.end(!!cur);   // placements() lays the bucket out first: the canvas must cover it
     }
+    // The drawing pass, also run by PAInkPaint for each later band of a sliced repaint (clipped to it).
+    function fill(c,placed,hit){ ctx=c; for(const {g,at} of placed) if(hit(g)) drawGroup(g,at,true);
+      if(cur&&pen.t==='highlighter') ink.drawStroke(ctx,cur.pts,pen.c,pen.w,pen.t,pen.a);   // live highlighter: behind the ink too
+      for(const {g,at} of placed) if(hit(g)) drawGroup(g,at,false);
+      if(cur&&pen.t==='pen') drawLive(cur.pts,0); }
     function schedule(){ if(scheduled||dead) return; scheduled=true; const raf=window.requestAnimationFrame||(f=>setTimeout(f,0)); raf(()=>{ scheduled=false; reflow(); }); }
     // segTo sets only the width: the live stroke takes the chosen colour here, or it paints canvas-default black until lift.
     function drawLive(pts,from){ ctx.save(); ctx.strokeStyle=pen.c; ctx.lineCap='round'; for(let i=Math.max(1,from);i<pts.length;i++) ink.segTo(ctx,pen.w,i>=2?pts[i-2]:null,pts[i-1],pts[i]); ctx.restore(); }
@@ -285,9 +285,9 @@
 
     reflow();
     return {
-      render:whole, reflow:whole, canvas, painted:paint.last, isDrawing:()=>!!cur,
+      render:()=>whole(), reflow:()=>whole(), canvas, painted:paint.last, pending:paint.pending, isDrawing:()=>!!cur,
       setPen:p=>{ pen=Object.assign({},DEFAULT_PEN,p||{}); }, pen:()=>Object.assign({},pen), onPen:f=>{ onPen=typeof f==='function'?f:null; },
-      groups:()=>groups.slice(), load:x=>{ if(cur){ rec({pointerId:cur.id},'finish-dropped:load',{n:cur.pts.length}); try{ container.releasePointerCapture(cur.id); }catch(_){ /* harmless: the pointer may be up already */ } cur=null; } /* an open stroke (its lift was lost) belongs to the ink load() replaces: dropped, or the next pen-down saved it into the new chapter */ groups=unpack(x); undoS=[]; redoS=[]; whole(); hist(); }, clear:()=>commit([]),
+      groups:()=>groups.slice(), load:x=>{ if(cur){ rec({pointerId:cur.id},'finish-dropped:load',{n:cur.pts.length}); try{ container.releasePointerCapture(cur.id); }catch(_){ /* harmless: the pointer may be up already */ } cur=null; } /* an open stroke (its lift was lost) belongs to the ink load() replaces: dropped, or the next pen-down saved it into the new chapter */ groups=unpack(x); undoS=[]; redoS=[]; whole(true); hist(); }, clear:()=>commit([]),
       undo:()=>step(undoS,redoS,'undo'), redo:()=>step(redoS,undoS,'redo'), canUndo:()=>undoS.length>0, canRedo:()=>redoS.length>0, onHistory:f=>{ onHist=typeof f==='function'?f:null; },
       placements, bucket,
       readout:()=>READOUT({w:window.innerWidth,h:window.innerHeight,dpr:window.devicePixelRatio||1,fs,textW:container.getBoundingClientRect().width,n:groups.length,orphans:placements().filter(p=>p.orphan).length}),

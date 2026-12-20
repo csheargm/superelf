@@ -10,17 +10,33 @@
      Now a repaint compares each group's place with the place it was last painted at and clears and redraws
      only the box around what moved, came or left, plus the live stroke's box. The whole canvas is redone
      only when it was never painted, its size changed, or the host says the layout changed (reset()).
-     API: PAInkPaint.surface({canvas, container, maxPx}) returns
-       {begin(placed) → {ctx, hit(g)}, end(liveKept), inked(pt, w), reset(), last()};
+     FIRST SCROLL（首次滚动）(owner, 2026-12-20, iPad, v5.86.0, a chapter with heavy red and blue ink): "At the
+     beginning the scrolling is sluggish; once the handwriting is loaded and passed, the scrolling seems
+     smooth". The chapter's ink arrives (load) while the reader already scrolls, and the whole canvas was
+     drawn in ONE task the scroll waited behind (Romans 8, 936 groups: 300 ms of drawing at 4x CPU, Chromium),
+     and a same-size canvas was re-allocated on every whole repaint. Now a whole repaint keeps a backing store
+     of the same size, and a SLICED one (reset(true): the host's load) draws only the band round the view at
+     once; the rest is drawn in bands, nearest the view first, a few ms per frame (CFG, read at use time).
+     Each band is cleared and drawn whole, highlighter first, so the pixels are those of one whole repaint.
+     API: PAInkPaint.surface({canvas, container, maxPx, fill}) returns
+       {begin(placed) → {ctx, hit(g)}, end(liveKept), inked(pt, w), reset(sliced), last(), pending()};
      begin() sizes the canvas when needed, clips to the changed box and clears it; hit(g) says whether a
      group must be drawn; end() lifts the clip. inked() records live ink drawn straight onto the canvas
      between repaints (its box is cleared at the next one). last() → {full, box} of the latest repaint,
-     for tests. Driven by test/ink-paint.test.mjs and test/ink-paint-e2e.test.mjs. -->
+     for tests; pending() → bands not drawn yet. fill(ctx, placed, hit) draws (the host's own pass; a band
+     calls it with the latest placements). Driven by test/ink-paint.test.mjs, test/ink-paint-e2e.test.mjs
+     and test/bible-ink-firstpass-e2e.test.mjs. -->
 <script id="pip-script">
 (function(){
   if(window.PAInkPaint) return;
   const EDGE=2;      // px kept around a stroke's widest line; guessed: covers the round caps' soft edge
   const SAME=0.05;   // px; a place that moved less is the same place (scroll offsets add float noise); guessed, far below what the eye sees
+  // The sliced repaint's tunables, read at use time (a test or a host may change them; no reload needed).
+  const CFG={
+    NEAR_PX:120,   // CSS px drawn at once above and below the view; guessed: 4 frames of a 1500 px/s flick (24 px a frame)
+    BAND_PX:200,   // CSS px per band; measured: Romans 8 heavy ink is ~12 ms a band at 4x CPU (Chromium), ~3 ms at 1x
+    SLICE_MS:6,    // ms of band drawing per frame, at least one band; guessed: well under a 16.7 ms frame with room for the scroll
+  };
   const boxes=new WeakMap();   // a group's own box, px from its origin (groups are never edited in place)
   function ownBox(g){
     let b=boxes.get(g); if(b) return b;
@@ -51,6 +67,7 @@
   function surface(o){
     const canvas=o.canvas, container=o.container;
     let ctx=null, f=1, shown=null, next=null, live=null, clipped=false, flow=null, dim=null, stat={full:false,box:null};
+    let sliced=false, pend=[], drawn=[], ticking=false;   // pend: bands {t,b} not drawn yet; drawn: the latest placements
     // Where the content ends: the bottom of the last child in the flow, and the list's width. While that
     // has not moved, the content size has not either, and the canvas is left alone: resizing its box (the
     // zeroing below) makes the browser present the whole canvas again, the stall this file exists to avoid.
@@ -69,29 +86,62 @@
       return (dim={w,h});
     }
     // The backing store, capped by area as the pad's is. Assigning width/height re-allocates and clears it.
+    // A store of the same size is kept and cleared: re-allocating 16 megapixels at each whole repaint was the
+    // second allocation while a chapter opened (empty after the verses render, again at the ink's load).
     function back(w,h){
-      const dpr=Math.max(1,window.devicePixelRatio||1); f=Math.min(dpr,Math.sqrt(o.maxPx/(w*h)));
-      canvas.width=Math.round(w*f); canvas.height=Math.round(h*f);
+      const dpr=Math.max(1,window.devicePixelRatio||1), nf=Math.min(dpr,Math.sqrt(o.maxPx/(w*h))), cw=Math.round(w*nf), ch=Math.round(h*nf);
+      f=nf; if(!ctx||canvas.width!==cw||canvas.height!==ch){ canvas.width=cw; canvas.height=ch; }
       ctx=canvas.getContext('2d'); ctx.setTransform(f,0,0,f,0,0);
       // Round ends and joins, as the pad's setupCanvases and the live stroke (drawLive) use. A new backing store starts
       // with butt caps: every stroke's ends pulled back at the lift and a short Chinese dot shrank to ~20% (owner iPad 2026-12-13).
       ctx.lineCap='round'; ctx.lineJoin='round';
     }
+    // The view in the list's content px: scrollTop and the visible height (one read each, no layout loop).
+    const view=()=>{ const t=container.scrollTop||0; return {t,b:t+(container.clientHeight||window.innerHeight||0)}; };
+    // A whole repaint, sliced: the bands of [0,h] outside [lo,hi] (the view and NEAR_PX round it) wait in pend.
+    // Every band edge lies BETWEEN ink (cut): a path that crosses a clip edge is rasterised by Chromium with other
+    // anti-aliasing (measured: ~50 fringe pixels per crossing circle), so a band drawn later would not match a whole repaint.
+    function split(h,at){ const iv=[]; for(const r of [...at.values()].map(x=>x.box).sort((a,b)=>a.t-b.t)){ const L=iv[iv.length-1]; if(L&&r.t<=L.b) L.b=Math.max(L.b,r.b); else iv.push({t:r.t,b:r.b}); }
+      // Ink with no gap for more than a band (a bracket down many verses) is cut through all the same: a band stays a band.
+      const B=Math.max(1,CFG.BAND_PX), cut=(y,dn)=>{ for(const r of iv) if(y>r.t&&y<r.b){ const z=dn?r.b:r.t; return Math.abs(z-y)<=B?z:y; } return y; }, v=view(), out=[];
+      const lo=Math.max(0,cut(v.t-CFG.NEAR_PX,false)), hi=Math.min(h,cut(v.b+CFG.NEAR_PX,true));
+      for(let t=hi;t<h;){ const b=Math.min(h,cut(t+B,true)); out.push({t,b}); t=b; }
+      for(let b=lo;b>0;){ const t=Math.max(0,cut(b-B,false)); out.push({t,b}); b=t; }
+      return {lo,hi,out}; }
+    // The clip is set in DEVICE px, whole numbers: a CSS-px rect times a fractional f lands a hair off the pixel grid, and
+    // Chromium then rasterises everything under it with other anti-aliasing (measured: 7,500 fringe pixels off a whole repaint).
+    function clip(d){ const L=Math.round(d.l*f), T=Math.round(d.t*f), R=Math.round(d.r*f), B=Math.round(d.b*f);
+      ctx.save(); clipped=true; ctx.setTransform(1,0,0,1,0,0); ctx.beginPath(); ctx.rect(L,T,R-L,B-T); ctx.clip(); ctx.clearRect(L,T,R-L,B-T); ctx.setTransform(f,0,0,f,0,0); }
     function begin(placed){
       const {w,h}=measure(), whole=!ctx||!shown||shown.w!==w||shown.h!==h;
-      next={w,h,at:new Map()};
+      next={w,h,at:new Map()}; drawn=placed;
       let d=changed(whole?new Map():shown.at,placed,next.at);
-      if(whole){ back(w,h); ctx.clearRect(0,0,w,h); stat={full:true,box:{l:0,t:0,r:w,b:h}}; return {ctx,hit:()=>true}; }
-      d=join(d,live); if(!d){ stat={full:false,box:null}; return {ctx,hit:()=>false}; }
-      d=snap(d,w,h,f); stat={full:false,box:d};
-      ctx.save(); clipped=true; ctx.beginPath(); ctx.rect(d.l,d.t,d.r-d.l,d.b-d.t); ctx.clip(); ctx.clearRect(d.l,d.t,d.r-d.l,d.b-d.t);
+      if(whole){ back(w,h); ctx.clearRect(0,0,w,h); stat={full:true,box:{l:0,t:0,r:w,b:h}};
+        const s=sliced&&typeof o.fill==='function'?split(h,next.at):null; sliced=false; pend=s?s.out:[]; if(!pend.length) return {ctx,hit:()=>true};
+        d={l:0,t:s.lo,r:w,b:s.hi}; }   // the view's band now, clipped like a box; the rest after (tick)
+      else{ d=join(d,live); if(!d){ stat={full:false,box:null}; return {ctx,hit:()=>false}; } stat={full:false,box:null}; }
+      d=snap(d,w,h,f); if(!stat.full) stat.box=d; clip(d);
       return {ctx,hit:g=>{ const r=next.at.get(g); return !!r&&meets(r.box,d); }};
     }
+    // One frame's bands, nearest the view first (below it before above on a tie: the reading direction), until
+    // SLICE_MS is spent. Each band is cleared and drawn with the LATEST placements (a pen lift or a box repaint
+    // in between only changes `drawn`); never inside a scroll handler, never a layout read per band.
+    function tick(){
+      ticking=false; if(!pend.length||!shown||!ctx) return;
+      if(canvas.parentNode!==container){ pend=[]; return; }   // the host rebuilt the list: its next reflow repaints whole
+      const v=view(), dist=b=>b.t>=v.b?b.t-v.b:v.t>=b.b?v.t-b.b+0.5:0, t0=performance.now();
+      do{ let k=0; for(let i=1;i<pend.length;i++) if(dist(pend[i])<dist(pend[k])) k=i;
+        const d=snap({l:0,t:pend[k].t,r:shown.w,b:pend[k].b},shown.w,shown.h,f), at=shown.at; pend.splice(k,1);
+        clip(d); try{ o.fill(ctx,drawn,g=>{ const r=at.get(g); return !!r&&meets(r.box,d); }); } finally{ ctx.restore(); clipped=false; }
+      }while(pend.length&&performance.now()-t0<CFG.SLICE_MS);
+      later();
+    }
+    function later(){ if(ticking||!pend.length||typeof o.fill!=='function') return; ticking=true; (window.requestAnimationFrame||(fn=>setTimeout(fn,0)))(tick); }
     // liveKept: a stroke is still in progress and was redrawn, so its box stays marked for the next repaint.
-    function end(liveKept){ if(clipped){ ctx.restore(); clipped=false; } if(next){ shown=next; next=null; } if(!liveKept) live=null; }
+    function end(liveKept){ if(clipped){ ctx.restore(); clipped=false; } if(next){ shown=next; next=null; } if(!liveKept) live=null; later(); }
     function inked(pt,w){ const p=(w||0)+EDGE; live=join(live,{l:pt.x-p,t:pt.y-p,r:pt.x+p,b:pt.y+p}); }
-    return {begin,end,inked,reset:()=>{ shown=null; flow=null; },last:()=>stat};
+    return {begin,end,inked,reset:s=>{ shown=null; flow=null; if(s) sliced=true; },last:()=>stat,pending:()=>pend.length};
   }
-  window.PAInkPaint={surface,boxOf,changed,snap,EDGE,SAME};
+  window.PAInkPaint={surface,boxOf,changed,snap,EDGE,SAME,CFG};
 })();
 </script>

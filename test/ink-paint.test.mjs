@@ -115,3 +115,29 @@ test('the verse ink canvas draws with round caps and joins after every re-alloca
   assert.equal(I.painted().full, true, 'precondition: a whole repaint on a new size');
   assert.deepEqual([I.canvas.ctx.lineCap, I.canvas.ctx.lineJoin], ['round', 'round'], 'set again on the new one');
 });
+
+// 首次滚动 (owner iPad 2026-12-20): a chapter's ink arriving while the reader scrolls was drawn in ONE task the scroll waited
+// behind, on a canvas re-allocated at the same size. Now a load draws the view's band at once and the rest in bands, one rAF
+// at a time, and a same-size whole repaint keeps the backing store. The real browser: test/bible-ink-firstpass-e2e.test.mjs.
+test('a load draws only the band round the view at once, the rest in later frames; a same-size whole repaint keeps the store', () => {
+  const dom = makeDom({ width: 400 }), rec = recorder();
+  for (let i = 1; i <= 30; i++) dom.addVerse(i, 'For God so loved the world ' + i, '神爱世人' + i);   // ~2,500 px: far past the 600 px view
+  const I = dom.PAInkAnchor.attach({ container: dom.container, ink: rec.ink });
+  const canvas = dom.container.children.find((c) => c.className === 'pia-ink');
+  let w = canvas.width, sets = 0; Object.defineProperty(canvas, 'width', { get: () => w, set: (v) => { w = v; sets++; } });
+  const groups = dom.verses.map((v) => ({ verse: +v.dataset.n, lang: 'en', charStart: 0, charEnd: 3, quote: 'For', dx: 0, dy: 20, w: 30, strokes: [{ p: [[0, 0], [28, 0]], c: '#000', w: 2, t: 'pen' }] }));
+  rec.drawn.length = 0; I.load(groups);
+  const view = 600 + dom.window.PAInkPaint.CFG.NEAR_PX;
+  assert.ok(I.pending() > 0, 'bands are left for later frames');
+  assert.ok(rec.drawn.length > 0 && rec.drawn.length < groups.length / 2, `the load drew ${rec.drawn.length} of ${groups.length} groups`);
+  assert.ok(rec.drawn.every((p) => p.y < view + 30), 'only the ink round the view');
+  assert.equal(sets, 0, 'the same-size store was kept, not re-allocated');
+  dom.flush();
+  assert.equal(I.pending(), 0, 'every band drawn');
+  const ys = new Set(rec.drawn.map((p) => Math.round(p.y))), want = new Set(I.placements().map((p) => Math.round(p.at.oy)));
+  assert.deepEqual([...want].filter((y) => !ys.has(y)), [], 'every group was drawn by some band');
+  rec.drawn.length = 0; I.render();
+  assert.equal(I.pending(), 0, 'render() (a layout change) is one whole repaint, not sliced');
+  assert.equal(rec.drawn.length, groups.length);
+  assert.equal(sets, 0, 'still the same store');
+});
