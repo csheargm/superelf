@@ -100,7 +100,7 @@ function appFrameLoadSrc(el,url){
 }
 // SAVES IN FLIGHT OR FAILED · 未保存的写入 (docs/adr/0068 item 10). Every app's data write leaves its sandboxed page through
 // the broker (kinds save-data, save-node, ink-add), so the backstop is HERE, with no code in any app: per page (this
-// record) and per path, the saves in flight and whether the NEWEST one failed. web/update.js reads appFrameUnsaved() as
+// record) and per path, the saves in flight and whether a failed one still stands. web/update.js reads appFrameUnsaved() as
 // busy, so the page is not reloaded by itself under an edit that lives only on it, until a later save of that path lands,
 // the app is closed (a fresh frame, a fresh record; the leaving page is busy while held) or a new page loads in the frame
 // ({pa:'here'}). A write the broker refuses before sending (a bad path, no app, needs the node) is never recorded.
