@@ -1988,9 +1988,9 @@ function printTapFresh(tapAt){
 // The account this page speaks for: the signed-in one, or, before the ping answers, the one this device remembers with its
 // session (the early open, web/boot-first.js). No session: none.
 const bibleWho=()=>UID||(T?PASW.recall(SW_UID_KEY):null);
-// The Bible's place on this device (web/sw-client.js bibleAt), on the Bible's cf-flags answer, for the same account only.
+// The Bible's place on this device (web/sw-client.js biblePlace), on the Bible's cf-flags answer, for the same account only.
 const BIBLE_SLUG='bible';
-const bibleOwnPlace=(fr)=>BIBLE_SLUG===fr.slug&&!PABootFirst.closed(fr)?{place:PASW.bibleAt(bibleWho())}:{};
+const bibleOwnPlace=(fr)=>BIBLE_SLUG===fr.slug&&!PABootFirst.closed(fr)?{place:PASW.biblePlace(bibleWho())}:{};
 window.addEventListener('message',async(e)=>{
   // Only an app's own page: the one in #fr, or one held while it leaves (web/app-frame.js, ADR 0018).
   const fr=appFrameOf(e.source); if(!fr) return;
@@ -2040,7 +2040,7 @@ window.addEventListener('message',async(e)=>{
     // does not wait for the ping. A miss goes to the node, whose own sign-in check on /api/bible is unchanged; a page closed by
     // a refused sign-in gets nothing, as behind the gate. TODO(R4 seam): the broker to its own file.
     if(m.kind==='bible'){ if(PABootFirst.closed(fr)) return;
-      PASW.noteBook(bibleWho(),m.book,m.chapter);   // this device's place, per account; its book goes first in the offline prefetch (F3-15, web/sw-client.js)
+      PASW.noteBook(m.book);   // the book being read goes first in the offline prefetch (F3-15, web/sw-client.js); never the reading place
       return reply(await relayCall('/api/bible?book='+encodeURIComponent(m.book)+'&chapter='+encodeURIComponent(m.chapter),undefined,'json','data')); }
     if(m.kind==='pref'){
       // Device-level UI preference from an app component (e.g. PANote's "Allow finger drawing"):
@@ -2128,6 +2128,10 @@ window.addEventListener('message',async(e)=>{
       // for a wiring fault. raw also carries the server's own failure code straight through.
       reply(await relayCall('/api/websearch?q='+encodeURIComponent(m.q||m.query||'')
         +(m.max?'&max='+encodeURIComponent(m.max):''),{[CF_LONG_READ]:true},'raw'));   // the node searches for up to research.search_timeout_ms (15 s): no read limit here
+    } else if(m.kind==='bible-place'){
+      // The Bible's reading place on this device: a mirror of its reading-history record (the same chapter and `at`),
+      // from the Bible's own frame only, behind the sign-in gate (it is kept per account). Any other page: refused.
+      reply(BIBLE_SLUG===appSlug&&PASW.keepBiblePlace(bibleWho(),m)?{ok:true}:{ok:false,code:'bad-request',error:'只限圣经 · Bible only'});
     } else if(m.kind==='bible-search'){
       reply(await relayCall('/api/bible-search?q='+encodeURIComponent(m.q||''),undefined,'json','results'));
     } else if(m.kind==='chat'){

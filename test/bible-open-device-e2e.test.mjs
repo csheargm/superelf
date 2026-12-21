@@ -1,8 +1,9 @@
 // 圣经从本机打开 · The Bible opens from this device, in a REAL browser (owner iPad 2026-12-20: "briefly displays loading the
 // bible verses, but I expect the bible should have already been available in the iPad cache"). A throwaway node with
 // generated notes only, behind the shaping proxy (test/helpers-shape-proxy.mjs); EVERY node answer is held DELAY ms.
-// The device is warmed first on a fast link: Romans 8 (the last chapter read, NOT the default John 3), 9 and 12 are in the
-// worker's Bible cache and one Pencil stroke is saved on Romans 8. Then the shell is launched cold. PA_E2E_ENGINE=webkit
+// The device is warmed first on a fast link: Romans 8 (the last chapter READ, so this device's place and reading.json's
+// last record, NOT the default John 3), 9 and 12 are in the worker's Bible cache and one Pencil stroke is saved on Romans 8.
+// Then the shell is launched cold. PA_E2E_ENGINE=webkit
 // runs it in iPad Safari's engine (a normal context). A MutationObserver in the app frame (from the frame's first
 // node) sees every moment a visible "加载中… · Loading…" line is in the page.
 // USER FLOWS at +300 and +1500 ms:
@@ -14,132 +15,14 @@
 //  g. signed out: no app, no chapter, no read; another account: no remembered chapter, no user data before the gate;
 //  h. a chapter not in the cache with the node slow still says Loading, then loads.
 // MEASURE: Loading visible time and time to verses, cold open and chapter change, at 0 / +300 / +1500 ms ('# MEASURE').
-import { test, before, after } from 'node:test';
+// The reader-first cases (i, e2, j) are test/bible-open-reader-e2e.test.mjs; the rig is test/helpers-bible-open.mjs.
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { ROOT } from './helpers-app.mjs';
-import { skip, chromium } from './helpers-note-link.mjs';
-import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
-import { startShapeProxy } from './helpers-shape-proxy.mjs';
-import { rmTemp } from './helpers-tmp.mjs';
+import { ENG, OTHER_TOKEN, MARK, DELAYS, N, useRig, ctxOf, frameOf, state, until, stroke, settle, go, leave, warm, launch, trace, skip } from './helpers-bible-open.mjs';
 
-const ENG = process.env.PA_E2E_ENGINE || 'chromium';
-const OTHER_TOKEN = 'test-other-token-bible-open-0123';   // a second, generated account on the throwaway node
-const MARK = 'BIBLE-OPEN-MARK-4508';
-const ROM = 44;   // Romans (bookIdx); its files are notes/45-<c>.json
-const DELAYS = [300, 1500];   // the plan's slow node: every answer held this long
-
-let browser, N;
-before(async () => {
-  if (skip) return;
-  const port = await freePort(), root = mkWebRoot({ port, extraConfig: { offline: { sync_ms: 150, bible_prefetch: false },
-    users: [{ id: 'owner', name: 'Owner', role: 'owner', token: OWNER_TOKEN, workspace: 'workspace' },
-      { id: 'other', name: 'Other', role: 'member', token: OTHER_TOKEN, workspace: 'ws-other', status: 'active' }] } });
-  fs.symlinkSync(path.join(ROOT, 'bible-data'), path.join(root, 'bible-data'));
-  for (const ws of ['workspace', 'ws-other']) {
-    const app = path.join(root, ws, 'apps', 'bible'); fs.mkdirSync(app, { recursive: true });
-    for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'workspace', 'apps', 'bible', f), path.join(app, f));
-  }
-  const d = path.join(root, 'workspace', 'data', 'bible'); fs.mkdirSync(path.join(d, 'notes'), { recursive: true });
-  const file = (c) => path.join(d, 'notes', `45-${c}.json`);
-  const reading = (c, at) => fs.writeFileSync(path.join(d, 'reading.json'), JSON.stringify({ v: 1, last: { b: ROM, c, at }, history: [{ b: ROM, c, at }] }));
-  const reset = () => {
-    for (const c of [8, 12]) if (fs.existsSync(file(c))) fs.renameSync(file(c), path.join(root, `old-${c}-${Date.now()}.json`));
-    fs.writeFileSync(file(8), JSON.stringify({ notes: { v28: MARK }, draws: {}, chat: {} }));
-    reading(8, Date.now() - 600000);
-  };
-  const web = startWeb(root); await waitReady(port);
-  const proxy = await startShapeProxy(port);
-  const disk = (c) => (fs.existsSync(file(c)) ? fs.readFileSync(file(c), 'utf8') : '');
-  const inkN = (c) => { const t = disk(c), j = t ? JSON.parse(t) : null; return j && j.ink ? Object.values(j.ink).reduce((n, g) => n + (Array.isArray(g) ? g.length : 1), 0) : 0; };
-  N = { root, web, proxy, url: `http://127.0.0.1:${proxy.port}/`, reset, reading, disk, inkN };
-  browser = await chromium.launch();
-});
-after(async () => { if (browser) await browser.close(); if (N) { await N.proxy.close(); await stopWeb(N.web); rmTemp(N.root); } });
-
-// In every app frame, from its first node: each moment a VISIBLE Loading line is in the page, when the verses first show,
-// and the chapters drawn in order ([VERSES_AT, time]).
-function probe() {
-  if (window === window.top) {   // the shell: is this page under the worker from its start, and when did one take it
-    const W = (window.__sw = { start: !!(navigator.serviceWorker && navigator.serviceWorker.controller), changeAt: 0, reqs: [] });
-    window.addEventListener('message', (e) => { if (e.data && e.data.pa === 'req' && W.reqs.length < 40) W.reqs.push([e.data.kind, e.data.id, Date.now()]); }, true);
-    W.bf = []; const f0 = window.fetch;   // each Bible text fetch the shell makes: [chapter, sent, answered]
-    window.fetch = function (u) { const t = Date.now(), p = f0.apply(this, arguments); if (String(u).includes('/api/bible?')) p.then(() => W.bf.push([String(u).replace(/.*book=(\d+)&chapter=(\d+)/, '$1:$2'), t, Date.now()]), () => {}); return p; };
-    if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('controllerchange', () => { W.changeAt = Date.now(); });
-    return;
-  }
-  const M = (window.__m = { shown: 0, visMs: 0, versesAt: 0, seq: [], res: [], t0: Date.now() }); let vis = 0;
-  window.addEventListener('message', (e) => { if (e.data && e.data.pa === 'res' && M.res.length < 40) M.res.push([e.data.id, Date.now()]); }, true);
-  const check = () => {
-    let at = ''; try { at = typeof VERSES_AT === 'string' ? VERSES_AT : ''; } catch { at = ''; /* the page's script has not declared it yet */ }   // eslint-disable-line no-undef
-    const l = document.getElementById('loading'), now = Date.now(), v = !!document.querySelector('#verses .verse');
-    const on = !!(l && l.isConnected && l.textContent.includes('加载中') && !l.hidden && getComputedStyle(l).display !== 'none');
-    if (on && !vis) { vis = now; M.shown++; } else if (!on && vis) { M.visMs += now - vis; vis = 0; }
-    if (v && !M.versesAt) M.versesAt = now;
-    if (v && at && (!M.seq.length || M.seq[M.seq.length - 1][0] !== at)) M.seq.push([at, now]);
-  };
-  new MutationObserver(check).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
-  const raf = () => { check(); requestAnimationFrame(raf); }; requestAnimationFrame(raf);
-}
-const ctxOf = async () => { const c = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true }); await c.addInitScript(probe); return c; };
-const frameOf = async (p) => { for (const f of p.frames()) if (f !== p.mainFrame() && await f.evaluate(() => !!document.getElementById('verses')).catch(() => false)) return f; return null; };
-const state = (f) => f.evaluate(() => ({ ...window.__m, at: typeof VERSES_AT === 'string' ? VERSES_AT : '', verses: document.querySelectorAll('#verses .verse').length,   // eslint-disable-line no-undef
-  loading: typeof ANN_LOADING === 'boolean' ? ANN_LOADING : null, dots: document.querySelectorAll('#verses .ndot').length, ink: typeof INK === 'object' ? INK.groups().length : -1 })).catch(() => null);   // eslint-disable-line no-undef
-async function until(p, pred, ms, what) {
-  const t0 = Date.now();
-  for (;;) { const f = await frameOf(p), s = f && await state(f); if (s && pred(s)) return { s, f }; if (Date.now() - t0 > ms) throw new Error(`${what}: not by ${ms} ms (last ${JSON.stringify(s)})`); await p.waitForTimeout(25); }
-}
-// A Pencil stroke across the k-th verse's English line; → whether the ink layer took it (as test/bible-first-e2e.test.mjs).
-const stroke = (f, k = 0) => f.evaluate(async (i) => {
-  const before = INK.groups().length;   // eslint-disable-line no-undef
-  const v = document.querySelectorAll('#verses .verse .ven')[i], r = v.getBoundingClientRect(), y = r.top + r.height / 2;
-  const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 60 + i, clientX: x, clientY: y, pressure: 0.6, buttons: t === 'pointerup' ? 0 : 1 });
-  v.dispatchEvent(ev('pointerdown', r.left + 4)); for (const x of [0.2, 0.3, 0.4]) { await new Promise((ok) => setTimeout(ok, 8)); v.dispatchEvent(ev('pointermove', r.left + r.width * x)); }
-  v.dispatchEvent(ev('pointerup', r.left + r.width * 0.4)); await new Promise((ok) => setTimeout(ok, 30));
-  return INK.groups().length > before; }, k);   // eslint-disable-line no-undef
-const settle = async (pred, what) => { for (let i = 0; i < 100 && !pred(); i++) await new Promise((r) => setTimeout(r, 100)); assert.ok(pred(), what); };
-const go = (f, c) => f.evaluate((x) => { goChapter(44, x); }, c);   // eslint-disable-line no-undef
-// The app view closes and the crash mark goes, so the next launch reopens the Bible by itself (web/last-app.js).
-async function leave(p) { await p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); }).catch(() => {}); await p.waitForTimeout(300); await p.close(); }   // eslint-disable-line no-undef
-
-// Fast link: the shell signs in, the Bible opens on Romans 8 (reading.json), one stroke is saved; after a relaunch Romans 9
-// and 12 are read once so the worker holds them; back to Romans 8, the place this device remembers.
-async function warm(ctx) {
-  N.reset(); N.proxy.rule = () => 0;
-  const p = await ctx.newPage(); await p.goto(N.url);
-  await p.evaluate((t) => { localStorage.setItem('pa_session', t); localStorage.setItem('pa_lastapp_on', '1'); }, OWNER_TOKEN); await p.reload();
-  await p.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'), null, { timeout: 30000 });
-  await p.evaluate(() => openApp('owner', 'bible', 'bible'));   // eslint-disable-line no-undef
-  const { f } = await until(p, (s) => s.at === '44.8' && s.loading === false && s.dots >= 1, 30000, 'warm open on Romans 8');
-  assert.equal(await stroke(f, 0), true, 'CONTROL: the pen writes once the notes are in');
-  await settle(() => N.inkN(8) === 1, 'CONTROL: the warm stroke is on the node');
-  await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 }).catch(() => null);
-  await p.waitForTimeout(1500);   // the bundle hand-off and the cache writes settle
-  await leave(p);
-  // WebKit on the test machine: the FIRST launch after this page closes often took ~1 s more and its worker missed the
-  // Bible cache (origin/main and this branch alike: A/B, 2 runs each). One relaunch reads the chapters into the cache,
-  // so the cases measure the cached path they are about; the effect itself is reported, not hidden (docs/TODO.md).
-  const q = await ctx.newPage(); await q.goto(N.url);
-  const r = await until(q, (s) => s.verses > 5 && s.loading === false, 30000, 'warm relaunch');
-  for (const c of [9, 12, 8]) { await go(r.f, c); await until(q, (s) => s.at === `44.${c}` && s.loading === false, 30000, `warm Romans ${c}`); }
-  await q.waitForTimeout(1000);   // the cache writes settle
-  await leave(q);
-}
-// A cold launch with every node answer held `delay` ms; arrivals: [url, ms] of each request at the proxy.
-async function launch(ctx, delay) {
-  const arrivals = []; N.proxy.rule = (u) => { arrivals.push([u, Date.now()]); return delay; };
-  const done0 = N.proxy.log.done.length, p = await ctx.newPage(), t0 = Date.now();
-  p.goto(N.url).catch(() => { /* a held answer is the case under test */ });
-  const doneAt = (re) => (N.proxy.log.done.slice(done0).find((x) => re.test(x.key)) || {}).at || 0;
-  return { p, t0, arrivals, pingAt: () => doneAt(/^GET \/api\/ping/), pageAt: () => doneAt(/^GET \/app\/[^/]+\/bible\//), bibleAsks: () => arrivals.filter(([u]) => u.startsWith('/api/bible?')) };
-}
-
-// Where a launch's time went (printed, not asserted): the node's arrivals, the frame's broker asks and their answers.
-async function trace(tag, L, f) {
-  const sw = await L.p.evaluate(() => window.__sw).catch(() => null), m = await state(f), at = (t) => t - L.t0;
-  console.log(`# TRACE ${tag} node ${JSON.stringify(L.arrivals.slice(0, 12).map(([u, t]) => [u.slice(0, 32), at(t)]))}; frame start ${m && at(m.t0)}; asked ${JSON.stringify(sw && sw.reqs.slice(0, 12).map(([k, i, t]) => [k, i, at(t)]))}; answered ${JSON.stringify(m && m.res.slice(0, 12).map(([i, t]) => [i, at(t)]))}; Loading ${m && m.visMs} ms; text fetches ${JSON.stringify(sw && sw.bf.map(([c, a, b]) => [c, at(a), at(b)]))}`);
-}
+useRig();
 
 test('MEASURE: Loading visible and time to verses, cold open and chapter change, at 0 / +300 / +1500 ms', { skip, timeout: 240000 }, async () => {
   const ctx = await ctxOf(); await warm(ctx);
@@ -220,7 +103,7 @@ test('+1500 ms, a chapter not on this device: the Loading line shows, then the c
   const rj = JSON.parse(fs.readFileSync(path.join(N.root, 'workspace', 'data', 'bible', 'reading.json'), 'utf8')).last;
   const L = await launch(ctx, 1500);
   const open = await until(L.p, (s) => s.at === '44.8' && s.loading === false, 30000, 'Romans 8')
-    .catch(async (e) => { const f = await frameOf(L.p); console.log(`# h: node reading.json ${JSON.stringify(rj)}; place ${f && JSON.stringify(await f.evaluate(() => PABibleFirst.place()))}; device ${await L.p.evaluate(() => localStorage.getItem('pa_bible_book'))}`); throw e; });   // eslint-disable-line no-undef
+    .catch(async (e) => { const f = await frameOf(L.p); console.log(`# h: node reading.json ${JSON.stringify(rj)}; place ${f && JSON.stringify(await f.evaluate(() => PABibleFirst.place()))}; device ${await L.p.evaluate(() => localStorage.getItem('pa_bible_place'))}`); throw e; });   // eslint-disable-line no-undef
   await go(open.f, 16);
   const miss = await until(L.p, (s) => s.at === '44.16' && s.verses > 5, 30000, 'Romans 16');
   assert.ok(miss.s.shown >= 1, 'a real miss still says Loading');

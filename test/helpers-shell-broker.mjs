@@ -52,6 +52,12 @@ export const ORIGIN_BLOCK = whole('/* ══ PA_ORIGIN_BEGIN', 'PA_ORIGIN_END �
 export const ORIGIN_CORE = ORIGIN_BLOCK.slice(0, ORIGIN_BLOCK.indexOf('const PAOrigin=makeOrigin('));
 assert.ok(ORIGIN_CORE.includes('function makeOrigin('), 'the origin core is findable');
 
+// web/sw-client.js as inlined, up to the shell's own PASW: the broker's Bible kinds keep the prefetch book and the reading
+// place in it (test/bible-open-device.test.mjs). Run in its own scope (its swBuildOf is also read alone, below).
+const SW_BLOCK = cut('/* ══ PA_SW_CLIENT_BEGIN', 'PA_SW_CLIENT_END ══ */');
+export const SW_CORE = SW_BLOCK.slice(0, SW_BLOCK.indexOf('const PASW=makeSwClient('));
+assert.ok(SW_CORE.includes('function makeSwClient('), 'the sw-client core is findable');
+
 // web/cache-first.js as inlined, up to the shell's own PACacheFirst (ADR 0060): api() reads through it, and
 // relayNetFail names its timeout code. `offline.cacheFirst` is the remembered node config (the switches), default off.
 const CACHE_FIRST_BLOCK = whole('/* ══ PA_CACHE_FIRST_BEGIN', 'PA_CACHE_FIRST_END ══ */');
@@ -103,7 +109,8 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
     'const PAOffline=makeOffline({ db:offlineDeps.idb?offDb(offlineDeps.idb):null, uid:()=>offlineDeps.uid||"u1", now:()=>Date.now(),',
     '  onLine:()=>(offlineDeps.onLine==null?true:offlineDeps.onLine), line:()=>offlineDeps.line||null, fetchJson:async()=>{ throw new Error("no config in the broker harness"); },',
     '  remember:offlineDeps.remember||(()=>{}), recall:offlineDeps.recall||(()=>null), onNet:null });',
-    'const PASW={ recall:offlineDeps.recall||(()=>null), noteBook:()=>{}, bibleAt:()=>null };',   // what PAOrigin's wiring and the Bible kinds borrow from web/sw-client.js
+    // The REAL sw-client on `offline.swStorage` (a localStorage stand-in; none: nothing kept). `offline.recall` answers PAOrigin's wiring.
+    `const PASW=(()=>{ ${SW_CORE}\n const c=makeSwClient({ storage:offlineDeps.swStorage||null, now:()=>Date.now() }); if(offlineDeps.recall) c.recall=offlineDeps.recall; return c; })();`,
     ATTACH_CORE,   // web/offline-attach.js: attach-url's device copy; `offline.caches` (a fake Cache Storage) turns it on
     'const PAAttachCopy=makeAttachCopy({ caches:offlineDeps.caches||null, uid:()=>offlineDeps.uid||"u1", recall:offlineDeps.recall||(()=>null), offline:()=>PAOffline.offline(), fault:(t)=>{ (offlineDeps.faults||[]).push(t); } });',
     'const PABootFirst={ gate:()=>null, closed:()=>false };',   // web/boot-first.js: no early open in the broker harness (test/boot-first.test.mjs runs it)

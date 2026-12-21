@@ -189,7 +189,7 @@ test('pins: the three Bible copies carry the marker and the lock on every write 
     assert.match(s, /set:async\(next\)=>\{ if\(ANN_LOADING\|\|ANN_BLOCKED\) return saveAnn\(\); ANN\.marks=next;/, `${f}: a mark is refused before ANN changes`);
     assert.match(s, /enabled:\(\)=>!ANN_BLOCKED&&!ANN_LOADING,/, `${f}: the ink layer takes no stroke while the notes load`);
     assert.match(s, /PABibleFirst\.watchPen\(document\.getElementById\('verses'\),notesWait,notesWaitSay\);/, `${f}: and says why`);
-    assert.match(s, /  const g=\+\+_loadSeq;\n  let first=PABibleFirst\.on\(paFlags\);[^\n]*\n  if\(_rhBoot\) await restoreReading\(g,first\);[^\n]*\n  if\(g!==_loadSeq\) return false;[^\n]*\n  if\(typeof first!=='boolean'\)\{ first=await first; if\(g!==_loadSeq\) return false; \}\n  const b0=bookIdx, c0=chapter;/, `${f}: asked beside the boot's history read, before the location's UI changes; awaited only before any answer`);
+    assert.match(s, /  const g=\+\+_loadSeq;\n  let first=PABibleFirst\.on\(paFlags\);[^\n]*\n  if\(_rhBoot\)\{ first=await first; PABibleFirst\.loadingLater\([^\n]*; await restoreReading\(g\); \}[^\n]*\n  if\(g!==_loadSeq\) return false;[^\n]*\n  if\(typeof first!=='boolean'\)\{ first=await first; if\(g!==_loadSeq\) return false; \}\n  const b0=bookIdx, c0=chapter;/, `${f}: asked beside the boot's history read, before the location's UI changes; awaited only before any answer`);
   }
   assert.equal(read(BIBLES[0]), read(BIBLES[1]), 'the shelf copy == the owner copy');
   const shell = read('web/index.html');

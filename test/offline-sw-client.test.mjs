@@ -318,9 +318,9 @@ test('F3-15: the shell\'s daily chapter is the Bible app\'s dailyRead rule; the 
     assert.match(src, /let idx=Math\.floor\(Date\.now\(\)\/86400000\)%totalChapters[;,]/, `${f}: the rule the shell mirrors`);
   }
   const shell = fs.readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8');
-  assert.match(shell, /if\(m\.kind==='bible'\)\{ if\(PABootFirst\.closed\(fr\)\) return;\n\s+PASW\.noteBook\(bibleWho\(\),m\.book,m\.chapter\);/);
-  const h = harness(); h.c.noteBook('u1', 5, 2); h.c.noteBook('u1', 'x'); h.c.noteBook('u1', 0);
-  assert.equal(h.c.recall('pa_bible_book').book, 5, 'only a real book number is remembered (with its chapter and account: test/bible-open-device.test.mjs)');
+  assert.match(shell, /if\(m\.kind==='bible'\)\{ if\(PABootFirst\.closed\(fr\)\) return;\n\s+PASW\.noteBook\(m\.book\);/);
+  const h = harness(); h.c.noteBook(5); h.c.noteBook('x'); h.c.noteBook(0);
+  assert.equal(h.c.recall('pa_bible_book'), 5, 'only a real book number is remembered (the reading place is its own key: test/bible-open-device.test.mjs)');
 });
 
 // ── The reader first, and no read twice (owner iPad 2026-12-13: verses scrolled sluggishly for a while after an open) ──

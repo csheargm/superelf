@@ -136,7 +136,7 @@ test('pins: both Bible copies carry the marker and the thin wiring; web.mjs regi
     assert.equal(s.split('<!--PA_INK_PEN_UI-->\n<!--PA_READING_HISTORY_UI-->').length, 2, `${f}: the marker`);
     assert.equal(s.split('const RH=PAReadingHistory.attach(').length, 2, `${f}: one attach`);
     assert.match(s, /renderVerses\(vs\); if\(vs\.length&&g===_loadSeq&&b0===bookIdx&&c0===chapter\) recordWhenRead\(g,b0,c0\);/, `${f}: recorded only when the text loaded, and then only once read (F2-09)`);
-    assert.match(s, /async function load\(\)\{\n  const g=\+\+_loadSeq;\n(?:  let first=PABibleFirst\.on\(paFlags\);[^\n]*\n)?  if\(_rhBoot\) await restoreReading\(g,first\);/, `${f}: restored before the first load`);
+    assert.match(s, /async function load\(\)\{\n  const g=\+\+_loadSeq;\n(?:  let first=PABibleFirst\.on\(paFlags\);[^\n]*\n)?  if\(_rhBoot\)\{ first=await first; [^\n]*await restoreReading\(g\); \}/, `${f}: restored before the first load`);
     assert.match(s, /_hashBoot=true;/, `${f}: a #b..c.. hash wins`);
     assert.match(s, /id:'bible-history',anchor:\(\)=>document\.getElementById\('search-btn'\)/, `${f}: the first-use tip`);
   }
