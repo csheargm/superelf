@@ -100,11 +100,14 @@ function appFrameLoadSrc(el,url){
 }
 // SAVES IN FLIGHT OR FAILED · 未保存的写入 (docs/adr/0068 item 10). Every app's data write leaves its sandboxed page through
 // the broker (kinds save-data, save-node, ink-add), so the backstop is HERE, with no code in any app: per page (this
-// record) and per path, the saves in flight and whether the NEWEST one failed. web/update.js reads appFrameUnsaved() as
+// record) and per path, the saves in flight and whether a failed one still stands. web/update.js reads appFrameUnsaved() as
 // busy, so the page is not reloaded by itself under an edit that lives only on it, until a later save of that path lands,
 // the app is closed (a fresh frame, a fresh record; the leaving page is busy while held) or a new page loads in the frame
 // ({pa:'here'}). A write the broker refuses before sending (a bad path, no app, needs the node) is never recorded.
 // An ink add (partial) carries some strokes, not the whole file: it marks a failure but its success clears none.
+// So the record is two numbers per path, not "the newest answer": bad = the newest save that failed, good = the newest
+// WHOLE save that landed; unsaved while bad > good. (Nightly 2026-12-21: with one flag, a failed add followed by an
+// overlapping add that landed read as saved, and the reload by itself could drop the failed add's strokes.)
 // DERIVED values no later write retries: a failed one would hold the page busy until the app closes, and a reload loses
 // nothing of the user's (the value is rebuilt by the next save or check). Exempt by EXACT path (test/broker-save-record):
 //   face.json (any app): the home tile's live value (web.mjs), rewritten after each save of the app's own data;
@@ -115,11 +118,11 @@ const appSaveDerived=(slug,p)=>p==='face.json'||APP_SAVE_DERIVED.has(slug+'/'+p)
 // job: the branch's write, already started (no await between its start and this call). → its reply, as is.
 async function appFrameSave(r,p,job,partial){
   if(appSaveDerived(r.slug,p)) return job;
-  const s=r.saves||(r.saves=new Map()), e=s.get(p)||{sent:0,out:0,failed:false}; s.set(p,e);
+  const s=r.saves||(r.saves=new Map()), e=s.get(p)||{sent:0,out:0,bad:0,good:0}; s.set(p,e);
   const n=++e.sent; e.out++;
   let ok=false;
   try{ const o=await job; ok=!!(o&&o.ok===true); return o; }   // a throw is not saved: the broker's catch answers it
-  finally{ e.out--; if(n===e.sent&&!(ok&&partial)) e.failed=!ok; if(!e.out&&!e.failed&&s.get(p)===e) s.delete(p); }
+  finally{ e.out--; if(!ok) e.bad=Math.max(e.bad,n); else if(!partial) e.good=Math.max(e.good,n); if(!e.out&&e.bad<=e.good&&s.get(p)===e) s.delete(p); }
 }
 function appFrameUnsaved(){ const r=appFrameRecs.get($('#fr')); return !!(r&&r.saves&&r.saves.size); }
 // Every message is looked at, not only 'left': any message from the page in #fr shows its page runs (PALeave's here comes first).

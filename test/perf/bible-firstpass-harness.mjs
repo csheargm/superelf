@@ -16,6 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN, shellAppFrame } from '../helpers-web.mjs';
+import { setInkAside, restoreInkAside, startChapter, refuseRemoved } from './harness-util.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); if (i < 0) return d; const v = process.argv[i + 1]; return v && !v.startsWith('--') ? v : true; };
@@ -27,6 +28,7 @@ const [VW, VH] = String(arg('viewport', '1180x820')).split('x').map(Number);
 const STEP = +arg('step', 25), WAIT = arg('wait', null);   // wheel px per event, ms between events (default: SPEED)
 const INK_FILE = arg('ink-file', ''), SAVE_INK = arg('save-ink', '');   // a saved chapter file instead of seeding; where to save the seeded one
 const BOOK = 44, CH = 8, FILE = `notes/${BOOK + 1}-${CH}.json`;   // Romans 8, 39 verses
+refuseRemoved(process.argv);
 const pw = await import(pathToFileURL(process.env.PA_PLAYWRIGHT).href);
 const SPEED = 1500;   // px/s scroll speed: a steady reading flick; guessed from the owner's video, not measured
 
@@ -60,8 +62,8 @@ const INSTR = () => {
 };
 
 const port = await freePort();
-let root = ROOT_KEEP, web, browser;
-const cleanup = async () => { if (browser) await browser.close().catch(() => {}); if (web) await stopWeb(web); };
+let root = ROOT_KEEP, web, browser, restoreInk = () => {};
+const cleanup = async () => { restoreInk(); if (browser) await browser.close().catch(() => {}); if (web) await stopWeb(web); };   // the file first, with no await before it: SIGINT too puts the notes back
 process.on('SIGINT', async () => { await cleanup(); process.exit(130); });
 try {
   if (!root) {
@@ -81,6 +83,7 @@ try {
   web = startWeb(root); await waitReady(port, { timeoutMs: 60000 });
   browser = await pw[ENGINE].launch();
   const annFile = path.join(root, 'workspace', 'data', 'bible', FILE);
+  restoreInkAside(annFile);   // a reused root whose last run was killed outright
 
   async function open({ instr = true } = {}) {
     const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, deviceScaleFactor: 2, hasTouch: true, locale: 'zh-CN' });
@@ -166,14 +169,14 @@ try {
     if (SAVE_INK) fs.copyFileSync(annFile, SAVE_INK);
     await ctx.close();
   }
-  if (!INK_ON) fs.renameSync(annFile, annFile + '.off');
+  if (!INK_ON) restoreInk = setInkAside(annFile);
 
   // ── measure: a cold context per run ──
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   const stats = (frames, lt) => { const f = frames.slice(1); return { frames: f.length, worstMs: Math.round(Math.max(0, ...f)), over33: f.filter((x) => x > 33.4).length, over50: f.filter((x) => x > 50).length, sumOver33Ms: Math.round(sum(f.filter((x) => x > 33.4))), longTasks: lt.length, longTaskMs: Math.round(sum(lt.map((x) => x.d))) }; };
-  const { ctx, page, frame, cdp, t0 } = await open({ instr: !arg('noinstr', false) });
-  const r0 = EARLY ? { at: [BOOK, CH] } : await frame.evaluate(([b, c]) => ({ at: [bookIdx, chapter], want: [b, c] }), [BOOK, CH]);
-  if (r0.at[0] !== BOOK || r0.at[1] !== CH) { await frame.evaluate(([b, c]) => goChapter(b, c), [BOOK, CH]); await frame.waitForFunction(() => document.getElementById('end-next') && !ANN_LOADING, null, { timeout: 30000 }); }
+  const { ctx, page, frame, cdp, t0 } = await open();
+  const at = await frame.evaluate(() => [bookIdx, chapter]);   // the page's own place, with --early too
+  if (startChapter({ at, want: [BOOK, CH], early: EARLY }) === 'go') { await frame.evaluate(([b, c]) => goChapter(b, c), [BOOK, CH]); await frame.waitForFunction(() => document.getElementById('end-next') && !ANN_LOADING, null, { timeout: 30000 }); }
   if (!EARLY) await frame.waitForFunction((n) => !n || INK.groups().length > 0, INK_ON, { timeout: 30000 });
   const startLoading = await frame.evaluate(() => ANN_LOADING);
   const loadInfo = EARLY ? {} : await frame.evaluate(() => ({ groups: INK.groups().length, loads: __perf.loadAt.map((x) => ({ ms: Math.round(x.ms) })), t: Object.fromEntries(Object.entries(__perf.t).map(([k, v]) => [k, Math.round(v)])), n: __perf.n, canvas: (() => { const c = document.querySelector('.pia-ink'); return c && { w: c.width, h: c.height, cssH: c.style.height }; })(), scroll: (() => { const v = document.getElementById('verses'); return { h: v.scrollHeight, ch: v.clientHeight }; })() }));
@@ -215,7 +218,6 @@ try {
   console.log(JSON.stringify({ after: await frame.evaluate(() => ({ groups: INK.groups().length, annLoading: ANN_LOADING, fullPaints_atMs_durMs_px: __perf.fulls, ticks: window.__ticks, loads_atMsSinceNav_durMs: __perf.loadAt.map((x) => [Math.round(x.at), Math.round(x.ms)]), now: Math.round(performance.now()) })) }));
   await ctx.close();
 } finally {
-  if (!INK_ON && root) { const f = path.join(root, 'workspace', 'data', 'bible', FILE); if (fs.existsSync(f + '.off')) fs.renameSync(f + '.off', f); }
   await cleanup();
   console.log(JSON.stringify({ root }));
 }

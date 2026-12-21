@@ -72,6 +72,7 @@
   }
   // Display only: a chapter whose text comes within loadingMs() never paints the line; a real miss still says Loading.
   function loadingLater(wrap,live){
+    if(!live()) return;   // a superseded load (the boot's, behind a chapter chosen meanwhile) must not blank the newer chapter
     let el=wrap.firstChild;
     if(!(el&&el.id==='loading'&&el.textContent===LOADING_TXT&&wrap.childNodes.length===1)){ wrap.innerHTML=LOADING_HTML; el=wrap.firstChild; }
     const show=()=>{ if(live()&&el&&el.isConnected) el.hidden=false; };   // el: none in a page with no real DOM (the app test runner)

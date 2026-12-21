@@ -181,3 +181,23 @@ test('start-up update: the in-app builder\'s layout (extra files, shared meta, a
     assert.notEqual(m.files['index.html'], 'old', 'and its manifest names the new page');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
+
+// Nightly 2026-12-21: the page is written, then the manifest write fails. The page's hash is now the current one, so every
+// later start said "current" and never looked at the manifest again. A current page's stale manifest is repaired.
+test('updateInstalledApps: a current page with a stale files manifest gets the manifest repaired; one in step is not rewritten', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-stale-'));
+  try {
+    put(path.join(d, 'src/bible/index.html'), 'NEW');
+    put(path.join(d, 'dst/bible/index.html'), 'NEW');
+    const metaF = path.join(d, 'dst/bible/meta.json');
+    put(metaF, JSON.stringify({ title: 'Mine', files: { 'index.html': 'stale' } }));
+    assert.deepEqual(updateInstalledApps(path.join(d, 'src'), path.join(d, 'dst'), {}).current, ['bible']);
+    const meta = JSON.parse(fs.readFileSync(metaF, 'utf8'));
+    assert.equal(meta.title, 'Mine', 'every other field kept');
+    assert.notEqual(meta.files['index.html'], 'stale');
+    assert.equal(fs.readFileSync(path.join(d, 'dst/bible/index.html'), 'utf8'), 'NEW', 'the page itself is not touched');
+    const before = fs.statSync(metaF).mtimeMs, ino = fs.statSync(metaF).ino;
+    updateInstalledApps(path.join(d, 'src'), path.join(d, 'dst'), {});
+    assert.deepEqual([fs.statSync(metaF).mtimeMs, fs.statSync(metaF).ino], [before, ino], 'a manifest in step is left as it is (no write per start)');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});

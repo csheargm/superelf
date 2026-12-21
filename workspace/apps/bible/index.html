@@ -671,7 +671,7 @@ const RH=PAReadingHistory.attach({ store:{read:(p)=>DATA.read(p),write:(p,t)=>DA
   bookName:(b)=>BOOKS[b]&&{en:BOOKS[b][0],zh:BOOKS[b][1]}, notice:(m,k)=>annNotice(m,'',k), noticeOk:paNoticeOk,
   onPick:(b,c)=>{ document.getElementById('search-overlay').classList.remove('on'); goChapter(b,c); }, onRecord:(b,c,at)=>paPlace(b+1,c,at) });
 const RH_BOOT_WAIT_MS=1500;                         // no place on this device: a slow reading.json read opens John 3 rather than hold the first chapter
-let _hashBoot=false, _rhBoot=RH.restore(), _loadSeq=0;
+let _hashBoot=false, _rhBoot=RH.restore(), _loadSeq=0, _bootAt=Date.now();   // _bootAt: RH_BOOT_WAIT_MS counts from here, not from the shell's answer
 const RH_NOT_YET={};   // a marker: reading.json has not answered yet
 // Boot only (after the shell's cf-flags answer). A hash boot never waits. With a place this device keeps for this account
 // (PABibleFirst.place(): the mirror of this device's last reading-history record, same `at`) that chapter is drawn at once.
@@ -688,7 +688,7 @@ async function restoreReading(g){ const p=_rhBoot; _rhBoot=null; if(!p||_hashBoo
     if(early!==RH_NOT_YET){ if(later(early)) setPlace(g,early.b,early.c); return; }
     const calm=PABibleFirst.untouched(window), n=_navSeq;   // n: a navigation begun meanwhile (a link from another app) owns the page too
     p.then(l=>{ if(later(l)&&calm()&&g===_loadSeq&&n===_navSeq) goChapter(l.b,l.c); }); return; }
-  const l=await Promise.race([p, new Promise(res=>setTimeout(()=>res(null),RH_BOOT_WAIT_MS))]);
+  const l=await Promise.race([p, new Promise(res=>setTimeout(()=>res(null),Math.max(0,RH_BOOT_WAIT_MS-(Date.now()-_bootAt))))]);   // the wait for the shell's answer is part of the cap: the two never add up
   if(l&&BOOKS[l.b]) setPlace(g,l.b,l.c); }
 function setPlace(g,b,c){ if(g===_loadSeq){ bookIdx=b; chapter=Math.min(c,BOOKS[b][2]); bookSel.value=bookIdx; } }
 // F2-09: a chapter joins the history only once it is READ — open RH_DWELL_MS, or scrolled RH_SCROLL_PX —
@@ -781,7 +781,7 @@ async function goChapter(b,c){
     catch(_){ /* reported by the pad's own not-saved notice; see above */ }
     finally{ clearTimeout(t); } }
   if(g!==_navSeq) return false;                       // a newer navigation owns the location
-  bookIdx=b; chapter=c; bookSel.value=b; _navTo=null;
+  bookIdx=b; chapter=c; bookSel.value=b; _navTo=null; _rhBoot=null;   // a chapter chosen while the boot still waits owns the page: its load never restores the last-read place over it
   return load();
 }
 // F2-03 (owner 2026-11-23): next / previous chapter three ways — the buttons at the chapter end, a
