@@ -118,6 +118,17 @@ test('a removed account: its place goes with its session', async () => {
   assert.equal(ls.getItem('pa_bible_place'), null); assert.equal(ls.getItem('pa_uid'), null);
 });
 
+// No node path answers a sign-in without a uid today (read in the code); if one ever does, the device must not keep A's.
+test('a sign-in answer with no uid forgets the device\'s earlier account', async () => {
+  const ls = await deviceOfA();
+  const x = boot(ls, { '/api/login': { ok: true, token: 'tok-X' } });
+  x.$('#ltok').value = 'invite-x'; assert.equal(await x.doAuth(), true);
+  const r = boot(ls);
+  assert.equal(r.token(), 'tok-X', 'CONTROL: the new session is the one in storage');
+  assert.equal(r.who(), null, 'A is no longer remembered as this device\'s account');
+  assert.equal(r.place(), null, 'no place of A before the ping');
+});
+
 // ── The demo boot (lib/demo-boot.mjs): a Supabase sign-in, an email link or code, or a token refresh that starts a NEW node
 // session reloads the page at once; the uid must be on the device before that reload. ──
 function demoBoot(ls, answer) {
