@@ -79,7 +79,7 @@ const takeReady=(url)=>{ const r=readyShell; if(!r||r.url!==url) return null; re
 async function prepareShell(url,ms,want){ const u=new URL(url,self.location.origin), key=u.href.split('#')[0], c=await limits(), t0=Date.now(), late=lateShell&&lateShell.url===key&&t0-lateShell.at<Math.max(c.read,c.shell)?lateShell:null;
   if(u.origin!==self.location.origin||!(Number.isInteger(ms)&&ms>0)) return false; const ask=()=>fetch(new Request(key,{cache:'no-store',redirect:'manual'})).then(whole);
   let res=await within(late?late.net:ask(),ms).catch(()=>null); if(late&&res){ lateShell=null; if(typeof want==='string'&&want&&buildOf(res)!==want) res=await within(ask(),ms-(Date.now()-t0)).catch(()=>null); }
-  if(!res||res.status!==200) return false; readyShell={url:key,res,at:Date.now()}; return true; }
+  if(!res||res.status!==200||(typeof want==='string'&&want&&buildOf(res)!==want)) return false; readyShell={url:key,res,at:Date.now()}; return true; }   // another build than the one decided on (a deploy since, an old instance): not ready, the page shows the line
 // The limits the shell handed over, kept in CFG_CACHE for a worker that restarts; absent or unreadable: 0 (switch off).
 const wholeMs=(v)=>Number.isInteger(v)&&v>=0?v:0;
 async function limits(){

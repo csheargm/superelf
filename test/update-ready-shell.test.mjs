@@ -124,3 +124,23 @@ test('config: offline.update_ready_ms and offline.update_commit_ms, guessed defa
   assert.deepEqual([u.readyMs(), u.commitMs()], [7000, 900]);
   u.take({}); assert.deepEqual([u.readyMs(), u.commitMs()], [0, 0], 'not given: 0, PAUpdate\'s own');
 });
+
+// Nightly 2026-12-21: G1 checked the build only of a REUSED launch request. A shell asked for afresh (or asked again after
+// that check) was accepted whatever build it carried, so the page reloaded itself into a build it had not decided on
+// (a deploy since, an old instance behind the same address) and marked the wrong one as done.
+test('worker: a freshly asked shell of ANOTHER build than the one asked for is not ready, and is never served as the reload', async () => {
+  const h = swHarness(); await warm(h, true);
+  h.state.routes['/'] = page('<p>shell b2', 'b2');
+  assert.deepEqual(await prepareFor(h, 'b3'), [{ kind: 'pa-fresh', ok: true, ready: false }], 'b2 came, b3 was decided on: the line, not a reload');
+  h.log.net.length = 0;
+  await (await h.request('/')).text();
+  assert.ok(h.log.net.length > 0, 'nothing was kept ready: the next load asks the node');
+  assert.deepEqual(await prepareFor(h, 'b2'), [{ kind: 'pa-fresh', ok: true, ready: true }], 'CONTROL (R14): the build asked for is ready');
+  assert.deepEqual(await prepare(h), [{ kind: 'pa-fresh', ok: true, ready: true }], 'and a page that names no build is served as before');
+});
+test('worker G1: a launch\'s request of another build, asked again and answered with another build again, is not ready', async () => {
+  const h = swHarness(); await warm(h, true);
+  h.state.routes['/'] = page('<p>shell b2', 'b2', 150);
+  await (await h.request('/')).text();   // the launch's request, b2, still on its way
+  assert.deepEqual(await prepareFor(h, 'b3'), [{ kind: 'pa-fresh', ok: true, ready: false }], 'the second ask brought b2 too');
+});
