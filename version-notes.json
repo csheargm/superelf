@@ -1,4 +1,13 @@
 {
+  "v5.86.4": {
+    "date": "2026-12-21",
+    "time": "2026-12-21T12:32:28.735Z",
+    "features": [],
+    "fixes": [
+      "夜间审查交接的 9 项修复：保存失败不再被掩盖，开圣经时选的章节不被替换或清空 · Nightly handoff, 9 fixes: a failed save is no longer hidden, a chapter chosen while the Bible opens is kept"
+    ],
+    "through": "fb2c7e26afbe49b65ae4dae049b1e5366db68fc0"
+  },
   "v5.86.3": {
     "date": "2026-12-20",
     "time": "2026-12-21T03:12:16.828Z",
