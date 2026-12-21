@@ -131,7 +131,7 @@ test('GPT 2026-11-15: a stale annotation read never lands in ANN or the ink laye
     const S = fs.readFileSync(new URL(p, import.meta.url), 'utf8');
     assert.match(S, /r=await DATA\.read\(p\); \}catch\(e\)\{[^\n]*\n  if\(s!==_annSeq\) return false;/, p);
     assert.match(S, /\}finally\{ if\(s===_annSeq\)\{ ANN_LOADING=false;/, p);   // only the read that still owns ANN ends the loading
-    assert.match(S, /if\(_rhBoot\) await restoreReading\(g\);[^\n]*\n  if\(g!==_loadSeq\) return false;/, p);
+    assert.match(S, /if\(_rhBoot\)\{[^\n]*await restoreReading\(g\); \}[^\n]*\n  if\(g!==_loadSeq\) return false;/, p);
     assert.match(S, /const annOk=await loadAnn\(\); if\(g!==_loadSeq\) return false;[^\n]*\n  if\(annOk\)\{ followSelection\(\); INK\.load\(ANN\.ink\); \}/, p);
   }
 });

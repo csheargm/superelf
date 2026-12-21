@@ -96,6 +96,7 @@ it. Until the node answers, the shell uses the OFF value, so no client copy of a
 | `offline.bible_verses_first` | P3 | boolean | true | false |
 | `offline.journal_preview` | P4 | boolean | true | false |
 | `offline.data_etag` | P5 | boolean | true | false |
+| `offline.bible_loading_ms` | Bible open (2026-12-20) | whole ms, 0 allowed | 400 | 0 (the Loading line at once) |
 
 - `shell_timeout_ms`: how long `bundleFetch` waits for the node before the cache of the same build
   answers. 2000 is GUESSED (the plan's 1.5 to 2 s, the high end so a fast link always wins; the shell
@@ -289,4 +290,48 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
   | f. everything hangs | 22.1 → 13.1 s | 22.1 → 23.1 s (unreadable) | 22.1 → 12.1 s | 22.1 → 22.1 s (unreadable) |
   In c and d the 1.64 s left is the boot's reading-history wait (1.5 s). In a, WebKit's dot came about 20 ms later
   (the verses are drawn in their own step); an earlier 3-run batch of the same case had both within 2 ms of origin/main.
+
+## Bible opens from this device · 圣经从本机打开 (2026-12-20, fix/bible-open-from-device)
+
+Owner report (real iPad): opening the Bible "briefly displays loading the bible verses, but I expect the bible should
+have already been available in the iPad cache". Measured first: the chapter text was never the wait (the worker's
+BIBLE_CACHE answers in a few ms, no /api/bible request). The cold open waited for (a) the sign-in gate, which held kind
+`bible` in the shell broker until the ping answered, then (b) reading.json (which chapter was read last), capped at
+1.5 s; past the cap the DEFAULT chapter (John 3) opened and the last one was lost.
+
+- Shell broker: kind `bible` (public text) is answered before `PABootFirst.gate`, like `cf-flags`. A miss goes to the
+  node, whose own sign-in check on /api/bible is unchanged; a page closed by a refused sign-in gets nothing
+  (`PABootFirst.closed`). Every data, peek and ink kind stays behind the gate (test/bible-open-device.test.mjs scans the
+  broker; `pref` and `open-url` were before it already).
+- The place (round 2, after review: the first design wrote it on every text request, so a passage insert or another
+  app's lookup moved it, and each boot re-stamped it): `pa_bible_place` (web/sw-client.js, one key) holds
+  `{uid, book, chapter, at}`, a MIRROR of the Bible's reading-history record. When PAReadingHistory records a chapter (open
+  4 s, or scrolled), its `onRecord` hands the Bible that very entry, and the Bible sends the same `{book, chapter, at}` (the
+  `at` that goes into reading.json) as kind `bible-place`. The broker keeps it only from the Bible's own frame, behind the
+  sign-in gate, for the signed-in account. One writer, one moment; a text request never writes it (`noteBook` feeds only
+  the prefetch's book, as before); a boot never writes it. The shell hands it to the Bible on its `cf-flags` answer
+  (`place`) only when `uid` is the account this page speaks for (the signed-in one, or before the ping the one this device
+  remembers with its session). Another account, or no session: nothing.
+- The Bible's boot draws that place at once. reading.json is still read: a record of the same kind, so when its last entry
+  is LATER (another device read on since) it wins. Already in when the shell answers: drawn first (no jump). Arriving
+  later: ONE ordinary goChapter, only while the reader has done nothing at all (`PABibleFirst.untouched`: no pointer or
+  pen down, touch, wheel, key, typing or scroll on the page, checked in the capture phase, so never inside a stroke) and
+  no load or navigation began. Known limit: device clocks; a device whose clock is behind loses that comparison. No place
+  (first run, another account): today's boot, 1.5 s cap included.
+- Display only: a chapter load shows its Loading line only when the text is not there within `bible_loading_ms`
+  (400, GUESSED; a cached chapter change answered in 3-18 ms, measured below). A real miss still says Loading. ONE source:
+  the page has no number of its own; the first paint's line is hidden and the boot's first load shows it after the
+  shell's answer (no answer, or an older shell: 0, the line at once, as before).
+- Unchanged: notes are a node read; the P3 lock (notesWait, ANN_LOADING, the saveAnn refusal); no device copy of notes.
+- Measured (macOS test machine, headless Playwright, 820x1180, throwaway node with generated notes; the device warmed
+  so Romans 8, 9 and 12 are in the worker's Bible cache and Romans 8 is the last chapter READ (this device's place and
+  reading.json's last record); EVERY node answer held D; 1 run each; test/bible-open-device-e2e.test.mjs MEASURE).
+  Loading visible / time to verses, origin/main (measured in round 1) → this change (round 2, re-measured the same day):
+  | D | Chromium open | Chromium chapter change | WebKit open | WebKit chapter change |
+  |---|---|---|---|---|
+  | 0 | 71 ms / 138 ms → 0 / 123 ms | 2 / 3 ms → 0 / 4 ms | 121 / 203 ms → 0 / 144 ms | 5 / 6 ms → 0 / 5 ms |
+  | +300 ms | 614 ms / 1.33 s → 0 / 0.79 s | 9 / 12 ms → 0 / 13 ms | 619 ms / 1.35 s → 0 / 0.81 s | 9 / 12 ms → 0 / 11 ms |
+  | +1500 ms | 4.53 s / 7.65 s, John 3 (last chapter lost) → 0 / 3.19 s, Romans 8 | 8 / 18 ms → 0 / 9 ms | 4.52 s / 7.67 s, John 3 → 0 / 3.21 s, Romans 8 | 7 / 9 ms → 0 / 14 ms |
+  The time left is the app page itself, fetched from the node under the P1 race (it answered at 0.70 s and 3.1 s, with
+  the ping); docs/TODO.md.
 

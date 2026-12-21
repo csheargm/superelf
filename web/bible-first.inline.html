@@ -17,6 +17,17 @@
        PABibleFirst.watchPen(el, locked, say) → a Pencil put down on el while locked() calls say() (the ink layer itself
                                refuses the stroke: its enabled() is false while the notes load).
        PABibleFirst.TXT.wait, WAIT_KEY → the notice shown while the verses wait for their notes, and its notice key.
+       PABibleFirst.place()  → from the same answer: where this account last READ on THIS device, {book (1-based), chapter,
+                               at}, or null (another account, none signed in, a first run, an older shell). The mirror of
+                               this device's last reading-history record (same `at`), kept per device by the shell
+                               (web/sw-client.js biblePlace); not user data from the node.
+       PABibleFirst.loadingMs() → from the same answer: how long a chapter load waits before it shows its Loading line.
+                               ONE source: the node's config (lib/offline.mjs CACHE_FIRST_DEFAULTS, its Bible Loading wait), through web/cache-first.js flags();
+                               no answer, or an older shell: 0 (the line at once, as before).
+       PABibleFirst.loadingLater(wrap, live) → a hidden Loading line in wrap (one already alone there is kept), shown after
+                               loadingMs() while live().
+       PABibleFirst.untouched(win) → calm(): true until the reader's first input of any kind on this page (a pointer or pen
+                               down, a touch, a wheel, a key, typing, a scroll). The boot's late move asks it.
      LOCK, not queue (decided from the code): the chapter file is ONE object that saveAnn() writes whole, from ANN. Until
      the read lands ANN is empty, so any write then (a stroke, a highlight, a chat pointer) would put an empty chapter over
      the notes on the node. A queue would have to merge each kind of edit into the file read later; the Journal has that
@@ -33,11 +44,19 @@
   const ASK_MS=1000;
   const TXT={wait:'笔记加载中，稍候再写 · Notes are loading — write in a moment'};
   const WAIT_KEY='notes-wait';   // the notice key (a notice is keyed by what it is about; not an app-data path)
+  const LOADING_TXT='加载中… · Loading…';
+  const LOADING_HTML='<div id="loading" hidden>'+LOADING_TXT+'</div>';
+  // Every way a reader starts: the boot's late move never runs after one (so never inside a Pencil stroke).
+  const TOUCHED=['pointerdown','touchstart','wheel','keydown','beforeinput','input','scroll'];
   let last=null;   // the shell's latest answer (null: none yet)
+  let at=null, loadMs=0;   // that answer's place and Loading wait (0 until the node's value arrives)
   function asked(ask){
     let t=null;
     const late=new Promise((res)=>{ t=setTimeout(()=>res(null),ASK_MS); });
-    return Promise.race([Promise.resolve().then(ask),late]).then((m)=>{ clearTimeout(t); return !!(m&&m.ok&&m.bible===true); },
+    return Promise.race([Promise.resolve().then(ask),late]).then((m)=>{ clearTimeout(t);
+      if(m&&m.ok){ const p=m.place; at=p&&Number.isInteger(p.book)&&Number.isInteger(p.chapter)&&Number.isFinite(p.at)?{book:p.book,chapter:p.chapter,at:p.at}:null;
+        if(Number.isInteger(m.loadingMs)&&m.loadingMs>=0) loadMs=m.loadingMs; }
+      return !!(m&&m.ok&&m.bible===true); },
       ()=>{ clearTimeout(t); return false; /* the ask itself failed: today's order, the safe one */ });
   }
   function on(ask){ const p=asked(ask).then((v)=>(last=v)); return last===null?p:last; }
@@ -51,6 +70,18 @@
   function watchPen(el,locked,say){
     el.addEventListener('pointerdown',(e)=>{ if(e.pointerType==='pen'&&locked()) say(); },{capture:true,passive:true});
   }
-  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,on,run,watchPen};
+  // Display only: a chapter whose text comes within loadingMs() never paints the line; a real miss still says Loading.
+  function loadingLater(wrap,live){
+    let el=wrap.firstChild;
+    if(!(el&&el.id==='loading'&&el.textContent===LOADING_TXT&&wrap.childNodes.length===1)){ wrap.innerHTML=LOADING_HTML; el=wrap.firstChild; }
+    const show=()=>{ if(live()&&el&&el.isConnected) el.hidden=false; };   // el: none in a page with no real DOM (the app test runner)
+    if(loadMs>0) setTimeout(show,loadMs); else show();
+  }
+  function untouched(win){
+    let calm=true; const off=()=>{ calm=false; for(const t of TOUCHED) win.removeEventListener(t,off,true); };
+    for(const t of TOUCHED) win.addEventListener(t,off,{capture:true,passive:true});
+    return ()=>calm;
+  }
+  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,TOUCHED,on,run,watchPen,loadingLater,untouched,place:()=>at,loadingMs:()=>loadMs};
 })();
 </script>

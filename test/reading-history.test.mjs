@@ -73,7 +73,7 @@ test('timeLabel: "Just now" under a minute, else weekday + date + time', () => {
 test('restore: returns the stored last chapter; record writes the merged file', async () => {
   const store = fakeStore({ status: 'loaded', data: { v: 1, last: { b: 0, c: 2, at: 1 }, history: [{ b: 0, c: 2, at: 1 }, { b: 0, c: 1, at: 0 }] } });
   const { h } = attach(store);
-  assert.deepEqual(await h.restore(), { b: 0, c: 2 });
+  assert.deepEqual(await h.restore(), { b: 0, c: 2, at: 1 }, 'with its time: the Bible compares it with this device\'s own place');
   h.record(0, 1); await store.releaseAll(); await h.idle();
   assert.equal(store.writes.length, 1);
   assert.equal(store.writes[0].p, 'reading.json');
@@ -136,7 +136,7 @@ test('pins: both Bible copies carry the marker and the thin wiring; web.mjs regi
     assert.equal(s.split('<!--PA_INK_PEN_UI-->\n<!--PA_READING_HISTORY_UI-->').length, 2, `${f}: the marker`);
     assert.equal(s.split('const RH=PAReadingHistory.attach(').length, 2, `${f}: one attach`);
     assert.match(s, /renderVerses\(vs\); if\(vs\.length&&g===_loadSeq&&b0===bookIdx&&c0===chapter\) recordWhenRead\(g,b0,c0\);/, `${f}: recorded only when the text loaded, and then only once read (F2-09)`);
-    assert.match(s, /async function load\(\)\{\n  const g=\+\+_loadSeq;\n(?:  let first=PABibleFirst\.on\(paFlags\);[^\n]*\n)?  if\(_rhBoot\) await restoreReading\(g\);/, `${f}: restored before the first load`);
+    assert.match(s, /async function load\(\)\{\n  const g=\+\+_loadSeq;\n(?:  let first=PABibleFirst\.on\(paFlags\);[^\n]*\n)?  if\(_rhBoot\)\{ first=await first; [^\n]*await restoreReading\(g\); \}/, `${f}: restored before the first load`);
     assert.match(s, /_hashBoot=true;/, `${f}: a #b..c.. hash wins`);
     assert.match(s, /id:'bible-history',anchor:\(\)=>document\.getElementById\('search-btn'\)/, `${f}: the first-use tip`);
   }
@@ -159,7 +159,7 @@ function bootHarness(f, { restore, hash = false, dwell = 0 }) {
     chLabel: {}, document: { getElementById: () => scroller }, clearTimeout, loadAnn: async () => true, INK: { load() {} }, ANN: {},
     // The text's 10 s timeout can fire after a test ends (a hash boot whose read never lands): draw(null) then
     // calls chapterFailed, which lives outside the sliced load(); stubbed so that late call stays harmless.
-    setTimeout, Promise, renderVerses() {}, chapterFailed(el, html) { el.innerHTML = html; }, PABibleFirst: { on: async () => false }, paFlags() {},   // P3 switch off: today's order
+    setTimeout, Promise, renderVerses() {}, chapterFailed(el, html) { el.innerHTML = html; }, PABibleFirst: { on: async () => false, place: () => null, loadingLater() {} }, paFlags() {}, _navSeq: 0,   // P3 switch off: today's order; no place on this device (first run)
     paBible: (b, c) => new Promise((res) => { const k = `${b - 1}:${c}`, prev = pend.get(k); const go = () => res({ ok: true, data: { verses: [1] } }); pend.set(k, prev ? () => { prev(); go(); } : go); }),
   };
   vm.createContext(ctx);

@@ -372,7 +372,7 @@ write only the node may confirm: no local copy, no offline queue; the Journal's 
 `notify` `notify-at` `notify-cancel` `notify-preview`, `speech-start` `speech-stop`,
 `notes-list` `note-search` `note-text` `note-page-image` `summary-followup`, `health`, `meals` `meal-photo`, `reminders` `reminder-remove`,
 `actions` `action-decide`, `briefing` `briefings`, `pref`, `print`, `open-url`,
-`bible` `bible-search`, `websearch`, `app-settings` `set-app-settings`,
+`bible` `bible-search` `bible-place` (the Bible's own reading place on this device, Bible only), `websearch`, `app-settings` `set-app-settings`,
 `get-new-features` `seen-feature`.
 
 This list is not maintained by hand — `test/broker-kinds.test.mjs` asserts it names every

@@ -749,7 +749,7 @@ let accountRemoved=false;
 let ROLE='';   // 'owner' | 'member' from /api/ping: gates owner-only menu items (the server checks again)
 async function ping(signal){ if(!T) return false; const t0=T; let r; try{ r=await api('/api/ping',signal?{signal}:{}); }catch{ if(T===t0&&!signal) PAOffline.noteNet(false); return 'offline'; } if(T!==t0) return false;   // the session changed while this ping ran: its answer is not ours to apply
   if(signal){ let j0; try{ j0=await r.clone().json(); }catch{ return false; } if(T!==t0||!j0||!((r.ok&&typeof j0.ok==='boolean')||r.status===401)) return false; }   // a re-check needs the NODE: its ping reply or its 401 bad-token; a gateway error or HTML page does not count
-  PAOffline.noteNet(true); try{ const j=await r.json(); if(T!==t0) return false; accountRemoved=r.status===401&&j.code===ACCOUNT_REMOVED_CODE; if(accountRemoved){ T=null; try{ localStorage.removeItem('pa_session'); localStorage.removeItem(SW_UID_KEY); localStorage.removeItem(SW_FAMILY_KEY); }catch{ /* blocked storage: nothing was kept to reopen offline */ } } if(j.ok){ UID=j.uid; ROLE=j.role||''; PASW.remember(SW_UID_KEY,j.uid); setHeaderName(j.name); rememberFamily({name:j.name}); } return j.ok; }catch{ return false; } }
+  PAOffline.noteNet(true); try{ const j=await r.json(); if(T!==t0) return false; accountRemoved=r.status===401&&j.code===ACCOUNT_REMOVED_CODE; if(accountRemoved){ T=null; try{ localStorage.removeItem('pa_session'); localStorage.removeItem(SW_UID_KEY); localStorage.removeItem(SW_FAMILY_KEY); localStorage.removeItem(SW_BIBLE_PLACE_KEY); }catch{ /* blocked storage: nothing was kept to reopen offline */ } } if(j.ok){ UID=j.uid; ROLE=j.role||''; PASW.remember(SW_UID_KEY,j.uid); setHeaderName(j.name); rememberFamily({name:j.name}); } return j.ok; }catch{ return false; } }
 // Offline is set by one failed request, and only a later success clears it. On a screen that makes no
 // requests (the home grid) that never came, so the line stayed on with the network back (owner 2026-11-21).
 // While offline and visible, ask the node again on a short beat, on return to the app and on 'online'.
@@ -777,7 +777,7 @@ async function doAuth(){
   const j=g.data;
   if(j.pending){ $('#loginErr').style.color='var(--muted)'; $('#loginErr').textContent='账号已创建，等待批准。 · Account created — waiting for approval'; return false; }
   if(!j.ok){ $('#loginErr').style.color='var(--danger)'; $('#loginErr').textContent=j.error||'登录被拒绝。 · Sign-in refused'; return false; }
-  T=j.token; localStorage.setItem('pa_session',T); UID=j.uid;
+  startSession(j.token,j.uid);
   return true;
 }
 async function doSetup(){
@@ -787,9 +787,17 @@ async function doSetup(){
   if(!g.ok){ $('#setupErr').textContent=g.text; return false; }
   const j=g.data;
   if(!j.ok){ $('#setupErr').textContent=j.error||'初始化被拒绝。 · Setup refused'; return false; }
-  T=j.token; localStorage.setItem('pa_session',T); UID=j.uid;
+  startSession(j.token,j.uid);
   return true;
 }
+// EVERY place that sets the session goes through here (test/session-uid.test.mjs scans for it; lib/demo-boot.mjs start() keeps
+// the same rule). The device remembers WHICH account the session is for at once, not when the next ping answers: a reload in
+// between booted with this token and the LAST account's uid, so the early open (web/boot-first.js) and the Bible's place
+// (bibleWho) spoke for that account (security review 2026-12-20). Another account: the last one's app list goes too, since
+// the early open and an offline boot read it. TODO(R4 seam): the auth block (ping, doAuth, doSetup, this, logout) to its own file.
+function startSession(tok,uid){ const u=typeof uid==='string'&&uid?uid:null;
+  try{ if(PASW.recall(SW_UID_KEY)!==u) localStorage.removeItem(SW_APPS_KEY); if(!u) localStorage.removeItem(SW_UID_KEY); }catch{ /* blocked storage: nothing was kept */ }
+  T=tok; localStorage.setItem('pa_session',T); UID=u; if(u) PASW.remember(SW_UID_KEY,u); }
 async function ensureToken(){
   // Offline-first: with no node at all, the last sign-in on this device stands (web/sw-client.js); a refused token still signs in again.
   // An app opened before this ping (web/boot-first.js) is kept or closed by its answer, once UID is set.
@@ -813,7 +821,7 @@ async function ensureToken(){
   }
   $('#dot').classList.add('ok');
 }
-async function logout(){ try{ await api('/api/logout',{method:'POST'}); }catch{} try{ await swSignedOut(window.caches,(u)=>fetch(u,{method:'POST',credentials:'same-origin'})); }catch(err){ alert('未能清除已保存的应用页面 · Could not clear saved app pages — '+(err&&err.message||err)); } localStorage.removeItem('pa_session'); try{ localStorage.removeItem(SW_FAMILY_KEY); localStorage.removeItem(PALang.KEY); localStorage.removeItem(PALangSwitch.UNSAVED); }catch{ /* blocked storage: nothing was kept */ } location.reload(); }   // PALang.KEY (web/lang.js) — the next account starts from its own choice
+async function logout(){ try{ await api('/api/logout',{method:'POST'}); }catch{} try{ await swSignedOut(window.caches,(u)=>fetch(u,{method:'POST',credentials:'same-origin'})); }catch(err){ alert('未能清除已保存的应用页面 · Could not clear saved app pages — '+(err&&err.message||err)); } localStorage.removeItem('pa_session'); try{ localStorage.removeItem(SW_FAMILY_KEY); localStorage.removeItem(SW_BIBLE_PLACE_KEY); localStorage.removeItem(PALang.KEY); localStorage.removeItem(PALangSwitch.UNSAVED); }catch{ /* blocked storage: nothing was kept */ } location.reload(); }   // PALang.KEY (web/lang.js) — the next account starts from its own choice
 
 /* ── New-feature key registry: maps feature-key → version added ── */
 // Update this when shipping new UI features; markNew() + PANewDot.mark() use these keys.
@@ -1985,6 +1993,12 @@ function printTapFresh(tapAt){
   const ua=navigator.userActivation;
   return !!(ua&&ua.isActive)&&typeof tapAt==='number'&&Date.now()-tapAt>=0&&Date.now()-tapAt<=PRINT_GESTURE_MS;
 }
+// The account this page speaks for: the signed-in one, or, before the ping answers, the one this device remembers with its
+// session (the early open, web/boot-first.js). No session: none.
+const bibleWho=()=>UID||(T?PASW.recall(SW_UID_KEY):null);
+// The Bible's place on this device (web/sw-client.js biblePlace), on the Bible's cf-flags answer, for the same account only.
+const BIBLE_SLUG='bible';
+const bibleOwnPlace=(fr)=>BIBLE_SLUG===fr.slug&&!PABootFirst.closed(fr)?{place:PASW.biblePlace(bibleWho())}:{};
 window.addEventListener('message',async(e)=>{
   // Only an app's own page: the one in #fr, or one held while it leaves (web/app-frame.js, ADR 0018).
   const fr=appFrameOf(e.source); if(!fr) return;
@@ -2029,7 +2043,14 @@ window.addEventListener('message',async(e)=>{
     // Local-first (web/local-save.js): a kind that reads this app's notes on the node gets them synced first,
     // in its own branch, after the sign-in gate below (an early app's notes never go out under an undecided session).
     // P3 (ADR 0060): an app's own cache-first switches, from this shell's memory; before the sign-in gate (no user data). TODO(R4 seam): the broker to its own file.
-    if(m.kind===PACacheFirst.FLAGS_KIND) return reply(PACacheFirst.flags());
+    if(m.kind===PACacheFirst.FLAGS_KIND) return reply({...PACacheFirst.flags(),...bibleOwnPlace(fr)});
+    // The public Bible text, before the sign-in gate too: the worker answers it from this device (BIBLE_CACHE), so a cold open
+    // does not wait for the ping. A miss goes to the node, whose own sign-in check on /api/bible is unchanged; a page closed by
+    // a refused sign-in gets nothing, as behind the gate. TODO(R4 seam): the broker to its own file.
+    if(m.kind==='bible'){ if(PABootFirst.closed(fr)) return;
+      PASW.noteBook(m.book);   // the book being read goes first in the offline prefetch (F3-15, web/sw-client.js); never the reading place
+      // No await in this listener before the open-url branch: a link tap must open with its user activation (test/note-link.test.mjs).
+      return relayCall('/api/bible?book='+encodeURIComponent(m.book)+'&chapter='+encodeURIComponent(m.chapter),undefined,'json','data').then((o)=>reply(o)); }
     if(m.kind==='pref'){
       // Device-level UI preference from an app component (e.g. PANote's "Allow finger drawing"):
       // stored like the font scale (localStorage), pushed back to apps via sendAppPrefs on load.
@@ -2116,11 +2137,12 @@ window.addEventListener('message',async(e)=>{
       // for a wiring fault. raw also carries the server's own failure code straight through.
       reply(await relayCall('/api/websearch?q='+encodeURIComponent(m.q||m.query||'')
         +(m.max?'&max='+encodeURIComponent(m.max):''),{[CF_LONG_READ]:true},'raw'));   // the node searches for up to research.search_timeout_ms (15 s): no read limit here
+    } else if(m.kind==='bible-place'){
+      // The Bible's reading place on this device: a mirror of its reading-history record (the same chapter and `at`),
+      // from the Bible's own frame only, behind the sign-in gate (it is kept per account). Any other page: refused.
+      reply(BIBLE_SLUG===appSlug&&PASW.keepBiblePlace(bibleWho(),m)?{ok:true}:{ok:false,code:'bad-request',error:'只限圣经 · Bible only'});
     } else if(m.kind==='bible-search'){
       reply(await relayCall('/api/bible-search?q='+encodeURIComponent(m.q||''),undefined,'json','results'));
-    } else if(m.kind==='bible'){
-      if(typeof PASW!=='undefined'&&PASW.noteBook) PASW.noteBook(m.book);   // the book being read goes first in the offline prefetch (F3-15, web/sw-client.js)
-      reply(await relayCall('/api/bible?book='+encodeURIComponent(m.book)+'&chapter='+encodeURIComponent(m.chapter),undefined,'json','data'));
     } else if(m.kind==='chat'){
       // Relay the real chat pipeline (persistence, sessions, streaming) to the app.
       const send=(o)=>e.source.postMessage({pa:'res',id:m.id,...o},'*');   // to the page that asked, as reply() is

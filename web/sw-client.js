@@ -66,6 +66,11 @@ function swFrameLoad(d,route,uid,slug,probe){
 // today's daily reading. THEN the rest of the corpus, only once the page is idle and only off a metered
 // link (no Save-Data, not cellular): a phone on mobile data stops at 'partial' and tries again next boot.
 const SW_BIBLE_BOOK_KEY='pa_bible_book';     // localStorage: the 1-based book the Bible app last opened (broker kind 'bible')
+// localStorage: where this account last READ the Bible on this device, {uid, book (1-based), chapter, at}. A MIRROR of the
+// Bible's reading-history record (web/reading-history.inline.html onRecord: the same chapter, the same `at` that goes into
+// reading.json), written by ONE caller: broker kind 'bible-place', from the Bible's own frame. A text request never writes it.
+const SW_BIBLE_PLACE_KEY='pa_bible_place';
+const swPlaceOk=(v)=>!!v&&typeof v==='object'&&Number.isInteger(v.book)&&v.book>0&&Number.isInteger(v.chapter)&&v.chapter>0&&Number.isFinite(v.at)&&v.at>0;
 const SW_DEFAULT_BOOK=43;                    // John: the Bible app's first-ever chapter is John 3
 const SW_IDLE_MS=30000;                      // no requestIdleCallback (Safari): wait this long before the bulk pass
 // The reader comes first (owner iPad 2026-12-13: verses scrolled sluggishly for a while after an open). A chapter is
@@ -254,6 +259,8 @@ function makeSwClient(d){
       if(late&&!(await late)) return status.bible='deferred';
       return swPrefetch(d,{status,ask,worker,recall},uid); },
     noteBook:(b)=>{ if(Number.isInteger(b)&&b>0) remember(SW_BIBLE_BOOK_KEY,b); },
+    keepBiblePlace:(uid,p)=>{ if(typeof uid!=='string'||!uid||!swPlaceOk(p)) return false; remember(SW_BIBLE_PLACE_KEY,{uid,book:p.book,chapter:p.chapter,at:p.at}); return true; },
+    biblePlace:(uid)=>{ const v=recall(SW_BIBLE_PLACE_KEY); return uid&&swPlaceOk(v)&&v.uid===uid?{book:v.book,chapter:v.chapter,at:v.at}:null; },   // another account, or none: nothing
     remember, recall, route:()=>route, status:()=>({...status}) };
 }
 const PASW=makeSwClient({

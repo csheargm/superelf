@@ -43,7 +43,7 @@ function harness(src, { on }) {
   const ctx = {
     _loadSeq: 0, _rhBoot: null, bookIdx: 42, chapter: 3, ANN: {}, ANN_LOADING: false,
     selV: { clear() {} }, updateFab() {}, fillChapters() {}, recordWhenRead() {}, followSelection() {},
-    document: { getElementById: () => ({ set innerHTML(v) { if (/无法加载/.test(v)) log.push('text-failed'); } }) }, chapterFailed: (el, html) => { el.innerHTML = html; },
+    document: { getElementById: () => ({ set innerHTML(v) { if (/无法加载/.test(v)) log.push('text-failed'); }, firstChild: { isConnected: false } }) }, chapterFailed: (el, html) => { el.innerHTML = html; },
     INK: { load: (x) => log.push(`ink ${JSON.stringify(x)}`) },
     VM: { render: () => log.push(`marks ${ctx.ANN.ch || '-'}`) },
     renderDots: () => log.push(`dots ${ctx.ANN.ch || '-'}`),
@@ -171,9 +171,9 @@ test('the shell answers the app\'s ask from its own memory: off until the node s
   const M = new Function(`${SRC.slice(0, SRC.indexOf('const PACacheFirst=makeCacheFirst('))}\nreturn { makeCacheFirst, CF_FLAGS_KIND };`)();
   const mem = new Map();
   const cf = M.makeCacheFirst({ recall: (k) => mem.get(k) ?? null, remember: (k, v) => mem.set(k, v), post() {}, ask: async () => null, standalone: () => false, storage: null, session: null, setTimeout, clearTimeout });
-  assert.deepEqual(cf.flags(), { ok: true, bible: false }, 'before the node answered: the OFF value');
-  cf.take({ bible_verses_first: true }); assert.deepEqual(cf.flags(), { ok: true, bible: true });
-  cf.take({ bible_verses_first: false }); assert.deepEqual(cf.flags(), { ok: true, bible: false });
+  assert.deepEqual(cf.flags(), { ok: true, bible: false, loadingMs: 0 }, 'before the node answered: the OFF values (the Loading line at once)');
+  cf.take({ bible_verses_first: true, bible_loading_ms: 400 }); assert.deepEqual(cf.flags(), { ok: true, bible: true, loadingMs: 400 });
+  cf.take({ bible_verses_first: false }); assert.deepEqual(cf.flags(), { ok: true, bible: false, loadingMs: 0 });
   assert.equal(cf.FLAGS_KIND, component().KIND, 'one kind: web/cache-first.js == web/bible-first.inline.html (R3)');
 });
 
@@ -189,11 +189,11 @@ test('pins: the three Bible copies carry the marker and the lock on every write 
     assert.match(s, /set:async\(next\)=>\{ if\(ANN_LOADING\|\|ANN_BLOCKED\) return saveAnn\(\); ANN\.marks=next;/, `${f}: a mark is refused before ANN changes`);
     assert.match(s, /enabled:\(\)=>!ANN_BLOCKED&&!ANN_LOADING,/, `${f}: the ink layer takes no stroke while the notes load`);
     assert.match(s, /PABibleFirst\.watchPen\(document\.getElementById\('verses'\),notesWait,notesWaitSay\);/, `${f}: and says why`);
-    assert.match(s, /  const g=\+\+_loadSeq;\n  let first=PABibleFirst\.on\(paFlags\);[^\n]*\n  if\(_rhBoot\) await restoreReading\(g\);[^\n]*\n  if\(g!==_loadSeq\) return false;[^\n]*\n  if\(typeof first!=='boolean'\)\{ first=await first; if\(g!==_loadSeq\) return false; \}\n  const b0=bookIdx, c0=chapter;/, `${f}: asked beside the boot's history read, before the location's UI changes; awaited only before any answer`);
+    assert.match(s, /  const g=\+\+_loadSeq;\n  let first=PABibleFirst\.on\(paFlags\);[^\n]*\n  if\(_rhBoot\)\{ first=await first; PABibleFirst\.loadingLater\([^\n]*; await restoreReading\(g\); \}[^\n]*\n  if\(g!==_loadSeq\) return false;[^\n]*\n  if\(typeof first!=='boolean'\)\{ first=await first; if\(g!==_loadSeq\) return false; \}\n  const b0=bookIdx, c0=chapter;/, `${f}: asked beside the boot's history read, before the location's UI changes; awaited only before any answer`);
   }
   assert.equal(read(BIBLES[0]), read(BIBLES[1]), 'the shelf copy == the owner copy');
   const shell = read('web/index.html');
-  const at = shell.indexOf('if(m.kind===PACacheFirst.FLAGS_KIND) return reply(PACacheFirst.flags());');
+  const at = shell.indexOf('if(m.kind===PACacheFirst.FLAGS_KIND) return reply({...PACacheFirst.flags(),...bibleOwnPlace(fr)});');
   assert.ok(at > 0 && at < shell.indexOf('PABootFirst.gate(fr)&&'), 'answered before the sign-in gate: an early app is not held');
 });
 
