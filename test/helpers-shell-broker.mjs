@@ -103,10 +103,10 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
     'const PAOffline=makeOffline({ db:offlineDeps.idb?offDb(offlineDeps.idb):null, uid:()=>offlineDeps.uid||"u1", now:()=>Date.now(),',
     '  onLine:()=>(offlineDeps.onLine==null?true:offlineDeps.onLine), line:()=>offlineDeps.line||null, fetchJson:async()=>{ throw new Error("no config in the broker harness"); },',
     '  remember:offlineDeps.remember||(()=>{}), recall:offlineDeps.recall||(()=>null), onNet:null });',
-    'const PASW={ recall:offlineDeps.recall||(()=>null) };',   // what PAOrigin's wiring borrows from web/sw-client.js
+    'const PASW={ recall:offlineDeps.recall||(()=>null), noteBook:()=>{}, bibleAt:()=>null };',   // what PAOrigin's wiring and the Bible kinds borrow from web/sw-client.js
     ATTACH_CORE,   // web/offline-attach.js: attach-url's device copy; `offline.caches` (a fake Cache Storage) turns it on
     'const PAAttachCopy=makeAttachCopy({ caches:offlineDeps.caches||null, uid:()=>offlineDeps.uid||"u1", recall:offlineDeps.recall||(()=>null), offline:()=>PAOffline.offline(), fault:(t)=>{ (offlineDeps.faults||[]).push(t); } });',
-    'const PABootFirst={ gate:()=>null };',   // web/boot-first.js: no early open in the broker harness (test/boot-first.test.mjs runs it)
+    'const PABootFirst={ gate:()=>null, closed:()=>false };',   // web/boot-first.js: no early open in the broker harness (test/boot-first.test.mjs runs it)
     INK_MERGE_BLOCK, PAGE_STORE_BLOCK, LOCAL_SAVE_CORE,
     // `offline.lsIdb` turns local-first on (its own IndexedDB); without it every save takes the node path, as before.
     'const PALocalSave=makeLocalSave({ db:offlineDeps.lsIdb?offDb(offlineDeps.lsIdb,LS_DB,LS_DB_VERSION,lsUpgrade):null, tab:offlineDeps.tab||"t1", uid:()=>offlineDeps.uid||"u1", now:()=>Date.now(),',

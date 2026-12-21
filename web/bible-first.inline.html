@@ -17,6 +17,12 @@
        PABibleFirst.watchPen(el, locked, say) → a Pencil put down on el while locked() calls say() (the ink layer itself
                                refuses the stroke: its enabled() is false while the notes load).
        PABibleFirst.TXT.wait, WAIT_KEY → the notice shown while the verses wait for their notes, and its notice key.
+       PABibleFirst.place()  → from the same answer: where this account last read on THIS device, {book (1-based), chapter,
+                               at}, or null (another account, none signed in, a first run, an older shell). Not user data
+                               from the node: the shell keeps it per device (web/sw-client.js bibleAt).
+       PABibleFirst.loadingMs() → from the same answer: how long a chapter load waits before it shows its Loading line
+                               (the node's setting, through web/cache-first.js flags(); 0 = at once). Before any answer: LOADING_MS.
+       PABibleFirst.loadingLater(wrap, live) → puts a hidden Loading line in wrap and shows it after loadingMs(), while live().
      LOCK, not queue (decided from the code): the chapter file is ONE object that saveAnn() writes whole, from ANN. Until
      the read lands ANN is empty, so any write then (a stroke, a highlight, a chat pointer) would put an empty chapter over
      the notes on the node. A queue would have to merge each kind of edit into the file read later; the Journal has that
@@ -33,11 +39,19 @@
   const ASK_MS=1000;
   const TXT={wait:'笔记加载中，稍候再写 · Notes are loading — write in a moment'};
   const WAIT_KEY='notes-wait';   // the notice key (a notice is keyed by what it is about; not an app-data path)
+  // The Loading line's wait before the shell answered (the boot's first paint). Equal to lib/offline.mjs
+  // CACHE_FIRST_DEFAULTS, its Bible Loading wait (test/bible-open-device.test.mjs pins); the node's config decides from its first answer on.
+  const LOADING_MS=400;
+  const LOADING_HTML='<div id="loading" hidden>加载中… · Loading…</div>';
   let last=null;   // the shell's latest answer (null: none yet)
+  let at=null, loadMs=LOADING_MS;   // that answer's place and Loading wait
   function asked(ask){
     let t=null;
     const late=new Promise((res)=>{ t=setTimeout(()=>res(null),ASK_MS); });
-    return Promise.race([Promise.resolve().then(ask),late]).then((m)=>{ clearTimeout(t); return !!(m&&m.ok&&m.bible===true); },
+    return Promise.race([Promise.resolve().then(ask),late]).then((m)=>{ clearTimeout(t);
+      if(m&&m.ok){ const p=m.place; at=p&&Number.isInteger(p.book)&&Number.isInteger(p.chapter)?{book:p.book,chapter:p.chapter,at:Number(p.at)||0}:null;
+        if(Number.isInteger(m.loadingMs)&&m.loadingMs>=0) loadMs=m.loadingMs; }
+      return !!(m&&m.ok&&m.bible===true); },
       ()=>{ clearTimeout(t); return false; /* the ask itself failed: today's order, the safe one */ });
   }
   function on(ask){ const p=asked(ask).then((v)=>(last=v)); return last===null?p:last; }
@@ -51,6 +65,12 @@
   function watchPen(el,locked,say){
     el.addEventListener('pointerdown',(e)=>{ if(e.pointerType==='pen'&&locked()) say(); },{capture:true,passive:true});
   }
-  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,on,run,watchPen};
+  // Display only: a chapter whose text comes within loadingMs() never paints the line; a real miss still says Loading.
+  function loadingLater(wrap,live){
+    wrap.innerHTML=LOADING_HTML; const el=wrap.firstChild;
+    const show=()=>{ if(live()&&el&&el.isConnected) el.hidden=false; };   // el: none in a page with no real DOM (the app test runner)
+    if(loadMs>0) setTimeout(show,loadMs); else show();
+  }
+  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,LOADING_MS,on,run,watchPen,loadingLater,place:()=>at,loadingMs:()=>loadMs};
 })();
 </script>

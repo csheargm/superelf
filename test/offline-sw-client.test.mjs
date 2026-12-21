@@ -234,7 +234,7 @@ test('the wiring in the composed shell: the part, openApp\'s one call, frameRef 
 test('lib/offline: the tunables validate and default; the meta CSP drops what a meta tag cannot carry; the corpus index reads the disk', () => {
   const SYNC_DEFAULTS = { attach_files: OFFLINE_DEFAULTS.attach_files, sync_ms: OFFLINE_DEFAULTS.sync_ms, sync_batch_bytes: OFFLINE_DEFAULTS.sync_batch_bytes, sync_timeout_ms: OFFLINE_DEFAULTS.sync_timeout_ms, tombstone_days: OFFLINE_DEFAULTS.tombstone_days, text_copy: OFFLINE_DEFAULTS.text_copy,
     shell_timeout_ms: OFFLINE_DEFAULTS.shell_timeout_ms, read_timeout_ms: OFFLINE_DEFAULTS.read_timeout_ms, persist_storage: OFFLINE_DEFAULTS.persist_storage, boot_last_app_first: OFFLINE_DEFAULTS.boot_last_app_first, bible_verses_first: OFFLINE_DEFAULTS.bible_verses_first, journal_preview: OFFLINE_DEFAULTS.journal_preview, data_etag: OFFLINE_DEFAULTS.data_etag,
-    auto_update: OFFLINE_DEFAULTS.auto_update, update_poll_ms: OFFLINE_DEFAULTS.update_poll_ms, update_ready_ms: OFFLINE_DEFAULTS.update_ready_ms, update_commit_ms: OFFLINE_DEFAULTS.update_commit_ms };   // ADR 0060, ADR 0068 (test/cache-first.test.mjs, test/auto-reload.test.mjs check these)
+    auto_update: OFFLINE_DEFAULTS.auto_update, update_poll_ms: OFFLINE_DEFAULTS.update_poll_ms, update_ready_ms: OFFLINE_DEFAULTS.update_ready_ms, update_commit_ms: OFFLINE_DEFAULTS.update_commit_ms, bible_loading_ms: OFFLINE_DEFAULTS.bible_loading_ms };   // ADR 0060, ADR 0068 (test/cache-first.test.mjs, test/auto-reload.test.mjs check these)
   assert.deepEqual(offlineSettings(undefined), { apps: ['notes', 'bible'], bible_cap_bytes: 20 * 1024 * 1024, bible_prefetch: true, warm_files: 40, ...SYNC_DEFAULTS });
   assert.deepEqual(offlineSettings({ apps: ['x'], bible_cap_bytes: '7', bible_prefetch: false, warm_files: 3 }), { apps: ['x'], bible_cap_bytes: 7, bible_prefetch: false, warm_files: 3, ...SYNC_DEFAULTS });
   assert.throws(() => offlineSettings({ warm_files: 0 }), /warm_files/);
@@ -318,9 +318,9 @@ test('F3-15: the shell\'s daily chapter is the Bible app\'s dailyRead rule; the 
     assert.match(src, /let idx=Math\.floor\(Date\.now\(\)\/86400000\)%totalChapters[;,]/, `${f}: the rule the shell mirrors`);
   }
   const shell = fs.readFileSync(path.join(ROOT, 'web', 'index.html'), 'utf8');
-  assert.match(shell, /m\.kind==='bible'\)\{\n\s+if\(typeof PASW!=='undefined'&&PASW\.noteBook\) PASW\.noteBook\(m\.book\);/);
-  const h = harness(); h.c.noteBook(5); h.c.noteBook('x'); h.c.noteBook(0);
-  assert.equal(h.c.recall('pa_bible_book'), 5, 'only a real book number is remembered');
+  assert.match(shell, /if\(m\.kind==='bible'\)\{ if\(PABootFirst\.closed\(fr\)\) return;\n\s+PASW\.noteBook\(bibleWho\(\),m\.book,m\.chapter\);/);
+  const h = harness(); h.c.noteBook('u1', 5, 2); h.c.noteBook('u1', 'x'); h.c.noteBook('u1', 0);
+  assert.equal(h.c.recall('pa_bible_book').book, 5, 'only a real book number is remembered (with its chapter and account: test/bible-open-device.test.mjs)');
 });
 
 // ── The reader first, and no read twice (owner iPad 2026-12-13: verses scrolled sluggishly for a while after an open) ──

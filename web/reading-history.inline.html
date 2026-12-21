@@ -12,7 +12,7 @@
        (window.PATwoTap: sandboxed pages have no confirm()); a row tap calls onPick(b, c).
      attach({store:{read(path), write(path,text)}, ST:{loaded,absent,failed}, bookName(b)->{en,zh},
              onPick(b,c), notice(msg,key), noticeOk(key), now?(), locale?})
-       -> {restore() -> Promise<{b,c}|null>, record(b,c), clear(), render(box), entries(), idle()}
+       -> {restore() -> Promise<{b,c,at}|null>, record(b,c), clear(), render(box), entries(), idle()}
      Pure helpers for tests and hosts: PAReadingHistory.merge, timeLabel, sanitize, CAP, PATH.
      Unit-tested by test/reading-history.test.mjs; end to end by test/reading-history-e2e.test.mjs. -->
 <style id="prh-style">
@@ -85,7 +85,7 @@
       else { PANet.report(r,()=>notice(TXT.unreadable+' — '+((r&&r.error)||'?')+' — writes blocked 已停止写入')); return null; }
       for(const [b,c,at] of pend.splice(0)) state=merge(state,b,c,at);
       if(dirty) flush();                       // chapters read while the read was in flight
-      return state.last?{b:state.last.b,c:state.last.c}:null;
+      return state.last?{b:state.last.b,c:state.last.c,at:state.last.at}:null;   // at: the Bible compares it with this device's own place
     }
     function record(b,c){ const at=now(); if(!restored) pend.push([b,c,at]); state=merge(state,b,c,at); dirty=true; if(box) draw(); return flush(); }
     function clear(){ state={v:1,last:state.last,history:[]}; dirty=true; if(box) draw(); return flush(); }

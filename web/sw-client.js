@@ -65,7 +65,11 @@ function swFrameLoad(d,route,uid,slug,probe){
 // being read (the last one the Bible asked the broker for, remembered per device; John before any) and
 // today's daily reading. THEN the rest of the corpus, only once the page is idle and only off a metered
 // link (no Save-Data, not cellular): a phone on mobile data stops at 'partial' and tries again next boot.
-const SW_BIBLE_BOOK_KEY='pa_bible_book';     // localStorage: the 1-based book the Bible app last opened (broker kind 'bible')
+// localStorage: where the Bible was last read on THIS device, {uid, book, chapter, at} (book 1-based, at = when its text was
+// asked; broker kind 'bible'). The prefetch reads its book; the Bible gets the place back for the same account only (bibleAt).
+const SW_BIBLE_BOOK_KEY='pa_bible_book';
+const swBookOf=(v)=>Number(v&&typeof v==='object'?v.book:v);   // an older shell kept the bare book number
+const swPosInt=(n)=>Number.isInteger(n)&&n>0;
 const SW_DEFAULT_BOOK=43;                    // John: the Bible app's first-ever chapter is John 3
 const SW_IDLE_MS=30000;                      // no requestIdleCallback (Safari): wait this long before the bulk pass
 // The reader comes first (owner iPad 2026-12-13: verses scrolled sluggishly for a while after an open). A chapter is
@@ -119,7 +123,7 @@ async function swPrefetch(d,ctx,uid){
   let bytes=0;
   const got=new Set(st&&Array.isArray(st.have)?st.have:[]);   // an older worker sends no list: every chapter is asked (its cache answers the ones it holds)
   const missing=(list)=>list.filter(([b,c])=>!got.has(b+':'+c)&&got.add(b+':'+c));
-  const first=missing(swFirstChapters(counts,Number(ctx.recall(SW_BIBLE_BOOK_KEY)),d.now?d.now():Date.now())), rest=[];
+  const first=missing(swFirstChapters(counts,swBookOf(ctx.recall(SW_BIBLE_BOOK_KEY)),d.now?d.now():Date.now())), rest=[];
   for(let b=1;b<=counts.length;b++) for(let c=1;c<=counts[b-1];c++) rest.push([b,c]);
   const fetchOne=async(b,c)=>{
     try{ bytes+=await d.fetchBytes(swBibleUrl(b,c)); }
@@ -253,7 +257,9 @@ function makeSwClient(d){
       // worker; if it never comes this session, nothing is fetched and the next boot tries (nightly review 2026-12-14).
       if(late&&!(await late)) return status.bible='deferred';
       return swPrefetch(d,{status,ask,worker,recall},uid); },
-    noteBook:(b)=>{ if(Number.isInteger(b)&&b>0) remember(SW_BIBLE_BOOK_KEY,b); },
+    noteBook:(uid,b,c)=>{ if(swPosInt(b)) remember(SW_BIBLE_BOOK_KEY,{uid:typeof uid==='string'&&uid?uid:null,book:b,chapter:swPosInt(c)?c:1,at:d.now?d.now():Date.now()}); },
+    bibleAt:(uid)=>{ const v=recall(SW_BIBLE_BOOK_KEY);   // another account, or none signed in: nothing
+      return uid&&v&&typeof v==='object'&&v.uid===uid&&swPosInt(v.book)&&swPosInt(v.chapter)?{book:v.book,chapter:v.chapter,at:Number(v.at)||0}:null; },
     remember, recall, route:()=>route, status:()=>({...status}) };
 }
 const PASW=makeSwClient({

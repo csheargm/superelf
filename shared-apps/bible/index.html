@@ -134,7 +134,7 @@ body{display:flex;flex-direction:column}
   </div>
   <div id="search-results"></div>
 </div>
-<div id="verses"><div id="loading">加载中… · Loading…</div></div>
+<div id="verses"><div id="loading" hidden>加载中… · Loading…</div></div>
 
 
 
@@ -667,13 +667,25 @@ const SEARCH_HINT='<div class="sl-hint">输入以搜索经文 · Type to search 
 const RH=PAReadingHistory.attach({ store:{read:(p)=>DATA.read(p),write:(p,t)=>DATA.write(p,t,{replaces:true})}, ST:DATA.ST,
   bookName:(b)=>BOOKS[b]&&{en:BOOKS[b][0],zh:BOOKS[b][1]}, notice:(m,k)=>annNotice(m,'',k), noticeOk:paNoticeOk,
   onPick:(b,c)=>{ document.getElementById('search-overlay').classList.remove('on'); goChapter(b,c); } });
-const RH_BOOT_WAIT_MS=1500;                         // a slow reading.json read opens John 3 rather than hold the first chapter
+const RH_BOOT_WAIT_MS=1500;                         // no place on this device: a slow reading.json read opens John 3 rather than hold the first chapter
 let _hashBoot=false, _rhBoot=RH.restore(), _loadSeq=0;
-// Boot only. A hash boot never waits. A load started during the wait (a tap, a jump) wins: the restore applies
+const RH_NOT_YET={};   // a marker: reading.json has not answered yet
+// Boot only. A hash boot never waits. With a place this device keeps for this account (PABibleFirst.place(), on the shell's
+// cf-flags answer) that chapter is drawn at once: reading.json is still read, and when it names another chapter read LATER
+// (another device read on) and the reader has not moved, ONE ordinary goChapter goes there. With none (a first run, another
+// account): today's wait, capped at RH_BOOT_WAIT_MS. A load started during the wait (a tap, a jump) wins: the restore applies
 // only if no later load began, so the stored chapter never overrides what the reader just picked.
-async function restoreReading(g){ const p=_rhBoot; _rhBoot=null; if(!p||_hashBoot) return;
+// TODO(R4 seam): this boot restore → bible/boot-place.js when this file is split.
+async function restoreReading(g,first){ const p=_rhBoot; _rhBoot=null; if(!p||_hashBoot) return;
+  await first; const k=PABibleFirst.place(), n=_navSeq;
+  if(k&&BOOKS[k.book-1]){ setPlace(g,k.book-1,k.chapter);
+    const later=(l)=>!!l&&!!BOOKS[l.b]&&(l.at||0)>k.at&&(l.b!==bookIdx||Math.min(l.c,BOOKS[l.b][2])!==chapter);
+    const early=await Promise.race([p,Promise.resolve(RH_NOT_YET)]);   // already answered: no jump, the newer chapter is drawn first
+    if(early!==RH_NOT_YET){ if(later(early)) setPlace(g,early.b,early.c); return; }
+    p.then(l=>{ if(later(l)&&g===_loadSeq&&n===_navSeq) goChapter(l.b,l.c); }); return; }
   const l=await Promise.race([p, new Promise(res=>setTimeout(()=>res(null),RH_BOOT_WAIT_MS))]);
-  if(l&&g===_loadSeq&&BOOKS[l.b]){ bookIdx=l.b; chapter=Math.min(l.c,BOOKS[l.b][2]); bookSel.value=bookIdx; } }
+  if(l&&BOOKS[l.b]) setPlace(g,l.b,l.c); }
+function setPlace(g,b,c){ if(g===_loadSeq){ bookIdx=b; chapter=Math.min(c,BOOKS[b][2]); bookSel.value=bookIdx; } }
 // F2-09: a chapter joins the history only once it is READ — open RH_DWELL_MS, or scrolled RH_SCROLL_PX —
 // never because a book change auto-loaded its chapter 1 on the way to another chapter. A newer load
 // cancels the wait (it owns the chapter now), so passing chapters never record.
@@ -803,14 +815,14 @@ document.addEventListener('keydown',e=>{
 async function load(){
   const g=++_loadSeq;
   let first=PABibleFirst.on(paFlags);                   // P3 (ADR 0060): the shell's last answer; only the boot's first load waits for one (beside the history read), while nothing is drawn yet
-  if(_rhBoot) await restoreReading(g);             // boot only: the last chapter read, unless the hash chose one. Later loads stay synchronous up to loadAnn (its read gate)
+  if(_rhBoot) await restoreReading(g,first);       // boot only: the last chapter read, unless the hash chose one. Later loads stay synchronous up to loadAnn (its read gate)
   if(g!==_loadSeq) return false;                         // a newer load started during the boot restore: it owns the chapter
   if(typeof first!=='boolean'){ first=await first; if(g!==_loadSeq) return false; }
   const b0=bookIdx, c0=chapter;
   selV.clear(); updateFab();
   fillChapters();
   const wrap=document.getElementById('verses');
-  wrap.innerHTML='<div id="loading">加载中… · Loading…</div>';
+  PABibleFirst.loadingLater(wrap,()=>g===_loadSeq);   // the Loading line only when the text is not there within loadingMs()
   INK.load([]);                                    // the last chapter's undo history and ink go now, not after the read
   const text=()=>Promise.race([paBible(bookIdx+1, chapter), new Promise(res=>setTimeout(()=>res(null),10000))]);   // 10 s: the text's own limit, as before P3
   const draw=(r)=>{ if(!r){ chapterFailed(wrap,'<div id="loading">无法加载 · Could not load — 请检查网络后重试 · check the connection and retry</div>'); return; }
@@ -1998,6 +2010,7 @@ function clearSel(){
 })();
 
 loadGen(); load().then(ok=>{ _booted=true; if(ok!==false&&_openDrawOnLoad){ openPanel('draw'); } });
+{ const l=document.getElementById('loading'); setTimeout(()=>{ if(l&&l.isConnected) l.hidden=false; },PABibleFirst.LOADING_MS); }   // the page's own line, until the first load puts its own
 // TODO(R4 seam): this PAAppBar wiring + the #nav/search chrome → bible/host-chrome.js when this file is split.
 // The app's own bar (PAAppBar, ADR 0032): ← Home and A-/A+ in #nav; it slides away as the reading
 // pane scrolls down and returns on scroll up or at the top. Never while search or a sheet is open.

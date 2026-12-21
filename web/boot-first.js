@@ -48,6 +48,8 @@ function makeBootFirst(d){
   // The broker asks this before it answers a request of the page in frame record rec. null: nothing to wait for
   // (switch off, or decided); a Promise<bool> while the sign-in is undecided; false for a page closed by a refusal.
   function gate(rec){ if(rec&&refused.has(rec)) return Promise.resolve(false); return !run||decided?null:gateP; }
+  // The same refusal, at once: the kinds the broker answers before the gate (the public Bible text) still give such a page nothing.
+  const closed=(rec)=>!!rec&&refused.has(rec);
   // After the loaders. → Promise. The app list is the node's now (or the remembered one offline).
   async function after(){
     if(!run) return;
@@ -62,7 +64,7 @@ function makeBootFirst(d){
   // crash mark, and a second call would open the app the first one kept closed (NO CRASH LOOP, web/last-app.js).
   const needsRestore=()=>!run||redo;
   const opening=()=>!!run&&!decided;   // the early open, before the ping answered: web/sw-client.js takes the srcdoc route then
-  return {start,settled,gate,after,needsRestore,opening,status:()=>({tried:!!run,opened:opened?opened.u+'/'+opened.s:'',decided,ok})};
+  return {start,settled,gate,closed,after,needsRestore,opening,status:()=>({tried:!!run,opened:opened?opened.u+'/'+opened.s:'',decided,ok})};
 }
 // goHome's app-closing half without its loaders (web/index.html): a refused session must not ask the node for the app list
 // and chats with that token. TODO(R4 seam): goHome is to call this when the boot block leaves index.html (R3).

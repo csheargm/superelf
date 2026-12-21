@@ -4,16 +4,17 @@
 // node's status, headers and first body byte, then nothing), 'drop' (the connection is cut, as a node that is down) or
 // {status, body} (answered here with that status: a refusal the node gave). log: every request in arrival order, and the ones the browser
 // closed before an answer (an aborted read: `closed`); `answers`: each passed-through answer {key, status, bytes, tag}
-// (tag = the request's If-None-Match, ADR 0060 P5; bytes = the body bytes the browser was sent).
+// (tag = the request's If-None-Match, ADR 0060 P5; bytes = the body bytes the browser was sent); `done`: {key, at} for each
+// answer the browser was sent in full, at = Date.now() then (when the ping answered, test/bible-open-device-e2e.test.mjs).
 import http from 'node:http';
 
 export async function startShapeProxy(nodePort) {
-  const log = { seen: [], closed: [], answers: [] }, open = new Set();
+  const log = { seen: [], closed: [], answers: [], done: [] }, open = new Set();
   const me = { rule: () => 0, log };
   const srv = http.createServer(async (req, res) => {
     const key = `${req.method} ${req.url}`; log.seen.push(key);
     let answered = false;
-    res.on('finish', () => { answered = true; });
+    res.on('finish', () => { answered = true; log.done.push({ key, at: Date.now() }); });
     req.socket.on('close', () => { if (!answered) log.closed.push(key); });
     const r = me.rule(req.url, req.method);
     if (r === 'drop') { req.socket.destroy(); return; }

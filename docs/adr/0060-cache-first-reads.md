@@ -96,6 +96,7 @@ it. Until the node answers, the shell uses the OFF value, so no client copy of a
 | `offline.bible_verses_first` | P3 | boolean | true | false |
 | `offline.journal_preview` | P4 | boolean | true | false |
 | `offline.data_etag` | P5 | boolean | true | false |
+| `offline.bible_loading_ms` | Bible open (2026-12-20) | whole ms, 0 allowed | 400 | 0 (the Loading line at once) |
 
 - `shell_timeout_ms`: how long `bundleFetch` waits for the node before the cache of the same build
   answers. 2000 is GUESSED (the plan's 1.5 to 2 s, the high end so a fast link always wins; the shell
@@ -289,4 +290,40 @@ replaces the copy unless the user is touching the page (decision 4). Writes are 
   | f. everything hangs | 22.1 → 13.1 s | 22.1 → 23.1 s (unreadable) | 22.1 → 12.1 s | 22.1 → 22.1 s (unreadable) |
   In c and d the 1.64 s left is the boot's reading-history wait (1.5 s). In a, WebKit's dot came about 20 ms later
   (the verses are drawn in their own step); an earlier 3-run batch of the same case had both within 2 ms of origin/main.
+
+## Bible opens from this device · 圣经从本机打开 (2026-12-20, fix/bible-open-from-device)
+
+Owner report (real iPad): opening the Bible "briefly displays loading the bible verses, but I expect the bible should
+have already been available in the iPad cache". Measured first: the chapter text was never the wait (the worker's
+BIBLE_CACHE answers in a few ms, no /api/bible request). The cold open waited for (a) the sign-in gate, which held kind
+`bible` in the shell broker until the ping answered, then (b) reading.json (which chapter was read last), capped at
+1.5 s; past the cap the DEFAULT chapter (John 3) opened and the last one was lost.
+
+- Shell broker: kind `bible` (public text) is answered before `PABootFirst.gate`, like `cf-flags`. A miss goes to the
+  node, whose own sign-in check on /api/bible is unchanged; a page closed by a refused sign-in gets nothing
+  (`PABootFirst.closed`). Every data, peek and ink kind stays behind the gate (test/bible-open-device.test.mjs scans the
+  broker; `pref` and `open-url` were before it already).
+- The place: `pa_bible_book` (web/sw-client.js, one key) now holds `{uid, book, chapter, at}`, written on each chapter
+  text request; `at` is when it was asked. The shell hands it to the Bible on its `cf-flags` answer (`place`) only when
+  `uid` is the account this page speaks for (the signed-in one, or before the ping the one this device remembers with
+  its session). Another account, or no session: nothing.
+- The Bible's boot draws that place at once. reading.json is still read; when it names another chapter recorded LATER
+  than `at` (another device read on) and the reader has not moved, one ordinary goChapter goes there. A reading.json
+  already in when the shell answers is used directly (no jump). Why `at`: this device writes the place on every text
+  request, reading.json only after a 4 s read, so a chapter glanced at last on this device is newer than reading.json
+  and must not be undone. Known limit: device clocks; a device whose clock is behind loses that comparison. No place
+  (first run, another account): today's boot, 1.5 s cap included.
+- Display only: a chapter load shows its Loading line only when the text is not there within `bible_loading_ms`
+  (400, GUESSED; a cached chapter change answered in 3-18 ms, measured below). A real miss still says Loading.
+- Unchanged: notes are a node read; the P3 lock (notesWait, ANN_LOADING, the saveAnn refusal); no device copy of notes.
+- Measured (macOS test machine, headless Playwright, 820x1180, throwaway node with generated notes; the device warmed
+  so Romans 8, 9 and 12 are in the worker's Bible cache and Romans 8 is the last chapter read; EVERY node answer held D;
+  1 run each; test/bible-open-device-e2e.test.mjs MEASURE). Loading visible / time to verses, origin/main → this change:
+  | D | Chromium open | Chromium chapter change | WebKit open | WebKit chapter change |
+  |---|---|---|---|---|
+  | 0 | 71 ms / 138 ms → 0 / 120 ms | 2 / 3 ms → 0 / 4 ms | 121 / 203 ms → 0 / 142 ms | 5 / 6 ms → 0 / 9 ms |
+  | +300 ms | 614 ms / 1.33 s → 0 / 0.78 s | 9 / 12 ms → 0 / 8 ms | 619 ms / 1.35 s → 0 / 0.80 s | 9 / 12 ms → 0 / 12 ms |
+  | +1500 ms | 4.53 s / 7.65 s, John 3 (last chapter lost) → 0 / 3.18 s, Romans 8 | 8 / 18 ms → 0 / 11 ms | 4.52 s / 7.67 s, John 3 → 0 / 3.21 s, Romans 8 | 7 / 9 ms → 0 / 12 ms |
+  The time left is the app page itself, fetched from the node under the P1 race (it answered at 0.70 s and 3.1 s, with
+  the ping); docs/TODO.md.
 

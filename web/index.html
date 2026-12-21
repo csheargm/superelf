@@ -1985,6 +1985,12 @@ function printTapFresh(tapAt){
   const ua=navigator.userActivation;
   return !!(ua&&ua.isActive)&&typeof tapAt==='number'&&Date.now()-tapAt>=0&&Date.now()-tapAt<=PRINT_GESTURE_MS;
 }
+// The account this page speaks for: the signed-in one, or, before the ping answers, the one this device remembers with its
+// session (the early open, web/boot-first.js). No session: none.
+const bibleWho=()=>UID||(T?PASW.recall(SW_UID_KEY):null);
+// The Bible's place on this device (web/sw-client.js bibleAt), on the Bible's cf-flags answer, for the same account only.
+const BIBLE_SLUG='bible';
+const bibleOwnPlace=(fr)=>BIBLE_SLUG===fr.slug&&!PABootFirst.closed(fr)?{place:PASW.bibleAt(bibleWho())}:{};
 window.addEventListener('message',async(e)=>{
   // Only an app's own page: the one in #fr, or one held while it leaves (web/app-frame.js, ADR 0018).
   const fr=appFrameOf(e.source); if(!fr) return;
@@ -2029,7 +2035,13 @@ window.addEventListener('message',async(e)=>{
     // Local-first (web/local-save.js): a kind that reads this app's notes on the node gets them synced first,
     // in its own branch, after the sign-in gate below (an early app's notes never go out under an undecided session).
     // P3 (ADR 0060): an app's own cache-first switches, from this shell's memory; before the sign-in gate (no user data). TODO(R4 seam): the broker to its own file.
-    if(m.kind===PACacheFirst.FLAGS_KIND) return reply(PACacheFirst.flags());
+    if(m.kind===PACacheFirst.FLAGS_KIND) return reply({...PACacheFirst.flags(),...bibleOwnPlace(fr)});
+    // The public Bible text, before the sign-in gate too: the worker answers it from this device (BIBLE_CACHE), so a cold open
+    // does not wait for the ping. A miss goes to the node, whose own sign-in check on /api/bible is unchanged; a page closed by
+    // a refused sign-in gets nothing, as behind the gate. TODO(R4 seam): the broker to its own file.
+    if(m.kind==='bible'){ if(PABootFirst.closed(fr)) return;
+      PASW.noteBook(bibleWho(),m.book,m.chapter);   // this device's place, per account; its book goes first in the offline prefetch (F3-15, web/sw-client.js)
+      return reply(await relayCall('/api/bible?book='+encodeURIComponent(m.book)+'&chapter='+encodeURIComponent(m.chapter),undefined,'json','data')); }
     if(m.kind==='pref'){
       // Device-level UI preference from an app component (e.g. PANote's "Allow finger drawing"):
       // stored like the font scale (localStorage), pushed back to apps via sendAppPrefs on load.
@@ -2118,9 +2130,6 @@ window.addEventListener('message',async(e)=>{
         +(m.max?'&max='+encodeURIComponent(m.max):''),{[CF_LONG_READ]:true},'raw'));   // the node searches for up to research.search_timeout_ms (15 s): no read limit here
     } else if(m.kind==='bible-search'){
       reply(await relayCall('/api/bible-search?q='+encodeURIComponent(m.q||''),undefined,'json','results'));
-    } else if(m.kind==='bible'){
-      if(typeof PASW!=='undefined'&&PASW.noteBook) PASW.noteBook(m.book);   // the book being read goes first in the offline prefetch (F3-15, web/sw-client.js)
-      reply(await relayCall('/api/bible?book='+encodeURIComponent(m.book)+'&chapter='+encodeURIComponent(m.chapter),undefined,'json','data'));
     } else if(m.kind==='chat'){
       // Relay the real chat pipeline (persistence, sessions, streaming) to the app.
       const send=(o)=>e.source.postMessage({pa:'res',id:m.id,...o},'*');   // to the page that asked, as reply() is
