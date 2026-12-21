@@ -157,3 +157,30 @@ test('derived values that no later write retries (the home tile, Allergy\'s poll
   const s = P.save('pollen-notes.json'); await P.sentCount(1); answer(held[0], FAIL); await s.done; await settle();
   assert.equal(P.unsaved(), true);
 });
+
+// Nightly 2026-12-21: one "failed" flag per path, set only by the NEWEST answer. Two ink adds overlapped; the first failed
+// (not the newest: ignored), the second landed (an add clears nothing) → the path read as saved, and the reload by itself
+// could drop the first add's strokes. A failure now stands until a LATER whole save lands, whatever overlapped it.
+for (const order of ['the failure answers first', 'the success answers first']) {
+  test(`two overlapping ink adds, the first fails and the second lands (${order}): still unsaved until a whole save lands`, async () => {
+    const P = page('notes');
+    const a = P.save('entry-n1.json', 'ink-add'), b = P.save('entry-n1.json', 'ink-add'); await P.sentCount(2);
+    if (order === 'the failure answers first') { answer(held[0], FAIL); await a.done; answer(held[1], OK); await b.done; }
+    else { answer(held[1], OK); await b.done; answer(held[0], FAIL); await a.done; }
+    await settle();
+    assert.equal(P.B.reply(b.id).ok, true, 'CONTROL (R14): the second add landed');
+    assert.equal(P.unsaved(), true, 'the first add\'s strokes are on this page only');
+    const c = P.save('entry-n1.json'); await P.sentCount(3); answer(held[2], OK); await c.done; await settle();
+    assert.equal(P.unsaved(), false, 'a later whole save carries them');
+  });
+}
+
+test('a failed whole save is not hidden by a newer ink add that lands, nor by an OLDER whole save answering late', async () => {
+  const P = page('notes');
+  const old = P.save('entry-n1.json'), bad = P.save('entry-n1.json'); await P.sentCount(2);
+  answer(held[1], FAIL); await bad.done;
+  const add = P.save('entry-n1.json', 'ink-add'); await P.sentCount(3);   // sent after: the two kinds reach the node by different steps
+  answer(held[2], OK); await add.done; answer(held[0], OK); await old.done; await settle();
+  assert.equal(P.B.reply(add.id).ok, true, 'CONTROL (R14): the add landed');
+  assert.equal(P.unsaved(), true, 'the newest whole save failed: neither the add nor the older save carries its edit');
+});
