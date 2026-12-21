@@ -181,3 +181,18 @@ test('start-up update: the in-app builder\'s layout (extra files, shared meta, a
     assert.notEqual(m.files['index.html'], 'old', 'and its manifest names the new page');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
+
+// Review 2026-12-21: a page already current but with a stale manifest (an earlier manifest write failed) is repaired.
+test('updateInstalledApps: a current page with a stale files manifest gets the manifest repaired', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-stale-'));
+  try {
+    put(path.join(d, 'src/bible/index.html'), 'NEW');
+    put(path.join(d, 'dst/bible/index.html'), 'NEW');
+    put(path.join(d, 'dst/bible/meta.json'), JSON.stringify({ title: 'Mine', files: { 'index.html': 'stale' } }));
+    const r = updateInstalledApps(path.join(d, 'src'), path.join(d, 'dst'), {});
+    assert.deepEqual(r.current, ['bible']);
+    const meta = JSON.parse(fs.readFileSync(path.join(d, 'dst/bible/meta.json'), 'utf8'));
+    assert.equal(meta.title, 'Mine');
+    assert.notEqual(meta.files['index.html'], 'stale');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
