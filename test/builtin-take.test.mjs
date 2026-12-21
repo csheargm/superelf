@@ -9,7 +9,7 @@ import { rmTemp } from './helpers-tmp.mjs';
 import { skipIf } from './helpers-skip.mjs';
 import { builtinSource, builtinOffer, handleBuiltinTakeRoute, TAKE_REQUEST } from '../lib/builtin-take.mjs';
 import { BUILTIN_DIR, BUILTIN_OWNER, MEMBER_TEMPLATE, sha256, updateInstalledApps } from '../lib/builtin-app-update.mjs';
-import { undoAppEdit, appEditOf, VERSIONS_DIR } from '../lib/app-edit.mjs';
+import { undoAppEdit, appEditOf, VERSIONS_DIR, EDIT_PAGE_MAX_BYTES } from '../lib/app-edit.mjs';
 import { APP_ORIGIN_HEADER } from '../lib/agent-origin.mjs';
 
 const OWNER = { id: 'owner', role: 'owner' }, MEMBER = { id: 'kid', role: 'member' };
@@ -192,3 +192,22 @@ test('a stale confirm (the page changed since the offer) is refused 409 and repl
 test('TAKE_REQUEST is the bilingual house style (中文 · English)', () => {
   assert.match(TAKE_REQUEST, /^[^·]*[\u4e00-\u9fff][^·]* · [A-Za-z][^·]*$/);
 });
+
+// Nightly 2026-12-21: the take forgave EVERY problem of the built-in page, 'empty' and 'too large' included, so a broken
+// image replaced a working app with a blank or unusable page. Such a page is not a built-in version: never offered,
+// never written.
+for (const [what, body] of [['empty', ''], ['blank (whitespace only)', ' \n\t'], ['over the page size cap', '<!doctype html><p>' + 'x'.repeat(EDIT_PAGE_MAX_BYTES) + '</p>']]) {
+  test(`a built-in page that is ${what} is not offered, and a take of it is refused with nothing written`, () => {
+    const root = node(), mine = path.join(root, 'workspace', 'apps', 'notes', 'index.html');
+    try {
+      assert.equal(offer(root), true, 'CONTROL (R14): the good built-in page is offered');
+      put(path.join(root, BUILTIN_DIR, BUILTIN_OWNER, 'notes', 'index.html'), body);
+      assert.equal(offer(root), false);
+      assert.deepEqual(call(root).body, { ok: true, offer: false });
+      const r = call(root, { method: 'POST' });
+      assert.equal(r.status, 409, JSON.stringify(r.body)); assert.equal(r.body.code, 'not_offered');
+      assert.equal(read(mine), EDITED, 'the user\'s working page stays');
+      assert.equal(fs.existsSync(path.join(root, 'workspace', VERSIONS_DIR)), false, 'no undo copy was made');
+    } finally { rmTemp(root); }
+  });
+}
