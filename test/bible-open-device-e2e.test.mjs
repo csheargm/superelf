@@ -135,3 +135,31 @@ test('signed out: no app and no read; another account: no remembered chapter and
   console.log(`# another account: ${early ? 'opened early (last-app record)' : 'opened after sign-in'}; first chapter ${shown.s.seq[0][0]}`);
   await leave(L.p); await ctx.close();
 });
+
+// Security review 2026-12-20: on a shared device the session and its account are remembered TOGETHER. Another account signs in
+// with the real doAuth (a token sign-in, as an invite code), and the page reloads before any ping answers: the early open and
+// the Bible's place used to speak for the owner (pa_uid was set only by the next ping). Then a sign-out removes the place.
+test('account switch: another account signs in and the page reloads before any ping answers: nothing of the owner\'s; sign-out removes the place', { skip, timeout: 180000 }, async () => {
+  const ctx = await ctxOf(); await warm(ctx);   // the owner's place is Romans 8 and the last app is the owner's Bible
+  const p = await ctx.newPage(); await p.goto(N.url);
+  await p.waitForFunction(() => typeof doAuth === 'function' && document.querySelector('#dot.ok'), null, { timeout: 30000 });   // eslint-disable-line no-undef
+  assert.equal((await p.evaluate(() => JSON.parse(localStorage.getItem('pa_bible_place') || 'null'))).uid, 'owner', 'CONTROL: the owner\'s place is on the device');
+  await p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); });   // eslint-disable-line no-undef
+  assert.equal(await p.evaluate(async (t) => { document.getElementById('ltok').value = t; return doAuth(); }, OTHER_TOKEN), true, 'CONTROL: the token sign-in went through');   // eslint-disable-line no-undef
+  const remembered = await p.evaluate(() => JSON.parse(localStorage.getItem('pa_uid')));   // asserted below, after what a reload shows
+  await p.close();
+  const L = await launch(ctx, 300); const rule = N.proxy.rule; N.proxy.rule = (u) => rule(u) + (u.startsWith('/api/ping') ? 20000 : 0);   // the reload, its ping held
+  let drawn = null, place = null;
+  for (let i = 0; i < 50; i++) { const f = await frameOf(L.p), s = f && await state(f); if (s && s.seq.length) { drawn = s.seq; place = await f.evaluate(() => PABibleFirst.place()).catch(() => null); break; } await L.p.waitForTimeout(100); }   // eslint-disable-line no-undef
+  assert.equal(L.pingAt(), 0, 'CONTROL: still before the ping answered');
+  assert.equal(place, null, `no place of the owner reaches a frame (${JSON.stringify(place)})`);
+  assert.ok(!drawn || drawn[0][0] !== '44.8', `no chapter of the owner is drawn (${JSON.stringify(drawn)})`);
+  console.log(`# account switch: device uid ${remembered} at the sign-in; ${drawn ? `a frame drew ${drawn[0][0]}` : 'no early open'} before the ping`);
+  assert.equal(remembered, 'other', 'the device remembered the new account at the sign-in itself');
+  N.proxy.rule = () => 0;
+  await L.p.waitForFunction(() => document.querySelector('#dot.ok'), null, { timeout: 40000 });
+  await L.p.evaluate(() => logout()).catch(() => { /* the sign-out reloads the page under this call */ });   // eslint-disable-line no-undef
+  await L.p.waitForSelector('#login[open], #setup[open]', { timeout: 20000 });
+  assert.equal(await L.p.evaluate(() => localStorage.getItem('pa_bible_place')), null, 'sign-out removes the device place');
+  await L.p.close(); await ctx.close();
+});
