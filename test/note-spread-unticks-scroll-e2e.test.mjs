@@ -6,7 +6,7 @@
 // device's, Curl and Two pages the account's: a change to Scroll writes only Scroll (a phone that scrolls leaves the iPad's
 // Curl and Two pages alone), so unticking Scroll shows their stored values again, as the toolbar's Flip does. Stored prefs
 // are not migrated: stored on together, the note scrolls (Scroll wins), the sheet shows that winner and writes nothing.
-// Driven by touch and by the keyboard (Space on the box). The Bible note shares the sheet (no book: no Curl, no Two pages).
+// Driven by touch and by the keyboard (Space on the box). The Bible note shares the sheet (Curl, no Two pages).
 // Real web.mjs on a throwaway root, generated notes, never live data. PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. [webkit-ci]
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -224,9 +224,7 @@ test('stored Scroll with Curl and Two pages: the note scrolls, the sheet shows S
   } finally { await ctx.close(); }
 });
 
-// The Bible note shares the Settings sheet and the Scroll row, but it has no book: no Curl row, no Two pages row, nothing to
-// untick; its Scroll host still turns the view on and off through the same shared hosts.
-test('the Bible note: Settings has the Scroll row, no Curl and no Two pages row; its Scroll switch still works', { skip, timeout: 120000 }, async () => {
+test('the Bible note: Settings switches between Scroll and Curl and has no Two pages row', { skip, timeout: 120000 }, async () => {
   const port = await freePort(), root = mkWebRoot({ port });
   fs.symlinkSync(path.join(ROOT, 'bible-data'), path.join(root, 'bible-data'));
   const d = path.join(root, 'workspace', 'apps', 'bible'); fs.mkdirSync(d, { recursive: true });
@@ -246,13 +244,19 @@ test('the Bible note: Settings has the Scroll row, no Curl and no Two pages row;
     await frame.waitForFunction(() => document.querySelectorAll('.verse').length > 5 && !ANN_LOADING && typeof drawPad !== 'undefined' && drawPad, null, { timeout: 20000 });
     const rows = await frame.evaluate(() => {
       const shown = PASettingsRows.DEVICE_ROWS.filter((r) => { const h = r.host(); return !!(h && h.get && h.set); }).map((r) => r.id);
-      const flips = [];   // the shared host with no Curl or Two pages box to untick: Scroll on, then off
-      for (const v of [true, false]) { PANoteDevice.noteScroll.set(v); flips.push(PANoteDevice.noteScroll.get()); }
+      const { noteScroll, pageTurn } = PANoteDevice;
+      const state = () => [noteScroll.get(), pageTurn.get()];
+      noteScroll.set(true);
+      const flips = [state()];
+      pageTurn.set(true);
+      flips.push(state());
+      noteScroll.set(true);
+      flips.push(state());
       return { shown, flips, scrollBox: !!document.querySelector('.pans-cb'), spreadBox: !!document.querySelector('.pnsp-cb'), curlBox: !!document.querySelector('.pnb-curlcb') };
     });
     assert.ok(rows.scrollBox && rows.shown.includes('noteScroll'), `the Bible note shows the Scroll row (${rows.shown})`);
     assert.ok(!rows.spreadBox && !rows.shown.includes('spread'), `the Bible note has no Two pages row (${rows.shown})`);
-    assert.ok(!rows.curlBox && !rows.shown.includes('pageTurn'), `the Bible note has no Curl row (${rows.shown})`);
-    assert.deepEqual(rows.flips, [true, false], 'the Bible note: the Scroll switch turns on and off');
+    assert.ok(rows.curlBox && rows.shown.includes('pageTurn'), `the Bible note shows the Curl row (${rows.shown})`);
+    assert.deepEqual(rows.flips, [[true, false], [false, true], [true, false]], 'Scroll and Curl exclude each other');
   } finally { if (browser) await browser.close(); await stopWeb(web); }
 });
