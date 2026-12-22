@@ -95,7 +95,7 @@ test('a load measures and draws only a slice in its own task; the rest, unit by 
 // R14: the identity above is not vacuous. Each dependency a slice must keep, broken in a copy of the shipped code, changes a placement.
 const sliced = (width, srcs) => { const ink = heavyInk(), o = progressive(width, srcs); o.dom.L.scrollTop = 900; open(o.I, ink); o.dom.flush();
   const byG = new Map(o.placed.map((p) => [p.g, p])); return json(ink.map((g) => byG.get(g))) === json(o.I.placements()); };
-const HAND_SLICED = FRAME.replace('const hand=handwriting(groups,', 'if(keep) groups=groups.filter(keep); const hand=handwriting(groups,');
+const HAND_SLICED = FRAME.replace('const hand=load?.hand||handwriting(groups,', 'if(keep) groups=groups.filter(keep); const hand=load?.hand||handwriting(groups,');
 const NO_BID_UNITS = PAINT.replace('else up.set(top(k),top(o));', 'else void o;');
 test('mutation controls: handwriting() on the slice alone, or units not joined by a cluster, break the identity', () => {
   assert.notEqual(HAND_SLICED, FRAME); assert.notEqual(NO_BID_UNITS, PAINT);
@@ -149,8 +149,7 @@ test('a re-load of the ink on screen is one whole repaint in its own task: every
 
 // The placements' memo (ink-anchor: within one measuring scope, the lines by verse|lang and each line's measurer). Reverting it made
 // every lookup query all verses and every measuring re-read a line's text nodes: a slice cost far more than its own verses.
-// Counts per place() call, not time: verse queries at most one per scope, text-node walks at most one per line element. Known
-// limit (read in the code): handwriting() still reads every group's line text in each slice (36 lines here, text only, no rects).
+// Counts per place() call, not time: verse queries at most one per scope, text-node walks at most one per line element.
 const NO_LINE_MEMO = COMPONENT.replace('const lineEl=(n,lang)=>{ if(memo) return memo.lines.get(n+\'|\'+lang)||null;', 'const lineEl=(n,lang)=>{');
 const NO_MEASURER_MEMO = COMPONENT.replace('const mz=el=>{ if(!memo) return measurer(el);', 'const mz=el=>{ return measurer(el);');
 function lookups(src) {
@@ -166,9 +165,39 @@ function lookups(src) {
 test('the placements memo: a slice queries the verses at most once and measures each line at most once (count pin, with its mutation controls)', () => {
   const ok = (calls) => calls.length > 5 && calls.every((c) => c.q <= 1 && c.w <= 1);
   const shipped = lookups(COMPONENT);
-  assert.ok(shipped.some((c) => c.n > 0) && shipped.some((c) => c.lines > 10), 'CONTROL: the slices placed groups and measured lines');
+  assert.ok(shipped.some((c) => c.n > 0) && shipped.filter((c) => c.lines > 0).length > 10, 'CONTROL: the slices placed groups and measured lines');
   assert.ok(ok(shipped), `shipped: ${JSON.stringify(shipped.slice(0, 4))}`);
   assert.notEqual(NO_LINE_MEMO, COMPONENT); assert.notEqual(NO_MEASURER_MEMO, COMPONENT);
   assert.ok(!ok(lookups(NO_LINE_MEMO)), 'no line memo: a slice queries the verses per lookup');
   assert.ok(!ok(lookups(NO_MEASURER_MEMO)), 'no measurer memo: a slice re-measures a line per group');
+});
+
+test('handwriting classification measures only unclassified word marks, keeping original neighbours', () => {
+  const { handwriting } = makeDom({ width: 820 }).window.PAInkFrame;
+  const word = { verse: 1, lang: 'en', strokes: [{}] };
+  const line = { ...word, frame: 'line' };
+  const highlight = { ...word, strokes: [{ t: 'highlighter' }] };
+  const other = { ...word };
+  const measured = [];
+  const hand = handwriting([word, line, highlight, other, { ...word, verse: null }], g => g === word,
+    g => { measured.push(g); return { w: 2, h: 2 }; });
+  assert.deepEqual([...hand], [true, true, false, false, false]);
+  assert.deepEqual(measured, [word, other]);
+});
+
+test('slices share one classification per chapter load and discard it on the next load', () => {
+  const { dom, I } = progressive(820);
+  const frame = dom.window.PAInkFrame, places = frame.places, classifications = [];
+  frame.places = (groups, env, keep, load) => {
+    const result = places(groups, env, keep, load);
+    if (keep) classifications.push(load.hand);
+    return result;
+  };
+  const ink = heavyInk();
+  open(I, ink); dom.flush();
+  assert.ok(classifications.length > 5);
+  assert.ok(classifications[0].length === ink.length);
+  assert.equal(new Set(classifications).size, 1);
+  open(I, ink); dom.flush();
+  assert.equal(new Set(classifications).size, 2);
 });

@@ -52,7 +52,8 @@
     // mark on that line and keeps following it as before — on the owner's 7:5 a red circle shrank with
     // the writing beside it when it was counted in.
     // A highlight is a mark on its words, never writing.
-    const small=groups.map(g=>isSmall(extentOf(g))&&g.strokes.every(st=>st.t!=='highlighter')), whole=groups.map((g,i)=>small[i]&&!isLine(g)&&g.verse!=null&&!!wholeOf(g));
+    const small=groups.map(g=>!isLine(g)&&g.verse!=null&&g.strokes.every(st=>st.t!=='highlighter')&&isSmall(extentOf(g)));
+    const whole=groups.map((g,i)=>small[i]&&!!wholeOf(g));
     return groups.map((g,i)=>{
       if(isLine(g)||g.verse==null||!small[i]) return isLine(g);
       if(whole[i]) return true;
@@ -101,8 +102,11 @@
   // wholeOf(g,el), extentOf(g), memo: WeakMap} — memo keeps an old record's measured frame with the
   // width it was measured at (records are never mutated; a changed width re-measures). keep(g): place only those groups (whole lines:
   // a progressive load keeps whole verses); `hand` still reads ALL groups, its neighbours by list index.
-  function places(groups,env,keep){
-    const hand=handwriting(groups,g=>{ const el=env.lineEl(g.verse,g.lang); return !!el&&env.wholeOf(g,el); },env.extentOf);
+  // A progressive load shares only classification. Coordinates and text
+  // measurements still use the current layout on each frame.
+  function places(groups,env,keep,load){
+    const hand=load?.hand||handwriting(groups,g=>{ const el=env.lineEl(g.verse,g.lang); return !!el&&env.wholeOf(g,el); },env.extentOf);
+    if(load) load.hand=hand;
     const lines=new Map(), out=new Map();
     groups.forEach((g,i)=>{
       if((!isLine(g)&&!hand[i])||(keep&&!keep(g))) return;

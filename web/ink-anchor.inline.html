@@ -207,12 +207,12 @@
     const strokesOf=(pts,box)=>({strokes:[Object.assign({p:pts.map(p=>[round2(p.x-box.l),round2(p.y-box.t),round2(p.p)]),c:pen.c,w:pen.w,t:pen.t},pen.t==='highlighter'?{a:pen.a}:{})]});
     // Where every group draws now. An orphan (no line, quote gone, or never anchored) has no place on the text and gets a row in the bucket,
     // which this also lays out (so the canvas sizes after it). keep(g): a progressive load's slice, only those verses (PAInkPaint.progress), no bucket.
-    const placements=keep=>scoped(()=>placed(memo.all,keep));
-    function placed(lines,keep){
+    const placements=(keep,load)=>scoped(()=>placed(memo.all,keep,load));
+    function placed(lines,keep,load){
       const out=[];
       // No .verse at all: the list is not laid out yet ('Loading…' / 'Could not load'), so nothing is an orphan — nothing is drawn and the bucket is taken away until the chapter's text is in.
       if(!lines.length){ layoutBucket(container,bucket,[],local); return groups.map(g=>({g,at:null,orphan:false})); }
-      const writing=Frame.places(groups,env,keep);
+      const writing=Frame.places(groups,env,keep,load);
       for(const g of groups){ if(keep&&!keep(g)) continue;
         if(writing.has(g)){ out.push({g,at:writing.get(g),orphan:false}); continue; }
         const el=g.verse==null||Frame.isLine(g)?null:lineEl(g.verse,g.lang); if(!el){ out.push({g,at:null,orphan:true}); continue; }
@@ -229,7 +229,8 @@
     // with no verses yet, the host's render() after them starts it. A load while ink is shown (the host's re-read) is the whole repaint: a slice there blanked the ink in view.
     function fresh(){ if(dead) return; paint.reset(); if(canvas.parentNode!==container) container.appendChild(canvas); unseen=!container.querySelectorAll('.verse').length; if(unseen||!groups.length) return reflow();
       scoped(()=>{ const rows=new Map(); for(const L of memo.all){ const r=local(L.el.getBoundingClientRect()), o=rows.get(L.n); rows.set(L.n,!o?r:{top:Math.min(o.top,r.top),height:Math.max(o.top+o.height,r.top+r.height)-Math.min(o.top,r.top)}); }
-        paint.progress({groups,rows,place:placements,batch:scoped,sync:loose,bucket:ps=>layoutBucket(container,bucket,ps,local)}); }); }
+        const load={};
+        paint.progress({groups,rows,place:keep=>placements(keep,load),batch:scoped,sync:loose,bucket:ps=>layoutBucket(container,bucket,ps,local)}); }); }
     // May be an orphan (no line, or a word-pinned quote no longer at its place): placed with the view, so the bucket is laid out once (PAInkPaint.progress).
     const loose=g=>{ const el=g.verse!=null&&lineEl(g.verse,g.lang); return !el||(!Frame.isLine(g)&&resolveRange(mz(el).text,g).orphan); };
     // Re-measure every anchor and repaint only the box that changed (PAInkPaint): a pen lift on a long chapter
