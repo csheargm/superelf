@@ -1,4 +1,13 @@
 {
+  "v5.87.0": {
+    "date": "2026-12-22",
+    "time": "2026-12-22T22:12:26.210Z",
+    "features": [
+      "年度和自订日记书架、翻页和滚动、加快启动 · Annual and custom journals, page turns, scrolling and faster startup"
+    ],
+    "fixes": [],
+    "through": "8741b191f533a56a62c936801602f5072d878149"
+  },
   "v5.86.5": {
     "date": "2026-12-21",
     "time": "2026-12-22T06:18:38.473Z",
