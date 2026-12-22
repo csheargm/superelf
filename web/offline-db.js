@@ -27,9 +27,15 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
         tx.oncomplete=()=>resolve();
         tx.onabort=()=>reject(tx.error||new Error('Offline save aborted'));
         const files=tx.objectStore(OFF_FILES), prev=files.get(key);
-        const added=tx.objectStore(OFF_WRITES).add({...row,kind:'save-data'});
-        added.onsuccess=()=>files.put({...row,key,seq:added.result,queued:true,
-          needsMerge:!!(busy||offNeedsMerge(prev.result,seen)),base:offBaseOf(prev.result,seen)});
+        prev.onsuccess=()=>{
+          try{
+            const prior=prev.result;
+            const draft=offQueueDraft(row,prior,seen);
+            const added=tx.objectStore(OFF_WRITES).add({...draft,kind:'save-data'});
+            added.onsuccess=()=>files.put({...draft,key,seq:added.result,queued:true,
+              needsMerge:!!(busy||offNeedsMerge(prior,seen)),base:offBaseOf(prior,seen)});
+          }catch(err){ reject(err); tx.abort(); }
+        };
       });
     },
     del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),
@@ -74,4 +80,29 @@ async function offWithWriter(key,mode,run,busy){
     if(count>1) offWriters.set(key,count-1);
     else offWriters.delete(key);
   }
+}
+
+// Consolidate concurrent edits before appending a replacement queue row.
+// The editor's snapshot is the common ancestor of the two local drafts.
+// The queued base remains the last server version until the POST commits.
+function offQueueDraft(row,prior,seen){
+  if(!prior?.queued||row.path.endsWith('.md')||prior.text===seen||prior.text===row.text) return row;
+  const text=mergeOffline(row.text,prior.text,seen??null).text;
+  return {...row,text,bytes:offBytes(text)};
+}
+
+// A read may update only the mirror revision present when the GET started.
+// Compare the content too because several writes can share a clock tick.
+async function offStoreWarm(db,warm,fromRead){
+  let newer;
+  const stored=await db.update(OFF_FILES,warm.key,cur=>{
+    if(!fromRead) return warm;
+    const start=fromRead.row;
+    if(cur?.queued||cur?.ts!==start?.ts||cur?.text!==start?.text||cur?.mergeSeq!==start?.mergeSeq){
+      newer=cur;
+      return;
+    }
+    return cur?.mergeSeq!=null?{...warm,mergeSeq:cur.mergeSeq}:warm;
+  });
+  return {stored,newer};
 }

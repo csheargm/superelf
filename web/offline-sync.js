@@ -62,7 +62,18 @@ function makeSync(d){
         {...(cur||row),key,queued:true,prepared:text}:undefined);
       if(!prepared) return 'deferred';
       const r=await d.post(row.slug,row.path,text);
-      if(!r||!r.ok){ if(r&&r.code==='network') return 'unreachable'; d.state({sync:'',fail:(r&&(r.error||r.code))||'无回复 · no reply'}); return 'failed'; }
+      if(!r?.ok){
+        if(r?.code==='network') return 'unreachable';
+        // A definite refusal cannot have committed. Retain the draft, but
+        // don't treat it as an ambiguous upload on the next online save.
+        if(r?.status>=400&&r.status<500) await d.db.update(OFF_FILES,key,cur=>{
+          if(!unchanged(cur)||cur.prepared!==text) return;
+          const {prepared,...pending}=cur;
+          return pending;
+        });
+        d.state({sync:'',fail:r?.error||r?.code||'无回复 · no reply'});
+        return 'failed';
+      }
     }
     await d.db.update(OFF_FILES,key,(cur)=>{
       if(!cur||!cur.queued) return; // a later online save owns the mirror
@@ -71,8 +82,8 @@ function makeSync(d){
         if(text!==row.text) warm.mergeSeq=row.seq;
         return warm;
       }
-      // A newer edit was based on the local input, not on the merged POST.
-      // Keep that common ancestor so the next drain merges remote-only pages.
+      // offQueueDraft incorporated this upload's local input. Remote-only
+      // pages in the POST still need to be merged into the next draft.
       const {prepared:_p,...rest}=cur;
       return {...rest,base:row.text};
     });

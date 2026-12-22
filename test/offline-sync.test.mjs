@@ -516,3 +516,75 @@ test('an older tab deletes only the journal entries it actually saw across succe
   assert.equal(await h.s.drain(), 'drained');
   assert.equal(h.node.files.get(key), index('a', 'b', 'c'));
 });
+
+// TODO(R4): move the journal race cases into a suite sharing the sync harness.
+const journalPath = 'journal.json';
+const journalText = letters => JSON.stringify({ entries: [...letters].map(id => ({ id, updated: 1 })) });
+const openJournal = (client, text) => client.read('notes', journalPath, async () => ({ ok: true, text }));
+
+test('two tabs retain both additions during an upload', async () => {
+  const h = harness(), key = 'notes/' + journalPath;
+  const other = makeOffline({ db: offDb(h.f.idb), uid: () => 'u1', now: () => 1234,
+    onLine: () => true, line: () => null, recall: () => null });
+  h.node.files.set(key, journalText('a'));
+  for (const client of [h.o, other]) await openJournal(client, h.node.files.get(key));
+  await queue(h, journalPath, journalText('ab'));
+  const drain = makeSync({
+    db: h.store, uid: () => 'u1', now: () => 2000, reachable: async () => true,
+    state: h.o.syncState, merge: mergeOffline,
+    read: async () => ({ ok: true, text: h.node.files.get(key) }),
+    post: async (_, name, text) => {
+      const result = await other.write('notes', name, journalText('ac'), async () => NET);
+      assert.ok(result.ok);
+      h.node.files.set(key, text);
+      return { ok: true };
+    }
+  });
+  assert.equal(await drain.drain(), 'drained');
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(key)).entries.map(e => e.id).sort(), ['a', 'b', 'c']);
+});
+
+test('an old response cannot overwrite a newer save on offline reopen', async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  const delayed = Promise.withResolvers(), started = Promise.withResolvers();
+  const request = h.o.read('notes', journalPath, async () => { started.resolve(); return delayed.promise; });
+  await started.promise;
+  const saved = await h.o.write('notes', journalPath, journalText('ab'), async () => ({ ok: true }));
+  assert.ok(saved.ok);
+  delayed.resolve({ ok: true, text: journalText('a') });
+  assert.equal((await request).text, journalText('ab'));
+  assert.equal((await h.o.read('notes', journalPath, async () => NET)).text, journalText('ab'));
+});
+
+test('a failed mirror lookup leaves the online write available', async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  h.store.get = h.store.enqueue = h.store.update = async () => { throw Error('store closed'); };
+  let calls = 0;
+  const r = await h.o.write('notes', journalPath, journalText('ab'), async () => {
+    calls++;
+    return { ok: true };
+  });
+  assert.equal(calls, 1);
+  assert.equal(r.ok, true);
+});
+
+for (const status of [403, 413]) test('a rejected sync does not mask another HTTP ' + status, async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  await queue(h, journalPath, journalText('ab'));
+  const denied = { ok: false, code: status === 413 ? 'too-large' : 'unauthorized', status };
+  h.node.postFail = denied;
+  assert.equal(await h.s.drain(), 'failed');
+  assert.equal(h.files()[0].prepared, undefined);
+  let calls = 0;
+  const r = await h.o.write('notes', journalPath, journalText('abc'), async () => {
+    calls++;
+    return denied;
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(r, denied);
+  assert.equal(h.writes().length, 1);
+});

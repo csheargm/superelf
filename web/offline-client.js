@@ -93,7 +93,7 @@ function offRemember(seen,key,text){
 }
 function offNeedsMerge(prev,seen){
   if(prev?.needsMerge||prev?.prepared!=null) return true;
-  return !prev?.queued&&(seen!=null?prev?.text!==seen:prev?.mergeSeq!=null);
+  return seen!=null?prev?.text!==seen:prev?.mergeSeq!=null;
 }
 function offBaseOf(prev,seen){
   if(prev?.queued) return prev.base??null;
@@ -107,15 +107,11 @@ async function offMirror(d,status,uid,slug,path,text,queued,etag,fromRead,seen){
   if(queued) await d.db.enqueue(row,key,seen.get(key),queued==='during-sync');
   else {
     const warm=offTagged({...row,key,queued:false,base:null},etag);
-    const stored=await d.db.update(OFF_FILES,key,cur=>{
-      if(fromRead&&cur?.queued) return;
-      if(fromRead&&cur?.mergeSeq!=null){
-        if(cur.text!==text&&fromRead.mergeSeq!==cur.mergeSeq) return;
-        return {...warm,mergeSeq:cur.mergeSeq};
-      }
-      return warm;
-    });
-    if(!stored) return;
+    const {stored,newer}=await offStoreWarm(d.db,warm,fromRead);
+    if(!stored){
+      if(newer) offRemember(seen,key,newer.text);
+      return newer;
+    }
   }
   offRemember(seen,key,text);
   if(etag||(d.tagOn&&d.tagOn())) offHint(d,key,queued?'':etag);   // switch off and no tag: no hint is touched
@@ -204,26 +200,27 @@ function makeOffline(d){
     if(n) return tag;
     offHint(d,key,''); return '';
   }
-  async function read(slug,path,call,o,confirmed){
+  async function read(slug,path,call,o){
     if(!d.db) return offPlain(await call());
     if(o&&o.local){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;   // the fill: any copy here answers, online or not, queued included (display only)
       if(row&&offIsNotebook(row.text)) return {ok:true,text:row.text,local:true,ts:row.ts}; }
     if(o&&o.fresh&&!offline()){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;
       if(row&&!row.queued&&offIsNotebook(row.text)){ offRemember(seen,row.key,row.text); revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
     const uid=d.uid(), tag=await hintFor(uid,slug,path);   // switch off: '' and call() as before
-    let r=tag?await call(tag):await call(), got=null;
-    if(r&&r.ok&&r.unchanged){   // 304: the node holds the bytes of that tag; the row answers only if it holds that tag (or is queued: below)
-      got=await mirrorRow(uid,slug,path); const row=got&&got.row;
-      if(row&&(row.queued||offTagOf(row)===tag)) r={ok:true,text:row.text,etag:tag};
-      else { got=null; offHint(d,offKey(uid,slug,path),''); r=await call(); } }   // a stale hint: dropped, then read again, untagged
-    if(r&&r.ok){
-      noteNet(true); if(!got) got=await mirrorRow(uid,slug,path); const prev=got&&got.row;
-      if(prev&&prev.queued){ offRemember(seen,prev.key,prev.text); return {ok:true,text:prev.text,offline:true,ts:prev.ts}; }
-      // A response that differs from a just-merged file may predate its POST.
-      // Confirm it once before treating that version as seen by this editor.
-      if(prev?.mergeSeq!=null&&prev.text!==r.text&&confirmed==null)
-        return read(slug,path,call,o,prev.mergeSeq);
-      if(got&&!(o&&o.local)) await warm(uid,slug,path,r.text,r.etag,{mergeSeq:confirmed});   // a fill read does not push the notes this device keeps for offline out of the warm set
+    // Start the lookup alongside the request, never gate the network on it.
+    const start=mirrorRow(uid,slug,path);
+    let r=tag?await call(tag):await call();
+    const got=await start, prev=got?.row;
+    if(r?.ok&&r.unchanged){
+      if(prev&&(prev.queued||offTagOf(prev)===tag)) r={ok:true,text:prev.text,etag:tag};
+      else { offHint(d,offKey(uid,slug,path),''); r=await call(); }
+    }
+    if(r?.ok){
+      noteNet(true);
+      if(got&&!o?.local){
+        const newer=await warm(uid,slug,path,r.text,r.etag,got);
+        if(newer) return {ok:true,text:newer.text,...(newer.queued?{offline:true,ts:newer.ts}:{})};
+      }
       return offPlain(r);
     }
     if(!r||r.code!=='network') return r;
@@ -256,7 +253,7 @@ function makeOffline(d){
     const key=offKey(uid,slug,path);
     return offWithWriter(key,'shared',async()=>{
       const snapshot=await mirrorRow(uid,slug,path);
-      if(offNeedsMerge(snapshot?.row,seen.get(key))) return queueWrite(uid,slug,path,text,true);
+      if(snapshot&&offNeedsMerge(snapshot.row,seen.get(key))) return queueWrite(uid,slug,path,text,true);
       const r=await call();
       if(r&&r.ok){ noteNet(true); await warm(uid,slug,path,text); return r; }
       if(!r||r.code!=='network') return offNotKept(r);
