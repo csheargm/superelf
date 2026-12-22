@@ -496,3 +496,23 @@ test('a read begun before a merge and later online edits cannot drop an unseen p
   assert.equal(await h.s.drain(), 'drained');
   assert.deepEqual(JSON.parse(h.node.files.get(key)).pages.map(p => p.pageHtml), ['edit5', 'remote']);
 });
+
+test('an older tab deletes only the journal entries it actually saw across successive merges', async () => {
+  const h = harness(), path = 'journal.json', key = 'notes/' + path;
+  const index = (...ids) => JSON.stringify({ entries: ids.map(id => ({ id, updated: 1 })) });
+  const read = async () => ({ ok: true, text: h.node.files.get(key) });
+  const other = makeOffline({ db: offDb(h.f.idb), uid: () => 'u1', now: () => 1000,
+    onLine: () => true, line: () => null, recall: () => null });
+  h.node.files.set(key, index('a'));
+  await h.o.read('notes', path, read);
+  await queue(h, path, index('a', 'b'));
+  h.node.files.set(key, index('a', 'q'));
+  await h.s.drain();
+  assert.equal((await other.read('notes', path, read)).text, index('a', 'b', 'q'));
+  await queue(h, path, index('a', 'b', 'c'));
+  await h.s.drain();
+  assert.equal(h.node.files.get(key), index('a', 'b', 'c', 'q'));
+  await other.write('notes', path, index('a', 'b'), async () => NET);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get(key), index('a', 'b', 'c'));
+});

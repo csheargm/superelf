@@ -68,7 +68,7 @@ function makeSync(d){
       if(!cur||!cur.queued) return; // a later online save owns the mirror
       if(unchanged(cur)||(!file&&cur.seq===row.seq)){
         const warm={key,uid:row.uid,slug:row.slug,path:row.path,text,bytes:offBytes(text),ts:d.now(),queued:false,base:null};
-        if(text!==row.text){ warm.localInput=row.text; warm.mergeSeq=row.seq; }
+        if(text!==row.text) warm.mergeSeq=row.seq;
         return warm;
       }
       // A newer edit was based on the local input, not on the merged POST.

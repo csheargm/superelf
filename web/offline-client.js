@@ -85,17 +85,19 @@ async function offWarmCapRefresh(d,status){
 }
 // A failure to warm never fails the online read/save it follows (the node holds the text); PAOffline keeps it in status.
 const offWarmCap=(d,status)=>{ if(!status.warm){ const w=Number(d.recall(OFF_WARM_KEY)); status.warm=Number.isInteger(w)&&w>0?w:0; } return status.warm; };
-// The base a queued write is merged against on sync (§4): the node's text as last read or saved
-// online on this device — the row before the first queued write — carried along by later queued ones.
-// A merged POST can finish while the editor still shows its local input.
-// Until a fresh read, remote-only pages were never available to delete.
+// Keep each editor's actual notebook or index snapshot. A shared mirror can
+// tell us another editor saved, but not which pages this editor could delete.
+function offRemember(seen,key,text){
+  if(typeof text==='string'&&/"(?:entries|pages)"\s*:\s*\[/.test(text)) seen.set(key,text);
+  else seen.delete(key);
+}
 function offNeedsMerge(prev,seen){
-  return prev?.needsMerge||prev?.prepared!=null||(prev?.mergeSeq!=null&&prev.mergeSeq!==seen);
+  if(prev?.needsMerge||prev?.prepared!=null) return true;
+  return !prev?.queued&&(seen!=null?prev?.text!==seen:prev?.mergeSeq!=null);
 }
 function offBaseOf(prev,seen){
   if(prev?.queued) return prev.base??null;
-  if(prev?.mergeSeq!=null&&prev.mergeSeq!==seen) return prev.localInput;
-  return prev?.text??null;
+  return seen??(prev?.mergeSeq==null?prev?.text:null)??null;
 }
 // The warm set: the latest text per path, the oldest non-queued rows dropped past the cap; a queued row never.
 // etag (P5): the node's tag for exactly this text, only from a node read; a row put without one holds none.
@@ -109,13 +111,13 @@ async function offMirror(d,status,uid,slug,path,text,queued,etag,fromRead,seen){
       if(fromRead&&cur?.queued) return;
       if(fromRead&&cur?.mergeSeq!=null){
         if(cur.text!==text&&fromRead.mergeSeq!==cur.mergeSeq) return;
-        return {...warm,mergeSeq:cur.mergeSeq,localInput:cur.localInput};
+        return {...warm,mergeSeq:cur.mergeSeq};
       }
       return warm;
     });
     if(!stored) return;
-    if(stored.mergeSeq!=null) seen.set(key,stored.mergeSeq);
   }
+  offRemember(seen,key,text);
   if(etag||(d.tagOn&&d.tagOn())) offHint(d,key,queued?'':etag);   // switch off and no tag: no hint is touched
   await offTrim(d,status).catch((err)=>{ status.error='warm trim: '+offMsg(err); });
 }
@@ -207,7 +209,7 @@ function makeOffline(d){
     if(o&&o.local){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;   // the fill: any copy here answers, online or not, queued included (display only)
       if(row&&offIsNotebook(row.text)) return {ok:true,text:row.text,local:true,ts:row.ts}; }
     if(o&&o.fresh&&!offline()){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;
-      if(row&&!row.queued&&offIsNotebook(row.text)){ if(row?.mergeSeq!=null) seen.set(row.key,row.mergeSeq); revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
+      if(row&&!row.queued&&offIsNotebook(row.text)){ offRemember(seen,row.key,row.text); revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
     const uid=d.uid(), tag=await hintFor(uid,slug,path);   // switch off: '' and call() as before
     let r=tag?await call(tag):await call(), got=null;
     if(r&&r.ok&&r.unchanged){   // 304: the node holds the bytes of that tag; the row answers only if it holds that tag (or is queued: below)
@@ -216,7 +218,7 @@ function makeOffline(d){
       else { got=null; offHint(d,offKey(uid,slug,path),''); r=await call(); } }   // a stale hint: dropped, then read again, untagged
     if(r&&r.ok){
       noteNet(true); if(!got) got=await mirrorRow(uid,slug,path); const prev=got&&got.row;
-      if(prev&&prev.queued) return {ok:true,text:prev.text,offline:true,ts:prev.ts};
+      if(prev&&prev.queued){ offRemember(seen,prev.key,prev.text); return {ok:true,text:prev.text,offline:true,ts:prev.ts}; }
       // A response that differs from a just-merged file may predate its POST.
       // Confirm it once before treating that version as seen by this editor.
       if(prev?.mergeSeq!=null&&prev.text!==r.text&&confirmed==null)
@@ -227,7 +229,7 @@ function makeOffline(d){
     if(!r||r.code!=='network') return r;
     noteNet(false);
     let row; try{ row=await d.db.get(OFF_FILES,offKey(uid,slug,path)); }catch(err){ return {ok:false,code:'offline',error:OFF_TXT_NOT_HERE+' ('+offMsg(err)+')'}; }
-    if(row?.mergeSeq!=null) seen.set(row.key,row.mergeSeq);
+    if(row) offRemember(seen,row.key,row.text);
     return row?{ok:true,text:row.text,offline:true,ts:row.ts}:{ok:false,code:'offline',error:OFF_TXT_NOT_HERE};
   }
   // The node's answer behind a local one: network down → the line says offline; a refusal (signed out, 5xx) changes
@@ -241,7 +243,7 @@ function makeOffline(d){
       const swap=(next)=>d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>(cur&&!cur.queued&&cur.ts===row.ts&&cur.text===row.text)?next(cur):undefined);   // ts: this row's revision (every warm stamps a new one)
       if(r&&r.ok){ noteNet(true);
         if(r.unchanged||r.text===row.text){ if(r.etag&&r.etag!==offTagOf(row)&&await swap((cur)=>offTagged(cur,r.etag))) offHint(d,offKey(uid,slug,path),r.etag); return; }   // the same text: only its tag is kept (P5)
-        if(await swap((cur)=>offTagged({...cur,text:r.text,bytes:offBytes(r.text),ts:d.now()},r.etag))){ if(r.etag||tagOn()) offHint(d,offKey(uid,slug,path),r.etag); fresh(r.text); } return; }   // new text: its own tag or none, never the old one
+        if(await swap((cur)=>offTagged({...cur,text:r.text,bytes:offBytes(r.text),ts:d.now()},r.etag))){ if(r.etag||tagOn()) offHint(d,offKey(uid,slug,path),r.etag); offRemember(seen,row.key,r.text); fresh(r.text); } return; }   // new text: its own tag or none, never the old one
       if(r&&r.code==='network'){ noteNet(false); return; }
       if(r&&r.code==='not-found'&&(await swap(()=>null))===null){ offHint(d,offKey(uid,slug,path),''); fresh(null); }
     }).catch((err)=>{ status.error='refresh: '+offMsg(err); render(); });   // R5: the reason on the line's status; the copy shown stays the last known text

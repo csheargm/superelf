@@ -234,6 +234,10 @@ test('the wiring in the composed shell: the part, openApp\'s one call, frameRef 
   const offline = load(async () => { throw new Error('offline'); }, store, 'apps');
   await online();
   assert.deepEqual(await offline(), apps, 'the app list from the last online load');
+  for (const status of [502, 503, 401, 403]) {
+    const failed = load(async () => new Response('<html>Unavailable</html>', { status }), store, 'apps');
+    assert.deepEqual(await failed(), status >= 500 ? apps : [], 'failed app list HTTP ' + status);
+  }
   assert.match(BLOCK, /probeFrame:\(u\)=>\{ const f=document\.createElement\('iframe'\); f\.setAttribute\('sandbox','allow-scripts'\);/, 'the probe frame is sandboxed like the app frame');
   assert.match(BLOCK, /fetchText:async\(u\)=>\{ const r=await PACacheFirst\.read\(fetch,u,\{credentials:'same-origin'\}\);/, 'the Path=/app/ cookie travels: an unshared app page needs its author (ADR 0037)');
   assert.match(BLOCK, /return \(await r\.arrayBuffer\(\)\)\.byteLength; \}/, 'the cap counts bytes, not characters');
