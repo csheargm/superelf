@@ -1253,18 +1253,22 @@ async function fetchAppList(generation){
     return apps;
   }catch{ return PASW.recall(SW_APPS_KEY)||[]; } // offline fallback
 }
+let latestAppList;
+function requestAppList(){
+  latestAppList=fetchAppList(++appListGeneration);
+  return latestAppList;
+}
 // Both sections need the same list. Wait for saved order only on the first draw.
 function refreshAppSections(profileReady=Promise.resolve()){
-  const generation=++appListGeneration;
-  const appList=fetchAppList(generation);
+  const appList=requestAppList();
   const grid=profileReady.finally(()=>appList.then(apps=>{
-    if(generation===appListGeneration) drawApps(apps);
+    if(appList===latestAppList) drawApps(apps);
   }));
   return Promise.allSettled([grid,loadFamilyApps(appList)]);
 }
 async function loadApps(){
-  const generation=++appListGeneration, apps=await fetchAppList(generation);
-  if(generation===appListGeneration) drawApps(apps);
+  const appList=requestAppList(), apps=await appList;
+  if(appList===latestAppList) drawApps(apps);
 }
 function drawApps(apps){
   const ownApps=apps.filter(a=>a.uid===UID);
@@ -1403,7 +1407,14 @@ async function drawFamilyApps(gen,list){
   // online answer, landing after a newer 403 had dropped the saved list, saved it again and drew it.
   try{ const r=await api('/api/family-apps'); if(stale()) return familyLatest; if(r.status===401||r.status===403){ denied=true; try{ localStorage.removeItem(SW_FAMILY_KEY); }catch{ /* blocked storage: nothing was kept */ } } if(!r.ok) throw new Error('HTTP '+r.status); apps=await r.json(); if(stale()) return familyLatest; if(!Array.isArray(apps)) throw new Error('bad list'); rememberFamily({apps}); }
   catch{ if(stale()) return familyLatest; offline=!denied; apps=denied?null:(recallFamily().apps||null); }   // R5: the failure is shown below (the offline mark, or the could-not-load line)
-  const myNames=new Set((await (list||fetchAppList())).map(a=>a.name));
+  // A fork can refresh just the grid while the family request is in flight.
+  const shared=!!list;
+  let own=await (list||fetchAppList());
+  while(shared&&list!==latestAppList&&!stale()){
+    list=latestAppList;
+    own=await list;
+  }
+  const myNames=new Set(own.map(a=>a.name));
   if(stale()) return familyLatest;
   const el=$('#dFamily');
   PADrawerSections.count('secFamily',apps?apps.length:0);

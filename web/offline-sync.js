@@ -49,7 +49,9 @@ function makeSync(d){
     let text=row.text, did='sent';
     const committed=remote.ok&&file&&file.prepared!=null&&remote.text===file.prepared;   // the last drain's POST reached the node; its cleanup did not
     if(committed){ text=file.prepared; did='committed'; }
-    else if(remote.ok){
+    // Markdown uses the whole-file local-write rule. Never feed it to the
+    // JSON notebook merger, even if a previous upload just created the file.
+    else if(remote.ok&&!row.path.endsWith('.md')){
       let m; try{ m=d.merge(row.text,remote.text,file&&file.base!=null?file.base:null); }
       catch(err){ d.state({sync:'',fail:offMsg(err)}); return 'failed'; }   // a file neither side can read: not guessed at (R5)
       if(m.merged){ text=m.text; did='merged'+(m.copies?' ('+m.copies+' copy)':''); }

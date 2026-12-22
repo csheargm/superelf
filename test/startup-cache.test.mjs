@@ -90,3 +90,27 @@ test('one list serves both sections, with the saved order applied before the fir
   assert.equal(grids.at(-1), apps);
   assert.equal(calls.length, 5, 'a later refresh makes a fresh request');
 });
+
+test('a late family drawer sees a fork completed by a grid-only refresh', async () => {
+  const src = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
+  const grid = src.slice(src.indexOf('let appListGeneration='), src.indexOf('function drawApps(apps)'));
+  const family = src.slice(src.indexOf('let familyGen='), src.indexOf('if(window.PADemoAuth) loadFamilyApps()'));
+  const pending = Promise.withResolvers();
+  const drawer = {};
+  let own = [];
+  const api = async url => {
+    if (url === '/api/family-apps') return pending.promise;
+    const apps = own;
+    return { ok: true, json: async () => apps };
+  };
+  const hooks = new Function('api', 'window', 'PASW', 'SW_APPS_KEY', 'drawApps', 'rememberFamily',
+    'PADrawerSections', '$', 'esc', grid + family + '\nreturn {refreshAppSections,loadApps};')(
+    api, {}, { remember() {} }, 'apps', () => {}, () => {}, { count() {} }, () => drawer, String);
+  const boot = hooks.refreshAppSections();
+  own = [{ name: 'notes' }];
+  await hooks.loadApps();
+  pending.resolve({ ok: true, json: async () => [{ slug: 'notes', title: 'Shared journal' }] });
+  await boot;
+  assert.match(drawer.innerHTML, /Shared journal/);
+  assert.doesNotMatch(drawer.innerHTML, /data-ffork/);
+});

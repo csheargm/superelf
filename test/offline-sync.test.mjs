@@ -397,15 +397,18 @@ test('a read warming the mirror cannot supersede a save after the lookup', async
   assert.equal(h.node.files.get('notes/' + path), '{"new":true}');
 });
 
-test('an online edit during an older POST is kept locally and sent after it', async () => {
-  const h = harness(), path = 'entry-online.json';
-  await queue(h, path, '{"edit":1}');
+for (const [path, first, second] of [
+  ['entry-online.json', '{"edit":1}', '{"edit":2}'],
+  ['tasks.md', '- [ ] Walk', '- [x] Walk']
+]) test('online edit during an older POST is sent after it: ' + path, async () => {
+  const h = harness();
+  await queue(h, path, first);
   let direct = 0;
   const sync = makeSync({
     db: h.store, uid: () => 'u1', now: () => 9000, reachable: async () => true,
     read: async () => ({ ok: false, code: 'not-found' }),
     post: async (_, name, text) => {
-      const result = await h.o.write('notes', name, '{"edit":2}', async () => {
+      const result = await h.o.write('notes', name, second, async () => {
         direct++;
         return { ok: true };
       });
@@ -419,7 +422,7 @@ test('an online edit during an older POST is kept locally and sent after it', as
   assert.equal(direct, 0);
   assert.equal(h.writes().length, 1);
   assert.equal(await h.s.drain(), 'drained');
-  assert.equal(h.node.files.get('notes/' + path), '{"edit":2}');
+  assert.equal(h.node.files.get('notes/' + path), second);
 });
 
 test('a late transaction abort rolls back both stores and cannot acknowledge a failed prepare', async () => {
