@@ -105,7 +105,7 @@ function shellFlow(src = SHELL, net = { mode: 'up' }, timer = setTimeout) {
     // A pick through the chooser's own menu handler, handed a tapped item for `id`.
     `function pick(id){ const menu={remove(){}};\n${line(src, /^\s*menu\.onclick=\(ev\)=>\{ const b=ev\.target\.closest\('\[data-m\]'\).*$/m, "the main chat chooser's pick")}
   menu.onclick({ target: { closest: () => ({ dataset: { m: id } }) } }); }`,
-    `async function bootModels(){${cut(src, '  applyShellFontScale();   // the saved', '\n  // Fetch the profile', 'the boot model block')}\n}`,
+    `async function bootModels(){${cut(src, '  applyShellFontScale();   // the saved', '\n  const profileReady=', 'the boot model block')}\nreturn modelsReady; }`,
   ];
   const stubs = {
     $: dom.$, fetch: fetchImpl, T: OWNER_TOKEN, ME: {}, UID: 'owner', setTimeout: timer,

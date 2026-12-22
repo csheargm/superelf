@@ -202,7 +202,7 @@ const bumpPatch = (v) => { const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v || ''); retu
 // lib/vernotes (key = package.json version + notes-file mtime), so edits and
 // new tags show without a restart while git runs only on cache misses.
 const cfg = await loadConfig(ROOT);
-const { appVersion, serveVersionRoute } = makeVersionRoutes({ ROOT, buildId, cfg, send, sendFile, sendHtml });
+const { appVersion, serveVersionRoute } = makeVersionRoutes({ ROOT, buildId, cfg, send, sendFile, sendHtml, prepareHtml });
 // The Claude token file is named from the LIVE cfg at every spawn (lib/claude-token.mjs, docs/adr/0011).
 claudeToken.setFile(() => cfg.claude_token_file);
 const PORT = cfg.web_port || 8787;
@@ -668,6 +668,9 @@ const etagOf = (html) => '"' + crypto.createHash('sha1').update(html).digest('ba
 // gzip; omitting it behaves exactly as before, so every other caller is unchanged.
 // The build a page was made by (ADR 0060): the worker keeps a page only in its own build's cache. URI-encoded (the id has '·').
 const buildHeader = () => { try { const b = buildId(); return b ? { [BUILD_HEADER]: encodeURIComponent(b) } : {}; } catch { return {}; /* no id: the page names no build, the worker treats it as before */ } };   // TODO(R4 seam): sendHtml + etagOf → lib/html-send.mjs
+function prepareHtml(html) {
+  return { html, etag: etagOf(html), gz: zlib.gzipSync(Buffer.from(html), { level: GZIP_LEVEL }) };
+}
 function sendHtml(res, html, extra = {}, cached = null) {
   const etag = (cached && cached.etag) || etagOf(html);
   const head = { 'cache-control': 'no-cache', etag, ...buildHeader(), ...extra };
@@ -1001,7 +1004,7 @@ function sendAppHtml(res, file, type, extra, bilingual = false) {
     // App pages are the heaviest thing this server hands out (Bible is 347KB with PANote inlined),
     // and they change only when the app or a component file does — exactly what an ETag is for.
     // Cached AFTER the build, so a page that failed to build is never remembered as one that did.
-    const entry = stamp ? { stamp, html, etag: etagOf(html), gz: zlib.gzipSync(Buffer.from(html), { level: GZIP_LEVEL }) } : null;
+    const entry = stamp ? { stamp, ...prepareHtml(html) } : null;
     if (entry) APP_CACHE.set(file, entry);
     sendHtml(res, html, extra, entry);
   });
