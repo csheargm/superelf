@@ -106,7 +106,14 @@ test('[webkit-ci] every deliberate swipe turns the page: fast and short, back to
     await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK); await quiet(frame);
     await expect('forward to the next day, then straight back as it shows', { id: 'd2', lbl: '4 / 4' });
     // A task during the rest (400 ms: past FLIP_HOLD_MS, within the 300-700 ms stalls measured on a loaded runner).
-    await frame.evaluate((o) => __swipe({ ...o, dir: -1, stallAt: 30, stall: 400 }), FAST_SHORT); await quiet(frame);
+    // Keep the completion marker in this document across the simulated stall. A navigation
+    // loses it and fails the test. No Playwright evaluation has to hold the gesture promise.
+    await frame.evaluate((o) => {
+      window.__stallDone = false;
+      __swipe({ ...o, dir: -1, stallAt: 30, stall: 400 }).then(() => { window.__stallDone = true; });
+    }, FAST_SHORT);
+    await frame.waitForFunction(() => window.__stallDone, null, { timeout: 30000 });
+    await quiet(frame);
     await expect('fast short swipe back while a 400 ms task holds its moves back', { id: 'd2', lbl: '3 / 4' });
     assert.deepEqual(lost, [], 'no deliberate swipe is lost');
   } finally { await ctx.close(); }

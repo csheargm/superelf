@@ -41,6 +41,26 @@ test('a reload mid-import keeps the notebook; its cover reads "import stopped at
   await ctx.close();
 });
 
+test('a refused second page cannot advance the PDF cover beyond the saved notebook', { skip, timeout: 90000 }, async () => {
+  const { ctx, page, frame } = await openApp();
+  try {
+    // Refuse at the shell broker. A service worker can bypass Playwright network routes.
+    await page.evaluate(() => {
+      const save = PALocalSave.saveNode;
+      window.pdfWrites = 0;
+      PALocalSave.saveNode = async (...args) => ++window.pdfWrites === 1 ? save(...args) :
+        { ok: false, code: 'too_large', error: 'page refused' };
+    });
+    await pickPdf(page, frame, manyPages(3), 'refused.pdf');
+    await waitSheet(frame, /Stopped: 1 of 3 pages imported/, 'import stopped at the last confirmed page');
+    assert.equal(await page.evaluate(() => window.pdfWrites), 2);
+    const e = entry('refused.pdf');
+    assert.equal(e.src.done, 1);
+    assert.equal(e.pages, 1);
+    assert.equal(notebook(e.id).pages.length, 1);
+  } finally { await ctx.close(); }
+});
+
 test('Stop works with a human tap while pages arrive at real speed', { skip, timeout: 120000 }, async () => {
   const { ctx, page, frame } = await openApp();
   await pickPdf(page, frame, manyPages(80), 'tap.pdf');
