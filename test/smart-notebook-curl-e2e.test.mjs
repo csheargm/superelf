@@ -252,7 +252,7 @@ for (const [name, dev] of [['iPhone 390x844', PHONE], ['iPad 820x1180', IPAD]]) 
       assert.ok(tip.gap >= 0 && tip.gap <= 160, `beside the page bar, not over it ${JSON.stringify(tip)}`);
       await frame.locator('.pat-x').tap();
       await frame.waitForFunction(() => !document.querySelector('.pat-tip'), null, { timeout: 3000 });
-      await frame.waitForFunction(() => PATips.seen().includes('sn-swipe-turn'), null, { timeout: 3000 });
+      await frame.waitForFunction(() => PATips.seen()?.includes('sn-swipe-turn'), null, { timeout: 3000 });
       await frame.evaluate(() => PAAppPrefs.whenIdle());   // the account write is through before the reload
       frame = await openSN(page, 'nb7', { keepTips: true });   // the next open: told once, so not again
       await frame.evaluate(() => PATips.whenIdle()); await page.waitForTimeout(1000);
