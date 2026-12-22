@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { demoOn, limitAudit, makeDiskMeter, makeQuotaStore, DEMO_QUOTA_FILE } from './lib/demo-quota.mjs';
 import { makeDemoUsers } from './lib/demo.mjs';
 import { appPageCookie, clearAppPageCookie, appPageToken, appPageCookieToken, appIsShared, canViewAppPage, shellRedirect, APP_SIGNOUT_PATH } from './lib/app-page-access.mjs';
-import { injectDemoBoot, injectNodeAdmin } from './lib/demo-boot.mjs';
+import { makeVersionRoutes } from './lib/version-routes.mjs';
 import { makeRemoteAdmin } from './lib/demo-admin-remote.mjs';
 import { PEER_SOCKET_ENV, servePeer } from './lib/demo-admin-peer.mjs';
 import { makeSigninGate, authConfig } from './lib/demo-auth.mjs';
@@ -85,11 +85,9 @@ import { nightlyJobs } from './lib/nightly-review/wire.mjs';
 // (listFamilyApps defined below near listApps)
 import { hashPassword, verifyPassword, makeAudit, readAudit, ACCOUNT_REMOVED_BODY } from './lib/auth.mjs';
 import { notifyBriefingEmail } from './lib/notify.mjs';
-import { readShell, fillShellMarkers } from './lib/shellhtml.mjs';
 import { makeBuildId, BUILD_MARKER, readRevision, readRevisionDate } from './lib/buildid.mjs';
-import { releaseTime } from './lib/version-time.mjs';
 import { PDF_STAMP_FILES, pdfLimits, expandPdfVendor } from './lib/pdf-vendor.mjs';   // TODO(R4 seam): with PA_COMPONENTS → lib/components.mjs
-import { SW_PATH, SW_PROBE_PATH, OFFLINE_CONFIG_PATH, BUILD_HEADER, offlineAppsFor, bibleIndex, withCspMeta, APP_CSP } from './lib/offline.mjs';
+import { SW_PROBE_PATH, OFFLINE_CONFIG_PATH, BUILD_HEADER, offlineAppsFor, bibleIndex, withCspMeta, APP_CSP } from './lib/offline.mjs';
 import { corsHeaders } from './lib/local-origin.mjs';
 import { loadJobs as loadJobFiles, saveJob, deleteJob, validateJob } from './lib/jobs/store.mjs';
 import { readJobPrefs, setJobEnabled, applyJobPrefs, heldOff, builtinsFor } from './lib/jobs/prefs.mjs';
@@ -106,8 +104,7 @@ import { looksLikeJob } from './lib/jobs/intent.mjs';
 import { manifests as toolManifests, runnableTools } from './lib/jobs/tools.mjs';
 import { AgentMail } from './lib/agentmail.mjs';
 import { execSync, execFileSync } from 'node:child_process';
-import { appNotesJson, embedInTemplateLiteral, classifySubjects } from './lib/vernotes.mjs';
-import { autoSince } from './lib/version-auto.mjs';
+import { appNotesJson, classifySubjects } from './lib/vernotes.mjs';
 import { htmlToText } from './lib/note-index.mjs';
 import { searchIndexed, ensureIndexed, scheduleReindex, NOTE_INDEX_FAILED, INDEX_FAILED } from './lib/note-search.mjs';
 import { noteTextRecords, parseFields } from './lib/note-text.mjs';
@@ -151,15 +148,6 @@ export const freeStamp = (k, now = new Date()) => {
   const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   return d.toDateString() === now.toDateString() ? ` · ${hhmm}` : ` · ${d.getMonth() + 1}/${d.getDate()} ${hhmm}`;
 };
-// Read per request (like index.html itself) so a version bump shows without a restart.
-// …plus the build id (lib/buildid.mjs), because the version alone did not change across the fixes it shipped.
-// …and '+N' merges since the newest tag (lib/version-auto.mjs, the SAME N the Release Notes sheet shows).
-const plusN = () => { const n = autoSince(ROOT, buildId.head()).n; return n ? '+' + n : ''; };
-// The date/time is NOT in the string: the footer draws it from data-vtime/data-vdate (web/version-time.js),
-// in the viewer's zone, so this string — what PAUpdate compares — does not depend on where it is read.
-const pkgVersion = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const appVersion = () => { try { const b = buildId(); return 'v' + pkgVersion() + plusN() + (b ? ' · ' + b : ''); } catch { return ''; } };
-const appVTime = () => { try { return releaseTime(ROOT, pkgVersion()); } catch { return ''; } };   // no package.json: no time; the version line is already ''
 const appHash = (dir) => { try { return crypto.createHash('sha1').update(fs.readFileSync(path.join(dir, 'index.html'))).digest('hex').slice(0, 12); } catch { return null; } };
 // ── Committing the shelf · 把 shelf 提交进 git ─────────────────────────────────────────────
 // shared-apps/ is tracked as of v3.5.0, so a promote/rollback/unshare leaves the repo dirty until
@@ -214,6 +202,7 @@ const bumpPatch = (v) => { const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v || ''); retu
 // lib/vernotes (key = package.json version + notes-file mtime), so edits and
 // new tags show without a restart while git runs only on cache misses.
 const cfg = await loadConfig(ROOT);
+const { appVersion, serveVersionRoute } = makeVersionRoutes({ ROOT, buildId, cfg, send, sendFile, sendHtml });
 // The Claude token file is named from the LIVE cfg at every spawn (lib/claude-token.mjs, docs/adr/0011).
 claudeToken.setFile(() => cfg.claude_token_file);
 const PORT = cfg.web_port || 8787;
@@ -1902,24 +1891,7 @@ async function handleRequest(req, res) {
   try {
     if (demoOn(cfg) && await demoRoutes(req, res, p)) return;   // demo mode: allow-list first, fail closed (lib/demo.mjs)
     if (!demoOn(cfg) && await remoteAdmin(req, res, p)) return;   // owner only, 404 to anyone else (ADR 0045 amendment)
-    if (req.method === 'GET' && (p === '/' || p === '/index.html')) {
-      const html = fillShellMarkers(readShell(ROOT), { version: appVersion(), vtime: appVTime(), vdate: buildId.date(),   // release time, else the commit date (lib/version-time.mjs)
-        notes: embedInTemplateLiteral(appNotesJson(ROOT, undefined, buildId.head())) });
-      return sendHtml(res, demoOn(cfg) ? injectDemoBoot(html, cfg) : injectNodeAdmin(html));   // the node's row shows only for its owner with demo_admin set
-    }
-    // The service worker (offline-first, lib/offline.mjs): unauthenticated like the shell, scope /, revalidated like HTML.
-    // TODO(R4 seam): this and /api/offline-config below belong with the shell routes in lib/version-routes.mjs.
-    if (req.method === 'GET' && p === SW_PATH) return sendFile(res, path.join(ROOT, 'web', 'sw.js'), { type: 'application/javascript', extra: { 'cache-control': 'no-cache' } });
-    // TODO(R4 seam): /api/build, appVersion and plusN are the version routes — move them to lib/version-routes.mjs.
-    // What code the node runs now (ADR 0026): the shell's PAUpdate compares it with the footer it loaded
-    // with. Unauthenticated like the shell page itself, which already carries both strings; nothing else.
-    if (req.method === 'GET' && p === '/api/build') return send(res, 200, 'application/json', JSON.stringify({ build: buildId(), version: appVersion() }));
-    if (req.method === 'GET' && p === '/manifest.webmanifest') {
-      return send(res, 200, 'application/manifest+json', JSON.stringify({
-        name: 'superelf', short_name: '管家', start_url: '/', scope: '/',
-        display: 'standalone', background_color: '#111514', theme_color: '#111514',
-      }));
-    }
+    if (req.method === 'GET' && serveVersionRoute(res, p)) return;
 
     // --- First-run setup: create the master (owner) account, OS-install style ---
     if (req.method === 'GET' && p === '/api/setup-status') return send(res, 200, 'application/json', JSON.stringify({ needsSetup: ownerNeedsSetup(cfg.users) }));
