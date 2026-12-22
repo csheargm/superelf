@@ -13,7 +13,7 @@ import { forgetTries } from '../lib/selfpub/try.mjs';
 import { fixAll } from '../lib/nightly-review/fix-together.mjs';
 import os from 'node:os';
 import { fixStatusWords, failedReason } from '../lib/nightly-review/fix-words.mjs';
-import { fixRecord } from '../lib/nightly-review/fix-each.mjs';
+import { CUT_OFF, fixRecord } from '../lib/nightly-review/fix-each.mjs';
 import { applyAgent, PATCH_CONFLICT, PATCH_STALE } from '../lib/nightly-review/fix-apply.mjs';
 import { byDeadlineGate, LATE_TURN, FIX_WORK_DIR, fixWorkDir } from '../lib/nightly-review/wire.mjs';
 import { tgit } from './helpers-selfpub.mjs';
@@ -119,6 +119,28 @@ const lane = ({ tryFix, startFix } = {}) => {
     tryFix: tryFix || (async (a) => { tried.push(a); return { state: 'ready', patch: `diff ${/\[medium\] (\S+)/.exec(a.request)[1]}\n`, log: [], tries: 1 }; }),
     startFix: startFix || (async (a) => { published.push(a); return { state: 'released', id: 'r1', version: 'v9.0.0', log: [{ turn: 1, head: 'publish: deploying v9.0.0' }] }; }) };
 };
+
+test('a failed check named deadline.test.mjs does not cancel an unrelated passing fix', async () => {
+  const l = lane({ tryFix: async a => /f2/.test(a.request)
+    ? { state: 'failed', why: 'Checks failed: deadline.test.mjs' } : { state: 'ready', patch: 'x\n' } });
+  const out = await fixAll([finding('f1'), finding('f2')], {
+    date: 'd', s: S(), deadline: 5000, now: () => 1000, count: { n: 0 }, work: '/w', ...l,
+  });
+  assert.equal(l.published.length, 1);
+  assert.deepEqual(out.fixes.map(f => f.state), ['released', 'failed']);
+});
+
+for (const phase of ['try', 'combine']) {
+  test(`a ${phase} timeout blocks publication even when the wall clock still shows 1 ms left`, async () => {
+    const l = lane({ tryFix: async a => (phase === 'combine' ? a.patches : /f2/.test(a.request))
+      ? CUT_OFF : { state: 'ready', patch: 'x\n' } });
+    const out = await fixAll([finding('f1'), finding('f2')], {
+      date: 'd', s: S(), deadline: 200, now: () => 199, count: { n: 0 }, work: '/w', ...l,
+    });
+    assert.equal(l.published.length, 0);
+    assert.deepEqual(out.fixes.map(f => f.reason), ['deadline', 'deadline']);
+  });
+}
 
 test('the deadline in phase A: a try still running then is cut off ("ran out of time"), nothing is published, and fixAll returns at the deadline', async () => {
   let slowEnded = false;
