@@ -54,3 +54,12 @@ test('a photo that could not be read is marked failed, and imgRetry drops it and
   imgRetry();
   assert.equal(shown, 1, 'nothing failed: no repaint');
 });
+
+test('a delayed photo or PDF image refreshes continuous page previews', () => {
+  const body = /function imgShown\(\)\{[^}]+\}/.exec(E)[0];
+  const noop = () => {};
+  let paints = 0;
+  new Function('rebuildCommitted', 'redrawPage', 'spreadView', 'scrollView', 'warmSoon',
+    body + '\nimgShown();')(noop, noop, null, { repaint: () => paints++ }, noop);
+  assert.equal(paints, 1);
+});

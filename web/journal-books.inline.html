@@ -1,0 +1,151 @@
+<!-- Journal library. The index supplies the covers. PANote still owns every page and save. -->
+<style id="pj-library-style">
+.pj-library{margin:auto;border:1px solid var(--line);border-radius:22px;padding:0;width:min(840px,96vw);max-height:92dvh;overflow:auto;color:var(--text);background:var(--card);box-shadow:0 24px 80px #0004}
+.pj-library::backdrop{background:#10191688}
+.pj-library header,.pj-library form,.pj-library .pj-resume{display:flex;align-items:center;gap:10px}
+.pj-library header{position:sticky;top:0;z-index:1;background:var(--card);padding:14px 5%;border-bottom:1px solid var(--line)}
+.pj-library h2{margin:0 auto 0 0;font:600 clamp(20px,4vw,28px) Georgia,"PingFang SC","Hiragino Sans GB",serif}
+.pj-library main{padding:20px 5% 32px;background:linear-gradient(145deg,#c0934310,transparent)}
+.pj-library h3{font:600 18px Georgia,"PingFang SC","Hiragino Sans GB",serif;margin:26px 0 10px}
+.pj-library button:not(.cover),.pj-library input{font:inherit;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--accent);padding:0 12px;cursor:pointer}
+.pj-library button.pj-resume{background:linear-gradient(117deg,#163c35,#2c6053);color:#f7e2b4;border:0;width:100%;text-align:left;justify-content:space-between;overflow-wrap:anywhere;padding:20px 22px!important}
+.pj-library .pj-resume b{font:600 24px Georgia,"PingFang SC","Hiragino Sans GB",serif;color:white;line-height:1.6}
+.pj-library .grid{grid-template-columns:repeat(auto-fill,minmax(min(124px,44%),1fr));gap:24px 12px;padding:10px 0 16px;border-bottom:4px solid #b1925f66;box-shadow:0 9px 10px -10px #532d1466}
+.pj-library .cover{width:min(100%,146px);height:auto;aspect-ratio:3/4;isolation:isolate;box-shadow:0 9px 12px -6px #301e1244,inset 9px 0 0 #0002,inset 11px 0 4px -4px #fff9}
+.pj-library .cover:not(.add)::before{content:"";position:absolute;inset:0;border-radius:inherit;z-index:-1;background:repeating-linear-gradient(90deg,#ffffff08 0 1px,transparent 1px 3px),repeating-linear-gradient(0deg,#00000009 0 1px,transparent 1px 3px)}
+.pj-library .cover .t{font-size:clamp(18px,3vw,26px);color:#ffedc0;overflow-wrap:anywhere}
+.pj-library .cover[data-open^="j:"] .t{font:600 clamp(16px,2vw,19px)/1.2 Georgia,"PingFang SC","Hiragino Sans GB",serif}
+.pj-library .cover .c{letter-spacing:.12em}
+.pj-library .cover .m{border-top:1px solid #ffe5a888;padding-top:8px;width:100%}
+.pj-library .cover.add{border:1px dashed currentColor;box-shadow:none}
+.pj-library form{margin-top:18px}
+.pj-library form[hidden]{display:none}
+.pj-library input{flex:1;min-width:0;font-size:16px;color:var(--text)}
+.pj-library [role=alert]{color:var(--text);margin-top:10px}
+.pj-library .cover:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+</style>
+<script id="pj-library">
+(function(){
+  const year=()=>String(new Date().getFullYear());
+  const key=e=>e.journal?'j:'+e.journal:String(new Date(Number(e.created||e.updated)).getFullYear());
+  const title=k=>k.startsWith('j:')?k.slice(2):k==='NaN'?'未标日期 · Undated':k+' 年日记 · '+k+' Journal';
+  function catalog(entries,names){
+    const counts=new Map([[year(),0]]), labels=new Map();
+    function label(k){
+      const id=k.toLowerCase();
+      if(!labels.has(id)) labels.set(id,k);
+      return labels.get(id);
+    }
+    for(const name of names) counts.set(label('j:'+name),0);
+    for(const e of entries){ const k=label(key(e)); counts.set(k,(counts.get(k)||0)+1); }
+    const keys=[...counts.keys()];
+    return {counts,annual:keys.filter(k=>!k.startsWith('j:')).sort().reverse(),custom:keys.filter(k=>k.startsWith('j:'))};
+  }
+  function navigation(c){
+    // Keep an entry id and page per book. The shelf never writes reading positions into notes.
+    const places=new Map();
+    function remember(entry){
+      const prefs=window.PAAppPrefs, stored=prefs&&prefs.get().journalPlaces;
+      if(Array.isArray(stored)) for(const p of stored){
+        const e=p&&c.state.entries.find(row=>row.id===p.id);
+        if(e&&!places.has(key(e).toLowerCase())) places.set(key(e).toLowerCase(),p);
+      }
+      if(!entry) return;
+      const book=key(entry).toLowerCase(), visible=c.pad.scroll.position();
+      if(visible&&visible.d){
+        const neighbor=c.nearby(visible.d);
+        if(!neighbor||!neighbor.id) return;
+        entry=neighbor;
+      }
+      places.set(book,{id:entry.id,page:visible?visible.i:c.pad.scroll.info().cur});
+      if(prefs) prefs.patch({journalPlaces:[...places.values()]}).then(r=>{
+        if(!r.ok) paNotice('阅读位置保存失败 · Reading position not saved','info','journal-place');
+        else paNoticeOk('journal-place');
+      });
+    }
+    const active=(e=c.current())=>e?key(e):c.state.blankBook||year();
+    const rows=(entries=c.state.entries,k=active())=>entries.filter(e=>key(e).toLowerCase()===k.toLowerCase());
+    return {active,rows,remember,places};
+  }
+  function render(c,dialog,active){
+    const {cover,add,esc}=PABookshelf;
+    const {counts,annual,custom}=catalog(c.state.entries,c.state.journals||[]);
+    const card=(id,i)=>cover({id,color:id.startsWith('j:')?i+3:i,course:id.startsWith('j:')?'自订 · Personal':'日记 · Journal',
+      title:id.startsWith('j:')||id==='NaN'?title(id):id,detail:counts.get(id)+' 篇 · '+counts.get(id)+(counts.get(id)===1?' entry':' entries')});
+    dialog.innerHTML='<header><h2 id="pj-title">日记 · Journals</h2><button data-all>全部 · All notes</button><button data-close aria-label="关闭 · Close">✕</button></header>'+
+      '<main><button class="pj-resume" data-close><span>继续写 · Continue writing<br><b>'+esc(title(active()))+'</b></span><span>→</span></button>'+
+      '<h3>年度日记 · Annual Journals</h3><div class="grid">'+annual.map(card).join('')+'</div>'+
+      '<h3>我的日记 · My Journals</h3><div class="grid">'+custom.map(card).join('')+add('新建日记 · New journal')+'</div>'+
+      '<form hidden><input maxlength="60" required aria-label="Journal name" placeholder="日记名称 · Journal name"><button type="button" data-create>创建 · Create</button></form><div role="alert"></div></main>';
+  }
+  function chooseBook(c,dialog,{rows,remember,places}){
+    return async function choose(k,create){
+      if(dialog.inert) return;
+      dialog.inert=true;
+      const error=dialog.querySelector('[role=alert]');
+      try{
+        const saved=await c.pad.flush();
+        if(!saved.ok) throw new Error(saved.error||'Could not save the open page');
+        const flushed=await c.flushIndex();
+        if(!flushed.ok) throw new Error(flushed.error||'Could not save the journal list');
+        remember(c.current());
+        if(create){
+          const name=k.slice(2);
+          if(catalog(c.state.entries,c.state.journals||[]).custom.some(id=>id.toLowerCase()===k.toLowerCase())) throw new Error('日记已存在 · Journal already exists');
+          const old=c.state.journals;
+          c.state.journals=[...(old||[]),name];
+          const result=await c.writeIndex();
+          if(!result.ok){ c.state.journals=old; throw new Error(result.error||'Could not create journal'); }
+        }
+        const list=rows(c.state.entries,k);
+        const place=places.get(k.toLowerCase());
+        const last=place&&list.find(e=>e.id===place.id);
+        const target=last||list.filter(e=>!e.summary).sort((a,b)=>b.created-a.created)[0]||list[0];
+        if(target) await c.open(target.id,last?place.page:-1);
+        else await c.blank(k);
+        c.state.scoped=true;
+        dialog.close();
+      }catch(e){ error.textContent=e.message; }
+      finally{ dialog.inert=false; }
+    };
+  }
+  function attach(c){
+    const nav=navigation(c), {rows,active}=nav;
+    const button=document.createElement('button');
+    button.type='button'; button.className='pan-hbtn pj-books';
+    button.setAttribute('aria-label','日记书架 · Journal books');
+    button.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h4v16H3zM8 4h4v16H8zM13 5l4-1 4 15-4 1zM2 21h20"/></svg>';
+    c.pad.el.querySelector('.pan-hist').after(button);
+    const dialog=document.createElement('dialog');
+    dialog.className='pj-library'; dialog.setAttribute('aria-labelledby','pj-title');
+    document.body.append(dialog);
+    const sync=()=>{ button.title=title(active()); };
+    const choose=chooseBook(c,dialog,nav);
+    button.onclick=()=>{ if(!c.ready()){ paNotice('日记尚未加载 · Journal not loaded','info','journal-books'); return; } render(c,dialog,active); dialog.showModal(); };
+    dialog.oncancel=e=>{ if(dialog.inert) e.preventDefault(); };
+    dialog.onclick=e=>{
+      const b=e.target.closest('button'); if(!b||dialog.inert) return;
+      if(b.hasAttribute('data-close')) dialog.close();
+      if(b.hasAttribute('data-all')){ dialog.close(); c.state.scoped=false; c.all(); }
+      if(b.dataset.open) choose(b.dataset.open,false);
+      if(b.hasAttribute('data-create')) createJournal();
+      if(b.dataset.new){ const f=dialog.querySelector('form'); f.hidden=false; f.querySelector('input').focus(); }
+    };
+    dialog.onkeydown=e=>{ if(e.key==='Enter'&&e.target.tagName==='INPUT'&&!e.isComposing){ e.preventDefault(); createJournal(); } };
+    function createJournal(){
+      const name=dialog.querySelector('input').value.trim();
+      if(name) choose('j:'+name,true); else dialog.querySelector('[role=alert]').textContent='请输入名称 · Enter a name';
+    }
+    const series=()=>active().startsWith('j:')?rows():c.state.entries.filter(e=>!e.journal);
+    const source=()=>c.state.scoped?active():'all';
+    function summaries(k){
+      const entries=c.state.entries;
+      if(k==='all'&&entries.some(e=>e.journal)) return []; // A single book cannot stand for all notes.
+      const candidates=k.startsWith('j:')?rows(entries,k):entries.filter(e=>!e.journal);
+      return candidates.filter(e=>!e.allJournals);
+    }
+    return {rows,sync,active,series,source,summaries};
+  }
+  window.PAJournalBooks={attach,catalog,key,year};
+})();
+</script>

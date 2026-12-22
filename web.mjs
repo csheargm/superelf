@@ -893,6 +893,10 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_PDF-->', file: 'pdf-ui.inline.html' },
   // PAPdf.importPdf, the import sheet: pdf-ui carries its marker. Appended last.
   { marker: '<!--PA_PDF_IMPORT_UI-->', file: 'pdf-import.inline.html' },
+  // Shared notebook covers and grid for Smart Notebook and Journal.
+  { marker: '<!--PA_BOOKSHELF_UI-->', file: 'bookshelf.inline.html' },
+  // Annual and named journal shelves, built from index metadata.
+  { marker: '<!--PA_JOURNAL_BOOKS_UI-->', file: 'journal-books.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

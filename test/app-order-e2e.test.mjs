@@ -48,6 +48,31 @@ const settledFirst = (p, slug) => p.waitForFunction((s) => document.querySelecto
 const openJournal = (p) => p.click('#eApps .ecard[data-es="notes"][data-eu="owner"]');
 async function reloadFirst(p) { await p.reload(); await homeUp(p); await settledFirst(p, 'notes'); return firstCard(p); }
 
+// Check request order at dispatch. A browser with six connections can otherwise queue
+// the profile behind background work and delay the first correctly ordered home screen.
+test('home requests the profile and app list before usage reporting', { skip, timeout: 30000 }, async () => {
+  const ctx = await context();
+  try {
+    await ctx.addInitScript(() => {
+      const fetch = window.fetch;
+      window.requests = [];
+      window.fetch = (url, opts) => {
+        window.requests.push(new URL(url.url || url, location.href).pathname);
+        return fetch(url, opts);
+      };
+    });
+    const p = await launch(ctx);
+    await p.waitForFunction(() => requests.includes('/api/usage'));
+    const sent = await p.evaluate(() => requests);
+    assert.ok(sent.includes('/api/ping'));
+    const background = sent.indexOf('/api/usage');
+    for (const path of ['/api/profile', '/api/apps']) {
+      assert.ok(sent.indexOf(path) > sent.indexOf('/api/ping') && sent.indexOf(path) < background, path);
+    }
+    assert.equal(await firstCard(p), ORDER[0]);
+  } finally { await ctx.close(); }
+});
+
 test('opened from its tile: Home and a reload show the Journal first', { skip, timeout: 60000 }, async () => {
   const ctx = await context(), p = await launch(ctx);
   await openJournal(p); await p.evaluate(() => goHome());

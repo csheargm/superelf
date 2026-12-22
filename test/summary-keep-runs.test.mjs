@@ -77,8 +77,10 @@ for (const app of ['notes (template)', 'notes (live)']) {
     try {
       await A.SUMMARY_HOOKS.saveNote({ title: Title.runTitleOf('2026-10', RUN1), html: '<div>older</div>', period: '2026-10', convoId: null, quiet: true });
       A.S.entries.find((x) => x.summary === '2026-10').created = 1000;   // the older run, whatever ms the two saves share
-      await A.SUMMARY_HOOKS.saveNote({ title: Title.runTitleOf('2026-10', RUN2), html: '<div>newer</div>', period: '2026-10', convoId: null, quiet: true });
-      assert.equal(await A.SUMMARY_HOOKS.monthSummary('2026-10', 'x'), 'newer');
+      const latest = await A.SUMMARY_HOOKS.saveNote({ title: Title.runTitleOf('2026-10', RUN2), html: '<div>newer</div>', period: '2026-10', convoId: null, quiet: true });
+      const month = await A.SUMMARY_HOOKS.monthSummary('2026-10', 'x');
+      assert.equal(month.text, 'newer');
+      assert.equal(month.noteId, latest.id);
       A.stopPads();
     } finally { await h.stop(); }
   });

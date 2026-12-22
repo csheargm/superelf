@@ -39,7 +39,7 @@ after(teardown);
 // The counted painters: each is wrapped where it is declared in the served page, so every call is seen. noteArrived is the
 // pad's warmPeek hook (it queues the preview paint until no turn runs); warmPeek is that paint running.
 // drawCommitted: any draw of a page's ink (the live page's, or a neighbour's drawn ahead at idle); not a turn's draw by itself.
-const COUNTED = ['rebuildCommitted', 'printPage', 'renderPeek', 'decodeEntry', 'warmPeek', 'noteArrived', 'drawCommitted'];
+const COUNTED = ['rebuildCommitted', 'printPage', 'renderPeek', 'decodeEntry', 'warmPeek', 'noteArrived', 'drawCommitted', 'redrawPage', 'captureOutgoing', 'copyOutgoing'];
 // Each call counts in window.__N (zeroed per turn), in window.__T (never zeroed: queued against run), and, made while a turn
 // is under way (the pad's own turning(), the gate its idle work waits on), as `<name>@turn` too.
 const COUNT = `(window.__cnt||(window.__cnt=function(k){const N=window.__N||(window.__N={}),T=window.__T||(window.__T={});N[k]=(N[k]||0)+1;T[k]=(T[k]||0)+1;
@@ -114,6 +114,9 @@ test('[webkit-ci] a page turn draws the incoming page at most once, and it is co
     await swipe(frame, -1);   // the book opens the newest day at its last page: the page before is in the same note
     const b = await where(frame), n = await counts(frame);
     assert.equal(b.id, a.id, 'the turn stayed in the note'); assert.notEqual(b.lbl, a.lbl, 'the page turned');
+    assert.equal(n.redrawPage, 1, 'without a selection only the incoming page needs a redraw');
+    assert.equal(n.copyOutgoing, 1, 'the outgoing page is copied once');
+    assert.equal(n.captureOutgoing || 0, 0, 'an ordinary flip needs no temporary full-page canvas');
     assert.equal(draws(n), 0, `the page drawn ahead at idle is shown, not drawn again in the turn, got ${JSON.stringify(n)}`);
     const after = await shown(frame); await full(frame);
     assert.equal(after, await shown(frame), 'the page after the turn is the page a full redraw gives');

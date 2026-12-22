@@ -121,7 +121,8 @@ test('phone default: a host with the curl (or the book) keeps the finger for tur
   assert.ok(RULE, 'the fingerDefaulted rule is in note-ui');
   assert.equal(inksByDefault({ curl: true }), false, 'Smart Notebook (curl:true, no book): the finger turns');
   assert.equal(inksByDefault({ book: {} }), false, 'the Journal (book): unchanged, the finger turns');
-  assert.equal(inksByDefault({}), true, 'an app passing neither option (the Bible note): unchanged, the finger inks');
+  assert.equal(inksByDefault({}), true, 'a plain note inks');
+  assert.equal(inksByDefault({ curl: true, fingerDrawDefault: true }), true, 'Bible notes keep finger drawing on phones');
   assert.equal(inksByDefault({ curl: 'yes' }), true, 'only curl===true opts in');
   assert.equal(inksByDefault({ curl: true }, { fingerDraw: false, fingerDrawSet: true }), false, 'a stored choice is never overridden');
   assert.equal(inksByDefault({}, { fingerDraw: false, fingerDrawSet: false }, false, false), false, 'never off a phone');

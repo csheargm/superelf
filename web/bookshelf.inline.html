@@ -1,0 +1,26 @@
+<!-- Shared cover, palette and grid for PANote libraries. -->
+<style id="pa-bookshelf-style">
+.cover{width:132px;height:176px;border:0;border-radius:4px 10px 10px 4px;color:#fff;text-align:left;padding:14px 12px 12px 18px;display:flex;flex-direction:column;justify-content:space-between;position:relative;cursor:pointer;box-shadow:0 6px 14px rgba(0,0,0,.28),inset 7px 0 0 rgba(0,0,0,.22),inset 9px 0 6px -6px rgba(255,255,255,.25)}
+.cover .t{font:700 18px/1.15 Georgia,"Times New Roman","PingFang SC","Hiragino Sans GB",serif;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+.cover .c{font-size:12px;opacity:.9;text-transform:uppercase;letter-spacing:.06em}
+.cover .m{font-size:12px;opacity:.85}
+.cover.add{background:var(--card);color:var(--accent);box-shadow:0 0 0 2px var(--line) inset;align-items:center;justify-content:center;text-align:center;padding:10px;font-size:15px}
+.cover.add .plus{font-size:40px;line-height:1}
+.shelfitem{display:flex;flex-direction:column;gap:6px;width:132px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:18px 12px;justify-items:center;padding-top:8px}
+</style>
+<script id="pa-bookshelf">
+(function(){
+const COLORS=[['#1f6f4a','#2e9a66'],['#1a3f8f','#3a6fd8'],['#8f1f3a','#d84a6c'],['#8a4b0f','#d98a2b'],['#5b2a86','#9a5bd6'],['#14606b','#2bb0c0'],['#2b2f36','#59616e'],['#8f6f00','#d8b400']];
+const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const grad=(i)=>{ const c=COLORS[(i|0)%COLORS.length]; return 'linear-gradient(135deg,'+c[0]+','+c[1]+')'; };
+function cover(n){
+  return '<button type="button" class="cover" data-open="'+esc(n.id)+'" style="background:'+grad(n.color)+'">'+
+    '<div class="c">'+esc(n.course)+'</div><div class="t" data-pa-lang-skip>'+esc(n.title)+'</div><div class="m">'+esc(n.detail)+'</div></button>';
+}
+function add(title,subtitle){
+  return '<button type="button" class="cover add" data-new="1"><div><div class="plus">＋</div>'+esc(title)+(subtitle?'<br>'+esc(subtitle):'')+'</div></button>';
+}
+window.PABookshelf={cover,add,grad,COLORS,esc};
+})();
+</script>

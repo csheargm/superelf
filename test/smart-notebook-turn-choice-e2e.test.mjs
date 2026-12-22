@@ -29,7 +29,7 @@ const TURN_LABEL = /翻页：卷页（不勾选为平移）|Page turn: Curl \(of
 function seed() {
   const d = notesDir(SLUG), now = Date.now(); fs.mkdirSync(path.join(d, 'nb'), { recursive: true });
   for (const id of BOOKS) fs.writeFileSync(path.join(d, 'nb', `${id}.json`), JSON.stringify({ v: 2, id, created: now, updated: now, template: 'college',
-    pages: [...Array(PAGES)].map((_, i) => ({ id: `${id}p${i}`, created: now, updated: now, strokes: [], pageHtml: `<div>Page ${i + 1}</div>`, images: [] })) }));
+    pages: [...Array(PAGES)].map((_, i) => ({ id: `${id}p${i}`, created: now, updated: now, strokes: [], pageHtml: `<div>Page ${i + 1} ${id}</div>`, images: [] })) }));
   fs.writeFileSync(path.join(d, 'notebooks.json'), JSON.stringify({ notebooks: BOOKS.map((id) => ({ id, title: `Biology ${id}`, course: 'BIO 101', color: 0, template: 'college', created: now, updated: now, opened: now, pages: PAGES, preview: '' })) }));
 }
 before(async () => { if (skip) return; await setup({ slugs: [SLUG], from: path.join('workspace.example', 'apps', SLUG) }); seed(); });
@@ -185,5 +185,47 @@ test(`[webkit-ci] ${ENGINE} phone 390: the Settings row fits, 44 px tall, text n
     const r = await row(frame);
     assert.ok(r.l >= 0 && r.r <= r.vw && r.t >= 0 && r.b <= r.vh && r.h >= 44 && !r.clipped, `inside 390 px ${JSON.stringify(r)}`);
     if (SHOT) await page.screenshot({ path: path.join(SHOT, `sn-turn-row-${ENGINE}-390.png`) });
+  } finally { await ctx.close(); }
+});
+
+test(`[webkit-ci] ${ENGINE} Smart Notebook scrolls through its pages and switches back to Curl`, { skip, timeout: 60000 }, async () => {
+  const ctx = await newContext(PORT), page = await ctx.newPage();
+  try {
+    const frame = await openShell(page);
+    await openNotebook(page, frame, 'nb1');
+    await openSettings(frame);
+    const scroll = frame.locator('.pag-ov.on .pag-dev-noteScroll');
+    const curl = frame.locator('.pag-ov.on .pag-dev-pageTurn');
+    await scroll.check({ timeout: 5000 });
+    assert.equal(await curl.isChecked(), false);
+    await closeSettings(frame);
+    await openNotebook(page, frame, 'nb1');
+    await frame.waitForFunction(() => document.querySelectorAll('.pans-col .pans-pg').length >= 2, null, { timeout: 5000 });
+    await frame.waitForFunction(() => [...document.querySelectorAll('.pans-pg')].some(c => c._b.i === 1 && c._painted));
+    await frame.evaluate(async () => {
+      window.firstPicture = [...document.querySelectorAll('.pans-pg')].find(c => c._b.i === 1).toDataURL();
+      await pad.hide();
+      const req = PA.req;
+      PA.req = async (...args) => {
+        if (args[0] === 'data' && args[1].path === 'nb/nb2.json') {
+          pad.resize();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }
+        return req(...args);
+      };
+      try { await openNb('nb2'); } finally { PA.req = req; }
+    });
+    await frame.waitForFunction(() => [...document.querySelectorAll('.pans-pg')].some(c =>
+      c._b.i === 1 && c._painted && c.toDataURL() !== window.firstPicture), null, { timeout: 5000 });
+    await frame.evaluate(() => { const s = document.querySelector('.pan-stage'); s.scrollTop = s.scrollHeight; });
+    await frame.waitForFunction(() => document.querySelector('.pan-lbl').textContent === '3 / 3', null, { timeout: 5000 });
+    await openSettings(frame);
+    assert.equal(await scroll.isChecked(), true);
+    await curl.check();
+    assert.equal(await scroll.isChecked(), false);
+    await closeSettings(frame);
+    await openNotebook(page, frame, 'nb1');
+    assert.equal(await frame.locator('.pans-col').count(), 0);
+    assert.ok((await swipe(frame, PORT.viewport.width)).curl);
   } finally { await ctx.close(); }
 });

@@ -2962,13 +2962,17 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   // Notebooks a closed or crashed tab left on this device (web/local-save.js): after the first paint, when idle,
   // so no local-store or sync work stands in front of the first note (owner 2026-12-11, test/boot-time-e2e).
   (window.requestIdleCallback||((fn)=>setTimeout(fn,LS_BOOT_IDLE_MS)))(()=>{ PALocalSave.refreshConfig(); PALocalSave.syncNow(); },{timeout:LS_BOOT_IDLE_MS});
-  PAUsage.start();   // owner only: the usage counter (web/usage.js, docs/adr/0052)
-  if(window.PADemoAdmin) PADemoAdmin.refresh();   // owner only: ⋯ → 演示管理 · Demo admin on the private node (lib/demo-admin-ui.mjs)
   applyShellFontScale();   // the saved A-/A+ scale must apply to the shell on boot, not only when tapped
   const modelsReady=refreshChatModels();
   const profileReady=loadProfile().then(()=>{ PALangSwitch.fromProfile(); PADrawerSections.paint(); });
   profileReady.then(()=>profileLoaded(),()=>profileLoaded());   // settled either way (a paint error included): the app broker never hangs
   PATipsShell.ready(profileReady);   // the shell's tips read their 'seen' list from the profile (web/tips-store.js)
+  // The profile request queues behind pending settings edits. Let it and the app list
+  // get connections before owner-only background requests compete for them.
+  setTimeout(()=>{
+    PAUsage.start();   // owner only: the usage counter (web/usage.js, docs/adr/0052)
+    if(window.PADemoAdmin) PADemoAdmin.refresh();   // owner only: ⋯ → 演示管理 · Demo admin on the private node (lib/demo-admin-ui.mjs)
+  },0);
   await Promise.allSettled([
     modelsReady, refreshAppSections(profileReady), loadConvos(),
     convoId?openConvo(convoId):Promise.resolve()

@@ -32,10 +32,31 @@ function harness(rel, { writeOk }) {
   const make = new Function('S', 'DATA', 'IDX_PATH', 'IDX_NOT_SAVED', 'PA_ST', 'paNotice', 'paNoticeOk', 'PANet',
     indexBlock(s) + '\nconst H={' + refreshBody(s) + '};\nreturn {writeIndexNow,scheduleIndex,indexUnsaved,flushIndex,onRefresh:H.onRefresh};');
   env.api = make(env.S, DATA, 'journal.json', 'not saved', { loaded: 'loaded' }, () => {}, () => {}, { report: (r, show) => { show(); return true; } });   // a disk refusal: shown (web/net-quiet.js)
+  env.data=DATA;
   return env;
 }
 
 for (const rel of COPIES) {
+  test(`${rel}: switching books waits for the pending index and serializes later changes`, async () => {
+    const env = harness(rel, {writeOk:true}), writes = [];
+    let release;
+    env.data.write = async (path, text) => {
+      writes.push(JSON.parse(text));
+      if (writes.length === 1) await new Promise(resolve => { release = resolve; });
+      return {ok:true};
+    };
+    env.api.scheduleIndex();
+    const first = env.api.writeIndexNow(), flush = env.api.flushIndex();
+    env.S.journals = ['Ideas'];
+    const second = env.api.writeIndexNow();
+    assert.equal(writes.length, 1);
+    release();
+    await Promise.all([first, flush, second]);
+    assert.equal(writes.length, 2);
+    assert.deepEqual(writes[1].journals, ['Ideas']);
+    assert.equal(env.api.indexUnsaved(), false);
+  });
+
   test(`${rel}: a failed index write keeps memory; refresh does not reload the stale disk copy`, async () => {
     const env = harness(rel, { writeOk: false });
     env.api.scheduleIndex();
@@ -70,4 +91,31 @@ test('the three Journal copies keep the touched functions identical', () => {
     const [a, ...rest] = COPIES.map((c) => pick(src(c)));
     for (const b of rest) assert.equal(b, a);
   }
+});
+
+// A queued snapshot taken during an optimistic delete must never publish a refused deletion.
+for (const rel of COPIES) test(`${rel}: refused delete and queued pin preserve both rows on retry`, async () => {
+  const env = harness(rel, {writeOk:true});
+  const {S,api,data} = env;
+  S.entries = [{id:'a'}, {id:'b'}];
+  const del = new Function('S','writeIndexNow','entryById','listWait','syncDrawer','PANet','paNotice',
+    between(src(rel), 'async function deleteById(id,then){', '\n}') + ';return deleteById;')(
+    S, api.writeIndexNow, id => S.entries.find(e => e.id===id), () => '', () => {}, {report:()=>{}}, () => {});
+  let refuse;
+  const landed = [];
+  data.write = async (_, text) => {
+    if (!refuse) return new Promise(resolve => { refuse=resolve; });
+    landed.push(JSON.parse(text));
+    return {ok:true};
+  };
+  const deleting = del('a');
+  S.entries[0].pin=true;
+  const pin = api.writeIndexNow();
+  refuse({ok:false,error:'disk full'});
+  assert.equal((await deleting).ok,false);
+  await pin;
+  assert.deepEqual(landed,[]);
+  assert.equal(api.indexUnsaved(),true);
+  assert.ok((await api.flushIndex()).ok);
+  assert.deepEqual(landed[0].entries,[{id:'a'},{id:'b',pin:true}]);
 });

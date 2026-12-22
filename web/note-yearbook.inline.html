@@ -45,7 +45,7 @@
   const inBook=e=>!!e&&!e.summary&&Number.isFinite(timeOf(e));
   // One year's book: its notes oldest first; a tie (same ms) is broken by id so the order never wobbles.
   function bookOf(entries,year){
-    return (entries||[]).filter(e=>inBook(e)&&yearOf(timeOf(e))===year)
+    return (entries||[]).filter(e=>inBook(e)&&(e.journal||yearOf(timeOf(e))===year))
       .sort((a,b)=>(timeOf(a)-timeOf(b))||String(a.id).localeCompare(String(b.id)));
   }
   // The page after (dir 1) or before (dir -1) the open note's edge: {id,page} (page -1 = its last), {blank:true}, or null.
@@ -58,7 +58,7 @@
     const e=(entries||[]).find(x=>x&&x.id===curId); if(!inBook(e)) return null;
     const y=yearOf(timeOf(e)), b=bookOf(entries,y), j=b.findIndex(x=>x.id===curId)+dir;
     if(j>=0&&j<b.length) return {id:b[j].id,page:dir>0?0:-1};
-    return (dir>0&&y===thisYear)?{blank:true}:null;    // past this year's last page: today's blank page; never into another year
+    return (dir>0&&(e.journal||y===thisYear))?{blank:true}:null;    // past this year's last page: today's blank page; never into another year
   }
   // CONTINUOUS PAGES (web/note-spread-side, docs/adr/0066): the pages of the book BEFORE the open day's first page: its year's
   // earlier days, each counted by its row's page count (pc); a row with none (saved before counts existed) counts ONE page.
@@ -155,7 +155,7 @@
       today:async()=>{ if(busy) return; busy=true;
         try{ const from=c.curId(), r=await pad.flush(); if(!(r&&r.ok)) return;
           if(c.curId()!==from&&from!=null) return;   // the list opened another note meanwhile: it wins (a promoted blank page goes on, as a page turn)
-          await goTo(latest(c.entries())); }
+          await goTo(latest((c.todayEntries||c.entries)())); }
         finally{ busy=false; } },
       sync,
       dateOf:(d)=>on?dayDate(c.entries(),c.curId(),d,now(),c.created()):'',   // only while the date line shows (the book on)

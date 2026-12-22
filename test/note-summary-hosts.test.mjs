@@ -37,8 +37,8 @@ for (const app of ['notes (template)', 'notes (live)']) {
       assert.equal(nb.pages.length, 1); assert.equal(nb.pages[0].pageHtml, html, 'page 0 is the first line + the converted answer');
       assert.deepEqual(nb.pages[0].strokes, []); assert.deepEqual(nb.pages[0].images, []);
       assert.equal(fs.readFileSync(h.file('entry-e0.json'), 'utf8'), JSON.stringify(NOTEBOOK), 'the other note is untouched');
-      assert.equal(await A.SUMMARY_HOOKS.monthSummary('2026-10', 'Summary · 总结 2026-10'), 'AI 总结 · AI summary — 2026-10 #summary #ai October was wet .', 'the saved text, tags stripped');
-      assert.equal(await A.SUMMARY_HOOKS.monthSummary('2026-10', '上月 · Last month Oct 2026'), 'AI 总结 · AI summary — 2026-10 #summary #ai October was wet .', 'found by its period, whatever the title reads today');
+      assert.equal((await A.SUMMARY_HOOKS.monthSummary('2026-10', 'Summary · 总结 2026-10')).text, 'AI 总结 · AI summary — 2026-10 #summary #ai October was wet .', 'the saved text, tags stripped');
+      assert.equal((await A.SUMMARY_HOOKS.monthSummary('2026-10', '上月 · Last month Oct 2026')).text, 'AI 总结 · AI summary — 2026-10 #summary #ai October was wet .', 'found by its period, whatever the title reads today');
       assert.equal(await A.SUMMARY_HOOKS.monthSummary('2026-09', 'Summary · 总结 2026-09'), null, 'no such month');
       // A by-id save (its run's follow-up or re-save) updates exactly that entry: page 0's text replaced, the ink and page 2 kept.
       const nb1 = JSON.parse(fs.readFileSync(h.file('entry-' + r.id + '.json'), 'utf8')); nb1.pages[0].strokes = [{ t: 'pen', p: [[1, 2]] }]; nb1.pages.push({ id: 'p1', strokes: [], pageHtml: '<div>my own notes</div>', images: [] });

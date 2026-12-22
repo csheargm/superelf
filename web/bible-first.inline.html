@@ -78,11 +78,49 @@
     const show=()=>{ if(live()&&el&&el.isConnected) el.hidden=false; };   // el: none in a page with no real DOM (the app test runner)
     if(loadMs>0) setTimeout(show,loadMs); else show();
   }
+  // Animate only the outgoing viewport. The actual chapter, its pen layer and its read
+  // guards stay in the live scroller. Another navigation replaces the animation at once.
+  let endTurn=null;
+  function turn(wrap,dir,marks){
+    if(endTurn) endTurn();
+    if(!dir||!window.PANoteCurl||window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const r=wrap.getBoundingClientRect(), W=r.width, H=r.height;
+    if(!W||!H||!wrap.querySelector('.verse')) return;
+    const layer=document.createElement('div'), front=document.createElement('div');
+    layer.className='pbf-turn'; layer.inert=true; layer.setAttribute('aria-hidden','true');
+    layer.style.cssText='position:fixed;overflow:hidden;pointer-events:none;z-index:4;left:'+r.left+'px;top:'+r.top+'px;width:'+W+'px;height:'+H+'px';
+    front.style.cssText='position:absolute;inset:0;background:var(--bg)';
+    for(const row of wrap.querySelectorAll('.verse,#ch-end')){
+      const b=row.getBoundingClientRect(); if(b.bottom<=r.top) continue; if(b.top>=r.bottom) break;
+      const copy=row.cloneNode(true);
+      copy.className=row.id==='ch-end'?'pbf-end':'pbf-verse';
+      copy.removeAttribute('id'); copy.removeAttribute('data-n');
+      for(const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
+      Object.assign(copy.style,{position:'absolute',top:(b.top-r.top)+'px',left:(b.left-r.left)+'px',width:b.width+'px'});
+      front.append(copy);
+    }
+    const back=front.cloneNode(true), ink=marks.groups().length&&wrap.querySelector('.pia-ink');
+    let leaf, pic;
+    const finish=()=>{ if(leaf){ leaf.remove(); leaf=null; } layer.remove(); if(pic) pic.width=pic.height=0; if(endTurn===finish) endTurn=null; };
+    try{
+      if(ink&&ink.width&&ink.height){
+        const b=ink.getBoundingClientRect(), scale=ink.height/b.height;
+        pic=document.createElement('canvas'); pic.width=ink.width; pic.height=Math.round(H*scale);
+        pic.style.cssText='position:absolute;inset:0;width:100%;height:100%';
+        pic.getContext('2d').drawImage(ink,0,(r.top-b.top)*scale,ink.width,pic.height,0,0,pic.width,pic.height);
+        front.append(pic);
+      }
+      layer.append(front); document.body.append(layer);
+      leaf=window.PANoteCurl.make({into:layer,front:[front],extra:[back],seeThrough:true,W,H,dir,y0:H});
+      endTurn=finish;
+      leaf.tween(1,null,280,W*0.25).finally(finish);   // PANote button duration and corner lift
+    }catch(e){ finish(); paNotice('无法播放翻页动画 · Page animation unavailable','info','bible-turn'); }
+  }
   function untouched(win){
     let calm=true; const off=()=>{ calm=false; for(const t of TOUCHED) win.removeEventListener(t,off,true); };
     for(const t of TOUCHED) win.addEventListener(t,off,{capture:true,passive:true});
     return ()=>calm;
   }
-  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,TOUCHED,on,run,watchPen,loadingLater,untouched,place:()=>at,loadingMs:()=>loadMs};
+  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,TOUCHED,on,run,watchPen,loadingLater,turn,untouched,place:()=>at,loadingMs:()=>loadMs};
 })();
 </script>

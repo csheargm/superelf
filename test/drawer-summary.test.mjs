@@ -310,10 +310,38 @@ test('pins: chat-ui carries the marker (before the tags marker), web.mjs inlines
     assert.ok(block(APP_SRC[a]).length > 100, name + ' in ' + a); assert.equal(block(APP_SRC[a]), withoutListWait(block(APP_SRC[b])), name + ' identical in both copies (the live list-copy guard aside)');
     assert.match(APP_SRC[a], new RegExp('summary:' + name + ','), 'passed to the drawer / chat');
   }
-  assert.ok(APP_SRC['notes (live)'].includes('saveNote:async({id:runId,title,html,period,convoId,quiet})=>{' + LIST_WAIT_GUARD), 'the live saveNote waits for the node\'s list first (P4)');
-  assert.match(APP_SRC['notes (live)'], /getLabel:\(k\)=>\{ if\(window\.PADrawerSummary&&PADrawerSummary\.isScope\(k\)\) return PADrawerSummary\.titleOf/, 'a summary thread is labelled by its period');
+  assert.ok(APP_SRC['notes (live)'].includes('saveNote:async({id:runId,title,html,period,convoId,quiet},source)=>{' + LIST_WAIT_GUARD), 'the live saveNote waits for the node\'s list first (P4)');
+  assert.match(APP_SRC['notes (live)'], /getLabel:\(k\)=>\{ if\(window\.PADrawerSummary&&PADrawerSummary\.isScope\(k\)\) return PADrawerSummary\.threadTitle/, 'a summary thread is labelled by its period');
   for (const app of ['notes (live)', 'notes (template)']) { assert.doesNotMatch(APP_SRC[app], /summaryEntry\(period\)/, app + ': no upsert by period'); assert.match(APP_SRC[app], /if\(runId!=null\)\{ const old=entryById\(String\(runId\)\); return old\?updateSummaryNote\(old,\{title,html,convoId,quiet\}\):\{ok:false,gone:true\}; \}/, app + ': saveNote upserts by period, quiet carried (test/summary-followup-client.test.mjs pins the quiet path)'); assert.match(APP_SRC[app], /if\(period\) e\.summary=period;/, app + ': the entry carries its period'); }
   for (const app of ['bible (live)', 'bible (template)']) { assert.doesNotMatch(APP_SRC[app], /\.summary===period/, app + ': no upsert by period'); assert.match(APP_SRC[app], /if\(old&&!ANN\.draws\[old\]\) return \{ok:false,gone:true\};/, app + ': by the run\'s id'); }
   assert.match(APP_SRC['bible (live)'], /async function openNewDrawNote\(key\)\{/, 'the Bible opens a note the hook already wrote');
   assert.match(APP_SRC['bible (live)'], /const freeKey=key\|\|'free-'\+Date\.now\(\);/);
+});
+
+test('personal summaries have a separate thread and recomputed months never cite a saved note', async () => {
+  for (const source of ['all', 'j:Ideas|plans']) {
+    const D = await drawer({ hooks: { source: () => source, monthSummary: async () => null } });
+    await D.api().open();
+    await D.api().choose('year');
+    assert.equal(await D.api().send(), true);
+    const scope = D.calls.run[0].scope;
+    assert.equal(scope, source === 'all' ? 'summary:2026' : 'summary:2026|j:Ideas|plans');
+    assert.equal(D.win.PADrawerSummary.periodOfScope(scope), '2026');
+    assert.deepEqual(D.win.PASummaryRefs.refsOf(scope), []);
+  }
+});
+
+test('history labels restore the book and year citations follow the actual saved run', async () => {
+  const D = await drawer({ hooks: { source: () => 'j:Ideas', monthSummary: async p =>
+    p === '2026-10' ? { text: 'latest', noteId: 'newer' } : null } });
+  const S = D.win.PADrawerSummary;
+  for (const key of ['summary:2026|j:Ideas', 'summary:2026|2026', 'summary:2026|j:2026 📓 Plans']) {
+    assert.equal(S.scopeOfLabel(S.threadTitle(key)), key);
+  }
+  await D.api().open();
+  await D.api().choose('year');
+  await D.api().send();
+  const reopened = S.scopeOfLabel(S.threadTitle(D.calls.run[0].scope));
+  assert.equal(reopened, 'summary:2026|j:Ideas');
+  assert.equal(D.win.PASummaryRefs.refsOf(reopened)[0].id, 'newer');
 });

@@ -64,7 +64,7 @@
   // (an older index row with no `pc` counts as one page). `cur` is the open note with its LIVE count.
   function yearBook(entries,cur){
     const y=yearOf(cur.created);
-    const list=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.id!==cur.id&&yearOf(e.created)===y)
+    const list=(Array.isArray(entries)?entries:[]).filter(e=>e&&e.id!==cur.id&&(e.journal||yearOf(e.created)===y))
       .map(e=>({id:e.id,created:Number(e.created)||0,pc:Math.max(1,e.pc|0),bms:Array.isArray(e.bms)?e.bms.filter(okMark):[]}));
     list.push({id:cur.id,created:Number(cur.created)||0,pc:Math.max(1,cur.pages|0),bms:(cur.bms||[]).filter(okMark),live:true});
     list.sort((a,b)=>(a.created-b.created)||String(a.id).localeCompare(String(b.id)));

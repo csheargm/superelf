@@ -462,7 +462,7 @@
         stage.addEventListener('scroll',onScroll,{passive:true});
         stage.addEventListener('pointerdown',down,true); stage.addEventListener('pointerdown',route,true); stage.addEventListener('click',route,true); window.addEventListener('pointerup',up,true); window.addEventListener('pointercancel',up,true);
         for(const t of TOUCH_TYPES) window.addEventListener(t,touches,{capture:true,passive:true});
-        S.set({layout,arrived,repaint,release,liveView,showView,liveInView,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
+        S.set({position:()=>L&&!stale()&&midBlock(),layout,arrived,repaint,release,liveView,showView,liveInView,top:()=>L?L.blocks.find(b=>b.kind==='live').y:0,goTo});
         if(L) stage.scrollTop=(colTop()+L.blocks.find(b=>b.kind==='live').y+inPage)*L.I.k; }
       else { stage.removeEventListener('scroll',onScroll); stage.removeEventListener('pointerdown',down,true); stage.removeEventListener('pointerdown',route,true); stage.removeEventListener('click',route,true);
         window.removeEventListener('pointerup',up,true); window.removeEventListener('pointercancel',up,true);

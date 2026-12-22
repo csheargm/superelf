@@ -1953,7 +1953,7 @@
       const m=e.data;
       if(m&&m.pa==='prefs'&&!SEAMLESS_WITHDRAWN&&typeof m.seamless==='boolean'&&m.seamless!==seamless){ seamless=m.seamless; syncPaperPickers(); onResize(); }
       if(m&&m.pa==='prefs'&&typeof m.printInk==='boolean'){ printInk=m.printInk; if(inkCb) inkCb.checked=m.printInk; }
-      if(m&&m.pa==='prefs'&&typeof m.fingerDraw==='boolean'){ fingerDefaulted=m.fingerDrawSet===false&&!m.fingerDraw&&!penSeen&&phoneOn()&&!opts.book&&opts.curl!==true;
+      if(m&&m.pa==='prefs'&&typeof m.fingerDraw==='boolean'){ fingerDefaulted=m.fingerDrawSet===false&&!m.fingerDraw&&!penSeen&&phoneOn()&&!opts.book&&(opts.curl!==true||opts.fingerDrawDefault===true);
         fingerDraw=m.fingerDraw||fingerDefaulted; showFinger(); syncPan(); }
       if(m&&m.pa==='prefs'&&m.noteZoom&&typeof m.noteZoom==='object'){ const z0=zoomNow(); noteZooms=new Map(Object.entries(m.noteZoom));
         if(W&&!liveZoom&&zoomNow()!==z0) setupCanvases(); }   // prefs can land after the note rendered: re-fit now, not on some later layout
@@ -2586,7 +2586,7 @@
       return rec;
     }
     // A photo arrived: the live page, the facing page's picture (or its photo stays a placeholder) and a neighbour drawn ahead with a placeholder.
-    function imgShown(){ rebuildCommitted(); redrawPage(); if(spreadView) spreadView.repaint(); warmSoon(); }
+    function imgShown(){ rebuildCommitted(); redrawPage(); if(spreadView) spreadView.repaint(); if(scrollView) scrollView.repaint(); warmSoon(); }
     // The network is back (PANet.onBack, wired below): a photo that could not be read (offline and not on this device) was
     // cached as a placeholder for good, so it stayed grey with the network back until a relaunch (owner iPad 2026-12-16).
     // Its failed record is dropped and the page drawn again, which asks for it once more: one read per photo per return.
@@ -4626,16 +4626,19 @@
     // Snapshot the outgoing page (paper+ink bitmap + a static clone of its rich text) into the
     // flip layer, covering the page at translateX(0). Shared by the button flip (flipTo) and the
     // live finger drag (beginFlipDrag) so both animate identically. Returns the text clone or null.
-    // captureOutgoing() copies the page now; showOutgoing(shot) puts a copy on the overlay. Split so a
-    // cross-note turn (edgeGo) can capture BEFORE the reload and show AFTER it.
+    // Only a cross-note turn needs a separate copy that survives the incoming reload.
+    // For an ordinary page turn, compose straight onto the existing flip canvas.
+    const outgoingText=()=>textLayer.childNodes.length?textLayer.innerHTML:'';
+    function copyOutgoing(c){ if(c){ c.drawImage(bg,0,0); c.drawImage(ink,0,0); } }
     function captureOutgoing(){
       const img=document.createElement('canvas'); img.width=bg.width; img.height=bg.height;
-      const c=img.getContext('2d'); if(c){ c.drawImage(bg,0,0); c.drawImage(ink,0,0); }   // no canvas memory (CANVAS BACKSTOP): the turn slides a plain sheet, never a throw mid-turn
-      return {img, html:textLayer.childNodes.length?textLayer.innerHTML:''};
+      copyOutgoing(img.getContext('2d'));
+      return {img,html:outgoingText()};
     }
-    function snapshotOutgoing(){ return showOutgoing(captureOutgoing()); }
-    function paintShot(shot){ backFlip(); flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);   // backFlip: a selection drag may have let it go
-      flipCtx.drawImage(shot.img,0,0); }                       // natural size: a taller/shorter incoming note must not stretch the outgoing ink
+    function snapshotOutgoing(){ return showOutgoing({html:outgoingText()}); }
+    function paintShot(shot){ backFlip(); flipCtx.setTransform(1,0,0,1,0,0); flipCtx.clearRect(0,0,flip.width,flip.height);
+      if(shot.img) flipCtx.drawImage(shot.img,0,0);   // natural size across notes of different heights
+      else copyOutgoing(flipCtx); }
     function showOutgoing(shot){
       paintShot(shot);
       let flipText=null;
@@ -4674,7 +4677,7 @@
       if(drawing) endStroke();                                  // commit any live stroke to the OUTGOING page first
       commitPageHtml(); await flushSave();                      // AWAIT the outgoing page's write — never leave it in the debounce window (Issue 3)
       if(flipping||target===cur) return false;                  // the await yielded: a concurrent flip may have won the race
-      clearSelection(); redrawPage();                           // clean outgoing (no selection overlay) before the snapshot
+      if(clearSelection()) redrawPage();                           // clean outgoing (no selection overlay) before the snapshot
       const dir=target>cur?1:-1;
       flipping=true;
       const flipText=snapshotOutgoing();
@@ -4704,7 +4707,7 @@
       // the next awaited surface — flipTo, setTool, reload, hide — settles it). Contrast reload(),
       // which replaces NB and therefore MUST await.
       commitPageHtml(); flushSave();
-      clearSelection(); redrawPage();
+      if(clearSelection()) redrawPage();
       flipping=true;
       const flipText=snapshotOutgoing();
       const from=cur; cur=cur+dir; pruneOtherPageHistory(); renderTextLayer(); updateUndo();
@@ -5699,7 +5702,8 @@
       // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
       scroll:{ set:(v)=>{ settleFlipNow(); dropFlip('flip-scroll-mode'); scrollView=v||null; viewI=-1; if(v) dropPeeks();   // a swipe armed in the other mode does not carry over; the scroll view has no day previews
         setupCanvases(); syncToolsTop(); syncPan(); relabel(); },   // the counter and ‹ › name the live page again in flip view
-        info:()=>({W,H,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
+        position:()=>scrollView&&scrollView.position&&scrollView.position(),
+        info:()=>({W,H,id:NB.id,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         // Canvas pixels the pictures may still take: TOTAL_CANVAS_PX less what the live page holds (CANVAS BACKSTOP).
         canvasRoom:()=>TOTAL_CANVAS_PX-peekPx()-[bg,ink,flip,committed,sx.dragLayer&&sx.dragLayer.cv].reduce((n,c)=>n+(c?c.width*c.height:0),0),
         extent:(i)=>pageExtent((NB.pages||[])[i]),
@@ -5960,12 +5964,18 @@
       // happened while it was closed (drawer docked/undocked, rotation) is applied here.
       const show=()=>{ ov.classList.add('on'); try{ api.resize(); }catch(_){ /* pre-mount */ } };
       const api=Note(host, Object.assign({}, o, { onClose:async()=>{ await hide(); o.onClose&&o.onClose(); } }));
-      return Object.assign({}, api, {
+      const pad=Object.assign({}, api, {
         el:ov, show, hide, isOpen:()=>ov.classList.contains('on'),
         // Show first (so the canvas has a size), then reload. `applyScope` is handed straight to
         // reload(), so the outgoing scope is flushed BEFORE the app repoints its closures.
         open:async(applyScope,ro)=>{ show(); return api.reload(applyScope,ro); },   // ro: reload's (the Journal's launch copy, ADR 0060 P4)
       });
+      // Fixed toolbar, one notebook at a time. A Journal supplies its own neighbouring days.
+      if(o.continuous){
+        PANoteScroll.attach({pad,near:()=>null,created:()=>pad.scroll.info().id});
+        PANoteFloat.pageSettings(ov);
+      }
+      return pad;
     },
     /* ── panel(): the same pad, hosted in a PASplit slot ────────────────────────────────────────
        An app must create EITHER this or fullscreen(), never both. Two pads on one page share the

@@ -139,7 +139,7 @@
   // year summary links to month notes; a month mapped on the fly has no note and no link. The month
   // texts' own [n] are dropped (stripRefs) — they number that month's notes, not the year's.
   const monthRow=(rows,id)=>(rows||[]).find(it=>it&&scopeOfLabel(it.title)===SCOPE+id);   // by the title's period, whatever word it was saved with
-  const yearMessage=(months,rows)=>buildMessage(months.map(m=>{ const row=monthRow(rows,m.id); return {day:m.id,title:m.id,text:stripRefs(m.text),id:row?row.id:null,imp:[],page:0}; }),SUMMARY_PROMPT+'\n'+YEAR_NOTE);
+  const yearMessage=(months,rows)=>buildMessage(months.map(m=>{ const row=m.saved&&(m.noteId?{id:m.noteId}:monthRow(rows,m.id)); return {day:m.id,title:m.id,text:stripRefs(m.text),id:row?row.id:null,imp:[],page:0}; }),SUMMARY_PROMPT+'\n'+YEAR_NOTE);
   const lane=()=>{ const l=window.PAChat&&typeof window.PAChat.lane==='function'?window.PAChat.lane():null; return (l&&l.label)||TXT.noLane; };
   // The scope test, the period and the ONE title text (and its inverse) are PASummaryTitle's; kept on this API for the hosts.
   const isScope=k=>T().isScope(k), periodOfScope=k=>T().periodOfScope(k), titleOf=p=>T().titleOf(p), scopeOfLabel=l=>T().scopeOfLabel(l);
@@ -149,16 +149,18 @@
     try{ return await window.PANoteText.fetch({paths,fields:['src','important']}); }catch(e){ return {ok:false,error:String((e&&e.message)||e)}; }
   }
   // A month or shorter: ONE turn with every page grouped by day.
-  function shortPlan(st){ const g=group(st.rows,st.pages,st.photo); const m=buildMessage(g.groups); return {turns:[{scope:SCOPE+st.id,message:m.message,refs:m.refs}],pages:g.pages,chars:g.chars,trimmed:m.trimmed,months:[]}; }
+  const turnScope=(st,id)=>SCOPE+id+(st.source&&st.source!=='all'?'|'+st.source:'');
+  function shortPlan(st){ const g=group(st.rows,st.pages,st.photo); const m=buildMessage(g.groups); return {turns:[{scope:turnScope(st,st.id),message:m.message,refs:m.refs}],pages:g.pages,chars:g.chars,trimmed:m.trimmed,months:[]}; }
   // A year: one map turn per month without a saved summary, then the year turn; null when the sheet moved on (`live` is the current state).
   async function yearPlan(st,hooks,live){
     const p={turns:[],pages:0,chars:0,trimmed:false,months:[]}; const ids=[...new Set(st.rows.map(it=>monthOf(tsOf(it))))].sort();
-    for(const id of ids){ let have=null; if(typeof hooks.monthSummary==='function'){ try{ have=await hooks.monthSummary(id,titleOf(id)); }catch(e){ have=null; } }   // R5: a saved month summary that cannot be read back is summarised again from its pages; the extra turn is counted on the line
+    for(const id of ids){ let have=null; if(typeof hooks.monthSummary==='function'){ try{ have=await hooks.monthSummary(id,titleOf(id),st.source); }catch(e){ have=null; } }   // R5: a saved month summary that cannot be read back is summarised again from its pages; the extra turn is counted on the line
       if(live()!==st) return null;
-      if(typeof have==='string'&&have.trim()){ p.months.push({id,text:have.trim(),saved:true}); p.chars+=have.trim().length; continue; }
+      const text=typeof have==='string'?have:have?.text;
+      if(text?.trim()){ p.months.push({id,text:text.trim(),saved:true,noteId:have.noteId}); p.chars+=text.trim().length; continue; }
       const g=group(st.rows.filter(it=>monthOf(tsOf(it))===id),st.pages,st.photo); if(!g.pages) continue;
       const m=buildMessage(g.groups); p.months.push({id,text:null,message:m.message,saved:false}); p.pages+=g.pages; p.chars+=g.chars; p.trimmed=p.trimmed||m.trimmed; }
-    p.turns=p.months.filter(m=>!m.saved).map(m=>({scope:SCOPE+m.id,message:m.message})).concat([{scope:SCOPE+st.id,year:true}]);
+    p.turns=p.months.filter(m=>!m.saved).map(m=>({scope:turnScope(st,m.id),message:m.message})).concat([{scope:turnScope(st,st.id),year:true}]);
     return p;
   }
   // The month maps through PAChat.complete (the same 'chat' kind and lane), in order; '' when all are in, else the failure line (or null when the sheet moved on).
@@ -213,7 +215,7 @@
     function cancel(){ st=null; if(ov.remove) ov.remove(); else if(ov.parentNode&&ov.parentNode.removeChild) ov.parentNode.removeChild(ov); }
     // One note-text ask per preset choice; the photo tick re-plans from the same reply. A failure is said on the line and Send stays off (R5).
     async function choose(key){
-      if(!st||st.busy) return false; const my=st; const d=docsFor(key,c,now()); Object.assign(st,{key,rows:d.rows,id:d.id,pages:null,plan:null}); mark(key); els.send.disabled=true;
+      if(!st||st.busy) return false; const my=st; const d=docsFor(key,c,now()); Object.assign(st,{key,source:c.hooks.source?.(),rows:d.rows,id:d.id,pages:null,plan:null}); mark(key); els.send.disabled=true;
       if(!d.rows.length){ say(TXT.nothing); return false; }
       say(TXT.counting); const r=await fetchPages([...new Set(d.rows.map(it=>it.doc.path))]);
       if(st!==my||st.key!==key) return false;
@@ -238,7 +240,7 @@
       const mapped=await mapMonths(p.months.filter(m=>!m.saved),say,my,()=>st); if(mapped===null) return false; if(mapped) return stop(mapped);
       const last=p.turns[p.turns.length-1]; let msg=last.message, refs=last.refs; if(last.year){ const y=yearMessage(p.months,st.rows); msg=y.message; refs=y.refs; }
       const w=await withImages(st,msg,say); if(st!==my) return false; if(!w.ok) return stop(w.error); msg=w.msg; R().remember(last.scope,refs);   // the page images rendered now (note-features.md I); the refs of the turn actually sent — a plan that was cancelled or re-planned leaves none
-      pendingSave.set(last.scope,msg); // its answer is saved as a note when it ends (decorate, matched by scope AND prompt); a refused turn below takes it back
+      pendingSave.set(last.scope,{msg,source:st.source}); // its answer is saved as a note when it ends (decorate, matched by scope AND prompt); a refused turn below takes it back
       let ok, err=''; try{ ok=await c.hooks.run({scope:last.scope,label:titleOf(st.id),message:msg,images:w.images,model:w.model}); }catch(e){ ok=false; err=String((e&&e.message)||e)||'error'; }
       if(err||ok===false) pendingSave.delete(last.scope);
       if(st!==my) return false;
@@ -258,25 +260,28 @@
   // abandoned by switching threads never hands its save to the next answer in that scope. Each answer is its OWN
   // note (titled with its run time); its later saves pass the id its first save answered. A failure is said on the button
   // and the answer stays in the rail (R5).
-  const pendingSave=new Map();   // scope → the prompt of the turn whose answer is to be saved
+  const pendingSave=new Map();   // scope → the prompt and source of the turn whose answer is to be saved
   function decorate(bar,answer,ctx){
     const x=ctx||{}; if(!bar||!isScope(x.key)||!x.hooks||typeof x.hooks.saveNote!=='function') return null;
     const period=periodOfScope(x.key); R().install(x.hooks); const refs=R().refsFor(x.el,x.key); const b=document.createElement('button'); b.className='pac-ab pds-savenote'; b.type='button'; b.textContent=TXT.saveNote; bar.appendChild(b);
+    const pending=pendingSave.get(x.key);
+    const own=x.fresh===true&&pending&&pending.msg===x.prompt;
+    const source=own?pending.source:(x.key.includes('|')?x.key.slice(x.key.indexOf('|')+1):'all');
     let extra='', noteId=null; const title=T().runTitleOf(period,T().now());   // the follow-up block once added (note-features.md I); this run's note and title
     const save=async(fresh)=>{ b.disabled=true;   // the first line names the period by titleOf (R3), the human title the tab shows
       const md0=window.PANote&&typeof window.PANote.mdToHtml==='function'?window.PANote.mdToHtml(String(answer||'')):'<div>'+esc(answer)+'</div>';
       const md=R().untagHtml(R().linkifyHtml(md0,refs));   // quoted #tags are not this note's tags (F3-14)   // [n] → note links the saved note keeps (sanitizeHtml keeps the scheme)
       const html='<div>'+esc(fill(TXT.firstLine,{p:titleOf(period)}))+'</div>'+md; const convoId=(typeof x.convo==='function'?x.convo():null)||null; let r;
-      try{ r=await x.hooks.saveNote({...(noteId==null?{}:{id:noteId}),title,html:html+extra,period,scope:x.key,convoId}); }catch(e){ r={ok:false,error:String((e&&e.message)||e)}; }
+      try{ r=await x.hooks.saveNote({...(noteId==null?{}:{id:noteId}),title,html:html+extra,period,scope:x.key,convoId},source); }catch(e){ r={ok:false,error:String((e&&e.message)||e)}; }
       if(r&&r.ok&&r.id!=null) noteId=r.id;
       if(r&&r.ok&&fresh===true&&F()) b.followup=F().run({answer,html,period,scope:x.key,title,id:noteId,convoId,hooks:x.hooks,bar}).then(f=>{ if(f&&f.ok&&f.html) extra=f.html.slice(html.length); return f; });   // ONCE, after the turn's own save: the node researches the to-dos, the block is appended to the same note
       if(r&&r.ok){ b.textContent=TXT.saved; R().noteSaved(x.key,r.id==null?null:String(r.id)); return true; }   // the back pill's target (PASummaryRefs)
       b.textContent=TXT.notSaved+((r&&r.gone)?' — '+F().TXT.gone:(r&&r.error)?' — '+r.error:''); b.disabled=false; return false; };   // said on the button; a retry stays possible (R5)
     b.onclick=save;
     if(window.PATips) window.PATips.register({id:'summary-runs-kept',anchor:()=>b,text:TIP_RUNS});   // first-use tip (ADR 0030)
-    if(x.fresh===true&&pendingSave.has(x.key)&&pendingSave.get(x.key)===x.prompt){ pendingSave.delete(x.key); b.pending=save(true); }   // the summary turn's own answer: saved now, not awaited (chat-ui's render goes on)
+    if(own){ pendingSave.delete(x.key); b.pending=save(true); }   // the summary turn's own answer: saved now, not awaited (chat-ui's render goes on)
     return b;
   }
-  window.PADrawerSummary={attach,decorate,isScope,periodOfScope,scopeOfLabel,titleOf,periodOf:(k,at)=>T().periodOf(k,at),group,buildMessage,SUMMARY_PROMPT,SYSTEM,YEAR_NOTE,TURN_MAX_CHARS,SCOPE,TODO_HEADING,TXT,FIRST_LINE_RE,isSummaryNote,TIP_SUMMARIZE,TIP_RUNS};
+  window.PADrawerSummary={attach,decorate,isScope,periodOfScope,scopeOfLabel,titleOf,threadTitle:k=>T().threadTitle(k),periodOf:(k,at)=>T().periodOf(k,at),group,buildMessage,SUMMARY_PROMPT,SYSTEM,YEAR_NOTE,TURN_MAX_CHARS,SCOPE,TODO_HEADING,TXT,FIRST_LINE_RE,isSummaryNote,TIP_SUMMARIZE,TIP_RUNS};
 })();
 </script>
