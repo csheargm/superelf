@@ -317,3 +317,16 @@ test('pins: chat-ui carries the marker (before the tags marker), web.mjs inlines
   assert.match(APP_SRC['bible (live)'], /async function openNewDrawNote\(key\)\{/, 'the Bible opens a note the hook already wrote');
   assert.match(APP_SRC['bible (live)'], /const freeKey=key\|\|'free-'\+Date\.now\(\);/);
 });
+
+test('personal summaries have a separate thread and recomputed months never cite a saved note', async () => {
+  for (const source of ['all', 'j:Ideas|plans']) {
+    const D = await drawer({ hooks: { source: () => source, monthSummary: async () => null } });
+    await D.api().open();
+    await D.api().choose('year');
+    assert.equal(await D.api().send(), true);
+    const scope = D.calls.run[0].scope;
+    assert.equal(scope, source === 'all' ? 'summary:2026' : 'summary:2026|j:Ideas|plans');
+    assert.equal(D.win.PADrawerSummary.periodOfScope(scope), '2026');
+    assert.deepEqual(D.win.PASummaryRefs.refsOf(scope), []);
+  }
+});

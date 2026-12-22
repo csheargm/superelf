@@ -90,7 +90,7 @@
     const old=TXT.oldTitle.slice(0,TXT.oldTitle.indexOf('{p}')); if(l.length>old.length&&l.startsWith(old)) return SCOPE+l.slice(old.length);
     const m=LABEL_RE.exec(l); if(!m) return null; const id=periodIdOf(wordNow(m[1]),m[2]||''); return id?SCOPE+id:null; }
   const isScope=k=>typeof k==='string'&&k.startsWith(SCOPE);
-  const periodOfScope=k=>isScope(k)?k.slice(SCOPE.length):'';
+  const periodOfScope=k=>isScope(k)?k.slice(SCOPE.length).split('|',1)[0]:'';
   // What a stored label is SHOWN as: a saved summary's title (an old raw "Summary · 总结 2026-W46" included) reads
   // as titleOf(its period) today; any other label is itself. Display only — nothing stored is rewritten.
   const displayTitle=l=>{ const sc=scopeOfLabel(l); return sc?titleOf(periodOfScope(sc))+splitRun(l).run:l; };   // a run keeps its time

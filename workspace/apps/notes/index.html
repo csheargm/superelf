@@ -771,7 +771,7 @@ const drawer=PAChat.listDrawer({
 });
 // Refresh the drawer after any change (no-op while closed); re-mark the open row.
 if(window.PAJournalBooks) S.shelf=PAJournalBooks.attach({
-  state:S,pad,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
+  state:S,pad,nearby:dayAt,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
   flushIndex,writeIndex:writeIndexNow,all:()=>drawer.open(),blank:newEntry,
   open:async(id,page)=>{ if(await openEntry(id,null,{page})!==false&&curId===id) pad.goPage(page); },
 });

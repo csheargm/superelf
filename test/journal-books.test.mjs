@@ -38,3 +38,16 @@ test('offline journal names differing only in case share one cover and both entr
   assert.equal(shelf.custom.length,1);
   assert.equal(shelf.counts.get('j:Ideas'),2);
 });
+
+test('a neighboring page is remembered by entry ID even when timestamps match',()=>{
+  const src=fs.readFileSync(new URL('../web/journal-books.inline.html',import.meta.url),'utf8');
+  const navigation=vm.runInNewContext(src.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1]
+    .replace('window.PAJournalBooks={attach,catalog,key,year};','return navigation;'),{window:{},Date});
+  const entries=['a','b'].map(id=>({id,created:rows[1].created,journal:'Ideas'}));
+  const nav=navigation({state:{entries},current:()=>entries[0],nearby:d=>d===1?{id:'b'}:null,
+    pad:{scroll:{position:()=>({d:1,i:2,created:entries[0].created})}}});
+  nav.remember(entries[0]);
+  const saved=nav.places.get('j:ideas');
+  assert.equal(saved.id,'b');
+  assert.equal(saved.page,2);
+});

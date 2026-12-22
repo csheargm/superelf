@@ -139,7 +139,7 @@
   // year summary links to month notes; a month mapped on the fly has no note and no link. The month
   // texts' own [n] are dropped (stripRefs) — they number that month's notes, not the year's.
   const monthRow=(rows,id)=>(rows||[]).find(it=>it&&scopeOfLabel(it.title)===SCOPE+id);   // by the title's period, whatever word it was saved with
-  const yearMessage=(months,rows)=>buildMessage(months.map(m=>{ const row=monthRow(rows,m.id); return {day:m.id,title:m.id,text:stripRefs(m.text),id:row?row.id:null,imp:[],page:0}; }),SUMMARY_PROMPT+'\n'+YEAR_NOTE);
+  const yearMessage=(months,rows)=>buildMessage(months.map(m=>{ const row=m.saved&&monthRow(rows,m.id); return {day:m.id,title:m.id,text:stripRefs(m.text),id:row?row.id:null,imp:[],page:0}; }),SUMMARY_PROMPT+'\n'+YEAR_NOTE);
   const lane=()=>{ const l=window.PAChat&&typeof window.PAChat.lane==='function'?window.PAChat.lane():null; return (l&&l.label)||TXT.noLane; };
   // The scope test, the period and the ONE title text (and its inverse) are PASummaryTitle's; kept on this API for the hosts.
   const isScope=k=>T().isScope(k), periodOfScope=k=>T().periodOfScope(k), titleOf=p=>T().titleOf(p), scopeOfLabel=l=>T().scopeOfLabel(l);
@@ -149,7 +149,8 @@
     try{ return await window.PANoteText.fetch({paths,fields:['src','important']}); }catch(e){ return {ok:false,error:String((e&&e.message)||e)}; }
   }
   // A month or shorter: ONE turn with every page grouped by day.
-  function shortPlan(st){ const g=group(st.rows,st.pages,st.photo); const m=buildMessage(g.groups); return {turns:[{scope:SCOPE+st.id,message:m.message,refs:m.refs}],pages:g.pages,chars:g.chars,trimmed:m.trimmed,months:[]}; }
+  const turnScope=(st,id)=>SCOPE+id+(st.source&&st.source!=='all'?'|'+st.source:'');
+  function shortPlan(st){ const g=group(st.rows,st.pages,st.photo); const m=buildMessage(g.groups); return {turns:[{scope:turnScope(st,st.id),message:m.message,refs:m.refs}],pages:g.pages,chars:g.chars,trimmed:m.trimmed,months:[]}; }
   // A year: one map turn per month without a saved summary, then the year turn; null when the sheet moved on (`live` is the current state).
   async function yearPlan(st,hooks,live){
     const p={turns:[],pages:0,chars:0,trimmed:false,months:[]}; const ids=[...new Set(st.rows.map(it=>monthOf(tsOf(it))))].sort();
@@ -158,7 +159,7 @@
       if(typeof have==='string'&&have.trim()){ p.months.push({id,text:have.trim(),saved:true}); p.chars+=have.trim().length; continue; }
       const g=group(st.rows.filter(it=>monthOf(tsOf(it))===id),st.pages,st.photo); if(!g.pages) continue;
       const m=buildMessage(g.groups); p.months.push({id,text:null,message:m.message,saved:false}); p.pages+=g.pages; p.chars+=g.chars; p.trimmed=p.trimmed||m.trimmed; }
-    p.turns=p.months.filter(m=>!m.saved).map(m=>({scope:SCOPE+m.id,message:m.message})).concat([{scope:SCOPE+st.id,year:true}]);
+    p.turns=p.months.filter(m=>!m.saved).map(m=>({scope:turnScope(st,m.id),message:m.message})).concat([{scope:turnScope(st,st.id),year:true}]);
     return p;
   }
   // The month maps through PAChat.complete (the same 'chat' kind and lane), in order; '' when all are in, else the failure line (or null when the sheet moved on).
@@ -264,7 +265,7 @@
     const period=periodOfScope(x.key); R().install(x.hooks); const refs=R().refsFor(x.el,x.key); const b=document.createElement('button'); b.className='pac-ab pds-savenote'; b.type='button'; b.textContent=TXT.saveNote; bar.appendChild(b);
     const pending=pendingSave.get(x.key);
     const own=x.fresh===true&&pending&&pending.msg===x.prompt;
-    const source=own?pending.source:x.hooks.source?.();
+    const source=own?pending.source:(x.key.includes('|')?x.key.slice(x.key.indexOf('|')+1):'all');
     let extra='', noteId=null; const title=T().runTitleOf(period,T().now());   // the follow-up block once added (note-features.md I); this run's note and title
     const save=async(fresh)=>{ b.disabled=true;   // the first line names the period by titleOf (R3), the human title the tab shows
       const md0=window.PANote&&typeof window.PANote.mdToHtml==='function'?window.PANote.mdToHtml(String(answer||'')):'<div>'+esc(answer)+'</div>';

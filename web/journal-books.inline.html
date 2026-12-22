@@ -51,9 +51,13 @@
         if(e&&!places.has(key(e).toLowerCase())) places.set(key(e).toLowerCase(),p);
       }
       if(!entry) return;
-      const visible=c.pad.scroll.position();
-      if(visible&&visible.d) entry=rows().find(e=>e.created===visible.created)||entry;
-      places.set(key(entry).toLowerCase(),{id:entry.id,page:visible?visible.i:c.pad.scroll.info().cur});
+      const book=key(entry).toLowerCase(), visible=c.pad.scroll.position();
+      if(visible&&visible.d){
+        const neighbor=c.nearby(visible.d);
+        if(!neighbor||!neighbor.id) return;
+        entry=neighbor;
+      }
+      places.set(book,{id:entry.id,page:visible?visible.i:c.pad.scroll.info().cur});
       if(prefs) prefs.patch({journalPlaces:[...places.values()]}).then(r=>{
         if(!r.ok) paNotice('阅读位置保存失败 · Reading position not saved','info','journal-place');
         else paNoticeOk('journal-place');
