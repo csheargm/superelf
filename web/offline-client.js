@@ -92,7 +92,8 @@ function offRemember(seen,key,text){
   else seen.delete(key);
 }
 function offNeedsMerge(prev,seen){
-  if(prev?.needsMerge||prev?.prepared!=null) return true;
+  if(!prev) return false;
+  if(prev.needsMerge||prev.prepared!=null) return true;
   return seen!=null?prev?.text!==seen:prev?.mergeSeq!=null;
 }
 function offBaseOf(prev,seen){
@@ -101,13 +102,13 @@ function offBaseOf(prev,seen){
 }
 // The warm set: the latest text per path, the oldest non-queued rows dropped past the cap; a queued row never.
 // etag (P5): the node's tag for exactly this text, only from a node read; a row put without one holds none.
-async function offMirror(d,status,uid,slug,path,text,queued,etag,fromRead,seen){
+async function offMirror(d,status,uid,slug,path,text,queued,etag,snapshot,seen){
   const key=offKey(uid,slug,path), ts=d.now();
   const row={uid,slug,path,text,bytes:offBytes(text),ts};
   if(queued) await d.db.enqueue(row,key,seen.get(key),queued==='during-sync');
   else {
     const warm=offTagged({...row,key,queued:false,base:null},etag);
-    const {stored,newer}=await offStoreWarm(d.db,warm,fromRead);
+    const {stored,newer}=await offStoreWarm(d.db,warm,snapshot);
     if(!stored){
       if(newer) offRemember(seen,key,newer.text);
       return newer;
@@ -170,9 +171,18 @@ function makeOffline(d){
   const syncState=(patch)=>{ Object.assign(status,patch); render(); };   // the drain (web/offline-sync.js) reports here: sync/fail/pending/net; PAOrigin: home
   const noteNet=(ok)=>{ const was=status.net; status.net=ok?'online':'offline'; if(was!==status.net||!ok) render(); };   // !ok re-renders too: the device's own network may have changed (the Tailscale hint)
   const refuse=(kind)=>(offline()&&OFF_NODE_KINDS.has(kind))?{ok:false,code:'offline',error:OFF_NEEDS_NODE,text:OFF_NEEDS_NODE}:null;
-  const warm=(uid,slug,path,text,etag,fromRead)=>offMirror(d,status,uid,slug,path,text,false,etag,fromRead,seen).catch((err)=>{ status.error='warm set: '+offMsg(err); });
+  const warm=(uid,slug,path,text,etag,snapshot)=>offMirror(d,status,uid,slug,path,text,false,etag,snapshot,seen).catch((err)=>{ status.error='warm set: '+offMsg(err); });
   // → {row} (row undefined for a path never mirrored) or null when the store could not answer (R5: the reason in status).
-  const mirrorRow=async(uid,slug,path)=>{ try{ return {row:await d.db.get(OFF_FILES,offKey(uid,slug,path))}; }catch(err){ status.error='mirror: '+offMsg(err); return null; } };
+  async function mirrorRow(uid,slug,path){
+    let timer;
+    try{
+      const timeout=new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(new Error('mirror lookup timed out')),1000);
+      });
+      return {row:await Promise.race([d.db.get(OFF_FILES,offKey(uid,slug,path)),timeout])};
+    }catch(err){ status.error='mirror: '+offMsg(err); return null; }
+    finally{ clearTimeout(timer); }
+  }
   // kind 'data': the node first; with no network, the mirror; a path never read here is 'offline'.
   // A path still queued answers the MIRROR even online: this device holds the newest text until the
   // drain posts it, and warming the node's older file over the row would make the drain drop the
@@ -208,7 +218,7 @@ function makeOffline(d){
       if(row&&!row.queued&&offIsNotebook(row.text)){ offRemember(seen,row.key,row.text); revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
     const uid=d.uid(), tag=await hintFor(uid,slug,path);   // switch off: '' and call() as before
     // Start the lookup alongside the request, never gate the network on it.
-    const start=mirrorRow(uid,slug,path);
+    const readOrder=offReadOrder(), start=mirrorRow(uid,slug,path);
     let r=tag?await call(tag):await call();
     const got=await start, prev=got?.row;
     if(r?.ok&&r.unchanged){
@@ -218,7 +228,7 @@ function makeOffline(d){
     if(r?.ok){
       noteNet(true);
       if(got&&!o?.local){
-        const newer=await warm(uid,slug,path,r.text,r.etag,got);
+        const newer=await warm(uid,slug,path,r.text,r.etag,{...got,readOrder});
         if(newer) return {ok:true,text:newer.text,...(newer.queued?{offline:true,ts:newer.ts}:{})};
       }
       return offPlain(r);
@@ -251,11 +261,14 @@ function makeOffline(d){
     if(!d.db) return offNotKept(await call());   // no store: a network failure kept nothing (never quiet)
     const uid=d.uid(), text=offText(data);
     const key=offKey(uid,slug,path);
-    return offWithWriter(key,'shared',async()=>{
+    return offWithWriter(key,async()=>{
       const snapshot=await mirrorRow(uid,slug,path);
-      if(snapshot&&offNeedsMerge(snapshot.row,seen.get(key))) return queueWrite(uid,slug,path,text,true);
+      if(snapshot&&offNeedsMerge(snapshot.row,seen.get(key))){
+        const result=await queueWrite(uid,slug,path,text,true);
+        return result.ok&&snapshot.row.refusal?snapshot.row.refusal:result;
+      }
       const r=await call();
-      if(r&&r.ok){ noteNet(true); await warm(uid,slug,path,text); return r; }
+      if(r&&r.ok){ noteNet(true); if(snapshot) await warm(uid,slug,path,text,null,snapshot); return r; }
       if(!r||r.code!=='network') return offNotKept(r);
       noteNet(false);
       return queueWrite(uid,slug,path,text,true);

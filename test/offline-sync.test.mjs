@@ -588,3 +588,91 @@ for (const status of [403, 413]) test('a rejected sync does not mask another HTT
   assert.deepEqual(r, denied);
   assert.equal(h.writes().length, 1);
 });
+
+test('a foreground POST cannot supersede another tab’s newer queued draft', async () => {
+  const h = harness(), key = 'notes/' + journalPath;
+  const other = makeOffline({ db: offDb(h.f.idb), uid: () => 'u1', now: () => 1000,
+    onLine: () => true, line: () => null, recall: () => null });
+  for (const client of [h.o, other]) await openJournal(client, journalText('a'));
+  const saved = await h.o.write('notes', journalPath, journalText('ab'), async () => {
+    const edit = await other.write('notes', journalPath, journalText('ac'), async () => NET);
+    assert.equal(edit.offline, true);
+    h.node.files.set(key, journalText('ab'));
+    return { ok: true };
+  });
+  assert.ok(saved.ok);
+  assert.equal(h.files()[0].queued, true);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(key)).entries.map(e => e.id).sort(), ['a', 'b', 'c']);
+});
+
+for (const first of [0, 1]) test('overlapping reads retain the latest request, first response ' + first, async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  const calls = [];
+  for (const text of [journalText('ab'), journalText('abc')]) {
+    const start = Promise.withResolvers(), reply = Promise.withResolvers();
+    const result = h.o.read('notes', journalPath, async () => { start.resolve(); return reply.promise; });
+    await start.promise;
+    calls.push(async () => { reply.resolve({ ok: true, text }); return (await result).text; });
+  }
+  await calls[first]();
+  assert.equal(await calls[1 - first](), journalText('abc'));
+  assert.equal((await h.o.read('notes', journalPath, async () => NET)).text, journalText('abc'));
+});
+
+for (const status of [403, 413]) test('an edit during upload still exposes a later ' + status, async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  await queue(h, journalPath, journalText('ab'));
+  const sync = makeSync({
+    db: h.store, uid: () => 'u1', now: () => 2000, reachable: async () => true,
+    state: h.o.syncState, merge: mergeOffline, read: async () => ({ ok: true, text: journalText('a') }),
+    post: async (_, name, text) => {
+      await queue(h, name, journalText('abc'));
+      h.node.files.set('notes/' + name, text);
+      return { ok: true };
+    }
+  });
+  assert.equal(await sync.drain(), 'drained');
+  const denied = { ok: false, code: 'refused', status };
+  h.node.postFail = denied;
+  assert.equal(await h.s.drain(), 'failed');
+  let calls = 0;
+  const result = await h.o.write('notes', journalPath, journalText('abcd'), async () => {
+    calls++;
+    return denied;
+  });
+  assert.deepEqual(result, denied);
+  assert.equal(calls, 1);
+});
+
+for (const fault of ['evicted', 'stalled']) test('online save survives a missing or blocked mirror: ' + fault, { timeout: 3000 }, async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  if (fault === 'evicted') await h.store.del('files', h.files()[0].key);
+  else h.store.get = () => new Promise(() => {});
+  h.store.enqueue = h.store.update = async () => { throw new DOMException('full', 'QuotaExceededError'); };
+  let calls = 0;
+  const result = await h.o.write('notes', journalPath, journalText('ab'), async () => {
+    calls++;
+    return { ok: true };
+  });
+  assert.equal(calls, 1);
+  assert.ok(result.ok);
+});
+
+test('a refused merge keeps unseen pages and reports the refusal until a successful drain', async () => {
+  const h = harness(), key = 'notes/' + journalPath;
+  await openJournal(h.o, journalText('a'));
+  await queue(h, journalPath, journalText('ab'));
+  h.node.files.set(key, journalText('aq'));
+  const denied = { ok: false, status: 403, code: 'refused', error: 'denied' };
+  h.node.postFail = denied;
+  assert.equal(await h.s.drain(), 'failed');
+  const result = await h.o.write('notes', journalPath, journalText('abc'), async () => assert.fail('blind POST'));
+  assert.deepEqual(result, denied);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get(key), journalText('abcq'));
+  assert.equal(h.files()[0].refusal, undefined);
+});

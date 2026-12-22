@@ -33,6 +33,7 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
             const draft=offQueueDraft(row,prior,seen);
             const added=tx.objectStore(OFF_WRITES).add({...draft,kind:'save-data'});
             added.onsuccess=()=>files.put({...draft,key,seq:added.result,queued:true,
+              ...(prior?.refusal?{refusal:prior.refusal}:{}),
               needsMerge:!!(busy||offNeedsMerge(prior,seen)),base:offBaseOf(prior,seen)});
           }catch(err){ reject(err); tx.abort(); }
         };
@@ -63,23 +64,16 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   };
 }
 
-// A drain owns one file across the read, POST and cleanup. A foreground
-// edit during the drain goes straight to the durable queue instead of
-// racing the POST. Normal writes need no lock on unrelated paths.
-const offWriters=new Map();
-async function offWithWriter(key,mode,run,busy){
+// A foreground POST and a drain both own the file until cleanup. A second
+// editor can still save locally while the first request is outstanding.
+const offWriters=new Set();
+async function offWithWriter(key,run,busy){
   const locks=globalThis.navigator?.locks;
-  if(locks) return locks.request('pa-offline/'+key,{mode,ifAvailable:true},lock=>lock?run():busy());
-  // Older browsers and plain HTTP: coordinate this tab only.
-  const n=offWriters.get(key)||0;
-  if(n<0||(n&&mode==='exclusive')) return busy();
-  offWriters.set(key,mode==='exclusive'?-1:n+1);
+  if(locks) return locks.request('pa-offline/'+key,{ifAvailable:true},lock=>lock?run():busy());
+  if(offWriters.has(key)) return busy();
+  offWriters.add(key);
   try{ return await run(); }
-  finally{
-    const count=offWriters.get(key);
-    if(count>1) offWriters.set(key,count-1);
-    else offWriters.delete(key);
-  }
+  finally{ offWriters.delete(key); }
 }
 
 // Consolidate concurrent edits before appending a replacement queue row.
@@ -91,18 +85,32 @@ function offQueueDraft(row,prior,seen){
   return {...row,text,bytes:offBytes(text)};
 }
 
-// A read may update only the mirror revision present when the GET started.
-// Compare the content too because several writes can share a clock tick.
-async function offStoreWarm(db,warm,fromRead){
+// Order GETs by dispatch, including when several start in the same clock tick.
+let offLastRead=0;
+function offReadOrder(){
+  const clock=globalThis.performance;
+  const now=clock?.timeOrigin!=null?clock.timeOrigin+clock.now():Date.now();
+  offLastRead=Math.max(now,offLastRead+0.001);
+  return offLastRead;
+}
+async function offStoreWarm(db,warm,snapshot){
   let newer;
   const stored=await db.update(OFF_FILES,warm.key,cur=>{
-    if(!fromRead) return warm;
-    const start=fromRead.row;
-    if(cur?.queued||cur?.ts!==start?.ts||cur?.text!==start?.text||cur?.mergeSeq!==start?.mergeSeq){
+    const start=snapshot.row;
+    // A POST may retire only the queued revision the editor actually saw.
+    if(!snapshot.readOrder){
+      if(cur?.queued&&(!start?.queued||cur.seq!==start.seq)) return;
+      return warm;
+    }
+    // Only a later GET may replace a competing GET. Saves have no readOrder.
+    const changed=cur?.ts!==start?.ts||cur?.text!==start?.text||cur?.mergeSeq!==start?.mergeSeq;
+    if(cur?.queued||cur?.readOrder>=snapshot.readOrder||(changed&&!cur?.readOrder)){
       newer=cur;
       return;
     }
-    return cur?.mergeSeq!=null?{...warm,mergeSeq:cur.mergeSeq}:warm;
+    warm.readOrder=snapshot.readOrder;
+    if(cur?.mergeSeq!=null) warm.mergeSeq=cur.mergeSeq;
+    return warm;
   });
   return {stored,newer};
 }

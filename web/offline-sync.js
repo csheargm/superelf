@@ -69,7 +69,12 @@ function makeSync(d){
         if(r?.status>=400&&r.status<500) await d.db.update(OFF_FILES,key,cur=>{
           if(!unchanged(cur)||cur.prepared!==text) return;
           const {prepared,...pending}=cur;
-          return pending;
+          // A direct retry is safe only when it cannot erase unseen server
+          // edits. Otherwise retain the merge and surface the refusal until sync.
+          if(remote.ok&&remote.text!==cur.base&&remote.text!==row.text){
+            return {...pending,needsMerge:true,refusal:{ok:false,status:r.status,code:r.code,error:r.error}};
+          }
+          return {...pending,needsMerge:false};
         });
         d.state({sync:'',fail:r?.error||r?.code||'无回复 · no reply'});
         return 'failed';
@@ -98,7 +103,7 @@ function makeSync(d){
     if(!(await d.reachable())) return 'unreachable';
     d.state({net:'online',sync:'syncing',fail:''}); log.length=0;
     for(const row of syncOrder(rows)){
-      const res=await offWithWriter(offKey(row.uid,row.slug,row.path),'exclusive',
+      const res=await offWithWriter(offKey(row.uid,row.slug,row.path),
         ()=>syncPath(row,rows.filter(sameFile(row))),()=>'deferred');
       if(res==='unreachable'){ d.state({net:'offline',sync:''}); return res; }
       // Don't publish journal.json ahead of an entry we just deferred.
