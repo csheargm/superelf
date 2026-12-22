@@ -285,9 +285,9 @@ test('regression: the store fails after the POST (a reload under the drain) → 
   await h.o.read('notes', 'entry-a.json', async () => ({ ok: true, text: base }));
   await queue(h, 'entry-a.json', nb(30, [page('p', 30, 'mine')]));
   h.node.files.set('notes/entry-a.json', nb(50, [page('p', 50, 'theirs')]));   // the node's page is NEWER: this device's edit becomes the copy
-  // A store that dies right after the POST: the same drain over a db whose next put after a POST throws.
+  // A store that dies right after the POST: the same drain over a db whose next update after a POST throws.
   const real = offDb(h.f.idb); let crashNext = false, crashAfterPost = true;
-  const db = { ...real, put: async (st, v) => { if (crashNext) { crashNext = false; throw new Error('store gone'); } return real.put(st, v); } };
+  const db = { ...real, update: async (...args) => { if (crashNext) { crashNext = false; throw new Error('store gone'); } return real.update(...args); } };
   const sync = makeSync({ db, uid: () => 'u1', now: () => 7000 + h.node.posts.length, reachable: async () => true,
     read: async (slug, path) => { const t = h.node.files.get(`${slug}/${path}`); return t == null ? { ok: false, code: 'not-found', status: 404 } : { ok: true, text: t }; },
     post: async (slug, path, text) => { h.node.posts.push([path, text]); h.node.files.set(`${slug}/${path}`, text); crashNext = crashAfterPost; return { ok: true, bytes: text.length }; },
@@ -314,4 +314,64 @@ test('regression: the store fails after the POST (a reload under the drain) → 
   crashAfterPost = false;
   assert.equal(await sync.drain(), 'drained');
   assert.equal(h.node.posts.length, 3, 'the prepared text no longer matches the node: merged and posted again');
+});
+
+// TODO(R4): split the in-flight save cases into their own suite with a shared sync harness.
+for (const stage of ['reachable', 'read']) {
+  test('keep a newer offline edit queued during ' + stage, async () => {
+    const h = harness();
+    await h.o.boot();
+    const path = 'entry-a.json';
+    const v2 = nb(40, [page('p', 40, 'newer')]);
+    await queue(h, 'journal.json', JSON.stringify({ entries: [{ id: 'a' }] }));
+    await queue(h, path, nb(30, [page('p', 30, 'older')]));
+    const sync = makeSync({
+      db: offDb(h.f.idb), uid: () => 'u1', now: () => 9000,
+      reachable: async () => {
+        if (stage === 'reachable') assert.equal((await queue(h, path, v2)).offline, true);
+        return true;
+      },
+      read: async () => {
+        if (stage === 'read') assert.equal((await queue(h, path, v2)).offline, true);
+        return { ok: false, code: 'not-found', status: 404 };
+      },
+      post: async (slug, name, text) => {
+        h.node.files.set(slug + '/' + name, text);
+        return { ok: true };
+      },
+      merge: mergeOffline, state: h.o.syncState, onTrigger: null
+    });
+    assert.equal(await sync.drain(), 'deferred');
+    assert.equal(h.node.files.size, 0, 'the journal waits for its entry');
+    await h.s.drain();
+    assert.equal(h.node.files.get('notes/' + path), v2);
+    assert.equal(h.writes().length, 0);
+  });
+}
+
+test('an edit during POST preserves the remote page merged by that POST', async () => {
+  const h = harness();
+  await h.o.boot();
+  const path = 'entry-a.json';
+  const key = 'notes/' + path;
+  const original = page('p', 10, 'base');
+  await h.o.read('notes', path, async () => ({ ok: true, text: nb(10, [original]) }));
+  await queue(h, path, nb(30, [page('p', 30, 'first')]));
+  h.node.files.set(key, nb(20, [original, page('q', 20, 'remote')]));
+  const sync = makeSync({
+    db: offDb(h.f.idb), uid: () => 'u1', now: () => 9000,
+    reachable: async () => true,
+    read: async () => ({ ok: true, text: h.node.files.get(key) }),
+    post: async (_, name, text) => {
+      await queue(h, name, nb(40, [page('p', 40, 'second')]));
+      h.node.files.set(key, text);
+      return { ok: true };
+    },
+    merge: mergeOffline, state: h.o.syncState, onTrigger: null
+  });
+  await sync.drain();
+  const contents = () => JSON.parse(h.node.files.get(key)).pages.map(p => p.pageHtml).sort();
+  assert.deepEqual(contents(), ['first', 'remote']);
+  await h.s.drain();
+  assert.deepEqual(contents(), ['remote', 'second']);
 });

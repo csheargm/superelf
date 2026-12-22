@@ -8,8 +8,6 @@
 // node's config `offline.warm_files`, read at use time); a queued row is never trimmed.
 // A failure that is not a network failure (a 4xx/5xx) is a real refusal and passes through
 // untouched. No IndexedDB at all → reads pass through; a save the network refused answers the red offline-store (offNotKept).
-// The one state line (§5) lives in #offLine; deps come in so test/offline-queue.test.mjs runs
-// makeOffline on an in-memory IndexedDB and a fake line.
 const OFF_DB='pa-offline', OFF_DB_VERSION=1, OFF_WRITES='writes', OFF_FILES='files';
 // 'this device', never 'this iPad': the same shell runs on a phone and a desktop (F5-6).
 const OFF_TXT_OFFLINE='离线 · Offline — 保存在本设备 · saving on this device';
@@ -78,7 +76,6 @@ function offHints(d,pairs){   // [[key, tag or '' to drop]]: one localStorage re
 const offHintOf=(d,key)=>{ const m=d.recall(OFF_TAGS_KEY); return m&&typeof m==='object'&&typeof m[key]==='string'?m[key]:''; };
 const offPlain=(r)=>{ if(!r||r.etag===undefined) return r; const out={...r}; delete out.etag; return out; };
 const offIsNotebook=(text)=>typeof text==='string'&&text.includes('"pages":[');   // the same test as web/local-save.js lsIsNotebook (R3: one shape)
-// A promise over one IndexedDB request.
 const offReq=(r)=>new Promise((resolve,reject)=>{ r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error||new Error('IndexedDB request failed')); });
 // The database, opened once (again after a failed open): get/put/add/del/all/count over its stores.
 // name/version/upgrade default to this queue's; web/local-save.js opens its own database through it (R3).
@@ -99,6 +96,18 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   }));
   const run=async(store,mode,fn)=>{ const db=await open(); return offReq(fn(db.transaction(store,mode).objectStore(store))); };
   return { get:(s,k)=>run(s,'readonly',(o)=>o.get(k)), put:(s,v)=>run(s,'readwrite',(o)=>o.put(v)), add:(s,v)=>run(s,'readwrite',(o)=>o.add(v)),
+    // Publish a write and its mirror together. A drain must never see half a save.
+    enqueue:async(row,key)=>{
+      const db=await open();
+      return new Promise((resolve,reject)=>{
+        const tx=db.transaction([OFF_WRITES,OFF_FILES],'readwrite');
+        tx.oncomplete=()=>resolve();
+        tx.onabort=()=>reject(tx.error||new Error('Offline save aborted'));
+        const files=tx.objectStore(OFF_FILES), prev=files.get(key);
+        const added=tx.objectStore(OFF_WRITES).add({...row,kind:'save-data'});
+        added.onsuccess=()=>files.put({...row,key,seq:added.result,queued:true,base:offBaseOf(prev.result)});
+      });
+    },
     del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),
     // Rows whose key starts with `p` only (one note's rows): a read never loads every note's text.
     prefix:(s,p)=>run(s,'readonly',(o)=>o.getAll(typeof IDBKeyRange==='undefined'?undefined:IDBKeyRange.bound(p,p+'\uffff'))), count:(s,k)=>run(s,'readonly',(o)=>k===undefined?o.count():o.count(k)),   // k: the rows under that key (0 or 1), the value never read
@@ -128,13 +137,17 @@ const offBaseOf=(prev)=>!prev?null:(prev.queued?(prev.base==null?null:prev.base)
 // etag (P5): the node's tag for exactly this text, only from a node read; a row put without one holds none.
 async function offMirror(d,status,uid,slug,path,text,queued,etag){
   const key=offKey(uid,slug,path), ts=d.now();
-  const base=queued?offBaseOf(await d.db.get(OFF_FILES,key)):null;
-  await d.db.put(OFF_FILES,offTagged({key,uid,slug,path,text,bytes:offBytes(text),ts,queued,base},etag));
+  const row={uid,slug,path,text,bytes:offBytes(text),ts};
+  if(queued) await d.db.enqueue(row,key);
+  else await d.db.put(OFF_FILES,offTagged({...row,key,queued:false,base:null},etag));
   if(etag||(d.tagOn&&d.tagOn())) offHint(d,key,queued?'':etag);   // switch off and no tag: no hint is touched
+  await offTrim(d,status).catch((err)=>{ status.error='warm trim: '+offMsg(err); });
+}
+async function offTrim(d,status){
   const cap=offWarmCap(d,status); if(!cap) return;
   const n=await d.db.count(OFF_FILES); if(n<=cap) return;
   const rows=(await d.db.all(OFF_FILES)).filter((r)=>!r.queued).sort((a,b)=>a.ts-b.ts);
-  const gone=rows.slice(0,n-cap); for(const r of gone) await d.db.del(OFF_FILES,r.key);
+  const gone=rows.slice(0,n-cap); for(const r of gone) await d.db.update(OFF_FILES,r.key,(cur)=>cur&&!cur.queued&&cur.ts===r.ts?null:undefined);
   offHints(d,gone.map((r)=>[r.key,'']));   // no copy, no hint: a hint without its row costs a 304 and then the 200 (review r1)
 }
 // The one line (§5): offline → the word and the count; online → the drain's state (syncing, a
@@ -255,10 +268,9 @@ function makeOffline(d){
     if(r&&r.ok){ noteNet(true); await warm(uid,slug,path,text); return r; }
     if(!r||r.code!=='network') return offNotKept(r);   // a timeout or an 'offline' answer is not queued: nothing kept
     noteNet(false);
-    const bytes=offBytes(text); let seq=null;
-    try{ seq=await d.db.add(OFF_WRITES,{uid,slug,path,text,bytes,ts:d.now(),kind:'save-data'}); await mirror(uid,slug,path,text,true); }
+    const bytes=offBytes(text);
+    try{ await mirror(uid,slug,path,text,true); }
     catch(err){
-      if(seq!=null) await d.db.del(OFF_WRITES,seq).catch(()=>{ /* the log row stays beside a missing mirror row: the reply below already says not saved */ });
       return offIsQuota(err)?{ok:false,code:'offline-full',error:OFF_TXT_FULL}:{ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT+' ('+offMsg(err)+')'};   // a device store fault, not the network: it stays a red failure (web/net-quiet.js)
     }
     status.pending++; render();
