@@ -41,7 +41,7 @@ function harness({ loaded = '管家 · v5.0.0+3 · abc1234', server = { build: '
   };
   const u = makeUpdate(d);
   const fireTimers = () => { for (const t of timers.splice(0)) t.fn(); };
-  return { u, log, fireTimers, timers };
+  return { u, log, fireTimers, timers, frameReady: () => replyFn?.({ pa: 'here' }) };
 }
 
 test('same build → nothing: no query to the app, no reload, no bar', async () => {
@@ -118,6 +118,24 @@ test('a draft typed into the shell composer WHILE the app was being asked counts
   const r = makeUpdate({ ...deps, frameWin: () => ({ postMessage: () => Promise.resolve().then(() => reply({ kind: 'pa-busy', busy: false })) }) }).check(AT);
   assert.equal(await r, 'reloaded'); assert.equal(log.reloads, 1); assert.equal(log.shellReads, 4);
   assert.match(CORE, /last=why\(d\.shellBusy\(\)\|\|await appBusy\(\)\|\|d\.shellBusy\(\)\);/, 'pinned: the recheck after the await');
+});
+
+for (const answer of [false, true, 'silent']) test('app opens during the busy check and answers ' + answer, async () => {
+  const app = { answer: 'silent' };
+  const h = harness({ server: { build: 'd', version: 'v5.0.0+4 · d' }, app });
+  const check = h.u.check(AT);
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(h.log.asked.length, 1);
+  const deadline = h.timers[0];
+  app.answer = answer;
+  h.frameReady();
+  h.frameReady();
+  assert.equal(h.log.asked.length, 2, 'one retry when the app appears');
+  assert.equal(h.timers[0], deadline, 'the original deadline still applies');
+  if (answer === 'silent') h.fireTimers();
+  assert.equal(await check, answer === false ? 'reloaded' : 'ready');
+  assert.equal(h.log.reloads, answer === false ? 1 : 0);
+  assert.equal(h.timers.length, 0);
 });
 
 test('busy query with no answer within BUSY_REPLY_MS → treated busy (fail closed, R14)', async () => {
