@@ -89,6 +89,9 @@ const offWarmCap=(d,status)=>{ if(!status.warm){ const w=Number(d.recall(OFF_WAR
 // online on this device — the row before the first queued write — carried along by later queued ones.
 // A merged POST can finish while the editor still shows its local input.
 // Until a fresh read, remote-only pages were never available to delete.
+function offNeedsMerge(prev,seen){
+  return prev?.needsMerge||prev?.prepared!=null||(prev?.mergeSeq!=null&&prev.mergeSeq!==seen);
+}
 function offBaseOf(prev,seen){
   if(prev?.queued) return prev.base??null;
   if(prev?.mergeSeq!=null&&prev.mergeSeq!==seen) return prev.localInput;
@@ -99,12 +102,15 @@ function offBaseOf(prev,seen){
 async function offMirror(d,status,uid,slug,path,text,queued,etag,fromRead,seen){
   const key=offKey(uid,slug,path), ts=d.now();
   const row={uid,slug,path,text,bytes:offBytes(text),ts};
-  if(queued) await d.db.enqueue(row,key,seen.get(key));
+  if(queued) await d.db.enqueue(row,key,seen.get(key),queued==='during-sync');
   else {
     const warm=offTagged({...row,key,queued:false,base:null},etag);
     const stored=await d.db.update(OFF_FILES,key,cur=>{
       if(fromRead&&cur?.queued) return;
-      if(fromRead&&cur?.mergeSeq!=null) return {...warm,mergeSeq:cur.mergeSeq,localInput:cur.localInput};
+      if(fromRead&&cur?.mergeSeq!=null){
+        if(cur.text!==text&&fromRead.mergeSeq!==cur.mergeSeq) return;
+        return {...warm,mergeSeq:cur.mergeSeq,localInput:cur.localInput};
+      }
       return warm;
     });
     if(!stored) return;
@@ -116,7 +122,10 @@ async function offMirror(d,status,uid,slug,path,text,queued,etag,fromRead,seen){
 async function offTrim(d,status){
   const cap=offWarmCap(d,status); if(!cap) return;
   const n=await d.db.count(OFF_FILES); if(n<=cap) return;
-  const rows=(await d.db.all(OFF_FILES)).filter((r)=>!r.queued).sort((a,b)=>a.ts-b.ts);
+  // Even an online save needs its mirror until the superseded log is drained.
+  const files=await d.db.all(OFF_FILES);
+  const pending=new Set((await d.db.all(OFF_WRITES)).map(r=>offKey(r.uid,r.slug,r.path)));
+  const rows=files.filter(r=>!r.queued&&!pending.has(r.key)).sort((a,b)=>a.ts-b.ts);
   const gone=rows.slice(0,n-cap); for(const r of gone) await d.db.update(OFF_FILES,r.key,(cur)=>cur&&!cur.queued&&cur.ts===r.ts?null:undefined);
   offHints(d,gone.map((r)=>[r.key,'']));   // no copy, no hint: a hint without its row costs a 304 and then the 200 (review r1)
 }
@@ -193,7 +202,7 @@ function makeOffline(d){
     if(n) return tag;
     offHint(d,key,''); return '';
   }
-  async function read(slug,path,call,o){
+  async function read(slug,path,call,o,confirmed){
     if(!d.db) return offPlain(await call());
     if(o&&o.local){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;   // the fill: any copy here answers, online or not, queued included (display only)
       if(row&&offIsNotebook(row.text)) return {ok:true,text:row.text,local:true,ts:row.ts}; }
@@ -208,7 +217,11 @@ function makeOffline(d){
     if(r&&r.ok){
       noteNet(true); if(!got) got=await mirrorRow(uid,slug,path); const prev=got&&got.row;
       if(prev&&prev.queued) return {ok:true,text:prev.text,offline:true,ts:prev.ts};
-      if(got&&!(o&&o.local)) await warm(uid,slug,path,r.text,r.etag,true);   // a fill read does not push the notes this device keeps for offline out of the warm set
+      // A response that differs from a just-merged file may predate its POST.
+      // Confirm it once before treating that version as seen by this editor.
+      if(prev?.mergeSeq!=null&&prev.text!==r.text&&confirmed==null)
+        return read(slug,path,call,o,prev.mergeSeq);
+      if(got&&!(o&&o.local)) await warm(uid,slug,path,r.text,r.etag,{mergeSeq:confirmed});   // a fill read does not push the notes this device keeps for offline out of the warm set
       return offPlain(r);
     }
     if(!r||r.code!=='network') return r;
@@ -238,18 +251,20 @@ function makeOffline(d){
   async function write(slug,path,data,call){
     if(!d.db) return offNotKept(await call());   // no store: a network failure kept nothing (never quiet)
     const uid=d.uid(), text=offText(data);
-    const queue=()=>queueWrite(uid,slug,path,text);
-    return offWithWriter(offKey(uid,slug,path),'shared',async()=>{
+    const key=offKey(uid,slug,path);
+    return offWithWriter(key,'shared',async()=>{
+      const snapshot=await mirrorRow(uid,slug,path);
+      if(offNeedsMerge(snapshot?.row,seen.get(key))) return queueWrite(uid,slug,path,text,true);
       const r=await call();
       if(r&&r.ok){ noteNet(true); await warm(uid,slug,path,text); return r; }
       if(!r||r.code!=='network') return offNotKept(r);
       noteNet(false);
-      return queue();
-    },queue);
+      return queueWrite(uid,slug,path,text,true);
+    },()=>queueWrite(uid,slug,path,text,'during-sync'));
   }
-  async function queueWrite(uid,slug,path,text){
+  async function queueWrite(uid,slug,path,text,queued){
     const bytes=offBytes(text);
-    try{ await offMirror(d,status,uid,slug,path,text,true,null,false,seen); }
+    try{ await offMirror(d,status,uid,slug,path,text,queued,null,false,seen); }
     catch(err){
       return offIsQuota(err)?{ok:false,code:'offline-full',error:OFF_TXT_FULL}:{ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT+' ('+offMsg(err)+')'};   // a device store fault, not the network: it stays a red failure (web/net-quiet.js)
     }

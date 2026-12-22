@@ -20,7 +20,7 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   const run=async(store,mode,fn)=>{ const db=await open(); return offReq(fn(db.transaction(store,mode).objectStore(store))); };
   return { get:(s,k)=>run(s,'readonly',(o)=>o.get(k)), put:(s,v)=>run(s,'readwrite',(o)=>o.put(v)), add:(s,v)=>run(s,'readwrite',(o)=>o.add(v)),
     // Publish a write and its mirror together. A drain must never see half a save.
-    enqueue:async(row,key,seen)=>{
+    enqueue:async(row,key,seen,busy)=>{
       const db=await open();
       return new Promise((resolve,reject)=>{
         const tx=db.transaction([OFF_WRITES,OFF_FILES],'readwrite');
@@ -28,7 +28,8 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
         tx.onabort=()=>reject(tx.error||new Error('Offline save aborted'));
         const files=tx.objectStore(OFF_FILES), prev=files.get(key);
         const added=tx.objectStore(OFF_WRITES).add({...row,kind:'save-data'});
-        added.onsuccess=()=>files.put({...row,key,seq:added.result,queued:true,base:offBaseOf(prev.result,seen)});
+        added.onsuccess=()=>files.put({...row,key,seq:added.result,queued:true,
+          needsMerge:!!(busy||offNeedsMerge(prev.result,seen)),base:offBaseOf(prev.result,seen)});
       });
     },
     del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),

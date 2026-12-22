@@ -1261,13 +1261,14 @@ function requestAppList(){
 // Both sections need the same list. Wait for saved order only on the first draw.
 function refreshAppSections(profileReady=Promise.resolve()){
   const appList=requestAppList();
-  const grid=profileReady.finally(()=>appList.then(apps=>{
-    if(appList===latestAppList) drawApps(apps);
-  }));
+  // A refresh may already have drawn before the profile supplied the order.
+  // Redraw the latest list once with that order, without fetching again.
+  const grid=profileReady.finally(()=>drawLatestApps(latestAppList));
   return Promise.allSettled([grid,loadFamilyApps(appList)]);
 }
-async function loadApps(){
-  const appList=requestAppList(), apps=await appList;
+async function loadApps(){ return drawLatestApps(requestAppList()); }
+async function drawLatestApps(appList){
+  const apps=await appList;
   if(appList===latestAppList) drawApps(apps);
 }
 function drawApps(apps){

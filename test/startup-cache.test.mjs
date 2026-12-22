@@ -75,8 +75,10 @@ test('one list serves both sections, with the saved order applied before the fir
   await new Promise(resolve => setImmediate(resolve));
   apps = [{ name: 'fork' }];
   await refresh.loadApps();
+  const beforeProfile = grids.length;
   delayed.resolve();
   await old;
+  assert.equal(grids.length, beforeProfile + 1, 'the latest grid redraws with saved ordering');
   assert.equal(grids.at(-1), apps, 'a late profile cannot undo a fork');
   const slow = Promise.withResolvers();
   wait = slow.promise;

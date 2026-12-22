@@ -456,3 +456,43 @@ for (const reader of ['same tab', 'another tab', 'online tab']) test('only the e
   assert.equal(await h.s.drain(), 'drained');
   assert.deepEqual(JSON.parse(h.node.files.get(key)).pages.map(p => p.id), reader === 'same tab' ? ['a'] : ['a', 'b']);
 });
+
+test('an older Markdown write stays superseded under warm cache pressure', async () => {
+  const h = harness();
+  await h.o.boot();
+  await queue(h, 'tasks.md', 'old');
+  await h.o.write('notes', 'tasks.md', 'new', async () => {
+    h.node.files.set('notes/tasks.md', 'new');
+    return { ok: true };
+  });
+  for (let i = 0; i < 55; i++) await h.o.read('notes', i + '.json', async () => ({ ok: true, text: '{}' }));
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get('notes/tasks.md'), 'new');
+  assert.equal(h.writes().length, 0);
+});
+
+test('a read begun before a merge and later online edits cannot drop an unseen page', async () => {
+  const h = harness(), path = 'entry-new.json', key = 'notes/' + path;
+  const base = nb(1, [page('p', 1, 'base')]);
+  await h.o.read('notes', path, async () => ({ ok: true, text: base }));
+  await queue(h, path, nb(2, [page('p', 2, 'local')]));
+  h.node.files.set(key, nb(3, [page('p', 1, 'base'), page('q', 3, 'remote')]));
+  const other = makeOffline({ db: offDb(h.f.idb), uid: () => 'u1', now: () => 2000,
+    onLine: () => true, line: () => null, recall: () => null });
+  let reads = 0;
+  const result = await other.read('notes', path, async () => {
+    if (++reads === 1) { await h.s.drain(); return { ok: true, text: base }; }
+    return { ok: true, text: h.node.files.get(key) };
+  });
+  assert.equal(JSON.parse(result.text).pages.length, 2);
+  for (const revision of [4, 5]) {
+    const text = nb(revision, [page('p', revision, 'edit' + revision)]);
+    const saved = await h.o.write('notes', path, text, async () => {
+      h.node.files.set(key, text);
+      return { ok: true };
+    });
+    assert.equal(saved.offline, true);
+  }
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(key)).pages.map(p => p.pageHtml), ['edit5', 'remote']);
+});
