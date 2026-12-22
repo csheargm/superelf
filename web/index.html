@@ -1241,23 +1241,31 @@ function faceHtml(a){
   return `<span class="face"><b>${esc(f.value)}</b> ${esc(f.label)}${age?` <i>· ${esc(age)}</i>`:''}</span>`;
 }
 
-async function fetchAppList(){
+// TODO(R4): move grid and family refresh coordination into the drawer module.
+let appListGeneration=0;
+async function fetchAppList(generation){
   try{
     const response=await api('/api/apps');
     if(!response.ok) return [];
     const apps=await response.json();
     if(!Array.isArray(apps)) return [];
-    PASW.remember(SW_APPS_KEY,apps);
+    if(generation===appListGeneration) PASW.remember(SW_APPS_KEY,apps);
     return apps;
   }catch{ return PASW.recall(SW_APPS_KEY)||[]; } // offline fallback
 }
 // Both sections need the same list. Wait for saved order only on the first draw.
 function refreshAppSections(profileReady=Promise.resolve()){
-  const appList=fetchAppList();
-  const grid=profileReady.finally(()=>appList.then(drawApps));
+  const generation=++appListGeneration;
+  const appList=fetchAppList(generation);
+  const grid=profileReady.finally(()=>appList.then(apps=>{
+    if(generation===appListGeneration) drawApps(apps);
+  }));
   return Promise.allSettled([grid,loadFamilyApps(appList)]);
 }
-async function loadApps(){ return drawApps(await fetchAppList()); }
+async function loadApps(){
+  const generation=++appListGeneration, apps=await fetchAppList(generation);
+  if(generation===appListGeneration) drawApps(apps);
+}
 function drawApps(apps){
   const ownApps=apps.filter(a=>a.uid===UID);
   LINK_APPS=new Set(ownApps.filter(a=>a.links===true).map(a=>a.name));
@@ -2916,6 +2924,7 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   upload:(b)=>relayCall('/api/upload',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)},'raw')});
 /* PA_UPDATE_JS */   /* TODO(R4 seam): the boot block below (reload, loaders, new-feature dots) belongs in web/boot.js like app-frame.js */
 /* PA_SW_CLIENT_JS */
+/* PA_OFFLINE_DB_JS */
 /* PA_OFFLINE_JS */
 /* PA_OFFLINE_PREFS_JS */
 /* PA_ATTACH_COPY_JS */

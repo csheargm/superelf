@@ -65,7 +65,9 @@ function makeSync(d){
     await d.db.update(OFF_FILES,key,(cur)=>{
       if(!cur||!cur.queued) return; // a later online save owns the mirror
       if(unchanged(cur)||(!file&&cur.seq===row.seq)){
-        return {key,uid:row.uid,slug:row.slug,path:row.path,text,bytes:offBytes(text),ts:d.now(),queued:false,base:null};
+        const warm={key,uid:row.uid,slug:row.slug,path:row.path,text,bytes:offBytes(text),ts:d.now(),queued:false,base:null};
+        if(text!==row.text){ warm.localInput=row.text; warm.mergeSeq=row.seq; }
+        return warm;
       }
       // A newer edit was based on the local input, not on the merged POST.
       // Keep that common ancestor so the next drain merges remote-only pages.
@@ -83,7 +85,8 @@ function makeSync(d){
     if(!(await d.reachable())) return 'unreachable';
     d.state({net:'online',sync:'syncing',fail:''}); log.length=0;
     for(const row of syncOrder(rows)){
-      const res=await syncPath(row,rows.filter(sameFile(row)));
+      const res=await offWithWriter(offKey(row.uid,row.slug,row.path),'exclusive',
+        ()=>syncPath(row,rows.filter(sameFile(row))),()=>'deferred');
       if(res==='unreachable'){ d.state({net:'offline',sync:''}); return res; }
       // Don't publish journal.json ahead of an entry we just deferred.
       if(res==='deferred'){ await recount({sync:''}); return res; }

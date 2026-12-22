@@ -34,7 +34,7 @@ function harness({ uid = 'u1', db = 'yes' } = {}) {
     read: async (slug, path) => { node.reads.push(path); if (node.readNet) return NET; const t = node.files.get(key(slug, path)); return t == null ? { ok: false, code: 'not-found', status: 404 } : { ok: true, text: t }; },
     post: async (slug, path, text) => { if (node.postFail) { const r = node.postFail; node.postFail = null; return r; } node.posts.push([path, text]); node.files.set(key(slug, path), text); return { ok: true, bytes: text.length }; },
     merge: mergeOffline, state: o.syncState, onTrigger: null });
-  return { o, s, f, line, node, writes: () => f.rows(OFF_DB, 'writes'), files: () => f.rows(OFF_DB, 'files') };
+  return { o, s, f, line, node, store, writes: () => f.rows(OFF_DB, 'writes'), files: () => f.rows(OFF_DB, 'files') };
 }
 const queue = (h, path, text) => h.o.write('notes', path, text, async () => NET);
 
@@ -349,7 +349,7 @@ for (const stage of ['reachable', 'read']) {
   });
 }
 
-test('an edit during POST preserves the remote page merged by that POST', async () => {
+for (const phase of ['POST', 'cleanup']) test('preserve remote pages for an edit during ' + phase, async () => {
   const h = harness();
   await h.o.boot();
   const path = 'entry-a.json';
@@ -358,12 +358,19 @@ test('an edit during POST preserves the remote page merged by that POST', async 
   await h.o.read('notes', path, async () => ({ ok: true, text: nb(10, [original]) }));
   await queue(h, path, nb(30, [page('p', 30, 'first')]));
   h.node.files.set(key, nb(20, [original, page('q', 20, 'remote')]));
+  const edit = () => queue(h, path, nb(40, [page('p', 40, 'second')]));
+  const db = offDb(h.f.idb);
+  const del = db.del;
+  if (phase === 'cleanup') db.del = async (...args) => {
+    await edit();
+    return del(...args);
+  };
   const sync = makeSync({
-    db: offDb(h.f.idb), uid: () => 'u1', now: () => 9000,
+    db, uid: () => 'u1', now: () => 9000,
     reachable: async () => true,
     read: async () => ({ ok: true, text: h.node.files.get(key) }),
     post: async (_, name, text) => {
-      await queue(h, name, nb(40, [page('p', 40, 'second')]));
+      if (phase === 'POST') await edit();
       h.node.files.set(key, text);
       return { ok: true };
     },
@@ -374,4 +381,75 @@ test('an edit during POST preserves the remote page merged by that POST', async 
   assert.deepEqual(contents(), ['first', 'remote']);
   await h.s.drain();
   assert.deepEqual(contents(), ['remote', 'second']);
+});
+
+test('a read warming the mirror cannot supersede a save after the lookup', async () => {
+  const h = harness(), path = 'entry-read.json';
+  const update = h.store.update;
+  h.store.update = async (...args) => {
+    h.store.update = update;
+    await queue(h, path, '{"new":true}');
+    return update(...args);
+  };
+  await h.o.read('notes', path, async () => ({ ok: true, text: '{}' }));
+  assert.equal(h.files()[0].queued, true);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get('notes/' + path), '{"new":true}');
+});
+
+test('an online edit during an older POST is kept locally and sent after it', async () => {
+  const h = harness(), path = 'entry-online.json';
+  await queue(h, path, '{"edit":1}');
+  let direct = 0;
+  const sync = makeSync({
+    db: h.store, uid: () => 'u1', now: () => 9000, reachable: async () => true,
+    read: async () => ({ ok: false, code: 'not-found' }),
+    post: async (_, name, text) => {
+      const result = await h.o.write('notes', name, '{"edit":2}', async () => {
+        direct++;
+        return { ok: true };
+      });
+      assert.equal(result.offline, true);
+      h.node.files.set('notes/' + name, text);
+      return { ok: true };
+    },
+    merge: mergeOffline, state: h.o.syncState
+  });
+  assert.equal(await sync.drain(), 'drained');
+  assert.equal(direct, 0);
+  assert.equal(h.writes().length, 1);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get('notes/' + path), '{"edit":2}');
+});
+
+test('a late transaction abort rolls back both stores and cannot acknowledge a failed prepare', async () => {
+  const h = harness(), path = 'entry-abort.json';
+  h.f.state.abortPut = 'files';
+  assert.equal((await queue(h, path, '{}')).ok, false);
+  assert.deepEqual(h.writes(), []);
+  assert.deepEqual(h.files(), []);
+  await queue(h, path, '{}');
+  h.f.state.abortPut = 'files';
+  assert.equal(await h.s.drain(), 'error');
+  assert.equal(h.writes().length, 1);
+  assert.equal(h.node.posts.length, 0);
+  assert.equal(await h.s.drain(), 'drained');
+});
+
+for (const reader of ['same tab', 'another tab', 'online tab']) test('only the editor that saw a merged page can delete it: ' + reader, async () => {
+  const h = harness(), path = 'entry-deleted.json', key = 'notes/' + path;
+  const original = page('a', 1, 'original');
+  await h.o.read('notes', path, async () => ({ ok: true, text: nb(1, [original]) }));
+  await queue(h, path, nb(2, [page('a', 2, 'updated')]));
+  h.node.files.set(key, nb(3, [original, page('b', 3, 'remote')]));
+  assert.equal(await h.s.drain(), 'drained');
+  const tab = reader === 'same tab' ? h.o : makeOffline({ db: offDb(h.f.idb), uid: () => 'u1',
+    now: () => 1000, onLine: () => true, line: () => null, recall: () => null });
+  const reopened = await tab.read('notes', path, async () =>
+    reader === 'online tab' ? { ok: true, text: h.node.files.get(key) } : NET);
+  const pages = JSON.parse(reopened.text).pages;
+  assert.deepEqual(pages.map(p => p.id), ['a', 'b']);
+  await queue(h, path, nb(4, pages.slice(0, 1)));
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(key)).pages.map(p => p.id), reader === 'same tab' ? ['a'] : ['a', 'b']);
 });

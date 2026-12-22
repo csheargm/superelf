@@ -37,16 +37,27 @@ export function fakeIndexedDB() {
           createObjectStore: (n, { keyPath, autoIncrement = false } = {}) => { db.stores.set(n, { rows: new Map(), keyPath, auto: autoIncrement, seq: 0 }); },
           transaction: (n, mode) => {
             const names = Array.isArray(n) ? n : [n];
+            const before = new Map(names.map(name => [name, new Map(db.stores.get(name).rows)]));
             let pending = 0;
-            const tx = { mode, objectStore: (s) => {
+            function abort(error) {
+              if (tx.error) return;
+              tx.error = error;
+              for (const [name, rows] of before) db.stores.get(name).rows = rows;
+              tx.onabort?.();
+            }
+            const tx = { mode, abort: () => abort(new Error('aborted')), objectStore: (s) => {
               assert.ok(names.includes(s) && db.stores.has(s), 'store in transaction: ' + s);
               const api = storeApi(db.stores.get(s), s);
-              if (!Array.isArray(n)) return api;
+              if (mode !== 'readwrite') return api;
               return Object.fromEntries(Object.entries(api).map(([op, fn]) => [op, (...args) => {
                 pending++;
                 const req = fn(...args);
                 queueMicrotask(() => {
-                  if (req.error) { tx.error = req.error; tx.onabort?.(); }
+                  if (req.error) abort(req.error);
+                  if (op === 'put' && state.abortPut === s) {
+                    state.abortPut = null;
+                    abort(new Error('late abort'));
+                  }
                   if (!--pending && !tx.error) tx.oncomplete?.();
                 });
                 return req;

@@ -516,8 +516,8 @@ test('the shell relay this harness copies is still AT LEAST as harsh as the shel
     'shell save-data relay: one mapper, and the 200 body (size telemetry) is still relayed verbatim');
   // GPT review 2026-12-16 #5: a failure that kept nothing passes offNotKept, which rewrites ONLY a network code (to the
   // red 'offline-store'); a 4xx/5xx comes back untouched (test/offline-queue.test.mjs drives both).
-  assert.match(OFFLINE_CLIENT, /async function write\(slug,path,data,call\)\{\s*if\(!d\.db\) return offNotKept\(await call\(\)\);[\s\S]{0,300}?if\(!r\|\|r\.code!=='network'\) return offNotKept\(r\);/,
-    'the offline queue is reached ONLY on code:network — a 4xx/5xx answer is relayed as the failure it is');
+  assert.match(OFFLINE_CLIENT, /async function write\(slug,path,data,call\)\{\s*if\(!d\.db\) return offNotKept\(await call\(\)\);[\s\S]*?const r=await call\(\);[\s\S]{0,150}?if\(!r\|\|r\.code!=='network'\) return offNotKept\(r\);/,
+    'after a relay call the offline queue is reached ONLY on code:network — a 4xx/5xx answer is relayed as the failure it is');
   assert.match(OFFLINE_CLIENT, /const offNotKept=\(r\)=>\(!r\|\|\(r\.ok!==true&&OFF_NET_CODES\.includes\(/, 'offNotKept touches only the network codes');
   assert.equal((SHELL.match(/return \{ok:false,code:'network'/g) || []).length, 1, "code:'network' has ONE producer in the shell (the reply-contract comment is not one)");
   assert.match(SHELL, /function relayNetFail\(err,where,signal\)\{[\s\S]{0,500}?code:'network'/, 'that producer is relayNetFail — the thrown-fetch path, never an HTTP status');

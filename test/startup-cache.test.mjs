@@ -47,14 +47,21 @@ test('return visits reuse the shell until a part, the manifest, or release metad
 
 test('one list serves both sections, with the saved order applied before the first grid draw', async () => {
   const src = fs.readFileSync(new URL('../web/index.html', import.meta.url), 'utf8');
-  const block = src.slice(src.indexOf('async function fetchAppList()'), src.indexOf('async function loadApps()'));
+  const block = src.slice(src.indexOf('let appListGeneration='), src.indexOf('function drawApps(apps)'));
   const calls = [], grids = [], lists = [];
-  const apps = [{ name: 'notes' }];
+  let apps = [{ name: 'notes' }];
   const profile = Promise.withResolvers();
-  const api = async url => { calls.push(url); return { ok: true, json: async () => apps }; };
+  let wait;
+  const saved = [];
+  const api = async url => {
+    calls.push(url);
+    const snapshot = apps;
+    await wait;
+    return { ok: true, json: async () => snapshot };
+  };
   const family = async list => lists.push(await list);
   const refresh = new Function('api', 'PASW', 'SW_APPS_KEY', 'loadFamilyApps', 'drawApps',
-    block + '\nreturn refreshAppSections;')(api, { remember() {} }, 'apps', family, rows => grids.push(rows));
+    block + '\nreturn Object.assign(refreshAppSections, { loadApps });')(api, { remember: (_, rows) => saved.push(rows) }, 'apps', family, rows => grids.push(rows));
   const done = refresh(profile.promise);
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, ['/api/apps']);
@@ -63,6 +70,23 @@ test('one list serves both sections, with the saved order applied before the fir
   profile.resolve();
   await done;
   assert.deepEqual(grids, [apps]);
+  const delayed = Promise.withResolvers();
+  const old = refresh(delayed.promise);
+  await new Promise(resolve => setImmediate(resolve));
+  apps = [{ name: 'fork' }];
+  await refresh.loadApps();
+  delayed.resolve();
+  await old;
+  assert.equal(grids.at(-1), apps, 'a late profile cannot undo a fork');
+  const slow = Promise.withResolvers();
+  wait = slow.promise;
+  const stale = refresh.loadApps();
+  wait = null;
+  apps = [{ name: 'shared' }];
   await refresh();
-  assert.equal(calls.length, 2, 'a later refresh makes a fresh request');
+  slow.resolve();
+  await stale;
+  assert.equal(saved.at(-1), apps, 'a late response cannot overwrite the remembered list');
+  assert.equal(grids.at(-1), apps);
+  assert.equal(calls.length, 5, 'a later refresh makes a fresh request');
 });

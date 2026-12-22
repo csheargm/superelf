@@ -1,4 +1,3 @@
-/* ══ PA_OFFLINE_BEGIN ══ */
 // PAOffline — the shell's on-device write queue and warm set（本机写队列）, docs/plans/offline-first.md §2/§5.
 // Apps run sandboxed with no storage of their own, so every note byte passes the shell's broker
 // (kind 'data' / 'save-data'); this is where it goes when the node cannot be reached. IndexedDB
@@ -76,50 +75,6 @@ function offHints(d,pairs){   // [[key, tag or '' to drop]]: one localStorage re
 const offHintOf=(d,key)=>{ const m=d.recall(OFF_TAGS_KEY); return m&&typeof m==='object'&&typeof m[key]==='string'?m[key]:''; };
 const offPlain=(r)=>{ if(!r||r.etag===undefined) return r; const out={...r}; delete out.etag; return out; };
 const offIsNotebook=(text)=>typeof text==='string'&&text.includes('"pages":[');   // the same test as web/local-save.js lsIsNotebook (R3: one shape)
-const offReq=(r)=>new Promise((resolve,reject)=>{ r.onsuccess=()=>resolve(r.result); r.onerror=()=>reject(r.error||new Error('IndexedDB request failed')); });
-// The database, opened once (again after a failed open): get/put/add/del/all/count over its stores.
-// name/version/upgrade default to this queue's; web/local-save.js opens its own database through it (R3).
-const offUpgrade=(db)=>{
-  if(!db.objectStoreNames.contains(OFF_WRITES)) db.createObjectStore(OFF_WRITES,{keyPath:'seq',autoIncrement:true});
-  if(!db.objectStoreNames.contains(OFF_FILES)) db.createObjectStore(OFF_FILES,{keyPath:'key'}); };
-function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
-  let dbp=null;
-  const open=()=>dbp||(dbp=new Promise((resolve,reject)=>{
-    const r=idb.open(name,version);
-    r.onupgradeneeded=()=>upgrade(r.result);
-    // A newer tab's upgrade is never blocked by this one; and a closed connection is never used again: the next call
-    // opens anew (or fails loudly at the open, where the caller's fallback runs) instead of throwing on every
-    // transaction until a reload (nightly review 2026-12-13).
-    r.onsuccess=()=>{ const db=r.result, drop=()=>{ dbp=null; }; db.onversionchange=()=>{ drop(); db.close(); }; db.onclose=drop; resolve(db); };
-    r.onblocked=()=>{ dbp=null; reject(new Error('IndexedDB upgrade blocked by another open tab')); };   // an older tab holds it: the caller's fallback runs now, a later call retries (GPT r1)
-    r.onerror=()=>{ dbp=null; reject(r.error||new Error('IndexedDB open failed')); };
-  }));
-  const run=async(store,mode,fn)=>{ const db=await open(); return offReq(fn(db.transaction(store,mode).objectStore(store))); };
-  return { get:(s,k)=>run(s,'readonly',(o)=>o.get(k)), put:(s,v)=>run(s,'readwrite',(o)=>o.put(v)), add:(s,v)=>run(s,'readwrite',(o)=>o.add(v)),
-    // Publish a write and its mirror together. A drain must never see half a save.
-    enqueue:async(row,key)=>{
-      const db=await open();
-      return new Promise((resolve,reject)=>{
-        const tx=db.transaction([OFF_WRITES,OFF_FILES],'readwrite');
-        tx.oncomplete=()=>resolve();
-        tx.onabort=()=>reject(tx.error||new Error('Offline save aborted'));
-        const files=tx.objectStore(OFF_FILES), prev=files.get(key);
-        const added=tx.objectStore(OFF_WRITES).add({...row,kind:'save-data'});
-        added.onsuccess=()=>files.put({...row,key,seq:added.result,queued:true,base:offBaseOf(prev.result)});
-      });
-    },
-    del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),
-    // Rows whose key starts with `p` only (one note's rows): a read never loads every note's text.
-    prefix:(s,p)=>run(s,'readonly',(o)=>o.getAll(typeof IDBKeyRange==='undefined'?undefined:IDBKeyRange.bound(p,p+'\uffff'))), count:(s,k)=>run(s,'readonly',(o)=>k===undefined?o.count():o.count(k)),   // k: the rows under that key (0 or 1), the value never read
-    // Read-modify-write in ONE readwrite transaction (no save can land between the read and the write):
-    // fn(row) → a row to put, null to delete, undefined to leave it. Resolves to what fn returned.
-    update:async(s,k,fn)=>{ const db=await open(); const o=db.transaction(s,'readwrite').objectStore(s);
-      return new Promise((resolve,reject)=>{ const g=o.get(k);
-        g.onerror=()=>reject(g.error||new Error('IndexedDB request failed'));
-        g.onsuccess=()=>{ let next; try{ next=fn(g.result); }catch(err){ reject(err); return; }
-          if(next===undefined){ resolve(next); return; }
-          const w=next===null?o.delete(k):o.put(next); w.onsuccess=()=>resolve(next); w.onerror=()=>reject(w.error||new Error('IndexedDB request failed')); }; }); } };
-}
 // The warm cap: the node's config while it answers (read at use time), remembered for a boot with no node.
 async function offWarmCapRefresh(d,status){
   try{ const cfg=await d.fetchJson(SW_OFFLINE_CONFIG_URL); if(d.onConfig) d.onConfig(cfg);   // the cache-first switches ride this read (web/cache-first.js)
@@ -132,14 +87,29 @@ async function offWarmCapRefresh(d,status){
 const offWarmCap=(d,status)=>{ if(!status.warm){ const w=Number(d.recall(OFF_WARM_KEY)); status.warm=Number.isInteger(w)&&w>0?w:0; } return status.warm; };
 // The base a queued write is merged against on sync (§4): the node's text as last read or saved
 // online on this device — the row before the first queued write — carried along by later queued ones.
-const offBaseOf=(prev)=>!prev?null:(prev.queued?(prev.base==null?null:prev.base):prev.text);
+// A merged POST can finish while the editor still shows its local input.
+// Until a fresh read, remote-only pages were never available to delete.
+function offBaseOf(prev,seen){
+  if(prev?.queued) return prev.base??null;
+  if(prev?.mergeSeq!=null&&prev.mergeSeq!==seen) return prev.localInput;
+  return prev?.text??null;
+}
 // The warm set: the latest text per path, the oldest non-queued rows dropped past the cap; a queued row never.
 // etag (P5): the node's tag for exactly this text, only from a node read; a row put without one holds none.
-async function offMirror(d,status,uid,slug,path,text,queued,etag){
+async function offMirror(d,status,uid,slug,path,text,queued,etag,fromRead,seen){
   const key=offKey(uid,slug,path), ts=d.now();
   const row={uid,slug,path,text,bytes:offBytes(text),ts};
-  if(queued) await d.db.enqueue(row,key);
-  else await d.db.put(OFF_FILES,offTagged({...row,key,queued:false,base:null},etag));
+  if(queued) await d.db.enqueue(row,key,seen.get(key));
+  else {
+    const warm=offTagged({...row,key,queued:false,base:null},etag);
+    const stored=await d.db.update(OFF_FILES,key,cur=>{
+      if(fromRead&&cur?.queued) return;
+      if(fromRead&&cur?.mergeSeq!=null) return {...warm,mergeSeq:cur.mergeSeq,localInput:cur.localInput};
+      return warm;
+    });
+    if(!stored) return;
+    if(stored.mergeSeq!=null) seen.set(key,stored.mergeSeq);
+  }
   if(etag||(d.tagOn&&d.tagOn())) offHint(d,key,queued?'':etag);   // switch off and no tag: no hint is touched
   await offTrim(d,status).catch((err)=>{ status.error='warm trim: '+offMsg(err); });
 }
@@ -172,6 +142,9 @@ function offMiniText(status){
 // onLine() → navigator.onLine; line() → #offLine or null; fetchJson(url) (authenticated) or throws;
 // remember(k,v)/recall(k) → PASW's per-device memory; onNet(fn) → fn(true|false) on online/offline.
 function makeOffline(d){
+  // Each editor knows which merge it saw. Reading in another tab must not
+  // authorize deletion of pages this editor has never opened.
+  const seen=new Map();
   const status={net:'online',pending:0,warm:0,error:'',sync:'',fail:'',told:'',home:false};
   const offline=()=>status.net==='offline';
   let shown='', timer=null, toldNet='online';
@@ -190,8 +163,7 @@ function makeOffline(d){
   const syncState=(patch)=>{ Object.assign(status,patch); render(); };   // the drain (web/offline-sync.js) reports here: sync/fail/pending/net; PAOrigin: home
   const noteNet=(ok)=>{ const was=status.net; status.net=ok?'online':'offline'; if(was!==status.net||!ok) render(); };   // !ok re-renders too: the device's own network may have changed (the Tailscale hint)
   const refuse=(kind)=>(offline()&&OFF_NODE_KINDS.has(kind))?{ok:false,code:'offline',error:OFF_NEEDS_NODE,text:OFF_NEEDS_NODE}:null;
-  const mirror=(uid,slug,path,text,queued,etag)=>offMirror(d,status,uid,slug,path,text,queued,etag);
-  const warm=(uid,slug,path,text,etag)=>mirror(uid,slug,path,text,false,etag).catch((err)=>{ status.error='warm set: '+offMsg(err); });
+  const warm=(uid,slug,path,text,etag,fromRead)=>offMirror(d,status,uid,slug,path,text,false,etag,fromRead,seen).catch((err)=>{ status.error='warm set: '+offMsg(err); });
   // → {row} (row undefined for a path never mirrored) or null when the store could not answer (R5: the reason in status).
   const mirrorRow=async(uid,slug,path)=>{ try{ return {row:await d.db.get(OFF_FILES,offKey(uid,slug,path))}; }catch(err){ status.error='mirror: '+offMsg(err); return null; } };
   // kind 'data': the node first; with no network, the mirror; a path never read here is 'offline'.
@@ -226,7 +198,7 @@ function makeOffline(d){
     if(o&&o.local){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;   // the fill: any copy here answers, online or not, queued included (display only)
       if(row&&offIsNotebook(row.text)) return {ok:true,text:row.text,local:true,ts:row.ts}; }
     if(o&&o.fresh&&!offline()){ const got=await mirrorRow(d.uid(),slug,path), row=got&&got.row;
-      if(row&&!row.queued&&offIsNotebook(row.text)){ revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
+      if(row&&!row.queued&&offIsNotebook(row.text)){ if(row?.mergeSeq!=null) seen.set(row.key,row.mergeSeq); revalidate(slug,path,call,row,o.fresh); return {ok:true,text:row.text,local:true,ts:row.ts}; } }
     const uid=d.uid(), tag=await hintFor(uid,slug,path);   // switch off: '' and call() as before
     let r=tag?await call(tag):await call(), got=null;
     if(r&&r.ok&&r.unchanged){   // 304: the node holds the bytes of that tag; the row answers only if it holds that tag (or is queued: below)
@@ -236,12 +208,13 @@ function makeOffline(d){
     if(r&&r.ok){
       noteNet(true); if(!got) got=await mirrorRow(uid,slug,path); const prev=got&&got.row;
       if(prev&&prev.queued) return {ok:true,text:prev.text,offline:true,ts:prev.ts};
-      if(got&&!(o&&o.local)) await warm(uid,slug,path,r.text,r.etag);   // a fill read does not push the notes this device keeps for offline out of the warm set
+      if(got&&!(o&&o.local)) await warm(uid,slug,path,r.text,r.etag,true);   // a fill read does not push the notes this device keeps for offline out of the warm set
       return offPlain(r);
     }
     if(!r||r.code!=='network') return r;
     noteNet(false);
     let row; try{ row=await d.db.get(OFF_FILES,offKey(uid,slug,path)); }catch(err){ return {ok:false,code:'offline',error:OFF_TXT_NOT_HERE+' ('+offMsg(err)+')'}; }
+    if(row?.mergeSeq!=null) seen.set(row.key,row.mergeSeq);
     return row?{ok:true,text:row.text,offline:true,ts:row.ts}:{ok:false,code:'offline',error:OFF_TXT_NOT_HERE};
   }
   // The node's answer behind a local one: network down → the line says offline; a refusal (signed out, 5xx) changes
@@ -264,12 +237,19 @@ function makeOffline(d){
   // in the queue earns ok:true (a full or broken store answers a failure, never a vacuous ok, R14).
   async function write(slug,path,data,call){
     if(!d.db) return offNotKept(await call());   // no store: a network failure kept nothing (never quiet)
-    const uid=d.uid(), text=offText(data), r=await call();
-    if(r&&r.ok){ noteNet(true); await warm(uid,slug,path,text); return r; }
-    if(!r||r.code!=='network') return offNotKept(r);   // a timeout or an 'offline' answer is not queued: nothing kept
-    noteNet(false);
+    const uid=d.uid(), text=offText(data);
+    const queue=()=>queueWrite(uid,slug,path,text);
+    return offWithWriter(offKey(uid,slug,path),'shared',async()=>{
+      const r=await call();
+      if(r&&r.ok){ noteNet(true); await warm(uid,slug,path,text); return r; }
+      if(!r||r.code!=='network') return offNotKept(r);
+      noteNet(false);
+      return queue();
+    },queue);
+  }
+  async function queueWrite(uid,slug,path,text){
     const bytes=offBytes(text);
-    try{ await mirror(uid,slug,path,text,true); }
+    try{ await offMirror(d,status,uid,slug,path,text,true,null,false,seen); }
     catch(err){
       return offIsQuota(err)?{ok:false,code:'offline-full',error:OFF_TXT_FULL}:{ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT+' ('+offMsg(err)+')'};   // a device store fault, not the network: it stays a red failure (web/net-quiet.js)
     }
