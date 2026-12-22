@@ -228,3 +228,19 @@ for (const change of ['remove', 'reschedule']) {
     assert.deepEqual(sent, change === 'remove' ? [['a', 9]] : [['a', 9], ['b', 9], ['a', 12]]);
   });
 }
+
+test('a state read failure after delivery does not cause a duplicate on recovery', async (t) => {
+  const u = mkUser();
+  t.after(() => fs.rmSync(u.workspace, { recursive: true, force: true }));
+  addReminder(u, { id: 'a', text: 'walk', time: '08:00', created: LONG_AGO });
+  const file = remindersFile(u), saved = fs.readFileSync(file);
+  const { audit, events } = mkAudit();
+  let attempts = 0;
+  const tick = () => remindersTick({ users: [u], audit, now: new Date(2026, 4, 6, 9),
+    deliver: async () => { attempts++; fs.renameSync(file, file + '.away'); } });
+  await tick();
+  assert.ok(events.some(e => e.ev === 'reminder-state-error'));
+  fs.writeFileSync(file, saved);
+  await tick();
+  assert.equal(attempts, 1);
+});
