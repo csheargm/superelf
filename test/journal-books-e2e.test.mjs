@@ -110,7 +110,7 @@ test('Journal shelf preserves annual entries and keeps new writing in its own cu
         const mixed=await SUMMARY_HOOKS.monthSummary('2026-01','Summary','all');
         const result=await save('all');
         const row=entryById(result.id);
-        return [own,mixed,!!row.journal,row.allJournals];
+        return [own.text,mixed,!!row.journal,row.allJournals];
       });
       assert.deepEqual(scopes,['Ideas only',null,false,true]);
     }

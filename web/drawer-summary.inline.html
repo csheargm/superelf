@@ -139,7 +139,7 @@
   // year summary links to month notes; a month mapped on the fly has no note and no link. The month
   // texts' own [n] are dropped (stripRefs) — they number that month's notes, not the year's.
   const monthRow=(rows,id)=>(rows||[]).find(it=>it&&scopeOfLabel(it.title)===SCOPE+id);   // by the title's period, whatever word it was saved with
-  const yearMessage=(months,rows)=>buildMessage(months.map(m=>{ const row=m.saved&&monthRow(rows,m.id); return {day:m.id,title:m.id,text:stripRefs(m.text),id:row?row.id:null,imp:[],page:0}; }),SUMMARY_PROMPT+'\n'+YEAR_NOTE);
+  const yearMessage=(months,rows)=>buildMessage(months.map(m=>{ const row=m.saved&&(m.noteId?{id:m.noteId}:monthRow(rows,m.id)); return {day:m.id,title:m.id,text:stripRefs(m.text),id:row?row.id:null,imp:[],page:0}; }),SUMMARY_PROMPT+'\n'+YEAR_NOTE);
   const lane=()=>{ const l=window.PAChat&&typeof window.PAChat.lane==='function'?window.PAChat.lane():null; return (l&&l.label)||TXT.noLane; };
   // The scope test, the period and the ONE title text (and its inverse) are PASummaryTitle's; kept on this API for the hosts.
   const isScope=k=>T().isScope(k), periodOfScope=k=>T().periodOfScope(k), titleOf=p=>T().titleOf(p), scopeOfLabel=l=>T().scopeOfLabel(l);
@@ -156,7 +156,8 @@
     const p={turns:[],pages:0,chars:0,trimmed:false,months:[]}; const ids=[...new Set(st.rows.map(it=>monthOf(tsOf(it))))].sort();
     for(const id of ids){ let have=null; if(typeof hooks.monthSummary==='function'){ try{ have=await hooks.monthSummary(id,titleOf(id),st.source); }catch(e){ have=null; } }   // R5: a saved month summary that cannot be read back is summarised again from its pages; the extra turn is counted on the line
       if(live()!==st) return null;
-      if(typeof have==='string'&&have.trim()){ p.months.push({id,text:have.trim(),saved:true}); p.chars+=have.trim().length; continue; }
+      const text=typeof have==='string'?have:have?.text;
+      if(text?.trim()){ p.months.push({id,text:text.trim(),saved:true,noteId:have.noteId}); p.chars+=text.trim().length; continue; }
       const g=group(st.rows.filter(it=>monthOf(tsOf(it))===id),st.pages,st.photo); if(!g.pages) continue;
       const m=buildMessage(g.groups); p.months.push({id,text:null,message:m.message,saved:false}); p.pages+=g.pages; p.chars+=g.chars; p.trimmed=p.trimmed||m.trimmed; }
     p.turns=p.months.filter(m=>!m.saved).map(m=>({scope:turnScope(st,m.id),message:m.message})).concat([{scope:turnScope(st,st.id),year:true}]);
@@ -281,6 +282,6 @@
     if(own){ pendingSave.delete(x.key); b.pending=save(true); }   // the summary turn's own answer: saved now, not awaited (chat-ui's render goes on)
     return b;
   }
-  window.PADrawerSummary={attach,decorate,isScope,periodOfScope,scopeOfLabel,titleOf,periodOf:(k,at)=>T().periodOf(k,at),group,buildMessage,SUMMARY_PROMPT,SYSTEM,YEAR_NOTE,TURN_MAX_CHARS,SCOPE,TODO_HEADING,TXT,FIRST_LINE_RE,isSummaryNote,TIP_SUMMARIZE,TIP_RUNS};
+  window.PADrawerSummary={attach,decorate,isScope,periodOfScope,scopeOfLabel,titleOf,threadTitle:k=>T().threadTitle(k),periodOf:(k,at)=>T().periodOf(k,at),group,buildMessage,SUMMARY_PROMPT,SYSTEM,YEAR_NOTE,TURN_MAX_CHARS,SCOPE,TODO_HEADING,TXT,FIRST_LINE_RE,isSummaryNote,TIP_SUMMARIZE,TIP_RUNS};
 })();
 </script>

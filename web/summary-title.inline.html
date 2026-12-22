@@ -86,14 +86,28 @@
     if([TXT.year,TXT.lastYear,TXT.anyYear].includes(word)) return /^\d{4}$/.test(rest)?rest:null;
     if([TXT.month,TXT.lastMonth,TXT.anyMonth].includes(word)){ m=/^([A-Z][a-z]{2}) (\d{4})$/.exec(rest||''); const mi=m?MONTHS.indexOf(m[1]):-1; return mi<0?null:m[2]+'-'+pad2(mi+1); }
     const r=parseRange(rest||''); return r?isoWeek(r.a.getTime()):null; }
-  function scopeOfLabel(l0){ if(typeof l0!=='string') return null; const l=splitRun(l0).base;   // a run's time suffix names no period
+  // Chat history persists the label. Keep the journal in it so a reopened thread retains its source.
+  function threadTitle(scope){
+    const base=titleOf(periodOfScope(scope)), at=scope.indexOf('|');
+    if(at<0) return base;
+    const book=scope.slice(at+1);
+    return base+(book.startsWith('j:')?' 📓 '+book.slice(2):' 📅 '+book);
+  }
+  function scopeOfLabel(l0){
+    if(typeof l0!=='string') return null;
+    const parts=/^(.*?) (📓|📅) (.+)$/u.exec(l0);
+    if(parts){
+      const scope=scopeOfLabel(parts[1]);
+      return scope?scope+'|'+(parts[2]==='📓'?'j:':'')+parts[3]:null;
+    }
+    const l=splitRun(l0).base;   // a run's time suffix names no period
     const old=TXT.oldTitle.slice(0,TXT.oldTitle.indexOf('{p}')); if(l.length>old.length&&l.startsWith(old)) return SCOPE+l.slice(old.length);
     const m=LABEL_RE.exec(l); if(!m) return null; const id=periodIdOf(wordNow(m[1]),m[2]||''); return id?SCOPE+id:null; }
   const isScope=k=>typeof k==='string'&&k.startsWith(SCOPE);
   const periodOfScope=k=>isScope(k)?k.slice(SCOPE.length).split('|',1)[0]:'';
   // What a stored label is SHOWN as: a saved summary's title (an old raw "Summary · 总结 2026-W46" included) reads
   // as titleOf(its period) today; any other label is itself. Display only — nothing stored is rewritten.
-  const displayTitle=l=>{ const sc=scopeOfLabel(l); return sc?titleOf(periodOfScope(sc))+splitRun(l).run:l; };   // a run keeps its time
-  window.PASummaryTitle={SCOPE,TXT,MONTHS,now,pad2,dayOf,monthOf,isoWeek,periodOf,daysOf,titleOf,runTitleOf,splitRun,scopeOfLabel,displayTitle,isScope,periodOfScope};
+  const displayTitle=l=>{ const sc=scopeOfLabel(l); return sc?threadTitle(sc)+(sc.includes('|')?'':splitRun(l).run):l; };   // a run keeps its time
+  window.PASummaryTitle={SCOPE,TXT,MONTHS,now,pad2,dayOf,monthOf,isoWeek,periodOf,daysOf,titleOf,threadTitle,runTitleOf,splitRun,scopeOfLabel,displayTitle,isScope,periodOfScope};
 })();
 </script>
