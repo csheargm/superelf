@@ -207,3 +207,24 @@ test('addReminder back-compat: a re-approved flag upgrades a legacy flagless rem
   assert.equal(loadReminders(u)[0].flag, 'steps_min_daily', 'the legacy entry gains the adherence join key');
   assert.equal(loadReminders(u).length, 1);
 });
+
+for (const change of ['remove', 'reschedule']) {
+  test('honor a reminder change during delivery: ' + change, async (t) => {
+    const u = mkUser();
+    t.after(() => fs.rmSync(u.workspace, { recursive: true, force: true }));
+    const now = new Date(2026, 4, 6, 9);
+    const sent = [];
+    for (const id of ['a', 'b']) addReminder(u, { id, text: id, time: '08:00', created: LONG_AGO });
+    const deliver = async (_, rem, when) => {
+      sent.push([rem.id, when.getHours()]);
+      if (rem.id === 'a' && when.getHours() === 9) {
+        if (change === 'remove') removeReminder(u, 'b');
+        else updateReminderTime(u, 'a', '12:00', +now);
+      }
+    };
+    for (const date of [now, new Date(2026, 4, 6, 12)]) {
+      await remindersTick({ users: [u], audit: mkAudit().audit, deliver, now: date });
+    }
+    assert.deepEqual(sent, change === 'remove' ? [['a', 9]] : [['a', 9], ['b', 9], ['a', 12]]);
+  });
+}
