@@ -153,7 +153,17 @@
     // Newly placed entries into what is shown, and each of their rows drawn whole: widened to end between the
     // placed ink (within BAND_PX), cleared, and drawn with every placed group meeting it. Returns the points drawn.
     function add(entries){
-      const at=shown.at, bs=[]; for(const e of entries){ const i=prog.idx.get(e.g); if(i!=null) prog.list[i]=e; if(e.at){ const r=rec(e.g,e.at); at.set(e.g,r); bs.push(r.box); } }
+      if(!entries.length) return 0;
+      const at=shown.at, bs=[], previous=[...at.values()];
+      for(const e of entries){
+        const i=prog.idx.get(e.g); if(i!=null) prog.list[i]=e;
+        if(e.at){ const r=rec(e.g,e.at); at.set(e.g,r); bs.push(r.box); }
+      }
+      // A new verse normally lands on untouched pixels. Draw just those entries in order,
+      // without clipping, clearing or replaying the chapter. Overlap still needs both layers.
+      const area=bs.reduce(join,null);
+      if(!area) return 0;
+      if(!o.live()&&!previous.some(r=>meets(r.box,area))) return fill(entries,g=>at.has(g));
       const known=rowsOf([...at.values()].map(r=>r.box)), B=Math.max(1,CFG.BAND_PX); let n=0;
       const cut=(y,dn)=>{ for(const r of known) if(y>r.t&&y<r.b){ const z=dn?r.b:r.t; return Math.abs(z-y)<=B?z:y; } return y; };
       for(const iv of rowsOf(bs.map(b=>({t:cut(b.t,false),b:cut(b.b,true)})))){
@@ -167,7 +177,11 @@
       const units=unitsOf(p.groups,p.rows,p.sync), now=units.filter(u=>u.sync);
       const first=now.length?p.place(g=>now.some(u=>u.keep.has(g.verse==null?'-':g.verse))):[];
       p.bucket(first.filter(e=>e.orphan));   // every group that may be an orphan is in `now` (sync): the bucket is laid out once, before the canvas is sized
-      const {w,h}=measure(); back(w,h); ctx.clearRect(0,0,w,h); stat={full:true,box:{l:0,t:0,r:w,b:h}}; shown={w,h,at:new Map()}; live=null;
+      const {w,h}=measure(); back(w,h);
+      // The host already cleared the chapter before its read. Preserve that blank backing
+      // store, unless a reset, a previous load or an unfinished pen stroke invalidated it.
+      if(!shown||shown.at.size||prog||live) ctx.clearRect(0,0,w,h);
+      stat={full:true,box:{l:0,t:0,r:w,b:h}}; shown={w,h,at:new Map()}; live=null;
       prog={p,left:units.filter(u=>!u.sync),list:p.groups.map(g=>({g,at:null})),idx:new Map(p.groups.map((g,i)=>[g,i]))};
       add(first); slice(); if(prog) later();   // the first slice in the load's own task: the ink in view starts at once, and is never more than a slice
     }

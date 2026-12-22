@@ -173,7 +173,8 @@
     // memo: within ONE placements() (first-scroll fix, 2026-12-20), the lines by verse|lang and each element's measurer (its text, read once; rects stay live). It was a query of every verse per lookup.
     let memo=null; const lineEl=(n,lang)=>{ if(memo) return memo.lines.get(n+'|'+lang)||null; for(const L of lineEls()) if(L.n===n&&L.lang===lang) return L.el; return null; };
     const mz=el=>{ if(!memo) return measurer(el); let m=memo.ms.get(el); if(!m) memo.ms.set(el,m=measurer(el)); return m; };   // reversed below: the FIRST line of a verse|lang wins, as lineEl's search
-    function scoped(f){ if(memo) return f(); const all=lineEls(); memo={all,lines:new Map(all.slice().reverse().map(L=>[L.n+'|'+L.lang,L.el])),ms:new Map()}; try{ return f(); }finally{ memo=null; } }
+    function lineIndex(){ const all=lineEls(); return {all,lines:new Map(all.slice().reverse().map(L=>[L.n+'|'+L.lang,L.el]))}; }
+    function scoped(f,index){ if(memo) return f(); memo={...(index||lineIndex()),ms:new Map()}; try{ return f(); }finally{ memo=null; } }
 
     // Anchor a finished stroke: the line under its box, the characters under it, the range's rect.
     function anchor(pts,t0){
@@ -225,18 +226,22 @@
       if(!keep) layoutBucket(container,bucket,fin.filter(p=>p.orphan),local);
       return fin;
     }
+    function ensureCanvas(){ if(canvas.parentNode!==container){ container.appendChild(canvas); paint.reset(); } }
     // A load into an EMPTY canvas (every chapter open: the host's load([]) runs first) is placed AND drawn progressively, the view's verses first (PAInkPaint.progress);
     // with no verses yet, the host's render() after them starts it. A load while ink is shown (the host's re-read) is the whole repaint: a slice there blanked the ink in view.
-    function fresh(){ if(dead) return; paint.reset(); if(canvas.parentNode!==container) container.appendChild(canvas); unseen=!container.querySelectorAll('.verse').length; if(unseen||!groups.length) return reflow();
+    function fresh(){ if(dead) return;
+      unseen=!container.querySelectorAll('.verse').length;
+      if(unseen||!groups.length){ paint.reset(); return reflow(); }
+      ensureCanvas();
       scoped(()=>{ const rows=new Map(); for(const L of memo.all){ const r=local(L.el.getBoundingClientRect()), o=rows.get(L.n); rows.set(L.n,!o?r:{top:Math.min(o.top,r.top),height:Math.max(o.top+o.height,r.top+r.height)-Math.min(o.top,r.top)}); }
-        const load={};
-        paint.progress({groups,rows,place:keep=>placements(keep,load),batch:scoped,sync:loose,bucket:ps=>layoutBucket(container,bucket,ps,local)}); }); }
+        const load={}, index={all:memo.all,lines:memo.lines};   // line elements last until render(), text nodes can change on each marks update
+        paint.progress({groups,rows,place:keep=>placements(keep,load),batch:fn=>scoped(fn,index),sync:loose,bucket:ps=>layoutBucket(container,bucket,ps,local)}); }); }
     // May be an orphan (no line, or a word-pinned quote no longer at its place): placed with the view, so the bucket is laid out once (PAInkPaint.progress).
     const loose=g=>{ const el=g.verse!=null&&lineEl(g.verse,g.lang); return !el||(!Frame.isLine(g)&&resolveRange(mz(el).text,g).orphan); };
     // Re-measure every anchor and repaint only the box that changed (PAInkPaint): a pen lift on a long chapter
     // must not redo the whole 16-megapixel canvas. The canvas is re-appended when the host rebuilt the list.
     function reflow(){
-      if(dead) return; if(canvas.parentNode!==container){ container.appendChild(canvas); paint.reset(); }
+      if(dead) return; ensureCanvas();
       paint.paint(placements(),!!cur);   // placements() lays the bucket out first: the canvas must cover it; the drawing pass is PAInkPaint's
     }
     // Two passes, the pad's compose order (PAInkPaint's fill): every highlighter stroke first, then the ink over it. A stroke with no t (written before the pen sheet) is a pen stroke.

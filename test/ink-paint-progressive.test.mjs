@@ -63,6 +63,28 @@ function progressive(width, srcs = {}) {
 const strokesIn = (gs) => gs.reduce((a, g) => a + g.strokes.length, 0);
 const json = (pl) => JSON.stringify(pl.map((p) => [p.g.verse, p.g.lang, p.at, p.orphan]));
 
+test('separate verses use the blank canvas directly and reuse the chapter line index', () => {
+  const { dom, I } = progressive(1024), ops = I.canvas.ctx.ops;
+  const groups = [1, 2, 3].map(verse => ({ verse, lang: 'en', frame: 'line', fx: 10, fy: 1, fw: 1000,
+    strokes: [{ p: [[0, 0, 0.5], [10, 5, 0.5]], w: 2, c: '#222' }] }));
+  I.load({});
+  ops.length = 0;
+  I.load(groups);
+  assert.ok(I.pending() > 0);
+  let reads = 0;
+  const query = dom.container.querySelectorAll;
+  dom.container.querySelectorAll = sel => { if (sel === '.verse') reads++; return query(sel); };
+  dom.flush();
+  assert.equal(reads, 0);
+  assert.equal(ops.includes('clear'), false);
+  assert.equal(ops.includes('clip'), false);
+  // Make the second verse overlap the first. Replaying both layers is now necessary.
+  groups[1] = { ...groups[1], fy: 1 + dom.verses[0].en.top - dom.verses[1].en.top };
+  open(I, groups);
+  dom.flush();
+  assert.ok(ops.includes('clip'));
+});
+
 test('the first frame presents the initial ink before more work, and a stale task cannot advance a replacement load', () => {
   const o = progressive(1024), ink = heavyInk(), { raf, timers } = o.dom.L;
   o.dom.flush();

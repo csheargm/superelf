@@ -77,13 +77,15 @@ const install = (frame) => frame.evaluate(() => {
   // One pass top to bottom, STEP_PX a frame; with `ink`, INK.load(ink) at frame `loadAt` (timed, its draws counted).
   async function pass({ ink, loadAt, step, long }) {
     list.scrollTop = 0; await frameDone(); await frameDone();
-    const gaps = []; let last = performance.now(), loadMs = null, syncDraws = null, syncRects = null, draws0 = draws;
+    const gaps = [], slow = []; let last = performance.now(), loadMs = null, syncDraws = null, syncRects = null, draws0 = draws;
     for (let i = 0; i < 3000 && list.scrollTop < list.scrollHeight - list.clientHeight - 1; i++) {
       if (ink && i === loadAt) { const d0 = draws, r0 = rects, a = performance.now(); INK.load(ink); loadMs = performance.now() - a; syncDraws = draws - d0; syncRects = rects - r0; }
-      list.scrollTop += step; await frameDone(); const t = performance.now(); gaps.push(t - last); last = t;
+      list.scrollTop += step; await frameDone(); const t = performance.now(); gaps.push(t - last);
+      if (t - last > long) slow.push({ frame: i, ms: Math.round(t - last), draws: draws - draws0, pending: pending() });
+      last = t;
     }
     const worst = Math.max(...gaps.slice(1)), over50 = gaps.slice(1).filter((g) => g > long).length;
-    return { frames: gaps.length, worst: Math.round(worst), over50, loadMs: loadMs && Math.round(loadMs), syncDraws, syncRects, passDraws: draws - draws0, pending: pending() };
+    return { frames: gaps.length, worst: Math.round(worst), over50, loadMs: loadMs && Math.round(loadMs), syncDraws, syncRects, passDraws: draws - draws0, pending: pending(), slow };
   }
   async function drain() { for (let i = 0; i < 600 && pending() > 0; i++) await frameDone(); await frameDone(); return pending(); }
   // Every placed group: is the canvas inked at the middle of its first stroke? (device px, a 7x7 box; scrolled to it first)
