@@ -1,4 +1,13 @@
 {
+  "v5.87.1": {
+    "date": "2026-12-22",
+    "time": "2026-12-22T22:47:12.028Z",
+    "features": [],
+    "fixes": [
+      "夜间修复到时停止发布 · Stop nightly fix publication at the deadline"
+    ],
+    "through": "6da1e2fea5d50e5eed8d570e506e4cc2c3423919"
+  },
   "v5.87.0": {
     "date": "2026-12-22",
     "time": "2026-12-22T22:12:26.210Z",
