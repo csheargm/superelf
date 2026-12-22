@@ -12,6 +12,7 @@ import { blobId, makeBuildId, BUILD_MARKER, HEAD_TTL_MS, GIT_SHORT, NOTE_SHORT, 
 import { ROOT } from './helpers-panote-routing.mjs';
 
 const WEB = fs.readFileSync(path.join(ROOT, 'web.mjs'), 'utf8');
+const ROUTES = fs.readFileSync(path.join(ROOT, 'lib', 'version-routes.mjs'), 'utf8');
 const SHA = 'abcdef0123456789abcdef0123456789abcdef01';
 const tmpRoot = (content) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-buildid-'));
@@ -60,8 +61,8 @@ test('no git, or no PANote on disk: the id names what it can and never throws', 
 test('web.mjs shows it in the shell version line and stamps it into every app page', () => {
   assert.match(WEB, /import \{ makeBuildId, BUILD_MARKER, readRevision, readRevisionDate \} from '\.\/lib\/buildid\.mjs';/);
   assert.match(WEB, /const buildId = makeBuildId\(ROOT, gitHead, undefined, /, 'one git invocation, the existing gitHead (R3)');
-  assert.match(WEB, /const appVersion = \(\) => \{ try \{ const b = buildId\(\); return 'v' \+ pkgVersion\(\) \+ plusN\(\) \+ \(b \? ' · ' \+ b : ''\); \}/);
-  assert.match(WEB, /fillShellMarkers\(readShell\(ROOT\), \{ version: appVersion\(\), vtime: appVTime\(\), vdate: buildId\.date\(\),/, 'the date/time goes to the footer attributes, drawn in the viewer zone (web/version-time.js), through the helper the self-publish preview shares (R3)');
+  assert.match(ROUTES, /const appVersion = \(\) => \{ try \{ const b = buildId\(\); return 'v' \+ pkgVersion\(\) \+ plusN\(\) \+ \(b \? ' · ' \+ b : ''\); \}/);
+  assert.match(ROUTES, /sendShell\(res, \{ version: appVersion\(\), vtime: appVTime\(\), vdate: buildId\.date\(\),/, 'the date/time goes to the footer attributes, drawn in the viewer zone (web/version-time.js), through the helper the self-publish preview shares (R3)');
   const loop = WEB.indexOf('html = html.split(c.marker).join(snippet);');
   const stamp = WEB.indexOf('html = html.split(BUILD_MARKER).join(buildId());');
   assert.ok(loop > 0 && stamp > loop, 'stamped AFTER the components are inlined — the marker lives in one of them');
@@ -85,8 +86,8 @@ test('id.head() is the same TTL\'d HEAD the id uses — one git invocation share
   clock += HEAD_TTL_MS;
   assert.equal(id.head(), SHA);
   assert.equal(heads, 2, 'and both notice a new HEAD after the TTL');
-  assert.match(WEB, /const plusN = \(\) => \{ const n = autoSince\(ROOT, buildId\.head\(\)\)\.n;/, 'appVersion\'s +N reads the SAME HEAD');
-  assert.match(WEB, /appNotesJson\(ROOT, undefined, buildId\.head\(\)\)/, 'and so does the Release Notes sheet');
+  assert.match(ROUTES, /const plusN = \(\) => \{ const n = autoSince\(ROOT, buildId\.head\(\)\)\.n;/, 'appVersion\'s +N reads the SAME HEAD');
+  assert.match(ROUTES, /appNotesJson\(ROOT, undefined, buildId\.head\(\)\)/, 'and so does the Release Notes sheet');
 });
 
 test('a folder with no .git takes its commit from REVISION, so the build id changes on every deploy', () => {

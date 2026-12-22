@@ -1241,8 +1241,38 @@ function faceHtml(a){
   return `<span class="face"><b>${esc(f.value)}</b> ${esc(f.label)}${age?` <i>· ${esc(age)}</i>`:''}</span>`;
 }
 
-async function loadApps(){
-  let apps=[]; try{ apps=await (await api('/api/apps')).json(); if(Array.isArray(apps)) PASW.remember(SW_APPS_KEY,apps); }catch{ apps=PASW.recall(SW_APPS_KEY)||[]; /* no node: the list from the last online load (offline-first) */ }
+// TODO(R4): move grid and family refresh coordination into the drawer module.
+let appListGeneration=0;
+async function fetchAppList(generation){
+  try{
+    const response=await api('/api/apps');
+    if(response.status>=500) return PASW.recall(SW_APPS_KEY)||[];
+    if(!response.ok) return [];
+    const apps=await response.json();
+    if(!Array.isArray(apps)) return [];
+    if(generation===appListGeneration) PASW.remember(SW_APPS_KEY,apps);
+    return apps;
+  }catch{ return PASW.recall(SW_APPS_KEY)||[]; } // offline fallback
+}
+let latestAppList;
+function requestAppList(){
+  latestAppList=fetchAppList(++appListGeneration);
+  return latestAppList;
+}
+// Both sections need the same list. Wait for saved order only on the first draw.
+function refreshAppSections(profileReady=Promise.resolve()){
+  const appList=requestAppList();
+  // A refresh may already have drawn before the profile supplied the order.
+  // Redraw the latest list once with that order, without fetching again.
+  const grid=profileReady.finally(()=>drawLatestApps(latestAppList));
+  return Promise.allSettled([grid,loadFamilyApps(appList)]);
+}
+async function loadApps(){ return drawLatestApps(requestAppList()); }
+async function drawLatestApps(appList){
+  const apps=await appList;
+  if(appList===latestAppList) drawApps(apps);
+}
+function drawApps(apps){
   const ownApps=apps.filter(a=>a.uid===UID);
   LINK_APPS=new Set(ownApps.filter(a=>a.links===true).map(a=>a.name));
   const wasOwnBar=frameOwnBar();
@@ -1303,7 +1333,7 @@ function appMenu(name, anchor){
     if(a==='edit-app') PAAppEdit.open(name,anchor.closest('.dapp')?.querySelector('.dapp-name')?.textContent);
     else if(a==='up') moveApp(name,-1);
     else if(a==='dn') moveApp(name,1);
-    else if(a==='share'){ await api('/api/apps/'+encodeURIComponent(name)+'/share',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({shared:!shared})}); loadApps(); loadFamilyApps(); }
+    else if(a==='share'){ await api('/api/apps/'+encodeURIComponent(name)+'/share',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({shared:!shared})}); refreshAppSections(); }
     else if(a==='publish') PAPublish.open(name);
     else if(a==='bump'){
       const g=await relayJson(api('/api/apps/'+encodeURIComponent(name)+'/bump',{method:'POST'}),'request');
@@ -1367,8 +1397,8 @@ const DEMO_FAMILY_NOTE='家庭应用仅在私有部署的 superelf 上可用 · 
 // The newest call, and its promise: an older call still in flight must not write over it, and resolves when the
 // newest has drawn, so a caller that awaits loadFamilyApps() always finds the drawer filled.
 let familyGen=0, familyLatest=Promise.resolve();
-function loadFamilyApps(){ const gen=++familyGen, p=drawFamilyApps(gen); familyLatest=p; return p; }
-async function drawFamilyApps(gen){
+function loadFamilyApps(list){ const gen=++familyGen, p=drawFamilyApps(gen,list); familyLatest=p; return p; }
+async function drawFamilyApps(gen,list){
   const stale=()=>gen!==familyGen;
   // The demo node (lib/demo-boot.mjs sets PADemoAuth) has no family: a muted note, no /api/family-apps request.
   if(window.PADemoAuth){ const d=$('#dFamily'); d.textContent=''; const n=document.createElement('span'); n.id='dFamilyDemo'; n.style.cssText='color:var(--muted);font-size:13px'; n.textContent=DEMO_FAMILY_NOTE; d.appendChild(n); return; }
@@ -1379,7 +1409,14 @@ async function drawFamilyApps(gen){
   // online answer, landing after a newer 403 had dropped the saved list, saved it again and drew it.
   try{ const r=await api('/api/family-apps'); if(stale()) return familyLatest; if(r.status===401||r.status===403){ denied=true; try{ localStorage.removeItem(SW_FAMILY_KEY); }catch{ /* blocked storage: nothing was kept */ } } if(!r.ok) throw new Error('HTTP '+r.status); apps=await r.json(); if(stale()) return familyLatest; if(!Array.isArray(apps)) throw new Error('bad list'); rememberFamily({apps}); }
   catch{ if(stale()) return familyLatest; offline=!denied; apps=denied?null:(recallFamily().apps||null); }   // R5: the failure is shown below (the offline mark, or the could-not-load line)
-  let myNames=new Set(); try{ (await (await api('/api/apps')).json()).forEach(a=>myNames.add(a.name)); }catch{ (PASW.recall(SW_APPS_KEY)||[]).forEach(a=>myNames.add(a.name)); }
+  // A fork can refresh just the grid while the family request is in flight.
+  const shared=!!list;
+  let own=await (list||fetchAppList());
+  while(shared&&list!==latestAppList&&!stale()){
+    list=latestAppList;
+    own=await list;
+  }
+  const myNames=new Set(own.map(a=>a.name));
   if(stale()) return familyLatest;
   const el=$('#dFamily');
   PADrawerSections.count('secFamily',apps?apps.length:0);
@@ -1404,7 +1441,7 @@ $('#dFamily').onclick=async(e)=>{
   if(ob){ openApp(ob.dataset.fopen,ob.dataset.fslug,ob.dataset.ftitle); return; }
   const fb=e.target.closest('[data-ffork]');
   if(fb){ if(!confirm(`复制「${fb.dataset.fslug}」？ · Fork "${fb.dataset.fslug}"?`)) return; const g=await relayJson(api('/api/apps/fork',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({fromUid:fb.dataset.ffork,slug:fb.dataset.fslug})}),'request');
-    if(g.ok&&g.data&&g.data.ok){loadApps();loadFamilyApps();} else alert(g.ok?(g.data.error||'复制被拒绝。 · Fork refused'):g.text); }
+    if(g.ok&&g.data&&g.data.ok){refreshAppSections();} else alert(g.ok?(g.data.error||'复制被拒绝。 · Fork refused'):g.text); }
 };
 $('#back').onclick=goHome;   // the button says Home, so it goes Home (it used to open the drawer)
 
@@ -2900,6 +2937,7 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   upload:(b)=>relayCall('/api/upload',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)},'raw')});
 /* PA_UPDATE_JS */   /* TODO(R4 seam): the boot block below (reload, loaders, new-feature dots) belongs in web/boot.js like app-frame.js */
 /* PA_SW_CLIENT_JS */
+/* PA_OFFLINE_DB_JS */
 /* PA_OFFLINE_JS */
 /* PA_OFFLINE_PREFS_JS */
 /* PA_ATTACH_COPY_JS */
@@ -2927,13 +2965,14 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   PAUsage.start();   // owner only: the usage counter (web/usage.js, docs/adr/0052)
   if(window.PADemoAdmin) PADemoAdmin.refresh();   // owner only: ⋯ → 演示管理 · Demo admin on the private node (lib/demo-admin-ui.mjs)
   applyShellFontScale();   // the saved A-/A+ scale must apply to the shell on boot, not only when tapped
-  await refreshChatModels();   // also sets the main chat's lane and chooser (syncShellModel)
-  // Fetch the profile (ME, incl. appOrder) in parallel; gate only the app grid on it so the
-  // saved My-Apps order applies on first paint, while convos/family load concurrently.
-  const profileReady=loadProfile().then(()=>{ PALangSwitch.fromProfile(); PADrawerSections.paint(); });   // the account's language, then its remembered sections   // the account's remembered sections
+  const modelsReady=refreshChatModels();
+  const profileReady=loadProfile().then(()=>{ PALangSwitch.fromProfile(); PADrawerSections.paint(); });
   profileReady.then(()=>profileLoaded(),()=>profileLoaded());   // settled either way (a paint error included): the app broker never hangs
   PATipsShell.ready(profileReady);   // the shell's tips read their 'seen' list from the profile (web/tips-store.js)
-  await Promise.allSettled([profileReady.finally(loadApps), loadFamilyApps(), loadConvos(), convoId?openConvo(convoId):Promise.resolve()]);
+  await Promise.allSettled([
+    modelsReady, refreshAppSections(profileReady), loadConvos(),
+    convoId?openConvo(convoId):Promise.resolve()
+  ]);
   if(!convoId) showEmptyState();
   if(refreshing){ try{ sessionStorage.removeItem('pa_refreshing'); }catch{} $('#reload').classList.remove('spin'); }
   reopenAfterUpdate();   // the app that was open when PAUpdate reloaded the page (web/update.js)

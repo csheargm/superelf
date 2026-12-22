@@ -34,7 +34,7 @@ function harness({ uid = 'u1', db = 'yes' } = {}) {
     read: async (slug, path) => { node.reads.push(path); if (node.readNet) return NET; const t = node.files.get(key(slug, path)); return t == null ? { ok: false, code: 'not-found', status: 404 } : { ok: true, text: t }; },
     post: async (slug, path, text) => { if (node.postFail) { const r = node.postFail; node.postFail = null; return r; } node.posts.push([path, text]); node.files.set(key(slug, path), text); return { ok: true, bytes: text.length }; },
     merge: mergeOffline, state: o.syncState, onTrigger: null });
-  return { o, s, f, line, node, writes: () => f.rows(OFF_DB, 'writes'), files: () => f.rows(OFF_DB, 'files') };
+  return { o, s, f, line, node, store, writes: () => f.rows(OFF_DB, 'writes'), files: () => f.rows(OFF_DB, 'files') };
 }
 const queue = (h, path, text) => h.o.write('notes', path, text, async () => NET);
 
@@ -285,9 +285,9 @@ test('regression: the store fails after the POST (a reload under the drain) → 
   await h.o.read('notes', 'entry-a.json', async () => ({ ok: true, text: base }));
   await queue(h, 'entry-a.json', nb(30, [page('p', 30, 'mine')]));
   h.node.files.set('notes/entry-a.json', nb(50, [page('p', 50, 'theirs')]));   // the node's page is NEWER: this device's edit becomes the copy
-  // A store that dies right after the POST: the same drain over a db whose next put after a POST throws.
+  // A store that dies right after the POST: the same drain over a db whose next update after a POST throws.
   const real = offDb(h.f.idb); let crashNext = false, crashAfterPost = true;
-  const db = { ...real, put: async (st, v) => { if (crashNext) { crashNext = false; throw new Error('store gone'); } return real.put(st, v); } };
+  const db = { ...real, update: async (...args) => { if (crashNext) { crashNext = false; throw new Error('store gone'); } return real.update(...args); } };
   const sync = makeSync({ db, uid: () => 'u1', now: () => 7000 + h.node.posts.length, reachable: async () => true,
     read: async (slug, path) => { const t = h.node.files.get(`${slug}/${path}`); return t == null ? { ok: false, code: 'not-found', status: 404 } : { ok: true, text: t }; },
     post: async (slug, path, text) => { h.node.posts.push([path, text]); h.node.files.set(`${slug}/${path}`, text); crashNext = crashAfterPost; return { ok: true, bytes: text.length }; },
@@ -314,4 +314,365 @@ test('regression: the store fails after the POST (a reload under the drain) → 
   crashAfterPost = false;
   assert.equal(await sync.drain(), 'drained');
   assert.equal(h.node.posts.length, 3, 'the prepared text no longer matches the node: merged and posted again');
+});
+
+// TODO(R4): split the in-flight save cases into their own suite with a shared sync harness.
+for (const stage of ['reachable', 'read']) {
+  test('keep a newer offline edit queued during ' + stage, async () => {
+    const h = harness();
+    await h.o.boot();
+    const path = 'entry-a.json';
+    const v2 = nb(40, [page('p', 40, 'newer')]);
+    await queue(h, 'journal.json', JSON.stringify({ entries: [{ id: 'a' }] }));
+    await queue(h, path, nb(30, [page('p', 30, 'older')]));
+    const sync = makeSync({
+      db: offDb(h.f.idb), uid: () => 'u1', now: () => 9000,
+      reachable: async () => {
+        if (stage === 'reachable') assert.equal((await queue(h, path, v2)).offline, true);
+        return true;
+      },
+      read: async () => {
+        if (stage === 'read') assert.equal((await queue(h, path, v2)).offline, true);
+        return { ok: false, code: 'not-found', status: 404 };
+      },
+      post: async (slug, name, text) => {
+        h.node.files.set(slug + '/' + name, text);
+        return { ok: true };
+      },
+      merge: mergeOffline, state: h.o.syncState, onTrigger: null
+    });
+    assert.equal(await sync.drain(), 'deferred');
+    assert.equal(h.node.files.size, 0, 'the journal waits for its entry');
+    await h.s.drain();
+    assert.equal(h.node.files.get('notes/' + path), v2);
+    assert.equal(h.writes().length, 0);
+  });
+}
+
+for (const phase of ['POST', 'cleanup']) test('preserve remote pages for an edit during ' + phase, async () => {
+  const h = harness();
+  await h.o.boot();
+  const path = 'entry-a.json';
+  const key = 'notes/' + path;
+  const original = page('p', 10, 'base');
+  await h.o.read('notes', path, async () => ({ ok: true, text: nb(10, [original]) }));
+  await queue(h, path, nb(30, [page('p', 30, 'first')]));
+  h.node.files.set(key, nb(20, [original, page('q', 20, 'remote')]));
+  const edit = () => queue(h, path, nb(40, [page('p', 40, 'second')]));
+  const db = offDb(h.f.idb);
+  const del = db.del;
+  if (phase === 'cleanup') db.del = async (...args) => {
+    await edit();
+    return del(...args);
+  };
+  const sync = makeSync({
+    db, uid: () => 'u1', now: () => 9000,
+    reachable: async () => true,
+    read: async () => ({ ok: true, text: h.node.files.get(key) }),
+    post: async (_, name, text) => {
+      if (phase === 'POST') await edit();
+      h.node.files.set(key, text);
+      return { ok: true };
+    },
+    merge: mergeOffline, state: h.o.syncState, onTrigger: null
+  });
+  await sync.drain();
+  const contents = () => JSON.parse(h.node.files.get(key)).pages.map(p => p.pageHtml).sort();
+  assert.deepEqual(contents(), ['first', 'remote']);
+  await h.s.drain();
+  assert.deepEqual(contents(), ['remote', 'second']);
+});
+
+test('a read warming the mirror cannot supersede a save after the lookup', async () => {
+  const h = harness(), path = 'entry-read.json';
+  const update = h.store.update;
+  h.store.update = async (...args) => {
+    h.store.update = update;
+    await queue(h, path, '{"new":true}');
+    return update(...args);
+  };
+  await h.o.read('notes', path, async () => ({ ok: true, text: '{}' }));
+  assert.equal(h.files()[0].queued, true);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get('notes/' + path), '{"new":true}');
+});
+
+for (const [path, first, second] of [
+  ['entry-online.json', '{"edit":1}', '{"edit":2}'],
+  ['tasks.md', '- [ ] Walk', '- [x] Walk']
+]) test('online edit during an older POST is sent after it: ' + path, async () => {
+  const h = harness();
+  await queue(h, path, first);
+  let direct = 0;
+  const sync = makeSync({
+    db: h.store, uid: () => 'u1', now: () => 9000, reachable: async () => true,
+    read: async () => ({ ok: false, code: 'not-found' }),
+    post: async (_, name, text) => {
+      const result = await h.o.write('notes', name, second, async () => {
+        direct++;
+        return { ok: true };
+      });
+      assert.equal(result.offline, true);
+      h.node.files.set('notes/' + name, text);
+      return { ok: true };
+    },
+    merge: mergeOffline, state: h.o.syncState
+  });
+  assert.equal(await sync.drain(), 'drained');
+  assert.equal(direct, 0);
+  assert.equal(h.writes().length, 1);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get('notes/' + path), second);
+});
+
+test('a late transaction abort rolls back both stores and cannot acknowledge a failed prepare', async () => {
+  const h = harness(), path = 'entry-abort.json';
+  h.f.state.abortPut = 'files';
+  assert.equal((await queue(h, path, '{}')).ok, false);
+  assert.deepEqual(h.writes(), []);
+  assert.deepEqual(h.files(), []);
+  await queue(h, path, '{}');
+  h.f.state.abortPut = 'files';
+  assert.equal(await h.s.drain(), 'error');
+  assert.equal(h.writes().length, 1);
+  assert.equal(h.node.posts.length, 0);
+  assert.equal(await h.s.drain(), 'drained');
+});
+
+for (const reader of ['same tab', 'another tab', 'online tab']) test('only the editor that saw a merged page can delete it: ' + reader, async () => {
+  const h = harness(), path = 'entry-deleted.json', key = 'notes/' + path;
+  const original = page('a', 1, 'original');
+  await h.o.read('notes', path, async () => ({ ok: true, text: nb(1, [original]) }));
+  await queue(h, path, nb(2, [page('a', 2, 'updated')]));
+  h.node.files.set(key, nb(3, [original, page('b', 3, 'remote')]));
+  assert.equal(await h.s.drain(), 'drained');
+  const tab = reader === 'same tab' ? h.o : makeOffline({ db: offDb(h.f.idb), uid: () => 'u1',
+    now: () => 1000, onLine: () => true, line: () => null, recall: () => null });
+  const reopened = await tab.read('notes', path, async () =>
+    reader === 'online tab' ? { ok: true, text: h.node.files.get(key) } : NET);
+  const pages = JSON.parse(reopened.text).pages;
+  assert.deepEqual(pages.map(p => p.id), ['a', 'b']);
+  await queue(h, path, nb(4, pages.slice(0, 1)));
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(key)).pages.map(p => p.id), reader === 'same tab' ? ['a'] : ['a', 'b']);
+});
+
+test('an older Markdown write stays superseded under warm cache pressure', async () => {
+  const h = harness();
+  await h.o.boot();
+  await queue(h, 'tasks.md', 'old');
+  await h.o.write('notes', 'tasks.md', 'new', async () => {
+    h.node.files.set('notes/tasks.md', 'new');
+    return { ok: true };
+  });
+  for (let i = 0; i < 55; i++) await h.o.read('notes', i + '.json', async () => ({ ok: true, text: '{}' }));
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get('notes/tasks.md'), 'new');
+  assert.equal(h.writes().length, 0);
+});
+
+test('a read begun before a merge and later online edits cannot drop an unseen page', async () => {
+  const h = harness(), path = 'entry-new.json', key = 'notes/' + path;
+  const base = nb(1, [page('p', 1, 'base')]);
+  await h.o.read('notes', path, async () => ({ ok: true, text: base }));
+  await queue(h, path, nb(2, [page('p', 2, 'local')]));
+  h.node.files.set(key, nb(3, [page('p', 1, 'base'), page('q', 3, 'remote')]));
+  const other = makeOffline({ db: offDb(h.f.idb), uid: () => 'u1', now: () => 2000,
+    onLine: () => true, line: () => null, recall: () => null });
+  let reads = 0;
+  const result = await other.read('notes', path, async () => {
+    if (++reads === 1) { await h.s.drain(); return { ok: true, text: base }; }
+    return { ok: true, text: h.node.files.get(key) };
+  });
+  assert.equal(JSON.parse(result.text).pages.length, 2);
+  for (const revision of [4, 5]) {
+    const text = nb(revision, [page('p', revision, 'edit' + revision)]);
+    const saved = await h.o.write('notes', path, text, async () => {
+      h.node.files.set(key, text);
+      return { ok: true };
+    });
+    assert.equal(saved.offline, true);
+  }
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(key)).pages.map(p => p.pageHtml), ['edit5', 'remote']);
+});
+
+test('an older tab deletes only the journal entries it actually saw across successive merges', async () => {
+  const h = harness(), path = 'journal.json', key = 'notes/' + path;
+  const index = (...ids) => JSON.stringify({ entries: ids.map(id => ({ id, updated: 1 })) });
+  const read = async () => ({ ok: true, text: h.node.files.get(key) });
+  const other = makeOffline({ db: offDb(h.f.idb), uid: () => 'u1', now: () => 1000,
+    onLine: () => true, line: () => null, recall: () => null });
+  h.node.files.set(key, index('a'));
+  await h.o.read('notes', path, read);
+  await queue(h, path, index('a', 'b'));
+  h.node.files.set(key, index('a', 'q'));
+  await h.s.drain();
+  assert.equal((await other.read('notes', path, read)).text, index('a', 'b', 'q'));
+  await queue(h, path, index('a', 'b', 'c'));
+  await h.s.drain();
+  assert.equal(h.node.files.get(key), index('a', 'b', 'c', 'q'));
+  await other.write('notes', path, index('a', 'b'), async () => NET);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get(key), index('a', 'b', 'c'));
+});
+
+// TODO(R4): move the journal race cases into a suite sharing the sync harness.
+const journalPath = 'journal.json';
+const journalText = letters => JSON.stringify({ entries: [...letters].map(id => ({ id, updated: 1 })) });
+const openJournal = (client, text) => client.read('notes', journalPath, async () => ({ ok: true, text }));
+
+test('two tabs retain both additions during an upload', async () => {
+  const h = harness(), key = 'notes/' + journalPath;
+  const other = makeOffline({ db: offDb(h.f.idb), uid: () => 'u1', now: () => 1234,
+    onLine: () => true, line: () => null, recall: () => null });
+  h.node.files.set(key, journalText('a'));
+  for (const client of [h.o, other]) await openJournal(client, h.node.files.get(key));
+  await queue(h, journalPath, journalText('ab'));
+  const drain = makeSync({
+    db: h.store, uid: () => 'u1', now: () => 2000, reachable: async () => true,
+    state: h.o.syncState, merge: mergeOffline,
+    read: async () => ({ ok: true, text: h.node.files.get(key) }),
+    post: async (_, name, text) => {
+      const result = await other.write('notes', name, journalText('ac'), async () => NET);
+      assert.ok(result.ok);
+      h.node.files.set(key, text);
+      return { ok: true };
+    }
+  });
+  assert.equal(await drain.drain(), 'drained');
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(key)).entries.map(e => e.id).sort(), ['a', 'b', 'c']);
+});
+
+test('an old response cannot overwrite a newer save on offline reopen', async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  const delayed = Promise.withResolvers(), started = Promise.withResolvers();
+  const request = h.o.read('notes', journalPath, async () => { started.resolve(); return delayed.promise; });
+  await started.promise;
+  const saved = await h.o.write('notes', journalPath, journalText('ab'), async () => ({ ok: true }));
+  assert.ok(saved.ok);
+  delayed.resolve({ ok: true, text: journalText('a') });
+  assert.equal((await request).text, journalText('ab'));
+  assert.equal((await h.o.read('notes', journalPath, async () => NET)).text, journalText('ab'));
+});
+
+test('a failed mirror lookup leaves the online write available', async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  h.store.get = h.store.enqueue = h.store.update = async () => { throw Error('store closed'); };
+  let calls = 0;
+  const r = await h.o.write('notes', journalPath, journalText('ab'), async () => {
+    calls++;
+    return { ok: true };
+  });
+  assert.equal(calls, 1);
+  assert.equal(r.ok, true);
+});
+
+for (const status of [403, 413]) test('a rejected sync does not mask another HTTP ' + status, async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  await queue(h, journalPath, journalText('ab'));
+  const denied = { ok: false, code: status === 413 ? 'too-large' : 'unauthorized', status };
+  h.node.postFail = denied;
+  assert.equal(await h.s.drain(), 'failed');
+  assert.equal(h.files()[0].prepared, undefined);
+  let calls = 0;
+  const r = await h.o.write('notes', journalPath, journalText('abc'), async () => {
+    calls++;
+    return denied;
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(r, denied);
+  assert.equal(h.writes().length, 1);
+});
+
+test('a foreground POST cannot supersede another tab’s newer queued draft', async () => {
+  const h = harness(), key = 'notes/' + journalPath;
+  const other = makeOffline({ db: offDb(h.f.idb), uid: () => 'u1', now: () => 1000,
+    onLine: () => true, line: () => null, recall: () => null });
+  for (const client of [h.o, other]) await openJournal(client, journalText('a'));
+  const saved = await h.o.write('notes', journalPath, journalText('ab'), async () => {
+    const edit = await other.write('notes', journalPath, journalText('ac'), async () => NET);
+    assert.equal(edit.offline, true);
+    h.node.files.set(key, journalText('ab'));
+    return { ok: true };
+  });
+  assert.ok(saved.ok);
+  assert.equal(h.files()[0].queued, true);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(key)).entries.map(e => e.id).sort(), ['a', 'b', 'c']);
+});
+
+for (const first of [0, 1]) test('overlapping reads retain the latest request, first response ' + first, async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  const calls = [];
+  for (const text of [journalText('ab'), journalText('abc')]) {
+    const start = Promise.withResolvers(), reply = Promise.withResolvers();
+    const result = h.o.read('notes', journalPath, async () => { start.resolve(); return reply.promise; });
+    await start.promise;
+    calls.push(async () => { reply.resolve({ ok: true, text }); return (await result).text; });
+  }
+  await calls[first]();
+  assert.equal(await calls[1 - first](), journalText('abc'));
+  assert.equal((await h.o.read('notes', journalPath, async () => NET)).text, journalText('abc'));
+});
+
+for (const status of [403, 413]) test('an edit during upload still exposes a later ' + status, async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  await queue(h, journalPath, journalText('ab'));
+  const sync = makeSync({
+    db: h.store, uid: () => 'u1', now: () => 2000, reachable: async () => true,
+    state: h.o.syncState, merge: mergeOffline, read: async () => ({ ok: true, text: journalText('a') }),
+    post: async (_, name, text) => {
+      await queue(h, name, journalText('abc'));
+      h.node.files.set('notes/' + name, text);
+      return { ok: true };
+    }
+  });
+  assert.equal(await sync.drain(), 'drained');
+  const denied = { ok: false, code: 'refused', status };
+  h.node.postFail = denied;
+  assert.equal(await h.s.drain(), 'failed');
+  let calls = 0;
+  const result = await h.o.write('notes', journalPath, journalText('abcd'), async () => {
+    calls++;
+    return denied;
+  });
+  assert.deepEqual(result, denied);
+  assert.equal(calls, 1);
+});
+
+for (const fault of ['evicted', 'stalled']) test('online save survives a missing or blocked mirror: ' + fault, { timeout: 3000 }, async () => {
+  const h = harness();
+  await openJournal(h.o, journalText('a'));
+  if (fault === 'evicted') await h.store.del('files', h.files()[0].key);
+  else h.store.get = () => new Promise(() => {});
+  h.store.enqueue = h.store.update = async () => { throw new DOMException('full', 'QuotaExceededError'); };
+  let calls = 0;
+  const result = await h.o.write('notes', journalPath, journalText('ab'), async () => {
+    calls++;
+    return { ok: true };
+  });
+  assert.equal(calls, 1);
+  assert.ok(result.ok);
+});
+
+test('a refused merge keeps unseen pages and reports the refusal until a successful drain', async () => {
+  const h = harness(), key = 'notes/' + journalPath;
+  await openJournal(h.o, journalText('a'));
+  await queue(h, journalPath, journalText('ab'));
+  h.node.files.set(key, journalText('aq'));
+  const denied = { ok: false, status: 403, code: 'refused', error: 'denied' };
+  h.node.postFail = denied;
+  assert.equal(await h.s.drain(), 'failed');
+  const result = await h.o.write('notes', journalPath, journalText('abc'), async () => assert.fail('blind POST'));
+  assert.deepEqual(result, denied);
+  assert.equal(await h.s.drain(), 'drained');
+  assert.equal(h.node.files.get(key), journalText('abcq'));
+  assert.equal(h.files()[0].refusal, undefined);
 });

@@ -35,6 +35,7 @@
   {"marker":"<!--PA_SNAP_UI-->","file":"snap.inline.html","why":"PASnap + PAShotFresh: the app chat's capture engine, also the main chat's camera (R3)"},
   {"marker":"/* PA_SHELL_CAM_JS */","file":"shell-cam.js","why":"PAShellCam: the main chat's 📷, after PASnap"},
   {"marker":"/* PA_SW_CLIENT_JS */","file":"sw-client.js","why":"PASW, after PAUpdate: both read the footer line (offline-first)"},
+  {"marker":"/* PA_OFFLINE_DB_JS */","file":"offline-db.js","why":"IndexedDB transactions and file coordination shared by the broker and sync"},
   {"marker":"/* PA_OFFLINE_JS */","file":"offline-client.js","why":"PAOffline, after PASW: it borrows PASW's per-device memory (offline-first §2)"},
   {"marker":"/* PA_OFFLINE_PREFS_JS */","file":"offline-prefs.js","why":"PAOfflinePrefs, after PAOffline: app settings kept on this device while the node is unreachable, sent on the next reach"},
   {"marker":"/* PA_ATTACH_COPY_JS */","file":"offline-attach.js","why":"PAAttachCopy, after PAOffline: this device's copy of the pictures attach-url answers"},

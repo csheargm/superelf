@@ -96,7 +96,7 @@ test('quota: {ok:false,code:"offline-full"}, nothing queued, the count unchanged
   assert.equal(h.writes().length, 0); assert.equal(h.o.status().pending, 0);
   // A store that fails for another reason is not "full" and is not ok either.
   h.f.state.quota = false;
-  h.d.db = { ...h.d.db, add: async () => { throw new Error('closed'); } };
+  h.d.db = { ...h.d.db, enqueue: async () => { throw new Error('closed'); } };
   const r2 = await h.o.write('notes', 'a.json', '{}', async () => NET);
   assert.equal(r2.ok, false); assert.equal(r2.code, 'offline-store', 'a device store fault is not a network failure: it stays red (web/net-quiet.js)'); assert.match(r2.error, /Could not keep it on this device.*closed/);
 });

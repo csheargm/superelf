@@ -41,7 +41,8 @@ test('a page is cached only after it has been built', () => {
 });
 
 test('the cached entry carries what the request would otherwise recompute', () => {
-  assert.match(WEB, /\{ stamp, html, etag: etagOf\(html\), gz: zlib\.gzipSync/, 'html, ETag and gzip');
+  assert.match(WEB, /\{ stamp, \.\.\.prepareHtml\(html\) \}/);
+  assert.match(WEB, /\{ html, etag: etagOf\(html\), gz: zlib\.gzipSync/, 'html, ETag and gzip');
   assert.match(WEB, /const etagOf = \(html\) =>/, 'the ETag is computed by one named function');
 });
 

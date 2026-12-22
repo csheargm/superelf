@@ -2,7 +2,7 @@
 // real web.mjs on a throwaway root (never the live node), the real shell and the SHIPPED Bible (shared-apps/bible).
 // Each test presses the control the way a user does at the viewport where it failed, and checks what the user sees.
 // PA_E2E_ENGINE=webkit runs it in WebKit (iPad / iPhone Safari's engine). [webkit-ci]
-import { test, before, after } from 'node:test';
+import { test, before, after, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,13 +10,19 @@ import { ROOT } from './helpers-app.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 import { skip, chromium } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
+import { rmTemp } from './helpers-tmp.mjs';
 
 let port, web, browser, root;
 const SLUG = 'bible';
 const NOTES = () => path.join(root, 'workspace', 'data', SLUG, 'notes');
 const IPAD = { portrait: { width: 820, height: 1180 }, landscape: { width: 1180, height: 820 } };
 const PHONE = { width: 390, height: 844 };
-before(async () => {
+before(async () => { if (!skip) browser = await chromium.launch(); });
+after(async () => { if (browser) await browser.close(); });
+
+// A save can still be writing page files after the tab closes. Give each
+// case an empty root and stop its server before removing any files.
+beforeEach(async () => {
   if (skip) return;
   port = await freePort(); root = mkWebRoot({ port });
   fs.symlinkSync(path.join(ROOT, 'bible-data'), path.join(root, 'bible-data'));
@@ -24,13 +30,15 @@ before(async () => {
   for (const f of ['index.html', 'meta.json']) fs.copyFileSync(path.join(ROOT, 'shared-apps', 'bible', f), path.join(d, f));
   fs.mkdirSync(NOTES(), { recursive: true });
   web = startWeb(root); await waitReady(port, { timeoutMs: 60000 });   // a loaded CI or dev machine boots slowly; still bounded (R19)
-  browser = await chromium.launch();
 });
-after(async () => { if (browser) await browser.close(); if (web) await stopWeb(web); });
+afterEach(async () => {
+  if (web) await stopWeb(web);
+  web = null;
+  rmTemp(root);
+  root = null;
+});
 
-// tips:false marks every first-use tip seen (tipsSeen lives on this throwaway server, so the tip test runs FIRST).
 async function open(viewport, { touch = true, tips = false, setup } = {}) {
-  for (const f of fs.readdirSync(NOTES())) fs.rmSync(path.join(NOTES(), f), { force: true, recursive: true });   // each run starts with no notes
   if (setup) setup();
   const ctx = await browser.newContext({ viewport, hasTouch: touch });
   await ctx.addInitScript((t) => { try { localStorage.setItem('pa_session', t); } catch { /* the sandboxed app frame has no storage */ } }, OWNER_TOKEN);
@@ -55,8 +63,7 @@ const noteWin = (frame) => frame.evaluate(() => { const w = rail && rail.win('no
   return { open: !!(rail && rail.isOpen() && !rail.isCollapsed('note')), w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0, scope: _drawScope }; });
 
 // (4) iPhone: a first-use tip (z 2147483000) painted over the save/load-failure notice (z 2000), whose CSS says it must
-// beat every layer; a tap on the notice closed the tip and left the warning up. FIRST in this file: the other tests mark
-// every tip seen, and tipsSeen lives on this throwaway server.
+// beat every layer; a tap on the notice closed the tip and left the warning up.
 test('iPhone: a first-use tip never covers the failure notice; a tap on the notice dismisses it', { skip, timeout: 120000 }, async () => {
   const broken = () => fs.writeFileSync(path.join(NOTES(), '43-3.json'), '{"notes":{"v1":');   // John 3 (the boot chapter) unreadable
   const { ctx, page, frame } = await open(PHONE, { tips: true, setup: broken });

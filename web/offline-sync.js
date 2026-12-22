@@ -35,36 +35,67 @@ function makeSync(d){
   const sameFile=(row)=>(r)=>offKey(r.uid,r.slug,r.path)===offKey(row.uid,row.slug,row.path);
   const recount=async(patch)=>d.state({...patch,pending:await d.db.count(OFF_WRITES)});
   const dropRows=async(batch)=>{ for(const r of batch) await d.db.del(OFF_WRITES,r.seq); };
-  // → 'ok' | 'failed' | 'unreachable'
+  // → 'ok' | 'deferred' | 'failed' | 'unreachable'
   async function syncPath(row,batch){
     const key=offKey(row.uid,row.slug,row.path), file=await d.db.get(OFF_FILES,key);
     if(file&&!file.queued){ await dropRows(batch); log.push({path:row.path,did:'superseded'}); return 'ok'; }
+    // The queue snapshot predates the reachability check. Leave a newer revision
+    // for the next drain. Older installations have no seq on their mirror rows.
+    if(file&&file.seq!=null&&file.seq!==row.seq) return 'deferred';
+    const unchanged=(cur)=>file?cur&&cur.queued&&cur.seq===file.seq&&cur.ts===file.ts&&cur.text===file.text:!cur;
     const remote=await d.read(row.slug,row.path);
     if(!remote.ok&&remote.code==='network') return 'unreachable';
     if(!remote.ok&&remote.code!=='not-found'){ d.state({sync:'',fail:remote.error||remote.code}); return 'failed'; }
     let text=row.text, did='sent';
     const committed=remote.ok&&file&&file.prepared!=null&&remote.text===file.prepared;   // the last drain's POST reached the node; its cleanup did not
     if(committed){ text=file.prepared; did='committed'; }
-    else if(remote.ok){
+    // Markdown uses the whole-file local-write rule. Never feed it to the
+    // JSON notebook merger, even if a previous upload just created the file.
+    else if(remote.ok&&!row.path.endsWith('.md')){
       let m; try{ m=d.merge(row.text,remote.text,file&&file.base!=null?file.base:null); }
       catch(err){ d.state({sync:'',fail:offMsg(err)}); return 'failed'; }   // a file neither side can read: not guessed at (R5)
       if(m.merged){ text=m.text; did='merged'+(m.copies?' ('+m.copies+' copy)':''); }
     }
     if(!committed){
-      if(file) await d.db.put(OFF_FILES,{...file,prepared:text});   // the ts stays: a save under the POST is still told apart below
+      // Compare and prepare in one transaction, including edits made during GET.
+      const prepared=await d.db.update(OFF_FILES,key,(cur)=>unchanged(cur)?
+        {...(cur||row),key,queued:true,prepared:text}:undefined);
+      if(!prepared) return 'deferred';
       const r=await d.post(row.slug,row.path,text);
-      if(!r||!r.ok){ if(r&&r.code==='network') return 'unreachable'; d.state({sync:'',fail:(r&&(r.error||r.code))||'无回复 · no reply'}); return 'failed'; }
+      if(!r?.ok){
+        if(r?.code==='network') return 'unreachable';
+        // A definite refusal cannot have committed. Retain the draft, but
+        // don't treat it as an ambiguous upload on the next online save.
+        if(r?.status>=400&&r.status<500) await d.db.update(OFF_FILES,key,cur=>{
+          if(!unchanged(cur)||cur.prepared!==text) return;
+          const {prepared,...pending}=cur;
+          // A direct retry is safe only when it cannot erase unseen server
+          // edits. Otherwise retain the merge and surface the refusal until sync.
+          if(remote.ok&&remote.text!==cur.base&&remote.text!==row.text){
+            return {...pending,needsMerge:true,refusal:{ok:false,status:r.status,code:r.code,error:r.error}};
+          }
+          return {...pending,needsMerge:false};
+        });
+        d.state({sync:'',fail:r?.error||r?.code||'无回复 · no reply'});
+        return 'failed';
+      }
     }
-    // A save queued while the POST was in flight re-queued the row (a newer ts): it keeps its text
-    // and its queued flag and takes the posted text as its base, or the next drain would drop it as
-    // superseded without a POST. Only an untouched row becomes the plain warm row of the posted text.
-    const cur=await d.db.get(OFF_FILES,key);
-    if(cur&&cur.queued&&cur.ts!==(file&&file.ts)){ const {prepared:_p,...rest}=cur; await d.db.put(OFF_FILES,{...rest,base:text}); }
-    else await d.db.put(OFF_FILES,{key,uid:row.uid,slug:row.slug,path:row.path,text,bytes:offBytes(text),ts:d.now(),queued:false,base:null});
+    await d.db.update(OFF_FILES,key,(cur)=>{
+      if(!cur||!cur.queued) return; // a later online save owns the mirror
+      if(unchanged(cur)||(!file&&cur.seq===row.seq)){
+        const warm={key,uid:row.uid,slug:row.slug,path:row.path,text,bytes:offBytes(text),ts:d.now(),queued:false,base:null};
+        if(text!==row.text) warm.mergeSeq=row.seq;
+        return warm;
+      }
+      // offQueueDraft incorporated this upload's local input. Remote-only
+      // pages in the POST still need to be merged into the next draft.
+      const {prepared:_p,...rest}=cur;
+      return {...rest,base:row.text};
+    });
     await dropRows(batch); log.push({path:row.path,did}); await recount({});
     return 'ok';
   }
-  // → 'running' | 'no-db' | 'empty' | 'unreachable' | 'failed' | 'drained' | 'error'
+  // → 'running' | 'no-db' | 'empty' | 'unreachable' | 'failed' | 'drained' | 'deferred' | 'error'
   async function drainOnce(){
     const uid=d.uid();
     const rows=(await d.db.all(OFF_WRITES)).filter((r)=>r.uid===uid).sort((a,b)=>a.seq-b.seq);
@@ -72,8 +103,11 @@ function makeSync(d){
     if(!(await d.reachable())) return 'unreachable';
     d.state({net:'online',sync:'syncing',fail:''}); log.length=0;
     for(const row of syncOrder(rows)){
-      const res=await syncPath(row,rows.filter(sameFile(row)));
+      const res=await offWithWriter(offKey(row.uid,row.slug,row.path),
+        ()=>syncPath(row,rows.filter(sameFile(row))),()=>'deferred');
       if(res==='unreachable'){ d.state({net:'offline',sync:''}); return res; }
+      // Don't publish journal.json ahead of an entry we just deferred.
+      if(res==='deferred'){ await recount({sync:''}); return res; }
       if(res!=='ok') return res;
     }
     await recount({sync:'',fail:''}); return 'drained';

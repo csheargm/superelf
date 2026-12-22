@@ -31,7 +31,7 @@
    2026-12-15) is capped at the line and wraps its text inside the chip, as the baseline did, so it is seen whole, not
    hidden in "+n" (anywhere: a Latin tag is one word with no break point). fitRow below stays the guard. The type chip,
    "+n" and the time keep their full width on the meta line (F3-13). Off touch the group is display:contents (no change). */
-.pac-ltagrow{order:1;flex:1 0 100%;display:flex;flex-wrap:wrap;gap:3px 7px;min-width:0;overflow:hidden}
+.pac-ltagrow{position:relative;order:1;flex:1 0 100%;display:flex;flex-wrap:wrap;gap:3px 7px;min-width:0;overflow:hidden}
 .pac-lmeta .pac-ltag{line-height:16px;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;max-width:100%;text-align:start;flex-shrink:0}}
 @media not (pointer:coarse){.pac-ltagrow{display:contents}}
 </style>
@@ -72,8 +72,10 @@
       const n=Number(g.dataset.n)||0, cs=[...g.children]; let more=g.nextElementSibling;
       if(!(more&&more.className==='pac-lchip'&&/^\+\d+$/.test(more.textContent))) more=null;
       for(const x of cs) x.style.display='';
-      const gr=g.getBoundingClientRect();   // by box, not scrollWidth: WebKit reports no overflow on a clipped <button>
-      const whole=cs.map(x=>{ const b=x.getBoundingClientRect(); return b.width>0&&b.right<=gr.right+0.5; });
+      // The drawer can slide between two screen-rect reads. Measure inside
+      // the positioned group instead, allowing one pixel for integer rounding.
+      const width=g.clientWidth;
+      const whole=cs.map(x=>x.offsetWidth>0&&x.offsetLeft+x.offsetWidth<=width+1);
       cs.forEach((x,i)=>{ x.style.display=whole[i]?'':'none'; });
       const k=n-whole.filter(Boolean).length;   // "+n" sits on the meta line, not in the group: it takes no room from the tags
       if(k>0){ if(!more){ more=document.createElement('span'); more.className='pac-lchip'; g.after(more); } more.textContent='+'+k; }

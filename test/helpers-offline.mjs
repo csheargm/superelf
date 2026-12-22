@@ -35,7 +35,36 @@ export function fakeIndexedDB() {
         db = { stores: new Map(), version,
           objectStoreNames: { contains: (n) => db.stores.has(n) },
           createObjectStore: (n, { keyPath, autoIncrement = false } = {}) => { db.stores.set(n, { rows: new Map(), keyPath, auto: autoIncrement, seq: 0 }); },
-          transaction: (n, mode) => ({ mode, objectStore: (s) => { assert.equal(s, n); assert.ok(db.stores.has(s), `store ${s} exists`); return storeApi(db.stores.get(s), s); } }) };
+          transaction: (n, mode) => {
+            const names = Array.isArray(n) ? n : [n];
+            const before = new Map(names.map(name => [name, new Map(db.stores.get(name).rows)]));
+            let pending = 0;
+            function abort(error) {
+              if (tx.error) return;
+              tx.error = error;
+              for (const [name, rows] of before) db.stores.get(name).rows = rows;
+              tx.onabort?.();
+            }
+            const tx = { mode, abort: () => abort(new Error('aborted')), objectStore: (s) => {
+              assert.ok(names.includes(s) && db.stores.has(s), 'store in transaction: ' + s);
+              const api = storeApi(db.stores.get(s), s);
+              if (mode !== 'readwrite') return api;
+              return Object.fromEntries(Object.entries(api).map(([op, fn]) => [op, (...args) => {
+                pending++;
+                const req = fn(...args);
+                queueMicrotask(() => {
+                  if (req.error) abort(req.error);
+                  if (op === 'put' && state.abortPut === s) {
+                    state.abortPut = null;
+                    abort(new Error('late abort'));
+                  }
+                  if (!--pending && !tx.error) tx.oncomplete?.();
+                });
+                return req;
+              }]));
+            } };
+            return tx;
+          } };
         dbs.set(name, db);
       }
       r.result = db;

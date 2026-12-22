@@ -158,3 +158,32 @@ test('phone 390 touch: the same', { skip, timeout: 120000 }, () => run(PHONE, 'p
 test('iPad 820, 1180 landscape, 1920 and phone 390 touch: a row shows every tag (up to 3) whole, a too-long one wrapped in its chip, the rest in +n, none clipped', { skip, timeout: 180000 }, async () => {
   await counted(IPAD, 'ci'); await counted({ viewport: { width: 1180, height: 820 }, hasTouch: true }, 'cl'); await counted(PHONE, 'cp');
   await counted({ viewport: { width: 1920, height: 1080 }, hasTouch: true }, 'cw'); });
+
+test('a full-width tag stays visible while the drawer slides between layout reads', { skip, timeout: 90000 }, async () => {
+  const [note] = seed('slide', ['#' + OVERLONG.en, '#hope #love']);
+  const ctx = await newContext(IPAD);
+  try {
+    const p = await ctx.newPage();
+    const f = await openJournal(p, { touch: true });
+    await allTipsSeen(f);
+    // Reproduce the drawer moving between the group's screen rect and the
+    // chip's. Use real layout, and restore the transform at the end of the task.
+    await f.evaluate(() => {
+      const rect = Element.prototype.getBoundingClientRect;
+      window.restoreRect = () => { Element.prototype.getBoundingClientRect = rect; };
+      Element.prototype.getBoundingClientRect = function () {
+        const box = rect.call(this);
+        if (this.classList.contains('pac-ltagrow') && box.width) {
+          this.style.translate = '4px';
+          queueMicrotask(() => this.style.removeProperty('translate'));
+        }
+        return box;
+      };
+    });
+    await openList(f, p);
+    await f.evaluate(() => window.restoreRect());
+    const r = await seenAndCounted(f, note.id);
+    assert.deepEqual(r.seen, [OVERLONG.en]);
+    assert.equal(r.more, 0);
+  } finally { await ctx.close(); }
+});

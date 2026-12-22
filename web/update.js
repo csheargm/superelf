@@ -66,8 +66,15 @@ function makeUpdate(d){
     let done=false, off=()=>{};
     const settle=(v)=>{ if(done) return; done=true; d.clearTimeout(t); off(); resolve(v); };
     const t=d.setTimeout(()=>settle(true),BUSY_REPLY_MS);
-    off=d.onReply((m)=>{ if(m&&m.kind==='pa-busy') settle(!!m.busy); });
-    try{ w.postMessage(BUSY_QUERY,'*'); }catch(_){ settle(true); /* a window that cannot be asked cannot prove idle */ }
+    const ask=(frame)=>{ try{ frame.postMessage(BUSY_QUERY,'*'); }catch(_){ settle(true); } };
+    // A cached launch can replace the initial blank frame after the first
+    // query. Ask the incoming page once, within the original deadline.
+    let retried=false;
+    off=d.onReply((m)=>{
+      if(m?.kind==='pa-busy') settle(!!m.busy);
+      else if(m?.pa==='here'&&!retried){ retried=true; ask(d.frameWin()); }
+    });
+    ask(w);
   });
   // → 'same' | 'reloaded' | 'ready' | 'unknown' | 'error' | 'busy-checking'.
   // o.prompt: never reload (web/cache-first.js afterReload). o.moment() → {moment, input}: this check belongs to a launch

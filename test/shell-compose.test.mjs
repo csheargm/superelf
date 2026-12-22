@@ -56,8 +56,10 @@ test('the composed shell still parses', () => {
 
 test('web.mjs serves the SAME composition the tests read', () => {
   const web = fs.readFileSync(path.join(ROOT, 'web.mjs'), 'utf8');
-  assert.match(web, /readShell\(ROOT\)/, 'the server must use the shared composition');
+  assert.match(web, /serveVersionRoute\(res, p\)/);
+  const routes = fs.readFileSync(path.join(ROOT, 'lib', 'version-routes.mjs'), 'utf8');
+  assert.match(routes, /readShell\(ROOT\)/, 'the server must use the shared composition');
   for (const [marker] of SHELL_PARTS) {
-    assert.ok(!web.includes(`.replace('${marker}'`), `web.mjs kept its own copy of the ${marker} inlining`);
+    assert.ok(!(web + routes).includes(`.replace('${marker}'`), `web.mjs kept its own copy of the ${marker} inlining`);
   }
 });
