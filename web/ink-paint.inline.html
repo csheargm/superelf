@@ -18,7 +18,7 @@
      stall as long as the first, gone when the strokes are not drawn). Now a load into an EMPTY canvas (a chapter
      open; the caller decides, after reset()) is PROGRESSIVE (progress()):
      the ink is placed AND drawn a verse unit at a time, nearest the view first (the first slice in the load's own
-     task), in rAF slices bounded by time (SLICE_MS, the measuring) and by points drawn (POINTS, WebKit's deferred
+     task), in slices after rAF bounded by time (SLICE_MS, the measuring) and by points drawn (POINTS, WebKit's deferred
      rasterising), CFG read at use time. A unit is the verses tied by a word written
      across them (bid): placements depend on the whole line and the cluster, never across units, so each
      group's place is the one a whole pass gives (test/ink-paint-progressive.test.mjs pins it). A group is drawn only once
@@ -45,7 +45,7 @@
   const CFG={
     BAND_PX:200,   // CSS px a unit's region may be widened to end between ink; ink taller than that is cut through (a bracket down many verses)
     SLICE_MS:4,    // ms of measuring per frame, at least one unit; measured: Romans 8 heavy ink, WebKit M-class Mac, ~1.5 ms a verse
-    POINTS:4000,   // stroke points drawn per frame; measured: WebKit rasterises ~1,000 points a ms after the task (M-class Mac), an iPad slower
+    POINTS:1200,   // stop after one dense verse (~1,375 points). Romans 8, Chromium 4x touch: 1 frame >33 ms vs 10 at 4,000 after rAF
   };
   const boxes=new WeakMap();   // a group's own box, px from its origin (groups are never edited in place)
   function ownBox(g){
@@ -93,7 +93,7 @@
   function surface(o){
     const canvas=o.canvas, container=o.container, ink=o.ink;
     let ctx=null, f=1, shown=null, next=null, live=null, clipped=false, flow=null, dim=null, stat={full:false,box:null};
-    let prog=null, ticking=false;   // prog: the progressive load in flight {p, left: units not placed, list: [{g,at}] in group order (at null until placed), idx: g → its index}
+    let prog=null;   // prog: the progressive load in flight {p, left: units not placed, list: [{g,at}] in group order (at null until placed), idx: g → its index}
     // Where the content ends: the bottom of the last child in the flow, and the list's width. While that
     // has not moved, the content size has not either, and the canvas is left alone: resizing its box (the
     // zeroing below) makes the browser present the whole canvas again, the stall this file exists to avoid.
@@ -181,12 +181,19 @@
       if(!prog.left.length) prog=null;
     }
     function tick(){
-      ticking=false; if(!prog) return;
+      if(!prog) return;
       if(canvas.parentNode!==container){ prog=null; return; }   // the host rebuilt the list: its render() repaints whole
       if(prog.p.batch) prog.p.batch(slice); else slice();
       later();
     }
-    function later(){ if(ticking||!prog) return; ticking=true; (window.requestAnimationFrame||(fn=>setTimeout(fn,0)))(tick); }
+    // rAF runs BEFORE presentation. Drawing there can combine the load and another slice in
+    // one frame. Queue the work after that rendering opportunity, tied to this load only.
+    function later(){
+      if(!prog) return;
+      const load=prog, run=()=>{ if(prog===load) tick(); };
+      if(window.requestAnimationFrame) window.requestAnimationFrame(()=>setTimeout(run,0));
+      else setTimeout(run,0);
+    }
     function inked(pt,w){ const p=(w||0)+EDGE; live=join(live,{l:pt.x-p,t:pt.y-p,r:pt.x+p,b:pt.y+p}); }
     // The rest of a progressive load now, in this task: for a caller that reads every placement as drawn (INK.placements()).
     function drain(){ if(prog) (prog.p.batch||(f=>f()))(()=>{ while(prog) slice(); }); }   // each slice places at least one unit

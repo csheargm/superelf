@@ -220,7 +220,11 @@
     for(const a of placed){
       if(!a.at||a.orphan||moved.has(a)||!isEnclosure(a.g)) continue;
       const el=env.lineEl(a.g.verse,a.g.lang); if(!el) continue;
-      const lr=env.local(el.getBoundingClientRect()), key=widthsOf(a.g,groups).join(',')+'|'+(env.fontKey?env.fontKey(el):''), memo=env.encMemo.get(a.g);   // keyed by the widths and font: new ink or a font change re-measures
+      const lr=env.local(el.getBoundingClientRect()), widths=widthsOf(a.g,groups);
+      // At the only candidate width with unchanged font metrics, both outcomes of encWritten
+      // (no match, or a match at scale 1) keep the original placement. Avoid laying out a clone.
+      if(widths.length===1&&Math.abs(env.colW(lr)-widths[0])<=EPS_W&&env.sameFont?.(el,a.g)) continue;
+      const key=widths.join(',')+'|'+(env.fontKey?env.fontKey(el):''), memo=env.encMemo.get(a.g);   // keyed by the widths and font: new ink or a font change re-measures
       const enc=memo&&memo.key===key?memo.enc:encWritten(a.g,groups,el,env); if(!memo||memo.key!==key) env.encMemo.set(a.g,{key,enc});
       if(!enc||(enc.k===1&&Math.abs(env.colW(lr)-enc.W)<=EPS_W)) continue;   // the written width and fonts: drawn exactly as stored
       // No ww: W is a guess from other ink. If the record already encloses its words here, this may be the
@@ -286,7 +290,8 @@
     const runNow=(el,s,e)=>{ const m=o.measurer(el), r=m.runRect(s,e); if(!(r&&r.width>0)) return null;
       const tops=m.rowTops(s,e); return tops.length&&Math.max(...tops)-Math.min(...tops)<=r.height*0.5?o.local(r):null; };
     const fontKey=el=>{ const cs=getComputedStyle(el); return [cs.fontFamily,cs.fontSize,cs.letterSpacing,cs.lineHeight].join(';'); };
-    return {lineEl:o.lineEl,local:o.local,colW,fontKey,measureAt,wholeOf,extentOf,enclosedAt,runNow,memo:new WeakMap(),encMemo:new WeakMap(),nowMemo:new WeakMap()};
+    const sameFont=(el,g)=>fontRatio(el,g.charStart,g.charEnd,g.w,FONT_MAX_CHECKED)===1;
+    return {lineEl:o.lineEl,local:o.local,colW,sameFont,fontKey,measureAt,wholeOf,extentOf,enclosedAt,runNow,memo:new WeakMap(),encMemo:new WeakMap(),nowMemo:new WeakMap()};
   }
   window.PAInkFrame={env,NEAR,isSmall,bboxOf,hitGroups,extentOf,ERASE_HIT,BURST_MS,SMALL,NEIGHBOR,isLine,sameLine,handwriting,writtenWidth,placeLine,joinsBurst,frameOf,places,toLine,EPS_W,MIN_LINE_S,clusterOf,relOf,widthChanged,shiftClusters,ENC_GAP,isEnclosure,followEnclosures};
 })();

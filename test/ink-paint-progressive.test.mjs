@@ -63,6 +63,27 @@ function progressive(width, srcs = {}) {
 const strokesIn = (gs) => gs.reduce((a, g) => a + g.strokes.length, 0);
 const json = (pl) => JSON.stringify(pl.map((p) => [p.g.verse, p.g.lang, p.at, p.orphan]));
 
+test('the first frame presents the initial ink before more work, and a stale task cannot advance a replacement load', () => {
+  const o = progressive(1024), ink = heavyInk(), { raf, timers } = o.dom.L;
+  o.dom.flush();
+  open(o.I, ink);
+  const pending = o.I.pending(), draws = o.rec.drawn.length;
+  assert.ok(pending > 1 && draws > 0);
+  while (raf.length) raf.shift()();
+  assert.equal(o.I.pending(), pending);
+  assert.equal(o.rec.drawn.length, draws);
+  assert.ok(timers.length > 0);
+  open(o.I, ink);
+  const replacement = o.I.pending();
+  while (timers.length) timers.shift()();
+  assert.equal(o.I.pending(), replacement);
+  raf.shift()();
+  timers.shift()();
+  assert.equal(o.I.pending(), replacement - 1);
+  o.dom.flush();
+  assert.equal(o.I.pending(), 0);
+});
+
 test('a load measures and draws only a slice in its own task; the rest, unit by unit, gives placements identical to one whole pass', () => {
   const ink = heavyInk();
   for (const width of [1024, 400]) {   // the written width, and a narrow one (lines wrap: clusters and enclosures move there)

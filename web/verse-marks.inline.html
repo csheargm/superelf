@@ -87,7 +87,7 @@ mark.pvm.pvm-hl-pink{background:rgba(255,120,160,.36)}
         const line=el.querySelector&&el.querySelector(LANGS[lang]); if(!line) continue;
         const text=String(c.textOf(n,lang)||'');
         const ms=forLang(listOf(n),lang);
-        if(!ms.length){ line.textContent=text; continue; }
+        if(!ms.length){ if(line.childElementCount!==0||line.textContent!==text) line.textContent=text; continue; }
         const {html,orphan}=markupOf(text,ms);
         line.innerHTML=html+(orphan?'<span class="pvm-badge">'+TXT.orphan+'</span>':'');
       }

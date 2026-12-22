@@ -39,9 +39,19 @@ const INSTR = () => {
   const tm = (k, f) => function () { const a = now(); try { return f.apply(this, arguments); } finally { P.t[k] = (P.t[k] || 0) + now() - a; P.n[k] = (P.n[k] || 0) + 1; } };
   const hook = (name, wrap) => { let v; Object.defineProperty(window, name, { configurable: true, get: () => v, set: (x) => { v = x && !x.__w ? wrap(x) : x; } }); };
   hook('PAInkFrame', (F) => { const o = Object.assign({}, F); for (const k of ['places', 'shiftClusters', 'followEnclosures']) o[k] = tm('frame.' + k, F[k]); o.__w = 1; return o; });
-  hook('PAInkPaint', (Pt) => { const o = Object.assign({}, Pt); o.surface = (opts) => { const s = Pt.surface(opts); let b0 = 0;
-    return Object.assign({}, s, { begin: function (pl) { b0 = now(); const a = now(); const r = s.begin(pl); P.t['paint.begin'] = (P.t['paint.begin'] || 0) + now() - a; if (window.__hideInk) opts.canvas.style.visibility = 'hidden'; return r; },
-      end: function (k) { const r = s.end(k); P.t['paint.draw(begin->end)'] = (P.t['paint.draw(begin->end)'] || 0) + now() - b0; P.n['paint.draw(begin->end)'] = (P.n['paint.draw(begin->end)'] || 0) + 1; const st = s.last(); if (st.full) { P.n["paint.full"] = (P.n["paint.full"] || 0) + 1; (P.fulls || (P.fulls = [])).push([Math.round(b0), Math.round(now() - b0), opts.canvas.width + "x" + opts.canvas.height]); } return r; } }); }; o.__w = 1; return o; });
+  hook('PAInkPaint', (Pt) => ({ ...Pt, __w: 1, surface(opts) {
+    if (window.__hideInk) opts.canvas.style.visibility = 'hidden';
+    const surface = Pt.surface(opts);
+    for (const key of ['paint', 'progress']) {
+      const run = tm('paint.' + key, surface[key]);
+      surface[key] = (...args) => {
+        const start = now(), result = run(...args);
+        if (surface.last().full) (P.fulls ||= []).push([Math.round(start), Math.round(now() - start), opts.canvas.width + 'x' + opts.canvas.height]);
+        return result;
+      };
+    }
+    return surface;
+  } }));
   hook('PAInkAnchor', (A) => { const o = Object.assign({}, A); o.attach = (opts) => { if (window.__nodraw) opts = Object.assign({}, opts, { ink: Object.assign({}, opts.ink || window.PANote.ink, { drawStroke() {} }) });   // --no-draw: a diagnostic, never a measurement of the app
     const r = A.attach(opts), L0 = r.load, R0 = r.render, F0 = r.reflow;
     return Object.assign(r, { load: (x) => { const t0 = Object.assign({}, P.t), a = now(); const out = L0(x); P.loadAt.push({ at: a, ms: now() - a, fn: Object.fromEntries(Object.entries(P.t).map(([k, v]) => [k, Math.round(v - (t0[k] || 0))]).filter(([, v]) => v > 0)) });

@@ -155,6 +155,22 @@ for (const app of ['bible (template)', 'bible (live)']) {
   });
 }
 
+test('a late chapter read preserves unchanged plain verse nodes but removes stale markup', () => {
+  const { PAVerseMarks } = loadComponent(), block = verseEl(5);
+  const line = block.querySelector('.ven');
+  line.childElementCount = 0;
+  line.textContent = 'alpha';
+  let writes = 0;
+  Object.defineProperty(line, 'innerHTML', { set() { writes++; } });
+  const vm = PAVerseMarks.attach({ container: Object.assign(el('div'), { querySelectorAll: () => [block] }),
+    store: { get: () => ({}) }, textOf: () => 'alpha' });
+  vm.render();
+  assert.equal(writes, 0);
+  line.childElementCount = 1;
+  vm.render();
+  assert.equal(writes, 1);
+});
+
 test('remove under a text selection drops only the marks overlapping it', async () => {
   const { PAVerseMarks, state } = loadComponent();
   let saved = { v5: [{ kind: 'ul', lang: 'en', quote: 'alpha', start: 0, end: 5 }, { kind: 'hl', color: 'pink', lang: 'en', quote: 'gamma', start: 11, end: 16 }, { kind: 'hl', color: 'yellow', lang: 'zh', quote: '甲', start: 0, end: 1 }] };
