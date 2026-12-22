@@ -259,13 +259,11 @@ function sheetNew(){
   if(window.PATips&&window.PAPdf){ PATips.register({id:'sn-pdf',anchor:'#f-pdf',text:'From PDF: each page becomes a notebook page you can write on. · 从 PDF 新建：每一页都变成可以手写的笔记页。'}); PATips.check(); }
 }
 const newPage=(x)=>Object.assign({id:genId(),created:Date.now(),updated:Date.now(),strokes:[],pageHtml:'',images:[]},x);
-// PDF progress is published in a separate file. Wait for the node to confirm each page
-// before advancing the cover. Ordinary notebook creation still works offline.
 const saveNb=async(nb,importPage)=>{ const w=await PA.req(importPage?'save-node':'save-data',{path:path(nb.id),data:JSON.stringify(nb),what:'note'}); return w&&w.ok!==false?'':((w&&w.text)||'Not saved · 未保存'); };
 async function create(title,course,tpl,pages,src){ const id=genId(), now=Date.now(), nb={v:2,id,created:now,updated:now,template:tpl,pages};
   const why=await saveNb(nb,src?.kind==='pdf'); if(why){ say(why); return null; }
   idx.notebooks.push({id,title,course,color:sw,template:tpl,created:now,updated:now,opened:now,pages:pages.length,preview:'',src}); persistIdx(); return nb; }
-function fromPdf(){   // PAPdf (docs/adr/0067) runs the picker, the checks, the progress and Stop; this saves each page as it arrives
+function fromPdf(){   // PAPdf (docs/adr/0067) runs the picker, the checks, the progress and Stop; confirm each page on the node before advancing its cover
   if(!window.PAPdf){ say('PDF reader not available on this node · 此节点没有 PDF 阅读器'); return; }
   const f={title:$('#f-title').value.trim(),course:$('#f-course').value.trim(),tpl:$('#f-tpl').value}, texts={}; let nb=null, e=null;
   const saveTexts=()=>PA.req('save-data',{path:tpath(nb.id),data:JSON.stringify({v:2,pages:texts}),what:'data'}).then(w=>w&&w.ok!==false?'':((w&&w.text)||'Page text not saved · 页面文字未保存'));
