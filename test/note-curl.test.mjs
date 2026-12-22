@@ -73,3 +73,21 @@ test('wired: registered last, the book and the spread draw through it, no flat r
   assert.match(UI, /updateFlipDrag\(\(-flipTouch\.dir\*dx\)\/swipeW\(\),fingerAt\(flipTouch,e\)\)/, 'the finger height reaches the fold');
   assert.doesNotMatch(SRC.match(/<script id="pnc-script">([\s\S]*?)<\/script>/)[1], /getBoundingClientRect|offsetWidth|\.transition/, 'no layout read and no CSS transition per frame');
 });
+
+test('a delayed first frame still shows the start of the curl and finishes on time', async () => {
+  let tick;
+  const el = () => ({ style: {}, dataset: {}, append() {}, appendChild() {}, remove() {} });
+  const window = {};
+  vm.runInNewContext(SRC.match(/<script id="pnc-script">([\s\S]*?)<\/script>/)[1], {
+    window, document: { createElement: el }, performance: { now: () => 0 },
+    requestAnimationFrame(fn) { tick = fn; return 1; }, cancelAnimationFrame() {},
+  });
+  const leaf = window.PANoteCurl.make({ into: el(), front: [el()], W, H, dir: 1, y0: H });
+  const done = leaf.tween(1, null, 280, W / 4);
+  tick(80);
+  assert.ok(leaf.state().d > 0 && leaf.state().d < 0.5); // full range is 0..2
+  tick(280);
+  assert.equal(leaf.state().d, 2);
+  assert.equal(await done, true);
+  leaf.remove();
+});

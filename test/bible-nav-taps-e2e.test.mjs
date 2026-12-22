@@ -103,3 +103,61 @@ test('a chapter whose text fails to load says so and keeps Next / Previous worki
     await frame.waitForFunction(() => chapter === 8 && document.querySelectorAll('.verse').length > 5 && !ANN_LOADING, null, { timeout: TURN_MS });
   } finally { await ctx.close(); }
 });
+
+test('Bible notes offer Curl and Slide alongside Continuous', { skip, timeout: 60000 }, async () => {
+  const { ctx, frame } = await open();
+  try {
+    await frame.locator('.pag-gear').click({ timeout: 5000 });
+    const curl = frame.locator('.pag-ov.on .pag-dev-pageTurn');
+    const scroll = frame.locator('.pag-ov.on .pag-dev-noteScroll');
+    await curl.check({ timeout: TURN_MS });
+    await curl.uncheck();
+    assert.equal(await frame.evaluate(() => PAAppPrefs.get().pageTurn), 'slide');
+    await scroll.check({ timeout: TURN_MS });
+    assert.equal(await curl.isChecked({ timeout: 3000 }), false);
+    await curl.check();
+    assert.equal(await scroll.isChecked(), false);
+    assert.equal(await frame.evaluate(() => PAAppPrefs.get().pageTurn), 'curl');
+    await frame.locator('.pag-ov.on .pag-btn:not(.pag-go)').click();
+    await frame.locator('#top-note').click();
+    await frame.locator('.panf-more').click({ timeout: TURN_MS });
+    await frame.locator('.panf-menu [data-panf=add]').click({ timeout: TURN_MS });
+    await frame.waitForFunction(() => document.querySelector('.pan-flip[data-fold]') && document.querySelector('.pnc-back'), null, { timeout: TURN_MS });
+    await frame.waitForFunction(() => !document.querySelector('.pnc-back') && document.querySelector('.pan-lbl').dataset.page === '2 / 2', null, { timeout: TURN_MS });
+  } finally { await ctx.close(); }
+});
+
+test('Bible curls only on chapter changes and respects reduced motion', { skip, timeout: 60000 }, async () => {
+  const { ctx, frame } = await open();
+  try {
+    await frame.evaluate(() => { document.getElementById('verses').scrollTop = 100; });
+    const turns = frame.locator('.pbf-turn');
+    assert.equal(await turns.count(), 0);
+    for (const dir of [1, -1]) {
+      await frame.evaluate(d => stepChapter(d), dir);
+      await frame.waitForFunction(() => {
+        const leaf = document.querySelector('.pbf-turn [data-fold]');
+        return leaf && JSON.parse(leaf.dataset.fold).d > 0 && leaf.querySelector('.pbf-verse') && document.querySelector('.pbf-turn .pnc-back');
+      }, null, { timeout: TURN_MS });
+      await ready(frame);
+      await turns.waitFor({ state: 'detached', timeout: TURN_MS });
+    }
+    await frame.page().emulateMedia({ reducedMotion: 'reduce' });
+    await frame.evaluate(() => goChapter(bookIdx, chapter + 1));
+    assert.equal(await turns.count(), 0);
+  } finally { await ctx.close(); }
+});
+
+test('an unavailable curl leaves chapter navigation usable and reports the failure', { skip, timeout: 60000 }, async () => {
+  const { ctx, frame } = await open();
+  try {
+    const before = await where(frame);
+    await frame.evaluate(() => {
+      PANoteCurl.make = () => { throw new Error('No drawing surface'); };
+      return goChapter(bookIdx, chapter + 1);
+    });
+    assert.notEqual(await where(frame), before);
+    assert.equal(await frame.locator('.pbf-turn').count(), 0);
+    assert.match(await frame.locator('body').innerText(), /无法播放翻页动画|Page animation unavailable/);
+  } finally { await ctx.close(); }
+});

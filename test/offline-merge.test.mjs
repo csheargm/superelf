@@ -147,3 +147,11 @@ test('regression: deleted here, the node unchanged since the base → the tombst
   assert.deepEqual(mergeOffline(t, b, b), { text: t, merged: false }, 'the same bytes: the short-cut posts the tombstone');
   assert.equal(JSON.parse(mergeOffline(t, JSON.stringify({ ...base, pages: base.pages }), b).text).deleted, true, 'rebuilt base bytes (key order kept): still the tombstone');
 });
+
+test('a journal created offline survives an index merge even before its first entry', () => {
+  const local = {v:1,journals:['Ideas','Travel'],entries:[{id:'a',journal:'Travel',updated:1}]};
+  const remote = {v:1,journals:['ideas','Reflection'],entries:[{id:'b',journal:'ideas',updated:2}]};
+  const merged = mergeIndex(local,remote,null);
+  assert.deepEqual(merged.journals,['Ideas','Travel','Reflection']);
+  assert.deepEqual(merged.entries.map(e=>e.id).sort(),['a','b']);
+});

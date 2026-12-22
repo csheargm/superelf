@@ -80,10 +80,15 @@
       el.style.right='auto'; el.style.bottom='auto'; };
     // The back: one copy of the picture (drawn ONCE, mirrored for an opaque leaf so the reflection reads it the right way).
     const back=document.createElement('div'); back.className='pnc-back'; box(back);
-    const cv=document.createElement('canvas'); cv.width=o.src.width; cv.height=o.src.height;
-    try{ const x=cv.getContext('2d'); if(o.mirrorSrc){ x.translate(cv.width,0); x.scale(-1,1); } x.drawImage(o.src,0,0); }
-    catch(_){ /* a zero-size or tainted source: the back shows plain paper (background #fff), the turn still runs */ }
-    back.appendChild(cv); for(const n of o.extra||[]) back.appendChild(n);
+    // Text-only pages can supply their back as DOM in extra, without a bitmap.
+    const cv=o.src?document.createElement('canvas'):null;
+    if(cv){
+      cv.width=o.src.width; cv.height=o.src.height;
+      try{ const x=cv.getContext('2d'); if(o.mirrorSrc){ x.translate(cv.width,0); x.scale(-1,1); } x.drawImage(o.src,0,0); }
+      catch(_){ /* a zero-size or tainted source: the back shows plain paper */ }
+      back.appendChild(cv);
+    }
+    for(const n of o.extra||[]) back.appendChild(n);
     const veil=document.createElement('div'); veil.className='pnc-veil'; back.appendChild(veil);
     const shade=document.createElement('div'); shade.className='pnc-shade'; box(shade);
     o.into.append(shade,back);
@@ -106,15 +111,17 @@
     // A cancelled tween (remove, a new tween, the finger back) settles false: an awaited turn never hangs (TWEEN_SETTLES).
     let settle=null; const stop=()=>{ cancelAnimationFrame(raf); raf=0; const s=settle; settle=null; if(s) s(false); };
     function tween(tp,ty,ms,lift){ stop();
-      const p1=p, yA=y, t0=performance.now(); ty=ty==null?y0:ty; lift=+lift||0;
+      const p1=p, yA=y, start=performance.now(), end=start+Math.max(1,ms); let origin; ty=ty==null?y0:ty; lift=+lift||0;
       return new Promise(done=>{ const res=v=>{ if(settle===res) settle=null; done(v); }; settle=res;
         if(gone){ res(false); return; }
         const step=now=>{ if(gone){ res(false); return; }
-        const t=clamp((now-t0)/Math.max(1,ms),0,1), e=easeOut(t);
+        // A slow first paint must not skip half the curl. Keep the original completion deadline.
+        if(origin==null) origin=Math.max(start,now-1000/60);
+        const t=now>=end?1:clamp((now-origin)/(end-origin),0,1), e=easeOut(t);
         p=p1+((tp>=1?dEnd:dFlat)-p1)*e; y=yA+(ty-yA)*e-lift*Math.sin(Math.PI*e); draw();
         if(t<1) raf=requestAnimationFrame(step); else { raf=0; res(true); } };
         raf=requestAnimationFrame(step); }); }
-    function remove(){ gone=true; stop(); back.remove(); shade.remove(); cv.width=cv.height=0;   // iOS frees canvas memory late and caps the total: release the copy now
+    function remove(){ gone=true; stop(); back.remove(); shade.remove(); if(cv) cv.width=cv.height=0;   // iOS frees canvas memory late and caps the total: release the copy now
       for(const el of o.front){ el.style.willChange=''; el.style.clipPath=el.style.webkitClipPath=''; delete el.dataset.fold; } }
     draw();
     return {pose,tween,remove,fold:()=>last,state:()=>({d:p,y,y0,gx}),back};

@@ -54,6 +54,8 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--
 <div id="pa-notice" class="pa-notice"></div>
 <!-- The shared handwriting engine (web/note-ui.inline.html) — its full-screen surface is the app. -->
 <!--PA_NOTE_UI-->
+<!--PA_BOOKSHELF_UI-->
+<!--PA_JOURNAL_BOOKS_UI-->
 <!-- The shared PAChat component — provides PAChat.listDrawer for the notes list drawer (☰),
      and PAChat.panel for the Ask-AI rail. -->
 <!--PA_CHAT_UI-->
@@ -344,7 +346,9 @@ const displayTitle=e=> (e&&e.title)||(e&&e.derived)||PANote.defaultTitle(e&&e.cr
 const S={ entries:[], iTimer:0 };
 let curId=null;                          // open entry id; null = a fresh blank page (promoted to a real entry on first save)
 const entryById=id=>S.entries.find(x=>x.id===id);
-const visibleEntries=()=>S.entries.slice().sort((a,b)=>(b.updated||0)-(a.updated||0));
+// TODO(R4): extract the shared index queue and drawer wiring into the Journal component.
+const journalRows=()=>S.shelf?S.shelf.rows():S.entries;
+const visibleEntries=()=>(S.scoped?journalRows():S.entries).slice().sort((a,b)=>(b.updated||0)-(a.updated||0));
 
 // ── Index persistence (debounced; flushed on hide) ──
 // The index is metadata only — losing it costs ordering/titles, never handwriting — but a failed
@@ -353,7 +357,12 @@ async function writeIndexNow(){ clearTimeout(S.iTimer); S.iTimer=0;
   // The list on screen is this device's launch copy (ADR 0060 P4): it is never written back; the change is reported (R5).
   if(S.copyIdx){ const why=PANoteLaunch.TXT.wait; paNotice(IDX_NOT_SAVED+' — '+why,'',IDX_PATH); return {ok:false,error:why}; }
   S.iGen=(S.iGen||0)+1; const gen=S.iGen; S.iBusy=(S.iBusy||0)+1;
-  let r; try{ r=await DATA.write(IDX_PATH, JSON.stringify({v:1,entries:S.entries})); } finally { S.iBusy--; }
+  // Keep index snapshots in order. Two simultaneous writes otherwise send the second to the offline queue.
+  const text=JSON.stringify({v:1,entries:S.entries,journals:S.journals});
+  const write=()=>DATA.write(IDX_PATH,text);
+  // A refused write can roll back an optimistic delete. Discard snapshots taken before that rollback.
+  const pending=S.iWrite=S.iWrite?S.iWrite.then(r=>r.ok?write():r):write();
+  let r; try{ r=await pending; } finally { S.iBusy--; if(S.iWrite===pending) S.iWrite=null; }
   // INDEX_DIRTY: memory stays marked unsaved until a write succeeds, so a failed write can never let a disk re-read drop entries.
   if(r.ok){ if(gen===S.iGen) S.iDirty=false; paNoticeOk(IDX_PATH); } else { S.iDirty=true; PANet.report(r,()=>paNotice(IDX_NOT_SAVED+' — '+r.error,'',IDX_PATH)); }
   return r; }
@@ -362,7 +371,7 @@ function scheduleIndex(){ S.iGen=(S.iGen||0)+1; S.iDirty=true; clearTimeout(S.iT
 // them: the focus re-read of the first tap raced a brand-new note's 600 ms index write, dropped the entry and
 // left every save on "no entry" (live, 2026-12-09). INDEX_RACE_GUARD — pinned by test/journal-index-race.test.mjs.
 const indexUnsaved=()=>!!S.iTimer||(S.iBusy||0)>0||!!S.iDirty;
-async function flushIndex(){ return (S.iTimer||S.iDirty) ? writeIndexNow() : {ok:true}; }
+async function flushIndex(){ if(S.iWrite&&!S.iTimer) return S.iWrite; return (S.iTimer||S.iDirty) ? writeIndexNow() : {ok:true}; }
 // TWO message surfaces, split by consequence (R3/R5):
 //  · paNotice  — persistent, above every overlay, for anything that means WORK MAY BE LOST or
 //                writes are blocked. It stays up until the situation clears.
@@ -450,14 +459,14 @@ pad=PANote.fullscreen({
   onHistory:()=>drawer.open(),           // ☰ in PANote's top bar opens the shared Notes drawer
   deleteNote:{can:()=>canDeleteOpen(), go:()=>deleteOpenNote()},   // the trash on a note's only page: this note goes (deleteById), not "Last page"
   // The book (web/note-book): curl turn, the two-page spread, year page count and bookmarks. Same key in all three Journal copies (test/journal-book-option.test.mjs).
-  book:{ entries:()=>S.entries, current:()=>({id:curId||'blank-page',created:curId?((entryById(curId)||{}).created||blankAt):blankAt}),
+  book:{ entries:journalRows, current:()=>({id:curId||'blank-page',created:curId?((entryById(curId)||{}).created||blankAt):blankAt}),
     open:async(id,page)=>{ await openEntry(id); await pad.goPage(page); } },
   // Returns a LOAD OUTCOME (PANote.LOAD / PA_LOAD), never data-or-null — that collapse is V1.
   // A blank page (curId===null) has nothing on disk by definition: there is no second store any
   // more, so "no note yet" is a proven absence rather than something that has to be earned from
   // another file. Its first save promotes it and writes it.
   // A new day's note continues the paper (template, colour, stationery) of the newest note before it (owner 2026-12-09).
-  paperFrom:async()=>{ const prev=S.entries.filter(e=>!e.summary)
+  paperFrom:async()=>{ const prev=journalRows().filter(e=>!e.summary)
       .sort((a,b)=>(Number(b.created)||0)-(Number(a.created)||0))[0];
     if(!prev) return null;
     const r=await DATA.read(entryPath(prev.id));               // read failures stay silent: the new note opens on the default paper (R5 c)
@@ -543,7 +552,7 @@ async function readForPrint(e){ const r=await DATA.read(entryPath(e.id));
   if(r.status===DATA.ST.failed) return {ok:false,error:r.error};
   const d=r.status===DATA.ST.loaded?r.data:null;
   return {ok:true,nb:d&&d.deleted!==true?migrateEntry(d):null}; }
-const openPrintRange=window.PAPrintRange&&(()=>PAPrintRange.open({entries:()=>S.entries, load:readForPrint,
+const openPrintRange=window.PAPrintRange&&(()=>PAPrintRange.open({entries:()=>S.scoped&&S.shelf?S.shelf.series():S.entries, load:readForPrint,
   printFor:(nb)=>pad.printFor(nb), inkOnly:()=>pad.printInkOnly(), flush:flushAll,
   openNote:()=>({printInfo:pad.printInfo,printPrime:pad.printPrime,printPage:pad.printPage}),   // 这篇笔记 prints the pad on screen, blank pages too
   current:()=>{ const e=curId&&entryById(curId); return {created:e?e.created:blankAt,id:curId||null}; },   // 这篇笔记 · This note: the page on screen
@@ -561,6 +570,7 @@ const contentPath=id=>id?entryPath(id):'blank-page';
 function promoteNote(nb){
   const id=genId(), now=Date.now();
   const e={id,title:'',created:blankAt,updated:now,preview:previewOf(nb)};   // created = when the blank page was opened, so its title never shifts on promotion
+  if(S.blankBook) e.journal=S.blankBook.slice(2);
   S.entries.unshift(e); curId=id; scheduleIndex(); syncDrawer();
   // The id was minted a line ago, so entry-<id>.json is a path nothing has ever written. That is
   // the legitimate DATA.fresh claim (SUMMARY_HOOKS.saveNote makes the same one); without it the first write of a brand-new note could not
@@ -582,7 +592,7 @@ function promoteNote(nb){
 // Both opens keep the rail as it is ({keepRail}): the summary thread stays beside the note it wrote
 // (owner 2026-11-11), and a [n] link never opens the note's own chat (the openAi pref path, G).
 // TODO(R4 seam): SUMMARY_HOOKS + askData are the Ask AI host hooks — move them to their own inlined part.
-const newestSummary=period=>period?S.entries.filter(x=>x.summary===period).sort((a,b)=>(Number(b.created)||0)-(Number(a.created)||0))[0]||null:null;
+const newestSummary=(period,items=S.entries)=>period?items.filter(x=>x.summary===period).sort((a,b)=>(Number(b.created)||0)-(Number(a.created)||0))[0]||null:null;
 async function updateSummaryNote(e,{title,html,convoId,quiet}){   // quiet: written, not opened (the follow-up's second save, web/summary-followup.inline.html)
   const r=await loadNote(e.id); if(r.status!==DATA.ST.loaded||!r.data||r.data.deleted===true||!Array.isArray(r.data.pages)||!r.data.pages.length) return {ok:false,error:NOT_LOADED};
   const nb=r.data, now=Date.now(); nb.updated=now; nb.pages[0].pageHtml=html; nb.pages[0].updated=now;
@@ -594,18 +604,23 @@ async function updateSummaryNote(e,{title,html,convoId,quiet}){   // quiet: writ
   if(!quiet||curId===e.id) await openEntry(e.id,null,{keepRail:true}); return {ok:true,id:e.id};
 }
 const SUMMARY_HOOKS={
+  source:()=>S.shelf?.source(),
   run:async({scope,message,images,model})=>{ const chat=await openAsk(scope); if(!chat) return false; const r=await chat.send(message,{attachments:images||[],model}); syncDrawer(); return r; },   // images + model: the summary's page images and lane (note-features.md I)
-  monthSummary:async(period,title)=>{           // the period's own summary entry (e.summary), else one titled as the component names it
-    const e=newestSummary(period)||S.entries.find(x=>x.title===title); if(!e) return null;   // the NEWEST run of that month
+  monthSummary:async(period,title,source)=>{           // the period's own summary entry (e.summary), else one titled as the component names it
+    const items=S.shelf?S.shelf.summaries(source||S.shelf.source()):S.entries;
+    const e=newestSummary(period,items)||items.find(x=>x.title===title); if(!e) return null;   // the NEWEST run of that month
     const r=await loadNote(e.id); if(r.status!==DATA.ST.loaded||!r.data||r.data.deleted===true||!Array.isArray(r.data.pages)) return null;
     return String((r.data.pages[0]&&r.data.pages[0].pageHtml)||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim()||null; },
-  saveNote:async({id:runId,title,html,period,convoId,quiet})=>{
+  saveNote:async({id:runId,title,html,period,convoId,quiet},source)=>{
     if(runId!=null){ const old=entryById(String(runId)); return old?updateSummaryNote(old,{title,html,convoId,quiet}):{ok:false,gone:true}; }
+    const targetBook=source||S.shelf?.source();
     const id=genId(), now=Date.now();
     const nb={v:2,id,created:now,updated:now,template:'plain',pages:[{id:genId(),created:now,updated:now,strokes:[],pageHtml:html,images:[]}]};
     DATA.fresh(entryPath(id));                       // minted a line ago — the same claim promoteNote makes
     const w=await writeNote(id,nb); if(!w.ok) return w;
     const e={id,title,created:now,updated:now,preview:previewOf(nb)}; if(convoId) e.chat=convoId; if(period) e.summary=period;
+    if(targetBook&&targetBook.startsWith('j:')) e.journal=targetBook.slice(2);
+    else if(targetBook==='all'&&S.entries.some(row=>row.journal)) e.allJournals=true;
     S.entries.unshift(e); const r=await writeIndexNow(); if(!r.ok){ S.entries=S.entries.filter(x=>x.id!==id); return r; }
     if(!quiet) await openEntry(id,null,{keepRail:true}); return {ok:true,id}; },
   onLink:({id,page})=>openEntry(id,{page},{keepRail:true}), current:()=>curId,      // a [n] link in a summary (note-features.md F): open that note on that page (the reveal path flips to it); the rail keeps the summary
@@ -643,7 +658,7 @@ const drawer=PAChat.listDrawer({
     const gen=S.iGen; const r=await DATA.read(IDX_PATH);
     if(gen!==S.iGen||indexUnsaved()) return;   // changed while the read was in flight: memory is newer than that disk copy
     if(r.status===PA_ST.loaded&&r.data&&Array.isArray(r.data.entries)){
-      S.entries=r.data.entries; DATA.unblock(IDX_PATH);
+      S.entries=r.data.entries; S.journals=Array.isArray(r.data.journals)?r.data.journals:undefined; DATA.unblock(IDX_PATH);
     }
   },
   activeId:()=>curId,
@@ -655,10 +670,15 @@ const drawer=PAChat.listDrawer({
     ai:!!e.chat, pin:!!e.pin })),
 });
 // Refresh the drawer after any change (no-op while closed); re-mark the open row.
-function syncDrawer(){ if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line and prev / next follow every note switch
-if(window.PAYearBook) book=PAYearBook.attach({pad, entries:()=>S.entries, curId:()=>curId,
+if(window.PAJournalBooks) S.shelf=PAJournalBooks.attach({
+  state:S,pad,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
+  flushIndex,writeIndex:writeIndexNow,all:()=>drawer.open(),blank:newEntry,
+  open:async(id,page)=>{ if(await openEntry(id,null,{page})!==false&&curId===id) pad.goPage(page); },
+});
+function syncDrawer(){ if(S.shelf) S.shelf.sync(); if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line and prev / next follow every note switch
+if(window.PAYearBook) book=PAYearBook.attach({pad, entries:journalRows, todayEntries:()=>S.shelf?S.shelf.series():S.entries, curId:()=>curId,
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
-  open:(id)=>openEntry(id), blank:()=>newEntry()});
+  open:(id,page)=>openEntry(id,null,{page}), blank:()=>newEntry()});
 
 // ── The chat↔note binding ─────────────────────────────────────────────────────────────────
 // WITHOUT THIS THE CHAT FORGETS. PAChat only holds a conversation id for the life of the page;
@@ -804,15 +824,15 @@ const PREV_UNSAVED='上一条未保存 · Previous note not saved — reopen it 
 const outgoingPath=()=>contentPath(curId);
 async function openEntry(id,at,o){               // o.keepRail: the rail stays as it is (a summary's save or link), neither the note's chat nor a collapse
   const from=outgoingPath();
-  const r=await pad.reload(()=>{ curId=id; });
+  const r=await pad.reload(()=>{ curId=id; },{page:o&&o.page});
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);       // sticky: an unlanded note is a data-loss report
   pad.setTitle(displayTitle(entryById(id)));
   if(at&&pad.reveal) pad.reveal(at);              // a search hit: its page and the matched lines (PANote owns the overlay)
   syncDrawer(); if(!(o&&o.keepRail)) syncAsk();
 }
-async function newEntry(){
+async function newEntry(k=S.shelf&&S.shelf.active()){
   const from=outgoingPath();
-  const r=await pad.reload(()=>{ curId=null; });   // blank page — promoted on first save
+  const r=await pad.reload(()=>{ S.blankBook=k&&k.startsWith('j:')?k:null; curId=null; });   // blank page — promoted on first save
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);
   blankAt=Date.now(); pad.setTitle(blankTitle()); syncDrawer(); syncAsk();
 }
@@ -832,9 +852,9 @@ async function deleteOpenNote(){ const id=curId;
   const nb=r.status===DATA.ST.loaded&&r.data&&r.data.deleted!==true?migrateEntry(r.data):null;
   if(!nb||(nb.pages||[]).length!==1||curId!==id){ const why='这篇笔记已在别处改变，未删除 · The note changed elsewhere; nothing deleted';
     return {ok:false,error:why}; }   // the pad says it (its flash): nothing was lost, so no sticky notice
-  const step=(d)=>window.PAYearBook?PAYearBook.step(S.entries,id,d,Date.now()):null;   // read BEFORE the row goes
+  const step=(d)=>window.PAYearBook?PAYearBook.step(journalRows(),id,d,Date.now()):null;   // read BEFORE the row goes
   const nx=[step(1),step(-1)].find(t=>t&&!t.blank&&t.id);
-  return deleteById(id,()=>nx?openEntry(nx.id,null,{page:nx.page}):newEntry()); }
+  return deleteById(id,nx?()=>openEntry(nx.id,null,{page:nx.page}):null); }
 // then: what opens when the deleted note is the open one (default: a blank page). → {ok} | {ok:false,error}
 async function deleteById(id,then){
   const e=entryById(id); if(!e) return {ok:false,error:'无此笔记 · no such note'};
@@ -861,7 +881,7 @@ async function deleteById(id,then){
   // intact), but the user is told so a stale file is never a silent surprise.
   if(!wiped.ok) paNotice('已从列表移除，文件未清除 · Removed from the list; file not cleared','',tp);
   else paNoticeOk(tp);
-  if(curId===id) await (then?then():newEntry()); else syncDrawer();
+  if(curId===id) await (then?then():newEntry(S.shelf&&S.shelf.active(e))); else syncDrawer();
   return {ok:true};
 }
 
@@ -947,7 +967,7 @@ async function boot(){
     const w=await DATA.write(IDX_PATH, JSON.stringify(idx));
     if(!w.ok) PANet.report(w,()=>paNotice(IDX_NOT_SAVED+' — '+w.error,'',IDX_PATH)); else paNoticeOk(IDX_PATH);
   }
-  S.entries=Array.isArray(idx.entries)?idx.entries:[];
+  S.entries=Array.isArray(idx.entries)?idx.entries:[]; S.journals=Array.isArray(idx.journals)?idx.journals:undefined;
   // Open the MOST RECENTLY EDITED note, not a blank page. Landing blank every time meant opening
   // the journal created another empty note to abandon, and the list filled with them — the app's
   // own drawer showed several "New Note" entries minutes apart. visibleEntries() already sorts by

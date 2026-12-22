@@ -298,8 +298,15 @@
   // The toolbar's Scroll / Flip switch keeps the raw hosts. TODO(R4 seam): deviceHosts and this move out with menuRows.
   function exclusiveHosts(h){ const s=h.noteScroll;
     const host=(x,get,set)=>({get,set,get label(){ return x.label; }});
-    const wrap=(x)=>host(x,()=>!s.get()&&x.get(),(v)=>{ if(v) s.set(false); x.set(v); });
+    const wrap=(x)=>x&&host(x,()=>!s.get()&&x.get(),(v)=>{ if(v) s.set(false); x.set(v); });
     return Object.assign({},h,{pageTurn:wrap(h.pageTurn),spread:wrap(h.spread),noteScroll:host(s,s.get,s.set)});
+  }
+
+  // Fixed toolbars already have PANoteBook's pageTurn host. Give them the same
+  // Continuous switch and mutual exclusion as the floating toolbar.
+  function pageSettings(root){
+    const {noteScroll}=deviceHosts(sel=>root.querySelector(sel));
+    window.PANoteDevice=exclusiveHosts({...window.PANoteDevice,noteScroll});
   }
 
   function attach(c){
@@ -384,6 +391,6 @@
     const detach=()=>{ while(offs.length) offs.pop()(); pl.stop(); mo.disconnect(); if(menu._armMo) menu._armMo.disconnect(); };
     return {el,mode,topShown:top.shown,showTop:top.showTop,minimise,place:pl.place,detach};
   }
-  window.PANoteFloat={attach,parsePos,formatPos,POS_RE,POS_MAX,TXT,PREF_KEY};
+  window.PANoteFloat={attach,pageSettings,parsePos,formatPos,POS_RE,POS_MAX,TXT,PREF_KEY};
 })();
 </script>

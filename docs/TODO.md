@@ -3,6 +3,8 @@
 Problems found while doing an asked-for task, not needed for that task. One line each; the task
 that found it in brackets. Pick from here; do not open a side session per item.
 
+- On hold by owner request — cross-app AI assistant and further Journal bookshelf design work. Revisit after using the journal shelves. Preserve existing chats, recall permitted past notes with page links and support brief evidence-backed answers on request.
+
 ## Save backstop, the rest · 保存兜底的余项 (2026-12-20, review of fix/busy-gaps, ADR 0068 item 10)
 - Rare race, data loss only with no device store (tried locally, unit harness): a whole save-data of a path is in
   flight, an ink-add of the same path is sent after it and succeeds, then the whole save fails; the partial add raised

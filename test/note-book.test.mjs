@@ -53,7 +53,7 @@ test('wiring: note-ui carries the marker, web.mjs inlines it, sanitize keeps bm,
   assert.match(WEB, /marker: '<!--PA_NOTE_BOOK_UI-->', file: 'note-book\.inline\.html'/);
   assert.match(ENGINE, /PANoteBook\.cleanMark\(bm\)/);
   assert.match(NOTES, /e\.pc=nb\.pages\.length; e\.bms=/);
-  assert.match(NOTES, /book:\{ entries:\(\)=>S\.entries/);
+  assert.match(NOTES, /book:\{ entries:journalRows/);
   assert.equal((ENGINE.match(/translateX\('\+\(-dir\*100\*p\)/g) || []).length, 1, 'ONE slide pose: every turn goes through pose()');
 });
 

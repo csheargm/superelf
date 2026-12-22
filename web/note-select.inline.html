@@ -20,7 +20,7 @@
     //    the full-page region now, not a selectable object — the T tool edits it in place.) ──
     let sel=[], marquee=null, moveDrag=null, resizeDrag=null;   // sel = [{kind,i}]; coords normalised by width
     const SEL_TAP_PX=4;          // a marquee this small (canvas px) is a tap, not a box
-    const clearSelection=()=>{ if(landLayer()||landFlat()) scheduleSave(); sel=[]; marquee=null; moveDrag=null; resizeDrag=null; };   // a drag cut short (tool, page): the move is kept and saved
+    const clearSelection=()=>{ const painted=!!(sel.length||marquee||moveDrag||resizeDrag); if(landLayer()||landFlat()) scheduleSave(); sel=[]; marquee=null; moveDrag=null; resizeDrag=null; return painted; };   // a drag cut short (tool, page): the move is kept and saved
     const singleImage=()=> (sel.length===1&&sel[0].kind==='image')?page().images[sel[0].i]:null;
     // The TOP-MOST picture under a point. Pictures paint in array order (drawImages), so the newest
     // import sits over the older ones — and the hit-test must scan the same order backwards, or a tap

@@ -72,6 +72,15 @@ function mergeNotebook(local,remote,base,opts={}){
 // → the merged index: union by entry id, the later `updated` per row, deletions honoured against the base.
 function mergeIndex(local,remote,base){
   const entries=mergeById(local.entries,remote.entries,mergeIsIndex(base)?base.entries:[],(l,r)=>(mergeUpd(l)>=mergeUpd(r)?l:r));   // a row is metadata: the later stamp, a tie to local
+  // Custom journal names can exist before the first entry, including on another device.
+  if(local.journals||remote.journals){
+    const names=new Map();
+    for(const name of [...(local.journals||[]),...(remote.journals||[])]){
+      const id=name.toLowerCase();
+      if(!names.has(id)||name<names.get(id)) names.set(id,name);
+    }
+    return {...local,entries,journals:[...names.values()]};
+  }
   return {...local,entries};
 }
 // The sync's entry: texts in, text out. `remote` is the node's file now; `base` the text this device

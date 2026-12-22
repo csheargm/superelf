@@ -26,14 +26,14 @@ body{display:flex;flex-direction:column}
 .sl-hint{padding:24px 18px;color:var(--muted);font-size:14px;text-align:center}
 #book-sel{flex:1;min-width:96px;font:inherit;font-size:14px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 8px}
 .ch-btn{background:var(--card);border:1px solid var(--line);border-radius:8px;width:36px;height:36px;font-size:20px;cursor:pointer;color:var(--text);display:flex;align-items:center;justify-content:center;flex-shrink:0}
-#ch-end{display:flex;gap:10px;justify-content:center;padding:18px 12px 28px}
+#ch-end,.pbf-end{display:flex;gap:10px;justify-content:center;padding:18px 12px 28px}
 .ch-step{font:inherit;font-size:14px;font-weight:600;background:var(--bg);color:var(--accent);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-height:44px;cursor:pointer}
 .ch-step:disabled{opacity:.4;cursor:default}
 #ch-label{font:inherit;font-size:14px;font-weight:600;min-width:52px;flex-shrink:0;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:6px 4px;text-align:center}   /* chapter drop-down */
 /* Verses */
 #verses{flex:1;overflow-y:auto;padding:8px 10px calc(76px + var(--sab))}
 #loading{padding:40px;text-align:center;color:var(--muted);font-size:15px}
-.verse{padding:10px 12px;border-radius:10px;margin-bottom:5px;cursor:pointer;border:1.5px solid transparent;transition:background .12s;
+.verse,.pbf-verse{padding:10px 12px;border-radius:10px;margin-bottom:5px;cursor:pointer;border:1.5px solid transparent;transition:background .12s;
   /* Long-press asks the AI about this verse. Without this, iOS answers the same gesture
      with its own Copy/Look Up bubble on top of the panel that just opened. */
   -webkit-touch-callout:none}
@@ -781,6 +781,7 @@ async function goChapter(b,c){
     catch(_){ /* reported by the pad's own not-saved notice; see above */ }
     finally{ clearTimeout(t); } }
   if(g!==_navSeq) return false;                       // a newer navigation owns the location
+  PABibleFirst.turn(document.getElementById('verses'),Math.sign(b-bookIdx||c-chapter),INK);
   bookIdx=b; chapter=c; bookSel.value=b; _navTo=null; _rhBoot=null;   // a chapter chosen while the boot still waits owns the page: its load never restores the last-read place over it
   return load();
 }
@@ -1470,7 +1471,7 @@ const NOTE_OPTS={
   // The Journal's note, not the old docked toolbar (owner 2026-12-09): a bare page with the ONE floating
   // Draw/Text panel (PANoteFloat, attached in attachFloat); 📖 moves into that panel.
   float:true,
-  pages:true,   // multi-page verse notes with page number/navigation
+  pages:true, curl:true, fingerDrawDefault:true,   // keep finger drawing on phones until the reader chooses otherwise
   // A verse note is a TEXT note that may also be drawn on, not a sketch pad: open in the text
   // tool on plain paper. Ruled was PANote's default and made every typed note look like a legal
   // pad. Existing notebooks keep whatever paper they were saved with.
