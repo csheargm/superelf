@@ -13,8 +13,8 @@ test('[webkit-ci] native title and subtitle stay centered in a stationery previe
     const positions=await frame.evaluate(async()=>{
       const S=PAStationery;
       const svg='<svg viewBox="0 0 816 1056">'+
-        '<text x="408" y="45" font-size="32" font-weight="bold" text-anchor="middle" fill="#185030">THE WINTER FAMILY</text>'+
-        '<text x="408" y="80" font-size="24" text-anchor="middle" fill="#801225">圣诞节 · Christmas</text></svg>';
+        '<text x="408" y="58" font-size="30" font-weight="bold" text-anchor="middle" fill="#185030">THE WINTER FAMILY</text>'+
+        '<text x="408" y="88" font-size="22" text-anchor="middle" fill="#801225">圣诞节 · Christmas</text></svg>';
       const t={id:'native-type',name:'Winter',group:'stationery',audience:'any',safe:{x:80,y:100,w:656,h:860},svg};
       const checked=S.validTemplate(t);
       if(!checked.ok) throw Error(checked.reason);

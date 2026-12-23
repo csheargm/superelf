@@ -11,6 +11,7 @@ test('a requested title survives design, simplification and a second validation'
   const raw=svg('<defs><filter id="f"><feTurbulence numOctaves="99"/></filter></defs>'+title);
   const result=await studio.design(async prompt=>{
     assert.match(prompt,/real <text>/);
+    assert.match(prompt,/Keep horizontal top borders above y=20/);
     assert.match(prompt,/x="408" text-anchor="middle"/);
     return {ok:true,text:raw};
   },'Center the title');
