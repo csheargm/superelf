@@ -259,3 +259,22 @@ test('a studio field never sets the popover width (phone: no horizontal overflow
   assert.match(PICKER_HTML, /\.pst-panel input\[type=text\]\{flex:1 1 96px;width:0\}/);
   assert.match(PICKER_HTML, /ta\.cols=1;/);
 });
+
+test('design and tweak use the chosen model without changing the chat model',async()=>{
+  const lanes=()=>['ollama','claude','codex','research'].map(provider=>({id:provider,label:provider,provider}));
+  const {complete,posted}=loadComplete((m,reply)=>reply({done:true,ev:{type:'done',ok:true,text:GOOD}}));
+  const s=mountStudio(undefined,undefined,complete,{PAChat:{lanes}});
+  s.btn('✨').click();
+  const [model]=s.host.querySelectorAll('.pst-model');
+  assert.deepEqual(model.children.map(o=>o.value),['','ollama','claude']);
+  model.value='ollama';
+  s.btn('Design ·').click();
+  assert.ok(model.disabled);
+  await flush();
+  assert.equal(model.disabled,false);
+  model.value='claude';
+  s.host.querySelectorAll('input').find(i=>String(i.placeholder).includes('What to change')).value='blue dots';
+  s.btn('Tweak ·').click();
+  await flush();
+  assert.deepEqual(posted.map(m=>[m.model,m.designPick,m.oneShot]),[['ollama',true,true],['claude',true,true]]);
+});

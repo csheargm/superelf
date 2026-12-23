@@ -1224,7 +1224,7 @@ async function runAgent(message, extraArgs, cwd, timeoutMs, systemPrompt) {
 // with the user's adaptive thinking on, Sonnet drafted the whole SVG inside its thinking, hit the
 // 32,000-token output cap with no text, retried, and never answered — 4 of 4 runs failed after
 // >10 min, even at --effort low. With thinking off a complete SVG came back in ~110-150 s. So a
-// oneShot turn is answered by cfg.one_shot_model (default Claude, whatever the app's chooser says),
+// oneShot turn uses cfg.one_shot_model (default Claude) unless a design model is explicitly chosen,
 // adds cfg.one_shot_args (default thinking off; an operator's --settings in claude_args or
 // member_args wins: lib/one-shot.mjs, which also records that the CLI honours only the FIRST),
 // drops the app contract and sends only its message, never resuming (chat(), ADR 0008 item 9):
@@ -1615,9 +1615,12 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
   if (files.lost > 0) line({ type: 'status', text: `${files.lost} attachment(s) not found — not sent · ${files.lost} 个附件未找到，未发送` });   // every lane: said, never assumed seen (R14)
   // PA_CHAT_LANE (above) owns the decision; the status line appears ONLY when a reroute really
   // happened, never as decoration on a turn that was already going where it was going.
-  // A oneShot turn asks PA_CHAT_LANE about cfg.one_shot_model instead (live; '' = the request's).
+  // Only a deliberate stationery pick overrides the one-shot default. Still apply the user's
+  // lane permissions, availability, image routing and confinement below.
+  const designPick = oneShot && body.designPick === true && origin.fromApp &&
+    lanesFor(user,cfg.chat_models).some(m => m.id === model && ['ollama','claude'].includes(m.provider));
   let { lane: chosen, status: laneStatus } = pickChatLane({
-    chatModels: cfg.chat_models, model: oneShot ? oneShotModel(cfg, model) : model, hasImage, visionDefault: cfg.vision_default,
+    chatModels: cfg.chat_models, model: oneShot && !designPick ? oneShotModel(cfg, model) : model, hasImage, visionDefault: cfg.vision_default,
     confined: agentConfined(user, origin), gone: modelHealth.gone() });
   // F4-2: a member the owner has not opted in never reaches an agent lane (lib/member-lanes.mjs).
   const ml = memberLane(user, chosen, cfg.chat_models, (m) => laneServed(m, modelHealth.gone()));
