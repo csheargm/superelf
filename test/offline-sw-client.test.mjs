@@ -222,7 +222,7 @@ test('the wiring in the composed shell: the part, openApp\'s one call, frameRef 
   assert.match(BLOCK, /loadSrc:\(fr,url\)=>appFrameLoadSrc\(fr,url\)/, 'the shell wires it');
   assert.match(raw, /PASW\.prefetch\(UID\);/, 'after the loaders settled');
   assert.ok(raw.indexOf('reopenAfterUpdate();') < raw.indexOf('PASW.prefetch(UID);'));
-  assert.match(raw, /async function ping\(signal\)\{ if\(!T\) return false; const t0=T; let r; try\{ r=await api\('\/api\/ping',signal\?\{signal\}:\{\}\); \}catch\{ if\(T===t0&&!signal\) PAOffline\.noteNet\(false\); return 'offline'; \}/, 'a thrown fetch is "offline", never a refused token');
+  assert.match(raw, /async function ping\(signal\)\{ if\(!T\) return false; const t0=T; let r; const first=bootPing; bootPing=null; try\{ r=await \(!signal\&\&first\?\.token===T\&\&!API_BASE\?first\.read:api\('\/api\/ping',signal\?\{signal\}:\{\}\)\); if\(!r\) throw Error\('offline'\); \}catch\{ if\(T===t0&&!signal\) PAOffline\.noteNet\(false\); return 'offline'; \}/, 'a thrown fetch is "offline", never a refused token');
   assert.match(raw, /PASW\.remember\(SW_UID_KEY,j\.uid\)/);
   assert.match(raw, /if\(T\)\{ const p=await ping\(\), signed=p===true\|\|\(p==='offline'&&\(UID=PASW\.recall\(SW_UID_KEY\)\)\)[^\n]*\n\s*if\(signed\)\{/, 'offline with a remembered sign-in: no login dialog; a 401 online still signs in again');
   const loader = raw.slice(raw.indexOf('let appListGeneration='), raw.indexOf('function refreshAppSections('));

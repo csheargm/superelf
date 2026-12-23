@@ -9,6 +9,7 @@
   {"marker":"/* PA_ICONS_JS */","file":"icons.js","why":"PAIcons: the inline line-icon set + each app tile's coloured icon"},
   {"marker":"/* PA_HOME_LOOK_JS */","file":"home-look.js","why":"PAHomeLook: greeting/date line, chats by day, the Aa control"},
   {"marker":"/* PA_DRAWER_SECTIONS_JS */","file":"drawer-sections.js","why":"PADrawerSections: the ☰ section headers, closed by default, remembered on the account"},
+  {"marker":"/* PA_ELF_MEMORY_JS */","file":"elf-memory-entry.js","why":"Lazy memory entry points in the authenticated shell"},
   {"marker":"/* PA_HOME_V2_JS */","file":"home-v2.js","why":"PAHome: the ask-first home + the header's ⋯ menu"},
   {"marker":"/* PA_LANG_SWITCH_JS */","file":"lang-switch.js","why":"PALangSwitch: the home ⋯ menu's language row, kept on the account (profile.lang)"},
   {"marker":"/* PA_SKINS_JS */","file":"skins.js","why":"PASkin: the Settings skin picker (classic/kids/teen/young/pro); the palettes are in theme-tokens.css"},

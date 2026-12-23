@@ -193,8 +193,8 @@
 .pac-msheet{align-items:flex-end}
 .pac-msheet .pac-mbox{max-width:340px;padding:8px}
 /* Composer pills: model chooser + Verify · 校验 toggle share ONE style (R3) */
-.pac-pills{display:flex;gap:6px;align-self:flex-start}
-.pac-model,.pac-vfy{background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);border-radius:14px;padding:3px 10px;font:inherit;font-size:12px;color:var(--muted,#888);cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.12)}
+.pac-pills{display:flex;flex-wrap:wrap;gap:6px;align-self:flex-start}
+.pac-memory,.pac-model,.pac-vfy{background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);border-radius:14px;padding:3px 10px;font:inherit;font-size:12px;color:var(--muted,#888);cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.12)}
 .pac-model:active,.pac-vfy:active{filter:brightness(.96)}
 .pac-vfy.on{color:var(--accent,#0a7a5a);border-color:var(--accent,#0a7a5a);font-weight:600}
 /* Verify chips on an answered message: pending/timeout notice, then the Fast/Deep view switch */
@@ -897,7 +897,7 @@
       '<div class="pac-top"><button class="pac-tbtn pac-toList" title="笔记与对话 · Notes & Chats" aria-label="笔记与对话 · Notes & Chats">☰</button><div class="pac-title"></div><button class="pac-new pac-newC" title="New chat">＋</button><button class="pac-new pac-close" title="关闭 · Close" aria-label="关闭 · Close" style="display:none">✕</button></div>'+
       '<div class="pac-log"></div>'+
       '<button class="pac-scroll" title="Scroll to bottom">↓</button>'+
-      '<div class="pac-row"><div class="pac-chips"></div><div class="pac-pills"><button class="pac-model" style="display:none"></button><button class="pac-vfy" title="多模型校验 · Verify with multiple models">校验 · ☐ Verify</button></div><div class="pac-frow">'+
+      '<div class="pac-row"><div class="pac-chips"></div><div class="pac-pills"><button type="button" class="pac-memory">记忆 · Memory</button><button class="pac-model" style="display:none"></button><button class="pac-vfy" title="多模型校验 · Verify with multiple models">校验 · ☐ Verify</button></div><div class="pac-frow">'+
         '<button class="pac-plus" title="Attach a photo">＋</button><span class="pac-tools"></span>'+
         '<textarea class="pac-inp" rows="1" autocomplete="off"></textarea>'+
         '<button class="pac-go" title="Send">↑</button>'+
@@ -918,6 +918,13 @@
     const el=render(host);
     let key=null, atts=[]/*[{name,path,thumb}]*/, uploading=0/*picked files on their way to atts*/, sending=false, loadedKey=null, lastUser=null, curConvo=null, _sel=null, _loadSeq=0;   // _sel = the ONE active id (a convo or a note) the ☰ drawer highlights; _loadSeq = monotonic convo-load token (mirrors send()'s _rseq) so a slow load can't overwrite a newer selection
     if(typeof PABusy!=='undefined') PABusy.watch(()=>sending||!!el.inp.value.trim()||atts.length>0||uploading>0);   // a streaming turn or a draft (text, attachments or one uploading): the shell must not reload itself under it (web/busy.inline.html)
+    const memoryButton=host.querySelector('.pac-memory');
+    if(opts?.memory===false) memoryButton.hidden=true;
+    memoryButton.onclick=()=>{
+      const label=opts.getLabel?.(key)||el.title.textContent;
+      const activity=[label,opts.contextPrefix?.('',key)].filter(Boolean).join(' · ').slice(0,1600);
+      req({kind:'elf-memory',question:el.inp.value,activity});
+    };
     function setTitle(t){ el.title.textContent=t||'Chat'; }
     // opts.showMe: the host's view of its own user turns (Bible shows an explain turn's header + verse, not its instructions).
     const shownMe=t=>(typeof opts.showMe==='function'?opts.showMe(t):t);

@@ -47,7 +47,7 @@ function boot(ls, node = {}) {
   // eslint-disable-next-line no-new-func
   const run = new Function(...names, `${SW_CORE}
 const PASW=makeSwClient({ storage:localStorage, now:()=>Date.now() });
-let T=localStorage.getItem('pa_session')||'', UID=null, ROLE='', accountRemoved=false, regMode=false;
+let bootPing=null, API_BASE='', T=localStorage.getItem('pa_session')||'', UID=null, ROLE='', accountRemoved=false, regMode=false;
 const ACCOUNT_REMOVED_CODE='account_removed';
 ${PING}
 ${AUTH}

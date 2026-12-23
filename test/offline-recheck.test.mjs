@@ -48,9 +48,36 @@ test('GPT: a session change during the re-check skips the drain', async () => {
   await r.beat[0](); assert.deepEqual(r.log, []);
 });
 test('GPT: ping drops answers from a replaced session and an aborted ping never marks offline', () => {
-  assert.match(SRC, /async function ping\(signal\)\{ if\(!T\) return false; const t0=T; let r; try\{ r=await api\('\/api\/ping',signal\?\{signal\}:\{\}\); \}catch\{ if\(T===t0&&!signal\) PAOffline\.noteNet\(false\);/);
+  assert.match(SRC, /async function ping\(signal\)\{ if\(!T\) return false; const t0=T; let r; const first=bootPing; bootPing=null; try\{ r=await \(!signal\&\&first\?\.token===T\&\&!API_BASE\?first\.read:api\('\/api\/ping',signal\?\{signal\}:\{\}\)\); if\(!r\) throw Error\('offline'\); \}catch\{ if\(T===t0&&!signal\) PAOffline\.noteNet\(false\);/);
   assert.match(SRC, /const j=await r\.json\(\); if\(T!==t0\) return false; accountRemoved=[^\n]*? if\(j\.ok\)\{ UID=j\.uid;/);
 });
 test('GPT rounds 5-6: a re-check counts only the node JSON (a proxy error or HTML page stays offline; a 401 bad-token is the node)', () => {
   assert.match(SRC, /if\(T!==t0\) return false;[^\n]*\n  if\(signal\)\{ let j0; try\{ j0=await r\.clone\(\)\.json\(\); \}catch\{ return false; \}[^\n]*\n  PAOffline\.noteNet\(true\);/);
+});
+
+test('startup ping is consumed once and never reused after a session or node change',async()=>{
+  const ping=SRC.match(/^async function ping\(signal\).*\n.*\n.*/m)[0];
+  for (const changed of ['none','token','node','offline']) {
+    const log=[];
+    const response=uid=>({json:async()=>({ok:true,uid})});
+    const ctx={T:'A',API_BASE:'',window:{},api:async()=>{
+      log.push(ctx.T);
+      if (changed==='offline') throw Error('offline');
+      return response(log.length);
+    },PAOffline:{noteNet:on=>log.push(on?'online':'offline')},PASW:{remember(){}},SW_UID_KEY:'',setHeaderName(){},rememberFamily(){}};
+    vm.runInNewContext(SRC.match(/^let bootPing=.*$/m)[0]+'\n'+ping,ctx);
+    assert.deepEqual(log,['A']);
+    if (changed==='token') ctx.T='B';
+    if (changed==='node') ctx.API_BASE='home';
+    if (changed==='offline') {
+      assert.equal(await ctx.ping(),'offline');
+      assert.deepEqual(log,['A','offline']);
+      continue;
+    }
+    assert.equal(await ctx.ping(),true);
+    assert.equal(ctx.UID,changed==='none'?1:2);
+    const count=log.length;
+    await ctx.ping();
+    assert.equal(log.length,count+2);
+  }
 });

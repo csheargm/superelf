@@ -107,10 +107,10 @@ const borderY = (sel, style = STYLE) => 2 * px(tokens(decl(sel, 'border', style)
 // state: { lines = composer rows, chips = attachment chips present, pills = the pills row shown }
 function rowHeight({ inset }, { lines = 1, chips = false, pills = true } = {}, style = STYLE) {
   const gap = px(decl('.pac-row', 'gap', style), 0);
-  // .pac-pills — one row of buttons; `.pac-vfy` is always present, `.pac-model` joins it.
-  const pillH = px(tokens(decl('.pac-model,.pac-vfy', 'padding', style))[0], 0) * 2
-    + borderY('.pac-model,.pac-vfy', style)
-    + px(decl('.pac-model,.pac-vfy', 'font-size', style), 0) * LINE_NORMAL;
+  // .pac-pills — one row of buttons with Memory. `.pac-vfy` is always present, `.pac-model` joins it.
+  const pillH = px(tokens(decl('.pac-memory,.pac-model,.pac-vfy', 'padding', style))[0], 0) * 2
+    + borderY('.pac-memory,.pac-model,.pac-vfy', style)
+    + px(decl('.pac-memory,.pac-model,.pac-vfy', 'font-size', style), 0) * LINE_NORMAL;
   // .pac-frow — align-items:flex-end, so its height is its tallest child plus its own box.
   const inpFont = px(decl('.pac-inp', 'font-size', style), 0);
   const inpLine = Number(decl('.pac-inp', 'line-height', style));

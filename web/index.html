@@ -356,6 +356,7 @@ dialog a{ display:inline-block; padding:6px 4px; }        /* the small links wer
     <span class="aa"><button class="ibtn aa-btn" type="button" title="字号 · Text size" aria-label="字号 · Text size" aria-expanded="false">Aa<span class="hm-l">字号 · Text size</span></button><span class="aa-set"><button class="ibtn fs-dn">A−</button><button class="ibtn fs-up">A+</button></span></span>
     <button class="ibtn" id="langSw" type="button" title="语言 · Language" aria-label="语言 · Language" data-icon="lang"><span class="hm-l" data-pa-lang-skip></span></button>   <!-- web/lang-switch.js: names the OTHER language -->
     <button class="ibtn" id="reload" title="刷新 · Refresh" aria-label="刷新 · Refresh" data-icon="refresh"><span class="hm-l">刷新 · Refresh</span></button>
+    <button class="ibtn" id="elfMemory" data-icon="chat"><span class="hm-l">记忆 · Ask Elf with memory</span></button>
     <button class="ibtn" id="settings" title="设置 · Settings" aria-label="设置 · Settings" data-icon="gear"><span class="hm-l">设置 · Settings</span></button>
   </div>
   <div class="hsub" id="hsub"></div>
@@ -392,7 +393,7 @@ dialog a{ display:inline-block; padding:6px 4px; }        /* the small links wer
 </form>
 <input type="file" id="filein-photo" multiple hidden accept="image/*">
 <div id="lightbox"><button id="lightbox-close">✕</button><img id="lightbox-img" src="" alt=""><div style="position:absolute;bottom:calc(env(safe-area-inset-bottom)+16px);left:0;right:0;text-align:center;color:rgba(255,255,255,.55);font-size:13px;pointer-events:none;">Tap outside image to close</div></div>
-<div id="frame"><div class="bar"><button class="plain" id="back" data-icon="back">主页 · Home</button><b id="ftitle" style="flex:1"></b><button class="plain" id="fmore" style="display:none" title="更多 · More" aria-label="More" data-icon="more"></button><span class="aa"><button class="ibtn aa-btn" type="button" title="字号 · Text size" aria-label="字号 · Text size" aria-expanded="false">Aa</button><span class="aa-set"><button class="ibtn fs-dn" id="fs-dn">A−</button><button class="ibtn fs-up" id="fs-up">A+</button></span></span></div><button id="barpeek" class="plain" title="显示应用栏 · Show the app bar" aria-label="Show the app bar"></button><iframe id="fr" sandbox="allow-scripts" allow="clipboard-write;microphone"></iframe></div>
+<div id="frame"><div class="bar"><button class="plain" id="back" data-icon="back">主页 · Home</button><b id="ftitle" style="flex:1"></b><button class="plain" id="elfAppMemory" title="记忆 · Ask Elf with memory">✦ Elf</button><button class="plain" id="fmore" style="display:none" title="更多 · More" aria-label="More" data-icon="more"></button><span class="aa"><button class="ibtn aa-btn" type="button" title="字号 · Text size" aria-label="字号 · Text size" aria-expanded="false">Aa</button><span class="aa-set"><button class="ibtn fs-dn" id="fs-dn">A−</button><button class="ibtn fs-up" id="fs-up">A+</button></span></span></div><button id="barpeek" class="plain" title="显示应用栏 · Show the app bar" aria-label="Show the app bar"></button><iframe id="fr" sandbox="allow-scripts" allow="clipboard-write;microphone"></iframe></div>
 <!--PA_SETTINGS_DIALOG-->
 <dialog id="actConfirm" style="max-width:340px">
   <div id="acText" style="margin-bottom:14px;overflow-wrap:anywhere"></div>
@@ -432,6 +433,15 @@ dialog a{ display:inline-block; padding:6px 4px; }        /* the small links wer
   <div style="text-align:center;margin-top:6px;font-size:12px"><a href="#" id="toTok" style="color:var(--muted)">尚无密码：用访问令牌登录 · No password yet: sign in with access token</a></div>
 </form></dialog>
 <script>
+/* PA_CACHE_FIRST_JS */
+let T=localStorage.getItem('pa_session')||'';
+let API_BASE='';   // '' = this page's origin; the home node's name while the public one is away (web/offline-origin.js PAOrigin). TODO(R4 seam): with api() into web/api.js
+const api=(p,opt={})=>PACacheFirst.read(fetch,API_BASE+p,{...opt,headers:{...(opt.headers||{}),authorization:'Bearer '+T}});   // a read gets the time limit (web/cache-first.js, ADR 0060)
+// Overlap the existing session read with downloading the rest of the shell.
+// Apply it only in ensureToken, after the normal boot and account gates are ready.
+let bootPing=T&&!window.PADemoAuth?{token:T,read:api('/api/ping').catch(()=>null)}:null;
+</script>
+<script>
 /* PA_LANG_JS */
 /* PA_ICONS_JS */
 /* PA_HOME_LOOK_JS */
@@ -441,10 +451,7 @@ dialog a{ display:inline-block; padding:6px 4px; }        /* the small links wer
 /* PA_SKINS_JS */
 const $=(s)=>document.querySelector(s);
 PAIcons.hydrate(); PAHomeLook.bindAa(); PAHome.bind(); PALangSwitch.mount(); PASkin.mount();
-/* PA_CACHE_FIRST_JS */
-let T=localStorage.getItem('pa_session')||'';
-let API_BASE='';   // '' = this page's origin; the home node's name while the public one is away (web/offline-origin.js PAOrigin). TODO(R4 seam): with api() into web/api.js
-const api=(p,opt={})=>PACacheFirst.read(fetch,API_BASE+p,{...opt,headers:{...(opt.headers||{}),authorization:'Bearer '+T}});   // a read gets the time limit (web/cache-first.js, ADR 0060)
+/* PA_ELF_MEMORY_JS */
 const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ── Conversations (server-backed, cross-device) ── */
@@ -747,7 +754,7 @@ let UID=null;
 const ACCOUNT_REMOVED_CODE='account_removed', ACCOUNT_REMOVED_TEXT='你的账号已被移除 · Your account was removed';   // R3: = lib/auth.mjs ACCOUNT_REMOVED_CODE, pinned by test/removed-member-e2e.test.mjs
 let accountRemoved=false;
 let ROLE='';   // 'owner' | 'member' from /api/ping: gates owner-only menu items (the server checks again)
-async function ping(signal){ if(!T) return false; const t0=T; let r; try{ r=await api('/api/ping',signal?{signal}:{}); }catch{ if(T===t0&&!signal) PAOffline.noteNet(false); return 'offline'; } if(T!==t0) return false;   // the session changed while this ping ran: its answer is not ours to apply
+async function ping(signal){ if(!T) return false; const t0=T; let r; const first=bootPing; bootPing=null; try{ r=await (!signal&&first?.token===T&&!API_BASE?first.read:api('/api/ping',signal?{signal}:{})); if(!r) throw Error('offline'); }catch{ if(T===t0&&!signal) PAOffline.noteNet(false); return 'offline'; } if(T!==t0) return false;   // the session changed while this ping ran: its answer is not ours to apply
   if(signal){ let j0; try{ j0=await r.clone().json(); }catch{ return false; } if(T!==t0||!j0||!((r.ok&&typeof j0.ok==='boolean')||r.status===401)) return false; }   // a re-check needs the NODE: its ping reply or its 401 bad-token; a gateway error or HTML page does not count
   PAOffline.noteNet(true); try{ const j=await r.json(); if(T!==t0) return false; accountRemoved=r.status===401&&j.code===ACCOUNT_REMOVED_CODE; if(accountRemoved){ T=null; try{ localStorage.removeItem('pa_session'); localStorage.removeItem(SW_UID_KEY); localStorage.removeItem(SW_FAMILY_KEY); localStorage.removeItem(SW_BIBLE_PLACE_KEY); }catch{ /* blocked storage: nothing was kept to reopen offline */ } } if(j.ok){ UID=j.uid; ROLE=j.role||''; PASW.remember(SW_UID_KEY,j.uid); setHeaderName(j.name); rememberFamily({name:j.name}); } return j.ok; }catch{ return false; } }
 // Offline is set by one failed request, and only a later success clears it. On a screen that makes no
@@ -2274,6 +2281,9 @@ window.addEventListener('message',async(e)=>{
     } else if(m.kind==='convo-delete'){
       if(typeof m.convoId!=='string') return reply({ok:false,code:'bad-request',error:'bad id'});
       reply(await relayCall('/api/convos/'+encodeURIComponent(m.convoId),{method:'DELETE'},'none'));
+    } else if(m.kind==='elf-memory'){
+      if(!fr.left) showElfMemory(m.question,appSlug+' · '+String(m.activity||''));
+      reply({ok:true});
     } else if(m.kind==='ask'){
       // /api/ask answers 200 {ok,text} for both outcomes; relayCall adds a code when the
       // server itself says ok:false, and maps a transport failure the same as every kind.

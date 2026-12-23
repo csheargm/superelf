@@ -106,6 +106,7 @@ import { AgentMail } from './lib/agentmail.mjs';
 import { execSync, execFileSync } from 'node:child_process';
 import { appNotesJson, classifySubjects } from './lib/vernotes.mjs';
 import { htmlToText } from './lib/note-index.mjs';
+import { MEMORY_PATH, MEMORY_ASK, handleMemory } from './lib/elf-memory-routes.mjs';
 import { searchIndexed, ensureIndexed, scheduleReindex, NOTE_INDEX_FAILED, INDEX_FAILED } from './lib/note-search.mjs';
 import { noteTextRecords, parseFields } from './lib/note-text.mjs';
 import { noteOcrState, startOcrWorker, NOTE_OCR_FAILED } from './lib/note-ocr-queue.mjs';
@@ -1909,6 +1910,7 @@ async function handleRequest(req, res) {
   if (cors) { for (const [k, v] of Object.entries(cors)) res.setHeader(k, v); if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', null); }
   try {
     if (demoOn(cfg) && await demoRoutes(req, res, p)) return;   // demo mode: allow-list first, fail closed (lib/demo.mjs)
+    if (req.method==='GET' && p==='/elf-memory.js') return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'web','elf-memory.js'),'utf8'),{'cache-control':'no-cache'});
     if (!demoOn(cfg) && await remoteAdmin(req, res, p)) return;   // owner only, 404 to anyone else (ADR 0045 amendment)
     if (req.method === 'GET' && serveVersionRoute(res, p)) return;
 
@@ -2054,6 +2056,11 @@ async function handleRequest(req, res) {
     const user = userFor(req);
     if (!user) return send(res, 401, 'application/json', cfg.sessions.wasRemoved(bearerOf(req), Date.now()) ? ACCOUNT_REMOVED_BODY : '{"error":"bad token"}');
 
+    if (req.method === 'POST' && (p === MEMORY_PATH || p === MEMORY_ASK)) {
+      if (apiKeyBlocked(req,user) || appOriginated(req.headers,{})) return send(res,403,'application/json',API_KEY_REFUSED);
+      return await handleMemory(res,user,p,await readBody(req,BODY_LIMITS.chat),{ send, cfg, audit, noteOcrCmd, noteOcrAudit,
+        pickChatLane, modelHealth, laneServed, streamOllama, enqueue, runClaude, agentArgs });
+    }
     // ── Web search for apps · 应用联网搜索 ────────────────────────────────────────────────
     // THE SERVER performs the search; the app and the agent never do. A non-owner's agent runs
     // with the permission bypass stripped (agentArgs), so Bash is unapprovable in a headless

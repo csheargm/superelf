@@ -69,7 +69,7 @@ before(async () => {
 after(async () => { await stopWeb(web); sb.close(); ollama.close(); rmTemp(root); });
 
 const req = (p, { token, ip, sbToken, ...opts } = {}) => fetch(`http://127.0.0.1:${port}${p}`, { ...opts, headers: {
-  'content-type': 'application/json', 'cf-connecting-ip': ip || '203.0.113.9',
+  ...opts.headers, 'content-type': 'application/json', 'cf-connecting-ip': ip || '203.0.113.9',
   ...(token ? { authorization: `Bearer ${token}` } : {}), ...(sbToken ? { [AUTH_HEADER]: sbToken } : {}) } });
 async function start(sbToken, { ip = `198.51.100.${++ipSeq}`, token } = {}) {
   const r = await req('/api/demo/start', { method: 'POST', ip, sbToken, token });
@@ -277,4 +277,20 @@ test("an app's ask needs a sign-in, then answers from the demo lane and saves no
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { ok: true, text: 'FAST-ANSWER' });
   assert.equal((await (await req('/api/convos', { token: v.j.token, ip: v.ip })).json()).length, before, 'nothing saved');
+});
+
+test('private recall uses the signed-in demo lane and never creates a conversation', async () => {
+  const anon = await start();
+  const ask = '/api/elf-memory/ask';
+  const post = (v, route, body) => req(route, { method: 'POST', token: v.j.token, ip: v.ip, body: JSON.stringify(body) });
+  assert.equal((await post(anon, ask, { message: 'Hello' })).status, 401);
+  const v = await start(jwt({ sub: 'private-recall' }));
+  assert.equal((await req(ask, { method: 'POST', token: v.j.token, ip: v.ip, headers: { 'x-superelf-origin': 'app' }, body: '{}' })).status, 403);
+  const state = await (await post(v, '/api/elf-memory', { op: 'list' })).json();
+  assert.equal(state.vision,false);
+  const saved = await (await post(v, '/api/elf-memory', { op: 'save', text: 'Study at noon', version: state.version })).json();
+  const memory = { version: saved.version, ids: [saved.cards[0].id] };
+  const r = await post(v, ask, { message: 'When should I study?', memory });
+  assert.deepEqual(await r.json(), { ok: true, text: 'FAST-ANSWER' });
+  assert.equal((await (await req('/api/convos', { token: v.j.token, ip: v.ip })).json()).length, 0);
 });

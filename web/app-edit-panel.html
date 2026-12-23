@@ -72,7 +72,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px 
   function mount(m){
     chat=PAChat.mount(document.getElementById('chat'),{
       placeholder:'提问，或说说想怎么改 · Ask, or say what to change',
-      beforeSend, tools:m.snap?[{id:'aeCam',label:CAM,svg:PASnap.CAM_SVG,onClick:camera}]:[],
+      memory:false, beforeSend, tools:m.snap?[{id:'aeCam',label:CAM,svg:PASnap.CAM_SVG,onClick:camera}]:[],
       greeting:'「'+m.title+'」：可以提问，也可以让它改这个应用；它先说明要怎么改，点「改 · Apply」才动手 · “'+m.title+'”: ask a question or ask for a change — it says the plan first and changes nothing until you tap Apply.',
     });
     chat.open('edit');
