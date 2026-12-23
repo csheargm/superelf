@@ -1,4 +1,13 @@
 {
+  "v5.92.0": {
+    "date": "2026-12-23",
+    "time": "2026-12-23T20:26:43.449Z",
+    "features": [
+      "信纸标题与副标题居中排版 · Native centered titles and subtitles for AI stationery"
+    ],
+    "fixes": [],
+    "through": "a9c62f8ac019bfef25440321de3671224d16ccf6"
+  },
   "v5.91.1": {
     "date": "2026-12-23",
     "time": "2026-12-23T19:38:06.067Z",
