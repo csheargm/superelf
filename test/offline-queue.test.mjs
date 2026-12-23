@@ -312,3 +312,34 @@ test('a conditional deck save cannot be queued as a plain overwrite', async () =
   assert.equal(r.ok, false);
   assert.equal(h.writes().length, 0);
 });
+
+test('Journal: a read times out as the shell goes offline, cached entries remain editable and list changes merge', async () => {
+  const h = harness(), list = 'journal.json', note = 'entry-a.json';
+  const timeout = { ok: false, code: 'timeout', error: 'slow' };
+  const index = '{"entries":[{"id":"a"}]}';
+  const entry = '{"pages":[{"id":"p"}]}';
+  for (const [path, text] of [[list, index], [note, entry]]) {
+    await h.o.read('notes', path, async () => ({ ok: true, text }));
+  }
+  assert.equal(await h.o.read('notes', list, async () => timeout), timeout, 'a slow online node still requires validation');
+  const saved = await h.o.read('notes', list, async () => { h.o.noteNet(false); return timeout; });
+  assert.equal(saved.offline, true);
+  assert.equal(saved.text, index);
+  assert.equal((await h.o.read('notes', note, async () => timeout)).text, entry);
+  const denied = { ok: false, code: 'unauthorized', status: 401 };
+  assert.equal(await h.o.read('notes', note, async () => denied), denied);
+  assert.equal((await h.o.read('notes', 'entry-absent.json', async () => timeout)).code, 'offline');
+  h.o.noteNet(true);
+  const write = await h.o.write('notes', list, {entries:[{id:'a'},{id:'b'}]}, async () => assert.fail('never overwrite a remote index from an offline base'));
+  assert.equal(write.offline, true);
+  assert.equal(h.files().find(r => r.path === list).base, index);
+});
+
+test('Journal in airplane mode: open a cached entry immediately and keep uncached files locked', async () => {
+  const h = harness(), text = '{"pages":[{"id":"p"}]}';
+  await h.o.read('notes', 'entry-a.json', async () => ({ ok: true, text }));
+  h.d.onLine = () => false;
+  const unreachable = async () => assert.fail('no request in airplane mode');
+  assert.equal((await h.o.read('notes', 'entry-a.json', unreachable)).text, text);
+  assert.equal((await h.o.read('notes', 'entry-missing.json', unreachable)).code, 'offline');
+});

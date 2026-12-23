@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './helpers-app.mjs';
 import { skip, chromium } from './helpers-note-link.mjs';
-import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, api, OWNER_TOKEN, PNG_B64 } from './helpers-web.mjs';
+import { freePort, mkWebRoot, startWeb, waitFor, waitReady, stopWeb, api, OWNER_TOKEN, PNG_B64 } from './helpers-web.mjs';
 import { startShapeProxy } from './helpers-shape-proxy.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 
@@ -496,4 +496,31 @@ test('12. a photo added offline: no red notice in the Bible note, the same as in
       await w.p.close(); await p.close();
     } finally { restore(); await ctx.close(); }
   }
+});
+
+test('Journal offline: a timed-out read opens cached ink for editing, survives relaunch and syncs', { skip, timeout: 120000 }, async () => {
+  const ctx = await context();
+  const { penStroke } = await import('./helpers-note-launch.mjs');
+  const { readNoteJson } = await import('../lib/page-store.mjs');
+  const disk = () => readNoteJson(path.join(root, 'workspace/data/notes/entry-n0.json')).pages[0].strokes.length;
+  try {
+    const w = await warm(ctx, 'notes', journalShows(MARK0));
+    await w.p.evaluate(() => { goHome(); localStorage.removeItem('pa_last_app_run'); });
+    await w.p.waitForTimeout(400);
+    await w.p.close();
+    // The phone still has a mobile connection, but the node is unreachable.
+    proxy.rule = u => u.startsWith('/api/data/') ? 'hang' : 'drop';
+    const { p, f } = await relaunch(ctx, 'notes', journalShows(MARK0), 'writable offline copy');
+    assert.ok(await p.evaluate(() => PAOffline.offline()));
+    const n = disk();
+    assert.equal(await penStroke(f), true);
+    assert.equal(await f.evaluate(async () => (await pad.flush()).ok), true);
+    assert.equal(disk(), n);
+    await p.close();
+    const again = await relaunch(ctx, 'notes', journalShows(MARK0), 'saved offline copy');
+    assert.equal(await again.f.evaluate(() => pad.inkBoxes().strokes.length), n + 1);
+    restore();
+    await again.p.evaluate(() => window.dispatchEvent(new Event('online')));
+    await waitFor(() => disk() === n + 1, 'stroke reached the node once', { timeoutMs: BACK_MS });
+  } finally { restore(); await ctx.close(); }
 });

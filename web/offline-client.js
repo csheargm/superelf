@@ -152,7 +152,8 @@ function offMiniText(status){
 function makeOffline(d){
   // Each editor knows which merge it saw. Reading in another tab must not
   // authorize deletion of pages this editor has never opened.
-  const seen=new Map();
+  const seen=new Map(), offlineIndexes=new Set();
+  const journalFile=(slug,path)=>slug==='notes'&&(path==='journal.json'||/^entry-[^/]+\.json$/.test(path));
   const status={net:'online',pending:0,warm:0,error:'',sync:'',fail:'',told:'',home:false};
   const offline=()=>status.net==='offline';
   let shown='', timer=null, toldNet='online';
@@ -219,7 +220,9 @@ function makeOffline(d){
     const uid=d.uid(), tag=await hintFor(uid,slug,path);   // switch off: '' and call() as before
     // Start the lookup alongside the request, never gate the network on it.
     const readOrder=offReadOrder(), start=mirrorRow(uid,slug,path);
-    let r=tag?await call(tag):await call();
+    const journal=journalFile(slug,path);
+    const disconnected=journal&&d.onLine?.()===false;
+    let r=disconnected?{ok:false,code:'network'}:tag?await call(tag):await call();
     const got=await start, prev=got?.row;
     if(r?.ok&&r.unchanged){
       if(prev&&(prev.queued||offTagOf(prev)===tag)) r={ok:true,text:prev.text,etag:tag};
@@ -231,12 +234,16 @@ function makeOffline(d){
         const newer=await warm(uid,slug,path,r.text,r.etag,{...got,readOrder});
         if(newer) return {ok:true,text:newer.text,...(newer.queued?{offline:true,ts:newer.ts}:{})};
       }
+      if(journal&&path==='journal.json') offlineIndexes.delete(offKey(uid,slug,path));
       return offPlain(r);
     }
-    if(!r||r.code!=='network') return r;
+    // A stalled request can time out AFTER the shell detected a disconnect.
+    // Keep the normal read lock for slow online nodes, refusals and invalid data.
+    if(r?.code!=='network'&&!(journal&&offline()&&r?.code==='timeout')) return r;
     noteNet(false);
     let row; try{ row=await d.db.get(OFF_FILES,offKey(uid,slug,path)); }catch(err){ return {ok:false,code:'offline',error:OFF_TXT_NOT_HERE+' ('+offMsg(err)+')'}; }
     if(row) offRemember(seen,row.key,row.text);
+    if(row&&journal&&path==='journal.json') offlineIndexes.add(row.key);
     return row?{ok:true,text:row.text,offline:true,ts:row.ts}:{ok:false,code:'offline',error:OFF_TXT_NOT_HERE};
   }
   // The node's answer behind a local one: network down → the line says offline; a refusal (signed out, 5xx) changes
@@ -265,6 +272,8 @@ function makeOffline(d){
     // The queue cannot replay a revision condition. A guarded save requires a live acknowledgement.
     const queue=reason=>conditional?offNotKept(null):queueWrite(uid,slug,path,text,reason);
     return offWithWriter(key,async()=>{
+      // A reconnect does not make a cached index current. Reconcile it via the existing queue.
+      if(!conditional&&slug==='notes'&&path==='journal.json'&&(offlineIndexes.has(key)||offline())) return queue(true);
       const snapshot=await mirrorRow(uid,slug,path);
       if(snapshot&&offNeedsMerge(snapshot.row,seen.get(key))){
         const result=await queue(true);
