@@ -147,3 +147,116 @@ test('[webkit-ci] Bible workspace template can turn pages without a pending chap
     await frame.evaluate(()=>PAAppPrefs.whenIdle());
   }finally{await template.stop();}
 });
+
+test('[webkit-ci] Bible landscape spreads preserve order, pen anchors and preference across rotation',{skip,timeout:90000},async()=>{
+  const ctx=await bible.browser.newContext({viewport:{width:1180,height:820},hasTouch:true});
+  try{
+    const {page,frame}=await openBible(bible,ctx);
+    await frame.evaluate(()=>PAAppBar.hold(true));
+    await frame.locator('#bm-spread').click();
+    await frame.waitForSelector('#verses.bm-spread');
+    const result=await frame.evaluate(async()=>{
+      const list=document.querySelector('#verses'),mid=list.getBoundingClientRect().left+list.clientWidth/2;
+      const rows=[...list.querySelectorAll('.verse')];
+      const right=rows.find(v=>v.getBoundingClientRect().left>mid);
+      const r=right.querySelector('.ven').getBoundingClientRect();
+      const y=r.top+12;
+      await __pen.stroke({id:46,pts:[[r.left-10,y],[r.left+55,y+2],[r.left+85,y]],dt:12},(a,b)=>[a,b]);
+      const boxes=rows.map(v=>v.getBoundingClientRect());
+      return {verse:+right.dataset.n,ink:INK.groups().at(-1)?.verse,
+        aligned:Math.abs(boxes[0].top-right.getBoundingClientRect().top)<2,
+        overlap:boxes.some((a,i)=>boxes.slice(i+1).some(b=>b.top<a.bottom&&b.bottom>a.top&&b.left<a.right&&b.right>a.left))};
+    });
+    assert.equal(result.aligned,true);
+    assert.equal(result.overlap,false);
+    assert.equal(result.ink,result.verse);
+    await frame.locator('#bm-pages').click();
+    await frame.evaluate(()=>PAAppPrefs.whenIdle());
+    await frame.waitForFunction(()=>!palmGuard());
+    const pager=frame.locator('#bm-pager');
+    assert.ok(Number((await pager.locator('span').innerText()).split('/')[1])>1);
+    await pager.locator('button').last().click();
+    assert.match(await pager.locator('span').innerText(),/^2 \/ /);
+    await settled(frame);
+    await pager.locator('button').first().click();
+    await settled(frame);
+    assert.equal(await frame.evaluate(()=>document.querySelector('#verses').scrollTop),0);
+    const next=await swipe(frame,1);
+    assert.ok(next.y>0&&next.verse>result.verse,JSON.stringify(next));
+    await settled(frame);
+    const inView=n=>frame.evaluate(n=>{
+      const w=document.querySelector('#verses'),r=w.querySelector('.verse[data-n="'+n+'"]').getBoundingClientRect();
+      return r.bottom>w.getBoundingClientRect().top+parseFloat(getComputedStyle(w).paddingTop)&&r.top<w.getBoundingClientRect().bottom;
+    },n);
+    await page.setViewportSize({width:820,height:1180});
+    await frame.waitForSelector('#verses:not(.bm-spread)');
+    assert.equal(await frame.locator('#bm-spread').count(),0);
+    assert.ok(await inView(next.verse),'portrait retains the first verse of the spread');
+    await page.setViewportSize({width:1180,height:820});
+    await frame.waitForSelector('#verses.bm-spread');
+    assert.ok(await inView(next.verse),'landscape retains the verse');
+    await frame.locator('#bm-spread').click();
+    await frame.evaluate(()=>{
+      const w=document.querySelector('#verses'),v=w.querySelector('.verse[data-n="21"]');
+      w.scrollTop+=v.getBoundingClientRect().top-w.getBoundingClientRect().top-parseFloat(getComputedStyle(w).paddingTop);
+    });
+    await frame.locator('#bm-spread').click();
+    assert.ok(await inView(21),'two pages opens at the current verse');
+    await frame.evaluate(()=>PAAppPrefs.whenIdle());
+    await frame.evaluate(()=>Promise.all([...inkSaves.values()].map(v=>v.run)));
+    await page.close();
+    const again=await openBible(bible,ctx);
+    await again.frame.waitForSelector('#verses.bm-spread');
+    await again.frame.evaluate(()=>PAAppBar.hold(true));
+    await again.frame.locator('#bm-spread').click();
+    await again.frame.waitForSelector('#verses:not(.bm-spread)');
+    await again.frame.locator('#bm-pages').click();
+    await again.frame.evaluate(()=>PAAppPrefs.whenIdle());
+  }finally{await ctx.close();}
+});
+
+test('[webkit-ci] Bible curl tracks the finger before release and cancels without navigation',{skip,timeout:90000},async()=>{
+  const ctx=await bible.browser.newContext({viewport:{width:1180,height:820},hasTouch:true,reducedMotion:'no-preference'});
+  try{
+    const {frame}=await openBible(bible,ctx);
+    await frame.evaluate(()=>PAAppBar.hold(true));
+    await frame.locator('#bm-spread').click();
+    const state=await frame.evaluate(()=>{
+      const list=document.querySelector('#verses'),before=chapter;
+      function send(type,x,y=330){
+        const e=new Event(type,{bubbles:true,cancelable:true});
+        const t={clientX:x,clientY:y,touchType:'direct',target:list,identifier:1};
+        Object.assign(e,{touches:type==='touchend'?[]:[t],changedTouches:[t]});
+        list.dispatchEvent(e);
+        return document.querySelector('.pbf-turn .pbf-paper')?.dataset.fold;
+      }
+      send('touchstart',960);
+      const early=send('touchmove',952),later=send('touchmove',860);
+      const live=list.querySelector('.ven').getBoundingClientRect();
+      const clone=document.querySelector('.pbf-turn .pbf-paper .ven').getBoundingClientRect();
+      const aligned=Math.abs(live.width-clone.width)<1&&Math.abs(live.height-clone.height)<1;
+      const cancelled=send('touchcancel',860);
+      send('touchstart',960);
+      const vertical=send('touchmove',959,360);
+      send('touchend',959,380);
+      send('touchstart',960);
+      send('touchmove',930);
+      const short=send('touchend',930);
+      const stayed=before===chapter;
+      send('touchstart',960);
+      send('touchmove',810);
+      const layer=document.querySelector('.pbf-turn');
+      send('touchend',800);
+      return {early,later,aligned,cancelled,vertical,short,stayed,same:!!layer&&layer.isConnected,before};
+    });
+    assert.ok(state.aligned,'line wrapping stays aligned with ink during the curl');
+    assert.ok(state.early);
+    assert.notEqual(state.early,state.later);
+    assert.ok(!state.cancelled&&!state.vertical&&!state.short&&state.stayed&&state.same,JSON.stringify(state));
+    await chapterReady(frame,state.before+1);
+    await settled(frame);
+    await swipe(frame,-1);
+    await chapterReady(frame,state.before);
+    await settled(frame);
+  }finally{await ctx.close();}
+});

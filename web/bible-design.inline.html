@@ -76,6 +76,11 @@ window.PABibleDesign=(()=>{
   }
   // On a narrow page the same writing moves under its verse. Reserve its full height even after a font change.
   function layout(groups){
+    window.PABiblePages?.prepare();
+    margins(groups);
+    window.PABiblePages?.arrange();
+  }
+  function margins(groups){
     const head=list.firstElementChild;
     const width=list.querySelector('.bm-space')?.getBoundingClientRect().width;
     if(groups===previous&&first===head&&width===lastWidth) return;
