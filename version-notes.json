@@ -1,4 +1,13 @@
 {
+  "v5.91.1": {
+    "date": "2026-12-23",
+    "time": "2026-12-23T19:38:06.067Z",
+    "features": [],
+    "fixes": [
+      "笔记载入前避免打印空白页 · Prevent printing a placeholder while a note loads"
+    ],
+    "through": "733363db6761067146d7183bfbd61a92fae43ba7"
+  },
   "v5.91.0": {
     "date": "2026-12-23",
     "time": "2026-12-23T19:11:48.895Z",
