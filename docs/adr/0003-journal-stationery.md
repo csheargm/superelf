@@ -1686,5 +1686,6 @@ subtitle above the writing area. Generic fonts use the device's own glyphs.
 
 The checker decodes and escapes each line, limits typography, disallows nested
 markup and references on text, and charges each character against the drawing
-budget. Preview and print use the same checked SVG. Existing path-based titles
+budget. Lettering paints last so later background fills cannot cover it.
+Preview and print use the same checked SVG. Existing path-based titles
 remain unchanged.

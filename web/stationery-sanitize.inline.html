@@ -141,6 +141,9 @@ window.PAStationerySanitize=(function(){
       i=j<0?src.length:j;
     }
     if(stack.length) return err('unclosed <'+stack[stack.length-1].name+'>');
+    // The model may put the background after the headings. Paint lettering last,
+    // retaining the original order of both the decoration and the lines.
+    if(lines) root.kids.sort((a,b)=>(a.name==='text')-(b.name==='text'));
     return root?{ok:true,root,count}:err('empty document');
   }
   // ── The rules, applied to the parsed tree ─────────────────────────────────────────────────
