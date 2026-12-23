@@ -72,6 +72,7 @@ for (const width of [1180, 390]) {
       // Intercept the broker before the simulated Send can reach a model.
       await ctx.addInitScript(() => window.addEventListener('message', e => {
         const m = e.data;
+        if (m?.kind === 'elf-memory') window.memoryPage = m.anchor;
         if (m?.pa !== 'req' || m.kind !== 'chat') return;
         e.stopImmediatePropagation();
         e.source.postMessage({ pa: 'res', id: m.id, done: true, ok: true }, '*');
@@ -84,6 +85,10 @@ for (const width of [1180, 390]) {
       await frame.locator('.pan-hask').click();
       const helper = frame.locator('.pj-helper:visible'), input = frame.locator('.pj-chat .pac-inp:visible');
       await helper.waitFor();
+      await frame.locator('.pj-chat .pac-memory:visible').click();
+      const shell=frame.page();
+      await shell.locator('#emClose').click();
+      assert.deepEqual(await shell.evaluate(()=>window.memoryPage),{path:'entry-one.json',page:0,pageId:'p1'});
       const chat = await frame.locator('.pj-chat .pac:visible, .pj-chat.pac:visible').first().boundingBox();
       if (width === 390) assert.ok(chat.y > 120 && chat.height > 420, 'sheet leaves paper visible');
       else assert.ok(chat.x >= width / 2, 'rail leaves writing room');

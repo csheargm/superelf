@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { stripPrefix, classifySubjects, buildNotes, appNotesJson, embedInTemplateLiteral } from '../lib/vernotes.mjs';
+import { stripPrefix, classifySubjects, buildNotes, recentNotesJson, appNotesJson, embedInTemplateLiteral } from '../lib/vernotes.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 
 // Throwaway roots only (never the live repo/workspace)
@@ -164,4 +164,19 @@ test('appNotesJson: the cache key moves with HEAD, so a new merge shows without 
   const after = JSON.parse(appNotesJson(root, exec2, 'head-2'));
   assert.ok(after['v2.1.0+2'] && !after['v2.1.0+1'], 'a new HEAD rebuilds: +2 replaces +1');
   rmTemp(root);
+});
+
+test('offline shell gets only the newest three releases in numeric order and shares the archive cache', (t) => {
+  const versions = ['v2.4.9', 'v2.4.10', 'v2.4.8', 'v2.4.11'];
+  const root = mkroot({ 'version-notes.json': JSON.stringify(Object.fromEntries(versions.map(v => [v, { features: [v] }]))) });
+  t.after(() => rmTemp(root));
+  const exec = fakeExec({});
+  const recent = JSON.parse(recentNotesJson(root, exec));
+  assert.deepEqual(Object.keys(recent.notes), ['v2.4.11', 'v2.4.10', 'v2.4.9']);
+  assert.equal(recent.archive, '/api/version-notes');
+  const calls = exec.calls.length;
+  assert.deepEqual(JSON.parse(appNotesJson(root, exec))['v2.4.8'].features, ['v2.4.8']);
+  assert.equal(exec.calls.length, calls);
+  fs.writeFileSync(path.join(root, 'version-notes.json'), '{}');
+  assert.equal(JSON.parse(recentNotesJson(root, exec)).archive, null, 'only the two git tags remain');
 });

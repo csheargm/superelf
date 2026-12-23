@@ -1617,6 +1617,8 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
   // happened, never as decoration on a turn that was already going where it was going.
   // Only a deliberate stationery pick overrides the one-shot default. Still apply the user's
   // lane permissions, availability, image routing and confinement below.
+  // A layout check is consent for the named vision model alone, including on blank answers.
+  const layoutCheck = oneShot && body.designPick === true && origin.fromApp && attachments?.length > 0;
   const designPick = oneShot && body.designPick === true && origin.fromApp &&
     lanesFor(user,cfg.chat_models).some(m => m.id === model && ['ollama','claude'].includes(m.provider));
   let { lane: chosen, status: laneStatus } = pickChatLane({
@@ -1637,6 +1639,9 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
     // TODO(R4 seam): the retry loop and the lane dispatch inside it leave chat() together (see the seam named below).
     for (;;) {
     if (ml.blocked && !(edit && edit.scoped)) r = { ok: false, text: NO_PLAIN_LANE_TEXT };   // a member's app chat has its own no-tools lane (GPT review)   // no plain lane for this member: said, never the agent
+    else if (layoutCheck && (!designPick || chosen?.id !== model || model !== cfg.vision_default || !hasImage || files.lost)) {
+      r = { ok: false, text: '无法检查排版 · Layout check unavailable' };
+    }
     else if (edit && edit.undo) { r = undoAppEdit(edit, { wsDir: wsDir(user) }); line(r.line); audit('app-edit-undo', { who: user.id, app: edit.slug, undone: !!r.line.undone }); }   // a typed "undo": no model
     else if (edit && edit.scoped) r = await scopedEditTurn(user, edit, message, convo, chosen, origin, cancel);   // a member's app chat: no tools, the server writes (lib/app-edit-lane.mjs)
     else if (chosen && chosen.provider === 'ollama') {
@@ -1661,6 +1666,7 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
         const b64 = files
           .map((f) => { try { return fs.readFileSync(f.abs).toString('base64'); } catch { return null; } })
           .filter(Boolean);
+        if (layoutCheck && !b64[0]) throw new Error('无法读取预览 · Could not read preview');
         if (b64.length) {
           history[history.length - 1].images = b64;   // the last turn is always the just-pushed user message (message validated non-blank at entry)
         }
@@ -1674,11 +1680,16 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
       // like assess lanes, R3). Privacy contract: ONLY the question text goes to search
       // and ONLY result URLs to the scraper — never history, prompts, cfg, attachments.
       const lane = (cfg.chat_models || []).find((mm) => mm.id === cfg.research.llm) || {};
-      r = await runResearch(message, {
-        research: cfg.research, keys: { tavily: cfg.tavily_key, firecrawl: cfg.firecrawl_key },
-        lanes: { streamOllama }, ollamaUrl: cfg.ollama_url, model: lane.model, guide: langRule,
-        onStatus: (t) => line({ type: 'status', text: t }),
-        onDelta: (t) => line({ type: 'delta', text: t }) });
+      // Older apps prepend notes. The shell also inlines text attachments (buildMessage).
+      if ((origin.fromApp && body.publicQuestion !== true) || attachments?.length || message.includes('<attachment name=') || message.includes('[Attached file:')) {
+        r = { ok: false, text: '请重新打开应用并输入问题，不附加文件 · Reopen the app. Research searches only typed questions without attachments.' };
+      } else {
+        r = await runResearch(message, {
+          brief: true, research: cfg.research, keys: { tavily: cfg.tavily_key, firecrawl: cfg.firecrawl_key },
+          lanes: { streamOllama }, ollamaUrl: cfg.ollama_url, model: lane.model, guide: langRule,
+          onStatus: (t) => line({ type: 'status', text: t }),
+          onDelta: (t) => line({ type: 'delta', text: t }) });
+      }
     } else if (chosen && chosen.provider === 'codex') {
       // GPT via Codex (on the ChatGPT subscription). An agent → non-streaming: a status while it
       // works, then its final message. It reads images (-i). ONE lane function, shared with the
@@ -1774,7 +1785,7 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
       if (jailed) convo.sessionId = null;
       else if (r.sessionId && !oneShot) convo.sessionId = r.sessionId;
     }
-    if (!isBlankAnswer(r) || !agentAllowed(user) || !shouldFallBackToAgent({ lane: chosen, fromApp: origin.fromApp, alreadyFellBack: fellBack })) break;
+    if (layoutCheck || !isBlankAnswer(r) || !agentAllowed(user) || !shouldFallBackToAgent({ lane: chosen, fromApp: origin.fromApp, alreadyFellBack: fellBack })) break;
     console.log(chatTurnLogLine({ app: tag, lane: chosen, ok: false, textLen: 0, ms: Date.now() - startedAt, code: 'empty' }));
     line({ type: 'status', text: fallbackStatusText(chosen) });
     markAiFeature(currentAiFeature().feature, { fallback: true });   // the Claude retry logs as 'fallback'
@@ -1837,8 +1848,10 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
     }
     // Multi-LLM assessment ("Verify · 校验"): detached — the stream ends now, results
     // attach to this turn (mdMsg.assess) and the app polls the existing convo GET.
-    if (assess && !edit && agentAllowed(user)) line(   // never on an edit turn: Verify runs agents outside the Apply gate (GPT review)
-      { type: 'assess', ...startAssess(user, convo, mdMsg, message, chosen ? chosen.id : 'claude', app, system, origin) });
+    if (assess && !edit && agentAllowed(user)) {   // never on an edit turn: Verify runs agents outside the Apply gate (GPT review)
+      // A refused search must not send its private input to the Verify panel either.
+      if (chosen?.provider !== 'research' || r.ok) line({ type: 'assess', ...startAssess(user, convo, mdMsg, message, chosen ? chosen.id : 'claude', app, system, origin) });
+    }
     line({ type: 'done', ok: r.ok, text: blank ? '' : (r.text || ''), by });
   } catch (e) {
     console.log(chatTurnLogLine({ app: tag, lane: chosen, ok: false, textLen: 0, ms: Date.now() - startedAt, code: e.code || e.status || e.name, fellBack }));
@@ -1870,9 +1883,11 @@ function startAssess(user, convo, mdMsg, message, fastModelId, app, system, orig
     if (!t) return; // convo/turn deleted or trimmed away meanwhile — nowhere to attach; the client's poll deadline surfaces the absence (R5)
     t.assess = a; c.updated = Date.now(); saveConvo(user, c);
   });
+  // Research saw only the public question. Previous turns may contain refused attachments.
+  const research=fastModelId==='research';
   runAssessment({ cfg, question: message, cwd: wsDir(user),
-    convoMessages: convo.messages.slice(0, -1).slice(-20), // the slice the fast lane saw — WITHOUT its answer (R14: the fast reply must not leak into the panel)
-    prompts: resolveSystemPrompts(user, app, system), fastModelId,
+    convoMessages: research ? [{role:'me',text:message}] : convo.messages.slice(0, -1).slice(-20), // the slice the fast lane saw — WITHOUT its answer (R14: the fast reply must not leak into the panel)
+    prompts: research ? {} : resolveSystemPrompts(user, app, system), fastModelId,
     // The panel is an agent lane too: its Claude calls resolve through agentArgs, and a confined
     // turn's panel never runs Codex (see PA_CHAT_LANE) — lib/assess.mjs refuses both otherwise.
     lanes: { streamOllama, runClaude, runCodex, enqueue,

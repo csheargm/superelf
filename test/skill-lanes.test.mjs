@@ -59,7 +59,7 @@ test('the skill is capped ONCE, where it is resolved, so every lane gets the sam
 test('the Verify panel trusts that cap — it gets the resolver\'s output and cuts nothing again', () => {
   // lib/assess.mjs kept three literal 2000 slices of its own. Redundant once the resolver capped,
   // and a second number that could drift below it — cutting a directive the chat lanes send whole.
-  assert.match(WEB, /prompts: resolveSystemPrompts\(user, app, system\), fastModelId,/, 'the panel gets the resolved, capped prompts');
+  assert.match(WEB, /prompts: research \? \{\} : resolveSystemPrompts\(user, app, system\), fastModelId,/, 'only non-Research panels get the resolved, capped prompts');
   const builders = ASSESS.replace(/\/\/[^\n]*/g, '').match(/export function (ollamaMessages|agentPrompt|buildSummaryPrompt)[\s\S]*?\n\}/g) || [];
   assert.equal(builders.length, 3, 'the scan really covers all three builders — a rewrite must not drop one from it');
   // The directive itself, by any cutting method, or any fixed-length slice. (History slices such as

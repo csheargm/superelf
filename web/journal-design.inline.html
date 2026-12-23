@@ -71,8 +71,7 @@ window.PAJournalDesign=(()=>{
   }
   function release(chat){ chat?.releaseDraft(); }
   function quotePage(chat,pad,input){
-    const state=pad.loadState(), visible=pad.scroll.position(), info=pad.scroll.info();
-    if(state.locked||state.opening||info.readOnly||(visible&&(visible.d||visible.i!==info.cur))){
+    if(!PANote.memoryPage(pad)){
       chat.note('请先打开要引用的页面 · Open the page to quote first');
       return '';
     }

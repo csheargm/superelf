@@ -419,10 +419,7 @@ async function doNodeRestart(){
 }
 $('#nodeCfgWrap').addEventListener('toggle',()=>{ if($('#nodeCfgWrap').open) loadNodeCfg(); });
 $('#logoutBtn').onclick=(e)=>{ e.preventDefault(); logout(); };
-// Release-notes sheet content (pure builders — the test harness renders them
-// without a DOM). Latest RECENT_VERSIONS expanded; the rest behind a
-// "更早版本 · Show earlier" toggle.
-const RECENT_VERSIONS=3;
+// The shell carries the newest release notes so they also work offline.
 // TODO(R4 seam): the release-notes sheet (verBadge, verBlock, verSheetHtml, showVerNotes) is its own part — web/vernotes-sheet.js.
 // n.auto: the automatic 'v<pkg>+<N>' entry's badge text, written by lib/version-auto.mjs (ONE wording).
 const verBadge=(t)=>'<span style="font-size:11px;font-weight:600;margin-left:6px;padding:1px 6px;border:1px solid var(--accent);border-radius:8px">'+t+'</span>';
@@ -432,12 +429,27 @@ function verBlock(v,n,cur){
   const sec=(t,items)=>items&&items.length?`<div style="font-size:12px;font-weight:600;color:var(--muted);margin:8px 0 4px">${t}</div><ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.7">${items.map(f=>'<li>'+esc(f)+'</li>').join('')}</ul>`:'';
   return h+sec('新功能 · New',n.features)+sec('修复 · Fixed',n.fixes)+'</div>';
 }
-function verSheetHtml(vers,notes,cur){
+function verSheetHtml(vers,notes,cur,hasEarlier){
   if(!vers.length) return '<div style="color:var(--muted);font-size:13px;padding:8px 0 16px">暂无版本记录 · No release notes yet</div>';
-  const blocks=vers.map(v=>verBlock(v,notes[v],cur));
-  const recent=blocks.slice(0,RECENT_VERSIONS).join('');
-  const earlier=blocks.slice(RECENT_VERSIONS).join('');
-  return recent+(earlier?'<button id="_ver_more" class="plain" style="width:100%;margin:2px 0 14px">更早版本 · Show earlier</button><div id="_ver_earlier" style="display:none">'+earlier+'</div>':'');
+  const recent=vers.map(v=>verBlock(v,notes[v],cur)).join('');
+  return recent+(hasEarlier?'<button id="_ver_more" class="plain" style="width:100%;margin:2px 0 14px">更早版本 · Show earlier</button><div id="_ver_earlier" style="display:none"></div>':'');
+}
+async function toggleEarlier(more,box,cur,oldest,archive){
+  const show=box.style.display==='none';
+  if(show&&!box.childElementCount){
+    more.disabled=true;
+    more.textContent='载入中… · Loading…';
+    const g=await relayJson(api(archive),'data');
+    more.disabled=false;
+    if(!g.ok){ more.textContent=g.text+' · 重试 · Retry'; return; }
+    // A cached shell may predate the server's newest release.
+    const byVersion=new Intl.Collator('en',{numeric:true});
+    const earlier=Object.keys(g.data).filter(v=>byVersion.compare(v,oldest)<0);
+    box.innerHTML=earlier.map(v=>verBlock(v,g.data[v],cur)).join('');
+    if(!earlier.length){ more.hidden=true; return; }
+  }
+  box.style.display=show?'':'none';
+  more.textContent=show?'收起更早版本 · Hide earlier':'更早版本 · Show earlier';
 }
 
 // ── New-feature blue dot system ──
@@ -488,15 +500,15 @@ const VER_PRESS_MS=500, VER_PRESS_SLOP=10;
   // so long note lines wrap instead of forcing a horizontal scroll on iPhone.
   function showVerNotes(){
     if(document.getElementById('_ver_sheet')) return;
-    const notes=window._VER_NOTES||{};
-    const vers=Object.keys(notes).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+    const {notes={},archive}=window._VER_NOTES||{};
+    const vers=Object.keys(notes);
     const cur=(vl.textContent.match(/v[\d.]+\d(?:\+\d+)?/)||[])[0];   // 'v5.0.0' or the automatic 'v5.0.0+12'
     const dlg=document.createElement('dialog');
     dlg.id='_ver_sheet';
     dlg.style.cssText='width:min(100vw - 24px,480px);max-width:none;box-sizing:border-box;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--text);overflow:hidden';
     dlg.innerHTML='<div style="display:flex;flex-direction:column;max-height:min(80dvh,80vh)">'
       +'<div style="position:sticky;top:0;flex-shrink:0;display:flex;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card)"><b style="flex:1;font-size:16px">版本记录 · Release Notes</b><button id="_ver_close" style="background:none;border:none;font-size:22px;cursor:pointer;color:var(--muted);padding:0 2px">✕</button></div>'
-      +'<div style="overflow-y:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom));overflow-wrap:anywhere">'+verSheetHtml(vers,notes,cur)+'</div></div>';
+      +'<div style="overflow-y:auto;padding:16px 16px calc(16px + env(safe-area-inset-bottom));overflow-wrap:anywhere">'+verSheetHtml(vers,notes,cur,archive)+'</div></div>';
     document.body.appendChild(dlg);
     const openedAt=Date.now();
     const close=()=>{ if(dlg.open) dlg.close(); };
@@ -507,12 +519,7 @@ const VER_PRESS_MS=500, VER_PRESS_SLOP=10;
     // freshly shown dialog — don't let it close the sheet immediately.
     dlg.addEventListener('click',(e)=>{ if(e.target===dlg&&Date.now()-openedAt>400) close(); });
     const more=dlg.querySelector('#_ver_more');
-    if(more) more.onclick=()=>{
-      const box=dlg.querySelector('#_ver_earlier');
-      const show=box.style.display==='none';
-      box.style.display=show?'':'none';
-      more.textContent=show?'收起更早版本 · Hide earlier':'更早版本 · Show earlier';
-    };
+    if(more) more.onclick=()=>toggleEarlier(more,dlg.querySelector('#_ver_earlier'),cur,vers[vers.length-1],archive);
     dlg.showModal();
   }
 })();

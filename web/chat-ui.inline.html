@@ -249,12 +249,20 @@
   // request is cancelled). `onId` hands the caller this request's broker id — the only handle a
   // later chat-cancel can name, since the waiter is keyed by it.
   const PAC_CANCELLED='已取消 · Cancelled';   // == RELAY_CANCELLED in web/index.html (test/chat-cancel.test.mjs)
+  const PAC_RESEARCH_HINT='联网研究仅搜索手动输入的问题，私人内容请选其他模型 · Research searches only typed questions. Choose another model for private content';
   const reqChat=(message,convoId,onEvent,attachments,label,system,assess,oneShot,onId,model)=> new Promise(res=>{ const id='pac'+(++_cid);   // model: ONE turn's lane (a summary's preferred agent lane, web/summary-images.inline.html), else the chooser's
     _wait[id]=(m)=>{ if(m.ev) onEvent(m.ev); if(m.done) res(m); }; if(onId) onId(id);
     // A turn that names its lane, or a oneShot (its lane is the server's one_shot_model), needs no list;
     // with the list in hand the post stays synchronous, as before.
-    const go=()=>parent.postMessage({pa:'req',id,kind:'chat',message,convoId,attachments:attachments||undefined,label:label||undefined,model:model||PAC_CURMODEL||undefined,system:system||undefined,assess:assess||undefined,oneShot:oneShot===true||undefined,designPick:oneShot===true&&!!model||undefined},'*');
-    if(model||oneShot===true||PAC_MODELS.length) go(); else pacModelsReady().then(go); });
+    // A remembered lane can arrive after Send. Select the typed question here,
+    // once the lane is known, before any page context can enter a web search.
+    const go=()=>{
+      const research=!oneShot&&(model||PAC_CURMODEL)==='research';
+      const text=typeof message==='string'?message:(research?message.question:message.body);
+      if(research&&!text){ delete _wait[id]; res({ok:false,error:PAC_RESEARCH_HINT}); return; }
+      parent.postMessage({pa:'req',id,kind:'chat',message:text,publicQuestion:research||undefined,convoId,attachments:attachments||undefined,label:label||undefined,model:model||PAC_CURMODEL||undefined,system:research?undefined:system||undefined,assess:assess||undefined,oneShot:oneShot===true||undefined,designPick:oneShot===true&&!!model||undefined},'*');
+    };
+    if(model||oneShot===true||PAC_MODELS.length||typeof message!=='string') go(); else pacModelsReady().then(go); });
 
   /* ── Size limits（大小上限）— DEFECT V4, 2026-09-02 round 2 ────────────────────────────
      An oversize /api/chat body was a STRUCTURALLY INVISIBLE failure on the most-used route:
@@ -923,7 +931,8 @@
     memoryButton.onclick=()=>{
       const label=opts.getLabel?.(key)||el.title.textContent;
       const activity=[label,opts.contextPrefix?.('',key)].filter(Boolean).join(' · ').slice(0,1600);
-      req({kind:'elf-memory',question:el.inp.value,activity});
+      const anchor=opts.memoryPage?.(key,scopeNow(key));
+      req({kind:'elf-memory',question:el.inp.value,activity,anchor});
     };
     function setTitle(t){ el.title.textContent=t||'Chat'; }
     // opts.showMe: the host's view of its own user turns (Bible shows an explain turn's header + verse, not its instructions).
@@ -1164,7 +1173,16 @@
     // the model said nothing (R5). No existing caller inspects the value, so this is additive.
     async function send(text,o){   // o: {attachments:[{name,path}], model} — a host's own files and lane for THIS turn (the summary's page images); the composer's chips stay
       if(sending) return false;                 // a turn is already streaming
+      const composer=typeof text!=='string'&&originalDraft===null;
       let typed=null;   // the composer's words when tapped, if a host's beforeSend makes the send wait
+      // Resolve the lane before preflight: a remembered Research choice can refuse
+      // this turn. Keep scoped drafts and attachments untouched on that refusal.
+      if(!(o&&o.model)&&!PAC_MODELS.length){
+        const was=_loadSeq; sending=true;
+        if(typeof text!=='string') text=typed=el.inp.value;
+        try{ await pacModelsReady(); } finally{ sending=false; }
+        if(was!==_loadSeq) return false;
+      }
       // A host's last word on the chips before they are read (the app chat retakes a stale screenshot,
       // web/app-edit-panel.html). Held as a send, so a second tap cannot slip in while it runs.
       if(!(o&&Array.isArray(o.attachments))&&typeof opts.beforeSend==='function'){ sending=true; const was=_loadSeq; if(typeof text!=='string') text=typed=el.inp.value;   // the words as tapped, not as edited while it waits
@@ -1184,14 +1202,17 @@
       const lbl = opts.getLabel ? opts.getLabel(k) : undefined;
       let body=q||'(see the attached photo)';
       for(const a of mine) body+='\n\n[Attached file: '+a.name+' — saved to workspace/'+a.path+'. Use the Read tool to view it.]';
-      const msg=(first&&opts.contextPrefix)? opts.contextPrefix(body,k) : body;
+      const research=((o&&o.model)||PAC_CURMODEL)==='research';
+      const question=composer&&!mine.length?q:'';
+      if(research&&!question){ addMsg('status',PAC_RESEARCH_HINT); updateScroll(); return false; }
+      const msg={question,body:(!research&&first&&opts.contextPrefix)?opts.contextPrefix(body,k):body};
       const sys=(typeof opts.system==='function'?opts.system(k):opts.system);   // the thread's key: a host answers a summary scope with its own system line
       const attRefs=mine.map(a=>({name:a.name,path:a.path}));
       // PRE-FLIGHT (V4). The whole payload is measured BEFORE anything is cleared: an app's
       // contextPrefix (a whole Bible chapter, a note) can push an ordinary-looking question
       // past the cap on its own. On a refusal the composer and the chips are untouched, so
       // the user still has their work — the incident's shape was that they did not.
-      const bytes=pacChatBytes(msg, cid||null, attRefs, lbl, sys);
+      const bytes=pacChatBytes(msg.body, cid||null, attRefs, lbl, sys);
       if(bytes>PAC_LIMITS.chat){ addMsg('status', pacTooLargeText('Message', bytes, PAC_LIMITS.chat)); updateScroll(); return false; }   // too large: reported in the log AND to the caller
       retireConfirms();   // a new turn (a typed "yes" too) answers every 改 · Apply above it — only once it passed pre-flight (GPT review)
       sending=true; el.go.disabled=true;

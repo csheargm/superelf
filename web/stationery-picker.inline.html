@@ -57,8 +57,11 @@ window.PAStationeryPicker=(function(){
   const dpr=()=>Math.min(3,window.devicePixelRatio||1);
   // Draw a checked template into a canvas through PAStationery's own raster path; false = could not.
   function paintInto(cv,tpl,w,h){
+    return S.thumb(tpl,Math.round(w*dpr())).then(c=>{ if(c) drawPreview(cv,c,w,h); return !!c; });
+  }
+  function drawPreview(cv,c,w,h){
     cv.width=Math.round(w*dpr()); cv.height=Math.round(h*dpr());
-    return S.thumb(tpl,cv.width).then(c=>{ if(c) cv.getContext('2d').drawImage(c,0,0,cv.width,cv.height); return !!c; });
+    cv.getContext('2d').drawImage(c,0,0,cv.width,cv.height);
   }
   const say=(el,text,isErr)=>{ el.textContent=text||''; el.classList.toggle('err',!!isErr); };
   // Tap a draft preview: the draft svgNow() returns, rasterized afresh at screen size (not the 120 px canvas blown
@@ -114,13 +117,20 @@ window.PAStationeryPicker=(function(){
     // a second Design tap would start a second AI turn, and whichever answered last would win.
     // The one exception is Cancel, shown only while an AI run is in flight.
     const guarded=[box];
-    const busy=(on)=>{ h.model.disabled=on; guarded.forEach(el=>el.querySelectorAll('button').forEach(b=>{ b.disabled=on&&b!==stopB; })); };
+    const busy=(on)=>{ h.model.disabled=h.check.disabled=on; guarded.forEach(el=>el.querySelectorAll('button').forEach(b=>{ b.disabled=on&&b!==stopB; })); };
     const keepB=btn('',T.keep,keep), tweakB=btn('',T.tweak,()=>{ const t=how.value.trim(); if(t&&cur) run((signal)=>ST().tweak(h.ai,cur.svg,t,{convoId:cur.convoId,signal})); });
     const againB=btn('',T.again,()=>{ if(last) run(last); });
     const stopB=btn('',T.cancel,()=>{ if(!ac) return; tok++; halt(true); failed(ST().CANCELLED); });
     const r1=mk('div','pst-row'), r2=mk('div','pst-row');
     r1.append(name,keepB); r2.append(how,tweakB);
-    box.append(cv,r1,r2,againB,stopB,msg); stopB.style.display='none';
+    let original=null;
+    const undo=btn('pst-original','恢复原稿 · Restore original',()=>{
+      if(!original) return;
+      cur.svg=original.svg; drawPreview(cv,original.preview,PREV_W,PREV_H);
+      original=null; undo.style.display='none'; say(msg,'');
+    });
+    undo.style.display='none';
+    box.append(cv,undo,r1,r2,againB,stopB,msg); stopB.style.display='none';
     zoomable(cv,()=>cur&&cur.svg,o.paper);                   // reads the draft at tap time: mid-run, the one on screen
     const show=(ok)=>{ cv.classList.toggle('on',ok); r1.style.display=r2.style.display=ok?'':'none'; againB.style.display=ok?'none':''; };
     const failed=(why)=>{ say(msg,why,true); show(!!cur); againB.style.display=''; };
@@ -131,13 +141,42 @@ window.PAStationeryPicker=(function(){
     async function run(fn,nameHint){
       halt(true); const my=++tok, signal=(ac=new AbortController()).signal, t0=Date.now(); last=fn;
       box.classList.add('on'); busy(true); if(!cur) show(false); againB.style.display='none'; stopB.style.display='';
-      const tick=()=>say(msg,working(Math.floor((Date.now()-t0)/1000))); tick(); clock=setInterval(tick,TICK_MS);
+      let checking=false;
+      const tick=()=>say(msg,checking?'检查排版中 · Checking layout…':working(Math.floor((Date.now()-t0)/1000))); tick(); clock=setInterval(tick,TICK_MS);
       const r=await fn(signal); if(my!==tok) return r;        // reset, superseded or cancelled meanwhile: a late answer writes nothing
-      halt(false);
-      if(!r.ok){ failed(r.reason); return r; }
+      if(!r.ok){ halt(false); failed(r.reason); return r; }
+      const first=await S.thumb({id:'draft',svg:r.svg},Math.round(PREV_W*dpr()));
+      if(my!==tok) return r;
+      if(!first){ halt(false); failed('无法预览 · Could not preview'); return r; }
+      drawPreview(cv,first,PREV_W,PREV_H);
+      original=null; undo.style.display='none';
       cur={svg:r.svg,convoId:r.convoId,base:cur&&cur.base};
       if(nameHint&&!name.value) name.value=nameHint;
-      await paintInto(cv,{id:'draft',svg:r.svg},PREV_W,PREV_H); show(true); say(msg,r.note||''); return r;   // note: what simplify took out
+      show(true); say(msg,r.note||'');
+      if(h.shouldReview()){
+        checking=true; tick();
+        try{
+          const c=await S.thumb({id:'draft',svg:r.svg},S.PAGE_W);
+          if(my!==tok) return r;
+          if(!c) throw Error('No raster');
+          onPaper(c,o.paper||(()=>'#fff'));
+          const revised=await ST().refine(h.send,h.upload,r.svg,c,{signal,designModel:h.check.value});
+          if(my!==tok) return r;
+          if(!revised) throw Error('No usable revision');
+          if(revised.svg!==r.svg){
+            const preview=await S.thumb({id:'draft',svg:revised.svg},cv.width);
+            if(my!==tok) return r;
+            if(!preview) throw Error('No preview');
+            drawPreview(cv,preview,PREV_W,PREV_H);
+            original={svg:r.svg,preview:first}; cur.svg=revised.svg; undo.style.display='';
+          }
+          say(msg,revised.note||'排版已检查 · Layout checked');
+        }catch{
+          if(my===tok) say(msg,'未能完成检查，已保留原稿 · Check unavailable. Original kept.');
+        }
+      }
+      if(my===tok) halt(false);
+      return r;
     }
     async function keep(){
       if(!cur) return; busy(true);
@@ -146,7 +185,7 @@ window.PAStationeryPicker=(function(){
       cur.base=r.base; o.choose(r.ref); say(msg,T.kept);
     }
     return {box,run,guard:(...els)=>guarded.push(...els),
-      reset(){ tok++; halt(true); cur=null; last=null; name.value=''; how.value=''; box.classList.remove('on'); }};
+      reset(){ tok++; halt(true); cur=null; original=null; undo.style.display='none'; last=null; name.value=''; how.value=''; box.classList.remove('on'); }};
   }
 
   // ── ✨ Design with AI ────────────────────────────────────────────────────────────────────
@@ -154,7 +193,7 @@ window.PAStationeryPicker=(function(){
     const P=mk('div','pst-panel pst-ai'), ta=mk('textarea'); ta.rows=2; ta.cols=1; ta.placeholder=T.describe;
     const go=btn('',T.go,()=>{ const desc=ta.value.trim(); if(!desc) return ta.focus();
       d.reset(); d.run((signal)=>ST().design(h.ai,desc,{signal}),desc.slice(0,40)); });
-    P.append(ta,h.model,go); return P;
+    P.append(ta,h.model,h.reviewLabel,go); return P;
   }
   // ── 🖼 From a picture ────────────────────────────────────────────────────────────────────
   function picPanel(h,o,d){
@@ -191,9 +230,16 @@ window.PAStationeryPicker=(function(){
     // Use the host's existing model list only when the panel opens. Never change the chat preference.
     const model=mk('select','pst-model'), send=h.ai;
     model.setAttribute('aria-label','设计模型 · Design model');
+    const check=mk('input','pst-review'), reviewLabel=mk('label','pst-msg'), caption=mk('span');
+    check.type='checkbox'; reviewLabel.append(check,caption);
     function refreshModels(){
       const previous=model.value;
       const lanes=(window.PAChat?.lanes?.()||[]).filter(m=>['ollama','claude'].includes(m.provider));
+      const vision=lanes.find(m=>m.vision&&m.provider==='ollama');
+      reviewLabel.hidden=!vision;
+      if(check.value!==vision?.id) check.checked=false;
+      check.value=vision?.id||'';
+      caption.textContent=vision?'发送信纸预览以自动校对 · Send template preview for auto-refinement ('+vision.label+')':'';
       model.textContent='';
       const option=(value,label)=>{ const opt=mk('option','',label); opt.value=value; model.append(opt); };
       option('','默认模型 · Default model');
@@ -201,7 +247,9 @@ window.PAStationeryPicker=(function(){
       model.value=lanes.some(m=>m.id===previous)?previous:'';
       model.hidden=!lanes.length;
     }
-    const io={...h,model,ai:(msg,opts)=>send(msg,{...opts,designModel:ai.classList.contains('on')?model.value:''})};
+    const io={...h,model,send,check,reviewLabel,
+      shouldReview:()=>check.checked&&check.value&&ai.classList.contains('on'),
+      ai:(msg,opts)=>send(msg,{...opts,designModel:ai.classList.contains('on')?model.value:''})};
     const tools=mk('div','pst-tools'), d=draftBox(io,o), ai=aiPanel(io,d), pic=picPanel(h,o,d);
     const toggle=(p,b,other,ob)=>()=>{ const on=!p.classList.contains('on'); p.classList.toggle('on',on); b.classList.toggle('on',on);
       other.classList.remove('on'); ob.classList.remove('on'); d.reset(); };   // a draft belongs to the panel that made it

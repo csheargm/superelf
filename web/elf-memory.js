@@ -1,7 +1,7 @@
 // Imported by the trusted shell on demand. No results, permissions or answers are posted back to an app.
-export function openMemory(api, draft, activity) {
+export function openMemory(api, draft, activity, anchor) {
   const dlg=buildDialog();
-  if (dlg) bindMemory(dlg,api,draft,activity);
+  if (dlg) bindMemory(dlg,api,draft,activity,anchor);
 }
 function buildDialog() {
   if (document.querySelector('#elf-recall')) return;
@@ -38,6 +38,7 @@ function buildDialog() {
     <div class="line"><button id="emSave">记住 · Remember</button><button id="emCancel" hidden>取消 · Cancel</button></div>
     <div id="emCards"></div><div id="emHidden"></div>
   </details>
+  <div id="emContext" hidden><label><input type="checkbox" id="emRelated" checked>关联当前页 · Include matches from this page’s text and OCR</label></div>
   <label><input type="checkbox" id="emVisual">浏览图片与手写 · Browse pictures &amp; handwriting</label>
   <div class="line"><select aria-label="Period" id="emPeriod"><option value="all">全部 · Any time</option><option value="last">上月 · Last month</option><option value="week">近七天 · Past week</option></select>
   <button id="emFind">查找 · Recall</button><button id="emAsk" class="primary" disabled>提问 · Ask Elf</button></div>
@@ -47,7 +48,7 @@ function buildDialog() {
   document.body.append(dlg);
   return dlg;
 }
-function bindMemory(dlg,api,draft,activity) {
+function bindMemory(dlg,api,draft,activity,anchor) {
   const el=id=>dlg.querySelector('#em'+id);
   const controller=new AbortController();
   dlg.onclose=()=>{controller.abort();dlg.remove();};
@@ -110,6 +111,7 @@ function bindMemory(dlg,api,draft,activity) {
     if (card) el('Fact').focus();
   }
   function manage() {
+    el('Context').hidden=!anchor||!state.enabled.includes(anchor.app);
     for (const id of ['Sources','Cards','Hidden']) el(id).replaceChildren();
     for (const {id,text} of state.sources) check(el('Sources'),text,state.enabled.includes(id),e=>change({op:'source',id,on:e.target.checked}));
     for (const card of state.cards) {
@@ -131,9 +133,9 @@ function bindMemory(dlg,api,draft,activity) {
   }
   el('Save').onclick=()=>change({op:'save',id:editing,text:el('Fact').value});
   el('Cancel').onclick=()=>edit();
-  el('Visual').onchange=el('Period').onchange=clear;
+  el('Related').onchange=el('Visual').onchange=el('Period').onchange=clear;
   el('Question').oninput=()=>{
-    if (!query?.visualOnly) return clear();
+    if (!query?.visualOnly && !(query?.anchor&&!query.query)) return clear();
     el('Answer').replaceChildren();
     update();
   };
@@ -146,6 +148,7 @@ function bindMemory(dlg,api,draft,activity) {
   }
   function result(x,checked) {
     const row=node(el('Results'),'article');
+    if (x.current||x.related) node(row,'small',x.current?'当前页 · Current page':'相关 · Related');
     const title=x.app?[state.sources.find(a=>a.id===x.app)?.text,x.title,new Date(x.updated).toLocaleDateString(),x.ocrText?'OCR':''].filter(Boolean).join(' · '):'已存 · Saved';
     const input=check(row,title,checked,()=>{
       el('Answer').replaceChildren();
@@ -207,10 +210,11 @@ function bindMemory(dlg,api,draft,activity) {
       clear();
       if (/\blast month\b|上个月/i.test(el('Question').value)&&el('Period').value==='all') el('Period').value='last';
       query={op:'search',offset,visualOnly:el('Visual').checked,version:state.version,query:el('Question').value,...period()};
+      if (!el('Context').hidden && el('Related').checked) query.anchor=anchor;
       status('查找中 · Looking through your sources…');
       const data=await request(query);
       const choices=query.visualOnly?data.hits:[...data.hits,...state.cards];
-      choices.forEach((x,i)=>result(x,!query.visualOnly&&i<4));
+      choices.forEach((x,i)=>result(x,!query.anchor&&!query.visualOnly&&i<4));
       if (offset) node(el('Results'),'button','上一组 · Previous').onclick=()=>recall(offset-12);
       if (data.more) node(el('Results'),'button','下一组 · Next').onclick=()=>recall(offset+12);
       status([choices.length?'最多选择六项 · Select up to six':'未找到 · No matches. Try fewer words.',
@@ -243,6 +247,6 @@ function bindMemory(dlg,api,draft,activity) {
     state=await request({op:'list'});
     manage();
     el('Manage').open=!state.enabled.length&&!state.cards.length;
-    if (draft&&!el('Manage').open) setTimeout(()=>{if (dlg.open && !busy) recall();},0);
+    if ((draft||!el('Context').hidden)&&!el('Manage').open) setTimeout(()=>{if (dlg.open && !busy) recall();},0);
   });
 }

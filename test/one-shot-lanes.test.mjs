@@ -35,9 +35,9 @@ before(async () => {
   ollama = http.createServer((req, res) => {
     let b = ''; req.on('data', (d) => { b += d; }).on('end', () => {
       const j = JSON.parse(b);
-      asked.push({ model: j.model, text: j.messages.map((m) => m.content).join('\n') });
+      asked.push({ images:j.messages.at(-1).images, model: j.model, text: j.messages.map((m) => m.content).join('\n') });
       res.writeHead(200, { 'content-type': 'application/x-ndjson' });
-      res.end(`${JSON.stringify({ message: { role: 'assistant', content: 'OLLAMA-ANSWER' }, done: false })}\n${JSON.stringify({ done: true })}\n`);
+      res.end(`${JSON.stringify({ message: { role: 'assistant', content: j.messages.at(-1).content.includes('blank-preview') ? '' : 'OLLAMA-ANSWER' }, done: false })}\n${JSON.stringify({ done: true })}\n`);
     });
   });
   await new Promise((r) => ollama.listen(0, '127.0.0.1', r));
@@ -212,4 +212,19 @@ test('explicit design model overrides only this turn and only for a known lane',
   assert.equal(await laneOf('picked',{...JOURNAL_DESIGN,designPick:true}),'ollama');
   assert.equal(await laneOf('unknown',{...JOURNAL_DESIGN,designPick:true,model:'missing'}),'claude');
   assert.equal(await laneOf('next',JOURNAL_DESIGN),'claude');
+});
+
+test('a layout check never hands the preview to a substitute model', async()=>{
+  const pathInWorkspace='layout.png';
+  fs.writeFileSync(path.join(L.root,'workspace',pathInWorkspace),'test-image');
+  for(const [model,file,blank] of [['missing',pathInWorkspace,false],['deepseek','missing.png',false],['deepseek',pathInWorkspace,true]]){
+    const tag=L.tag('visual');
+    const events=await L.chat({...JOURNAL_DESIGN,model,designPick:true,message:'blank-preview '+tag,
+      attachments:[{name:'layout.png',path:file}]},{headers:APP_HDR});
+    assert.equal(events.at(-1).ok,false,JSON.stringify(events));
+    assert.equal(L.spawns(tag).length,0);
+    const attempts=asked.filter(a=>a.text.includes(tag));
+    assert.equal(attempts.length,blank?1:0);
+    if(blank) assert.deepEqual(attempts[0].images,[Buffer.from('test-image').toString('base64')]);
+  }
 });

@@ -54,7 +54,7 @@ function load() {
   const factory = new Function(...names, `let convoId=null, attachments=[], lastPromptText='', SHELL_CURMODEL=null, shellVerifyOn=false;
     const realSetConvo=setConvo; setConvo=(id)=>{ convoId=id; realSetConvo(id); };
     ${SRC}
-    return { submitSend, getConvo: () => convoId };`);
+    return { submitSend, pick: lane => { SHELL_CURMODEL=lane; }, getConvo: () => convoId, attachToResearch: file => { SHELL_CURMODEL='research'; attachments.push(file); } };`);
   return { ...H, ...factory(...names.map((n) => env[n])) };
 }
 
@@ -99,4 +99,40 @@ test('CONTROL: with a known conversation, sends are never held on the client', a
   assert.deepEqual(H.sent.slice(1).map((r) => r.body.convoId), ['C9', 'C9']);
   for (const r of H.sent) r.end();
   await Promise.all([s1, s2, s3]);
+});
+
+
+test('Research keeps an attached file out of the search query and preserves the draft', async () => {
+  const h = load();
+  h.attachToResearch({ name: 'note.txt', text: 'PRIVATE' });
+  h.box.value = 'question';
+  const turn = h.submitSend();
+  await flush();
+  assert.equal(h.sent.length, 0);
+  assert.equal(h.box.value, 'question');
+  await turn;
+});
+
+test('a queued question keeps its original lane even if Research is picked while waiting', async () => {
+  const h = load();
+  h.pick('fast');
+  h.box.value = 'one'; const first = h.submitSend();
+  h.box.value = 'private'; const next = h.submitSend();
+  h.pick('research');
+  h.sent[0].push({ type: 'convo', id: 'C1' });
+  await flush();
+  assert.equal(h.sent[1].body.model, 'fast');
+  h.sent.forEach(r => r.end());
+  await Promise.all([first, next]);
+});
+
+test('Ask again cannot replay saved private prompts into Research', () => {
+  const handler = SHELL.match(/retryBtn.onclick=\(\)=>\{[^\n]+/)[0];
+  const retryBtn = {}, box = { value: 'draft' };
+  let sent = false;
+  new Function('retryBtn','SHELL_CURMODEL','prompt','$','submitSend','add',handler)(
+    retryBtn,'research','PRIVATE',()=>box,()=>{ sent=true; },()=>{});
+  retryBtn.onclick();
+  assert.equal(sent, false);
+  assert.equal(box.value, 'draft');
 });

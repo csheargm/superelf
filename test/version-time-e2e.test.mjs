@@ -28,6 +28,9 @@ async function footer(port, timezoneId) {
   await page.goto(`http://127.0.0.1:${port}/`);
   const r = await page.evaluate(() => { const el = document.querySelector('#ver-lbl'); return { text: el.textContent.trim(), after: getComputedStyle(el, '::after').content, title: el.title, vdate: el.dataset.vdate }; });
   await ctx.close();
+  // WebKit serializes the literal separator and attr(data-shown) as adjacent
+  // quoted strings. Join their CSS boundary, preserving every displayed byte.
+  r.after = r.after.replace(/^" · " "/, '" · ');
   return r;
 }
 before(async () => { if (!skip) browser = await chromium.launch(); });
