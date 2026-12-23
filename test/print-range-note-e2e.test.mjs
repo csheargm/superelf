@@ -13,9 +13,11 @@ process.env.TZ = 'America/Los_Angeles';   // node's dates and the page's must na
 const TZ = 'America/Los_Angeles';
 const DAY = 86400000;
 const ymd = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-const midnight = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
+// Reproduce the first minute of a local day, when "one minute ago" is still yesterday.
+const midnight = new Date(2026, 11, 23).getTime();
+const now = midnight + 48000;
 const ink = (id) => ({ id, strokes: [{ c: '#0000d0', w: 0.02, p: [[0.1, 0.1, 0.5], [0.3, 0.1, 0.5]] }], pageHtml: '', images: [] });
-const OLD = { id: 'nov29', created: midnight - 10 * DAY + 9 * 3600000, updated: Date.now() - 60000, pages: [ink('a'), ink('b')] };
+const OLD = { id: 'nov29', created: midnight - 10 * DAY + 9 * 3600000, updated: midnight, pages: [ink('a'), ink('b')] };
 // Another note of the SAME day: This note must not print it (GPT review v5574: the pick was the whole day).
 const SIB = { id: 'nov29b', created: OLD.created + 3600000, updated: OLD.created + 3600000, pages: [ink('c')] };
 before(async () => {
@@ -40,12 +42,13 @@ const state = (frame) => frame.evaluate(() => ({ from: document.querySelector('.
 
 test('an older note open: Print opens on This note, its day, and prints its pages', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 820, height: 1180 }, timezoneId: TZ }); const p = await ctx.newPage();
+  await p.clock.setFixedTime(now);
   const frame = await openJournal(p); await noTips(frame);
   await p.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
   await openSheet(frame);
   const s = await state(frame);
   assert.deepEqual(s, { from: ymd(OLD.created), to: ymd(OLD.created), msg: '', off: false }, 'the open note\'s day, Print offered');
-  assert.notEqual(s.from, ymd(Date.now()), 'control: that day is not today');
+  assert.notEqual(s.from, ymd(now), 'control: that day is not today');
   await frame.locator('.paprr [data-q=today]').click();
   assert.equal((await state(frame)).off, false, 'Today holds the note written on today');
   await frame.locator('.paprr [data-q=note]').click();   // prints at once (v5.58.2 NOTE_TAP_PRINTS): no Print press
@@ -67,6 +70,7 @@ test('an older note open: Print opens on This note, its day, and prints its page
 
 test('a range with no notes disables Print and says why', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 390, height: 844 }, timezoneId: TZ }); const p = await ctx.newPage();
+  await p.clock.setFixedTime(now);
   const frame = await openJournal(p); await noTips(frame);
   await openSheet(frame);
   await frame.locator('.paprr-from').fill('2001-01-01'); await frame.locator('.paprr-to').fill('2001-01-02');
