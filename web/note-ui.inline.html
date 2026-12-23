@@ -4537,7 +4537,10 @@
       if((flipping&&!held)||edgeBusy){ if(held) dropHeld({held}); return null; }
       // CONTINUOUS PAGES (docs/adr/0066): a turn onto a spread whose side already shows that day's page opens the day in place
       // (still), then turns on from it (cont), so no spread shows twice. still: no slide, the page stays where it was painted.
-      if(!held&&spreadView&&spreadView.seam(dir)) held={still:true,cont:true};
+      if(spreadView&&spreadView.seam(dir)){
+        if(held&&held.spread) return turnAcrossDays(dir,held.spread);
+        if(!held) held={still:true,cont:true};
+      }
       edgeBusy=true; if(spreadView) spreadView.leaving(dir);   // the day turned to carries this day's side (web/note-spread-side)
       endStroke();          // a stroke still on the glass belongs to the OUTGOING page: commit it there before the save, never to the next note
       const nb0=NB, cur0=cur; edgeTurn={dir,nb0,cur0,shot:held?held.shot:captureOutgoing(),held:held||null};
@@ -4550,6 +4553,15 @@
           if(spreadView) spreadView.settled();
           const q=queuedEdge; queuedEdge=null; if(q){ if(held) held.cont=false; edgeGo(q.dir,q.held); } })   // a queued turn goes instead of the continuation
         .then(moved=>{ if(moved&&held&&held.cont&&spreadView&&spreadView.on()) flipTo(spreadView.stepTarget(dir)); return moved; }); };
+    // Keep the same leaf over the facing day while it opens. If that day has just
+    // one page the next pair starts in the following day. Both opens keep the usual save guards.
+    async function turnAcrossDays(dir,leaf){
+      let turned=false;
+      try{
+        if(!await edgeGo(dir,{still:true})||!spreadView.on()) return;
+        turned=spreadView.reveal(dir)||!!(edgeCan(dir)&&await edgeGo(dir,{still:true}));
+      }finally{ await leaf.finish(turned); }
+    }
     // The pending cross-note slide, run ONCE: when the new note first shows (its read-ahead copy, or the loaded note).
     let edgeTurn=null, previewing=false, pvAt=-1, queuedEdge=null;   // pvAt: the copy's page when its read landed (pull → reload); queuedEdge: a held day turn waiting for the open in progress (edgeGo)
     // Held ink (docs/adr/0057): strokes written on a shown copy before its fresh read landed. pvHeld {gen, list:[[pageId,

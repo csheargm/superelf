@@ -802,12 +802,7 @@ document.addEventListener('keydown',e=>{
   if((e.key!=='ArrowLeft'&&e.key!=='ArrowRight')||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||editing(e.target)||overlayUp()) return;
   if(stepChapter(e.key==='ArrowRight'?1:-1)) e.preventDefault();
 });
-{ const wrap=document.getElementById('verses'); let t0=null;
-  wrap.addEventListener('touchstart',e=>{ const t=e.touches[0]; t0=(e.touches.length===1&&t&&t.touchType!=='stylus'&&!INK.isDrawing())?{x:t.clientX,y:t.clientY}:null; },{passive:true});
-  wrap.addEventListener('touchend',e=>{ const t=e.changedTouches&&e.changedTouches[0]; if(!t0||!t) return; const dx=t.clientX-t0.x, dy=t.clientY-t0.y; t0=null;
-    if(Math.abs(dx)<SWIPE_PX||Math.abs(dx)<2*Math.abs(dy)||INK.isDrawing()||(window.getSelection&&String(window.getSelection()))) return;
-    const d=dx<0?1:-1; if(!window.PABiblePages?.turn(wrap,d,INK)) stepChapter(d,d<0&&window.PABiblePages?.active()); },{passive:true});
-  wrap.addEventListener('touchcancel',()=>{ t0=null; },{passive:true}); }
+window.PABiblePages?.gestures(SWIPE_PX,()=>INK.isDrawing());
 
 // ── Load chapter ──
 // Resolves false when a newer load() superseded this one: a .then() that acts on THIS chapter must stop.

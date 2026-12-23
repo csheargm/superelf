@@ -31,6 +31,8 @@ test('pickLine: the most vertical overlap, else the nearest line; pickChars: the
   assert.equal(M.pickLine({ l: 5, t: 60, r: 50, b: 70 }, lines), lines[1], 'in the gap below: the nearest line');
   assert.equal(M.pickLine({ l: 5, t: -40, r: 50, b: -30 }, lines), lines[0], 'above everything: the first line');
   assert.equal(M.pickLine({ l: 0, t: 0, r: 1, b: 1 }, [lines[2]]), null, 'an empty line is never an anchor');
+  const right = { n: 3, lang: 'en', rect: { left: 150, top: 0, width: 100, height: 24 } };
+  assert.equal(M.pickLine({ l: 175, t: 5, r: 175, b: 20 }, [...lines, right]), right, 'vertical stroke on the facing page');
   const cr = (i) => ({ left: i * 10, top: 0, width: 10, height: 24 });
   assert.deepEqual(M.pickChars({ l: 31, t: 18, r: 58, b: 20 }, 10, cr), { start: 3, end: 6 }, 'chars 3..5 touch the box');
   assert.deepEqual(M.pickChars({ l: 300, t: 0, r: 320, b: 10 }, 10, cr), { start: 0, end: 10 }, 'a margin scribble: the whole line');

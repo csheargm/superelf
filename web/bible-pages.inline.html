@@ -1,27 +1,146 @@
 <!-- In-chapter turns move the existing verse list. Ink, selection, links and native vertical scrolling
      all keep the same DOM, including in an oversized verse. Only the outgoing curl is a snapshot. -->
+<style>
+#bm-pager{display:flex;align-items:center;justify-content:center;gap:8px;background:var(--binding);color:#fff;font:15px Georgia,"PingFang SC",serif;padding-bottom:var(--sab)}
+#bm-pager button{background:transparent;border:0;color:inherit;font-size:26px;width:48px;height:44px;cursor:pointer}
+#bm-pager span{min-width:58px;text-align:center;font-variant-numeric:tabular-nums}
+body:has(#bm-pager) #verses{margin-bottom:7px}
+#verses{touch-action:pan-y pinch-zoom}
+#verses.bm-spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start;align-content:start;
+ background:linear-gradient(90deg,transparent 47%,var(--edge) 49.9%,var(--rule) 50%,var(--edge) 50.1%,transparent 53%),var(--paper)}
+.bm-spread>.bm-heading,.bm-spread>#ch-end,.bm-spread>.pia-bucket{grid-column:1/-1}
+.bm-spread>.verse{overflow-wrap:anywhere}
+@container(max-width:980px){
+ #nav:has(#bm-spread) .top-pane[data-short]{font-size:0;min-width:44px}
+ #nav:has(#bm-spread) .top-pane[data-short]::after{content:attr(data-short);font-size:13px}
+}
+</style>
 <script>
 window.PABiblePages=(()=>{
   const KEY='versePages', button=document.getElementById('bm-pages');
-  let enabled=false, picked=false;
-  function show(on){
-    enabled=on;
-    button.classList.toggle('on',on);
-    button.setAttribute('aria-pressed',String(on));
-    button.title=on?'左右滑动逐页翻阅 · Swipe sideways by page':'左右滑动逐章翻阅 · Swipe sideways by chapter';
+  const list=document.getElementById('verses'), landscape=matchMedia('(orientation:landscape)');
+  const spread=document.createElement('button');
+  spread.id='bm-spread'; spread.className='top-pane'; spread.dataset.short='双页';
+  spread.textContent=spread.title='双页 · Two pages';
+  spread.setAttribute('aria-label',spread.title);
+  let enabled=false, paired=false, starts=[], previous=[], contentEnd=0;
+  const pager=document.createElement('div');
+  pager.id='bm-pager';
+  pager.innerHTML='<button aria-label="上一页 · Previous page">‹</button><span></span><button aria-label="下一页 · Next page">›</button>';
+  let positions=[];
+  function pageNumber(){
+    if(!enabled) return;
+    const n=positions.findLastIndex(y=>y<=list.scrollTop+1)+1;
+    const label=Math.max(1,n)+' / '+Math.max(1,positions.length);
+    if(pager.children[1].textContent!==label) pager.children[1].textContent=label;
   }
-  // The Bible already reads the account preferences at startup for verse order.
-  document.addEventListener('DOMContentLoaded',async()=>{
-    await PAAppPrefs.whenIdle();
-    if(!picked) show(PAAppPrefs.get()[KEY]===true);
-  },{once:true});
-  button.onclick=async()=>{
-    picked=true;
-    show(!enabled);
-    const result=await PAAppPrefs.patch({[KEY]:enabled});
-    if(result.ok) paNoticeOk(KEY);
-    else paNotice('翻页设置未保存 · Page preference not saved','info',KEY);
-  };
+  function measure(){
+    if(!enabled) return;
+    positions=stops(list);
+    pageNumber();
+  }
+  list.addEventListener('scroll',pageNumber,{passive:true});
+  pager.firstElementChild.onclick=()=>advance(-1);
+  pager.lastElementChild.onclick=()=>advance(1);
+
+  function preference(control,key,apply){
+    let picked=false;
+    function show(on){
+      control.classList.toggle('on',on);
+      control.setAttribute('aria-pressed',String(on));
+      apply(on);
+    }
+    document.addEventListener('DOMContentLoaded',async()=>{
+      await PAAppPrefs.whenIdle();
+      if(!picked) show(PAAppPrefs.get()[key]===true);
+    },{once:true});
+    control.onclick=async()=>{
+      picked=true;
+      const on=!control.classList.contains('on');
+      show(on);
+      const result=await PAAppPrefs.patch({[key]:on});
+      if(result.ok) paNoticeOk(key);
+      else paNotice('翻页设置未保存 · Page preference not saved','info',key);
+    };
+  }
+  preference(button,KEY,on=>{
+    enabled=on;
+    if(on){ list.after(pager); INK.render(); }
+    else pager.remove();
+    button.title=on?'左右滑动逐页翻阅 · Swipe sideways by page':'左右滑动逐章翻阅 · Swipe sideways by chapter';
+  });
+  preference(spread,'verseSpread',on=>{ paired=on; INK.render(); });
+
+  function bounds(rows){
+    const inset=parseFloat(getComputedStyle(list).paddingTop)||0;
+    const base=list.getBoundingClientRect().top+list.clientTop+inset-list.scrollTop;
+    return rows.map(v=>{
+      const r=v.getBoundingClientRect();
+      return {v,top:r.top-base,bottom:r.bottom-base};
+    });
+  }
+  // Called before the writing margin is measured. Keep the live verse nodes and ink canvas.
+  function prepare(){
+    const available=landscape.matches&&list.clientWidth>=720;
+    if(available&&!spread.isConnected) button.after(spread);
+    if(!available&&spread.isConnected) spread.remove();
+    const active=available&&paired;
+    if(active&&!previous.length&&list.scrollTop>1) previous=bounds([...list.querySelectorAll('.verse')]);
+    list.classList.toggle('bm-spread',active);
+    if(!active&&starts.length){
+      for(const v of list.querySelectorAll('.verse')){
+        v.style.gridArea=''; v.style.top='';
+      }
+      list.style.gridTemplateRows='';
+      starts=[];
+    }
+  }
+  // Pack whole verses down the left leaf, then the right. A tall verse expands its spread.
+  function arrange(){
+    pack();
+    measure();
+  }
+  function pack(){
+    if(!paired&&!previous.length) return;
+    const rows=[...list.querySelectorAll('.verse')];
+    if(!rows.length){ previous=[]; starts=[]; list.style.gridTemplateRows=''; return; }
+    const inset=parseFloat(getComputedStyle(list).paddingTop)||0;
+    const y=list.scrollTop;
+    const anchor=y>1&&previous.find(p=>p.bottom>y+1);
+    const origin=list.getBoundingClientRect().top+list.clientTop+inset-y;
+    if(list.classList.contains('bm-spread')){
+      const heading=list.querySelector('.bm-heading');
+      const title=heading.getBoundingClientRect().bottom-origin+4;
+      const room=Math.max(1,list.clientHeight-inset-8);
+      const heights=rows.map(v=>v.getBoundingClientRect().height+5);
+      const sizes=[];
+      starts=[0];
+      let leaf=1,used=0,capacity=Math.max(1,room-title),height=0;
+      rows.forEach((v,i)=>{
+        if(used&&used+heights[i]>capacity){
+          if(leaf===2){
+            sizes.push(Math.max(height,capacity)+8);
+            starts.push(starts.at(-1)+sizes.at(-1)+(sizes.length===1?title:0));
+            capacity=room; height=0; leaf=1;
+          }else leaf=2;
+          used=0;
+        }
+        v.style.gridArea=(sizes.length+2)+' / '+leaf;
+        v.style.top=used+'px';
+        used+=heights[i];
+        height=Math.max(height,used);
+      });
+      contentEnd=starts.at(-1)+height+(sizes.length?0:title);
+      sizes.push(Math.max(height,capacity));
+      list.style.gridTemplateRows='auto '+sizes.map(h=>h+'px').join(' ')+' auto';
+    }
+    previous=bounds(rows);
+    if(anchor&&anchor.v.isConnected){
+      const current=previous.find(p=>p.v===anchor.v);
+      if(current) list.scrollTop=y+current.top-anchor.top;
+    }
+    if(!paired) previous=[];
+  }
 
   // Measure at the turn, after any font change, rotation, margin change or pane resize.
   // PAAppBar includes the toolbar in the scroller's padding even when it slides away.
@@ -31,6 +150,15 @@ window.PABiblePages=(()=>{
     const room=wrap.clientHeight-inset-8;
     const limit=wrap.scrollHeight-wrap.clientHeight, pages=[0];
     if(room<=0||limit<=0) return pages;
+    if(starts.length){
+      for(const [i,start] of starts.entries()){
+        const end=starts[i+1]??contentEnd;
+        if(start>0&&start<=limit) pages.push(start);
+        while(end>pages.at(-1)+room+9&&pages.at(-1)<limit)
+          pages.push(Math.min(limit,pages.at(-1)+Math.max(1,room-48)));
+      }
+      return pages;
+    }
     const stride=Math.max(1,room-Math.min(48,room/4));
     for(const verse of wrap.querySelectorAll('.verse')){
       const r=verse.getBoundingClientRect(), start=r.top-origin, end=r.bottom-origin;
@@ -42,6 +170,40 @@ window.PABiblePages=(()=>{
     }
     return pages;
   }
+  // Pose on the first horizontal movement. Only a completed swipe changes the reading position.
+  function gestures(threshold,palm){
+    let start=null;
+    const cancel=()=>{ start=null; PABibleFirst.cancelDrag(); };
+    const blocked=()=>palm()||String(window.getSelection());
+    list.addEventListener('touchstart',e=>{
+      cancel();
+      const t=e.touches[0];
+      if(e.touches.length===1&&t.touchType!=='stylus'&&!blocked()) start={x:t.clientX,y:t.clientY};
+    },{passive:true});
+    list.addEventListener('touchmove',e=>{
+      if(!start) return;
+      if(e.touches.length!==1||blocked()) return cancel();
+      const t=e.touches[0],dx=t.clientX-start.x,dy=t.clientY-start.y;
+      if(Math.max(Math.abs(dx),Math.abs(dy))<5) return PABibleFirst.cancelDrag();
+      if(Math.abs(dx)<2*Math.abs(dy)) return cancel();
+      PABibleFirst.drag(list,dx<0?1:-1,INK,start,t);
+    },{passive:true});
+    list.addEventListener('touchend',e=>{
+      const t=e.changedTouches?.[0];
+      if(!start||!t||blocked()) return cancel();
+      const dx=t.clientX-start.x,dy=t.clientY-start.y;
+      if(Math.abs(dx)<threshold||Math.abs(dx)<2*Math.abs(dy)) return cancel();
+      const d=dx<0?1:-1;
+      start=null;
+      // The notes pane may still be flushing. goChapter takes over the fold once it can navigate.
+      advance(d);
+    },{passive:true});
+    list.addEventListener('touchcancel',cancel,{passive:true});
+    window.addEventListener('resize',cancel);
+  }
+  function advance(d){
+    if(turn(list,d,INK)||!stepChapter(d,d<0&&enabled)) PABibleFirst.cancelDrag();
+  }
   function turn(wrap,dir,ink){
     if(!enabled) return false;
     // Only the live reader tracks a pending chapter while notes flush.
@@ -49,12 +211,13 @@ window.PABiblePages=(()=>{
     // Text-first mode shows the verses before the final scroll position is set.
     if(ANN_LOADING||(typeof _navTo!=='undefined'&&_navTo)||!wrap.querySelector('#ch-end')) return true;
     const pages=stops(wrap), here=wrap.scrollTop;
-    const next=dir>0?pages.find(y=>y>here+1):pages.reverse().find(y=>y<here-1);
+    const next=dir>0?pages.find(y=>y>here+1):pages.findLast(y=>y<here-1);
     if(next===undefined) return false;
     PABibleFirst.turn(wrap,dir,ink);
     wrap.scrollTop=next;
+    positions=pages; pageNumber();
     return true;
   }
-  return {turn,active:()=>enabled,last:wrap=>stops(wrap).at(-1)};
+  return {prepare,arrange,gestures,turn,active:()=>enabled,last:wrap=>stops(wrap).at(-1)};
 })();
 </script>

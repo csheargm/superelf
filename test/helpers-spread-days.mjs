@@ -84,12 +84,17 @@ export async function open(ctx) {
       if (fl && fl.style.display === 'block') hit('flip*'); if (document.querySelector('.pnc-back,.pnsp-leaf')) hit('leaf*'); });
     w.mo.observe(document.body, { attributes: true, attributeFilter: ['style'], childList: true, subtree: true }); });
   const moved = () => frame.evaluate(() => { const w = window.__moved; w.stop = true; w.mo.disconnect(); if (w.n) console.log('moved: ' + JSON.stringify(w.why)); return w.n; });
-  const swipe = (dir) => frame.evaluate(async (d) => { const st = document.querySelector('.pan-stage').getBoundingClientRect();
+  const swipe = (dir, cancel = false) => frame.evaluate(async ([d, cancel]) => { const st = document.querySelector('.pan-stage').getBoundingClientRect();
     const x0 = d > 0 ? st.left + st.width * 0.85 : st.left + st.width * 0.15, y0 = st.top + st.height * 0.5, tgt = document.elementFromPoint(x0, y0);
     const ev = (ty, x) => new PointerEvent(ty, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 93, isPrimary: true, clientX: x, clientY: y0, width: 40, height: 40, pressure: ty === 'pointerup' ? 0 : 0.5, buttons: ty === 'pointerup' ? 0 : 1 });
     tgt.dispatchEvent(ev('pointerdown', x0)); const N = 14, len = st.width * 0.5;   // ~14 frames over half the stage: a deliberate swipe
-    for (let i = 1; i <= N; i++) { await new Promise((r) => requestAnimationFrame(r)); tgt.dispatchEvent(ev('pointermove', x0 - d * len * i / N)); }
-    tgt.dispatchEvent(ev('pointerup', x0 - d * len)); }, dir);
+    let frames = 0;
+    for (let i = 1; i <= N; i++) {
+      await new Promise((r) => requestAnimationFrame(r));
+      tgt.dispatchEvent(ev('pointermove', x0 - d * len * i / N));
+      if (document.querySelector('.pnsp-leaf [data-fold]')) frames++;
+    }
+    tgt.dispatchEvent(ev(cancel ? 'pointercancel' : 'pointerup', x0 - d * len)); return frames; }, [dir, cancel]);
   const btn = (dir) => frame.evaluate((d) => document.querySelector(d > 0 ? '.pan-next' : '.pan-prev').click(), dir);
   const openDay = async (id) => { await frame.evaluate((id) => openEntry(id), id); await frame.waitForFunction((id) => curId === id, id, { timeout: WAIT_MS }); await quiet(); };
   return { page, frame, errs, quiet, sides, shows, tool, toScreen, stroke, watch, moved, swipe, btn, openDay };

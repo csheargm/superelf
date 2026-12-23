@@ -64,6 +64,10 @@
   // ── DOM-free geometry (the part that goes wrong, so it is pure and tested on numbers) ─────────
   // The line a stroke box belongs to: the most vertical overlap, else the nearest line. `lines` are {n,lang,rect,text} in the SAME coordinate space as the box (the list's content space).
   function pickLine(box,lines){
+    // In facing pages both leaves share the same y coordinates.
+    const overlap=({rect:r})=>r&&r.height>0?Math.min(Math.max(box.r,box.l+1),r.left+r.width)-Math.max(box.l,r.left):0;
+    const widest=lines.reduce((w,line)=>Math.max(w,overlap(line)),0);
+    if(widest>0) lines=lines.filter(line=>overlap(line)===widest);
     let best=null,bestOv=0,near=null,nearD=Infinity;
     for(const L of lines){
       const r=L.rect; if(!r||!(r.height>0)) continue;

@@ -80,8 +80,20 @@
   }
   // Animate only the outgoing viewport. The actual chapter, its pen layer and its read
   // guards stay in the live scroller. Another navigation replaces the animation at once.
-  let endTurn=null;
+  let endTurn=null, preview=null;
+  function cancelDrag(){
+    if(preview) preview.finish();
+  }
+  function drag(wrap,dir,marks,start,t){
+    if(!preview||preview.dir!==dir) preview=snapshot(wrap,dir,marks,start);
+    preview?.move(t);
+  }
   function turn(wrap,dir,marks){
+    const page=preview&&preview.dir===dir?preview:snapshot(wrap,dir,marks);
+    preview=null;
+    page?.release();
+  }
+  function snapshot(wrap,dir,marks,start){
     if(endTurn) endTurn();
     if(!dir||!window.PANoteCurl||window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const r=wrap.getBoundingClientRect(), W=r.width, H=r.height;
@@ -91,17 +103,19 @@
     layer.style.cssText='position:fixed;overflow:hidden;pointer-events:none;z-index:4;left:'+r.left+'px;top:'+r.top+'px;width:'+W+'px;height:'+H+'px';
     front.className='pbf-paper'; front.style.cssText='position:absolute;inset:0';
     for(const row of wrap.querySelectorAll('.bm-heading,.verse,#ch-end')){
-      const b=row.getBoundingClientRect(); if(b.bottom<=r.top) continue; if(b.top>=r.bottom) break;
+      const b=row.getBoundingClientRect(); if(b.bottom<=r.top) continue; if(b.top>=r.bottom) continue;
       const copy=row.cloneNode(true);
       if(!row.classList.contains('bm-heading')) copy.className=row.id==='ch-end'?'pbf-end':'pbf-verse';
       copy.removeAttribute('id'); copy.removeAttribute('data-n');
       for(const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
       Object.assign(copy.style,{position:'absolute',top:(b.top-r.top)+'px',left:(b.left-r.left)+'px',width:b.width+'px'});
+      // Percentage padding on a half-page verse would resolve against the full snapshot.
+      copy.style.paddingRight=getComputedStyle(row).paddingRight;
       front.append(copy);
     }
     const back=front.cloneNode(true), ink=marks.groups().length&&wrap.querySelector('.pia-ink');
     let leaf, pic;
-    const finish=()=>{ if(leaf){ leaf.remove(); leaf=null; } layer.remove(); if(pic) pic.width=pic.height=0; if(endTurn===finish) endTurn=null; };
+    const finish=()=>{ if(leaf){ leaf.remove(); leaf=null; } layer.remove(); if(pic) pic.width=pic.height=0; if(endTurn===finish) endTurn=null; if(preview?.finish===finish) preview=null; };
     try{
       if(ink&&ink.width&&ink.height){
         const b=ink.getBoundingClientRect(), scale=ink.height/b.height;
@@ -111,9 +125,14 @@
         front.append(pic);
       }
       layer.append(front); document.body.append(layer);
-      leaf=window.PANoteCurl.make({into:layer,front:[front],extra:[back],seeThrough:true,W,H,dir,y0:H});
+      const y0=start?start.y-r.top:H;
+      const gx=start?(dir>0?start.x-r.left:r.right-start.x):W;
+      leaf=window.PANoteCurl.make({into:layer,front:[front],extra:[back],seeThrough:true,W,H,dir,gx,y0});
       endTurn=finish;
-      leaf.tween(1,null,280,W*0.25).finally(finish);   // PANote button duration and corner lift
+      return {dir,finish,
+        move:t=>leaf.pose(dir*(start.x-t.clientX)/W,t.clientY-r.top),
+        release:()=>leaf.tween(start?1+gx/W:1,null,start?200:280,start?0:W*0.25).finally(finish)
+      };
     }catch(e){ finish(); paNotice('无法播放翻页动画 · Page animation unavailable','info','bible-turn'); }
   }
   function untouched(win){
@@ -121,6 +140,6 @@
     for(const t of TOUCHED) win.addEventListener(t,off,{capture:true,passive:true});
     return ()=>calm;
   }
-  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,TOUCHED,on,run,watchPen,loadingLater,turn,untouched,place:()=>at,loadingMs:()=>loadMs};
+  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,TOUCHED,on,run,watchPen,loadingLater,turn,drag,cancelDrag,untouched,place:()=>at,loadingMs:()=>loadMs};
 })();
 </script>
