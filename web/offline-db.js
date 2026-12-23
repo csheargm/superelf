@@ -5,6 +5,7 @@ const offReq=(r)=>new Promise((resolve,reject)=>{ r.onsuccess=()=>resolve(r.resu
 const offUpgrade=(db)=>{
   if(!db.objectStoreNames.contains(OFF_WRITES)) db.createObjectStore(OFF_WRITES,{keyPath:'seq',autoIncrement:true});
   if(!db.objectStoreNames.contains(OFF_FILES)) db.createObjectStore(OFF_FILES,{keyPath:'key'}); };
+const OFF_ENQUEUE_WAIT_MS=5000;   // guessed: five times the mirror lookup's own second (web/offline-client.js mirrorRow), for a store that is slow but alive
 function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   let dbp=null;
   const open=()=>dbp||(dbp=new Promise((resolve,reject)=>{
@@ -20,24 +21,35 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   const run=async(store,mode,fn)=>{ const db=await open(); return offReq(fn(db.transaction(store,mode).objectStore(store))); };
   return { get:(s,k)=>run(s,'readonly',(o)=>o.get(k)), put:(s,v)=>run(s,'readwrite',(o)=>o.put(v)), add:(s,v)=>run(s,'readwrite',(o)=>o.add(v)),
     // Publish a write and its mirror together. A drain must never see half a save.
-    enqueue:async(row,key,seen,busy)=>{
-      const db=await open();
-      return new Promise((resolve,reject)=>{
-        const tx=db.transaction([OFF_WRITES,OFF_FILES],'readwrite');
-        tx.oncomplete=()=>resolve();
-        tx.onabort=()=>reject(tx.error||new Error('Offline save aborted'));
-        const files=tx.objectStore(OFF_FILES), prev=files.get(key);
-        prev.onsuccess=()=>{
-          try{
-            const prior=prev.result;
-            const draft=offQueueDraft(row,prior,seen);
-            const added=tx.objectStore(OFF_WRITES).add({...draft,kind:'save-data'});
-            added.onsuccess=()=>files.put({...draft,key,seq:added.result,queued:true,
-              ...(prior?.refusal?{refusal:prior.refusal}:{}),
-              needsMerge:!!(busy||offNeedsMerge(prior,seen)),base:offBaseOf(prior,seen)});
-          }catch(err){ reject(err); tx.abort(); }
-        };
-      });
+    // One deadline for the whole publish (R19): a store that gives no answer is a failure the caller reports, never a
+    // hang; a transaction that wakes after it is aborted, so a save answered "not kept" is not published later.
+    enqueue:(row,key,seen,busy)=>{
+      let late=false, timer;
+      const work=(async()=>{
+        const db=await open();
+        return new Promise((resolve,reject)=>{
+          const tx=db.transaction([OFF_WRITES,OFF_FILES],'readwrite');
+          tx.oncomplete=()=>resolve();
+          tx.onabort=()=>reject(tx.error||new Error('Offline save aborted'));
+          const files=tx.objectStore(OFF_FILES), prev=files.get(key);
+          prev.onsuccess=()=>{
+            try{
+              if(late) return tx.abort();
+              const prior=prev.result;
+              const draft=offQueueDraft(row,prior,seen);
+              const added=tx.objectStore(OFF_WRITES).add({...draft,kind:'save-data'});
+              added.onsuccess=()=>{
+                if(late) return tx.abort();
+                files.put({...draft,key,seq:added.result,queued:true,
+                  ...(prior?.refusal?{refusal:prior.refusal}:{}),
+                  needsMerge:!!(busy||offNeedsMerge(prior,seen)),base:offBaseOf(prior,seen)});
+              };
+            }catch(err){ reject(err); tx.abort(); }
+          };
+        });
+      })();
+      const deadline=new Promise((_,reject)=>{ timer=setTimeout(()=>{ late=true; reject(new Error('the device store gave no answer')); },OFF_ENQUEUE_WAIT_MS); });
+      return Promise.race([work,deadline]).finally(()=>clearTimeout(timer));
     },
     del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),
     // Rows whose key starts with `p` only (one note's rows): a read never loads every note's text.

@@ -91,12 +91,6 @@ function offRemember(seen,key,text){
   if(typeof text==='string'&&/"(?:entries|pages)"\s*:\s*\[/.test(text)) seen.set(key,text);
   else seen.delete(key);
 }
-// The store's answer, or `late` after ms. 5000: guessed, five times the lookup's own second, for a store that is slow but alive.
-const OFF_QUEUE_WAIT_MS=5000;
-function offDeadline(work,ms,late){
-  let timer;
-  return Promise.race([work,new Promise(done=>{ timer=setTimeout(()=>done(late),ms); })]).finally(()=>clearTimeout(timer));
-}
 function offNeedsMerge(prev,seen){
   if(!prev) return false;
   if(prev.needsMerge||prev.prepared!=null) return true;
@@ -236,6 +230,9 @@ function makeOffline(d){
     }
     if(r?.ok){
       noteNet(true);
+      // The node no longer holds what the refused drain saw: the draft goes back through the merge, no direct POST (GPT review 2026-12-23).
+      if(prev?.queued&&prev.direct&&r.text!==prev.text&&r.text!==prev.base)
+        await d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>cur?.queued&&cur.direct&&cur.seq===prev.seq?{...cur,direct:false}:undefined).catch((err)=>{ status.error='mirror: '+offMsg(err); });   // R5: the reason in status(); the marker is re-checked at the next read
       if(got&&!o?.local){
         const newer=await warm(uid,slug,path,r.text,r.etag,{...got,readOrder});
         if(newer) return {ok:true,text:newer.text,...(newer.queued?{offline:true,ts:newer.ts}:{})};
@@ -282,8 +279,8 @@ function makeOffline(d){
       if(!conditional&&slug==='notes'&&path==='journal.json'&&(offlineIndexes.has(key)||offline())) return queue(true);
       const snapshot=await mirrorRow(uid,slug,path);
       // The lookup gave no answer while drafts wait on this device: the merge guard cannot be checked, so no blind POST.
-      // The queue's own transaction merges with the row; a store that stays silent is a red failure, never a hang (R19).
-      if(!snapshot&&status.pending>0) return offDeadline(queue(true),OFF_QUEUE_WAIT_MS,{ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT+' (the device store gave no answer)'});
+      // The queue's own transaction merges with the row; a store that stays silent fails there in bounded time (enqueue, web/offline-db.js).
+      if(!snapshot&&status.pending>0&&!conditional) return queue(true);   // a conditional save carries its own revision guard: its POST is safe
       // An unsent draft is reconciled by the drain (rule A against its base), never posted over: the node may hold edits
       // made elsewhere since. `direct`: the drain itself found the node unchanged and was refused (web/offline-sync.js).
       if(snapshot&&((snapshot.row?.queued&&!snapshot.row.direct)||offNeedsMerge(snapshot.row,seen.get(key)))){

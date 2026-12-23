@@ -75,15 +75,51 @@ test('a mirror lookup with no answer while a draft waits: no blind POST, the que
   assert.equal(ids(h.node.get(KEY)), 'abcq');
 });
 
-test('a store that stays silent while a draft waits: a red failure in bounded time, never a blind POST or a hang', { timeout: 15000 }, async () => {
+test('the lookup and the queue both fail while a draft waits: a red failure, never a blind POST', async () => {
   const h = harness();
   await draftThenRemoteEdit(h);
-  h.store.get = h.store.enqueue = () => new Promise(() => {});
+  h.store.get = async () => { throw new Error('store busy'); };
+  h.store.enqueue = async () => { throw new Error('the device store gave no answer'); };
   let blind = 0;
   const r = await h.o.write('notes', P, J('abc'), async () => { blind++; return { ok: true }; });
   assert.equal(blind, 0);
   assert.equal(r.ok, false); assert.equal(r.code, 'offline-store');
-  assert.match(r.error, /Could not keep it on this device/);
+  assert.match(r.error, /Could not keep it on this device.*gave no answer/);
+});
+
+// GPT review 2026-12-23: the marker the refused drain left must not outlive what the drain saw on the node.
+test('direct: a refused drain allows one direct POST; a read that shows the node changed takes that back', async () => {
+  for (const nodeChanges of [false, true]) {
+    const h = harness();
+    h.node.set(KEY, J('a'));
+    await h.o.read('notes', P, async () => ({ ok: true, text: J('a') }));
+    await h.o.write('notes', P, J('ab'), async () => NET);
+    const denied = { ok: false, code: 'unauthorized', status: 403 };
+    const refused = makeSync({ db: h.store, uid: () => 'u1', now: () => 5000, reachable: async () => true, merge: mergeOffline, state: h.o.syncState, onTrigger: null,
+      read: async () => ({ ok: true, text: h.node.get(KEY) }), post: async () => denied });
+    assert.equal(await refused.drain(), 'failed');
+    assert.equal(h.files()[0].direct, true, 'CONTROL (R14): the drain saw the node unchanged');
+    if (nodeChanges) { h.node.set(KEY, J('aq')); await h.o.read('notes', P, async () => ({ ok: true, text: J('aq') })); }
+    let posts = 0;
+    const r = await h.o.write('notes', P, J('abc'), async () => { posts++; return denied; });
+    if (!nodeChanges) { assert.equal(posts, 1); assert.deepEqual(r, denied, 'the refusal reaches the user'); continue; }
+    assert.equal(posts, 0, 'the node changed since: no blind POST');
+    assert.equal(r.offline, true);
+    assert.equal(await h.s.drain(), 'drained');
+    assert.equal(ids(h.node.get(KEY)), 'abcq');
+  }
+});
+
+// The store wrapper itself (web/offline-db.js enqueue): bounded, and a transaction that wakes late publishes nothing.
+test('enqueue: a store that gives no answer rejects in bounded time; when it wakes afterwards the transaction is aborted', { timeout: 20000 }, async () => {
+  let getReq, aborted = 0, added = 0;
+  const tx = { objectStore: () => ({ get: () => (getReq = {}), add: () => { added++; return {}; }, put: () => ({}) }), abort() { aborted++; this.onabort?.(); } };
+  const idb = { open: () => { const r = {}; queueMicrotask(() => { r.result = { objectStoreNames: { contains: () => true }, transaction: () => tx }; r.onsuccess(); }); return r; } };
+  const t0 = Date.now();
+  await assert.rejects(offDb(idb).enqueue({ uid: 'u1', slug: 'notes', path: P, text: J('a') }, 'k', undefined, false), /gave no answer/);
+  assert.ok(Date.now() - t0 < 10000, 'bounded');
+  getReq.result = undefined; getReq.onsuccess();   // the store wakes after the caller was told "not kept"
+  assert.equal(aborted, 1); assert.equal(added, 0, 'nothing is published late');
 });
 
 test('no draft waiting: a failed lookup still leaves the online save available', async () => {
