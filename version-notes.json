@@ -1,4 +1,13 @@
 {
+  "v5.89.4": {
+    "date": "2026-12-22",
+    "time": "2026-12-23T07:52:22.389Z",
+    "features": [],
+    "fixes": [
+      "圣经横屏双页、页码与跟手翻页，日记双页跨日跟手翻页 · Bible landscape spreads, page controls and finger-tracked turns in Bible and Journal"
+    ],
+    "through": "defbbfc1d6f90f76dfc21a303dfdc00351b399db"
+  },
   "v5.89.3": {
     "date": "2026-12-22",
     "time": "2026-12-23T06:56:55.710Z",
