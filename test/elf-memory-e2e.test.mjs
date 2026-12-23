@@ -1,0 +1,70 @@
+// [webkit-ci] The real shell, Bible and private memory picker, with synthetic data and a stub answer.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { skip } from './helpers-note-link.mjs';
+import { startBible, openBible } from './helpers-pen-replay.mjs';
+
+test('[webkit-ci] recall loads only on request, keeps the app draft and private sources in the shell', {skip,timeout:90000},async()=>{
+  const b=await startBible();
+  const ctx=await b.browser.newContext({viewport:{width:1180,height:820},hasTouch:true,serviceWorkers:'block'});
+  try{
+    const dir=path.join(b.root,'workspace','data','notes');
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(path.join(dir,'entry-walk.json'),JSON.stringify({pages:[{strokes:[{p:[[0,0],[0.1,0.2]]}],pageHtml:'<p>Evening walks on the waterfront</p>'}]}));
+    const calls=[];
+    ctx.on('request',r=>{ if(r.url().includes('elf-memory')) calls.push(r.url()); });
+    const {frame,page}=await openBible(b,ctx);
+    assert.equal(await page.evaluate(()=>performance.getEntriesByType('resource').filter(r=>new URL(r.name).pathname==='/api/ping').length),1);
+    await frame.evaluate(()=>PAAppBar.hold(true));
+    await frame.locator('#top-ai').click();
+    const draft=frame.locator('.pac-inp:visible').first();
+    await draft.fill('When did I mention walks?');
+    assert.deepEqual(calls,[]);
+    await frame.locator('.pac-memory:visible').first().click();
+    const dlg=page.locator('#elf-recall');
+    await dlg.waitFor();
+    await dlg.locator('#emSources label').filter({hasText:'Journal'}).click();
+    await dlg.locator('#emFind').click();
+    await dlg.locator('#emResults article').first().waitFor();
+    assert.match(await dlg.innerText(),/waterfront/);
+    assert.doesNotMatch(await frame.locator('body').innerText(),/waterfront/);
+    let payload;
+    await page.route('**/api/elf-memory/ask',r=>{
+      payload=r.request().postDataJSON();
+      return r.fulfill({json:{ok:true,text:'A walk [1]'}});
+    });
+    await dlg.locator('#emAsk').click();
+    await dlg.locator('output button').click();
+    assert.equal(payload.memory.ids.length,1);
+    assert.match(payload.memory.activity,/bible/i);
+    assert.doesNotMatch(JSON.stringify(payload),/waterfront/);
+    await dlg.locator('.source').waitFor();
+    assert.equal(payload.memory.preview,undefined);
+    await dlg.locator('#emVisual').check();
+    await dlg.locator('#emFind').click();
+    await dlg.locator('button').filter({hasText:/预览|Preview/}).click();
+    await dlg.locator('.preview img').waitFor();
+    assert.equal(await dlg.locator('#emAsk').isEnabled(),false);
+    await dlg.locator('.include').check();
+    await dlg.locator('#emQuestion').fill('Read this handwriting');
+    await dlg.locator('#emAsk').click();
+    await dlg.locator('output button').waitFor();
+    assert.equal(payload.memory.preview.id,payload.memory.ids[0]);
+    assert.match(payload.memory.preview.digest,/^[a-f0-9]{64}$/);
+    assert.doesNotMatch(JSON.stringify(payload),/base64/);
+    await dlg.locator('#emClose').click();
+    assert.equal(await draft.inputValue(),'When did I mention walks?');
+    await page.evaluate(()=>goHome());
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('#hmore').click();
+    await page.locator('#elfMemory').click();
+    await dlg.locator('#emManage summary').click();
+    await dlg.locator('#emFact').fill('Study outdoors');
+    await dlg.locator('#emSave').click();
+    await dlg.locator('#emCards article').waitFor();
+    assert.ok(await dlg.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.equal(await dlg.locator('#emSources label').filter({hasText:'Journal'}).locator('input').isChecked(),true);
+  }finally{await ctx.close();await b.stop();}
+});

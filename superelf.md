@@ -368,7 +368,7 @@ On the wire, for reading the shell's code: `{pa:'req', id, kind, …}` → `{pa:
 
 Kinds: `data` `save-data` (auto-namespaced to your app), `ink-add` (PANote held ink, ADR 0057), `save-node` (a notebook
 write only the node may confirm: no local copy, no offline queue; the Journal's next-day move, ADR 0064), `upload`, `attach-url`,
-`chat` `chat-cancel` `ask` `convo` `app-convos` `convo-rename` `convo-delete` `set-model`, `render-md`,
+`chat` `chat-cancel` `elf-memory` `ask` `convo` `app-convos` `convo-rename` `convo-delete` `set-model`, `render-md`,
 `notify` `notify-at` `notify-cancel` `notify-preview`, `speech-start` `speech-stop`,
 `notes-list` `note-search` `note-text` `note-page-image` `summary-followup`, `health`, `meals` `meal-photo`, `reminders` `reminder-remove`,
 `actions` `action-decide`, `briefing` `briefings`, `pref`, `print`, `open-url`,
