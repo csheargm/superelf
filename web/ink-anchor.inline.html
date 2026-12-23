@@ -117,9 +117,17 @@
       const rs=r.getClientRects?[...r.getClientRects()].filter(x=>x.width>0):[]; return rs.length?{left:rs[0].left,top:rs[0].top,width:rs.reduce((a,x)=>a+x.width,0),height:rs[0].height}:u; };
     // A stored group's anchor: the run, or the union box when that is what its width `w` was measured on (records written before the run, on a range that wrapped then too — a bracket down a long verse).
     const anchorRect=(s,e,w)=>{ const run=runRect(s,e), u=rangeRect(s,e); return !(w>0)||!run||!u||Math.abs(run.width-w)<=Math.abs(u.width-w)?run:u; };
-    // Each character's own row (its box's top): a range's rects also hold a sliver at the next row's start.
-    const rowTops=(s,e)=>{ const out=[]; for(let i=s;i<e;i++){ const q=rangeRect(i,i+1); if(q&&q.width>0) out.push(q.top); } return out; };
-    return {text,rangeRect,runRect,anchorRect,rowTops,charRect:i=>rangeRect(i,i+1)};
+    // WebKit includes a caret sliver on the neighbouring row at a wrap. The union
+    // spans the column, so use the widest fragment for a single character.
+    const charRect=i=>{
+      if(!nodes.length) return null;
+      const r=document.createRange(); r.setStart(...at(i)); r.setEnd(...at(i+1));
+      let glyph=null;
+      for(const rect of r.getClientRects?.()||[]) if(!glyph||rect.width>glyph.width) glyph=rect;
+      return glyph||r.getBoundingClientRect();
+    };
+    const rowTops=(s,e)=>{ const out=[]; for(let i=s;i<e;i++){ const q=charRect(i); if(q&&q.width>0) out.push(q.top); } return out; };
+    return {text,rangeRect,runRect,anchorRect,rowTops,charRect};
   }
 
   // ── Store shape (the chapter file, beside the host's marks): one key per verse, as the host's dots and ☰ list read keys ('v16'), the unanchored groups under UNANCHORED. pack/unpack is the ONE
@@ -173,12 +181,16 @@
     // memo: within ONE placements() (first-scroll fix, 2026-12-20), the lines by verse|lang and each element's measurer (its text, read once; rects stay live). It was a query of every verse per lookup.
     let memo=null; const lineEl=(n,lang)=>{ if(memo) return memo.lines.get(n+'|'+lang)||null; for(const L of lineEls()) if(L.n===n&&L.lang===lang) return L.el; return null; };
     const mz=el=>{ if(!memo) return measurer(el); let m=memo.ms.get(el); if(!m) memo.ms.set(el,m=measurer(el)); return m; };   // reversed below: the FIRST line of a verse|lang wins, as lineEl's search
-    function lineIndex(){ const all=lineEls(); return {all,lines:new Map(all.slice().reverse().map(L=>[L.n+'|'+L.lang,L.el]))}; }
+    function lineIndex(){ const all=lineEls();
+      if(o.column) for(const el of container.querySelectorAll('[data-ink-column]')) all.push({n:+el.parentNode.dataset.n,lang:el.dataset.inkColumn,el});
+       return {all,lines:new Map(all.slice().reverse().map(L=>[L.n+'|'+L.lang,L.el]))}; }
     function scoped(f,index){ if(memo) return f(); memo={...(index||lineIndex()),ms:new Map()}; try{ return f(); }finally{ memo=null; } }
 
     // Anchor a finished stroke: the line under its box, the characters under it, the range's rect.
     function anchor(pts,t0){
-      const box=bboxOf(pts), lines=lineEls().map(L=>({n:L.n,lang:L.lang,el:L.el,rect:local(L.el.getBoundingClientRect())}));
+      const box=bboxOf(pts), column=o.column?.capture(box,local,groups,()=>strokesOf(pts,box));
+      if(column){ last=null; return column; }
+      const lines=lineEls().map(L=>({n:L.n,lang:L.lang,el:L.el,rect:local(L.el.getBoundingClientRect())}));
       // No verse line under the box (an empty list, ink past the last verse): keep the record, unanchored (verse:null, dx/dy = the box origin in list space) — ink is never dropped (phase 2: the margin bucket).
       const L=pickLine(box,lines); if(!L) return Object.assign({verse:null,lang:null,charStart:0,charEnd:0,quote:'',dx:round2(box.l),dy:round2(box.t),w:0},strokesOf(pts,box));
       const m=measurer(L.el), {start,end}=trimRange(m.text,pickChars(box,m.text.length,i=>{ const r=m.charRect(i); return r?local(r):null; }));
@@ -204,7 +216,7 @@
         if(pa&&pa.at) swap=[prev.g,Object.assign(Frame.toLine(prev.g,pa.at,lr,s,cw,sh),keep)]; }   // applied in the stroke's own commit: one undo step
       last.g=tag(Frame.toLine(g,at,lr,s,cw,sh),s); return last.g;
     }
-    const env=Frame.env({container,lineEl,local,measurer:mz,trimRange}), colW=env.colW;
+    const env=Frame.env({container,column:o.column,lineEl,local,measurer:mz,trimRange}), colW=env.colW;
     const strokesOf=(pts,box)=>({strokes:[Object.assign({p:pts.map(p=>[round2(p.x-box.l),round2(p.y-box.t),round2(p.p)]),c:pen.c,w:pen.w,t:pen.t},pen.t==='highlighter'?{a:pen.a}:{})]});
     // Where every group draws now. An orphan (no line, quote gone, or never anchored) has no place on the text and gets a row in the bucket,
     // which this also lays out (so the canvas sizes after it). keep(g): a progressive load's slice, only those verses (PAInkPaint.progress), no bucket.
@@ -229,7 +241,7 @@
     function ensureCanvas(){ if(canvas.parentNode!==container){ container.appendChild(canvas); paint.reset(); } }
     // A load into an EMPTY canvas (every chapter open: the host's load([]) runs first) is placed AND drawn progressively, the view's verses first (PAInkPaint.progress);
     // with no verses yet, the host's render() after them starts it. A load while ink is shown (the host's re-read) is the whole repaint: a slice there blanked the ink in view.
-    function fresh(){ if(dead) return;
+    function fresh(){ if(dead) return; o.column?.layout(groups);
       unseen=!container.querySelectorAll('.verse').length;
       if(unseen||!groups.length){ paint.reset(); return reflow(); }
       ensureCanvas();
@@ -241,7 +253,7 @@
     // Re-measure every anchor and repaint only the box that changed (PAInkPaint): a pen lift on a long chapter
     // must not redo the whole 16-megapixel canvas. The canvas is re-appended when the host rebuilt the list.
     function reflow(){
-      if(dead) return; ensureCanvas();
+      if(dead) return; o.column?.layout(groups); ensureCanvas();
       paint.paint(placements(),!!cur);   // placements() lays the bucket out first: the canvas must cover it; the drawing pass is PAInkPaint's
     }
     // Two passes, the pad's compose order (PAInkPaint's fill): every highlighter stroke first, then the ink over it. A stroke with no t (written before the pen sheet) is a pen stroke.

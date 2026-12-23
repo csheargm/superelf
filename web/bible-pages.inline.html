@@ -1,0 +1,60 @@
+<!-- In-chapter turns move the existing verse list. Ink, selection, links and native vertical scrolling
+     all keep the same DOM, including in an oversized verse. Only the outgoing curl is a snapshot. -->
+<script>
+window.PABiblePages=(()=>{
+  const KEY='versePages', button=document.getElementById('bm-pages');
+  let enabled=false, picked=false;
+  function show(on){
+    enabled=on;
+    button.classList.toggle('on',on);
+    button.setAttribute('aria-pressed',String(on));
+    button.title=on?'左右滑动逐页翻阅 · Swipe sideways by page':'左右滑动逐章翻阅 · Swipe sideways by chapter';
+  }
+  // The Bible already reads the account preferences at startup for verse order.
+  document.addEventListener('DOMContentLoaded',async()=>{
+    await PAAppPrefs.whenIdle();
+    if(!picked) show(PAAppPrefs.get()[KEY]===true);
+  },{once:true});
+  button.onclick=async()=>{
+    picked=true;
+    show(!enabled);
+    const result=await PAAppPrefs.patch({[KEY]:enabled});
+    if(result.ok) paNoticeOk(KEY);
+    else paNotice('翻页设置未保存 · Page preference not saved','info',KEY);
+  };
+
+  // Measure at the turn, after any font change, rotation, margin change or pane resize.
+  // PAAppBar includes the toolbar in the scroller's padding even when it slides away.
+  function stops(wrap){
+    const inset=parseFloat(getComputedStyle(wrap).paddingTop)||0;
+    const origin=wrap.getBoundingClientRect().top+wrap.clientTop+inset-wrap.scrollTop;
+    const room=wrap.clientHeight-inset-8;
+    const limit=wrap.scrollHeight-wrap.clientHeight, pages=[0];
+    if(room<=0||limit<=0) return pages;
+    const stride=Math.max(1,room-Math.min(48,room/4));
+    for(const verse of wrap.querySelectorAll('.verse')){
+      const r=verse.getBoundingClientRect(), start=r.top-origin, end=r.bottom-origin;
+      if(end<=pages.at(-1)+room) continue;
+      if(start>pages.at(-1)+1) pages.push(Math.min(start,limit));
+      // A single verse can exceed a screen. Overlap the cut so a line is never lost.
+      while(end>pages.at(-1)+room&&pages.at(-1)<limit) pages.push(Math.min(limit,pages.at(-1)+stride));
+      if(pages.at(-1)>=limit) break;
+    }
+    return pages;
+  }
+  function turn(wrap,dir,ink){
+    if(!enabled) return false;
+    // Only the live reader tracks a pending chapter while notes flush.
+    // Neither reader has chapter controls while the next text is loading.
+    // Text-first mode shows the verses before the final scroll position is set.
+    if(ANN_LOADING||(typeof _navTo!=='undefined'&&_navTo)||!wrap.querySelector('#ch-end')) return true;
+    const pages=stops(wrap), here=wrap.scrollTop;
+    const next=dir>0?pages.find(y=>y>here+1):pages.reverse().find(y=>y<here-1);
+    if(next===undefined) return false;
+    PABibleFirst.turn(wrap,dir,ink);
+    wrap.scrollTop=next;
+    return true;
+  }
+  return {turn,active:()=>enabled,last:wrap=>stops(wrap).at(-1)};
+})();
+</script>

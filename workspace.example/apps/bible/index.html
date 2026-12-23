@@ -120,7 +120,7 @@ body{display:flex;flex-direction:column}
   <select id="ch-label" aria-label="章 · Chapter"></select>
 <button class="ch-btn" id="search-btn" title="Search">🔍</button>
 <button class="ch-btn" id="daily-btn" title="今日晨读 Daily Reading">☀️</button>
-<span id="top-panes"><button class="top-pane" id="top-mark" data-short="高亮" disabled></button><button class="top-pane" id="top-note" data-short="笔记" aria-pressed="false" title="笔记 · Note" aria-label="笔记 · Note">笔记 · Note</button><button class="top-pane" id="top-ai" data-short="问AI" aria-pressed="false" title="问一问 · Ask AI" aria-label="问一问 · Ask AI">问一问 · Ask AI</button></span>
+<span id="top-panes"><button class="top-pane" id="bm-pages" data-short="翻页" aria-pressed="false" title="翻页 · Pages">翻页 · Pages</button><button class="top-pane" id="bm-write" data-short="留白" title="手写留白 · Writing space" aria-pressed="false">留白 · Write</button><button class="top-pane" id="top-mark" data-short="高亮" disabled></button><button class="top-pane" id="top-note" data-short="笔记" aria-pressed="false" title="笔记 · Note" aria-label="笔记 · Note">笔记 · Note</button><button class="top-pane" id="top-ai" data-short="Elf" aria-pressed="false" title="问精灵 · Ask Elf" aria-label="问精灵 · Ask Elf">问精灵 · Ask Elf</button></span>
 </div>
 <div id="daily-banner"></div>
 <!-- The one persistent failure surface. Fixed and above every overlay on purpose — see the
@@ -148,9 +148,10 @@ body{display:flex;flex-direction:column}
 <!--PA_INK_ANCHOR_UI-->
 <!--PA_INK_PEN_UI-->
 <!--PA_READING_HISTORY_UI-->
+<!--PA_BIBLE_DESIGN_UI-->
 <!--PA_BIBLE_PASSAGE_UI-->
 <!--PA_BIBLE_FIRST_UI-->
-<!--PA_APP_BAR_UI-->
+<!--PA_APP_BAR_UI--><!--PA_BIBLE_PAGES_UI-->
 <script>
 // ── Broker ──
 let _id=0; const _wait={};
@@ -782,11 +783,11 @@ async function goChapter(b,c){
 // finger swipe across the text on touch, the ← → keys on desktop. One step function, across books.
 // TODO(R4 seam): chapter stepping + its gestures → bible/chapter-nav.js when this file is split.
 const SWIPE_PX=80;   // a horizontal finger travel this long, at least twice the vertical, is a page turn
-function stepChapter(d){
+function stepChapter(d,toEnd=false){
   let b=bookIdx, c=chapter+d;
   if(c<1){ if(b===0) return false; b--; c=BOOKS[b][2]; }
   else if(c>BOOKS[b][2]){ if(b===BOOKS.length-1) return false; b++; c=1; }
-  goChapter(b,c).then(ok=>{ if(ok!==false) document.getElementById('verses').scrollTop=0; }); return true;
+  goChapter(b,c).then(ok=>{ if(ok!==false){ const wrap=document.getElementById('verses'); wrap.scrollTop=toEnd?PABiblePages.last(wrap):0; } }); return true;
 }
 function chapterEnd(){
   const nav=document.createElement('div'); nav.id='ch-end';
@@ -802,9 +803,10 @@ document.addEventListener('keydown',e=>{
   if(stepChapter(e.key==='ArrowRight'?1:-1)) e.preventDefault();
 });
 { const wrap=document.getElementById('verses'); let t0=null;
-  wrap.addEventListener('touchstart',e=>{ const t=e.touches[0]; t0=(e.touches.length===1&&t&&t.touchType!=='stylus')?{x:t.clientX,y:t.clientY}:null; },{passive:true});
+  wrap.addEventListener('touchstart',e=>{ const t=e.touches[0]; t0=(e.touches.length===1&&t&&t.touchType!=='stylus'&&!INK.isDrawing())?{x:t.clientX,y:t.clientY}:null; },{passive:true});
   wrap.addEventListener('touchend',e=>{ const t=e.changedTouches&&e.changedTouches[0]; if(!t0||!t) return; const dx=t.clientX-t0.x, dy=t.clientY-t0.y; t0=null;
-    if(Math.abs(dx)>=SWIPE_PX&&Math.abs(dx)>=2*Math.abs(dy)&&!(window.getSelection&&String(window.getSelection())) ) stepChapter(dx<0?1:-1); },{passive:true});
+    if(Math.abs(dx)<SWIPE_PX||Math.abs(dx)<2*Math.abs(dy)||INK.isDrawing()||(window.getSelection&&String(window.getSelection()))) return;
+    const d=dx<0?1:-1; if(!window.PABiblePages?.turn(wrap,d,INK)) stepChapter(d,d<0&&window.PABiblePages?.active()); },{passive:true});
   wrap.addEventListener('touchcancel',()=>{ t0=null; },{passive:true}); }
 
 // ── Load chapter ──
@@ -875,6 +877,7 @@ function renderVerses(verses){
     wrap.innerHTML='<div id="loading">无法加载 · Could not load — 请重试 · try again</div>'; return;
   }
   wrap.innerHTML='';
+  window.PABibleDesign?.heading(wrap,BOOKS[bookIdx],chapter);
   VERSES=verses; VERSES_AT=bookIdx+'.'+chapter;
   const av=annotatedVerses();
   verses.forEach(v=>{
@@ -884,7 +887,7 @@ function renderVerses(verses){
     d.innerHTML=`<div class="vnum">${v.n} ${dot}</div>`+
       `<div class="ven">${esc(v.en)}</div>`+
       `<div class="vzh">${esc(v.zh)}</div>`;
-    orderLines(d);
+    orderLines(d); window.PABibleDesign?.space(d);
     // A text range dragged inside an already-selected verse must not deselect it (the click that
     // follows the drag would): the range is what the Mark control is about to use.
     d.onclick=()=>{ const r=VM.selection(); if(!(r&&r.n===v.n&&selV.has(v.n))) selectVerse(v.n,d); };
@@ -932,7 +935,7 @@ function saveInk(){
   if(!s.run) s.run=(async()=>{ let r; while(s.next!==null){ const body=ANN_PATH===p&&!ANN_LOADING?JSON.stringify(ANN):s.next; s.next=null; r=await saveAnnAt(p,body); } s.run=null; return r; })();
   return s.run;
 }
-const INK=PAInkAnchor.attach({container:document.getElementById('verses'),ink:PANote.ink,enabled:()=>!ANN_BLOCKED&&!ANN_LOADING,
+const INK=PAInkAnchor.attach({container:document.getElementById('verses'),column:window.PABibleDesign,ink:PANote.ink,enabled:()=>!ANN_BLOCKED&&!ANN_LOADING,
   onChange:async packed=>{ ANN.ink=packed; renderDots(); return saveInk(); }});
 const INK_READOUT={label:PAInkAnchor.READOUT_LABEL,readout:true,getValue:()=>INK.readout()};   // the ⚙ sheet's device line (the Journal's DEV_READOUT idea), wired into PASettings extras below
 // The pen sheet (web/ink-pen.inline.html) from its floating round button at the bottom right, shown once a
@@ -997,7 +1000,7 @@ TOP.chat.onclick=()=>topToggle('chat',()=>{ hideBackPill(); return askAI(); }); 
 if(typeof PATips!=='undefined'){   // first-use tips (ADR 0030); a bare global so a host harness can supply it
   PATips.register({id:'bible-top-panes',anchor:()=>TOP.note,text:'笔记和问一问在这里打开；可在面板标题栏浮动或最大化 · Note and Ask AI open here; float or maximise from the pane header'});
   PATips.register({id:'bible-highlight',anchor:()=>document.getElementById('top-mark'),text:'选中经文或词语，点此高亮或划线 · Select verses or words, then tap to highlight or underline'});
-  PATips.register({id:'bible-chapter-nav',anchor:()=>document.getElementById('end-next'),text:'下一章：点这里、左右滑动或按 ← → 键 · Next chapter: tap here, swipe sideways, or press ← →'});
+  PATips.register({id:'bible-chapter-nav',anchor:()=>document.getElementById('end-next'),text:'下一章请点这里。开启「翻页」后可左右滑动逐页阅读 · Next chapter starts here. Turn on Pages to swipe one page at a time.'});
   PATips.register({id:'bible-history',anchor:()=>document.getElementById('search-btn'),text:'阅读历史在搜索里 · Your reading history is in Search'});
 }
 
@@ -1616,7 +1619,7 @@ function mountHost(wide){
         // moved with the ⤓/⤒ control in its own header.
         // Collapsed until Ask AI is pressed. It used to be open by default, so opening a NOTE
         // revealed an empty chat pane beside it that nobody had asked for.
-        { key:'chat', title:'问一问 · Ask AI', zone:'right', min:260, collapsed:true,
+        { key:'chat', title:'问精灵 · Ask Elf', zone:'right', min:260, collapsed:true,
           mount:(host,r)=>{ railChat=PAChat.panel(Object.assign({host:host}, chatData, {
             // The rail's OWN onShow — deliberately not the full-screen one, which dismisses the draw
             // pad: here the pad is a sibling, so revealing the chat must leave it alone. PAChat calls

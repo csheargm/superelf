@@ -25,7 +25,7 @@ for (const app of ['bible (template)', 'bible (live)']) {
     const src = APP_SRC[app];
     const nav = src.slice(src.indexOf('<div id="nav">'), src.indexOf('<div id="daily-banner">'));
     assert.match(nav, /id="top-note"[^>]*>笔记 · Note</);
-    assert.match(nav, /id="top-ai"[^>]*>问一问 · Ask AI</);
+    assert.match(nav, /id="top-ai"[^>]*>问精灵 · Ask Elf</);
     assert.match(nav, /id="top-mark" data-short="高亮" disabled><\/button><button class="top-pane" id="top-note"/, 'Highlight sits first, disabled until a selection; no Pen in the bar — the pen is the floating round button (owner 2026-11-13)');
     assert.doesNotMatch(src, /id="fab/, 'no bottom bar markup at all (owner 2026-11-13)');
     assert.doesNotMatch(src, /getElementById\('fab-(note|ai)'\)/, 'no handler left on a removed control');

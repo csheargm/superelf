@@ -1,0 +1,119 @@
+<!-- Journal presentation. The paper, ink, floating tools, bookmark, navigation and chat keep their native owners. -->
+<style id="pj-design">
+:root{--pj-cover:#22544a;--pj-ink:#183f38;--pj-quiet:#536d62;--pj-soft:#e4efe9;--pj-paper:#fffdf7;--pj-table:#e9ede7;--pj-rule:#d9e1d8}
+@media(prefers-color-scheme:dark){
+ :root{--pj-cover:#46776a;--pj-ink:#d9f1e5;--pj-quiet:#b0cbbd;--pj-soft:#24453b;--pj-paper:#192822;--pj-table:#11211c;--pj-rule:#384d43}
+}
+body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
+ --accent:var(--pj-ink);--text:var(--pj-ink);--muted:var(--pj-quiet);--line:var(--pj-rule);--card:var(--pj-paper);--bg:var(--pj-table);--pan-bg:var(--pj-table)
+}
+/* The binding is an inert edge, outside the draw and flip layers. No padding or change to the ink origin. */
+.pan-fs .pan::after{
+ content:"";position:absolute;inset:0;z-index:4;pointer-events:none;border-radius:12px;
+ box-shadow:inset 0 0 0 3px var(--pj-cover),inset 0 -5px 0 #e3d9c4,inset 0 0 17px #815e2736;
+ background:linear-gradient(90deg,#7f653226,transparent 2%,transparent 98%,#7f65321e),#ffce630c
+}
+.pan-fs .pan:has(>.pan-stage>.pan-pageInner[data-dside])::after{
+ background:linear-gradient(90deg,#8d724226,transparent 2.5%,transparent 46%,#7353231c 49%,#37251240 50%,#73532321 51%,transparent 54%,transparent 98%,#8d724226),#ffce630c
+}
+.pan-fs .pan-top{border-bottom-color:var(--pj-rule);background:var(--pj-paper)}
+.pan-fs .pan-top .pan-hbtn,.pan-fs .pan-top .pan-hask{color:var(--pj-ink);background:var(--pj-soft);border-radius:14px}
+.pan-fs .pan-top .pan-hask{border-radius:24px;min-height:44px;min-width:44px}
+.pan-fs .pan-htitle{font:600 18px/1.15 Georgia,"Songti SC","PingFang SC",serif;color:var(--pj-ink)}
+.pan-fs .pan-htitle::before{content:attr(data-day);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 11px/1.55 system-ui;color:var(--pj-quiet);letter-spacing:.08em;text-transform:uppercase}
+.pan-fs .pan-top{container-type:inline-size}
+@container(min-width:710px){
+ .pan-fs .pan-top .pan-hask{width:auto;gap:6px;padding-inline:12px}
+ .pan-fs .pan-top .pan-hask::after{content:"Ask Elf";font:600 15px system-ui}
+}
+@container(min-width:900px){
+ .pan-fs .pj-books::after{content:attr(title);max-width:138px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 15px system-ui}
+}
+@container(max-width:520px){
+ .pan-fs .pan-htitle{font-size:15px}
+ .pan-fs .pan-htitle::before{letter-spacing:0;font-size:10px}
+}
+.pan-fs .panf{border-radius:28px;box-shadow:0 5px 18px #122f2926,0 1px 3px #122f2917}
+.pan-fs .panf .pan-tool.on,.pan-fs .pan-paperpop .pan-tbtn.on{background:var(--pj-soft);color:var(--pj-ink)}
+.pan-fs .panf .pan-tool{border-radius:50%}
+.pan-fs .pnb-rib i{width:19px;height:32px;background:#bf754821;border:1px solid #af542c;opacity:.75}
+.pan-fs .pnb-rib.on i{background:linear-gradient(100deg,#934325,#cc7448);opacity:1}
+.pan-fs .payb-date{color:#3b6156;letter-spacing:.05em}
+.pan-fs .pnb-count{font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--pj-paper) 90%,transparent);border-radius:22px}
+.pan-fs .pan-paperpop,.pj-library{box-shadow:0 16px 44px #14282036;border-radius:20px}
+.pan-fs .pan-paperpop .pan-tbtn{border-radius:12px}
+.paw-win .paw-bar{background:var(--pj-paper);color:var(--pj-ink)}
+.paw-win .pac-title,.pac-fs .pac-title{font:600 17px Georgia,"Songti SC","PingFang SC",serif}
+.pac .pac-m.me{color:var(--pj-ink);background:var(--pj-soft);border:0}
+.pac .pac-m.ai{background:none;color:var(--pj-ink);border:0}
+.pac .pac-go{background:var(--pj-cover);color:#fff}
+.pac .pac-row{box-shadow:0 4px 18px #12352e16;border-color:var(--pj-rule)}
+.pj-helper{display:flex;align-items:center;gap:6px;padding:6px 10px;overflow:auto;flex-shrink:0;border-bottom:1px solid var(--pj-rule)}
+.pj-helper button{min-height:44px;min-width:44px;border:1px solid var(--pj-rule);border-radius:16px;padding:5px 10px;font:500 14px system-ui;background:var(--pj-paper);color:var(--pj-ink);cursor:pointer}
+.pj-helper button:first-child{background:var(--pj-soft)}
+.pj-helper button:focus-visible,.pj-helper button:hover{outline:2px solid var(--pj-cover);outline-offset:-2px}
+/* PAChat still owns its modal, keyboard fit, back focus and safe area. Let the paper show above a phone sheet. */
+@media(max-width:819px) and (min-height:640px){
+ .pac-fs.pj-chat:not([style*="height:"]){background:#102c2930;padding-top:min(30vh,252px)}
+ .pac-fs.pj-chat>.pac{background:var(--pj-paper);border-radius:22px 22px 0 0;box-shadow:0 -4px 28px #152f2626}
+ .pac-fs .pac-title::before{content:"✦ Ask Elf";display:block;font:600 14px system-ui;margin-bottom:2px}
+}
+@media(max-height:550px){.pj-helper{display:none}}
+</style>
+<script>
+window.PAJournalDesign=(()=>{
+  const date=new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:'numeric'});
+  function sync(pad,entry,blankAt){
+    const top=pad.el.querySelector('.pan-top'), ask=top.querySelector('.pan-hask');
+    ask.title='Ask Elf';ask.setAttribute('aria-label',ask.title);
+    const day=new Date(entry?.created||entry?.updated||blankAt);
+    top.querySelector('.pan-htitle').dataset.day=isFinite(day.getTime())?date.format(day):'';
+  }
+  function release(chat){ chat?.releaseDraft(); }
+  function quotePage(chat,pad,input){
+    const state=pad.loadState(), visible=pad.scroll.position(), info=pad.scroll.info();
+    if(state.locked||state.opening||info.readOnly||(visible&&(visible.d||visible.i!==info.cur))){
+      chat.note('请先打开要引用的页面 · Open the page to quote first');
+      return '';
+    }
+    const text=pad.el.querySelector('.pan-textlayer:not([aria-hidden="true"])')?.innerText.trim();
+    if(!text){
+      chat.note('本页没有可引用的输入文字 · No typed text to quote on this page');
+      return '';
+    }
+    chat.scopeDraft();
+    const quote='“'+text+'”';
+    return input.value.includes(quote)?'':quote;
+  }
+  // Quoting is deliberate. No background reads, auto-sends or changes to the original journal.
+  function decorate(chat,pad,scope){
+    if(!chat?.el) return;
+    const existing=chat.el.querySelector('.pj-helper');
+    const summary=window.PADrawerSummary?.isScope(scope);
+    if(existing){ existing.style.display=summary?'none':''; return; }
+    if(summary) return;
+    const input=chat.el.querySelector('.pac-inp'),bar=document.createElement('div');
+    chat.el.classList.add('pj-chat');
+    if(chat.el.classList.contains('pac-fs')) chat.el.addEventListener('click',e=>{
+      if(e.target===chat.el) chat.el.querySelector('.pac-close').click();
+    });
+    bar.className='pj-helper';
+    function add(label,fill){
+      const button=document.createElement('button');
+      button.type='button';button.textContent=label;
+      button.onclick=()=>{
+        const line=fill();
+        if(line) chat.prefill([input.value,line].filter(Boolean).join('\n\n'));
+      };
+      bar.append(button);
+    }
+    const zh=()=>window.PALang?.choice()==='zh';
+    add('引用文字 · Quote text',()=>quotePage(chat,pad,input));
+    add('反思 · Reflect',()=>zh()?'能提出一个问题帮我反思吗？':'What is one question that might help me reflect on this?');
+    add('下一步 · Next step',()=>zh()?'明天可以尝试哪一个小行动？':'Suggest one small step I could try tomorrow.');
+    chat.el.querySelector('.pac-top').after(bar);
+    chat.remeasure();
+  }
+  return {sync,decorate,release};
+})();
+</script>
