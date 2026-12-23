@@ -1,4 +1,13 @@
 {
+  "v5.91.0": {
+    "date": "2026-12-23",
+    "time": "2026-12-23T19:11:48.895Z",
+    "features": [
+      "信纸设计和调整可选模型 · Choose an AI model for stationery design and tweaks"
+    ],
+    "fixes": [],
+    "through": "f96897dc4b1f084c237e8e33cec3ce3c50312ec1"
+  },
   "v5.90.0": {
     "date": "2026-12-23",
     "time": "2026-12-23T18:41:46.521Z",
