@@ -42,7 +42,7 @@ test('texts: bilingual, Chinese first; the old "cut, turn, paste" refusal is gon
 });
 test('the backstop and waits are config read at use time, the backstop above the host read deadline (20 s)', () => {
   assert.ok(X.CFG.dayMs > 20000 && X.CFG.selMs > 0 && X.CFG.idleMs > 20000, 'idleMs above the guard write deadline (SAVE_TIMEOUT_MS 20 s)');
-  assert.match(XM, /within\(Promise\.resolve\(\)\.then\(\(\)=>N\.edgeEdit\(j\.day,nb=>intoDay\(nb,M,j\.nb\)\)\),CFG\.dayMs\)/);
+  assert.match(XM, /within\(Promise\.resolve\(\)\.then\(\(\)=>N\.edgeEdit\(j\.day,nb=>intoDay\(nb,M,j\.nb,j\.dir,j\.pageId\)\)\),CFG\.dayMs\)/);
 });
 test('order: this day settles, the next day is written, the items leave this page and that write is confirmed, then that day opens', () => {
   const run = XM.indexOf('async function dayRun'), land = XM.indexOf('function landBack'), lv = XM.indexOf('async function leave'), od = XM.indexOf('function openDay');
@@ -60,7 +60,7 @@ test('order: this day settles, the next day is written, the items leave this pag
   assert.match(f, /if\(!here\(\)\|\|!w\|\|w\.late\)\{ N\.flash\(TXT\.copied\); return false; \}/, 'another note opened, or a stuck write: a copy on both, never none');
   assert.match(XM, /function landBack\(j,msg\)\{[^\n]*\n[^\n]*\n[^\n]*\n\s*moving=false; N\.holdEdge\(false\);/, 'a refusal lets the pad go');
   assert.match(XM, /if\(t\.kind==='day'\) return dayDrop\(L,was,t,src\);/);
-  assert.match(read('web/note-spread.inline.html'), /ph:hOf\(s\.i\)\/I\.W,day:s\.kind==='day'\?picDay:null\}\); \}/, 'slotAt names the day painted there');
+  assert.match(read('web/note-spread.inline.html'), /ph:hOf\(s\.i\)\/I\.W,day:s\.kind==='day'\?picDay:null,pg:picPg\}\); \}/, 'slotAt names the day painted there');
   assert.match(XM, /N\.curUndo\(\)\.pop\(\); N\.updateUndo\(\);/, 'the lift\'s undo entry goes at the drop (no undo brings a copy back here)');
 });
 test('the refusal hint follows the host answer: offline, deleted elsewhere, a timeout or a sent write unanswered, anything else', () => {
@@ -71,7 +71,7 @@ test('the refusal hint follows the host answer: offline, deleted elsewhere, a ti
   assert.equal(ft({ ok: false, late: true }), X.TXT.timeout); assert.equal(ft({ ok: false, code: 'timeout' }), X.TXT.timeout);
   // The write left and its answer was lost (the node may hold it): the text names the possible copy, never "offline".
   assert.equal(ft({ ok: false, code: 'network', sent: true }), X.TXT.timeout);
-  assert.match(X.TXT.timeout, /^移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可 · .*delete one copy$/, 'Chinese first; names the copy');
+  assert.match(X.TXT.timeout, /^移到另一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可 · .*delete one copy$/, 'Chinese first; names the copy');
   assert.doesNotMatch(X.TXT.offline, /delete|删掉/, 'CONTROL: the offline text names no copy (so it must never follow a sent write)');
   assert.equal(ft({ ok: false, code: 'server-error', error: 'x' }), X.TXT.fail + 'x');
   // After a send, an unknown code or a proxy's 5xx (saveNode marks both sent) names the copy, never "stay here".
@@ -98,7 +98,7 @@ test('saveNode verdicts (allowlist): only a node refusal made before its commit 
 });
 test('note-ui glue: the hooks on N; Undo and Redo wait while a move or an open runs; openNext is one named const', () => {
   assert.match(UI, /edgeEdit:opts\.edge&&opts\.edge\.edit\?\(id,fn\)=>opts\.edge\.edit\(id,fn\):null,holdEdge:v=>\{ edgeBusy=!!v; \}/);
-  assert.match(UI, /nextDayIds:\(\)=>\{ const d=nextDay\(\); return d&&d\.entry&&d\.id\?\{entry:d\.entry,nb:d\.id\}:null; \}/);
+  assert.match(UI, /dayIds:dir=>\{ const d=dayPic\(dir\); return d&&d\.entry&&d\.id\?\{entry:d\.entry,nb:d\.id\}:null; \}/);
   assert.match(UI, /function undo\(\)\{ const st=curUndo\(\); if\(!st\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.match(UI, /function redo\(\)\{ const rt=curRedo\(\); if\(!rt\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.equal((UI.match(/const openNext=\(\)=>/g) || []).length, 1);
@@ -145,9 +145,9 @@ test('budgets: note-xmove within 300 lines and every function within 50', () => 
 test('ids: edit gets the ENTRY id (host edge.entry), the painted-copy check and pickUp the NOTEBOOK id', () => {
   assert.match(UI, /entry=raw&&opts\.edge\.entry\?opts\.edge\.entry\(dir\):null;/, 'nextDay (dayPic) asks the host for the entry id of the same step');
   assert.match(UI, /return \{id:raw\.id,pg:[^,]*,entry:typeof entry==='string'\?entry:null,/);
-  assert.match(XM, /const d=N\.nextDayIds\(\);[^\n]*\n\s*if\(!N\.edgeEdit\|\|!t\.day\|\|!d\|\|t\.day!==d\.nb\) return refuse\(/, 'the painted notebook id must be the next day\'s, else refused');
+  assert.match(XM, /const dir=t\.i<0\?-1:1, d=N\.dayIds\(dir\);[^\n]*\n\s*if\(!N\.edgeEdit\|\|!t\.day\|\|!d\|\|t\.day!==d\.nb\) return refuse\(/, 'the painted notebook id must be the next day\'s, else refused');
   assert.match(XM, /day:d\.entry,nb:d\.nb,/, 'edit is called with the entry id');
-  assert.match(XM, /const d=N\.nextDayIds\(\); if\(N\.NB!==j\.nb0\|\|!d\|\|d\.entry!==j\.day\)/);
+  assert.match(XM, /const d=N\.dayIds\(j\.dir\); if\(N\.NB!==j\.nb0\|\|!d\|\|d\.entry!==j\.day\)/);
   assert.match(XM, /NB&&NB\.id===p\.nb&&/, 'pickUp matches the opened pad by its notebook id');
   assert.doesNotMatch(XM + UI, /nextDayId\b/, 'the one-id hook is gone');
   assert.match(HOST, /const edgeAt=\(d\)=>[^\n]*PAYearBook\.step\(journalRows\(\),curId,d,Date\.now\(\)\)/);
@@ -162,4 +162,12 @@ test('intoDay: a note read that is not the one painted (another notebook id) is 
   assert.deepEqual(plain(nb.pages[0].strokes).map((x) => x.id), ['a'], 'nothing added');
   assert.equal(X.intoDay(nb, [stroke('m1', 0.2)], 'nbD1'), true);
   assert.deepEqual(plain(nb.pages[0].strokes).map((x) => x.id), ['a', 'm1']);
+});
+
+test('a changed last page cannot receive a photo intended for the preceding page', () => {
+  const nb = day([]); nb.id = 'left';
+  nb.pages[0].id = 'replacement';
+  const photo = { id: 'moved', path: 'uploads/picture.png' };
+  assert.equal(X.intoDay(nb, [photo], 'left', -1, 'painted'), false);
+  assert.equal(nb.pages[0].images.length, 0);
 });

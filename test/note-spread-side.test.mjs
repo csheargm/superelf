@@ -55,7 +55,8 @@ test('pairing with an offset: the spread a page sits in, the counter, and ‹ �
   assert.equal(S.labelOf(0, 3, 1), '1 / 3'); assert.equal(S.labelOf(1, 3, 1), '2–3 / 3'); assert.equal(S.labelOf(2, 3, 1), '2–3 / 3');
 });
 
-test('slotOf with an offset: the day before\'s page is no move target; past the note what was painted', () => {
+test('slotOf with an offset: the previous day accepts moves only when painted', () => {
+  assert.deepEqual(plain(S.slotOf(0, 0, 1, 'prev', 1)), { side: 0, kind: 'day', i: -1 });
   assert.deepEqual(plain(S.slotOf(1, 0, 1, 'day', 1)), { side: 1, kind: 'live', i: 0 });
   assert.equal(S.slotOf(0, 0, 1, 'day', 1), null, 'the day before\'s last page: no target');
   assert.deepEqual(plain(S.slotOf(1, 1, 2, 'day', 1)), { side: 1, kind: 'day', i: 2 });

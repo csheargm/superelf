@@ -141,7 +141,7 @@
     function slotAt(x){ const I=c.info(); if(!lastOn||turning||picJ===null||keyOf(I)!==lastKey||I.k!==lastK) return null;
       const r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), side=x-r.left<g.xs[1]-GAP_PX/2?0:1, s=SS.slotOf(side,I.cur,I.n,picKind,off());
       if(s&&s.kind==='day'&&picBlank) return null;   // today's blank page: not stored, no move into it (the drop stays)
-      return s&&Object.assign(s,{shift:shiftOf(sideOf(I.cur),side,I.k,I.W),ph:hOf(s.i)/I.W,day:s.kind==='day'?picDay:null}); }
+      return s&&Object.assign(s,{shift:shiftOf(sideOf(I.cur),side,I.k,I.W),ph:hOf(s.i)/I.W,day:s.kind==='day'?picDay:null,pg:picPg}); }
     // A turn from here onto a spread whose other side ALREADY shows that neighbour day's page (its picture, painted): that day
     // opens in place first (note-ui edgeGo still), then the turn goes on from it, so no spread is shown twice.
     const seam=(dir)=>{ const I=c.info(), a=pairOf(I.cur); return lastOn&&(dir>0?a+1===I.n&&picJ===I.n&&picKind==='day':a===-1&&picJ===-1&&picKind==='prev'); };
