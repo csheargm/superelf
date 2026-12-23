@@ -5,14 +5,14 @@
  :root{--paper:#20231f;--page-text:#f2ecdb;--secondary:#cbc6b4;--binding:#102b25;--gilt:#e3b775;--rule:#bdaf7955;--edge:#0003}
 }
 body{background:var(--binding)}
-#nav{background:var(--paper);border:0;padding-block:7px}
+#nav{container-type:inline-size;background:var(--paper);border:0;padding-block:7px}
 #nav .ch-btn,#nav select,#nav .top-pane{min-height:44px;background:transparent;color:var(--accent);border-color:transparent;font-weight:550}
 #nav select{color:var(--page-text);border-color:var(--rule)}
 #nav .top-pane.on,#nav #top-ai{background:color-mix(in srgb,var(--accent) 12%,var(--paper))}
 #nav .top-pane.on{border-color:var(--accent)}
 #nav #top-ai.on{background:var(--accent-fill,var(--accent));color:white}
 #verses,.pbf-paper{background:linear-gradient(90deg,var(--edge),transparent 2.4%,transparent 98%,var(--edge)),var(--paper);color:var(--page-text)}
-#verses{margin:10px 12px calc(14px + var(--sab));border-radius:7px;box-shadow:0 2px #b9a572,0 4px var(--paper),0 6px #a69678,0 9px 12px #0003;scrollbar-width:thin}
+:where(#verses){margin:10px 12px calc(14px + var(--sab));border-radius:7px;box-shadow:0 2px #b9a572,0 4px var(--paper),0 6px #a69678,0 9px 12px #0003;scrollbar-width:thin}
 .bm-heading{text-align:center;font:normal 1.65em/1.25 Georgia,"Songti SC","PingFang SC",serif;letter-spacing:.02em;color:var(--accent);margin:8px 16px 4px;position:relative;padding:7px 0}
 .bm-heading:after{content:"";display:block;height:1px;width:104px;background:linear-gradient(90deg,transparent,var(--gilt),transparent);margin:10px auto 0}
 .bm-heading:before{content:"";position:absolute;right:4%;top:-16px;width:15px;height:42px;background:linear-gradient(90deg,#80372d,#af4a3e,#82342c);clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}
@@ -27,9 +27,15 @@ body{background:var(--binding)}
 .paw-win{--card:var(--paper)}
 .paw-bar{color:var(--accent);background:var(--paper)}
 .paw-float .paw-bar{border-radius:10px 10px 0 0}
-@media(max-width:760px){
- #verses{margin:5px 5px calc(9px + var(--sab));padding-inline:3px}
+@container(max-width:650px){
+ #nav .top-pane[data-short]{font-size:0;min-width:44px}
+ #nav .top-pane[data-short]::after{content:attr(data-short);font-size:13px}
+}
+@media(max-width:900px){
  #nav{padding:4px 7px;gap:3px}
+}
+@media(max-width:760px){
+ :where(#verses){margin:5px 5px calc(9px + var(--sab));padding-inline:3px}
  #top-panes{gap:2px}
  #nav .top-pane{min-width:44px;padding-inline:4px}
  .bm-heading{font-size:1.34em}
@@ -59,7 +65,7 @@ window.PABibleDesign=(()=>{
     INK.render();
   };
   function heading(wrap,[en,zh],chapter){
-    const h=document.createElement('h1');
+    const h=document.createElement('h2');
     h.className='bm-heading';h.textContent=zh+' '+chapter+' · '+en+' '+chapter;
     wrap.append(h);
   }
