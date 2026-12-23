@@ -195,3 +195,19 @@ test('no draft waiting: a failed lookup still leaves the online save available',
   const r = await h.o.write('notes', P, J('ab'), async () => { calls++; return { ok: true }; });
   assert.equal(calls, 1); assert.equal(r.ok, true);
 });
+
+// GPT round 3: the journal index shortcut (an index opened offline is saved through the queue) hid the same refusal.
+test('an index opened offline: its save through the queue still says the refusal the draft carries', async () => {
+  const h = harness();
+  h.node.set(KEY, J('a'));
+  await h.o.read('notes', P, async () => ({ ok: true, text: J('a') }));
+  await h.o.write('notes', P, J('ab'), async () => NET);
+  await h.o.read('notes', P, async () => NET);   // read from the mirror with the node gone: the index counts as offline
+  h.node.set(KEY, J('aq'));
+  const denied = { ok: false, code: 'refused', status: 403, error: 'denied' };
+  const refused = makeSync({ db: h.store, uid: () => 'u1', now: () => 5000, reachable: async () => true, merge: mergeOffline, state: h.o.syncState, onTrigger: null,
+    read: async () => ({ ok: true, text: J('aq') }), post: async () => denied });
+  assert.equal(await refused.drain(), 'failed');
+  h.store.get = async () => assert.fail('CONTROL (R14): the shortcut answers before any mirror lookup');
+  assert.deepEqual(await h.o.write('notes', P, J('abc'), async () => assert.fail('blind POST')), denied);
+});

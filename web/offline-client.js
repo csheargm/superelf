@@ -281,13 +281,14 @@ function makeOffline(d){
     // The queue cannot replay a revision condition. A guarded save requires a live acknowledgement.
     const kept={};   // .refusal: what the replaced queued row carried, read in the queue's own transaction
     const queue=reason=>conditional?offNotKept(null):queueWrite(uid,slug,path,text,reason,kept);
+    const told=async()=>{ const result=await queue(true); return result.ok&&kept.refusal?kept.refusal:result; };   // queued, and a refusal the draft carries is said, never hidden behind ok
     const out=await offWithWriter(key,async()=>{
       // A reconnect does not make a cached index current. Reconcile it via the existing queue.
-      if(!conditional&&slug==='notes'&&path==='journal.json'&&(offlineIndexes.has(key)||offline())) return queue(true);
+      if(!conditional&&slug==='notes'&&path==='journal.json'&&(offlineIndexes.has(key)||offline())) return told();
       const snapshot=await mirrorRow(uid,slug,path);
       // The lookup gave no answer while drafts wait on this device: the merge guard cannot be checked, so no blind POST.
       // The queue's own transaction merges with the row; a store that stays silent fails there in bounded time (enqueue, web/offline-db.js).
-      if(!snapshot&&status.pending>0&&!conditional){ const result=await queue(true); return result.ok&&kept.refusal?kept.refusal:result; }   // a conditional save carries its own revision guard: its POST is safe
+      if(!snapshot&&status.pending>0&&!conditional) return told();   // a conditional save carries its own revision guard: its POST is safe
       // An unsent draft is reconciled by the drain (rule A against its base), never posted over: the node may hold edits
       // made elsewhere since. `direct`: the drain itself found the node unchanged and was refused (web/offline-sync.js).
       if(snapshot&&((snapshot.row?.queued&&!snapshot.row.direct)||offNeedsMerge(snapshot.row,seen.get(key)))){

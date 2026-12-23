@@ -1889,3 +1889,7 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
   failed at boot, and a mirror another tab changed with no draft queued. Read in the code.
 - Chat and study reader fixes of 2026-12-23 (scoped draft kept after send; PDF picker left in the chat panel) are pinned
   by tests that run the shipped lines against stand-in elements, not by a browser flow. Not verified on a device.
+- Offline queue publish (web/offline-db.js enqueue, GPT review 2026-12-23 round 3): when the deadline fires while the
+  transaction is committing, abort() throws and the save waits for the commit with no further limit. A store that stalls
+  exactly during commit is not verified on any device. The other choice (answer "not kept") can report a failure for a
+  save that then commits.
