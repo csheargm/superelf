@@ -1,4 +1,13 @@
 {
+  "v5.90.0": {
+    "date": "2026-12-23",
+    "time": "2026-12-23T18:41:46.521Z",
+    "features": [
+      "跨应用记忆、图片与手写识别、加快启动 · Ask Elf memory across apps, picture and handwriting review, faster startup"
+    ],
+    "fixes": [],
+    "through": "68647ca5bde2a076c6f06d19068a710b1f34dc84"
+  },
   "v5.89.5": {
     "date": "2026-12-23",
     "time": "2026-12-23T12:42:29.953Z",
