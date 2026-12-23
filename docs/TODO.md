@@ -1883,3 +1883,13 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - Flake: test/config-watch.test.mjs:88 "a save that straddles a poll" counted 2 reloads once in the full unit job
   (2026-12-19, Mac load about 10); passed 3 of 3 alone. Same family as the 'a burst' case at line 74. Needs a root fix
   (the test's timing against the poll interval), not a retry.
+- Offline save guard (web/offline-client.js write, nightly 2026-12-23): when the mirror lookup gives no answer and the
+  shell counts no unsent draft (status.pending is 0), the save still goes to the node unchecked. Left open on purpose
+  (test/offline-sync.test.mjs "online save survives a missing or blocked mirror"). Two cases stay unguarded: a count that
+  failed at boot, and a mirror another tab changed with no draft queued. Read in the code.
+- Chat and study reader fixes of 2026-12-23 (scoped draft kept after send; PDF picker left in the chat panel) are pinned
+  by tests that run the shipped lines against stand-in elements, not by a browser flow. Not verified on a device.
+- Offline queue publish (web/offline-db.js enqueue, GPT review 2026-12-23 round 3): when the deadline fires while the
+  transaction is committing, abort() throws and the save waits for the commit with no further limit. A store that stalls
+  exactly during commit is not verified on any device. The other choice (answer "not kept") can report a failure for a
+  save that then commits.

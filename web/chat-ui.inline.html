@@ -1188,7 +1188,7 @@
       if(bytes>PAC_LIMITS.chat){ addMsg('status', pacTooLargeText('Message', bytes, PAC_LIMITS.chat)); updateScroll(); return false; }   // too large: reported in the log AND to the caller
       retireConfirms();   // a new turn (a typed "yes" too) answers every 改 · Apply above it — only once it passed pre-flight (GPT review)
       sending=true; el.go.disabled=true;
-      const later=(typed!==null&&el.inp.value!==typed)?el.inp.value:'';   // typed while a host's beforeSend ran: kept as the next draft
+      const later=(typed!==null&&originalDraft===null&&el.inp.value!==typed)?el.inp.value:'';   // typed while a host's beforeSend ran: kept as the next draft; never a scoped draft (a host's private text, edited meanwhile, must not outlive its thread)
       originalDraft=null; el.inp.value=''; el.inp.value=later; autosize(); const shown=shownMe(shownUserText(q)); const um=addMsg('me',shown,mine); if(!ext) atts=[]; renderChips();
       if(q){ addActions(um,'me',shown); lastUser=q; }
       const sendTime=Date.now();
