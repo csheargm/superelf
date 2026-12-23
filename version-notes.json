@@ -1,4 +1,13 @@
 {
+  "v5.89.5": {
+    "date": "2026-12-23",
+    "time": "2026-12-23T12:42:29.953Z",
+    "features": [],
+    "fixes": [
+      "修复 12-23 夜间复核的七个问题（离线草稿不被在线保存盖过等） · Fix the seven findings of the 2026-12-23 nightly review (an online save no longer posts over an unsent offline draft)"
+    ],
+    "through": "cf65851859b25374c860d3ee5ddb94a3496e1bf2"
+  },
   "v5.89.4": {
     "date": "2026-12-22",
     "time": "2026-12-23T07:52:22.389Z",
