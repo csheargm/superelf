@@ -100,6 +100,12 @@ for (const engine of ['chromium', 'webkit']) for (const dev of ['iphone', 'ipad'
     for (const slug of ['notes', 'bible']) for (let i = 0; i < OPENS_MAX; i++) {
       const ctx = await context(engine, dev); const page = await shell(ctx); const f = await openIn(page, slug);
       if (slug === 'bible') await f.waitForSelector('.verse', { timeout: TIP_WAIT_MS }).catch(() => null);   // the chapter, under the tips
+      // Exercise click-through on a verse as well as the new chapter heading.
+      if (slug === 'bible' && i === 1) await f.evaluate(() => {
+        PAAppBar.hold(true);
+        const list = document.querySelector('#verses');
+        list.scrollTop = list.querySelector('.verse').offsetTop;
+      });
       const s = await xSpot(f); if (!s) { await ctx.close(); break; }
       const r = await pressX(page, f, '#fr', s); pressed.push({ host: slug, ...s, ...r });
       await f.evaluate(() => window.PATips.whenIdle()); await ctx.close();

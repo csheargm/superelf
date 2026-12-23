@@ -69,7 +69,7 @@ test('Ask AI opens ONLY Ask AI; Note opens its own window; each ✕ closes only 
   try {
     await frame.locator('#top-ai').click();
     await frame.waitForSelector('.paw-win.on');
-    assert.deepEqual(await vis(frame), ['问一问 · Ask AI'], 'no Note strip with Ask AI');
+    assert.deepEqual(await vis(frame), ['问精灵 · Ask Elf'], 'no Note strip with Ask AI');
     await shot(page, 'after-desktop-1230-askai');
     const labels = await frame.evaluate(() => [...document.querySelectorAll('.paw-win.on .paw-btn')].map((b) => [b.textContent, b.title, b.getAttribute('aria-label')]));
     assert.deepEqual(labels, [['—', '最小化 · Minimize', '最小化 · Minimize'], ['□', '最大化 · Maximize', '最大化 · Maximize'], ['✕', '关闭 · Close', '关闭 · Close']]);
@@ -135,7 +135,7 @@ test('minimise → a pill → restore at the same size; maximise → fills the s
     await frame.locator('.paw-win.on .paw-min').click();
     await frame.waitForSelector('.paw-pill');
     assert.equal((await win(frame, 'chat')).on, false);
-    assert.equal(await frame.locator('.paw-pill').getAttribute('title'), '恢复 · Restore 问一问 · Ask AI');
+    assert.equal(await frame.locator('.paw-pill').getAttribute('title'), '恢复 · Restore 问精灵 · Ask Elf');
     await shot(page, 'after-desktop-minimized-pill');
     await frame.locator('.paw-pill').click();
     const r1 = await win(frame, 'chat');

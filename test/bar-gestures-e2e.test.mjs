@@ -176,7 +176,7 @@ test('bible phone: the top-bar controls are ONE short line each, full label kept
         const cs = getComputedStyle(b, '::after'), br = b.getBoundingClientRect();
         return { id: b.id, after: cs.content, ws: cs.whiteSpace, h: Math.round(br.height), right: Math.round(br.right), over: b.scrollWidth > b.clientWidth + 1, label: b.getAttribute('aria-label') };
       }));
-      const want = { 'top-mark': '"高亮"', 'top-note': '"笔记"', 'top-ai': '"问AI"' };
+      const want = { 'bm-pages': '"翻页"', 'bm-write': '"留白"', 'top-mark': '"高亮"', 'top-note': '"笔记"', 'top-ai': '"Elf"' };
       for (const b of r) {
         assert.equal(b.after, want[b.id], `${width}: ${b.id} shows its short label`);
         assert.equal(b.over, false, `${width}: ${b.id} not clipped`);
