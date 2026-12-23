@@ -85,6 +85,7 @@
       else if(r&&r.status===o.ST.absent){ writable=true; }
       else { PANet.report(r,()=>notice(TXT.unreadable+' — '+((r&&r.error)||'?')+' — writes blocked 已停止写入')); return null; }
       for(const [b,c,at] of pend.splice(0)) state=merge(state,b,c,at);
+      if(box) draw();   // Search may already be open on a device that restored its chapter locally.
       if(dirty) flush();                       // chapters read while the read was in flight
       return state.last?{b:state.last.b,c:state.last.c,at:state.last.at}:null;   // at: the Bible compares it with this device's own place
     }
