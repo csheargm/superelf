@@ -1,4 +1,13 @@
 {
+  "v5.89.2": {
+    "date": "2026-12-22",
+    "time": "2026-12-23T06:29:19.251Z",
+    "features": [],
+    "fixes": [
+      "圣经阅读历史加载后自动显示 · Show Bible reading history when it finishes loading"
+    ],
+    "through": "57e0abb73162592dcff301c26915b402c4bef6c6"
+  },
   "v5.89.1": {
     "date": "2026-12-22",
     "time": "2026-12-23T06:01:18.397Z",
