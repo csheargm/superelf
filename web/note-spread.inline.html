@@ -205,15 +205,16 @@
       turning=true;
       try{ const t=prepare(target,null); const done=await t.cl.tween(1,null,TURN_MS,LIFT*t.W); cleanup(t,done!==false); return done!==false; } finally{ turning=false; }
     }
-    // A finger turn: null when there is no curl or no spread that way (note-ui then runs the button turn at release).
-    // PAST THE NOTE'S EDGE（翻到另一天也跟手, owner iPad video 2026-12-15: "the flipping of the page animation does not follow
-    // the finger most of the time"): a Journal day of 1-2 pages is ONE spread, so most turns go to another day, and those
-    // had no leaf at all; the page stood still under the finger and turned only after the lift. When the host can open
-    // the neighbour (c.edgeCan), the leaf follows the finger the same way; the page it uncovers is plain paper (that day
-    // is not read yet) until the day opens. edge=true: on a committed release note-ui calls land() then finish(turned)
-    // when the day is on the page (turned) or the open failed (back), never end(true): cur stays in this note.
+    // Reveal the next pair without a second curl after opening the facing day.
+    function reveal(dir){
+      const I=c.info(), target=stepOf(I.cur,dir);
+      if(out(target,I)) return false;
+      c.goPage(target);
+      return true;
+    }
+    // A blank today opens in place. Other day boundaries use the same live leaf as a local turn.
     function drag(dir,x0,y0){
-      if(turning||!c.curl()||!lastOn||!window.PANoteCurl||seam(dir)) return null;   // a seam: the release runs the button turn (spreadTurn)
+      if(turning||!c.curl()||!lastOn||!window.PANoteCurl||(picBlank&&seam(dir))) return null;
       const target=stepOf(c.info().cur,dir), edge=target<0||target>=c.info().n;
       if(edge&&!(c.edgeCan&&c.edgeCan(dir))) return null;
       turning=true; let t=null, ended=false, landed=null;
@@ -231,12 +232,10 @@
       const I=c.info(), s0=pairOf(I.cur), s1=pairOf(target), dir=s1>s0?1:-1, r=stage.getBoundingClientRect(), g=geom(r.width,I.k,I.W), top=I.top*I.k;
       // The leaf is the outgoing outer page; beneath it lies the incoming page on the same side; the other side stays as it is.
       const outSide=dir>0?1:0, outI=s0+outSide, inI=s1+outSide;
-      const hpx=i=>hOf(Math.max(0,i))*I.k;
+      const hpx=i=>hOf(i)*I.k;
       const box=(el,side,i)=>Object.assign(el.style,{left:g.xs[side]+'px',top:top+'px',width:g.pw+'px',height:hpx(i)+'px'});
       const leaf=document.createElement('div'); leaf.className='pnsp-leaf'; box(leaf,outSide,outI);
       const front=document.createElement('canvas'); if(!copyInto(front,outI,I.k)) paintInto(front,outI,I.k); leaf.append(front);
-      // MOVE FIRST, DRAW NEXT（先动后画, as note-ui's beginFlipDrag）: the page the leaf uncovers is painted in the frame after
-      // the turn starts (plain paper until then), so the leaf moves in the frame the swipe is decided.
       // THE PAGE UNDER THE LEAF IS PAINTED BEFORE THE LEAF MOVES（翻开的页先画好, owner iPad 2026-12-14: "the background page
       // flickers"）. v5.69.3 painted it two frames after the turn began, so every turn showed a white sheet under the leaf
       // first (measured, headless WebKit). It is the copy painted at idle (warm) when one is ready, else painted here.
@@ -290,7 +289,7 @@
     if(window.PATips) window.PATips.register({id:'note-spread',anchor:()=>(lastOn&&pic&&pic.style.display!=='none')?pic:null,
       when:()=>lastOn,text:TXT.tip});
     setTimeout(()=>relayout(),0);                            // the pad laid out before this attached: lay out once as a spread
-    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picJ!==null){ paintInto(pic,picJ,c.info().k); showDates(); } },turn,drag,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning,slotAt,
+    return {on:()=>lastOn,active,k,left,layout,sync,warm,repaint:()=>{ if(lastOn&&pic&&picJ!==null){ paintInto(pic,picJ,c.info().k); showDates(); } },turn,drag,reveal,stepTarget:(d)=>stepOf(c.info().cur,d),focused:()=>focused,unfocus,turning:()=>turning,slotAt,
       seam,side:sideOf,label:()=>{ const I=c.info(); return SS.labelOf(I.cur,I.n,off()); },leaving:(d)=>side.leaving(d),settled:()=>side.done()};
   }
   window.PANoteSpread={attach,geom,fitK,shiftOf,TXT,PREF_KEY,MIN_PAGE_PX};

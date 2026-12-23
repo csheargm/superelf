@@ -82,3 +82,26 @@ test(`${ENGINE} turning across three days of 1, 2 and 3 pages shows each spread 
     assert.deepEqual(A.errs, [], 'no page error');
   } finally { await ctx.close(); }
 });
+
+test(`[webkit-ci] ${ENGINE} a spread shared by two days curls during the drag in either direction`, { skip: skip || tooEarly, timeout: 90000 }, async () => {
+  seed([1, 1, 1, 1]);
+  const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true, reducedMotion: 'no-preference' });
+  try {
+    const A = await open(ctx);
+    await A.openDay('d0');
+    await A.tool('pen');
+    await A.shows(0, 1, 'd0 1 / 1', 'first spread');
+    assert.ok(await A.swipe(1, true) > 0);
+    await A.quiet();
+    await A.shows(0, 1, 'd0 1 / 1', 'cancel keeps the starting spread');
+    const forward = await A.swipe(1);
+    await A.shows(2, 3, 'd2 1 / 1', 'one spread ahead');
+    await A.openDay('d3');
+    await A.shows(2, 3, 'd3 1 / 1', 'right page active');
+    const backward = await A.swipe(-1);
+    await A.shows(0, 1, 'd1 1 / 1', 'one spread back');
+    console.log('Fold visible during 14 drag frames', { forward, backward });
+    assert.ok(forward > 0 && backward > 0);
+    assert.deepEqual(A.errs, []);
+  } finally { await ctx.close(); }
+});
