@@ -275,7 +275,7 @@ function makeOffline(d){
       // A reconnect does not make a cached index current. Reconcile it via the existing queue.
       if(!conditional&&slug==='notes'&&path==='journal.json'&&(offlineIndexes.has(key)||offline())) return queue(true);
       const snapshot=await mirrorRow(uid,slug,path);
-      if(snapshot&&offNeedsMerge(snapshot.row,seen.get(key))){
+      if(snapshot&&(snapshot.row?.queued||offNeedsMerge(snapshot.row,seen.get(key)))){   // an unsent draft is reconciled by the drain, never posted over
         const result=await queue(true);
         return result.ok&&snapshot.row.refusal?snapshot.row.refusal:result;
       }
