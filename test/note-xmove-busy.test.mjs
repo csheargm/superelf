@@ -24,8 +24,8 @@ function rig(answer, lang) {
     stage: { ...fakeEl(), scrollLeft: 0, scrollTop: 0, appendChild() {}, ownerDocument: { querySelector: () => null } }, ink: fakeEl(),
     spread: { on: () => true, turning: () => false, slotAt: () => ({ kind: 'day', day: 'nbD1', shift: 1.1, ph: 1.4, i: 1 }) },
     page: () => src, curUndo: () => undo, curRedo: () => redo, updateUndo() {}, cloneStroke: (s) => JSON.parse(JSON.stringify(s)),
-    nextDayIds: () => ({ entry: 'd1', nb: 'nbD1' }), edgeEdit: async () => answer, holdEdge() {}, flushSave: async () => ({ ok: true }),
-    imTombstone() {}, guard: { allowShrink() {} }, rebuildCommitted() {}, redrawPage() {}, scheduleSave() {}, openNext() { log.opened++; },
+    dayIds: () => ({ entry: 'd1', nb: 'nbD1' }), edgeEdit: async () => answer, holdEdge() {}, flushSave: async () => ({ ok: true }),
+    imTombstone() {}, guard: { allowShrink() {} }, rebuildCommitted() {}, redrawPage() {}, scheduleSave() {}, openDay() { log.opened++; },
     flash(m) { el.textContent = win.PALang ? win.PALang.t(m) : m; el.classList.add('on'); } };
   const L = { items: [st], b: { x: 0.1, y: 0.1, w: 0.1, h: 0.1 }, dx: 1, dy: 0, ghost: { kz: 1 }, cv: fakeEl() };
   const S = { dragLayer: L, sel: [], takeLayer() { S.dragLayer = null; }, clampDrop: () => ({ dx: 0, dy: 0 }), moveItems() {} };

@@ -1,4 +1,4 @@
-// 移到下一天 · In the landscape two-page spread a selection dropped on the NEXT DAY's page moves into that day's note (owner
+// 移到另一天 · In the landscape two-page spread a selection dropped on the NEXT DAY's page moves into that day's note (owner
 // 2026-12-17: "finish move across. From user standpoint, it's a continuous page irrespective of the days"; docs/adr/0064).
 // Before, that drop was refused with "Cut, turn the page, then Paste". [webkit-ci]
 // Generated days d0 (Jan 1: 10 strokes and a photo) and d1 (Jan 2: 3 green strokes); d0 open, d1's first page painted
@@ -165,7 +165,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d1's read answers 500 (the shell's fetch) 
   try {
     await p.evaluate(() => { window.__x.mode = '500'; window.__x.hits = 0; });
     await dropOnDay(f, 'touch', items);
-    await assertBack(f, p, items, d1b, /^没能移到下一天，内容留在原处/, '500');
+    await assertBack(f, p, items, d1b, /^没能移到另一天，内容留在原处/, '500');
     assert.ok((await p.evaluate(() => window.__x.hits)) >= 1, 'the injected 500 was hit');
   } finally { await ctx.close(); }
 });
@@ -177,7 +177,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d1's read never answers → the move's bac
     await f.evaluate(() => { PANoteXMove.CFG.dayMs = 4000; });   // the backstop shortened for the test (read at use time)
     await p.evaluate(() => { window.__x.mode = 'hang'; window.__x.hits = 0; });
     await dropOnDay(f, 'touch', items);
-    await assertBack(f, p, items, d1b, /^移到下一天未获确认，内容留在原处/, 'hang');
+    await assertBack(f, p, items, d1b, /^移到另一天未获确认，内容留在原处/, 'hang');
     assert.ok((await p.evaluate(() => window.__x.holding)) >= 1, 'the injected hang was hit and still held when the backstop fired');
     await p.waitForTimeout(22000);   // past the host read's own 20 s deadline (LOAD_TIMEOUT_MS): the late read writes nothing
     assert.equal(bytes('d1'), d1b, 'd1 still unchanged after the late read ended');
@@ -191,7 +191,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: a 500 answers d1's write (it may have comm
   try {
     await p.evaluate(() => { window.__x.post = '500'; window.__x.posts = 0; });
     await dropOnDay(f, 'touch', items);
-    await assertBack(f, p, items, d1b, /^移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可/, 'write');   // a 5xx never proves nothing was written
+    await assertBack(f, p, items, d1b, /^移到另一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可/, 'write');   // a 5xx never proves nothing was written
     assert.ok((await p.evaluate(() => window.__x.posts)) >= 1, 'the injected refusal of d1\'s node write was hit');
   } finally { await ctx.close(); }
 });
@@ -204,8 +204,8 @@ for (const how of ['drop', '502']) test(`[webkit-ci] ${ENGINE} 1180x820: d1's wr
   try {
     await p.evaluate((h) => { window.__x.post = h; window.__x.posts = 0; window.__x.dropped = 0; window.__x.real = 0; }, how);
     const mv = await dropOnDay(f, 'touch', items);
-    let s = null; await waitFor(async () => { s = await st(f); return /^(移到下一天未获确认|离线|没能|那一天)/.test(s.flash); }, 'the flash', { timeoutMs: WAIT }).catch(() => {});
-    assert.match(s.flash, /^移到下一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可/, `names the possible copy, Chinese first (${s.flash})`);
+    let s = null; await waitFor(async () => { s = await st(f); return /^(移到另一天未获确认|离线|没能|那一天)/.test(s.flash); }, 'the flash', { timeoutMs: WAIT }).catch(() => {});
+    assert.match(s.flash, /^移到另一天未获确认，内容留在原处；若那一天也出现了，删掉一份即可/, `names the possible copy, Chinese first (${s.flash})`);
     assert.doesNotMatch(s.flash, /^离线/, 'never the offline text after a sent write');
     assert.ok((await p.evaluate(() => window.__x.dropped)) >= 1, `${how}: the injection was hit`);
     assert.equal(await p.evaluate(() => window.__x.real), 200, `${how}: injected AFTER the node answered the real POST (200: committed)`);
@@ -267,7 +267,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d0's save fails after d1 was written → a
     await f.evaluate(WRITE_FAIL, 'entry-d0\\.json');
     const mv = await dropOnDay(f, 'touch', items);
     await waitFor(() => { const d = disk('d1'); return d && movedOnce(items, all(d.pages[0]), mv.dx, mv.dy, 0.004); }, 'd1 holds the items once', { timeoutMs: WAIT });
-    await waitFor(async () => /^已放到下一天，但这里的移除还没保存好/.test((await st(f)).flash), 'the flash: put on d1, d0 not saved yet', { timeoutMs: WAIT });
+    await waitFor(async () => /^已放到另一天，但这里的移除还没保存好/.test((await st(f)).flash), 'the flash: put on d1, d0 not saved yet', { timeoutMs: WAIT });
     assert.ok((await f.evaluate(() => window.__wf.hits)) >= 1, 'the injected refusal of d0 was hit');
     await p.waitForTimeout(1500);
     const s = await st(f); assert.ok(s.id === 'd0' && s.strokes.length === 0, `d1 not opened; d0's page shows none of them (${s.id}, ${s.strokes.length})`);
@@ -330,5 +330,32 @@ test(`[webkit-ci] ${ENGINE} 1180x820: a d0 save held 5 s in flight at the drop �
     await f.evaluate(() => { window.__wf.slow = ''; }); await p.waitForTimeout(7000);   // every pending save and sync has had its time
     assert.equal(all(disk('d0').pages[0]).length, 0, 'd0 still none (no blocked save left them there)');
     assert.equal(all(disk('d1').pages[0]).length, green.strokes.length + items.length, 'd1: its own ink and each item once');
+  } finally { await ctx.close(); }
+});
+
+test('[webkit-ci] selected photo moves right to left onto the preceding entry’s last page', { skip: skip || tooEarly, timeout: 75000 }, async () => {
+  const src = pageA('right', T1);
+  seed([{ id: 'd0', created: T0, pages: [0,1,2].map(i => pageB('left' + i, T0)) },
+    { id: 'd1', created: T1, pages: [src] }]);
+  const { ctx, p, frame: f } = await openXmove(dev, 'd1', { openId: 'd1', book: true });
+  try {
+    const shift = await f.evaluate(() => __xd.shift());
+    assert.ok(Math.abs(shift + 1) < 0.1, 'the preceding entry is on the left');
+    const image = src.images[0];
+    await f.evaluate(a => __xd.drag('touch', a, a), mid(image));
+    assert.ok((await st(f)).sel);
+    await f.evaluate(([a,b]) => __xd.drag('touch',a,b), [mid(image), [TO[0]+shift,TO[1]]]);
+    await waitFor(() => disk('d0').pages[2].images?.length === 1 && !disk('d1').pages[0].images.length,
+      'one copy on the left sheet and none on the right', {timeoutMs:10000});
+    await f.waitForFunction(() => curId === 'd0' && pad.inkBoxes().cur === 2 && !!pad.inkBoxes().sel, null, {timeout:WAIT});
+    assert.equal(disk('d0').pages[2].images[0].path, image.path);
+    assert.ok(disk('d0').pages.slice(0,2).every(pg => !pg.images?.length));
+    assert.equal(disk('d1').pages[0].strokes.length, src.strokes.length);
+    const reopened = await openJournal(p, { touch: true });
+    await reopened.evaluate(async () => { await openEntry('d0'); await pad.goPage(2); });
+    await reopened.evaluate(XD);
+    await reopened.evaluate(() => document.querySelector('.pan-tool[data-tool="select"]').click());
+    await reopened.evaluate(a => __xd.drag('touch', a, a), TO);
+    assert.ok((await st(reopened)).sel, 'the photo can be selected where it landed after reopening');
   } finally { await ctx.close(); }
 });
