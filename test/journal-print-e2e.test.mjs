@@ -78,14 +78,39 @@ const SHOTS = process.env.PA_PRINT_SHOTS || '';
 async function printFrom(app, device, paper) {
   const ctx = await browser.newContext({ viewport: DEVICES[device], deviceScaleFactor: 1, locale: PAPERS[paper].locale });
   await ctx.addInitScript((tk) => { try { localStorage.setItem('pa_session', tk); } catch { /* blocked storage: sign-in fails loudly below */ } }, OWNER_TOKEN);
-  const page = await ctx.newPage(); await page.goto(`http://127.0.0.1:${port}/`);
+  const page = await ctx.newPage();
+  // Exercise Print before the Journal's note arrives, even on a fast runner.
+  const hold = app === 'journal' && device === '11' && paper === 'A4';
+  let release;
+  if (hold) {
+    const gate = new Promise(resolve => { release = resolve; });
+    await page.route(/entry-syn1/, async route => { await gate; await route.continue(); });
+  }
+  await page.goto(`http://127.0.0.1:${port}/`);
   await page.waitForFunction(() => typeof openApp === 'function' && document.querySelector('#dot.ok'));
   await page.evaluate((s) => { window.print = () => {}; openApp(UID, s, s); }, APPS[app].slug);
   let fr = null; for (let i = 0; i < 200 && !fr; i++) { fr = page.frames().find((f) => f.url().includes('/app/owner/' + APPS[app].slug + '/')) || null; if (!fr) await page.waitForTimeout(50); }
   assert.ok(fr, `${app} opened`);
   await APPS[app].open(fr);
   await fr.waitForFunction(() => window.PAPrint && document.querySelector('.pan-hprint'), null, { timeout: 30000 });
-  await page.waitForTimeout(1000);
+  if (hold) {
+    await fr.waitForFunction(() => curId === 'syn1' && pad.isOpen() && pad.loadState().locked);
+    const early = await fr.evaluate(() => {
+      const orig = PAPrint.note;
+      let called = false;
+      PAPrint.note = async () => { called = true; return {ok:true}; };
+      try {
+        document.querySelector('.pan-hprint').click();
+        return { locked:pad.loadState().locked, called };
+      } finally { PAPrint.note = orig; }
+    });
+    release();
+    assert.deepEqual(early, { locked:true, called:false }, 'a pending read cannot print the placeholder');
+  }
+  await fr.waitForFunction(slug => {
+    const api = slug === 'notes' ? pad : drawPad;
+    return !api.loadState().locked && api.printInfo().pages.length === 2;
+  }, APPS[app].slug, { timeout:30000 });
   await fr.evaluate(() => document.querySelector('.pan-hprint').click());
   await page.waitForFunction(() => document.documentElement.classList.contains('pa-printing') &&
     [...document.querySelectorAll('#printRoot img')].every((i) => i.complete && i.naturalWidth), null, { timeout: 30000 });

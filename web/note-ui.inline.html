@@ -5551,6 +5551,8 @@
       // assume, or the whole button binding dies on those pages.
       if(pb&&window.PANewDot) window.PANewDot.mark(pb,'note-print');
       if(pb) pb.addEventListener('click',async()=>{
+        // The pad exists before its first read. Never print the temporary blank notebook.
+        if(guard.state().lockCode==='not_loaded'){ flash('请等待笔记载入 · Wait for the note to load'); return; }
         if(!window.PAPrint){ flash('打印不可用 · Print unavailable'); return; }
         if(pb.disabled) return;
         pb.disabled=true; flash('正在准备打印… · Preparing to print');
