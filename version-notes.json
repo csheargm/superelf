@@ -1,4 +1,13 @@
 {
+  "v5.89.0": {
+    "date": "2026-12-22",
+    "time": "2026-12-23T05:26:16.016Z",
+    "features": [
+      "圣经与日记书页、经文手写留白和逐页翻阅 · Bible and Journal book layouts, verse handwriting margins and page turns"
+    ],
+    "fixes": [],
+    "through": "a5a179576483add20c8fef47ed0b3c456c23e420"
+  },
   "v5.88.0": {
     "date": "2026-12-22",
     "time": "2026-12-23T02:50:31.084Z",
