@@ -71,7 +71,7 @@ function makeSync(d){
           const {prepared,...pending}=cur;
           // A direct retry is safe only when it cannot erase unseen server
           // edits. Otherwise retain the merge and surface the refusal until sync.
-          if(remote.ok&&remote.text!==cur.base&&remote.text!==row.text){
+          if(cur.nodeMoved||(remote.ok&&remote.text!==cur.base&&remote.text!==row.text)){   // nodeMoved: a read saw the node change while this POST was out (web/offline-client.js read)
             return {...pending,needsMerge:true,refusal:{ok:false,status:r.status,code:r.code,error:r.error}};
           }
           return {...pending,needsMerge:false,direct:true};   // the node was seen unchanged: the next foreground save may POST (web/offline-client.js write)

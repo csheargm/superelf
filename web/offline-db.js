@@ -22,33 +22,38 @@ function offDb(idb,name=OFF_DB,version=OFF_DB_VERSION,upgrade=offUpgrade){
   return { get:(s,k)=>run(s,'readonly',(o)=>o.get(k)), put:(s,v)=>run(s,'readwrite',(o)=>o.put(v)), add:(s,v)=>run(s,'readwrite',(o)=>o.add(v)),
     // Publish a write and its mirror together. A drain must never see half a save.
     // One deadline for the whole publish (R19): a store that gives no answer is a failure the caller reports, never a
-    // hang; a transaction that wakes after it is aborted, so a save answered "not kept" is not published later.
+    // hang. At the deadline the transaction is ABORTED, so a save answered "not kept" is never published later; an
+    // abort that throws means the transaction already committed, and then the save answers as kept.
+    // → the refusal the replaced row carried (web/offline-sync.js), or undefined.
     enqueue:(row,key,seen,busy)=>{
-      let late=false, timer;
+      let late=false, timer, tx;
       const work=(async()=>{
         const db=await open();
+        if(late) throw new Error('Offline save aborted');
         return new Promise((resolve,reject)=>{
-          const tx=db.transaction([OFF_WRITES,OFF_FILES],'readwrite');
-          tx.oncomplete=()=>resolve();
+          let kept;
+          tx=db.transaction([OFF_WRITES,OFF_FILES],'readwrite');
+          tx.oncomplete=()=>resolve(kept);
           tx.onabort=()=>reject(tx.error||new Error('Offline save aborted'));
           const files=tx.objectStore(OFF_FILES), prev=files.get(key);
           prev.onsuccess=()=>{
             try{
-              if(late) return tx.abort();
               const prior=prev.result;
               const draft=offQueueDraft(row,prior,seen);
+              kept=prior?.refusal;
               const added=tx.objectStore(OFF_WRITES).add({...draft,kind:'save-data'});
-              added.onsuccess=()=>{
-                if(late) return tx.abort();
-                files.put({...draft,key,seq:added.result,queued:true,
-                  ...(prior?.refusal?{refusal:prior.refusal}:{}),
-                  needsMerge:!!(busy||offNeedsMerge(prior,seen)),base:offBaseOf(prior,seen)});
-              };
+              added.onsuccess=()=>files.put({...draft,key,seq:added.result,queued:true,
+                ...(prior?.refusal?{refusal:prior.refusal}:{}),
+                needsMerge:!!(busy||offNeedsMerge(prior,seen)),base:offBaseOf(prior,seen)});
             }catch(err){ reject(err); tx.abort(); }
           };
         });
       })();
-      const deadline=new Promise((_,reject)=>{ timer=setTimeout(()=>{ late=true; reject(new Error('the device store gave no answer')); },OFF_ENQUEUE_WAIT_MS); });
+      const deadline=new Promise((_,reject)=>{ timer=setTimeout(()=>{
+        late=true;
+        try{ if(tx) tx.abort(); }catch(_){ return; /* already committed: `work` answers kept */ }
+        reject(new Error('the device store gave no answer'));
+      },OFF_ENQUEUE_WAIT_MS); });
       return Promise.race([work,deadline]).finally(()=>clearTimeout(timer));
     },
     del:(s,k)=>run(s,'readwrite',(o)=>o.delete(k)), all:(s)=>run(s,'readonly',(o)=>o.getAll()),

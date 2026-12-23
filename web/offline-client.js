@@ -105,7 +105,8 @@ function offBaseOf(prev,seen){
 async function offMirror(d,status,uid,slug,path,text,queued,etag,snapshot,seen){
   const key=offKey(uid,slug,path), ts=d.now();
   const row={uid,slug,path,text,bytes:offBytes(text),ts};
-  if(queued) await d.db.enqueue(row,key,seen.get(key),queued==='during-sync');
+  let kept;   // the refusal the replaced queued row carried (enqueue)
+  if(queued) kept=await d.db.enqueue(row,key,seen.get(key),queued==='during-sync');
   else {
     const warm=offTagged({...row,key,queued:false,base:null},etag);
     const {stored,newer}=await offStoreWarm(d.db,warm,snapshot);
@@ -116,8 +117,12 @@ async function offMirror(d,status,uid,slug,path,text,queued,etag,snapshot,seen){
   }
   offRemember(seen,key,text);
   if(etag||(d.tagOn&&d.tagOn())) offHint(d,key,queued?'':etag);   // switch off and no tag: no hint is touched
-  await offTrim(d,status).catch((err)=>{ status.error='warm trim: '+offMsg(err); });
+  // The text is stored: a trim that gives no answer must not hold the save (R19); it goes on behind and reports in status.
+  let timer;
+  await Promise.race([offTrim(d,status).catch((err)=>{ status.error='warm trim: '+offMsg(err); }),new Promise((done)=>{ timer=setTimeout(done,OFF_TRIM_WAIT_MS); })]).finally(()=>clearTimeout(timer));
+  return kept;
 }
+const OFF_TRIM_WAIT_MS=5000;   // guessed, as OFF_ENQUEUE_WAIT_MS (web/offline-db.js)
 async function offTrim(d,status){
   const cap=offWarmCap(d,status); if(!cap) return;
   const n=await d.db.count(OFF_FILES); if(n<=cap) return;
@@ -231,8 +236,9 @@ function makeOffline(d){
     if(r?.ok){
       noteNet(true);
       // The node no longer holds what the refused drain saw: the draft goes back through the merge, no direct POST (GPT review 2026-12-23).
-      if(prev?.queued&&prev.direct&&r.text!==prev.text&&r.text!==prev.base)
-        await d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>cur?.queued&&cur.direct&&cur.seq===prev.seq?{...cur,direct:false}:undefined).catch((err)=>{ status.error='mirror: '+offMsg(err); });   // R5: the reason in status(); the marker is re-checked at the next read
+      // Recorded on the draft even before the drain's refusal arrives (nodeMoved), so the drain never marks it direct afterwards.
+      if(prev?.queued&&!prev.nodeMoved&&r.text!==prev.text&&r.text!==prev.base)
+        await d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>cur?.queued&&cur.seq===prev.seq?{...cur,direct:false,nodeMoved:true}:undefined).catch((err)=>{ status.error='mirror: '+offMsg(err); });   // R5: the reason in status(); the marker is re-checked at the next read
       if(got&&!o?.local){
         const newer=await warm(uid,slug,path,r.text,r.etag,{...got,readOrder});
         if(newer) return {ok:true,text:newer.text,...(newer.queued?{offline:true,ts:newer.ts}:{})};
@@ -273,14 +279,15 @@ function makeOffline(d){
     const uid=d.uid(), text=offText(data);
     const key=offKey(uid,slug,path);
     // The queue cannot replay a revision condition. A guarded save requires a live acknowledgement.
-    const queue=reason=>conditional?offNotKept(null):queueWrite(uid,slug,path,text,reason);
+    const kept={};   // .refusal: what the replaced queued row carried, read in the queue's own transaction
+    const queue=reason=>conditional?offNotKept(null):queueWrite(uid,slug,path,text,reason,kept);
     const out=await offWithWriter(key,async()=>{
       // A reconnect does not make a cached index current. Reconcile it via the existing queue.
       if(!conditional&&slug==='notes'&&path==='journal.json'&&(offlineIndexes.has(key)||offline())) return queue(true);
       const snapshot=await mirrorRow(uid,slug,path);
       // The lookup gave no answer while drafts wait on this device: the merge guard cannot be checked, so no blind POST.
       // The queue's own transaction merges with the row; a store that stays silent fails there in bounded time (enqueue, web/offline-db.js).
-      if(!snapshot&&status.pending>0&&!conditional) return queue(true);   // a conditional save carries its own revision guard: its POST is safe
+      if(!snapshot&&status.pending>0&&!conditional){ const result=await queue(true); return result.ok&&kept.refusal?kept.refusal:result; }   // a conditional save carries its own revision guard: its POST is safe
       // An unsent draft is reconciled by the drain (rule A against its base), never posted over: the node may hold edits
       // made elsewhere since. `direct`: the drain itself found the node unchanged and was refused (web/offline-sync.js).
       if(snapshot&&((snapshot.row?.queued&&!snapshot.row.direct)||offNeedsMerge(snapshot.row,seen.get(key)))){
@@ -296,9 +303,9 @@ function makeOffline(d){
     if(out?.offline&&!offline()&&d.kick) d.kick();   // queued while the node answers: the drain sends it now, not at the next poll
     return out;
   }
-  async function queueWrite(uid,slug,path,text,queued){
+  async function queueWrite(uid,slug,path,text,queued,kept={}){
     const bytes=offBytes(text);
-    try{ await offMirror(d,status,uid,slug,path,text,queued,null,false,seen); }
+    try{ kept.refusal=await offMirror(d,status,uid,slug,path,text,queued,null,false,seen); }
     catch(err){
       return offIsQuota(err)?{ok:false,code:'offline-full',error:OFF_TXT_FULL}:{ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT+' ('+offMsg(err)+')'};   // a device store fault, not the network: it stays a red failure (web/net-quiet.js)
     }
