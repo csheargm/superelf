@@ -56,3 +56,15 @@ test('--noinstr is refused by name before anything starts; the measured page is 
   assert.ok(HARNESS.indexOf('refuseRemoved(process.argv)') > 0 && HARNESS.indexOf('refuseRemoved(process.argv)') < HARNESS.indexOf('await freePort()'), 'before the node starts');
   assert.match(HARNESS, /= await open\(\);\n/, 'the measuring context keeps the default instr: true');
 });
+
+// Nightly 2026-12-23: an interrupted --ink off run leaves <file>.off; a later run seeds new notes in place, and the next
+// --ink off renamed them over that backup, destroying it.
+test('--ink off never overwrites a backup an interrupted run left aside: it stops and both files stay', () => {
+  const d = tmp(), f = path.join(d, '45-8.json');
+  try {
+    fs.writeFileSync(f + '.off', 'interrupted run'); fs.writeFileSync(f, 'new notes');
+    assert.throws(() => setInkAside(f), /already holds the notes of an interrupted run/);
+    assert.equal(fs.readFileSync(f + '.off', 'utf8'), 'interrupted run', 'the backup is intact');
+    assert.equal(fs.readFileSync(f, 'utf8'), 'new notes');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});

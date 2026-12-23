@@ -147,6 +147,10 @@ test('a path saved online since (mirror row no longer queued) is dropped without
   const h = harness();
   await h.o.boot();
   await queue(h, 'entry-a.json', nb(10, [page('p', 10)]));
+  // The drain found the node unchanged and was refused: only then may a foreground save POST over the draft (nightly 2026-12-23).
+  h.node.postFail = { ok: false, code: 'unauthorized', status: 403 };
+  assert.equal(await h.s.drain(), 'failed');
+  h.node.reads.length = 0;
   await h.o.write('notes', 'entry-a.json', nb(11, [page('p', 11)]), async () => ({ ok: true, bytes: 1 }));   // online again, the app saved
   assert.equal(h.files()[0].queued, false);
   await h.f.idb.open(OFF_DB, 1);   // (the store exists)

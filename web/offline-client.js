@@ -91,6 +91,12 @@ function offRemember(seen,key,text){
   if(typeof text==='string'&&/"(?:entries|pages)"\s*:\s*\[/.test(text)) seen.set(key,text);
   else seen.delete(key);
 }
+// The store's answer, or `late` after ms. 5000: guessed, five times the lookup's own second, for a store that is slow but alive.
+const OFF_QUEUE_WAIT_MS=5000;
+function offDeadline(work,ms,late){
+  let timer;
+  return Promise.race([work,new Promise(done=>{ timer=setTimeout(()=>done(late),ms); })]).finally(()=>clearTimeout(timer));
+}
 function offNeedsMerge(prev,seen){
   if(!prev) return false;
   if(prev.needsMerge||prev.prepared!=null) return true;
@@ -271,11 +277,16 @@ function makeOffline(d){
     const key=offKey(uid,slug,path);
     // The queue cannot replay a revision condition. A guarded save requires a live acknowledgement.
     const queue=reason=>conditional?offNotKept(null):queueWrite(uid,slug,path,text,reason);
-    return offWithWriter(key,async()=>{
+    const out=await offWithWriter(key,async()=>{
       // A reconnect does not make a cached index current. Reconcile it via the existing queue.
       if(!conditional&&slug==='notes'&&path==='journal.json'&&(offlineIndexes.has(key)||offline())) return queue(true);
       const snapshot=await mirrorRow(uid,slug,path);
-      if(snapshot&&offNeedsMerge(snapshot.row,seen.get(key))){
+      // The lookup gave no answer while drafts wait on this device: the merge guard cannot be checked, so no blind POST.
+      // The queue's own transaction merges with the row; a store that stays silent is a red failure, never a hang (R19).
+      if(!snapshot&&status.pending>0) return offDeadline(queue(true),OFF_QUEUE_WAIT_MS,{ok:false,code:'offline-store',error:OFF_TXT_NOT_KEPT+' (the device store gave no answer)'});
+      // An unsent draft is reconciled by the drain (rule A against its base), never posted over: the node may hold edits
+      // made elsewhere since. `direct`: the drain itself found the node unchanged and was refused (web/offline-sync.js).
+      if(snapshot&&((snapshot.row?.queued&&!snapshot.row.direct)||offNeedsMerge(snapshot.row,seen.get(key)))){
         const result=await queue(true);
         return result.ok&&snapshot.row.refusal?snapshot.row.refusal:result;
       }
@@ -285,6 +296,8 @@ function makeOffline(d){
       noteNet(false);
       return queue(true);
     },()=>queue('during-sync'));
+    if(out?.offline&&!offline()&&d.kick) d.kick();   // queued while the node answers: the drain sends it now, not at the next poll
+    return out;
   }
   async function queueWrite(uid,slug,path,text,queued){
     const bytes=offBytes(text);
@@ -315,5 +328,6 @@ const PAOffline=makeOffline({
   remember:PASW.remember, recall:PASW.recall, onConfig:(c)=>PACacheFirst.take(c), tagOn:()=>PACacheFirst.dataTag(),   // P5: read at each read
   onNet:(fn)=>{ window.addEventListener('online',()=>fn(true)); window.addEventListener('offline',()=>fn(false)); },
   onNetChange:(off)=>{ if(typeof paNetChanged==='function') paNetChanged(off); },   // web/offline-prefs.js
+  kick:()=>{ if(typeof PASync!=='undefined') PASync.drain(); },   // web/offline-sync.js (defined after this file); drain() reports its own failures on the line
 });
 /* ══ PA_OFFLINE_END ══ */

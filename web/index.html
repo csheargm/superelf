@@ -2402,7 +2402,11 @@ window.addEventListener('message',async(e)=>{
       reply(await relayCall('/api/note-search?app='+encodeURIComponent(appSlug)+'&q='+encodeURIComponent(String(m.q||''))+files,undefined,'raw'));
     } else if(m.kind==='note-text'){   // TODO(R4 seam): broker kinds → their own file
       const sync=await PALocalSave.flushSlug(appSlug);
-      if(m.requireSynced&&(sync!=='ok'&&sync!=='no-db'||(await PALocalSave.peek(appSlug,m.paths?.[0]))?.dirty))
+      // EVERY requested notebook is checked, not only the first (nightly 2026-12-23); a list too long to check is not synced-proven.
+      const NOTE_SYNC_PEEK_MAX=500;   // the node reads at most this many paths (lib/note-text.mjs PATHS_MAX; pinned equal by test/note-text-require-synced.test.mjs)
+      const ntPaths=Array.isArray(m.paths)?m.paths:[];
+      const ntDirty=m.requireSynced&&(ntPaths.length>NOTE_SYNC_PEEK_MAX||(await Promise.all(ntPaths.map(p=>PALocalSave.peek(appSlug,p)))).some(r=>r?.dirty));
+      if(m.requireSynced&&(sync!=='ok'&&sync!=='no-db'||ntDirty))
         return reply({ok:false,code:'not_synced',error:'请等笔记同步完成 · Wait for notes to sync before asking.'});
       // The index records of THIS app's notebooks — transcript, labels, #tags — one per page (web.mjs
       // GET /api/note-text, lib/note-text.mjs). `paths` repeat as path=; `scope` is sent only when

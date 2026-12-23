@@ -119,6 +119,12 @@ window.PAStudyReader=(()=>{
       onClose:close,onShow:()=>{
         // The shared drawer starts an unscoped chat or restores the conversation's own history.
         ++serial; source=null;
+        // After a reference PDF the panel still held the PDF picker and the slide controls: back to the chat's own menu.
+        if(!$('#sn-slip').hidden){
+          const open=pad.isOpen();
+          $('#sn-options').replaceChildren(); $('#sn-slip').replaceChildren();
+          sourceMenu(open?curId:null,open?current():null,'');
+        }
         $('#sn-source').value='general';
         show('✦ Ask Elf');
       }});

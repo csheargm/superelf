@@ -5,7 +5,9 @@ import fs from 'node:fs';
 const OFF = '.off';
 // --ink off: the chapter's annotation file is moved aside for the run. → restore(): puts it back; safe to call twice,
 // so the harness calls it from its finally AND from its SIGINT handler (an interrupted run left the file renamed).
+// A backup already aside (an interrupted run, then new notes in place) is never overwritten: the rename would destroy it.
 export function setInkAside(file) {
+  if (fs.existsSync(file + OFF)) throw new Error(`--ink off: ${file + OFF} already holds the notes of an interrupted run; move it away or delete ${file}, then run again`);
   fs.renameSync(file, file + OFF);
   return () => restoreInkAside(file);
 }

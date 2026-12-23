@@ -74,7 +74,7 @@ function makeSync(d){
           if(remote.ok&&remote.text!==cur.base&&remote.text!==row.text){
             return {...pending,needsMerge:true,refusal:{ok:false,status:r.status,code:r.code,error:r.error}};
           }
-          return {...pending,needsMerge:false};
+          return {...pending,needsMerge:false,direct:true};   // the node was seen unchanged: the next foreground save may POST (web/offline-client.js write)
         });
         d.state({sync:'',fail:r?.error||r?.code||'无回复 · no reply'});
         return 'failed';

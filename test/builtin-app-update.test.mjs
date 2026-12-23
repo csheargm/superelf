@@ -8,7 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { updateInstalledApps, sha256, VERSIONS_FILE } from '../lib/builtin-app-update.mjs';
+import { updateInstalledApps, updateBuiltinApps, usablePage, sha256, VERSIONS_FILE, BUILTIN_DIR, BUILTIN_OWNER } from '../lib/builtin-app-update.mjs';
+import { EDIT_PAGE_MAX_BYTES } from '../lib/app-edit.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, waitFor } from './helpers-web.mjs';
 import { skipIf } from './helpers-skip.mjs';
 
@@ -42,7 +43,7 @@ test('updateInstalledApps: a known old page is replaced; an edited one, a missin
     put(path.join(d, 'dst/bible/data.json'), '{"keep":1}');
     put(path.join(d, 'dst/notes/index.html'), 'MY EDIT');
     const r = updateInstalledApps(path.join(d, 'src'), path.join(d, 'dst'), { bible: [sha256('OLD')], notes: [sha256('OLD-N')] });
-    assert.deepEqual(r, { updated: ['bible'], edited: ['notes'], current: [] });
+    assert.deepEqual(r, { updated: ['bible'], edited: ['notes'], current: [], broken: [] });
     assert.equal(fs.readFileSync(path.join(d, 'dst/bible/index.html'), 'utf8'), 'NEW');
     const meta = JSON.parse(fs.readFileSync(path.join(d, 'dst/bible/meta.json'), 'utf8'));
     assert.equal(meta.title, 'Mine', 'user meta fields kept');
@@ -60,7 +61,7 @@ test('updateInstalledApps with one slug (an app page being opened) touches that 
     put(path.join(d, 'src/bible/index.html'), 'NEW'); put(path.join(d, 'src/notes/index.html'), 'NEW-N');
     put(path.join(d, 'dst/bible/index.html'), 'OLD'); put(path.join(d, 'dst/notes/index.html'), 'OLD-N');
     const k = { bible: [sha256('OLD')], notes: [sha256('OLD-N')] };
-    assert.deepEqual(updateInstalledApps(path.join(d, 'src'), path.join(d, 'dst'), k, 'notes'), { updated: ['notes'], edited: [], current: [] });
+    assert.deepEqual(updateInstalledApps(path.join(d, 'src'), path.join(d, 'dst'), k, 'notes'), { updated: ['notes'], edited: [], current: [], broken: [] });
     assert.equal(fs.readFileSync(path.join(d, 'dst/bible/index.html'), 'utf8'), 'OLD', 'another app is left for its own open');
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
@@ -199,5 +200,34 @@ test('updateInstalledApps: a current page with a stale files manifest gets the m
     const before = fs.statSync(metaF).mtimeMs, ino = fs.statSync(metaF).ino;
     updateInstalledApps(path.join(d, 'src'), path.join(d, 'dst'), {});
     assert.deepEqual([fs.statSync(metaF).mtimeMs, fs.statSync(metaF).ino], [before, ino], 'a manifest in step is left as it is (no write per start)');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+// Nightly 2026-12-23: the start-up update wrote whatever the image held, so a truncated or runaway built-in page replaced a
+// working app. The take route already refused such a page; both now share usablePage.
+test('start-up update: an empty or oversized built-in page never replaces a working installed app; it is reported as broken', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-bau-'));
+  try {
+    const src = path.join(d, BUILTIN_DIR, BUILTIN_OWNER), ws = path.join(d, 'ws');
+    put(path.join(src, 'bible/index.html'), '   \n');                                 // empty
+    put(path.join(src, 'notes/index.html'), 'x'.repeat(EDIT_PAGE_MAX_BYTES + 1));      // oversized
+    put(path.join(src, 'tasks/index.html'), 'NEW-T');                                  // a good one
+    for (const slug of ['bible', 'notes', 'tasks']) put(path.join(ws, 'apps', slug, 'index.html'), 'OLD-' + slug);
+    const k = { bible: [sha256('OLD-bible')], notes: [sha256('OLD-notes')], tasks: [sha256('OLD-tasks')] };
+    assert.equal(usablePage(path.join(src, 'bible/index.html')), null);
+    assert.equal(usablePage(path.join(src, 'notes/index.html')), null);
+    assert.equal(String(usablePage(path.join(src, 'tasks/index.html'))), 'NEW-T');
+    const r = updateInstalledApps(src, path.join(ws, 'apps'), k);
+    assert.deepEqual(r, { updated: ['tasks'], edited: [], current: [], broken: ['bible', 'notes'] });
+    assert.equal(fs.readFileSync(path.join(ws, 'apps/bible/index.html'), 'utf8'), 'OLD-bible', 'the working app is kept');
+    assert.equal(fs.readFileSync(path.join(ws, 'apps/notes/index.html'), 'utf8'), 'OLD-notes');
+    assert.equal(fs.readFileSync(path.join(ws, 'apps/tasks/index.html'), 'utf8'), 'NEW-T', 'CONTROL (R14): a good page still updates');
+    // The start-up step says so (R5), even when nothing else changed.
+    put(path.join(src, 'tasks/index.html'), '');
+    const said = [];
+    updateInstalledApps(src, path.join(ws, 'apps'), {});   // (no throw on an all-broken or current set)
+    const orig = fs.readFileSync(VERSIONS_FILE, 'utf8'); assert.ok(orig.length > 2);
+    updateBuiltinApps({ root: d, ownerWorkspaces: [ws], audit: (what, o) => said.push([what, o.broken]) });
+    assert.deepEqual(said, [['builtin-apps-update', ['bible', 'notes', 'tasks']]]);
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
