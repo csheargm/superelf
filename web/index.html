@@ -2402,7 +2402,8 @@ window.addEventListener('message',async(e)=>{
       reply(await relayCall('/api/note-search?app='+encodeURIComponent(appSlug)+'&q='+encodeURIComponent(String(m.q||''))+files,undefined,'raw'));
     } else if(m.kind==='note-text'){   // TODO(R4 seam): broker kinds → their own file
       const sync=await PALocalSave.flushSlug(appSlug);
-      if(m.requireSynced&&(sync!=='ok'&&sync!=='no-db'||(await PALocalSave.peek(appSlug,m.paths?.[0]))?.dirty))
+      const ntRows=m.requireSynced&&Array.isArray(m.paths)?await Promise.all(m.paths.slice(0,50).map(p=>PALocalSave.peek(appSlug,p))):[];
+      if(m.requireSynced&&(sync!=='ok'&&sync!=='no-db'||ntRows.some(r=>r?.dirty)))
         return reply({ok:false,code:'not_synced',error:'请等笔记同步完成 · Wait for notes to sync before asking.'});
       // The index records of THIS app's notebooks — transcript, labels, #tags — one per page (web.mjs
       // GET /api/note-text, lib/note-text.mjs). `paths` repeat as path=; `scope` is sent only when
