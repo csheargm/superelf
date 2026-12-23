@@ -207,3 +207,9 @@ test('/api/jobs/resolve: a confined call (a member\'s, an app\'s) applies member
   assert.equal((await jobsResolveRun('jobs-resolve-owner')).settings, THINKING_OFF, 'CONTROL: unconfined, no member_args — the default applies');
   sameServer();
 });
+
+test('explicit design model overrides only this turn and only for a known lane',async()=>{
+  assert.equal(await laneOf('picked',{...JOURNAL_DESIGN,designPick:true}),'ollama');
+  assert.equal(await laneOf('unknown',{...JOURNAL_DESIGN,designPick:true,model:'missing'}),'claude');
+  assert.equal(await laneOf('next',JOURNAL_DESIGN),'claude');
+});

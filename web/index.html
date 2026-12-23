@@ -2195,7 +2195,7 @@ window.addEventListener('message',async(e)=>{
       // oneShot: ONE answer for a component (PAChat.complete), not a conversation turn — the server
       // then answers without extended thinking and kills the job when this request closes. Only the
       // literal true is forwarded, so no other value an app sends can switch either behaviour on.
-      const body=JSON.stringify({message:String(m.message||''),convoId:m.convoId||null,attachments:m.attachments,app:fr.edit?undefined:appSlug,edit:fr.edit?appSlug:undefined,label:m.label,model:m.model||undefined,system:m.system||undefined,assess:m.assess||undefined,oneShot:m.oneShot===true||undefined,lang:frameLang()});
+      const body=JSON.stringify({message:String(m.message||''),convoId:m.convoId||null,attachments:m.attachments,app:fr.edit?undefined:appSlug,edit:fr.edit?appSlug:undefined,label:m.label,model:m.model||undefined,system:m.system||undefined,assess:m.assess||undefined,oneShot:m.oneShot===true||undefined,designPick:m.oneShot===true&&m.designPick===true||undefined,lang:frameLang()});
       // A failed chat must SAY so inside the app's chat UI. PAChat renders only
       // convo/status/delta/done/assess events (web/chat-ui.inline.html:575-588), and a
       // delta APPENDS to what has streamed so far — so the failure is delivered as a delta

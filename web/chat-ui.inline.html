@@ -253,7 +253,7 @@
     _wait[id]=(m)=>{ if(m.ev) onEvent(m.ev); if(m.done) res(m); }; if(onId) onId(id);
     // A turn that names its lane, or a oneShot (its lane is the server's one_shot_model), needs no list;
     // with the list in hand the post stays synchronous, as before.
-    const go=()=>parent.postMessage({pa:'req',id,kind:'chat',message,convoId,attachments:attachments||undefined,label:label||undefined,model:model||PAC_CURMODEL||undefined,system:system||undefined,assess:assess||undefined,oneShot:oneShot===true||undefined},'*');
+    const go=()=>parent.postMessage({pa:'req',id,kind:'chat',message,convoId,attachments:attachments||undefined,label:label||undefined,model:model||PAC_CURMODEL||undefined,system:system||undefined,assess:assess||undefined,oneShot:oneShot===true||undefined,designPick:oneShot===true&&!!model||undefined},'*');
     if(model||oneShot===true||PAC_MODELS.length) go(); else pacModelsReady().then(go); });
 
   /* ── Size limits（大小上限）— DEFECT V4, 2026-09-02 round 2 ────────────────────────────
@@ -1501,7 +1501,7 @@
         if(ev.type==='delta') acc+=ev.text||'';
         if(ev.type==='done'){ if(ev.ok===false) failure=ev.text||ev.error||'失败 · failed'; else fin=ev.text||''; }
         if(ev.type==='error'||(ev.ok===false&&ev.type!=='done')) failure=ev.text||ev.error||'失败 · failed'; },
-        c.attachments,c.label,c.system,undefined,true,(id)=>{ chatId=id; }).then(r=>{
+        c.attachments,c.label,c.system,undefined,true,(id)=>{ chatId=id; },c.designModel).then(r=>{
         const f=failure||(r&&r.ok===false?(r.text||r.error||'失败 · failed'):''), text=f?'':(fin||acc);
         return {ok:!f&&!!text.trim(),text,error:f||(text.trim()?'':'无回答 · No response'),convoId}; });
       if(!sig) return answer;

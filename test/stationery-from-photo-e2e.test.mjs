@@ -145,3 +145,32 @@ test(`${ENGINE}: a refused list write says the picture was not added to the list
     assert.equal(fs.readFileSync(picsFile(root), 'utf8'), before, 'the list on disk is unchanged');
   } finally { fs.chmodSync(dir, 0o755); await ctx.close(); }
 });
+
+for (const {name,...opts} of DEVICES) {
+  test(`${ENGINE} ${name}: design model fits the panel and reaches the chat relay without changing Ask AI`,{skip},async()=>{
+    const ctx=await newContext(opts);
+    try {
+      const page=await ctx.newPage();
+      const frame=await openJournal(page);
+      await frame.evaluate(()=>PATips.dismiss());
+      await frame.waitForFunction(()=>PAChat.lanes().some(m=>m.provider==='ollama'));
+      const chat=await frame.evaluate(()=>PAChat.lane());
+      await viaHeader(frame,'paper','.pan-no-direct-button');
+      await frame.locator('.pst-tools button').first().click();
+      const picker=frame.locator('.pst-ai.on select');
+      await picker.waitFor();
+      assert.ok(await picker.evaluate(s=>s.getBoundingClientRect().right<=innerWidth+1));
+      assert.equal(await picker.inputValue(),'');
+      const id=await frame.evaluate(()=>PAChat.lanes().find(m=>m.provider==='ollama').id);
+      await picker.selectOption(id);
+      await frame.locator('.pst-ai.on textarea').fill('A winter holiday card');
+      await page.route('**/api/chat',route=>route.fulfill({status:503,body:'test model offline'}));
+      const [sent]=await Promise.all([page.waitForRequest('**/api/chat'),frame.locator('.pst-ai.on button').click()]);
+      const body=sent.postDataJSON();
+      assert.equal(body.model,id);
+      assert.equal(body.designPick,true);
+      assert.equal(body.oneShot,true);
+      assert.deepEqual(await frame.evaluate(()=>PAChat.lane()),chat);
+    } finally {await ctx.close();}
+  });
+}
