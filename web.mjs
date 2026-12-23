@@ -897,6 +897,12 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_BOOKSHELF_UI-->', file: 'bookshelf.inline.html' },
   // Annual and named journal shelves, built from index metadata.
   { marker: '<!--PA_JOURNAL_BOOKS_UI-->', file: 'journal-books.inline.html' },
+  // Smart Notebook only.
+  { marker: '<!--PA_STUDY_UI-->', file: 'study.inline.html' },
+  // Smart Notebook only.
+  { marker: '<!--PA_STUDY_READER_UI-->', file: 'study-reader.inline.html' },
+  // Smart Notebook only.
+  { marker: '<!--PA_STUDY_REVIEW_UI-->', file: 'study-review.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,
@@ -2370,7 +2376,9 @@ async function handleRequest(req, res) {
       if (!slugOk(app)) return send(res, 400, 'application/json', '{"ok":false,"error":"bad app","code":"bad_app"}');
       if (!q) return send(res, 200, 'application/json', '{"ok":true,"hits":[],"truncated":false}');
       try {
-        const { hits, truncated, terms, errors, reset, index } = searchIndexed(wsDir(user), app, q);
+        const paths = url.searchParams.getAll('pagePath');
+        const pagePaths = paths.length ? new Set(paths) : null;
+        const { hits, truncated, terms, errors, reset, index } = searchIndexed(wsDir(user), app, q, { pagePaths });
         for (const err of errors) audit(NOTE_INDEX_FAILED, { who: user.id, path: `${APP_DATA_DIR}/${app}/${err.path}`, error: String(err.error).slice(0, 200) });
         if (reset) audit(NOTE_INDEX_FAILED, { who: user.id, app, code: 'index_reset', error: reset.slice(0, 200) });   // an index that would not search was rebuilt once
         const state = noteOcrState(wsDir(user), app, index, { cmd: noteOcrCmd(), onError: noteOcrAudit(user) });   // {pending, ocr, reason?}
@@ -3116,7 +3124,7 @@ async function handleRequest(req, res) {
       const f = appDataPath(rel);
       if (!f) return send(res, 400, 'application/json', '{"ok":false,"error":"bad path","code":"bad_path"}');
       let r;
-      try { r = saveAppData(f, b.data); }
+      try { r = saveAppData(f, b.data, { ifRevision: b.ifRevision }); }
       catch (e) {
         if (e.code === 'bad_data') return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'bad_data' }));
         // A write that failed must be LOUD: audited here and answered 500 with

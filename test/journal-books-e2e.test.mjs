@@ -114,5 +114,19 @@ test('Journal shelf preserves annual entries and keeps new writing in its own cu
       });
       assert.deepEqual(scopes,['Ideas only',null,false,true]);
     }
+    // Simulate a blank page left open on December 31 before this year's first writing.
+    await f.evaluate(async()=>{
+      await newEntry(null);
+      blankAt=new Date(new Date().getFullYear()-1,11,31,23,59).getTime();
+    });
+    await f.locator('.pan-mtext').first().evaluate(b=>b.click());
+    await f.locator('.pan-textlayer:not([aria-hidden="true"])').click({timeout:5000});
+    await page.keyboard.type('First reflection');
+    await f.evaluate(()=>pad.flush());
+    const first=()=>index().entries.find(e=>e.preview?.includes('First reflection'));
+    await waitFor(first,'first annual entry synced');
+    assert.equal(first().journal,undefined);
+    assert.equal(new Date(first().created).getFullYear(),year);
+    assert.equal(await f.evaluate(()=>S.shelf.active()),String(year));
   }finally{await ctx.close();}
 });

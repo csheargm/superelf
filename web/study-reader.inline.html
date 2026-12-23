@@ -1,0 +1,215 @@
+<!-- Smart Notebook: the same PAChat composer beside the pad, or full screen below tablet width. -->
+<style>
+#sn-side{position:fixed;z-index:60;right:0;top:0;bottom:0;width:min(40vw,510px);border-left:1px solid var(--line);background:var(--card);display:flex;flex-direction:column;padding-top:var(--sat)}
+#sn-side[hidden],#sn-side [hidden]{display:none!important}
+#sn-side.sn-fold{width:auto;bottom:auto;top:42%;border:0;border-radius:14px 0 0 14px;box-shadow:0 3px 15px #0002}
+#sn-side.sn-fold>:not(:first-child),#sn-side.sn-fold .sn-nav>:not(#sn-focus),#sn-side.sn-wide #sn-focus{display:none}
+#sn-side.sn-fold .sn-nav{padding:0}
+#sn-focus{white-space:nowrap}
+body.sn-split .pan-fs{right:min(40vw,510px)}
+#sn-side.sn-wide{width:min(100%,760px);box-shadow:-8px 0 34px #14261630}
+#sn-side .sn-nav{display:flex;gap:6px;align-items:center;padding:8px 10px;flex-wrap:wrap}
+#sn-side select,#sn-side button.sn-btn{font-size:14px;min-height:44px;padding:6px 9px;border-radius:10px}
+#sn-side select{min-width:0;max-width:100%;flex:1;background:var(--bg);color:var(--text);border:1px solid var(--line)}
+#sn-chat{position:relative;flex:1;min-height:0}
+#sn-slip{overflow:auto;flex:1;min-height:0;background:var(--bg);padding:10px}
+#sn-slip canvas{width:100%;display:block;box-shadow:0 2px 10px #18212522}
+#sn-reader-label{color:var(--accent);font-size:16px;margin-right:auto}
+#sn-side .sn-strip{display:flex;gap:5px;overflow:auto;padding:0 10px 8px}#sn-side .sn-strip button{white-space:nowrap}
+.sn-hstudy,.pan-top .pan-hask{color:var(--accent);border:0;min-height:44px;min-width:44px;background:none;cursor:pointer;font-size:15px}
+@media(min-width:701px){.pan-top .pan-hask{width:auto;gap:5px}.pan-top .pan-hask:after{content:'Ask Elf';font-size:14px}}
+@media(max-width:760px){body.sn-split .pan-fs{right:0}#sn-side{width:100%}.sn-hstudy{font-size:13px;padding:0 3px}}
+</style>
+<script>
+window.PAStudyReader=(()=>{
+  let side,chat,serial=0,opening=false,selection='';
+  const current=()=>pad.scroll.position()?.i??pad.scroll.info().cur;
+  const placeKey=id=>'reading_'+id;
+  function withPlaces(books){
+    const prefs=PAAppPrefs.get();
+    return books.map(n=>{
+      const pos=prefs[placeKey(n.id)];
+      return pos?{...n,last:pos.last,opened:pos.opened}:n;
+    });
+  }
+  function remember(force=false){
+    const e=find(curId);
+    if(!e||opening||!pad.isOpen()||pad.loadState?.().locked) return;
+    const at=current();
+    const k=placeKey(e.id);
+    if(at<0||(force!==true&&PAAppPrefs.get()[k]?.last===at)) return;
+    PAAppPrefs.patch({[k]:{last:at,opened:Date.now()}}).then(r=>{
+      if(!r.ok) say('阅读位置未保存 · Reading position not saved');
+    });
+  }
+  function resume(e,page){
+    const at=page??PAAppPrefs.get()[placeKey(e.id)]?.last??0;
+    if(at>0) pad.goPage(at);
+    opening=false;
+    remember(true);
+  }
+  function close(){
+    ++serial; source=null;
+    if(!side||side.hidden) return;
+    side.hidden=true; document.body.classList.remove('sn-split');
+    $('#sn-slip').replaceChildren();
+    if(pad.isOpen()) pad.resize();
+  }
+  function focusWriting(fold){
+    side.classList.toggle('sn-fold',fold);
+    document.body.classList.toggle('sn-split',!fold&&pad.isOpen());
+    $('#sn-focus').textContent=fold?'‹':'Write 书写';
+    $('#sn-focus').setAttribute('aria-label',fold?'展开面板 · Restore panel':'全屏书写 · Full page');
+    if(pad.isOpen()) pad.resize();
+    if(!fold) chat?.remeasure();
+  }
+  function init(){
+    side=document.createElement('aside'); side.id='sn-side'; side.hidden=true;
+    side.innerHTML='<div class="sn-nav"><b id="sn-reader-label"></b><button class="sn-btn" id="sn-focus">Write 书写</button><button class="sn-btn" id="sn-close" aria-label="Close panel">✕</button></div>'+
+      '<div class="sn-nav"><select id="sn-source" aria-label="Context"></select></div><div class="sn-strip" id="sn-options"></div><div id="sn-chat"></div><div id="sn-slip"></div>';
+    document.body.append(side);
+    $('#sn-focus').onclick=()=>focusWriting(!side.classList.contains('sn-fold')); $('#sn-close').onclick=close;
+    const askButton=pad.el.querySelector('.pan-hask');
+    askButton.addEventListener('pointerdown',()=>{
+      const s=getSelection(); selection=s&&pad.el.contains(s.anchorNode)?String(s).trim().slice(0,4000):'';
+    });
+    askButton.insertAdjacentHTML('afterend','<button class="sn-hstudy" title="Study tools 学习工具">Study</button>');
+    pad.el.querySelector('.sn-hstudy').onclick=()=>PAStudyReview.menu(curId);
+    pad.el.querySelector('.pan-hx').addEventListener('click',remember,true);
+    const observer=new MutationObserver(()=>remember());
+    observer.observe(pad.el.querySelector('.pan-lbl'),{subtree:true,childList:true,characterData:true,attributes:true});
+    window.addEventListener('pagehide',remember,true);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden) remember();},true);
+  }
+  function show(label,slides=false){
+    const split=pad.isOpen();
+    side.classList.toggle('sn-wide',!split);
+    side.hidden=false; $('#sn-reader-label').textContent=label;
+    $('#sn-chat').hidden=slides; $('#sn-slip').hidden=!slides;
+    focusWriting(false);
+  }
+  // Load on the first Send, after any edits made while the assistant was open.
+  let source=null;
+  async function prepare(){
+    const s=source;
+    if(!s||s.sent) return true;
+    try{
+      if(s.key==='selection') s.text='Selected text: '+s.chosen;
+      else{
+        const item=find(s.id);
+        if(!item) throw Error('笔记本不可用 · Notebook unavailable');
+        if(pad.isOpen()&&item.id===curId&&!(await pad.flush()).ok) throw Error('保存失败 · Save failed');
+        if(s!==source) return false;
+        const valid=()=>s.page==null||(s.pageId&&pad.isOpen()&&curId===item.id&&pad.pageId(s.page)===s.pageId);
+        const changed='页面已更改，请重新选择 · Page changed. Select the source again.';
+        if(!valid()) throw Error(changed);
+        const text=await loadCtx(item.id,s.page,s.pageId);
+        if(!valid()) throw Error(changed);
+        s.text='Notebook: '+item.title+' ('+(item.course||'')+')\n'+text;
+      }
+      return s===source;
+    }catch(e){if(s===source) say(e.message);return false;}
+  }
+  function assistant(){
+    if(!chat) chat=mountAssistant({host:$('#sn-chat'),
+      getLabel:k=>source&&source.thread===k?source.label:'Ask Elf',
+      beforeSend:prepare,
+      onConvo:(_,k)=>{if(source&&source.thread===k) source.sent=true;},
+      contextPrefix:(body,k)=>source&&source.thread===k?'Reference material only:\n'+source.text+'\n\n'+body:body,
+      onClose:close,onShow:()=>{
+        // The shared drawer starts an unscoped chat or restores the conversation's own history.
+        ++serial; source=null;
+        $('#sn-source').value='general';
+        show('✦ Ask Elf');
+      }});
+    return chat;
+  }
+  function sourceMenu(id,page,chosen){
+    const items=[['general','通用问答 · No notebook']];
+    if(chosen) items.push(['selection','所选文字 · Selected text']);
+    if(id&&page!=null) items.push(['page','Page '+(page+1)+' · '+find(id).title]);
+    for(const n of sorted()) items.push(['book:'+n.id,[n.title,n.course,n.semester].filter(Boolean).join(' / ')]);
+    const sel=$('#sn-source');
+    sel.replaceChildren(...items.map(([k,label])=>new Option(label,k)));
+    sel.value=chosen?'selection':page!=null?'page':id?'book:'+id:'general';
+    const pageId=page==null?null:pad.pageId(page);
+    sel.onchange=()=>openSource(sel.value,id,page,chosen,null,pageId);
+    return pageId;
+  }
+  async function openSource(key,id,page,chosen,tool,pageId){
+    const turn=++serial,bot=assistant(),options=$('#sn-options');
+    const item=key.startsWith('book:')?find(key.slice(5)):find(id);
+    const label=$('#sn-source').selectedOptions[0].textContent;
+    options.textContent='Opening… 打开中'; $('#sn-chat').hidden=true;
+    try{
+      const thread=key==='general'?'general':'nb:'+genId();
+      source=key==='general'?null:{thread,key,label,id:item?.id,page:key==='page'?page:null,pageId,chosen};
+      if(await bot.open(thread)===false||turn!==serial) return;
+      $('#sn-chat').hidden=false; bot.remeasure(); options.replaceChildren();
+      for(const [name,prompt] of [['Explain','Explain this with a simple example.'],['Quiz me',TOOL_BY.quiz.p],['Find sources','Find reliable primary sources and direct links. State which sources you could actually verify.']]){
+        const b=document.createElement('button'); b.className='sn-btn'; b.textContent=name;
+        b.onclick=()=>bot.prefill(prompt); options.append(b);
+      }
+      if(tool&&await bot.send(tool.p)===false&&!$('#status').textContent) say('对话忙碌 · Chat busy');
+    }catch(e){if(turn===serial) options.textContent=e.message;}
+  }
+  function ask(id,tool){
+    if(id&&!find(id)) return;
+    const active=pad.isOpen()&&curId===id&&!tool;
+    const page=active?current():null, chosen=active?selection:''; selection='';
+    show('✦ Ask Elf'); const pageId=sourceMenu(id,page,chosen);
+    return openSource($('#sn-source').value,id,page,chosen,tool,pageId);
+  }
+  function tool(k){
+    const id=pad.isOpen()?curId:target;
+    if(!id) return say('请选择笔记本 · Choose a notebook');
+    if(k==='cards') return PAStudyReview.open(id);
+    const t=k==='exam'?{k,p:'Create a timed practice exam from these notes. Ask one question at a time. Grade each response and finish with weak topics, page references and a review plan.'}:TOOL_BY[k];
+    if(t) return ask(id,t);
+  }
+  async function slides(){
+    const books=sorted().filter(n=>isPdf(n)&&n.id!==curId);
+    if(!books.length) return say('请先在主页导入另一份 PDF · Import a separate PDF from Home first');
+    source=null; show('参考 PDF · PDF reference',true);
+    const select=$('#sn-source');
+    select.replaceChildren(...books.map(n=>new Option(n.title,n.id)));
+    const same=books.find(n=>n.course===find(curId)?.course); if(same) select.value=same.id;
+    select.onchange=()=>readSlides(select.value);
+    return readSlides(select.value);
+  }
+  async function readSlides(id){
+    const turn=++serial,box=$('#sn-slip'),bar=$('#sn-options');
+    box.textContent='Loading… 加载中';bar.replaceChildren();
+    try{
+      const r=await PA.req('data',{path:path(id),reference:true});
+      if(turn!==serial) return;
+      const nb=JSON.parse(r.text);
+      if(!nb?.pages?.length) throw Error('无法读取页面 · Missing pages');
+      const go=i=>paint(nb,i);
+      bar.innerHTML='<button class="sn-btn">‹ Prev</button><select aria-label="Slide"></select><button class="sn-btn">Next ›</button>';
+      const [prev,pages,next]=bar.children;
+      pages.replaceChildren(...nb.pages.map((_,i)=>new Option((i+1)+' / '+nb.pages.length,i)));
+      function paint(nb,i){
+        prev.disabled=i===0;next.disabled=i===nb.pages.length-1;pages.value=String(i);
+        prev.onclick=()=>go(i-1);next.onclick=()=>go(i+1);
+        renderSlide(box,nb,i);
+      }
+      pages.onchange=()=>go(+pages.value);go(0);
+    }catch(e){if(turn===serial) box.textContent='无法读取 PDF · Could not load PDF '+e.message;}
+  }
+  async function renderSlide(box,nb,i){
+    const turn=++serial;box.textContent='Loading… 加载中';
+    try{
+      const view=pad.printFor({...nb,pages:[nb.pages[i]]});
+      await view.printPrime();
+      if(turn!==serial) return;
+      const {width,sheetH,pages}=view.printInfo(),cv=document.createElement('canvas');
+      cv.width=1200;cv.height=Math.ceil(sheetH*cv.width/width);
+      if(!width||!view.printPage(0,cv.getContext('2d'),cv.width/width,sheetH,false)) throw Error('无法预览 · Preview unavailable');
+      box.replaceChildren(cv);box.scrollTop=0;
+      if(pages[0].unresolved) box.prepend('图片不可用 · Slide image unavailable');
+    }catch(e){if(turn===serial) box.textContent=e.message;}
+  }
+  return {withPlaces,init,ask,close,tool,slides,resume,remember,current,opening:()=>{opening=true;}};
+})();
+</script>

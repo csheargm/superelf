@@ -2143,6 +2143,8 @@ window.addEventListener('message',async(e)=>{
       // THE read path. Its outcome decides whether an app treats a notebook as empty, so
       // it answers a code, never a bare "not found" (see RELAY-CORE above).
       if(typeof m.path!=='string'||m.path.includes('..')) return reply(relayBadPath());
+      // Read-only references never replace the open editor's merge base.
+      if(m.reference===true) return reply(await relayCall(dataReadUrl(appData(m.path)),undefined,'text','text'));
       if(m.peek===true) return reply(await PACacheFirst.peek(appSlug,m.path,PALocalSave,PAOffline));   // P4: this device's copy only, never the node (web/cache-first.js)
       // Offline-first: the node first, the on-device mirror when the network fails (web/offline-client.js). TODO(R4 seam): the broker to its own file.
       // Local-first (web/local-save.js): a notebook still only on this device answers from here.
@@ -2339,14 +2341,14 @@ window.addEventListener('message',async(e)=>{
       // appFrameSave (web/app-frame.js, ADR 0068 item 10): busy from here until a save of this path lands.
       let sent=0;
       reply(await appFrameSave(fr,m.path,PALocalSave.save(appSlug,m.path,m.data,async()=>{
-        const body=JSON.stringify({path:appData(m.path),data:m.data});
+        const body=JSON.stringify({path:appData(m.path),data:m.data,ifRevision:m.ifRevision});
         // Sent gzipped when the browser can (relayGzipBody). The size reported alongside the reply
         // stays the UNCOMPRESSED one: that is what the server's cap counts and what a "too large"
         // sentence has to name — telling the user the compressed size would name a number no limit
         // is measured against.
         const packed=await relayGzipBody(body); sent=relayBodyBytes(body);
         // Offline-first: a network failure queues the write on this device, {ok:true,offline:true} (web/offline-client.js §2).
-        return PAOffline.write(appSlug,m.path,m.data,()=>relayCall('/api/save-data',{method:'POST',headers:packed.headers,body:packed.body},'raw'));
+        return PAOffline.write(appSlug,m.path,m.data,()=>relayCall('/api/save-data',{method:'POST',headers:packed.headers,body:packed.body},'raw'),m.ifRevision!==undefined);
       })),sent);
     } else if(m.kind==='save-node'){   // TODO(R4 seam): broker kinds → their own file
       // A notebook write only the node may confirm (the Journal's next-day move, docs/adr/0064): no local row, no queue.
@@ -2387,13 +2389,21 @@ window.addEventListener('message',async(e)=>{
     } else if(m.kind==='notes-list'){
       reply(await relayCall('/api/notes',undefined,'json','notes'));
     } else if(m.kind==='note-search'){   // TODO(R4 seam): broker kinds → their own file (the listener is the seam named above)
-      await PALocalSave.flushSlug(appSlug);
+      const sync=await PALocalSave.flushSlug(appSlug);
+      if(Array.isArray(m.pagePaths)){
+        if(sync!=='ok'&&sync!=='no-db') return reply({ok:false,code:'not_synced',error:'请等笔记同步完成 · Wait for notes to sync.'});
+        const rows=await Promise.all(m.pagePaths.slice(0,50).map(p=>PALocalSave.peek(appSlug,p)));
+        if(rows.some(r=>r?.dirty)) return reply({ok:false,code:'not_synced',error:'请等笔记同步完成 · Wait for notes to sync.'});
+      }
       // Typed text + #tags across THIS app's notebooks (lib/note-search.mjs; ADR 0023). The slug is
       // the one the shell derives from the frame, never one the app supplies. 'raw': the server
       // already answers the house shape {ok,hits} / {ok:false,code,error}, so it passes verbatim.
-      reply(await relayCall('/api/note-search?app='+encodeURIComponent(appSlug)+'&q='+encodeURIComponent(String(m.q||'')),undefined,'raw'));
+      const files=Array.isArray(m.pagePaths)?m.pagePaths.map(p=>'&pagePath='+encodeURIComponent(p)).join(''):'';
+      reply(await relayCall('/api/note-search?app='+encodeURIComponent(appSlug)+'&q='+encodeURIComponent(String(m.q||''))+files,undefined,'raw'));
     } else if(m.kind==='note-text'){   // TODO(R4 seam): broker kinds → their own file
-      await PALocalSave.flushSlug(appSlug);
+      const sync=await PALocalSave.flushSlug(appSlug);
+      if(m.requireSynced&&(sync!=='ok'&&sync!=='no-db'||(await PALocalSave.peek(appSlug,m.paths?.[0]))?.dirty))
+        return reply({ok:false,code:'not_synced',error:'请等笔记同步完成 · Wait for notes to sync before asking.'});
       // The index records of THIS app's notebooks — transcript, labels, #tags — one per page (web.mjs
       // GET /api/note-text, lib/note-text.mjs). `paths` repeat as path=; `scope` is sent only when
       // given (null = any); `fields` is a comma list. 'raw', like note-search: the house shape passes verbatim.

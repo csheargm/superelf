@@ -1,0 +1,175 @@
+<!-- Course shelf. Existing books keep their IDs, paths and data; course and semester are optional labels. -->
+<style>
+#top{background:var(--card);border-bottom:1px solid var(--line);gap:14px}#tabs{box-shadow:none;margin-right:auto;max-width:330px}#tabs button.on{background:color-mix(in srgb,var(--accent) 10%,var(--card));color:var(--accent)}
+#campus{display:flex;flex:1;min-height:0}#courses{width:212px;background:var(--card);padding:20px 14px;border-right:1px solid var(--line);overflow:auto}
+#courses button,#courses select,.sn-btn,.tool,.sn-hit{font:inherit;color:var(--text);border:1px solid var(--line);background:var(--card);border-radius:11px;padding:8px 13px;min-height:44px;cursor:pointer}
+#courses button,#courses select{display:block;text-align:left;width:100%;overflow-wrap:anywhere;margin:4px 0}
+#courses button{border-color:transparent}#courses .on,#general{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--card));font-weight:600}
+#courses #starter{border-color:var(--line);margin-top:24px;color:var(--accent)}
+#scroll{min-width:0;padding:20px clamp(14px,3vw,46px) calc(42px + var(--sab))}
+#scroll h2{font:600 19px/1.25 -apple-system,"PingFang SC",system-ui,sans-serif;margin:22px 0 12px}
+#scroll h1{font-size:30px;margin:4px auto 4px 0;overflow-wrap:anywhere}
+.sn-head,.sn-actions,.sn-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.sn-head{margin-bottom:17px}.sn-btn.primary{background:var(--accent);color:var(--card);border-color:transparent}
+.sn-btn{color:var(--accent);font-weight:550}.sn-small{color:var(--muted);font-size:13px;letter-spacing:.04em;margin:14px 0 6px}
+.cont{display:flex;align-items:center;justify-content:space-between;text-align:left;width:100%;border:0;background:linear-gradient(110deg,#103f38,#226654);border-radius:17px;padding:21px 26px;color:white;cursor:pointer;gap:16px;overflow:hidden;min-height:174px}
+.cont h2{font:normal 29px Georgia,"PingFang SC",serif!important;margin:7px 0!important;overflow-wrap:anywhere}
+.cont small{font-size:14px;color:#e2efe9}.cont .sn-resume{display:inline-block;margin-top:14px;background:#fffcf4;color:#164b41;border-radius:10px;padding:10px 16px;font-weight:600}
+.sn-preview{width:42%;flex:none;align-self:stretch;transform:rotate(-4deg) translateY(20px);padding:20px 16px 0 25px;background:repeating-linear-gradient(#fffdf5 0 26px,#d9e1dc 26px 27px);color:#314e55;box-shadow:-6px 0 #b1c8bc,-11px 1px #fffdf4,0 10px 24px #14362855;border-radius:8px;font:18px/27px Georgia,"PingFang SC",serif;overflow-wrap:anywhere;max-height:162px;overflow:hidden}
+#scroll .grid{grid-template-columns:repeat(auto-fill,minmax(144px,1fr));gap:16px;justify-items:stretch}
+#scroll .shelfitem{width:auto;min-width:0;gap:0}#scroll .cover{width:100%;height:174px;box-shadow:inset 8px 0 #0002,inset 10px 0 #fff2,0 2px #f6eacf,0 4px #afa58f,0 7px 10px #0001}
+#scroll .cover:not(.add):after{content:'';position:absolute;inset:0;border-radius:inherit;background:repeating-linear-gradient(90deg,#fff1 0 1px,transparent 1px 3px),repeating-linear-gradient(#0001 0 1px,transparent 1px 3px)}
+#scroll .cover .t{font-size:20px;font-weight:500}#scroll .cover .m{border-top:1px solid #fff5;padding-top:7px;width:100%}#scroll .cover .c{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+.sn-tools{margin-top:12px}.tool{color:var(--accent);font-size:15px}.sn-hit{width:100%;text-align:left;margin:4px 0;overflow-wrap:anywhere}
+#sheetin .sn-choice{display:flex;align-items:center;gap:12px;min-height:44px;font-size:16px;color:var(--text)}
+#sheetin .sn-choice input{flex:none;margin:0;width:22px;height:22px;min-height:0;accent-color:var(--accent)}
+#sheetin .sn-choice select{flex:1;min-width:0}#sheetin .sub{margin:10px 0}
+#courses #course-pick,#starter .compact{display:none}
+@media(max-width:860px){
+ #courses [data-course],#starter .wide{display:none}
+ #courses #course-pick,#starter .compact{display:block}
+ #courses #course-pick,#courses #semester{flex:1;min-width:0;max-width:none;width:0;font-size:16px;padding:6px}
+ #courses #starter{margin:0;padding:6px}
+
+ #campus{flex-direction:column}#courses{display:flex;flex:none;width:100%;gap:6px;align-items:center;overflow-x:auto;padding:4px 10px;border:0;border-bottom:1px solid var(--line)}
+ #courses button,#courses select,#courses #starter{width:auto;flex:none;max-width:205px;margin:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ #courses .sn-small{display:none}#top{gap:3px;padding-left:6px;padding-right:4px}#tabs button{font-size:14px;padding:0 4px}#general{padding:7px 10px;white-space:nowrap}
+ #scroll{padding-top:12px}#scroll h1{font-size:24px}.sn-head{margin-bottom:10px}.sn-btn{font-size:14px;padding:8px 10px}
+}
+@media(max-width:570px){.sn-preview{display:none}.cont{padding:16px;min-height:0}.cont h2{font-size:24px!important}#scroll .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<script>
+window.PAStudy=(()=>{
+  let term='',course='',queryId=0;
+  const unique=a=>[...new Set(a.filter(Boolean))].sort();
+  const option=(x,label=x)=>'<option value="'+esc(x)+'">'+esc(label)+'</option>';
+  const termOf=n=>!term||n.semester===term;
+  const matches=n=>termOf(n)&&(!course||n.course===course);
+  function show(n){ if(term) term=n.semester||''; if(course) course=n.course||''; }
+  function fields(n){
+    $('#f-course').value=n?n.course||'':course;
+    $('#f-course').insertAdjacentHTML('afterend','<label>Semester 学期</label><input type="text" id="f-term" maxlength="40" placeholder="Spring 2027" list="terms"><datalist id="terms">'+unique(idx.notebooks.map(x=>x.semester)).map(x=>option(x)).join('')+'</datalist>');
+    $('#f-term').value=n?n.semester||'':term;
+  }
+  function filters(all){
+    const terms=unique(all.map(n=>n.semester));
+    if(!terms.includes(term)) term='';
+    const courses=unique(all.filter(termOf).map(n=>n.course));
+    if(!courses.includes(course)) course='';
+    const nav=$('#courses'), left=nav.scrollLeft;
+    nav.innerHTML='<select aria-label="Semester" id="semester">'+option('','All semesters 全部学期')+terms.map(t=>option(t)).join('')+'</select>'+
+      '<div class="sn-small">Courses 课程</div>'+['',...courses].map(c=>'<button data-course="'+esc(c)+'" class="'+(c===course?'on':'')+'">'+esc(c||'All courses 全部课程')+'</button>').join('')+
+      '<select id="course-pick" aria-label="Course">'+option('','All courses 课程')+courses.map(c=>option(c)).join('')+'</select>'+
+      '<button id="starter" aria-label="Berkeley MSE"><span class="wide">＋ Berkeley MSE</span><span class="compact">＋ MSE</span></button>';
+    $('#course-pick').value=course;
+    $('#course-pick').onchange=e=>{course=e.target.value; $('#scroll').scrollTop=0; render();};
+    nav.scrollLeft=left; $('#semester').value=term;
+    $('#semester').onchange=e=>{ term=e.target.value; course=''; render(); };
+    nav.onclick=e=>{ const b=e.target.closest('button'); if(!b) return;
+      if(b.id==='starter') return starter();
+      course=b.dataset.course; $('#scroll').scrollTop=0; render(); };
+  }
+  function resume(n){
+    const page=Math.min(n.last||0,(n.pages||1)-1)+1;
+    return '<button class="cont" data-open="'+esc(n.id)+'"><div><small>'+esc([n.course,n.semester].filter(Boolean).join('  /  ')||'Continue 继续')+
+      '</small><h2>'+esc(n.title)+'</h2><small>'+esc(ago(n.opened||n.updated))+'</small><br><span class="sn-resume">Resume page '+page+'　→</span></div>'+
+      '<div class="sn-preview" data-pa-lang-skip>'+esc(n.preview||n.title)+'</div></button>';
+  }
+  function tools(list){
+    if(!list.some(n=>n.id===target)) target=list[0].id;
+    return '<h2>Study tools 学习工具</h2><label class="tgt">Notebook 笔记本<select id="tgt">'+list.map(n=>option(n.id,n.title+(n.course?' / '+n.course:''))).join('')+
+      '</select></label><div class="sn-tools">'+TOOLS.map(t=>'<button class="tool" data-tool="'+t.k+'" title="'+esc(t.d)+'">'+esc(t.t)+'</button>').join('')+
+      '<button class="tool" data-tool="exam">Practice exam 模拟考试</button></div>';
+  }
+  function renderShelf(box,all){
+    filters(all); ++queryId;
+    const list=all.filter(matches);
+    box.innerHTML='<div class="sn-head"><h1>'+esc(tab==='lib'?'Library 书架':course||'Smart Notebook')+'</h1><div class="sn-actions">'+
+      '<button class="sn-btn" data-pdf="1">Import PDF 导入</button><button class="sn-btn primary" data-new="1">＋ New notebook 新建</button></div></div>';
+    if(tab==='lib'){
+      box.insertAdjacentHTML('beforeend','<input id="q" type="search" placeholder="Search notes & PDFs 搜索笔记" aria-label="Search notebooks"><div id="hits"></div><div class="grid" id="matches"></div>');
+      const input=$('#q'); input.value=search;
+      input.oninput=()=>{search=input.value; searchShelf(list);}; searchShelf(list); return;
+    }
+    if(!all.length){
+      box.insertAdjacentHTML('beforeend','<div class="cont"><div><small>Course starter · 课程模板</small><h2>UC Berkeley · MSE</h2><div>First year · Spring 2027</div><button class="sn-resume" data-start="1">Choose courses 选择课程 →</button></div><div class="sn-preview">Materials Science &amp; Engineering</div></div>');
+      return;
+    }
+    box.insertAdjacentHTML('beforeend',resume(list[0])+tools(list)+'<h2>Course materials 课程资料</h2><div class="grid">'+list.map(shelfItem).join('')+addCover+'</div>');
+    $('#tgt').value=target; $('#tgt').onchange=e=>{ target=e.target.value; };
+  }
+  function searchShelf(list){
+    const q=search.trim().toLowerCase(), seq=++queryId;
+    const books=list.filter(n=>[n.title,n.course,n.semester,n.preview].join(' ').toLowerCase().includes(q));
+    $('#matches').innerHTML=books.map(shelfItem).join('')+(q?'':addCover);
+    $('#hits').textContent=q?'Searching… 搜索中':'';
+    if(q) setTimeout(()=>{ if(seq===queryId) searchPages(list,q,seq); },300);
+  }
+  async function searchPages(list,q,seq){
+    const results=new Map(), files=new Map(list.map(n=>[path(n.id),n]));
+    const add=(n,page)=>results.set(n.id+':'+page,{n,page});
+    const paths=[...files.keys()];
+    let r={ok:true},truncated=false;
+    // Bound each GET, including on a shelf with hundreds of notebooks.
+    for(let i=0;i<paths.length;i+=50){
+      r=await PANote.search(q,paths.slice(i,i+50));
+      if(seq!==queryId) return;
+      if(!r.ok) break;
+      truncated ||= r.truncated;
+      for(const h of r.hits||[]) if(files.has(h.path)) add(files.get(h.path),h.page);
+    }
+    for(const n of list.filter(isPdf)){
+      if(seq!==queryId) return;
+      (await pdfTexts(n.id,n)).forEach((text,i)=>{if(text.toLowerCase().includes(q)) add(n,i);});
+    }
+    if(seq!==queryId) return;
+    const msg=!r.ok?r.error:truncated?'Only the top matches are available. Refine your search. · 仅显示部分结果，请细化搜索。':r.ocr==='unavailable'?PANote.SEARCH_TXT.noOcr:'';
+    $('#hits').innerHTML='<div class="sn-small">'+(truncated?'部分结果 · Partial results ':results.size+' 匹配页 · page matches ')+esc(msg)+'</div>'+
+      [...results.values()].map(({n,page})=>'<button class="sn-hit" data-open="'+esc(n.id)+'" data-page="'+page+'">'+esc(n.title)+' · p. '+(page+1)+'</button>').join('');
+  }
+  // Berkeley Engineering 2026–27 freshman MSE plan, not a student's registration.
+  // https://engineering.berkeley.edu/academics/undergraduate-programs/materials-science-engineering/
+  const spring=[['CHEM 1B','General Chemistry','CHEM 4B'],['MATH 52','Calculus II'],['PHYSICS 7A','Physics for Scientists and Engineers'],['H/SS','Humanities / Social Sciences']];
+  const fall=[['CHEM 1A + 1AL','General Chemistry & Lab','CHEM 4A'],['MATH 51','Calculus I'],['MATSCI 45','Properties of Materials'],['MATSCI 45L','Properties of Materials Laboratory'],['R&C A','Reading & Composition A']];
+  function starter(){
+    if(!idxF.loaded) return say('列表不可用 · Notebook list unavailable');
+    $('#sheetin').innerHTML='<h3>UC Berkeley · MSE</h3><p class="sub">First-year sample plan · 大一课程模板</p><select id="f-term">'+
+      option('Spring 2027','Spring 2027 · Semester 2')+option('Fall 2026','Fall 2026 · Semester 1')+'</select><div id="choices"></div>'+
+      '<p class="sub">One notebook per selected course. Existing books are kept. 每门课创建一本，保留已有笔记本。</p><div class="btns"><button id="cancel">Cancel 取消</button><button class="go" id="make">Create 创建</button></div>';
+    $('#sheet').classList.add('on'); $('#cancel').onclick=closeSheet;
+    function choices(){
+      const rows=$('#f-term').selectedIndex?fall:spring;
+      $('#choices').innerHTML=rows.map(([code,title,alt])=>'<label class="sn-choice"><input type="checkbox" checked>'+
+        (alt?'<select>'+option(code,code+' — '+title)+option(alt,alt+' — Quantitative Analysis')+'</select>':'<span>'+esc(code)+' — '+esc(title)+'</span>')+'</label>').join('');
+    }
+    $('#f-term').onchange=choices; choices(); $('#make').onclick=makeCourses;
+  }
+  async function makeCourses(){
+    const rows=$('#f-term').selectedIndex?fall:spring, semester=$('#f-term').value;
+    const selected=[...document.querySelectorAll('.sn-choice')].flatMap((el,i)=>{
+      if(!el.querySelector('input').checked) return [];
+      const sel=el.querySelector('select');
+      return [[sel?.value||rows[i][0],sel?.selectedIndex?'General Chemistry and Quantitative Analysis':rows[i][1]]];
+    });
+    if(!selected.length) return say('请选择课程 · Select a course');
+    const sheet=$('#sheet'); sheet.inert=true;
+    let failed=false;
+    try{
+      for(const [code,title] of selected){
+        if(idx.notebooks.some(n=>n.semester===semester&&n.course===code)) continue;
+        sw=idx.notebooks.length%COLORS.length;
+        if(!await create(title,code,code.startsWith('MATH')?'grid':'college',[newPage()])){failed=true; break;}
+        if(await flushIdx()){failed=true; break;}
+      }
+      if(await flushIdx()) failed=true;
+    }finally{ sheet.inert=false; }
+    if(failed) return;
+    term=semester; course=''; tab='home'; closeSheet(); render();
+  }
+  function action(b){
+    if(b.dataset.start) starter();
+    if(b.dataset.pdf){ sheetNew(); $('#f-pdf')?.click(); }
+  }
+  return {render:renderShelf,fields,show,action};
+})();
+</script>

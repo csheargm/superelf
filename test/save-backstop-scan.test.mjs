@@ -91,7 +91,7 @@ test('3. the write helpers the apps use each end in a save-data post (no helper 
     assert.match(read(`${dir}/diabetes/index.html`), /async function storeWrite\(path,text\)\{\n[^\n]*\n[^\n]*\n\s*return pa\('save-data',\{path,data:text\}\);/, `${dir}/diabetes: storeWrite posts save-data`);
     assert.match(read(`${dir}/tasks/index.html`), /function paSaveData\(path,data\)\{[^\n]*kind:'save-data'/, `${dir}/tasks: paSaveData posts save-data`);
   }
-  assert.match(read('web/store.inline.html'), /await ask\(\{ kind: 'save-data', what: 'data', path, data \}\)/, 'PAStore.save posts save-data');
+  assert.match(read('web/store.inline.html'), /await ask\(\{ kind: 'save-data', what: 'data', path, data, \.\.\.\(ifRevision===undefined\?\{\}:\{ifRevision\}\) \}\)/, 'PAStore.save posts save-data');
   assert.match(read('web/chat-ui.inline.html'), /req\(\{kind:'save-data',path:opts\.persist\+'\.json'/, 'PAChat\'s persist posts save-data');
 });
 

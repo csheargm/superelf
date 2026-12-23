@@ -25,7 +25,7 @@ test('search matches on rec.idx (precomputed at index time), and the version bum
   tampered.records[0].idx.typed = indexText('nothing here');          // typed still says landlord
   assert.deepEqual(search(tampered, 'landlord'), [], 'typed text alone no longer matches: idx is what is searched');
   assert.deepEqual(paths(search(tampered, 'nothing')), ['a.json'], 'and idx alone does');
-  assert.equal(INDEX_VERSION, 6, 'bumped (2: idx; 3: per-source idx + OCR hashes; 4: geo; 5: tag rule; 6: emph + imp) so an older index is rebuilt — the previous version with its OCR carried (test/note-search.test.mjs), not searched');
+  assert.equal(INDEX_VERSION, 7, 'bumped (2: idx; 3: per-source idx + OCR hashes; 4: geo; 5: tag rule; 6: emph + imp; 7: pageId) so an older index is rebuilt — the previous version with its OCR carried (test/note-search.test.mjs), not searched');
   const ws = mkws();
   put(ws, 'notes', 'entry-1.json', nb('<div>hello</div>'));
   const v1 = { v: 1, files: {}, records: [{ path: 'entry-1.json', scope: '', page: 0, updated: 1, src: { typed: 'hello' }, tags: [] }] };
