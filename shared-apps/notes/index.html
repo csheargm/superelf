@@ -629,7 +629,7 @@ const askData={
   getLabel:(k)=>{ const e=entryOfScope(k); return e?displayTitle(e):'Journal 手写'; },
   contextPrefix:(body,k)=>{ const e=entryOfScope(k);
     return e ? ('About my journal note "'+displayTitle(e)+'" · 关于我的日记《'+displayTitle(e)+'》\n\n'+body) : body; },
-  getConvoId:(k)=>{ const e=entryOfScope(k); return e?e.chat:(!curId&&scopeId(k)===blankNote.id?blankNote.chat:null); },
+  getConvoId:(k)=>{ const e=entryOfScope(k); return !curId&&scopeId(k)===blankNote.id?blankNote.chat:e&&e.chat; },
   // AWAITED, and it must be self-sufficient: chat-ui calls setCid without awaiting, so this is
   // the only place the outcome can be handled — writeIndexNow puts its own failure on the notice.
   setConvoId:async(k,id)=>{

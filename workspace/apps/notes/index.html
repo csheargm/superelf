@@ -823,7 +823,7 @@ const askData={
     if(!e) return body;
     const title=displayTitle(e);
     return (_ctxPrefixOverride!==null?_ctxPrefixOverride:DEFAULT_CTX_PREFIX).replace(/\{title\}/g,title)+'\n\n'+body; },
-  getConvoId:(k)=>{ const e=entryOfScope(k); return e?e.chat:(!curId&&scopeId(k)===blankNote.id?blankNote.chat:null); },
+  getConvoId:(k)=>{ const e=entryOfScope(k); return !curId&&scopeId(k)===blankNote.id?blankNote.chat:e&&e.chat; },
   // AWAITED, and it must be self-sufficient: chat-ui calls setCid without awaiting, so this is
   // the only place the outcome can be handled — writeIndexNow puts its own failure on the notice.
   setConvoId:async(k,id)=>{
