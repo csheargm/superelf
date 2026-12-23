@@ -1676,3 +1676,16 @@ rule; test/stationery-saved-pictures.test.mjs pins that the two copies agree.
 
 **Origin.** Written live on the owner's node by its agent (deployed base 94114845), then brought into the repo
 with review fixes so the next deploy does not overwrite it.
+
+## Follow-up (2026-12-23) · Native stationery lettering
+
+Requested titles can use up to eight plain SVG text lines directly under the page.
+Each line requires a numeric x and y and holds up to 96 UTF-16 code units.
+The studio asks for middle anchoring at half the page width, with title and
+subtitle above the writing area. Generic fonts use the device's own glyphs.
+
+The checker decodes and escapes each line, limits typography, disallows nested
+markup and references on text, and charges each character against the drawing
+budget. Lettering paints last so later background fills cannot cover it.
+Preview and print use the same checked SVG. Existing path-based titles
+remain unchanged.
