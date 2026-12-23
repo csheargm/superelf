@@ -1,4 +1,13 @@
 {
+  "v5.93.0": {
+    "date": "2026-12-23",
+    "time": "2026-12-23T23:03:16.034Z",
+    "features": [
+      "信纸排版校对、跨应用记忆、研究引用、加快启动与离线同步 · Visual stationery review, contextual recall, citations, faster startup and offline sync"
+    ],
+    "fixes": [],
+    "through": "e88d940a437e2e19b1218654d7a010879c844c09"
+  },
   "v5.92.0": {
     "date": "2026-12-23",
     "time": "2026-12-23T20:26:43.449Z",
