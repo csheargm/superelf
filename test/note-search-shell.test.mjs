@@ -47,7 +47,7 @@ test('the kind sits behind the no-slug guard, is in superelf.md, and no app post
   const guard = code.indexOf("if(!appSlug) return reply({ok:false,code:'bad-request',error:NO_APP_TEXT});");
   const kind = code.indexOf("m.kind==='note-search'");
   assert.ok(guard > 0 && kind > guard, 'fails closed with no slug, like every kind');
-  assert.match(code, /relayCall\('\/api\/note-search\?app='\+encodeURIComponent\(appSlug\)\+'&q='\+encodeURIComponent\(String\(m\.q\|\|''\)\),undefined,'raw'\)/);
+  assert.match(code, /relayCall\('\/api\/note-search\?app='\+encodeURIComponent\(appSlug\)\+'&q='\+encodeURIComponent\(String\(m\.q\|\|''\)\)\+files,undefined,'raw'\)/);
   assert.equal((ENGINE.match(/kind:'note-search'/g) || []).length, 1, 'PANote sends it from ONE place');
   assert.doesNotMatch(CHAT, /note-search/, 'the drawer never names the kind: it asks PANote.search');
 });

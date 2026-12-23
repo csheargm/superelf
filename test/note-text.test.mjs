@@ -22,7 +22,7 @@ test('parseFields: a comma list, unknown names dropped, empty → tags only', ()
   assert.deepEqual(parseFields(''), [...DEFAULT_FIELDS]);
   assert.deepEqual(parseFields(null), ['tags']);
   assert.deepEqual(parseFields('junk'), ['tags'], 'only unknown names → the default');
-  assert.deepEqual([...NOTE_TEXT_FIELDS], ['tags', 'src', 'labels', 'boxes', 'important']);
+  assert.deepEqual([...NOTE_TEXT_FIELDS], ['tags', 'src', 'labels', 'boxes', 'important', 'pageId']);
 });
 
 test('default: every page of every file, tags only, in file/scope/page order, pending per page', () => {

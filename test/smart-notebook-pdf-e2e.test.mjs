@@ -114,6 +114,12 @@ test('a cleared PDF page no longer sends its PDF text to the AI', { skip, timeou
   const e = index().find((n) => n.src && n.src.name === 'one.pdf');
   const ctxOf = () => frame.evaluate(async (id) => { await loadCtx(id); return ctxCache[id]; }, e.id);
   assert.match(await ctxOf(), /\(PDF text\) Quokka lecture notes/, 'before: the page text reaches the AI');
+  const legacy = await frame.evaluate(async id=>{
+    const req=PA.req,nb=JSON.parse((await req('data',{path:path(id)})).text);
+    PA.req=(k,o)=>o.path===tpath(id)?Promise.resolve({ok:true,text:JSON.stringify({pages:{[nb.pages[0].id]:'removed text'}})}):req(k,o);
+    try{return await pdfTexts(id,find(id));}finally{PA.req=req;}
+  },e.id);
+  assert.deepEqual(legacy,[''],'text without an image identity cannot be attached to a replacement photo');
   const del = frame.locator('.pan-fs.on .pan-delpage').first();
   await del.click();
   await waitFor(() => frame.evaluate(() => !!document.querySelector('.pan-fs.on .pan-delpage.pan-delconfirm')), 'the trash is armed', { timeoutMs: 5000 });

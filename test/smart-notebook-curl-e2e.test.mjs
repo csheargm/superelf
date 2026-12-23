@@ -55,7 +55,7 @@ async function openShell(page) {
 async function openSN(page, id, { keepTips = false } = {}) {
   const frame = await openShell(page);
   await frame.waitForFunction((id) => typeof openNb === 'function' && document.querySelector(`[data-open="${id}"]`), id, { timeout: SHOW_MS });
-  await frame.evaluate(([id, keep]) => { if (window.PATips && !keep) PATips.dismiss(); openNb(id); }, [id, keepTips]);
+  await frame.evaluate(([id, keep]) => { if (window.PATips && !keep) PATips.dismiss(); openNb(id, 0); }, [id, keepTips]);
   await frame.waitForFunction(() => { const l = document.querySelector('.pan-lbl'); return window.PANoteCurl && l && /^1 \/ 3$/.test(l.dataset.page || '') && !document.querySelector('.pan-lock.on'); }, null, { timeout: SHOW_MS });
   await page.waitForTimeout(300);
   if (!keepTips) await frame.evaluate(async () => { if (window.PATips) { await PATips.whenIdle(); if (PATips.current()) PATips.dismiss(); } });

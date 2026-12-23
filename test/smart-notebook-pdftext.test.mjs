@@ -42,7 +42,7 @@ test('a page keeps its PDF text while its picture is there; a cleared, cropped o
   assert.deepEqual(got, ['Alpha text', '', '', 'Delta text']);
 });
 
-test('a v1 sidecar (plain strings, written by v5.84.0) keeps its text only while the page holds a picture', async () => {
+test('a v1 sidecar (plain strings, written by v5.84.0) cannot prove which picture owns the text', async () => {
   const got = await pdfTexts([{ id: 'a', images: [img('a')] }, { id: 'b', images: [] }], { v: 1, pages: { a: 'Alpha text', b: 'Bravo text' } });
-  assert.deepEqual(got, ['Alpha text', '']);
+  assert.deepEqual(got, ['', '']);
 });

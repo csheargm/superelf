@@ -547,7 +547,9 @@ const contentPath=id=>id?entryPath(id):'blank-page';
 // free of empty notes. Synchronous state mutation; the notebook write is done by save() itself.
 function promoteNote(nb){
   const id=genId(), now=Date.now();
-  const e={id,title:'',created:blankAt,updated:now,preview:previewOf(nb)};   // created = when the blank page was opened, so its title never shifts on promotion
+  // A blank annual page left open over New Year belongs to the year of its first save.
+  const created=!S.blankBook&&new Date(blankAt).getFullYear()!==new Date(now).getFullYear()?now:blankAt;
+  const e={id,title:'',created,updated:now,preview:previewOf(nb)};
   if(S.blankBook) e.journal=S.blankBook.slice(2);
   S.entries.unshift(e); curId=id; scheduleIndex(); syncDrawer();
   // The id was minted a line ago, so entry-<id>.json is a path nothing has ever written. That is

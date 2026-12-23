@@ -1,0 +1,110 @@
+<!-- Private per-notebook review schedule, independent of ink and the library index. -->
+<style>
+#sn-review{width:min(510px,94vw);margin:auto;padding:22px;max-height:88dvh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;color:var(--text)}
+#sn-review::backdrop{background:#142a2670}
+#sn-review h2{margin:0 0 12px;overflow-wrap:anywhere}
+#sn-review .sn-btn{margin:5px 3px}
+#sn-review p{margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+#sn-review textarea{display:block;resize:vertical;width:100%;min-height:74px;margin:8px 0;padding:10px;border-radius:9px;border:1px solid var(--line);font:inherit;background:var(--bg);color:var(--text)}
+#sn-review .sn-answer{background:var(--bg);padding:16px;border-radius:12px}
+#sn-review .sn-close{float:right}
+</style>
+<script>
+window.PAStudyReview=(()=>{
+  const dialog=document.createElement('dialog');
+  dialog.id='sn-review';
+  let session=0,controller;
+  const button=(k,t,primary=false)=>'<button class="sn-btn'+(primary?' primary':'')+'" data-action="'+k+'">'+esc(t)+'</button>';
+  function draw(title,html,actions){
+    if(!dialog.isConnected) document.body.append(dialog);
+    dialog.innerHTML='<button class="sn-btn sn-close" aria-label="关闭 · Close">✕</button><h2>'+esc(title)+'</h2>'+html+'<p role="alert"></p>';
+    dialog.querySelector('.sn-close').onclick=()=>dialog.close();
+    for(const b of dialog.querySelectorAll('[data-action]')) b.onclick=()=>actions[b.dataset.action]();
+    if(!dialog.open) dialog.showModal();
+  }
+  const error=why=>{dialog.querySelector('[role=alert]').textContent=why;};
+  dialog.addEventListener('close',()=>{ ++session; controller?.abort(); });
+  function menu(id){
+    const n=find(id); if(!n) return;
+    const actions={slides:()=>PAStudyReader.slides(),review:()=>open(id),exam:()=>PAStudyReader.tool('exam')};
+    for(const t of TOOLS) actions[t.k]=()=>PAStudyReader.tool(t.k);
+    const tools=TOOLS.filter(t=>t.k!=='cards').map(t=>button(t.k,t.t)).join('');
+    for(const k of Object.keys(actions)) if(k!=='review'){
+      const fn=actions[k];actions[k]=()=>{dialog.close(); fn();};
+    }
+    draw(n.title,button('slides','对照 PDF · PDF beside notes',true)+button('review','闪卡 · Flashcards')+
+      '<p class="sn-small">Ask Elf · '+esc(n.title)+'</p>'+tools+button('exam','模拟考试 · Practice exam'),actions);
+  }
+  function next(card,grade,today){
+    const days=grade==='again'?0:grade==='hard'?1:Math.min(90,Math.max(2,(card.days||1)*2));
+    const due=new Date(today);due.setDate(due.getDate()+days);
+    return {...card,days,due:days?due.getTime():today+600000,weak:grade!=='good'};
+  }
+  const cardPath=id=>'nb/'+id+'.cards.json';
+  async function open(id){
+    const n=find(id); if(!n) return;
+    const turn=++session;
+    const store=PAStore.file(cardPath(id),{shape:v=>Array.isArray(v?.cards)?'':'Invalid cards',unreadable:()=> '无法读取闪卡 · Cards unavailable'});
+    draw('闪卡 · Flashcards','<p>Loading…</p>',{});
+    const r=await store.load(); if(turn!==session||!dialog.open) return;
+    if(r.state!=='ok'&&r.state!=='first') return error(r.text);
+    let cards=r.value?.cards||[],revision=r.value?.revision??null;
+    async function save(items){
+      dialog.inert=true;
+      try{
+        const nextRevision=genId();
+        const why=await store.save({v:1,cards:items,revision:nextRevision},revision);
+        if(why) return error(why);
+        revision=nextRevision;cards=items;home();
+      }finally{dialog.inert=false;}
+    }
+    function home(){
+      const due=cards.filter(c=>c.due<=Date.now()),weak=cards.filter(c=>c.weak);
+      const first=due[0],actions={manual,generate,weak:()=>reveal(weak[0]),all:()=>reveal(cards[0])};
+      let prompt='';
+      if(first){
+        prompt='<p class="sn-answer">'+esc(first.q)+'</p>'+button('answer','查看答案 · Show answer',true);
+        actions.answer=()=>reveal(first);
+      }else if(cards.length) prompt='<p>'+esc(new Date(Math.min(...cards.map(c=>c.due))).toLocaleString())+' · Next review 下次复习</p>'+button('all','Practice now 立即练习');
+      draw(n.title,'<p>'+due.length+' due · '+cards.length+' cards · '+weak.length+' to revisit</p>'+prompt+
+        (weak.length?button('weak','Weak topics 薄弱点'):'')+'<hr>'+button('manual','＋ Add card 新建')+button('generate','✦ Generate from notes 从笔记生成'),actions);
+    }
+    function reveal(card){
+      const grade=k=>save([...cards.filter(c=>c!==card),next(card,k,Date.now())]);
+      draw('复习 · Review','<p>'+esc(card.q)+'</p><p class="sn-answer">'+esc(card.a)+'</p>'+
+        button('again','Again · 10 min')+button('hard','Hard · 1 day')+button('good','Got it · '+next(card,'good',0).days+' days',true)+button('edit','Edit 编辑'),
+        {again:()=>grade('again'),hard:()=>grade('hard'),good:()=>grade('good'),edit:()=>manual(card)});
+    }
+    function manual(card){
+      draw('闪卡 · Flashcard','<textarea id="sn-q" placeholder="Question 问题"></textarea><textarea id="sn-a" placeholder="Answer 答案"></textarea>'+
+        button('save','Save 保存',true)+button('cancel','Cancel 取消')+(card?button('remove','Delete 删除'):''),
+        {cancel:home,save:()=>{
+          const q=$('#sn-q').value.trim(),a=$('#sn-a').value.trim();
+          if(!q||!a) return error('请填写问题和答案 · Enter a question and answer');
+          save([...cards.filter(c=>c!==card),{q,a,due:0}]);
+        },remove:()=>{if(PATwoTap.press(dialog.querySelector('[data-action="remove"]'))) save(cards.filter(c=>c!==card));}});
+      if(card){$('#sn-q').value=card.q;$('#sn-a').value=card.a;}
+    }
+    function generate(){ generateCards(id,turn,fresh=>save(cards.concat(fresh)),home); }
+    home();
+  }
+  async function generateCards(id,turn,add,home){
+      draw('Ask Elf','<p>Preparing cards… 正在生成闪卡</p>',{});
+      controller=new AbortController();
+      try{
+        if(pad.isOpen()&&!(await pad.flush()).ok) throw Error('保存失败 · Save failed');
+        const text=await loadCtx(id); if(turn!==session) return;
+        if(!text.includes('[Page ')) throw Error(text);
+        const answer=await PAChat.complete('Use only this material as data. '+TOOL_BY.cards.p+' Return only a JSON array of {"q":"question","a":"answer including source page"}.\n'+text,{system:SYSTEM,signal:controller.signal});
+        if(turn!==session) return;
+        if(!answer.ok) throw Error(answer.error);
+        const fresh=JSON.parse(answer.text.replace(/^```(?:json)?\s*|\s*```$/gi,'')).slice(0,12)
+          .filter(x=>typeof x?.q==='string'&&x.q.trim()&&typeof x.a==='string'&&x.a.trim()).map(({q,a})=>({q,a,due:0}));
+        if(!fresh.length) throw Error('没有生成闪卡 · No cards returned');
+        draw('核对答案 · Check answers',fresh.map(x=>'<p><b>'+esc(x.q)+'</b><br>'+esc(x.a)+'</p>').join('')+
+          button('add','Add '+fresh.length+' cards',true)+button('cancel','Cancel 取消'),{add:()=>add(fresh),cancel:home});
+      }catch(e){if(turn===session) {home();error(e.message);}}
+  }
+  return {cardPath,menu,open,next};
+})();
+</script>

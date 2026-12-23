@@ -255,24 +255,27 @@ function makeOffline(d){
       if(r&&r.code==='not-found'&&(await swap(()=>null))===null){ offHint(d,offKey(uid,slug,path),''); fresh(null); }
     }).catch((err)=>{ status.error='refresh: '+offMsg(err); render(); });   // R5: the reason on the line's status; the copy shown stays the last known text
   }
+  // TODO(R4 seam): extract write and queueWrite together into the offline queue module.
   // kind 'save-data': the node first; with no network, the queue — and only a row that is really
   // in the queue earns ok:true (a full or broken store answers a failure, never a vacuous ok, R14).
-  async function write(slug,path,data,call){
+  async function write(slug,path,data,call,conditional=false){
     if(!d.db) return offNotKept(await call());   // no store: a network failure kept nothing (never quiet)
     const uid=d.uid(), text=offText(data);
     const key=offKey(uid,slug,path);
+    // The queue cannot replay a revision condition. A guarded save requires a live acknowledgement.
+    const queue=reason=>conditional?offNotKept(null):queueWrite(uid,slug,path,text,reason);
     return offWithWriter(key,async()=>{
       const snapshot=await mirrorRow(uid,slug,path);
       if(snapshot&&offNeedsMerge(snapshot.row,seen.get(key))){
-        const result=await queueWrite(uid,slug,path,text,true);
+        const result=await queue(true);
         return result.ok&&snapshot.row.refusal?snapshot.row.refusal:result;
       }
       const r=await call();
       if(r&&r.ok){ noteNet(true); if(snapshot) await warm(uid,slug,path,text,null,snapshot); return r; }
       if(!r||r.code!=='network') return offNotKept(r);
       noteNet(false);
-      return queueWrite(uid,slug,path,text,true);
-    },()=>queueWrite(uid,slug,path,text,'during-sync'));
+      return queue(true);
+    },()=>queue('during-sync'));
   }
   async function queueWrite(uid,slug,path,text,queued){
     const bytes=offBytes(text);

@@ -77,9 +77,9 @@ var PAStore = PAStore || (function () {
       return out;
     }
 
-    async function save(data) {
+    async function save(data,ifRevision) {
       if (!loaded) return (error || loading) + NOT_SAVED;
-      const r = await ask({ kind: 'save-data', what: 'data', path, data });
+      const r = await ask({ kind: 'save-data', what: 'data', path, data, ...(ifRevision===undefined?{}:{ifRevision}) });
       return r.ok ? '' : (r.text || SAVE_FAILED + (r.error || r.code || '?'));
     }
 

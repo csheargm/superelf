@@ -40,7 +40,7 @@ const CLAUSES = {
   // A one-shot kind:'ask' errand is not an AI feature either: no transcript, no model chooser.
   a: {
     what: 'an (ask) AI feature mounted from PAChat',
-    ok: ({ html, code }) => html.includes('<!--PA_CHAT_UI-->') && /\bPAChat\.(fullscreen|mount)\s*\(/.test(code),
+    ok: ({ html, code }) => html.includes('<!--PA_CHAT_UI-->') && /\bPAChat\.(fullscreen|mount|panel)\s*\(/.test(code),
   },
   // (b) an app-specific system prompt the user can edit AND reset. PASettings is the only
   // mechanism that offers both: its override box empties back to the default. Settings ›
@@ -202,6 +202,8 @@ test('each detector fires on a known-bad app and stays quiet on a known-good one
     assert.equal(c.ok(good), true, `clause (${k}) rejects a compliant app`);
     assert.equal(c.ok(bad), false, `clause (${k}) accepts a non-compliant app — it cannot fail`);
   }
+  assert.equal(CLAUSES.a.ok({ html: '<!--PA_CHAT_UI-->', code: 'PAChat.panel({host})' }), true,
+    'a split pane uses the full conversation engine');
   // …and the shapes that were tempting to accept but must not be.
   assert.equal(CLAUSES.d.ok({ meta: { face: {} } }), false, 'a face with no label is not a declaration');
   assert.equal(CLAUSES.d.ok({ meta: { face: true } }), false, 'face:true declares nothing');

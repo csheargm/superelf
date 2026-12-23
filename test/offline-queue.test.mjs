@@ -304,3 +304,11 @@ test('after another tab changes the database version, this tab opens it again in
   conns[1].onclose();           // the browser closed it (storage pressure): also opened again
   assert.equal((await db.all('files')).length, 2); assert.equal(conns.length, 3);
 });
+
+test('a conditional deck save cannot be queued as a plain overwrite', async () => {
+  const h = harness();
+  await h.o.boot();
+  const r = await h.o.write('smart-notebook', 'deck.json', { revision: 'two' }, async () => NET, true);
+  assert.equal(r.ok, false);
+  assert.equal(h.writes().length, 0);
+});

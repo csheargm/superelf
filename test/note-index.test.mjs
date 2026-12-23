@@ -79,13 +79,13 @@ test('indexNotebook: one entry per page, typed text flattened, tags from it', ()
 });
 
 test('buildFileRecords: the search record shape, keyed by source for phase 2', () => {
-  const nb = notebook('<div>hello</div>', { pages: [page('<div>hello #tag</div>'), page('')] });
+  const nb = notebook('<div>hello</div>', { pages: [page('<div>hello #tag</div>'), page('',{id:'p2'})] });
   const recs = buildFileRecords('entry-9.json', nb, 1234);
   const empty = { ink: { runs: [], bi: [] }, photo: { runs: [], bi: [] } };
   // Both pages carry the fixture stroke, so page 1 (no words) is a record too: its ink is owed.
   assert.deepEqual(recs, [
-    { path: 'entry-9.json', scope: '', page: 0, updated: 1700000000000, src: { typed: 'hello #tag', ink: '', photo: '' }, tags: ['tag'], labels: [], boxes: { ink: [], photo: [] }, geo: pageGeo(page('')), need: { ink: inkHash(page('')), photo: null }, done: { ink: null, photo: null }, ocrError: {}, idx: { typed: { runs: ['hello', 'tag'], bi: [] }, ...empty }, emph: { hl: [], circ: [] }, imp: { ink: [], typed: [] } },
-    { path: 'entry-9.json', scope: '', page: 1, updated: 1700000000000, src: { typed: '', ink: '', photo: '' }, tags: [], labels: [], boxes: { ink: [], photo: [] }, geo: pageGeo(page('')), need: { ink: inkHash(page('')), photo: null }, done: { ink: null, photo: null }, ocrError: {}, idx: { typed: { runs: [], bi: [] }, ...empty }, emph: { hl: [], circ: [] }, imp: { ink: [], typed: [] } }],
+    { path: 'entry-9.json', scope: '', page: 0, pageId: 'p1', updated: 1700000000000, src: { typed: 'hello #tag', ink: '', photo: '' }, tags: ['tag'], labels: [], boxes: { ink: [], photo: [] }, geo: pageGeo(page('')), need: { ink: inkHash(page('')), photo: null }, done: { ink: null, photo: null }, ocrError: {}, idx: { typed: { runs: ['hello', 'tag'], bi: [] }, ...empty }, emph: { hl: [], circ: [] }, imp: { ink: [], typed: [] } },
+    { path: 'entry-9.json', scope: '', page: 1, pageId: 'p2', updated: 1700000000000, src: { typed: '', ink: '', photo: '' }, tags: [], labels: [], boxes: { ink: [], photo: [] }, geo: pageGeo(page('')), need: { ink: inkHash(page('')), photo: null }, done: { ink: null, photo: null }, ocrError: {}, idx: { typed: { runs: [], bi: [] }, ...empty }, emph: { hl: [], circ: [] }, imp: { ink: [], typed: [] } }],
     'updated is the notebook\'s own; the runs are precomputed per source; ink/photo wait for the queue; emph/imp (v6) empty on a plain page');
   const bible = { draws: { v3: { pages: [{ strokes: [], pageHtml: '<div>grace 恩典</div>', updated: 55 }] } } };
   assert.deepEqual(buildFileRecords('notes/43-3.json', bible, 999).map((r) => [r.scope, r.updated, r.src.typed, r.idx.typed, r.need]), [['v3', 55, 'grace 恩典', { runs: ['grace', '恩典'], bi: ['恩典', '恩', '典'] }, { ink: null, photo: null }]],

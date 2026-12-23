@@ -1153,7 +1153,7 @@
       // A host's last word on the chips before they are read (the app chat retakes a stale screenshot,
       // web/app-edit-panel.html). Held as a send, so a second tap cannot slip in while it runs.
       if(!(o&&Array.isArray(o.attachments))&&typeof opts.beforeSend==='function'){ sending=true; const was=_loadSeq; if(typeof text!=='string') text=typed=el.inp.value;   // the words as tapped, not as edited while it waits
-        try{ await opts.beforeSend(); }
+        try{ if(await opts.beforeSend()===false) return false; }   // A host may refuse a turn when its selected source cannot be read.
         catch(err){ addMsg('status','⚠ '+((err&&err.message)||err)); }   // R5: said in the log; the send goes on with the chips as they are
         finally{ sending=false; }
         if(was!==_loadSeq) return false; }   // another chat was opened meanwhile: this tap was for the old one (GPT review)
@@ -1355,7 +1355,7 @@
     // which pre-flights against PAChat.limits — the constant pinned above — and renders through
     // PAChat.failText, so a 401, a dropped socket and an oversized photo still read differently.
     // What stays here is the COMPOSER's part: which files were picked, and the chips.
-    el.file.onchange=async e=>{ const files=[...e.target.files]; e.target.value='';
+    el.file.onchange=async e=>{ const pickedIn=_loadSeq,files=[...e.target.files]; e.target.value='';
       for(const f of files){
         // R5: a missing component is NAMED. Silently doing nothing is what makes a ＋ button
         // look broken; this says which piece is absent. (Serve-time inlining, see the marker at
@@ -1366,6 +1366,7 @@
         // bug in it — and a bug must still reach the user rather than an unhandled rejection (R5).
         uploading++; try{ up=await window.PAPhoto.upload(f,{what:pacWhatForFile(f.name)}); }
         catch(err){ up={ok:false,text:'无法读取该文件 · Could not read that file — '+((err&&err.message)||'unknown error 未知错误')}; } finally{ uploading--; }
+        if(pickedIn!==_loadSeq) return;   // The file belongs to the thread that opened the picker.
         if(up.ok){ atts.push({name:f.name,path:up.path,thumb:up.dataUrl}); renderChips(); }
         else{ addMsg('status','⚠ '+up.text); updateScroll(); }
       } };

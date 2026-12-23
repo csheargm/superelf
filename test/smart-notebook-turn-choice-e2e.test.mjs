@@ -50,7 +50,7 @@ async function openNotebook(page, frame, id, { keepTips = false } = {}) {
   await frame.evaluate(() => PAAppPrefs.read());
   // Every tip already seen (except in the tip tests): a tip that shows late takes the next press, which is not a turn.
   if (!keepTips) await frame.evaluate(() => window.PATips && PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) }));
-  await frame.evaluate(([id, keep]) => { if (window.PATips && !keep) PATips.dismiss(); openNb(id); }, [id, keepTips]);
+  await frame.evaluate(([id, keep]) => { if (window.PATips && !keep) PATips.dismiss(); openNb(id, 0); }, [id, keepTips]);
   await frame.waitForFunction(() => { const l = document.querySelector('.pan-lbl'); return window.PANoteCurl && l && /^1 \/ 3$/.test(l.dataset.page || '') && !document.querySelector('.pan-lock.on'); }, null, { timeout: SHOW_MS });
   await page.waitForTimeout(300);
   if (!keepTips) await frame.evaluate(async () => { if (window.PATips) { await PATips.whenIdle(); if (PATips.current()) PATips.dismiss(); } });
