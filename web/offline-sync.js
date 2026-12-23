@@ -2,7 +2,7 @@
 // PASync — the drain of the on-device write queue（重连同步）, docs/plans/offline-first.md §3.
 // Runs on the browser's `online` event, when the page becomes visible, on PAUpdate's cadence
 // (UPDATE_POLL_MS, web/update.js) and on a tap of the state line; once at boot. One drain at a
-// time; a second call while one runs returns 'running'.
+// time. Calls during a drain return 'running' and request one more pass over the queue.
 // Sequence: /api/build reachable (the real signal: the `online` event fires before any node
 // answered) → the queue's rows for the signed-in user, in seq order, the LAST text per path →
 // entry-*.json before the rest (journal.json names pages the node must already hold) → per path
@@ -30,7 +30,7 @@ function syncOrder(rows){
 // reply for POST /api/save-data; merge(localText,remoteText,baseText) → mergeOffline; state(patch) →
 // PAOffline.syncState; onTrigger(fn) → wires the events that call fn (null in tests).
 function makeSync(d){
-  let running=false;
+  let running=false, requested=false;
   const log=[];   // what the last drain did, per path (status(), the hand proof in session 4)
   const sameFile=(row)=>(r)=>offKey(r.uid,r.slug,r.path)===offKey(row.uid,row.slug,row.path);
   const recount=async(patch)=>d.state({...patch,pending:await d.db.count(OFF_WRITES)});
@@ -113,10 +113,21 @@ function makeSync(d){
     await recount({sync:'',fail:''}); return 'drained';
   }
   async function drain(){
-    if(running) return 'running';
+    if(running){ requested=true; return 'running'; }
     if(!d.db) return 'no-db';
     running=true;
-    try{ return await drainOnce(); }
+    try{
+      // A save during GET or POST can land after the queue snapshot. Coalesce
+      // its triggers, but leave failures visible until the next fresh trigger.
+      let result='empty';
+      do{
+        requested=false;
+        const pass=await drainOnce();
+        if(pass==='failed'||pass==='unreachable') return pass;
+        if(pass!=='empty') result=pass;
+      }while(requested);
+      return result;
+    }
     catch(err){ d.state({sync:'',fail:offMsg(err)}); return 'error'; }   // a store that failed mid-drain: on the line, rows kept
     finally{ running=false; }
   }

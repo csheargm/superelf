@@ -620,6 +620,7 @@ const scopeId=(k)=>String(k||'').replace(/^note:/,'');
 const entryOfScope=(k)=>{ const id=scopeId(k); return (id&&id!=='blank')?entryById(id):null; };
 
 const askData={
+  memoryPage:k=>curId&&k===chatScope()?PANote.memoryPage(pad,{path:entryPath(curId)}):undefined,
   // A short, per-turn system directive. The fast lanes ignore instructions buried in the user
   // message once a conversation is a few turns long, so this goes in the system slot every turn.
   system:()=>'You are helping with a personal handwritten journal. Answer briefly and plainly. '+

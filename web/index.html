@@ -2195,7 +2195,7 @@ window.addEventListener('message',async(e)=>{
       // oneShot: ONE answer for a component (PAChat.complete), not a conversation turn — the server
       // then answers without extended thinking and kills the job when this request closes. Only the
       // literal true is forwarded, so no other value an app sends can switch either behaviour on.
-      const body=JSON.stringify({message:String(m.message||''),convoId:m.convoId||null,attachments:m.attachments,app:fr.edit?undefined:appSlug,edit:fr.edit?appSlug:undefined,label:m.label,model:m.model||undefined,system:m.system||undefined,assess:m.assess||undefined,oneShot:m.oneShot===true||undefined,designPick:m.oneShot===true&&m.designPick===true||undefined,lang:frameLang()});
+      const body=JSON.stringify({message:String(m.message||''),publicQuestion:m.publicQuestion===true||undefined,convoId:m.convoId||null,attachments:m.attachments,app:fr.edit?undefined:appSlug,edit:fr.edit?appSlug:undefined,label:m.label,model:m.model||undefined,system:m.system||undefined,assess:m.assess||undefined,oneShot:m.oneShot===true||undefined,designPick:m.oneShot===true&&m.designPick===true||undefined,lang:frameLang()});
       // A failed chat must SAY so inside the app's chat UI. PAChat renders only
       // convo/status/delta/done/assess events (web/chat-ui.inline.html:575-588), and a
       // delta APPENDS to what has streamed so far — so the failure is delivered as a delta
@@ -2282,7 +2282,7 @@ window.addEventListener('message',async(e)=>{
       if(typeof m.convoId!=='string') return reply({ok:false,code:'bad-request',error:'bad id'});
       reply(await relayCall('/api/convos/'+encodeURIComponent(m.convoId),{method:'DELETE'},'none'));
     } else if(m.kind==='elf-memory'){
-      if(!fr.left) showElfMemory(m.question,appSlug+' · '+String(m.activity||''));
+      if(!fr.left) showElfMemory(m.question,appSlug+' · '+String(m.activity||''),m.anchor?{...m.anchor,app:appSlug}:undefined);
       reply({ok:true});
     } else if(m.kind==='ask'){
       // /api/ask answers 200 {ok,text} for both outcomes; relayCall adds a code when the
@@ -2621,7 +2621,7 @@ function addActions(el,kind,rawText,prompt){
     };
     const retryBtn=mkab('refresh','Ask again');
     // re-ask the question that produced THIS reply (passed in), not a global that's empty on loaded chats
-    retryBtn.onclick=()=>{ const p=prompt||lastPromptText; if(!p) return; $('#box').value=p; submitSend(); };
+    retryBtn.onclick=()=>{ if(SHELL_CURMODEL==='research'){ add('err','请输入新的联网问题 · Type a new question to search the web'); return; } const p=prompt||lastPromptText; if(!p) return; $('#box').value=p; submitSend(); };
     bar.append(copyBtn,voiceBtn,retryBtn);
   } else {
     const editBtn=mkab('pen','Edit');
@@ -2804,10 +2804,11 @@ let convoIdWait=null;
 async function submitSend(){
   const q=$('#box').value.trim();
   if(!q&&!attachments.length) return;
+  if(SHELL_CURMODEL==='research'&&attachments.length){ add('err','联网研究仅搜索手动输入的问题，请移除附件 · Remove attachments to search the web'); return; }
   turnsRunning++; paintSendBtn();
-  try{ await sendTurn(q); }finally{ turnsRunning--; paintSendBtn(); }
+  try{ await sendTurn(q,SHELL_CURMODEL); }finally{ turnsRunning--; paintSendBtn(); }
 }
-async function sendTurn(q){
+async function sendTurn(q,SHELL_CURMODEL){   // snapshot the selection before waiting for the conversation id
   lastPromptText=q;
   const fileAtts=attachments.filter(a=>a.path).map(a=>({name:a.name,path:a.path}));
   const attsBefore=attachments.slice();          // buildMessage() clears the composer; a rejected send puts it back

@@ -45,3 +45,61 @@ test('[webkit-ci] native title and subtitle stay centered in a stationery previe
     }
   } finally {await ctx.close();}
 });
+
+test('[webkit-ci] opt-in visual check sends only a template raster, keeps titles and offers undo',{skip},async()=>{
+  const ctx=await newContext({viewport:{width:390,height:844},hasTouch:true});
+  try {
+    const frame=await openJournal(await ctx.newPage());
+    const result=await frame.evaluate(async()=>{
+      PAChat.lanes=()=>[{id:'vision',provider:'ollama',vision:true,label:'Visual'}];
+      const host=document.createElement('div'), list=document.createElement('div');
+      host.append(list); document.body.append(host);
+      const calls=[],uploads=[],saved=[];
+      const svg='<svg viewBox="0 0 816 1056"><rect width="100" height="100" fill="#ff0000"/>'+
+        '<text x="360" y="60" font-size="24" text-anchor="middle" fill="#185030">FAMILY</text></svg>';
+      let revision=svg.replace('360','408');
+      const studio={
+        ai:async(message,o)=>{
+          calls.push({model:o.designModel,path:o.attachments?.[0]?.path,hasSvg:message.includes('FAMILY'),prior:o.convoId});
+          return {ok:true,text:o.attachments?revision:svg,convoId:'first'};
+        },
+        upload:async file=>{
+          const {canvas}=await PAPhoto.toCanvas(file,1056);
+          const pixel=(x,y)=>[...canvas.getContext('2d').getImageData(x,y,1,1).data];
+          uploads.push([file.name,canvas.width,canvas.height,pixel(25,25),pixel(400,400)]);
+          return {ok:true,path:'uploads/layout.png'};
+        },
+        store:{saveMine:async t=>{saved.push(t.svg);return {ok:true};}}
+      };
+      PAStationeryPicker.mount(list,{current:()=>null,choose(){},studio});
+      const get=sel=>host.querySelector(sel);
+      get('.pst-tools button').click();
+      const button=get('.pst-ai button'), undo=get('.pst-original');
+      async function generate(){
+        get('textarea').value='a title';
+        button.click();
+        for(let i=0;i<200&&button.disabled;i++) await new Promise(r=>setTimeout(r,10));
+        if(button.disabled) throw Error('still busy');
+        return undo.style.display!=='none';
+      }
+      const optedOut=await generate();
+      get('.pst-review').click();
+      const corrected=await generate();
+      undo.click(); get('.pst-draft .pst-row button').click();
+      await new Promise(r=>setTimeout(r,10));
+      revision=revision.replace('FAMILY','OTHER');
+      const changedTitle=await generate();
+      return {optedOut,corrected,changedTitle,calls,uploads,saved};
+    });
+    assert.deepEqual(result.uploads,Array(2).fill(['layout.png',816,1056,[255,0,0,255],[255,255,255,255]]));
+    assert.equal(result.calls.length,5);
+    assert.equal(result.calls[2].model,'vision');
+    assert.equal(result.calls[2].prior,undefined);
+    assert.ok(result.calls[2].hasSvg);
+    assert.equal(result.calls[2].path,'uploads/layout.png');
+    assert.equal(result.optedOut,false);
+    assert.equal(result.corrected,true);
+    assert.match(result.saved[0],/x="360"/);
+    assert.equal(result.changedTitle,false);
+  } finally {await ctx.close();}
+});

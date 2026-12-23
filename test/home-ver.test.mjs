@@ -100,8 +100,14 @@ async function footer(page) {
   });
 }
 async function scrollEnd(page) {
-  await page.evaluate(() => { const e = document.querySelector('#emptyState'); e.scrollTop = e.scrollHeight; });
-  await page.waitForTimeout(150);
+  // A first-use tip changes the ask ring's margin as it appears or disappears.
+  // Reach the actual end of the list before measuring the footer.
+  await page.waitForFunction(() => {
+    const e = document.querySelector('#emptyState');
+    if (e.scrollTop + e.clientHeight >= e.scrollHeight - 1) return true;
+    e.scrollTop = e.scrollHeight;
+    return false;
+  });
   return page.evaluate(() => {
     const cards = [...document.querySelectorAll('#eApps .ecard')]; const last = cards[cards.length - 1]; const b = last.getBoundingClientRect();
     const f = document.querySelector('#hVer').getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.bottom - 4);
@@ -176,13 +182,13 @@ test('USER FLOW owner iPhone: long-press the Home version line opens Release Not
   const { c, page, errs } = await owner({ width: 390, height: 844 }, 'light');
   try {
     await page.waitForSelector('#hVer', { state: 'visible' });
-    const press = (ms, moveTo) => page.evaluate(async ([ms, moveTo]) => {
+    const press = (ms, moveTo, button = 0) => page.evaluate(async ([ms, moveTo, button]) => {
       const el = document.querySelector('#hVer'), r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
-      const fire = (t, dx = 0) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerType: 'touch', clientX: x + dx, clientY: y }));
+      const fire = (t, dx = 0) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerType: button ? 'mouse' : 'touch', button, clientX: x + dx, clientY: y }));
       fire('pointerdown'); if (moveTo) fire('pointermove', moveTo);
       await new Promise((ok) => setTimeout(ok, ms)); fire('pointerup'); el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       return !!document.querySelector('#_ver_sheet');
-    }, [ms, moveTo]);
+    }, [ms, moveTo, button]);
     assert.equal(await page.evaluate(() => { const s = getComputedStyle(document.querySelector('#hVer')); return s.userSelect || s.webkitUserSelect; }), 'none', 'no text selection on the press');
     assert.equal(await press(150), false, 'a quick tap does nothing');
     assert.equal(await press(800, 30), false, 'a finger that moves (a scroll) cancels');
@@ -191,7 +197,11 @@ test('USER FLOW owner iPhone: long-press the Home version line opens Release Not
     assert.ok(first.startsWith(`v${VERSION}`) && first.includes('当前'), `the running version, marked current: ${first}`);
     await page.keyboard.press('Escape'); await page.waitForSelector('#_ver_sheet', { state: 'detached' });
     for (const button of ['right', 'middle']) {   // nightly 2026-12-01: only the primary button presses
-      await page.click('#hVer', { button, delay: 800 }); await page.waitForTimeout(100);
+      // WebKit's Playwright middle click lands offscreen on <html>. Target
+      // the footer with the same pointer sequence as the touch cases there.
+      if (button === 'middle' && browser.browserType().name() === 'webkit') await press(800, 0, 1);
+      else await page.click('#hVer', { button, delay: 800 });
+      await page.waitForTimeout(100);
       assert.equal(await page.locator('#_ver_sheet').count(), 0, `a ${button}-button hold does not open the sheet`);
     }
     await page.click('#hVer'); await page.waitForTimeout(300);   // mouse: a plain click at the page foot dismisses menus, so it opens nothing

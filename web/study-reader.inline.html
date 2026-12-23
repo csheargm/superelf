@@ -112,6 +112,8 @@ window.PAStudyReader=(()=>{
   }
   function assistant(){
     if(!chat) chat=mountAssistant({host:$('#sn-chat'),
+      memoryPage:k=>source?.thread===k&&source.key==='page'?
+        {path:path(source.id),pageId:source.pageId,page:source.page}:undefined,
       getLabel:k=>source&&source.thread===k?source.label:'Ask Elf',
       beforeSend:prepare,
       onConvo:(_,k)=>{if(source&&source.thread===k) source.sent=true;},

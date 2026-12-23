@@ -15,12 +15,11 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 function extractVerBuilders() {
   const block = html.match(/function verBlock\(v,n,cur\)\{[\s\S]*?\n\}/);
-  const sheet = html.match(/function verSheetHtml\(vers,notes,cur\)\{[\s\S]*?\n\}/);
-  const recent = html.match(/const RECENT_VERSIONS=(\d+);/);
+  const sheet = html.match(/function verSheetHtml\(vers,notes,cur,hasEarlier\)\{[\s\S]*?\n\}/);
   const badge = html.match(/^const verBadge=\(t\)=>.*$/m);
-  assert.ok(block && sheet && recent && badge, 'verBlock/verSheetHtml/verBadge must stay named top-level pure functions');
+  assert.ok(block && sheet && badge, 'verBlock/verSheetHtml/verBadge must stay named top-level pure functions');
   const vt = fs.readFileSync(path.join(ROOT, 'web', 'version-time.js'), 'utf8');   // verBlock formats n.time with it
-  const make = new Function('esc', `${vt}\nconst RECENT_VERSIONS=${recent[1]}; ${badge[0]}; ${block[0]}; ${sheet[0]}; return { verSheetHtml, RECENT_VERSIONS };`);
+  const make = new Function('esc', `${vt}\n${badge[0]}; ${block[0]}; ${sheet[0]}; return { verSheetHtml };`);
   return make(esc);
 }
 
@@ -39,16 +38,14 @@ test('release notes: native nested <dialog> + showModal, Esc/backdrop close, sti
 });
 
 test('release notes: latest 3 versions expanded, the rest behind "更早版本 · Show earlier"', () => {
-  const { verSheetHtml, RECENT_VERSIONS } = extractVerBuilders();
-  assert.equal(RECENT_VERSIONS, 3);
+  const { verSheetHtml } = extractVerBuilders();
   const notes = {}; const vers = [];
-  for (let i = 9; i >= 5; i--) { vers.push(`v2.4.${i}`); notes[`v2.4.${i}`] = { date: '2026-09-0' + (i - 4), features: [`f${i}`], fixes: [] }; }
-  const out = verSheetHtml(vers, notes, 'v2.4.9');
-  const earlier = out.slice(out.indexOf('_ver_earlier'));
-  for (const v of ['v2.4.9', 'v2.4.8', 'v2.4.7']) assert.ok(out.indexOf(v) < out.indexOf('_ver_more'), `${v} expanded above the toggle`);
+  for (let i = 9; i >= 7; i--) { vers.push(`v2.4.${i}`); notes[`v2.4.${i}`] = { date: '2026-09-0' + (i - 4), features: [`f${i}`], fixes: [] }; }
+  const out = verSheetHtml(vers, notes, 'v2.4.9', true);
+  for (const v of ['v2.4.9', 'v2.4.8', 'v2.4.7']) assert.ok(out.includes(v) && out.indexOf(v) < out.indexOf('_ver_more'), `${v} expanded above the toggle`);
   assert.match(out, /更早版本 · Show earlier/);
   assert.match(out, /id="_ver_earlier" style="display:none"/, 'older versions collapsed');
-  for (const v of ['v2.4.6', 'v2.4.5']) assert.ok(earlier.includes(v), `${v} inside the collapsed block`);
+  assert.match(out, /id="_ver_earlier" style="display:none"><\/div>/, 'archive starts empty');
   // 3 or fewer versions → no toggle at all; none → the bilingual empty state.
   assert.ok(!verSheetHtml(['v1'], { v1: { date: '', features: [], fixes: [] } }, 'v1').includes('_ver_more'));
   assert.match(verSheetHtml([], {}, undefined), /暂无版本记录/);

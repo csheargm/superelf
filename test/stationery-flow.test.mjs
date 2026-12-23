@@ -222,7 +222,7 @@ test('the studio’s Cancelled sentence is chat-ui’s PAC_CANCELLED', () => {
 // token is defence in depth: in use the guard keeps a second Design tap from happening at all.
 test('MUTATION: without the run token, a run that a reset ended writes over the newer run', async (t) => {
   clock(t);
-  for (const [mutate, clobbered] of [[undefined, false], [(s) => s.replace('if(my!==tok) return r;', ''), true]]) {
+  for (const [mutate, clobbered] of [[undefined, false], [(s) => s.replaceAll('if(my!==tok) return r;', ''), true]]) {
     const { pending, btn, say } = mountStudio(mutate);
     btn('✨').click(); btn('Design ·').click();
     btn('Design ·').disabled = false; btn('Design ·').click(); await flush();
@@ -237,7 +237,7 @@ test('MUTATION: without the run token, a run that a reset ended writes over the 
 // mutant, which proves the "paints nothing" assertion above can see a paint.
 test('MUTATION: a late answer after Cancel paints only when BOTH the token and the studio’s abort race are gone', async (t) => {
   clock(t);
-  const TOKEN = (s) => s.replace('if(my!==tok) return r;', '');
+  const TOKEN = (s) => s.replaceAll('if(my!==tok) return r;', '');
   const RACE = (s) => s.replace("else up.addEventListener('abort',cancel,{once:true});", '');
   for (const [pick, stu, painted] of [[TOKEN, undefined, false], [undefined, RACE, false], [TOKEN, RACE, true]]) {
     const { pending, btn, drawn } = mountStudio(pick, stu);
@@ -277,4 +277,19 @@ test('design and tweak use the chosen model without changing the chat model',asy
   s.btn('Tweak ·').click();
   await flush();
   assert.deepEqual(posted.map(m=>[m.model,m.designPick,m.oneShot]),[['ollama',true,true],['claude',true,true]]);
+});
+
+test('a visual check stops before the model on upload failure or cancellation and rejects unsafe corrections',async()=>{
+  const {ST}=studio();
+  const canvas={toDataURL:()=> 'data:image/png;base64,YQ=='};
+  const ac=new AbortController(), opts={signal:ac.signal};
+  let turns=0;
+  const ai=async()=>{ turns++; return {ok:true,text:svg('<script>alert(1)</script>')}; };
+  const uploaded={ok:true,path:'uploads/layout.png'};
+  assert.equal(await ST.refine(ai,async()=>({ok:false}),GOOD,canvas,opts),null);
+  assert.equal(turns,0);
+  assert.equal(await ST.refine(ai,async()=>uploaded,GOOD,canvas,opts),null);
+  assert.equal(turns,1);
+  assert.equal(await ST.refine(ai,async()=>{ac.abort();return uploaded;},GOOD,canvas,opts),null);
+  assert.equal(turns,1);
 });

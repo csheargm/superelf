@@ -225,3 +225,51 @@ test('buildResearchPrompt: a caller guide rides the prompt (both branches) and n
   assert.ok(buildResearchPrompt({ question: 'q', sources: [], guide: g }).includes(g));
   assert.equal(buildResearchPrompt({ question: 'q', sources }), buildResearchPrompt({ question: 'q', sources, guide: '' }));
 });
+
+test('interactive research only streams concise cited points and links to pages actually read', async () => {
+  const { calls, fetchImpl } = mkFetch({
+    [TAVILY_URL]: tavilyOk([{ url: 'javascript:alert(1)' }, { url: 'https://x:y@example.org' },
+      { title: '](https://fake.com)', url: 'https://example.org/a(b)' }, RESULTS[1]]),
+    [FIRECRAWL_URL]: [fcOk('verified text'), fcFail()],
+  });
+  const { lanes, seen } = mkLane('Good point [1].\nFake claim [2].\nMade up [99999].\n[1](https://fake.com)\nUncited.');
+  const shown = [];
+  const r = await runResearch('question', deps(fetchImpl, lanes, { brief: true, onDelta: (t) => shown.push(t) }));
+  assert.equal(r.ok, true);
+  assert.match(seen.prompts[0][0].content, /three short/);
+  assert.deepEqual(calls.slice(1).map(c => c.body.url), ['https://example.org/a(b)', RESULTS[1].url]);
+  assert.equal(shown.join(''), r.text);
+  assert.match(r.text, /Good point \[1\]/);
+  assert.match(r.text, /\[example.org\]\(https:\/\/example.org\/a%28b%29\)/);
+  assert.match(r.text, /developer.mozilla.org/);
+  assert.doesNotMatch(r.text, /Fake|Made up|fake.com|Uncited|javascript:/);
+});
+
+test('interactive research does not use general knowledge when no pages can be read', async () => {
+  const { fetchImpl } = mkFetch({ [TAVILY_URL]: tavilyOk(RESULTS), [FIRECRAWL_URL]: fcFail() });
+  const { lanes, seen } = mkLane('A guess');
+  const r = await runResearch('q', deps(fetchImpl, lanes, { brief: true }));
+  assert.equal(r.ok, false);
+  assert.equal(seen.prompts.length, 0);
+  assert.match(r.text, /No web sources could be read/);
+});
+
+test('interactive research rejects unsupported answers and lists the pages checked', async () => {
+  const { fetchImpl } = mkFetch({ [TAVILY_URL]: tavilyOk(RESULTS), [FIRECRAWL_URL]: fcOk('reading') });
+  const { lanes } = mkLane('Fake [2] https://invented.org\nA guess');
+  const r = await runResearch('q', deps(fetchImpl, lanes, { brief: true }));
+  assert.equal(r.ok, false);
+  assert.match(r.text, /Not enough evidence/);
+  assert.match(r.text, /nodejs.org/);
+  assert.doesNotMatch(r.text, /Fake|invented|guess/);
+});
+
+test('a scraped error page is not evidence even with non-empty Markdown', async () => {
+  const errorPage = { ok: true, json: async () => ({ success: true, data: { markdown: 'not found', metadata: { statusCode: 404 } } }) };
+  const { fetchImpl } = mkFetch({ [TAVILY_URL]: tavilyOk(RESULTS), [FIRECRAWL_URL]: [errorPage, fcOk('actual page')] });
+  const { lanes, seen } = mkLane('Fact [1].');
+  const r = await runResearch('q', deps(fetchImpl, lanes, { brief: true }));
+  assert.equal(r.ok, true);
+  assert.doesNotMatch(seen.prompts[0][0].content, /not found/);
+  assert.match(r.text, /1\. \[developer.mozilla.org\]/);
+});

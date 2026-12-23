@@ -75,7 +75,7 @@ test('memory only sends selected, unchanged sources, including explicit preferen
 
 test('existing handwriting OCR is recalled, and invalidated on stroke changes',t=>{
   const {ws,enable,search}=fixture(t);
-  const data={pages:[{id:'a',pageHtml:'<p>Typed minerals</p>',strokes:[{p:[[0,0],[1,1]]}]}]};
+  const data={pages:[{id:'a',pageHtml:'<p>Typed minerals '+'and more '.repeat(100)+'</p>',strokes:[{p:[[0,0],[1,1]]}]}]};
   write(ws,'data/notes/entry-ink.json',data);enable('notes');
   const before=search('typed minerals').hits[0];
   const check=search('quartz',{},(app,index)=>{
@@ -87,9 +87,47 @@ test('existing handwriting OCR is recalled, and invalidated on stroke changes',t
   assert.equal(check.pending,1);
   assert.deepEqual(search('typed minerals').hits[0],before);
   assert.equal(search('quartz').hits[0].ocrText,true);
+  assert.match(search('minerals quartz').hits[0].excerpt,/quartz/);
   data.pages[0].strokes=[];
   write(ws,'data/notes/entry-ink.json',data);
   assert.equal(search('quartz').hits.length,0);
+});
+
+test('related recall uses only enabled, visible pages, including handwriting and photo labels',t=>{
+  const {ws,enable,change,search}=fixture(t);
+  const anchor={app:'notes',path:'entry-current.json',pageId:'first'};
+  const current=note('Minerals');
+  Object.assign(current.pages[0],{strokes:[{p:[[0,0],[1,1]]}],images:[{path:'uploads/rock.png'}]});
+  current.pages.push({id:'next',pageHtml:'<p>other topic</p>'});
+  write(ws,'data/notes/entry-current.json',current);
+  write(ws,'data/smart-notebook/nb/a.json',note('quartz crystal'));
+  write(ws,'data/smart-notebook/nb/b.json',note('basalt glass'));
+  write(ws,'data/smart-notebook/nb/c.json',note('other topic'));
+  enable('smart-notebook');
+  assert.deepEqual(search('',{anchor}).hits,[]);
+  const {version}=enable('notes');
+  search('',{},(app,index)=>{
+    if (app!=='notes') return;
+    const r=index.records[0];
+    applyOcr(r,'ink',r.need.ink,{ok:true,text:'quartz'});
+    applyOcr(r,'photo',r.need.photo,{ok:true,text:'igneous',labels:['basalt']});
+    saveIndex(ws,app,index);
+  });
+  const {hits}=search('What should I revisit?',{anchor});
+  assert.equal(hits.length,3);
+  assert.ok(hits[0].current);
+  assert.ok(hits[0].ocrText);
+  assert.deepEqual(hits.slice(1).map(h=>h.excerpt).sort(),['basalt glass','quartz crystal']);
+  assert.equal(search('glass',{anchor}).hits[0].excerpt,'basalt glass');
+  assert.deepEqual(search('',{anchor:{...anchor,pageId:'gone'}}).hits,[]);
+  const memory={version,anchor,ids:[hits[1].id]};
+  const answer=memoryPrompt(ws,{message:'Revisit?',memory});
+  assert.equal(answer.image,undefined);
+  assert.doesNotMatch(answer.prompt,/Minerals|igneous|current.json/);
+  assert.match(search('Minerals basalt',{visualOnly:true}).hits[0].excerpt,/Minerals[\s\S]*basalt/);
+  change({op:'hide',id:hits[0].group,text:'current'});
+  assert.deepEqual(search('',{anchor}).hits,[]);
+  assert.equal(memoryPrompt(ws,{message:'Revisit?',memory}),null);
 });
 
 test('damaged memory cannot be overwritten and linked sources stay outside recall',t=>{

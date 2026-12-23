@@ -16,6 +16,7 @@ test('[webkit-ci] tablet study — spring starter, resume, Ask Elf, cards and PD
     window.questions=[];
     window.addEventListener('message',e=>{
       const m=e.data;
+      if(m?.kind==='elf-memory') window.memoryPage=m.anchor;
       if(m?.pa!=='req'||m.kind!=='chat') return;
       e.stopImmediatePropagation();
       questions.push(m.message);
@@ -63,7 +64,22 @@ async function starter(page,shot){
   await f.locator('#course-pick').selectOption('');
   await page.setViewportSize({width:1280,height:800});
   const id=H.index()[1].id,book='[data-open="'+id+'"]';
+  // Hold the actual read. The Add control must not edit the opening placeholder.
+  await f.evaluate(id=>{
+    const req=PA.req;
+    PA.req=async(kind,o)=>{
+      if(kind==='data'&&o.path===path(id)){
+        PA.req=req;
+        await new Promise(resolve=>{window.releaseRead=resolve;});
+      }
+      return req(kind,o);
+    };
+  },id);
   await click(book);
+  await f.waitForFunction(()=>!!window.releaseRead);
+  assert.ok(await f.locator('.pan-add').isDisabled());
+  await f.evaluate(()=>window.releaseRead());
+  await f.waitForFunction(id=>curId===id&&!pad.loadState().locked,id);
   await click('.pan-add');
   await f.waitForFunction(()=>pad.scroll.info().cur===1);
   await click('.pan-hx');
@@ -77,6 +93,9 @@ async function checkAssistant(f,click,page,id,shot){
   await click('.pan-hask');
   await f.locator('#sn-chat').waitFor();
   assert.equal(await f.locator('#sn-source').inputValue(),'page');
+  await click('#sn-chat .pac-memory');
+  await page.locator('#emClose').click();
+  assert.deepEqual(await page.evaluate(()=>window.memoryPage),{path:'nb/'+id+'.json',page:1,pageId:H.notebook(id).pages[1].id});
   let sent=0;
   const send=async()=>{
     await f.fill('#sn-chat .pac-inp','Explain momentum');

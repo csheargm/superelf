@@ -4886,6 +4886,7 @@
         flipping=false; setupCanvases(true); });
     }
     async function addPage(){
+      if(guard.state().locked) return false;  // quick gestures can also reach the opening placeholder
       if(roRefuse()) return false;                              // a launch copy grows no page (roRefuse)
       if(scrollView) await strokeDone();                        // scroll view: a stroke under the nib ends with its lift, never cut by the save (flipping ends it on the outgoing page)
       await flushSave();                                        // land the OUTGOING page before the notebook grows
@@ -4982,6 +4983,7 @@
     function showOpening(){ showLock(LOAD_TXT.opening,'',true); }
     function renderLock(s){
       if(!lockEl||destroyed) return;
+      addBtn.disabled=!!s.locked;
       clearTimeout(lockShowT); lockShowT=0; clearTimeout(lockStallT); lockStallT=0; clearTimeout(calmT); calmT=0;
       if(strictPv&&strictPv.newer) return;   // the line offers the node's copy; the copy stays read-only meanwhile
       // The note is read but the host's gate (strictRelease) is still shut: the same small "Updating…" state, nothing writes.
@@ -5907,6 +5909,12 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
+    // A visible preview can belong to another note. Only quote or recall the active page.
+    memoryPage(pad,doc){
+      const state=pad.loadState(), visible=pad.scroll.position(), info=pad.scroll.info();
+      if(state.locked||state.opening||info.readOnly||(visible&&(visible.d||visible.i!==info.cur))) return;
+      return {...doc,page:info.cur,pageId:pad.pageId(info.cur)};
+    },
     ink:Object.freeze({drawStroke,drawPens,drawFlat,segTo,segWidth,liftTail,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA}),   // the shared stroke renderer + Pencil guard (R3): PAInkAnchor draws with these
     palette:palette(),                      // the pen palette (colours, tools, icons, sizes) the verse-ink pen sheet reuses (R3)
     mount:(host,opts)=>Note(host, opts||{}),
