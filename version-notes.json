@@ -1,4 +1,13 @@
 {
+  "v5.88.0": {
+    "date": "2026-12-22",
+    "time": "2026-12-23T02:50:31.084Z",
+    "features": [
+      "智能笔记本课程书架、全屏书写、学习助手与日记跨年归档 · Course shelves, full-page handwriting, Ask Elf study tools and annual journal rollover"
+    ],
+    "fixes": [],
+    "through": "3a8675ecd8a70a28d0737b700442c1b42a292ebb"
+  },
   "v5.87.1": {
     "date": "2026-12-22",
     "time": "2026-12-22T22:47:12.028Z",
