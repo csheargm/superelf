@@ -52,6 +52,16 @@ async function starter(page,shot){
   }
   await f.evaluate(()=>window.PATips?.dismiss());
   await shot('Tablet-shelf');
+  await page.setViewportSize({width:390,height:844});
+  await f.locator('#course-pick').selectOption('MATH 52');
+  await f.locator('.cont').waitFor();
+  assert.ok(await f.evaluate(()=>['#semester','#course-pick','#starter'].every(s=>{
+    const r=document.querySelector(s).getBoundingClientRect();
+    return r.width>=44&&r.left>=0&&r.right<=innerWidth;
+  })));
+  await shot('Phone-courses');
+  await f.locator('#course-pick').selectOption('');
+  await page.setViewportSize({width:1280,height:800});
   const id=H.index()[1].id,book='[data-open="'+id+'"]';
   await click(book);
   await click('.pan-add');
