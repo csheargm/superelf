@@ -56,6 +56,8 @@ test('the Bible reopens where you were reading; Search lists the history newest 
     f = await openBible(page);
     assert.deepEqual(await where(f), [0, '2'], 'reopened at Genesis 2');
     await f.evaluate(() => document.getElementById('search-btn').click());
+    // The saved device position can show Genesis before reading.json answers.
+    await f.waitForSelector('#search-results .prh-row');
     const list = await rows(f);
     assert.equal(list[0], '创世记 Genesis 第 2 章 | 刚刚 · Just now');
     assert.match(list[1], /^创世记 Genesis 第 1 章 \| /);
@@ -87,6 +89,29 @@ test('the Bible reopens where you were reading; Search lists the history newest 
     await read(f);
     await f.evaluate(() => document.getElementById('search-btn').click());
     assert.equal((await rows(f)).length, 1, 'only the chapter reopened just now');
+  } finally { await ctx.close(); }
+});
+
+test('a history list opened before the store responds fills without reopening Search', { skip }, async () => {
+  const ctx = await browser.newContext();
+  await ctx.addInitScript(t => { try { localStorage.setItem('pa_session', t); } catch {} }, OWNER_TOKEN);
+  try {
+    const f = await openBible(await ctx.newPage());
+    const counts = await f.evaluate(async () => {
+      const box = document.createElement('div');
+      document.body.appendChild(box);
+      const entry = { b: 0, c: 2, at: Date.now() };
+      const history = PAReadingHistory.attach({
+        store: { read: async () => ({ status: DATA.ST.loaded, data: { history: [entry] } }) },
+        ST: DATA.ST, bookName: () => ({ en: 'Genesis', zh: '创世记' }),
+      });
+      const pending = history.restore();
+      history.render(box);
+      const before = box.querySelectorAll('.prh-row').length;
+      await pending;
+      return [before, box.querySelectorAll('.prh-row').length];
+    });
+    assert.deepEqual(counts, [0, 1]);
   } finally { await ctx.close(); }
 });
 
