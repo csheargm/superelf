@@ -92,7 +92,7 @@ const REJECT = {
   'namespaced element': svg('<svg:rect/>'),
   'xmlns:xlink': svg('', VB + ' xmlns:xlink="http://www.w3.org/1999/xlink"'),
   'foreign xmlns': '<svg xmlns="http://www.w3.org/1999/xhtml" ' + VB + '/>',
-  'text element': svg('<text>I love you</text>'),
+  'text without coordinates': svg('<text>I love you</text>'),
   'stray text': svg('hello'),
   'duplicate attribute': svg('<rect fill="#000" fill="#fff"/>'),
   'more than 64 attributes on one element': svg(`<rect ${Array.from({ length: 65 }, (_, i) => `a${i}="1"`).join(' ')}/>`),

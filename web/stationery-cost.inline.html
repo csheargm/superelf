@@ -46,7 +46,7 @@ window.PAStationeryCost=(function(){
   // x 95 <use> with fill AND stroke: 12.5 s; fill only 1.35 s; 40 nested <g opacity> round one rect x 115: 12.2 s).
   // Paint is INHERITED (a lent stroke: 11.7 s), so it goes down every path as bits: 1 fill, 2 stroke. Only 'none'
   // stops a paint, in CSS whitespace only (WS): "&#160;none" is not 'none' to Chromium (black, 11.6 s).
-  const SHAPES=Object.assign(Object.create(null),{path:1,rect:1,circle:1,ellipse:1,line:1,polyline:1,polygon:1});   // element names, as EFFECT
+  const SHAPES=Object.assign(Object.create(null),{text:1,path:1,rect:1,circle:1,ellipse:1,line:1,polyline:1,polygon:1});   // element names, as EFFECT
   const GROUPS=Object.assign(Object.create(null),{g:1,svg:1,use:1});
   const paintOf=(n,up)=>{ const f=attr(n,'fill'), s=attr(n,'stroke');
     return (f==null?up&1:NONE.test(f)?0:1)|(s==null?up&2:NONE.test(s)?0:2); };
@@ -155,7 +155,7 @@ window.PAStationeryCost=(function(){
   }
   // n drawn with paint p (its own fill and stroke, inherited where it sets none).
   function combine(n,p,edges,got,P,G){
-    const r={size:1,passes:0,layers:layered(n,p)?1:0,paint:SHAPES[n.name]?drawPrice(n,p,P,G):0,fx:false,depth:0,nested:false};
+    const r={size:n.text?n.text.length:1,passes:0,layers:layered(n,p)?1:0,paint:SHAPES[n.name]?drawPrice(n,p,P,G):0,fx:false,depth:0,nested:false};
     for(const [t,tp,kind] of edges){ const c=got(t,tp);
       r.fx=r.fx||c.fx; r.nested=r.nested||c.nested; r.depth=Math.max(r.depth,c.depth+(kind?1:0));
       // A gradient or pattern is not drawn where url(#id) names it: each shape that paints with it pays, in

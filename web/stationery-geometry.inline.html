@@ -103,6 +103,8 @@ window.PAStationeryGeometry=(function(){
     else if(N==='circle') r={len:2*Math.PI*g('r'), w:2*g('r'), h:2*g('r'), segs:4, cross:2, lines:256};
     else if(N==='ellipse') r={len:2*Math.PI*Math.max(g('rx'),g('ry')), w:2*g('rx'), h:2*g('ry'), segs:4, cross:2, lines:256};
     else if(N==='line'){ const w=Math.abs(len(attr(n,'x2'),0)-len(attr(n,'x1'),0)), h=Math.abs(len(attr(n,'y2'),0)-len(attr(n,'y1'),0)); r={len:Math.hypot(w,h), w, h, segs:1, cross:1, lines:1}; }
+    // The cost model charges text per character. Bound inherited paint by the full page.
+    else if(N==='text') r={len:0,w:PAGE_W,h:PAGE_H,segs:0,cross:0,lines:0};
     else if(N==='path') r=pathGeom(attr(n,'d')||'');
     else { const v=attr(n,'points')||'', p=list(v).map(Number), m=p.length>>1;   // polyline, polygon
       r=p.every(isFinite)?pathGeom(m?'M'+p.slice(0,2*m).join(' ')+(N==='polygon'?'Z':''):''):unread(v); }

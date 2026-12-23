@@ -24,7 +24,7 @@ window.PAStationerySanitize=(function(){
   // ── The allow-list. An ELEMENT off it is REJECTED, never repaired: a template that needed repairing
   //    is one whose author meant something we would be guessing at. An ATTRIBUTE off it is dropped
   //    when harmless (attrOk); what is drawn is still built from this list alone. ─────────────────
-  const ELEMENTS=new Set(('svg g defs path rect circle ellipse line polyline polygon linearGradient '+
+  const ELEMENTS=new Set(('svg text g defs path rect circle ellipse line polyline polygon linearGradient '+
     'radialGradient stop clipPath mask pattern use filter feGaussianBlur feTurbulence '+
     'feDisplacementMap feColorMatrix feOffset feBlend feComposite feFlood feMerge feMergeNode').split(' '));
   const ATTRS=new Set(('fill stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray opacity '+
@@ -50,6 +50,30 @@ window.PAStationerySanitize=(function(){
   // so these three are kept only as none or one url(#id). Any other value is dropped (R13 round 2).
   const ONE_REF=new RegExp('^'+REF_URL.source);
   for(const k of ['filter','mask','clip-path']) SHAPED[k]=(v)=>{ const t=v.trim(), m=ONE_REF.exec(t); return t==='none'||!!m&&m[0]===t; };
+  // A line of lettering is a direct child of the page. No nested markup, references,
+  // effects or reusable ids. Generic fonts keep rendering independent of external files.
+  const TYPE=new Map([
+    ['font-family',/^(serif|sans-serif|monospace)$/],
+    ['font-size',/^(?:[1-9]|[1-8]\d|9[0-6])(?:px)?$/],
+    ['font-weight',/^(normal|bold|[1-9]00)$/],
+    ['font-style',/^(normal|italic)$/],
+    ['text-anchor',/^(start|middle|end)$/],
+    ['letter-spacing',/^-?[0-8](?:\.\d{1,2})?(?:px)?$/]
+  ]);
+  for(const k of TYPE.keys()) ATTRS.add(k);
+  const MAX_LINES=8, MAX_LINE=96;
+  function lineError(node){
+    const a=new Map(node.attrs);
+    if(!node.text?.trim()||node.text.length>MAX_LINE) return 'expected 1 to '+MAX_LINE+' characters per line';
+    if(/[\u0000-\u001f\u007f-\u009f\ud800-\udfff\ufffe\uffff]/u.test(node.text)) return 'invalid text character';
+    for(const k of ['x','y']) if(!/^\d{1,4}(?:\.\d+)?$/.test(a.get(k)||'')) return 'text needs one numeric '+k;
+    for(const [k,v] of a){
+      if(TYPE.has(k)){ if(!TYPE.get(k).test(v)) return 'invalid '+k; }
+      else if(k==='fill'){ if(!/^(?:#[0-9a-f]{3}|#[0-9a-f]{6}|[a-z]+)$/i.test(v)) return 'expected a plain text colour'; }
+      else if(k!=='x'&&k!=='y') return 'unsupported text attribute '+k;
+    }
+    return '';
+  }
   const NAME=/^[A-Za-z][A-Za-z0-9_.-]*$/;       // no ':' — a namespaced name is rejected by construction
   const ID=/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
   const ENT=Object.assign(Object.create(null),{amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"});   // keyed by the input: no prototype (&constructor;)
@@ -84,7 +108,7 @@ window.PAStationerySanitize=(function(){
   function parse(src){
     const TAG=/<([A-Za-z][^\s/>]*)/y, CLOSE=/<\/([^\s>]+)\s*>/y;
     const AT=/\s*(?:(\/>|>)|([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'))/y;
-    let i=0, root=null, count=0; const stack=[];
+    let i=0, root=null, count=0, lines=0; const stack=[];
     const head=/^\uFEFF?(<\?xml\s[^<>?]*\?>)?/.exec(src); i=head[0].length;
     while(i<src.length){
       if(src.startsWith(CMT_OPEN,i)){ const j=src.indexOf(CMT_CLOSE,i+4); if(j<0) return err('unclosed comment'); i=j+3; continue; }
@@ -97,6 +121,8 @@ window.PAStationerySanitize=(function(){
         if(m[1].includes(':')) return err('namespaced element <'+m[1]+'>');
         if(!NAME.test(m[1])) return err('bad element name');
         if(!ELEMENTS.has(m[1])) return err('element <'+m[1]+'> is not allowed');
+        if(stack.at(-1)?.name==='text') return err('markup inside text');
+        if(m[1]==='text'&&(stack.length!==1||++lines>MAX_LINES)) return err('use up to '+MAX_LINES+' text lines directly under svg');
         const node={name:m[1],attrs:[],kids:[]};
         if(++count>MAX_NODES) return err('too many elements');
         if(stack.length) stack[stack.length-1].kids.push(node);
@@ -106,7 +132,13 @@ window.PAStationerySanitize=(function(){
         i=AT.i; if(how==='open'){ stack.push(node); if(stack.length>MAX_DEPTH) return err('nested too deep'); }
         continue; }
       const j=src.indexOf('<',i), txt=src.slice(i,j<0?src.length:j);
-      if(/\S/.test(txt)) return err('text content is not allowed'); i=j<0?src.length:j;
+      const parent=stack.at(-1);
+      if(parent?.name==='text'){
+        const d=decodeEnt(txt); if(d.bad) return err(d.bad);
+        parent.text=(parent.text||'')+d.v;
+        if(parent.text.length>MAX_LINE) return err('text line too long');
+      }else if(/\S/.test(txt)) return err('text content is not allowed');
+      i=j<0?src.length:j;
     }
     if(stack.length) return err('unclosed <'+stack[stack.length-1].name+'>');
     return root?{ok:true,root,count}:err('empty document');
@@ -133,6 +165,7 @@ window.PAStationerySanitize=(function(){
     if(name==='href') return el==='use'&&/^#[A-Za-z_][A-Za-z0-9_.-]*$/.test(v)?'':'href to anything but #id';
     if(/^(?:href|src|srcset|style)$/i.test(name)) return 'attribute '+name+' is not allowed';   // a reference, or CSS (a second language)
     const why=valueOk(name,v); if(why) return why;
+    if(TYPE.has(name)&&el!=='text') return DROP;
     if(SHAPED[name]) return SHAPED[name](v)?'':DROP;
     return ATTRS.has(name)?'':DROP;
   }
@@ -143,6 +176,7 @@ window.PAStationerySanitize=(function(){
       if(k==='id'&&ids.has(v)) return 'duplicate id #'+v;   // the browser draws the FIRST, ids would measure the last
       keep.push([k,v]); if(k==='id') ids.set(v,node); if(k==='href') uses.push(v.slice(1)); }
     node.attrs=keep;                                 // a dropped attribute is neither measured nor emitted
+    if(node.name==='text'){ const why=lineError(node); if(why) return why; }
     if(!lim.why) lim.why=limitsWhy(node);           // a SIZE (octaves, a filter's steps or region, stops): noted, and every rule still read
     for(const kid of node.kids){ const why=walk(kid,false,ids,uses,dropped,lim); if(why) return why; }
     return '';
@@ -159,6 +193,7 @@ window.PAStationerySanitize=(function(){
     let a=n.attrs.filter(x=>!(isRoot&&(x[0]==='width'||x[0]==='height'||x[0]==='xmlns')));
     if(isRoot) a=[['xmlns',SVG_NS],['width',String(PAGE_W)],['height',String(PAGE_H)]].concat(a);
     const open='<'+n.name+a.map(x=>' '+x[0]+'="'+esc(x[1])+'"').join('');
+    if(n.name==='text') return open+'>'+esc(n.text)+'</text>';
     return n.kids.length?open+'>'+n.kids.map(k=>emit(k,false)).join('')+'</'+n.name+'>':open+'/>';
   }
   const byteLen=(s)=>typeof TextEncoder!=='undefined'?new TextEncoder().encode(s).length:s.length*3;
@@ -199,7 +234,7 @@ window.PAStationerySanitize=(function(){
   // work budget or passed its one deadline (stationery-simplify WORK, SIMPLIFY_MS): TOO_COMPLEX, the one result flagged `over`
   // (shown plain). Neither a limit nor the budget is loosened.
   const TOO_COMPLEX='太复杂，iPad 画不动 · Too complex for the iPad to draw — 请重试或要求简单些 · try again or ask for a simpler design';
-  const copy=(n)=>({name:n.name,attrs:n.attrs.map((a)=>a.slice()),kids:n.kids.map(copy)});   // depth <= MAX_DEPTH: parse() checked
+  const copy=(n)=>({name:n.name,text:n.text,attrs:n.attrs.map((a)=>a.slice()),kids:n.kids.map(copy)});   // depth <= MAX_DEPTH: parse() checked
   const noteOf=(s)=>{ s=s.filter((x,i)=>!s.slice(i+1).some((y)=>y.of&&y.of===x.of));      // a later step of one kind covers an earlier
     return '已简化：去掉了'+s.map((x)=>x.zh).join('、')+' · Simplified to draw fast, without '+s.map((x)=>x.en).join(', '); };
   function simplify(svg,o){
