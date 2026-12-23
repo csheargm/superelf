@@ -903,6 +903,12 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_STUDY_READER_UI-->', file: 'study-reader.inline.html' },
   // Smart Notebook only.
   { marker: '<!--PA_STUDY_REVIEW_UI-->', file: 'study-review.inline.html' },
+  // Reading and handwriting layout.
+  { marker: '<!--PA_JOURNAL_DESIGN_UI-->', file: 'journal-design.inline.html' },
+  // Reading and handwriting layout.
+  { marker: '<!--PA_BIBLE_DESIGN_UI-->', file: 'bible-design.inline.html' },
+  // Optional verse-by-verse paging.
+  { marker: '<!--PA_BIBLE_PAGES_UI-->', file: 'bible-pages.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

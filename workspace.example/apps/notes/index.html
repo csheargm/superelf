@@ -52,10 +52,10 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--
 <!-- The one persistent failure surface for this app. It is EMPTY and hidden until something
      fails; see the PA_NOTICE CSS block for why it is fixed and why its z-index is what it is. -->
 <div id="pa-notice" class="pa-notice"></div>
-<!-- The shared handwriting engine (web/note-ui.inline.html) — its full-screen surface is the app. -->
 <!--PA_NOTE_UI-->
 <!--PA_BOOKSHELF_UI-->
 <!--PA_JOURNAL_BOOKS_UI-->
+<!--PA_JOURNAL_DESIGN_UI-->
 <!-- The shared PAChat component — provides PAChat.listDrawer for the notes list drawer (☰),
      and PAChat.panel for the Ask-AI rail. -->
 <!--PA_CHAT_UI-->
@@ -305,7 +305,8 @@ const PREVIEW_MAX=2000;                 // plaintext kept in the index for the d
 const TITLE_MAX=40;                     // derived-title length cap (first line of the page)
 // A blank page's creation time, minted once so the title on screen is the one that gets stored
 // when the page is promoted to a real entry. Reset by newEntry().
-let blankAt=Date.now();
+// Reserve the page's chat key before its first save, without creating an empty entry.
+let blankAt=Date.now(), blankNote={id:genId()};
 // The default name for an unnamed note comes from PANote, so Journal, Bible and the server
 // all produce ONE string (R3). A handwriting-only page therefore reads 'New Note 新笔记 · 14:32'
 // in the drawer instead of a row of identical 'Untitled's.
@@ -568,13 +569,14 @@ const contentPath=id=>id?entryPath(id):'blank-page';
 // A blank page becomes a listed entry only once it has content (first save) — keeps the list
 // free of empty notes. Synchronous state mutation; the notebook write is done by save() itself.
 function promoteNote(nb){
-  const id=genId(), now=Date.now();
+  const {id,chat}=blankNote, now=Date.now();
   // A blank annual page left open over New Year belongs to the year of its first save.
   const created=!S.blankBook&&new Date(blankAt).getFullYear()!==new Date(now).getFullYear()?now:blankAt;
   const e={id,title:'',created,updated:now,preview:previewOf(nb)};
+  if(chat) e.chat=chat;
   if(S.blankBook) e.journal=S.blankBook.slice(2);
   S.entries.unshift(e); curId=id; scheduleIndex(); syncDrawer();
-  // The id was minted a line ago, so entry-<id>.json is a path nothing has ever written. That is
+  // The id was reserved for this page, so entry-<id>.json is a path nothing has ever written. That is
   // the legitimate DATA.fresh claim (SUMMARY_HOOKS.saveNote makes the same one); without it the first write of a brand-new note could not
   // be made at all once a future caller passes {replaces:true}.
   DATA.fresh(entryPath(id));
@@ -672,13 +674,13 @@ const drawer=PAChat.listDrawer({
     // without opening each one. e.chat is the same pointer Ask AI reopens.
     ai:!!e.chat, pin:!!e.pin })),
 });
-// Refresh the drawer after any change (no-op while closed); re-mark the open row.
 if(window.PAJournalBooks) S.shelf=PAJournalBooks.attach({
   state:S,pad,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
   flushIndex,writeIndex:writeIndexNow,all:()=>drawer.open(),blank:newEntry,
   open:async(id,page)=>{ if(await openEntry(id,null,{page})!==false&&curId===id) pad.goPage(page); },
 });
-function syncDrawer(){ if(S.shelf) S.shelf.sync(); if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line and prev / next follow every note switch
+function syncDrawer(){
+  if(S.shelf) S.shelf.sync(); window.PAJournalDesign?.sync(pad,curId&&entryById(curId),blankAt); if(drawer.isOpen()) drawer.refresh(); drawer.setActive(curId); if(book) book.sync(); }   // book.sync: the date line and prev / next follow every note switch
 if(window.PAYearBook) book=PAYearBook.attach({pad, entries:journalRows, todayEntries:()=>S.shelf?S.shelf.series():S.entries, curId:()=>curId,
   created:()=>{ const e=curId&&entryById(curId); return e?e.created:blankAt; },
   open:(id,page)=>openEntry(id,null,{page}), blank:()=>newEntry()});
@@ -706,21 +708,22 @@ const askData={
   summary:SUMMARY_HOOKS,               // the rail's own drawer and its Save as note (plan E)
   contextPrefix:(body,k)=>{ const e=entryOfScope(k);
     return e ? ('About my journal note "'+displayTitle(e)+'" · 关于我的日记《'+displayTitle(e)+'》\n\n'+body) : body; },
-  getConvoId:(k)=>{ const e=entryOfScope(k); return e&&e.chat; },
+  getConvoId:(k)=>{ const e=entryOfScope(k); return !curId&&scopeId(k)===blankNote.id?blankNote.chat:e&&e.chat; },
   // AWAITED, and it must be self-sufficient: chat-ui calls setCid without awaiting, so this is
   // the only place the outcome can be handled — writeIndexNow puts its own failure on the notice.
   setConvoId:async(k,id)=>{
     const e=entryOfScope(k);
-    // A blank page has no entry yet. Binding a thread to the literal scope "blank" would give
-    // every future unsaved note the SAME conversation — the "null scope" defect from the Bible
-    // app, which every later chat then overwrote.
-    if(!e) return {ok:true};
+    if(!e){
+      if(!curId&&scopeId(k)===blankNote.id) blankNote.chat=id;
+      return {ok:true};
+    }
     e.chat=id; return writeIndexNow();
   },
   // Deleting a conversation from the ☰ list must release the note pointing at it, or the next
   // question sends a dead id, the server quietly opens a new thread, and the note's history is
   // orphaned with no sign that anything was lost.
   unbindConvo:(id)=>{ if(!id) return;
+    if(blankNote.chat===id) delete blankNote.chat;
     let changed=false;
     for(const e of S.entries) if(e.chat===id){ delete e.chat; changed=true; }
     if(changed) scheduleIndex();
@@ -740,7 +743,7 @@ let rail=null, railChat=null, fsChat=null, askChat=null, askOpen=false;   // ask
 const splitOn=()=>!!(window.PASplit&&PASplit.available&&PASplit.gateOpen());
 // The thread is bound to the NOTE, so follow-up questions continue the same conversation and a
 // note you come back to still has what you asked about it.
-const chatScope=()=>'note:'+(curId||'blank');
+const chatScope=()=>'note:'+(curId||blankNote.id);
 const OCR_PROMPT=
   'Transcribe this photographed document into text, keeping its headings and numbering · '+
   '请将这张文档照片转写为文字，保留标题与编号。\n\n'+
@@ -749,7 +752,7 @@ const OCR_PROMPT=
 function ensureRail(){
   if(rail||!splitOn()) return rail;
   rail=PASplit.open({ ratio:0.34, slots:[
-    { key:'chat', title:'问一问 · Ask AI', zone:'right', min:280, collapsed:true,
+    { key:'chat', title:'✦ Ask Elf', zone:'right', min:280, collapsed:true,
       mount:(host,r)=>{ railChat=PAChat.panel(Object.assign({ host }, askData, {
         // PAChat calls this before opening a thread from its own ☰ list, so tapping a chat row
         // expands the slot instead of loading into a pane nobody can see.
@@ -780,7 +783,7 @@ async function openAsk(scope){                     // scope: a thread other than
   const s=scope||chatScope();
   if(await chat.open(s)===false||(!scope&&chatScope()!==s)) return false;   // AWAITED: false = superseded or the note changed meanwhile
   if(askChat!==chat) return false;   // another Ask AI switched the surface while this one loaded   // AWAITED: a send before this lands in the wrong thread; false = superseded or the note changed meanwhile
-  return chat;   // the surface that opened, for the caller's send
+  window.PAJournalDesign?.decorate(chat,pad,s); return chat;
 }
 
 // THE CHAT FOLLOWS THE NOTE, BOTH WAYS. Called on every note switch:
@@ -790,12 +793,12 @@ async function openAsk(scope){                     // scope: a thread other than
 //                                     is the one thing a per-note chat must never do.
 // No notice when there is no rail: on a phone the user opened a NOTE, they did not ask for a
 // chat, and a warning about screen width would be an answer to a question nobody asked.
-function syncAsk(){
+function syncAsk(){ window.PAJournalDesign?.release(railChat); window.PAJournalDesign?.release(fsChat);
   if(!splitOn()||!ensureRail()||!railChat){ if(fsChat&&fsChat.isOpen()){ fsChat.hide(); askOpen=false; } return; }   // a phone's full-screen chat belongs to the note it was opened on
   const e=curId?entryById(curId):null;
   // PANote.prefs().openAi (app pref in ⚙ Settings, default off): a note with a conversation opens ALONE unless
   // asked for; ✨ (onAsk → openAsk) still reopens the bound thread. Read per open, so a toggle applies next time.
-  if(e&&e.chat&&PANote.prefs().openAi){ rail.open(); rail.expand('chat'); askOpen=true; askChat=railChat; railChat.open(chatScope()); }
+  if(e&&e.chat&&PANote.prefs().openAi){ rail.open(); rail.expand('chat'); askOpen=true; askChat=railChat; railChat.open(chatScope()); window.PAJournalDesign?.decorate(railChat,pad,chatScope()); }
   else { rail.collapse('chat'); askOpen=false; }
 }
 
@@ -835,7 +838,7 @@ async function openEntry(id,at,o){               // o.keepRail: the rail stays a
 }
 async function newEntry(k=S.shelf&&S.shelf.active()){
   const from=outgoingPath();
-  const r=await pad.reload(()=>{ S.blankBook=k&&k.startsWith('j:')?k:null; curId=null; });   // blank page — promoted on first save
+  const r=await pad.reload(()=>{ S.blankBook=k&&k.startsWith('j:')?k:null; blankNote={id:genId()}; curId=null; });   // blank page — promoted on first save
   if(!r.ok) paNotice(PREV_UNSAVED,'',from);
   blankAt=Date.now(); pad.setTitle(blankTitle()); syncDrawer(); syncAsk();
 }

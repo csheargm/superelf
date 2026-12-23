@@ -73,9 +73,9 @@
   const MIN_LINE_S=0.6;
   // Every line-frame item of ONE line placed: {fx,fy,ext} in, {ox,oy,s} out (+ sh, the slide, when not 0), one scale.
   // `line`: the line's top-left now; `colW`: the column's width now.
-  function placeLine(line,colW,items){
+  function placeLine(line,colW,items,minScale=MIN_LINE_S){
     let right=0, left=Infinity; for(const it of items){ right=Math.max(right,it.fx+it.ext.w); left=Math.min(left,it.fx); }
-    const s=right>0&&colW>0?Math.max(MIN_LINE_S,Math.min(1,colW/right)):1, sh=s===MIN_LINE_S&&colW>0?Math.max(0,Math.min(right*s-colW,left*s)):0;
+    const s=right>0&&colW>0?Math.max(minScale,Math.min(1,colW/right)):1, sh=s===minScale&&colW>0?Math.max(0,Math.min(right*s-colW,left*s)):0;
     return items.map(it=>Object.assign({ox:line.left+it.fx*s-sh,oy:line.top+it.fy*s,s},sh>0?{sh}:{}));
   }
   // A new stroke joins the writing in progress: same line, started soon after, both pieces small, and
@@ -116,7 +116,7 @@
       const k=g.verse+'|'+g.lang; if(!lines.has(k)) lines.set(k,{el,items:[]});
       lines.get(k).items.push({g,fx:f.fx,fy:f.fy,ext:env.extentOf(g)});
     });
-    for(const {el,items} of lines.values()){ const r=env.local(el.getBoundingClientRect()); placeLine(r,env.colW(r),items).forEach((at,i)=>out.set(items[i].g,at)); }
+    for(const {el,items} of lines.values()){ const r=env.local(el.getBoundingClientRect()); const column=el.dataset?.inkColumn; placeLine(r,column?r.width:env.colW(r),items,column||env.column?.wide()?0:MIN_LINE_S).forEach((at,i)=>out.set(items[i].g,at)); }
     return out;
   }
   // A group re-expressed on its line's frame, from where it draws now (`at`) and the line's scale `s`:
@@ -245,7 +245,7 @@
   // line's inset on both sides); wholeOf: the record was pinned to its whole line; measureAt: a range's
   // run on a hidden copy of the line at width w (null w: today's line), relative to the line's top-left.
   function env(o){
-    const colW=lr=>Math.max(1,(o.container.clientWidth||o.container.getBoundingClientRect().width)-2*lr.left);
+    const colW=lr=>o.column&&lr.width?lr.width:Math.max(1,(o.container.clientWidth||o.container.getBoundingClientRect().width)-2*lr.left);
     const wholeOf=(g,el)=>{ const t=o.measurer(el).text, r=o.trimRange(t,{start:0,end:t.length}); return g.charStart===r.start&&g.charEnd===r.end; };
     // This device's font against the one the ink was written in: a run's SUMMED width (runRect) does not
     // depend on wrapping, only on the font. Owner, 2026-11-25: iPad ink re-laid at the iPad's width on a
@@ -291,7 +291,7 @@
       const tops=m.rowTops(s,e); return tops.length&&Math.max(...tops)-Math.min(...tops)<=r.height*0.5?o.local(r):null; };
     const fontKey=el=>{ const cs=getComputedStyle(el); return [cs.fontFamily,cs.fontSize,cs.letterSpacing,cs.lineHeight].join(';'); };
     const sameFont=(el,g)=>fontRatio(el,g.charStart,g.charEnd,g.w,FONT_MAX_CHECKED)===1;
-    return {lineEl:o.lineEl,local:o.local,colW,sameFont,fontKey,measureAt,wholeOf,extentOf,enclosedAt,runNow,memo:new WeakMap(),encMemo:new WeakMap(),nowMemo:new WeakMap()};
+    return {column:o.column,lineEl:o.lineEl,local:o.local,colW,sameFont,fontKey,measureAt,wholeOf,extentOf,enclosedAt,runNow,memo:new WeakMap(),encMemo:new WeakMap(),nowMemo:new WeakMap()};
   }
   window.PAInkFrame={env,NEAR,isSmall,bboxOf,hitGroups,extentOf,ERASE_HIT,BURST_MS,SMALL,NEIGHBOR,isLine,sameLine,handwriting,writtenWidth,placeLine,joinsBurst,frameOf,places,toLine,EPS_W,MIN_LINE_S,clusterOf,relOf,widthChanged,shiftClusters,ENC_GAP,isEnclosure,followEnclosures};
 })();

@@ -981,7 +981,7 @@
         // Save as note · 存为笔记 under a summary answer (plan E, web/drawer-summary.inline.html). TODO(R4 seam): the actions bar → its own inlined part.
         if(window.PADrawerSummary) window.PADrawerSummary.decorate(bar,rawText,{el:bubble,key:scopeKey===undefined?key:scopeKey,convo:(c=>()=>c)(curConvo),hooks:opts.summary||null,fresh:scopeKey!==undefined,prompt});   // both snapshots + the bubble + the prompt: it binds the thread, the refs it was rendered with and the turn; fresh = send()'s own answer (openConvo replays pass no scopeKey), which a summary saves as a note at once
       } else {
-        const editBtn=mkab('pen','Edit'); editBtn.onclick=()=>{ el.inp.value=rawText; autosize(); el.inp.focus(); };
+        const editBtn=mkab('pen','Edit'); editBtn.onclick=()=>{ scopeDraft(); el.inp.value=rawText; autosize(); el.inp.focus(); };
         bar.appendChild(editBtn);
       }
       el.log.appendChild(bar); pin(); updateScroll();
@@ -1113,12 +1113,20 @@
     // open() resolves false when a newer open/openConvo/newChat superseded it, so a caller that acts on the
     // opened thread (e.g. a picture ask) can stop instead of writing into whatever thread is shown now.
     let _openP, _closeN=0;   // _closeN: ✕ taps (full-screen and rail alike)
+    // A host can add private text to the composer. Edits stay in this thread until sent.
+    let originalDraft=null;
+    function scopeDraft(){ if(originalDraft===null) originalDraft=el.inp.value; }
+    function releaseDraft(){
+      if(originalDraft===null) return;
+      el.inp.value=originalDraft; originalDraft=null; autosize();
+    }
     function open(k){
       el.inp.focus(); drawer.close(); closeSheets();
       if(k===loadedKey&&scopeNow(k)===loadedAt){ const c=_closeN; return Promise.resolve(_openP).then(r=>r===false||_closeN!==c?false:r); }     // same thread shown or still loading — keep it, and resolve when it is ready
       const c=_closeN; const p=(_openP=openNow(k)); return p.then(r=>r===false||_closeN!==c?false:r);
     }
     async function openNow(k){
+      releaseDraft();
       const my=++_loadSeq;                  // token for THIS load; a newer open/openConvo/newChat bumps _loadSeq and drops us
       key=k; loadedKey=k; loadedAt=scopeNow(k); atts=[]; renderChips(); el.log.innerHTML='';
       const cid = await getCid(k);
@@ -1181,7 +1189,7 @@
       retireConfirms();   // a new turn (a typed "yes" too) answers every 改 · Apply above it — only once it passed pre-flight (GPT review)
       sending=true; el.go.disabled=true;
       const later=(typed!==null&&el.inp.value!==typed)?el.inp.value:'';   // typed while a host's beforeSend ran: kept as the next draft
-      el.inp.value=''; el.inp.value=later; autosize(); const shown=shownMe(shownUserText(q)); const um=addMsg('me',shown,mine); if(!ext) atts=[]; renderChips();
+      originalDraft=null; el.inp.value=''; el.inp.value=later; autosize(); const shown=shownMe(shownUserText(q)); const um=addMsg('me',shown,mine); if(!ext) atts=[]; renderChips();
       if(q){ addActions(um,'me',shown); lastUser=q; }
       const sendTime=Date.now();
       let _waiting=true, _elTimer=null;
@@ -1295,6 +1303,7 @@
     });
     function showList(){ drawer.open(); }   // ☰ opens the shared drawer; the Bible app calls this
     async function openConvo(id, meta){
+      releaseDraft();
       const my=++_loadSeq;                   // token for THIS load; a newer selection bumps _loadSeq and drops us (mirrors send()'s _rseq)
       key=null; loadedKey='__c:'+id; loadedAt=undefined; curConvo=id; _sel=id; atts=[]; renderChips(); el.log.innerHTML='';   // opening a chat makes it the ONE active row
       // A summary thread reopened from the list gets its scope back (from a stored scope, else its label), so Save as note is offered again and the host's system line applies.
@@ -1313,25 +1322,15 @@
       updateScroll(); el.inp.focus();
     }
     function newChat(){
+      releaseDraft();
       ++_loadSeq;   // invalidate any in-flight convo load so its late resolve can't append into this fresh chat
       if(opts.onShow) opts.onShow();   // a new chat must be on a VISIBLE surface (the drawer's ＋ can fire while the host is hidden/covered)
-      // setActive(null) as well as _sel=null: clearing the VARIABLE without repainting left the
-      // previously opened note still highlighted beside a brand-new empty chat, which reads as
-      // "I picked that note and got a chat instead". setActiveNote() always did both; this did
-      // not. The drawer's highlight must never outlive the selection it represents.
-      // key/loadedKey go too, and that is the whole fix. A new chat used to keep the PREVIOUS
-      // scope's key while clearing curConvo, so the first message created a second conversation
-      // and setCid REBOUND that scope to it — silently orphaning the thread that was there.
-      // Measured on real data: 19 conversations labelled "John 3:2", one pointer, 18 unreachable.
-      // In a keyed app a scope maps to exactly ONE conversation, so a "new chat" must belong to no
-      // scope rather than steal one. It is still a normal conversation and still listed.
+      // Reset the drawer highlight and the scope together so a new chat cannot rebind the old note.
       key=null; loadedKey=null; loadedAt=undefined;
       curConvo=null; _sel=null; drawer.setActive(null); atts=[]; renderChips(); el.log.innerHTML='';   // no drawer close here — the drawer's ＋new closes itself; the top-bar ＋ has no drawer open
       const g=typeof opts.greeting==='function'?opts.greeting(key):opts.greeting; if(g) addMsg('ai',g);
       setTitle('New chat'); el.inp.focus(); updateScroll();
     }
-    // (drawList/noteActions/rowActions/hideList removed — the shared buildDrawer above renders
-    //  the list and owns the ⋯ rename/delete sheet + day-grouping + single-active highlight.)
 
     // wiring
     el.log.addEventListener('click',e=>{ if(e.target.tagName==='IMG') lightbox(e.target.src); });   // tap image → full-screen
@@ -1341,7 +1340,7 @@
     // which would make this button do nothing. scrollTop assignment always works.
     el.scroll.onclick=()=>{ el.log.scrollTop=el.log.scrollHeight; updateScroll(); };
     el.go.onclick=send;
-    el.inp.addEventListener('input',autosize);
+    el.inp.addEventListener('input',()=>{ if(originalDraft!==null&&!el.inp.value) originalDraft=''; autosize(); });
     el.inp.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); send(); } });
     el.plus.onclick=()=>el.file.click();
     // A host's own composer buttons, beside ＋ (opts.tools: [{id,label,svg,onClick}]; the app chat's camera). svg is the host's own markup.
@@ -1457,6 +1456,7 @@
       // A host's status line (Done, Undone, a note): added like every message, so it is pinned above the
       // floating composer row and never left under its chips (owner report 2026-11-24).
       note:(t,id)=>{ const d=addMsg('status',String(t||'')); if(id) d.id=id; return d; },
+      scopeDraft, releaseDraft,
       remeasure:setPill,   // a host that reveals this surface must say so — a hidden composer measures 0 (see PA_PILL_RESERVE)
              prefill:(t)=>{ el.inp.value=t; autosize(); el.inp.focus(); } };   // quick-prompt: fill, let user edit/send
   }

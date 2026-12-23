@@ -68,6 +68,20 @@ test('measurer joins the text nodes a <mark> splits and measures a Range across 
   assert.deepEqual(m.charRect(25), dom.charRect(v.en, 25), 'the last char, in the last node');
 });
 
+test('a WebKit caret fragment at a wrap cannot make one character cover two rows', () => {
+  const dom = makeDom();
+  const line = dom.addVerse(...VERSES[0]).en;
+  const glyph = { left: 12, top: 30, width: 19, height: 21 };
+  dom.document.createRange = () => ({
+    setStart() {}, setEnd() {},
+    getClientRects: () => [{ left: 444, top: 1, width: 1, height: 21 }, glyph],
+    getBoundingClientRect: () => ({ left: 12, top: 1, width: 433, height: 50 }),
+  });
+  const m = dom.PAInkAnchor.measurer(line);
+  assert.deepEqual(m.charRect(3), glyph);
+  assert.deepEqual(m.rowTops(3, 4), [30]);
+});
+
 // ═══ the component on the fake DOM ═══════════════════════════════════════════════════════════
 test('attach needs PANote.ink (never a second renderer), takes PEN only, anchors a stroke to the word under it', () => {
   const dom = makeDom({ width: 400 });
@@ -324,7 +338,7 @@ test('web.mjs registers PAInkAnchor then its pen sheet, then PAAppPrefs (only la
   assert.ok(at > 0, 'ink-anchor is registered');
   assert.equal(files[at + 1], 'ink-pen.inline.html', 'the pen sheet, appended right after it (the registry rule)');
   assert.equal(files[at + 2], 'app-prefs.inline.html', 'the page\'s one prefs chain, appended after it');
-  assert.deepEqual(files.slice(-36), ['settings-rows.inline.html', 'tips.inline.html', 'panel-window.inline.html', 'app-bar.inline.html', 'bar-handle.css', 'reading-history.inline.html', 'ink-frame.inline.html', 'snap.inline.html', 'note-phone.inline.html', 'phone-ui.inline.html', 'note-yearbook.inline.html', 'note-float.inline.html', 'keyboard-inset.inline.html', 'note-scroll.inline.html', 'note-book.inline.html', 'bible-passage.inline.html', 'note-spread.inline.html', 'note-curl.inline.html', 'note-visits.inline.html', 'note-phonetype.inline.html', 'ink-paint.inline.html', 'note-launch.inline.html', 'bible-first.inline.html', 'note-select.inline.html', 'note-paste.inline.html', 'note-xmove.inline.html', 'note-spread-press.inline.html', 'note-copypage.inline.html', 'note-spread-side.inline.html', 'pdf-ui.inline.html', 'pdf-import.inline.html', 'bookshelf.inline.html', 'journal-books.inline.html', 'study.inline.html', 'study-reader.inline.html', 'study-review.inline.html'], 'the ⚙ tick-box rows, PATips, PAPaneChrome, PAAppBar, PAReadingHistory, PAInkFrame, PASnap (ADR 0040), then PANotePhone, appended last since');
+  assert.deepEqual(files.slice(-39), ['settings-rows.inline.html', 'tips.inline.html', 'panel-window.inline.html', 'app-bar.inline.html', 'bar-handle.css', 'reading-history.inline.html', 'ink-frame.inline.html', 'snap.inline.html', 'note-phone.inline.html', 'phone-ui.inline.html', 'note-yearbook.inline.html', 'note-float.inline.html', 'keyboard-inset.inline.html', 'note-scroll.inline.html', 'note-book.inline.html', 'bible-passage.inline.html', 'note-spread.inline.html', 'note-curl.inline.html', 'note-visits.inline.html', 'note-phonetype.inline.html', 'ink-paint.inline.html', 'note-launch.inline.html', 'bible-first.inline.html', 'note-select.inline.html', 'note-paste.inline.html', 'note-xmove.inline.html', 'note-spread-press.inline.html', 'note-copypage.inline.html', 'note-spread-side.inline.html', 'pdf-ui.inline.html', 'pdf-import.inline.html', 'bookshelf.inline.html', 'journal-books.inline.html', 'study.inline.html', 'study-reader.inline.html', 'study-review.inline.html', 'journal-design.inline.html', 'bible-design.inline.html', 'bible-pages.inline.html'], 'the ⚙ tick-box rows, PATips, PAPaneChrome, PAAppBar, PAReadingHistory, PAInkFrame, PASnap (ADR 0040), then PANotePhone, appended last since');
   assert.ok(files.indexOf('ink-frame.inline.html') > at, 'PAInkFrame after PAInkAnchor: its marker is inside ink-anchor, so the in-order loop finds it only then');
   assert.ok(files.indexOf('note-ui.inline.html') < files.indexOf('ink-anchor.inline.html'));
   assert.match(ENGINE, /ink:Object\.freeze\(\{drawStroke,drawPens,drawFlat,segTo,segWidth,liftTail,guardInk,MAX_CANVAS_PX,TOTAL_CANVAS_PX,HILITE_ALPHA\}\)/, 'PANote.ink');

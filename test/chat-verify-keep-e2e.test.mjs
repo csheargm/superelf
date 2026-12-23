@@ -37,6 +37,8 @@ async function appFrame(page, slug) {
   await page.evaluate((s) => openApp(UID, s, s), slug);   // eslint-disable-line no-undef -- the shell's own globals
   let fr = null;
   await waitFor(async () => { fr = await (await page.$('#fr')).contentFrame(); return !!fr && await fr.evaluate(() => !!window.PAAppPrefs).catch(() => false); }, `${slug} frame`, { timeoutMs: OPEN_MS });
+  // Text-first Bible can show verses before annotations load. Ask waits for their conversation IDs.
+  if (slug === 'bible') await fr.waitForFunction(() => typeof _booted !== 'undefined' && _booted && !ANN_LOADING, null, { timeout: OPEN_MS });
   return fr;
 }
 // Open Ask AI by its control, as a reader does, and return the visible Verify pill.

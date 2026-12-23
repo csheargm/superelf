@@ -89,11 +89,11 @@
     const layer=document.createElement('div'), front=document.createElement('div');
     layer.className='pbf-turn'; layer.inert=true; layer.setAttribute('aria-hidden','true');
     layer.style.cssText='position:fixed;overflow:hidden;pointer-events:none;z-index:4;left:'+r.left+'px;top:'+r.top+'px;width:'+W+'px;height:'+H+'px';
-    front.style.cssText='position:absolute;inset:0;background:var(--bg)';
-    for(const row of wrap.querySelectorAll('.verse,#ch-end')){
+    front.className='pbf-paper'; front.style.cssText='position:absolute;inset:0';
+    for(const row of wrap.querySelectorAll('.bm-heading,.verse,#ch-end')){
       const b=row.getBoundingClientRect(); if(b.bottom<=r.top) continue; if(b.top>=r.bottom) break;
       const copy=row.cloneNode(true);
-      copy.className=row.id==='ch-end'?'pbf-end':'pbf-verse';
+      if(!row.classList.contains('bm-heading')) copy.className=row.id==='ch-end'?'pbf-end':'pbf-verse';
       copy.removeAttribute('id'); copy.removeAttribute('data-n');
       for(const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
       Object.assign(copy.style,{position:'absolute',top:(b.top-r.top)+'px',left:(b.left-r.left)+'px',width:b.width+'px'});
