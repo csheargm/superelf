@@ -258,6 +258,7 @@
         // The page controls (owner 2026-12-10), labelled with where you are (n / m); a PC has ‹ › in the bar instead (2026-12-17).
         {k:'prev',txt:()=>TXT.prev,note:pgLbl,icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesRows,off:off('.pan-prev')},
         {k:'next',txt:()=>TXT.next,note:pgLbl,icon:()=>ico('next'),run:press('.pan-next'),when:pagesRows,off:off('.pan-next')},
+        {k:'advanced',txt:()=>'高级页面 · Advanced pages',icon:()=>ico('list'),run:press('.pan-advanced'),when:()=>!!x.pages,off:off('.pan-add')},
         {k:'add',txt:()=>TXT.add,icon:()=>ico('add'),run:press('.pan-add'),when:()=>!!x.pages,off:off('.pan-add')},
         {k:'scroll',txt:()=>x.scroll.label(),icon:()=>scrollIcon(x.scroll.on()),run:()=>x.scroll.toggle(),when:()=>narrow()&&x.scroll.can()},   // a phone: the bar has no room for it
         // TWO_TAP_ROW: the trash asks for a second tap, and on a phone this row is the only trash there is. The row stays open

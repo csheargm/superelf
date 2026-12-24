@@ -102,7 +102,7 @@ test('note-ui glue: the hooks on N; Undo and Redo wait while a move or an open r
   assert.match(UI, /function undo\(\)\{ const st=curUndo\(\); if\(!st\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.match(UI, /function redo\(\)\{ const rt=curRedo\(\); if\(!rt\.length\|\|\(edgeBusy&&!previewing\)\) return;/);
   assert.equal((UI.match(/const openNext=\(\)=>/g) || []).length, 1);
-  assert.match(UI, /async function setTool\(t\)\{[\s\S]{0,400}if\(sx&&sx\.xmove&&sx\.xmove\.busy\(\)\)\{ flash\(window\.PANoteXMove\.TXT\.busy\); return; \}/, 'RV9: no tool switch while the move runs');
+  assert.match(UI, /async function setTool\(t,point\)\{[\s\S]{0,400}if\(sx&&sx\.xmove&&sx\.xmove\.busy\(\)\)\{ flash\(window\.PANoteXMove\.TXT\.busy\); return; \}/, 'RV9: no tool switch while the move runs');
   assert.match(XM, /return \{lift,lifted,frame,drop,swap,tip,busy:\(\)=>moving\};/);
 });
 test('host: edge.edit reads, changes a copy, has the NODE confirm the write, then the copy and the row (stampEntry, R3)', () => {

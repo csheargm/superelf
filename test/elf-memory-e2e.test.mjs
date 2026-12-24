@@ -83,13 +83,15 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     assert.doesNotMatch(JSON.stringify(payload),/waterfront/i);
     assert.equal(await dlg.locator('#emAuto').isChecked(),false);
     assert.equal(await dlg.locator('#emHint').isVisible(),false);
-    await dlg.locator('#emAuto').check();
+    assert.equal(await dlg.locator('#emHistory').isChecked(),false);
+    await dlg.locator('#emHistory').check();
     await dlg.locator('#emPause').waitFor();
     assert.equal(await dlg.locator('#emManual').isVisible(),false);
     await dlg.locator('#emQuestion').fill('Which themes connect?');
     await dlg.locator('#emAsk').click();
     await dlg.locator('#emFollow').waitFor();
     assert.equal(payload.memory.automatic,true);
+    assert.equal(payload.memory.remember,true);
     assert.equal(payload.memory.ids.length,3);
     assert.equal(payload.memory.preview,undefined);
     assert.doesNotMatch(await frame.locator('body').innerText(),/Evening walks/);

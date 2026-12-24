@@ -74,12 +74,12 @@ test('the size command does not go through execCommand at all', () => {
   // a span. That is correct in Blink (measured in a browser) and unreliable elsewhere, because it
   // depends on the ENGINE still holding the user's selection after focus has gone to the <select>
   // and come back. Wrapping the saved Range ourselves depends on nothing but the range.
-  const fn = /function fmtFontSize\(px\)\{[\s\S]*?endFmt\(false\); \}/.exec(E);
-  assert.ok(fn, 'fmtFontSize must be findable');
+  const fn = /function fmtFont\(prop,value\)\{[\s\S]*?endFmt\(false\); \}/.exec(E);
+  assert.ok(fn, 'fmtFont must be findable');
   assert.doesNotMatch(fn[0], /execCommand/, 'no engine command in the size path');
   assert.match(fn[0], /savedRange&&el\.contains\(savedRange\.commonAncestorContainer\)/,
     'the range is checked against the region before anything is touched');
-  assert.match(fn[0], /r\.collapsed \? sizeBlock\(r,px,el\) : sizeRange\(r,px\)/,
+  assert.match(fn[0], /r\.collapsed \? styleBlock\(r,prop,value,el\) : styleRange\(r,prop,value\)/,
     'a selection is wrapped; a bare caret sizes its block');
 });
 
@@ -87,15 +87,15 @@ test('a bare caret sizes the paragraph, the way a word processor does', () => {
   // The case execCommand could not express: with no selection it only sets the TYPING style, so
   // nothing on screen changes and the control reads as dead. Verified in a browser:
   //   <div>first</div><div>second</div>, caret in the second → the second div carries the size.
-  const fn = /function sizeBlock\(r,px,el\)\{[\s\S]*?\n    \}/.exec(E);
-  assert.ok(fn, 'sizeBlock must be findable');
+  const fn = /function styleBlock\(r,prop,value,el\)\{[\s\S]*?\n    \}/.exec(E);
+  assert.ok(fn, 'styleBlock must be findable');
   // The list grew when paragraph styles arrived — a caret in a Title has to find the Title, not
   // walk past it. What is pinned is that the set is NAMED and covers the ordinary body blocks;
   // which blocks a STYLE can produce belongs to test/note-text-styles.test.mjs.
   assert.match(E, /const BLOCK_TAGS=\/\^\([A-Z0-9|]+\)\$\//, 'the blocks it walks up to are named');
   for (const t of ['P', 'DIV', 'LI']) assert.ok(/const BLOCK_TAGS=\/\^\(([A-Z0-9|]+)\)\$\//.exec(E)[1].split('|').includes(t),
     `${t} is still one of them`);
-  assert.match(fn[0], /b\.style\.fontSize=px\+'px'/, 'the block carries the size');
+  assert.match(fn[0], /b\.style\.setProperty\(prop,value\)/, 'the block carries the size');
   // A fresh note is bare text in the region until the first Enter. Sizing the REGION would style
   // every future paragraph, so that case wraps what is there — and only when nothing block-level
   // exists to catch it.
@@ -108,9 +108,9 @@ test('re-sizing strips the size already inside the selection', () => {
   // A nested span[font-size] out-specifies the new wrapper, so part of the text refuses to change
   // — "it only worked on some of it". Verified in a browser: sizing 48px text to 24px leaves one
   // span and zero nested sizes.
-  const fn = /function sizeRange\(r,px\)\{[\s\S]*?\n    \}/.exec(E);
-  assert.ok(fn, 'sizeRange must be findable');
-  assert.match(fn[0], /n\.style\.removeProperty\('font-size'\)/, 'inner sizes are dropped');
+  const fn = /function styleRange\(r,prop,value\)\{[\s\S]*?\n    \}/.exec(E);
+  assert.ok(fn, 'styleRange must be findable');
+  assert.match(fn[0], /n\.style\.removeProperty\(prop\)/, 'inner sizes are dropped');
   assert.match(fn[0], /if\(!n\.getAttribute\('style'\)\)/, 'and a span left saying nothing is unwrapped');
   assert.match(fn[0], /savedRange=nr\.cloneRange\(\)/, 'the new span becomes the selection, so a second change lands on it');
 });
@@ -118,7 +118,7 @@ test('re-sizing strips the size already inside the selection', () => {
 test('a scripted edit still gets saved', () => {
   // The region persists through an 'input' listener, and programmatic DOM changes fire no input
   // event. Without this the size is applied on screen and lost on reload — the save-skip shape.
-  const fn = /function fmtFontSize\(px\)\{[\s\S]*?endFmt\(false\); \}/.exec(E)[0];
+  const fn = /function fmtFont\(prop,value\)\{[\s\S]*?endFmt\(false\); \}/.exec(E)[0];
   assert.match(fn, /onTextInput\(\);/, 'the commit is triggered by hand');
   assert.ok(fn.indexOf('onTextInput();') > fn.indexOf('const done='), 'after the edit, not before');
   assert.match(E, /const onTextInput=\(\)=>\{ clearTimeout\(textTimer\); textTimer=setTimeout\(commitPageHtml/,
@@ -126,7 +126,7 @@ test('a scripted edit still gets saved', () => {
 });
 
 test('nothing to size says so instead of failing silently', () => {
-  const fn = /function fmtFontSize\(px\)\{[\s\S]*?endFmt\(false\); \}/.exec(E)[0];
+  const fn = /function fmtFont\(prop,value\)\{[\s\S]*?endFmt\(false\); \}/.exec(E)[0];
   assert.match(fn, /if\(!done\)\{ flash\(/, 'the user is told (R5)');
-  assert.match(fn, /请先选择要改变字号的文字/, 'bilingual, like every other message here');
+  assert.match(fn, /请先选择文字/, 'bilingual, like every other message here');
 });
