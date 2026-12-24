@@ -70,9 +70,12 @@ async function shareOnce(mode) {
   let frame = null;
   for (let i = 0; i < 200 && !frame; i++) { frame = page.frames().find((f) => f.url().includes('/app/owner/notes/')) || null; if (!frame) await page.waitForTimeout(50); }
   assert.ok(frame, 'the Journal frame loaded');
-  await frame.waitForFunction(() => window.PANote && document.querySelector('.pan-hprint'));
-  await frame.evaluate(() => openEntry('pr'));
-  await frame.waitForFunction(() => (document.querySelector('.pan-htitle') || {}).textContent === 'Print me');
+  // Boot already opens the only entry. A competing openEntry can set its title
+  // while the boot read still holds the write lock and Print refuses the placeholder.
+  await frame.waitForFunction(() => !!window.PANotesBoot);
+  await frame.evaluate(() => window.PANotesBoot);
+  assert.deepEqual(await frame.evaluate(() => [curId, pad.loadState().status, document.querySelector('.pan-htitle').textContent]),
+    ['pr', 'loaded', 'Print me']);
   await frame.evaluate(() => document.querySelector('.pan-hprint').click());
   return { ctx, page, frame };
 }
