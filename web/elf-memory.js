@@ -256,7 +256,7 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
         }
         const include=check(panel,'发送此图给 AI（可能在云端） · Send this image to AI (may use cloud)',false,()=>{
           detach();
-          if (!include.checked) return;
+          if (!include.checked) { update(); return; }
           if (!input.checked) input.click();
           if (!input.checked) { include.checked=false; return; }
           attachment={id:x.id,index,digest:img.digest};

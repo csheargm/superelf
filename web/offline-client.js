@@ -122,6 +122,10 @@ async function offMirror(d,status,uid,slug,path,text,queued,etag,snapshot,seen){
   await Promise.race([offTrim(d,status).catch((err)=>{ status.error='warm trim: '+offMsg(err); }),new Promise((done)=>{ timer=setTimeout(done,OFF_TRIM_WAIT_MS); })]).finally(()=>clearTimeout(timer));
   return kept;
 }
+const OFF_MIRROR_WAIT_MS=1000;   // guessed: one row by its key answers in a few ms on a live store; a second is a store that is not answering
+// One store call with a time limit (R19): it rejects with "<what> timed out" and the caller reports the reason.
+// TODO(R4): this file is over 300 lines; split the read path (mirrorRow, hintFor, read, revalidate) into its own file.
+const offWithin=(work,what,ms=OFF_MIRROR_WAIT_MS)=>{ let timer; return Promise.race([work,new Promise((_,reject)=>{ timer=setTimeout(()=>reject(new Error(what+' timed out')),ms); })]).finally(()=>clearTimeout(timer)); };
 const OFF_TRIM_WAIT_MS=5000;   // guessed, as OFF_ENQUEUE_WAIT_MS (web/offline-db.js)
 async function offTrim(d,status){
   const cap=offWarmCap(d,status); if(!cap) return;
@@ -180,14 +184,8 @@ function makeOffline(d){
   const warm=(uid,slug,path,text,etag,snapshot)=>offMirror(d,status,uid,slug,path,text,false,etag,snapshot,seen).catch((err)=>{ status.error='warm set: '+offMsg(err); });
   // → {row} (row undefined for a path never mirrored) or null when the store could not answer (R5: the reason in status).
   async function mirrorRow(uid,slug,path){
-    let timer;
-    try{
-      const timeout=new Promise((_,reject)=>{
-        timer=setTimeout(()=>reject(new Error('mirror lookup timed out')),1000);
-      });
-      return {row:await Promise.race([d.db.get(OFF_FILES,offKey(uid,slug,path)),timeout])};
-    }catch(err){ status.error='mirror: '+offMsg(err); return null; }
-    finally{ clearTimeout(timer); }
+    try{ return {row:await offWithin(d.db.get(OFF_FILES,offKey(uid,slug,path)),'mirror lookup')}; }
+    catch(err){ status.error='mirror: '+offMsg(err); return null; }
   }
   // kind 'data': the node first; with no network, the mirror; a path never read here is 'offline'.
   // A path still queued answers the MIRROR even online: this device holds the newest text until the
@@ -237,8 +235,11 @@ function makeOffline(d){
       noteNet(true);
       // The node no longer holds what the refused drain saw: the draft goes back through the merge, no direct POST (GPT review 2026-12-23).
       // Recorded on the draft even before the drain's refusal arrives (nodeMoved), so the drain never marks it direct afterwards.
-      if(prev?.queued&&!prev.nodeMoved&&r.text!==prev.text&&r.text!==prev.base)
-        await d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>cur?.queued&&cur.seq===prev.seq?{...cur,direct:false,nodeMoved:true}:undefined).catch((err)=>{ status.error='mirror: '+offMsg(err); });   // R5: the reason in status(); the marker is re-checked at the next read
+      // A store that gives no answer must not hold the node's reply (R19, nightly 2026-12-24): the draft read a moment ago answers, as the warm below would.
+      if(prev?.queued&&!prev.nodeMoved&&r.text!==prev.text&&r.text!==prev.base){
+        const marked=await offWithin(d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>cur?.queued&&cur.seq===prev.seq?{...cur,direct:false,nodeMoved:true}:undefined),'mirror update').then(()=>true,(err)=>{ status.error='mirror: '+offMsg(err); return false; });   // R5: the reason in status(); the marker is re-checked at the next read
+        if(!marked) return {ok:true,text:prev.text,offline:true,ts:prev.ts};
+      }
       if(got&&!o?.local){
         const newer=await warm(uid,slug,path,r.text,r.etag,{...got,readOrder});
         if(newer) return {ok:true,text:newer.text,...(newer.queued?{offline:true,ts:newer.ts}:{})};
