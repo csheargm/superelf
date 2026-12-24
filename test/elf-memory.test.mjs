@@ -164,6 +164,7 @@ test('private memory route isolates accounts, rejects app relays and answers wit
   const [run]=s.spawns(message);
   assert.ok(run.argv.includes('--tools='));
   assert.match(run.stdin,/Morning walks/);
+  assert.match(run.argv.join(" "),/one or two short sentences/);
   assert.ok(!fs.existsSync(path.join(s.root,'workspace','conversations')));
 });
 
@@ -216,4 +217,43 @@ test('ink and photo previews work without OCR, send one reviewed image, reject c
   assert.equal(reply.ok,false);
   fs.writeFileSync(file,encodeGreyPng(Buffer.from([42]),1,1));
   assert.equal(memoryPrompt(ws,body),null);
+});
+
+test('automatic context requires one explicit account choice, ranks approved sources and rechecks before send',t=>{
+  const {ws,enable,search,change}=fixture(t);
+  const anchor={app:'notes',path:'entry-current.json',pageId:'first'};
+  const auto={automatic:true,anchor};
+  write(ws,'data/notes/entry-current.json',note('Mineral study'));
+  write(ws,'data/smart-notebook/nb/a.json',note('Mineral quartz'));
+  write(ws,'data/smart-notebook/nb/b.json',note('Unrelated text'));
+  write(ws,'data/tasks/tasks.md','- [ ] Private quartz');
+  assert.equal(enable('notes').automatic,false);
+  enable('smart-notebook');
+  assert.equal(search('quartz',auto).ok,false);
+  change({op:'save',text:'Sleep earlier'});
+  change({op:'save',text:'Quartz exhibit'});
+  const state=change({op:'automatic',on:true});
+  assert.equal(elfMemory(ws,{op:'list'}).automatic,true);
+  const {hits}=search('quartz',auto);
+  assert.ok(hits[0].current);
+  assert.equal(hits.length,3);
+  const memory={...auto,version:state.version,query:'quartz',ids:hits.map(x=>x.id)};
+  const b={message:'quartz',memory};
+  const answer=memoryPrompt(ws,b);
+  assert.match(answer.prompt,/Mineral quartz/);
+  assert.match(answer.prompt,/Quartz exhibit/);
+  assert.doesNotMatch(answer.prompt,/Private|Unrelated|Sleep/);
+  assert.equal(answer.image,undefined);
+  assert.equal(memoryPrompt(ws,{...b,memory:{...memory,preview:{id:hits[0].id}}}),null);
+  assert.deepEqual(search('what about it',{automatic:true}).hits,[]);
+  assert.deepEqual(JSON.parse(memoryPrompt(ws,{message:'New topic',memory:{automatic:true,version:state.version,ids:[]}}).prompt).references,[]);
+  change({op:'hide',id:hits[0].group,text:'Current'});
+  assert.equal(memoryPrompt(ws,b),null);
+  assert.equal(search('study',auto).hits.length,0);
+  for(let i=0;i<6;i++) change({op:'save',text:'Quartz '+i});
+  assert.equal(search('quartz',auto).hits.length,4);
+  const off=change({op:'automatic',on:false});
+  assert.equal(memoryPrompt(ws,{...b,memory:{...memory,version:off.version}}),null);
+  assert.equal(search('quartz',auto).ok,false);
+  assert.ok(search('quartz').hits.length);
 });
