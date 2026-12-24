@@ -50,7 +50,7 @@ for (const [name, opts] of [['iPad landscape 1180x820 touch', { viewport: { widt
     try {
       let f = await openJournal(p, { touch });
       // Every other tip seen, this one not (the account's tipsSeen is shared by both tests), then a fresh open.
-      await f.evaluate(async () => { await PATips.whenIdle(); if (PATips.current()) PATips.dismiss(); });   // eslint-disable-line no-undef
+      await f.evaluate(async () => { await PATips.whenIdle(); if (PATips.current()) await PATips.dismiss(); });   // eslint-disable-line no-undef
       await f.evaluate((x) => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id).filter((t) => t !== x) }), TIP);   // eslint-disable-line no-undef
       f = await openJournal(p, { touch });
       await onPageOne(f);
@@ -75,6 +75,12 @@ for (const [name, opts] of [['iPad landscape 1180x820 touch', { viewport: { widt
       assert.ok(stored, 'one tap stores it as seen: ' + JSON.stringify(await f.evaluate(() => PATips.seen())));   // eslint-disable-line no-undef
       assert.equal(await f.evaluate(() => document.querySelectorAll('.pat-tip.on').length), 0, 'gone from the screen');
 
+      // seen() changes synchronously. Reloading before the account write completes can cancel it.
+      const saved = await f.evaluate(async () => {
+        await window.PATips.whenIdle();
+        return window.PAAppPrefs.read();
+      });
+      assert.ok(saved.ok && saved.prefs.tipsSeen.includes(TIP), 'the account remembers the dismissal');
       await p.reload(); f = await openJournal(p, { touch });
       await onPageOne(f); await f.evaluate(() => PATips.check()); await f.waitForTimeout(800);   // eslint-disable-line no-undef
       assert.notEqual(await f.evaluate(() => PATips.current()), TIP, 'not again after a reload');   // eslint-disable-line no-undef
