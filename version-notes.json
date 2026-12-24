@@ -1,4 +1,13 @@
 {
+  "v5.97.0": {
+    "date": "2026-12-24",
+    "time": "2026-12-24T19:59:29.787Z",
+    "features": [
+      "笔记字体、文本框、页面管理和个人跨应用问答记忆 · PANote fonts, text boxes, page tools, double-click editing and opt-in Ask Elf history across apps"
+    ],
+    "fixes": [],
+    "through": "9bcd2e89cb4d2207635da72966ec724abac00919"
+  },
   "v5.96.1": {
     "date": "2026-12-24",
     "time": "2026-12-24T18:13:38.587Z",
