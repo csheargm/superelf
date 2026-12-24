@@ -89,5 +89,15 @@ test('a delayed first frame still shows the start of the curl and finishes on ti
   tick(280);
   assert.equal(leaf.state().d, 2);
   assert.equal(await done, true);
+  leaf.pose(0.2, H);
+  const release = leaf.tween(1, null, 200);
+  tick(350); // the release would previously have finished before this first frame
+  const first = leaf.state().d;
+  assert.ok(first > 0.2 && first < 2);
+  tick(400);
+  assert.ok(leaf.state().d > first && leaf.state().d < 2);
+  tick(450);
+  assert.equal(await release, true);
+  assert.equal(leaf.state().d, 2);
   leaf.remove();
 });
