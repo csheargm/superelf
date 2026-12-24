@@ -323,7 +323,10 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
     if(automatic()&&!query) await recall();
     const picks=selected();
     if(!picks.length&&query&&(!automatic()||el('Results').childElementCount)) return;
-    const memory={version:state.version,...query,sourceApp,remember:automatic()&&state.history||undefined,previousQuestion:previousQuestion||undefined,preview:attachment,activity:el('Activity').value,ids:picks.map(n=>n.value)};
+    // Keep the activity's identity separate from the optional current-page search.
+    const remember=automatic()&&state.history||undefined;
+    const sourceDoc=remember&&anchor?.path?{path:anchor.path,scope:anchor.scope}:undefined;
+    const memory={version:state.version,...query,sourceApp,sourceDoc,remember,previousQuestion:previousQuestion||undefined,preview:attachment,activity:el('Activity').value,ids:picks.map(n=>n.value)};
     status('思考中 · Thinking…');
     const answer=el('Answer'); answer.replaceChildren();
     const deep=!attachment&&el('Deep').checked?state.deep?.id:undefined;

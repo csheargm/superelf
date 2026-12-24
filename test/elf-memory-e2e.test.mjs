@@ -119,6 +119,12 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     await related.waitFor();
     assert.equal(await related.locator('input').isChecked(),false);
     assert.ok(await other.isChecked());
+    await dlg.locator('#emRelated').uncheck();
+    await dlg.locator('#emQuestion').fill('A new question without a page match');
+    await dlg.locator('#emAsk').click();
+    await dlg.locator('#emFollow').waitFor();
+    assert.equal(payload.memory.anchor,undefined);
+    assert.deepEqual(payload.memory.sourceDoc,{path:'notes/43-3.json',scope:'v1'});
     await dlg.locator('#emPause').check();
     assert.equal(await dlg.locator('#emHint').isVisible(),false);
     assert.equal(await dlg.locator('#emResults article').count(),0);

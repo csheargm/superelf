@@ -338,3 +338,56 @@ test('revocation forgets only replies that depended on that source, including fo
   assert.equal(search('amethyst',{automatic:true}).hits.length,0);
   assert.equal(search('andesite',{automatic:true}).hits.length,1);
 });
+
+test('excluding a document removes activity-only history and derived replies in just that account',async t=>{
+  const {memoryAnswer}=await import('../lib/elf-memory.mjs');
+  const owner=fixture(t), family=fixture(t);
+  const auto={automatic:true};
+  const save=(account,doc,text,ids=[],query='what next?')=>{
+    const {ws}=account;
+    const {version}=elfMemory(ws,{op:'list'});
+    const memory={version,ids,query,...auto,remember:true,activity:'Journal title',sourceApp:'notes',sourceDoc:doc};
+    const body={mode:'ask',message:query,memory};
+    const turn=memoryPrompt(ws,body);
+    assert.ok(turn);
+    return memoryAnswer(ws,body,text,turn.origins).remembered;
+  };
+  const doc={path:'entry-a.json'};
+  for(const account of [owner,family]){
+    write(account.ws,'data/notes/entry-a.json',note('riverbank'));
+    write(account.ws,'data/notes/entry-b.json',note('hillside'));
+    account.enable('notes');
+    account.change({op:'history',on:true});
+    assert.equal(save(account,doc,'amethyst'),true);
+    assert.equal(save(account,{path:'entry-b.json'},'jasper'),true);
+    const [hit]=account.search('amethyst',auto).hits;
+    assert.equal(save(account,undefined,'tourmaline',[hit.id],'amethyst'),true);
+  }
+  const [{group}]=owner.search('riverbank').hits;
+  owner.change({op:'hide',id:group});
+  for(const term of ['amethyst','tourmaline']){
+    assert.deepEqual(owner.search(term,auto).hits,[]);
+    assert.ok(family.search(term,auto).hits.length);
+  }
+  assert.equal(owner.search('jasper',auto).hits.length,1);
+  assert.equal(save(owner,doc,'amethyst'),false,'a hidden activity must not recreate the saved answer');
+  owner.change({op:'restore',id:group});
+  assert.deepEqual(owner.search('amethyst',auto).hits,[]);
+});
+
+test('activity identity follows the document and scope across pages even without a selected excerpt',async t=>{
+  const {ws,enable,change,search}=fixture(t);
+  const {memoryAnswer}=await import('../lib/elf-memory.mjs');
+  const path='notes/43-3.json';
+  write(ws,'data/bible/'+path,{draws:{v1:note('morning'),v2:note('evening')}});
+  enable('bible');
+  const {version}=change({op:'history',on:true});
+  for(const [scope,answer] of [['v1','orchid'],['v2','marigold']]){
+    const anchor={app:'bible',path,scope,page:2};
+    const body={mode:'ask',message:'thoughts?',memory:{version,automatic:true,remember:true,ids:[],anchor}};
+    assert.equal(memoryAnswer(ws,body,answer,memoryPrompt(ws,body).origins).remembered,true);
+  }
+  change({op:'hide',id:search('morning').hits[0].group});
+  assert.deepEqual(search('orchid',{automatic:true}).hits,[]);
+  assert.equal(search('marigold',{automatic:true}).hits.length,1);
+});
