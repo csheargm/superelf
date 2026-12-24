@@ -2477,6 +2477,9 @@ window.addEventListener('message',async(e)=>{
       // asked for, so there is nothing to surface (R5).
       if(window._paRec){ try{window._paRec.stop();}catch(_){/* not listening — already stopped */} }
       return reply({ok:true});
+    } else if(m.kind==='cancel-export'){
+      if(fr.pdfJob?.id===m.id) fr.pdfJob.cancel();
+      return;
     } else if(m.kind==='print'){
       // Shell-side printing. An app page is sandbox="allow-scripts" with no allow-modals, so its
       // own window.print() is a SILENT no-op — returns undefined, throws nothing, fires no event.
@@ -2488,6 +2491,7 @@ window.addEventListener('message',async(e)=>{
       // of the one-mapper rule — and this branch had been quietly breaking it since print landed.
       if(!pages.length) return reply({ok:false,code:'no-content',error:'没有可打印的内容 · nothing to print'});
       // iPhone/iPad: a PDF to the Share sheet (Print, Files, AirDrop), web/print-share.js. null = not here: print below.
+      if(m.exportPdf===true) return reply(await exportPrintPdf(pages,m.title,fr,m.id));
       const shared=await printShare(pages,m.title); if(shared) return reply(shared);
       let root=$('#printRoot');
       if(!root){ root=document.createElement('div'); root.id='printRoot'; document.body.appendChild(root); }

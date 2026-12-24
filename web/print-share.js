@@ -53,29 +53,56 @@ async function printShareJpegs(pages){
   return out;
 }
 const PRINT_SHARE_CANCELLED={ok:false,code:'cancelled',error:'已取消打印 · print cancelled'};
+async function printPdf(pages,title){
+  const name=(String(title||'').replace(/[\\/:*?"<>|\n\r]+/g,' ').trim().slice(0,60)||'note')+'.pdf';
+  return new File(pdfFromJpegs(await printShareJpegs(pages)),name,{type:'application/pdf'});
+}
+// A sandboxed app can request an export. Only a tap in the shell may start a download.
+async function exportPrintPdf(pages,title,frame,id){
+  frame.pdfJob?.cancel();
+  const job=frame.pdfJob={id,cancel(){
+    if(frame.pdfJob===job) delete frame.pdfJob;
+    if(job.confirm && acPending===job.confirm) job.confirm(false);
+  }};
+  const retired=()=>frame.held||frame.left||frame.pdfJob!==job;
+  try{
+    if(!pages.every(p=>typeof p?.png==='string' && p.png.startsWith('data:image/png;base64,'))) throw Error();
+    const name=/^\d{4}-\d{2}-\d{2}( – \d{4}-\d{2}-\d{2})?$/.test(title)?title:'Journal';
+    const file=await printPdf(pages,name);
+    if(retired()) return PRINT_SHARE_CANCELLED;
+    const save=askConfirm('保存后可从“文件”隔空投送至 Mac · Save to Downloads. On iPad, open Files and use Share → AirDrop to send to your Mac.',
+      '保存 PDF · Save PDF');
+    job.confirm=acPending;
+    if(!await save||retired()) return PRINT_SHARE_CANCELLED;
+    const a=document.createElement('a');
+    a.download=file.name;
+    a.href=URL.createObjectURL(file);
+    try{ document.body.append(a); a.click(); }
+    finally{ a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),60000); }
+    return {ok:true,via:'download'};
+  }catch(_){ return {ok:false,error:'无法导出 PDF · Could not export PDF'}; }
+  finally{ if(frame.pdfJob===job) delete frame.pdfJob; }
+}
 async function printShare(pages,title){
   // A touch screen that can share files: iPhone, iPad (and Android). Desktop keeps the print dialog.
   if(!(navigator.maxTouchPoints>0)||typeof navigator.canShare!=='function'||typeof navigator.share!=='function') return null;
   let file;
   try{
-    const name=(String(title||'').replace(/[\\/:*?"<>|\n\r]+/g,' ').trim().slice(0,60)||'note')+'.pdf';
-    file=new File(pdfFromJpegs(await printShareJpegs(pages)),name,{type:'application/pdf'});
-  }catch(_){ return null; /* the PDF could not be built: the print path below still tries, and reports its own failure (R5) */ }
+    file=await printPdf(pages,title);
+    if(!navigator.canShare({files:[file]})) return null;
+  }catch(_){ return null; /* native printing is still available */ }
   const data={files:[file],title:String(title||'')};
-  if(!navigator.canShare({files:[file]})) return null;
-  const settle=async(p)=>{
-    try{ await p; return {ok:true,via:'share'}; }
+  const settle=async()=>{
+    try{ await navigator.share(data); return {ok:true,via:'share'}; }
     catch(err){ return err&&err.name==='AbortError'?PRINT_SHARE_CANCELLED:(err&&err.name==='NotAllowedError'?'gesture':null); }
   };
-  let r=await settle(navigator.share(data));
-  if(r!=='gesture') return r;
-  // The tap that started this was spent on the render: ask for one more and share inside it.
-  let p=Promise.reject(Object.assign(new Error('no share'),{name:'NotAllowedError'}));
-  p.catch(()=>{ /* replaced or settled below; never an unhandled rejection */ });
-  const go=await askConfirm('笔记已准备好，可打印或保存 · Your note is ready to print or save','已准备好 · Ready',
-    ()=>{ try{ p=navigator.share(data); }catch(err){ p=Promise.reject(err); } });
+  const first=await settle();
+  if(first!=='gesture') return first;
+  let retry;
+  const go=await askConfirm('请选择打印、存储到文件或隔空投送 · Choose Print, Save to Files or AirDrop','已准备好 · Ready',
+    ()=>{ retry=settle(); });
   if(!go) return PRINT_SHARE_CANCELLED;
-  r=await settle(p);
+  const r=await retry;
   return r==='gesture'?null:r;
 }
 /* ══ PA_PRINT_SHARE_END ══ */

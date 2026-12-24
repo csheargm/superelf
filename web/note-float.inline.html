@@ -252,7 +252,7 @@
         {k:'today',txt:()=>TXT.today,icon:()=>ico('next'),run:()=>x.onToday(),when:()=>!!x.onToday},   // the host's own open path (the Journal: its newest note)
         {k:'paper',txt:label('.pan-hmore'),icon:()=>ico('paper'),run:()=>{ pad.openPop('paper',x.more); x.near(q('.pan-paperpop')); },when:()=>!!q('.pan-hmore')},
         {k:'bookmarks',txt:()=>window.PANoteBook.TXT.marks,icon:()=>ico('list'),run:()=>{ press('.pnb-bmopen')(); x.near(q('.pnb-bmpop')); },when:()=>!!q('.pnb-bmopen')},   // web/note-book's list
-        {k:'print',txt:label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
+        {k:'print',txt:x.onPrint?()=>'打印 / PDF · Print / PDF':label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:()=>{ const g=gear(); if(g) g.click(); },when:()=>!!gear()},   // SETTINGS_ANY_GEAR
         {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
         // The page controls (owner 2026-12-10), labelled with where you are (n / m); a PC has ‹ › in the bar instead (2026-12-17).
