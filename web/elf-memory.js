@@ -116,6 +116,7 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
     attachment=undefined;
     el('Attached').textContent='';
     el('Answer').replaceChildren();
+    update();   // every way an image comes off (unticked, another preview, a broken picture) gives the Deep choice back
   }
   function clear() {
     reviewed=false;
@@ -256,7 +257,7 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
         }
         const include=check(panel,'发送此图给 AI（可能在云端） · Send this image to AI (may use cloud)',false,()=>{
           detach();
-          if (!include.checked) { update(); return; }
+          if (!include.checked) return;
           if (!input.checked) input.click();
           if (!input.checked) { include.checked=false; return; }
           attachment={id:x.id,index,digest:img.digest};
