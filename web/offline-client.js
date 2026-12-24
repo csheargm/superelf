@@ -237,8 +237,10 @@ function makeOffline(d){
       noteNet(true);
       // The node no longer holds what the refused drain saw: the draft goes back through the merge, no direct POST (GPT review 2026-12-23).
       // Recorded on the draft even before the drain's refusal arrives (nodeMoved), so the drain never marks it direct afterwards.
-      if(prev?.queued&&!prev.nodeMoved&&r.text!==prev.text&&r.text!==prev.base)
-        await d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>cur?.queued&&cur.seq===prev.seq?{...cur,direct:false,nodeMoved:true}:undefined).catch((err)=>{ status.error='mirror: '+offMsg(err); });   // R5: the reason in status(); the marker is re-checked at the next read
+      if(prev?.queued&&!prev.nodeMoved&&r.text!==prev.text&&r.text!==prev.base){
+        let mark; const stall=new Promise((_,reject)=>{ mark=setTimeout(()=>reject(new Error('mirror update timed out')),1000); });   // a store that never answers must not hold back the node's reply
+        await Promise.race([d.db.update(OFF_FILES,offKey(uid,slug,path),(cur)=>cur?.queued&&cur.seq===prev.seq?{...cur,direct:false,nodeMoved:true}:undefined),stall]).catch((err)=>{ status.error='mirror: '+offMsg(err); }).finally(()=>clearTimeout(mark));   // R5: the reason in status(); the marker is re-checked at the next read
+      }
       if(got&&!o?.local){
         const newer=await warm(uid,slug,path,r.text,r.etag,{...got,readOrder});
         if(newer) return {ok:true,text:newer.text,...(newer.queued?{offline:true,ts:newer.ts}:{})};
