@@ -5510,7 +5510,9 @@
       flushSave, apply:index=>{
         cur=index; NB.updated=Date.now(); guard.touch(); pruneOtherPageHistory();
         clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
-        if(scrollView) setupCanvases();
+        // A reorder can keep both the page count and index while replacing the facing page.
+        setupCanvases();
+        if(scrollView) scrollView.repaint();
         return flushSave();
       }});
     q('.pan-advanced').addEventListener('click',async()=>{

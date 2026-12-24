@@ -1,9 +1,9 @@
 // Imported by the trusted shell on demand. No results, permissions or answers are posted back to an app.
 import { tools } from '/elf-tools.js';
 
-export function openMemory(api, draft, activity, anchor, mode) {
+export function openMemory(api, draft, activity, anchor, mode, sourceApp) {
   const dlg=buildDialog();
-  if (dlg) bindMemory(dlg,api,draft,activity,anchor,mode);
+  if (dlg) bindMemory(dlg,api,draft,activity,anchor,mode,sourceApp);
 }
 function buildDialog() {
   const previous=document.querySelector('#elf-recall');
@@ -79,7 +79,7 @@ function buildDialog() {
   document.body.append(dlg);
   return dlg;
 }
-function bindMemory(dlg,api,draft,activity,anchor,initial) {
+function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
   const el=id=>dlg.querySelector('#em'+id);
   const controller=new AbortController();
   dlg.onclose=()=>{controller.abort();dlg.remove();};
@@ -322,7 +322,7 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
     if(automatic()&&!query) await recall();
     const picks=selected();
     if(!picks.length&&query&&(!automatic()||el('Results').childElementCount)) return;
-    const memory={version:state.version,...query,remember:automatic()&&state.history||undefined,previousQuestion:previousQuestion||undefined,preview:attachment,activity:el('Activity').value,ids:picks.map(n=>n.value)};
+    const memory={version:state.version,...query,sourceApp,remember:automatic()&&state.history||undefined,previousQuestion:previousQuestion||undefined,preview:attachment,activity:el('Activity').value,ids:picks.map(n=>n.value)};
     status('思考中 · Thinking…');
     const answer=el('Answer'); answer.replaceChildren();
     const deep=!attachment&&el('Deep').checked?state.deep?.id:undefined;

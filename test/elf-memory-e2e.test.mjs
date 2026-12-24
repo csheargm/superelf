@@ -44,6 +44,7 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     await dlg.locator('output button').click();
     assert.equal(payload.memory.ids.length,1);
     assert.match(payload.memory.activity,/bible/i);
+    assert.equal(payload.memory.sourceApp,'bible');
     assert.doesNotMatch(JSON.stringify(payload),/waterfront/);
     await dlg.locator('.source').waitFor();
     assert.equal(payload.memory.preview,undefined);

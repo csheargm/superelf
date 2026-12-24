@@ -327,10 +327,14 @@ test('revocation forgets only replies that depended on that source, including fo
     const prompt=memoryPrompt(ws,body);
     assert.ok(memoryAnswer(ws,body,answer,prompt.origins).remembered);
   };
+  const title={mode:'ask',message:'what next?',memory:{version,ids:[],automatic:true,remember:true,sourceApp:'notes',activity:'notes · amethyst'}};
+  memoryAnswer(ws,title,'amethyst',memoryPrompt(ws,title).origins);
+  assert.equal(search('amethyst',{automatic:true}).hits.length,1);
   ask('garnet','ruby'); ask('ruby','tourmaline'); ask('basalt','andesite');
   assert.equal(elfMemory(ws,{op:'source',version,id:'notes',on:'false'}).ok,false);
   assert.equal(search('tourmaline',{automatic:true}).hits.length,1);
   change({op:'source',id:'notes',on:false});
   assert.equal(search('tourmaline',{automatic:true}).hits.length,0);
+  assert.equal(search('amethyst',{automatic:true}).hits.length,0);
   assert.equal(search('andesite',{automatic:true}).hits.length,1);
 });
