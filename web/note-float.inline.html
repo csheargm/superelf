@@ -286,8 +286,14 @@
   // ⚙ Settings holds the set-once switches the pen popover and Templates no longer show (PASettingsRows'
   // device rows read these hosts). Each drives the pad's own checkbox, so its one handler runs (R3).
   function deviceHosts(q){
-    const cbHost=(sel)=>({get:()=>{ const b=q(sel); return !!(b&&b.checked); },
-      set:(v)=>{ const b=q(sel); if(!b||b.checked===!!v) return; b.checked=!!v; b.dispatchEvent(new Event('change',{bubbles:true})); },
+    // A Bible pad can mount before app preferences arrive. Read the current choice when Settings opens.
+    const checkbox=sel=>{
+      const b=q(sel);
+      if(b&&sel==='.pnb-curlcb'&&window.PAAppPrefs) b.checked=window.PANoteBook.turnMode()==='curl';
+      return b;
+    };
+    const cbHost=(sel)=>({get:()=>!!checkbox(sel)?.checked,
+      set:(v)=>{ const b=checkbox(sel); if(!b||b.checked===!!v) return; b.checked=!!v; b.dispatchEvent(new Event('change',{bubbles:true})); },
       get label(){ const b=q(sel), l=b&&b.closest('label'); return l?l.textContent.trim():''; }});
     return {yearBook:cbHost('.payb-cb'),fingerDraw:cbHost('.pan-fingercb'),printInk:cbHost('.pan-inkcb'),noteScroll:cbHost('.pans-cb'),pageTurn:cbHost('.pnb-curlcb'),spread:cbHost('.pnsp-cb')};   // pageTurn: web/note-book; spread: web/note-spread
   }

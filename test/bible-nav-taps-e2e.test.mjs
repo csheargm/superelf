@@ -130,6 +130,8 @@ test('Bible notes offer Curl and Slide alongside Continuous', { skip, timeout: 6
 test('Bible curls only on chapter changes and respects reduced motion', { skip, timeout: 60000 }, async () => {
   const { ctx, frame } = await open();
   try {
+    // The notes test saves Curl on this same account. Exercise the system default here.
+    assert.ok(await frame.evaluate(async () => (await PAAppPrefs.patch({ pageTurn: null })).ok));
     await frame.evaluate(() => { document.getElementById('verses').scrollTop = 100; });
     const turns = frame.locator('.pbf-turn');
     assert.equal(await turns.count(), 0);
