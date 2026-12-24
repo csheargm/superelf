@@ -80,3 +80,71 @@ test('a range with no notes disables Print and says why', { skip, timeout: 12000
   assert.ok(fit.every(Boolean), `390 px: four quick picks fit (${fit})`);
   await ctx.close();
 });
+
+test('[webkit-ci] Export PDF saves the open entry or selected dates only after approval', {skip,timeout:90000},async()=>{
+  const ctx=await newContext({viewport:{width:1024,height:1366},hasTouch:true,timezoneId:TZ,acceptDownloads:true});
+  try {
+    const p=await ctx.newPage();
+    await p.clock.setFixedTime(now);
+    const frame=await openJournal(p); await noTips(frame);
+    let downloads=0;
+    p.on('download',()=>downloads++);
+    await p.evaluate(()=>{window.__prints=0;window.print=()=>window.__prints++;});
+    await openSheet(frame);
+    const exportButton=frame.locator('.paprr-pdf');
+    await exportButton.tap();
+    await p.locator('#acCancel').tap();
+    await frame.waitForFunction(()=>!document.querySelector('.paprr-pdf').disabled);
+    assert.equal(downloads,0);
+    for(const pages of [2,3]){
+      if(pages===3){
+        await openSheet(frame);
+        await frame.locator('.paprr-from').fill(ymd(OLD.created));
+        await frame.locator('.paprr-to').fill(ymd(OLD.created));
+      }
+      await exportButton.tap();
+      await p.locator('#acOk').waitFor();
+      assert.equal(downloads,pages-2);
+      const file=p.waitForEvent('download',{timeout:10000});
+      await p.locator('#acOk').tap();
+      const download=await file;
+      assert.equal(download.suggestedFilename(),ymd(OLD.created)+'.pdf');
+      const bytes=fs.readFileSync(await download.path()).toString('latin1');
+      assert.ok(bytes.startsWith('%PDF-1.4'));
+      assert.ok(bytes.includes('/Count '+pages+' '));
+      assert.equal(bytes.match(/\/Subtype \/Image/g).length,pages);
+      await frame.locator('.paprr').waitFor({state:'hidden'});
+    }
+    assert.equal(await p.evaluate(()=>window.__prints),0);
+  } finally {await ctx.close();}
+});
+
+test('[webkit-ci] Cancel during PDF encoding retires the pending Save prompt', {skip,timeout:45000},async()=>{
+  const ctx=await newContext({viewport:{width:834,height:1194},hasTouch:true,timezoneId:TZ});
+  try{
+    const page=await ctx.newPage(), frame=await openJournal(page);
+    await noTips(frame);
+    await openSheet(frame);
+    await page.evaluate(()=>{
+      const original=HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob=function(...args){
+        HTMLCanvasElement.prototype.toBlob=original;
+        window.resumePdf=()=>original.apply(this,args);
+      };
+      window.confirmations=0;
+      const show=HTMLDialogElement.prototype.showModal;
+      HTMLDialogElement.prototype.showModal=function(){ if(this.id==='actConfirm') window.confirmations++; return show.call(this); };
+    });
+    await frame.locator('.paprr-pdf').tap();
+    await page.waitForFunction(()=>!!window.resumePdf);
+    await frame.locator('.paprr-cancel').tap();
+    await page.waitForFunction(()=>!appFrameOf(document.querySelector('#fr').contentWindow).pdfJob);
+    await page.evaluate(()=>window.resumePdf());
+    await frame.waitForFunction(()=>!document.querySelector('.paprr').open);
+    await openSheet(frame);
+    await frame.locator('.paprr-pdf').tap();
+    await page.locator('#acOk').waitFor();
+    await page.locator('#acCancel').tap();
+    assert.equal(await page.evaluate(()=>window.confirmations),1,'only the replacement job asks');
+  }finally{await ctx.close();}
+});

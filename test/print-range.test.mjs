@@ -52,7 +52,7 @@ test('inRange: a note written in the range counts even if created before it (own
 
 test('the sheet defaults to the note on screen and offers Print only when the pick holds a note', () => {
   assert.match(PRINT, /set\(pick\(noteAt!=null\?'note':'today'\)\)/, 'This note is the default pick when a page is open');
-  assert.match(PRINT, /go\.disabled=none; say\(none\?TXT\.none:''\)/, 'an empty pick disables Print and says why');
+  assert.match(PRINT, /pdf\.disabled=go\.disabled=none; say\(none\?TXT\.none:''\)/, 'an empty pick disables Print and says why');
   for (const app of [['workspace', 'apps', 'notes'], ['workspace.example', 'apps', 'notes']])
     assert.match(read(...app, 'index.html'), /current:\(\)=>\{ const e=curId&&entryById\(curId\); return \{created:e\?e\.created:blankAt,id:curId\|\|null\}; \}/, `${app.join('/')}: hands the sheet the page on screen`);
 });
@@ -86,7 +86,7 @@ test('v5.49.0 follow-ups pinned by source: colour pick is a choice; pen through 
 });
 
 test('the job reads the date fields once, at the tap: the title names the range the notes were picked by (nightly 2026-12-09)', () => {
-  const body = /go\.onclick=async\(\)=>\{([\s\S]*?)\n    \};/.exec(PRINT);
+  const body = /const run=async exportPdf=>\{([\s\S]*?)\n    \};/.exec(PRINT);
   assert.ok(body, 'the job body is locatable');
   const busy = body[1].indexOf('dlg._busy=true');
   assert.ok(busy > 0);

@@ -56,6 +56,7 @@ async function shareOnce(mode) {
       window.__calls = (window.__calls || 0) + 1;
       const fresh = !!(navigator.userActivation && navigator.userActivation.isActive);
       // The first call is the brokered one: on a real iPhone the render has spent the tap by then.
+      if (m === 'sync' && (window.__calls === 1 || !fresh)) throw new DOMException('no gesture', 'NotAllowedError');
       if (m === 'gesture' && (window.__calls === 1 || !fresh)) return Promise.reject(new DOMException('no gesture', 'NotAllowedError'));
       if (m === 'abort') return Promise.reject(new DOMException('closed', 'AbortError'));
       const f = d.files[0];
@@ -96,8 +97,8 @@ test('iPhone, gesture kept: the note goes to the Share sheet as a PDF, no print 
   await ctx.close();
 });
 
-test('iPhone, gesture spent: one "Ready" tap shares inside the tap', { skip, timeout: 60000 }, async () => {
-  const { ctx, page, frame } = await shareOnce('gesture');
+for(const denial of ['gesture','sync']) test('iPhone, gesture spent ('+denial+'): one "Ready" tap shares inside the tap', { skip, timeout: 60000 }, async () => {
+  const { ctx, page, frame } = await shareOnce(denial);
   await page.waitForFunction(() => document.querySelector('#actConfirm').open, null, { timeout: 20000 });
   assert.match(await page.textContent('#acOk'), /Ready|已准备好/);   // PALang shows one language of the label
   const box = await page.locator('#acOk').boundingBox();
