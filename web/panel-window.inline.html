@@ -14,6 +14,9 @@
 <style id="paw-style">
 /* TODO(R4): over 300 lines — split the CSS into its own inlined file (seam: this <style> vs the PAWin script). */
 /* z-index LITERAL (test/app-load.test.mjs ladder): windows 46/47 above the page, snap 48, maximised 48, pills 49 (no window — docked or maximised — ever covers a pill), all below .pac-fs/.pan-fs (50). */
+/* A fullscreen note that hosts Ask Elf is the writing page underneath its windows.
+   Standalone note overlays (e.g. Bible) retain their normal modal layer. */
+body>.pan-fs:has(.pan-hask){z-index:45}
 .paw-win{position:fixed;z-index:46;display:none;flex-direction:column;box-sizing:border-box;background:var(--card,#fff);
   border:1px solid var(--line,#e2e2de);box-shadow:0 4px 18px rgba(0,0,0,.12)}
 .paw-win.on{display:flex}
@@ -120,27 +123,41 @@ html.paw-pb>body>:is(.pan-fs,.pac-fs){margin-bottom:var(--paw-b)}
   }
   // Every visible window's pixel box, and how far the page is pushed from each edge. Sides take the full
   // height; top/bottom span between them. Windows docked on one edge share it. Corners and floats push nothing.
-  function layout(list,vw,vh){
+  function layout(list,vw,vh,keyboard=false){
+    // While typing, reserve the composer minimum before sharing space with sibling
+    // panels. Never persist a keyboard-induced size or extend a dock over the page.
+    const chatMin=keyboard?Math.min(MIN_H,Math.floor(vh*2/3)):0;
+    const minimum=g=>g.some(s=>s.key==='chat')?chatMin:0;
     const vis=list.filter(s=>s.open&&!s.min), rects={}, push={right:0,left:0,top:0,bottom:0};
     const on=w=>vis.filter(s=>!s.max&&s.mode==='dock'&&s.where===w);
     ['right','left'].forEach(side=>{ const g=on(side); if(!g.length) return;
       const px=Math.round(Math.max(...g.map(s=>clampSize(side,s.size[side])))*vw); push[side]=px;
-      g.forEach((s,i)=>{ const h=vh/g.length; rects[s.key]={x:side==='right'?vw-px:0,y:Math.round(i*h),w:px,h:Math.round(h)}; }); });
+      const share=vh/g.length, chatHeight=Math.max(share,minimum(g));
+      const other=chatHeight>share?(vh-chatHeight)/(g.length-1):share;
+      let y=0;
+      g.forEach(s=>{ const next=y+(s.key==='chat'?chatHeight:other);
+        rects[s.key]={x:side==='right'?vw-px:0,y:Math.round(y),w:px,h:Math.round(next)-Math.round(y)}; y=next; }); });
     // Left + right together never take more than SIDE[1] of the width: the page keeps a reading column.
     const both=push.left+push.right, cap=Math.round(SIDE[1]*vw);
     if(push.left&&push.right&&both>cap){ const k=cap/both, l=Math.round(push.left*k), r=cap-l;
       Object.keys(rects).forEach(key=>{ const q=rects[key]; if(q.x===0){ q.w=l; } else { q.x=vw-r; q.w=r; } }); push.left=l; push.right=r; }
     const x0=push.left, span=vw-push.left-push.right;
     ['top','bottom'].forEach(tb=>{ const g=on(tb); if(!g.length) return;
-      const px=Math.round(Math.max(...g.map(s=>clampSize(tb,s.size[tb])))*vh); push[tb]=px;
+      const px=Math.max(minimum(g),Math.round(Math.max(...g.map(s=>clampSize(tb,s.size[tb])))*vh)); push[tb]=px;
       g.forEach((s,i)=>{ const w=span/g.length; rects[s.key]={x:Math.round(x0+i*w),y:tb==='top'?0:vh-px,w:Math.round(w),h:px}; }); });
-    // Top + bottom together never take more than TB[1] of the height, like left + right: never overlapping (nightly review 2026-11-26).
-    const tbSum=push.top+push.bottom, tbCap=Math.round(TB[1]*vh);
-    if(push.top&&push.bottom&&tbSum>tbCap){ const t=Math.round(push.top*tbCap/tbSum), b=tbCap-t;
+    // With the keyboard up, reserve a sibling's title and controls too. Temporarily
+    // use more of the remaining page if the normal 75% cap clips either dock.
+    const tbSum=push.top+push.bottom;
+    const needed=minimum([...on('top'),...on('bottom')]);
+    const tbCap=Math.max(Math.round(TB[1]*vh),needed+Math.floor(needed/2));
+    if(push.top&&push.bottom&&tbSum>tbCap){
+      const target=Math.round(push.top*tbCap/tbSum);
+      const t=Math.max(minimum(on('top')),Math.min(tbCap-minimum(on('bottom')),target)), b=tbCap-t;
       on('top').forEach(s=>{ rects[s.key].h=t; }); on('bottom').forEach(s=>{ rects[s.key].y=vh-b; rects[s.key].h=b; }); push.top=t; push.bottom=b; }
+    const cornerSplit=Math.max(minimum(on('tr')),Math.min(Math.round(vh/2),vh-minimum(on('br'))));
     vis.forEach(s=>{
       if(s.max) rects[s.key]={x:0,y:0,w:vw,h:vh};
-      else if(s.mode==='dock'&&(s.where==='tr'||s.where==='br')){ const w=Math.round(clampSize('right',s.size.right)*vw), h=Math.round(vh/2);
+      else if(s.mode==='dock'&&(s.where==='tr'||s.where==='br')){ const w=Math.round(clampSize('right',s.size.right)*vw), h=s.where==='tr'?cornerSplit:vh-cornerSplit;
         rects[s.key]={x:vw-w,y:s.where==='tr'?0:vh-h,w,h}; }
       else if(s.mode==='float') rects[s.key]=clampRect(s.rect?{x:s.rect.x*vw,y:s.rect.y*vh,w:s.rect.w*vw,h:s.rect.h*vh}:null,vw,vh);
     });
@@ -159,8 +176,14 @@ html.paw-pb>body>:is(.pan-fs,.pac-fs){margin-bottom:var(--paw-b)}
 
   // ── the window manager ──
   const root=document.documentElement, wins=[];
-  const vp=()=>({w:window.innerWidth,h:window.innerHeight});
-  const cls=()=>{ let c=false; try{ c=window.matchMedia('(any-pointer:coarse)').matches; }catch(_){ /* no matchMedia: a desktop */ } return deviceClass(vp().w,vp().h,c); };
+  // The shell measures iOS keyboard overlap. Keep device identity independent of that temporary height.
+  const vp=()=>{
+    const cover=window.PAKeyboard?.cover()||0;
+    // Keep the restore row (36px button with 12px clearance) outside the composer.
+    const row=cover && wins.some(w=>w.s.open&&w.s.min)?48:0;
+    return {w:window.innerWidth,h:Math.max(1,window.innerHeight-cover-row),cover};
+  };
+  const cls=()=>{ let c=false; try{ c=window.matchMedia('(any-pointer:coarse)').matches; }catch(_){ /* no matchMedia: a desktop */ } return deviceClass(window.innerWidth,window.innerHeight,c); };
   let stored=null, saveT=0, pills=null, snapEl=null, tgts=null;
   function mk(tag,c,parent){ const e=document.createElement(tag); e.className=c; if(parent) parent.appendChild(e); return e; }
   function btn(c,text,label,fn){ const b=mk('button','paw-btn '+c,null); b.type='button'; b.textContent=text; b.title=label; b.setAttribute('aria-label',label);
@@ -172,14 +195,17 @@ html.paw-pb>body>:is(.pan-fs,.pac-fs){margin-bottom:var(--paw-b)}
   function placeTargets(hit){ const v=vp(), at={right:[v.w-24,v.h/2],left:[24,v.h/2],top:[v.w/2,24],bottom:[v.w/2,v.h-24],tr:[v.w-30,30],br:[v.w-30,v.h-30]};
     tgts.forEach(t=>{ const p=at[t.dataset.w]; t.style.left=p[0]+'px'; t.style.top=p[1]+'px'; t.classList.toggle('hit',t.dataset.w===hit); }); }
   function render(){
-    const v=vp(), {rects,push}=layout(wins.map(w=>w.s),v.w,v.h);
+    const v=vp(), {rects,push}=layout(wins.map(w=>w.s),v.w,v.h,v.h<window.innerHeight);
+    if(push.bottom) push.bottom+=window.innerHeight-v.h;
+    if(pills) pills.style.bottom=(v.cover+12)+'px';
     ['right','left','top','bottom'].forEach(e=>{ const c='paw-p'+e[0]; root.classList.toggle(c,push[e]>0);
       if(push[e]) root.style.setProperty('--paw-'+e[0],push[e]+'px'); else root.style.removeProperty('--paw-'+e[0]); });
     wins.forEach(w=>{ const r=rects[w.s.key], el=w.el; el.classList.toggle('on',!!r);
       el.className=el.className.replace(/\bpaw-d-\w+/g,'').trim(); el.classList.toggle('paw-float',w.s.mode==='float'&&!w.s.max);
       el.classList.toggle('paw-max',!!w.s.max); if(w.s.mode==='dock'&&!w.s.max) el.classList.add('paw-d-'+w.s.where);
       w.maxB.textContent=w.s.max?'❐':'□'; w.maxB.title=w.s.max?L.restore:L.max; w.maxB.setAttribute('aria-label',w.maxB.title);
-      if(!r) return; const k=r.w+'x'+r.h; w.cur=r; Object.assign(el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
+      if(!r) return;
+      const k=r.w+'x'+r.h; w.cur=r; Object.assign(el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
       if(k!==w.lastSize){ w.lastSize=k; if(w.o.onResize) w.o.onResize(); } });
     if(pills){ pills.textContent=''; wins.filter(w=>w.s.open&&w.s.min).forEach(w=>{ const p=mk('button','paw-pill',pills); p.type='button';
       p.textContent='▴ '+w.title(); p.title=L.show+w.title(); p.setAttribute('aria-label',p.title); p.onclick=()=>w.api.restore(); }); }
@@ -336,6 +362,7 @@ html.paw-pb>body>:is(.pan-fs,.pac-fs){margin-bottom:var(--paw-b)}
     T.register({id:'panel-window-drag',anchor:()=>{ const x=wins.find(v=>v.api.isVisible()); return x&&x.titleEl; },text:L.tip,when:()=>wins.some(v=>v.api.isVisible())});
     T.check(); }
   window.addEventListener('resize',()=>render());
+  window.addEventListener('pa-keyboard',render);
   window.PAWin={create,KEY,LABELS:L,geo:{clampRect,firstFloatRect,FIRST_MIN_W,FIRST_MIN_H,clampSize,snapAt,layout,deviceClass,migrate,MIN_W,MIN_H,EDGE,CORNER,DRAG_PX}};
 })();
 </script>

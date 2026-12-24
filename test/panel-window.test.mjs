@@ -100,3 +100,27 @@ test('left + right docks together never cover the page: capped at SIDE max, the 
   const one = G.layout([st({ key: 'a', where: 'left', size: { right: 0.6, left: 0.6, top: 0.5, bottom: 0.5 } })], vw, vh);
   assert.equal(one.push.left, Math.round(0.6 * vw), 'control: one side alone is not capped further');
 });
+
+test('keyboard leaves room for a short composer without covering a second dock or the page',()=>{
+  const chat=st({key:'chat'}), note=st({key:'note'});
+  for(const pair of [[chat,note],[note,chat]]){
+    const {rects}=G.layout(pair,1024,308,true);
+    const first=rects[pair[0].key], second=rects[pair[1].key];
+    assert.equal(first.y+first.h,second.y);
+    assert.equal(second.y+second.h,308);
+    assert.equal(rects.chat.h,200);
+  }
+  chat.where='bottom';chat.size.bottom=0.25;note.where='top';
+  const {rects,push}=G.layout([note,chat],1024,308,true);
+  assert.equal(rects.chat.h,200);
+  assert.equal(push.bottom,rects.chat.h);
+  assert.equal(rects.chat.y,308-push.bottom);
+  assert.ok(rects.note.h>=100 && rects.note.h<=rects.chat.y);
+  for(const [a,b] of [['tr','br'],['br','tr']]){
+    const pair=G.layout([{...chat,where:a},{...note,where:b}],1024,308,true).rects;
+    assert.equal(pair.chat.h,200);
+    assert.equal(pair.note.h,108);
+    assert.equal(pair[a==='tr'?'chat':'note'].h,pair[a==='br'?'chat':'note'].y);
+  }
+  assert.equal(G.layout([chat],1024,768).push.bottom,192);
+});
