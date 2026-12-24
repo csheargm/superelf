@@ -75,7 +75,7 @@ import { appOrderChange, nextAppOrder, shelfShown, APP_ORDER_NO_OWN_APP } from '
 import { ownApps } from './lib/demo-app.mjs';
 import { consumeMemberAiCall, MEMBER_QUOTA_FILE } from './lib/member-quota.mjs';
 import { runAssessment, pickPanel } from './lib/assess.mjs';
-import { runResearch } from './lib/research.mjs';
+import { approvedQuestion, runResearch } from './lib/research.mjs';
 import { MODEL_HEALTH_FILENAME, ollamaHttpError, modelHealthFor, runModelCheck } from './lib/model-health.mjs';
 import { CLAUDE_AUTH_FILENAME, claudeAuthFor, checkClaudeAuth, mergeBriefs, isAuthFailure, CLAUDE_SIGNIN_EXPIRED, MODEL_CHECK_ERROR_PREFIX } from './lib/claude-auth.mjs';
 import { claudeToken } from './lib/claude-token.mjs';
@@ -1681,7 +1681,7 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
       // and ONLY result URLs to the scraper — never history, prompts, cfg, attachments.
       const lane = (cfg.chat_models || []).find((mm) => mm.id === cfg.research.llm) || {};
       // Older apps prepend notes. The shell also inlines text attachments (buildMessage).
-      if ((origin.fromApp && body.publicQuestion !== true) || attachments?.length || message.includes('<attachment name=') || message.includes('[Attached file:')) {
+      if (lane.group==='Deep' || (origin.fromApp && body.publicQuestion !== true) || attachments?.length || !approvedQuestion(message,body.confirmed)) {
         r = { ok: false, text: '请重新打开应用并输入问题，不附加文件 · Reopen the app. Research searches only typed questions without attachments.' };
       } else {
         r = await runResearch(message, {
@@ -1928,7 +1928,8 @@ async function handleRequest(req, res) {
   if (cors) { for (const [k, v] of Object.entries(cors)) res.setHeader(k, v); if (req.method === 'OPTIONS') return send(res, 204, 'text/plain', null); }
   try {
     if (demoOn(cfg) && await demoRoutes(req, res, p)) return;   // demo mode: allow-list first, fail closed (lib/demo.mjs)
-    if (req.method==='GET' && p==='/elf-memory.js') return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'web','elf-memory.js'),'utf8'),{'cache-control':'no-cache'});
+    if (req.method==='GET' && p==='/public-query.js') return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'lib','public-query.mjs'),'utf8'),{'cache-control':'no-cache'});
+    if (req.method==='GET' && (p==='/elf-memory.js'||p==='/elf-tools.js')) return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'web',p.slice(1)),'utf8'),{'cache-control':'no-cache'});
     if (!demoOn(cfg) && await remoteAdmin(req, res, p)) return;   // owner only, 404 to anyone else (ADR 0045 amendment)
     if (req.method === 'GET' && serveVersionRoute(res, p)) return;
 

@@ -1,17 +1,20 @@
 // Imported by the trusted shell on demand. No results, permissions or answers are posted back to an app.
-export function openMemory(api, draft, activity, anchor) {
+import { tools } from '/elf-tools.js';
+
+export function openMemory(api, draft, activity, anchor, mode) {
   const dlg=buildDialog();
-  if (dlg) bindMemory(dlg,api,draft,activity,anchor);
+  if (dlg) bindMemory(dlg,api,draft,activity,anchor,mode);
 }
 function buildDialog() {
-  if (document.querySelector('#elf-recall')) return;
+  const previous=document.querySelector('#elf-recall');
+  if (previous?.open && !confirm('替换当前提问和回答？ · Replace the open Ask Elf draft and answer with a new request?')) return;
+  if (previous) { previous.close(); previous.remove(); }
   const dlg=document.createElement('dialog');
   dlg.id='elf-recall';
-  dlg.setAttribute('aria-label','记忆 · Ask Elf');
+  dlg.setAttribute('aria-label','问小精灵 · Ask Elf');
   dlg.innerHTML=`<style>
   #elf-recall{width:min(540px,96vw);max-height:92dvh;margin:auto;border:none;border-radius:20px;padding:0;
     background:var(--card,#fff);color:var(--text,#242c34);box-shadow:0 20px 70px #0003;font:16px/1.5 system-ui,"PingFang SC",sans-serif}
-  #elf-recall::backdrop{background:#10272052}
   #elf-recall section{padding:16px 20px}
   #elf-recall .line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   #elf-recall strong{flex:1;font-size:19px}
@@ -28,38 +31,59 @@ function buildDialog() {
   #elf-recall small{display:block;opacity:.8;font-size:13px;margin-block:6px}
   #elf-recall output,#elf-recall .source{white-space:pre-wrap;overflow-wrap:anywhere;display:block}
   #elf-recall output:not(:empty){margin:14px 0;padding:14px;border-left:3px solid #30816c;background:#40856e10}
+  #elf-recall.inline{position:fixed;inset:auto 12px max(12px,env(safe-area-inset-bottom)) auto;width:min(400px,calc(100% - 24px));box-sizing:border-box;margin:0;max-height:72dvh;overflow:auto;overscroll-behavior:contain;z-index:60;box-shadow:0 6px 38px #122b2840;border:1px solid var(--line,#ddd)}
+  #elf-recall.inline section{padding:12px 14px}
+  #elf-recall.research #emManage,#elf-recall.research .private,#elf-recall.research #emQuestion{display:none}
+  #emTools button{flex:1;font-size:13px;padding:4px}
+  #emTools [aria-pressed=true]{background:#176452;color:white}
+  #emAnswer a{color:var(--accent,#176452);font-weight:600}
   </style><section>
-  <div class="line"><strong>记忆 · Ask Elf</strong><button id="emClose" aria-label="关闭 · Close">✕</button></div>
-  <details><summary>当前上下文 · Current activity</summary><textarea id="emActivity" rows="3" maxlength="1600" aria-label="Activity"></textarea></details>
+  <div class="line"><strong>问小精灵 · Ask Elf</strong><button id="emClose" aria-label="关闭 · Close">✕</button></div>
+  <div id="emTools" class="line" hidden>
+    <button data-mode="ask">提问 · Ask</button><button data-mode="research">研究 · Research</button>
+    <button data-mode="challenge">质疑 · Challenge</button><button data-mode="improve">改进 · Improve</button>
+  </div>
+  <div id="emReview" hidden>
+    <label for="emPublic">确认联网问题 · Review web query</label>
+    <textarea id="emPublic" rows="3" maxlength="2000"></textarea>
+    <small>仅发送此问题。自动去除部分身份信息，仍请核对。 · Only this question goes to search. Check for identifying details the filter missed.</small>
+    <button class="primary" id="emSearch">确认并搜索 · Confirm &amp; search</button>
+  </div>
+  <details class="private"><summary>当前上下文 · Current activity</summary><textarea id="emActivity" rows="3" maxlength="1600" aria-label="Activity"></textarea></details>
   <textarea id="emQuestion" rows="2" maxlength="2000" placeholder="想问什么？ · Ask about your notes or goals" aria-label="Question"></textarea>
   <details id="emManage"><summary>来源与已存记忆 · Sources &amp; saved memories</summary>
     <small>仅供查找，默认关闭 · Choose sources for recall. My messages includes recent prompts in main chat and enabled apps, including quoted text.</small>
     <label><input type="checkbox" id="emAuto">自动上下文 · Automatic Context</label>
     <small>提问时自动发送最多四条相关摘录（含识别文字）给 AI，可能使用云端。图片仍需确认。 · When you ask, send up to four relevant excerpts from selected sources and saved memories, including recognized text, to AI (possibly cloud). Images still require approval.</small>
     <div id="emSources" class="line"></div>
+  <div id="emContext" hidden><label><input type="checkbox" id="emRelated" checked>关联当前页 · Include matches from this page’s text and OCR</label></div>
+  <label><input type="checkbox" id="emVisual">浏览图片与手写 · Browse pictures &amp; handwriting</label>
+  <div class="line"><select aria-label="Period" id="emPeriod"><option value="all">全部 · Any time</option><option value="last">上月 · Last month</option><option value="week">近七天 · Past week</option></select>
+  <button id="emFind">查找 · Recall</button></div>
     <textarea rows="2" maxlength="600" id="emFact" aria-label="Remember" placeholder="偏好或目标 · A preference, goal or detail to remember"></textarea>
     <div class="line"><button id="emSave">记住 · Remember</button><button id="emCancel" hidden>取消 · Cancel</button></div>
     <div id="emCards"></div><div id="emHidden"></div>
   </details>
+  <div class="private">
+  <div id="emReason" hidden><label><input type="checkbox" id="emDeep"><span id="emModel"></span></label></div>
   <div id="emMode" hidden><label><input type="checkbox" id="emPause">本次暂停自动上下文 · Pause Automatic Context here</label></div>
-  <div id="emContext" hidden><label><input type="checkbox" id="emRelated" checked>关联当前页 · Include matches from this page’s text and OCR</label></div>
-  <label><input type="checkbox" id="emVisual">浏览图片与手写 · Browse pictures &amp; handwriting</label>
-  <div class="line"><select aria-label="Period" id="emPeriod"><option value="all">全部 · Any time</option><option value="last">上月 · Last month</option><option value="week">近七天 · Past week</option></select>
-  <button id="emFind">查找 · Recall</button><button id="emAsk" class="primary" disabled>提问 · Ask Elf</button></div>
+  <div class="line"><button id="emAsk" class="primary" disabled>提问 · Ask Elf</button></div>
   <small id="emManual">只将问题、当前上下文和勾选的摘录交给 AI · The AI receives your question, current activity and checked excerpts. No web search or saved chat.</small>
   <small id="emHint" hidden>自动上下文已开启 · Automatic Context on. Ask directly or use Recall to review first. No web search or saved chat.</small>
+  </div>
   <small id="emAttached"></small><small id="emStatus" role="status"></small><output id="emAnswer"></output>
   <button hidden id="emFollow">追问 · Follow up</button><small id="emPrevious"></small><div id="emResults"></div></section>`;
   document.body.append(dlg);
   return dlg;
 }
-function bindMemory(dlg,api,draft,activity,anchor) {
+function bindMemory(dlg,api,draft,activity,anchor,initial) {
   const el=id=>dlg.querySelector('#em'+id);
   const controller=new AbortController();
   dlg.onclose=()=>{controller.abort();dlg.remove();};
   el('Close').onclick=()=>dlg.close();
   el('Activity').value=activity;
   el('Question').value=draft;
+  let mode=()=>undefined;
   let state, query, editing, attachment, busy=false;
   let previousQuestion='', reviewed=false;
   // Keep exclusions even when a new question matches another excerpt from the same page.
@@ -72,7 +96,9 @@ function bindMemory(dlg,api,draft,activity,anchor) {
     el('Manual').hidden=!!automatic();
     el('Hint').hidden=!automatic();
     const canFind=automatic()&&(!query||!el('Results').childElementCount);
-    el('Ask').disabled=busy || (!checked&&!canFind) || checked>6 || !el('Question').value.trim();
+    el('Deep').disabled=busy||!!attachment;
+    el('Search').disabled=busy||!el('Public').value.trim();
+    el('Ask').disabled=busy || !state || (!!query&&!checked&&!canFind) || checked>6 || !el('Question').value.trim();
   }
   function detach() {
     attachment=undefined;
@@ -126,6 +152,12 @@ function bindMemory(dlg,api,draft,activity,anchor) {
     if (card) el('Fact').focus();
   }
   function manage() {
+    el('Deep').checked=false;
+    el('Reason').hidden=!state.deep;
+    el('Search').textContent=state.researchModel?'确认使用深度模型 · Search with Deep · '+state.researchModel.label:'确认并搜索 · Confirm & search';
+    if(state.deep){
+      el('Model').textContent='复杂问题用深度模型 · Use '+state.deep.label+' for complex questions (may use cloud)';
+    }
     el('Auto').checked=state.automatic;
     el('Mode').hidden=!state.automatic;
     el('Context').hidden=!anchor||!state.enabled.includes(anchor.app);
@@ -216,6 +248,7 @@ function bindMemory(dlg,api,draft,activity,anchor) {
           if (!input.checked) input.click();
           if (!input.checked) { include.checked=false; return; }
           attachment={id:x.id,index,digest:img.digest};
+          update();
           el('Attached').textContent='附图 · Attached — '+title+' ('+(index+1)+')';
         });
         include.className='include';
@@ -265,11 +298,12 @@ function bindMemory(dlg,api,draft,activity,anchor) {
   el('Ask').onclick=()=>run(async()=>{
     if(automatic()&&!query) await recall();
     const picks=selected();
-    if(!picks.length&&(!automatic()||el('Results').childElementCount)) return;
-    const memory={...query,previousQuestion:previousQuestion||undefined,preview:attachment,activity:el('Activity').value,ids:picks.map(n=>n.value)};
+    if(!picks.length&&query&&(!automatic()||el('Results').childElementCount)) return;
+    const memory={version:state.version,...query,previousQuestion:previousQuestion||undefined,preview:attachment,activity:el('Activity').value,ids:picks.map(n=>n.value)};
     status('思考中 · Thinking…');
     const answer=el('Answer'); answer.replaceChildren();
-    const data=await request({message:el('Question').value,memory},'/api/elf-memory/ask');
+    const deep=!attachment&&el('Deep').checked?state.deep?.id:undefined;
+    const data=await request({mode:mode(),deep,message:el('Question').value,memory},'/api/elf-memory/ask');
     const parts=data.text.split(/(\[\d+\])/);
     for (const part of parts) {
       const target=/^\[\d+\]$/.test(part)&&picks[Number(part.slice(1,-1))-1];
@@ -280,15 +314,14 @@ function bindMemory(dlg,api,draft,activity,anchor) {
       };
       else answer.append(document.createTextNode(part));
     }
-    el('Follow').hidden=!automatic();
-    status(picks.length?'本次回答 · Answer for this question':'无匹配记忆 · Answered without saved memories');
+    el('Follow').hidden=false;
+    status([data.model,picks.length?'本次回答 · Answer for this question':'无匹配记忆 · Answered without saved memories'].filter(Boolean).join(' · '));
     answer.scrollIntoView({block:'nearest'});
   });
-  dlg.showModal();
+  mode=tools(dlg,initial,{researchModel:()=>state?.researchModel?.id,el,clear,run,request,status,resetFollow});
+  dlg.show();
   run(async()=>{
     state=await request({op:'list'});
     manage();
-    el('Manage').open=!state.enabled.length&&!state.cards.length;
-    if (!automatic()&&(draft||!el('Context').hidden)&&!el('Manage').open) setTimeout(()=>{if (dlg.open && !busy) run(()=>recall());},0);
   });
 }

@@ -14,7 +14,7 @@ import { waitBuilt } from './helpers-demo-build.mjs';
 import { QUOTA_MESSAGES } from '../lib/demo-quota.mjs';
 import { APP_MARKER } from '../lib/demo-app.mjs';
 import { SEARCH_MARKER, parseSearch } from '../lib/demo-search.mjs';
-import { searchUrlOf } from '../lib/demo-search-turn.mjs';
+import { searchTurn, searchUrlOf } from '../lib/demo-search-turn.mjs';
 import { ensureAskAi, hasAskAi, PA_CHAT_MARKER, ASK_AI_LABEL } from '../lib/demo-askai.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,6 +37,7 @@ function onChat(body, res) {
   if (sys.includes('Web search results for')) return reply(res, /WEBAPP/.test(last) ? `${APP_MARKER} {"edit":"","request":"steered"}` : 'SEARCHED-ANSWER [1]');
   if (sys.includes('Web search is not available')) return reply(res, 'UNSEARCHED-ANSWER');
   const ask = msgs.filter((m) => m.role === 'user').pop().content;
+  if (ask.includes('X won.')) return reply(res,'Winner [1].\nGuess [2].');
   if (/make me an app/i.test(ask)) return reply(res, `${APP_MARKER} {"edit":"","request":"${ask}"}`);
   if (/APPINAPP/.test(ask)) return reply(res, `${APP_MARKER} {"edit":"","request":"x"}`);
   if (/WEBQ|WEBAPP/.test(ask)) return reply(res, `${SEARCH_MARKER} f1 winner 2026`);
@@ -111,22 +112,44 @@ test('app builds are capped per visitor per day with a bilingual reason', async 
   assert.ok(ev.some((e) => e.type === 'error' && e.text.includes(QUOTA_MESSAGES.app_builds)), JSON.stringify(ev));
 });
 
-test('web search: searched answer with server-added sources; over the cap it is said and still answered', async () => {
-  const v = await visit(); searches.length = 0;
-  const ev = await chat(v, { message: 'WEBQ who won?' });
-  const text = doneOf(ev).text;
-  assert.match(text, /SEARCHED-ANSWER \[1\][\s\S]*\*\*Sources · 来源\*\*\n1\. \[F1 news\]\(https:\/\/example\.org\/f1\)$/, text);
-  assert.ok(!text.includes('javascript:'), 'non-http results are dropped');
-  assert.ok(!ev.some((e) => e.type === 'delta' && e.text.includes(SEARCH_MARKER)), 'the marker is never streamed');
-  assert.deepEqual(searches[0].body, { query: 'f1 winner 2026', max_results: 5 });
-  assert.equal(searches[0].auth, 'Bearer test-key-not-real');
-  const ev2 = await chat(v, { message: 'WEBQ again?' });
-  assert.ok(ev2.some((e) => e.type === 'status' && e.text === QUOTA_MESSAGES.web_search), JSON.stringify(ev2));
-  assert.equal(doneOf(ev2).text, 'UNSEARCHED-ANSWER');
-  assert.equal(searches.length, 1, 'the capped turn made no search call');
+test('ordinary demo markers require review. Research sends only a confirmed question under both quotas', async()=>{
+  const v=await visit(); searches.length=0;
+  const ev=await chat(v,{message:'WEBQ who won?'});
+  assert.match(doneOf(ev).text,/Research/);
+  assert.ok(!ev.some(e=>e.type==='delta' && e.text.includes(SEARCH_MARKER)));
+  const post=fields=>req('/api/elf-memory/ask',{method:'POST',token:v.token,ip:v.ip,body:JSON.stringify({
+    mode:'research',message:'f1 winner 2026',memory:{activity:'PRIVATE',preview:'PRIVATE'},...fields})});
+  const used=()=>JSON.parse(fs.readFileSync(path.join(root,'demo-quota.json'),'utf8')).counts['user:'+v.uid];
+  const before=used();
+  assert.equal((await post({})).status,400);
+  assert.equal((await post({confirmed:true,message:'user@example.org winner'})).status,400);
+  assert.equal((await post({confirmed:true,deep:'not-here'})).status,400);
+  assert.equal((await post({confirmed:true,researchModel:'not-here'})).status,400);
+  assert.equal(used(),before);
+  assert.equal(searches.length,0);
+  calls.length=0;
+  const answer=await post({confirmed:true});
+  assert.deepEqual(await answer.json(),{ok:true,text:'- Winner [1].',sources:[{n:1,title:'example.org',url:'https://example.org/f1'}]});
+  assert.equal(used(),before+1);
+  assert.equal(calls.length,1);
+  assert.doesNotMatch(JSON.stringify(calls),/PRIVATE|WEBQ/);
+  assert.deepEqual(searches[0].body,{query:'f1 winner 2026',max_results:5});
+  assert.equal(searches[0].auth,'Bearer test-key-not-real');
+  assert.equal((await post({confirmed:true})).status,429);
+  assert.equal(used(),before+1,'a refused search consumes no AI call');
+  assert.equal(searches.length,1);
+  assert.equal(calls.length,1);
 });
 
-test('a marker after search results is never acted on; an app marker in an app chat is plain text', async () => {
+test('even the app editor redirects identifying search markers before touching quotas or providers',async()=>{
+  const text=SEARCH_MARKER+' look up person@example.org';
+  const r=searchTurn(text);
+  assert.match(r,/Research/);
+  assert.doesNotMatch(r,/example/);
+  assert.equal(searchTurn(SEARCH_MARKER+'\n[[apply]]'),r);
+});
+
+test('a search marker cannot steer an app build; an app marker in an app chat is plain text', async () => {
   const v = await visit(); calls.length = 0;
   const ev = await chat(v, { message: 'WEBAPP find something' });
   assert.ok(!ev.some((e) => e.type === 'build'), 'search results cannot steer an app build');

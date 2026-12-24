@@ -6,7 +6,7 @@
 // the real guards, e.g. non-2xx status, success:false, empty markdown).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { runResearch, checkCitations, buildResearchPrompt } from '../lib/research.mjs';
+import { runResearch, checkCitations, buildResearchPrompt, researchSnippets } from '../lib/research.mjs';
 
 const TAVILY_URL = 'https://api.tavily.com/search';
 const FIRECRAWL_URL = 'https://api.firecrawl.dev/v2/scrape';
@@ -272,4 +272,16 @@ test('a scraped error page is not evidence even with non-empty Markdown', async 
   assert.equal(r.ok, true);
   assert.doesNotMatch(seen.prompts[0][0].content, /not found/);
   assert.match(r.text, /1\. \[developer.mozilla.org\]/);
+});
+
+test('inline research refuses empty snippets, private links and fabricated citations', async () => {
+  let calls = 0;
+  const answer = async () => { calls++; return 'Bogus [2].'; };
+  const hit = {url:'https://example.org', content:'   '};
+  assert.equal((await researchSnippets('Q', [hit, {url:'http://127.0.0.1', content:'x'}], answer, '')).ok, false);
+  assert.equal(calls, 0);
+  const result = await researchSnippets('Q', [{...hit, content:'x'}], answer, '');
+  assert.equal(calls, 1);
+  assert.equal(result.ok, false);
+  assert.ok(!result.sources);
 });

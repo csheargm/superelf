@@ -29,6 +29,7 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     await frame.locator('.pac-memory:visible').first().click();
     const dlg=page.locator('#elf-recall');
     await dlg.waitFor();
+    await dlg.locator('#emManage summary').click();
     await dlg.locator('#emSources label').filter({hasText:'Journal'}).click();
     await dlg.locator('#emFind').click();
     await dlg.locator('#emResults article').first().waitFor();
@@ -111,7 +112,7 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     assert.ok(await other.isChecked());
     await dlg.locator('#emPause').check();
     assert.equal(await dlg.locator('#emHint').isVisible(),false);
-    assert.equal(await dlg.locator('#emAsk').isDisabled(),true);
+    assert.equal(await dlg.locator('#emResults article').count(),0);
     await dlg.locator('#emRelated').uncheck();
     assert.equal(await dlg.locator('#emResults article').count(),0);
     await dlg.locator('#emClose').click();
@@ -128,7 +129,7 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     assert.equal(payload.memory.ids.length,3);
     await dlg.locator('#emAuto').uncheck();
     await dlg.locator('#emPause').waitFor({state:'hidden'});
-    assert.ok(await dlg.locator('#emAsk').isDisabled());
+    assert.equal(await dlg.locator('#emHint').isVisible(),false);
     await dlg.locator('#emFact').fill('Study outdoors');
     await dlg.locator('#emSave').click();
     await dlg.locator('#emCards article').waitFor();

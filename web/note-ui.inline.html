@@ -1785,6 +1785,7 @@
         '<button class="pan-fmtbtn" data-cmd="underline" title="Underline" style="text-decoration:underline">U</button>'+
         '<button class="pan-fmtbtn" data-cmd="strikeThrough" title="删除线 · Strikethrough" style="text-decoration:line-through">S</button>'+
         '<button class="pan-fmtbtn pan-flink" title="链接 · Link" aria-label="Link">'+ico('link')+'</button>'+
+        (window.PAChat?.tools?'<button type="button" class="pan-fmtbtn pan-felf" title="问小精灵 · Ask Elf" aria-label="Ask Elf">✦</button>':'')+
         '<span class="pan-sep"></span>'+
         '<button class="pan-fmtbtn pan-fstyle" title="段落样式 · Paragraph style" aria-label="Paragraph style">Aa</button>'+
         '<span class="pan-sep"></span>'+
@@ -3278,6 +3279,13 @@
     // paragraphs correctly and which the bar's Undo takes back. The selection stays FROZEN
     // (selFrozen, set by the button's press) until the strip closes, so typing the address cannot
     // move what it will apply to.
+    q('.pan-felf')?.addEventListener('pointerdown',e=>e.preventDefault());
+    q('.pan-felf')?.addEventListener('click',()=>{
+      const selected=savedRange&&!savedRange.collapsed?savedRange.toString():'';
+      const doc=opts.doc?.();
+      window.PAChat.tools(selected.slice(0,2000),htitle?.textContent||'',doc?window.PANote.memoryPage(noteApi,doc):undefined);
+      endFmt();
+    });
     const linkBtn=q('.pan-flink'), linkPop=q('.pan-linkpop'), linkUrl=q('.pan-linkurl'), linkRm=q('.pan-linkrm');
     let linkEl=null;                                            // the link being edited; null = a new one
     function linkIn(n){ if(n&&n.nodeType===3) n=n.parentNode; const a=n&&n.closest?n.closest('a[href]'):null; return a&&textLayer.contains(a)?a:null; }
@@ -5642,7 +5650,7 @@
     (async()=>{ await pull(false); setupCanvases(); redrawPage(); renderTextLayer(); updateUndo();
       if(!userPicked){ if(tool==='text') exitTextMode(); const nf=applyOpenTool(); if(tool==='text') enterTextMode(nf); } })();
 
-    return {
+    const noteApi={
       popsOpen,   // "a popover from this pad is open" — the ONE POPS_OPEN check, for a host's own guards (PAAppBar keepOpen, R3)
       // Read-only geometry for the e2e (normalised page coords): every stroke's box and the selection's box.
       pageId:i=>NB.pages[i]?.id,   // Stable identity while a host keeps a page selected across edits.
@@ -5772,6 +5780,7 @@
         if(window.visualViewport){ window.visualViewport.removeEventListener('resize',onVV); window.visualViewport.removeEventListener('scroll',onVV); }
         return done.finally(()=>guard.stop()); },                // retries stop only once the last write has settled
     };
+    return noteApi;
   }
 
   // TODO(R4 seam): this search block → web/note-search.inline.html (needs a component marker in every host, so it waits for the split session).

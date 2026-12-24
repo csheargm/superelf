@@ -252,17 +252,13 @@
   const PAC_RESEARCH_HINT='联网研究仅搜索手动输入的问题，私人内容请选其他模型 · Research searches only typed questions. Choose another model for private content';
   const reqChat=(message,convoId,onEvent,attachments,label,system,assess,oneShot,onId,model)=> new Promise(res=>{ const id='pac'+(++_cid);   // model: ONE turn's lane (a summary's preferred agent lane, web/summary-images.inline.html), else the chooser's
     _wait[id]=(m)=>{ if(m.ev) onEvent(m.ev); if(m.done) res(m); }; if(onId) onId(id);
-    // A turn that names its lane, or a oneShot (its lane is the server's one_shot_model), needs no list;
+    // A composer turn (oneShot=false) already waited before preflight. Never wait twice;
     // with the list in hand the post stays synchronous, as before.
-    // A remembered lane can arrive after Send. Select the typed question here,
-    // once the lane is known, before any page context can enter a web search.
+    // Composer research goes through the trusted shell's review panel before reqChat.
     const go=()=>{
-      const research=!oneShot&&(model||PAC_CURMODEL)==='research';
-      const text=typeof message==='string'?message:(research?message.question:message.body);
-      if(research&&!text){ delete _wait[id]; res({ok:false,error:PAC_RESEARCH_HINT}); return; }
-      parent.postMessage({pa:'req',id,kind:'chat',message:text,publicQuestion:research||undefined,convoId,attachments:attachments||undefined,label:label||undefined,model:model||PAC_CURMODEL||undefined,system:research?undefined:system||undefined,assess:assess||undefined,oneShot:oneShot===true||undefined,designPick:oneShot===true&&!!model||undefined},'*');
+      parent.postMessage({pa:'req',id,kind:'chat',message,convoId,attachments:attachments||undefined,label:label||undefined,model:model||PAC_CURMODEL||undefined,system:system||undefined,assess:assess||undefined,oneShot:oneShot===true||undefined,designPick:oneShot===true&&!!model||undefined},'*');
     };
-    if(model||oneShot===true||PAC_MODELS.length||typeof message!=='string') go(); else pacModelsReady().then(go); });
+    if(model||oneShot!==undefined||PAC_MODELS.length) go(); else pacModelsReady().then(go); });
 
   /* ── Size limits（大小上限）— DEFECT V4, 2026-09-02 round 2 ────────────────────────────
      An oversize /api/chat body was a STRUCTURALLY INVISIBLE failure on the most-used route:
@@ -905,7 +901,7 @@
       '<div class="pac-top"><button class="pac-tbtn pac-toList" title="笔记与对话 · Notes & Chats" aria-label="笔记与对话 · Notes & Chats">☰</button><div class="pac-title"></div><button class="pac-new pac-newC" title="New chat">＋</button><button class="pac-new pac-close" title="关闭 · Close" aria-label="关闭 · Close" style="display:none">✕</button></div>'+
       '<div class="pac-log"></div>'+
       '<button class="pac-scroll" title="Scroll to bottom">↓</button>'+
-      '<div class="pac-row"><div class="pac-chips"></div><div class="pac-pills"><button type="button" class="pac-memory">记忆 · Memory</button><button class="pac-model" style="display:none"></button><button class="pac-vfy" title="多模型校验 · Verify with multiple models">校验 · ☐ Verify</button></div><div class="pac-frow">'+
+      '<div class="pac-row"><div class="pac-chips"></div><div class="pac-pills"><button type="button" class="pac-memory" title="提问与研究 · Ask and research">✦ Elf</button><button class="pac-model" style="display:none"></button><button class="pac-vfy" title="多模型校验 · Verify with multiple models">校验 · ☐ Verify</button></div><div class="pac-frow">'+
         '<button class="pac-plus" title="Attach a photo">＋</button><span class="pac-tools"></span>'+
         '<textarea class="pac-inp" rows="1" autocomplete="off"></textarea>'+
         '<button class="pac-go" title="Send">↑</button>'+
@@ -931,8 +927,7 @@
     memoryButton.onclick=()=>{
       const label=opts.getLabel?.(key)||el.title.textContent;
       const activity=[label,opts.contextPrefix?.('',key)].filter(Boolean).join(' · ').slice(0,1600);
-      const anchor=opts.memoryPage?.(key,scopeNow(key));
-      req({kind:'elf-memory',question:el.inp.value,activity,anchor});
+      window.PAChat.tools(el.inp.value,activity,opts.memoryPage?.(key,scopeNow(key)));
     };
     function setTitle(t){ el.title.textContent=t||'Chat'; }
     // opts.showMe: the host's view of its own user turns (Bible shows an explain turn's header + verse, not its instructions).
@@ -1205,14 +1200,16 @@
       const research=((o&&o.model)||PAC_CURMODEL)==='research';
       const question=composer&&!mine.length?q:'';
       if(research&&!question){ addMsg('status',PAC_RESEARCH_HINT); updateScroll(); return false; }
-      const msg={question,body:(!research&&first&&opts.contextPrefix)?opts.contextPrefix(body,k):body};
+      // The trusted shell owns review, confirmation and results. Leave the draft in place.
+      if(research){ req({kind:'elf-memory',question,mode:'research'}); return false; }
+      const msg=(first&&opts.contextPrefix)?opts.contextPrefix(body,k):body;
       const sys=(typeof opts.system==='function'?opts.system(k):opts.system);   // the thread's key: a host answers a summary scope with its own system line
       const attRefs=mine.map(a=>({name:a.name,path:a.path}));
       // PRE-FLIGHT (V4). The whole payload is measured BEFORE anything is cleared: an app's
       // contextPrefix (a whole Bible chapter, a note) can push an ordinary-looking question
       // past the cap on its own. On a refusal the composer and the chips are untouched, so
       // the user still has their work — the incident's shape was that they did not.
-      const bytes=pacChatBytes(msg.body, cid||null, attRefs, lbl, sys);
+      const bytes=pacChatBytes(msg, cid||null, attRefs, lbl, sys);
       if(bytes>PAC_LIMITS.chat){ addMsg('status', pacTooLargeText('Message', bytes, PAC_LIMITS.chat)); updateScroll(); return false; }   // too large: reported in the log AND to the caller
       retireConfirms();   // a new turn (a typed "yes" too) answers every 改 · Apply above it — only once it passed pre-flight (GPT review)
       sending=true; el.go.disabled=true;
@@ -1262,7 +1259,7 @@
           // "No response — try rephrasing." for a message the server never accepted.
           if(ev.type==='error'||(ev.ok===false&&ev.type!=='done')){ const lim=pacTooLargeLimit(ev);
             failure = lim ? pacTooLargeText('Message', bytes, lim) : (ev.text||ev.error||'unknown error 未知错误'); }
-        }, attRefs, lbl, sys, verifyOn, undefined, undefined, (o&&o.model)||undefined);
+        }, attRefs, lbl, sys, verifyOn, false, undefined, (o&&o.model)||undefined);
         clearTimeout(_rt); _rseq++;   // stop live renders; the final render below is authoritative
         if(!thinking.isConnected) return;   // user switched threads mid-response — don't write/append into the new one
         // The relay's own catch path ({done:true,code,text,error}) — a dropped connection,
@@ -1490,6 +1487,7 @@
   }
 
   window.PAChat={
+    tools:(question,activity,anchor)=>req({kind:'elf-memory',mode:'ask',question,activity,anchor}),
     mount:(host,opts)=>Chat(host, opts||{}),
     // Deleting a conversation is a CHAT operation, and the ☰ list has always done it through
     // this same broker kind. Exposed so a host unbinding a note's chat does not hand-roll a
