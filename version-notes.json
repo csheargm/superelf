@@ -1,4 +1,13 @@
 {
+  "v5.95.1": {
+    "date": "2026-12-23",
+    "time": "2026-12-24T06:03:33.979Z",
+    "features": [],
+    "fixes": [
+      "修复 iPad 上提问窗口被遮挡的问题 · Keep Ask Elf visible above the Journal page and iPad keyboard"
+    ],
+    "through": "15389983426feb9b9de2f2281c724ffada796a9f"
+  },
   "v5.95.0": {
     "date": "2026-12-23",
     "time": "2026-12-24T03:41:00.214Z",
