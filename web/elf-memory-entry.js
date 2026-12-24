@@ -4,14 +4,14 @@ function closeElfTools(){
   elfOpen++;
   document.getElementById('elf-recall')?.close();
 }
-async function showElfMemory(draft,activity,anchor,mode){
+async function showElfMemory(draft,activity,anchor,mode,sourceApp){
   const ticket=++elfOpen;
   try {
     const panel=await import('/elf-memory.js');
     if(ticket!==elfOpen) return;
-    panel.openMemory(api,String(draft||'').slice(0,2000),String(activity||'').slice(0,1600),anchor,mode==='research'?mode:'ask');
+    panel.openMemory(api,String(draft||'').slice(0,2000),String(activity||'').slice(0,1600),anchor,mode==='research'?mode:'ask',sourceApp);
   } catch { alert('记忆暂不可用 · Memory unavailable'); }
 }
 $('#elfMemory').onclick=()=>{ $('#hmenu').hidden=true; showElfMemory($('#box').value,'Super Elf'); };
-$('#elfAppMemory').onclick=()=>showElfMemory('', $('#ftitle').textContent,null,'ask');
+$('#elfAppMemory').onclick=()=>showElfMemory('', $('#ftitle').textContent,null,'ask',frameSlug());
 $('#elfTools').onclick=()=>showElfMemory($('#box').value,'Super Elf',null,'ask');

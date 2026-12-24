@@ -341,6 +341,12 @@ zero; direction-setting only.
 
 Legend: 🔥 P0 (blocking) · 🟠 P1 (important) · 🟢 P2 (when ready)
 
+- [ ] 🟢 **Journal UX optimization — deferred by owner, 2026-12-24.**
+      Revisit the book mockup with a quiet date, editable serif title, generous margins,
+      subtle ruling, compact tools, and page thumbnails for navigation and reordering.
+      Preserve existing text, ink and photo alignment. Reuse PANote for shared gestures.
+      Compare time to first writing and taps to edit on iPad and Samsung tablets.
+
 - [x] 🔥 **CAMERA AS INPUT — the health direction changed, 2026-09-11. BUILT (v2.72.2–v2.74.1).**
       Shipped: the meal card, the Diabetes Tracker and the Longevity health box all photograph
       through PAPhoto — camera-first, downscaled, pre-flighted against the server's own cap.

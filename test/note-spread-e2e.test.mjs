@@ -353,3 +353,29 @@ test('WebKit iPad landscape: with Slide a spread swipe turns only on release pas
     await frame.waitForFunction(() => document.querySelector('.pan-lbl').dataset.page === '3 / 4', null, { timeout: 5000 });
   } finally { await frame.evaluate(() => PANoteDevice.pageTurn.set(true)).catch(() => { /* the context may already be gone */ }); await ctx.close(); }
 });
+
+test('moving a page to the live index repaints its partner even when the spread number stays fixed',{skip,timeout:60000},async()=>{
+  seed();
+  const {ctx,frame}=await open(LAND);
+  try {
+    await drawMode(frame);
+    const picture=()=>frame.locator('.pnsp-pic').evaluate(canvas=>canvas.toDataURL());
+    const go=i=>frame.evaluate(i=>pad.goPage(i),i);
+    const action=async (name,at)=>{
+      await frame.locator('.panf-more').click();
+      await frame.locator('[data-panf=advanced]').click();
+      const d=frame.locator('.pan-page-dialog');
+      if(at) await d.locator('input').fill(String(at));
+      await d.locator('button[value="'+name+'"]').click();
+      await d.waitFor({state:'detached'});
+      await frame.evaluate(()=>flushAll());
+    };
+    await go(2);
+    await action('cut');
+    await go(0);
+    const before=await picture();
+    await action('paste',1);
+    assert.match(await frame.locator('.pan-textlayer').first().textContent(),/a page 3/);
+    assert.ok((await picture())!==before,'page one replaced page two on the right');
+  }finally{await ctx.close();seed();}
+});

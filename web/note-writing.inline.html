@@ -1,0 +1,153 @@
+<style>
+.pan-textlayer [data-pan-box]{position:absolute;overflow-wrap:anywhere;white-space:pre-wrap;min-height:1.6em}
+.pan-textlayer.pan-txted [data-pan-box]{outline:1px dashed #70848288;outline-offset:3px}
+.pan-place-box{cursor:crosshair}
+dialog.pan-page-dialog{margin:auto;inset:0;position:fixed;width:min(380px,90vw);height:fit-content;background:var(--card,#fff);color:inherit;border:1px solid var(--line,#ddd);border-radius:18px;
+  padding:20px;max-height:88vh;overflow:auto;box-sizing:border-box}
+.pan-page-dialog::backdrop{background:#15242155}
+.pan-page-dialog>div{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.pan-page-dialog strong,.pan-page-dialog label,.pan-page-dialog small{flex-basis:100%}
+.pan-page-dialog strong,.pan-page-dialog label{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pan-page-dialog label{margin-top:6px;border-top:1px solid var(--line,#ddd);padding-top:12px}
+.pan-page-dialog small{color:var(--muted,#626965)}
+.pan-page-dialog button{flex:1 0 auto;cursor:pointer}
+.pan-page-dialog button[value=duplicate],.pan-page-dialog button[value=paste]:enabled{background:#175c50;color:white}
+.pan-page-dialog button,.pan-page-dialog input{padding:9px;border:1px solid var(--line,#ddd);border-radius:10px;
+  font:inherit;color:inherit;background:transparent;min-height:44px;box-sizing:border-box}
+.pan-page-dialog button:disabled{opacity:.45}
+.pan-page-dialog input{width:6em}
+</style>
+<script>
+window.PANoteWriting=(()=>{
+  // Only these coordinates survive sanitization. Never accept position CSS from pasted HTML.
+  function position(box,coords){
+    if(!/^\d{1,2},\d{1,5}$/.test(coords)) return;
+    const [left,top]=coords.split(',').map(Number);
+    if(left>85) return;
+    box.dataset.panBox=coords;
+    box.style.left=left+'%'; box.style.top=top+'px'; box.style.width=Math.min(40,99-left)+'%';
+  }
+  function boxes(layer,button,editable,input,flash,trimTapPads){
+    function arm(on){
+      button.setAttribute('aria-pressed',String(on)); button.classList.toggle('on',on);
+      layer.classList.toggle('pan-place-box',on);
+    }
+    button.addEventListener('click',()=>{
+      arm(editable()&&!layer.classList.contains('pan-place-box'));
+      if(layer.classList.contains('pan-place-box')) flash('轻点放置文本框 · Tap to place a text box');
+    });
+    layer.addEventListener('click',e=>{
+      if(!layer.classList.contains('pan-place-box')||!editable()) return;
+      e.preventDefault(); e.stopImmediatePropagation(); arm(false); trimTapPads();
+      const r=layer.getBoundingClientRect();
+      const x=Math.min(85,Math.max(1,Math.round(100*(e.clientX-r.left)/r.width)));
+      const y=Math.max(0,Math.round((e.clientY-r.top)*layer.offsetHeight/r.height+layer.scrollTop-14));
+      const box=document.createElement('div');
+      position(box,x+','+y);
+      box.append(document.createElement('br')); layer.append(box);
+      layer.focus({preventScroll:true}); window.getSelection().collapse(box,0); input();
+    },true);
+    layer.addEventListener('beforeinput',e=>{
+      const n=window.getSelection()?.anchorNode;
+      const box=(n?.nodeType===3?n.parentElement:n)?.closest?.('[data-pan-box]');
+      if(!box||!layer.contains(box)||!e.cancelable) return;
+      // Enter must not clone the positioned block on top of itself.
+      if(e.inputType==='insertParagraph'){ e.preventDefault(); document.execCommand('insertLineBreak'); }
+      if(e.inputType==='deleteContentBackward'&&!box.textContent&&window.getSelection().isCollapsed){
+        e.preventDefault(); box.remove(); input();
+      }
+    });
+    return {cancel:()=>arm(false)};
+  }
+  function hitsText(layer,e){
+    const walker=document.createTreeWalker(layer,NodeFilter.SHOW_TEXT),range=document.createRange();
+    while(walker.nextNode()){
+      if(!walker.currentNode.nodeValue.trim()) continue;
+      range.selectNodeContents(walker.currentNode);
+      for(const r of range.getClientRects()){
+        if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom) return true;
+      }
+    }
+    return false;
+  }
+
+  // The clipboard belongs to the open notebook. A cut holds an id until paste, never deletes on its own.
+  function pages({freshPage,mint,flash,current,busy,flushSave,apply}){
+    let clip=null;
+    function open(){
+      if(busy()){ flash('请稍后重试 · Try again in a moment'); return; }
+      const {nb,index,pg}=current(), count=nb.pages.length;
+      if(clip?.nb!==nb) clip=null;
+      const dialog=document.createElement('dialog');
+      dialog.className='pan-page-dialog';
+      dialog.innerHTML='<div><strong><span>高级页面 · Advanced pages</span><span>'+(index+1)+' / '+count+'</span></strong>'+
+        '<button value="duplicate">复制一页 · Duplicate</button><button value="copy">复制 · Copy</button>'+
+        '<button value="cut">剪切 · Cut</button><label><span>插入位置 · Insert at page</span><input type="number" required min="1" max="'+(count+1)+'" value="'+(index+2)+'"></label>'+
+        '<small>在该页前插入，'+(count+1)+' 为末尾 · Before this page, '+(count+1)+' = end</small>'+
+        '<button value="insert">插入空白页 · Insert blank</button><button value="paste" '+(clip?'':'disabled')+'>粘贴 · Paste</button>'+
+        '<button value="cancel">取消 · Cancel</button></div>';
+      dialog.onclose=()=>dialog.remove();
+      dialog.onclick=async e=>{
+        const action=e.target.closest('button')?.value;
+        if(!action||dialog.inert) return;
+        if(action==='cancel'){ dialog.close(); return; }
+        const target=dialog.querySelector('input');
+        if((action==='insert'||action==='paste')&&!target.reportValidity()) return;
+        dialog.inert=true;
+        const at=target.valueAsNumber-1;
+        let saved;
+        try { saved=await flushSave(); }
+        catch { flash('保存失败 · Could not save'); dialog.close(); return; }
+        if(!dialog.open) return;
+        dialog.close();
+        if(!saved?.ok||busy()||current().nb!==nb||current().pg!==pg||current().index!==index||nb.pages.length!==count){
+          flash('页面已更改或未保存 · Page changed or unsaved. Try again.'); return;
+        }
+        const snapshot=p=>JSON.parse(JSON.stringify({pageHtml:p.pageHtml,images:p.images,strokes:p.strokes}));
+        if(action==='copy'||action==='cut'){
+          clip=action==='cut'?{nb,id:pg.id}:{nb,data:snapshot(pg)};
+          flash(action==='cut'?'粘贴时移动 · Paste to move this page':'已复制页面 · Page copied'); return;
+        }
+        let dest=action==='duplicate'?index+1:at, item;
+        if(action==='paste'&&clip.id){
+          const from=nb.pages.findIndex(p=>p.id===clip.id);
+          if(from<0){ clip=null; flash('找不到该页 · Page no longer available'); return; }
+          item=nb.pages.splice(from,1)[0]; if(from<dest) dest--;
+          clip=null;
+        }else{
+          item=freshPage();
+          if(action!=='insert'){
+            const data=snapshot(action==='duplicate'?pg:clip.data);
+            item.pageHtml=data.pageHtml||'';
+            item.images=(data.images||[]).map(mint); item.strokes=(data.strokes||[]).map(mint);
+          }
+        }
+        nb.pages.splice(dest,0,item);
+        await apply(dest);
+      };
+      document.body.append(dialog); dialog.showModal();
+    }
+    return {open};
+  }
+  // A cancelled contact, a drag or a second finger breaks the pair.
+  function doubleTap(ink,active,edit,ms){
+    let down,last;
+    const reset=()=>{ down=last=null; };
+    const near=(a,b)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)<12;
+    ink.addEventListener('pointerdown',e=>{
+      if(e.pointerType!=='touch'||!e.isPrimary||!active()) return reset();
+      down={e,page:active()};
+    });
+    ink.addEventListener('pointermove',e=>{ if(down&&!near(down.e,e)) reset(); });
+    ink.addEventListener('pointercancel',reset);
+    ink.addEventListener('pointerup',e=>{
+      if(!down||down.e.pointerId!==e.pointerId||down.page!==active()||!near(down.e,e)||e.timeStamp-down.e.timeStamp>ms) return reset();
+      if(last&&last.page===down.page&&e.timeStamp-last.e.timeStamp<ms&&near(last.e,e)){
+        reset(); edit(e); return;
+      }
+      last=down; down=null;
+    });
+  }
+  return {position,boxes,hitsText,pages,doubleTap};
+})();
+</script>

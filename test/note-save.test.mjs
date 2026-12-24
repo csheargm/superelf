@@ -482,7 +482,7 @@ test('every surface transition awaits the flush', () => {
       'addPage: (scroll view) the open stroke ends, then the outgoing page lands, and only then the notebook grows'],
     // The tool switches at once and the write is awaited before setTool resolves (2026-12-12: awaiting it FIRST gave a
     // stroke drawn right after tapping Pen to the old tool; test/note-tool-switch-e2e.test.mjs).
-    [/async function setTool\(t\)\{[\s\S]{0,1200}?const flushed=changed\?flushSave\(\):null;[\s\S]{0,900}?if\(flushed\) await flushed;/, 'a tool change (incl. leaving the T tool) awaits'],
+    [/async function setTool\(t,point\)\{[\s\S]{0,1200}?const flushed=changed\?flushSave\(\):null;[\s\S]{0,900}?if\(flushed\) await flushed;/, 'a tool change (incl. leaving the T tool) awaits'],
     [/const hide=\(\)=>\{ ov\.classList\.remove\('on'\); return api\.flush\(\); \}/, 'fullscreen hide() RETURNS the flush'],
     [/onClose:async\(\)=>\{ await hide\(\);/, 'the ✕ awaits the flush before the app is told'],
     [/window\.addEventListener\('pagehide',onPageHide\)/, 'pagehide runs the durable flush, not the old timer-gated one'],

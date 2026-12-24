@@ -2283,7 +2283,7 @@ window.addEventListener('message',async(e)=>{
       if(typeof m.convoId!=='string') return reply({ok:false,code:'bad-request',error:'bad id'});
       reply(await relayCall('/api/convos/'+encodeURIComponent(m.convoId),{method:'DELETE'},'none'));
     } else if(m.kind==='elf-memory'){
-      if(!fr.left) showElfMemory(m.question,appSlug+' · '+String(m.activity||''),m.anchor?{...m.anchor,app:appSlug}:undefined,m.mode);
+      if(!fr.left) showElfMemory(m.question,appSlug+' · '+String(m.activity||''),m.anchor?{...m.anchor,app:appSlug}:undefined,m.mode,appSlug);
       reply({ok:true});
     } else if(m.kind==='ask'){
       // /api/ask answers 200 {ok,text} for both outcomes; relayCall adds a code when the

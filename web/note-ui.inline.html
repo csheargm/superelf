@@ -409,7 +409,8 @@
 .pan-fmtbtn{width:32px;height:32px;border:none;border-radius:8px;background:none;color:var(--text,#1c1e1d);
   font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex-shrink:0}
 .pan-fmtbtn:active,.pan-fmtbtn.on{background:var(--accent,#0f6355);color:#fff}
-.pan-fmtsize{height:30px;border:1px solid var(--line,#e6e6e6);border-radius:8px;background:var(--card,#fff);
+.pan-font{max-width:7em}
+.pan-font,.pan-fmtsize{height:30px;border:1px solid var(--line,#e6e6e6);border-radius:8px;background:var(--card,#fff);
   color:var(--text,#1c1e1d);font-size:13px;flex-shrink:0}
 .pan-ftc{flex-direction:column;gap:1px;font-weight:700}   /* text colour: an "A" over a bar in the current colour */
 .pan-ftcbar{width:18px;height:4px;border-radius:2px;background:var(--pan-tc,#1c1e1d);box-shadow:0 0 0 1px var(--line,#e6e6e6)}
@@ -420,7 +421,9 @@
    reads decorations in effect, so an underlined link lit the U button. The address field is a fixed
    strip under the Link button (no allow-modals, so no dialog can ask); 16px text, or iOS zooms in. */
 .pan-textlayer a{color:var(--accent,#0f6355);text-decoration:none;border-bottom:1px solid currentColor}
-.pan-linkpop{position:fixed;z-index:10;display:none;align-items:center;gap:6px;box-sizing:border-box;
+/* Formatting popovers must clear the header (12) when its tool row wraps. */
+.pan-linkpop,.pan-hlpop{position:fixed;z-index:13}
+.pan-linkpop{display:none;align-items:center;gap:6px;box-sizing:border-box;
   width:min(440px,calc(100vw - 16px));padding:6px;background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);
   border-radius:12px;box-shadow:0 3px 14px rgba(0,0,0,.2)}
 .pan-linkpop.on{display:flex}
@@ -431,7 +434,7 @@
 .pan-linkrm{background:none;color:#c0392b}   /* the pad's one "this removes something" red (.pan-photoopt.del) */
 /* Highlight-colour popover (T-mode): the shared swatch grid, positioned under the highlighter
    button (fixed, like the formatting bar it belongs to). Reuses .pan-swgrid/.pan-sw + COLORS (R3). */
-.pan-hlpop{position:fixed;z-index:10;display:none;flex-direction:column;gap:10px;
+.pan-hlpop{display:none;flex-direction:column;gap:10px;
   background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);border-radius:14px;padding:12px;
   box-shadow:0 3px 14px rgba(0,0,0,.2);max-height:calc(100vh - 130px);overflow-y:auto}
 .pan-hlpop.on{display:flex}
@@ -581,6 +584,12 @@
   ];
   const TABLE_COLS=3, TABLE_ROWS=3;                 // a new table, header row included
   const DASH_MARKER="'\u2013 '";                 // en dash + space, the marker Apple's Dashed List uses
+  const TXT_FONTS=Object.assign(Object.create(null),{
+    System:'system-ui', Georgia:'Georgia, serif', Times:'"Times New Roman", serif', Palatino:'Palatino, "Book Antiqua", serif',
+    Arial:'Arial, sans-serif', Verdana:'Verdana, sans-serif', Courier:'"Courier New", monospace',
+    Handwriting:'"Bradley Hand", "Segoe Print", cursive', 楷体:'KaiTi, "Kaiti SC", STKaiti, serif'
+  });
+  const fontName=value=>Object.keys(TXT_FONTS).find(k=>TXT_FONTS[k]===value);
   const TXT_SIZES=[14,15,16,17,18,24,32,48];                 // font sizes offered by the formatting bar (CSS px)
   // Tool picker: [id, glyph, label]. Order = left→right on the bar.
   // ── Icons · 图标 ───────────────────────────────────────────────────────────────────────────
@@ -828,7 +837,7 @@
   // (hiliteColor|backColor); validated as colour-only (hex/rgb(a)/named/transparent) so no url()/
   // gradient/image shorthand can slip through — a highlight survives save+reload, nothing else does.
   const STYLE_OK=Object.assign(Object.create(null),{ 'color':SAFE_COLOR, 'background-color':SAFE_COLOR, 'background':SAFE_COLOR,
-    'font-size':SAFE_FSIZE,
+    'font-size':SAFE_FSIZE, 'font-family':v=>!!fontName(v),
     // A dashed list is a <ul> with a different MARKER. Classes are stripped by design (fresh
     // elements, no attributes), so the marker has to be a style — and this allow-list is
     // deliberately tiny: `list-style-type` accepts an arbitrary quoted string in modern CSS,
@@ -906,6 +915,7 @@
       const el=doc.createElement(tag);                          // fresh element ⇒ no attributes carry over
       if(href){ el.setAttribute('href',href); el.setAttribute('target','_blank'); el.setAttribute('rel','noopener noreferrer'); }
       if(tag!=='br'){ cleanStyle(el,node); cleanInto(node,el,doc); }   // allow-listed styles on ANY kept tag
+      if(tag==='div'&&node.hasAttribute?.('data-pan-box')) window.PANoteWriting?.position(el,node.getAttribute('data-pan-box'));
       dst.appendChild(el);
     }
   }
@@ -1774,6 +1784,7 @@
         '<span class="pan-lbl">1 / 1</span>'+
         '<button class="pan-tbtn pan-next" title="Next page" aria-label="Next page">'+ico('next')+'</button>'+
         '<span class="pan-sep"></span>'+
+        '<button class="pan-tbtn pan-advanced" '+(FLOAT?'hidden style="display:none"':'')+' title="高级页面 · Advanced pages" aria-label="Advanced pages">⋯</button>'+
         '<button class="pan-tbtn pan-add" title="Add page" aria-label="Add page">'+ico('add')+'</button>'+
         '<button class="pan-tbtn pan-delpage" title="Delete page" aria-label="Delete page">'+ico('trash')+'</button>'+
       '</div>'+
@@ -1789,6 +1800,8 @@
         '<span class="pan-sep"></span>'+
         '<button class="pan-fmtbtn pan-fstyle" title="段落样式 · Paragraph style" aria-label="Paragraph style">Aa</button>'+
         '<span class="pan-sep"></span>'+
+        '<select class="pan-font" title="字体 · Font" aria-label="Font">'+Object.keys(TXT_FONTS).map(name=>'<option>'+name+'</option>').join('')+'</select>'+
+        '<button class="pan-fmtbtn pan-fbox" title="文本框 · Text box" aria-label="Text box">⊞ T</button>'+
         '<select class="pan-fmtsize" title="Font size">'+
           TXT_SIZES.map(s=>'<option value="'+s+'"'+(s===TXT_PX?' selected':'')+'>'+s+'</option>').join('')+
         '</select>'+
@@ -2808,7 +2821,7 @@
     // Load the current page's HTML into the region. Called only when the page changes (flip,
     // undo/redo, load) — NOT on the live-drawing hot path, and NOT on every keystroke (that
     // would move the caret); live typing edits the DOM directly, committed via onTextInput.
-    function renderTextLayer(){ textLayer.innerHTML=page().pageHtml||''; }
+    function renderTextLayer(){ boxes?.cancel(); textLayer.innerHTML=page().pageHtml||''; }
     // Store the region's live HTML (sanitized) as the page's text. A no-op unless the T tool is
     // active and the content changed, so flip/undo/save always read fresh text without churn.
     function commitPageHtml(){
@@ -2951,7 +2964,7 @@
       host.classList.remove('pan-editing');                    // disarm the edge gutters (pen/finger fall through to the ink surface again)
       textLayer.removeEventListener('input',onTextInput); textLayer.removeEventListener('paste',onPaste);
       textLayer.classList.remove('pan-txted'); textLayer.contentEditable='false'; textLayer.removeAttribute('data-ph');
-      txtEdit=null; savedRange=null; hideFmt();
+      boxes?.cancel(); txtEdit=null; savedRange=null; hideFmt();
       syncGuard();                                             // drawing tools: the stage guard is on again
       if(window.PATips&&phoneOn()) setTimeout(()=>window.PATips.check(),300);   // the pen toggle's tip: its row is on screen now
     }
@@ -2999,14 +3012,14 @@
     // reported as "the font size changing is not working".
     const BLOCK_TAGS=/^(P|DIV|LI|H1|H2|H3|PRE|BLOCKQUOTE)$/;
     const BLOCK_SEL='p,div,li,h1,h2,h3,pre,blockquote';
-    function sizeRange(r,px){
+    function styleRange(r,prop,value){
       const frag=r.extractContents();
-      const sp=document.createElement('span'); sp.style.fontSize=px+'px';
+      const sp=document.createElement('span'); sp.style.setProperty(prop,value);
       sp.appendChild(frag);
       // A nested size inside the selection would out-specify the new one and part of the text
       // would refuse to change — the exact "it only worked on some of it" report.
-      sp.querySelectorAll('span[style]').forEach(n=>{ if(!n.style.fontSize) return;
-        n.style.removeProperty('font-size');
+      sp.querySelectorAll('span[style]').forEach(n=>{ if(!n.style.getPropertyValue(prop)) return;
+        n.style.removeProperty(prop);
         if(!n.getAttribute('style')){ const par=n.parentNode; while(n.firstChild) par.insertBefore(n.firstChild,n); par.removeChild(n); } });
       r.insertNode(sp);
       const nr=document.createRange(); nr.selectNodeContents(sp);
@@ -3014,26 +3027,32 @@
       savedRange=nr.cloneRange();
       return true;
     }
-    function sizeBlock(r,px,el){
+    function styleBlock(r,prop,value,el){
       let n=r.startContainer; if(n&&n.nodeType===3) n=n.parentNode;
       let b=n; while(b&&b!==el&&!BLOCK_TAGS.test(b.tagName||'')) b=b.parentNode;
-      if(b&&b!==el){ b.style.fontSize=px+'px'; return true; }
+      if(b&&b!==el){ b.style.setProperty(prop,value); return true; }
       // No block yet — a fresh note is bare text directly in the region until the first Enter.
       // Sizing the region itself would style every future paragraph, so wrap what is there, and
       // only while there is genuinely nothing block-level to catch it.
       if(!el.querySelector(BLOCK_SEL)){
-        const sp=document.createElement('span'); sp.style.fontSize=px+'px';
+        if(!el.firstChild||(el.childNodes.length===1&&el.firstChild.nodeName==='BR')){
+          const line=document.createElement('div'); line.style.setProperty(prop,value);
+          line.append(document.createElement('br')); el.replaceChildren(line);
+          el.focus({preventScroll:true}); window.getSelection().collapse(line,0); return true;
+        }
+        const sp=document.createElement('span'); sp.style.setProperty(prop,value);
         while(el.firstChild) sp.appendChild(el.firstChild);
         el.appendChild(sp); return true;
       }
       return false;
     }
-    function fmtFontSize(px){
+    function fmtFont(prop,value){
       const el=txtEdit&&txtEdit.el; if(!el) return;
       const r=(savedRange&&el.contains(savedRange.commonAncestorContainer))?savedRange:null;
       if(!r){ endFmt(false); return; }                        // caret is not in the region — nothing to size
-      const done=r.collapsed ? sizeBlock(r,px,el) : sizeRange(r,px);
-      if(!done){ flash('请先选择要改变字号的文字 · Select the text to resize'); endFmt(false); return; }
+      el.focus({preventScroll:true}); restoreSel();
+      const done=r.collapsed ? styleBlock(r,prop,value,el) : styleRange(r,prop,value);
+      if(!done){ flash('请先选择文字 · Select text to format'); endFmt(false); return; }
       onTextInput();                                          // a scripted DOM edit fires no 'input'
       endFmt(false); }
     // Highlight (text background) the selection with the chosen colour — a marker over the words.
@@ -3063,6 +3082,8 @@
       // Skipped while frozen — that is precisely when the user is operating the picker itself.
       const sel=fmtBar.querySelector('.pan-fmtsize');
       if(sel&&!selFrozen){ const px=caretFontPx();
+        const anchor=window.getSelection()?.anchorNode;
+        if(anchor&&textLayer.contains(anchor)) fmtBar.querySelector('.pan-font').value=fontName(getComputedStyle(anchor.nodeType===3?anchor.parentElement:anchor).fontFamily)||'System';
         if(px&&[...sel.options].some(o=>+o.value===px)) sel.value=String(px); }
       // …and the paragraph-style button, for the same reason: it said "Aa" whatever the caret was
       // in, so a Title looked no different from Body and there was no way to tell without opening
@@ -3103,7 +3124,10 @@
     q('.pan-fmtundo').addEventListener('click',()=>{ const el=txtEdit&&txtEdit.el; if(!el) return; el.focus(); restoreSel(); document.execCommand('undo'); endFmt(); });
     q('.pan-fmtredo').addEventListener('pointerdown',e=>e.preventDefault());
     q('.pan-fmtredo').addEventListener('click',()=>{ const el=txtEdit&&txtEdit.el; if(!el) return; el.focus(); restoreSel(); document.execCommand('redo'); endFmt(); });
-    q('.pan-fmtsize').addEventListener('change',e=>{ fmtFontSize(+e.target.value); });
+    q('.pan-fmtsize').addEventListener('change',e=>{ fmtFont('font-size',+e.target.value+'px'); });
+    q('.pan-font').addEventListener('change',e=>fmtFont('font-family',TXT_FONTS[e.target.value]));
+    const boxes=window.PANoteWriting?.boxes(textLayer,q('.pan-fbox'),()=>txtEdit&&!flipping&&!guard.state().locked,
+      ()=>{ endFmt(false); onTextInput(); },flash,trimTapPads);
 
     // ── Paragraph styles · 段落样式 ─────────────────────────────────────────────────────────
     // formatBlock is the one execCommand that is dependable here: it acts on the BLOCK containing
@@ -4160,6 +4184,7 @@
     // TODO(R4 seam): note-ui is over budget; this hook belongs with the text-layer block in a web/note-textlayer.inline.html.
     phoneType=window.PANotePhoneType?window.PANotePhoneType.attach({host,textLayer,listen:listenG,scale:()=>pageK(),
       active:()=>!!txtEdit,tapOpens:t=>tapOpens(linkIn(t)),fmtBar:()=>fmtBar,flush:()=>{ trimTapPads(); commitPageHtml(); },relayout:()=>{ if(W) setupCanvases(); }}):null;
+    const mouseDots=[];
     function onDown(e){
       // SPREAD_TURN_GUARD: a spread leaf still settling (300 ms after the finger lifts) moves the live page at its end,
       // so a nib landing then would write on the page that is leaving (GPT review v5574).
@@ -4281,7 +4306,14 @@
       if(e.pointerType==='pen'){ try{ ink.releasePointerCapture(e.pointerId); }catch(_){ /* penId is reset regardless; a failed release is harmless */ } penId=null; }
       if(!accepted.has(e.pointerId)){ pdec('not-accepted',e); return; }   // the one root rule: no lift ends what this pointer never began
       if(e.type==='pointerup'&&strokePtr===e.pointerId&&e.target===ink) tailStroke(e);   // a flick's tail: the lift point (not a cancel's, nor a lift seen off ink by onPenGone: its moves were missed)
+      const dot=e.pointerType==='mouse'&&e.type==='pointerup'&&drawing&&strokePtr===e.pointerId&&
+        curPts?.length&&curPts.every(p=>p.x===curPts[0].x&&p.y===curPts[0].y);
+      const before=dot?{undo:curUndo().slice(),redo:curRedo().slice()}:null;
       pdec('end',e); inkEnd();
+      if(dot){
+        mouseDots.push({before,event:e,stroke:page().strokes.at(-1),undo:curUndo().at(-1)});
+        if(mouseDots.length>2) mouseDots.shift();
+      }else mouseDots.length=0;
     }
     // A PEN CONTACT THAT ENDED WHERE THE INK SURFACE COULD NOT SEE IT. penId and the live stroke
     // were cleared only by ink's own pointerup/pointercancel. A lift hit-tested elsewhere (capture
@@ -4431,7 +4463,22 @@
       tool='select'; syncMode(); syncPan(); toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool==='select')); closePops();
       sx.sel=[{kind:'image',i:hit}]; redrawPage(); return true;
     }
-    ink.addEventListener('dblclick',selectImageAt);
+    function editWords(e){
+      if(guard.state().locked||previewing||edgeBusy||spreadView?.turning()) return false;
+      if(!INKS[tool]||flipping||roRefuse()||!window.PANoteWriting?.hitsText(textLayer,e)) return false;
+      // Only the two stationary mouse dots belonging to this double-click, never another stroke.
+      if(e.type==='dblclick'&&mouseDots.length===2&&mouseDots.every((d,i)=>
+          e.timeStamp-d.event.timeStamp<1000&&Math.hypot(e.clientX-d.event.clientX,e.clientY-d.event.clientY)<6&&d.stroke===page().strokes.at(i-2)&&d.undo===curUndo().at(i-2))){
+        for(const d of mouseDots) imTombstone(page(),d.stroke.id);
+        page().strokes.splice(-2);
+        undoStacks[page().id]=mouseDots[0].before.undo; redoStacks[page().id]=mouseDots[0].before.redo;
+        mouseDots.length=0;
+        guard.allowShrink(); touchPage(); scheduleSave(); rebuildCommitted(); updateUndo();
+      }
+      e.preventDefault(); lastTap.t=0; userPicked=true; setTool('text',e); return true;
+    }
+    ink.addEventListener('dblclick',e=>{ if(!selectImageAt(e)&&e.pointerType!=='touch') editWords(e); });
+    window.PANoteWriting?.doubleTap(ink,()=>!fingerDraw&&!penNear()&&INKS[tool]?page():null,editWords,DBL_TAP_MS);
     // Text mode: the editable page covers the ink, so it watches for the same double tap (owner iPad 2026-12-08).
     // Only where no text is under the tap: a double tap on a word still selects the word.
     const noTextAt=e=>e.target===textLayer||!((e.target&&e.target.textContent)||'').trim();
@@ -5244,7 +5291,7 @@
       el.textContent=msg; clearOfBar(el); el.classList.add('on'); clearTimeout(flash._t); flash._t=setTimeout(()=>el.classList.remove('on'),2200); }
     // AWAITS the write on every tool change — exitTextMode() commits the typed page first, so
     // leaving the T tool is exactly when a page of text is most at risk (Issue 3).
-    async function setTool(t){
+    async function setTool(t,point){
       // A locked guard means the page is a read-only copy (read-ahead or not yet loaded): typing there would be
       // thrown away silently when the server copy replaces it, so text mode is refused with a message (R5).
       if(t==='text'&&guard.state().locked){ flash(LOAD_TXT.pending); return; }
@@ -5260,8 +5307,9 @@
       syncMode();                          // the tabs follow the TOOL, never a second copy of it
       toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool===t));
       syncInkUi(); redrawPage();
+      if(t==='text'&&point){ enterTextMode(true); tapTextAt(point.clientX,point.clientY); }
       if(flushed) await flushed;                               // the write still completes before setTool resolves (Issue 3)
-      if(t==='text'&&tool==='text') enterTextMode();           // T → whole page becomes an editable word-processor surface
+      if(t==='text'&&tool==='text'&&!point) enterTextMode();           // T → whole page becomes an editable word-processor surface
     }
     // A NOTE OPENED: put the pad on the tool its opening page calls for. Synchronous on purpose —
     // the callers (boot after its pull, reload after its pull) have already left text mode and
@@ -5458,6 +5506,22 @@
     const stepOf=d=>(spreadView&&spreadView.on())?spreadView.stepTarget(d):(scrollView&&viewI>=0&&viewNb===NB?viewI:cur)+d;   // two pages: ‹ › move by the spread
     prevBtn.addEventListener('click',async()=>{ await flipTo(stepOf(-1)); });
     nextBtn.addEventListener('click',async()=>{ await flipTo(stepOf(1)); });
+    const pageTools=window.PANoteWriting?.pages({freshPage,mint,flash,
+      current:()=>({nb:NB,index:cur,pg:page()}),
+      busy:()=>!PAGES||guard.state().locked||previewing||flipping||edgeBusy||spreadView?.turning()||sx?.xmove?.busy(),
+      flushSave, apply:index=>{
+        cur=index; NB.updated=Date.now(); guard.touch(); pruneOtherPageHistory();
+        clearSelection(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel();
+        // A reorder can keep both the page count and index while replacing the facing page.
+        setupCanvases();
+        if(scrollView) scrollView.repaint();
+        return flushSave();
+      }});
+    q('.pan-advanced').addEventListener('click',async()=>{
+      const shown=scrollView?.showView?await scrollView.showView():true;
+      if(shown!==true){ flash(shown==='nopage'?DEL_TXT.nopage:DEL_TXT.opening); return; }
+      pageTools?.open();
+    });
     addBtn.addEventListener('click',async()=>{ await addPage(); });
     if(PAGES&&delBtn){
       let delConfirmTimer=0;
@@ -6041,6 +6105,7 @@
 })();
 </script>
 
+<!--PA_NOTE_WRITING_UI-->
 <!--PA_PRINT_UI-->
 <!--PA_SCAN_UI-->
 <!--PA_PENCIL_LOG_UI-->

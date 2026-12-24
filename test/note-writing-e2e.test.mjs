@@ -1,0 +1,90 @@
+// [webkit-ci] Shared writing controls through the live Journal editor and its real save path.
+import {readNoteJson} from '../lib/page-store.mjs';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {setup,teardown,newContext,openJournal,textMode,drawMode,wordAt,pageCmd,notesDir,skip} from './helpers-note-link.mjs';
+
+test('[webkit-ci] PANote fonts, free text, draw-to-type and advanced pages survive reload',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'}); t.after(teardown);
+  const ctx=await newContext({viewport:{width:1280,height:900}});
+  try{
+    const page=await ctx.newPage();
+    const f=await openJournal(page);
+    page.setDefaultTimeout(10000);
+    await textMode(f);
+    const text=f.locator('.pan-textlayer.pan-txted');
+    const pick=async key=>{
+      await f.locator('.panf-more').click();
+      await f.locator('[data-panf="'+key+'"]').click();
+    };
+    const action=async (name,at)=>{
+      await pageCmd(f,'advanced');
+      const d=f.locator('.pan-page-dialog');
+      if(at) await d.locator('input').fill(String(at));
+      await d.locator('button[value="'+name+'"]').click();
+      await d.waitFor({state:'detached'});
+      await f.evaluate(()=>flushAll());
+    };
+    const font=f.locator('.pan-font');
+    if(!await font.isVisible()) await pick('fmt');
+    await text.click({position:{x:80,y:26}});
+    await font.dispatchEvent('pointerdown'); await font.selectOption('Courier');
+    await page.keyboard.type('First');
+    assert.match(await text.evaluate(el=>getComputedStyle(getSelection().anchorNode.parentElement).fontFamily),/Courier/);
+    await text.evaluate(el=>{
+      el.replaceChildren();
+      el.focus(); document.execCommand('insertHTML',false,'<div>Original</div>');
+      getSelection().selectAllChildren(el.firstChild);
+    });
+    await font.dispatchEvent('pointerdown'); await font.selectOption('Georgia');
+    await f.locator('.pan-fbox').click();
+    await text.click({position:{x:220,y:230}});
+    await page.keyboard.type('Floating');
+    const box=text.locator('[data-pan-box]');
+    assert.equal(await box.textContent(),'Floating');
+    const coords=await box.getAttribute('data-pan-box');
+    await drawMode(f);
+    const gestures=await f.evaluate(()=>{
+      const target=document.createElement('div');
+      let edits=0;
+      PANoteWriting.doubleTap(target,()=>true,()=>edits++,350);
+      const fire=(type,x=5)=>target.dispatchEvent(new PointerEvent('pointer'+type,{pointerType:'touch',isPrimary:true,pointerId:1,clientX:x}));
+      fire('down'); fire('cancel'); fire('down'); fire('up');
+      fire('down'); fire('move',40); fire('up'); fire('down'); fire('up');
+      const before=edits;
+      fire('down'); fire('up');
+      return [before,edits];
+    });
+    assert.deepEqual(gestures,[0,1]);
+    const dot=await wordAt(page,f,'Original');
+    await page.mouse.click(dot.x,dot.y);
+    await f.locator('.pan-undo:visible').first().click();
+    const point=await wordAt(page,f,'Floating');
+    await page.mouse.dblclick(point.x,point.y);
+    await text.waitFor();
+    assert.ok(await box.evaluate(el=>el.contains(getSelection().anchorNode)));
+    await drawMode(f);
+    await f.locator('.pan-redo:visible').first().click();
+    await textMode(f);
+    await action('duplicate');
+    assert.equal(await box.textContent(),'Floating');
+    await action('copy'); await action('paste',1);
+    await action('insert',1);
+    assert.equal(await text.textContent(),'');
+    await action('cut');
+    await action('paste',5);
+    const id=await f.evaluate(async()=>{await flushAll();return curId;});
+    await page.evaluate(()=>PALocalSave.syncNow());
+    const pages=readNoteJson(notesDir()+'/entry-'+id+'.json').pages;
+    assert.equal(pages.length,4);
+    assert.equal(new Set(pages.map(p=>p.id)).size,4);
+    assert.deepEqual(pages.map(p=>p.strokes.length),[1,1,1,0],'single dot survives, double-click leaves none, cut moves blank page last');
+    assert.equal(new Set(pages.slice(0,3).map(p=>p.strokes[0].id)).size,3);
+    const again=await openJournal(page);
+    await again.evaluate(id=>openEntry(id),id);
+    await textMode(again);
+    const saved=again.locator('.pan-textlayer.pan-txted');
+    assert.equal(await saved.locator('[data-pan-box]').getAttribute('data-pan-box'),coords);
+    assert.match(await saved.locator('span').first().evaluate(el=>getComputedStyle(el).fontFamily),/Georgia/);
+  }finally{await ctx.close();}
+});

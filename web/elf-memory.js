@@ -1,9 +1,9 @@
 // Imported by the trusted shell on demand. No results, permissions or answers are posted back to an app.
 import { tools } from '/elf-tools.js';
 
-export function openMemory(api, draft, activity, anchor, mode) {
+export function openMemory(api, draft, activity, anchor, mode, sourceApp) {
   const dlg=buildDialog();
-  if (dlg) bindMemory(dlg,api,draft,activity,anchor,mode);
+  if (dlg) bindMemory(dlg,api,draft,activity,anchor,mode,sourceApp);
 }
 function buildDialog() {
   const previous=document.querySelector('#elf-recall');
@@ -55,6 +55,9 @@ function buildDialog() {
     <small>仅供查找，默认关闭 · Choose sources for recall. My messages includes recent prompts in main chat and enabled apps, including quoted text.</small>
     <label><input type="checkbox" id="emAuto">自动上下文 · Automatic Context</label>
     <small>提问时自动发送最多四条相关摘录（含识别文字）给 AI，可能使用云端。图片仍需确认。 · When you ask, send up to four relevant excerpts from selected sources and saved memories, including recognized text, to AI (possibly cloud). Images still require approval.</small>
+    <label><input type="checkbox" id="emHistory">跨应用对话记忆 · Shared AI history</label>
+    <small>仅限本人账号。开启自动上下文，保留最近100次文本问答。勾选我的提问后也会查找已授权对话的AI回答。暂停即停止自动查找和保存。 · This account only. Enables Automatic Context and keeps the last 100 Ask Elf text exchanges. Select My messages for approved chat replies too. Excerpts may go to a cloud model. Pause to stop automatic recall and saving.</small>
+    <button id="emClearHistory">清除问答记录 · Clear Ask Elf history</button>
     <div id="emSources" class="line"></div>
   <div id="emContext" hidden><label><input type="checkbox" id="emRelated" checked>关联当前页 · Include matches from this page’s text and OCR</label></div>
   <label><input type="checkbox" id="emVisual">浏览图片与手写 · Browse pictures &amp; handwriting</label>
@@ -76,7 +79,7 @@ function buildDialog() {
   document.body.append(dlg);
   return dlg;
 }
-function bindMemory(dlg,api,draft,activity,anchor,initial) {
+function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
   const el=id=>dlg.querySelector('#em'+id);
   const controller=new AbortController();
   dlg.onclose=()=>{controller.abort();dlg.remove();};
@@ -107,6 +110,9 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
     const checked=selected().length;
     el('Manual').hidden=!!automatic();
     el('Hint').hidden=!automatic();
+    if(automatic()) el('Hint').textContent=state.history?
+      '跨应用记忆已开启 · Shared history on. This exchange will be saved to your account.':
+      '自动上下文已开启 · Automatic Context on. Ask directly or use Recall to review first. No web search or saved chat.';
     const canFind=automatic()&&(!query||!el('Results').childElementCount);
     el('Deep').disabled=busy||!!attachment;
     el('Search').disabled=busy||!el('Public').value.trim();
@@ -172,6 +178,7 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
       el('Model').textContent='复杂问题用深度模型 · Use '+state.deep.label+' for complex questions (may use cloud)';
     }
     el('Auto').checked=state.automatic;
+    el('History').checked=state.history;
     el('Mode').hidden=!state.automatic;
     el('Context').hidden=!anchor||!state.enabled.includes(anchor.app);
     for (const id of ['Sources','Cards','Hidden']) el(id).replaceChildren();
@@ -194,6 +201,10 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
       status('已保存 · Saved');
     });
   }
+  el('History').onchange=()=>change({op:'history',on:el('History').checked});
+  el('ClearHistory').onclick=()=>{
+    if(confirm('清除本账号的 Ask Elf 问答？ · Delete this account’s saved Ask Elf exchanges? Original chats stay intact.')) change({op:'clearHistory'});
+  };
   el('Auto').onchange=()=>change({op:'automatic',on:el('Auto').checked});
   el('Save').onclick=()=>change({op:'save',id:editing,text:el('Fact').value});
   el('Cancel').onclick=()=>edit();
@@ -312,7 +323,10 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
     if(automatic()&&!query) await recall();
     const picks=selected();
     if(!picks.length&&query&&(!automatic()||el('Results').childElementCount)) return;
-    const memory={version:state.version,...query,previousQuestion:previousQuestion||undefined,preview:attachment,activity:el('Activity').value,ids:picks.map(n=>n.value)};
+    // Keep the activity's identity separate from the optional current-page search.
+    const remember=automatic()&&state.history||undefined;
+    const sourceDoc=remember&&anchor?.path?{path:anchor.path,scope:anchor.scope}:undefined;
+    const memory={version:state.version,...query,sourceApp,sourceDoc,remember,previousQuestion:previousQuestion||undefined,preview:attachment,activity:el('Activity').value,ids:picks.map(n=>n.value)};
     status('思考中 · Thinking…');
     const answer=el('Answer'); answer.replaceChildren();
     const deep=!attachment&&el('Deep').checked?state.deep?.id:undefined;
@@ -328,7 +342,7 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
       else answer.append(document.createTextNode(part));
     }
     el('Follow').hidden=false;
-    status([data.model,picks.length?'本次回答 · Answer for this question':'无匹配记忆 · Answered without saved memories'].filter(Boolean).join(' · '));
+    status([data.remembered===false?'未保存问答 · Exchange not saved':'',data.model,picks.length?'本次回答 · Answer for this question':'无匹配记忆 · Answered without saved memories'].filter(Boolean).join(' · '));
     answer.scrollIntoView({block:'nearest'});
   });
   mode=tools(dlg,initial,{researchModel:()=>state?.researchModel?.id,el,clear,run,request,status,resetFollow});

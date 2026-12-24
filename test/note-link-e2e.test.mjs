@@ -43,7 +43,7 @@ test('select a word, Link, type an address, Apply: the note on disk holds the li
   await onDisk((h) => h.includes(`Visit ${SAVED} today`), 'the sanitized link on disk');
   await indexed();
 
-  reloading = true; await page.reload();
+  reloading = true;   // openJournal navigates the shell itself. A second navigation can abort sw.js on WebKit.
   frame = await openJournal(page); reloading = false;
   assert.ok((await layerHtml(frame)).includes(SAVED), 'the link survives a reload, with target/rel');
 
@@ -211,7 +211,12 @@ test('a pasted raw URL: select it with its brackets, Link opens filled, ONE Appl
   await frame.locator('.pan-flink').click();
   assert.equal(await linking(frame), true, `the address field opened (flash: "${await flashText(frame)}")`);
   assert.equal(await frame.locator('.pan-linkurl').inputValue(), URL_, 'the field already holds the selected address, brackets and colon trimmed');
-  await frame.locator('.pan-linkok').click();                                // ONE press
+  const apply=frame.locator('.pan-linkok');
+  assert.ok(await apply.evaluate(button=>{
+    const r=button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+  }), 'Apply is above the wrapped toolbar at 700px');
+  await apply.click();                                                        // ONE press
   assert.equal(await linking(frame), false, 'Apply closed the form');
   assert.ok((await layerHtml(frame)).includes(`(<a href="${URL_}">${URL_}</a>):`), 'the address alone is linked; the brackets and colon stay outside');
   await onDisk((h) => h.includes(`(<a href="${URL_}" target="_blank" rel="noopener noreferrer">${URL_}</a>):`), 'the linked address on disk');

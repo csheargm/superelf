@@ -257,3 +257,137 @@ test('automatic context requires one explicit account choice, ranks approved sou
   assert.equal(search('quartz',auto).ok,false);
   assert.ok(search('quartz').hits.length);
 });
+
+test('Ask Elf history is account-scoped even for identical questions and forged request fields',async t=>{
+  const s=await startLaneServer();
+  t.after(async()=>{await s.stop();rmTemp(s.root);});
+  const post=async(member,body,path='')=>(await api(s.port,'/api/elf-memory'+path,{
+    method:'POST',headers:member?{authorization:'Bearer '+MEMBER_TOKEN}:{},body:JSON.stringify(body)
+  })).json();
+  for(const member of [false,true]){
+    const initial=await post(member,{op:'list'});
+    assert.equal(initial.history,false);
+    const state=await post(member,{op:'history',on:true,version:initial.version});
+    assert.ok(state.history&&state.automatic);
+    const msg='zircon '+(member?'familyOnly':'ownerOnly')+' '+s.tag('history');
+    const reply=await post(member,{mode:'ask',message:msg,memory:{automatic:true,remember:true,version:state.version,ids:[]}},'/ask');
+    assert.equal(reply.remembered,true);
+  }
+  for(const member of [false,true]){
+    const state=await post(member,{op:'list'});
+    assert.equal(state.turns,undefined);
+    const found=await post(member,{op:'search',query:'zircon',automatic:true,version:state.version,workspace:'workspace',user:'owner'});
+    assert.equal(found.hits.length,1);
+    assert.match(found.hits[0].excerpt,member?/familyOnly/:/ownerOnly/);
+    assert.match(found.hits[0].excerpt,/AI reply: ANSWERED/);
+    const wrong=await post(!member,{op:'search',query:'zircon',automatic:true,version:state.version});
+    assert.equal(wrong.ok,false);
+    const manual=await post(member,{op:'search',query:'zircon',version:state.version});
+    assert.deepEqual(manual.hits,[]);
+  }
+});
+
+test('prior replies require opt-in and approved sources, and clearing beats in-flight writes',async t=>{
+  const {memoryAnswer}=await import('../lib/elf-memory.mjs');
+  const {ws,enable,change,search}=fixture(t);
+  write(ws,'conversations/chat01.json',{app:'notes',messages:[{role:'me',text:'prompt'},{role:'md',text:'sapphire'},{role:'md',failed:true,text:'sapphire fail'}]});
+  enable('@chat');
+  change({op:'automatic',on:true});
+  const auto={automatic:true};
+  assert.deepEqual(search('sapphire',auto).hits,[]);
+  change({op:'history',on:true});
+  assert.deepEqual(search('sapphire',auto).hits,[]);
+  const state=enable('notes');
+  assert.equal(search('sapphire',auto).hits.length,1);
+  const memory={version:state.version,ids:[],automatic:true,remember:true};
+  const ask={mode:'ask',message:'diamond',memory};
+  for(const b of [{...ask,mode:'research'},...[{automatic:false},{preview:{}},{remember:false}].map(extra=>({...ask,memory:{...memory,...extra}}))]){
+    assert.equal(memoryAnswer(ws,b,'quartz').remembered,undefined);
+  }
+  assert.equal(search('quartz',auto).hits.length,0);
+  assert.equal(memoryAnswer(ws,ask,'quartz').remembered,true);
+  const id=search('quartz',auto).hits[0].id;
+  const body={mode:'ask',message:'quartz',memory:{...memory,query:'quartz',ids:[id]}};
+  assert.match(memoryPrompt(ws,body).prompt,/diamond/);
+  change({op:'clearHistory'});
+  assert.equal(memoryPrompt(ws,body),null);
+  assert.equal(memoryAnswer(ws,ask,'late quartz').remembered,false);
+  assert.deepEqual(search('quartz',auto).hits,[]);
+});
+
+test('revocation forgets only replies that depended on that source, including follow-ups',async t=>{
+  const {memoryAnswer}=await import('../lib/elf-memory.mjs');
+  const {ws,enable,change,search}=fixture(t);
+  enable('notes'); enable('@chat');
+  write(ws,'conversations/chat01.json',{app:'notes',messages:[{role:'md',text:'garnet'}]});
+  const {version}=change({op:'history',on:true});
+  const ask=(query,answer)=>{
+    const ids=search(query,{automatic:true}).hits.map(h=>h.id);
+    const body={mode:'ask',message:query,memory:{query,version,ids,automatic:true,remember:true}};
+    const prompt=memoryPrompt(ws,body);
+    assert.ok(memoryAnswer(ws,body,answer,prompt.origins).remembered);
+  };
+  const title={mode:'ask',message:'what next?',memory:{version,ids:[],automatic:true,remember:true,sourceApp:'notes',activity:'notes · amethyst'}};
+  memoryAnswer(ws,title,'amethyst',memoryPrompt(ws,title).origins);
+  assert.equal(search('amethyst',{automatic:true}).hits.length,1);
+  ask('garnet','ruby'); ask('ruby','tourmaline'); ask('basalt','andesite');
+  assert.equal(elfMemory(ws,{op:'source',version,id:'notes',on:'false'}).ok,false);
+  assert.equal(search('tourmaline',{automatic:true}).hits.length,1);
+  change({op:'source',id:'notes',on:false});
+  assert.equal(search('tourmaline',{automatic:true}).hits.length,0);
+  assert.equal(search('amethyst',{automatic:true}).hits.length,0);
+  assert.equal(search('andesite',{automatic:true}).hits.length,1);
+});
+
+test('excluding a document removes activity-only history and derived replies in just that account',async t=>{
+  const {memoryAnswer}=await import('../lib/elf-memory.mjs');
+  const owner=fixture(t), family=fixture(t);
+  const auto={automatic:true};
+  const save=(account,doc,text,ids=[],query='what next?')=>{
+    const {ws}=account;
+    const {version}=elfMemory(ws,{op:'list'});
+    const memory={version,ids,query,...auto,remember:true,activity:'Journal title',sourceApp:'notes',sourceDoc:doc};
+    const body={mode:'ask',message:query,memory};
+    const turn=memoryPrompt(ws,body);
+    assert.ok(turn);
+    return memoryAnswer(ws,body,text,turn.origins).remembered;
+  };
+  const doc={path:'entry-a.json'};
+  for(const account of [owner,family]){
+    write(account.ws,'data/notes/entry-a.json',note('riverbank'));
+    write(account.ws,'data/notes/entry-b.json',note('hillside'));
+    account.enable('notes');
+    account.change({op:'history',on:true});
+    assert.equal(save(account,doc,'amethyst'),true);
+    assert.equal(save(account,{path:'entry-b.json'},'jasper'),true);
+    const [hit]=account.search('amethyst',auto).hits;
+    assert.equal(save(account,undefined,'tourmaline',[hit.id],'amethyst'),true);
+  }
+  const [{group}]=owner.search('riverbank').hits;
+  owner.change({op:'hide',id:group});
+  for(const term of ['amethyst','tourmaline']){
+    assert.deepEqual(owner.search(term,auto).hits,[]);
+    assert.ok(family.search(term,auto).hits.length);
+  }
+  assert.equal(owner.search('jasper',auto).hits.length,1);
+  assert.equal(save(owner,doc,'amethyst'),false,'a hidden activity must not recreate the saved answer');
+  owner.change({op:'restore',id:group});
+  assert.deepEqual(owner.search('amethyst',auto).hits,[]);
+});
+
+test('activity identity follows the document and scope across pages even without a selected excerpt',async t=>{
+  const {ws,enable,change,search}=fixture(t);
+  const {memoryAnswer}=await import('../lib/elf-memory.mjs');
+  const path='notes/43-3.json';
+  write(ws,'data/bible/'+path,{draws:{v1:note('morning'),v2:note('evening')}});
+  enable('bible');
+  const {version}=change({op:'history',on:true});
+  for(const [scope,answer] of [['v1','orchid'],['v2','marigold']]){
+    const anchor={app:'bible',path,scope,page:2};
+    const body={mode:'ask',message:'thoughts?',memory:{version,automatic:true,remember:true,ids:[],anchor}};
+    assert.equal(memoryAnswer(ws,body,answer,memoryPrompt(ws,body).origins).remembered,true);
+  }
+  change({op:'hide',id:search('morning').hits[0].group});
+  assert.deepEqual(search('orchid',{automatic:true}).hits,[]);
+  assert.equal(search('marigold',{automatic:true}).hits.length,1);
+});

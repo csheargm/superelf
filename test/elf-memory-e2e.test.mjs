@@ -44,6 +44,7 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     await dlg.locator('output button').click();
     assert.equal(payload.memory.ids.length,1);
     assert.match(payload.memory.activity,/bible/i);
+    assert.equal(payload.memory.sourceApp,'bible');
     assert.doesNotMatch(JSON.stringify(payload),/waterfront/);
     await dlg.locator('.source').waitFor();
     assert.equal(payload.memory.preview,undefined);
@@ -89,13 +90,15 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     assert.doesNotMatch(JSON.stringify(payload),/waterfront/i);
     assert.equal(await dlg.locator('#emAuto').isChecked(),false);
     assert.equal(await dlg.locator('#emHint').isVisible(),false);
-    await dlg.locator('#emAuto').check();
+    assert.equal(await dlg.locator('#emHistory').isChecked(),false);
+    await dlg.locator('#emHistory').check();
     await dlg.locator('#emPause').waitFor();
     assert.equal(await dlg.locator('#emManual').isVisible(),false);
     await dlg.locator('#emQuestion').fill('Which themes connect?');
     await dlg.locator('#emAsk').click();
     await dlg.locator('#emFollow').waitFor();
     assert.equal(payload.memory.automatic,true);
+    assert.equal(payload.memory.remember,true);
     assert.equal(payload.memory.ids.length,3);
     assert.equal(payload.memory.preview,undefined);
     assert.doesNotMatch(await frame.locator('body').innerText(),/Evening walks/);
@@ -116,6 +119,12 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     await related.waitFor();
     assert.equal(await related.locator('input').isChecked(),false);
     assert.ok(await other.isChecked());
+    await dlg.locator('#emRelated').uncheck();
+    await dlg.locator('#emQuestion').fill('A new question without a page match');
+    await dlg.locator('#emAsk').click();
+    await dlg.locator('#emFollow').waitFor();
+    assert.equal(payload.memory.anchor,undefined);
+    assert.deepEqual(payload.memory.sourceDoc,{path:'notes/43-3.json',scope:'v1'});
     await dlg.locator('#emPause').check();
     assert.equal(await dlg.locator('#emHint').isVisible(),false);
     assert.equal(await dlg.locator('#emResults article').count(),0);
