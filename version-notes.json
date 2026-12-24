@@ -1,4 +1,13 @@
 {
+  "v5.96.1": {
+    "date": "2026-12-24",
+    "time": "2026-12-24T18:13:38.587Z",
+    "features": [],
+    "fixes": [
+      "修复 12-24 夜间复核的三个问题（隐藏的任务打勾后不再出现等） · Fix the three findings of the 2026-12-24 nightly review (a hidden task stays hidden once ticked)"
+    ],
+    "through": "2754ffd47462f8a7f10966f51f0199bba6c6c0ba"
+  },
   "v5.96.0": {
     "date": "2026-12-23",
     "time": "2026-12-24T06:52:15.825Z",
