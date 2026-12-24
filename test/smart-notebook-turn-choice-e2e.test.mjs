@@ -77,11 +77,17 @@ async function swipe(frame, vw) {   // forward, right to left; the pose seen mid
   await frame.evaluate(() => __f.up()); await settle(frame);
   return mid;
 }
-// The › button: the pose seen just after the press (the curl layer is up for the whole tween).
+// The initial fold is flat and hidden until the first animation frame. Capture a visible
+// polygon in the browser, even when WebKit paints its first frame after the old 60ms sample.
 async function nextBtn(frame) {
   await frame.evaluate(() => document.querySelector('.pan-next').click());
-  await frame.waitForTimeout(60);
-  const mid = await frame.evaluate(() => __f.pose()); await settle(frame);
+  const visible = await frame.waitForFunction(() => {
+    const pose = __f.pose();
+    return pose.fold && pose.curl && pose;
+  }, null, { timeout: 3000 });
+  const mid = await visible.jsonValue();
+  await visible.dispose();
+  await settle(frame);
   return mid;
 }
 // Back to the shelf (the pad's ✕), then ⚙: the dialog with the device rows.
