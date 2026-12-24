@@ -1,9 +1,17 @@
-// The chooser and its requests load only on an explicit memory action.
-async function showElfMemory(draft,activity,anchor){
+// The chooser and its requests load only when Ask Elf opens.
+let elfOpen=0;
+function closeElfTools(){
+  elfOpen++;
+  document.getElementById('elf-recall')?.close();
+}
+async function showElfMemory(draft,activity,anchor,mode){
+  const ticket=++elfOpen;
   try {
     const panel=await import('/elf-memory.js');
-    panel.openMemory(api,String(draft||'').slice(0,2000),String(activity||'').slice(0,1600),anchor);
+    if(ticket!==elfOpen) return;
+    panel.openMemory(api,String(draft||'').slice(0,2000),String(activity||'').slice(0,1600),anchor,mode==='research'?mode:'ask');
   } catch { alert('记忆暂不可用 · Memory unavailable'); }
 }
 $('#elfMemory').onclick=()=>{ $('#hmenu').hidden=true; showElfMemory($('#box').value,'Super Elf'); };
-$('#elfAppMemory').onclick=()=>showElfMemory('', $('#ftitle').textContent);
+$('#elfAppMemory').onclick=()=>showElfMemory('', $('#ftitle').textContent,null,'ask');
+$('#elfTools').onclick=()=>showElfMemory($('#box').value,'Super Elf',null,'ask');

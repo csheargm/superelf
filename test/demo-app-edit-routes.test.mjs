@@ -149,42 +149,25 @@ test('GPT review r2: a page that is the same once the demo\'s own additions are 
 });
 
 const quota = (v) => { const c = JSON.parse(fs.readFileSync(path.join(demo.root, 'demo-quota.json'), 'utf8')).counts; return Object.fromEntries(Object.entries(c).filter(([k]) => k.includes(v.uid))); };
-test('an ordinary question in the guest\'s own app chat gets the web search step, each call charged', async () => {
+test('even an innocuous app search requires review, with no lookup, second charge or Apply', async () => {
   const v = await visit('198.51.100.28'); const file = seedApp(v); mode = 'search'; const was = searches;
   const ev = await chat(v, { message: 'what is the weather today?' });
-  assert.equal(searches, was + 1, 'the search endpoint was really called');
-  assert.ok(ev.some((e) => e.type === 'status'), 'the search step is said');
-  const t = done(ev).text;
-  assert.ok(t.includes('The weather answer from search.') && t.includes('https://weather.example/today') && !t.includes(SEARCH_MARKER), t);
-  assert.equal(t.split('weather.example/today').length, 2, 'the sources footer is stored once');
-  assert.equal(ev.filter((e) => e.type === 'delta').map((e) => e.text).join('').split('weather.example/today').length, 2, 'and streamed once');
-  const q = quota(v);
-  assert.equal(q[`user:${v.uid}`], 2, `the chat call and the answer call are both charged: ${JSON.stringify(q)}`);
-  assert.ok(Object.entries(q).some(([k, n]) => k !== `user:${v.uid}` && n === 1), `the search is charged: ${JSON.stringify(q)}`);
+  assert.equal(searches, was);
+  assert.match(done(ev).text,/Research/);
+  assert.ok(!confirmOf(ev));
+  assert.equal(quota(v)[`user:${v.uid}`],1);
   assert.equal(fs.readFileSync(file, 'utf8'), PAGE);
   mode = 'plan';
 });
 
-test('GPT review: a plan given after a search keeps its Apply button', async () => {
-  const v = await visit('198.51.100.30'); seedApp(v); mode = 'search-plan';
-  const ev = await chat(v, { message: 'show the weather in the header' });
-  assert.equal(confirmOf(ev) && confirmOf(ev).label, APPLY_LABEL, JSON.stringify(ev));
-  assert.ok(!done(ev).text.includes(PLAN_MARKER));
-  mode = 'plan';
-});
-
-test('GPT review: an answer that is only another search marker is a failed turn, never an empty success', async () => {
-  const v = await visit('198.51.100.31'); seedApp(v); mode = 'search-empty';
-  const ev = await chat(v, { message: 'what is the weather today?' });
-  assert.ok(!done(ev) || done(ev).ok === false, JSON.stringify(ev));
-  assert.ok(ev.some((e) => e.type === 'error'), 'the failure is said');
-  mode = 'plan';
+test('a search suggestion retires an earlier Apply plan', async () => {
+  const v = await visit('198.51.100.31'); seedApp(v); mode = 'plan';
   const ev1 = await chat(v, { message: ASK });
   const convoId = ev1.find((e) => e.type === 'convo').id;
   assert.ok(confirmOf(ev1));
   mode = 'search-apply-only';
   const ev2 = await chat(v, { message: 'show the weather', convoId });
-  assert.ok(!confirmOf(ev2) && ev2.some((e) => e.type === 'error'), `a bare Apply marker after a search offers no Apply: ${JSON.stringify(ev2)}`);
+  assert.ok(!confirmOf(ev2) && done(ev2).text.includes('Research'), `a bare Apply marker after a search offers no Apply: ${JSON.stringify(ev2)}`);
   const ev3 = await chat(v, { message: 'yes', convoId });
   assert.ok(!ev3.some((e) => e.type === 'app-edit' && e.applied), 'a later yes never applies the superseded plan');
   mode = 'plan';

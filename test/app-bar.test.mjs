@@ -211,7 +211,7 @@ test('a page touch no longer hides the bar (Journal touchHides removed)', () => 
 test('Journal keepOpen uses PANote\'s ONE popover check (R3), identical in both copies', () => {
   const engine = read('web/note-ui.inline.html');
   assert.match(engine, /const POPS_OPEN='\.pan-pop\.on,\.pan-hlpop\.on';/);
-  assert.match(engine, /return \{\s*\n\s*popsOpen,/, 'the pad API exports popsOpen');
+  assert.match(engine, /const noteApi=\{\s*\n\s*popsOpen,[\s\S]*?return noteApi;/, 'the pad API exports popsOpen');
   const wiring = (p) => read(p).match(/PAAppBar\.attach\([\s\S]*?\}\);/)[0];
   const a = wiring('workspace/apps/notes/index.html'), b = wiring('workspace.example/apps/notes/index.html');
   assert.equal(a, b, 'workspace and workspace.example agree');

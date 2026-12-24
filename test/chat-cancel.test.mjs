@@ -201,7 +201,7 @@ test('CONTROL: the interactive composer\'s own reqChat call never marks oneShot'
   // The call's tail since the summary-images merge: assess, oneShot and onId are passed as explicit
   // `undefined` so the per-turn `model` (the 10th argument) can follow them. oneShot is STILL never
   // a value here — that is what this control pins.
-  const a = CHAT.indexOf('const r=await reqChat(msg,'), end = '}, attRefs, lbl, sys, verifyOn, undefined, undefined, (o&&o.model)||undefined)';
+  const a = CHAT.indexOf('const r=await reqChat(msg,'), end = '}, attRefs, lbl, sys, verifyOn, false, undefined, (o&&o.model)||undefined)';
   const b = CHAT.indexOf(end, a);
   assert.ok(a > 0 && b > a, "the composer's reqChat call is findable in send()");
   const call = CHAT.slice(a + 'const r=await '.length, b + end.length);

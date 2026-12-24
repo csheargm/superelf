@@ -23,13 +23,13 @@ test('a late Research preference sends only the typed question, never the page',
   const turn = chat.send();
   prefs();
   await new Promise(resolve => setImmediate(resolve));
-  const req = posted.find(m => m.kind === 'chat');
+  const req = posted.find(m => m.kind === 'elf-memory');
   assert.ok(req);
-  reply({ pa: 'res', id: req.id, done: true, ok: true, text: 'ok' });
-  await turn;
-  assert.equal(req.model, 'research');
-  assert.equal(req.message, 'What evidence?');
-  assert.equal(req.publicQuestion, true);
+  assert.equal(await turn,false);
+  assert.equal(req.mode,'research');
+  assert.equal(req.question,'What evidence?');
+  assert.equal(posted.some(m=>m.kind==='chat'),false);
+  reply({pa:'res',id:req.id,ok:true});
   assert.doesNotMatch(JSON.stringify(req), /PRIVATE/);
 });
 
@@ -112,9 +112,29 @@ test('the server refuses a stale app and publishes only checked answers from Res
   const binary = await api(port, '/api/chat', { method: 'POST', headers: { authorization: 'Bearer ' + OWNER_TOKEN },
     body: JSON.stringify({ model: 'research', attachments: [], message: 'q\n\n[Attached file: PRIVATE — saved to workspace/uploads/test.png. Use the Read tool to view it.]' }) });
   assert.match(await binary.text(), /typed questions/);
-  assert.equal(calls.some(c => c.path === '/search'), false);
+  const forged = await ask({message:'public question', publicQuestion:true,confirmed:true});
+  assert.ok(forged.some(e=>e.type==='done'&&e.ok===false),'app relay cannot confirm for the person');
+  const legacy = async message=>api(port,'/api/chat',{method:'POST',body:JSON.stringify({model:'research',message,confirmed:true})});
+  assert.match(await (await legacy('Private weather user@example.org')).text(),/typed questions/);
+  const inline = (fields,headers={})=>api(port,'/api/elf-memory/ask',{method:'POST',headers,body:JSON.stringify({mode:'research',...fields})});
+  const approved={confirmed:true,message:'public weather'};
+  assert.equal((await inline(approved,{'x-superelf-origin':'app'})).status,403);
+  for(const fields of [{confirmed:'true'},{confirmed:false},{deep:'private'},{message:'private user@example.org'},{message:' '}]){
+    const r=await inline({...approved,...fields});
+    assert.equal(r.status,400);
+    assert.equal((await r.json()).ok,false);
+  }
+  assert.equal(calls.length,0);
+  const response=await inline({...approved,memory:{preview:'PRIVATE',activity:'PRIVATE'},history:'PRIVATE',system:'PRIVATE'});
+  assert.deepEqual(await response.json(),{ok:true,text:'- Point [1].',sources:[{n:1,title:'example.org',url:'https://example.org/doc'}]});
+  assert.deepEqual(calls.map(c=>c.path),['/search','/read','/api/chat']);
+  assert.equal(calls[0].body.query,approved.message);
+  assert.doesNotMatch(JSON.stringify(calls), /PRIVATE/);
+  calls.length=0;
   const convoId=stale.find(e=>e.type==='convo').id;
-  const fresh = await ask({ convoId, assess:true, message: 'question', publicQuestion: true, system: 'PRIVATE', label: 'PRIVATE' });
+  const result=await api(port,'/api/chat',{method:'POST',headers:{'x-superelf-origin':'app'},
+    body:JSON.stringify({convoId, model:'research', app:'bible', assess:true, message:'question', confirmed:true, publicQuestion:true, system:'PRIVATE', label:'PRIVATE'})});
+  const fresh=(await result.text()).trim().split('\n').map(JSON.parse);
   assert.ok(fresh.some(e => e.type === 'done' && /Point \[1\]/.test(e.text)), JSON.stringify(fresh));
   assert.doesNotMatch(JSON.stringify(fresh), /Fake/);
   assert.ok(fresh.some(e=>e.type==='assess'));
