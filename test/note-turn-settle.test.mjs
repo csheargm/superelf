@@ -34,7 +34,11 @@ test('a new tween or a finger pose cancels the old tween and settles it false; a
   const a = leaf.tween(1, null, 300, 0); const b = leaf.tween(0, null, 300, 0);
   assert.equal(await within(a), false);
   leaf.pose(0.2); assert.equal(await within(b), false);
-  const c = leaf.tween(1, null, 300, 0); runFrame(1000);
+  const c = leaf.tween(1, null, 300, 0);
+  runFrame(1000); // first paint after a stall still shows a partial fold
+  assert.ok(leaf.state().d > 0.2 && leaf.state().d < 2);
+  runFrame(1150); // half the nominal duration remains after that paint
+  assert.equal(leaf.state().d, 2);
   assert.equal(await within(c), true);
 });
 

@@ -181,6 +181,24 @@ test('[webkit-ci] Bible landscape spreads preserve order, pen anchors and prefer
     await pager.locator('button').first().click();
     await settled(frame);
     assert.equal(await frame.evaluate(()=>document.querySelector('#verses').scrollTop),0);
+    // Simulate layout blocking the first frame past the original animation deadline.
+    // A DOM layer alone does not prove that any intermediate fold made it to the screen.
+    const visible=await frame.evaluate(async()=>{
+      const raf=window.requestAnimationFrame;
+      try {
+        window.requestAnimationFrame=fn=>raf.call(window,time=>fn(time+350));
+        document.querySelector('#bm-pager button:last-child').click();
+        await new Promise(resolve=>raf.call(window,resolve));
+        const paper=document.querySelector('.pbf-turn .pbf-paper');
+        const fold=paper&&JSON.parse(paper.dataset.fold);
+        const drawn=fold&&fold.d>0&&fold.d<2&&getComputedStyle(document.querySelector('.pbf-turn .pnc-back')).visibility==='visible';
+        while(document.querySelector('.pbf-turn')) await new Promise(resolve=>raf.call(window,resolve));
+        return drawn;
+      } finally { window.requestAnimationFrame=raf; }
+    });
+    assert.ok(visible,'a delayed first frame still shows the turning page');
+    await pager.locator('button').first().click();
+    await settled(frame);
     const next=await swipe(frame,1);
     assert.ok(next.y>0&&next.verse>result.verse,JSON.stringify(next));
     await settled(frame);
