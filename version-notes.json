@@ -1,4 +1,13 @@
 {
+  "v5.96.0": {
+    "date": "2026-12-23",
+    "time": "2026-12-24T06:52:15.825Z",
+    "features": [
+      "日记导出 PDF，笔记新增 15、16、17 号字 · Export Journal entries as PDF and choose 15, 16 or 17 px in PANote"
+    ],
+    "fixes": [],
+    "through": "7e127ce5b6efdc27502e6c240b32f92005fbeb46"
+  },
   "v5.95.1": {
     "date": "2026-12-23",
     "time": "2026-12-24T06:03:33.979Z",
