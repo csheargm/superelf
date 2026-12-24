@@ -16,7 +16,8 @@
 /* z-index LITERAL (test/app-load.test.mjs ladder): windows 46/47 above the page, snap 48, maximised 48, pills 49 (no window — docked or maximised — ever covers a pill), all below .pac-fs/.pan-fs (50). */
 /* A fullscreen note that hosts Ask Elf is the writing page underneath its windows.
    Standalone note overlays (e.g. Bible) retain their normal modal layer. */
-body>.pan-fs:has(.pan-hask){z-index:45}
+/* Keep ordinary dock handles behind the paper's Print and Bookmark buttons. */
+body:has(>.paw-win.on:is(.paw-float,.paw-max,.paw-d-tr,.paw-d-br),>.paw-pills:not(:empty))>.pan-fs:has(.pan-hask){z-index:45}
 .paw-win{position:fixed;z-index:46;display:none;flex-direction:column;box-sizing:border-box;background:var(--card,#fff);
   border:1px solid var(--line,#e2e2de);box-shadow:0 4px 18px rgba(0,0,0,.12)}
 .paw-win.on{display:flex}
