@@ -81,7 +81,7 @@ for (const [name, opts] of [['iPad landscape 1180x820 touch', { viewport: { widt
         return window.PAAppPrefs.read();
       });
       assert.ok(saved.ok && saved.prefs.tipsSeen.includes(TIP), 'the account remembers the dismissal');
-      await p.reload(); f = await openJournal(p, { touch });
+      f = await openJournal(p, { touch });   // openJournal already reloads the shell
       await onPageOne(f); await f.evaluate(() => PATips.check()); await f.waitForTimeout(800);   // eslint-disable-line no-undef
       assert.notEqual(await f.evaluate(() => PATips.current()), TIP, 'not again after a reload');   // eslint-disable-line no-undef
     } finally { await ctx.close(); }

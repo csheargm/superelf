@@ -421,7 +421,9 @@
    reads decorations in effect, so an underlined link lit the U button. The address field is a fixed
    strip under the Link button (no allow-modals, so no dialog can ask); 16px text, or iOS zooms in. */
 .pan-textlayer a{color:var(--accent,#0f6355);text-decoration:none;border-bottom:1px solid currentColor}
-.pan-linkpop{position:fixed;z-index:10;display:none;align-items:center;gap:6px;box-sizing:border-box;
+/* Formatting popovers must clear the header (12) when its tool row wraps. */
+.pan-linkpop,.pan-hlpop{position:fixed;z-index:13}
+.pan-linkpop{display:none;align-items:center;gap:6px;box-sizing:border-box;
   width:min(440px,calc(100vw - 16px));padding:6px;background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);
   border-radius:12px;box-shadow:0 3px 14px rgba(0,0,0,.2)}
 .pan-linkpop.on{display:flex}
@@ -432,7 +434,7 @@
 .pan-linkrm{background:none;color:#c0392b}   /* the pad's one "this removes something" red (.pan-photoopt.del) */
 /* Highlight-colour popover (T-mode): the shared swatch grid, positioned under the highlighter
    button (fixed, like the formatting bar it belongs to). Reuses .pan-swgrid/.pan-sw + COLORS (R3). */
-.pan-hlpop{position:fixed;z-index:10;display:none;flex-direction:column;gap:10px;
+.pan-hlpop{display:none;flex-direction:column;gap:10px;
   background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);border-radius:14px;padding:12px;
   box-shadow:0 3px 14px rgba(0,0,0,.2);max-height:calc(100vh - 130px);overflow-y:auto}
 .pan-hlpop.on{display:flex}
