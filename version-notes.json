@@ -1,4 +1,13 @@
 {
+  "v5.94.0": {
+    "date": "2026-12-23",
+    "time": "2026-12-24T02:00:05.887Z",
+    "features": [
+      "Ask Elf 自动上下文与简短回答 · Optional Automatic Context and concise first replies in Ask Elf"
+    ],
+    "fixes": [],
+    "through": "682430cab2ff0f8c2ca114718581476d3488b7cf"
+  },
   "v5.93.0": {
     "date": "2026-12-23",
     "time": "2026-12-23T23:03:16.034Z",
