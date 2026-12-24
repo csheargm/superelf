@@ -1,4 +1,13 @@
 {
+  "v5.97.2": {
+    "date": "2026-12-24",
+    "time": "2026-12-24T22:19:07.364Z",
+    "features": [],
+    "fixes": [
+      "修复桌面绘图模式双击文字时无法进入编辑状态的问题 · Edit PANote text by double-clicking from desktop drawing tools"
+    ],
+    "through": "283669a7be8b054e718a69293a676fb82f6d7af8"
+  },
   "v5.97.1": {
     "date": "2026-12-24",
     "time": "2026-12-24T20:27:47.329Z",
