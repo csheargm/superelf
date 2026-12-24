@@ -2,7 +2,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { setup, teardown, newContext, openJournal, notesDir, showTopBar, skip } from './helpers-note-link.mjs';
+import { setup, teardown, newContext, openJournal, notesDir, showTopBar, textMode, skip } from './helpers-note-link.mjs';
 import { installPen, journalSettled, journalStored } from './helpers-pen-replay.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
@@ -144,4 +144,64 @@ test('[webkit-ci] Ask Elf opened before first save stays with that Journal entry
     }
     assert.deepEqual(await page.evaluate(() => window.turns), [null, null]);
   } finally { await ctx.close(); }
+});
+
+// iOS reports keyboard overlap to the shell, not the iframe. Test the actual header tap,
+// remembered panel positions and hit targets, not just whether the DOM says "visible".
+for (const width of [1024, 810]) test('[webkit-ci] Journal header opens Ask Elf above paper and keyboard at '+width, {skip,timeout:45000}, async()=>{
+  const height=1366, cover=460;
+  const ctx=await newContext({viewport:{width,height},hasTouch:true,isMobile:true,locale:'en-US'});
+  try {
+    const page=await ctx.newPage(), frame=await openJournal(page,{touch:true});
+    await frame.evaluate(()=>PATips.dismiss());
+    await textMode(frame);
+    await showTopBar(frame);
+    const keyboard=async n=>{
+      await page.evaluate(inset=>document.querySelector('#fr').contentWindow.postMessage({pa:'kb',inset},'*'),n);
+      await frame.waitForFunction(inset=>PAKeyboard.cover()===inset,n);
+    };
+    await keyboard(cover);
+    const wide=await frame.evaluate(()=>splitOn());
+    if(wide) await frame.evaluate(()=>ensureRail().win('chat').float({x:180,y:560,w:450,h:650}));
+    await frame.locator('.pan-hask').tap();
+    const input=frame.locator('.pj-chat .pac-inp:visible');
+    await input.waitFor();
+    const hit=()=>input.evaluate(e=>{
+      const r=e.getBoundingClientRect();
+      return [document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===e, r.top>=(e.closest('.paw-body')?.getBoundingClientRect().top||0) && r.bottom<=innerHeight-PAKeyboard.cover()];
+    });
+    assert.deepEqual(await hit(),[true,true],'tap reaches the composer above the keyboard');
+    await input.fill('Keep this draft');
+    if(wide) for(const mode of ['br','bottom','right','max']){
+      await frame.evaluate(m=>{const w=rail.win('chat');if(m==='max')w.maximize();else w.dock(m);},mode);
+      assert.deepEqual(await hit(),[true,true],mode);
+    }
+    if(wide){
+      const sendVisible=await frame.evaluate(()=>{
+        const note=PAWin.create({key:'note',title:'Note'});
+        note.open();note.minimize();
+        const go=document.querySelector('.pj-chat .pac-go'), r=go.getBoundingClientRect();
+        const visible=go.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        note.destroy();
+        return visible;
+      });
+      assert.ok(sendVisible,'a minimized sibling cannot intercept Send');
+      await page.setViewportSize({width:1024,height:768});
+      await page.evaluate(()=>{Object.defineProperty(visualViewport,'height',{configurable:true,value:308});});
+      await keyboard(cover);
+      await frame.evaluate(()=>{
+        const w=rail.win('chat');w.restore();w.dock('bottom');
+        const bar=document.querySelector('.paw-win.on .paw-bar');
+        for(let i=0;i<6;i++) bar.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,shiftKey:true,bubbles:true}));
+      });
+      await input.fill('Keep this draft\nsecond line\nthird line\nfourth line');
+      assert.deepEqual(await hit(),[true,true],'landscape bottom dock keeps a multiline draft reachable');
+      await input.fill('Keep this draft');
+      await page.evaluate(()=>{delete visualViewport.height;});
+      await page.setViewportSize({width,height});
+    }
+    await keyboard(0);
+    assert.ok((await input.boundingBox()).y>height-cover,'full height returns');
+    assert.equal(await input.inputValue(),'Keep this draft');
+  } finally {await ctx.close();}
 });

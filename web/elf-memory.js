@@ -80,6 +80,18 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
   const el=id=>dlg.querySelector('#em'+id);
   const controller=new AbortController();
   dlg.onclose=()=>{controller.abort();dlg.remove();};
+  // This panel lives in the shell, where the visible area follows the iPad keyboard.
+  const vv=window.visualViewport;
+  if (vv) {
+    const fit=()=>{
+      const cover=Math.max(0,window.innerHeight-vv.offsetTop-vv.height);
+      dlg.style.bottom=cover?'calc('+cover+'px + 12px)':'';
+      dlg.style.maxHeight='min(72dvh,'+Math.max(1,vv.height-24)+'px)';
+    };
+    vv.addEventListener('resize',fit,{signal:controller.signal});
+    vv.addEventListener('scroll',fit,{signal:controller.signal});
+    fit();
+  }
   el('Close').onclick=()=>dlg.close();
   el('Activity').value=activity;
   el('Question').value=draft;

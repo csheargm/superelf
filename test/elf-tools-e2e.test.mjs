@@ -46,6 +46,17 @@ for(const width of [1180,390]) test('[webkit-ci] inline Ask Elf keeps text priva
     await dlg.waitFor();
     assert.equal(await dlg.evaluate(el=>el.matches(':modal')),false);
     assert.equal(await page.locator('#emQuestion').inputValue(),text);
+    // Simulate the top-level viewport shrinking without changing iframe layout.
+    const fits=await dlg.evaluate(el=>{
+      const vv=window.visualViewport;
+      Object.defineProperty(vv,'height',{configurable:true,value:360});
+      vv.dispatchEvent(new Event('resize'));
+      const r=el.getBoundingClientRect();
+      delete vv.height;
+      vv.dispatchEvent(new Event('resize'));
+      return r.top>=0 && r.bottom<=360 && el.getBoundingClientRect().bottom>360;
+    });
+    assert.ok(fits,'inline tools stay above the keyboard and return on dismissal');
     await dlg.locator('[data-mode="research"]').click();
     const field=page.locator('#emPublic');
     assert.doesNotMatch(await field.inputValue(),/alex|example/);
