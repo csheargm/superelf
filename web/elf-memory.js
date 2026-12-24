@@ -116,6 +116,7 @@ function bindMemory(dlg,api,draft,activity,anchor,initial) {
     attachment=undefined;
     el('Attached').textContent='';
     el('Answer').replaceChildren();
+    update();   // every way an image comes off (unticked, another preview, a broken picture) gives the Deep choice back
   }
   function clear() {
     reviewed=false;

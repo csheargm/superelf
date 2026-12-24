@@ -53,6 +53,12 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     await dlg.locator('.preview img').waitFor();
     assert.equal(await dlg.locator('#emAsk').isEnabled(),false);
     await dlg.locator('.include').check();
+    // Nightly 2026-12-24: taking the image off gives the Deep choice back (it stayed greyed out).
+    const deepOff=()=>dlg.locator('#emDeep').evaluate(n=>n.disabled);
+    assert.equal(await deepOff(),true,'CONTROL: an attached image turns the Deep choice off');
+    await dlg.locator('.include').uncheck();
+    assert.equal(await deepOff(),false,'the Deep choice is back once the image is removed');
+    await dlg.locator('.include').check();
     await dlg.locator('#emQuestion').fill('Read this handwriting');
     await dlg.locator('#emAsk').click();
     await dlg.locator('output button').waitFor();
