@@ -134,3 +134,10 @@ test('the research job phrases its answer in the owner\'s language: the tool han
   assert.match(web, /model: lane\.model, guide: langRule,/, 'web.mjs: the chat research lane uses the turn language');
   assert.match(web, /runCodexLane\(\{[^}]*langRule,/, 'web.mjs: the Codex lane gets the line');
 });
+
+test('concise first replies and slightly deeper follow-ups apply in every language',async()=>{
+  const {REPLY_STYLE}=await import('../lib/config.mjs');
+  assert.match(REPLY_STYLE,/one or two short sentences/);
+  assert.match(REPLY_STYLE,/follow-up questions/);
+  for(const lang of ['zh','en','both','']) assert.ok(replyLanguageRule(lang).includes(REPLY_STYLE));
+});
