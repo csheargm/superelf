@@ -4465,9 +4465,10 @@
     }
     function editWords(e){
       if(guard.state().locked||previewing||edgeBusy||spreadView?.turning()) return false;
-      if(!INKS[tool]||flipping||roRefuse()||!window.PANoteWriting?.hitsText(textLayer,e)) return false;
+      // A desktop double-click also edits from Select and Eraser. Only touch requires an inking tool.
+      if(tool==='text'||flipping||roRefuse()||!window.PANoteWriting?.hitsText(textLayer,e)) return false;
       // Only the two stationary mouse dots belonging to this double-click, never another stroke.
-      if(e.type==='dblclick'&&mouseDots.length===2&&mouseDots.every((d,i)=>
+      if(e.type==='dblclick'&&INKS[tool]&&mouseDots.length===2&&mouseDots.every((d,i)=>
           e.timeStamp-d.event.timeStamp<1000&&Math.hypot(e.clientX-d.event.clientX,e.clientY-d.event.clientY)<6&&d.stroke===page().strokes.at(i-2)&&d.undo===curUndo().at(i-2))){
         for(const d of mouseDots) imTombstone(page(),d.stroke.id);
         page().strokes.splice(-2);

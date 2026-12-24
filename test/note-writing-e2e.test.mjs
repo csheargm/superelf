@@ -88,3 +88,31 @@ test('[webkit-ci] PANote fonts, free text, draw-to-type and advanced pages survi
     assert.match(await saved.locator('span').first().evaluate(el=>getComputedStyle(el).fontFamily),/Georgia/);
   }finally{await ctx.close();}
 });
+
+for(const scroll of [false,true]){
+  test('[webkit-ci] Journal desktop double-click edits the clicked word in '+(scroll?'scroll':'single-page')+' mode',{skip,timeout:30000},async t=>{
+    await setup({from:'workspace/apps/notes'}); t.after(teardown);
+    const ctx=await newContext({viewport:{width:820,height:970}});
+    t.after(()=>ctx.close());
+    const page=await ctx.newPage();
+    if(scroll) await page.addInitScript(()=>{try{localStorage.setItem('pa_notescroll','1');}catch{}});
+    const f=await openJournal(page);
+    if(scroll) await f.waitForSelector('.pans-col');
+    await textMode(f);
+    const text=f.locator('.pan-textlayer.pan-txted');
+    await text.fill('Original');
+    await drawMode(f);
+    // Desktop Draw includes Select and Eraser. Both must switch tools and focus the clicked word.
+    for(const tool of ['select','erase']){
+      await f.locator('.pan-tool[data-tool="'+tool+'"]:visible').first().click();
+      const word=await wordAt(page,f,'Original');
+      await page.mouse.dblclick(word.x,word.y);
+      assert.ok(await text.isVisible(),tool+' double-click switches to text');
+      await page.keyboard.type('X');
+      assert.match(await text.textContent(),/^Ori(?:Xg|gX)inal$/,tool+' types inside the word');
+      await page.keyboard.press('Backspace');
+      assert.equal(await text.textContent(),'Original');
+      await drawMode(f);
+    }
+  });
+}
