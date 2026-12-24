@@ -1,4 +1,13 @@
 {
+  "v5.97.1": {
+    "date": "2026-12-24",
+    "time": "2026-12-24T20:27:47.329Z",
+    "features": [],
+    "fixes": [
+      "修复圣经横屏翻页时纸张动画消失的问题 · Keep the Bible landscape page curl visible after a delayed first frame"
+    ],
+    "through": "8b77a6ee1ed1754daafebcaa93acc6120acb4fcc"
+  },
   "v5.97.0": {
     "date": "2026-12-24",
     "time": "2026-12-24T19:59:29.787Z",
