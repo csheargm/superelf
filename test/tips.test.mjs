@@ -380,3 +380,17 @@ test('dismissOnUse: the first press or key on the page dismisses it and stores i
   await flush(); q.fireDoc('keydown');
   assert.equal(q.T.current(), 'plain', 'without the flag a key press leaves the tip (any press dismisses every tip, F3-06)');
 });
+
+test('a preferences refresh between tip frames waits for the new seen list', async () => {
+  const raf = frames(), p = page(meWith(), { raf });
+  p.T.register({ id: 'refresh', anchor: anchorAt(100), text: '提示 · Tip' });
+  await flush();
+  raf.run(); raf.run();
+  p.push();
+  assert.equal(p.T.seen(), null);
+  raf.run();
+  assert.equal(p.T.current(), null);
+  await flush();
+  raf.run(); raf.run(); raf.run();
+  assert.equal(p.T.current(), 'refresh');
+});
