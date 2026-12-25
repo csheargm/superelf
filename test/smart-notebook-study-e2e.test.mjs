@@ -33,6 +33,7 @@ test('[webkit-ci] tablet study — spring starter, resume, Ask Elf, cards and PD
     const click=s=>f.locator(s).first().click();
     await click(book);
     await f.waitForFunction(()=>pad.scroll.info().cur===1);
+    await f.getByText('Page two',{exact:true}).first().waitFor();
     await checkAssistant(f,click,page,id,shot);
     await checkStudy(f,click,page,book);
     await checkDelete(f,click,id);
@@ -92,9 +93,14 @@ async function starter(page,shot){
   await shot('MSE-calculus');
   assert.equal(await f.locator('.panf').count(),1);
   assert.equal(await f.locator('.panf > :is(.pan-tools,.pan-pages,.pan-fmt)').count(),3);
-  await click('.panf-more');
-  await click('[data-panf=add]');
-  await f.waitForFunction(()=>pad.scroll.info().cur===1);
+  const add=f.locator('.panf .pan-add');
+  const hit=await add.boundingBox();
+  assert.ok(hit&&hit.width>=44&&hit.height>=44,'one-tap Add page on a tablet');
+  await add.tap();
+  await f.waitForFunction(()=>pad.scroll.info().cur===1&&!pad.turning());
+  await f.locator('.panf-mode').tap();
+  await f.locator('.pan-textlayer[contenteditable=true]').fill('Page two');
+  await f.locator('.panf-mode').tap();
   await click('.pan-hx');
   await f.evaluate(()=>PAAppPrefs.whenIdle());
   await waitFor(()=>H.index().find(n=>n.id===id)?.pages===2,'two pages saved');
