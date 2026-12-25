@@ -1,4 +1,13 @@
 {
+  "v5.99.3": {
+    "date": "2026-12-24",
+    "time": "2026-12-25T05:44:45.159Z",
+    "features": [],
+    "fixes": [
+      "fix: 圣经翻章从章首开始 · Bible chapter turns open at the heading and first verse"
+    ],
+    "through": "57463eff20470e5017b3bfd8c11ce3d36a01a5cc"
+  },
   "v5.99.2": {
     "date": "2026-12-24",
     "time": "2026-12-25T04:25:55.634Z",
