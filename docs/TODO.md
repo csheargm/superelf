@@ -1893,3 +1893,12 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
   transaction is committing, abort() throws and the save waits for the commit with no further limit. A store that stalls
   exactly during commit is not verified on any device. The other choice (answer "not kept") can report a failure for a
   save that then commits.
+- Nightly fixes 2026-12-25, left open after review (rare cases, read in the code or run in node, not on a device):
+  Duplicate page fills the page clipboard only when it is empty, so a second Duplicate then Paste pastes the first
+  duplicate (web/note-writing.inline.html). Ask Elf: an answer stored after a concurrent eviction keeps one dead turn id;
+  a turn near ORIGIN_CAP stops follow-ups being remembered and the user is not told (lib/elf-memory.mjs). Journal
+  duplicate: the tombstone write result is not checked, so in a full outage the copy stays (web/journal-books.inline.html).
+  Title editor: Cancel after a failed save keeps the new title in memory; server error text is English only. Page drag:
+  no lostpointercapture handler, so a drag whose grip is detached stays set until the dialog reopens
+  (web/journal-design.inline.html, at the 300-line budget: split before adding). `gzip;q=` (empty q) reads as q=0
+  (lib/html-encoding.mjs).

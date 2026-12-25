@@ -42,6 +42,13 @@ test('[webkit-ci] Journal title, lazy thumbnails and reordering survive reopen',
     await p.mouse.move(handle.x+15,handle.y+15);
     await p.mouse.down();
     await p.mouse.move(dest.x+30,dest.y+25,{steps:6});
+    // A second pointer (a finger while the mouse drags) lifts over another card: the drag is not its to end.
+    await f.locator('[data-page="4"]').evaluate(card=>{
+      const box=card.getBoundingClientRect(), at={clientX:box.x+30,clientY:box.y+25,pointerId:4242,isPrimary:true,pointerType:'touch',bubbles:true};
+      for(const type of ['pointermove','pointerup']) card.dispatchEvent(new PointerEvent(type,at));
+    });
+    assert.equal(await f.locator('.pj-pages .pj-card[data-drag]').count(),1,'the drag is still held by its own pointer');
+    assert.equal(await f.locator('.pj-card[data-after] [data-page]').getAttribute('data-page'),'2','the drop mark stays where the dragging pointer is');
     await p.mouse.up();
     await f.locator('.pan-flash.on').filter({hasText:/Page moved|页面已移动/}).waitFor();
     assert.match(await f.locator('.pan-textlayer:not([aria-hidden])').textContent(),/^Winter walk 1The trail/);
@@ -92,5 +99,42 @@ test('[webkit-ci] A title entered before the first line creates one journal entr
     const again=await openJournal(page);
     await again.evaluate(id=>openEntry(id),entries[0].id);
     assert.equal(await again.locator('.pan-htitle').textContent(),'Before breakfast');
+  }finally{await ctx.close();}
+});
+
+test('[webkit-ci] A title whose list save fails keeps the editor open with the reason, and saves on retry',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'});t.after(teardown);
+  const dir=notesDir(),now=Date.now();
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(dir+'/entry-walk.json',JSON.stringify({id:'walkbook',pages:[{id:'p0',pageHtml:'<div>Walk</div>',images:[],strokes:[]}]}));
+  fs.writeFileSync(dir+'/journal.json',JSON.stringify({v:1,entries:[{id:'walk',title:'Draft',created:now,updated:now}]}));
+  const ctx=await newContext({viewport:{width:390,height:844},hasTouch:true,locale:'en-US'});
+  try{
+    const p=await ctx.newPage();
+    p.setDefaultTimeout(6000);
+    const f=await openJournal(p);
+    await f.evaluate(async()=>{await openEntry('walk');pad.goPage(0);});
+    await showTopBar(f);
+    await f.locator('.pan-htitle').tap();
+    await f.locator('.pj-edit input').fill('A winter walk');
+    // The journal list write is refused, as when the node is unreachable; every other write goes through.
+    await f.evaluate(()=>{
+      const write=DATA.write;
+      window.listSaves=()=>{ DATA.write=write; };
+      DATA.write=(path,text)=>path===IDX_PATH?Promise.resolve({ok:false,error:'list is down'}):write(path,text);
+    });
+    await f.locator('.pj-edit .pj-done').tap();
+    await f.locator('.pj-edit [role=alert]').filter({hasText:'list is down'}).waitFor();
+    assert.equal(await f.locator('.pj-edit').evaluate(d=>d.open&&!d.inert),true,'still open and usable');
+    const alert=await f.locator('.pj-edit [role=alert]').boundingBox();
+    assert.ok(alert.x>=0&&alert.x+alert.width<=390&&alert.height>0,'the reason is on screen');
+    if(process.env.JR_SHOTS) await p.screenshot({path:process.env.JR_SHOTS+'-title-fail.png'});
+    assert.equal(JSON.parse(fs.readFileSync(dir+'/journal.json')).entries[0].title,'Draft');
+    await f.evaluate(()=>window.listSaves());
+    await f.locator('.pj-edit .pj-done').tap();
+    await f.locator('.pj-edit').waitFor({state:'detached'});
+    assert.equal(await f.locator('.pan-htitle').textContent(),'A winter walk');
+    await p.evaluate(()=>PALocalSave.syncNow());
+    assert.equal(JSON.parse(fs.readFileSync(dir+'/journal.json')).entries[0].title,'A winter walk');
   }finally{await ctx.close();}
 });
