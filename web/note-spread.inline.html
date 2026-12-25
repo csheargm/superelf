@@ -83,7 +83,9 @@
     const left=(r,kk,cur)=>Math.round(geom(r.width,kk,c.info().W).xs[sideOf(cur)]/kk);
     const out=(i,I)=>i<0||i>=I.n;
     // Page n = the next day's first, else (and past it) the next sheet; page -1 = the previous day's last (none: plain paper).
-    const nextOf=(i)=>{ const I=c.info(); if(!out(i,I)||i<-1) return null;
+    const nextOf=(i)=>{ const I=c.info(); if(!out(i,I)) return null;
+      // A turn can expose the second or third page beyond this entry. Only the facing neighbour is editable.
+      if((i<-1||i>I.n)&&c.beyond) return i<0?c.beyond(-1,-1-i):c.beyond(1,i-I.n);
       const d=i===-1?(c.prevDay?c.prevDay():null):i===I.n&&c.nextDay?c.nextDay():null; if(d) d.day=true; return d||(i<0?null:c.nextSheet?c.nextSheet():null); };
     const hOf=(i)=>{ const I=c.info(), nx=out(i,I)?nextOf(i):null;
       return Math.max(c.sheet,Math.ceil(((nx?nx.extent:c.extent(Math.max(0,Math.min(i,I.n-1))))||0)*I.W)+c.tail); };

@@ -3755,11 +3755,25 @@
     // continuous pages: beside a day that starts on the right), from the host's display-only copy (opts.edge.peek, the
     // read-ahead), for the slot past / before this note; null when the book has no such day or holds no copy.
     const dayPf=Object.create(null); let keepTool=null;   // dayPf[dir] {raw, pf, j, pg, extent}: the last copy's printer, so a repaint does not sanitize it again; keepTool: the note a press on a neighbour day's page left (openDay: that open keeps the tool)
-    function dayPic(dir){ let raw=null, entry=null;   // entry: that day's id in the host's list (edge.entry), not the copy's notebook id
-      try{ raw=edgeCan(dir)&&opts.edge.peek?opts.edge.peek(dir):null; entry=raw&&opts.edge.entry?opts.edge.entry(dir):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
-      if(!raw||typeof raw!=='object') return null;
-      if(!dayPf[dir]||dayPf[dir].raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; const j=dir>0?0:pf.nb.pages.length-1; dayPf[dir]={raw,pf,j,pg:storedPgId(raw,j),extent:pageExtent(pf.nb.pages[j])}; }
-      const p=dayPf[dir]; return {id:raw.id,pg:p.pg,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(p.j,ctx,dpr,h,null,null)}; }
+    function dayPic(dir,skip=0){
+      if(!edgeCan(dir)||!opts.edge.peek) return null;
+      // Count pages, not entries. Stop at a missing copy so a later date never fills its place.
+      const limit=skip+1;
+      for(let d=dir;Math.abs(d)<=limit;d+=dir){
+        let raw,entry;
+        try{ raw=opts.edge.peek(d); entry=limit===1&&raw&&opts.edge.entry?opts.edge.entry(d):null; }
+        catch(_){ return null; /* a broken preview hook leaves plain paper */ }
+        if(!raw||typeof raw!=='object') return null;
+        const old=dayPf[d], pf=old&&old.raw===raw?old.pf:printFor(raw);
+        if(!pf||!pf.nb.pages.length) return null;
+        const n=pf.nb.pages.length;
+        if(skip>=n){ dayPf[d]={raw,pf}; skip-=n; continue; }
+        const j=dir>0?skip:n-1-skip;
+        if(!old||old.pf!==pf||old.j!==j) dayPf[d]={raw,pf,j,pg:storedPgId(raw,j),extent:pageExtent(pf.nb.pages[j])};
+        const p=dayPf[d]; return {id:raw.id,pg:p.pg,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>pf.printPage(j,ctx,dpr,h,null,null)};
+      }
+      return null;
+    }
     // The page id the NODE holds for page j of that copy, or null. Not the printed copy's: sanitize gives a page saved before
     // page ids (an old entry) a fresh random id, and the open's own sanitize another, so ink kept for it would match no page
     // here and the node would make a new page for it (review 2026-12-18). null: nothing can be held, so a stroke there is not
@@ -3823,7 +3837,7 @@
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },isCopy:(i)=>!!window.PANoteCopyPage&&PANoteCopyPage.isCopy(NB.pages[i]),   // the spread's pages drawn ahead (its warm)
-      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,openDay,prevDay:()=>dayPic(-1),
+      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,openDay,prevDay:()=>dayPic(-1),beyond:dayPic,
       place:()=>opts.edge&&opts.edge.place?opts.edge.place():null,target:(d)=>opts.edge&&opts.edge.entry?opts.edge.entry(d):null,   // web/note-spread-side
       dateOf:(d)=>{ try{ return opts.edge&&opts.edge.date?String(opts.edge.date(d)||''):''; }catch(_){ return ''; /* a broken host hook: no label on that page, as before */ } },   // each page's date (web/note-spread-side dates). TODO(R4 seam): spread glue → its own part
       // A drawing tool for this press, or null: a finger only where Draw mode lets a finger draw (finger drawing on, no pen down: the palm rule of onDown).
@@ -5759,6 +5773,7 @@
       // holds now, so a copy made stale by another device is never the one written back. ro.page<0: land on
       // the last page (a backward turn).
       turning:()=>flipBusy(),                                   // a finger turn is under way: the host's idle work waits (the Journal's fill)
+      spreadOn:()=>!!(spreadView&&spreadView.on()),
       warmPeek:noteArrived,                                     // the host hands each read-ahead copy here so a cross-day drag (and the scroll view) paints at once
       // composing=false: no IME word carries into another note, and WebKit's focusout for the left Text mode comes late.
       reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); dropFlip('flip-reload'); clearSwipeGuards(); composing=false; userPicked=false;   // reset at the START: a tool tapped during the switch wins
