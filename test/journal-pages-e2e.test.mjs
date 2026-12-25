@@ -94,3 +94,40 @@ test('[webkit-ci] A title entered before the first line creates one journal entr
     assert.equal(await again.locator('.pan-htitle').textContent(),'Before breakfast');
   }finally{await ctx.close();}
 });
+
+test('[webkit-ci] A title whose list save fails keeps the editor open with the reason, and saves on retry',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'});t.after(teardown);
+  const dir=notesDir(),now=Date.now();
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(dir+'/entry-walk.json',JSON.stringify({id:'walkbook',pages:[{id:'p0',pageHtml:'<div>Walk</div>',images:[],strokes:[]}]}));
+  fs.writeFileSync(dir+'/journal.json',JSON.stringify({v:1,entries:[{id:'walk',title:'Draft',created:now,updated:now}]}));
+  const ctx=await newContext({viewport:{width:390,height:844},hasTouch:true,locale:'en-US'});
+  try{
+    const p=await ctx.newPage();
+    p.setDefaultTimeout(6000);
+    const f=await openJournal(p);
+    await f.evaluate(async()=>{await openEntry('walk');pad.goPage(0);});
+    await showTopBar(f);
+    await f.locator('.pan-htitle').tap();
+    await f.locator('.pj-edit input').fill('A winter walk');
+    // The journal list write is refused, as when the node is unreachable; every other write goes through.
+    await f.evaluate(()=>{
+      const write=DATA.write;
+      window.listSaves=()=>{ DATA.write=write; };
+      DATA.write=(path,text)=>path===IDX_PATH?Promise.resolve({ok:false,error:'list is down'}):write(path,text);
+    });
+    await f.locator('.pj-edit .pj-done').tap();
+    await f.locator('.pj-edit [role=alert]').filter({hasText:'list is down'}).waitFor();
+    assert.equal(await f.locator('.pj-edit').evaluate(d=>d.open&&!d.inert),true,'still open and usable');
+    const alert=await f.locator('.pj-edit [role=alert]').boundingBox();
+    assert.ok(alert.x>=0&&alert.x+alert.width<=390&&alert.height>0,'the reason is on screen');
+    if(process.env.JR_SHOTS) await p.screenshot({path:process.env.JR_SHOTS+'-title-fail.png'});
+    assert.equal(JSON.parse(fs.readFileSync(dir+'/journal.json')).entries[0].title,'Draft');
+    await f.evaluate(()=>window.listSaves());
+    await f.locator('.pj-edit .pj-done').tap();
+    await f.locator('.pj-edit').waitFor({state:'detached'});
+    assert.equal(await f.locator('.pan-htitle').textContent(),'A winter walk');
+    await p.evaluate(()=>PALocalSave.syncNow());
+    assert.equal(JSON.parse(fs.readFileSync(dir+'/journal.json')).entries[0].title,'A winter walk');
+  }finally{await ctx.close();}
+});

@@ -107,6 +107,7 @@
         const indexed=await c.writeIndex();
         if(!indexed.ok){
           c.state.entries=c.state.entries.filter(e=>e!==entry);
+          try{ await c.writeNote(entry.id,{v:1,deleted:true}); }catch(_){ /* best effort: the copy is unlisted either way, and the index failure is reported just below */ }
           throw new Error(indexed.error||'Could not update the journal list');
         }
         await c.open(entry.id,0);
