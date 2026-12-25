@@ -312,9 +312,11 @@ test('[webkit-ci] Bible verse Curl follows the saved Settings choice over Reduce
 });
 
 test('[webkit-ci] Bible spread follows slow swipes through an uneven start and turns both ways',{skip,timeout:90000},async()=>{
-  const ctx=await bible.browser.newContext({viewport:{width:1180,height:820},hasTouch:true,reducedMotion:'no-preference'});
+  // Isolate this reader from the saved Slide and spread choices in the settings tests.
+  const reader=await startBible();
+  const ctx=await reader.browser.newContext({viewport:{width:1180,height:820},hasTouch:true,reducedMotion:'no-preference'});
   try{
-    const {frame}=await openBible(bible,ctx);
+    const {frame}=await openBible(reader,ctx);
     await frame.evaluate(()=>PAAppBar.hold(true));
     await frame.locator('#bm-pages').click();
     await frame.locator('#bm-spread').click();
@@ -346,5 +348,5 @@ test('[webkit-ci] Bible spread follows slow swipes through an uneven start and t
     await settled(frame);
     const back=await drag(-1);
     assert.ok(back.folding&&back.top===0&&back.chapter===3,'back to the first spread');
-  }finally{await ctx.close();}
+  }finally{await reader.stop();}
 });
