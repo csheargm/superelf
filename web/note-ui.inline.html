@@ -3024,7 +3024,10 @@
     const BLOCK_TAGS=/^(P|DIV|LI|H1|H2|H3|PRE|BLOCKQUOTE)$/;
     const BLOCK_SEL='p,div,li,h1,h2,h3,pre,blockquote';
     function styleRange(r,prop,value){
-      if(r.toString()===textLayer.textContent&&window.PANoteWriting?.styleRuns(textLayer,r,prop,value)){
+      // A range that starts in one text box and ends outside it must be styled in place too: extractContents below
+      // clones each half-selected box, and the two copies keep the same data-pan-box place, one over the other.
+      const boxOf=n=>(n.nodeType===1?n:n.parentElement)?.closest('[data-pan-box]');
+      if((r.toString()===textLayer.textContent||boxOf(r.startContainer)!==boxOf(r.endContainer))&&window.PANoteWriting?.styleRuns(textLayer,r,prop,value)){
         restoreSel(); return true;
       }
       const frag=r.extractContents();
