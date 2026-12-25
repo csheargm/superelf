@@ -914,6 +914,8 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_BIBLE_PAGES_UI-->', file: 'bible-pages.inline.html' },
   // Shared PANote text boxes, gestures and advanced page actions.
   { marker: '<!--PA_NOTE_WRITING_UI-->', file: 'note-writing.inline.html' },
+  // Smart Notebook course starter pages only.
+  { marker: '<!--PA_STUDY_GUIDES_UI-->', file: 'study-guides.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

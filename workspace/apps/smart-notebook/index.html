@@ -55,7 +55,7 @@ h2{font:700 22px/1.2 Georgia,"Times New Roman","PingFang SC","Hiragino Sans GB",
 <div id="pa-notice" class="pa-notice"></div>
 <!--PA_NOTE_UI-->
 <!--PA_BOOKSHELF_UI-->
-<!--PA_STUDY_UI--><!--PA_STUDY_READER_UI--><!--PA_STUDY_REVIEW_UI-->
+<!--PA_STUDY_GUIDES_UI--><!--PA_STUDY_UI--><!--PA_STUDY_READER_UI--><!--PA_STUDY_REVIEW_UI-->
 <!--PA_CHAT_UI-->
 <!--PA_SETTINGS_UI--><!--PA_PDF-->
 
@@ -120,7 +120,11 @@ const pad=PANote.fullscreen({
   title:'Notebook',
   noteKey:()=>curId||'none',
   doc:()=>curId?{path:path(curId)}:null,
-  load:async()=>{ if(!curId) return PANote.LOAD.absent(); return PANote.LOAD.fromBroker(await PA.req('data',{path:path(curId)})); },
+  load:async()=>{
+    const id=curId; if(!id) return PANote.LOAD.absent();
+    const result=PANote.LOAD.fromBroker(await PA.req('data',{path:path(id)}));
+    return PAStudy.withGuide(find(id),result);
+  },
   save:async(nb)=>{
     if(!curId) return {ok:false,error:'no notebook open · 没有打开的笔记本'};
     const id=curId, r=PANote.saveOutcome(await PA.req('save-data',{path:path(id),data:JSON.stringify(nb),what:'note'}));
@@ -134,7 +138,10 @@ const pad=PANote.fullscreen({
     if(r&&r.ok) return r.path;
     const why=(r&&(r.text||r.error))||'Upload rejected · 上传被拒绝'; paNotice(why); return {ok:false,error:why,text:(r&&r.text)||''};
   },
-  imageUrl:async(p)=>{ const r=await PA.req('attach-url',{path:p}); return (r&&r.ok)?r.dataUrl:null; },
+  imageUrl:async(p)=>{
+    if(p.startsWith('study-guide:')) return PAStudyDiagram(p);
+    const r=await PA.req('attach-url',{path:p}); return (r&&r.ok)?r.dataUrl:null;
+  },
   onAsk:()=>PAStudyReader.ask(curId),
   onClose:()=>{ PAStudyReader.close(); flushIdx(); render(); },
 });

@@ -171,11 +171,24 @@ window.PAStudy=(()=>{
   const spring=[['CHEM 1B','General Chemistry','CHEM 4B'],['MATH 52','Calculus II'],['PHYSICS 7A','Physics for Scientists and Engineers'],['H/SS','Humanities / Social Sciences']];
   const fall=[['CHEM 1A + 1AL','General Chemistry & Lab','CHEM 4A'],['MATH 51','Calculus I'],['MATSCI 45','Properties of Materials'],['MATSCI 45L','Properties of Materials Laboratory'],['R&C A','Reading & Composition A']];
   const plans=[...spring,...fall];
+  // Older starters have one untouched page. Supply the guide in memory on open.
+  // Only a normal user edit saves it. Never replace a cleared page, PDF or handwritten note.
+  function withGuide(n,result){
+    const nb=result.data;
+    if(!result.ok||!n||n.src||nb?.id!==n.id||n.updated!==n.created||nb.updated!==nb.created||nb.pages?.length!==1) return result;
+    const plan=n.semester==='Spring 2027'?spring:n.semester==='Fall 2026'?fall:[];
+    const course=plan.find(([code,,alt])=>code===n.course||alt===n.course);
+    if(!course||n.title!==(course[0]===n.course?course[1]:'General Chemistry and Quantitative Analysis')) return result;
+    const p=nb.pages[0];
+    if(!p||p.pageHtml!==''||p.updated!==p.created||p.strokes?.length!==0||p.images?.length!==0) return result;
+    const guide=PAStudyGuide(n.course,p.id);
+    return guide?PANote.LOAD.loaded({...nb,pages:[{...p,...guide}]}):result;
+  }
   function starter(){
     if(!idxF.loaded) return say('列表不可用 · Notebook list unavailable');
     $('#sheetin').innerHTML='<h3>UC Berkeley · MSE</h3><p class="sub">First-year sample plan · 大一课程模板</p><select id="f-term">'+
       option('Spring 2027','Spring 2027 · Semester 2')+option('Fall 2026','Fall 2026 · Semester 1')+'</select><div id="choices"></div>'+
-      '<p class="sub">One notebook per selected course. Existing books are kept. 每门课创建一本，保留已有笔记本。</p><div class="btns"><button id="cancel">Cancel 取消</button><button class="go" id="make">Create 创建</button></div>';
+      '<p class="sub">Each course starts with a study guide. Existing books are kept. 每本附学习指南，保留已有笔记本。</p><div class="btns"><button id="cancel">Cancel 取消</button><button class="go" id="make">Create 创建</button></div>';
     $('#sheet').classList.add('on'); $('#cancel').onclick=closeSheet;
     function choices(){
       const rows=$('#f-term').selectedIndex?fall:spring;
@@ -198,7 +211,9 @@ window.PAStudy=(()=>{
       for(const [code,title] of selected){
         if(idx.notebooks.some(n=>n.semester===semester&&n.course===code)) continue;
         sw=idx.notebooks.length%COLORS.length;
-        if(!await create(title,code,code.startsWith('MATH')?'grid':'college',[newPage()])){failed=true; break;}
+        const page=newPage();
+        if(window.PAStudyGuide) Object.assign(page,PAStudyGuide(code,page.id));
+        if(!await create(title,code,code.startsWith('MATH')?'grid':'college',[page])){failed=true; break;}
         if(await flushIdx()){failed=true; break;}
       }
       if(await flushIdx()) failed=true;
@@ -210,6 +225,6 @@ window.PAStudy=(()=>{
     if(b.dataset.start) starter();
     if(b.dataset.pdf){ sheetNew(); $('#f-pdf')?.click(); }
   }
-  return {render:renderShelf,fields,show,action,plate};
+  return {render:renderShelf,fields,show,action,plate,withGuide};
 })();
 </script>

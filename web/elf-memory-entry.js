@@ -15,3 +15,5 @@ async function showElfMemory(draft,activity,anchor,mode,sourceApp){
 $('#elfMemory').onclick=()=>{ $('#hmenu').hidden=true; showElfMemory($('#box').value,'Super Elf'); };
 $('#elfAppMemory').onclick=()=>showElfMemory('', $('#ftitle').textContent,null,'ask',frameSlug());
 $('#elfTools').onclick=()=>showElfMemory($('#box').value,'Super Elf',null,'ask');
+// One-off research reuses the same preview and confirmation as the Research model.
+$('#shellWeb').onclick=()=>showElfMemory($('#box').value,'',null,'research');
