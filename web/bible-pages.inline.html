@@ -206,7 +206,7 @@ window.PABiblePages=(()=>{
     window.addEventListener('resize',cancel);
   }
   function advance(d){
-    if(turn(list,d,INK)||!stepChapter(d,d<0&&enabled)) PABibleFirst.cancelDrag();
+    if(turn(list,d,INK)||!stepChapter(d)) PABibleFirst.cancelDrag();
   }
   function turn(wrap,dir,ink){
     if(!enabled) return false;
@@ -222,6 +222,6 @@ window.PABiblePages=(()=>{
     positions=pages; pageNumber();
     return true;
   }
-  return {prepare,arrange,gestures,turn,active:()=>enabled,last:wrap=>stops(wrap).at(-1)};
+  return {prepare,arrange,gestures,turn,active:()=>enabled};
 })();
 </script>
