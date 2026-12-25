@@ -301,7 +301,7 @@ test('pins: chat-ui carries the marker (before the tags marker), web.mjs inlines
   assert.match(comps, /marker: '<!--PA_DRAWER_SUMMARY_UI-->', file: 'drawer-summary\.inline\.html'/);
   assert.match(CHAT, /if\(window\.PADrawerSummary\) window\.PADrawerSummary\.attach\(\{host,bar:bulkBar,head:q\('\.pac-dhead'\),picked:\(\)=>\[\.\.\._picked\]\.map\(itemOf\),items:\(\)=>_items,done:\(\)=>setMulti\(false\),hooks:c\.summary\|\|null\}\);/, 'the bulk bar AND the header slot (owner 2026-11-11)');
   assert.match(CHAT, /if\(window\.PADrawerSummary\) window\.PADrawerSummary\.decorate\(bar,rawText,\{el:bubble,key:scopeKey===undefined\?key:scopeKey,convo:\(c=>\(\)=>c\)\(curConvo\),hooks:opts\.summary\|\|null,fresh:scopeKey!==undefined,prompt\}\);/, 'the AI actions bar, with the bubble, its own scope key, conversation, fresh = the send path and the prompt (test/drawer-summary-review.test.mjs runs it)');
-  assert.match(CHAT, /addActions\(thinking,'ai',final, q, k\);/, 'send() passes its scope key'); assert.match(CHAT, /addActions\(ae,'ai',mm\.text, lastUser\);/, 'openConvo\'s replay passes none');
+  assert.match(CHAT, /addActions\(thinking,'ai',final, q, k, at\);/, 'send() passes its scope key and location'); assert.match(CHAT, /addActions\(ae,'ai',mm\.text, lastUser\);/, 'openConvo\'s replay passes none');
   assert.match(CHAT, /lane:\(\)=>\{ const cur=PAC_MODELS\.find\(x=>x\.id===PAC_CURMODEL\)\|\|PAC_MODELS\[0\];/, 'the lane the next turn uses');
   assert.match(CHAT, /activeId:\(\)=>_sel, summary:opts\.summary,/, 'Chat\'s own drawer gets the host hooks');
   assert.match(CHAT, /onRefresh:o\.onRefresh, summary:o\.summary,/, 'and so does listDrawer');

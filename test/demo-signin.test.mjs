@@ -225,6 +225,7 @@ test('blocked users (by Supabase id or email) get 403 on AI; others are not affe
 
 test("delete my account removes only that member's workspace and quota rows, then signs out", async () => {
   const a = await start(jwt({ sub: 'del-a' })), b = await start(jwt({ sub: 'del-b' }));
+  for (const member of [a, b]) assert.equal(member.r.status, 200, member.j.error);
   assert.equal((await chat(a)).status, 200);
   assert.equal((await chat(b)).status, 200);
   const wsA = path.join(root, `workspace-${a.j.uid}`), wsB = path.join(root, `workspace-${b.j.uid}`);
@@ -241,6 +242,7 @@ test("delete my account removes only that member's workspace and quota rows, the
   assert.equal(sr.status, 200);
   await sr.text();   // the turn finishes (and saves) before the delete
   const anon = await start();
+  assert.equal(anon.r.status, 200, anon.j.error);
   assert.equal((await req(DEMO_DELETE_PATH, { method: 'POST', token: anon.j.token })).status, 403, 'a guest has no account to delete');
   assert.equal((await req(DEMO_DELETE_PATH, { method: 'POST' })).status, 401);
   const del = await req(DEMO_DELETE_PATH, { method: 'POST', token: a.j.token, ip: a.ip });
@@ -267,6 +269,7 @@ test('the block list holds for signed-in members even when sign-in is optional',
 // An app's 'ask' (lib/demo-ask.mjs): the chat's sign-in gate, then an Ollama answer as {ok,text}; no agent.
 test("an app's ask needs a sign-in, then answers from the demo lane and saves no conversation", async () => {
   const anon = await start();
+  assert.equal(anon.r.status, 200, anon.j.error);
   const no = await req('/api/ask', { method: 'POST', token: anon.j.token, ip: anon.ip, body: JSON.stringify({ message: 'pollen?' }) });
   assert.equal(no.status, 401);
   assert.equal((await no.json()).error, DEMO_SIGNIN);
@@ -281,6 +284,7 @@ test("an app's ask needs a sign-in, then answers from the demo lane and saves no
 
 test('private recall uses the signed-in demo lane and never creates a conversation', async () => {
   const anon = await start();
+  assert.equal(anon.r.status, 200, anon.j.error);
   const ask = '/api/elf-memory/ask';
   const post = (v, route, body) => req(route, { method: 'POST', token: v.j.token, ip: v.ip, body: JSON.stringify(body) });
   assert.equal((await post(anon, ask, { message: 'Hello' })).status, 401);

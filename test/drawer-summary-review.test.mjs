@@ -132,7 +132,7 @@ test('CONTROL: a verse thread reopened from the list gets no Save as note; attac
   assert.ok(SRC.indexOf('  function buildSheet(a){') > 0 && SRC.indexOf('  function buildSheet(a){') < SRC.indexOf('  function attach(c){'), 'buildSheet is module-level, above attach');
   assert.match(SRC, /function open\(\)\{ \(\{ov,presets,els\}=buildSheet\(\{choose,togglePhoto,cancel,send\}\)\);/, 'open() builds the sheet through it');
   assert.match(CHAT, /const sys=\(typeof opts\.system==='function'\?opts\.system\(k\):opts\.system\);/, 'send() passes its snapshot key to the host\'s system slot');
-  assert.match(CHAT, /addActions\(thinking,'ai',final, q, k\);/, 'and to the actions bar');
+  assert.match(CHAT, /addActions\(thinking,'ai',final, q, k, at\);/, 'and to the actions bar');
   assert.match(CHAT, /decorate\(bar,rawText,\{el:bubble,key:scopeKey===undefined\?key:scopeKey,convo:\(c=>\(\)=>c\)\(curConvo\),hooks:opts\.summary\|\|null,fresh:scopeKey!==undefined,prompt\}\)/, 'decorate gets both snapshots, the bubble, whether this is the send path and the prompt it answers');
   assert.match(CHAT, /const PS=window\.PADrawerSummary; if\(PS&&meta\) key=\(PS\.isScope\(meta\.scope\)\?meta\.scope:PS\.scopeOfLabel\(meta\.label\)\)\|\|null;/, 'openConvo restores the scope from a stored scope, else the label');
 });
