@@ -1,4 +1,13 @@
 {
+  "v5.99.1": {
+    "date": "2026-12-24",
+    "time": "2026-12-25T03:44:34.109Z",
+    "features": [],
+    "fixes": [
+      "fix: 圣经慢滑翻页 · Bible curl follows slow swipes even when the first movement is uneven"
+    ],
+    "through": "723415e927954c790ba29d3cbe59b2f6b250919c"
+  },
   "v5.99.0": {
     "date": "2026-12-24",
     "time": "2026-12-25T01:57:29.876Z",
