@@ -181,8 +181,8 @@ window.PAStudy=(()=>{
     if(!course||n.title!==(course[0]===n.course?course[1]:'General Chemistry and Quantitative Analysis')) return result;
     const p=nb.pages[0];
     if(!p||p.pageHtml!==''||p.updated!==p.created||p.strokes?.length!==0||p.images?.length!==0) return result;
-    const pageHtml=PAStudyGuide(n.course);
-    return pageHtml?PANote.LOAD.loaded({...nb,pages:[{...p,pageHtml}]}):result;
+    const guide=PAStudyGuide(n.course,p.id);
+    return guide?PANote.LOAD.loaded({...nb,pages:[{...p,...guide}]}):result;
   }
   function starter(){
     if(!idxF.loaded) return say('列表不可用 · Notebook list unavailable');
@@ -211,7 +211,9 @@ window.PAStudy=(()=>{
       for(const [code,title] of selected){
         if(idx.notebooks.some(n=>n.semester===semester&&n.course===code)) continue;
         sw=idx.notebooks.length%COLORS.length;
-        if(!await create(title,code,code.startsWith('MATH')?'grid':'college',[newPage({pageHtml:window.PAStudyGuide?.(code)||''})])){failed=true; break;}
+        const page=newPage();
+        if(window.PAStudyGuide) Object.assign(page,PAStudyGuide(code,page.id));
+        if(!await create(title,code,code.startsWith('MATH')?'grid':'college',[page])){failed=true; break;}
         if(await flushIdx()){failed=true; break;}
       }
       if(await flushIdx()) failed=true;

@@ -138,7 +138,10 @@ const pad=PANote.fullscreen({
     if(r&&r.ok) return r.path;
     const why=(r&&(r.text||r.error))||'Upload rejected · 上传被拒绝'; paNotice(why); return {ok:false,error:why,text:(r&&r.text)||''};
   },
-  imageUrl:async(p)=>{ const r=await PA.req('attach-url',{path:p}); return (r&&r.ok)?r.dataUrl:null; },
+  imageUrl:async(p)=>{
+    if(p.startsWith('study-guide:')) return PAStudyDiagram(p);
+    const r=await PA.req('attach-url',{path:p}); return (r&&r.ok)?r.dataUrl:null;
+  },
   onAsk:()=>PAStudyReader.ask(curId),
   onClose:()=>{ PAStudyReader.close(); flushIdx(); render(); },
 });

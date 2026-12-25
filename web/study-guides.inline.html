@@ -2,7 +2,7 @@
      PHYSICS 7A and MATSCI 45/45L), Mathematics 51/52 outlines and Engineering H/SS requirements.
      These are original study prompts, independent of any particular instructor's syllabus. -->
 <script>
-window.PAStudyGuide=code=>{
+window.PAStudyGuide=(code,pageId)=>{
   const guides={
     'CHEM 1B':{
       question:'Why can a metal corrode slowly even when the reaction is favorable?',
@@ -129,7 +129,119 @@ window.PAStudyGuide=code=>{
   if(!Object.hasOwn(guides,code)) return '';
   const {question,topics,method,practice}=guides[code];
   const points=Object.entries(topics).map(([title,summary])=>'<p><b style="color:#1f4f78">'+esc(title)+'</b> — '+esc(summary)+'</p>');
-  return '<h2 style="color:#172943">'+esc(code)+' · Study guide</h2><p><i>'+esc(question)+'</i></p>'+points.join('')+
+  const pageHtml='<h2 style="color:#172943">'+esc(code)+' · Study guide</h2><p><i>'+esc(question)+'</i></p>'+points.join('')+
     '<h3 style="color:#186051">How to study</h3><p>'+esc(method)+'</p><h3 style="color:#885617">Try it yourself</h3><p>'+esc(practice)+'</p>';
+  // An ordinary movable PANote picture. Resolve its versioned name locally, even offline.
+  return {pageHtml,images:[{id:'fig_'+pageId,path:'study-guide:v1/'+code,x:0.04,y:0.75,w:0.92,h:0.322}]};
+};
+</script>
+<script>
+// Only built-in shapes and labels go into the SVG. Never interpret notebook data as markup.
+window.PAStudyDiagram=path=>{
+  const navy='#183651',teal='#00796d',gold='#a65114',faint='#adc8ce';
+  const line=(d,color=navy,width=2,dash='')=>'<path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="'+width+'" stroke-dasharray="'+dash+'"/>';
+  const dot=(x,y,c,r=5)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>';
+  const label=(x,y,s,c=navy,size=16)=>'<text x="'+x+'" y="'+y+'" fill="'+c+'" font-size="'+size+'">'+s+'</text>';
+  const rect=(x,y,w,h,c)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="'+c+'"/>';
+  const axes=(x,y)=>line('M42 53V215H346')+label(44,41,y)+label(324,240,x);
+  const row=(x,y,n,c)=>Array.from({length:n},(_,i)=>dot(x+25*i,y,c,9)).join('');
+  function figure(){
+    switch(path){
+      case 'study-guide:v1/MATH 52':
+        return ['From slices to an integral',axes('x','Linear density  ρ')+
+          Array.from({length:7},(_,i)=>rect(43+i*42,215-20*(i+0.5),40,20*(i+0.5),i===4?'#e5aa64':'#acdcd5')).join('')+
+          line('M42 215L336 75',teal,4)+label(220,82,'ρ = kx',teal)+label(206,239,'Δx',gold),
+          'Each rectangle estimates one slice’s mass.',
+          'Label width Δx and height ρ(x).',
+          'Sum the areas, then shrink the widths.',
+          'Redraw with twice as many slices.'];
+      case 'study-guide:v1/MATH 51':
+        return ['Read the slope',axes('x','f(x)')+line('M52 207Q196 207 340 63',teal,4)+
+          line('M96 221L340 99',gold,3)+line('M196 171H296V121',navy,2,'5 4')+
+          dot(196,171,gold)+label(216,195,'run')+label(303,151,'rise')+label(135,114,'tangent',gold),
+          'The curve gives the function value.',
+          'Draw the tangent at the marked point.',
+          'Divide rise by run on that straight line.',
+          'Where is the slope closest to zero?'];
+      case 'study-guide:v1/PHYSICS 7A':
+        return ['Sketch before solving',line('M32 218L335 114V218Z',navy)+
+          '<circle cx="160" cy="119" r="52" fill="#d8efe9" stroke="'+teal+'" stroke-width="4"/>'+
+          line('M160 119V209m-6 -9l6 9 6 -9',gold,3)+line('M177 168L130 32m-3 11l3 -11 10 6',teal,3)+
+          line('M177 168L255 141m-11 -3l11 3 -7 9',navy,3)+dot(160,119,navy)+
+          label(38,35,'normal',teal)+label(63,176,'weight',gold)+label(232,126,'friction'),
+          'A cylinder rolls down from rest.',
+          'Draw weight through its center.',
+          'Mark the two forces at the contact.',
+          'Which force turns it about its center?'];
+      case 'study-guide:v1/CHEM 1B':
+        return ['Two routes, same endpoints',axes('','Free energy')+
+          line('M43 154H83C125 154 126 56 187 56S248 192 307 192H342',gold,4)+
+          line('M43 154H83C125 154 143 116 187 116S250 192 307 192H342',teal,4)+
+          label(220,42,'uncatalyzed',gold)+label(154,106,'catalyzed',teal)+label(96,241,'Reaction progress'),
+          'Trace the orange path, then the green.',
+          'Compare each peak with the starting level.',
+          'Check the energy change end to end.',
+          'Which difference controls the rate?'];
+      case 'study-guide:v1/CHEM 4B':
+        return ['Read a calibration curve',axes('','Signal')+line('M42 203L334 57',teal,3)+
+          [[77,184],[131,161],[186,128],[248,102],[307,68]].map(([x,y])=>dot(x,y,teal)).join('')+
+          line('M42 115H218V215',gold,2,'6 4')+dot(218,115,gold)+label(53,102,'unknown',gold)+label(145,240,'Concentration'),
+          'Green points are known standards.',
+          'Move across from the measured signal.',
+          'Drop to the concentration axis.',
+          'What if the signal exceeds the range?'];
+      case 'study-guide:v1/CHEM 4A':
+        return ['Separate bias from scatter',[95,267].map(x=>[54,34,12].map(r=>
+          '<circle cx="'+x+'" cy="120" r="'+r+'" stroke="'+faint+'" fill="none" stroke-width="2"/>').join('')+dot(x,120,navy,3)).join('')+
+          [[116,95],[128,99],[118,105],[110,92],[238,93],[296,142],[246,151],[289,94]].map(([x,y])=>dot(x,y,teal)).join('')+
+          label(44,206,'Tight cluster')+label(207,206,'Wide spread'),
+          'The center is the reference value.',
+          'Compare spread within each group.',
+          'Then find each group’s average position.',
+          'Which group suggests a systematic bias?'];
+      case 'study-guide:v1/CHEM 1A + 1AL':
+        return ['Count reaction units',label(65,44,'2 A + B  →  A₂B',navy,23)+row(53,89,5,teal)+row(53,126,2,gold)+
+          label(49,165,'Before')+line('M181 110H214m-9 -7l9 7 -9 7')+
+          [247,304].map(x=>dot(x,101,gold,10)+dot(x-12,84,teal,10)+dot(x+12,84,teal,10)).join('')+
+          dot(273,137,teal,10)+label(251,165,'After')+dot(105,213,teal,8)+label(120,219,'A')+dot(209,213,gold,8)+label(224,219,'B'),
+          'Group two green A with one orange B.',
+          'Count the complete groups you can make.',
+          'Circle the particle left over.',
+          'Which reactant limits the yield?'];
+      case 'study-guide:v1/MATSCI 45':
+        return ['Read a tensile test',axes('','Stress')+line('M42 215L100 111C135 110 170 52 243 68Q282 74 317 119',teal,4)+
+          dot(100,111,gold)+dot(317,119,gold)+label(53,95,'yield',gold)+label(257,144,'fracture',gold)+label(201,241,'Engineering strain')+
+          line('M100 111V215',faint,2,'5 5'),
+          'Follow the curve from left to right.',
+          'The first slope measures stiffness.',
+          'Beyond yield, unloading leaves strain.',
+          'Sketch a stiffer material on these axes.'];
+      case 'study-guide:v1/MATSCI 45L':
+        return ['Compare stress, not force',rect(72,65,42,130,'#91ccc3')+rect(218,65,84,130,'#91ccc3')+
+          [93,260].map(x=>line('M'+x+' 75v-49m-7 10l7 -10 7 10M'+x+' 185v49m-7 -10l7 10 7 -10',gold,3)+label(x+14,46,'F',gold)).join('')+
+          label(86,135,'A')+label(249,135,'2A'),
+          'Both samples carry the same force F.',
+          'Their cross sections are A and 2A.',
+          'Divide force by original area for each.',
+          'Which sample has twice the stress?'];
+      case 'study-guide:v1/H/SS':
+      case 'study-guide:v1/R&C A':{
+        const essay=path.endsWith('R&C A');
+        const steps=essay?['Passage','Observation','Claim']:['Extraction','Assembly','Use'];
+        return [essay?'Build a close reading':'Map a supply chain',
+          steps.map((s,i)=>rect(84,23+83*i,197,46,i===2?'#ffdeb2':'#c2e6df')+label(102,53+83*i,s,navy,19)).join('')+
+          [69,152].map(y=>line('M182 '+y+'v32m-6 -8l6 8 6 -8',teal,2)).join(''),
+          ...(essay?['Choose one short passage.','Mark a pattern in the author’s language.','Explain what the pattern helps you see.','What reading might challenge your claim?']:
+            ['Follow one material through each stage.','Name a person affected at every step.','Write a benefit and a cost for each one.','Whose perspective is missing?'])];
+      }
+    }
+  }
+  const item=figure(); if(!item) return null;
+  const [title,art,intro,first,second,task]=item;
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" width="1520" height="532" viewBox="0 0 760 266" font-family="Arial,sans-serif">'+
+    '<rect width="760" height="266" rx="16" fill="#f0f7f8"/>'+art+line('M370 22V244',faint,1)+
+    label(394,39,'VISUAL PRACTICE',teal,14)+label(394,77,title,navy,23)+label(394,109,intro)+
+    label(394,142,'1.  '+first)+label(394,172,'2.  '+second)+label(394,225,task,gold)+'</svg>';
+  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 };
 </script>

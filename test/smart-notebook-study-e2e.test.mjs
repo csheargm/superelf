@@ -88,6 +88,7 @@ async function starter(page,shot){
   await guide.getByText('MATH 52 · Study guide').waitFor();
   assert.match(await guide.innerText(),/Differential equations/);
   assert.match(await guide.innerText(),/Try it yourself/);
+  await checkDiagram(f);
   await shot('MSE-calculus');
   await click('.pan-add');
   await f.waitForFunction(()=>pad.scroll.info().cur===1);
@@ -228,6 +229,7 @@ test('[webkit-ci] MSE guides cover both terms and upgrade only untouched sample 
     const guide=f.locator('.pan-textlayer:visible').first();
     await guide.getByText('CHEM 1B · Study guide').waitFor();
     assert.match(await guide.innerText(),/Electrochemistry/);
+    await checkDiagram(f);
     assert.equal(await f.evaluate(()=>pad.pageId(0)),old.id);
     await f.locator('.pan-hx').click();
     assert.equal(H.notebook(id).pages[0].pageHtml,'','opening alone is read-only');
@@ -255,3 +257,18 @@ test('[webkit-ci] MSE guides cover both terms and upgrade only untouched sample 
     }
   }finally{await ctx.close();}
 });
+
+async function checkDiagram(frame){
+  const result=await frame.evaluate(async()=>{
+    await pad.printPrime(3000);
+    const cv=document.createElement('canvas'); cv.width=816; cv.height=1056;
+    const ctx=cv.getContext('2d');
+    pad.printPage(0,ctx,1,1056,null,null);
+    const pixels=ctx.getImageData(40,620,730,240).data;
+    let teal=0;
+    for(let i=0;i<pixels.length;i+=4) if(pixels[i]<30&&pixels[i+1]>100&&pixels[i+2]>90) teal++;
+    return {teal,unknown:PAStudyDiagram('study-guide:v1/unknown')};
+  });
+  assert.ok(result.teal>200,'the actual diagram reaches the page picture');
+  assert.equal(result.unknown,null);
+}
