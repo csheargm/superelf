@@ -51,6 +51,10 @@ async function starter(page,shot){
     await f.locator('#sheet.on').waitFor({state:'hidden'});
     assert.deepEqual(H.index().map(n=>n.course),['CHEM 4B','MATH 52','PHYSICS 7A','H/SS']);
   }
+  for(const n of H.index()){
+    const [p]=H.notebook(n.id).pages;
+    assert.ok(p.pageHtml.includes('How to study')&&p.pageHtml.includes('Try it yourself'),n.course);
+  }
   await f.evaluate(()=>window.PATips?.dismiss());
   await shot('Tablet-shelf');
   await page.setViewportSize({width:390,height:844});
@@ -80,6 +84,11 @@ async function starter(page,shot){
   assert.ok(await f.locator('.pan-add').isDisabled());
   await f.evaluate(()=>window.releaseRead());
   await f.waitForFunction(id=>curId===id&&!pad.loadState().locked,id);
+  const guide=f.locator('.pan-textlayer:visible').first();
+  await guide.getByText('MATH 52 · Study guide').waitFor();
+  assert.match(await guide.innerText(),/Differential equations/);
+  assert.match(await guide.innerText(),/Try it yourself/);
+  await shot('MSE-calculus');
   await click('.pan-add');
   await f.waitForFunction(()=>pad.scroll.info().cur===1);
   await click('.pan-hx');
@@ -200,3 +209,49 @@ async function checkDelete(f,click,id){
   const deleted=await f.evaluate(async id=>JSON.parse((await PA.req('data',{path:PAStudyReview.cardPath(id)})).text),id);
   assert.deepEqual(deleted,{deleted:true});
 }
+
+test('[webkit-ci] MSE guides cover both terms and upgrade only untouched sample pages',{skip,timeout:90000},async()=>{
+  const {ctx,page,frame:f}=await H.openApp();
+  try{
+    page.setDefaultTimeout(8000);
+    await f.evaluate(()=>window.PATips?.dismiss());
+    // Recreate the previous starter with a blank first page, using the real creation and read paths.
+    await f.locator('#starter').click();
+    const id=await f.evaluate(async()=>{
+      const nb=await create('General Chemistry','CHEM 1B','college',[newPage()]);
+      await flushIdx(); closeSheet(); render();
+      return nb.id;
+    });
+    const old=H.notebook(id).pages[0];
+    assert.equal(old.pageHtml,'');
+    await f.locator('[data-open="'+id+'"]').first().click();
+    const guide=f.locator('.pan-textlayer:visible').first();
+    await guide.getByText('CHEM 1B · Study guide').waitFor();
+    assert.match(await guide.innerText(),/Electrochemistry/);
+    assert.equal(await f.evaluate(()=>pad.pageId(0)),old.id);
+    await f.locator('.pan-hx').click();
+    assert.equal(H.notebook(id).pages[0].pageHtml,'','opening alone is read-only');
+    const guards=await f.evaluate(id=>{
+      const n=find(id), original={id,created:1,updated:1,pages:[newPage()]};
+      return [{pageHtml:'My notes'},{strokes:[{}]},{images:[{}]},{updated:123}].every(p=>{
+        const read=PANote.LOAD.loaded({...original,pages:[{...original.pages[0],...p}]});
+        return PAStudy.withGuide(n,read)===read;
+      });
+    },id);
+    assert.ok(guards);
+    for(const chem of ['CHEM 1A + 1AL','CHEM 4A']){
+      await f.locator('#starter').click();
+      await f.locator('#f-term').selectOption('Fall 2026');
+      await f.locator('#choices select').selectOption(chem);
+      await f.locator('#make').click();
+      await f.locator('#sheet.on').waitFor({state:'hidden'});
+    }
+    const rows=H.index().filter(n=>n.semester==='Fall 2026');
+    assert.equal(rows.length,6);
+    for(const n of rows){
+      const html=H.notebook(n.id).pages[0].pageHtml;
+      assert.ok(html.includes(n.course.replace('&','&amp;')+' · Study guide'),n.course);
+      assert.equal((html.match(/<b /g)||[]).length,4);
+    }
+  }finally{await ctx.close();}
+});

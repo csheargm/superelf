@@ -1,0 +1,135 @@
+<!-- First-year MSE sample guides. Topic references: UC Berkeley catalog (CHEM 1A/1B, 4A/4B,
+     PHYSICS 7A and MATSCI 45/45L), Mathematics 51/52 outlines and Engineering H/SS requirements.
+     These are original study prompts, independent of any particular instructor's syllabus. -->
+<script>
+window.PAStudyGuide=code=>{
+  const guides={
+    'CHEM 1B':{
+      question:'Why can a metal corrode slowly even when the reaction is favorable?',
+      topics:{
+        'Thermodynamics':'The sign of ΔG predicts the favorable direction under the stated conditions. At equilibrium ΔG is zero.',
+        'Kinetics':'Rate laws describe how concentrations affect speed. An activation barrier can make a favorable reaction slow.',
+        'Electrochemistry':'Balance electrons between half-reactions. A positive cell potential gives a negative ΔG for the reaction as written.',
+        'Mixtures and bonding':'Connect particle interactions to phase behavior. Use spectra as evidence for allowed energy changes.',
+      },
+      method:'Make two columns for each problem, direction and speed. Write the evidence for each prediction before calculating.',
+      practice:'A catalyst speeds up both directions. What happens to the equilibrium constant at fixed temperature?'
+    },
+    'CHEM 4B':{
+      question:'How much confidence would you place in a measured impurity level?',
+      topics:{
+        'Equilibrium':'List the species present. Combine a mass balance with the relevant equilibrium expressions before simplifying.',
+        'Rates and energy':'Separate the driving force from the activation barrier. Use concentration versus time data to test a rate law.',
+        'Redox':'Track oxidation states and balance charge. Relate the cell potential to the reaction free energy.',
+        'Quantitative analysis':'Use standards to relate signal to concentration. A blank reveals background, while replicates reveal scatter.',
+      },
+      method:'Rebuild one calculation from the raw readings. Track units through every dilution and justify the digits you report.',
+      practice:'If all standards were prepared from one mislabeled solution, would repeated readings expose the error?'
+    },
+    'MATH 52':{
+      question:'How would you find the total mass of a rod whose density varies along its length?',
+      topics:{
+        'Integration':'Sketch a thin slice first. If its linear density is ρ(x), its mass is approximately ρ(x) Δx. Add the slices with an integral.',
+        'Choosing a method':'Look for a function and its derivative for substitution, a product for integration by parts, or a rational function for partial fractions.',
+        'Series':'Test convergence before estimating a sum. For a power series, check each endpoint separately.',
+        'Differential equations':'Translate a rate law into an equation. Use initial conditions to select a solution, then substitute it back.',
+      },
+      method:'Mix three problems from different sections. Name the method and explain why it fits before solving. Check by differentiating.',
+      practice:'For ρ(x) = kx from 0 to L, what happens to the mass when L doubles and k stays fixed?'
+    },
+    'PHYSICS 7A':{
+      question:'Why does a hollow cylinder roll down a ramp differently from a solid one?',
+      topics:{
+        'Forces':'Draw one free-body diagram per object. Resolve forces along chosen axes and connect their sum to acceleration.',
+        'Energy and momentum':'Check which external forces do work and which deliver impulse. Identify the system before invoking conservation.',
+        'Rotation':'Torque changes angular momentum. Mass farther from the axis increases rotational inertia for the same total mass.',
+        'Oscillations and waves':'A restoring force drives oscillation. Wave speed equals frequency times wavelength.',
+      },
+      method:'Sketch the motion, choose a conservation law or force balance, then solve symbolically. Test units and one limiting case.',
+      practice:'For equal mass and radius, which cylinder reaches the bottom first if both roll without slipping? Explain where the energy goes.'
+    },
+    'H/SS':{
+      question:'Who benefits from a new material, and who bears its costs?',
+      topics:{
+        'Context':'Start with your chosen course and syllabus. Place each source in its time, community and institutional setting.',
+        'Argument':'Identify the question and restate the author’s answer in one sentence. Define a key term in the author’s own context.',
+        'Evidence':'Distinguish observations from interpretations. Note which voices or measurements are missing.',
+        'Comparison':'Put two readings in conversation. Decide whether their disagreement concerns evidence, definitions or values.',
+      },
+      method:'After each reading, record a claim, a page reference and one objection. Bring the strongest unresolved question to discussion.',
+      practice:'How might a worker and a designer evaluate the same battery supply chain differently?'
+    },
+    'CHEM 1A + 1AL':{
+      question:'How can a balanced equation predict how much material you can make?',
+      topics:{
+        'Amounts':'Convert quantities to moles. Compare the available moles per stoichiometric coefficient to find the limiting reactant.',
+        'Bonding':'Use electron configuration and periodic trends to predict bonding, geometry and polarity.',
+        'Energy and equilibrium':'Track heat transfer and its sign. Compare the reaction quotient with the equilibrium constant to predict change.',
+        'Laboratory reasoning':'Separate observations from explanations. Compare measured yield with theoretical yield, then consider uncertainty.',
+      },
+      method:'Before a problem, sketch particles and label units. After lab, connect one surprising measurement to a prediction from lecture.',
+      practice:'If the measured yield exceeds 100%, what might be on the balance besides the intended product?'
+    },
+    'CHEM 4A':{
+      question:'How do you connect an atomic model to a measurement on a sample?',
+      topics:{
+        'Atomic structure':'Use electron configurations to explain periodic trends. Draw a bonding model and predict molecular shape.',
+        'Stoichiometry':'Balance the reaction and track units from mass to moles to concentration. Check that atoms and charge are conserved.',
+        'Equilibria':'Write the relevant acid–base or solubility expression and check assumptions against the final concentrations.',
+        'Measurement':'Distinguish precision from accuracy. Compare replicate spread with the possible effect of a calibration error.',
+      },
+      method:'Keep a prediction beside each measurement. Redo a calculation from the original data without using a worked example.',
+      practice:'A balance always reads 0.02 g high. Which error cancels when you take a mass difference?'
+    },
+    'MATH 51':{
+      question:'How can a curve tell you both the rate of change and the total change?',
+      topics:{
+        'Limits':'Compare values approaching a point from both sides. A limit can exist even when the function is undefined there.',
+        'Derivatives':'A derivative is a local rate with units. Use the chain rule when the quantity depends on another changing quantity.',
+        'Optimization':'Write the objective and constraints, then check critical points and feasible endpoints.',
+        'Integrals':'A definite integral accumulates signed contributions. The fundamental theorem connects accumulation to derivatives.',
+      },
+      method:'Sketch the function and its derivative side by side. Predict signs before calculating, then explain your answer in physical units.',
+      practice:'A sample’s length is L(t). What does the integral of its rate of growth from time 1 to time 5 measure?'
+    },
+    'MATSCI 45':{
+      question:'Why can two pieces of the same alloy have different strengths?',
+      topics:{
+        'Structure':'Bonding and atomic arrangement influence stiffness. Defects such as dislocations help explain permanent deformation.',
+        'Processing':'Cooling, deformation and heat treatment change microstructure. Identify the step that changed the grain or phase distribution.',
+        'Properties':'Read a stress–strain curve. Separate the elastic slope, onset of permanent strain and energy absorbed before fracture.',
+        'Performance':'Compare metals, ceramics and polymers against a specific service condition. Consider failure as well as cost and mass.',
+      },
+      method:'Draw a chain from processing to structure to properties to performance. Label each arrow with a physical explanation.',
+      practice:'Cold working can increase strength while reducing ductility. How would that change your choice of material for a bent bracket?'
+    },
+    'MATSCI 45L':{
+      question:'What evidence would convince you that processing changed a material?',
+      topics:{
+        'Prediction':'State the processing variable, the structural change you expect and the property that should respond.',
+        'Measurement':'Record sample identity, dimensions, units and instrument resolution alongside raw observations.',
+        'Analysis':'Plot comparable quantities. For a tensile test, convert force to engineering stress using the original cross-sectional area.',
+        'Interpretation':'Compare samples and scatter. Distinguish a plausible mechanism from what the measurement actually establishes.',
+      },
+      method:'Use one spread per experiment. Keep raw data on the left and a labeled plot, uncertainty and conclusion on the right.',
+      practice:'Two samples break at different forces. What dimensions do you need before comparing their strength?'
+    },
+    'R&C A':{
+      question:'How can one detail in a reading change the argument of an essay?',
+      topics:{
+        'Close reading':'Mark a repeated word, image or contradiction. Explain why its placement or wording matters.',
+        'Thesis':'Turn a genuine question into a claim a reasonable reader could challenge. Specify what is at stake.',
+        'Evidence':'Introduce a short quotation with a page reference. Explain the connection between the language and your claim.',
+        'Revision':'Write a one-line summary of each paragraph. Reorder the argument where the steps fail to build on one another.',
+      },
+      method:'Keep a passage log with quotation, observation and interpretation. Draft a counterargument before revising the introduction.',
+      practice:'Which sentence in your draft would a skeptical reader challenge first? What evidence would help?'
+    },
+  };
+  if(!Object.hasOwn(guides,code)) return '';
+  const {question,topics,method,practice}=guides[code];
+  const points=Object.entries(topics).map(([title,summary])=>'<p><b style="color:#1f4f78">'+esc(title)+'</b> — '+esc(summary)+'</p>');
+  return '<h2 style="color:#172943">'+esc(code)+' · Study guide</h2><p><i>'+esc(question)+'</i></p>'+points.join('')+
+    '<h3 style="color:#186051">How to study</h3><p>'+esc(method)+'</p><h3 style="color:#885617">Try it yourself</h3><p>'+esc(practice)+'</p>';
+};
+</script>
