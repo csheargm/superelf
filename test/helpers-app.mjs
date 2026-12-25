@@ -329,11 +329,13 @@ const MQ_FEATURE = /^\(\s*(min|max)-(width|height)\s*:\s*(\d+(?:\.\d+)?)px\s*\)$
 // large tablet is still a finger, so deriving one from the other would make the very distinction
 // under test unobservable.
 const MQ_POINTER = /^\(\s*pointer\s*:\s*(coarse|fine|none)\s*\)$/;
-function mediaMatches(query, w, h, pointer = 'fine') {
+function mediaMatches(query, w, h, pointer = 'fine', colorScheme = 'light') {
   const q = String(query || '').trim();
   if (!q) throw new Error('matchMedia: empty query');
   return q.split(/\s+and\s+/).every((partRaw) => {
     const part = partRaw.trim();
+    const scheme = /^\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)$/.exec(part);
+    if (scheme) return scheme[1] === colorScheme;
     const p = MQ_POINTER.exec(part);
     if (p) return p[1] === pointer;
     const m = MQ_FEATURE.exec(part);
@@ -387,7 +389,7 @@ const CLAMP_DEADLINE_MS = 1500;
 // pass by accident under a viewport that merely looks tablet-sized.
 // `realDeadlines` (with clampTimers): shorten debounces only, keep the production deadlines. For a test of write ORDER: a
 // loaded runner answering after 1.5 s made the clamped save deadline fire, and its retry was a write the test never made.
-function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = false, mutate = null, viewportWidth = 1024, viewportHeight = 768, pointer = 'fine', globals = {} } = {}) {
+function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = false, mutate = null, viewportWidth = 1024, viewportHeight = 768, pointer = 'fine', colorScheme = 'light', globals = {} } = {}) {
   const src = mutated(scriptOf(APP_SRC[appKey]), mutate, appKey);
   const els = new Map();
   const getEl = (id) => { if (!els.has(id)) els.set(id, fakeEl(id)); return els.get(id); };
@@ -538,7 +540,7 @@ function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = f
       innerWidth: viewportWidth, innerHeight: viewportHeight,
       // Answers from the viewport this run was given (see mediaMatches). An always-true stub here
       // would make "the rail must not appear on a phone" pass on a phone.
-      matchMedia: (q) => ({ media: q, matches: mediaMatches(q, viewportWidth, viewportHeight, pointer),
+      matchMedia: (q) => ({ media: q, matches: mediaMatches(q, viewportWidth, viewportHeight, pointer, colorScheme),
         addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }),
     },
     parent: {
@@ -549,7 +551,7 @@ function runApp(appKey, relay, exports, { clampTimers = false, realDeadlines = f
     // Bare `innerWidth` / `matchMedia` resolve through scopeProxy to globalThis otherwise, which is
     // Node's real global — a viewport the test never chose. Shadow them at sandbox level too.
     innerWidth: viewportWidth, innerHeight: viewportHeight,
-    matchMedia: (q) => ({ media: q, matches: mediaMatches(q, viewportWidth, viewportHeight, pointer),
+    matchMedia: (q) => ({ media: q, matches: mediaMatches(q, viewportWidth, viewportHeight, pointer, colorScheme),
       addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }),
     location: { hash: '' }, navigator: { userAgent: 'node' }, devicePixelRatio: 1,
     FileReader: class { readAsDataURL() { this.onload && this.onload(); } },
