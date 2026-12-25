@@ -77,6 +77,7 @@
       '<h3>年度日记 · Annual Journals</h3><div class="grid">'+annual.map(card).join('')+'</div>'+
       '<h3>我的日记 · My Journals</h3><div class="grid">'+custom.map(card).join('')+add('新建日记 · New journal')+'</div>'+
       '<form hidden><input maxlength="60" required aria-label="Journal name" placeholder="日记名称 · Journal name"><button type="button" data-create>创建 · Create</button></form><div role="alert"></div></main>';
+    if(c.covers) window.PAJournalCovers?.show(dialog,c.covers);
   }
   async function flushJournal(c){
     const saved=await c.pad.flush();
@@ -184,3 +185,4 @@
   window.PAJournalBooks={attach,catalog,key,year};
 })();
 </script>
+<!--PA_JOURNAL_COVERS_UI-->

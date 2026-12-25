@@ -1,0 +1,193 @@
+<!-- Journal covers load with the shelf. Only color, foil design and uploaded path are stored here. -->
+<style id="pj-cover-tools">
+/* The binding is an inert edge, outside the draw and flip layers. No padding or change to the ink origin. */
+.pan-fs .pan::before,.pan-fs .pan::after{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;border-radius:17px}
+.pan-fs .pan::before{
+ --pj-fold:transparent 46%,#54380e30 60%,#916c35b0 63%,#fffdf5 65%,#e2d7bc 75%,#af9063 79%,transparent 81%;
+ --pj-corner:transparent 71%,#b5995d 72%,#ffe4a4 78%,#725324 95%;
+ background:linear-gradient(135deg,var(--pj-fold)) right 6px bottom 6px / 32px 32px no-repeat,
+ linear-gradient(225deg,var(--pj-corner)) left 4px bottom 4px / 23px 23px no-repeat;
+ z-index:5
+}
+.pan-fs .pan::after{
+ --pj-shade:linear-gradient(90deg,#462d1040,transparent 3.2%,transparent 98%,#73491618);
+ box-shadow:inset 0 0 0 2px #10332b,inset 0 0 0 5px #225345,inset 0 0 0 6px #bd9b5e,inset 0 0 23px #68471b36;
+ background:repeating-linear-gradient(0deg,#e9dfc8 0 1px,#b9a57e 1px 2px,#fff9e7 2px 4px) bottom / 100% 11px no-repeat,
+ repeating-linear-gradient(90deg,#f4ead6 0 1px,#a68c6566 1px 2px) right / 9px 100% no-repeat,
+ radial-gradient(ellipse 2.6px .6px at 2px 4px,#805f2417,transparent) 0 0/17px 13px,
+ radial-gradient(ellipse .75px 1.7px at 4px 7px,#9b733312,transparent) 0 0/9px 11px,var(--pj-shade),#ffcc620e
+}
+.pan-fs .pan:has(>.pan-stage>.pan-pageInner[data-dside])::after{
+ --pj-shade:linear-gradient(90deg,#8d72421f,transparent 2%,transparent 45%,#fffeef40 46%,#73532321 49%,#37251255 50%,#62401a26 50.35%,#fff9e954 53%,transparent 55%,transparent 98%,#8d724226)
+}
+.pj-volume{position:relative;width:min(100%,146px);isolation:isolate}
+.pj-library .pj-volume .cover{width:100%}
+.pj-library .pj-volume .cover .c{padding-right:24px;font-size:10px}
+.pj-library .pj-volume button[data-edit-cover]{position:absolute;top:0;right:0;width:44px;padding:0;border:0;background:none;color:#fff1cc}
+.pj-library .pj-volume [data-edit-cover] svg{background:#0003;border-radius:50%;padding:5px}
+.pj-library [data-edit-cover]:focus-visible{outline:2px solid white;outline-offset:-4px}
+.pj-library .cover:not(.add){border-radius:4px 9px 9px 4px;color:#fff6db;text-shadow:0 1px 2px #0008;
+ box-shadow:0 1px #765730,0 2px #f8eedb,0 3px #c2ac86,0 4px #f7f0d9,0 5px #8c764f,0 6px #58452e,1px 11px 11px -4px #23171066}
+.pj-library .cover:not(.add)::after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+ background:linear-gradient(90deg,#0004,transparent 3%,#fffcac15 6%,#0003 8%,#fffa 8.5%,transparent 9.5%,transparent 97%,#0003);
+ box-shadow:inset 0 0 0 1px #19110840,inset 0 -2px 1px #fff2,inset 0 3px 3px -2px #fff5}
+.pj-library .cover .t{font-family:Georgia,"Songti SC",serif;text-shadow:0 -1px #301805dc,0 1px #fff6af44,1px 2px 3px #170f0a88}
+.pj-library .cover img{position:absolute;inset:0 0 0 9%;width:91%;height:100%;border-radius:0 9px 9px 0;object-fit:cover;z-index:-3}
+.pj-library .cover.pj-photo::before{background:linear-gradient(180deg,#0d221cc9,transparent 25%,#061c16a8 48%,#172a23c9)}
+.pj-library .cover .pj-art{width:100%;height:26%;color:#ffe7ac;flex:none}
+.pj-library .cover:has(.pj-art) .t{-webkit-line-clamp:2}
+.pj-library.pj-custom{width:min(94vw,448px);padding:20px}
+.pj-custom h2{text-align:center;font-size:23px}
+.pj-custom .cover{margin:20px auto;cursor:default;opacity:1}
+.pj-custom .pj-swatches,.pj-custom .pj-motifs,.pj-custom footer{display:flex;justify-content:center;gap:4px;flex-wrap:wrap}
+.pj-custom footer{margin-top:12px}
+@media(max-width:450px){.pj-custom .pj-swatches{margin:auto;max-width:200px}}
+.pj-custom footer button{flex:1}
+.pj-custom button[data-save]{color:white;background:var(--accent-fill)}
+.pj-custom button[data-color]{width:44px;background:none;border:0;padding:5px}
+.pj-custom button[data-color] span{display:block;height:34px;border-radius:50%}
+.pj-custom button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--accent)}
+.pj-custom button[data-color]{border-radius:50%}
+.pj-custom [role=alert]:empty{display:none}
+</style>
+<script>
+window.PAJournalCovers=(()=>{
+  const file='covers.json';
+  const motifs={
+    linen:['素面 · Plain',''],
+    dawn:['晨曦 · Dawn','M4 25l13-12 10 8L43 4l12 11 6-5 16 15M26 21l-5 5m19-18 4 3 3-2M11 29h59M28 33h24M27 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0'],
+    sprig:['枝叶 · Leaves','M13 32Q33 17 64 9M28 23Q15 23 12 10Q25 11 28 23ZM42 16Q28 14 28 3Q40 3 42 16ZM50 13Q56 1 70 4Q67 13 50 13ZM31 21Q45 18 49 31Q37 34 31 21ZM46 16Q62 8 68 21Q56 24 46 16Z'],
+    stars:['星空 · Stars','M30 19a14 14 0 0 0 23 10A15 15 0 0 1 40 4 14 14 0 0 0 30 19ZM58 3l1 6 5 2-5 1-1 6-2-6-5-1 5-2ZM20 15v8m-4-4h8M67 21v6m-3-3h6']
+  };
+  function paint(el,design,photo){
+    el.querySelectorAll('img,.pj-art').forEach(old=>old.remove());
+    el.style.background=PABookshelf.grad(design.color);
+    el.classList.toggle('pj-photo',!!photo);
+    if(photo){
+      const img=document.createElement('img');img.alt='';img.src=photo;el.prepend(img);
+    }
+    const path=motifs[design.art]?.[1];
+    if(path) el.querySelector('.t').insertAdjacentHTML('beforebegin','<svg class="pj-art" viewBox="0 0 80 36" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.2"><path d="'+path+'"/></svg>');
+  }
+  async function read(store){
+    const result=await store.read(file);
+    if(result.status===store.ST.absent) return {};
+    const data=result.data;
+    if(!result.ok||data?.v!==1||!data.books||typeof data.books!=='object'||Array.isArray(data.books))
+      throw Error(result.error||'封面读取失败 · Could not read covers');
+    return data.books;
+  }
+  function edit(book,design,save){
+    const d=document.createElement('dialog');
+    d.className='pj-library pj-custom';
+    d.setAttribute('aria-labelledby','pj-custom-title');
+    const palette=PABookshelf.COLORS.map((_,i)=>'<button data-color="'+i+'" aria-label="色彩 · Color '+(i+1)+'"><span style="background:'+PABookshelf.grad(i)+'"></span></button>').join('');
+    const choices=Object.entries(motifs).map(([key,[label]])=>'<button data-art="'+key+'">'+label+'</button>').join('');
+    d.innerHTML='<h2 id="pj-custom-title">设计封面 · Design cover</h2><div class="pj-swatches">'+palette+'</div><div class="pj-motifs">'+choices+
+      '<button data-cover-photo>照片 · Photo</button><button data-clear>移除照片 · Remove photo</button></div><div role="alert"></div>'+
+      '<footer><button data-cancel>取消 · Cancel</button><button data-save>保存 · Save</button></footer>';
+    const preview=book.cloneNode(true); preview.disabled=true;
+    d.querySelector('h2').after(preview);
+    let photo=book.querySelector('img')?.src, pending, busy=false;
+    const next={...design}, error=d.querySelector('[role=alert]');
+    function update(){
+      paint(preview,next,photo);
+      d.querySelector('[data-clear]').hidden=!next.path&&!pending;
+      for(const b of d.querySelectorAll('[data-color],[data-art]')){
+        const on=b.dataset.art?next.art===b.dataset.art:next.color===Number(b.dataset.color);
+        b.setAttribute('aria-pressed',String(on));
+      }
+    }
+    d.oncancel=e=>{ if(busy) e.preventDefault(); };
+    d.onclose=()=>d.remove();
+    d.onclick=async e=>{
+      const b=e.target.closest('button');if(!b||busy) return;
+      error.textContent='';
+      if(b.hasAttribute('data-cancel')) return d.close();
+      if(b.hasAttribute('data-color')) next.color=Number(b.dataset.color);
+      if(b.dataset.art) next.art=b.dataset.art;
+      if(b.hasAttribute('data-clear')){ delete next.path; photo=pending=null; }
+      if(b.hasAttribute('data-cover-photo')||b.hasAttribute('data-save')){
+        busy=true; b.disabled=true;
+        try{
+          if(b.hasAttribute('data-cover-photo')){
+            const pick=await PAPhoto.pick();
+            if(!pick.ok) return;
+            const result=await PAPhoto.toBase64(pick.files[0],{maxEdge:600});
+            if(!result.ok) throw Error(result.text);
+            photo=pending=result.dataUrl;next.art='linen';
+          }else{
+            b.textContent='保存中 · Saving…';
+            if(pending){
+              const result=await PAPhoto.upload(PAPhoto.toFile(pending,'cover.jpg'),{what:'Photo'});
+              if(!result.ok) throw Error(result.text);
+              next.path=result.path;pending=null;
+            }
+            await save(next);
+            if(next.path&&!photo) photo=book.querySelector('img')?.src;
+            paint(book,next,photo);d.close();
+          }
+        }catch(err){ error.textContent=err.message; }
+        finally{busy=false;b.disabled=false;if(b.hasAttribute('data-save')) b.textContent='保存 · Save';}
+      }
+      update();
+    };
+    update();document.body.append(d);d.showModal();
+  }
+  async function show(dialog,{store,image}){
+    const main=dialog.querySelector('main'), error=main.querySelector('[role=alert]');
+    const books=[...main.querySelectorAll('.cover[data-open]')];
+    const palette=new Map();
+    books.forEach((book,i)=>{
+      const design={color:i%PABookshelf.COLORS.length,art:['sprig','dawn','stars'][i%3]};
+      palette.set(book,design);paint(book,design);
+      const wrap=document.createElement('div');
+      wrap.className='pj-volume';book.replaceWith(wrap);wrap.append(book);
+    });
+    let saved;
+    try{ saved=await read(store); }
+    catch(err){error.textContent=err.message;return;}
+    if(!main.isConnected||!dialog.open) return;
+    const inView=new IntersectionObserver(rows=>{
+      for(const row of rows) if(row.isIntersecting){
+        inView.unobserve(row.target);
+        const book=row.target, design=palette.get(book);
+        image(design.path).then(r=>{
+          const current=palette.get(book);
+          if(!main.isConnected||!dialog.open||current.path!==design.path) return;
+          if(r?.ok&&r.dataUrl) paint(book,current,r.dataUrl);
+          else error.textContent='封面图片不可用 · Cover photo unavailable';
+        });
+      }
+    },{root:dialog});
+    dialog.addEventListener('close',()=>{
+      inView.disconnect();
+      main.querySelectorAll('.cover img').forEach(img=>img.remove());
+    },{once:true});
+    for(const book of books){
+      const id=book.dataset.open.toLowerCase(), stored=saved[id];
+      if(stored){
+        const design=palette.get(book);
+        if(Object.hasOwn(motifs,stored.art)) design.art=stored.art;
+        if(Number.isInteger(stored.color)&&PABookshelf.COLORS[stored.color]) design.color=stored.color;
+        if(/^uploads\/[\w.-]+$/.test(stored.path)){design.path=stored.path;inView.observe(book);}
+        paint(book,design);
+      }
+      const button=document.createElement('button');
+      book.after(button);
+      button.setAttribute('data-edit-cover',id);
+      button.setAttribute('aria-label','编辑封面 · Edit cover '+book.querySelector('.t').textContent);
+      button.innerHTML='<svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>';
+      button.onclick=()=>edit(book,palette.get(book),async next=>{
+        const latest=await read(store);
+        if(JSON.stringify(latest[id])!==JSON.stringify(saved[id])) throw Error('请重新打开书架 · Cover changed. Reopen the shelf.');
+        latest[id]=next;
+        const result=await store.write(file,JSON.stringify({v:1,books:latest}),{replaces:true});
+        if(!result.ok) throw Error(result.error||'未能保存封面 · Could not save cover');
+        saved[id]=next;palette.set(book,next);
+      });
+    }
+  }
+  return {show};
+})();
+</script>

@@ -1,0 +1,144 @@
+<!-- PANote photo styles live on the placement. The uploaded file and writing coordinates never change. -->
+<style>
+.pan-page-dialog.pan-photo-style{width:min(426px,94vw);padding:16px;max-height:94dvh}
+.pan-photo-style canvas{display:block;width:100%;height:clamp(100px,24dvh,240px);background:#f4efe5;border-radius:12px}
+.pan-photo-style label{display:flex;gap:8px;align-items:center;justify-content:space-between;min-height:44px;padding:0;margin:4px 0;border:0}
+.pan-photo-style input,.pan-photo-style select{width:60%;min-width:0;accent-color:#236454}
+.pan-photo-style select{padding:6px 8px;font:inherit;font-size:16px;color:inherit;background:var(--card,#fff);border:1px solid var(--line,#aaa);border-radius:10px;min-height:44px}
+.pan-photo-style input[type=checkbox]{width:22px;margin-right:10px}
+.pan-photo-style button[value=apply]{background:#175c50;color:white}
+.pan-photo-style output{min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+</style>
+<script>
+window.PANotePhotoStyle=(()=>{
+  // WebKit versions without Canvas filters use the same pixels for preview, page and print.
+  // Cache only the most recent tone per decoded photo, never a full page.
+  const tinted=new WeakMap();
+  function tone(img,filter){
+    if(filter!=='mono'&&filter!=='vintage') return img;
+    const cached=tinted.get(img);
+    if(cached?.filter===filter) return cached.canvas;
+    const canvas=document.createElement('canvas'), k=Math.min(1,2048/Math.max(img.naturalWidth,img.naturalHeight));
+    canvas.width=Math.max(1,Math.round(img.naturalWidth*k));
+    canvas.height=Math.max(1,Math.round(img.naturalHeight*k));
+    const ctx=canvas.getContext('2d');
+    if(!ctx) return img;
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    const pixels=ctx.getImageData(0,0,canvas.width,canvas.height), a=pixels.data;
+    for(let i=0;i<a.length;i+=4){
+      const y=.299*a[i]+.587*a[i+1]+.114*a[i+2];
+      if(filter==='mono') a[i]=a[i+1]=a[i+2]=y;
+      else { a[i]=.55*a[i]+.45*y+19; a[i+1]=.52*a[i+1]+.43*y+12; a[i+2]=.42*a[i+2]+.4*y+9; }
+    }
+    ctx.putImageData(pixels,0,0);
+    tinted.set(img,{filter,canvas});
+    return canvas;
+  }
+  function draw(ctx,img,x,y,w,h,s){
+    if(!(w>0&&h>0)) return;
+    const d=Math.min(w,h), caption=typeof s.caption==='string'?s.caption.slice(0,80):'';
+    const instant=s.frame==='instant', rounded=s.frame==='round';
+    const pad=(instant||s.frame==='white'||caption)?d*.055:0;
+    const label=caption||instant?d*.15:0;
+    const width=w+2*pad, height=h+2*pad+label;
+    const angle=(Number.isFinite(s.angle)?s.angle:0)*Math.PI/180;
+    const c=Math.abs(Math.cos(angle)), b=Math.abs(Math.sin(angle));
+    const margin=(s.shadow||s.edge==='tape')?d*.16:0;
+    // Fit the *entire* rotated print inside the original hit box, including its adornments.
+    const scale=Math.min(w/(c*width+b*height+margin),h/(c*height+b*width+margin));
+    ctx.save();
+    try{
+      ctx.translate(x+w/2,y+h/2); ctx.rotate(angle); ctx.scale(scale,scale);
+      ctx.translate(-width/2,-height/2);
+      if(pad||s.shadow){
+        ctx.beginPath(); ctx.roundRect(0,0,width,height,rounded?d*.12:d*.008);
+        ctx.save();
+        if(s.shadow){
+          const t=ctx.getTransform(), unit=d*Math.hypot(t.a,t.b);
+          ctx.shadowColor='rgba(33,23,15,.38)'; ctx.shadowOffsetY=unit*.024; ctx.shadowBlur=unit*.04;
+        }
+        ctx.fillStyle='#fffcf5'; ctx.fill(); ctx.restore();
+        ctx.lineWidth=d*.002; ctx.strokeStyle='#5e503e36'; ctx.stroke();
+      }
+      ctx.save();
+      try{
+        if(rounded){ ctx.beginPath(); ctx.roundRect(pad,pad,w,h,d*.095); ctx.clip(); }
+        ctx.drawImage(tone(img,s.filter),pad,pad,w,h);
+      }finally{ ctx.restore(); }
+      if(caption){
+        ctx.font='italic '+(d*.085)+'px "Bradley Hand","Segoe Print",cursive';
+        ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillStyle='#363e39';
+        ctx.fillText(caption,width/2,h+pad+(label+pad)/2,w);
+      }
+      if(s.edge==='corners'){
+        ctx.fillStyle='#514634';
+        for(const [u,v] of [[0,0],[1,0],[0,1],[1,1]]){
+          ctx.save(); ctx.translate(u*width,v*height); ctx.scale(u?-1:1,v?-1:1);
+          ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(d*.17,0); ctx.lineTo(0,d*.17); ctx.fill(); ctx.restore();
+        }
+      }else if(s.edge==='tape'){
+        ctx.translate(width/2,d*.005); ctx.rotate(-.065);
+        ctx.fillStyle='#e6d5a5ce'; ctx.fillRect(-d*.24,-d*.055,d*.48,d*.11);
+        ctx.fillStyle='#fff5de69';
+        for(let i=-10;i<=10;i++) ctx.fillRect(i*d*.022,-d*.055,d*.003,d*.11);
+      }
+    }finally{ ctx.restore(); }
+  }
+  function open(img,im,apply){
+    const dialog=document.createElement('dialog');
+    dialog.className='pan-page-dialog pan-photo-style';
+    dialog.setAttribute('aria-labelledby','pan-photo-title');
+    dialog.innerHTML=`
+      <strong id="pan-photo-title">照片样式 · Photo style</strong>
+      <canvas></canvas>
+      <label><span>相框 · Frame</span><select name="frame">
+        <option value="">无 · None</option><option value="instant">拍立得 · Instant</option>
+        <option value="white">白边 · White border</option><option value="round">圆角 · Rounded</option></select></label>
+      <label><span>装饰 · Accent</span><select name="edge">
+        <option value="">无 · None</option><option value="tape">纸胶带 · Tape</option><option value="corners">相角 · Photo corners</option></select></label>
+      <label><span>滤镜 · Filter</span><select name="filter">
+        <option value="">原图 · Original</option><option value="mono">黑白 · Black &amp; white</option><option value="vintage">复古 · Vintage</option></select></label>
+      <label><span>旋转 · Rotate</span><input type="range" name="angle" min="-180" max="180" step="1"><output></output></label>
+      <label><span>阴影 · Shadow</span><input type="checkbox" name="shadow"></label>
+      <label><span>题注 · Caption</span><input type="text" name="caption" maxlength="80"></label>
+      <div><button value="reset">重置 · Reset</button><button value="cancel">取消 · Cancel</button><button value="apply">应用 · Apply</button></div>`;
+    const canvas=dialog.querySelector('canvas'), context=canvas.getContext('2d');
+    const controls=Object.fromEntries([...dialog.querySelectorAll('[name]')].map(el=>[el.name,el]));
+    function read(){
+      const style={};
+      for(const [key,el] of Object.entries(controls)){
+        const value=el.type==='checkbox'?el.checked:el.type==='range'?el.valueAsNumber:el.value.trim();
+        if(value) style[key]=value;
+      }
+      return Object.keys(style).length?style:null;
+    }
+    function preview(){
+      const style=read();
+      dialog.querySelector('output').textContent=controls.angle.value+'°';
+      canvas.width=canvas.clientWidth*2; canvas.height=canvas.clientHeight*2;
+      const k=Math.min(canvas.width/im.w,canvas.height/im.h)*.96, w=im.w*k,h=im.h*k;
+      draw(context,img,(canvas.width-w)/2,(canvas.height-h)/2,w,h,style||{});
+    }
+    function load(style){
+      for(const [key,el] of Object.entries(controls)){
+        if(el.type==='checkbox') el.checked=!!style?.[key];
+        else el.value=style?.[key]||(el.type==='range'?0:'');
+      }
+      preview();
+    }
+    dialog.onkeydown=e=>e.stopPropagation(); // Editing a caption must never delete the selected photo.
+    dialog.oninput=preview;
+    dialog.onclick=e=>{
+      const action=e.target.closest('button')?.value;
+      if(!action) return;
+      if(action==='reset') return load(null);
+      const style=read();
+      dialog.close();
+      if(action==='apply'&&JSON.stringify(style)!==JSON.stringify(im.photoStyle||null)) apply(style);
+    };
+    dialog.onclose=()=>dialog.remove();
+    document.body.append(dialog); dialog.showModal(); load(im.photoStyle);
+  }
+  return {draw,open};
+})();
+</script>

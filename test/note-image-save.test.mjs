@@ -46,6 +46,13 @@ test('moving and resizing a photo were unsaved too — the same hole, found on t
   assert.notEqual(G.contentPrint(noteWith({ ...IMG, h: 0.55 })), base(), 'reshaped');
 });
 
+test('photo decorations change the fingerprint even when the file and bounds stay the same', () => {
+  const print = caption => G.contentPrint(noteWith({...IMG,photoStyle:{frame:'instant',caption}}));
+  assert.notEqual(print('Noon'),base());
+  assert.notEqual(print('Noon'),print('Dusk'));
+  assert.equal(print('Noon'),print('Noon'));
+});
+
 test('a note that truly has not changed still matches, or the skip stops working', () => {
   // The other half of the contract. If any edit made the fingerprint unstable, every 700ms tick
   // would re-POST the whole notebook — which on a 6.5MB note is the failure mode the skip exists

@@ -174,7 +174,9 @@
       const cu=B.current(); if(t.id===cu.id) await c.flipTo(t.page); else await B.open(t.id,t.page);
       refresh(); }
     function openSheet(){ yb=book(); range.max=String(yb.total); range.value=String(yb.pos); at.textContent=label(yb.pos,yb);
-      sheet.classList.add('on'); track.innerHTML=''; chips.innerHTML=''; chips.classList.remove('on');
+      sheet.classList.add('on');
+      sheet.dispatchEvent(new CustomEvent('pan-book-open',{detail:{book:yb,go}}));
+      track.innerHTML=''; chips.innerHTML=''; chips.classList.remove('on');
       for(const g of groupTicks(yb.ticks,yb.total,track.clientWidth||300,TICK_GAP_PX)){ const k=document.createElement('button'); k.type='button'; k.className='pnb-tick';
         k.style.left=g.f*100+'%'; k.title=g.items.map(t=>dateOf(t.at)).join(', ');
         if(g.items.length>1){ const b=document.createElement('b'), sp=document.createElement('span'); sp.textContent=String(g.items.length); b.appendChild(sp); k.appendChild(b); }

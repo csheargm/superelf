@@ -1374,6 +1374,7 @@
       // "nothing to send" and the change never reached disk. Reported as "I cropped it and the
       // old image came back"; move and resize had been silently unsaved the same way all along.
       for(const im of (p.images||[])){ h=(h*31+hashStr(String(im.id||'')))|0; h=(h*31+hashStr(String(im.path||'')))|0;
+        if(im.photoStyle) h=(h*31+hashStr(JSON.stringify(im.photoStyle)))|0;
         for(const v of [im.x,im.y,im.w,im.h]) h=(h*31+Math.round((v||0)*1e4))|0; }
       h=(h*31+(p.id?hashStr(p.id):0))|0;
       // A bookmark (web/note-book) is a user CHANGE too: left out, a ribbon tap on an already-saved
@@ -1773,6 +1774,7 @@
       '<div class="pan-pop pan-imgpop" style="min-width:200px">'+
         '<button class="pan-photoopt" data-img="ask">'+ico('ask')+'<span class="pan-optlbl">问一问 · Ask AI</span></button>'+
         (STN&&opts.stationery&&typeof opts.stationery==='object'&&imgHooks?'<button class="pan-photoopt" data-img="tpl">'+ico('paper')+'<span class="pan-optlbl">做成信纸 · Make stationery</span></button>':'')+
+        '<button class="pan-photoopt" data-img="style">'+ico('photo')+'<span class="pan-optlbl">照片样式 · Photo style</span></button>'+
         '<button class="pan-photoopt" data-img="crop">'+ico('crop')+'<span class="pan-optlbl">裁剪 · Crop</span></button>'+
         '<button class="pan-photoopt" data-img="copy">'+ico('copy')+'<span class="pan-optlbl">复制 · Copy</span></button>'+
         '<button class="pan-photoopt" data-img="cut">'+ico('cut')+'<span class="pan-optlbl">剪切 · Cut</span></button>'+
@@ -2624,7 +2626,10 @@
     function imgRetry(){ let n=0; for(const p of Object.keys(imgCache)) if(imgCache[p].failed){ delete imgCache[p]; n++; } if(n) imgShown(); }
     function drawImages(pg, ctx){ ctx=ctx||inkCtx;
       for(const im of pg.images){ const rec=ensureImage(im.path); const x=im.x*W,y=im.y*W,w=im.w*W,h=im.h*W;
-        if(rec.ready){ try{ ctx.drawImage(rec.img,x,y,w,h); }catch(_){ /* decode failed mid-draw: skip this image, keep the rest */ } }
+        if(rec.ready){ try{
+          if(im.photoStyle) PANotePhotoStyle.draw(ctx,rec.img,x,y,w,h,im.photoStyle);
+          else ctx.drawImage(rec.img,x,y,w,h);
+        }catch(_){ /* decode failed mid-draw: skip this image, keep the rest */ } }
         else { ctx.save(); ctx.fillStyle='rgba(0,0,0,.05)'; ctx.fillRect(x,y,w,h);
           ctx.strokeStyle='rgba(0,0,0,.12)'; ctx.strokeRect(x+.5,y+.5,w-1,h-1); ctx.restore(); } }
     }
@@ -2751,7 +2756,7 @@
     // a system image back is not available to this page at all (it would have to come via the
     // shell — deliberately out of scope here).
     let _imgClip=null;                                        // {path,w,h} of the last copied/cut image
-    function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h}; sx.paste._selClip=null; sx.paste._cutHome=null; syncPasteRows(); saveClip(); flash(IMG_TXT.copied); }
+    function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h,...(im.photoStyle?{photoStyle:im.photoStyle}:{})}; sx.paste._selClip=null; sx.paste._cutHome=null; syncPasteRows(); saveClip(); flash(IMG_TXT.copied); }
     function pasteImage(at,onNew){
       if(!_imgClip||roRefuse()) return;                       // a launch copy takes no paste (roRefuse)
       // Same placement rule as handwriting (pasteOrigin): never on top of existing ink; no room → a new page.
@@ -2759,7 +2764,7 @@
       if(!o){ pasteOnNewPage(()=>pasteImage(undefined,true)); return; }
       if(onNew) pushDropPage(); else pushUndo();
       const pg=page();
-      pg.images.push(mint({path:_imgClip.path,x:round4(o.x),y:round4(o.y),w:round4(_imgClip.w),h:round4(_imgClip.h)}));
+      pg.images.push(mint({path:_imgClip.path,...(_imgClip.photoStyle?{photoStyle:_imgClip.photoStyle}:{}),x:round4(o.x),y:round4(o.y),w:round4(_imgClip.w),h:round4(_imgClip.h)}));
       sx.sel=[{kind:'image',i:pg.images.length-1}];          // selected, so it can be dragged at once
       rebuildCommitted(); redrawPage(); touchPage(); scheduleSave();
     }
@@ -2774,6 +2779,20 @@
 
     // ── The selected-image menu ───────────────────────────────────────────────────────────
     const IMG_TXT={ copied:'已复制图片 · Image copied', cut:'已剪切图片 · Image cut' };
+    function stylePhoto(im){
+      const rec=ensureImage(im.path);
+      if(!rec.ready) return flash(rec.failed?EDIT_TXT.noBytes:EDIT_TXT.fetching);
+      PANotePhotoStyle.open(rec.img,im,style=>{
+        if(roRefuse()) return;
+        const pg=page(), i=pg.images.indexOf(im);
+        if(i<0||guard.state().locked||singleImage()!==im) return flash(PHOTO_TXT.moved);
+        pushUndo();
+        const copy=retire(pg,'images',i);
+        if(style) copy.photoStyle=style;
+        else delete copy.photoStyle;
+        rebuildCommitted(); redrawPage(); touchPage(); scheduleSave();
+      });
+    }
     function openImgMenu(im,at){
       const pop=q('.pan-imgpop'); if(!pop||!im) return;
       const cropBtn=pop.querySelector('[data-img="crop"]');
@@ -2863,6 +2882,28 @@
     // subset ON PASTE (mdToHtml emits nothing cleanInto would unwrap). Text that is NOT markdown
     // stays plain — no formatting is ever invented — and clipboard HTML is sanitized before it is
     // inserted rather than after it has already been put into the live region.
+    // Capture before a companion takes focus. Never replace selected words or write to a stale page.
+    function writingPoint(){
+      if(!txtEdit||!page()||guard.state().locked||composing||flipBusy()) return;
+      const sel=window.getSelection();
+      if(!sel?.rangeCount||!textLayer.contains(sel.getRangeAt(0).commonAncestorContainer)) return;
+      const pg=page(), range=sel.getRangeAt(0).cloneRange();
+      const start=range.endContainer, offset=range.endOffset, html=textLayer.innerHTML;
+      if(range.collapsed) range.setStart(textLayer,0);
+      const excerpt=range.toString().slice(-800).trim();
+      range.collapse(false);
+      const current=()=>!destroyed&&txtEdit&&!drawing&&!flipBusy()&&!composing&&!edgeBusy&&!guard.state().locked&&
+        !previewing&&page()===pg&&textLayer.contains(start)&&range.endContainer===start&&range.endOffset===offset&&textLayer.innerHTML===html;
+      return {excerpt,current,insert(text){
+        if(!current()||!text.trim()) return false;
+        textLayer.focus({preventScroll:true});
+        if(!current()) return false;
+        sel.removeAllRanges(); sel.addRange(range);
+        const gap=offset&&start.nodeType===3&&/[a-z0-9.!?]/i.test(start.data[offset-1])&&/^[a-z0-9]/i.test(text)?' ':'';
+        if(!insertHtmlAtCaret(escapeHtml(gap+text))) return false;
+        clearTimeout(textTimer); commitPageHtml(); return true;
+      }};
+    }
     function insertHtmlAtCaret(html){
       const el=txtEdit&&txtEdit.el; if(!el) return false;
       el.focus();
@@ -5659,6 +5700,7 @@
         const act=b.dataset.img;
         if(act==='ask'){ if(opts.onAskImage) opts.onAskImage({path:im.path,x:im.x,y:im.y,w:im.w,h:im.h}); }
         else if(act==='tpl') stationeryFromImage(im);
+        else if(act==='style') stylePhoto(im);
         else if(act==='crop') editImage(im);
         else if(act==='copy') copyImage(im);
         // Cut copies FIRST: deleteSel clears the selection, and reading the image after that
@@ -5902,6 +5944,7 @@
         if(!(sl&&sl.rangeCount&&textLayer.contains(sl.getRangeAt(0).commonAncestorContainer))){ try{ textLayer.focus(); }catch(_){ /* focus is best-effort: caretToEnd still places the range */ } caretToEnd(textLayer); }
         const ok=insertHtmlAtCaret(sanitizeHtml(html)); if(ok){ clearTimeout(textTimer); commitPageHtml(); } return ok; },
       // Append without replacing a selection, moving the caret or switching away from the pen.
+      writingPoint,
       appendAnswer:text=>{
         if(destroyed||drawing||flipBusy()||composing||edgeBusy||guard.state().locked||previewing||sx?.xmove?.busy()||!page()) return false;
         if(scrollView&&viewNb===NB&&viewI>=0&&viewI!==cur) return false;
@@ -6226,3 +6269,4 @@
 <!--PA_NOTE_PASTE_UI-->
 <!--PA_NOTE_XMOVE_UI-->
 <!--PA_NOTE_COPYPAGE_UI-->
+<!--PA_NOTE_PHOTO_STYLE_UI-->

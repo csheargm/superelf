@@ -16,7 +16,7 @@ import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 import { DRAG, densePage, solidPng } from './helpers-select-drag.mjs';
 
-const ID = 'selpaste', IM = { id: 'img0', path: 'uploads/selpaste0.png', x: 0.3, y: 0.5, w: 0.2, h: 0.15 };
+const ID = 'selpaste', IM = { id: 'img0', path: 'uploads/selpaste0.png', photoStyle:{frame:'white',angle:-6}, x: 0.3, y: 0.5, w: 0.2, h: 0.15 };
 const PG = { ...densePage({ lines: 1, perLine: 10, y0: 0.3 }), images: [IM] };   // a line of writing (x 0.30-0.44, y ~0.30) and a picture below it
 const entryFile = () => path.join(notesDir(), `entry-${ID}.json`);
 const onDisk = () => { try { return readNoteJson(entryFile()).pages[0]; } catch { return null; /* mid-write: the next poll reads it */ } };
@@ -61,6 +61,7 @@ test('a copied picture, then Paste from a handwriting selection\'s menu: the pic
     await waitFor(() => { const d = onDisk(); return !!d && d.images.length === 2; }, 'the pasted picture is saved', { timeoutMs: 15000 });
     const d = onDisk(), pasted = d.images.find((im) => im.id !== IM.id && !(Math.abs(im.x - IM.x) < 1e-4 && Math.abs(im.y - IM.y) < 1e-4)) || d.images[1];
     assert.equal(pasted.path, IM.path, 'it is the copied picture'); assert.ok(Math.abs(pasted.w - IM.w) < 1e-4 && Math.abs(pasted.h - IM.h) < 1e-4, 'at its size');
+    assert.deepEqual(pasted.photoStyle,IM.photoStyle,'a copy retains its frame and rotation');
     assert.equal(d.strokes.length, PG.strokes.length, 'the writing is untouched');
     const now = await frame.evaluate(() => pad.inkBoxes().sel);   // eslint-disable-line no-undef
     assert.ok(now && Math.abs(now.w - IM.w) < 1e-3 && Math.abs(now.x - pasted.x) < 1e-3, `the pasted picture is the selection now (${JSON.stringify(now)})`);
