@@ -68,6 +68,17 @@ async function checkTurns(frame,animate){
   await frame.evaluate(()=>Promise.all([...inkSaves.values()].map(v=>v.run)));
 }
 
+async function checkChapterTop(frame,n){
+  const visible=await frame.evaluate(()=>{
+    const wrap=document.querySelector('#verses'), box=wrap.getBoundingClientRect();
+    const heading=wrap.querySelector('.bm-heading'), first=wrap.querySelector('.verse[data-n="1"] .vnum');
+    const top=Math.max(box.top,document.querySelector('#nav').getBoundingClientRect().bottom);
+    const inside=el=>el.getBoundingClientRect().top>=top-1&&el.getBoundingClientRect().bottom<=box.bottom+1;
+    return {chapter,scroll:wrap.scrollTop,heading:inside(heading),verseOne:inside(first)};
+  });
+  assert.deepEqual(visible,{chapter:n,scroll:0,heading:true,verseOne:true});
+}
+
 async function checkBoundary(frame){
   await frame.waitForFunction(()=>document.querySelector('#bm-pages').getAttribute('aria-pressed')==='true',null,{timeout:8000});
   await frame.evaluate(()=>{ const w=document.querySelector('#verses'); w.scrollTop=w.scrollHeight; });
@@ -87,7 +98,8 @@ async function checkBoundary(frame){
   await frame.evaluate(()=>window.resumeChapter());
   await chapterReady(frame,4);
   await settled(frame);
-  // The previous chapter's final page is positioned only after its notes arrive.
+  await checkChapterTop(frame,4);
+  // Delayed annotations must not move the reader from the chapter heading.
   await frame.evaluate(()=>{
     const read=DATA.read;
     PABibleFirst.on=()=>true;
@@ -105,17 +117,15 @@ async function checkBoundary(frame){
   await frame.evaluate(()=>window.resumeNotes());
   await chapterReady(frame,3);
   await settled(frame);
-  const bottom=await frame.evaluate(()=>{
-    const wrap=document.querySelector('#verses'), rows=wrap.querySelectorAll('.verse');
-    return wrap.scrollTop>0&&rows[rows.length-1].getBoundingClientRect().bottom<=wrap.getBoundingClientRect().bottom+1;
-  });
-  assert.ok(bottom,'swiping back across a chapter boundary returns to its last page');
+  await checkChapterTop(frame,3);
   await frame.evaluate(()=>PAAppBar.hold(true));
   await frame.locator('#bm-pages').click();
   await frame.evaluate(()=>PAAppPrefs.whenIdle());
-  await frame.evaluate(()=>{document.querySelector('#verses').scrollTop=0;});
+  await frame.evaluate(()=>{document.querySelector('#verses').scrollTop=600;});
   await swipe(frame,1);
   await chapterReady(frame,4);
+  await settled(frame);
+  await checkChapterTop(frame,4);
 }
 
 for(const [width,height,animate] of [[1180,820,true],[390,844,false]]){
@@ -348,5 +358,33 @@ test('[webkit-ci] Bible spread follows slow swipes through an uneven start and t
     await settled(frame);
     const back=await drag(-1);
     assert.ok(back.folding&&back.top===0&&back.chapter===3,'back to the first spread');
+  }finally{await reader.stop();}
+});
+
+test('[webkit-ci] landscape Bible with its own toolbar opens both chapters at their headings',{skip,timeout:60000},async()=>{
+  const reader=await startBible();
+  try{
+    for(const file of ['index.html','meta.json']) await copyFile(new URL('../workspace/apps/bible/'+file,import.meta.url),
+      join(reader.root,'workspace','apps','bible',file));
+    const ctx=await reader.browser.newContext({viewport:{width:1194,height:834},hasTouch:true,isMobile:true});
+    const {frame}=await openBible(reader,ctx);
+    await frame.waitForSelector('.paab-home');
+    await frame.locator('#bm-spread').click();
+    await frame.locator('#bm-pages').click();
+    await frame.waitForSelector('#verses.bm-spread');
+    await frame.evaluate(()=>{
+      PAAppBar.hide();
+      const w=document.querySelector('#verses');
+      w.scrollTop=w.scrollHeight;
+    });
+    await swipe(frame,1);
+    await chapterReady(frame,4);
+    await settled(frame);
+    await checkChapterTop(frame,4);
+    await frame.evaluate(()=>PAAppBar.show());
+    await swipe(frame,-1);
+    await chapterReady(frame,3);
+    await settled(frame);
+    await checkChapterTop(frame,3);
   }finally{await reader.stop();}
 });

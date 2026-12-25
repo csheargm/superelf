@@ -789,12 +789,12 @@ async function goChapter(b,c){
 // F2-03 (owner 2026-11-23): next / previous chapter three ways — the buttons at the chapter end, a
 // finger swipe across the text on touch, the ← → keys on desktop. One step function, across books.
 // TODO(R4 seam): chapter stepping + its gestures → bible/chapter-nav.js when this file is split.
-const SWIPE_PX=80;   // a horizontal finger travel this long, at least twice the vertical, is a page turn
-function stepChapter(d,toEnd=false){
+const SWIPE_PX=80;   // minimum horizontal travel. PANote supplies the direction thresholds.
+function stepChapter(d){
   const at=_navTo||{b:bookIdx,c:chapter}; let b=at.b, c=at.c+d;
   if(c<1){ if(b===0) return false; b--; c=BOOKS[b][2]; }
   else if(c>BOOKS[b][2]){ if(b===BOOKS.length-1) return false; b++; c=1; }
-  goChapter(b,c).then(ok=>{ if(ok!==false){ const wrap=document.getElementById('verses'); wrap.scrollTop=toEnd?PABiblePages.last(wrap):0; } }); return true;
+  goChapter(b,c).then(ok=>{ if(ok!==false) document.getElementById('verses').scrollTop=0; }); return true;
 }
 function chapterEnd(){
   const nav=document.createElement('div'); nav.id='ch-end';
