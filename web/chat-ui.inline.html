@@ -625,7 +625,7 @@
       // "No matches" for the debounce + round trip (+ the first scan) made users close the drawer (R13 round 2 #3).
       if(!shown.length){ rows.innerHTML='<div class="pac-lempty">'+(f?(_pending?whereLabel('searching'):'无匹配 · No matches'):'还没有内容 · Nothing here yet')+'</div>'; return; }
       const rowHtml=it=>{
-        const menu=(it.onRename||it.onDelete||it.onDeleteAi||it.onPin)?'<button class="pac-lmenu" data-menu="'+esc(it.id)+'" aria-label="更多 · More">⋯</button>':'';
+        const menu=(it.onRename||it.onDuplicate||it.onDelete||it.onDeleteAi||it.onPin)?'<button class="pac-lmenu" data-menu="'+esc(it.id)+'" aria-label="更多 · More">⋯</button>':'';
         // A row with no onDelete cannot be bulk-deleted, so it gets no box — offering a tick
         // that would then be silently skipped is worse than not offering one.
         const box=(_multi&&it.onDelete)?'<div class="pac-lbox"></div>':'';
@@ -669,6 +669,7 @@
       if(it.onRename) acts.push({ label:'重命名 · Rename',
         run:async()=>{ const t=await pacPrompt(host,'重命名 · Rename',it.title||'');
           if(t!=null) await it.onRename(t.trim()||it.title||''); } });
+      if(it.onDuplicate) acts.push({ label:'创建副本 · Duplicate', run:it.onDuplicate });
       // Bookmark · 收藏 (plan D): a reader's mark, kept in the row's own app data, never in the note.
       // Offered only on a row with an onPin, exactly as Rename is; the label reads the same `pin`
       // flag the ★ before the title does. TODO(R4 seam): buildDrawer → web/drawer-ui.inline.html.
@@ -1613,6 +1614,7 @@
           const raw=(o.items?await o.items():[])||[];
           return raw.map(it=>({ id:it.id, icon:it.icon, title:it.title, preview:it.preview, chip:it.chip, updated:it.updated, created:it.created, ai:it.ai, doc:it.doc, pin:!!it.pin, summary:it.summary===true,   // summary: the host's own flag for the Summaries group (plan H)
             onOpen:(_id,at)=>{ if(o.onOpen) o.onOpen(it.id,at); },   // `at`: a search hit's {page,boxes,terms}, forwarded (phase 3)
+            onDuplicate:o.onDuplicate?()=>o.onDuplicate(it.id):undefined,
             onRename:o.onRename?(t)=>o.onRename(it.id,t):undefined,
             onPin:o.onPin?(f)=>o.onPin(it.id,f):undefined,          // the bookmark flag, per id like onRename (plan D)
             onDelete:o.onDelete?()=>o.onDelete(it.id):undefined,

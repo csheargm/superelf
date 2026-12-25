@@ -5986,6 +5986,18 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
+    duplicateNotebook(raw){
+      const src=sanitize(raw);
+      if(!src||src.pages.length!==raw.pages.length) return null;
+      const copy=freshNotebook(src.template);
+      copy.bgColor=src.bgColor;
+      if(src.stationery) copy.stationery=src.stationery;
+      // Preserve page contents, never carry over sync history or deleted item ids.
+      const fresh=item=>({...item,id:imNewId()});
+      copy.pages=src.pages.map(p=>({...freshPage(),pageHtml:p.pageHtml,
+        strokes:p.strokes.map(fresh),images:p.images.map(fresh),...(p.bm?{bm:p.bm}:{})}));
+      return copy;
+    },
     // A visible preview can belong to another note. Only quote or recall the active page.
     memoryPage(pad,doc){
       const state=pad.loadState(), visible=pad.scroll.position(), info=pad.scroll.info();

@@ -564,6 +564,7 @@ function promoteNote(nb){
 // ── The shared drawer (same slide-in list + ⋯ rename/delete as the Bible ☰). Delete lives ONLY
 // on the row's ⋯ — it is an action on a list item, not on the note being edited. ──
 const drawer=PAChat.listDrawer({
+  onDuplicate:id=>S.shelf.duplicate(id),
   title:'Journal 手写',
   onNew:()=>newEntry(),
   onOpen:(id)=>openEntry(id),
@@ -604,6 +605,7 @@ const drawer=PAChat.listDrawer({
 });
 if(window.PAJournalBooks) S.shelf=PAJournalBooks.attach({
   state:S,pad,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
+  displayTitle,previewOf,writeNote,readEntry:async id=>{ const r=await loadNote(id); return r.status===DATA.ST.loaded?r.data:null; },
   flushIndex,writeIndex:writeIndexNow,all:()=>drawer.open(),blank:newEntry,
   open:async(id,page)=>{ if(await openEntry(id,null,{page})!==false&&curId===id) pad.goPage(page); },
 });
