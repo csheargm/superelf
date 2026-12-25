@@ -75,3 +75,34 @@ for (const [name, viewport] of [['ipad', { width: 834, height: 1194 }], ['phone'
     } finally { await ctx.close(); }
   });
 }
+
+test('[webkit-ci] Journal settings and filled actions stay readable in both color schemes', { skip, timeout:60000 }, async () => {
+  const ctx = await newContext({viewport:{width:1194,height:834},hasTouch:true,isMobile:true});
+  try {
+    const p = await ctx.newPage(), f = await openJournal(p);
+    await noTips(f);
+    await f.locator('.panf-more').click();
+    await f.locator('.panf-menu [data-panf=settings]').click();
+    const save = f.locator('.pag-ov.on .pag-go');
+    await save.waitFor();
+    for (const colorScheme of ['dark','light']) {
+      await p.emulateMedia({colorScheme});
+      const checks = await f.evaluate(() => {
+        const lum = rgb => rgb.match(/\d+/g).slice(0,3).reduce((sum,n,i)=>{
+          const v=n/255;
+          return sum+[0.2126,0.7152,0.0722][i]*(v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+        },0);
+        const css = selector => getComputedStyle(document.querySelector(selector));
+        const ratios = ['.pag-go','.pac-lbulksum','.pan-linkok','.pac-go'].map(selector=>{
+          const style=css(selector), text=lum(style.color), fill=lum(style.backgroundColor);
+          return [selector,(Math.max(text,fill)+0.05)/(Math.min(text,fill)+0.05)];
+        });
+        return {ratios,fill:css('.pag-go').backgroundColor,check:css('.pag-dev input').accentColor};
+      });
+      for (const [selector,ratio] of checks.ratios) assert.ok(ratio>=4.5, colorScheme+' '+selector+' '+ratio);
+      assert.equal(checks.check,checks.fill);
+    }
+    await save.click();
+    await save.waitFor({state:'hidden'});
+  } finally { await ctx.close(); }
+});

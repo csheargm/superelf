@@ -498,7 +498,7 @@ async function writeNote(id,nb){
 // The book's day d steps from the open one (null: no book; {blank:true}: today's blank page): one place for edge.peek,
 // edge.entry and edge.blank (R3). edgeStep: a written day only.
 const edgeAt=(d)=>book&&book.on()&&window.PAYearBook?PAYearBook.step(journalRows(),curId,d,Date.now()):null;
-const edgeStep=(d)=>{ const t=edgeAt(d); return t&&!t.blank?t:null; };
+const edgeStep=(d)=>{ const t=Math.abs(d)>1?dayAt(d):edgeAt(d); return t&&!t.blank?t:null; };
 // The row of a note just written: its time, preview, title and the book's year count + bookmarks, with no note loads.
 // One place for the save hook and the next-day move (edge.edit) (R3).
 function stampEntry(e,nb){ e.updated=Date.now(); e.preview=previewOf(nb); e.derived=derivedTitleOf(nb);
@@ -1031,9 +1031,9 @@ const paAway=()=>window.PALeave&&PALeave.away?PALeave.away():document.visibility
 function readAhead(){
   if(paAway()) return;
   if(!(VISITS&&book&&book.on()&&window.PAYearBook)) { AHEAD_REQ.clear(); return; }
-  // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; the book alone needs one.
+  // The scroll view shows DAYS_EACH_WAY notes each way, so it reads that far ahead; a spread can expose three one-page entries away.
   // At most AHEAD_EAGER each way at once (reads in parallel); the idle fill (fillNext) reads the rest one at a time.
-  const far=(scroller&&scroller.on()&&window.PANoteScroll)?Math.min(AHEAD_EAGER,PANoteScroll.DAYS_EACH_WAY):1, ds=[];
+  const far=(scroller&&scroller.on()&&window.PANoteScroll)?Math.min(AHEAD_EAGER,PANoteScroll.DAYS_EACH_WAY):pad.spreadOn?.()?3:1, ds=[];
   for(let d=1;d<=far;d++) ds.push(-d,d);
   const ids=ds.map(dayAt).filter(t=>t&&!t.blank).map(t=>t.id);
   // The days next to the reader are the ones used now, the nearest last: when memory is full, a far day goes first.

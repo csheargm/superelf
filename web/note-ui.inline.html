@@ -250,8 +250,8 @@
 .pan-tbtn{width:38px;height:38px;border:none;border-radius:10px;background:none;color:var(--text,#1c1e1d);font-size:17px;
   display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;line-height:1;flex-shrink:0}
 .pan-tbtn:active{background:var(--pan-bg,#eceded)}
-.pan-tbtn.on{background:var(--accent,#0f6355);color:#fff}
-.pan-delconfirm{background:var(--danger,#c8433b)!important;color:#fff!important}
+.pan-tbtn.on{background:var(--accent-fill,var(--accent,#0f6355));color:#fff}
+.pan-delconfirm{background:var(--danger-fill,#aa3935)!important;color:#fff!important}
 .pan-tbtn:disabled{opacity:.32;cursor:default}
 .pan-sep{width:1px;height:24px;background:var(--line,#e6e6e6);margin:0 2px;flex-shrink:0}
 .pan-sw{width:22px;height:22px;border-radius:50%;border:2px solid var(--card,#fff);
@@ -343,7 +343,7 @@
 .pan-sizehdr{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted,#6b7370)}
 .pan-sizelbl{font-weight:600}
 .pan-sizeval{font-variant-numeric:tabular-nums}
-.pan-sizerange{width:100%;accent-color:var(--accent,#0f6355);cursor:pointer}
+.pan-sizerange{width:100%;accent-color:var(--accent-fill,var(--accent,#0f6355));cursor:pointer}
 .pan-sizeends{display:flex;justify-content:space-between;font-size:11px;color:var(--muted,#6b7370)}
 .pan-more{width:26px;height:26px;padding:0;border:none;border-radius:50%;background:none;cursor:pointer}
 .pan-more::-webkit-color-swatch-wrapper{padding:0}
@@ -408,7 +408,7 @@
 .pan-fmt.on{display:flex}
 .pan-fmtbtn{width:32px;height:32px;border:none;border-radius:8px;background:none;color:var(--text,#1c1e1d);
   font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex-shrink:0}
-.pan-fmtbtn:active,.pan-fmtbtn.on{background:var(--accent,#0f6355);color:#fff}
+.pan-fmtbtn:active,.pan-fmtbtn.on{background:var(--accent-fill,var(--accent,#0f6355));color:#fff}
 .pan-font{max-width:7em}
 .pan-font,.pan-fmtsize{height:30px;border:1px solid var(--line,#e6e6e6);border-radius:8px;background:var(--card,#fff);
   color:var(--text,#1c1e1d);font-size:13px;flex-shrink:0}
@@ -430,7 +430,7 @@
 .pan-linkurl{flex:1;min-width:0;height:32px;padding:0 8px;border:1px solid var(--line,#e6e6e6);border-radius:8px;
   background:var(--card,#fff);color:var(--text,#1c1e1d);font-size:16px}
 .pan-linkok,.pan-linkrm{height:30px;padding:0 10px;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
-.pan-linkok{background:var(--accent,#0f6355);color:#fff}
+.pan-linkok{background:var(--accent-fill,var(--accent,#0f6355));color:#fff}
 .pan-linkrm{background:none;color:#c0392b}   /* the pad's one "this removes something" red (.pan-photoopt.del) */
 /* Highlight-colour popover (T-mode): the shared swatch grid, positioned under the highlighter
    button (fixed, like the formatting bar it belongs to). Reuses .pan-swgrid/.pan-sw + COLORS (R3). */
@@ -452,7 +452,7 @@
 .pan-save{position:absolute;left:50%;transform:translateX(-50%);z-index:9;display:none;
   top:calc(var(--pan-toolstop,32px) + 46px);align-items:center;justify-content:center;
   max-width:calc(100% - 24px);padding:7px 13px;border-radius:999px;cursor:pointer;
-  background:var(--danger,#c8433b);color:#fff;font-size:12.5px;font-weight:600;line-height:1.3;
+  background:var(--danger-fill,#aa3935);color:#fff;font-size:12.5px;font-weight:600;line-height:1.3;
   text-align:center;box-shadow:0 3px 14px rgba(0,0,0,.3)}
 .pan-save.on{display:flex}
 /* Locked-note curtain — the LOAD half of the data-loss protection (V1). While the pad could not
@@ -471,7 +471,7 @@
 .pan-lockmsg{font-size:15px;font-weight:700;line-height:1.45;max-width:34em}
 .pan-lockwhy{font-size:12.5px;color:var(--muted,#6b7370);line-height:1.5;max-width:34em;word-break:break-word}
 .pan-lockbtn{border:none;border-radius:10px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;
-  background:var(--accent,#0f6355);color:#fff}
+  background:var(--accent-fill,var(--accent,#0f6355));color:#fff}
 .pan-lockbtn:disabled{opacity:.5;cursor:default}
 /* OPENING（正在打开）: a load still in flight is not a fault. The curtain is see-through (a read-ahead copy of the
    note stays visible under it, read-only), says only "Opening…", and offers no Retry until PENDING_STALL_MS. */
@@ -915,7 +915,7 @@
       const el=doc.createElement(tag);                          // fresh element ⇒ no attributes carry over
       if(href){ el.setAttribute('href',href); el.setAttribute('target','_blank'); el.setAttribute('rel','noopener noreferrer'); }
       if(tag!=='br'){ cleanStyle(el,node); cleanInto(node,el,doc); }   // allow-listed styles on ANY kept tag
-      if(tag==='div'&&node.hasAttribute?.('data-pan-box')) window.PANoteWriting?.position(el,node.getAttribute('data-pan-box'));
+      if(tag==='div'&&node.hasAttribute?.('data-pan-box')) window.PANoteWriting?.position(el,node.getAttribute('data-pan-box'),node.getAttribute('data-pan-width'));
       dst.appendChild(el);
     }
   }
@@ -1711,14 +1711,14 @@
           '<div class="pan-sizeends"><span>Fine</span><span>Thick</span></div>'+
         '</div>'+
         '<label class="pan-poprow pan-fingerrow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
-          '<input type="checkbox" class="pan-fingercb" style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
+          '<input type="checkbox" class="pan-fingercb" style="width:16px;height:16px;accent-color:var(--accent-fill,var(--accent,#0a7a5a))">'+
           '<span style="font-size:13px">允许手指 · Allow finger drawing</span>'+
         '</label>'+
         /* Print setting. Lives beside finger-draw because it is the same KIND of thing: a device
            preference the shell stores and broadcasts, not part of any note. Default ON — a printer
            laying a full-bleed paper tint over every sheet is almost never what someone wants. */
         '<label class="pan-poprow pan-inkrow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
-          '<input type="checkbox" class="pan-inkcb" checked style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
+          '<input type="checkbox" class="pan-inkcb" checked style="width:16px;height:16px;accent-color:var(--accent-fill,var(--accent,#0a7a5a))">'+
           '<span style="font-size:13px">仅打印墨迹（白纸） · Print ink only, white paper</span>'+
         '</label>'+
         /* Diagnostics, beside the other device-level Pencil settings rather than a toolbar button:
@@ -1791,6 +1791,7 @@
       // Rich-text formatting bar — shown only while the T tool is active (page editable).
       '<div class="pan-fmt">'+
         '<button class="pan-grip" title="Drag to move · tap to collapse" aria-label="Move or collapse formatting bar">'+ico('grip')+'</button>'+
+        '<button class="pan-fmtbtn pan-fbox" title="文本框 · Text box" aria-label="Text box">⊞ T</button>'+
         '<button class="pan-fmtbtn" data-cmd="bold" title="Bold" style="font-weight:800">B</button>'+
         '<button class="pan-fmtbtn" data-cmd="italic" title="Italic" style="font-style:italic">I</button>'+
         '<button class="pan-fmtbtn" data-cmd="underline" title="Underline" style="text-decoration:underline">U</button>'+
@@ -1801,7 +1802,6 @@
         '<button class="pan-fmtbtn pan-fstyle" title="段落样式 · Paragraph style" aria-label="Paragraph style">Aa</button>'+
         '<span class="pan-sep"></span>'+
         '<select class="pan-font" title="字体 · Font" aria-label="Font">'+Object.keys(TXT_FONTS).map(name=>'<option>'+name+'</option>').join('')+'</select>'+
-        '<button class="pan-fmtbtn pan-fbox" title="文本框 · Text box" aria-label="Text box">⊞ T</button>'+
         (FLOAT?'<button class="pan-fmtbtn" data-step="-1" aria-label="Decrease font size" title="缩小字号 · Decrease font size">A−</button>'+
           '<button class="pan-fmtbtn" data-step="1" aria-label="Increase font size" title="增大字号 · Increase font size">A+</button>':'')+
         '<select class="pan-fmtsize" title="Font size">'+
@@ -3755,11 +3755,25 @@
     // continuous pages: beside a day that starts on the right), from the host's display-only copy (opts.edge.peek, the
     // read-ahead), for the slot past / before this note; null when the book has no such day or holds no copy.
     const dayPf=Object.create(null); let keepTool=null;   // dayPf[dir] {raw, pf, j, pg, extent}: the last copy's printer, so a repaint does not sanitize it again; keepTool: the note a press on a neighbour day's page left (openDay: that open keeps the tool)
-    function dayPic(dir){ let raw=null, entry=null;   // entry: that day's id in the host's list (edge.entry), not the copy's notebook id
-      try{ raw=edgeCan(dir)&&opts.edge.peek?opts.edge.peek(dir):null; entry=raw&&opts.edge.entry?opts.edge.entry(dir):null; }catch(_){ raw=null; /* a broken host hook: plain paper there, as before this existed */ }
-      if(!raw||typeof raw!=='object') return null;
-      if(!dayPf[dir]||dayPf[dir].raw!==raw){ const pf=printFor(raw); if(!pf||!pf.nb.pages.length) return null; const j=dir>0?0:pf.nb.pages.length-1; dayPf[dir]={raw,pf,j,pg:storedPgId(raw,j),extent:pageExtent(pf.nb.pages[j])}; }
-      const p=dayPf[dir]; return {id:raw.id,pg:p.pg,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>p.pf.printPage(p.j,ctx,dpr,h,null,null)}; }
+    function dayPic(dir,skip=0){
+      if(!edgeCan(dir)||!opts.edge.peek) return null;
+      // Count pages, not entries. Stop at a missing copy so a later date never fills its place.
+      const limit=skip+1;
+      for(let d=dir;Math.abs(d)<=limit;d+=dir){
+        let raw,entry;
+        try{ raw=opts.edge.peek(d); entry=limit===1&&raw&&opts.edge.entry?opts.edge.entry(d):null; }
+        catch(_){ return null; /* a broken preview hook leaves plain paper */ }
+        if(!raw||typeof raw!=='object') return null;
+        const old=dayPf[d], pf=old&&old.raw===raw?old.pf:printFor(raw);
+        if(!pf||!pf.nb.pages.length) return null;
+        const n=pf.nb.pages.length;
+        if(skip>=n){ dayPf[d]={raw,pf}; skip-=n; continue; }
+        const j=dir>0?skip:n-1-skip;
+        if(!old||old.pf!==pf||old.j!==j) dayPf[d]={raw,pf,j,pg:storedPgId(raw,j),extent:pageExtent(pf.nb.pages[j])};
+        const p=dayPf[d]; return {id:raw.id,pg:p.pg,entry:typeof entry==='string'?entry:null,extent:p.extent,print:(ctx,dpr,h)=>pf.printPage(j,ctx,dpr,h,null,null)};
+      }
+      return null;
+    }
     // The page id the NODE holds for page j of that copy, or null. Not the printed copy's: sanitize gives a page saved before
     // page ids (an old entry) a fresh random id, and the open's own sanitize another, so ink kept for it would match no page
     // here and the node would make a new page for it (review 2026-12-18). null: nothing can be held, so a stroke there is not
@@ -3823,7 +3837,7 @@
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
       pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },isCopy:(i)=>!!window.PANoteCopyPage&&PANoteCopyPage.isCopy(NB.pages[i]),   // the spread's pages drawn ahead (its warm)
-      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,openDay,prevDay:()=>dayPic(-1),
+      photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,openDay,prevDay:()=>dayPic(-1),beyond:dayPic,
       place:()=>opts.edge&&opts.edge.place?opts.edge.place():null,target:(d)=>opts.edge&&opts.edge.entry?opts.edge.entry(d):null,   // web/note-spread-side
       dateOf:(d)=>{ try{ return opts.edge&&opts.edge.date?String(opts.edge.date(d)||''):''; }catch(_){ return ''; /* a broken host hook: no label on that page, as before */ } },   // each page's date (web/note-spread-side dates). TODO(R4 seam): spread glue → its own part
       // A drawing tool for this press, or null: a finger only where Draw mode lets a finger draw (finger drawing on, no pen down: the palm rule of onDown).
@@ -5759,6 +5773,7 @@
       // holds now, so a copy made stale by another device is never the one written back. ro.page<0: land on
       // the last page (a backward turn).
       turning:()=>flipBusy(),                                   // a finger turn is under way: the host's idle work waits (the Journal's fill)
+      spreadOn:()=>!!(spreadView&&spreadView.on()),
       warmPeek:noteArrived,                                     // the host hands each read-ahead copy here so a cross-day drag (and the scroll view) paints at once
       // composing=false: no IME word carries into another note, and WebKit's focusout for the left Text mode comes late.
       reload:async(applyScope,ro)=>{ if(tool==='text') exitTextMode(); dropFlip('flip-reload'); clearSwipeGuards(); composing=false; userPicked=false;   // reset at the START: a tool tapped during the switch wins

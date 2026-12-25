@@ -39,10 +39,14 @@ button.sn-resume{min-height:44px;border:1px solid var(--line);border-radius:9px;
 .shelfitem .edit{align-self:flex-end;margin-top:7px}
 .shelfitem:after{content:'';position:absolute;left:22px;top:209px;width:13px;height:24px;clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);background:linear-gradient(90deg,#1a2b41,#4b5f77,#1a2b41);pointer-events:none}
 .tgt select{min-width:0}
-@media(prefers-color-scheme:dark){#app{--accent:#bad8ff;background:var(--bg);color:var(--text)}}
+@media(prefers-color-scheme:dark){
+ body{--accent-fill:#365d8b}
+ #sheetin .btns .arm{--danger:var(--danger-fill,#aa3935)}
+ #sheetin .btns .go{background:var(--accent-fill);border-color:var(--accent-fill)}
+ #app{--accent:#bad8ff;background:var(--bg);color:var(--text)}}
 .sn-tools{margin-top:12px}.tool{color:var(--accent);font-size:15px}.sn-hit{width:100%;text-align:left;margin:4px 0;overflow-wrap:anywhere}
 #sheetin .sn-choice{display:flex;align-items:center;gap:12px;min-height:44px;font-size:16px;color:var(--text)}
-#sheetin .sn-choice input{flex:none;margin:0;width:22px;height:22px;min-height:0;accent-color:var(--accent)}
+#sheetin .sn-choice input{flex:none;margin:0;width:22px;height:22px;min-height:0;accent-color:var(--accent-fill,var(--accent))}
 #sheetin .sn-choice select{flex:1;min-width:0}#sheetin .sub{margin:10px 0}
 #courses #course-pick,#starter .compact{display:none}
 @media(max-width:860px){

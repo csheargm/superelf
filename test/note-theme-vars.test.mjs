@@ -8,6 +8,7 @@
 //
 // The same two rules styled the image and photo menus, which had the defect all along and had
 // simply never been opened in the dark.
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ENGINE, CHAT, APP_SRC, stripComments } from './helpers-app.mjs';
@@ -18,7 +19,8 @@ import { ENGINE, CHAT, APP_SRC, stripComments } from './helpers-app.mjs';
 // blocks survive that — and one of them warns about --fg by name. Both are removed here, or the
 // test trips over the warning instead of the defect.
 const E = stripComments(ENGINE).replace(/\/\*[\s\S]*?\*\//g, '');
-const APP = APP_SRC['notes (template)'];
+// web.mjs also injects the shared palette into each app's head.
+const APP = APP_SRC['notes (template)'] + readFileSync(new URL('../web/theme-tokens.css', import.meta.url), 'utf8');
 
 test('the pad uses no colour variable the apps do not define', () => {
   // Every var(--x) the component reads must be declared by the page it is inlined into, or its

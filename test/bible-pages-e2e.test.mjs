@@ -388,3 +388,54 @@ test('[webkit-ci] landscape Bible with its own toolbar opens both chapters at th
     await checkChapterTop(frame,3);
   }finally{await reader.stop();}
 });
+
+test('[webkit-ci] verse handwriting stays on the same line across reading modes, appearance and reload',{skip,timeout:90000},async()=>{
+  const reader=await startBible(), wide={width:1180,height:820};
+  const ctx=await reader.browser.newContext({viewport:wide,hasTouch:true,colorScheme:'light'});
+  try{
+    let {page,frame}=await openBible(reader,ctx);
+    await frame.evaluate(()=>PAAppBar.hold(true));
+    await frame.locator('#bm-spread').click();
+    await frame.waitForSelector('#verses.bm-spread');
+    const record=await frame.evaluate(async()=>{
+      const list=document.querySelector('#verses'), mid=list.getBoundingClientRect().left+list.clientWidth/2;
+      const row=[...list.querySelectorAll('.verse')].find(v=>v.getBoundingClientRect().left>mid);
+      const {left:x,top:y}=row.querySelector('.ven').getBoundingClientRect();
+      INK.setPen({c:'#000000',w:5,t:'pen'});
+      await __pen.stroke({id:88,pts:[[x+10,y+10],[x+50,y+10],[x+90,y+10]],dt:12},(a,b)=>[a,b]);
+      return INK.groups().at(-1);
+    });
+    assert.equal(record.strokes[0].c,'#000000');
+    async function check(label,dark=false){
+      await frame.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+      const state=await frame.evaluate(()=>{
+        const {g,at,orphan}=INK.placements().at(-1), cv=INK.canvas;
+        const row=document.querySelector('.verse[data-n="'+g.verse+'"] .ven').getBoundingClientRect();
+        const rect=cv.getBoundingClientRect(), [dx,dy]=g.strokes[0].p[1], x=at.ox+dx*at.s,y=at.oy+dy*at.s;
+        const pixel=cv.getContext('2d').getImageData(x*cv.width/rect.width,y*cv.height/rect.height,1,1).data;
+        return {g,orphan,inside:x+rect.left>=row.left&&x+rect.left<=row.right&&y+rect.top>=row.top&&y+rect.top<=row.bottom,pixel:[...pixel]};
+      });
+      assert.deepEqual(state.g,record,label);
+      assert.ok(!state.orphan&&state.inside,label+' stays inside the original verse line');
+      assert.ok(state.pixel[3]>120&&(dark?state.pixel[0]>=130:state.pixel[0]===0),label+' ink pixel '+state.pixel);
+    }
+    await check('two pages, continuous');
+    await frame.locator('#bm-pages').click();
+    await check('two pages, paged');
+    await page.setViewportSize({width:820,height:1180});
+    await frame.waitForSelector('#verses:not(.bm-spread)');
+    await check('portrait');
+    await page.setViewportSize(wide);
+    await frame.waitForSelector('#verses.bm-spread');
+    await frame.locator('#bm-spread').click();
+    await check('single page');
+    await frame.locator('#bm-pages').click();
+    await check('single page, continuous');
+    await page.emulateMedia({colorScheme:'dark'});
+    await check('night',true);
+    await frame.evaluate(()=>Promise.all([...inkSaves.values()].map(v=>v.run)));
+    await page.close();
+    ({page,frame}=await openBible(reader,ctx));
+    await check('reopened in daylight');
+  }finally{await ctx.close();await reader.stop();}
+});

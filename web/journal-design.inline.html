@@ -2,10 +2,10 @@
 <style id="pj-design">
 :root{--pj-cover:#22544a;--pj-ink:#183f38;--pj-quiet:#536d62;--pj-soft:#e4efe9;--pj-paper:#fffdf7;--pj-table:#e9ede7;--pj-rule:#d9e1d8}
 @media(prefers-color-scheme:dark){
- :root{--pj-cover:#46776a;--pj-ink:#d9f1e5;--pj-quiet:#b0cbbd;--pj-soft:#24453b;--pj-paper:#192822;--pj-table:#11211c;--pj-rule:#384d43}
+ :root{--pj-fill:#376d5d;--pj-cover:#46776a;--pj-ink:#d9f1e5;--pj-quiet:#b0cbbd;--pj-soft:#24453b;--pj-paper:#192822;--pj-table:#11211c;--pj-rule:#384d43}
 }
 body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
- --accent:var(--pj-ink);--text:var(--pj-ink);--muted:var(--pj-quiet);--line:var(--pj-rule);--card:var(--pj-paper);--bg:var(--pj-table);--pan-bg:var(--pj-table)
+ --accent:var(--pj-ink);--accent-fill:var(--pj-fill,var(--pj-ink));--text:var(--pj-ink);--muted:var(--pj-quiet);--line:var(--pj-rule);--card:var(--pj-paper);--bg:var(--pj-table);--pan-bg:var(--pj-table)
 }
 /* The binding is an inert edge, outside the draw and flip layers. No padding or change to the ink origin. */
 .pan-fs .pan::before,.pan-fs .pan::after{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;border-radius:17px}
@@ -57,6 +57,7 @@ body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
 .paw-win .pac-title,.pac-fs .pac-title{font:600 17px Georgia,"Songti SC","PingFang SC",serif}
 .pac .pac-m.me{color:var(--pj-ink);background:var(--pj-soft);border:0}
 .pac .pac-m.ai{background:none;color:var(--pj-ink);border:0}
+body .pa-notice.info{background:var(--accent-fill)}
 .pac .pac-go{background:var(--pj-cover);color:#fff}
 .pac .pac-row{box-shadow:0 4px 18px #12352e16;border-color:var(--pj-rule)}
 .pj-helper{display:flex;align-items:center;gap:6px;padding:6px 10px;overflow:auto;flex-shrink:0;border-bottom:1px solid var(--pj-rule)}
@@ -74,7 +75,7 @@ body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
 .pj-panel::backdrop{background:#10231c18}
 .pj-panel button,.pj-panel input{font:inherit;min-height:44px;min-width:44px;background:transparent;color:inherit;border:0;border-radius:12px;cursor:pointer}
 .pj-panel button:hover,.pj-panel button:focus-visible{background:var(--pj-soft)}
-.pj-panel button.pj-done{font:600 15px system-ui;background:var(--pj-ink);color:var(--pj-paper);padding:0 14px;border-radius:22px}
+.pj-panel button.pj-done{font:600 15px system-ui;background:var(--accent-fill);color:white;padding:0 14px;border-radius:22px}
 .pj-panel header,.pj-panel footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .pj-panel h2{margin:0;font:500 24px Georgia,"Songti SC","PingFang SC",serif}
 .pj-panel input{display:block;margin:14px 0;width:100%;font:500 23px Georgia,"Songti SC","PingFang SC",serif;cursor:text;border:1px solid var(--pj-rule);padding:10px}

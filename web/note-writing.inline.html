@@ -1,6 +1,8 @@
 <style>
 .pan-textlayer [data-pan-box]{position:absolute;overflow-wrap:anywhere;white-space:pre-wrap;min-height:1.6em}
 .pan-textlayer.pan-txted [data-pan-box]{outline:1px dashed #70848288;outline-offset:3px}
+.pan-box-handle{position:absolute;z-index:5;display:grid;place-items:center;width:44px;height:44px;touch-action:none;user-select:none;
+  padding:0;border:none;background:radial-gradient(circle,var(--accent-fill,var(--accent,#175c50)) 14px,transparent 15px);color:white;font-size:20px}
 .pan-place-box{cursor:crosshair}
 dialog.pan-page-dialog{margin:auto;inset:0;position:fixed;width:min(380px,90vw);height:fit-content;background:var(--card,#fff);color:inherit;border:1px solid var(--line,#ddd);border-radius:18px;
   padding:20px;max-height:88vh;overflow:auto;box-sizing:border-box}
@@ -20,14 +22,72 @@ dialog.pan-page-dialog{margin:auto;inset:0;position:fixed;width:min(380px,90vw);
 <script>
 window.PANoteWriting=(()=>{
   // Only these coordinates survive sanitization. Never accept position CSS from pasted HTML.
-  function position(box,coords){
+  function position(box,coords,width){
     if(!/^\d{1,2},\d{1,5}$/.test(coords)) return;
     const [left,top]=coords.split(',').map(Number);
     if(left>85) return;
     box.dataset.panBox=coords;
-    box.style.left=left+'%'; box.style.top=top+'px'; box.style.width=Math.min(40,99-left)+'%';
+    box.style.left=left+'%'; box.style.top=top+'px'; if(/^\d{1,2}$/.test(width)&&+width>=14&&+width<=99-left) box.dataset.panWidth=width;
+    box.style.width=(box.dataset.panWidth||Math.min(40,99-left))+'%';
+  }
+  // Keep the two handles outside contenteditable so copying and saving only see the writing.
+  function boxHandles(layer,editable,input){
+    let box,move,size,observer;
+    const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
+    function clear(){
+      observer?.disconnect(); move?.remove(); size?.remove(); box=null;
+    }
+    function place(){
+      if(!box) return;
+      if(!editable()||!layer.contains(box)) return clear();
+      const x=box.offsetLeft,y=box.offsetTop-layer.scrollTop,w=box.offsetWidth,h=box.offsetHeight;
+      move.style.left=clamp(x+w/2-22,0,layer.clientWidth-44)+'px';
+      move.style.top=(y<40?y+h:y-40)+'px';
+      size.style.left=clamp(x+w-16,0,layer.clientWidth-44)+'px';
+      size.style.top=(y+h-12)+'px';
+    }
+    function handle(label,icon,resize){
+      const b=document.createElement('button');
+      b.type='button'; b.className='pan-box-handle'; b.title=label; b.setAttribute('aria-label',label);
+      b.textContent=icon; b.style.cursor=resize?'ew-resize':'move';
+      layer.parentElement.append(b);
+      b.onpointerdown=e=>{
+        if(!box||!editable()||!e.isPrimary||e.button!==0) return;
+        e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId);
+        const target=box, rect=layer.getBoundingClientRect();
+        const [x,y]=box.dataset.panBox.split(',').map(Number);
+        const width=Math.round(100*box.offsetWidth/layer.clientWidth);
+        b.onpointermove=p=>{
+          if(p.pointerId!==e.pointerId||target!==box||!editable()) return;
+          const dx=Math.round(100*(p.clientX-e.clientX)/rect.width);
+          const dy=Math.round((p.clientY-e.clientY)*layer.offsetHeight/rect.height);
+          if(resize) position(box,box.dataset.panBox,clamp(width+dx,14,99-x));
+          else position(box,clamp(x+dx,1,Math.min(85,99-width))+','+clamp(y+dy,0,Math.max(0,layer.scrollHeight-box.offsetHeight)),width);
+          place();
+        };
+        b.addEventListener('lostpointercapture',()=>{
+          b.onpointermove=null;
+          if(target===box&&editable()) input();
+        },{once:true});
+      };
+      return b;
+    }
+    function select(next){
+      if(next===box) return;
+      clear();
+      if(!next||!editable()) return;
+      box=next;
+      move=handle('Move text box','✥',false);
+      size=handle('Resize text box','↔',true);
+      if(window.ResizeObserver){ observer=new ResizeObserver(place); observer.observe(box); }
+      place();
+    }
+    layer.addEventListener('scroll',place,{passive:true});
+    layer.addEventListener('input',place);
+    return {select,clear};
   }
   function boxes(layer,button,editable,input,flash,trimTapPads){
+    const handles=boxHandles(layer,editable,input);
     function arm(on){
       button.setAttribute('aria-pressed',String(on)); button.classList.toggle('on',on);
       layer.classList.toggle('pan-place-box',on);
@@ -37,7 +97,8 @@ window.PANoteWriting=(()=>{
       if(layer.classList.contains('pan-place-box')) flash('轻点放置文本框 · Tap to place a text box');
     });
     layer.addEventListener('click',e=>{
-      if(!layer.classList.contains('pan-place-box')||!editable()) return;
+      if(!editable()) return;
+      if(!layer.classList.contains('pan-place-box')) return handles.select(e.target.closest('[data-pan-box]'));
       e.preventDefault(); e.stopImmediatePropagation(); arm(false); trimTapPads();
       const r=layer.getBoundingClientRect();
       const x=Math.min(85,Math.max(1,Math.round(100*(e.clientX-r.left)/r.width)));
@@ -45,7 +106,7 @@ window.PANoteWriting=(()=>{
       const box=document.createElement('div');
       position(box,x+','+y);
       box.append(document.createElement('br')); layer.append(box);
-      layer.focus({preventScroll:true}); window.getSelection().collapse(box,0); input();
+      layer.focus({preventScroll:true}); window.getSelection().collapse(box,0); handles.select(box); input();
     },true);
     layer.addEventListener('beforeinput',e=>{
       const n=window.getSelection()?.anchorNode;
@@ -54,10 +115,10 @@ window.PANoteWriting=(()=>{
       // Enter must not clone the positioned block on top of itself.
       if(e.inputType==='insertParagraph'){ e.preventDefault(); document.execCommand('insertLineBreak'); }
       if(e.inputType==='deleteContentBackward'&&!box.textContent&&window.getSelection().isCollapsed){
-        e.preventDefault(); box.remove(); input();
+        e.preventDefault(); handles.clear(); box.remove(); input();
       }
     });
-    return {cancel:()=>arm(false)};
+    return {cancel:()=>{ arm(false); handles.clear(); }};
   }
   // A selection crossing paragraphs must not split the first heading or the last list.
   // Measure before writing so relative changes preserve each run's own size.

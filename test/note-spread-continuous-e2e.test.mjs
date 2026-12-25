@@ -94,14 +94,30 @@ test(`[webkit-ci] ${ENGINE} a spread shared by two days curls during the drag in
     assert.ok(await A.swipe(1, true) > 0);
     await A.quiet();
     await A.shows(0, 1, 'd0 1 / 1', 'cancel keeps the starting spread');
-    const forward = await A.swipe(1);
+    const forward = await A.swipe(1, false, true);
     await A.shows(2, 3, 'd2 1 / 1', 'one spread ahead');
     await A.openDay('d3');
     await A.shows(2, 3, 'd3 1 / 1', 'right page active');
-    const backward = await A.swipe(-1);
+    const backward = await A.swipe(-1, false, true);
     await A.shows(0, 1, 'd1 1 / 1', 'one spread back');
-    console.log('Fold visible during 14 drag frames', { forward, backward });
-    assert.ok(forward > 0 && backward > 0);
+    assert.ok(forward.frames > 0 && backward.frames > 0);
+    assert.deepEqual([forward.exposed, backward.exposed], [3, 0], 'the exposed canvas shows the destination ink before lift');
+    assert.deepEqual(A.errs, []);
+  } finally { await ctx.close(); }
+});
+
+test(`[webkit-ci] ${ENGINE} two-page entries expose the outer page of the adjacent date before lift`, { skip: skip || tooEarly, timeout: 90000 }, async () => {
+  seed([2, 2]);
+  const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true, reducedMotion: 'no-preference' });
+  try {
+    const A = await open(ctx);
+    await A.openDay('d0');
+    await A.tool('pen');
+    await A.shows(0, 1, 'd0 1–2 / 2', 'first date');
+    assert.equal((await A.swipe(1, false, true)).exposed, 3);
+    await A.shows(2, 3, 'd1 1–2 / 2', 'second date');
+    assert.equal((await A.swipe(-1, false, true)).exposed, 0);
+    await A.shows(0, 1, 'd0 1–2 / 2', 'first date again');
     assert.deepEqual(A.errs, []);
   } finally { await ctx.close(); }
 });
