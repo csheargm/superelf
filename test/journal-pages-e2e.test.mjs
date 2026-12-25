@@ -42,6 +42,13 @@ test('[webkit-ci] Journal title, lazy thumbnails and reordering survive reopen',
     await p.mouse.move(handle.x+15,handle.y+15);
     await p.mouse.down();
     await p.mouse.move(dest.x+30,dest.y+25,{steps:6});
+    // A second pointer (a finger while the mouse drags) lifts over another card: the drag is not its to end.
+    await f.locator('[data-page="4"]').evaluate(card=>{
+      const box=card.getBoundingClientRect(), at={clientX:box.x+30,clientY:box.y+25,pointerId:4242,isPrimary:true,pointerType:'touch',bubbles:true};
+      for(const type of ['pointermove','pointerup']) card.dispatchEvent(new PointerEvent(type,at));
+    });
+    assert.equal(await f.locator('.pj-pages .pj-card[data-drag]').count(),1,'the drag is still held by its own pointer');
+    assert.equal(await f.locator('.pj-card[data-after] [data-page]').getAttribute('data-page'),'2','the drop mark stays where the dragging pointer is');
     await p.mouse.up();
     await f.locator('.pan-flash.on').filter({hasText:/Page moved|页面已移动/}).waitFor();
     assert.match(await f.locator('.pan-textlayer:not([aria-hidden])').textContent(),/^Winter walk 1The trail/);

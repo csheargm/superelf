@@ -190,7 +190,7 @@ window.PAJournalDesign=(()=>{
     list.children[info.cur]?.scrollIntoView({block:'center'});
   }
   function enableMoves(dialog,list,move){
-    let drag;
+    let drag,pointer;   // only the pointer that began a drag may move or end it: a second finger or a mouse is ignored
     const index=card=>Number(card.querySelector('[data-page]').dataset.page);
     function target(e){
       return document.elementFromPoint(e.clientX,e.clientY)?.closest('.pj-card');
@@ -201,20 +201,20 @@ window.PAJournalDesign=(()=>{
     }
     list.onpointerdown=e=>{
       const grip=e.target.closest('[data-grip]');
-      if(!grip||!e.isPrimary||e.button!==0) return;
-      drag=grip.closest('.pj-card');
+      if(drag||!grip||!e.isPrimary||e.button!==0) return;
+      drag=grip.closest('.pj-card');pointer=e.pointerId;
       grip.setPointerCapture(e.pointerId);
       drag.dataset.drag='';
     };
     function clear(){ for(const card of list.querySelectorAll('[data-before],[data-after]')){ delete card.dataset.before;delete card.dataset.after; } }
     list.onpointermove=e=>{
-      if(!drag||!e.isPrimary) return;
+      if(!drag||e.pointerId!==pointer) return;
       clear();
       const card=target(e);
       if(card&&card!==drag) card.dataset[index(card)<index(drag)?'before':'after']='';
     };
     list.onpointercancel=list.onpointerup=e=>{
-      if(!drag||!e.isPrimary) return;
+      if(!drag||e.pointerId!==pointer) return;
       const card=target(e), from=index(drag);
       clear(); delete drag.dataset.drag; drag=null;
       if(card&&e.type==='pointerup') finish(from,index(card));
