@@ -1,4 +1,13 @@
 {
+  "v6.1.2": {
+    "date": "2026-12-25",
+    "time": "2026-12-25T21:18:49.835Z",
+    "features": [],
+    "fixes": [
+      "fix: 进入文字模式后保留选区 · Keep text selected when entering PANote Text mode"
+    ],
+    "through": "9db58c75388e9f0c2a9fa9252d297129b541a573"
+  },
   "v6.1.1": {
     "date": "2026-12-25",
     "time": "2026-12-25T20:26:26.102Z",
