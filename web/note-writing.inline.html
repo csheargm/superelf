@@ -124,7 +124,11 @@ window.PANoteWriting=(()=>{
           }
         }
         nb.pages.splice(dest,0,item);
-        await apply(dest);
+        const result=await apply(dest);
+        if(result?.ok&&current().pg===item){
+          if(action==='duplicate') flash('已创建副本 · Page duplicated');
+          if(action==='paste') flash('已粘贴页面 · Page pasted');
+        }
       };
       document.body.append(dialog); dialog.showModal();
     }

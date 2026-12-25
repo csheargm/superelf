@@ -147,8 +147,11 @@ test('[webkit-ci] Journal shows formatted text on duplicated and pasted pages, i
       const d=f.locator('.pan-page-dialog');
       const button=d.locator('button[value="'+name+'"]');
       assert.ok(await button.isEnabled(),name);
+      const notice=f.locator('.pan-flash.on');
       await button.click();
       await d.waitFor({state:'detached'});
+      if(name==='duplicate') await notice.filter({hasText:/Page duplicated|已创建副本/}).waitFor({timeout:5000});
+      if(name==='paste') await notice.filter({hasText:/Page pasted|已粘贴页面/}).waitFor({timeout:5000});
     };
     await check(f);
     await action('duplicate');
