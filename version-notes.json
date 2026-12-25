@@ -1,4 +1,13 @@
 {
+  "v6.0.0": {
+    "date": "2026-12-24",
+    "time": "2026-12-25T06:45:21.884Z",
+    "features": [
+      "feat: 可移动文本框、跨日翻页与夜间笔迹 · Move and resize text boxes, preview Journal turns and improve dark controls and verse ink"
+    ],
+    "fixes": [],
+    "through": "f54bf4fa78d41008b80d5dacab190057046f3e50"
+  },
   "v5.99.3": {
     "date": "2026-12-24",
     "time": "2026-12-25T05:44:45.159Z",
