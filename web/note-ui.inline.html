@@ -250,8 +250,8 @@
 .pan-tbtn{width:38px;height:38px;border:none;border-radius:10px;background:none;color:var(--text,#1c1e1d);font-size:17px;
   display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;line-height:1;flex-shrink:0}
 .pan-tbtn:active{background:var(--pan-bg,#eceded)}
-.pan-tbtn.on{background:var(--accent,#0f6355);color:#fff}
-.pan-delconfirm{background:var(--danger,#c8433b)!important;color:#fff!important}
+.pan-tbtn.on{background:var(--accent-fill,var(--accent,#0f6355));color:#fff}
+.pan-delconfirm{background:var(--danger-fill,#aa3935)!important;color:#fff!important}
 .pan-tbtn:disabled{opacity:.32;cursor:default}
 .pan-sep{width:1px;height:24px;background:var(--line,#e6e6e6);margin:0 2px;flex-shrink:0}
 .pan-sw{width:22px;height:22px;border-radius:50%;border:2px solid var(--card,#fff);
@@ -343,7 +343,7 @@
 .pan-sizehdr{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted,#6b7370)}
 .pan-sizelbl{font-weight:600}
 .pan-sizeval{font-variant-numeric:tabular-nums}
-.pan-sizerange{width:100%;accent-color:var(--accent,#0f6355);cursor:pointer}
+.pan-sizerange{width:100%;accent-color:var(--accent-fill,var(--accent,#0f6355));cursor:pointer}
 .pan-sizeends{display:flex;justify-content:space-between;font-size:11px;color:var(--muted,#6b7370)}
 .pan-more{width:26px;height:26px;padding:0;border:none;border-radius:50%;background:none;cursor:pointer}
 .pan-more::-webkit-color-swatch-wrapper{padding:0}
@@ -408,7 +408,7 @@
 .pan-fmt.on{display:flex}
 .pan-fmtbtn{width:32px;height:32px;border:none;border-radius:8px;background:none;color:var(--text,#1c1e1d);
   font-size:15px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;flex-shrink:0}
-.pan-fmtbtn:active,.pan-fmtbtn.on{background:var(--accent,#0f6355);color:#fff}
+.pan-fmtbtn:active,.pan-fmtbtn.on{background:var(--accent-fill,var(--accent,#0f6355));color:#fff}
 .pan-font{max-width:7em}
 .pan-font,.pan-fmtsize{height:30px;border:1px solid var(--line,#e6e6e6);border-radius:8px;background:var(--card,#fff);
   color:var(--text,#1c1e1d);font-size:13px;flex-shrink:0}
@@ -430,7 +430,7 @@
 .pan-linkurl{flex:1;min-width:0;height:32px;padding:0 8px;border:1px solid var(--line,#e6e6e6);border-radius:8px;
   background:var(--card,#fff);color:var(--text,#1c1e1d);font-size:16px}
 .pan-linkok,.pan-linkrm{height:30px;padding:0 10px;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
-.pan-linkok{background:var(--accent,#0f6355);color:#fff}
+.pan-linkok{background:var(--accent-fill,var(--accent,#0f6355));color:#fff}
 .pan-linkrm{background:none;color:#c0392b}   /* the pad's one "this removes something" red (.pan-photoopt.del) */
 /* Highlight-colour popover (T-mode): the shared swatch grid, positioned under the highlighter
    button (fixed, like the formatting bar it belongs to). Reuses .pan-swgrid/.pan-sw + COLORS (R3). */
@@ -452,7 +452,7 @@
 .pan-save{position:absolute;left:50%;transform:translateX(-50%);z-index:9;display:none;
   top:calc(var(--pan-toolstop,32px) + 46px);align-items:center;justify-content:center;
   max-width:calc(100% - 24px);padding:7px 13px;border-radius:999px;cursor:pointer;
-  background:var(--danger,#c8433b);color:#fff;font-size:12.5px;font-weight:600;line-height:1.3;
+  background:var(--danger-fill,#aa3935);color:#fff;font-size:12.5px;font-weight:600;line-height:1.3;
   text-align:center;box-shadow:0 3px 14px rgba(0,0,0,.3)}
 .pan-save.on{display:flex}
 /* Locked-note curtain — the LOAD half of the data-loss protection (V1). While the pad could not
@@ -471,7 +471,7 @@
 .pan-lockmsg{font-size:15px;font-weight:700;line-height:1.45;max-width:34em}
 .pan-lockwhy{font-size:12.5px;color:var(--muted,#6b7370);line-height:1.5;max-width:34em;word-break:break-word}
 .pan-lockbtn{border:none;border-radius:10px;padding:9px 18px;font-size:14px;font-weight:600;cursor:pointer;
-  background:var(--accent,#0f6355);color:#fff}
+  background:var(--accent-fill,var(--accent,#0f6355));color:#fff}
 .pan-lockbtn:disabled{opacity:.5;cursor:default}
 /* OPENING（正在打开）: a load still in flight is not a fault. The curtain is see-through (a read-ahead copy of the
    note stays visible under it, read-only), says only "Opening…", and offers no Retry until PENDING_STALL_MS. */
@@ -1711,14 +1711,14 @@
           '<div class="pan-sizeends"><span>Fine</span><span>Thick</span></div>'+
         '</div>'+
         '<label class="pan-poprow pan-fingerrow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
-          '<input type="checkbox" class="pan-fingercb" style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
+          '<input type="checkbox" class="pan-fingercb" style="width:16px;height:16px;accent-color:var(--accent-fill,var(--accent,#0a7a5a))">'+
           '<span style="font-size:13px">允许手指 · Allow finger drawing</span>'+
         '</label>'+
         /* Print setting. Lives beside finger-draw because it is the same KIND of thing: a device
            preference the shell stores and broadcasts, not part of any note. Default ON — a printer
            laying a full-bleed paper tint over every sheet is almost never what someone wants. */
         '<label class="pan-poprow pan-inkrow" style="cursor:pointer;user-select:none;gap:8px;align-items:center">'+
-          '<input type="checkbox" class="pan-inkcb" checked style="width:16px;height:16px;accent-color:var(--accent,#0a7a5a)">'+
+          '<input type="checkbox" class="pan-inkcb" checked style="width:16px;height:16px;accent-color:var(--accent-fill,var(--accent,#0a7a5a))">'+
           '<span style="font-size:13px">仅打印墨迹（白纸） · Print ink only, white paper</span>'+
         '</label>'+
         /* Diagnostics, beside the other device-level Pencil settings rather than a toolbar button:
