@@ -261,11 +261,20 @@
       paint.paint(placements(),!!cur);   // placements() lays the bucket out first: the canvas must cover it; the drawing pass is PAInkPaint's
     }
     // Two passes, the pad's compose order (PAInkPaint's fill): every highlighter stroke first, then the ink over it. A stroke with no t (written before the pen sheet) is a pen stroke.
+    // Lighten dark pen ink on night paper at paint time only. The saved stroke and pen choice stay exact.
+    const night=window.matchMedia?.('(prefers-color-scheme: dark)');
+    function penColor(c){
+      if(!night?.matches||!/^#[0-9a-f]{6}$/i.test(c)) return c;
+      const rgb=parseInt(c.slice(1),16), r=rgb>>16, g=rgb>>8&255, b=rgb&255;
+      if(0.2126*r+0.7152*g+0.0722*b>=145) return c;
+      const lift=v=>Math.round(145+v*110/255);
+      return 'rgb('+lift(r)+','+lift(g)+','+lift(b)+')';
+    }
     const isHl=s=>s.t==='highlighter';
     function drawGroup(ctx,g,at,hl){ if(!at) return;
-      for(const s of g.strokes) if(isHl(s)===hl) ink.drawStroke(ctx,s.p.map(p=>({x:at.ox+p[0]*at.s,y:at.oy+p[1]*at.s,p:p[2]})),s.c,s.w*at.s,s.t||'pen',s.a); }
+      for(const s of g.strokes) if(isHl(s)===hl) ink.drawStroke(ctx,s.p.map(p=>({x:at.ox+p[0]*at.s,y:at.oy+p[1]*at.s,p:p[2]})),hl?s.c:penColor(s.c),s.w*at.s,s.t||'pen',s.a); }
     // segTo sets only the width: the live stroke takes the chosen colour here, or it paints canvas-default black until lift.
-    function drawLive(ctx,pts,from){ ctx.save(); ctx.strokeStyle=pen.c; ctx.lineCap='round'; for(let i=Math.max(1,from);i<pts.length;i++) ink.segTo(ctx,pen.w,i>=2?pts[i-2]:null,pts[i-1],pts[i]); ctx.restore(); }
+    function drawLive(ctx,pts,from){ ctx.save(); ctx.strokeStyle=penColor(pen.c); ctx.lineCap='round'; for(let i=Math.max(1,from);i<pts.length;i++) ink.segTo(ctx,pen.w,i>=2?pts[i-2]:null,pts[i-1],pts[i]); ctx.restore(); }
     function schedule(){ if(scheduled||dead) return; scheduled=true; const raf=window.requestAnimationFrame||(f=>setTimeout(f,0)); raf(()=>{ scheduled=false; reflow(); }); }
 
     // ── Pen capture: pen only, capture phase (the list's tap and long-press never see the Pencil; touch and mouse pass), by THE STROKE RULE (top).
@@ -298,6 +307,7 @@
     const offs=[], listen=(t,type,fn,opt)=>{ t.addEventListener(type,fn,opt); offs.push(()=>t.removeEventListener(type,fn,opt)); };
     listen(container,'pointerdown',onDown,{capture:true,passive:false}); listen(window,'pointerdown',onDownOut,true); listen(container,'click',onClick,true);
     listen(window,'pointermove',onMove,{passive:false}); listen(window,'pointerup',onUp); listen(window,'pointercancel',onCancel);
+    if(night?.addEventListener) listen(night,'change',relaid);
     listen(window,'resize',relaid); listen(window,'orientationchange',relaid); listen(window,'message',onMsg);
     // The Pencil guard set from the pad (R3), narrowed to the STYLUS: a finger touch still scrolls and
     // selects the list natively; a selection start is stopped only while a stroke is in progress.
