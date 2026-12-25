@@ -100,6 +100,15 @@ const typeWatch = async (p, f, n) => { const seen = [];
 test('[webkit-ci] keyboard up, typing 20 characters on a visible line: scrollTop never changes', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 834, height: 1078 } }); const p = await ctx.newPage();
   const frame = await openJournal(p); await textMode(frame);
+  // The previous mode's left offset must not temporarily wrap Text tools before the placer centers them.
+  const heights=await frame.locator('.panf').evaluate(bar=>{
+    const left=bar.style.left, normal=bar.offsetHeight;
+    bar.style.left='160px';
+    const shifted=bar.offsetHeight;
+    bar.style.left=left;
+    return [normal,shifted];
+  });
+  assert.equal(heights[0],heights[1],'the keyboard lift measures the final toolbar height');
   await caretLowIn(frame, KB);
   await kb(p, KB);
   await waitFor(async () => { const w = await where(frame); return w.caret <= w.ih - KB ? w : null; }, 'the caret line is lifted first');
