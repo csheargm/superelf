@@ -140,8 +140,10 @@ window.PAJournalDesign=(()=>{
           const saved=await c.pad.flush();
           if(!saved.ok){ c.pad.flash(saved.error||'未保存 · Could not save');return; }
         }
-        await c.flushIndex();
-      }finally{ d.close(); }
+        const flushed=await c.flushIndex();
+        if(!flushed.ok){ c.pad.flash(flushed.error||'未保存 · Could not save');d.inert=false;return; }
+        d.close();
+      }catch(e){ d.inert=false;c.pad.flash(e?.message||'未保存 · Could not save'); }
     };
     d.showModal();input.select();
   }
