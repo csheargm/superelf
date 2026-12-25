@@ -62,8 +62,9 @@ h2{font:700 22px/1.2 Georgia,"Times New Roman","PingFang SC","Hiragino Sans GB",
 <div id="app">
   <div id="top">
     <div id="tabs">
-      <button type="button" id="tab-home" class="on">Home 主页</button>
-      <button type="button" id="tab-lib">Library 书架</button>
+      <button type="button" id="tab-home" class="on">Books 书架</button>
+      <button type="button" id="tab-recent">Recent 最近</button>
+      <button type="button" id="tab-lib">Search 搜索</button>
     </div>
     <button class="sn-btn" id="general">✦ Ask Elf</button><div id="gearhost"></div>
   </div>
@@ -114,7 +115,7 @@ window.addEventListener('pagehide',()=>{ flushIdx(); }); if(window.PABusy) PABus
 const textOf=(nb)=>{ for(const p of (nb.pages||[])){ const t=String(p.pageHtml||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim(); if(t) return t.slice(0,120); } return ''; };
 if(window.PATips) PATips.register({id:'sn-swipe-turn',anchor:'.pan-pages',text:'Swipe the page sideways to turn it. · 横向滑动页面即可翻页。',when:()=>!document.querySelector('.pan-fingerbtn.on')});   // before the pad's own tips; not while a finger draws
 const pad=PANote.fullscreen({
-  pages:true, float:false, toolByContent:false, curl:true, continuous:true,   // shared page modes within one notebook
+  pages:true, float:false, toolByContent:false, curl:true, continuous:true, bottomTools:true,   // shared page modes within one notebook
   tool:'pen',
   title:'Notebook',
   noteKey:()=>curId||'none',
@@ -172,10 +173,10 @@ const sorted=()=>PAStudyReader.withPlaces(idx.notebooks).sort((a,b)=>(b.opened||
   return PABookshelf.cover({...n,detail:(n.pages||1)+' p, '+ago(n.updated||n.created)+pdfBadge(n)});
 }
 const pdfBadge=(n)=>!isPdf(n)?'':n.src.state==='done'?', PDF':n.id===importing?', importing 导入中':', import stopped at '+n.src.done+'/'+n.src.total+' 导入停于 '+n.src.done+'/'+n.src.total;   // ',' not ' · ': PALang would split the line
-function shelfItem(n){ return '<div class="shelfitem">'+coverHtml(n)+'<button type="button" class="edit" data-edit="'+esc(n.id)+'">Edit 编辑</button></div>'; }
+function shelfItem(n){ return '<div class="shelfitem">'+coverHtml(n)+PAStudy.plate(n)+'<button type="button" class="edit" data-edit="'+esc(n.id)+'">Edit 编辑</button></div>'; }
 const addCover=PABookshelf.add('New notebook','新建笔记本');
 function render(){
-  $('#tab-home').classList.toggle('on',tab==='home'); $('#tab-lib').classList.toggle('on',tab==='lib');
+  for(const b of $('#tabs').children) b.classList.toggle('on',b.id==='tab-'+tab);
   const box=$('#scroll'), list=sorted(), keep=box.scrollTop;
   if(!idxF.loaded&&!idxF.error){ box.innerHTML='<div class="empty">Loading… 加载中</div>'; return; }
   PAStudy.render(box,list);
@@ -190,7 +191,7 @@ $('#scroll').addEventListener('click',(ev)=>{
   else if(b.dataset.tool) PAStudyReader.tool(b.dataset.tool);
   else PAStudy.action(b);
 });
-$('#tab-home').addEventListener('click',()=>{ tab='home'; render(); }); $('#tab-lib').addEventListener('click',()=>{ tab='lib'; render(); });
+for(const b of $('#tabs').children) b.onclick=()=>{ tab=b.id.slice(4); $('#scroll').scrollTop=0; render(); };
 
 // ── new / edit sheet (in-page, no browser dialogs) ─────────────────────────────────────
 let sw=0;

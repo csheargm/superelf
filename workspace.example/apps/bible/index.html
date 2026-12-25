@@ -1234,6 +1234,16 @@ const chatData={
   getLabel:(k)=> (window.PADrawerSummary&&PADrawerSummary.isScope(k)) ? PADrawerSummary.titleOf(PADrawerSummary.periodOfScope(k)) : k==='general' ? 'Bible '+"圣经" : scopeRef(),   // chip in the chat list
   enhance:(el)=>linkifyVerses(el),   // make verse references in AI replies clickable (fullscreen's ✕ closes)
   getConvoId:convoIdFor,
+  onAddToNote:async(text,key,path)=>{
+    // A verse thread follows its passage. A whole-Bible answer goes into the current chapter's general note.
+    const chapterPath=ANN_PATH;
+    const current=()=>!ANN_BLOCKED&&!ANN_LOADING&&chapterPath===ANN_PATH&&chapterPath===annPath()
+      &&key===scopeKey()&&(key==='general'||path===chapterPath);
+    if(!current()) return false;
+    if(chatFsUp()) aiChat.hide();
+    if(!noteShown()) await openPanel('note');
+    return current()&&noteShown()&&_drawPath===chapterPath&&_drawScope===key&&drawPad.appendAnswer(text);
+  },
   memoryPage:(scope,path)=>path&&(noteShown()&&_drawPath===path&&_drawScope===scope
     ?PANote.memoryPage(drawPad,{path,scope}):{path,scope,page:0}),
   scopeAt:(k)=>(k==null||k===''||k==='general'||(window.PADrawerSummary&&PADrawerSummary.isScope(k)))?undefined:ANN_PATH,   // the chapter file a verse key belongs to (PAChat hands it back to setConvoId and keeps a loaded thread by it); the whole-Bible chat, a summary and an unkeyed New Chat belong to no chapter

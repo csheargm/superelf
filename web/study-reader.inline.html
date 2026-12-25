@@ -7,6 +7,7 @@
 #sn-side.sn-fold .sn-nav{padding:0}
 #sn-focus{white-space:nowrap}
 body.sn-split .pan-fs{right:min(40vw,510px)}
+#sn-side.sn-wide .pac-to-note{display:none}
 #sn-side.sn-wide{width:min(100%,760px);box-shadow:-8px 0 34px #14261630}
 #sn-side .sn-nav{display:flex;gap:6px;align-items:center;padding:8px 10px;flex-wrap:wrap}
 #sn-side select,#sn-side button.sn-btn{font-size:14px;min-height:44px;padding:6px 9px;border-radius:10px}
@@ -19,6 +20,34 @@ body.sn-split .pan-fs{right:min(40vw,510px)}
 .sn-hstudy,.pan-top .pan-hask{color:var(--accent);border:0;min-height:44px;min-width:44px;background:none;cursor:pointer;font-size:15px}
 @media(min-width:701px){.pan-top .pan-hask{width:auto;gap:5px}.pan-top .pan-hask:after{content:'Ask Elf';font-size:14px}}
 @media(max-width:760px){body.sn-split .pan-fs{right:0}#sn-side{width:100%}.sn-hstudy{font-size:13px;padding:0 3px}}
+.pan-fs .pan-top{background:#172943;border-bottom:1px solid #0c1e37;box-shadow:0 3px 7px #14263c40}
+.pan-fs .pan-top .pan-htitle{color:#fffaed;font:500 20px Georgia,"PingFang SC",serif}
+.pan-fs .pan-top>button{color:#fff9ef;min-height:44px}
+.pan-fs .pan-top>button.on{background:#ffffff27}
+.pan-fs .pan-top .pan-hask{border-radius:13px;background:#fff7e7;color:#182b47;padding:6px 12px}
+.pan-fs .pan-top .pan-hask svg{color:#a56109}
+.pan-fs .pan-top .pan-hx{order:-1}
+.pan-fs .pan-top>span:first-child{display:none}
+.pan-fs .pan-bar:not(.pan-docked){border-radius:16px;box-shadow:0 4px 18px #17294323}
+.pan-fs .pan-top .pan-docked{background:var(--card);border-radius:12px}
+.pan-fs .pan-top .pan-fmt.pan-docked{order:2;max-width:100%}
+.pan-fs .pan-top:has(.pan-fmt.pan-docked.on){flex-wrap:wrap}
+.pan-fs .pan-stage:after{content:'';position:fixed;pointer-events:none;inset:0;z-index:3;box-shadow:inset 0 0 0 4px #172943,inset 0 0 0 5px #b89a68,inset 0 0 13px #35281766}
+body.sn-split .pan-stage:after{display:none}
+#sn-reader-label{font:500 21px Georgia,"PingFang SC",serif;color:var(--text)}
+#sn-side .pac-to-note{color:#234774;background:#fff6e2;border-color:#dbc6a4;margin-left:4px}
+#sn-side .pac-acts{flex-wrap:wrap}
+#sn-side .pac-acts button{min-height:44px}
+@media(min-width:761px){
+ #sn-side:not(.sn-wide):not(.sn-fold){right:10px;top:max(10px,var(--sat));bottom:max(10px,var(--sab));width:min(37vw,425px);padding:0;border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 4px 15px #101c3326}
+ body.sn-split .pan-fs{right:calc(min(37vw,425px) + 20px)}
+}
+@media(max-width:1080px){
+ body.sn-split .pan-top{flex-wrap:wrap;column-gap:3px}
+ body.sn-split .pan-mlbl{display:none}
+ body.sn-split .pan-top .pan-hask:after{display:none}
+ .pan-fs .pan-top .pan-htitle{font-size:16px}
+}
 </style>
 <script>
 window.PAStudyReader=(()=>{
@@ -112,6 +141,11 @@ window.PAStudyReader=(()=>{
   }
   function assistant(){
     if(!chat) chat=mountAssistant({host:$('#sn-chat'),
+      onAddToNote:(text,k)=>{
+        if(!pad.isOpen()||opening||source&&source.thread!==k) return false;
+        if(source?.pageId&&source.pageId!==pad.pageId(current())) return false;
+        return pad.appendAnswer(text);
+      },
       memoryPage:k=>source?.thread===k&&source.key==='page'?
         {path:path(source.id),pageId:source.pageId,page:source.page}:undefined,
       getLabel:k=>source&&source.thread===k?source.label:'Ask Elf',

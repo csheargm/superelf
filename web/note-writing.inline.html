@@ -160,7 +160,17 @@ window.PANoteWriting=(()=>{
       };
       document.body.append(dialog); dialog.showModal();
     }
-    return {open};
+    // A thumbnail may have been on screen while the page order changed. Never move a different sheet.
+    async function move(from,to,ids){
+      const {nb}=current();
+      const valid=()=>!busy()&&current().nb===nb&&ids.length===nb.pages.length&&
+        ids.every((id,i)=>id===nb.pages[i].id)&&[from,to].every(i=>Number.isInteger(i)&&i>=0&&i<ids.length);
+      if(!valid()||!(await flushSave())?.ok||!valid()) return false;
+      const [sheet]=nb.pages.splice(from,1);
+      nb.pages.splice(to,0,sheet);
+      return (await apply(to))?.ok;
+    }
+    return {open,move};
   }
   // A cancelled contact, a drag or a second finger breaks the pair.
   function doubleTap(ink,active,edit,ms){

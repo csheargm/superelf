@@ -1,25 +1,45 @@
 <!-- Course shelf. Existing books keep their IDs, paths and data; course and semester are optional labels. -->
 <style>
-#top{background:var(--card);border-bottom:1px solid var(--line);gap:14px}#tabs{box-shadow:none;margin-right:auto;max-width:330px}#tabs button.on{background:color-mix(in srgb,var(--accent) 10%,var(--card));color:var(--accent)}
-#campus{display:flex;flex:1;min-height:0}#courses{width:212px;background:var(--card);padding:20px 14px;border-right:1px solid var(--line);overflow:auto}
+#app{--navy:#172943;--accent:#234774;background:#faf5eb;color:#15233b}
+#top{order:1;background:var(--card);border-top:1px solid var(--line);padding:4px 12px calc(4px + var(--sab));justify-content:center}
+#tabs{box-shadow:none;max-width:550px}
+#tabs button.on{background:#f9ecd3;color:#704711}
+#campus{display:flex;flex:1;min-height:0}
+#courses{width:212px;background:var(--card);padding:20px 14px;border-right:1px solid var(--line);overflow:auto}
 #courses button,#courses select,.sn-btn,.tool,.sn-hit{font:inherit;color:var(--text);border:1px solid var(--line);background:var(--card);border-radius:11px;padding:8px 13px;min-height:44px;cursor:pointer}
 #courses button,#courses select{display:block;text-align:left;width:100%;overflow-wrap:anywhere;margin:4px 0}
 #courses button{border-color:transparent}#courses .on,#general{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--card));font-weight:600}
 #courses #starter{border-color:var(--line);margin-top:24px;color:var(--accent)}
-#scroll{min-width:0;padding:20px clamp(14px,3vw,46px) calc(42px + var(--sab))}
-#scroll h2{font:600 19px/1.25 -apple-system,"PingFang SC",system-ui,sans-serif;margin:22px 0 12px}
-#scroll h1{font-size:30px;margin:4px auto 4px 0;overflow-wrap:anywhere}
-.sn-head,.sn-actions,.sn-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.sn-head{margin-bottom:17px}.sn-btn.primary{background:var(--accent);color:var(--card);border-color:transparent}
+#scroll{min-width:0;--g:clamp(14px,4vw,55px);padding:0 var(--g) 32px}
+#scroll h2{font:500 26px/1.2 Georgia,"PingFang SC",serif;margin:20px 0 10px}
+#scroll h1{font-size:clamp(27px,4vw,42px);font-weight:500;margin:0 0 6px;overflow-wrap:anywhere}
+.sn-head{background:var(--navy);color:#fff9ec;margin:0 calc(-1 * var(--g)) 20px;padding:calc(18px + var(--sat)) var(--g) 16px;position:relative;isolation:isolate}
+.sn-head svg{position:absolute;right:0;bottom:0;height:96%;max-width:40%;z-index:-1;color:#d7aa56}
+.sn-head small{display:block;max-width:65%;font-size:15px}
+.sn-actions,.sn-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:14px}
+.sn-head .sn-btn{background:#172943db;color:#fff;border-color:#ffffff75}
+.sn-head .primary{background:#fff9ec;color:#15233b}
 .sn-btn{color:var(--accent);font-weight:550}.sn-small{color:var(--muted);font-size:13px;letter-spacing:.04em;margin:14px 0 6px}
-.cont{display:flex;align-items:center;justify-content:space-between;text-align:left;width:100%;border:0;background:linear-gradient(110deg,#103f38,#226654);border-radius:17px;padding:21px 26px;color:white;cursor:pointer;gap:16px;overflow:hidden;min-height:174px}
-.cont h2{font:normal 29px Georgia,"PingFang SC",serif!important;margin:7px 0!important;overflow-wrap:anywhere}
-.cont small{font-size:14px;color:#e2efe9}.cont .sn-resume{display:inline-block;margin-top:14px;background:#fffcf4;color:#164b41;border-radius:10px;padding:10px 16px;font-weight:600}
-.sn-preview{width:42%;flex:none;align-self:stretch;transform:rotate(-4deg) translateY(20px);padding:20px 16px 0 25px;background:repeating-linear-gradient(#fffdf5 0 26px,#d9e1dc 26px 27px);color:#314e55;box-shadow:-6px 0 #b1c8bc,-11px 1px #fffdf4,0 10px 24px #14362855;border-radius:8px;font:18px/27px Georgia,"PingFang SC",serif;overflow-wrap:anywhere;max-height:162px;overflow:hidden}
-#scroll .grid{grid-template-columns:repeat(auto-fill,minmax(144px,1fr));gap:16px;justify-items:stretch}
-#scroll .shelfitem{width:auto;min-width:0;gap:0}#scroll .cover{width:100%;height:174px;box-shadow:inset 8px 0 #0002,inset 10px 0 #fff2,0 2px #f6eacf,0 4px #afa58f,0 7px 10px #0001}
-#scroll .cover:not(.add):after{content:'';position:absolute;inset:0;border-radius:inherit;background:repeating-linear-gradient(90deg,#fff1 0 1px,transparent 1px 3px),repeating-linear-gradient(#0001 0 1px,transparent 1px 3px)}
-#scroll .cover .t{font-size:20px;font-weight:500}#scroll .cover .m{border-top:1px solid #fff5;padding-top:7px;width:100%}#scroll .cover .c{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+.cont{display:flex;align-items:center;text-align:left;width:100%;border:1px solid #8c73502e;background:var(--card);border-radius:16px;padding:16px 22px;color:inherit;cursor:pointer;gap:20px;box-shadow:0 4px 12px #49311613}
+.cont h2{font-size:22px!important;margin:4px 0!important;overflow-wrap:anywhere}
+.cont small{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
+.sn-resume{margin-left:auto;font-size:15px;color:var(--accent);font-weight:600;flex:none}
+button.sn-resume{min-height:44px;border:1px solid var(--line);border-radius:9px;margin-top:10px;background:var(--card)}
+.sn-preview{width:24%;max-width:182px;height:96px;flex:none;padding:10px;background:linear-gradient(#26374e0d 1px,transparent 1px),linear-gradient(90deg,#26374e0d 1px,transparent 1px),#fffcf3;background-size:14px 14px;color:#233b5c;border:1px solid #8c735038;border-radius:8px;font:16px/24px Georgia,"PingFang SC",serif;overflow-wrap:anywhere;overflow:hidden;display:grid;place-items:center}
+.sn-preview svg{height:74px}
+#scroll .grid{grid-template-columns:repeat(auto-fill,minmax(204px,1fr));gap:4px 24px;justify-items:stretch}
+#scroll .shelfitem{width:auto;min-width:0;gap:0;position:relative}
+#scroll .cover{width:100%;height:210px}
+#scroll .cover:not(.add){padding:13px 10px 12px 20px;justify-content:flex-start;align-items:center;text-align:center;color:#ffe5a7;isolation:isolate;box-shadow:inset 2px 0 4px #fff6,inset 11px 0 #0002,inset 13px 0 #fff2,0 2px #241c15,0 4px #cdb68d,0 6px #f7e1b5,0 8px #beaa82,0 11px #292219,0 14px 17px #44281045}
+#scroll .cover:not(.add):after{content:'';position:absolute;inset:0;border-radius:inherit;z-index:-1;background:repeating-linear-gradient(90deg,#fff1 0 1px,transparent 1px 3px),repeating-linear-gradient(#0001 0 1px,transparent 1px 3px),#14171f94}
+#scroll .cover .t{font-size:21px;font-weight:500;line-height:1.1;-webkit-line-clamp:3}
+#scroll .cover .m{font-size:12px;color:white;margin-top:auto}
+#scroll .cover .c{color:white;margin-bottom:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+.shelfitem svg{position:absolute;top:110px;left:calc(50% + 5px);transform:translateX(-50%);width:50%;height:64px;pointer-events:none;color:#efce82}
+.shelfitem .edit{align-self:flex-end;margin-top:7px}
+.shelfitem:after{content:'';position:absolute;left:22px;top:209px;width:13px;height:24px;clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%);background:linear-gradient(90deg,#1a2b41,#4b5f77,#1a2b41);pointer-events:none}
+.tgt select{min-width:0}
+@media(prefers-color-scheme:dark){#app{--accent:#bad8ff;background:var(--bg);color:var(--text)}}
 .sn-tools{margin-top:12px}.tool{color:var(--accent);font-size:15px}.sn-hit{width:100%;text-align:left;margin:4px 0;overflow-wrap:anywhere}
 #sheetin .sn-choice{display:flex;align-items:center;gap:12px;min-height:44px;font-size:16px;color:var(--text)}
 #sheetin .sn-choice input{flex:none;margin:0;width:22px;height:22px;min-height:0;accent-color:var(--accent)}
@@ -34,9 +54,9 @@
  #campus{flex-direction:column}#courses{display:flex;flex:none;width:100%;gap:6px;align-items:center;overflow-x:auto;padding:4px 10px;border:0;border-bottom:1px solid var(--line)}
  #courses button,#courses select,#courses #starter{width:auto;flex:none;max-width:205px;margin:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
  #courses .sn-small{display:none}#top{gap:3px;padding-left:6px;padding-right:4px}#tabs button{font-size:14px;padding:0 4px}#general{padding:7px 10px;white-space:nowrap}
- #scroll{padding-top:12px}#scroll h1{font-size:24px}.sn-head{margin-bottom:10px}.sn-btn{font-size:14px;padding:8px 10px}
+ #scroll .grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:clamp(12px,5vw,42px)}.sn-head{margin-bottom:14px}.sn-btn{font-size:14px;padding:8px 10px}
 }
-@media(max-width:570px){.sn-preview{display:none}.cont{padding:16px;min-height:0}.cont h2{font-size:24px!important}#scroll .grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:570px){.cont{padding:12px;gap:8px;flex-wrap:wrap}.cont h2{font-size:20px!important}.sn-head svg{opacity:.65}.sn-head small{font-size:13px}#scroll .cover .t{font-size:17px}#scroll .cover .m{font-size:11px}#tabs button{font-size:13px}.sn-preview{display:none}}
 </style>
 <script>
 window.PAStudy=(()=>{
@@ -69,11 +89,22 @@ window.PAStudy=(()=>{
       if(b.id==='starter') return starter();
       course=b.dataset.course; $('#scroll').scrollTop=0; render(); };
   }
+  // Static line art keeps the shelf independent of page data and network requests.
+  const tower='<svg aria-hidden="true" viewBox="0 0 240 130" fill="none" stroke="currentColor"><path d="M143 125V43h23v82m-26-82h29l-3-4-11-34-11 34ZM155 5V0m-15 61h29M143 65h23m-19-18v11m4-11v11m7-11v11m4-11v11m-16 10v44m17-44v44"/><circle cx="155" cy="76" r="6"/><path fill="currentColor" d="M145 39l10-34 5 34ZM0 130q48-4 63-24t29 2q8-43 30-12t59-11q12-37 35-20 4-24 24-29v94Z" opacity=".45"/><path d="M138 130l-24-33m13 17 1-17m-9 7-15-1m87 27 24-56m-18 42-15-20m23 2 23-11m-18 1-7-15m-146 57 19-20m-11 11-12-2" stroke-width="2"/></svg>';
+  function plate(n){
+    const name=n.course+' '+n.title;
+    const d=/chem/i.test(name)?'M40 11l17 10v20L40 51 23 41V21ZM40 11V2m17 19 12-7M57 41l12 7M40 51v8M23 41l-12 7m12-27-12-7M28 24v14m11 7 13-7m0-14-13-7':
+      /math|calc/i.test(name)?'M3 34h74l-5-3m5 3-5 3M36 58V2l-3 5m3-5 3 5M12 53C43 53 40 9 70 9':
+      /phys/i.test(name)?'M10 4h60M40 4L13 40m27-36 27 36M40 4v43M9 44a5 5 0 1 1 10 0 5 5 0 1 1-10 0M61 44a5 5 0 1 1 10 0 5 5 0 1 1-10 0M35 52a5 5 0 1 1 10 0 5 5 0 1 1-10 0M19 48q22 10 42 0':
+      /matsci|materials/i.test(name)?'M13 17h38v38H13ZM29 5h38v38H29ZM13 17 29 5m22 12L67 5M51 55l16-12M13 55l16-12':
+      'M40 15Q27 5 8 9v38q19-4 32 6 13-10 32-6V9Q53 5 40 15v38M15 18q9-2 18 2m-18 7q9-2 18 2m14-9q9-4 18-2m-18 11q9-4 18-2';
+    return '<svg aria-hidden="true" viewBox="0 0 80 60" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5"><path d="'+d+'"/></svg>';
+  }
   function resume(n){
     const page=Math.min(n.last||0,(n.pages||1)-1)+1;
-    return '<button class="cont" data-open="'+esc(n.id)+'"><div><small>'+esc([n.course,n.semester].filter(Boolean).join('  /  ')||'Continue 继续')+
-      '</small><h2>'+esc(n.title)+'</h2><small>'+esc(ago(n.opened||n.updated))+'</small><br><span class="sn-resume">Resume page '+page+'　→</span></div>'+
-      '<div class="sn-preview" data-pa-lang-skip>'+esc(n.preview||n.title)+'</div></button>';
+    return '<button class="cont" data-open="'+esc(n.id)+'"><div class="sn-preview" data-pa-lang-skip>'+(esc(n.preview)||plate(n))+'</div>'+
+      '<div><small>'+esc([n.course,n.semester].filter(Boolean).join(' / ')||'Notebook')+'</small><h2>'+esc(n.title)+'</h2><small>'+esc(ago(n.opened||n.updated))+'</small></div>'+
+      '<span class="sn-resume">Resume page '+page+' →</span></button>';
   }
   function tools(list){
     if(!list.some(n=>n.id===target)) target=list[0].id;
@@ -84,7 +115,9 @@ window.PAStudy=(()=>{
   function renderShelf(box,all){
     filters(all); ++queryId;
     const list=all.filter(matches);
-    box.innerHTML='<div class="sn-head"><h1>'+esc(tab==='lib'?'Library 书架':course||'Smart Notebook')+'</h1><div class="sn-actions">'+
+    const starterSet=list.some(n=>plans.some(([code,title,alt])=>code===n.course&&title===n.title||alt&&alt===n.course));
+    const subtitle=starterSet?'UC Berkeley / Materials Science &amp; Engineering':esc(course||term||'Your study library');
+    box.innerHTML='<div class="sn-head">'+tower+'<h1>Smart Notebooks</h1><small>'+subtitle+'</small><div class="sn-actions">'+
       '<button class="sn-btn" data-pdf="1">Import PDF 导入</button><button class="sn-btn primary" data-new="1">＋ New notebook 新建</button></div></div>';
     if(tab==='lib'){
       box.insertAdjacentHTML('beforeend','<input id="q" type="search" placeholder="Search notes & PDFs 搜索笔记" aria-label="Search notebooks"><div id="hits"></div><div class="grid" id="matches"></div>');
@@ -95,7 +128,9 @@ window.PAStudy=(()=>{
       box.insertAdjacentHTML('beforeend','<div class="cont"><div><small>Course starter · 课程模板</small><h2>UC Berkeley · MSE</h2><div>First year · Spring 2027</div><button class="sn-resume" data-start="1">Choose courses 选择课程 →</button></div><div class="sn-preview">Materials Science &amp; Engineering</div></div>');
       return;
     }
-    box.insertAdjacentHTML('beforeend',resume(list[0])+tools(list)+'<h2>Course materials 课程资料</h2><div class="grid">'+list.map(shelfItem).join('')+addCover+'</div>');
+    const books=tab==='recent'?'<h2>Recent 最近</h2>'+list.slice(0,10).map(resume).join(''):
+      '<h2>Continue studying 继续学习</h2>'+resume(list[0])+'<h2>Courses 课程</h2><div class="grid">'+list.map(shelfItem).join('')+'</div>';
+    box.insertAdjacentHTML('beforeend',books+tools(list));
     $('#tgt').value=target; $('#tgt').onchange=e=>{ target=e.target.value; };
   }
   function searchShelf(list){
@@ -131,6 +166,7 @@ window.PAStudy=(()=>{
   // https://engineering.berkeley.edu/academics/undergraduate-programs/materials-science-engineering/
   const spring=[['CHEM 1B','General Chemistry','CHEM 4B'],['MATH 52','Calculus II'],['PHYSICS 7A','Physics for Scientists and Engineers'],['H/SS','Humanities / Social Sciences']];
   const fall=[['CHEM 1A + 1AL','General Chemistry & Lab','CHEM 4A'],['MATH 51','Calculus I'],['MATSCI 45','Properties of Materials'],['MATSCI 45L','Properties of Materials Laboratory'],['R&C A','Reading & Composition A']];
+  const plans=[...spring,...fall];
   function starter(){
     if(!idxF.loaded) return say('列表不可用 · Notebook list unavailable');
     $('#sheetin').innerHTML='<h3>UC Berkeley · MSE</h3><p class="sub">First-year sample plan · 大一课程模板</p><select id="f-term">'+
@@ -170,6 +206,6 @@ window.PAStudy=(()=>{
     if(b.dataset.start) starter();
     if(b.dataset.pdf){ sheetNew(); $('#f-pdf')?.click(); }
   }
-  return {render:renderShelf,fields,show,action};
+  return {render:renderShelf,fields,show,action,plate};
 })();
 </script>

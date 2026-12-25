@@ -8,20 +8,30 @@ body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
  --accent:var(--pj-ink);--text:var(--pj-ink);--muted:var(--pj-quiet);--line:var(--pj-rule);--card:var(--pj-paper);--bg:var(--pj-table);--pan-bg:var(--pj-table)
 }
 /* The binding is an inert edge, outside the draw and flip layers. No padding or change to the ink origin. */
+.pan-fs .pan::before,.pan-fs .pan::after{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;border-radius:17px}
+.pan-fs .pan::before{
+ --pj-tack:#ffedbc .6px,#bc9352 1.6px,#533915 2.4px,transparent 3px;
+ z-index:5;background:radial-gradient(circle at 7px 7px,var(--pj-tack)),radial-gradient(circle at calc(100% - 7px) 7px,var(--pj-tack)),
+ radial-gradient(circle at 7px calc(100% - 7px),var(--pj-tack)),radial-gradient(circle at calc(100% - 7px) calc(100% - 7px),var(--pj-tack))
+}
 .pan-fs .pan::after{
- content:"";position:absolute;inset:0;z-index:4;pointer-events:none;border-radius:12px;
- box-shadow:inset 0 0 0 3px var(--pj-cover),inset 0 -5px 0 #e3d9c4,inset 0 0 17px #815e2736;
- background:linear-gradient(90deg,#7f653226,transparent 2%,transparent 98%,#7f65321e),#ffce630c
+ --pj-shade:linear-gradient(90deg,#73491636,transparent 3%,transparent 98%,#73491620);
+ box-shadow:inset 0 0 0 2px #10332b,inset 0 0 0 6px #225345,inset 0 0 0 7px #bd9b5e,inset 0 -10px 0 #e3d9c4,inset 0 0 21px #68471b40;
+ background:radial-gradient(ellipse 1.7px .65px at 2px 4px,#805f2417,transparent) 0 0/13px 15px,
+ radial-gradient(ellipse .9px 1.4px at 4px 7px,#9b733312,transparent) 0 0/9px 11px,var(--pj-shade),#ffcc620e
 }
 .pan-fs .pan:has(>.pan-stage>.pan-pageInner[data-dside])::after{
- background:linear-gradient(90deg,#8d724226,transparent 2.5%,transparent 46%,#7353231c 49%,#37251240 50%,#73532321 51%,transparent 54%,transparent 98%,#8d724226),#ffce630c
+ --pj-shade:linear-gradient(90deg,#8d724226,transparent 2.5%,transparent 46%,#7353231c 49%,#37251240 50%,#73532321 51%,transparent 54%,transparent 98%,#8d724226)
 }
-.pan-fs .pan-top{border-bottom-color:var(--pj-rule);background:var(--pj-paper)}
+.pan-fs .pan-top{container-type:inline-size;border-bottom-color:#b59a6033;background:var(--pj-paper)}
 .pan-fs .pan-top .pan-hbtn,.pan-fs .pan-top .pan-hask{color:var(--pj-ink);background:var(--pj-soft);border-radius:14px}
 .pan-fs .pan-top .pan-hask{border-radius:24px;min-height:44px;min-width:44px}
-.pan-fs .pan-htitle{font:600 18px/1.15 Georgia,"Songti SC","PingFang SC",serif;color:var(--pj-ink)}
-.pan-fs .pan-htitle::before{content:attr(data-day);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 11px/1.55 system-ui;color:var(--pj-quiet);letter-spacing:.08em;text-transform:uppercase}
-.pan-fs .pan-top{container-type:inline-size}
+.pan-fs .pan-htitle{cursor:text;min-height:44px;align-content:center;font:500 clamp(17px,2.7vw,25px)/1.15 Georgia,"Songti SC","PingFang SC",serif;color:var(--pj-ink)}
+.pan-fs .pan-htitle::before{content:attr(data-day);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:500 11px/1.55 system-ui;color:var(--pj-quiet);letter-spacing:.1em;text-transform:uppercase}
+.pan-fs .pan-htitle:focus-visible{outline:2px solid var(--pj-cover);outline-offset:-2px}
+.pan-fs .pj-grid{min-height:44px;min-width:44px;justify-content:center}
+.pj-shortcuts{display:flex;gap:6px}
+.pj-shortcuts button{flex:1;min-height:44px;background:var(--pj-soft);color:var(--pj-ink);border:0;border-radius:14px;font:500 14px system-ui;cursor:pointer}
 @container(min-width:710px){
  .pan-fs .pan-top .pan-hask{width:auto;gap:6px;padding-inline:12px}
  .pan-fs .pan-top .pan-hask::after{content:"Ask Elf";font:600 15px system-ui}
@@ -30,14 +40,15 @@ body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
  .pan-fs .pj-books::after{content:attr(title);max-width:138px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:600 15px system-ui}
 }
 @container(max-width:520px){
+ .pan-fs .pan:has(.pnb-sheet) .pj-grid{display:none}
  .pan-fs .pan-htitle{font-size:15px}
  .pan-fs .pan-htitle::before{letter-spacing:0;font-size:10px}
 }
 .pan-fs .panf{border-radius:28px;box-shadow:0 5px 18px #122f2926,0 1px 3px #122f2917}
 .pan-fs .panf .pan-tool.on,.pan-fs .pan-paperpop .pan-tbtn.on{background:var(--pj-soft);color:var(--pj-ink)}
 .pan-fs .panf .pan-tool{border-radius:50%}
-.pan-fs .pnb-rib i{width:19px;height:32px;background:#bf754821;border:1px solid #af542c;opacity:.75}
-.pan-fs .pnb-rib.on i{background:linear-gradient(100deg,#934325,#cc7448);opacity:1}
+.pan-fs .pnb-rib i{width:17px;height:32px;background:#8f203528;border:1px solid #8b2a38;opacity:.8}
+.pan-fs .pnb-rib.on i{background:linear-gradient(95deg,#682430,#a33746 60%,#641d2c);border-color:#6a2330;opacity:1}
 .pan-fs .payb-date{color:#3b6156;letter-spacing:.05em}
 .pan-fs .pnb-count{font-size:16px;font-weight:500;font-variant-numeric:tabular-nums;background:color-mix(in srgb,var(--pj-paper) 90%,transparent);border-radius:22px}
 .pan-fs .pan-paperpop,.pj-library{box-shadow:0 16px 44px #14282036;border-radius:20px}
@@ -59,6 +70,25 @@ body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
  .pac-fs .pac-title::before{content:"✦ Ask Elf";display:block;font:600 14px system-ui;margin-bottom:2px}
 }
 @media(max-height:550px){.pj-helper{display:none}}
+.pj-panel{color:var(--pj-ink);background:var(--pj-paper);border:1px solid var(--pj-rule);border-radius:20px;padding:16px;box-shadow:0 10px 32px #31250927}
+.pj-panel::backdrop{background:#10231c18}
+.pj-panel button,.pj-panel input{font:inherit;min-height:44px;min-width:44px;background:transparent;color:inherit;border:0;border-radius:12px;cursor:pointer}
+.pj-panel button:hover,.pj-panel button:focus-visible{background:var(--pj-soft)}
+.pj-panel button.pj-done{font:600 15px system-ui;background:var(--pj-ink);color:var(--pj-paper);padding:0 14px;border-radius:22px}
+.pj-panel header,.pj-panel footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pj-panel h2{margin:0;font:500 24px Georgia,"Songti SC","PingFang SC",serif}
+.pj-panel input{display:block;margin:14px 0;width:100%;font:500 23px Georgia,"Songti SC","PingFang SC",serif;cursor:text;border:1px solid var(--pj-rule);padding:10px}
+.pj-pages{margin:auto auto auto max(10px,env(safe-area-inset-left));width:min(257px,90vw);max-height:90dvh;overflow:hidden}
+.pj-pages main{overflow:auto;overscroll-behavior:contain;max-height:calc(90dvh - 112px);scrollbar-width:thin}
+.pj-pages small{display:block;color:var(--pj-quiet);margin:7px 0 14px}
+.pj-card{display:flex;align-items:center;position:relative;padding:6px 0;border-top:3px solid transparent;border-bottom:3px solid transparent}
+.pj-card [data-grip]{font:22px system-ui;color:var(--pj-quiet);touch-action:none;cursor:grab}
+.pj-card [data-page]{flex:1;padding:3px 5px;font:15px system-ui}
+.pj-card canvas{display:block;width:100%;aspect-ratio:8.5/11;border:1px solid #bcad8d6b;border-radius:6px;box-shadow:0 2px 4px #331e101c;margin-bottom:7px;background:#fffcf5}
+.pj-card [aria-current] canvas{outline:2px solid var(--pj-cover)}
+.pj-card[data-drag]{opacity:.45}
+.pj-card[data-before]{border-top-color:var(--pj-cover)}
+.pj-card[data-after]{border-bottom-color:var(--pj-cover)}
 </style>
 <script>
 window.PAJournalDesign=(()=>{
@@ -68,6 +98,154 @@ window.PAJournalDesign=(()=>{
     ask.title='Ask Elf';ask.setAttribute('aria-label',ask.title);
     const day=new Date(entry?.created||entry?.updated||blankAt);
     top.querySelector('.pan-htitle').dataset.day=isFinite(day.getTime())?date.format(day):'';
+  }
+  const live=c=>c.ready()&&window.PANote.memoryPage(c.pad);
+  const identity=c=>c.current()?.id||c.draft().id;
+  function panel(cls,html){
+    const dialog=document.createElement('dialog');
+    dialog.className='pj-panel '+cls;
+    dialog.innerHTML=html;
+    document.body.append(dialog);
+    dialog.addEventListener('close',()=>dialog.remove());
+    return dialog;
+  }
+  // In continuous view the live page can still be the page the reader scrolled away from.
+  async function openVisible(c){
+    if(c.ready()&&await c.pad.scroll.showView()===true&&live(c)) return true;
+    c.pad.flash('请先打开页面 · Open the page first');
+    return false;
+  }
+  async function editTitle(c){
+    if(!await openVisible(c)) return;
+    const id=identity(c);
+    const d=panel('pj-edit','<label>日记标题 · Entry title<input maxlength="120" autofocus></label>'+
+      '<footer><button type="button">取消 · Cancel</button><button type="button" class="pj-done">保存 · Save</button></footer>');
+    const input=d.querySelector('input');
+    input.value=c.current()?.title||c.current()?.derived||'';
+    d.querySelector('button').onclick=()=>d.close();
+    const save=d.querySelector('.pj-done');
+    input.onkeydown=e=>{ if(e.key==='Enter'&&!e.isComposing){ e.preventDefault();save.click(); } };
+    save.onclick=async()=>{
+      const title=input.value.trim();
+      if(!title||d.inert) return;
+      if(id!==identity(c)||!live(c)){ d.close(); return; }
+      d.inert=true;
+      try{
+        if(c.current()) await c.renameEntry(id,title);
+        else{
+          c.draft().title=title;
+          c.pad.setTitle(title);
+          c.pad.markDirty();
+          const saved=await c.pad.flush();
+          if(!saved.ok){ c.pad.flash(saved.error||'未保存 · Could not save');return; }
+        }
+        await c.flushIndex();
+      }finally{ d.close(); }
+    };
+    d.showModal();input.select();
+  }
+  // The page list belongs to one entry. Moving between days would silently change the date of a reflection.
+  async function pages(c){
+    const pad=c.pad;
+    if(!await openVisible(c)) return;
+    const identityAtOpen=identity(c);
+    const saved=await pad.flush(), info=pad.scroll.info();
+    if(!saved.ok||!live(c)||identity(c)!==identityAtOpen){ pad.flash('请稍后重试 · Try again in a moment'); return; }
+    const ids=Array.from({length:info.n},(_,i)=>pad.pageId(i));
+    const same=()=>identity(c)===identityAtOpen&&live(c)&&pad.scroll.info().n===ids.length&&ids.every((id,i)=>pad.pageId(i)===id);
+    const d=panel('pj-pages','<header><h2>页面 · Pages</h2><button aria-label="Add page">＋</button><button class="pj-done">完成 · Done</button></header>'+
+      '<small>本篇日记 · This entry</small><main></main>');
+    const list=d.querySelector('main');
+    d.querySelector('.pj-done').onclick=()=>d.close();
+    d.querySelector('button').onclick=()=>{ d.close(); if(same()) pad.addPage(); };
+    // Keep pixels only for visible thumbnails. No renders or thumbnail reads on app startup.
+    const observer=new IntersectionObserver(entries=>{
+      for(const {target:canvas,isIntersecting} of entries){
+        const i=Number(canvas.parentElement.dataset.page);
+        if(!isIntersecting||!d.open||identity(c)!==identityAtOpen||pad.pageId(i)!==ids[i]){ canvas.width=canvas.height=0;continue; }
+        canvas.width=240; canvas.height=Math.round(canvas.width*info.sheet/info.W);
+        pad.printPage(i,canvas.getContext('2d'),canvas.width/info.W,info.sheet);
+      }
+    },{root:list});
+    d.onclose=()=>observer.disconnect();
+    for(let i=0;i<ids.length;i++){
+      const card=document.createElement('div');
+      card.className='pj-card';
+      card.innerHTML='<button data-grip aria-label="Move page '+(i+1)+'">⠿</button>'+
+        '<button data-page="'+i+'"><canvas width="0" height="0"></canvas>'+(i+1)+'</button>';
+      const jump=card.querySelector('[data-page]');
+      if(i===info.cur) jump.setAttribute('aria-current','page');
+      jump.onclick=()=>{ d.close(); if(same()) pad.goPage(i); };
+      list.append(card); observer.observe(card.querySelector('canvas'));
+    }
+    enableMoves(d,list,async(from,to)=>{
+      if(!same()||!await pad.movePage(from,to,ids)) pad.flash('页面已更改或未保存 · Page changed or unsaved');
+      else pad.flash('页面已移动 · Page moved');
+    });
+    d.showModal();
+    list.children[info.cur]?.scrollIntoView({block:'center'});
+  }
+  function enableMoves(dialog,list,move){
+    let drag;
+    const index=card=>Number(card.querySelector('[data-page]').dataset.page);
+    function target(e){
+      return document.elementFromPoint(e.clientX,e.clientY)?.closest('.pj-card');
+    }
+    function finish(from,to){
+      if(from===to||to<0||to>=list.children.length) return;
+      dialog.close(); move(from,to);
+    }
+    list.onpointerdown=e=>{
+      const grip=e.target.closest('[data-grip]');
+      if(!grip||!e.isPrimary||e.button!==0) return;
+      drag=grip.closest('.pj-card');
+      grip.setPointerCapture(e.pointerId);
+      drag.dataset.drag='';
+    };
+    function clear(){ for(const card of list.querySelectorAll('[data-before],[data-after]')){ delete card.dataset.before;delete card.dataset.after; } }
+    list.onpointermove=e=>{
+      if(!drag||!e.isPrimary) return;
+      clear();
+      const card=target(e);
+      if(card&&card!==drag) card.dataset[index(card)<index(drag)?'before':'after']='';
+    };
+    list.onpointercancel=list.onpointerup=e=>{
+      if(!drag||!e.isPrimary) return;
+      const card=target(e), from=index(drag);
+      clear(); delete drag.dataset.drag; drag=null;
+      if(card&&e.type==='pointerup') finish(from,index(card));
+    };
+    list.onkeydown=e=>{
+      if(!e.target.hasAttribute('data-grip')||!['ArrowUp','ArrowDown'].includes(e.key)) return;
+      e.preventDefault();
+      const from=index(e.target.closest('.pj-card'));
+      finish(from,from+(e.key==='ArrowUp'?-1:1));
+    };
+  }
+  function attach(c){
+    if(!c.draft||!c.renameEntry) return;
+    const sheet=c.pad.el.querySelector('.pnb-sheet');
+    if(sheet){
+      const row=document.createElement('div');
+      row.className='pj-shortcuts';
+      for(const [label,open] of [['编辑标题 · Edit title',editTitle],['页面 · Pages',pages]]){
+        const button=document.createElement('button');
+        button.type='button';button.textContent=label;
+        button.onclick=()=>{ sheet.querySelector('.pnb-x').click();open(c); };
+        row.append(button);
+      }
+      sheet.append(row);
+    }
+    const title=c.pad.el.querySelector('.pan-htitle');
+    title.setAttribute('role','button');title.tabIndex=0;
+    title.title='编辑标题 · Edit title';
+    title.onclick=()=>editTitle(c);
+    title.onkeydown=e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault();editTitle(c); } };
+    const grid=document.createElement('button');
+    grid.type='button';grid.className='pan-hbtn pj-grid';grid.title='页面 · Pages';
+    grid.setAttribute('aria-label',grid.title);
+    grid.innerHTML='<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>';
+    grid.onclick=()=>pages(c);title.after(grid);
   }
   function release(chat){ chat?.releaseDraft(); }
   function quotePage(chat,pad,input){
@@ -113,6 +291,6 @@ window.PAJournalDesign=(()=>{
     chat.el.querySelector('.pac-top').after(bar);
     chat.remeasure();
   }
-  return {sync,decorate,release};
+  return {attach,sync,decorate,release};
 })();
 </script>

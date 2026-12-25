@@ -144,6 +144,7 @@
   }
   function attach(c){
     const nav=navigation(c), {rows,active}=nav;
+    window.PAJournalDesign?.attach(c);
     const button=document.createElement('button');
     button.type='button'; button.className='pan-hbtn pj-books';
     button.setAttribute('aria-label','日记书架 · Journal books');

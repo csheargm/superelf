@@ -85,6 +85,7 @@
 .pac-m.ai th,.pac-m.ai td{border:1px solid var(--line,#e6e6e6);padding:4px 8px;text-align:left;vertical-align:top}
 .pac-m.ai th{background:rgba(127,127,127,.1);font-weight:600;white-space:nowrap}
 .pac-acts{display:flex;gap:1px;margin-top:-3px}
+.pac-to-note{border:1px solid var(--line,#ddd);color:var(--accent,#264a64);background:var(--card,#fff);padding:5px 10px;min-height:44px;border-radius:10px;cursor:pointer;font:inherit;font-size:14px}
 .pac-acts.me{align-self:flex-end}.pac-acts.ai{align-self:flex-start}
 .pac-ab{background:none;border:none;color:var(--muted,#888);font-size:13px;cursor:pointer;padding:3px 6px;border-radius:6px;line-height:1;opacity:.7}
 .pac-ab:active{background:color-mix(in srgb,var(--accent,#0a7a5a) 14%,transparent)}
@@ -979,7 +980,7 @@
     // Once any later turn is sent — the chip's own tap or a typed "yes" — an 改 · Apply chip is spent: really
     // disabled (a second tap would re-send the confirm) and visibly so (.pac-confirm:disabled in #pac-style).
     function retireConfirms(){ el.log.querySelectorAll('.pac-confirm').forEach((c)=>{ c.disabled=true; }); }
-    function addActions(bubble,kind,rawText,prompt,scopeKey){   // scopeKey: the thread this bubble was rendered in (send() passes its snapshot); default = the thread shown now
+    function addActions(bubble,kind,rawText,prompt,scopeKey,scopeAt){   // scopeKey: the thread this bubble was rendered in (send() passes its snapshot); default = the thread shown now
       if(kind==='ai') rawText=shownAi(rawText);
       const bar=document.createElement('div'); bar.className='pac-acts '+kind;
       const copyBtn=mkab('copy','Copy'); copyBtn.onclick=()=>copyText(rawText,copyBtn); bar.appendChild(copyBtn);
@@ -990,6 +991,19 @@
           speakBtn.classList.add('on'); speak(stripMd(rawText),()=>speakBtn.classList.remove('on')); };
         const retryBtn=mkab('refresh','Ask again'); retryBtn.onclick=()=>{ const p=(prompt!=null?prompt:lastUser); if(p!=null) send(p); };  // re-ask THIS reply's question
         bar.append(speakBtn,retryBtn);
+        if(opts.onAddToNote&&rawText){
+          const thread=scopeKey===undefined?key:scopeKey, at=scopeKey===undefined?scopeNow(key):scopeAt;
+          const add=document.createElement('button');
+          add.type='button'; add.className='pac-to-note'; add.textContent='添加到笔记 · Add to notes';
+          add.onclick=async()=>{
+            add.disabled=true;
+            let ok=false;
+            try{ ok=await opts.onAddToNote(rawText,thread,at); }
+            catch(e){ console.warn('Could not add answer to note',e); }
+            add.textContent=ok?'已添加 · Added':'未添加 · Not added'; add.disabled=!!ok;
+          };
+          bar.append(add);
+        }
         // Save as note · 存为笔记 under a summary answer (plan E, web/drawer-summary.inline.html). TODO(R4 seam): the actions bar → its own inlined part.
         if(window.PADrawerSummary) window.PADrawerSummary.decorate(bar,rawText,{el:bubble,key:scopeKey===undefined?key:scopeKey,convo:(c=>()=>c)(curConvo),hooks:opts.summary||null,fresh:scopeKey!==undefined,prompt});   // both snapshots + the bubble + the prompt: it binds the thread, the refs it was rendered with and the turn; fresh = send()'s own answer (openConvo replays pass no scopeKey), which a summary saves as a note at once
       } else {
@@ -1281,7 +1295,7 @@
         // is ever thrown away to make room for the notice.
         if(final){ await paint(thinking, final);
           if(!_doneFailed) _addTook(thinking,Date.now()-sendTime,_doneBy);
-          addActions(thinking,'ai',final, q, k);
+          addActions(thinking,'ai',final, q, k, at);
           if(assessEv&&thinking.isConnected) addAssessRow(thinking, final, {state:'pending',aid:assessEv.aid,started:Date.now(),timeoutMinutes:assessEv.timeoutMinutes,models:[]}, curConvo);
           if(changeEv&&thinking.isConnected) addChangeApp(thinking,changeEv);
           if(failure) addMsg('status','⚠ '+failure); }
