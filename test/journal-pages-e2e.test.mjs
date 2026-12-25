@@ -1,0 +1,96 @@
+// [webkit-ci] Journal title + page navigation on a real PANote. Compare persisted page identities after a drag.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {skip,setup,teardown,newContext,openJournal,showTopBar,notesDir} from './helpers-note-link.mjs';
+import {readNoteJson} from '../lib/page-store.mjs';
+
+test('[webkit-ci] Journal title, lazy thumbnails and reordering survive reopen',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'});t.after(teardown);
+  const dir=notesDir(),now=Date.now();
+  fs.mkdirSync(dir,{recursive:true});
+  const pages=Array.from({length:12},(_,i)=>({id:'p'+i,pageHtml:'<div><span style="font-family:Georgia;font-size:24px">Winter walk '+(i+1)+'</span></div><div><br></div><div>The trail was quiet after the rain. A patch of sunlight came through the branches just as we reached the bend.</div>',images:[],strokes:[]}));
+  pages[0].strokes.push({id:'ink',p:[[0.04,0.116],[0.27,0.117]],w:0.002,c:'#184143'});
+  fs.writeFileSync(dir+'/entry-walk.json',JSON.stringify({id:'walkbook',template:'ruled',pages}));
+  fs.writeFileSync(dir+'/journal.json',JSON.stringify({v:1,entries:[{id:'walk',title:'Draft',created:now,updated:now}]}));
+  const ctx=await newContext({viewport:{width:834,height:1194},hasTouch:true,locale:'en-US'});
+  try{
+    const p=await ctx.newPage();
+    p.setDefaultTimeout(6000);
+    const f=await openJournal(p);
+    await f.evaluate(async()=>{await openEntry('walk');pad.goPage(0);});
+    await showTopBar(f);
+    assert.equal(await f.locator('.pj-card').count(),0);
+    await f.locator('.pan-htitle').tap();
+    await f.locator('.pj-edit input').fill('A winter walk');
+    await f.locator('.pj-edit .pj-done').tap();
+    await f.locator('.pj-edit').waitFor({state:'detached'});
+    assert.equal(await f.locator('.pan-htitle').textContent(),'A winter walk');
+    const show=async()=>{
+      await showTopBar(f);
+      await f.locator('.pj-grid').tap();
+      await f.waitForFunction(()=>document.querySelector('.pj-card canvas')?.width>0,null,{timeout:5000});
+    };
+    await show();
+    assert.equal(await f.locator('.pj-card canvas').last().getAttribute('width'),'0');
+    if(process.env.JR_SHOTS) await p.screenshot({path:process.env.JR_SHOTS+'-pages.png'});
+    await f.locator('[data-page="1"]').tap();
+    assert.match(await f.locator('.pan-textlayer:not([aria-hidden])').textContent(),/^Winter walk 2The trail/);
+    await show();
+    const handle=await f.locator('.pj-card [data-grip]').first().boundingBox();
+    const dest=await f.locator('[data-page="2"]').boundingBox();
+    await p.mouse.move(handle.x+15,handle.y+15);
+    await p.mouse.down();
+    await p.mouse.move(dest.x+30,dest.y+25,{steps:6});
+    await p.mouse.up();
+    await f.locator('.pan-flash.on').filter({hasText:/Page moved|页面已移动/}).waitFor();
+    assert.match(await f.locator('.pan-textlayer:not([aria-hidden])').textContent(),/^Winter walk 1The trail/);
+    await p.evaluate(()=>PALocalSave.syncNow());
+    const saved=readNoteJson(dir+'/entry-walk.json').pages;
+    assert.deepEqual(saved.map(page=>page.id),['p1','p2','p0',...pages.slice(3).map(page=>page.id)]);
+    assert.equal(saved[2].strokes[0].id,'ink');
+    const again=await openJournal(p);
+    await again.evaluate(async()=>{await openEntry('walk');pad.goPage(2);});
+    assert.equal(await again.locator('.pan-htitle').textContent(),'A winter walk');
+    assert.match(await again.locator('.pan-textlayer:not([aria-hidden])').textContent(),/^Winter walk 1The trail/);
+    await showTopBar(again);
+    if(process.env.JR_SHOTS) await p.screenshot({path:process.env.JR_SHOTS+'-title.png'});
+    await p.addInitScript(()=>{try{localStorage.setItem('pa_notescroll','1');}catch{}});
+    const scroll=await openJournal(p);
+    await scroll.evaluate(async()=>{await openEntry('walk');pad.goPage(0);});
+    await scroll.waitForSelector('.pans-col');
+    await scroll.locator('.pan-stage').evaluate(el=>{el.scrollTop=el.scrollHeight/2;});
+    await scroll.waitForFunction(()=>pad.scroll.position()?.i>0);
+    const visible=await scroll.evaluate(()=>pad.scroll.position().i);
+    await scroll.locator('.pnb-count').tap();
+    await scroll.locator('.pj-shortcuts button').last().tap();
+    assert.equal(await scroll.locator('.pj-pages [aria-current]').getAttribute('data-page'),String(visible));
+  }finally{await ctx.close();}
+});
+
+test('[webkit-ci] A title entered before the first line creates one journal entry',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'});t.after(teardown);
+  const ctx=await newContext({viewport:{width:390,height:844},hasTouch:true,locale:'en-US'});
+  try{
+    const page=await ctx.newPage();
+    page.setDefaultTimeout(6000);
+    const f=await openJournal(page);
+    await f.locator('.pnb-count').tap();
+    await f.locator('.pj-shortcuts button').first().tap();
+    await f.locator('.pj-edit input').fill('Before breakfast');
+    await f.locator('.pj-edit input').press('Enter');
+    await f.locator('.pj-edit').waitFor({state:'detached'});
+    await f.locator('.pnb-count').tap();
+    await f.locator('.pj-shortcuts button').last().tap();
+    await f.locator('.pj-pages .pj-done').tap();
+    await showTopBar(f);
+    if(process.env.JR_SHOTS) await page.screenshot({path:process.env.JR_SHOTS+'-phone.png'});
+    await page.evaluate(()=>PALocalSave.syncNow());
+    const {entries}=JSON.parse(fs.readFileSync(notesDir()+'/journal.json'));
+    assert.equal(entries.length,1);
+    assert.equal(entries[0].title,'Before breakfast');
+    const again=await openJournal(page);
+    await again.evaluate(id=>openEntry(id),entries[0].id);
+    assert.equal(await again.locator('.pan-htitle').textContent(),'Before breakfast');
+  }finally{await ctx.close();}
+});

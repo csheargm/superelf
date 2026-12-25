@@ -13,8 +13,12 @@ async function checkInk(f){
     return placed.map(({at,g})=>{
       const x=box.left+at.ox,y=box.top+at.oy-list.scrollTop;
       const canvas=INK.canvas,r=canvas.getBoundingClientRect();
+      // PANote joins adjacent samples at their midpoint. Interior samples are Bézier
+      // control points and can lie outside the ink, especially after a resize.
+      const points=g.strokes[0].p;
+      const joins=points.slice(1).map(([a,b],i)=>[(a+points[i][0])/2,(b+points[i][1])/2]);
       return {verse:g.verse,inArea:x>=area.left-1&&x+30*at.s<=area.right+1&&y>=area.top-1&&y<=area.bottom,
-        painted:g.strokes[0].p.every(([dx,dy])=>__pen.inked(canvas,(x+dx*at.s-r.left)*canvas.width/r.width,(y+dy*at.s-r.top)*canvas.height/r.height,4))};
+        painted:[points[0],...joins,points.at(-1)].every(([dx,dy])=>__pen.inked(canvas,(x+dx*at.s-r.left)*canvas.width/r.width,(y+dy*at.s-r.top)*canvas.height/r.height,4))};
     });
   });
   assert.deepEqual(result,[{verse:1,inArea:true,painted:true}]);

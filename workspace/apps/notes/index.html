@@ -585,7 +585,7 @@ pad=PANote.fullscreen({
       if(why){ paNotice(NOT_LOADED+' — '+why+WRITES_BLOCKED,'',contentPath(curId)); return {ok:false,error:why}; } }
     else if(DATA.blockedReason(IDX_PATH)) return {ok:false,error:DATA.blockedReason(IDX_PATH)};
     // Continuous book: today's blank page is stored only once written on, never for a paper change or an added page alone.
-    if(book&&book.empty(nb)) return {ok:true};
+    if(book&&book.empty(nb)&&!blankNote.title) return {ok:true};
     let e=curId?entryById(curId):promoteNote(nb);   // first save of a blank page promotes it to a real entry
     // The note as the user left it, for an instant way back (display only). After the promotion, by the entry's id:
     // a NEW note has no curId before it, so its first save used to keep no copy (VISITS_FIRST_SAVE, nightly 2026-12-11).
@@ -671,7 +671,7 @@ function promoteNote(nb){
   const {id,chat}=blankNote, now=Date.now();
   // A blank annual page left open over New Year belongs to the year of its first save.
   const created=!S.blankBook&&new Date(blankAt).getFullYear()!==new Date(now).getFullYear()?now:blankAt;
-  const e={id,title:'',created,updated:now,preview:previewOf(nb)};
+  const e={id,title:blankNote.title||'',created,updated:now,preview:previewOf(nb)};
   if(chat) e.chat=chat;
   if(S.blankBook) e.journal=S.blankBook.slice(2);
   S.entries.unshift(e); curId=id; scheduleIndex(); syncDrawer();
@@ -730,7 +730,7 @@ const SUMMARY_HOOKS={
     if(!quiet) await openEntry(id,null,{keepRail:true}); return {ok:true,id}; },
   onLink:({id,page})=>openEntry(id,{page},{keepRail:true}), current:()=>curId,      // a [n] link in a summary (note-features.md F): open that note on that page (the reveal path flips to it); the rail keeps the summary
 };
-const drawer=PAChat.listDrawer({
+const drawerOptions={
   onDuplicate:id=>S.shelf.duplicate(id),
   title:'Journal 手写',
   summary:SUMMARY_HOOKS,               // the Summarize · 总结 button in the multi-select bar (plan E)
@@ -774,9 +774,11 @@ const drawer=PAChat.listDrawer({
     // The note remembers its conversation, so the list can say which notes have been asked about
     // without opening each one. e.chat is the same pointer Ask AI reopens.
     ai:!!e.chat, pin:!!e.pin })),
-});
+};
+const drawer=PAChat.listDrawer(drawerOptions);
 if(window.PAJournalBooks) S.shelf=PAJournalBooks.attach({
   state:S,pad,nearby:dayAt,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
+  renameEntry:drawerOptions.onRename,draft:()=>blankNote,
   displayTitle,previewOf,writeNote,readEntry:async id=>{ const r=await loadNote(id); return r.status===DATA.ST.loaded?r.data:null; },
   flushIndex,writeIndex:writeIndexNow,all:()=>drawer.open(),blank:newEntry,
   open:async(id,page)=>{ if(await openEntry(id,null,{page})!==false&&curId===id) pad.goPage(page); },

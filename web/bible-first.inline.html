@@ -101,14 +101,14 @@
     const layer=document.createElement('div'), front=document.createElement('div');
     layer.className='pbf-turn'; layer.inert=true; layer.setAttribute('aria-hidden','true');
     layer.style.cssText='position:fixed;overflow:hidden;pointer-events:none;z-index:4;left:'+r.left+'px;top:'+r.top+'px;width:'+W+'px;height:'+H+'px';
-    front.className='pbf-paper'; front.style.cssText='position:absolute;inset:0';
+    front.className='pbf-paper'; front.classList.toggle('pbf-spread',wrap.classList.contains('bm-spread')); front.style.cssText='position:absolute;inset:0';
     for(const row of wrap.querySelectorAll('.bm-heading,.verse,#ch-end')){
       const b=row.getBoundingClientRect(); if(b.bottom<=r.top) continue; if(b.top>=r.bottom) continue;
       const copy=row.cloneNode(true);
       if(!row.classList.contains('bm-heading')) copy.className=row.id==='ch-end'?'pbf-end':'pbf-verse';
       copy.removeAttribute('id'); copy.removeAttribute('data-n');
       for(const el of copy.querySelectorAll('[id]')) el.removeAttribute('id');
-      Object.assign(copy.style,{position:'absolute',top:(b.top-r.top)+'px',left:(b.left-r.left)+'px',width:b.width+'px'});
+      Object.assign(copy.style,{position:'absolute',margin:'0',top:(b.top-r.top)+'px',left:(b.left-r.left)+'px',width:b.width+'px'});
       // Percentage padding on a half-page verse would resolve against the full snapshot.
       copy.style.paddingRight=getComputedStyle(row).paddingRight;
       front.append(copy);

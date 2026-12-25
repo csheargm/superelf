@@ -1,32 +1,54 @@
 <!-- Reading paper and an optional verse-local column. The pen, history and saved ink belong to PAInkAnchor. -->
 <style>
-:root{--paper:#fffdf5;--page-text:#29271f;--secondary:#635e50;--binding:#1c493e;--gilt:#95632d;--rule:#c8b98c80;--edge:#52310b20}
+:root{--paper:#fcf6e9;--page-text:#30261a;--secondary:#554839;--binding:#213d32;--gilt:#986839;--rubric:#943631;--rule:#ba9d6e70;--edge:#61360721}
 @media(prefers-color-scheme:dark){
- :root{--paper:#20231f;--page-text:#f2ecdb;--secondary:#cbc6b4;--binding:#102b25;--gilt:#e3b775;--rule:#bdaf7955;--edge:#0003}
+ :root{--paper:#20231f;--page-text:#f2ecdb;--secondary:#d2c7b2;--binding:#102b25;--gilt:#e3b775;--rubric:#fa9d89;--rule:#bdaf7955;--edge:#0005}
 }
-body{background:var(--binding)}
-#nav{container-type:inline-size;background:var(--paper);border:0;padding-block:7px}
-#nav .ch-btn,#nav select,#nav .top-pane{min-height:44px;background:transparent;color:var(--accent);border-color:transparent;font-weight:550}
-#nav select{color:var(--page-text);border-color:var(--rule)}
-#nav .top-pane.on,#nav #top-ai{background:color-mix(in srgb,var(--accent) 12%,var(--paper))}
-#nav .top-pane.on{border-color:var(--accent)}
-#nav #top-ai.on{background:var(--accent-fill,var(--accent));color:white}
-#verses,.pbf-paper{background:linear-gradient(90deg,var(--edge),transparent 2.4%,transparent 98%,var(--edge)),var(--paper);color:var(--page-text)}
-:where(#verses){margin:10px 12px calc(14px + var(--sab));border-radius:7px;box-shadow:0 2px #b9a572,0 4px var(--paper),0 6px #a69678,0 9px 12px #0003;scrollbar-width:thin}
-.bm-heading{text-align:center;font:normal 1.65em/1.25 Georgia,"Songti SC","PingFang SC",serif;letter-spacing:.02em;color:var(--accent);margin:8px 16px 4px;position:relative;padding:7px 0}
-.bm-heading:after{content:"";display:block;height:1px;width:104px;background:linear-gradient(90deg,transparent,var(--gilt),transparent);margin:10px auto 0}
-.bm-heading:before{content:"";position:absolute;right:4%;top:-16px;width:15px;height:42px;background:linear-gradient(90deg,#80372d,#af4a3e,#82342c);clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}
-.verse,.pbf-verse{position:relative;color:var(--page-text);padding-inline:clamp(10px,2.3vw,36px)}
-.ven,.vzh{font-family:Georgia,"Songti SC","Noto Serif CJK SC","PingFang SC",serif;line-height:1.66}
-.vnum{color:var(--gilt);font:600 14px/1.4 Georgia,"PingFang SC",serif}
+body{background:var(--binding);--leaf:Georgia,"Songti SC","Noto Serif CJK SC","PingFang SC",serif;
+ --paper-edges:linear-gradient(90deg,var(--edge),transparent 2%,transparent 98%,var(--edge));
+ --spine:linear-gradient(90deg,transparent 46%,var(--edge) 49.7%,var(--rule) 50%,var(--edge) 50.3%,transparent 54%)}
+#nav{container-type:inline-size;background:var(--paper);border-bottom:1px solid var(--rule);padding-block:7px}
+#nav .ch-btn,#nav select,#nav .top-pane{min-height:44px;background:transparent;color:var(--page-text);border-color:transparent;font-weight:550}
+#nav select{font:600 16px var(--leaf);border-color:var(--rule)}
+#nav .top-pane.on{background:color-mix(in srgb,var(--gilt) 13%,var(--paper));border-color:var(--rule)}
+#nav #top-ai{border:1px solid var(--gilt);border-radius:24px}
+#top-ai::before{content:"✧";font:18px var(--leaf);vertical-align:middle;margin-right:4px}
+#nav #top-ai.on{background:var(--binding);color:#fff}
+#verses,.pbf-paper{background:var(--paper-edges),var(--paper);color:var(--page-text)}
+:where(#verses){margin:10px 12px calc(14px + var(--sab));border-radius:12px;box-shadow:0 2px #b9a572,0 4px var(--paper),0 6px #a69678,0 9px 12px #0003;scrollbar-width:thin}
+.bm-heading{font:normal 1.35em/1.4 var(--leaf);letter-spacing:.075em;text-transform:uppercase;margin:8px 30px 4px;position:relative;padding:10px 32px 10px 0}
+.bm-heading:after{content:"";display:block;height:1px;background:linear-gradient(90deg,var(--gilt),transparent 80%);margin:10px auto 0}
+.bm-heading:before{content:"";position:absolute;right:0;top:-16px;width:17px;height:48px;background:linear-gradient(90deg,#703127,#ad4336,#792b23);clip-path:polygon(0 0,100% 0,100% 100%,50% 80%,0 100%)}
+.verse,.pbf-verse{position:relative;color:var(--page-text);padding-inline:clamp(34px,3.3vw,55px) clamp(10px,2.3vw,36px)}
+.ven,.vzh{font-family:var(--leaf);line-height:1.66}
+.vnum{position:absolute;left:4px;top:13px;color:var(--rubric);font:600 15px/1.4 var(--leaf);flex-direction:column;min-width:24px}
 .vnum+div+div{color:var(--secondary)}
-.bm-space{height:var(--written,0px);pointer-events:none;background:repeating-linear-gradient(transparent 0 35px,color-mix(in srgb,var(--rule) 45%,transparent) 35px 36px)}
-.bm-wide .verse,.bm-wide .pbf-verse{padding-right:41%;min-height:max(150px,var(--written,0px))}
-.bm-wide .bm-space{position:absolute;inset:0 0 0 61%;height:auto;border-left:1px dashed var(--rule)}
+.vnum .ndot{background:var(--rubric)}
+.verse.selected{background:color-mix(in srgb,var(--gilt) 12%,transparent);border-color:var(--rule)}
+.bm-space{height:var(--written,0px);pointer-events:none;background:repeating-linear-gradient(transparent 0 35px,color-mix(in srgb,var(--rule) 60%,transparent) 35px 36px)}
+.bm-wide .verse,.bm-wide .pbf-verse{padding-right:var(--verse-inset,41%);min-height:max(150px,var(--written,0px))}
+.bm-wide .bm-space{position:absolute;inset:0 0 0 var(--writing-start,61%);height:auto;border-left:1px dashed var(--rule)}
 .bm-below .bm-space{min-height:145px}
-.paw-win{--card:var(--paper)}
-.paw-bar{color:var(--accent);background:var(--paper)}
-.paw-float .paw-bar{border-radius:10px 10px 0 0}
+/* On a landscape tablet the right leaf is for handwriting. A floating Bible note
+   opens over that leaf, clear of the passage. Both leaves still belong to each verse. */
+@media(orientation:landscape) and (min-width:900px){
+ .bm-wide #verses:not(.bm-spread),.bm-wide .pbf-paper:not(.pbf-spread){
+   --verse-inset:52%;--writing-start:52%;background:var(--spine),var(--paper-edges),var(--paper)}
+ .bm-wide .bm-space{border:0}
+}
+.paw-win{--card:var(--paper);--line:var(--rule)}
+.paw-bar{background:var(--paper);color:var(--page-text);font:normal 18px var(--leaf)}
+.paw-float .paw-bar{border-radius:14px 14px 0 0}
+.paw-win.paw-float{border-radius:14px;box-shadow:0 2px 4px #351b0c24,0 12px 24px #351b0c29;outline:1px solid var(--rule)}
+/* Keep the resize grip above PANote's text-mode swipe gutter (z-index 4). */
+.paw-win.paw-float>.paw-h[data-d=w]{z-index:5}
+.paw-win.paw-float>.paw-h[data-d=w]::before{content:"";position:absolute;top:50%;right:0;width:44px;height:44px;transform:translateY(-50%)}
+.paw-win.paw-float>.paw-h[data-d=w]::after{content:"";position:absolute;top:50%;left:50%;width:6px;height:32px;transform:translate(-50%,-50%);border:5px solid var(--paper);border-radius:10px;box-shadow:0 0 0 1px var(--rule);background:linear-gradient(90deg,var(--gilt) 1px,transparent 1px 5px,var(--gilt) 5px)}
+.paw-win:has(.pan-textlayer) .paw-bar::before{content:"笔记 · Notes";color:var(--gilt);font-size:14px;white-space:nowrap;border-right:1px solid var(--rule);padding-right:10px;margin-right:8px}
+.paw-win .pan-top,.pac .pac-top{background:var(--paper);color:var(--page-text)}
+.paw-win .pan-htitle,.pac .pac-title{font:600 17px var(--leaf)}
+.pac .pac-m.me{background:color-mix(in srgb,var(--gilt) 12%,var(--paper));color:var(--page-text)}
+.pac .pac-go,.pac .pac-to-note{background:var(--binding);color:#fff}
 @container(max-width:650px){
  #nav .top-pane[data-short]{font-size:0;min-width:44px}
  #nav .top-pane[data-short]::after{content:attr(data-short);font-size:13px}
@@ -38,7 +60,8 @@ body{background:var(--binding)}
  :where(#verses){margin:5px 5px calc(9px + var(--sab));padding-inline:3px}
  #top-panes{gap:2px}
  #nav .top-pane{min-width:44px;padding-inline:4px}
- .bm-heading{font-size:1.34em}
+ .bm-heading{font-size:1.12em;margin-inline:16px}
+ #top-ai::before{content:none}
 }
 </style>
 <script>

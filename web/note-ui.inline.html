@@ -5638,7 +5638,7 @@
         if(drawRowOpen&&inking){ drawRowOpen=false; syncMode(); return; }
         drawRowOpen=true; syncMode();
         userPicked=true; if(!inking) await setTool(lastDraw);
-        dockTools(); }); }
+        if(!opts.bottomTools) dockTools(); }); }
     { const tb2=q('.pan-mtext'); if(tb2) tb2.addEventListener('click',async()=>{
         userPicked=true; await setTool(tool==='text'?lastDraw:'text'); }); }
     { const pb=q('.pan-hprint');
@@ -5725,7 +5725,7 @@
     // here only covers the window before the first pull completes.
     if(tool==='text') enterTextMode();
     updateUndo(); syncToolsTop();
-    dockTools();                                                // dock first: mount mode measures the strip height here
+    if(!opts.bottomTools) dockTools();   // optional bottom start keeps the existing draggable row and manual docking
     // …then close it where a tab can reopen it. Docking is kept so the row lands in the right
     // place the first time it is asked for, rather than measuring itself while hidden.
     drawRowOpen=!topBar; syncMode();
@@ -5738,6 +5738,7 @@
     const noteApi={
       popsOpen,   // "a popover from this pad is open" — the ONE POPS_OPEN check, for a host's own guards (PAAppBar keepOpen, R3)
       // Read-only geometry for the e2e (normalised page coords): every stroke's box and the selection's box.
+      movePage:pageTools?.move,
       pageId:i=>NB.pages[i]?.id,   // Stable identity while a host keeps a page selected across edits.
       inkBoxes:()=>({strokes:page().strokes.map(strokeBBoxN),sel:selBBox(),pageH:H/W,pages:NB.pages.length,cur}),
       // Open one of the pad's own popovers from a host's control (PANoteFloat's ⋯): the SAME toggle and placement as its own button.
@@ -5812,6 +5813,7 @@
       // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
       scroll:{ set:(v)=>{ settleFlipNow(); dropFlip('flip-scroll-mode'); scrollView=v||null; viewI=-1; if(v) dropPeeks();   // a swipe armed in the other mode does not carry over; the scroll view has no day previews
         setupCanvases(); syncToolsTop(); syncPan(); relabel(); },   // the counter and ‹ › name the live page again in flip view
+        showView:()=>scrollView?.showView?.()??true,
         position:()=>scrollView&&scrollView.position&&scrollView.position(),
         info:()=>({W,H,id:NB.id,k:pageK()||1,cur,n:NB.pages.length,tail:PAGE_TAIL_PX,sheet:PAGE_H,clear:barClearance(),left:parseFloat(pageInner.style.left)||0,readOnly:previewing}),
         // Canvas pixels the pictures may still take: TOTAL_CANVAS_PX less what the live page holds (CANVAS BACKSTOP).
@@ -5852,6 +5854,23 @@
         const sl=window.getSelection&&window.getSelection();
         if(!(sl&&sl.rangeCount&&textLayer.contains(sl.getRangeAt(0).commonAncestorContainer))){ try{ textLayer.focus(); }catch(_){ /* focus is best-effort: caretToEnd still places the range */ } caretToEnd(textLayer); }
         const ok=insertHtmlAtCaret(sanitizeHtml(html)); if(ok){ clearTimeout(textTimer); commitPageHtml(); } return ok; },
+      // Append without replacing a selection, moving the caret or switching away from the pen.
+      appendAnswer:text=>{
+        if(destroyed||drawing||flipBusy()||composing||edgeBusy||guard.state().locked||previewing||sx?.xmove?.busy()||!page()) return false;
+        if(scrollView&&viewNb===NB&&viewI>=0&&viewI!==cur) return false;
+        // A single answer starts a new paragraph too. A trailing newline keeps mdToHtml in block mode.
+        const html=sanitizeHtml(mdToHtml(text+'\n'));
+        if(!html) return false;
+        if(txtEdit){
+          trimTapPads();
+          textLayer.insertAdjacentHTML('beforeend',html);
+          commitPageHtml();
+        }else{
+          const pg=page(), was=pg.pageHtml||'';
+          pg.pageHtml=was+html; imTextEdited(pg,was); renderTextLayer(); touchPage(); scheduleSave();
+        }
+        return true;
+      },
       setTitle:(t)=>{ if(htitle) htitle.textContent=t||''; },
       // Returns the flush promise so a caller can await durability BEFORE the pad is gone.
       destroy:()=>{ commitPageHtml(); const done=flushDurable(); destroyed=true; clearTimeout(lockShowT); clearTimeout(lockStallT); clearTimeout(calmT); clearTimeout(textTimer); clearTimeout(warmT); warmT=-1; dropPageShots();   // warmT -1: no warm after destroy

@@ -6,8 +6,8 @@
 #bm-pager span{min-width:58px;text-align:center;font-variant-numeric:tabular-nums}
 body:has(#bm-pager) #verses{margin-bottom:7px}
 #verses{touch-action:pan-y pinch-zoom}
-#verses.bm-spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start;align-content:start;
- background:linear-gradient(90deg,transparent 47%,var(--edge) 49.9%,var(--rule) 50%,var(--edge) 50.1%,transparent 53%),var(--paper)}
+#verses.bm-spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;align-items:start;align-content:start}
+#verses.bm-spread,.pbf-paper.pbf-spread{background:var(--spine),var(--paper-edges),var(--paper)}
 .bm-spread>.bm-heading,.bm-spread>#ch-end,.bm-spread>.pia-bucket{grid-column:1/-1}
 .bm-spread>.verse{overflow-wrap:anywhere}
 @container(max-width:980px){
