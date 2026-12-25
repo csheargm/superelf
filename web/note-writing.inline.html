@@ -104,8 +104,9 @@ window.PANoteWriting=(()=>{
           flash('页面已更改或未保存 · Page changed or unsaved. Try again.'); return;
         }
         const snapshot=p=>JSON.parse(JSON.stringify({pageHtml:p.pageHtml,images:p.images,strokes:p.strokes}));
+        if(action==='duplicate'||action==='copy') clip={nb,data:snapshot(pg)};
         if(action==='copy'||action==='cut'){
-          clip=action==='cut'?{nb,id:pg.id}:{nb,data:snapshot(pg)};
+          if(action==='cut') clip={nb,id:pg.id};
           flash(action==='cut'?'粘贴时移动 · Paste to move this page':'已复制页面 · Page copied'); return;
         }
         let dest=action==='duplicate'?index+1:at, item;
@@ -117,7 +118,7 @@ window.PANoteWriting=(()=>{
         }else{
           item=freshPage();
           if(action!=='insert'){
-            const data=snapshot(action==='duplicate'?pg:clip.data);
+            const data=snapshot(clip.data);
             item.pageHtml=data.pageHtml||'';
             item.images=(data.images||[]).map(mint); item.strokes=(data.strokes||[]).map(mint);
           }

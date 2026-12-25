@@ -2888,8 +2888,10 @@
     const PASTE_CONVERT_MS=2000;               // an app converter's budget; past it the paste still lands
     function pasteHtmlOf(txt,rich){
       let html=null;
+      // A formatted note can contain numbered lines. Its plain-text fallback loses the styles.
+      if(rich) html=sanitizeHtml(rich);
+      if(html) return html;
       if(txt&&looksLikeMarkdown(txt)) html=sanitizeHtml(mdToHtml(txt));
-      else if(rich) html=sanitizeHtml(rich);
       else if(txt) html=plainToHtml(txt);
       return html;
     }
@@ -5516,6 +5518,7 @@
         // A reorder can keep both the page count and index while replacing the facing page.
         setupCanvases();
         if(scrollView) scrollView.repaint();
+        else stage.scrollTo(0,0);   // Open the inserted page at its start, even from a scrolled-down destination.
         return flushSave();
       }});
     q('.pan-advanced').addEventListener('click',async()=>{
