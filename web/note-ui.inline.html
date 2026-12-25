@@ -1802,6 +1802,8 @@
         '<span class="pan-sep"></span>'+
         '<select class="pan-font" title="字体 · Font" aria-label="Font">'+Object.keys(TXT_FONTS).map(name=>'<option>'+name+'</option>').join('')+'</select>'+
         '<button class="pan-fmtbtn pan-fbox" title="文本框 · Text box" aria-label="Text box">⊞ T</button>'+
+        (FLOAT?'<button class="pan-fmtbtn" data-step="-1" aria-label="Decrease font size" title="缩小字号 · Decrease font size">A−</button>'+
+          '<button class="pan-fmtbtn" data-step="1" aria-label="Increase font size" title="增大字号 · Increase font size">A+</button>':'')+
         '<select class="pan-fmtsize" title="Font size">'+
           TXT_SIZES.map(s=>'<option value="'+s+'"'+(s===TXT_PX?' selected':'')+'>'+s+'</option>').join('')+
         '</select>'+
@@ -3015,6 +3017,9 @@
     const BLOCK_TAGS=/^(P|DIV|LI|H1|H2|H3|PRE|BLOCKQUOTE)$/;
     const BLOCK_SEL='p,div,li,h1,h2,h3,pre,blockquote';
     function styleRange(r,prop,value){
+      if(r.toString()===textLayer.textContent&&window.PANoteWriting?.styleRuns(textLayer,r,prop,value)){
+        restoreSel(); return true;
+      }
       const frag=r.extractContents();
       const sp=document.createElement('span'); sp.style.setProperty(prop,value);
       sp.appendChild(frag);
@@ -3126,6 +3131,18 @@
     q('.pan-fmtundo').addEventListener('click',()=>{ const el=txtEdit&&txtEdit.el; if(!el) return; el.focus(); restoreSel(); document.execCommand('undo'); endFmt(); });
     q('.pan-fmtredo').addEventListener('pointerdown',e=>e.preventDefault());
     q('.pan-fmtredo').addEventListener('click',()=>{ const el=txtEdit&&txtEdit.el; if(!el) return; el.focus(); restoreSel(); document.execCommand('redo'); endFmt(); });
+    for(const button of fmtBar.querySelectorAll('[data-step]')){
+      button.addEventListener('pointerdown',e=>e.preventDefault());
+      button.addEventListener('click',()=>{
+        if(!txtEdit||guard.state().locked) return;
+        const range=savedRange&&!savedRange.collapsed&&textLayer.contains(savedRange.commonAncestorContainer)?savedRange:null;
+        if(window.PANoteWriting?.styleRuns(textLayer,range,'font-size',null,Number(button.dataset.step))){
+          if(range) restoreSel();
+          onTextInput();
+        }
+        endFmt();
+      });
+    }
     q('.pan-fmtsize').addEventListener('change',e=>{ fmtFont('font-size',+e.target.value+'px'); });
     q('.pan-font').addEventListener('change',e=>fmtFont('font-family',TXT_FONTS[e.target.value]));
     const boxes=window.PANoteWriting?.boxes(textLayer,q('.pan-fbox'),()=>txtEdit&&!flipping&&!guard.state().locked,

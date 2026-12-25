@@ -59,6 +59,34 @@ window.PANoteWriting=(()=>{
     });
     return {cancel:()=>arm(false)};
   }
+  // A selection crossing paragraphs must not split the first heading or the last list.
+  // Measure before writing so relative changes preserve each run's own size.
+  function styleRuns(el,selection,prop,value,step=0){
+    const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT), runs=[];
+    while(walker.nextNode()){
+      const node=walker.currentNode;
+      if(!node.length||(selection&&!selection.intersectsNode(node))) continue;
+      const r=document.createRange();
+      r.setStart(node,node===selection?.startContainer?selection.startOffset:0);
+      r.setEnd(node,node===selection?.endContainer?selection.endOffset:node.length);
+      if(r.collapsed) continue;
+      const parent=node.parentElement;
+      const px=step?parseFloat(getComputedStyle(parent).fontSize):0;
+      const reuse=parent!==el&&(prop==='font-size'||parent.tagName==='SPAN')&&
+        parent.childNodes.length===1&&r.endOffset-r.startOffset===node.length;
+      runs.push({r,span:reuse?parent:null,style:step?Math.min(96,Math.max(8,Math.round(px*10)/10+step))+'px':value});
+    }
+    for(const run of runs){
+      if(!run.span){ run.span=document.createElement('span'); run.r.surroundContents(run.span); }
+      run.span.style.setProperty(prop,run.style);
+    }
+    if(selection&&runs.length){
+      selection.setStart(runs[0].span,0);
+      const last=runs.at(-1).span;
+      selection.setEnd(last,last.childNodes.length);
+    }
+    return runs.length>0;
+  }
   function hitsText(layer,e){
     const walker=document.createTreeWalker(layer,NodeFilter.SHOW_TEXT),range=document.createRange();
     while(walker.nextNode()){
@@ -153,6 +181,6 @@ window.PANoteWriting=(()=>{
       last=down; down=null;
     });
   }
-  return {position,boxes,hitsText,pages,doubleTap};
+  return {position,boxes,hitsText,pages,doubleTap,styleRuns};
 })();
 </script>

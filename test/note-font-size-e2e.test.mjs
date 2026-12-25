@@ -39,3 +39,53 @@ test('[webkit-ci] PANote keeps intermediate font sizes after reopening', {skip,t
     assert.deepEqual(sizes,['15px','16px','17px']);
   }finally{await ctx.close();}
 });
+
+test('[webkit-ci] Select All changes mixed font sizes without splitting the heading or list',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'});
+  t.after(teardown);
+  const ctx=await newContext({viewport:{width:820,height:1024}});
+  try{
+    const page=await ctx.newPage();
+    const frame=await openJournal(page);
+    await textMode(frame);
+    const text=frame.locator('.pan-textlayer.pan-txted');
+    await text.click();
+    await text.evaluate(el=>{
+      el.innerHTML='<h2>Plan</h2><div style="font-size:32px"><b><span style="font-size:24px;color:red">1. Work</span></b></div><ul><li style="font-size:16px">Sample</li></ul>';
+      el.dispatchEvent(new InputEvent('input',{bubbles:true}));
+    });
+    const change=async step=>frame.locator('.panf [data-step="'+step+'"]').click();
+    const sizes=()=>text.locator('h2,b span,li').evaluateAll(nodes=>nodes.map(n=>Math.round(parseFloat(getComputedStyle(n).fontSize)*10)));
+    await text.evaluate(el=>getSelection().collapse(el,0));
+    const before=await sizes();
+    await change(1);
+    assert.deepEqual(await sizes(),before.map(n=>n+10),'no selection grows the whole page by one pixel');
+    await change(-1);
+    assert.deepEqual(await sizes(),before);
+    await text.evaluate(el=>getSelection().selectAllChildren(el.querySelector('b')));
+    await change(-1);
+    assert.deepEqual(await sizes(),[before[0],230,160],'only the selection shrinks');
+    await page.keyboard.press('ControlOrMeta+a');
+    assert.match(await frame.evaluate(()=>String(getSelection())),/Plan[\s\S]*Work[\s\S]*Sample/);
+    const picker=frame.locator('.pan-fmtsize');
+    if(!await picker.isVisible()){
+      await frame.locator('.panf-more').click();
+      await frame.locator('[data-panf=fmt]').click();
+    }
+    const check=async(f,size)=>{
+      const runs=await f.locator('.pan-textlayer h2,.pan-textlayer b span,.pan-textlayer li').evaluateAll(nodes=>
+        nodes.map(n=>[n.textContent,getComputedStyle(n).fontSize]));
+      assert.deepEqual(runs,['Plan','1. Work','Sample'].map(s=>[s,size+'px']));
+    };
+    for(const size of [15,17]){
+      await picker.dispatchEvent('pointerdown');
+      await picker.selectOption(String(size));
+      await check(frame,size);
+    }
+    const id=await frame.evaluate(async()=>{await flushAll();return curId;});
+    await page.evaluate(()=>PALocalSave.syncNow());
+    const again=await openJournal(page);
+    await again.evaluate(id=>openEntry(id),id);
+    await check(again,17);
+  }finally{await ctx.close();}
+});
