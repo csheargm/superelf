@@ -226,7 +226,9 @@ window.PANoteWriting=(()=>{
           flash('页面已更改或未保存 · Page changed or unsaved. Try again.'); return;
         }
         const snapshot=p=>JSON.parse(JSON.stringify({pageHtml:p.pageHtml,images:p.images,strokes:p.strokes}));
-        if(action==='duplicate'||action==='copy') clip={nb,data:snapshot(pg)};
+        // A duplicate fills only an empty clipboard. A pending copy or cut stays as it was.
+        const dup=action==='duplicate'&&snapshot(pg);
+        if(action==='copy'||(dup&&!clip)) clip={nb,data:snapshot(pg)};
         if(action==='copy'||action==='cut'){
           if(action==='cut') clip={nb,id:pg.id};
           flash(action==='cut'?'粘贴时移动 · Paste to move this page':'已复制页面 · Page copied'); return;
@@ -240,7 +242,7 @@ window.PANoteWriting=(()=>{
         }else{
           item=freshPage();
           if(action!=='insert'){
-            const data=snapshot(clip.data);
+            const data=dup||snapshot(clip.data);
             item.pageHtml=data.pageHtml||'';
             item.images=(data.images||[]).map(mint); item.strokes=(data.strokes||[]).map(mint);
           }
