@@ -65,10 +65,10 @@ window.PANoteWriting=(()=>{
           else position(box,clamp(x+dx,1,Math.min(85,99-width))+','+clamp(y+dy,0,Math.max(0,layer.scrollHeight-box.offsetHeight)),width);
           place();
         };
-        b.onlostpointercapture=()=>{
+        b.addEventListener('lostpointercapture',()=>{
           b.onpointermove=null;
           if(target===box&&editable()) input();
-        };
+        },{once:true});
       };
       return b;
     }
