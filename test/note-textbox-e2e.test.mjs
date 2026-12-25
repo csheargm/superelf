@@ -54,3 +54,43 @@ test('[webkit-ci] 跨文本框的部分选区改字体不复制文本框 · a fo
     assert.ok(await layer.locator('[data-pan-box] b').count()>0,'control: the bold was applied');
   }finally{await ctx.close();}
 });
+
+test('[webkit-ci] 页面图片里不透明文本框盖住下面的字 · an opaque text box hides the writing under it in the page picture',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'}); t.after(teardown);
+  const ctx=await newContext({viewport:{width:820,height:1180}});
+  try{
+    const page=await ctx.newPage();
+    const f=await openJournal(page);
+    page.setDefaultTimeout(10000);
+    await textMode(f);
+    const layer=f.locator('.pan-textlayer.pan-txted');
+    // Red words in the flowing text and in an earlier box; a later solid box lies over the left part of both.
+    const red='<span style="color:#ff0000"><b>'+'MMMM '.repeat(12)+'</b></span>';
+    await write(layer,'<div>'+red+'</div>'.repeat(4)+
+      '<div data-pan-box="1,300" data-pan-width="90">'+red+'</div>'+
+      '<div data-pan-box="1,0" data-pan-width="40" style="background-color:#a3c9fb">Top<br><br><br><br><br><br><br><br><br><br><br><br><br><br>End</div>');
+    await drawMode(f);
+    await f.evaluate(()=>flushAll());
+    const seen=await f.evaluate(()=>{
+      const cv=document.createElement('canvas'); cv.width=1100; cv.height=1600;
+      const c=cv.getContext('2d');
+      pad.printPage(0,c,1,cv.height,null,null);
+      const data=c.getImageData(0,0,cv.width,cv.height).data;
+      const at=(x,y)=>{ const i=4*(y*cv.width+x); return [data[i],data[i+1],data[i+2]]; };
+      const fill=([r,g,b])=>r===163&&g===201&&b===251, isRed=([r,g,b])=>r>200&&g<90&&b<90;
+      // The box's rectangle, read back from its own fill colour.
+      let x0=cv.width,y0=cv.height,x1=-1,y1=-1;
+      for(let y=0;y<cv.height;y++) for(let x=0;x<cv.width;x++) if(fill(at(x,y))){ x0=Math.min(x0,x); x1=Math.max(x1,x); y0=Math.min(y0,y); y1=Math.max(y1,y); }
+      let inside=0,outside=0,upper=0,lower=0;
+      for(let y=0;y<cv.height;y++) for(let x=0;x<cv.width;x++){
+        if(!isRed(at(x,y))) continue;
+        if(x>=x0&&x<=x1&&y>=y0&&y<=y1) inside++;
+        else{ outside++; if(x>x1&&y>=y0&&y<=y1){ if(y<300) upper++; else lower++; } }
+      }
+      return {box:[x0,y0,x1,y1],inside,outside,upper,lower};
+    });
+    assert.ok(seen.box[2]>seen.box[0]&&seen.box[3]-seen.box[1]>350,'the solid box is in the picture and reaches past both red blocks: '+seen.box);
+    assert.ok(seen.upper>200&&seen.lower>200,'control: the red words beside the box (flowing text and the earlier box) are drawn: '+JSON.stringify(seen));
+    assert.equal(seen.inside,0,'no red word shows through the solid box');
+  }finally{await ctx.close();}
+});
