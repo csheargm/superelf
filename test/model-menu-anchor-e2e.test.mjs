@@ -7,6 +7,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { researchServices } from './helpers-research-services.mjs';
 import { skip, chromium } from './helpers-note-link.mjs';
 import { freePort, mkWebRoot, startWeb, waitReady, stopWeb, OWNER_TOKEN } from './helpers-web.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
@@ -86,4 +87,47 @@ test('a model list taller than the window scrolls, and its last lane can be pick
     await page.click(`.pac-mi[data-m="${lastId}"]`);
     assert.equal(await page.evaluate(() => SHELL_CURMODEL), lastId, 'the last lane is picked');
   } finally { await ctx.close(); }
+});
+
+test('[webkit-ci] member Web shortcuts review just one public question and keep the plain model', { skip, timeout: 60000 }, async t => {
+  const { calls, base }=await researchServices(t);
+  const token='test-student-token-0123456789abcdef', p=await freePort();
+  const dir=mkWebRoot({port:p,extraConfig:{tavily_key:'test-only',firecrawl_key:'test-only',
+    ollama_url:base,research:{tavily_url:base+'/search',firecrawl_url:base+'/read'},
+    users:[{id:'owner',name:'Owner',role:'owner',token:OWNER_TOKEN,workspace:'workspace'},
+      {id:'student',name:'Student',role:'member',token,workspace:'ws-student',status:'active'}]}});
+  const server=startWeb(dir), ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,locale:'en-US'});
+  try{
+    await waitReady(p);
+    await ctx.addInitScript(t=>{if(window===top)localStorage.setItem('pa_session',t);},token);
+    const page=await ctx.newPage();
+    page.setDefaultTimeout(6500);
+    await page.goto('http://127.0.0.1:'+p+'/');
+    await page.waitForSelector('#dot.ok');
+    await page.waitForFunction(()=>CHAT_MODELS.some(m=>m.id==='research'));
+    assert.equal(await page.evaluate(()=>CHAT_MODELS.some(m=>m.group==='Agent')),false);
+    await page.evaluate(()=>{renderMsgs([{role:'me',text:'Berkeley MSE courses? me@example.org'},{role:'md',text:'Private chat'}]);});
+    await page.fill('#box','Weather in Berkeley');
+    await page.tap('#shellWeb');
+    await page.waitForSelector('#emPublic');
+    assert.equal(await page.inputValue('#emPublic'),'Weather in Berkeley');
+    await page.tap('#emClose');
+    assert.deepEqual(calls,[]);
+    await page.tap('.msg.me button[aria-label*="Search this question"]');
+    await page.waitForSelector('#emPublic');
+    assert.equal(await page.inputValue('#emPublic'),'Berkeley MSE courses?');
+    assert.deepEqual(calls,[]);
+    await page.tap('#emSearch');
+    await page.waitForSelector('#emAnswer a');
+    assert.deepEqual(calls.map(c=>c.path),['/search','/read','/api/chat']);
+    assert.equal(calls[0].body.query,'Berkeley MSE courses?');
+    assert.doesNotMatch(JSON.stringify(calls),/me@example|Private chat|Weather in Berkeley/);
+    assert.equal(await page.evaluate(()=>SHELL_CURMODEL),'deepseek');
+    await page.tap('#emClose');
+    assert.equal(await page.inputValue('#box'),'Weather in Berkeley');
+    if(SHOTS) await page.screenshot({path:path.join(SHOTS,'member-web.png')});
+    await page.evaluate(()=>{CHAT_MODELS=CHAT_MODELS.filter(m=>m.id!=='research');syncShellModel();});
+    assert.ok(await page.isHidden('#shellWeb'));
+    assert.ok(await page.isHidden('.msg.me .web-query'));
+  }finally{await ctx.close();await stopWeb(server);rmTemp(dir);}
 });

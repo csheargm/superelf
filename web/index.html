@@ -78,7 +78,10 @@ h2{ font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--
 .msg th{ background:rgba(128,128,128,.1); font-weight:600; white-space:nowrap; }
 .msg code{ font-family:ui-monospace,"PingFang SC","Hiragino Sans GB",monospace; font-size:.85em; background:rgba(128,128,128,.15); padding:.1em .3em; border-radius:3px; }
 .msg pre{ background:rgba(128,128,128,.12); border-radius:6px; padding:10px 12px; overflow-x:auto; margin:.4em 0; }
-.pac-pills{display:flex;gap:6px;padding:4px 12px 0}
+.pac-pills{display:flex;flex-wrap:wrap;gap:6px;padding:4px 12px 0}
+body:has(#shellWeb[hidden]) .msg-actions .web-query{display:none}
+#shellWeb{color:var(--accent);font-weight:600}
+@media(max-width:480px){.pac-pills button{padding-inline:6px}}
 .pac-model,.pac-vfy{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:3px 10px;font:inherit;font-size:12px;color:var(--muted);cursor:pointer;box-shadow:0 1px 6px rgba(0,0,0,.12)}
 .pac-model:active,.pac-vfy:active{filter:brightness(.96)}
 .pac-vfy.on{color:var(--accent);border-color:var(--accent);font-weight:600}
@@ -383,7 +386,7 @@ dialog a{ display:inline-block; padding:6px 4px; }        /* the small links wer
 <p class="home-ver" id="hVer" hidden></p>   <!-- the home's pinned footer, OUTSIDE the scrolling app list: version + release time, web/home-ver.js PAHomeVer -->
 <form id="f">
   <div id="chips"></div>
-  <div class="pac-pills"><button class="pac-model" id="elfTools" type="button">✦ Elf</button><button class="pac-model" id="shellModel" type="button" style="display:none"></button><button class="pac-vfy" id="shellVfy" type="button" style="display:none">校验 · ☐ Verify</button></div>
+  <div class="pac-pills"><button class="pac-model" id="elfTools" type="button">✦ Elf</button><button class="pac-model" id="shellModel" type="button" style="display:none"></button><button class="pac-model" id="shellWeb" type="button" hidden title="联网研究 · Review a web search">联网 · Web</button><button class="pac-vfy" id="shellVfy" type="button" style="display:none">校验 · ☐ Verify</button></div>
   <div id="frow">
     <button class="ibtn" id="plus" type="button" title="附件 · Attach" aria-label="附件 · Attach" data-icon="plus"></button>
     <button class="ibtn" id="cam" type="button"></button>   <!-- the main chat camera (web/shell-cam.js) -->
@@ -2632,6 +2635,10 @@ function addActions(el,kind,rawText,prompt){
     const editBtn=mkab('pen','Edit');
     editBtn.onclick=()=>{ $('#box').value=rawText; $('#box').focus(); };
     bar.append(copyBtn,editBtn);
+    const search=mkab('search','联网研究 · Search this question on the web');
+    search.classList.add('web-query');
+    search.onclick=()=>showElfMemory(rawText,'',null,'research');
+    bar.append(search);
   }
   el.appendChild(bar);
 }
@@ -2914,6 +2921,7 @@ function renderShellModelBtn(){ const btn=$('#shellModel'); if(!CHAT_MODELS.leng
 // so the label never names a lane the turn does not send. No models: no lane, no chooser, and Verify
 // off and hidden — left on behind a hidden pill, every turn would still ask for a panel.
 function syncShellModel(){
+  $('#shellWeb').hidden=!CHAT_MODELS.length||!CHAT_MODELS.some(m=>m.id==='research');
   if(CHAT_MODELS.length){ if(!CHAT_MODELS.some(x=>x.id===SHELL_CURMODEL)){ const def=CHAT_MODELS.find(x=>x.id&&x.id.startsWith('claude'))||CHAT_MODELS[0]; SHELL_CURMODEL=def.id; } $('#shellVfy').style.display=''; }
   else{ SHELL_CURMODEL=null; shellVerifyOn=false; renderShellVfy(); $('#shellVfy').style.display='none'; }
   renderShellModelBtn();

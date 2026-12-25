@@ -1,6 +1,6 @@
 // Run the shared Ask Elf composer all the way to its postMessage boundary.
 import test from 'node:test';
-import http from 'node:http';
+import { researchServices } from './helpers-research-services.mjs';
 import { api, freePort, mkWebRoot, startWeb, stopWeb, waitReady, OWNER_TOKEN } from './helpers-web.mjs';
 import { loadShellBroker } from './helpers-shell-broker.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
@@ -71,21 +71,7 @@ test('a late Research choice refuses a scoped draft with chips before clearing t
 
 // The actual shell relay and web.mjs, with the three external services on loopback.
 test('the server refuses a stale app and publishes only checked answers from Research', async t => {
-  const calls = [];
-  const services = http.createServer(async (req, res) => {
-    let text = '';
-    for await (const chunk of req) text += chunk;
-    const body = JSON.parse(text);
-    calls.push({ path: req.url, body });
-    if (req.url === '/search') res.end(JSON.stringify({ results: [{ url: 'https://example.org/doc' }] }));
-    else if (req.url === '/read') res.end(JSON.stringify({ success: true, data: { markdown: 'Actual text' } }));
-    else if (req.url === '/api/chat') {
-      res.write(JSON.stringify({ message: { role: 'assistant', content: 'Point [1].\nFake [4].' }, done: false }) + '\n');
-      res.end(JSON.stringify({ done: true }) + '\n');
-    } else res.writeHead(404).end();
-  });
-  await new Promise(resolve => services.listen(0, '127.0.0.1', resolve));
-  const base = 'http://127.0.0.1:' + services.address().port;
+  const { calls, base } = await researchServices(t);
   const port = await freePort();
   const root = mkWebRoot({ port, extraConfig: {
     assess_models:['fast'], claude_cmd:'/usr/bin/false', tavily_key: 'fake-test', firecrawl_key: 'fake-test', ollama_url: base,
@@ -93,7 +79,7 @@ test('the server refuses a stale app and publishes only checked answers from Res
     research: { tavily_url: base + '/search', firecrawl_url: base + '/read' },
   } });
   const web = startWeb(root);
-  t.after(async () => { await stopWeb(web); services.close(); rmTemp(root); });
+  t.after(async () => { await stopWeb(web); rmTemp(root); });
   await waitReady(port);
   const broker = loadShellBroker('http://127.0.0.1:' + port, { token: OWNER_TOKEN, app: 'bible' });
   async function ask(fields) {
