@@ -107,3 +107,9 @@ test('applyOcr keeps the picture index of a photo line, and buildFileRecords pla
   assert.deepEqual(r.boxes.photo, [{ t: 'Total', box: [0, 0, 1, 0.5], img: 0 }, { t: 'x', box: [0, 0, 1, 1] }], 'img kept when the queue gave one, absent otherwise');
   near(boxesFor(r, parseQuery('total'))[0], [0.1, 0.2, 0.5, 0.2]);
 });
+
+test('a local study diagram neither enters photo OCR nor shifts real photo boxes', () => {
+  const page = { images: [{ path: 'study-guide:v1/CHEM 1B' }, { path: 'uploads/photo.png', x: 0.1, y: 0.2, w: 0.3, h: 0.4 }] };
+  assert.deepEqual(imagePaths(page), ['uploads/photo.png']);
+  assert.deepEqual(pageGeo(page).imgs, [[0.1, 0.2, 0.3, 0.4]]);
+});
