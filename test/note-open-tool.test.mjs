@@ -133,7 +133,7 @@ test('wiring: boot and reload call the rule, reload only for a different note', 
   assert.match(E, /await pull\(false\);[^\n]*\n\s*if\(!userPicked\)\{ if\(tool==='text'\) exitTextMode\(\); const nf=applyOpenTool\(\); if\(tool==='text'\) enterTextMode\(nf\); \}/,
     'boot: after the first pull, unless the user picked a tool in the load window');
   assert.match(E, /function enterTextMode\(noFocus\)\{/);
-  assert.match(E, /if\(!noFocus&&txtEdit===te\)\{ textLayer\.focus\(\); caretToEnd\(textLayer\); \}/, 'noFocus skips the caret, and so does a later enter or exit (the lock lifting must not put a caret at the end after the reload chose none)');
+  assert.match(E, /if\(!noFocus&&txtEdit===te&&!selected\)\{ textLayer\.focus\(\); caretToEnd\(textLayer\); \}/, 'noFocus skips the caret, and so does an active selection or a later enter or exit (the lock lifting must not put a caret at the end after the reload chose none)');
   assert.match(E, /const te=txtEdit=\{el:textLayer\};/);
   assert.match(E, /hasText:pageHasText\(p\),/, 'print uses the same text test (R3)');
 });

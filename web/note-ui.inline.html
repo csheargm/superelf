@@ -2970,7 +2970,15 @@
       textLayer.setAttribute('data-ph',window.PALang?PALang.t(PH):PH);   // a data-* attribute: PALang does not switch it in place (the text layer is skipped), so pick the side here
       if(!already){ textLayer.addEventListener('input',onTextInput); textLayer.addEventListener('paste',onPaste); }
       showFmt();
-      requestAnimationFrame(()=>{ try{ if(!noFocus&&txtEdit===te){ textLayer.focus(); caretToEnd(textLayer); } }catch(_){ /* focus best-effort (no gesture): region still editable */ } positionFmt(); });
+      requestAnimationFrame(()=>{
+        try{
+          // A selection made since Text was tapped takes precedence over the default caret.
+          const sel=window.getSelection();
+          const selected=sel&&!sel.isCollapsed&&textLayer.contains(sel.anchorNode)&&textLayer.contains(sel.focusNode);
+          if(!noFocus&&txtEdit===te&&!selected){ textLayer.focus(); caretToEnd(textLayer); }
+        }catch(_){ /* focus best-effort (no gesture): region still editable */ }
+        positionFmt();
+      });
     }
     // Leaving the T tool (tool switch / scope reload): commit the text, then lock the region
     // back to a pointer-events:none display surface; the canvas above it takes input again.
