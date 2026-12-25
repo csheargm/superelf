@@ -188,3 +188,58 @@ test('[webkit-ci] Journal shows formatted text on duplicated and pasted pages, i
     await check(again);
   }finally{await ctx.close();}
 });
+
+test('[webkit-ci] Journal text box fill replaces a pasted dark background and survives reopen',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'}); t.after(teardown);
+  const ctx=await newContext({viewport:{width:820,height:1180},hasTouch:true,colorScheme:'dark'});
+  try{
+    const page=await ctx.newPage();
+    const f=await openJournal(page);
+    page.setDefaultTimeout(5000);
+    await textMode(f);
+    const layer=f.locator('.pan-textlayer.pan-txted');
+    await f.locator('.pan-fbox').tap();
+    await layer.tap({position:{x:160,y:250}});
+    const box=layer.locator('[data-pan-box]');
+    await box.evaluate(el=>{
+      el.innerHTML='<div style="background:#141414;color:white"><b>写给明年</b><br>Keep <span style="color:#1e40af">blue</span></div>';
+      el.dispatchEvent(new Event('input',{bubbles:true}));
+    });
+    const bg=el=>el.evaluate(n=>getComputedStyle(n).backgroundColor);
+    const fg=el=>el.evaluate(n=>getComputedStyle(n).color);
+    assert.equal(await bg(box.locator('div')),'rgb(20, 20, 20)');
+    const fill=async color=>{
+      await box.locator('b').tap();
+      await f.getByRole('button',{name:'Text box background'}).tap();
+      await f.locator('[data-fill="'+color+'"]:visible').tap();
+    };
+    await fill('none');
+    for(const el of [box,box.locator('div')]) assert.equal(await bg(el),'rgba(0, 0, 0, 0)');
+    assert.equal(await fg(box.locator('b')),'rgb(20, 20, 20)');
+    assert.equal(await fg(box.locator('span')),'rgb(30, 64, 175)');
+    await fill('#141414');
+    assert.equal(await fg(box.locator('b')),'rgb(255, 255, 255)');
+    await fill('#a3c9fb');
+    assert.equal(await bg(box),'rgb(163, 201, 251)');
+    await drawMode(f);
+    const id=await f.evaluate(async()=>{await flushAll();return curId;});
+    await page.evaluate(()=>PALocalSave.syncNow());
+    const again=await openJournal(page);
+    await again.evaluate(id=>openEntry(id),id);
+    await textMode(again);
+    const saved=again.locator('.pan-textlayer.pan-txted [data-pan-box]');
+    assert.equal(await bg(saved),'rgb(163, 201, 251)');
+    assert.equal(await saved.locator('b').textContent(),'写给明年');
+    const fillPixels=await again.evaluate(()=>{
+      const cv=document.createElement('canvas'); cv.width=1100; cv.height=1600;
+      const ctx=cv.getContext('2d');
+      pad.printPage(0,ctx,1,cv.height,null,null);
+      const data=ctx.getImageData(0,0,cv.width,cv.height).data;
+      let count=0;
+      for(let i=0;i<data.length;i+=4) if(data[i]===163&&data[i+1]===201&&data[i+2]===251) count++;
+      return count;
+    });
+    assert.ok(fillPixels>5000,'the page picture includes the filled rectangle behind the words');
+    assert.equal(await fg(saved.locator('b')),'rgb(20, 20, 20)');
+  }finally{await ctx.close();}
+});

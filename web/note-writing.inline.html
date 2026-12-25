@@ -30,27 +30,51 @@ window.PANoteWriting=(()=>{
     box.style.left=left+'%'; box.style.top=top+'px'; if(/^\d{1,2}$/.test(width)&&+width>=14&&+width<=99-left) box.dataset.panWidth=width;
     box.style.width=(box.dataset.panWidth||Math.min(40,99-left))+'%';
   }
-  // Keep the two handles outside contenteditable so copying and saving only see the writing.
-  function boxHandles(layer,editable,input){
-    let box,move,size,observer;
+  // Pasted text may paint its own dark rectangle over the box. Replace those fills too,
+  // preserving fonts and readable text colours. Transparent boxes sit on light note paper.
+  function fillBox(box,value){
+    function luminance(rgb){
+      const [r,g,b]=rgb.map(v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+      return 0.2126*r+0.7152*g+0.0722*b;
+    }
+    const bg=value==='none'?1:luminance(value.slice(1).match(/../g).map(h=>parseInt(h,16)));
+    const nodes=[box,...box.querySelectorAll('[style]')];
+    const change=nodes.filter(el=>{
+      if(el!==box&&!el.style.color) return false;
+      const fg=luminance(getComputedStyle(el).color.match(/\d+/g));
+      return (Math.max(fg,bg)+0.05)/(Math.min(fg,bg)+0.05)<4.5;
+    });
+    for(const el of nodes) el.style.background='';
+    box.style.backgroundColor=value==='none'?'':value;
+    const ink=bg>=0.21?'#141414':bg>=0.18?'#000':'#fff';
+    for(const el of change) el.style.color=ink;
+  }
+  // Keep the handles outside contenteditable so copying and saving only see the writing.
+  function boxHandles(layer,editable,input,palette){
+    let box,move,size,fill,pop,observer;
     const clamp=(x,lo,hi)=>Math.max(lo,Math.min(x,hi));
     function clear(){
-      observer?.disconnect(); move?.remove(); size?.remove(); box=null;
+      observer?.disconnect(); move?.remove(); size?.remove(); fill?.remove(); pop?.classList.remove('on'); box=null;
     }
     function place(){
       if(!box) return;
       if(!editable()||!layer.contains(box)) return clear();
       const x=box.offsetLeft,y=box.offsetTop-layer.scrollTop,w=box.offsetWidth,h=box.offsetHeight;
-      move.style.left=clamp(x+w/2-22,0,layer.clientWidth-44)+'px';
+      const center=clamp(x+w/2-22,0,layer.clientWidth-44);
+      move.style.left=center+'px';
       move.style.top=(y<40?y+h:y-40)+'px';
+      fill.style.left=(center+(center+88<=layer.clientWidth?44:-44))+'px';
+      fill.style.top=move.style.top;
       size.style.left=clamp(x+w-16,0,layer.clientWidth-44)+'px';
       size.style.top=(y+h-12)+'px';
     }
     function handle(label,icon,resize){
       const b=document.createElement('button');
       b.type='button'; b.className='pan-box-handle'; b.title=label; b.setAttribute('aria-label',label);
-      b.textContent=icon; b.style.cursor=resize?'ew-resize':'move';
+      b.textContent=icon;
       layer.parentElement.append(b);
+      if(resize===undefined) return b;
+      b.style.cursor=resize?'ew-resize':'move';
       b.onpointerdown=e=>{
         if(!box||!editable()||!e.isPrimary||e.button!==0) return;
         e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId);
@@ -79,6 +103,15 @@ window.PANoteWriting=(()=>{
       box=next;
       move=handle('Move text box','✥',false);
       size=handle('Resize text box','↔',true);
+      if(fill) layer.parentElement.append(fill);
+      else{
+        fill=handle('Text box background','🎨');
+        fill.dataset.panToggler='';
+        pop=palette(fill,value=>{
+          if(!box||!editable()||!layer.contains(box)) return;
+          fillBox(box,value); input();
+        });
+      }
       if(window.ResizeObserver){ observer=new ResizeObserver(place); observer.observe(box); }
       place();
     }
@@ -86,8 +119,8 @@ window.PANoteWriting=(()=>{
     layer.addEventListener('input',place);
     return {select,clear};
   }
-  function boxes(layer,button,editable,input,flash,trimTapPads){
-    const handles=boxHandles(layer,editable,input);
+  function boxes(layer,button,editable,input,flash,trimTapPads,palette){
+    const handles=boxHandles(layer,editable,input,palette);
     function arm(on){
       button.setAttribute('aria-pressed',String(on)); button.classList.toggle('on',on);
       layer.classList.toggle('pan-place-box',on);
