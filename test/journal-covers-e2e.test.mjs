@@ -72,6 +72,7 @@ test('Journal cover artwork and photo survive reopening, Cancel and failed reads
     await select('j:ideas & travel');
     await f.locator('.pj-custom [data-clear]').tap();
     await f.locator('.pj-custom [data-cancel]').tap();
+    await f.locator(".pj-custom").waitFor({state:"detached"});
     assert.ok(await photo.isVisible());
     assert.deepEqual(designs(),saved);
     assert.equal(JSON.parse(fs.readFileSync(path.join(notesDir(),'journal.json'))).entries.length,0);
@@ -92,6 +93,7 @@ test('Journal cover artwork and photo survive reopening, Cancel and failed reads
     await f.getByText('Cover write failed').waitFor();
     assert.deepEqual(designs(),saved);
     await f.locator('.pj-custom [data-cancel]').tap();
+    await f.locator(".pj-custom").waitFor({state:"detached"});
     await f.locator('.pj-library header [data-close]').tap();
     await f.evaluate(()=>{const read=DATA.read;DATA.read=p=>p==='covers.json'?Promise.resolve({ok:false,error:'Cannot read covers'}):read(p);});
     await showTopBar(f);
