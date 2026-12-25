@@ -34,9 +34,21 @@ test('[webkit-ci] student adds an answer once and resumes the edited notebook',{
     await click('#tab-lib'); await f.fill('#q','Calculus');
     await click('.cover[data-open="'+id+'"]');
     await f.waitForFunction(()=>pad.isOpen()&&!pad.loadState().locked);
+    // Select as soon as editing is enabled, before the next frame places the default caret.
+    await f.evaluate(()=>{
+      const layer=document.querySelector('.pan-textlayer');
+      const observer=new MutationObserver(()=>{
+        if(!layer.isContentEditable) return;
+        observer.disconnect();
+        layer.focus();
+        getSelection().selectAllChildren(layer);
+      });
+      observer.observe(layer,{attributes:true,attributeFilter:['contenteditable']});
+    });
     await click('.panf-mode');
     const text=f.locator('.pan-textlayer[contenteditable=true]');
-    await text.selectText();
+    await text.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>resolve())));
+    assert.match(await f.evaluate(()=>String(getSelection())),/Study guide/);
     await page.keyboard.insertText('Power rule');
     assert.equal((await text.innerText()).trim(),'Power rule');
     await text.selectText();
