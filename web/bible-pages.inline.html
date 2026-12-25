@@ -172,6 +172,8 @@ window.PABiblePages=(()=>{
   }
   // Pose on the first horizontal movement. Only a completed swipe changes the reading position.
   function gestures(threshold,palm){
+    // Use the notebook's direction thresholds. No speed gate for reading.
+    const {arm,ratio,still}=PANote.swipe;
     let start=null;
     const cancel=()=>{ start=null; PABibleFirst.cancelDrag(); };
     const blocked=()=>palm()||String(window.getSelection());
@@ -184,15 +186,17 @@ window.PABiblePages=(()=>{
       if(!start) return;
       if(e.touches.length!==1||blocked()) return cancel();
       const t=e.touches[0],dx=t.clientX-start.x,dy=t.clientY-start.y;
-      if(Math.max(Math.abs(dx),Math.abs(dy))<5) return PABibleFirst.cancelDrag();
-      if(Math.abs(dx)<2*Math.abs(dy)) return cancel();
+      // Show an early horizontal fold, but don't reject a turn on initial finger jitter.
+      const ax=Math.abs(dx),ay=Math.abs(dy);
+      if(ax+ay>=arm&&ay>ax) return cancel();
+      if(ax<=still||ax<ratio*ay) return PABibleFirst.cancelDrag();
       PABibleFirst.drag(list,dx<0?1:-1,INK,start,t);
     },{passive:true});
     list.addEventListener('touchend',e=>{
       const t=e.changedTouches?.[0];
       if(!start||!t||blocked()) return cancel();
       const dx=t.clientX-start.x,dy=t.clientY-start.y;
-      if(Math.abs(dx)<threshold||Math.abs(dx)<2*Math.abs(dy)) return cancel();
+      if(Math.abs(dx)<threshold||Math.abs(dx)<ratio*Math.abs(dy)) return cancel();
       const d=dx<0?1:-1;
       start=null;
       // The notes pane may still be flushing. goChapter takes over the fold once it can navigate.

@@ -6022,6 +6022,7 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
+    swipe:Object.freeze({arm:FLIP_ARM_PX,ratio:FLIP_MIN_RATIO,still:FLIP_STILL_PX}),
     duplicateNotebook(raw){
       const src=sanitize(raw);
       if(!src||src.pages.length!==raw.pages.length) return null;

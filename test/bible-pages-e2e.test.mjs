@@ -310,3 +310,41 @@ test('[webkit-ci] Bible verse Curl follows the saved Settings choice over Reduce
     assert.equal((await swipe(again.frame,-1)).curl,false,'explicit Slide still wins when Reduce Motion is off');
   }finally{await ctx.close();}
 });
+
+test('[webkit-ci] Bible spread follows slow swipes through an uneven start and turns both ways',{skip,timeout:90000},async()=>{
+  const ctx=await bible.browser.newContext({viewport:{width:1180,height:820},hasTouch:true,reducedMotion:'no-preference'});
+  try{
+    const {frame}=await openBible(bible,ctx);
+    await frame.evaluate(()=>PAAppBar.hold(true));
+    await frame.locator('#bm-pages').click();
+    await frame.locator('#bm-spread').click();
+    await frame.waitForFunction(()=>document.querySelector('#verses.bm-spread'));
+    const drag=(dir,reverse=false)=>frame.evaluate(async({dir,reverse})=>{
+      const list=document.querySelector('#verses'),row=list.querySelector('.verse');
+      function send(type,x,y){
+        const t={clientX:(dir>0?950:210)-dir*x,clientY:330+y,touchType:'direct',target:row,identifier:1};
+        const e=new Event(type,{bubbles:true,cancelable:true});
+        Object.assign(e,{touches:type==='touchend'?[]:[t],changedTouches:[t]});
+        row.dispatchEvent(e);
+      }
+      send('touchstart',0,0);
+      send('touchmove',5,6);
+      for(let i=1;i<=16;i++){
+        await new Promise(r=>setTimeout(r,40));
+        send('touchmove',10*i,6*i);
+      }
+      const folding=!!document.querySelector('.pbf-paper[data-fold]');
+      if(reverse) send('touchmove',8,1);
+      send('touchend',reverse?8:160,reverse?1:96);
+      return {folding,top:list.scrollTop,chapter};
+    },{dir,reverse});
+    const next=await drag(1);
+    assert.ok(next.folding,'the curl follows the finger before lift');
+    assert.ok(next.top>0&&next.chapter===3,'one spread forward');
+    await settled(frame);
+    assert.equal((await drag(-1,true)).top,next.top,'returning to the start cancels the turn');
+    await settled(frame);
+    const back=await drag(-1);
+    assert.ok(back.folding&&back.top===0&&back.chapter===3,'back to the first spread');
+  }finally{await ctx.close();}
+});
