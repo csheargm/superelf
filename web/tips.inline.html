@@ -154,6 +154,7 @@
   let mo=null, moPending=false; const ios=new Map();
   const onSeen=()=>{ if(moPending) return; moPending=true; later(()=>{ moPending=false; check(); }); };
   function watch(){
+    if(!seen) return unwatch();   // Preferences changed between frames. The reload schedules check() again.
     const pend=regs.filter(t=>!seen.has(t.id)); if(!pend.length){ unwatch(); return; }
     const MO=window.MutationObserver, IO=window.IntersectionObserver;
     if(!mo&&typeof MO==='function'&&document.body){
