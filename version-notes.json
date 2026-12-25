@@ -1,4 +1,13 @@
 {
+  "v6.0.1": {
+    "date": "2026-12-25",
+    "time": "2026-12-25T08:00:53.197Z",
+    "features": [],
+    "fixes": [
+      "fix: 文本框背景颜色和透明选项 · Change or clear text box backgrounds in PANote"
+    ],
+    "through": "e485fdf1c77197ecd1ee02b846c1402d881920a9"
+  },
   "v6.0.0": {
     "date": "2026-12-24",
     "time": "2026-12-25T06:45:21.884Z",
