@@ -1,4 +1,13 @@
 {
+  "v6.1.1": {
+    "date": "2026-12-25",
+    "time": "2026-12-25T20:26:26.102Z",
+    "features": [],
+    "fixes": [
+      "fix: 智能笔记本统一工具栏与课程保存进度 · One PANote toolbar and responsive course creation in Smart Notebook"
+    ],
+    "through": "43318bc390fafa9565367ac0caccfaadce6ac3e0"
+  },
   "v6.1.0": {
     "date": "2026-12-25",
     "time": "2026-12-25T19:25:18.368Z",
