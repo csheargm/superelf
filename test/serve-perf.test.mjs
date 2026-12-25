@@ -123,3 +123,19 @@ test('compression is limited to text — never a second pass over encoded bytes'
   assert.match(WEB, /const already = Object\.keys\(head\)\.some\(\(k\) => k\.toLowerCase\(\) === 'content-encoding'\)/,
     'a route that already set an encoding must be left alone');
 });
+
+test('cached HTML honors client compression choices without mixing copies or headers', async () => {
+  const original = await get('/', { 'accept-encoding': 'identity' });
+  const body = await original.text();
+  for (const [accept, encoding] of [
+    ['gzip, deflate, br', 'br'], ['br;q=0, gzip', 'gzip'], ['gzip;q=0, br;q=0', null],
+    ['br;q=0.5, gzip;q=1', 'gzip'], ['br', 'br'], ['identity', null],
+  ]) {
+    const r = await get('/', { 'accept-encoding': accept });
+    assert.equal(r.headers.get('content-encoding'), encoding);
+    assert.equal(r.headers.get('vary'), 'accept-encoding');
+    assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(r.headers.get('etag'), original.headers.get('etag'));
+    assert.equal(await r.text(), body);
+  }
+});

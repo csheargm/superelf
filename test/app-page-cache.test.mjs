@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { freePort, mkWebRoot, startWeb, stopWeb, waitReady, OWNER_TOKEN } from './helpers-web.mjs';
 import { ROOT } from './helpers-app.mjs';
 
 const WEB = fs.readFileSync(path.join(ROOT, 'web.mjs'), 'utf8');
@@ -42,7 +43,7 @@ test('a page is cached only after it has been built', () => {
 
 test('the cached entry carries what the request would otherwise recompute', () => {
   assert.match(WEB, /\{ stamp, \.\.\.prepareHtml\(html\) \}/);
-  assert.match(WEB, /\{ html, etag: etagOf\(html\), gz: zlib\.gzipSync/, 'html, ETag and gzip');
+  assert.match(WEB, /\{ html, etag: etagOf\(html\) \}/, 'store HTML and ETag before a client chooses the encoding');
   assert.match(WEB, /const etagOf = \(html\) =>/, 'the ETag is computed by one named function');
 });
 
@@ -50,14 +51,38 @@ test('passing no cache behaves exactly as before', () => {
   // Every other caller of sendHtml is unchanged, which is what makes this safe to land.
   assert.match(WEB, /function sendHtml\(res, html, extra = \{\}, cached = null\)/, 'the parameter is optional');
   assert.match(WEB, /const etag = \(cached && cached\.etag\) \|\| etagOf\(html\);/, 'and falls back to computing it');
-  assert.match(WEB, /if \(cached && cached\.gz && \/\\bgzip\\b\/\.test\(res\._paAccept \|\| ''\)\)/,
-    'the precompressed body is used only when the client asked for gzip');
 });
 
-test('a gzipped cached response still varies on accept-encoding', () => {
-  // Without Vary a shared cache can hand a gzipped body to a client that never asked for one.
-  const branch = /if \(cached && cached\.gz[\s\S]*?return res\.end\(cached\.gz\);/.exec(WEB);
-  assert.ok(branch, 'the cached-gzip branch must be findable');
-  assert.match(branch[0], /vary: 'accept-encoding'/, 'Vary is set');
-  assert.match(branch[0], /'x-content-type-options': 'nosniff'/, 'and the security headers are not lost');
+test('built HTML compresses each requested representation once', async () => {
+  const { encodedHtml } = await import('../lib/html-encoding.mjs');
+  const page = {html:'A page with 文字'};
+  assert.equal(encodedHtml(page, null, 6), page.html);
+  assert.deepEqual(Object.keys(page), ['html']);
+  for (const encoding of ['gzip', 'br']) {
+    const bytes = encodedHtml(page, encoding, 6);
+    assert.strictEqual(encodedHtml(page, encoding, 6), bytes);
+  }
+});
+
+test('an upgraded notebook never reuses compressed bytes from the previous version', async t => {
+  const port = await freePort(), root = mkWebRoot({ port }), server = startWeb(root);
+  t.after(() => stopWeb(server));
+  await waitReady(port);
+  const file = path.join(root, 'workspace/apps/study/index.html');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const open = (encoding, headers = {}) => fetch(`http://127.0.0.1:${port}/app/owner/study/`, {
+    headers: { authorization: `Bearer ${OWNER_TOKEN}`, 'accept-encoding': encoding, ...headers },
+  });
+  fs.writeFileSync(file, '<title>First</title><!--PA_NOTE_UI-->');
+  const first = await open('br');
+  const etag = first.headers.get('etag');
+  assert.equal(first.headers.get('content-encoding'), 'br');
+  assert.match(await first.text(), /<title>First<\/title>/);
+  assert.equal((await open('br', { 'if-none-match': etag })).status, 304);
+  fs.writeFileSync(file, '<title>Updated</title><!--PA_NOTE_UI-->');
+  const second = await open('br', { 'if-none-match': etag });
+  assert.notEqual(second.headers.get('etag'), etag);
+  const updated = await second.text();
+  assert.match(updated, /<title>Updated<\/title>/);
+  assert.equal(await (await open('gzip')).text(), updated);
 });

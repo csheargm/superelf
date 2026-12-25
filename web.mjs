@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import zlib from 'node:zlib';
+import { htmlEncoding, encodedHtml } from './lib/html-encoding.mjs';
 import { fileURLToPath } from 'node:url';
 import { demoOn, limitAudit, makeDiskMeter, makeQuotaStore, DEMO_QUOTA_FILE } from './lib/demo-quota.mjs';
 import { makeDemoUsers } from './lib/demo.mjs';
@@ -665,12 +666,10 @@ function send(res, code, type, body, extra = {}) {
 // time — it just had nothing to revalidate AGAINST, so every load re-sent the whole page.
 const DATA_TEXT_HEAD = Object.freeze({ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });   // an assembled note's answer (GET /api/data)
 const etagOf = (html) => '"' + crypto.createHash('sha1').update(html).digest('base64url').slice(0, 27) + '"';
-// `cached` is an already-built {etag, gz} for this exact html. Passing it skips the SHA-1 and the
-// gzip; omitting it behaves exactly as before, so every other caller is unchanged.
 // The build a page was made by (ADR 0060): the worker keeps a page only in its own build's cache. URI-encoded (the id has '·').
 const buildHeader = () => { try { const b = buildId(); return b ? { [BUILD_HEADER]: encodeURIComponent(b) } : {}; } catch { return {}; /* no id: the page names no build, the worker treats it as before */ } };   // TODO(R4 seam): sendHtml + etagOf → lib/html-send.mjs
 function prepareHtml(html) {
-  return { html, etag: etagOf(html), gz: zlib.gzipSync(Buffer.from(html), { level: GZIP_LEVEL }) };
+  return { html, etag: etagOf(html) };
 }
 function sendHtml(res, html, extra = {}, cached = null) {
   const etag = (cached && cached.etag) || etagOf(html);
@@ -679,10 +678,13 @@ function sendHtml(res, html, extra = {}, cached = null) {
     res.writeHead(304, { etag, 'cache-control': 'no-cache', ...buildHeader() });   // a 304 updates the stored headers: the build too (nightly 2026-12-16)
     return res.end();
   }
-  if (cached && cached.gz && /\bgzip\b/.test(res._paAccept || '')) {
+  if (cached) {
+    const encoding = htmlEncoding(res._paAccept);
+    const body = encodedHtml(cached, encoding, GZIP_LEVEL);
     res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'referrer-policy': 'no-referrer',
-      'x-content-type-options': 'nosniff', 'content-encoding': 'gzip', vary: 'accept-encoding', ...head });
-    return res.end(cached.gz);
+      'x-content-type-options': 'nosniff', vary: 'accept-encoding',
+      ...(encoding ? { 'content-encoding': encoding } : {}), ...head });
+    return res.end(body);
   }
   return send(res, 200, 'text/html; charset=utf-8', html, head);
 }
