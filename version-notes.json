@@ -1,4 +1,13 @@
 {
+  "v5.99.2": {
+    "date": "2026-12-24",
+    "time": "2026-12-25T04:25:55.634Z",
+    "features": [],
+    "fixes": [
+      "fix: 偏好刷新时等待提示加载 · Wait for preferences before showing tips in the notebook and other apps"
+    ],
+    "through": "e6836df2583f6d8363654ae20ad37a686a3a4685"
+  },
   "v5.99.1": {
     "date": "2026-12-24",
     "time": "2026-12-25T03:44:34.109Z",
