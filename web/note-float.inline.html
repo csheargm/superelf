@@ -62,18 +62,20 @@
 .panf .pan-undo{order:20}.panf .pan-redo{order:21}
 .panf-mode{order:1}.panf-more{order:30}.panf-app{order:29;font-size:20px}
 /* The colour dot shows the active tool's colour (or the eraser's size); the lit tool button says which tool is on. */
-/* Text: B I U S link Aa, undo, redo; ⋯ → 更多格式 shows the rest of the format row in place. */
+/* Text: box B I U S link Aa, undo, redo; ⋯ → 更多格式 shows the rest of the format row in place. */
 .panf>.pan-fmt>*{display:none!important}
 .panf[data-mode=text]>.pan-fmt>[data-cmd=bold],.panf[data-mode=text]>.pan-fmt>[data-cmd=italic],.panf[data-mode=text]>.pan-fmt>[data-cmd=underline],
 .panf[data-mode=text]>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]>.pan-fmt>.pan-flink,.panf[data-mode=text]>.pan-fmt>.pan-fstyle,
-.panf[data-mode=text]>.pan-fmt>.pan-fmtundo,.panf[data-mode=text]>.pan-fmt>.pan-fmtredo,
+.panf[data-mode=text]>.pan-fmt>.pan-fbox,.panf[data-mode=text]>.pan-fmt>.pan-fmtundo,.panf[data-mode=text]>.pan-fmt>.pan-fmtredo,
 .panf[data-mode=text].panf-all>.pan-fmt>*:not(.pan-grip):not(.pan-sep){display:inline-flex!important}
 @media(min-width:601px){.panf[data-mode=text]>.pan-fmt>[data-step]{display:inline-flex!important}}
 .panf .pan-fmt>*{order:8}
+.panf .pan-fmt>.pan-fbox{order:1;padding:0;width:44px}
 .panf .pan-fmt>[data-cmd=bold]{order:2}.panf .pan-fmt>[data-cmd=italic]{order:3}.panf .pan-fmt>[data-cmd=underline]{order:4}
 .panf .pan-fmt>[data-cmd=strikeThrough]{order:5}.panf .pan-fmt>.pan-flink{order:6}.panf .pan-fmt>.pan-fstyle{order:7}
 .panf .pan-fmt>.pan-fmtundo{order:20}.panf .pan-fmt>.pan-fmtredo{order:21}
 /* A phone: ten 44 px buttons cannot fit 390 px, so S and link wait in ⋯ → 更多格式 and the Text row stays ONE row. */
+@media(max-width:860px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fstyle{display:none!important}}
 @media(max-width:600px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
   .panf[data-mode=draw]>.pan-tools>[data-tool=select],.panf[data-mode=draw]>.pan-tools>.pan-pastebtn.pan-has,.panf[data-mode=draw]>.pan-tools>.pan-redo,.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fmtredo,.panf>.pan-pages>*,.panf>.panf-scroll,.panf>.panf-app{display:none!important}}   /* the Scroll / Flip switch: a ninth 44 px button does not fit 390 px, so a phone has it in ⋯ */
 /* Minimised: one dot (the grip). */

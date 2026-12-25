@@ -915,7 +915,7 @@
       const el=doc.createElement(tag);                          // fresh element ⇒ no attributes carry over
       if(href){ el.setAttribute('href',href); el.setAttribute('target','_blank'); el.setAttribute('rel','noopener noreferrer'); }
       if(tag!=='br'){ cleanStyle(el,node); cleanInto(node,el,doc); }   // allow-listed styles on ANY kept tag
-      if(tag==='div'&&node.hasAttribute?.('data-pan-box')) window.PANoteWriting?.position(el,node.getAttribute('data-pan-box'));
+      if(tag==='div'&&node.hasAttribute?.('data-pan-box')) window.PANoteWriting?.position(el,node.getAttribute('data-pan-box'),node.getAttribute('data-pan-width'));
       dst.appendChild(el);
     }
   }
@@ -1791,6 +1791,7 @@
       // Rich-text formatting bar — shown only while the T tool is active (page editable).
       '<div class="pan-fmt">'+
         '<button class="pan-grip" title="Drag to move · tap to collapse" aria-label="Move or collapse formatting bar">'+ico('grip')+'</button>'+
+        '<button class="pan-fmtbtn pan-fbox" title="文本框 · Text box" aria-label="Text box">⊞ T</button>'+
         '<button class="pan-fmtbtn" data-cmd="bold" title="Bold" style="font-weight:800">B</button>'+
         '<button class="pan-fmtbtn" data-cmd="italic" title="Italic" style="font-style:italic">I</button>'+
         '<button class="pan-fmtbtn" data-cmd="underline" title="Underline" style="text-decoration:underline">U</button>'+
@@ -1801,7 +1802,6 @@
         '<button class="pan-fmtbtn pan-fstyle" title="段落样式 · Paragraph style" aria-label="Paragraph style">Aa</button>'+
         '<span class="pan-sep"></span>'+
         '<select class="pan-font" title="字体 · Font" aria-label="Font">'+Object.keys(TXT_FONTS).map(name=>'<option>'+name+'</option>').join('')+'</select>'+
-        '<button class="pan-fmtbtn pan-fbox" title="文本框 · Text box" aria-label="Text box">⊞ T</button>'+
         (FLOAT?'<button class="pan-fmtbtn" data-step="-1" aria-label="Decrease font size" title="缩小字号 · Decrease font size">A−</button>'+
           '<button class="pan-fmtbtn" data-step="1" aria-label="Increase font size" title="增大字号 · Increase font size">A+</button>':'')+
         '<select class="pan-fmtsize" title="Font size">'+

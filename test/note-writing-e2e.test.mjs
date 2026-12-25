@@ -42,7 +42,22 @@ test('[webkit-ci] PANote fonts, free text, draw-to-type and advanced pages survi
     await page.keyboard.type('Floating');
     const box=text.locator('[data-pan-box]');
     assert.equal(await box.textContent(),'Floating');
+    const drag=async(label,dx,dy)=>{
+      const r=await f.getByRole('button',{name:label,exact:true}).boundingBox();
+      await page.mouse.move(r.x+22,r.y+22); await page.mouse.down();
+      await page.mouse.move(r.x+22+dx,r.y+22+dy,{steps:5}); await page.mouse.up();
+    };
+    const before=await box.boundingBox();
+    await drag('Move text box',60,55);
+    const moved=await box.boundingBox();
+    assert.ok(Math.abs(moved.x-before.x-60)<10&&Math.abs(moved.y-before.y-55)<3,'follows the drag');
+    await text.click({position:{x:36,y:168}});
+    await box.click();
+    await drag('Resize text box',86,0);
+    assert.ok((await box.boundingBox()).width>moved.width+65,'dragging the corner widens the box');
     const coords=await box.getAttribute('data-pan-box');
+    const width=await box.getAttribute('data-pan-width');
+    assert.ok(+width>40);
     await drawMode(f);
     const gestures=await f.evaluate(()=>{
       const target=document.createElement('div');
@@ -85,6 +100,7 @@ test('[webkit-ci] PANote fonts, free text, draw-to-type and advanced pages survi
     await textMode(again);
     const saved=again.locator('.pan-textlayer.pan-txted');
     assert.equal(await saved.locator('[data-pan-box]').getAttribute('data-pan-box'),coords);
+    assert.equal(await saved.locator('[data-pan-box]').getAttribute('data-pan-width'),width);
     assert.match(await saved.locator('span').first().evaluate(el=>getComputedStyle(el).fontFamily),/Georgia/);
   }finally{await ctx.close();}
 });
