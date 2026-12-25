@@ -136,6 +136,8 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     await page.locator('#hmore').click();
     await page.locator('#elfMemory').click();
     await dlg.locator('#emManage summary').click();
+    // The dialog opens before the account settings arrive.
+    await dlg.locator('#emAuto:enabled').waitFor();
     assert.ok(await dlg.locator('#emAuto').isChecked());
     assert.equal(await dlg.locator('#emPause').isChecked(),false);
     await dlg.locator('#emQuestion').fill('waterfront');

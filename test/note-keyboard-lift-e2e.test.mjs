@@ -65,6 +65,8 @@ test('iPad portrait: a low caret is lifted above the keyboard and the toolbar, a
 test('a page that scrolls only a little: closing the keyboard returns to the same scroll, not past it', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 834, height: 1078 } }); const p = await ctx.newPage();
   const frame = await openJournal(p); await textMode(frame);
+  // Text mode places its default caret on the next frame. Set our own range after that.
+  await frame.waitForFunction(() => document.activeElement === document.querySelector('.pan-textlayer'));
   // Just enough text for the page to scroll a little; the user has scrolled to its end; the caret on the last line.
   const base = await frame.evaluate(() => {
     const tl = document.querySelector('.pan-textlayer'), st = document.querySelector('.pan-stage');
