@@ -1,4 +1,13 @@
 {
+  "v6.0.2": {
+    "date": "2026-12-25",
+    "time": "2026-12-25T12:26:00.747Z",
+    "features": [],
+    "fixes": [
+      "fix: 夜间检查修复：文本框、页面复制、日记保存失败提示 · Nightly fixes for text boxes, page duplicate and Journal save errors"
+    ],
+    "through": "fa9e2dcbed4b18d8e02c62880d4f18d005c8ea6d"
+  },
   "v6.0.1": {
     "date": "2026-12-25",
     "time": "2026-12-25T08:00:53.197Z",
