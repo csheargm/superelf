@@ -28,10 +28,10 @@ body.sn-split .pan-fs{right:min(40vw,510px)}
 .pan-fs .pan-top .pan-hask svg{color:#a56109}
 .pan-fs .pan-top .pan-hx{order:-1}
 .pan-fs .pan-top>span:first-child{display:none}
-.pan-fs .pan-bar:not(.pan-docked){border-radius:16px;box-shadow:0 4px 18px #17294323}
-.pan-fs .pan-top .pan-docked{background:var(--card);border-radius:12px}
-.pan-fs .pan-top .pan-fmt.pan-docked{order:2;max-width:100%}
-.pan-fs .pan-top:has(.pan-fmt.pan-docked.on){flex-wrap:wrap}
+/* Keep PANote's own Add page button a tap away on tablets and desktops. */
+@media(min-width:601px){
+  .pan-fs .panf>.pan-pages>.pan-add{display:inline-flex!important;align-items:center;justify-content:center;order:26;color:var(--accent)}
+}
 .pan-fs .pan-stage:after{content:'';position:fixed;pointer-events:none;inset:0;z-index:3;box-shadow:inset 0 0 0 4px #172943,inset 0 0 0 5px #b89a68,inset 0 0 13px #35281766}
 body.sn-split .pan-stage:after{display:none}
 #sn-reader-label{font:500 21px Georgia,"PingFang SC",serif;color:var(--text)}

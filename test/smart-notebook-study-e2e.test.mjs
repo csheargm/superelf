@@ -33,6 +33,7 @@ test('[webkit-ci] tablet study — spring starter, resume, Ask Elf, cards and PD
     const click=s=>f.locator(s).first().click();
     await click(book);
     await f.waitForFunction(()=>pad.scroll.info().cur===1);
+    await f.getByText('Page two',{exact:true}).first().waitFor();
     await checkAssistant(f,click,page,id,shot);
     await checkStudy(f,click,page,book);
     await checkDelete(f,click,id);
@@ -90,8 +91,16 @@ async function starter(page,shot){
   assert.match(await guide.innerText(),/Try it yourself/);
   await checkDiagram(f);
   await shot('MSE-calculus');
-  await click('.pan-add');
-  await f.waitForFunction(()=>pad.scroll.info().cur===1);
+  assert.equal(await f.locator('.panf').count(),1);
+  assert.equal(await f.locator('.panf > :is(.pan-tools,.pan-pages,.pan-fmt)').count(),3);
+  const add=f.locator('.panf .pan-add');
+  const hit=await add.boundingBox();
+  assert.ok(hit&&hit.width>=44&&hit.height>=44,'one-tap Add page on a tablet');
+  await add.tap();
+  await f.waitForFunction(()=>pad.scroll.info().cur===1&&!pad.turning());
+  await f.locator('.panf-mode').tap();
+  await f.locator('.pan-textlayer[contenteditable=true]').fill('Page two');
+  await f.locator('.panf-mode').tap();
   await click('.pan-hx');
   await f.evaluate(()=>PAAppPrefs.whenIdle());
   await waitFor(()=>H.index().find(n=>n.id===id)?.pages===2,'two pages saved');
@@ -272,3 +281,40 @@ async function checkDiagram(frame){
   assert.ok(result.teal>200,'the actual diagram reaches the page picture');
   assert.equal(result.unknown,null);
 }
+
+test('[webkit-ci] slow course saves keep taps off the shelf and let the user stop after one book',{skip,timeout:60000},async()=>{
+  const {ctx,page,frame:f}=await H.openApp({width:1280,height:800});
+  try{
+    page.setDefaultTimeout(6000);
+    await f.evaluate(async()=>{
+      window.PATips?.dismiss();
+      await create('Existing guide','Existing','college',[newPage()]);
+      await flushIdx(); render();
+      // Hold the first write until the user has interacted with the busy dialog.
+      const save=create;
+      create=async(...args)=>{
+        await new Promise(resolve=>window.resumeCourse=resolve);
+        create=save;
+        return save(...args);
+      };
+    });
+    const count=H.index().length;
+    await f.locator('#starter').click();
+    await f.locator('#f-term').evaluate(el=>el.options[0].value='Test semester');
+    await f.locator('#make').click();
+    await f.waitForFunction(()=>!!window.resumeCourse);
+    const book=f.locator('#scroll [data-open]').first();
+    const box=await book.boundingBox();
+    await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+    assert.equal(await f.evaluate(()=>pad.isOpen()),false,'tap reached a notebook behind the picker');
+    assert.match(await f.locator('#make').innerText(),/1.*4/);
+    await f.locator('#cancel').click();
+    assert.match(await f.locator('#cancel').innerText(),/Stopping/);
+    await f.evaluate(()=>window.resumeCourse());
+    await f.locator('#sheet.on').waitFor({state:'hidden'});
+    assert.equal(H.index().length,count+1);
+    assert.equal(H.index().at(-1).semester,'Test semester');
+    await f.locator('#scroll [data-open]').first().click();
+    await f.waitForFunction(()=>pad.isOpen());
+  }finally{await ctx.close();}
+});

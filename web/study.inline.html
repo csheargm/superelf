@@ -205,11 +205,26 @@ window.PAStudy=(()=>{
       return [[sel?.value||rows[i][0],sel?.selectedIndex?'General Chemistry and Quantitative Analysis':rows[i][1]]];
     });
     if(!selected.length) return say('请选择课程 · Select a course');
-    const sheet=$('#sheet'); sheet.inert=true;
-    let failed=false;
+    const pending=selected.filter(([code])=>!idx.notebooks.some(n=>n.semester===semester&&n.course===code));
+    const sheet=$('#sheet'), make=$('#make'), cancel=$('#cancel');
+    const controls=sheet.querySelectorAll('input,select,#make');
+    let stopping=false, failed=false;
+    // Keep the overlay hit-testable. An inert overlay passes taps to the shelf.
+    const blockDismiss=e=>{ if(e.target===sheet) e.stopImmediatePropagation(); };
+    sheet.addEventListener('click',blockDismiss,true);
+    $('#app').inert=true;
+    controls.forEach(el=>el.disabled=true);
+    make.setAttribute('aria-live','polite');
+    cancel.textContent='Stop 停止';
+    cancel.onclick=()=>{
+      stopping=true;
+      cancel.textContent='Stopping… 停止中';
+      cancel.disabled=true;
+    };
     try{
-      for(const [code,title] of selected){
-        if(idx.notebooks.some(n=>n.semester===semester&&n.course===code)) continue;
+      for(const [i,[code,title]] of pending.entries()){
+        if(stopping) break;
+        make.textContent='Saving 保存 '+(i+1)+' / '+pending.length;
         sw=idx.notebooks.length%COLORS.length;
         const page=newPage();
         if(window.PAStudyGuide) Object.assign(page,PAStudyGuide(code,page.id));
@@ -217,8 +232,16 @@ window.PAStudy=(()=>{
         if(await flushIdx()){failed=true; break;}
       }
       if(await flushIdx()) failed=true;
-    }finally{ sheet.inert=false; }
-    if(failed) return;
+    }finally{
+      sheet.removeEventListener('click',blockDismiss,true);
+      $('#app').inert=false;
+      controls.forEach(el=>el.disabled=false);
+      make.textContent='Create 创建';
+      cancel.disabled=false;
+      cancel.textContent='Cancel 取消';
+      cancel.onclick=closeSheet;
+    }
+    if(failed){ render(); return; }
     term=semester; course=''; tab='home'; closeSheet(); render();
   }
   function action(b){
