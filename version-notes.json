@@ -1,4 +1,13 @@
 {
+  "v5.98.0": {
+    "date": "2026-12-24",
+    "time": "2026-12-25T00:56:27.533Z",
+    "features": [
+      "feat: 圣经卷页设置、日记副本、保留粘贴格式与字号调整 · Bible Curl preference, Journal duplicates, formatted paste and text size controls"
+    ],
+    "fixes": [],
+    "through": "c3a5087b7bcd5b7b62ec6eb8b1cfcb065b9458cd"
+  },
   "v5.97.2": {
     "date": "2026-12-24",
     "time": "2026-12-24T22:19:07.364Z",
