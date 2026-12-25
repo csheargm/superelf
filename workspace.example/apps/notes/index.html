@@ -677,7 +677,7 @@ const drawerOptions={
 };
 const drawer=PAChat.listDrawer(drawerOptions);
 if(window.PAJournalBooks) S.shelf=PAJournalBooks.attach({
-  covers:{store:DATA,image:paAttachUrl},peek:held,
+  covers:{store:DATA,image:paAttachUrl},
   state:S,pad,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
   renameEntry:drawerOptions.onRename,draft:()=>blankNote,
   displayTitle,previewOf,writeNote,readEntry:async id=>{ const r=await loadNote(id); return r.status===DATA.ST.loaded?r.data:null; },

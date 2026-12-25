@@ -348,7 +348,7 @@
     const menu=document.createElement('div'); menu.className='pan-pop pan-ovf pa-sheet panf-menu'; menu.setAttribute('role','menu'); host.appendChild(menu);
     // FLOAT_DETACH: every window/visualViewport listener is recorded so detach() takes it away; a host that rebuilds
     // its pad (the Bible's rail <-> full screen) otherwise piles up listeners bound to dead bars (GPT review v5574).
-    const offs=[]; const listen=(t,type,fn,capture=false)=>{ t.addEventListener(type,fn,capture); offs.push(()=>t.removeEventListener(type,fn,capture)); };
+    const offs=[]; const listen=(t,type,fn,useCapture=false)=>{ t.addEventListener(type,fn,useCapture); offs.push(()=>t.removeEventListener(type,fn,useCapture)); };
     // TODO(R4 seam): this file is over 300 lines; the Scroll / Flip switch (scrollIcon, this host, its tip) moves out with menuRows.
     // The Scroll / Flip switch drives the SAME checkbox as ⚙ Settings (PANoteScroll's .pans-cb, via deviceHosts), so its
     // one handler stores the pref and the Settings row reads the new value (R3). The view's class on the pad root

@@ -268,7 +268,7 @@ window.PAJournalDesign=(()=>{
       const ctx=cv.getContext('2d'), scale=cv.width/info.W;
       if(id===liveId) c.pad.printPage(page,ctx,scale,info.sheet);
       else{
-        const raw=c.peek(id);
+        const raw=c.peek?.(id);
         const view=raw?.pages?.[page]&&c.pad.printFor({...raw,pages:[raw.pages[page]]});
         if(view) view.printPage(0,ctx,scale,info.sheet);
         else cv.replaceWith('…');
