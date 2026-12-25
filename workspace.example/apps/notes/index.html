@@ -631,6 +631,7 @@ const SUMMARY_HOOKS={
   onLink:({id,page})=>openEntry(id,{page},{keepRail:true}), current:()=>curId,      // a [n] link in a summary (note-features.md F): open that note on that page (the reveal path flips to it); the rail keeps the summary
 };
 const drawer=PAChat.listDrawer({
+  onDuplicate:id=>S.shelf.duplicate(id),
   title:'Journal 手写',
   summary:SUMMARY_HOOKS,               // the Summarize · 总结 button in the multi-select bar (plan E)
   onNew:()=>newEntry(),
@@ -676,6 +677,7 @@ const drawer=PAChat.listDrawer({
 });
 if(window.PAJournalBooks) S.shelf=PAJournalBooks.attach({
   state:S,pad,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
+  displayTitle,previewOf,writeNote,readEntry:async id=>{ const r=await loadNote(id); return r.status===DATA.ST.loaded?r.data:null; },
   flushIndex,writeIndex:writeIndexNow,all:()=>drawer.open(),blank:newEntry,
   open:async(id,page)=>{ if(await openEntry(id,null,{page})!==false&&curId===id) pad.goPage(page); },
 });

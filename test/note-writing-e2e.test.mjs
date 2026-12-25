@@ -116,3 +116,59 @@ for(const scroll of [false,true]){
     }
   });
 }
+
+test('[webkit-ci] Journal shows formatted text on duplicated and pasted pages, including after reopen',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'}); t.after(teardown);
+  const ctx=await newContext({viewport:{width:820,height:835}});
+  try{
+    const page=await ctx.newPage();
+    const f=await openJournal(page);
+    await textMode(f);
+    const text=f.locator('.pan-textlayer.pan-txted');
+    await text.click({position:{x:70,y:50}});
+    // The clipboard's plain representation also looks like Markdown. Keep the styled version.
+    await text.evaluate(el=>{
+      const data=new DataTransfer();
+      data.setData('text/plain','Plan\n1. Work');
+      data.setData('text/html','<h2>Plan</h2><div><b><span style="font-family:Georgia, serif;font-size:24px;color:red">1. Work</span></b></div>');
+      el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+    });
+    const check=async frame=>{
+      const word=frame.locator('.pan-textlayer b span').filter({hasText:'1. Work'});
+      await word.waitFor({timeout:3000});
+      assert.deepEqual(await word.evaluate(el=>{
+        const r=el.getBoundingClientRect(),s=getComputedStyle(el);
+        return [r.top>=0&&r.bottom<=innerHeight,s.fontFamily.includes('Georgia'),s.fontSize,s.color];
+      }),[true,true,'24px','rgb(255, 0, 0)']);
+      assert.equal(await frame.locator('.pan-textlayer h2').innerText(),'Plan');
+    };
+    const action=async name=>{
+      await pageCmd(f,'advanced');
+      const d=f.locator('.pan-page-dialog');
+      const button=d.locator('button[value="'+name+'"]');
+      assert.ok(await button.isEnabled(),name);
+      const notice=f.locator('.pan-flash.on');
+      await button.click();
+      await d.waitFor({state:'detached'});
+      if(name==='duplicate') await notice.filter({hasText:/Page duplicated|已创建副本/}).waitFor({timeout:5000});
+      if(name==='paste') await notice.filter({hasText:/Page pasted|已粘贴页面/}).waitFor({timeout:5000});
+    };
+    await check(f);
+    await action('duplicate');
+    await check(f);
+    await action('paste');
+    await check(f);
+    await action('copy');
+    await action('insert');
+    assert.equal(await text.textContent(),'');
+    assert.ok(await f.locator('.pan-stage').evaluate(el=>{el.scrollTop=el.scrollHeight;return el.scrollTop>100;}));
+    await action('paste');
+    await check(f);
+    const id=await f.evaluate(async()=>{await flushAll();return curId;});
+    await page.evaluate(()=>PALocalSave.syncNow());
+    const again=await openJournal(page);
+    await again.evaluate(async id=>{await openEntry(id);pad.goPage(4);},id);
+    assert.equal(await again.locator('.pan-lbl').getAttribute('data-page'),'5 / 5');
+    await check(again);
+  }finally{await ctx.close();}
+});

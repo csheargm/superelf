@@ -95,7 +95,7 @@
   }
   function snapshot(wrap,dir,marks,start){
     if(endTurn) endTurn();
-    if(!dir||!window.PANoteCurl||window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if(!dir||!window.PANoteCurl||window.PANoteBook?.turnMode()!=='curl') return;
     const r=wrap.getBoundingClientRect(), W=r.width, H=r.height;
     if(!W||!H||!wrap.querySelector('.verse')) return;
     const layer=document.createElement('div'), front=document.createElement('div');

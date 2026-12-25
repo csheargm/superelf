@@ -278,3 +278,35 @@ test('[webkit-ci] Bible curl tracks the finger before release and cancels withou
     await settled(frame);
   }finally{await ctx.close();}
 });
+
+test('[webkit-ci] Bible verse Curl follows the saved Settings choice over Reduce Motion',{skip,timeout:90000},async()=>{
+  const ctx=await bible.browser.newContext({viewport:{width:1180,height:820},hasTouch:true,reducedMotion:'reduce'});
+  try{
+    const {page,frame}=await openBible(bible,ctx);
+    await frame.evaluate(()=>PAAppBar.hold(true));
+    for(const id of ['#bm-spread','#bm-pages']){
+      const toggle=frame.locator(id);
+      if(await toggle.getAttribute('aria-pressed')!=='true') await toggle.click();
+    }
+    await frame.locator('.pag-gear').click();
+    const curl=frame.locator('.pag-ov.on .pag-dev-pageTurn');
+    assert.equal(await curl.isChecked(),false);
+    await curl.check();
+    await frame.locator('.pag-ov.on .pag-btn:not(.pag-go)').click();
+    await frame.evaluate(()=>PAAppPrefs.whenIdle());
+    await page.close();
+    const again=await openBible(bible,ctx);
+    await again.frame.waitForSelector('#verses.bm-spread');
+    const next=await swipe(again.frame,1);
+    assert.ok(next.y>0);
+    assert.equal(next.curl,true,'explicit Curl survives reopening with Reduce Motion on');
+    await settled(again.frame);
+    await again.frame.evaluate(()=>PAAppBar.hold(true));
+    await again.frame.locator('.pag-gear').click();
+    assert.ok(await again.frame.locator('.pag-ov.on .pag-dev-pageTurn').isChecked());
+    await again.frame.locator('.pag-ov.on .pag-dev-pageTurn').uncheck();
+    await again.frame.locator('.pag-ov.on .pag-btn:not(.pag-go)').click();
+    await again.page.emulateMedia({reducedMotion:'no-preference'});
+    assert.equal((await swipe(again.frame,-1)).curl,false,'explicit Slide still wins when Reduce Motion is off');
+  }finally{await ctx.close();}
+});

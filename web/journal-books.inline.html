@@ -78,16 +78,49 @@
       '<h3>我的日记 · My Journals</h3><div class="grid">'+custom.map(card).join('')+add('新建日记 · New journal')+'</div>'+
       '<form hidden><input maxlength="60" required aria-label="Journal name" placeholder="日记名称 · Journal name"><button type="button" data-create>创建 · Create</button></form><div role="alert"></div></main>';
   }
+  async function flushJournal(c){
+    const saved=await c.pad.flush();
+    if(!saved.ok) throw new Error(saved.error||'Could not save the open page');
+    const flushed=await c.flushIndex();
+    if(!flushed.ok) throw new Error(flushed.error||'Could not save the journal list');
+  }
+  function duplicateEntry(c){
+    let busy=false;
+    return async id=>{
+      if(busy) return;
+      busy=true;
+      try{
+        if(!c.ready()) throw new Error('Journal not ready');
+        await flushJournal(c);
+        const raw=await c.readEntry(id);
+        const source=c.state.entries.find(e=>e.id===id);
+        const copy=raw&&!raw.deleted&&PANote.duplicateNotebook(raw);
+        if(!source||!copy||!c.ready()) throw new Error('Could not read this entry');
+        const prefix=window.PALang?.choice()==='zh'?'副本':'Copy';
+        const entry={id:copy.id,title:(prefix+' — '+c.displayTitle(source)).slice(0,120),
+          created:copy.created,updated:copy.updated,preview:c.previewOf(copy),pc:copy.pages.length,
+          bms:PANoteBook.marksOf(copy)};
+        if(source.journal) entry.journal=source.journal;
+        const written=await c.writeNote(entry.id,copy);
+        if(!written.ok) throw new Error(written.error||'Could not save the copy');
+        c.state.entries.unshift(entry);
+        const indexed=await c.writeIndex();
+        if(!indexed.ok){
+          c.state.entries=c.state.entries.filter(e=>e!==entry);
+          throw new Error(indexed.error||'Could not update the journal list');
+        }
+        await c.open(entry.id,0);
+      }catch(err){ paNotice('复制日记 · Duplicate entry — '+err.message,'','journal-copy'); }
+      finally{ busy=false; }
+    };
+  }
   function chooseBook(c,dialog,{rows,remember,places}){
     return async function choose(k,create){
       if(dialog.inert) return;
       dialog.inert=true;
       const error=dialog.querySelector('[role=alert]');
       try{
-        const saved=await c.pad.flush();
-        if(!saved.ok) throw new Error(saved.error||'Could not save the open page');
-        const flushed=await c.flushIndex();
-        if(!flushed.ok) throw new Error(flushed.error||'Could not save the journal list');
+        await flushJournal(c);
         remember(c.current());
         if(create){
           const name=k.slice(2);
@@ -144,7 +177,7 @@
       const candidates=k.startsWith('j:')?rows(entries,k):entries.filter(e=>!e.journal);
       return candidates.filter(e=>!e.allJournals);
     }
-    return {rows,sync,active,series,source,summaries};
+    return {rows,sync,active,series,source,summaries,duplicate:duplicateEntry(c)};
   }
   window.PAJournalBooks={attach,catalog,key,year};
 })();

@@ -59,6 +59,34 @@ window.PANoteWriting=(()=>{
     });
     return {cancel:()=>arm(false)};
   }
+  // A selection crossing paragraphs must not split the first heading or the last list.
+  // Measure before writing so relative changes preserve each run's own size.
+  function styleRuns(el,selection,prop,value,step=0){
+    const walker=document.createTreeWalker(el,NodeFilter.SHOW_TEXT), runs=[];
+    while(walker.nextNode()){
+      const node=walker.currentNode;
+      if(!node.length||(selection&&!selection.intersectsNode(node))) continue;
+      const r=document.createRange();
+      r.setStart(node,node===selection?.startContainer?selection.startOffset:0);
+      r.setEnd(node,node===selection?.endContainer?selection.endOffset:node.length);
+      if(r.collapsed) continue;
+      const parent=node.parentElement;
+      const px=step?parseFloat(getComputedStyle(parent).fontSize):0;
+      const reuse=parent!==el&&(prop==='font-size'||parent.tagName==='SPAN')&&
+        parent.childNodes.length===1&&r.endOffset-r.startOffset===node.length;
+      runs.push({r,span:reuse?parent:null,style:step?Math.min(96,Math.max(8,Math.round(px*10)/10+step))+'px':value});
+    }
+    for(const run of runs){
+      if(!run.span){ run.span=document.createElement('span'); run.r.surroundContents(run.span); }
+      run.span.style.setProperty(prop,run.style);
+    }
+    if(selection&&runs.length){
+      selection.setStart(runs[0].span,0);
+      const last=runs.at(-1).span;
+      selection.setEnd(last,last.childNodes.length);
+    }
+    return runs.length>0;
+  }
   function hitsText(layer,e){
     const walker=document.createTreeWalker(layer,NodeFilter.SHOW_TEXT),range=document.createRange();
     while(walker.nextNode()){
@@ -104,8 +132,9 @@ window.PANoteWriting=(()=>{
           flash('页面已更改或未保存 · Page changed or unsaved. Try again.'); return;
         }
         const snapshot=p=>JSON.parse(JSON.stringify({pageHtml:p.pageHtml,images:p.images,strokes:p.strokes}));
+        if(action==='duplicate'||action==='copy') clip={nb,data:snapshot(pg)};
         if(action==='copy'||action==='cut'){
-          clip=action==='cut'?{nb,id:pg.id}:{nb,data:snapshot(pg)};
+          if(action==='cut') clip={nb,id:pg.id};
           flash(action==='cut'?'粘贴时移动 · Paste to move this page':'已复制页面 · Page copied'); return;
         }
         let dest=action==='duplicate'?index+1:at, item;
@@ -117,13 +146,17 @@ window.PANoteWriting=(()=>{
         }else{
           item=freshPage();
           if(action!=='insert'){
-            const data=snapshot(action==='duplicate'?pg:clip.data);
+            const data=snapshot(clip.data);
             item.pageHtml=data.pageHtml||'';
             item.images=(data.images||[]).map(mint); item.strokes=(data.strokes||[]).map(mint);
           }
         }
         nb.pages.splice(dest,0,item);
-        await apply(dest);
+        const result=await apply(dest);
+        if(result?.ok&&current().pg===item){
+          if(action==='duplicate') flash('已创建副本 · Page duplicated');
+          if(action==='paste') flash('已粘贴页面 · Page pasted');
+        }
       };
       document.body.append(dialog); dialog.showModal();
     }
@@ -148,6 +181,6 @@ window.PANoteWriting=(()=>{
       last=down; down=null;
     });
   }
-  return {position,boxes,hitsText,pages,doubleTap};
+  return {position,boxes,hitsText,pages,doubleTap,styleRuns};
 })();
 </script>

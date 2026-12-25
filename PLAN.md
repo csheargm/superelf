@@ -347,6 +347,19 @@ Legend: 🔥 P0 (blocking) · 🟠 P1 (important) · 🟢 P2 (when ready)
       Preserve existing text, ink and photo alignment. Reuse PANote for shared gestures.
       Compare time to first writing and taps to edit on iPad and Samsung tablets.
 
+- [ ] 🟢 **Bible UX optimization — design backlog, 2026-12-24.**
+      Refine the book spread, bilingual verse spacing and margins for handwriting.
+      Keep detachable notes and Ask Elf within reach without covering the verse in use.
+      Check ink alignment, page turns and reading space on iPad and Samsung tablets.
+
+- [ ] 🟢 **Smart Notebooks UX optimization — design backlog, 2026-12-24.**
+      Explore course covers, a semester shelf and direct return to the last study page.
+      Keep space for diagrams and handwriting alongside a compact Ask Elf study card.
+      Compare taps to resume study and time to first writing on iPad and Samsung tablets.
+
+      All three apps share PANote editing, selection, pen gestures and page controls.
+      Keep the visual treatment and activity-specific navigation in each app.
+
 - [x] 🔥 **CAMERA AS INPUT — the health direction changed, 2026-09-11. BUILT (v2.72.2–v2.74.1).**
       Shipped: the meal card, the Diabetes Tracker and the Longevity health box all photograph
       through PAPhoto — camera-first, downscaled, pre-flighted against the server's own cap.

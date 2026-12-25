@@ -17,7 +17,7 @@ after(teardown);
 // The visible controls of the bar, left to right then top to bottom (a phone wraps the Text row), by a stable name.
 const barRow = (f) => f.evaluate(() => {
   const name = (b) => b.classList.contains('panf-grip') ? 'grip' : b.classList.contains('panf-mode') ? 'mode' : b.classList.contains('panf-more') ? 'more' : b.classList.contains('panf-scroll') ? 'scroll' : b.classList.contains('pan-inkbtn') ? 'colour'
-    : b.dataset.tool || b.dataset.cmd || (b.classList.contains('pan-flink') ? 'link' : b.classList.contains('pan-fstyle') ? 'style'
+    : b.dataset.tool || b.dataset.cmd || b.dataset.step || (b.classList.contains('pan-flink') ? 'link' : b.classList.contains('pan-fstyle') ? 'style'
       : b.classList.contains('pan-undo') || b.classList.contains('pan-fmtundo') ? 'undo' : b.classList.contains('pan-redo') || b.classList.contains('pan-fmtredo') ? 'redo'
       : ['prev', 'next', 'add', 'delpage'].find((k) => b.classList.contains('pan-' + k)) || b.className);
   const all = [...document.querySelectorAll('.panf button, .panf select, .panf input')].filter((b) => b.getClientRects().length && getComputedStyle(b).display !== 'none');
@@ -60,7 +60,7 @@ for (const [label, viewport] of [['phone 390', { width: 390, height: 844 }], ['d
     row = await barRow(frame);
     // A phone keeps the Text row to one row: S and link wait in ⋯ → 更多格式 (note-float-followups-e2e pins that).
     assert.deepEqual(row.names, viewport.width < 600 ? ['grip', 'mode', 'bold', 'italic', 'underline', 'style', 'undo', 'more']
-      : ['grip', 'mode', 'bold', 'italic', 'underline', 'strikeThrough', 'link', 'style', 'undo', 'redo', ...PG, 'more'], 'Text, in the owner\'s order');
+      : ['grip', 'mode', 'bold', 'italic', 'underline', 'strikeThrough', 'link', 'style', '-1', '1', 'undo', 'redo', ...PG, 'more'], 'Text, in the owner\'s order');
     assert.deepEqual(row.small, []); assert.deepEqual(row.out, []);
     assert.match(await frame.evaluate(() => document.querySelector('.panf-mode').getAttribute('aria-label')), /切换到手写|Switch to Draw/, 'in Text it names Draw');
     assert.equal(await frame.evaluate(() => document.querySelector('.panf-mode').dataset.on), 'text');
