@@ -1,4 +1,13 @@
 {
+  "v5.99.0": {
+    "date": "2026-12-24",
+    "time": "2026-12-25T01:57:29.876Z",
+    "features": [
+      "feat: 日记、圣经与智能笔记本界面更新及加载优化 · Redesigned Journal, Bible and Smart Notebooks with lighter downloads"
+    ],
+    "fixes": [],
+    "through": "5020a4cc997a7b91e5af5adcf17727405dbf3df2"
+  },
   "v5.98.0": {
     "date": "2026-12-24",
     "time": "2026-12-25T00:56:27.533Z",
