@@ -75,7 +75,7 @@ test('curl only: the effective turn, by stored pick and reduced motion', () => {
   }
 });
 
-// The Journal's choice, in ⚙ Settings: Smart Notebook has no floating toolbar (float:false), so nothing else names
+// For a curl-only host without the floating toolbar, nothing else names
 // the Settings row's host; curl-only names it, with the Journal's wording and the same stored pref (pageTurn).
 test('curl only: the Settings row host (PANoteDevice.pageTurn) is offered, worded as the Journal', () => {
   const { window: w, b, patches } = attachCurlOnly(true);
@@ -130,8 +130,8 @@ test('phone default: a host with the curl (or the book) keeps the finger for tur
 
 // The swipe turn is told once, beside the page bar (ADR 0030 first-use tips), in the app's language order (English first).
 test('Smart Notebook registers a one-time swipe-turn tip on the page bar, English first, not while the finger draws', () => {
-  const m = SN.match(/PATips\.register\(\{id:'sn-swipe-turn',anchor:'\.pan-pages',text:'([^']+)',when:\(\)=>!document\.querySelector\('\.pan-fingerbtn\.on'\)\}\)/);
-  assert.ok(m, 'the sn-swipe-turn tip is registered on .pan-pages, held back while finger drawing is on');
+  const m = SN.match(/PATips\.register\(\{id:'sn-swipe-turn',anchor:'\.panf',text:'([^']+)',when:\(\)=>!document\.querySelector\('\.pan-fingerbtn\.on'\)\}\)/);
+  assert.ok(m, 'the sn-swipe-turn tip is registered on .panf, held back while finger drawing is on');
   const [en, zh] = m[1].split(' · ');
   assert.match(en, /^Swipe .*turn/, 'English first (meta.json langFirst en)');
   assert.match(zh, /[\u4e00-\u9fff]/, '中文 second');

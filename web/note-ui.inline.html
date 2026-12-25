@@ -2223,7 +2223,7 @@
     // The PAGE's clearance ignores a hidden bar (owner 2026-11-23: the page jumped up on every hide and back
     // on every show): the bar slides over the page, the page stays. Only the floating tools follow it.
     function barClearance(){
-      if(FLOAT) return 0;                                        // the title bar overlays a bare page: no band when it hides
+      if(FLOAT&&!opts.reserveTop) return 0;                                        // the title bar overlays a bare page: no band when it hides
       return topBar ? topBar.offsetHeight
         : (parseFloat(getComputedStyle(host).getPropertyValue('--pan-dockrow'))||0);
     }
@@ -5676,7 +5676,7 @@
         if(drawRowOpen&&inking){ drawRowOpen=false; syncMode(); return; }
         drawRowOpen=true; syncMode();
         userPicked=true; if(!inking) await setTool(lastDraw);
-        if(!opts.bottomTools) dockTools(); }); }
+        dockTools(); }); }
     { const tb2=q('.pan-mtext'); if(tb2) tb2.addEventListener('click',async()=>{
         userPicked=true; await setTool(tool==='text'?lastDraw:'text'); }); }
     { const pb=q('.pan-hprint');
@@ -5763,7 +5763,7 @@
     // here only covers the window before the first pull completes.
     if(tool==='text') enterTextMode();
     updateUndo(); syncToolsTop();
-    if(!opts.bottomTools) dockTools();   // optional bottom start keeps the existing draggable row and manual docking
+    dockTools();
     // …then close it where a tab can reopen it. Docking is kept so the row lands in the right
     // place the first time it is asked for, rather than measuring itself while hidden.
     drawRowOpen=!topBar; syncMode();

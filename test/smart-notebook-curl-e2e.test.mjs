@@ -209,19 +209,21 @@ test(`[webkit-ci] ${ENGINE} iPhone: a device that stored "finger draws" keeps it
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} iPhone 390: the hand / pen control shows under Draw, says what it does, and lets a finger write`, { skip, timeout: 90000 }, async () => {
+test(`[webkit-ci] ${ENGINE} iPhone 390: the hand / pen control shows in Draw’s menu, says what it does, and lets a finger write`, { skip, timeout: 90000 }, async () => {
   const ctx = await newContext(PHONE), page = await ctx.newPage();
   try {
     const frame = await openSN(page, 'nb6');
-    await frame.locator('.pan-mdraw').tap();
-    await frame.waitForFunction(() => { const b = document.querySelector('.pan-fingerbtn'); return b && b.getBoundingClientRect().width > 0; }, null, { timeout: 3000 });
+    await frame.locator('.panf-more').tap();
+    await frame.waitForFunction(() => { const b = document.querySelector('[data-panf=finger]'); return b && b.getBoundingClientRect().width > 0; }, null, { timeout: 3000 });
     const off = await fingerBtn(frame);
-    assert.ok(off.shown && off.l >= 0 && off.r <= off.vw && off.t >= 0 && off.b <= off.vh && off.w >= 44 && off.h >= 44, `inside 390 px, a 44 px target ${JSON.stringify(off)}`);
+    const item=frame.locator('[data-panf=finger]');
+    const hit=await item.boundingBox();
+    assert.ok(hit.x>=0 && hit.y>=0 && hit.x+hit.width<=390 && hit.y+hit.height<=844 && hit.width>=44 && hit.height>=44, `inside 390 px, a 44 px target ${JSON.stringify(off)}`);
     assert.equal(off.pressed, 'false');
     assert.match(off.label, /手指滚动|Finger scrolls/, 'the Journal\'s wording for the off state');
     await page.waitForTimeout(300);
     await frame.evaluate(async () => { if (window.PATips) { await PATips.whenIdle(); if (PATips.current()) PATips.dismiss(); } });   // the control's own tip (note-finger-pen) may cover the page
-    await frame.locator('.pan-fingerbtn').tap();
+    await item.tap();
     const on = await fingerBtn(frame);
     assert.equal(on.pressed, 'true', 'switched on');
     assert.match(on.label, /手指书写|Finger writes/, 'the Journal\'s wording for the on state');
@@ -234,7 +236,7 @@ test(`[webkit-ci] ${ENGINE} iPhone 390: the hand / pen control shows under Draw,
 // The swipe-turn tip, as a new visitor sees it: every other tip already seen (each takes the one-per-open slot first).
 const TIP_RE = /翻页|turn/i;
 const tipShown = (frame) => frame.evaluate((re) => { const t = [...document.querySelectorAll('.pat-tip')].find((e) => new RegExp(re, 'i').test(e.textContent));
-  const bar = document.querySelector('.pan-pages').getBoundingClientRect(); if (!t) return null; const r = t.getBoundingClientRect();
+  const bar = document.querySelector('.panf').getBoundingClientRect(); if (!t) return null; const r = t.getBoundingClientRect();
   return { text: t.textContent, l: r.left, r: r.right, t: r.top, b: r.bottom, vw: innerWidth, vh: innerHeight, gap: Math.max(bar.top - r.bottom, r.top - bar.bottom) }; }, TIP_RE.source);
 for (const [name, dev] of [['iPhone 390x844', PHONE], ['iPad 820x1180', IPAD]]) {
   test(`[webkit-ci] ${ENGINE} ${name}: the swipe-turn tip shows beside the page bar, once`, { skip, timeout: 120000 }, async () => {

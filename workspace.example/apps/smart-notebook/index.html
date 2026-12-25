@@ -113,9 +113,9 @@ window.addEventListener('pagehide',()=>{ flushIdx(); }); if(window.PABusy) PABus
 
 // ── the pad: handwriting, photos, scans (PANote) ─────────────────────────────────────────
 const textOf=(nb)=>{ for(const p of (nb.pages||[])){ const t=String(p.pageHtml||'').replace(/<[^>]*>/g,' ').replace(/&nbsp;/g,' ').replace(/\s+/g,' ').trim(); if(t) return t.slice(0,120); } return ''; };
-if(window.PATips) PATips.register({id:'sn-swipe-turn',anchor:'.pan-pages',text:'Swipe the page sideways to turn it. · 横向滑动页面即可翻页。',when:()=>!document.querySelector('.pan-fingerbtn.on')});   // before the pad's own tips; not while a finger draws
+if(window.PATips) PATips.register({id:'sn-swipe-turn',anchor:'.panf',text:'Swipe the page sideways to turn it. · 横向滑动页面即可翻页。',when:()=>!document.querySelector('.pan-fingerbtn.on')});   // before the pad's own tips; not while a finger draws
 const pad=PANote.fullscreen({
-  pages:true, float:false, toolByContent:false, curl:true, continuous:true, bottomTools:true,   // shared page modes within one notebook
+  pages:true, float:true, reserveTop:true, toolByContent:false, curl:true, continuous:true,   // shared page modes within one notebook
   tool:'pen',
   title:'Notebook',
   noteKey:()=>curId||'none',
@@ -146,6 +146,7 @@ const pad=PANote.fullscreen({
   onClose:()=>{ PAStudyReader.close(); flushIdx(); render(); },
 });
 
+PANoteFloat.attach({pad}).showTop(true);
 async function openNb(id,page){
   const e=find(id); if(!e) return;
   PAStudyReader.close(); PAStudyReader.opening(); target=id;

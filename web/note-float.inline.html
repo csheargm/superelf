@@ -247,6 +247,7 @@
     const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
     return {
       draw:[
+        {k:'finger',txt:label('.pan-fingerbtn'),icon:()=>ico('hand'),run:press('.pan-fingerbtn'),when:()=>!!q('.pan-fingerbtn')?.closest('.pan-phone')},
         {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
         {k:'paste',txt:label('.pan-pastebtn'),icon:()=>ico('paste'),run:press('.pan-pastebtn'),when:()=>narrow()&&!!q('.pan-pastebtn.pan-has')},   // a phone: no room in the bar (one row)
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow,off:off('.pan-redo')},

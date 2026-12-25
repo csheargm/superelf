@@ -90,7 +90,10 @@ async function starter(page,shot){
   assert.match(await guide.innerText(),/Try it yourself/);
   await checkDiagram(f);
   await shot('MSE-calculus');
-  await click('.pan-add');
+  assert.equal(await f.locator('.panf').count(),1);
+  assert.equal(await f.locator('.panf > :is(.pan-tools,.pan-pages,.pan-fmt)').count(),3);
+  await click('.panf-more');
+  await click('[data-panf=add]');
   await f.waitForFunction(()=>pad.scroll.info().cur===1);
   await click('.pan-hx');
   await f.evaluate(()=>PAAppPrefs.whenIdle());
