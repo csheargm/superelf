@@ -72,7 +72,7 @@ for (const app of APPS) {
 
 // The live segments (Pencil still down) must paint in the chosen colour, not the canvas default black.
 const liveInk = (seen) => ({ ...ENG_INK, segTo: (ctx, ...r) => { seen.push(ctx.strokeStyle); return ENG_INK.segTo(ctx, ...r); } });
-const LIVE_NO_COLOUR = (s) => s.replace("ctx.strokeStyle=pen.c; ", '');
+const LIVE_NO_COLOUR = (s) => s.replace("ctx.strokeStyle=penColor(pen.c); ", '');
 for (const [name, anchorSrc, ok] of [['shipped', undefined, true], ['mutation control (no live strokeStyle)', LIVE_NO_COLOUR(COMPONENT), false]]) {
   test(`${name}: the live pen stroke draws in the chosen colour while the Pencil is down`, async () => {
     const h = await startHarness('bible');

@@ -143,7 +143,7 @@ test('budgets: note-xmove within 300 lines and every function within 50', () => 
 // Review B1 (2026-12-17): the move keyed the next day on the copy's NOTEBOOK id, but the host's edit looks days up by their
 // ENTRY id, and in real Journals the two always differ, so every move was refused. Each id now goes where it belongs.
 test('ids: edit gets the ENTRY id (host edge.entry), the painted-copy check and pickUp the NOTEBOOK id', () => {
-  assert.match(UI, /entry=raw&&opts\.edge\.entry\?opts\.edge\.entry\(dir\):null;/, 'nextDay (dayPic) asks the host for the entry id of the same step');
+  assert.match(UI, /raw=opts\.edge\.peek\(d\); entry=limit===1&&raw&&opts\.edge\.entry\?opts\.edge\.entry\(d\):null;/, 'nextDay (dayPic) asks the host for the entry id of the same step');
   assert.match(UI, /return \{id:raw\.id,pg:[^,]*,entry:typeof entry==='string'\?entry:null,/);
   assert.match(XM, /const dir=t\.i<0\?-1:1, d=N\.dayIds\(dir\);[^\n]*\n\s*if\(!N\.edgeEdit\|\|!t\.day\|\|!d\|\|t\.day!==d\.nb\) return refuse\(/, 'the painted notebook id must be the next day\'s, else refused');
   assert.match(XM, /day:d\.entry,nb:d\.nb,/, 'edit is called with the entry id');
@@ -151,7 +151,7 @@ test('ids: edit gets the ENTRY id (host edge.entry), the painted-copy check and 
   assert.match(XM, /NB&&NB\.id===p\.nb&&/, 'pickUp matches the opened pad by its notebook id');
   assert.doesNotMatch(XM + UI, /nextDayId\b/, 'the one-id hook is gone');
   assert.match(HOST, /const edgeAt=\(d\)=>[^\n]*PAYearBook\.step\(journalRows\(\),curId,d,Date\.now\(\)\)/);
-  assert.match(HOST, /const edgeStep=\(d\)=>\{ const t=edgeAt\(d\); return t&&!t\.blank\?t:null; \}/, 'peek and entry name a written day only');
+  assert.match(HOST, /const edgeStep=\(d\)=>\{ const t=Math\.abs\(d\)>1\?dayAt\(d\):edgeAt\(d\); return t&&!t\.blank\?t:null; \}/, 'peek and entry name a written day only');
   assert.match(UI, /Object\.assign\(nextSheet\(\),\{id:null,pg:null,entry:null,blank:true\}\)/, 'today\'s blank page has no ids: nextDayIds is null there, so no move goes into it');
   assert.match(HOST, /peek:\(d\)=>\{ const t=edgeStep\(d\); return t\?seen\(t\.id\):null; \}/);
   assert.match(HOST, /entry:\(d\)=>\{ const t=edgeStep\(d\); return t\?t\.id:null; \}/, 'the entry hook names the same step\'s entry id');
