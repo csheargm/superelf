@@ -3031,10 +3031,10 @@
     const BLOCK_TAGS=/^(P|DIV|LI|H1|H2|H3|PRE|BLOCKQUOTE)$/;
     const BLOCK_SEL='p,div,li,h1,h2,h3,pre,blockquote';
     function styleRange(r,prop,value){
-      // A range that starts in one text box and ends outside it must be styled in place too: extractContents below
-      // clones each half-selected box, and the two copies keep the same data-pan-box place, one over the other.
-      const boxOf=n=>(n.nodeType===1?n:n.parentElement)?.closest('[data-pan-box]');
-      if((r.toString()===textLayer.textContent||boxOf(r.startContainer)!==boxOf(r.endContainer))&&window.PANoteWriting?.styleRuns(textLayer,r,prop,value)){
+      // A range that crosses a text box edge, or holds a whole box, must be styled in place too: extractContents below
+      // clones each half-selected box (two copies at the same data-pan-box place) and carries a whole box into the span.
+      const crossesBox=[...textLayer.querySelectorAll('[data-pan-box]')].some(b=>r.intersectsNode(b)&&!b.contains(r.commonAncestorContainer));
+      if((r.toString()===textLayer.textContent||crossesBox)&&window.PANoteWriting?.styleRuns(textLayer,r,prop,value)){
         restoreSel(); return true;
       }
       const frag=r.extractContents();

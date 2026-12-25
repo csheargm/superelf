@@ -52,6 +52,22 @@ test('[webkit-ci] 跨文本框的部分选区改字体不复制文本框 · a fo
     assert.deepEqual(await layer.evaluate(el=>[...el.querySelectorAll('[data-pan-box]')].map(box=>[box.dataset.panBox,box.textContent])),
       after.boxes,'bold across the boxes keeps each box whole');
     assert.ok(await layer.locator('[data-pan-box] b').count()>0,'control: the bold was applied');
+    // Both ends in flowing text with a whole box between them: the box must not be carried into the styled run.
+    await write(layer,'<p>Flow start</p><div data-pan-box="10,120">Boxed</div><p>Flow end</p>');
+    await layer.evaluate(el=>{
+      el.focus();
+      const [a,b]=[...el.querySelectorAll('p')].map(p=>p.firstChild);
+      getSelection().setBaseAndExtent(a,5,b,4);
+    });
+    await font.dispatchEvent('pointerdown'); await font.selectOption('Georgia');
+    const around=await layer.evaluate(el=>({nested:el.querySelectorAll('span [data-pan-box]').length,
+      paragraphs:[...el.querySelectorAll('p')].map(p=>p.textContent),
+      boxes:[...el.querySelectorAll('[data-pan-box]')].map(box=>[box.dataset.panBox,box.textContent]),
+      georgia:/Georgia/.test(getComputedStyle(el.querySelector('[data-pan-box]').firstElementChild||el.querySelector('[data-pan-box]')).fontFamily)}));
+    assert.equal(around.nested,0,'a box inside the selection stays out of the styled run');
+    assert.deepEqual(around.paragraphs,['Flow start','Flow end'],'the paragraphs around the box are not split');
+    assert.deepEqual(around.boxes,[['10,120','Boxed']],'the box is still one box');
+    assert.ok(around.georgia,'control: the boxed words took the font');
   }finally{await ctx.close();}
 });
 
