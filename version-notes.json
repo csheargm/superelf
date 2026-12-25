@@ -1,4 +1,13 @@
 {
+  "v6.1.0": {
+    "date": "2026-12-25",
+    "time": "2026-12-25T19:25:18.368Z",
+    "features": [
+      "feat: 图解课程指南与联网研究 · Illustrated MSE study guides and web research from chat"
+    ],
+    "fixes": [],
+    "through": "9336185da800090df9e83ed56ff432d4f0ec8fb6"
+  },
   "v6.0.2": {
     "date": "2026-12-25",
     "time": "2026-12-25T12:26:00.747Z",
