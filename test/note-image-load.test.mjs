@@ -55,11 +55,24 @@ test('a photo that could not be read is marked failed, and imgRetry drops it and
   assert.equal(shown, 1, 'nothing failed: no repaint');
 });
 
-test('a delayed photo or PDF image refreshes continuous page previews', () => {
-  const body = /function imgShown\(\)\{[^}]+\}/.exec(E)[0];
-  const noop = () => {};
-  let paints = 0;
-  new Function('rebuildCommitted', 'redrawPage', 'spreadView', 'scrollView', 'warmSoon',
-    body + '\nimgShown();')(noop, noop, null, { repaint: () => paints++ }, noop);
-  assert.equal(paints, 1);
+test('photos decoded together refresh previews once and leave unrelated ink alone', () => {
+  const batch = E.slice(E.indexOf('let decoded=null;'), E.indexOf('function imgRetry()'));
+  const jobs = [], events = [];
+  let main = 0, facing = 0, scroll = 0;
+  const cache = { first: { ready: false }, second: { ready: false }, visible: { ready: false } };
+  const photoLoaded = new Function('imgCache', 'setTimeout', 'destroyed', 'host', 'cur', 'pageHasPhoto', 'rebuildCommitted',
+    'redrawPage', 'spreadView', 'scrollView', 'warmSoon', batch + '\nreturn photoLoaded;')(
+    cache, fn => jobs.push(fn), false, { dispatchEvent: e => events.push(e.detail) }, 0,
+    (_, paths) => paths.has('visible'), () => main++, () => {}, { repaint: () => facing++ }, { repaint: () => scroll++ }, () => {});
+  photoLoaded('first');
+  photoLoaded('second');
+  assert.equal(jobs.length, 1);
+  assert.equal(cache.first.ready, false, 'a turn still sees a placeholder until the repaint');
+  jobs.shift()();
+  assert.ok(cache.first.ready && cache.second.ready);
+  assert.deepEqual(events, [new Set(['first', 'second'])]);
+  assert.deepEqual([main, facing, scroll], [0, 1, 1]);
+  photoLoaded('visible');
+  jobs.shift()();
+  assert.deepEqual([main, facing, scroll], [1, 2, 2]);
 });

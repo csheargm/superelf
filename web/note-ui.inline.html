@@ -2461,9 +2461,10 @@
     // instead of the open note. NB is swapped only inside each SYNCHRONOUS call and put back in `finally`, so no user input
     // can land between (JS runs one task at a time) and the open note is never touched. printPrime reads NB before its first
     // await. Typed text is measured with the printed note's own metrics (applyMetricsTo reads NB).
+    function pageHasPhoto(i,paths){ return !!NB.pages[i]?.images?.some(im=>paths.has(im.path)); }
     function printFor(raw){ const nb=sanitize(raw); if(!nb) return null;
       const on=(fn)=>(...a)=>{ const keep=NB; NB=nb; try{ return fn(...a); } finally{ NB=keep; } };
-      return {nb,printInfo:on(printInfo),printPrime:on(printPrime),printPage:on(printPage)}; }
+      return {nb,pageHasPhoto:on(pageHasPhoto),printInfo:on(printInfo),printPrime:on(printPrime),printPage:on(printPage)}; }
     function printPage(i,ctx,scale,hCss,paper,fit){ return printPg((NB.pages||[])[i],ctx,scale,hCss,paper,fit); }
     // The same picture for a page that is not in the note: the spread's next sheet (an empty page on this note's paper).
     function printPg(pg,ctx,scale,hCss,paper,fit){
@@ -2652,14 +2653,34 @@
       if(imgHold){ imgHold.add(path); return {img:null,ready:false}; }   // not cached: drawImages draws the placeholder
       const rec={img:new Image(), ready:false}; imgCache[path]=rec;
       if(opts.imageUrl){ (async()=>{ try{ const url=await opts.imageUrl(path); if(!url){ rec.failed=true; return; }
-        rec.img.onload=()=>{ rec.ready=true; imgShown(); };
+        rec.img.onload=()=>photoLoaded(path);
         rec.img.onerror=()=>{ rec.failed=true; };   // bytes that would not decode: asked for again with the others (imgRetry)
         rec.img.src=url;
       }catch(_){ rec.failed=true; /* image unresolved (broker down / deleted): placeholder stays, page still renders; imgRetry asks again */ } })(); }
       return rec;
     }
+    // Several photos may decode together. Publish readiness and redraw in one task, so
+    // a turn cannot cache a placeholder as a finished photo between decode and paint.
+    let decoded=null;
+    function photoLoaded(path){
+      if(destroyed) return;
+      if(decoded){ decoded.add(path); return; }
+      decoded=new Set([path]);
+      setTimeout(()=>{
+        const paths=decoded; decoded=null;
+        if(destroyed) return;
+        for(const path of paths) imgCache[path].ready=true;
+        imgShown(paths);
+        host.dispatchEvent(new CustomEvent('pan-photo-ready',{detail:paths}));
+      });
+    }
     // A photo arrived: the live page, the facing page's picture (or its photo stays a placeholder) and a neighbour drawn ahead with a placeholder.
-    function imgShown(){ rebuildCommitted(); redrawPage(); if(spreadView) spreadView.repaint(); if(scrollView) scrollView.repaint(); warmSoon(); }
+    function imgShown(paths){
+      if(!paths||pageHasPhoto(cur,paths)){ rebuildCommitted(); redrawPage(); }
+      if(spreadView) spreadView.repaint();
+      if(scrollView) scrollView.repaint();
+      warmSoon();
+    }
     // The network is back (PANet.onBack, wired below): a photo that could not be read (offline and not on this device) was
     // cached as a placeholder for good, so it stayed grey with the network back until a relaunch (owner iPad 2026-12-16).
     // Its failed record is dropped and the page drawn again, which asks for it once more: one read per photo per return.
@@ -5996,7 +6017,7 @@
       redraw:redrawPage,
       reveal:(at)=>reveal?reveal.show(at):Promise.resolve(false),   // a search hit: {page,boxes,terms} after reload (phase 3)
       transcript:()=>textPanel?textPanel.open():(flash(NO_TEXT_PANEL),Promise.resolve(false)),   // the Transcript panel, as the page-settings row opens it
-      printInfo, printPrime, printPage,          // ── Print · 打印 — defined with the renderers above
+      pageHasPhoto, printInfo, printPrime, printPage,          // ── Print · 打印 — defined with the renderers above
       printFor,                                  // print ANOTHER note: see printFor above
       restoreInk,
       printInkOnly:()=>printInk,                 // the ⚙ "print ink only, white paper" switch, for a host's own print
