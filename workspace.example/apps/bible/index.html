@@ -1211,6 +1211,7 @@ const BIBLE_SUMMARY={
   onLink:async({id,page})=>{ const row=(await chatData.listAugment()).find(r=>r.id===id); if(row) row.onClick(id,{page}); }, current:()=>currentNoteId(),   // a [n] link in a summary (note-features.md F): the ☰ row's own open path, on that page
 };
 const chatData={
+  bookmarks:window.PABibleBookmarks?.items,
   summary:BIBLE_SUMMARY,               // the Summarize · 总结 button in the ☰ multi-select bar and Save as note (plan E)
   placeholder:'Ask about this passage…',
   // Strong SYSTEM directive — goes into the model's system message every turn. The fast-lane
