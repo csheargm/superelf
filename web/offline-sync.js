@@ -30,7 +30,10 @@ function syncOrder(rows){
 // reply for POST /api/save-data; merge(localText,remoteText,baseText) → mergeOffline; state(patch) →
 // PAOffline.syncState; onTrigger(fn) → wires the events that call fn (null in tests).
 function makeSync(d){
-  let running=false, requested=false;
+  let running=false, requested=false, cancelRetry;
+  // 'online' can precede the first usable route. Only a queued, unreachable drain gets
+  // a short retry window. A fresh trigger takes over and re-reads the latest draft.
+  const retryMs=[1000,3000,10000,30000];
   const log=[];   // what the last drain did, per path (status(), the hand proof in session 4)
   const sameFile=(row)=>(r)=>offKey(r.uid,r.slug,r.path)===offKey(row.uid,row.slug,row.path);
   const recount=async(patch)=>d.state({...patch,pending:await d.db.count(OFF_WRITES)});
@@ -112,9 +115,11 @@ function makeSync(d){
     }
     await recount({sync:'',fail:''}); return 'drained';
   }
-  async function drain(){
+  async function drain(attempt=0){
     if(running){ requested=true; return 'running'; }
     if(!d.db) return 'no-db';
+    cancelRetry?.(); cancelRetry=null;
+    const uid=d.uid();
     running=true;
     try{
       // A save during GET or POST can land after the queue snapshot. Coalesce
@@ -123,6 +128,9 @@ function makeSync(d){
       do{
         requested=false;
         const pass=await drainOnce();
+        if(pass==='unreachable'&&attempt<retryMs.length&&d.retry){
+          cancelRetry=d.retry(()=>uid===d.uid()&&drain(attempt+1),retryMs[attempt]);
+        }
         if(pass==='failed'||pass==='unreachable') return pass;
         if(pass!=='empty') result=pass;
       }while(requested);
@@ -140,6 +148,12 @@ const PASync=makeSync({
   read:(slug,path)=>relayCall(dataReadUrl(offDataPath(slug,path)),undefined,'text','text'),
   post:(slug,path,text)=>relayCall('/api/save-data',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({path:offDataPath(slug,path),data:text})},'raw'),
   merge:mergeOffline, state:PAOffline.syncState,
+  retry:(fn,ms)=>{
+    const active=()=>document.visibilityState==='visible'&&window.navigator?.onLine===true;
+    if(!active()) return;
+    const timer=setTimeout(()=>{ if(active()) fn(); },ms);
+    return ()=>clearTimeout(timer);
+  },
   onTrigger:(fn)=>{
     window.addEventListener('online',()=>fn());
     document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') fn(); });
