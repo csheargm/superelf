@@ -69,10 +69,23 @@ window.PANoteToolbar=(()=>{
     }
     return {position,drag:()=>{ moved=selected; },stop:()=>{ cancel(host); show(); cancelAnimationFrame(frame); }};
   }
-  // Session only, opt-in per pad. A guide is a temporary sibling of the canvas,
+  // Opt-in per account and app. A guide is a temporary sibling of the canvas,
   // never printed or saved. Only the new pen stroke can change, before its normal commit.
   const aids=new WeakMap();
-  function help(host){
+  function saveChoice(values,flash){
+    const store=window.PAAppPrefs;
+    if(!store) return;
+    const warn=()=>flash?.('工具栏设置未同步 · Toolbar settings didn’t sync');
+    store.patch(values).then(r=>{ if(!r?.ok) warn(); },warn);
+  }
+  function restoreHelp(host,settings){
+    if(!settings||aids.has(host)) return;
+    const a={guide:settings.guide===true,align:settings.align===true,smooth:settings.smooth===true};
+    if(!a.guide&&!a.align&&!a.smooth) return;
+    aids.set(host,a);
+    host.querySelector('.pan-helpink')?.setAttribute('aria-pressed','true');
+  }
+  function help(host,flash){
     const a=aids.get(host)||{};
     cancel(host);
     const d=document.createElement('dialog');
@@ -80,22 +93,26 @@ window.PANoteToolbar=(()=>{
     d.setAttribute('aria-labelledby','pan-help-title');
     d.innerHTML=`<div>
       <strong id="pan-help-title">手写辅助 · Handwriting help</strong>
-      <small>仅限本次打开期间的新笔迹 · New pen strokes in this session only</small>
+      <small>仅应用于新笔迹 · Applies to new pen strokes only</small>
       <label><span>智能辅助线 · Smart guideline</span><input type="checkbox" name="guide"></label>
       <label><span>对齐相邻字母 · Align nearby letters</span><input type="checkbox" name="align"></label>
       <label><span>平滑笔迹 · Smooth strokes</span><input type="checkbox" name="smooth"></label>
       <button type="button">完成 · Done</button></div>`;
+    let changed=false;
     for(const input of d.querySelectorAll('input')){
       input.checked=!!a[input.name];
       input.onchange=()=>{
-        a[input.name]=input.checked;
+        changed=true; a[input.name]=input.checked;
         if(a.guide||a.align||a.smooth) aids.set(host,a); else aids.delete(host);
         host.querySelector('.pan-helpink')?.setAttribute('aria-pressed',String(aids.has(host)));
       };
     }
     d.onkeydown=e=>e.stopPropagation();
     d.querySelector('button').onclick=()=>d.close();
-    d.onclose=()=>d.remove();
+    d.onclose=()=>{
+      d.remove();
+      if(changed) saveChoice({handwritingHelp:{guide:!!a.guide,align:!!a.align,smooth:!!a.smooth}},flash);
+    };
     document.body.append(d); d.showModal();
   }
   function cancel(host){
@@ -165,7 +182,7 @@ window.PANoteToolbar=(()=>{
     }
     return changed;
   }
-  return {attach,help,start,finish,cancel};
+  return {attach,help,start,finish,cancel,restoreHelp,saveChoice};
 })();
 </script>
 

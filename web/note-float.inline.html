@@ -14,8 +14,8 @@
      and a tap on the dot brings it back (ADR 0053).
      NOTHING IS COPIED (R3): the pad's own tool row (.pan-tools) and format row (.pan-fmt) are MOVED in here and
      restyled; every button keeps its one handler. The ⋯ menu's rows press the pad's own (hidden) controls.
-     It can be dragged (grip, mode button or the bar's edge), minimised to a dot (tap the grip), and its spot and
-     size are remembered per device (the shell's pref store, pa_floatbar). It stays inside the viewport and the
+     It can be dragged (grip, mode button or the bar's edge), minimised to a dot (tap the grip), with the spot kept locally
+     and the toolbar choices synced through the account's app preferences. It stays inside the viewport and the
      safe areas, and every target is at least 44 px.
        PANoteFloat.attach({pad, onPrint?}) → {el, mode(), topShown(), showTop(on), minimise(on), place()}
        PANoteFloat.parsePos(s) / PANoteFloat.POS_RE: the stored spot, pure, for tests.
@@ -290,7 +290,7 @@
         {k:'pin',txt:()=>x.bar.hasAttribute('data-pinned')?'书写时自动隐藏工具栏 · Hide toolbar while writing':'书写时保留工具栏 · Keep toolbar visible while writing',
           icon:()=>ico('grip'),run:()=>{
             const keepToolbar=x.bar.toggleAttribute('data-pinned');
-            parent.postMessage({pa:'req',kind:'pref',id:'keepToolbar',keepToolbar},'*');
+            x.remember({keepToolbar});
           }},
         {k:'handhelp',txt:label('.pan-helpink'),icon:()=>ico('handhelp'),run:press('.pan-helpink'),when:narrow},
         {k:'finger',txt:label('.pan-fingerbtn'),icon:()=>ico('hand'),run:press('.pan-fingerbtn'),when:()=>!!q('.pan-fingerbtn')?.closest('.pan-phone')},
@@ -299,7 +299,7 @@
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-redo'),when:narrow,off:off('.pan-redo')},
         {k:'read',txt:label('.pan-top .pan-readbtn'),icon:()=>ico('read'),run:press('.pan-top .pan-readbtn'),when:shown('.pan-top .pan-readbtn')},
       ],
-      text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); x.save(); }},
+      text:[{k:'fmt',txt:()=>st.all?TXT.lessFmt:TXT.moreFmt,icon:()=>ico('list'),run:()=>{ st.all=!st.all; x.sync(); x.save(); x.remember({toolbarMore:st.all}); }},
         {k:'redo',txt:()=>TXT.redo,icon:()=>ico('redo'),run:press('.pan-fmtredo'),when:narrow,off:off('.pan-fmtredo')}],
       both:[
         // An app's own tools (the Bible's 📖), moved into the bar: a phone has them here (one row). Its icon is the app's text, escaped.
@@ -412,16 +412,36 @@
     // At the dot's spot the full bar has no room and wraps to two rows, then the placer moves it over the next frames
     // (WebKit: 3 different frames). Measured from the left edge it has its true size; two places settle it in ONE frame.
     const minimise=(on)=>{ el.classList.add('panf-instant'); st.min=!!on; if(!st.min){ el.style.left='0px'; el.style.top='0px'; }
-      sync(); pl.place(); pl.place(); save();
+      sync(); pl.place(); pl.place(); save(); remember({toolbarMin:st.min});
       requestAnimationFrame(()=>requestAnimationFrame(()=>el.classList.remove('panf-instant'))); };
     const near=(pop,at)=>nearBar(host,el,pop,at);
     // The keyboard moves the bar (placer's pa-keyboard); an open ⋯ menu or popover follows it a frame later (GPT review r1).
     const reNear=()=>{ near(menu,moreBtn); for(const p of host.querySelectorAll('.pan-pop.on')) if(p!==menu) near(p); };
     listen(window,'pa-keyboard',()=>requestAnimationFrame(reNear));
-    listen(window,'message',(e)=>{ if(e.source!==parent) return;   // only the shell sets the bar's spot
+    // The shell already has this account's app settings. Never send the device's position.
+    const choices={};
+    function remember(patch){
+      Object.assign(choices,patch);
+      window.PANoteToolbar?.saveChoice(patch,pad.flash);
+    }
+    function restore(p){
+      if(typeof choices.keepToolbar==='boolean') el.toggleAttribute('data-pinned',choices.keepToolbar);
+      st.min=typeof choices.toolbarMin==='boolean'?choices.toolbarMin:p?.min??st.min;
+      st.all=typeof choices.toolbarMore==='boolean'?choices.toolbarMore:p?.all??st.all;
+      sync();
+      if(p) pl.set({x:p.x,y:p.y}); else pl.place();
+    }
+    window.PAAppPrefs?.read().then(r=>{
+      if(!r?.ok||!offs.length) return;
+      // A tap while the profile loaded takes precedence.
+      for(const k of ['keepToolbar','toolbarMin','toolbarMore']) if(!(k in choices)) choices[k]=r.prefs[k];
+      window.PANoteToolbar?.restoreHelp(host,r.prefs.handwritingHelp);
+      pad.restoreInk?.(window.PAAppPrefs.get());
+      restore();
+    });
+    listen(window,'message',(e)=>{ if(e.source!==parent) return;
       const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
-      if(typeof m.keepToolbar==='boolean') el.toggleAttribute('data-pinned',m.keepToolbar);
-      const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; st.all=p.all; sync(); pl.set({x:p.x,y:p.y}); } });
+      const p=parsePos(m[PREF_KEY]); if(p) restore(p); });
     const dr=draggable(el,{contains:(t)=>modeBtn.contains(t)||gripBtn.contains(t)},pl,save);
     el.addEventListener('click',(e)=>{ if(dr.suppressed()){ e.stopPropagation(); e.preventDefault(); return; } },true);   // a drag's release is not a tap
     const inkBtn=tools.querySelector('.pan-inkbtn'); if(inkBtn) inkBtn.addEventListener('click',()=>near(q('.pan-inkpop')));
@@ -431,7 +451,7 @@
     scrollBtn.addEventListener('click',()=>{ scroll.toggle(); sync(); });
     gripBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     gripBtn.addEventListener('click',()=>minimise(!st.min));          // the grip tucks the panel into a dot; the dot opens it again
-    const rows=menuRows({bar:el,q,ico,pad,st,sync,save,near,minimise,top,more:moreBtn,apps:[...el.querySelectorAll('.panf-app')],onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages,scroll});
+    const rows=menuRows({bar:el,q,ico,pad,st,sync,save,remember,near,minimise,top,more:moreBtn,apps:[...el.querySelectorAll('.panf-app')],onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages,scroll});
     const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
     const fillMenu=()=>{ const y=menu.scrollTop; buildMenu(menu,[...rows[mode()],...rows.both],closeMenu,fillMenu); menu.scrollTop=y; };   // a refill keeps the list where it was
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret

@@ -5528,18 +5528,29 @@
     // A colour or size picked by the user is a PEN CHOICE (it moves Select / Eraser / Text to the pen): userPicked, so a
     // note still opening does not put its starting tool back over it (v5.49.0 follow-up a). Not inside setColor/setSize:
     // the pad seeds both at mount, and that is not a choice.
-    host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.addEventListener('click',()=>{ userPicked=true; setColor(b.dataset.color); }));
-    host.querySelectorAll('.pan-quick').forEach(b=>b.onclick=()=>{userPicked=true;setColor(b.dataset.ink);});
+    host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.addEventListener('click',()=>{ userPicked=true; setColor(b.dataset.color); saveInk('Color',b.dataset.color); }));
+    host.querySelectorAll('.pan-quick').forEach(b=>b.onclick=()=>{userPicked=true;setColor(b.dataset.ink);saveInk('Color',b.dataset.ink);});
     q('.pan-width').onclick=()=>{inkBtn.click(); if(inkPop.classList.contains('on')) q('.pan-sizerange').focus({preventScroll:true});};
-    q('.pan-helpink').onclick=e=>globalThis.PANoteToolbar?.help(host,e.currentTarget);
+    q('.pan-helpink').onclick=e=>globalThis.PANoteToolbar?.help(host,flash);
     q('.pan-more').addEventListener('input',e=>{ userPicked=true; setColor(e.target.value); });   // full color picker — updates live
     q('.pan-sizerange')?.addEventListener('input',e=>{ userPicked=true; setSize(+e.target.value); });
-    // Paper: template + background colour are notebook properties (NEW 1). Changing the template
-    // re-lays the rule spacing, so the text metrics are recomputed (NEW 2).
-    // Notebook-level metadata: it lives in the index, not in any page, so it dirties the index
-    // and nothing else — changing the paper colour must not rewrite a single page file.
-    // PAPER_WHOLE_NOTE: paper is the NOTE's, so every page on screen re-renders, not only the live one: the spread's facing
-    // page and the scroll view's pictures kept the old paper (lined applied to the left page only, iPad check 2026-12-10).
+    // Commit a picker choice on change, never on each slider input or during setup.
+    function saveInk(field,value){
+      if(FLOAT) window.PANoteToolbar?.saveChoice({[inkKey()+field]:value},flash);
+    }
+    function restoreInk(p){
+      const size=(v,lo,hi,old)=>Number.isFinite(v)&&v>=lo&&v<=hi?v:old;
+      const tint=(v,old)=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:old;
+      color=tint(p.penColor,color);
+      toolInk.highlighter.color=tint(p.highlighterColor,toolInk.highlighter.color);
+      penSize=size(p.penSize,SIZE_MIN,SIZE_MAX,penSize);
+      toolInk.highlighter.size=size(p.highlighterSize,HL_MIN,HL_MAX,toolInk.highlighter.size);
+      toolInk.erase.size=size(p.eraseSize,ERASE_MIN,ERASE_MAX,toolInk.erase.size);
+      syncInkUi();
+    }
+    q('.pan-sizerange')?.addEventListener('change',e=>saveInk('Size',+e.target.value));
+    q('.pan-more').addEventListener('change',e=>saveInk('Color',e.target.value));
+    // Invalidate cached views, each of which draws the paper of its own page.
     function paperChanged(){ dropPeeks(); drawPaper(); if(spreadView) spreadView.repaint(); if(scrollView) scrollView.layout(); }
     function changePaper(changes){
       if(roRefuse()) return;
@@ -5987,6 +5998,7 @@
       transcript:()=>textPanel?textPanel.open():(flash(NO_TEXT_PANEL),Promise.resolve(false)),   // the Transcript panel, as the page-settings row opens it
       printInfo, printPrime, printPage,          // ── Print · 打印 — defined with the renderers above
       printFor,                                  // print ANOTHER note: see printFor above
+      restoreInk,
       printInkOnly:()=>printInk,                 // the ⚙ "print ink only, white paper" switch, for a host's own print
       flush:flushSave,
       // For an app whose load() returned something that is NOT what is on disk. Without this the

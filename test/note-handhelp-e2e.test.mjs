@@ -71,9 +71,9 @@ test('[webkit-ci] handwriting help guides only new pen strokes and respects undo
     await reopened.locator('.panf-menu [data-panf=handhelp]').tap();
     const guide=reopened.locator('.pan-help [name=guide]');
     await guide.waitFor();
-    assert.equal(await guide.isChecked(),false,'a fresh session starts with original ink');
+    assert.equal(await guide.isChecked(),true,'the account keeps its choice on reopen');
     await guide.press('Space');
-    assert.ok(await guide.isChecked());
+    assert.equal(await guide.isChecked(),false);
     await guide.press('Escape');
     await reopened.locator('.pan-help').waitFor({state:'detached'});
   }finally{await ctx.close();}

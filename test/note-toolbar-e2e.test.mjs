@@ -78,3 +78,44 @@ test('[webkit-ci] writing clears the toolbar and selecting text brings the same 
     assert.match(await styled.evaluate(el=>getComputedStyle(el).fontFamily),/Georgia/);
   }finally{await ctx.close();}
 });
+
+test('[webkit-ci] tablet toolbar choices follow the same account on a clean desktop without the position',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'});
+  t.after(teardown);
+  const tablet=await newContext({viewport:{width:1024,height:768},hasTouch:true});
+  const desktop=await newContext({viewport:{width:1440,height:900}});
+  try{
+    const f=await openJournal(await tablet.newPage(),{touch:true});
+    await f.evaluate(()=>window.PATips?.dismiss());
+    await f.locator('.panf-more').tap();
+    await f.locator('[data-panf=pin]').tap();
+    const swatch=f.locator('.panf .pan-quick').last();
+    const tint=await swatch.getAttribute('data-ink');
+    await swatch.tap();
+    await f.locator('.pan-width').tap();
+    await f.locator('.pan-sizerange').press('ArrowRight');
+    const size=await f.locator('.pan-sizerange').inputValue();
+    assert.notEqual(size,'2');
+    await f.locator('.pan-width').tap();
+    await f.locator('.panf .pan-helpink').tap();
+    await f.locator('.pan-help [name=guide]').tap();
+    await f.locator('.pan-help button').tap();
+    await f.locator('.pan-help').waitFor({state:'detached'});
+    await textMode(f);
+    await f.locator('.panf-more').tap();
+    await f.locator('[data-panf=fmt]').tap();
+    await f.locator('.panf-grip').tap();
+    await f.evaluate(()=>PAAppPrefs.whenIdle());
+    const page=await desktop.newPage();
+    const d=await openJournal(page);
+    await d.locator('.panf.panf-min[data-pinned]').waitFor({timeout:7000});
+    assert.equal(await page.evaluate(()=>localStorage.getItem('pa_floatbar')),null);
+    await d.locator('.panf-grip').click();
+    await d.locator('.pan-helpink[aria-pressed=true]').waitFor();
+    assert.equal(await d.locator('.pan-quick[aria-pressed=true]').getAttribute('data-ink'),tint);
+    assert.equal(await d.locator('.pan-sizerange').inputValue(),size);
+    await textMode(d);
+    await d.locator('.panf.panf-all').waitFor();
+    await d.evaluate(()=>PAAppPrefs.whenIdle());
+  }finally{await tablet.close();await desktop.close();}
+});
