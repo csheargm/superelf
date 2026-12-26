@@ -269,8 +269,9 @@ window.PABibleBookmarks=(()=>{
       ribbon.setAttribute('aria-pressed',String(!!mark));
     }
   }
-  async function read(){
+  async function read(edit){
     const r=await DATA.read(path);
+    if(!edit&&r.status===DATA.ST.failed&&(PANet.offline()||PANet.quiet(r))) return null;
     if(r.status===DATA.ST.absent) return [];
     const valid=m=>m&&Number.isInteger(m.book)&&BOOKS[m.book]&&Number.isInteger(m.chapter)&&
       m.chapter>0&&m.chapter<=BOOKS[m.book][2]&&Number.isInteger(m.verse)&&m.verse>0&&Number.isFinite(m.at)&&m.at>0;
@@ -281,7 +282,8 @@ window.PABibleBookmarks=(()=>{
   let queue=Promise.resolve();
   function refresh(edit){
     queue=queue.then(async()=>{
-      let next=await read();
+      let next=await read(edit);
+      if(!next) return;
       if(edit){
         const {book,chapter,verse,at}=edit;
         next=next.filter(m=>m.book!==book||m.chapter!==chapter||m.verse!==verse);
@@ -300,6 +302,7 @@ window.PABibleBookmarks=(()=>{
     await refresh(current);
     ribbon.disabled=false;
   };
+  PANet.onBack(()=>{ if(started) refresh(); });
   document.addEventListener('visibilitychange',()=>{ if(started&&!document.hidden) refresh(); });
   async function open(m){
     chatUI().closeList(); aiChat.hide();
