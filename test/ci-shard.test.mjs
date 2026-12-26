@@ -15,6 +15,7 @@ import { browserFiles, plan, readTimes, testFiles, TIMES_FILE } from '../.github
 import { clockLine } from '../.github/ci-file-clock.mjs';
 import { parseTimes, merge, run as genTimes } from '../tools/gen-ci-times.mjs';
 import { related, changedFiles, ALWAYS, NO_BASE } from '../tools/pre-push-tests.mjs';
+import { changes, select } from '../tools/local-tests.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
 import { needBash } from './helpers-platform.mjs';
 
@@ -257,4 +258,38 @@ test('pre-push tests: a renamed file counts under its old path too, so a test th
     assert.deepEqual(changedFiles(base, dir).sort(), ['lib/new-module-name.mjs', 'lib/old-module-name.mjs'], 'both paths changed');
     assert.deepEqual(related(changedFiles(base, dir), dir), ['test/names-old.test.mjs'], 'the test that names the old path runs; the unrelated one does not');
   } finally { rmTemp(dir); }
+});
+
+test('Journal previews include book navigation, offline reads and guards', () => {
+  const { files } = select(['web/journal-design.inline.html']);
+  for (const file of [...ALWAYS, 'test/journal-pages-e2e.test.mjs', 'test/note-book-e2e.test.mjs',
+    'test/note-readahead-e2e.test.mjs', 'test/offline-commit-e2e.test.mjs']) assert.ok(files.includes(file), file);
+  assert.ok(!files.includes('test/bible-first.test.mjs'));
+});
+
+test('shared PANote covers all three consumers and preserves changed tests', () => {
+  const { files } = select(['web/note-ui.inline.html', 'test/qr.test.mjs']);
+  for (const file of ['note-select-drag-e2e', 'journal-pages-e2e', 'bible-note-select-drag-e2e', 'smart-notebook-curl-e2e', 'qr'])
+    assert.ok(files.includes('test/' + file + '.test.mjs'), file);
+});
+
+test('mixed app changes combine, unknown files and deleted tests require full coverage', () => {
+  const { files } = select(['workspace/apps/bible/index.html', 'web/study.inline.html']);
+  assert.ok(files.includes('test/bible-first.test.mjs'));
+  assert.ok(files.includes('test/smart-notebook-study-e2e.test.mjs'));
+  assert.ok(files.length < testFiles().length);
+  for (const file of ['web/index.html', 'web/offline-sync.js', 'test/helpers-note-link.mjs', 'test/deleted.test.mjs', 'lib/unknown.mjs'])
+    assert.deepEqual(select(['web/journal-design.inline.html', file]).files, testFiles());
+  assert.deepEqual(select(['README.md']).files, [...ALWAYS].sort());
+});
+
+test('local diff includes commits, both rename paths, staged, unstaged and untracked files', t => {
+  const { dir, g } = gitRepo({old: 'old', edited: 'original', '.gitignore': 'ignored\n'});
+  t.after(() => rmTemp(dir));
+  const write = (name, value = name) => fs.writeFileSync(path.join(dir, name), value);
+  g('tag', 'base');
+  g('mv', 'old', 'new'); g('commit', '-qm', 'move');
+  write('staged'); g('add', 'staged'); write('edited', 'changed'); write('untracked file'); write('ignored');
+  assert.deepEqual(changes('base', dir), ['edited', 'new', 'old', 'staged', 'untracked file']);
+  assert.throws(() => changes('missing-ref', dir));
 });
