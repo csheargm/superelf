@@ -1,7 +1,7 @@
 // v5.58.1 iPad check fixes in a REAL WebKit (R6), real web.mjs on a throwaway root, never live data. [webkit-ci]
 // A: the 1210x834 spread with 3, 4 and 5 page notes: the counter names both pages, every turn moves by a whole spread to a
 //    spread's left page, ‹ is off on the first spread; rotate (portrait and back) then ‹ goes back a spread.
-// B: Print 这篇笔记 prints the note on screen, every page, blank ones too; never the date-range words. C: a lined template in the spread re-renders BOTH pages. D: the Bible Note floats first on an iPad.
+// B: Print 这篇笔记 prints the note on screen, every page, blank ones too; never the date-range words. C: a lined template in the spread changes only the active page. D: the Bible Note floats first on an iPad.
 // Needs PA_PLAYWRIGHT (WebKit); without it the file FAILS (R14) unless PA_E2E_SKIP=1.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -119,18 +119,18 @@ test('A: rotate to portrait and back, then ‹ goes back a whole spread', { skip
   } finally { await ctx.close(); }
 });
 
-test('C: a lined template in the spread re-renders BOTH pages', { skip, timeout: 120000 }, async () => {
+test('C: a lined template in the spread changes only the active page', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await journal('n4');
   try {
     await spreadOn(frame);
     // Each horizontal pixel row's darkness down the middle of the facing page: lines add many darker rows.
-    const sig = () => frame.evaluate(() => { const c = document.querySelector('.pnsp-pic'), x = c.getContext('2d'), col = Math.round(c.width / 2);
-      const d = x.getImageData(col, 0, 1, c.height).data; let rows = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 3 * 245) rows++; return rows; });
-    const before = await sig();
+    const sig = selector => frame.evaluate(sel => { const c = document.querySelector(sel), x = c.getContext('2d'), col = Math.round(c.width / 2);
+      const d = x.getImageData(col, 0, 1, c.height).data; let rows = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 3 * 245) rows++; return rows; }, selector);
+    const before = await sig('.pnsp-pic'), live = await sig('.pan-bg');
     await frame.evaluate(() => document.querySelector('.pan-tpl[data-tpl="ruled"],.pan-tpl[data-tpl="college"],.pan-tpl[data-tpl="notebook"],.pan-tpl[data-tpl="lined"]').click());
     await frame.waitForTimeout(400);
-    const after = await sig();
-    assert.ok(after > before + 10, `the facing page took the lines (${before} → ${after} darker rows down its middle)`);
+    assert.ok(await sig('.pan-bg') > live + 10, 'the active page gained the lines');
+    assert.equal(await sig('.pnsp-pic'),before,'the facing page kept its original paper');
   } finally { await ctx.close(); }
 });
 
