@@ -777,7 +777,7 @@ const drawerOptions={
 };
 const drawer=PAChat.listDrawer(drawerOptions);
 if(window.PAJournalBooks) S.shelf=PAJournalBooks.attach({
-  covers:{store:DATA,image:paAttachUrl},peek:held,localCopy:id=>paPeek(entryPath(id)).then(decodeEntry),
+  covers:{store:DATA,image:paAttachUrl},peek:held,previewCopy,
   state:S,pad,nearby:dayAt,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
   renameEntry:drawerOptions.onRename,draft:()=>blankNote,
   displayTitle,previewOf,writeNote,readEntry:async id=>{ const r=await loadNote(id); return r.status===DATA.ST.loaded?r.data:null; },
@@ -1009,6 +1009,17 @@ function decodeEntry(m){ try{ const out=m&&PA_LOAD.fromBroker(m); return out&&ou
 // read covers that. MIRROR_PEEK_MS: guessed (an IndexedDB read plus two postMessages take a few ms); not measured on iPhone.
 const MIRROR_PEEK_MS=150;
 function mirrorCopy(id){ let t; return Promise.race([paLoad(entryPath(id),true).then(decodeEntry),new Promise(r=>{ t=setTimeout(()=>r(null),MIRROR_PEEK_MS); })]).finally(()=>clearTimeout(t)); }
+// Shared display-only read for idle fill and thumbnails. Neither may change the editor's write guard.
+function readDisplayCopy(id){
+  let timer;
+  const timeout=new Promise(resolve=>{timer=setTimeout(()=>resolve(null),AHEAD_TIMEOUT_MS);});
+  return Promise.race([paLoad(entryPath(id),'local'),timeout]).finally(()=>clearTimeout(timer));
+}
+async function previewCopy(id){
+  const note=decodeEntry(await readDisplayCopy(id));
+  if(note&&VISITS&&!VISITS.has(id)&&entryById(id)) VISITS.put(id,note,true);
+  return held(id)||note;
+}
 // ── 先写的笔画 · Ink written on a copy shown before the node's read landed (PANote opts.onHeldInk) ──
 // Each stroke carries its id (docs/adr/0057) and goes to the shell's pending adds at once (kind 'ink-add'): one record
 // per stroke on this device, synced to the node, which joins it to its page unless the page holds its id or a
@@ -1090,7 +1101,7 @@ function fillNext(){ fillT=0;
   const e=S.entries.find(x=>x.id!==curId&&!VISITS.has(x.id)&&!AHEAD_REQ.has(x.id)&&!FILL_MISS.has(x.id)&&!FILL_BIG.has(x.id));
   if(!e){ FILL_MISS.clear(); showBookPc(); if(window.PAPencilLog&&PAPencilLog.perf) PAPencilLog.perf('cache',{i:VISITS.ids().length,d:0,ms:Math.round(VISITS.bytes()/1024)}); return; }
   fillBusy=true; const t0=performance.now();
-  let to; Promise.race([paLoad(entryPath(e.id),'local'),new Promise(r=>{ to=setTimeout(()=>r(null),AHEAD_TIMEOUT_MS); })]).then(m=>{ clearTimeout(to); if(paAway()) return 'away';
+  readDisplayCopy(e.id).then(m=>{ if(paAway()) return 'away';
       if(!fillIdle()) return 'busy';   // a turn began while it read: the decode waits for the next idle (read again then)
       readPerf('ahead',t0,m); const d=decodeEntry(m);
       if(!d){ FILL_MISS.add(e.id); return; }

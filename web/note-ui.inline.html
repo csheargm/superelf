@@ -4210,6 +4210,12 @@
       if(!flipTouch.t1&&Math.abs(dx)+Math.abs(dy)>=FLIP_STILL_PX) flipTouch.t1=evMs(e);   // the real first move (jitter is still "resting"), in event time (evMs)
       if(!flipTouch.t1){ pdec('arming',e); return; }
       if(!flipTouch.started){
+        // Wide boxes around one line are almost horizontal. Give the box room
+        // to gain height before handing a straight finger swipe to the curl.
+        if(flipTouch.select){
+          if(Math.abs(dy)>10){ flipTouch=null; return; }
+          if(Math.abs(dx)<90) return;
+        }
         const v=swipeVerdict(dx,dy,flipTouch.t1-flipTouch.t0,evMs(e)-flipTouch.t1);
         if(v==='arming'){ pdec('arming',e); return; }
         if(v==='rested'){ flipTouch=null; pdec('palm-rested',e); return; }
@@ -4219,6 +4225,7 @@
         if(v!=='flip'){ flipTouch=null; pdec('flip-refused-'+v,e); return; }   // slow slide or diagonal = a hand, not a swipe
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
         if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }   // an IME word opened after finger-down: the flip would replace the page under it (GPT review r1)
+        if(flipTouch.select&&clearSelection()) redrawPage();
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
         if(spreadView&&spreadView.on()){ e.preventDefault(); pdec('spread-swipe',e);   // two pages: a swipe turns the whole spread (by two)
           const h=spreadView.drag(dir,flipTouch.x0,flipTouch.y0);                     // live: the leaf follows the finger (Curl)
@@ -4376,7 +4383,10 @@
         if(e.pointerType==='pen') penId=e.pointerId;
         // EVERY pointer kind, not only the pen: a drag across the spread's spine passes over the facing picture (web/note-xmove).
         try{ ink.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still arrive while the pointer is over the page */ }
-        acceptPtr(e); pdec('select',e); selDown(e); return;
+        acceptPtr(e); pdec('select',e);
+        const box=selDown(e);
+        if(box&&e.pointerType==='touch'&&PAGES&&!scrollView&&fingerFlipStart(e,0)) flipTouch.select=true;
+        return;
       }
       if(e.pointerType==='touch'){
         if(phoneGest&&phoneGest.down(e)){ e.preventDefault(); return; }   // phone: a second finger pans/zooms
@@ -4415,6 +4425,10 @@
     function onMove(e){
       // A finger in a drawing tool drives the live edge-swipe flip — routed BEFORE the `flipping`
       // guard so the drag keeps updating once it has begun (select mode keeps its own finger path).
+      if(flipTouch?.select&&flipTouch.id===e.pointerId){
+        fingerFlipMove(e);
+        if(flipTouch?.started) return;
+      }
       if(e.pointerType==='touch' && tool!=='select'){
         if(phoneGest&&phoneGest.move(e)) return;
         if(fingerEraser===e.pointerId){ if(tool==='erase') eraseAt(e); return; }   // the finger that started erasing keeps erasing
@@ -4460,6 +4474,11 @@
       pdec('extend',e); extendStroke(e);
     }
     function onUp(e){
+      if(flipTouch?.select&&flipTouch.id===e.pointerId){
+        const turning=flipTouch.started;
+        fingerFlipEnd(e);
+        if(turning) return;
+      }
       const gestUp=e.pointerType==='touch'&&!!phoneGest&&phoneGest.up(e);   // every touch lift reaches the tracker (a tool switch mid-gesture too)
       if(tool==='select'){
         if(e.pointerType==='pen'&&penId===e.pointerId){ try{ ink.releasePointerCapture(e.pointerId); }catch(_){ /* harmless */ } penId=null; }
@@ -4769,6 +4788,8 @@
         if(held&&held.spread) return turnAcrossDays(dir,held.spread);
         if(!held) held={still:true,cont:true};
       }
+      // A page turn continues the current editing mode across a date boundary.
+      if(tool==='text'||tool==='select') keepTool=NB.id;
       edgeBusy=true; if(spreadView) spreadView.leaving(dir);   // the day turned to carries this day's side (web/note-spread-side)
       endStroke();          // a stroke still on the glass belongs to the OUTGOING page: commit it there before the save, never to the next note
       const nb0=NB, cur0=cur; edgeTurn={dir,nb0,cur0,shot:held?held.shot:captureOutgoing(),held:held||null};
