@@ -128,17 +128,17 @@ test('MUTATION: without the keydown listener, Enter and Space open nothing', asy
 // ── The enlarged draft sits on the PAGE's paper, not on the lightbox's black ────────────────
 // PANote's own paperColor — the colour drawPaper fills the page with — extracted from note-ui and run as the
 // host's paper() hook (R3: the colour is read from its one source, never restated here).
-const PAPER_FN = /\n    (function paperColor\(\)\{[^\n]*?\})/.exec(ENGINE)[1];
+const PAPER_FN = /\n    (function paperColor\(paper=paperOf\(\)\)\{[^\n]*?\})/.exec(ENGINE)[1];
 const PAPER_WHITE = /const PAPER_BGS=\[\['White','(#[0-9a-f]{6})'\]/.exec(ENGINE)[1], PAPER_BLUE = /\['Blue','(#[0-9a-f]{6})'\]/.exec(ENGINE)[1];
 // eslint-disable-next-line no-new-func
-const notePaper = (bgColor) => new Function('NB', 'PAPER_WHITE', `${PAPER_FN}\nreturn paperColor;`)({ bgColor }, PAPER_WHITE);
+const notePaper = (bgColor) => new Function('NB', 'PAPER_WHITE', `const paperOf=()=>NB; ${PAPER_FN}\nreturn paperColor;`)({ bgColor }, PAPER_WHITE);
 const CLEAR = svg('<circle cx="60" cy="60" r="30" fill="#f2b8c6"/>');   // decorations only: no full-page background
 const ground = (url) => /;corner=([^;]+);/.exec(url)[1];   // the enlarged picture's top-left pixel; 'none' = transparent
 const zoomOn = async (t, draft, opts, mutate) => { const s = withSpy(t, { innerWidth: 390 }, mutate, opts);
   await design(s, draft); s.prev.click(); await settle(); assert.equal(s.shown.length, 1); return ground(s.shown[0]); };
 test('PANote hands the picker the colour it paints the page with', () => {
   assert.match(ENGINE, /STN\.picker\(q\('\.pst-list'\),\{[^\n]*,paper:paperColor,studio:opts\.stationery\}\);/, 'the mount passes paperColor');
-  assert.match(ENGINE, /ctx\.fillStyle=bg\|\|paperColor\(\);/, 'and drawPaper fills the page with paperColor');
+  assert.match(ENGINE, /ctx\.fillStyle=bg\|\|paperColor\(paper\);/, 'and drawPaper fills the page with paperColor');
   assert.deepEqual([notePaper(undefined)(), notePaper(PAPER_BLUE)()], [PAPER_WHITE, PAPER_BLUE], 'the default, else the notebook’s own');
 });
 test('a draft with no background enlarges on the page’s paper (default or tinted), opaque — not light marks on black', async (t) => {

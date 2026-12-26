@@ -169,6 +169,17 @@ function imMergeText(a,b,copy){
   return {pageHtml:win+(extra.length?extra.join(''):''),hv:'m'+imHash(lo+'|'+hi),hh};
 }
 
+// A stroke updates the page clock too, so only a paper edit may decide the paper. An explicit
+// reset carries the same clock, with no override. Equal stamps converge in either arrival order.
+const imPaperAt=p=>Number.isSafeInteger(p.paperAt)&&p.paperAt>0?p.paperAt:0;
+function imMergePaper(a,b,out){
+  const ta=imPaperAt(a), tb=imPaperAt(b);
+  if(!ta&&!tb&&!a.paper&&!b.paper) return;
+  const source=ta===tb?(JSON.stringify(a.paper||null)>JSON.stringify(b.paper||null)?a:b):(ta>tb?a:b);
+  if(source.paper) out.paper=source.paper; else delete out.paper;
+  if(ta||tb) out.paperAt=Math.max(ta,tb); else delete out.paperAt;
+}
+
 // Merge two copies of one page (objects as the app wrote them). `mine` leads the order; items only `cur` has
 // follow. o.keepDays: tombstones older than this whose id is in neither copy are dropped (the node passes its
 // config; the pad passes none and keeps them all). Answers a new page; the inputs are not changed.
@@ -184,6 +195,7 @@ function imMergePageCopy(cur,mine,o){
   const del=Object.create(null), da=imDelOf(a), db=imDelOf(b);
   for(const d of [da,db]) for(const id of Object.keys(d)) if(imValidId(id)){ const v=Number(d[id])||0; if(!(id in del)||v>del[id]) del[id]=v; }
   const out={...a,...b};
+  imMergePaper(a,b,out);
   const live=new Set();   // every id either copy holds, dead or not: a tombstone it still answers is never dropped (GPT r1)
   for(const kind of IM_KINDS) for(const it of (a[kind]||[]).concat(b[kind]||[])) if(imIsObj(it)) live.add(it.id);
   for(const kind of IM_KINDS){

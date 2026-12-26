@@ -43,6 +43,27 @@ test('the stationery reference survives save + reload, and junk is dropped', () 
   assert.equal(sanitize(NB({ stationery: { id: 'x', source: 'bundled', fade: 5 } })).stationery.fade, undefined, 'fade out of range is dropped');
 });
 
+test('page paper round-trips independently, rejects unsafe references and changes the save fingerprint', () => {
+  const { sanitize } = schemaModule(), before = NB(), pg = before.pages[0];
+  const paper = { template: 'plain', bgColor: '#eaf2fb', stationery: { id: 'gold-frame', source: 'bundled', fade: 0.3 } };
+  const read = extra => sanitize(NB({ pages: [{ ...pg, ...extra }] }));
+  const after = read({ paper, paperAt: 31 });
+  assert.deepEqual(sanitize(JSON.parse(JSON.stringify(after))), after);
+  assert.deepEqual(after.pages[0], { ...pg, paper, paperAt: 31 });
+  assert.equal(after.bgColor, before.bgColor);
+  assert.deepEqual(read({}), before);
+  assert.deepEqual(read({ paper: { ...paper, template: 'constructor' } }), before);
+  assert.deepEqual(read({ paper: { ...paper, bgColor: 'url(x)' }, paperAt: 31 }), before);
+  assert.deepEqual(read({ paperAt: 'oops', paper: { ...paper, stationery: { source: 'http', id: 'bad' } } }).pages[0],
+    { ...pg, paper: { template: 'plain', bgColor: '#eaf2fb' } });
+  const reset = read({ paperAt: 32 });
+  assert.deepEqual(reset.pages[0], { ...pg, paperAt: 32 });
+  const variations = [before, after, reset, read({ paper: { ...paper, template: 'dot' }, paperAt: 31 }),
+    read({ paper: { ...paper, bgColor: 'white' }, paperAt: 31 }),
+    read({ paper: { ...paper, stationery: { ...paper.stationery, fade: 0.4 } }, paperAt: 31 })];
+  assert.equal(new Set(variations.map(GUARD.contentPrint)).size, variations.length);
+});
+
 test('an old note without stationery is unchanged: no key, same fingerprint shape', () => {
   const { sanitize } = schemaModule();
   assert.equal('stationery' in sanitize(NB()), false);
@@ -81,11 +102,11 @@ test('choosing or changing stationery changes the save fingerprint (else the sav
 
 // ── drawPaper, extracted and run against a recording context ───────────────────────────────
 function drawPaperWith({ nb, stn, seamless = false, spreadView = null, scrollView = null }) {
-  const src = between(ENGINE, '    function drawPaper(ctx,h,bg,fit,pw){', '\n    function drawDots(');
+  const src = between(ENGINE, '    function drawPaper(ctx,h,bg,fit,pw,paper=paperOf()){', '\n    function drawDots(');
   const bgCtx = recordingCtx();
   // eslint-disable-next-line no-new-func
   const f = new Function('S', `let {bgCtx,spreadView,scrollView,W,H,NB,STN,seamless,PAGE_H,PAPER_WHITE,DEFAULT_TPL,RULE_INK,MARGIN_TPL}=S;
-    const syncPaperPickers=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, drawDots=()=>{}, drawMargin=()=>{}, pageK=()=>1, pitchK=()=>1, livePitch=()=>40;
+    const paperOf=()=>NB, syncPaperPickers=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, drawDots=()=>{}, drawMargin=()=>{}, pageK=()=>1, pitchK=()=>1, livePitch=()=>40;
     ${src.replace(/\n    function drawDots\($/, '')}\nreturn drawPaper;`);
   const drawPaper = f({ bgCtx, spreadView, scrollView, W: 816, H: 1056, NB: nb, STN: stn, seamless, PAGE_H: 1056, PAPER_WHITE: '#fdfdfb',
     DEFAULT_TPL: 'plain', RULE_INK: '#e7e6e1', MARGIN_TPL: {} });
@@ -150,7 +171,7 @@ function applyTextMetricsWith({ nb, stn, W = 408, mutate }) {
   // eslint-disable-next-line no-new-func
   const f = new Function('S', `const {W,NB,STN,textLayer}=S; const RULED_TPL={ruled:1}, H=1056, pageK=()=>1;
     const document={createElement:()=>({getContext:()=>null})}, getComputedStyle=()=>({fontFamily:'serif'});
-    const syncStageClear=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, marginPx=()=>30;
+    const paperOf=()=>NB, syncStageClear=()=>{}, ruleGap=()=>40, firstRuleY=()=>56, marginPx=()=>30;
     ${src}\nreturn applyTextMetrics;`);
   f({ W, NB: nb, STN: stn, textLayer })();
   return textLayer.style;
@@ -175,7 +196,7 @@ test('typed text is padded into the design\'s safe area, scaled to the page widt
 test('MUTATION: without the note-ui hook, typed text starts at the page edge again', () => {
   const S = withDesigns(loadStationery()), nb = NB({ template: 'plain', stationery: { id: 'gold-frame', source: 'bundled' } });
   assert.equal(applyTextMetricsWith({ nb, stn: S }).paddingTop, '50px');
-  assert.equal(applyTextMetricsWith({ nb, stn: S, mutate: (s) => s.replace('if(STN) STN.inset(el,NB.stationery,W);', '') }).paddingTop, '');
+  assert.equal(applyTextMetricsWith({ nb, stn: S, mutate: (s) => s.replace('if(STN) STN.inset(el,paper.stationery,W);', '') }).paddingTop, '');
 });
 test('a design that loads LATER (My templates) re-pads the text: the picker\'s changed hook re-runs the metrics', () => {
   assert.match(ENGINE, /changed:\(\)=>\{ if\(bgCtx\)\{ paperChanged\(\); applyTextMetrics\(\); \} \}/);   // paperChanged: the live page and the pages beside it (v5.58.1)
@@ -285,9 +306,9 @@ test('the picker group exists only when the host opts in AND the component is in
   for (const [k, src] of Object.entries(APP_SRC)) if (!k.startsWith('notes (live)')) assert.doesNotMatch(src, /PA_STATIONERY_UI|stationery:/, `${k} does not`);
 });
 test('print primes the design and treats a stationery page as a full sheet', () => {
-  assert.match(E, /if\(STN&&NB\.stationery\) await STN\.prime\(NB\.stationery,cap\);/);
-  assert.match(E, /drawPaper\(ctx,hCss\/k,paper,null,W\/k\);/);
-  assert.match(E, /extent:Math\.max\(pageExtent\(p\),STN&&STN\.has\(NB\.stationery\)\?PAGE_H\/W:0\),/);
+  assert.match(E, /await Promise\.all\(\[\.\.\.designs\.values\(\)\]\.map\(st=>STN\.prime\(st,cap\)\)\);/);
+  assert.match(E, /drawPaper\(ctx,hCss\/k,paper,null,W\/k,paperOf\(pg\)\);/);
+  assert.match(E, /extent:Math\.max\(pageExtent\(p\),STN&&STN\.has\(paperOf\(p\)\.stationery\)\?PAGE_H\/W:0\),/);
 });
 test('delivery: only the Journal carries the component; designs ride with it; R4 budget', () => {
   const web = fs.readFileSync(path.join(ROOT, 'web.mjs'), 'utf8');

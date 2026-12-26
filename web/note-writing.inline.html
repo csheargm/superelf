@@ -194,7 +194,7 @@ window.PANoteWriting=(()=>{
   }
 
   // The clipboard belongs to the open notebook. A cut holds an id until paste, never deletes on its own.
-  function pages({freshPage,mint,flash,current,busy,flushSave,apply}){
+  function pages({freshPage,mint,flash,current,busy,flushSave,apply,paperOf}){
     let clip=null;
     function open(){
       if(busy()){ flash('请稍后重试 · Try again in a moment'); return; }
@@ -225,10 +225,16 @@ window.PANoteWriting=(()=>{
         if(!saved?.ok||busy()||current().nb!==nb||current().pg!==pg||current().index!==index||nb.pages.length!==count){
           flash('页面已更改或未保存 · Page changed or unsaved. Try again.'); return;
         }
-        const snapshot=p=>JSON.parse(JSON.stringify({pageHtml:p.pageHtml,images:p.images,strokes:p.strokes}));
+        const clone=value=>JSON.parse(JSON.stringify(value));
+        // Freeze the visible sheet, including paper inherited from an older notebook.
+        const paper=p=>{
+          const {template,bgColor,stationery}=paperOf(p,nb);
+          return {template,bgColor,stationery};
+        };
+        const snapshot=()=>clone({pageHtml:pg.pageHtml,images:pg.images,strokes:pg.strokes,paper:paper(pg)});
         // A duplicate fills only an empty clipboard. A pending copy or cut stays as it was.
-        const dup=action==='duplicate'&&snapshot(pg);
-        if(action==='copy'||(dup&&!clip)) clip={nb,data:snapshot(pg)};
+        const dup=action==='duplicate'&&snapshot();
+        if(action==='copy'||(dup&&!clip)) clip={nb,data:snapshot()};
         if(action==='copy'||action==='cut'){
           if(action==='cut') clip={nb,id:pg.id};
           flash(action==='cut'?'粘贴时移动 · Paste to move this page':'已复制页面 · Page copied'); return;
@@ -241,11 +247,15 @@ window.PANoteWriting=(()=>{
           clip=null;
         }else{
           item=freshPage();
-          if(action!=='insert'){
-            const data=dup||snapshot(clip.data);
+          if(action==='insert'){
+            item.paper=clone(paper(nb.pages[Math.max(0,dest-1)]));
+          }else{
+            const data=dup||clone(clip.data);
+            item.paper=data.paper;
             item.pageHtml=data.pageHtml||'';
             item.images=(data.images||[]).map(mint); item.strokes=(data.strokes||[]).map(mint);
           }
+          item.paperAt=Date.now();
         }
         nb.pages.splice(dest,0,item);
         const result=await apply(dest);

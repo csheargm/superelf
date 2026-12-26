@@ -68,7 +68,7 @@ test('one scale for the whole note, from content alone', () => {
 
 test('stationery stays registered with the ink when the note is scaled', () => {
   const N = fs.readFileSync(path.join(ROOT, 'web', 'note-ui.inline.html'), 'utf8');
-  assert.match(N, /STN\.paint\(ctx,NB\.stationery,\{w:W,h,/, 'stationery uses the pad width, not the stretched paper width');
+  assert.match(N, /STN\.paint\(ctx,paper\.stationery,\{w:W,h,/, 'stationery uses the pad width, not the stretched paper width');
 });
 
 test('the same strokes print the same from a 12.9in and an 11in iPad', () => {
@@ -128,7 +128,7 @@ test('typed text is PRINTED, not warned about', () => {
   // answer while a page had no fixed shape — there was no "where this paragraph sits on the
   // sheet" to render into. A Letter page makes it a transcription, so the R14 property is now
   // satisfied the strong way: the words are carried, not apologised for.
-  assert.match(E, /drawText\(ctx,pg\.pageHtml,\{w:/, 'printPage draws the page text');
+  assert.match(E, /drawText\(ctx,pg\.pageHtml,\{paper:paperOf\(pg\),w:/, 'printPage draws the page text');
   assert.doesNotMatch(P, /noText/, 'and the apology is gone');
   assert.doesNotMatch(P, /warn\.text/, 'along with the flag that carried it');
   // Drawn FIRST, because on screen the text layer sits beneath the ink canvas (ADR 0021): a
@@ -191,7 +191,7 @@ test('the measuring copy cannot disturb the page being edited', () => {
   assert.match(fn[0], /visibility:hidden/, 'hidden but LAID OUT');
   assert.doesNotMatch(fn[0], /display:none/, 'display:none has no boxes to measure');
   assert.match(fn[0], /width:'\+\(\(lay&&lay\.w\)\|\|W\)\+'px/, 'at the live text width (page width unless told), so it wraps exactly as the page does');
-  assert.match(fn[0], /applyMetricsTo\(measureEl\)/,
+  assert.match(fn[0], /applyMetricsTo\(measureEl,false,lay\?\.paper\)/,
     "and carries the ruled-template metrics of the note being PRINTED (the same function as the live layer), or ruled pages print at the wrong spacing");
   assert.doesNotMatch(fn[0], /textLayer\.style/, 'never copied from the open note: a date-range print renders other notes');
 });
@@ -228,7 +228,7 @@ test('the pad owns the only renderer; PAPrint draws nothing itself', () => {
 });
 
 test('the paper renderer serves the screen and the sheet from one definition', () => {
-  const fn = /function drawPaper\(ctx,h,bg,fit,pw\)\{[\s\S]*?\n    \}/.exec(E);
+  const fn = /function drawPaper\(ctx,h,bg,fit,pw,paper=paperOf\(\)\)\{[\s\S]*?\n    \}/.exec(E);
   assert.ok(fn, 'drawPaper takes a context, a height and a background');
   assert.match(fn[0], /ctx=ctx\|\|bgCtx; h=h\|\|H;/, 'and still defaults to the live layer');
   // Ruled lines are painted onto the CANVAS, so they are image content in the printout and the
@@ -372,10 +372,10 @@ test('ink only, on white paper, by default', () => {
   assert.match(P, /inkOnly\s*===\s*false\s*\?\s*undefined\s*:\s*PAPER_WHITE/, 'only an explicit false opts out');
   assert.match(P, /note\.printPage\(i,ctx,scale,hCss,paper\b/, 'and the pad is told which paper');
   // undefined, not white, is what leaves the note's own colour in place.
-  const fn = /function drawPaper\(ctx,h,bg,fit,pw\)\{[\s\S]*?\n    \}/.exec(E);
+  const fn = /function drawPaper\(ctx,h,bg,fit,pw,paper=paperOf\(\)\)\{[\s\S]*?\n    \}/.exec(E);
   assert.ok(fn, 'drawPaper takes a background override');
-  assert.match(fn[0], /ctx\.fillStyle=bg\|\|paperColor\(\);/, 'the note keeps its colour when none is given');
-  assert.match(E, /function paperColor\(\)\{ return NB\.bgColor\|\|PAPER_WHITE; \}/, '— its own colour, else the default');
+  assert.match(fn[0], /ctx\.fillStyle=bg\|\|paperColor\(paper\);/, 'the note keeps its colour when none is given');
+  assert.match(E, /function paperColor\(paper=paperOf\(\)\)\{ return paper\.bgColor\|\|PAPER_WHITE; \}/, '— its own colour, else the default');
 });
 
 test('ink that would vanish on white is reported, not silently dropped', () => {
@@ -453,11 +453,11 @@ test('paper, rules and ink share ONE transform', () => {
   // shrink with the handwriting that sits on them and still reach the edge of the paper.
   const fn = /function printPage\(i,ctx,scale,hCss,paper,fit\)\{[\s\S]*?\n      return true; \}/.exec(E);
   assert.ok(fn, 'printPage takes the fit');
-  const scaleAt = fn[0].indexOf('ctx.scale(k,k)'), paperAt = fn[0].indexOf('drawPaper(ctx,hCss/k,paper,null,W/k)');
+  const scaleAt = fn[0].indexOf('ctx.scale(k,k)'), paperAt = fn[0].indexOf('drawPaper(ctx,hCss/k,paper,null,W/k,paperOf(pg))');
   const inkAt = fn[0].indexOf('drawStroke(');
   assert.ok(scaleAt > 0 && paperAt > scaleAt && inkAt > paperAt, 'scale, then paper, then ink');
   assert.doesNotMatch(fn[0], /fit\.dx|fit\.dy|translate/, 'no separate content offset');
-  assert.match(E, /function drawPaper\(ctx,h,bg,fit,pw\)\{/, 'paper takes its own width');
+  assert.match(E, /function drawPaper\(ctx,h,bg,fit,pw,paper=paperOf\(\)\)\{/, 'paper takes its own width');
 });
 
 test('one note page prints as one sheet', () => {

@@ -20,9 +20,10 @@ function journal(){
   vm.runInNewContext(src.match(/<script[^>]*>([\s\S]*?)<\/script>/)[1],{window,document});
   let minted=0;
   const sheet=(id,text)=>({id,pageHtml:'<div>'+text+'</div>',images:[],strokes:[{id:'s-'+id,p:[[0.1,0.1,0.5]]}]});
-  const nb={pages:[sheet('a','A'),sheet('b','B'),sheet('c','C')]}, said=[];
+  const nb={template:'ruled',bgColor:'#f8eed9',pages:[sheet('a','A'),sheet('b','B'),sheet('c','C')]}, said=[];
   const j={nb, said, cur:0};
   const tools=window.PANoteWriting.pages({
+    paperOf:(pg,book)=>pg.paper||book,
     freshPage:()=>({id:'new'+(minted++),pageHtml:'',images:[],strokes:[]}), mint:x=>({...x,id:'mint'+(minted++)}),
     flash:text=>said.push(text), current:()=>({nb,index:j.cur,pg:nb.pages[j.cur]}), busy:()=>false,
     flushSave:async()=>({ok:true}), apply:async index=>{ j.cur=index; return {ok:true}; }});
@@ -37,6 +38,47 @@ function journal(){
   j.texts=()=>nb.pages.map(p=>p.pageHtml.replace(/<\/?div>/g,''));
   return j;
 }
+
+test('page copy freezes inherited paper, duplicate and paste never share stationery',async()=>{
+  const j=journal(), {nb}=j;
+  nb.stationery={id:'sprig',fade:0.3};
+  await j.press('copy');
+  nb.stationery.fade=0.8;
+  j.cur=1;
+  const other=nb.pages[1];
+  other.paper={template:'plain',bgColor:'#ffffff',stationery:{id:'stars',fade:0.4}};
+  other.paperAt=10;
+  await j.press('duplicate');
+  const dup=nb.pages[j.cur];
+  assert.deepEqual(JSON.parse(JSON.stringify(dup.paper)),other.paper);
+  assert.ok(dup.paperAt>other.paperAt);
+  dup.paper.stationery.fade=1;
+  assert.equal(other.paper.stationery.fade,0.4);
+  await j.press('paste');
+  const paste=nb.pages[j.cur];
+  assert.deepEqual(JSON.parse(JSON.stringify(paste.paper)),{template:'ruled',bgColor:'#f8eed9',stationery:{id:'sprig',fade:0.3}});
+  assert.ok(paste.paperAt>0);
+  paste.paper.stationery.fade=1;
+  await j.press('paste');
+  assert.equal(nb.pages[j.cur].paper.stationery.fade,0.3);
+});
+
+test('inserted blanks inherit adjacent paper, cut moves the original paper unchanged',async()=>{
+  const j=journal(), {pages}=j.nb;
+  pages[1].paper={template:'grid',bgColor:'#ddeeff'};
+  pages[1].paperAt=71;
+  await j.press('insert',3);
+  assert.equal(pages[2].paper.template,'grid');
+  assert.equal(pages[2].pageHtml,'');
+  await j.press('insert',1);
+  assert.equal(pages[0].paper.template,'ruled');
+  j.cur=2;
+  await j.press('cut');
+  await j.press('paste',1);
+  assert.equal(pages[0].id,'b');
+  assert.equal(pages[0].paper.bgColor,'#ddeeff');
+  assert.equal(pages[0].paperAt,71);
+});
 
 test('duplicating a page keeps a pending page copy: paste still inserts the copied page',async()=>{
   const j=journal();

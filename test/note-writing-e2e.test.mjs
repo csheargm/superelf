@@ -2,6 +2,7 @@
 import {readNoteJson} from '../lib/page-store.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {setup,teardown,newContext,openJournal,textMode,drawMode,wordAt,pageCmd,notesDir,skip} from './helpers-note-link.mjs';
 
 test('[webkit-ci] PANote fonts, free text, draw-to-type and advanced pages survive reload',{skip,timeout:60000},async t=>{
@@ -186,6 +187,52 @@ test('[webkit-ci] Journal shows formatted text on duplicated and pasted pages, i
     await again.evaluate(async id=>{await openEntry(id);pad.goPage(4);},id);
     assert.equal(await again.locator('.pan-lbl').getAttribute('data-page'),'5 / 5');
     await check(again);
+  }finally{await ctx.close();}
+});
+
+test('[webkit-ci] Duplicate, insert and paste keep the source paper on screen and after reopening',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'}); t.after(teardown);
+  const dir=notesDir(),file=dir+'/entry-trip.json',now=Date.now();
+  fs.mkdirSync(dir,{recursive:true});
+  const pages=['Sky','Snow'].map(id=>({id,created:now,updated:now,pageHtml:'<div>'+id+'</div>',images:[],strokes:[]}));
+  pages[0].paper={template:'plain',bgColor:'#eaf2fb'};
+  fs.writeFileSync(file,JSON.stringify({id:'trip',v:2,template:'plain',bgColor:'#fdfdfb',created:now,updated:now,pages}));
+  fs.writeFileSync(dir+'/journal.json',JSON.stringify({v:1,entries:[{id:'trip',title:'Trip',created:now,updated:now,pc:2}]}));
+  const ctx=await newContext({viewport:{width:820,height:1180},hasTouch:true,locale:'en-US'});
+  try{
+    const page=await ctx.newPage();
+    page.setDefaultTimeout(8000);
+    const check=async(frame,i,color,word)=>{
+      await frame.waitForFunction(n=>pad.scroll.info().cur===n&&!pad.turning(),i);
+      assert.deepEqual(await frame.locator('.pan-bg').evaluate(cv=>[...cv.getContext('2d').getImageData(80,100,1,1).data]),color);
+      assert.equal(await frame.locator('.pan-textlayer').textContent(),word);
+    };
+    const blue=[234,242,251,255],white=[253,253,251,255];
+    const f=await openJournal(page,{touch:true});
+    await f.evaluate(()=>{window.PATips?.dismiss();pad.goPage(0);});
+    const action=async name=>{
+      await pageCmd(f,'advanced');
+      const d=f.locator('.pan-page-dialog');
+      await d.locator('button[value="'+name+'"]').tap();
+      await d.waitFor({state:'detached'});
+    };
+    await check(f,0,blue,'Sky');
+    await action('duplicate');
+    await check(f,1,blue,'Sky');
+    await action('copy');
+    await pageCmd(f,'next');
+    await check(f,2,white,'Snow');
+    await action('insert');
+    await check(f,3,white,'');
+    await action('paste');
+    await check(f,4,blue,'Sky');
+    await f.evaluate(()=>flushAll());
+    await page.evaluate(()=>PALocalSave.syncNow());
+    const saved=readNoteJson(file);
+    assert.deepEqual(saved.pages.map(p=>p.paper?.bgColor||saved.bgColor),['#eaf2fb','#eaf2fb','#fdfdfb','#fdfdfb','#eaf2fb']);
+    const again=await openJournal(page,{touch:true});
+    await again.evaluate(()=>pad.goPage(4));
+    await check(again,4,blue,'Sky');
   }finally{await ctx.close();}
 });
 
