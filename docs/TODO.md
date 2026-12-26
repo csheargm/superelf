@@ -1902,3 +1902,11 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
   no lostpointercapture handler, so a drag whose grip is detached stays set until the dialog reopens
   (web/journal-design.inline.html, at the 300-line budget: split before adding). `gzip;q=` (empty q) reads as q=0
   (lib/html-encoding.mjs).
+
+## Nightly 2026-12-26 fixes, the rest · 12-26 夜间修复的余项 (reviewer, fix/nightly-1226)
+- Two-page view: a sideways selection sweep still clears the selection when there is no spread to turn to
+  (web/note-ui.inline.html fingerFlipMove, spread branch); the one-page path is fixed. Read in the code, not tried.
+- Journal cover saves now run in one queue with no time limit (R19): a store read or write that never settles would
+  hold every later cover save until the page reloads. Not verified whether the store has its own deadline.
+- test/journal-covers-save-queue only reads the source text; a behaviour test (two overlapping saves on a slow fake
+  store, both ids in the last write) would pin the invariant.

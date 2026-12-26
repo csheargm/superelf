@@ -4232,8 +4232,8 @@
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
         if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }   // an IME word opened after finger-down: the flip would replace the page under it (GPT review r1)
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
-        if(spreadView&&spreadView.on()){ e.preventDefault(); pdec('spread-swipe',e);
-          if(flipTouch.select&&clearSelection()) redrawPage();   // two pages: a swipe turns the whole spread (by two)
+        if(spreadView&&spreadView.on()){ e.preventDefault(); pdec('spread-swipe',e);   // two pages: a swipe turns the whole spread (by two)
+          if(flipTouch.select&&clearSelection()) redrawPage();   // TODO: two-page view still clears with no spread to turn to (docs/TODO.md)
           const h=spreadView.drag(dir,flipTouch.x0,flipTouch.y0);                     // live: the leaf follows the finger (Curl)
           // No live leaf (Slide, reduced motion, or no note past this one's edge): nothing turns yet. The button turn runs at
           // RELEASE, under the same FLIP_THRESH / flick rule as the live drag (fingerFlipEnd); a short swipe turns nothing.

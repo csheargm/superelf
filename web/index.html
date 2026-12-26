@@ -527,8 +527,8 @@ function renderMsgs(msgs){ $('#log').innerHTML=''; let lastU=''; for(const m of 
 let allConvos=[],convoListGeneration=0,convoListApplied=0;
 async function loadConvos(){
   const generation=++convoListGeneration;
-  let list=null; try{ list=await (await api('/api/convos')).json(); }catch{}
-  if(!Array.isArray(list)) return;   // a failed request keeps the list we already have · 请求失败时保留现有列表
+  let list=null; try{ list=await (await api('/api/convos')).json(); }catch{ /* a failed request keeps the list we already have · 请求失败时保留现有列表 */ }
+  if(!Array.isArray(list)){ renderConvos(); return; }   // still repaint: the open chat's highlight may have moved
   if(generation<convoListApplied) return;   // a newer successful list was already applied · 已应用更新的列表
   convoListApplied=generation;
   allConvos=list;

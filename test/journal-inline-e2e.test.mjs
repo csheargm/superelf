@@ -93,5 +93,12 @@ test('[webkit-ci] 取消后再续写仍在原光标处 · Continue after Dismiss
     await card.waitFor({state:'hidden'});
     await f.locator('.pj-continue:visible').tap();
     assert.equal(await field.inputValue(),'I found my sketchbook.','the retry still ends at the cursor, not at the page end');
+    // On another page the saved cursor is stale: Continue falls back to that page's end, as before.
+    await card.locator('button').last().tap();
+    await card.waitFor({state:'hidden'});
+    await f.evaluate(()=>pad.goPage(1));
+    await f.waitForFunction(()=>pad.scroll.info().cur===1&&!pad.turning());
+    await f.locator('.pj-continue:visible').tap();
+    assert.equal(await field.inputValue(),'Another page');
   }finally{await ctx.close();}
 });

@@ -25,7 +25,7 @@ window.PAJournalInline=(()=>{
     start.type='button'; start.className='pj-continue'; start.textContent='续写 · Continue';
     bar.append(start);
     start.onclick=()=>{
-      const cursor=pad.writingPoint()||point;
+      const cursor=pad.writingPoint()||(point?.current()?point:null);   // a saved cursor only while its page is unchanged
       // Close an open suggestion but keep the saved cursor: on phones focus is already in the composer, so a retry
       // after Dismiss has no live cursor and used to fall back to the page end (nightly 2026-12-26).
       cards.get(chat)?.(); point=cursor||null;
