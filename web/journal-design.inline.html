@@ -22,7 +22,7 @@ body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
 .pj-near{display:flex;gap:8px;align-items:center;overflow:auto;padding:4px 2px}
 .pj-near button,.pj-near input{flex:none;min-height:44px;min-width:48px;padding:4px;border:1px solid var(--pj-rule);border-radius:8px;background:var(--pj-paper);color:var(--pj-ink);font:16px system-ui}
 .pj-near input{width:74px}
-.pj-strip{display:flex;flex:1;gap:8px;min-width:0}
+.pj-strip{touch-action:pan-y;user-select:none;-webkit-user-select:none;display:flex;flex:1;gap:8px;min-width:0}
 .pj-strip button{flex:1;max-width:96px;min-width:0;overflow:hidden}
 .pj-strip canvas{display:block;margin:auto;width:100%;height:72px;object-fit:contain}
 .pj-near [aria-current]{outline:2px solid var(--pj-cover);background:var(--pj-soft)}
@@ -268,7 +268,34 @@ window.PAJournalDesign=(()=>{
     grid.innerHTML='<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>';
     grid.onclick=()=>pages(c);title.after(grid);
   }
-  // Use the open note, visited notes and local copies. Never fetch a book to preview it.
+  // Drag the strip by whole tiles. The book slider owns both the label and preview.
+  function swipeStrip(strip,range){
+    let drag;
+    strip.onpointerdown=e=>{
+      if(!e.isPrimary||e.button!==0) return;
+      const step=strip.firstChild.offsetWidth+parseFloat(getComputedStyle(strip).columnGap);
+      drag={id:e.pointerId,x:e.clientX,start:range.valueAsNumber,step};
+    };
+    strip.onpointermove=e=>{
+      if(e.pointerId!==drag?.id) return;
+      const dx=drag.x-e.clientX;
+      if(!drag.moved){
+        if(Math.abs(dx)<8) return;
+        drag.moved=true;
+        strip.setPointerCapture(e.pointerId);
+      }
+      const n=Math.max(1,Math.min(+range.max,drag.start+Math.round(dx/drag.step)));
+      if(n!==range.valueAsNumber){
+        range.value=n;
+        range.dispatchEvent(new Event('change'));   // one preview step per thumbnail
+      }
+    };
+    strip.onpointerup=strip.onpointercancel=e=>{
+      if(e.pointerId===drag?.id) drag=null;
+    };
+  }
+
+  // Only the visible window needs previews. Share outstanding reads across slider steps.
   function browse(c,sheet,{book,go}){
     sheet.querySelector('.pj-near')?.remove();
     const row=document.createElement('div');
@@ -286,6 +313,17 @@ window.PAJournalDesign=(()=>{
     const strip=document.createElement('div');
     strip.className='pj-strip';
     row.append(strip,num,jump);
+    swipeStrip(strip,sheet.querySelector('.pnb-range'));
+    const pending=new Map(),wanted=new Set();
+    // At most two reads at once. Skip queued pages the finger has already passed.
+    const lanes=[Promise.resolve(),Promise.resolve()];
+    function copy(id){
+      if(pending.has(id)) return pending.get(id);
+      const job=lanes.shift().then(()=>visible()&&wanted.has(id)?(c.peek?.(id)||c.previewCopy?.(id)):null);
+      pending.set(id,job);
+      lanes.push(job.catch(()=>null).finally(()=>pending.delete(id)));
+      return job;
+    }
     sheet.querySelector('.pnb-row').after(row);
     let timer,frame,posNow=book.pos,width;
     const visible=()=>row.isConnected&&sheet.classList.contains('on');
@@ -299,7 +337,8 @@ window.PAJournalDesign=(()=>{
       const first=Math.max(1,Math.min(pos-Math.floor(count/2),book.total-count+1));
       // Only the visible strip is retained. A one-page step reuses all but one tile.
       const prior=new Map([...strip.children].map(tile=>[Number(tile.dataset.position),tile]));
-      const tiles=[],copies=new Map();
+      const tiles=[];
+      wanted.clear();
       strip.replaceChildren();
       for(let n=first;n<first+count;n++){
         const kept=prior.get(n);
@@ -314,23 +353,23 @@ window.PAJournalDesign=(()=>{
         tile.onclick=()=>go(n);
         cv.width=128;cv.height=Math.round(128*info.sheet/info.W);
         tile.append(cv,String(n));strip.append(tile);
-        tiles.push({n,cv});
+        const {id,page}=PANoteBook.locate(book.list,n);
+        wanted.add(id);
+        tiles.push({n,cv,id,page});
       }
       // Present the controls first, then draw the closest pages within a small frame budget.
       tiles.sort((a,b)=>Math.abs(a.n-pos)-Math.abs(b.n-pos));
-      function draw({n,cv}){
-        const {id,page}=PANoteBook.locate(book.list,n);
+      function draw({id,page,cv}){
         const render=raw=>{
           if(!visible()||!cv.isConnected) return;
           const view=id===liveId?c.pad:raw?.pages?.[page]&&c.pad.printFor({...raw,pages:[raw.pages[page]]});
           if(view) thumbnail(cv,view,id===liveId?page:0,info);
-          else cv.replaceWith('…');
+          else cv.replaceWith('—');
         };
         if(id===liveId) return render();
         const cached=c.peek?.(id);
         if(cached) return render(cached);
-        if(!copies.has(id)) copies.set(id,c.localCopy?.(id));
-        Promise.resolve(copies.get(id)).then(render,()=>render(null));
+        copy(id).then(render,()=>render(null));
       }
       function batch(){
         if(!visible()||!tiles.length) return;

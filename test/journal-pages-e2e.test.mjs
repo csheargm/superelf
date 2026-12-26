@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {skip,setup,teardown,newContext,openJournal,showTopBar,notesDir} from './helpers-note-link.mjs';
+import {skip,setup,teardown,newContext,openJournal,routeJournal,showTopBar,notesDir} from './helpers-note-link.mjs';
 import {readNoteJson} from '../lib/page-store.mjs';
 
 test('[webkit-ci] Journal title, lazy thumbnails and reordering survive reopen',{skip,timeout:60000},async t=>{
@@ -237,5 +237,50 @@ test('[webkit-ci] the last page fills the strip and previews never block opening
     assert.deepEqual(await f.evaluate(()=>window.__drawn),[111],'only the new thumbnail was drawn');
     await f.locator('.pj-strip [data-position="118"]').tap();
     await f.waitForFunction(()=>pad.scroll.info().cur===117&&!pad.turning());
+  }finally{await ctx.close();}
+});
+
+test('[webkit-ci] cold strip shows older Journal entries when idle fill has not reached them',{skip,timeout:45000},async t=>{
+  await setup({from:'workspace/apps/notes'});t.after(teardown);
+  const dir=notesDir(),now=Date.now();
+  fs.mkdirSync(dir,{recursive:true});
+  const entries=Array.from({length:127},(_,i)=>{
+    const id='day'+(i+1),created=now-(126-i)*1000;
+    const pages=[{id:'p'+i,pageHtml:'<div>Entry '+id+'</div>',images:[],strokes:[]}];
+    fs.writeFileSync(dir+'/entry-'+id+'.json',JSON.stringify({v:2,id,template:'ruled',pages}));
+    return {id,title:id,created,updated:created,pc:1};
+  });
+  fs.writeFileSync(dir+'/journal.json',JSON.stringify({v:1,entries:entries.reverse()}));
+  const ctx=await newContext({viewport:{width:834,height:1194},hasTouch:true});
+  try{
+    await routeJournal(ctx,html=>html.replace('function fillSoon(ms){','function fillSoon(ms){return;'));
+    const p=await ctx.newPage(),f=await openJournal(p);
+    await f.evaluate(async()=>{await openEntry('day127');document.querySelector('.pnb-count').click();});
+    const start=Date.now();
+    await f.locator('.pnb-range').fill('17');
+    const tile='.pj-strip [data-position="17"]';
+    await f.waitForFunction(s=>document.querySelector(s)?.hasAttribute('aria-current'),tile);
+    await f.waitForFunction(()=>{
+      const cards=[...document.querySelectorAll('.pj-strip button')];
+      return cards.length===8&&cards.every(b=>b.querySelector('canvas')?.getContext('2d').getImageData(3,3,1,1).data[3]);
+    },null,{timeout:5000});
+    console.log('Cold strip painted in',Date.now()-start,'ms');
+    assert.equal(await f.evaluate(()=>curId),'day127');
+    const box=await f.locator(tile).boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+    if(ctx.browser().browserType().name()==='chromium'){
+      const session=await ctx.newCDPSession(p);
+      const touch=(type,offset)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:x-offset,y}]});
+      await touch('touchStart',0);
+      for(let i=1;i<=10;i++) await touch('touchMove',i*16);
+      await touch('touchEnd');
+    }else{
+      await p.mouse.move(x,y);await p.mouse.down();
+      await p.mouse.move(x-160,y,{steps:10});await p.mouse.up();
+    }
+    await f.waitForFunction(()=>document.querySelector('.pj-strip [aria-current]')?.dataset.position==='19',null,{timeout:3000});
+    assert.equal(await f.locator('.pnb-range').inputValue(),'19');
+    assert.equal(await f.evaluate(()=>curId),'day127','browsing does not open a page');
+    await f.locator(tile).tap();
+    await f.waitForFunction(()=>curId==='day17'&&document.querySelector('.pan-textlayer').textContent.includes('Entry day17'));
   }finally{await ctx.close();}
 });

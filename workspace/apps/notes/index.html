@@ -777,7 +777,7 @@ const drawerOptions={
 };
 const drawer=PAChat.listDrawer(drawerOptions);
 if(window.PAJournalBooks) S.shelf=PAJournalBooks.attach({
-  covers:{store:DATA,image:paAttachUrl},peek:held,localCopy:id=>paPeek(entryPath(id)).then(decodeEntry),
+  covers:{store:DATA,image:paAttachUrl},peek:held,previewCopy,
   state:S,pad,nearby:dayAt,current:()=>curId&&entryById(curId),ready:()=>!S.copyIdx&&!DATA.blockedReason(IDX_PATH),
   renameEntry:drawerOptions.onRename,draft:()=>blankNote,
   displayTitle,previewOf,writeNote,readEntry:async id=>{ const r=await loadNote(id); return r.status===DATA.ST.loaded?r.data:null; },
@@ -1009,6 +1009,12 @@ function decodeEntry(m){ try{ const out=m&&PA_LOAD.fromBroker(m); return out&&ou
 // read covers that. MIRROR_PEEK_MS: guessed (an IndexedDB read plus two postMessages take a few ms); not measured on iPhone.
 const MIRROR_PEEK_MS=150;
 function mirrorCopy(id){ let t; return Promise.race([paLoad(entryPath(id),true).then(decodeEntry),new Promise(r=>{ t=setTimeout(()=>r(null),MIRROR_PEEK_MS); })]).finally(()=>clearTimeout(t)); }
+// Like idle fill, use this device's copy first. Previewing never opens the note.
+async function previewCopy(id){
+  const note=decodeEntry(await paLoad(entryPath(id),'local'));
+  if(note&&VISITS&&!VISITS.has(id)&&entryById(id)) VISITS.put(id,note,true);
+  return held(id)||note;
+}
 // ── 先写的笔画 · Ink written on a copy shown before the node's read landed (PANote opts.onHeldInk) ──
 // Each stroke carries its id (docs/adr/0057) and goes to the shell's pending adds at once (kind 'ink-add'): one record
 // per stroke on this device, synced to the node, which joins it to its page unless the page holds its id or a
