@@ -287,6 +287,11 @@
     const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
     return {
       draw:[
+        {k:'pin',txt:()=>x.bar.hasAttribute('data-pinned')?'书写时自动隐藏工具栏 · Hide toolbar while writing':'书写时保留工具栏 · Keep toolbar visible while writing',
+          icon:()=>ico('grip'),run:()=>{
+            const keepToolbar=x.bar.toggleAttribute('data-pinned');
+            parent.postMessage({pa:'req',kind:'pref',id:'keepToolbar',keepToolbar},'*');
+          }},
         {k:'handhelp',txt:label('.pan-helpink'),icon:()=>ico('handhelp'),run:press('.pan-helpink'),when:narrow},
         {k:'finger',txt:label('.pan-fingerbtn'),icon:()=>ico('hand'),run:press('.pan-fingerbtn'),when:()=>!!q('.pan-fingerbtn')?.closest('.pan-phone')},
         {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
@@ -415,6 +420,7 @@
     listen(window,'pa-keyboard',()=>requestAnimationFrame(reNear));
     listen(window,'message',(e)=>{ if(e.source!==parent) return;   // only the shell sets the bar's spot
       const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
+      if(typeof m.keepToolbar==='boolean') el.toggleAttribute('data-pinned',m.keepToolbar);
       const p=parsePos(m[PREF_KEY]); if(p){ st.min=p.min; st.all=p.all; sync(); pl.set({x:p.x,y:p.y}); } });
     const dr=draggable(el,{contains:(t)=>modeBtn.contains(t)||gripBtn.contains(t)},pl,save);
     el.addEventListener('click',(e)=>{ if(dr.suppressed()){ e.stopPropagation(); e.preventDefault(); return; } },true);   // a drag's release is not a tap
@@ -425,7 +431,7 @@
     scrollBtn.addEventListener('click',()=>{ scroll.toggle(); sync(); });
     gripBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret
     gripBtn.addEventListener('click',()=>minimise(!st.min));          // the grip tucks the panel into a dot; the dot opens it again
-    const rows=menuRows({q,ico,pad,st,sync,save,near,minimise,top,more:moreBtn,apps:[...el.querySelectorAll('.panf-app')],onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages,scroll});
+    const rows=menuRows({bar:el,q,ico,pad,st,sync,save,near,minimise,top,more:moreBtn,apps:[...el.querySelectorAll('.panf-app')],onPrint:typeof c.onPrint==='function'?c.onPrint:null,onToday:typeof c.onToday==='function'?c.onToday:null,pages,scroll});
     const closeMenu=()=>{ menu.classList.remove('on'); moreBtn.setAttribute('aria-expanded','false'); };
     const fillMenu=()=>{ const y=menu.scrollTop; buildMenu(menu,[...rows[mode()],...rows.both],closeMenu,fillMenu); menu.scrollTop=y; };   // a refill keeps the list where it was
     moreBtn.addEventListener('pointerdown',e=>e.preventDefault());   // keep the text caret

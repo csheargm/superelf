@@ -30,13 +30,23 @@ test('[webkit-ci] writing clears the toolbar and selecting text brings the same 
       return clear;
     });
     assert.equal(clear,true,'the writing area extends through the old toolbar position');
+    await page.waitForTimeout(1050);
+    assert.equal(await bar.isVisible(),false,'still hidden during a pause between words');
+    await f.evaluate(()=>{
+      const target=__pen.send('pointerdown',400,350);
+      __pen.send('pointerup',410,360,{target});
+    });
+    await page.waitForTimeout(1150);
+    assert.equal(await bar.isVisible(),false,'another stroke restarted the pause');
     await bar.waitFor({state:'visible'});
     assert.deepEqual(await bar.boundingBox(),before);
+    await bar.locator('.panf-more').tap();
+    await f.locator('[data-panf=pin]').tap();
     await f.evaluate(()=>{
       __pen.send('pointerdown',420,350);
       __pen.send('pointercancel',420,350,{buttons:0});
     });
-    await bar.waitFor({state:'visible'});
+    assert.ok(await bar.isVisible(),'pinned toolbar stays visible through another stroke');
     await textMode(f);
     const layer=f.locator('.pan-textlayer.pan-txted');
     await layer.fill('A quiet day');
@@ -61,6 +71,7 @@ test('[webkit-ci] writing clears the toolbar and selecting text brings the same 
     const saved=readNoteJson(notesDir()+'/entry-'+id+'.json').pages[0];
     assert.ok(saved.strokes[0].p.at(-1)[1]>saved.strokes[0].p[0][1],'the pen stroke was saved');
     const reopened=await openJournal(page,{touch:true});
+    await reopened.locator('.panf[data-pinned]').waitFor();
     await reopened.evaluate(id=>openEntry(id),id);
     const styled=reopened.locator('.pan-textlayer span').first();
     assert.equal(await styled.innerText(),'A quiet day');

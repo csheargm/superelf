@@ -40,14 +40,17 @@ test('[webkit-ci] Journal title, lazy thumbnails and reordering survive reopen',
     await f.locator('.pnb-count').tap();
     assert.equal(await f.locator('.pj-near canvas').count(),3);
     assert.equal(await f.locator('.pj-near [aria-current]').getAttribute('data-position'),'1');
-    const slider=await f.locator('.pnb-range').boundingBox();
+    const control=f.locator('.pnb-range');
+    await control.hover({position:{x:8,y:22}}); // wait for stable bounds after rotation and keyboard dismissal
+    const slider=await control.boundingBox();
     await p.mouse.move(slider.x+8,slider.y+slider.height/2);
     await p.mouse.down();
     await p.mouse.move(slider.x+slider.width*.8,slider.y+slider.height/2,{steps:12});
     await p.mouse.up();
     const pick=f.locator('.pnb-sheet.on .pj-near');
-    const target=Number(await pick.locator('input').inputValue());
-    assert.ok(target>=9);
+    await f.waitForFunction(()=>document.querySelector('.pnb-range').valueAsNumber>=9);
+    const target=Number(await control.inputValue());
+    assert.equal(await pick.locator('input').inputValue(),String(target));
     assert.equal(await pick.locator('[aria-current]').getAttribute('data-position'),String(target));
     assert.equal(await f.evaluate(()=>pad.scroll.info().cur),0);
     await f.locator('.pnb-sheet .pnb-x').tap();

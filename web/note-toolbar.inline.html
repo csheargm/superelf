@@ -10,7 +10,7 @@
 </style>
 <script>
 window.PANoteToolbar=(()=>{
-  const NIB_PAUSE=230; // Keep the bar out of the way between short strokes.
+  const NIB_PAUSE=2000; // Restart on every lift so the toolbar stays hidden between words.
   const AIR=20;        // Leave room for the system's selection handles.
   function attach(host,bar,listen,place){
     const stage=host.querySelector('.pan-stage'), layer=host.querySelector('.pan-textlayer');
@@ -22,6 +22,7 @@ window.PANoteToolbar=(()=>{
       timer=setTimeout(show,NIB_PAUSE);
     }
     listen(stage,'pointerdown',e=>{
+      if(bar.hasAttribute('data-pinned')||bar.classList.contains('panf-min')) return;
       if(e.pointerType!=='pen'||bar.dataset.mode!=='draw'||host.querySelector('[data-tool=select].on')) return;
       clearTimeout(timer);
       nib=e.pointerId;
