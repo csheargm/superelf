@@ -144,6 +144,18 @@ window.PAJournalDesign=(()=>{
     };
     d.showModal();input.select();
   }
+  // A photo can finish decoding after the first paint. Refresh only its visible previews.
+  const thumbnails=new WeakMap();
+  function thumbnail(canvas,view,page,info){
+    thumbnails.set(canvas,{view,page,info});
+    view.printPage(page,canvas.getContext('2d'),canvas.width/info.W,info.sheet);
+  }
+  function photoReady({detail:paths}){
+    for(const canvas of document.querySelectorAll('.pnb-sheet.on .pj-strip canvas,.pj-pages[open] canvas')){
+      const item=thumbnails.get(canvas);
+      if(canvas.width&&item?.view.pageHasPhoto(item.page,paths)) thumbnail(canvas,item.view,item.page,item.info);
+    }
+  }
   // The page list belongs to one entry. Moving between days would silently change the date of a reflection.
   async function pages(c){
     const pad=c.pad;
@@ -164,7 +176,7 @@ window.PAJournalDesign=(()=>{
         const i=Number(canvas.parentElement.dataset.page);
         if(!isIntersecting||!d.open||identity(c)!==identityAtOpen||pad.pageId(i)!==ids[i]){ canvas.width=canvas.height=0;continue; }
         canvas.width=240; canvas.height=Math.round(canvas.width*info.sheet/info.W);
-        pad.printPage(i,canvas.getContext('2d'),canvas.width/info.W,info.sheet);
+        thumbnail(canvas,pad,i,info);
       }
     },{root:list});
     d.onclose=()=>observer.disconnect();
@@ -225,6 +237,7 @@ window.PAJournalDesign=(()=>{
   function attach(c){
     if(!c.draft||!c.renameEntry) return;
     PAJournalInline.bind(c.pad);
+    c.pad.el.addEventListener('pan-photo-ready',photoReady,true);
     // WebKit may deliver touchend without a click when dismissing the drawer search keyboard.
     const dismiss=document.createElement('button');
     dismiss.type='button';dismiss.className='pj-dismiss';dismiss.setAttribute('aria-label','收起列表 · Close journal list');
@@ -284,9 +297,17 @@ window.PAJournalDesign=(()=>{
       // 68px preview plus an 8px gap. Borrow slots from the other side at either end.
       const count=Math.min(book.total,Math.max(1,Math.floor((width+8)/76)));
       const first=Math.max(1,Math.min(pos-Math.floor(count/2),book.total-count+1));
+      // Only the visible strip is retained. A one-page step reuses all but one tile.
+      const prior=new Map([...strip.children].map(tile=>[Number(tile.dataset.position),tile]));
       const tiles=[],copies=new Map();
       strip.replaceChildren();
       for(let n=first;n<first+count;n++){
+        const kept=prior.get(n);
+        if(kept&&thumbnails.has(kept.firstChild)){
+          if(n===pos) kept.setAttribute('aria-current','page'); else kept.removeAttribute('aria-current');
+          strip.append(kept);
+          continue;
+        }
         const tile=document.createElement('button'), cv=document.createElement('canvas');
         tile.type='button';tile.dataset.position=n;
         if(n===pos) tile.setAttribute('aria-current','page');
@@ -302,7 +323,7 @@ window.PAJournalDesign=(()=>{
         const render=raw=>{
           if(!visible()||!cv.isConnected) return;
           const view=id===liveId?c.pad:raw?.pages?.[page]&&c.pad.printFor({...raw,pages:[raw.pages[page]]});
-          if(view) view.printPage(id===liveId?page:0,cv.getContext('2d'),cv.width/info.W,info.sheet);
+          if(view) thumbnail(cv,view,id===liveId?page:0,info);
           else cv.replaceWith('…');
         };
         if(id===liveId) return render();
@@ -317,7 +338,9 @@ window.PAJournalDesign=(()=>{
         do{ draw(tiles.shift()); }while(tiles.length&&performance.now()<end);
         if(tiles.length) frame=requestAnimationFrame(batch);
       }
-      frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(batch);});
+      if(!tiles.length) return;
+      if(prior.size) frame=requestAnimationFrame(batch);
+      else frame=requestAnimationFrame(()=>{frame=requestAnimationFrame(batch);});
     }
     paint(book.pos);
     const resize=new ResizeObserver(()=>{

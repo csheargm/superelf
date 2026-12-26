@@ -188,15 +188,31 @@ test('[webkit-ci] the last page fills the strip and previews never block opening
   const dir=notesDir(),now=Date.now();
   fs.mkdirSync(dir,{recursive:true});
   const pages=Array.from({length:120},(_,i)=>({id:'p'+i,pageHtml:'<div>Page '+(i+1)+'</div>',images:[],strokes:[]}));
+  pages[115].images.push({id:'red',path:'uploads/preview.png',x:.2,y:.2,w:.5,h:.5});
   fs.writeFileSync(dir+'/entry-last.json',JSON.stringify({id:'last',template:'ruled',pages}));
   fs.writeFileSync(dir+'/journal.json',JSON.stringify({v:1,entries:[{id:'last',title:'Book',created:now,updated:now,pc:120}]}));
   const ctx=await newContext({viewport:{width:834,height:1194},hasTouch:true});
   try{
-    const p=await ctx.newPage(),f=await openJournal(p);
+    const p=await ctx.newPage();
+    const red=await p.evaluate(()=>{
+      const cv=document.createElement('canvas'),g=cv.getContext('2d');
+      g.fillStyle='red';g.fillRect(0,0,cv.width,cv.height);
+      return cv.toDataURL().split(',')[1];
+    });
+    fs.mkdirSync(dir+'/../../uploads',{recursive:true});
+    fs.writeFileSync(dir+'/../../uploads/preview.png',Buffer.from(red,'base64'));
+    await p.addInitScript(()=>{
+      const fetch=window.fetch,gate=new Promise(resolve=>{window.releasePhoto=resolve;});
+      window.fetch=async function(url,...args){
+        if(String(url).includes('/api/data/uploads/preview.png')) await gate;
+        return fetch.call(this,url,...args);
+      };
+    });
+    const f=await openJournal(p);
     await f.evaluate(async()=>{await openEntry('last');pad.goPage(119);});
     await f.waitForFunction(()=>pad.scroll.info().cur===119);
     const result=await f.evaluate(()=>{
-      const first=pad.printPage, drawn=[];
+      const first=pad.printPage, drawn=window.__drawn=[];
       pad.printPage=(i,...args)=>{drawn.push(i);return first(i,...args);};
       document.querySelector('.pnb-count').click();
       const strip=document.querySelector('.pnb-sheet.on .pj-strip');
@@ -207,6 +223,18 @@ test('[webkit-ci] the last page fills the strip and previews never block opening
     assert.ok(result.pages.length>=8&&Math.abs(result.gap)<2);
     assert.deepEqual(result.pages,result.pages.map((_,i)=>121-result.pages.length+i));
     await f.waitForFunction(()=>[...document.querySelectorAll('.pj-strip canvas')].every(cv=>cv.getContext('2d').getImageData(3,3,1,1).data[3]));
+    await p.evaluate(()=>window.releasePhoto());
+    await f.waitForFunction(()=>{
+      const cv=document.querySelector('.pj-strip [data-position="116"] canvas');
+      const [r,g,b]=cv.getContext('2d').getImageData(50,50,1,1).data;
+      return r>220&&g<40&&b<40;
+    },null,{timeout:5000});
+    const slider=f.locator('.pnb-range');
+    await slider.press('End');
+    await f.evaluate(()=>{window.__drawn.length=0;});
+    for(let i=0;i<4;i++) await slider.press('ArrowLeft');
+    await f.waitForFunction(()=>document.querySelector('.pj-strip [data-position="112"] canvas')?.getContext('2d').getImageData(3,3,1,1).data[3]);
+    assert.deepEqual(await f.evaluate(()=>window.__drawn),[111],'only the new thumbnail was drawn');
     await f.locator('.pj-strip [data-position="118"]').tap();
     await f.waitForFunction(()=>pad.scroll.info().cur===117&&!pad.turning());
   }finally{await ctx.close();}
