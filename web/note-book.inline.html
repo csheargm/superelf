@@ -165,7 +165,7 @@
       '<div class="pnb-track"></div><div class="pnb-chips"></div><input class="pnb-range" type="range" min="1" step="1" aria-label="'+TXT.jump+'">';
     c.host.appendChild(sheet);
     const range=sheet.querySelector('.pnb-range'), track=sheet.querySelector('.pnb-track'), at=sheet.querySelector('.pnb-at'), chips=sheet.querySelector('.pnb-chips');
-    let yb=null;
+    let yb=null, preview=null;
     function book(){ const nb=c.nb(), cu=B.current();
       return yearBook(B.entries(),{id:cu.id,created:cu.created,pages:nb.pages.length,page:c.cur(),bms:marksOf(nb)}); }
     const label=(n,b)=>n+' / '+b.total+' · '+b.year;
@@ -175,7 +175,9 @@
       refresh(); }
     function openSheet(){ yb=book(); range.max=String(yb.total); range.value=String(yb.pos); at.textContent=label(yb.pos,yb);
       sheet.classList.add('on');
-      sheet.dispatchEvent(new CustomEvent('pan-book-open',{detail:{book:yb,go}}));
+      const detail={book:yb,go,preview:null};
+      sheet.dispatchEvent(new CustomEvent('pan-book-open',{detail}));
+      preview=detail.preview;
       track.innerHTML=''; chips.innerHTML=''; chips.classList.remove('on');
       for(const g of groupTicks(yb.ticks,yb.total,track.clientWidth||300,TICK_GAP_PX)){ const k=document.createElement('button'); k.type='button'; k.className='pnb-tick';
         k.style.left=g.f*100+'%'; k.title=g.items.map(t=>dateOf(t.at)).join(', ');
@@ -191,8 +193,14 @@
       chips.classList.add('on'); }
     count.addEventListener('click',openSheet);
     sheet.querySelector('.pnb-x').addEventListener('click',()=>sheet.classList.remove('on'));
-    range.addEventListener('input',()=>{ if(yb) at.textContent=label(Number(range.value),yb); });
-    range.addEventListener('change',()=>go(Number(range.value)));
+    function scrub(e){
+      const n=Number(range.value);
+      if(yb) at.textContent=label(n,yb);
+      if(preview) preview(n,e.type==='change');
+      else if(e.type==='change') go(n); // A host without a preview has no Go button.
+    }
+    range.addEventListener('input',scrub);
+    range.addEventListener('change',scrub);
 
     // ── Bookmarks · 书签: its own sheet, opened from the ⋯ row (web/note-float presses .pnb-bmopen) ──
     const pop=document.createElement('div'); pop.className='pan-pop pa-sheet pnb-bmpop'; pop.setAttribute('role','dialog'); pop.setAttribute('aria-label',TXT.marks);
