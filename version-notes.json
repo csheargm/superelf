@@ -1,4 +1,13 @@
 {
+  "v6.4.1": {
+    "date": "2026-12-26",
+    "time": "2026-12-26T12:19:33.098Z",
+    "features": [],
+    "fixes": [
+      "fix: 修复 12-26 夜间评审的九个问题 · Fix the nine findings of the 2026-12-26 nightly review"
+    ],
+    "through": "19920b9b362c7c2c373f49d24e37edfa9b8c3a98"
+  },
   "v6.4.0": {
     "date": "2026-12-25",
     "time": "2026-12-26T07:58:22.652Z",
