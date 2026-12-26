@@ -12,12 +12,13 @@
 <script>
 window.PANotePhotoStyle=(()=>{
   // WebKit versions without Canvas filters use the same pixels for preview, page and print.
-  // Cache only the most recent tone per decoded photo, never a full page.
+  // Cache one tone per filter (at most two) per decoded photo, never a full page.
   const tinted=new WeakMap();
   function tone(img,filter){
     if(filter!=='mono'&&filter!=='vintage') return img;
-    const cached=tinted.get(img);
-    if(cached?.filter===filter) return cached.canvas;
+    const byFilter=tinted.get(img)||{};
+    tinted.set(img,byFilter);
+    if(byFilter[filter]) return byFilter[filter];
     const canvas=document.createElement('canvas'), k=Math.min(1,2048/Math.max(img.naturalWidth,img.naturalHeight));
     canvas.width=Math.max(1,Math.round(img.naturalWidth*k));
     canvas.height=Math.max(1,Math.round(img.naturalHeight*k));
@@ -31,7 +32,7 @@ window.PANotePhotoStyle=(()=>{
       else { a[i]=.55*a[i]+.45*y+19; a[i+1]=.52*a[i+1]+.43*y+12; a[i+2]=.42*a[i+2]+.4*y+9; }
     }
     ctx.putImageData(pixels,0,0);
-    tinted.set(img,{filter,canvas});
+    byFilter[filter]=canvas;
     return canvas;
   }
   function draw(ctx,img,x,y,w,h,s){

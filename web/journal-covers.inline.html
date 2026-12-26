@@ -53,6 +53,7 @@
 <script>
 window.PAJournalCovers=(()=>{
   const file='covers.json';
+  let saveQueue=Promise.resolve();   // serialize read-modify-write so edits never overwrite each other
   const motifs={
     linen:['素面 · Plain',''],
     dawn:['晨曦 · Dawn','M4 25l13-12 10 8L43 4l12 11 6-5 16 15M26 21l-5 5m19-18 4 3 3-2M11 29h59M28 33h24M27 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0'],
@@ -178,13 +179,18 @@ window.PAJournalCovers=(()=>{
       button.setAttribute('data-edit-cover',id);
       button.setAttribute('aria-label','编辑封面 · Edit cover '+book.querySelector('.t').textContent);
       button.innerHTML='<svg width="25" height="25" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4"/></svg>';
-      button.onclick=()=>edit(book,palette.get(book),async next=>{
-        const latest=await read(store);
-        if(JSON.stringify(latest[id])!==JSON.stringify(saved[id])) throw Error('请重新打开书架 · Cover changed. Reopen the shelf.');
-        latest[id]=next;
-        const result=await store.write(file,JSON.stringify({v:1,books:latest}),{replaces:true});
-        if(!result.ok) throw Error(result.error||'未能保存封面 · Could not save cover');
-        saved[id]=next;palette.set(book,next);
+      button.onclick=()=>edit(book,palette.get(book),next=>{
+        const run=async()=>{
+          const latest=await read(store);
+          if(JSON.stringify(latest[id])!==JSON.stringify(saved[id])) throw Error('请重新打开书架 · Cover changed. Reopen the shelf.');
+          latest[id]=next;
+          const result=await store.write(file,JSON.stringify({v:1,books:latest}),{replaces:true});
+          if(!result.ok) throw Error(result.error||'未能保存封面 · Could not save cover');
+          saved[id]=next;palette.set(book,next);
+        };
+        const job=saveQueue.then(run,run);
+        saveQueue=job.catch(()=>{});
+        return job;
       });
     }
   }

@@ -524,12 +524,14 @@ function renderJobDraft(d){
 const schedText=(s)=> !s||!s.time ? '—' : (s.day===undefined ? '每日 '+s.time+' · daily '+s.time
   : '周'+'日一二三四五六'[s.day]+' '+s.time+' · '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][s.day]+' '+s.time);   // "中文 · English", each side whole (web/lang.js)
 function renderMsgs(msgs){ $('#log').innerHTML=''; let lastU=''; for(const m of (msgs||[])){ if(m.role==='md'){ const el=add('','',renderMd(m.text)); addActions(el,'response',m.text,lastU); addTook(el,m.ms,m.by); /* the stored duration — reopening a chat keeps it */ if(m.selfpub) PASelfPub.attach(el,m.selfpub); /* 发布 · Publish again on reopen (docs/adr/0044) */ } else { const el=add(m.role,m.text); if(m.role==='me'){ lastU=m.text; addActions(el,'prompt',m.text); renderAtts(el,m.attachments); } } } }
-let allConvos=[],convoListGeneration=0;
+let allConvos=[],convoListGeneration=0,convoListApplied=0;
 async function loadConvos(){
   const generation=++convoListGeneration;
-  let list=[]; try{ list=await (await api('/api/convos')).json(); }catch{}
-  if(generation!==convoListGeneration) return;   // opening the drawer may have requested a newer list
-  allConvos=Array.isArray(list)?list:[];
+  let list=null; try{ list=await (await api('/api/convos')).json(); }catch{}
+  if(!Array.isArray(list)) return;   // a failed request keeps the list we already have · 请求失败时保留现有列表
+  if(generation<convoListApplied) return;   // a newer successful list was already applied · 已应用更新的列表
+  convoListApplied=generation;
+  allConvos=list;
   renderConvos();
 }
 // Chats by day, 5 recent + 更多 · More (web/home-look.js); the expansion lasts until the drawer is reopened.
