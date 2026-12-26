@@ -5,6 +5,21 @@ import {skip,setup,teardown,newContext,openJournal,textMode,indexed,notesDir} fr
 import {readNoteJson} from '../lib/page-store.mjs';
 import {installPen} from './helpers-pen-replay.mjs';
 
+async function toolbarSetting(frame,{cancel=false,checked=false,touch=true}={}){
+  const press=loc=>touch?loc.tap():loc.click();
+  await press(frame.locator('.panf-more'));
+  assert.equal(await frame.locator('[data-panf=pin]').count(),0);
+  await press(frame.locator('[data-panf=settings]'));
+  const settings=frame.locator('.pag-ov.on');
+  const box=settings.locator('.pag-chk',{hasText:/书写时保留工具栏|Keep toolbar visible while writing/}).locator('input');
+  await settings.locator('.pag-go:enabled').waitFor();
+  assert.equal(await box.isChecked(),checked);
+  await press(box);
+  await press(settings.locator(cancel?'.pag-ft .pag-btn:not(.pag-go)':'.pag-go'));
+  await settings.waitFor({state:'hidden'});
+  assert.equal(await frame.locator('.panf[data-pinned]').count(),Number(cancel?checked:!checked));
+}
+
 test('[webkit-ci] writing clears the toolbar and selecting text brings the same controls beside it',{skip,timeout:60000},async t=>{
   await setup({from:'workspace/apps/notes'});
   t.after(teardown);
@@ -40,8 +55,8 @@ test('[webkit-ci] writing clears the toolbar and selecting text brings the same 
     assert.equal(await bar.isVisible(),false,'another stroke restarted the pause');
     await bar.waitFor({state:'visible'});
     assert.deepEqual(await bar.boundingBox(),before);
-    await bar.locator('.panf-more').tap();
-    await f.locator('[data-panf=pin]').tap();
+    await toolbarSetting(f,{cancel:true});
+    await toolbarSetting(f);
     await f.evaluate(()=>{
       __pen.send('pointerdown',420,350);
       __pen.send('pointercancel',420,350,{buttons:0});
@@ -87,8 +102,7 @@ test('[webkit-ci] tablet toolbar choices follow the same account on a clean desk
   try{
     const f=await openJournal(await tablet.newPage(),{touch:true});
     await f.evaluate(()=>window.PATips?.dismiss());
-    await f.locator('.panf-more').tap();
-    await f.locator('[data-panf=pin]').tap();
+    await toolbarSetting(f);
     const swatch=f.locator('.panf .pan-quick').last();
     const tint=await swatch.getAttribute('data-ink');
     await swatch.tap();
@@ -116,6 +130,7 @@ test('[webkit-ci] tablet toolbar choices follow the same account on a clean desk
     assert.equal(await d.locator('.pan-sizerange').inputValue(),size);
     await textMode(d);
     await d.locator('.panf.panf-all').waitFor();
+    await toolbarSetting(d,{touch:false,checked:true});
     await d.evaluate(()=>PAAppPrefs.whenIdle());
   }finally{await tablet.close();await desktop.close();}
 });

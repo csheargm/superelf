@@ -24,6 +24,9 @@
   if(window.PASettingsRows) return;
   const VERSE_ORDER_KEY='englishFirst';   // 经文顺序 (the Bible reads it from here)
   const ROWS=[
+    { key:'keepToolbar', label:'书写时保留工具栏 · Keep toolbar visible while writing',
+      hint:'关闭后，停笔两秒即显示工具栏 · When off, the toolbar returns two seconds after you stop writing.',
+      when:()=>!!window.PANoteFloat },
     { key:'openAi', label:'打开笔记时显示 AI 对话 · Open AI notes with the note',
       hint:'关闭时笔记单独打开；✨ 打开 AI · Off: a note opens alone; ✨ opens its AI',
       when:()=>!!(window.PANote&&typeof window.PANote.prefs==='function'),
