@@ -1,4 +1,13 @@
 {
+  "v6.3.4": {
+    "date": "2026-12-25",
+    "time": "2026-12-26T07:11:04.668Z",
+    "features": [],
+    "fixes": [
+      "fix: 滑动后轻触日记缩略图 · Open Journal thumbnails reliably after swiping"
+    ],
+    "through": "863bd6f8de0f0b22290266ddfb78061ba4819c49"
+  },
   "v6.3.3": {
     "date": "2026-12-25",
     "time": "2026-12-26T06:23:54.118Z",
