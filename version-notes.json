@@ -1,4 +1,13 @@
 {
+  "v6.4.2": {
+    "date": "2026-12-26",
+    "time": "2026-12-26T18:09:56.164Z",
+    "features": [],
+    "fixes": [
+      "fix: 手机缓慢翻页 · Accept deliberate phone swipes across Journal dates"
+    ],
+    "through": "33c3896701c1a6e04f1f269fa1653dd19547e3d2"
+  },
   "v6.4.1": {
     "date": "2026-12-26",
     "time": "2026-12-26T12:19:33.098Z",
