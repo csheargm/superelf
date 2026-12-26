@@ -258,3 +258,22 @@ for (const device of ['iPhone', 'iPhone typing', 'iPad', 'iPad landscape', 'desk
     }
   } finally { await ctx.close(); }
 });
+
+test('[webkit-ci] iPhone Text keeps short drags on the page and accepts deliberate thumb turns across dates', { skip: skip || tooEarly, timeout: 60000 }, async () => {
+  const { ctx, frame } = await open('iPhone');
+  try {
+    await frame.evaluate(() => pad.goPage(0));
+    await quiet(frame);
+    await textMode(frame);
+    for (const [dir, len, dur, expected] of [
+      [-1, 85, 300, ['d3', '1 / 4']],
+      [-1, 160, 950, ['d2', '4 / 4']],
+      [1, 115, 380, ['d3', '1 / 4']],
+    ]) {
+      await frame.evaluate(o => __swipe(o), { dir, len, dur, dwell: 20 });
+      await quiet(frame);
+      const { id, lbl } = await where(frame);
+      assert.deepEqual([id, lbl], expected, len + 'px in ' + dur + 'ms');
+    }
+  } finally { await ctx.close(); }
+});

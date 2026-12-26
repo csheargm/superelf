@@ -4198,7 +4198,7 @@
       if(dir){                                                  // edge gutter: a flip-only gesture, nothing to scroll
         if(!canFlip) return false;
         const target=cur+dir; if((target<0||target>=NB.pages.length)&&!edgeCan(dir)) return false; }
-      flipTouch={id:e.pointerId,x0:e.clientX,y0:e.clientY,t0:evMs(e),t1:0,dir:dir||0,started:false,canFlip,big:bigContact(e)}; return true; }
+      flipTouch={id:e.pointerId,x0:e.clientX,y0:e.clientY,t0:evMs(e),t1:0,dir:dir||0,started:false,canFlip,big:bigContact(e),phone:host.classList.contains('pan-phone')}; return true; }
     // The width a swipe is measured against: the page as SHOWN, never wider than the stage. The live drag used page px
     // (816) and a phone page that pans is wider than its 390 px screen, so a long swipe on an iPhone curled only a sliver.
     const swipeW=()=>Math.max(1,Math.min(W*pageK(),stage.clientWidth||Infinity));
@@ -4228,7 +4228,10 @@
         if(v==='scroll'&&flipTouch.big){ flipTouch=null; pdec('palm-no-scroll',e); return; }   // a palm-sized contact scrolls nothing either
         if(v==='scroll'&&stage.classList.contains(NATIVE_CLS)){ flipTouch=null; pdec('native-scroll',e); return; }   // scroll view: the browser scrolls it, with momentum
         if(v==='scroll'){ scrollTouch={id:flipTouch.id,y:e.clientY}; flipTouch=null; pdec('to-scroll',e); return; }   // vertical → scroll the page, not a flip
-        if(v!=='flip'){ flipTouch=null; pdec('flip-refused-'+v,e); return; }   // slow slide or diagonal = a hand, not a swipe
+        // A slow horizontal thumb drag can still turn a phone page. Keep the
+        // speed guard for selection boxes and for resting hands on tablets.
+        const slowThumb=v==='slow'&&flipTouch.phone&&!flipTouch.select;
+        if(v!=='flip'&&!slowThumb){ flipTouch=null; pdec('flip-refused-'+v,e); return; }
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
         if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }   // an IME word opened after finger-down: the flip would replace the page under it (GPT review r1)
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
@@ -4281,7 +4284,8 @@
       if(penId!==null){ penTookOver(); return; }                // guard 2 at release: a pen on the surface means this contact was a palm, so snap back rather than settle
       const t=flipTouch; flipTouch=null; if(!t.started&&!t.edge) return;  // an edge TAP (no drag) never flips
       const dx=e.clientX-t.x0, dt=evMs(e)-t.t0, prog=(-t.dir*dx)/swipeW();   // a screen distance, measured against the screen width
-      const commit=e.type==='pointerup' && !bigContact(e) && (prog>FLIP_THRESH || (prog>FLICK_PROG && (dt<FLICK_MS || flickSpeed(t,e)>=FLICK_SPEED)));   // settle vs snap back
+      const threshold=t.phone&&!t.select ? 0.25 : FLIP_THRESH;   // a quarter screen within thumb reach
+      const commit=e.type==='pointerup' && !bigContact(e) && (prog>threshold || (prog>FLICK_PROG && (dt<FLICK_MS || flickSpeed(t,e)>=FLICK_SPEED)));   // settle vs snap back
       if(t.spread){ if(commit&&t.spread.edge){ t.spread.land(); edgeGo(t.dir,{spread:t.spread}); } else t.spread.end(commit); return; }   // past the day's edge: the leaf lands and waits for the next day (edgeGo)
       if(t.spreadWait){ if(commit&&spreadView) spreadTurn(t.dir); return; }
       endFlipDrag(commit); }
