@@ -1,4 +1,13 @@
 {
+  "v6.3.2": {
+    "date": "2026-12-25",
+    "time": "2026-12-26T05:01:55.171Z",
+    "features": [],
+    "fixes": [
+      "fix: 启动、翻页、照片与离线同步 · Faster Home, Journal previews, PANote photos and offline reconnect"
+    ],
+    "through": "d71eaad24f2f260a39db06b9c663cba3d97366cd"
+  },
   "v6.3.1": {
     "date": "2026-12-25",
     "time": "2026-12-26T04:01:53.555Z",
