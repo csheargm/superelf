@@ -1,4 +1,13 @@
 {
+  "v6.3.1": {
+    "date": "2026-12-25",
+    "time": "2026-12-26T04:01:53.555Z",
+    "features": [],
+    "fixes": [
+      "fix: 工具栏设置与日记缩略图 · Keep toolbar visible in Settings and faster full-width Journal previews"
+    ],
+    "through": "80b33e0d320d147f1bb86df82a357082a0d5b9af"
+  },
   "v6.3.0": {
     "date": "2026-12-25",
     "time": "2026-12-26T01:42:56.083Z",
