@@ -38,7 +38,7 @@ test('[webkit-ci] Journal title, lazy thumbnails and reordering survive reopen',
     }
     assert.equal(await f.locator('.pj-card,.pj-near').count(),0);
     await f.locator('.pnb-count').tap();
-    assert.equal(await f.locator('.pj-near canvas').count(),3);
+    assert.equal(await f.locator('.pj-near canvas').count(),12,'the strip fills back from the first page');
     assert.equal(await f.locator('.pj-near [aria-current]').getAttribute('data-position'),'1');
     const control=f.locator('.pnb-range');
     await control.hover({position:{x:8,y:22}}); // wait for stable bounds after rotation and keyboard dismissal
@@ -180,5 +180,34 @@ test('[webkit-ci] A title whose list save fails keeps the editor open with the r
     assert.equal(await f.locator('.pan-htitle').textContent(),'A winter walk');
     await p.evaluate(()=>PALocalSave.syncNow());
     assert.equal(JSON.parse(fs.readFileSync(dir+'/journal.json')).entries[0].title,'A winter walk');
+  }finally{await ctx.close();}
+});
+
+test('[webkit-ci] the last page fills the strip and previews never block opening',{skip,timeout:45000},async t=>{
+  await setup({from:'workspace/apps/notes'});t.after(teardown);
+  const dir=notesDir(),now=Date.now();
+  fs.mkdirSync(dir,{recursive:true});
+  const pages=Array.from({length:120},(_,i)=>({id:'p'+i,pageHtml:'<div>Page '+(i+1)+'</div>',images:[],strokes:[]}));
+  fs.writeFileSync(dir+'/entry-last.json',JSON.stringify({id:'last',template:'ruled',pages}));
+  fs.writeFileSync(dir+'/journal.json',JSON.stringify({v:1,entries:[{id:'last',title:'Book',created:now,updated:now,pc:120}]}));
+  const ctx=await newContext({viewport:{width:834,height:1194},hasTouch:true});
+  try{
+    const p=await ctx.newPage(),f=await openJournal(p);
+    await f.evaluate(async()=>{await openEntry('last');pad.goPage(119);});
+    await f.waitForFunction(()=>pad.scroll.info().cur===119);
+    const result=await f.evaluate(()=>{
+      const first=pad.printPage, drawn=[];
+      pad.printPage=(i,...args)=>{drawn.push(i);return first(i,...args);};
+      document.querySelector('.pnb-count').click();
+      const strip=document.querySelector('.pnb-sheet.on .pj-strip');
+      return {drawn:drawn.length,pages:[...strip.children].map(t=>+t.dataset.position),
+        gap:strip.getBoundingClientRect().right-strip.lastChild.getBoundingClientRect().right};
+    });
+    assert.equal(result.drawn,0);
+    assert.ok(result.pages.length>=8&&Math.abs(result.gap)<2);
+    assert.deepEqual(result.pages,result.pages.map((_,i)=>121-result.pages.length+i));
+    await f.waitForFunction(()=>[...document.querySelectorAll('.pj-strip canvas')].every(cv=>cv.getContext('2d').getImageData(3,3,1,1).data[3]));
+    await f.locator('.pj-strip [data-position="118"]').tap();
+    await f.waitForFunction(()=>pad.scroll.info().cur===117&&!pad.turning());
   }finally{await ctx.close();}
 });

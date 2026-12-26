@@ -287,11 +287,6 @@
     const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
     return {
       draw:[
-        {k:'pin',txt:()=>x.bar.hasAttribute('data-pinned')?'书写时自动隐藏工具栏 · Hide toolbar while writing':'书写时保留工具栏 · Keep toolbar visible while writing',
-          icon:()=>ico('grip'),run:()=>{
-            const keepToolbar=x.bar.toggleAttribute('data-pinned');
-            x.remember({keepToolbar});
-          }},
         {k:'handhelp',txt:label('.pan-helpink'),icon:()=>ico('handhelp'),run:press('.pan-helpink'),when:narrow},
         {k:'finger',txt:label('.pan-fingerbtn'),icon:()=>ico('hand'),run:press('.pan-fingerbtn'),when:()=>!!q('.pan-fingerbtn')?.closest('.pan-phone')},
         {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
@@ -425,7 +420,6 @@
       window.PANoteToolbar?.saveChoice(patch,pad.flash);
     }
     function restore(p){
-      if(typeof choices.keepToolbar==='boolean') el.toggleAttribute('data-pinned',choices.keepToolbar);
       st.min=typeof choices.toolbarMin==='boolean'?choices.toolbarMin:p?.min??st.min;
       st.all=typeof choices.toolbarMore==='boolean'?choices.toolbarMore:p?.all??st.all;
       sync();
@@ -434,13 +428,15 @@
     window.PAAppPrefs?.read().then(r=>{
       if(!r?.ok||!offs.length) return;
       // A tap while the profile loaded takes precedence.
-      for(const k of ['keepToolbar','toolbarMin','toolbarMore']) if(!(k in choices)) choices[k]=r.prefs[k];
+      el.toggleAttribute('data-pinned',r.prefs.keepToolbar===true);
+      for(const k of ['toolbarMin','toolbarMore']) if(!(k in choices)) choices[k]=r.prefs[k];
       window.PANoteToolbar?.restoreHelp(host,r.prefs.handwritingHelp);
       pad.restoreInk?.(window.PAAppPrefs.get());
       restore();
     });
     listen(window,'message',(e)=>{ if(e.source!==parent) return;
       const m=e.data; if(!(m&&m.pa==='prefs'&&typeof m[PREF_KEY]==='string')) return;
+      if(typeof m.keepToolbar==='boolean') el.toggleAttribute('data-pinned',m.keepToolbar);
       const p=parsePos(m[PREF_KEY]); if(p) restore(p); });
     const dr=draggable(el,{contains:(t)=>modeBtn.contains(t)||gripBtn.contains(t)},pl,save);
     el.addEventListener('click',(e)=>{ if(dr.suppressed()){ e.stopPropagation(); e.preventDefault(); return; } },true);   // a drag's release is not a tap
