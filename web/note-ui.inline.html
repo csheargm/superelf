@@ -3664,7 +3664,7 @@
       return {x:(e.clientX-r.left)/k,y:(e.clientY-r.top)/k,p:pressureOf(e)}; };
     function startStroke(e){
       drawing=true; curTool=tool; curPts=[pointAt(e)]; drawnUpto=0;
-      if(curTool==='pen') window.PANoteToolbar?.start(host,ink,curPts[0],W,H,page());
+      if(curTool==='pen') globalThis.PANoteToolbar?.start(host,ink,curPts[0],W,H,page());
       if(curTool==='highlighter') redrawPage();                 // live highlighter renders behind ink via redrawPage
       else drawStroke(inkCtx,curPts,colorFor(curTool),baseFor(curTool),curTool);   // immediate dot so a tap is visible before any move
     }
@@ -3715,7 +3715,7 @@
       if(!drawing) return;
       drawing=false;
       if(rafId){ cancelAnimationFrame(rafId); rafId=0; renderLive(); }   // flush any pending samples
-      const adjusted=curTool==='pen'&&window.PANoteToolbar?.finish(host,curPts);
+      const adjusted=curTool==='pen'&&globalThis.PANoteToolbar?.finish(host,curPts);
       if(curPts.length){
         pushUndo();
         const s=strokeOf(curPts,curTool);
@@ -4270,7 +4270,7 @@
     // on an iPad or a desktop every handler returns false and the routing below runs exactly as before.
     // A second finger drops whatever the first one started (a stroke is discarded, never saved).
     // TODO(R4): grows this over-budget file; the split seam is the routing block (see PA_PENCIL_LOG).
-    function cancelStroke(){ if(!drawing) return; window.PANoteToolbar?.cancel(host); drawing=false; strokePtr=null; curPts=[];
+    function cancelStroke(){ if(!drawing) return; globalThis.PANoteToolbar?.cancel(host); drawing=false; strokePtr=null; curPts=[];
       if(rafId){ cancelAnimationFrame(rafId); rafId=0; } redrawPage(); }
     function applyZoomLive(z,cx,cy){                           // CSS zoom only; setupCanvases re-renders at the end
       const r=stage.getBoundingClientRect(), k0=pageK()||1, k1=kFitOf(r.width)*z;
@@ -5509,7 +5509,7 @@
     host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.addEventListener('click',()=>{ userPicked=true; setColor(b.dataset.color); }));
     host.querySelectorAll('.pan-quick').forEach(b=>b.onclick=()=>{userPicked=true;setColor(b.dataset.ink);});
     q('.pan-width').onclick=()=>{inkBtn.click(); if(inkPop.classList.contains('on')) q('.pan-sizerange').focus({preventScroll:true});};
-    q('.pan-helpink').onclick=e=>window.PANoteToolbar?.help(host,e.currentTarget);
+    q('.pan-helpink').onclick=e=>globalThis.PANoteToolbar?.help(host,e.currentTarget);
     q('.pan-more').addEventListener('input',e=>{ userPicked=true; setColor(e.target.value); });   // full color picker — updates live
     q('.pan-sizerange')?.addEventListener('input',e=>{ userPicked=true; setSize(+e.target.value); });
     // Paper: template + background colour are notebook properties (NEW 1). Changing the template
