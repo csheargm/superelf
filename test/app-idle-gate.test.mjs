@@ -54,11 +54,14 @@ test('no app page or app component gates background work on visibility alone (us
   assert.deepEqual(bad, []);
 });
 
-test('the Journal: fill and read-ahead stop on PALeave.away, the leave clears the fill timer, a fill read asks for the local copy only', () => {
+test('the Journal: fill and read-ahead stop on PALeave.away, the leave clears the fill timer, fill and previews share local-first display reads', () => {
   const src = fs.readFileSync(path.join(ROOT, 'workspace', 'apps', 'notes', 'index.html'), 'utf8');
   assert.match(src, /function readAhead\(\)\{\n  if\(paAway\(\)\) return;/);
   assert.match(src, /if\(!VISITS\|\|fillBusy\|\|paAway\(\)\) return;/);
   assert.match(src, /window\.addEventListener\('pagehide',\(\)=>\{ clearTimeout\(fillT\); fillT=0; flushAll\(\); \}\);/);
-  assert.match(src, /Promise\.race\(\[paLoad\(entryPath\(e\.id\),'local'\),/, 'the fill');
+  const reader = src.slice(src.indexOf('function readDisplayCopy(id)'), src.indexOf('async function previewCopy(id)'));
+  assert.match(reader, /Promise\.race\(\[paLoad\(entryPath\(id\),'local'\),timeout\]/);
+  assert.match(src, /readDisplayCopy\(e\.id\)\.then\(m=>\{ if\(paAway\(\)\) return 'away'/, 'the idle fill');
+  assert.match(src, /decodeEntry\(await readDisplayCopy\(id\)\)/, 'the thumbnail reader');
   assert.match(src, /fresh:fresh===true\|\|fresh==='local',local:fresh==='local'/);
 });
