@@ -66,7 +66,7 @@ window.PABiblePages=(()=>{
   preference(button,KEY,on=>{
     enabled=on;
     if(on){ list.after(pager); INK.render(); }
-    else pager.remove();
+    else { pager.remove(); INK.render(); }
     button.title=on?'左右滑动逐页翻阅 · Swipe sideways by page':'左右滑动逐章翻阅 · Swipe sideways by chapter';
   });
   preference(spread,'verseSpread',on=>{ paired=on; INK.render(); });
@@ -99,6 +99,7 @@ window.PABiblePages=(()=>{
   function arrange(){
     pack();
     measure();
+    PABibleBookmarks.layout(previous.length?previous:bounds([...list.querySelectorAll('.verse')]),enabled?positions:[]);
   }
   function pack(){
     if(!paired&&!previous.length) return;
@@ -223,5 +224,114 @@ window.PABiblePages=(()=>{
     return true;
   }
   return {prepare,arrange,gestures,turn,active:()=>enabled};
+})();
+</script>
+<!-- Reading ribbons follow the first verse on a page. Device-specific page numbers never leave the reader. -->
+<style>
+.pac-ltab[data-t="bookmarks"]{flex:0 0 auto;max-width:35%;overflow-wrap:anywhere}
+#bm-ribbon{position:fixed;z-index:5;width:44px;height:48px;border:0;background:transparent;cursor:pointer;padding:0 4px 0 24px;color:var(--rubric)}
+#bm-ribbon svg{display:block;width:16px;height:40px;fill:none;stroke:currentColor;stroke-width:1.6}
+#bm-ribbon[aria-pressed=true] svg{fill:#a33830;stroke:#892e26}
+#bm-ribbon:focus-visible{outline:2px solid var(--rubric);border-radius:6px}
+</style>
+<script>
+window.PABibleBookmarks=(()=>{
+  const path='verse-bookmarks.json', list=document.getElementById('verses');
+  const ribbon=document.createElement('button');
+  ribbon.id='bm-ribbon'; ribbon.hidden=true;
+  ribbon.innerHTML='<svg viewBox="0 0 16 40" aria-hidden="true"><path d="M1 1H15V38L8 31L1 38Z"/></svg>';
+  list.after(ribbon);
+  let rows=[], stops=[], saved=[], current=null, started=false;
+  // Match an anchor to the page containing it, including the final, partly filled page.
+  function destination(row){
+    if(row===rows[0]) return 0;
+    const y=Math.min(row.top,list.scrollHeight-list.clientHeight);
+    return stops.findLast(s=>s<=y+1)??Math.max(0,y);
+  }
+  function paint(){
+    const y=list.scrollTop;
+    const row=rows.find(r=>r.bottom>y+1);
+    if(!row||!row.v.isConnected||VERSES_AT!==bookIdx+'.'+chapter){
+      if(!ribbon.hidden) ribbon.hidden=true;
+      return;
+    }
+    if(ribbon.hidden) ribbon.hidden=false;
+    const here=stops.findLast(s=>s<=y+1)??y;
+    const mark=saved.find(m=>{
+      if(m.book!==bookIdx||m.chapter!==chapter) return false;
+      const anchor=rows.find(r=>+r.v.dataset.n===m.verse);
+      return anchor&&(stops.length?Math.abs(destination(anchor)-here)<2:anchor===row||Math.abs(destination(anchor)-y)<2);
+    });
+    current=mark||{book:bookIdx,chapter,verse:+row.v.dataset.n};
+    const label=mark?'移除书签 · Remove bookmark':'添加书签 · Bookmark page';
+    if(ribbon.title!==label){
+      ribbon.title=label; ribbon.setAttribute('aria-label',label);
+      ribbon.setAttribute('aria-pressed',String(!!mark));
+    }
+  }
+  async function read(edit){
+    const r=await DATA.read(path);
+    if(!edit&&r.status===DATA.ST.failed&&(PANet.offline()||PANet.quiet(r))) return null;
+    if(r.status===DATA.ST.absent) return [];
+    const valid=m=>m&&Number.isInteger(m.book)&&BOOKS[m.book]&&Number.isInteger(m.chapter)&&
+      m.chapter>0&&m.chapter<=BOOKS[m.book][2]&&Number.isInteger(m.verse)&&m.verse>0&&Number.isFinite(m.at)&&m.at>0;
+    if(r.status!==DATA.ST.loaded||!Array.isArray(r.data)||!r.data.every(valid)) throw Error('读取书签失败 · Could not load bookmarks');
+    return r.data;
+  }
+  // Serialize refreshes and edits. Merge the tapped change into a fresh account copy.
+  let queue=Promise.resolve();
+  function refresh(edit){
+    queue=queue.then(async()=>{
+      let next=await read(edit);
+      if(!next) return;
+      if(edit){
+        const {book,chapter,verse,at}=edit;
+        next=next.filter(m=>m.book!==book||m.chapter!==chapter||m.verse!==verse);
+        if(!at) next.unshift({book,chapter,verse,at:Date.now()});
+        const result=await DATA.write(path,JSON.stringify(next),{replaces:true});
+        if(!result.ok) throw Error('书签未保存 · Bookmark not saved');
+      }
+      saved=next; paint(); paNoticeOk(path);
+    }).catch(e=>paNotice(e.message,'info',path));
+    return queue;
+  }
+  ribbon.onclick=async()=>{
+    paint();
+    if(ribbon.hidden||ribbon.disabled) return;
+    ribbon.disabled=true;
+    await refresh(current);
+    ribbon.disabled=false;
+  };
+  PANet.onBack(()=>{ if(started) refresh(); });
+  document.addEventListener('visibilitychange',()=>{ if(started&&!document.hidden) refresh(); });
+  async function open(m){
+    chatUI().closeList(); aiChat.hide();
+    if(drawPad?.isOpen?.()&&!rail) await drawPad.hide();
+    if(VERSES_AT!==m.book+'.'+m.chapter||bookIdx!==m.book||chapter!==m.chapter){
+      if(await goChapter(m.book,m.chapter)===false) return;
+    }
+    const row=rows.find(r=>+r.v.dataset.n===m.verse);
+    if(row&&row.v.isConnected){ list.scrollTop=destination(row); paint(); }
+  }
+  async function items(){
+    await refresh();
+    return saved.map(m=>({
+      id:'ribbon-'+m.book+'-'+m.chapter+'-'+m.verse, updated:m.at,
+      title:BOOKS[m.book][1]+' · '+BOOKS[m.book][0]+' '+m.chapter+':'+m.verse,
+      icon:'🔖', tab:'bookmarks', onOpen:()=>open(m)
+    }));
+  }
+  function layout(bounds,pages){
+    rows=bounds; stops=pages;
+    if(rows.length){
+      const rect=list.getBoundingClientRect();
+      ribbon.style.left=(rect.right-44)+'px';
+      ribbon.style.top=(rect.top+parseFloat(getComputedStyle(list).paddingTop))+'px';
+      if(!started){ started=true; refresh(); }
+    }
+    paint();
+  }
+  list.addEventListener('scroll',paint,{passive:true});
+  return {layout,items};
 })();
 </script>

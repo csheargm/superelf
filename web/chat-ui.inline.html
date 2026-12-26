@@ -1318,9 +1318,10 @@
     const drawer=buildDrawer({
       title:'笔记与对话 · Notes & Chats', newLabel:'＋', onNew:newChat,
       onNew2:opts.onNewNote||null, newLabel2:'📝',
-      tabs:[{key:'all',label:'全部 · All'},{key:'notes',label:'笔记 · Notes'},{key:'chats',label:'对话 · Chats'}],
+      tabs:[{key:'all',label:'全部 · All'},{key:'notes',label:'笔记 · Notes'},{key:'chats',label:'对话 · Chats'},...(opts.bookmarks?[{key:'bookmarks',label:'书签 · Bookmarks'}]:[])],
       activeId:()=>_sel, summary:opts.summary,   // summary: the host's period-summary hooks (plan E)
       items:async()=>{
+        const bookmarks=opts.bookmarks?.();
         let convos=[]; try{ const r=await req({kind:'app-convos'}); convos=(r&&r.ok&&r.convos)||[]; }catch{ convos=[]; }   // R5: empty on failure → drawer shows "Nothing here yet"
         let aug=[]; if(opts.listAugment){ try{ aug=(await opts.listAugment())||[]; }catch{ aug=[]; } }   // R5: an augment failure never blanks the chat list
         const out=[];
@@ -1338,6 +1339,7 @@
           // and the list fills with one-exchange threads for the same verse. The host owns the
           // map, so it is told; a host that keeps its own convoMap has it cleared here.
           onDelete:async()=>{ await req({kind:'convo-delete',convoId:c.id}); unbindConvo(c.id); if(curConvo===c.id) newChat(); } });
+        if(bookmarks) out.push(...await bookmarks);
         return out;
       }
     });

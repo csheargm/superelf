@@ -206,6 +206,11 @@
     const scan=(ts)=>{ for(const t of ts) for(const l of lefts){ const T=clampT(t), box={left:l,top:T,right:l+w,bottom:T+h}, n=cost(ctrls,box)+(hit(a,box)?own:0);
       if(!best||n<best.n) best={t:T,l,n}; if(n===0) return; } };
     scan(tops);
+    // When a corner control blocks both positions, try just inside the
+    // button. Keep large anchors (e.g. a facing page) over their own column.
+    if(best.n>=TEXT_W&&a.width<w&&(a.left+a.right)/2>W*RIGHT_THIRD){
+      lefts.push(clampL(a.left-w)); scan(tops);
+    }
     if(beside&&best.n>0) best=sideOf(tip,a,ctrls,g)||best;
     // Text alone never sends a tip far from its anchor (R13 2026-12-13: on an iPad Bible page every spot by Search covered a
     // verse, and the tip went 290px down into the chapter, where it read like a note on the verse): past TEXT_NEAR_PX from
