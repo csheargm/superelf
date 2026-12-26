@@ -1,4 +1,13 @@
 {
+  "v6.3.3": {
+    "date": "2026-12-25",
+    "time": "2026-12-26T06:23:54.118Z",
+    "features": [],
+    "fixes": [
+      "fix: 日记缩略图滑动与翻页 · Swipe Journal previews, load older thumbnails and keep Select and Text across turns"
+    ],
+    "through": "09157bb8fd3dbb2a5455ce7bb59ced21f808b841"
+  },
   "v6.3.2": {
     "date": "2026-12-25",
     "time": "2026-12-26T05:01:55.171Z",
