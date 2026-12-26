@@ -1,4 +1,13 @@
 {
+  "v6.3.0": {
+    "date": "2026-12-25",
+    "time": "2026-12-26T01:42:56.083Z",
+    "features": [
+      "feat: 每页纸张、手写辅助与工具栏同步 · Per-page paper, handwriting help, synced PANote tools and Journal navigation"
+    ],
+    "fixes": [],
+    "through": "7a840d3dfe605393848f8fa58d93f76ecf8a6ec7"
+  },
   "v6.2.0": {
     "date": "2026-12-25",
     "time": "2026-12-26T00:02:09.901Z",
