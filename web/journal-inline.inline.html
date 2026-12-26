@@ -26,7 +26,9 @@ window.PAJournalInline=(()=>{
     bar.append(start);
     start.onclick=()=>{
       const cursor=pad.writingPoint()||point;
-      dismiss(chat);
+      // Close an open suggestion but keep the saved cursor: on phones focus is already in the composer, so a retry
+      // after Dismiss has no live cursor and used to fall back to the page end (nightly 2026-12-26).
+      cards.get(chat)?.(); point=cursor||null;
       const page=PANote.memoryPage(pad);
       const layer=pad.el.querySelector('.pan-textlayer:not([aria-hidden="true"])');
       const text=()=>layer?.innerText.trim().slice(-800);
@@ -82,7 +84,7 @@ window.PAJournalInline=(()=>{
           const value=field.value.trim();
           if(!value) return edit.click();
           if(!same()||!(cursor?cursor.insert(value):pad.appendAnswer(value))) return stale();
-          close();
+          close(); point=null;   // the page changed under the saved cursor
           if(chat.el.classList.contains('pac-fs')) chat.el.querySelector('.pac-close')?.click();
         };
         show();

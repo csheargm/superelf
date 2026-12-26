@@ -172,6 +172,24 @@ test('[webkit-ci] a swipe to another day while the day just turned to is still r
   } finally { await ctx.close(); }
 });
 
+test('[webkit-ci] 无页可翻时横扫不清除选择 · a sideways selection with no page to turn to keeps its selection', { skip: skip || tooEarly, timeout: 90000 }, async () => {
+  const { ctx, frame } = await open();
+  try {
+    await frame.evaluate(() => openEntry('d1'));   // eslint-disable-line no-undef
+    await frame.waitForFunction(() => curId === 'd1');   // eslint-disable-line no-undef
+    await frame.evaluate(() => pad.goPage(0)); await quiet(frame);   // eslint-disable-line no-undef
+    assert.deepEqual(await where(frame).then((w) => [w.id, w.lbl]), ['d1', '1 / 4'], 'control: the first page of the book, no page before it');
+    await frame.locator('.pan-tool[data-tool=select]:visible').first().click();
+    await frame.evaluate(DRAG);
+    // A fast level sweep to the right (a swipe to the page before, and there is none), then down around the top row.
+    const sel = await frame.evaluate(async () => {
+      const pts = [[.03, .075], [.12, .075], [.21, .075], [.3, .075], [.39, .075], [.5, .085], [.62, .1], [.75, .112]];
+      await __drag.run(pts.map(([x, y]) => __drag.at(x, y)));   // eslint-disable-line no-undef
+      return pad.inkBoxes().sel; });   // eslint-disable-line no-undef
+    assert.ok(sel && sel.w > 0.3, 'the row inside the box is selected: ' + JSON.stringify(sel));
+    assert.deepEqual(await where(frame).then((w) => [w.id, w.lbl]), ['d1', '1 / 4'], 'and no page turned');
+  } finally { await ctx.close(); }
+});
 for (const mode of ['select', 'text']) test(`[webkit-ci] ${mode} stays active when swiping within and across Journal entries`, { skip: skip || tooEarly, timeout: 90000 }, async () => {
   const { ctx, frame } = await open();
   try {

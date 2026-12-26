@@ -2569,6 +2569,12 @@
       // its own words. All the fills used to go down first and every word after them, so words lying under a solid box
       // (flowing text, an earlier box) showed through it in print and in page pictures (nightly 2026-12-25).
       const boxOf=(node)=>node.closest('[data-pan-box]');
+      // ONE pass over the page groups its text, cells and list items by box. Each box used to walk the whole page
+      // again, so a page of many boxes drew in quadratic time (nightly 2026-12-26).
+      const group=(nodes,owner)=>{ const m=new Map(); for(const n of nodes){ const k=owner(n); if(m.has(k)) m.get(k).push(n); else m.set(k,[n]); } return m; };
+      const texts=[]; { const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+        for(let n;(n=walk.nextNode());) if(/\S/.test(n.nodeValue)&&n.parentElement) texts.push(n); }
+      const textOf=group(texts,n=>boxOf(n.parentElement)), cellOf=group(el.querySelectorAll('td,th'),boxOf), itemOf=group(el.querySelectorAll('li'),boxOf);
       for(const scope of [null,...el.querySelectorAll('[data-pan-box]')]){
         // A box fill covers its whole rectangle, including the space between lines and after the last word.
         const fill=scope&&getComputedStyle(scope).backgroundColor;
@@ -2576,10 +2582,8 @@
           const r=rel(scope.getBoundingClientRect());
           ctx.fillStyle=fill; ctx.fillRect(r.left,r.top,r.width,r.height);
         }
-        const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
-        for(let n;(n=walk.nextNode());){
-          if(!/\S/.test(n.nodeValue)) continue;
-          const pe=n.parentElement; if(!pe||boxOf(pe)!==scope) continue;
+        for(const n of textOf.get(scope)||[]){
+          const pe=n.parentElement;
           const cs=getComputedStyle(pe), fsz=parseFloat(cs.fontSize)||18;
           ctx.font=[cs.fontStyle,cs.fontWeight,cs.fontSize,cs.fontFamily].join(' ');
           const tm=ctx.measureText('Hg'), desc=tm.fontBoundingBoxDescent||fsz*0.22;
@@ -2599,8 +2603,7 @@
         // the table. Same class of omission as list markers below: content that is not a text node
         // is invisible to a renderer built out of Ranges, and printing a table as loose columns of
         // words would be worse than not printing it.
-        for(const cell of el.querySelectorAll('td,th')){
-          if(boxOf(cell)!==scope) continue;
+        for(const cell of cellOf.get(scope)||[]){
           const r=rel(cell.getBoundingClientRect()); if(!(r.width>0&&r.height>0)) continue;
           const cs=getComputedStyle(cell);
           const bg=cs.backgroundColor;
@@ -2615,8 +2618,7 @@
         }
         // ::marker is a pseudo-element with no text node and no Range, so a transcription misses it
         // and a bulleted list prints as unmarked paragraphs. Drawn from the item's own box instead.
-        for(const li of el.querySelectorAll('li')){
-          if(boxOf(li)!==scope) continue;
+        for(const li of itemOf.get(scope)||[]){
           const lr=rel(li.getBoundingClientRect()), cs=getComputedStyle(li), fsz=parseFloat(cs.fontSize)||18;
           ctx.font=[cs.fontStyle,cs.fontWeight,cs.fontSize,cs.fontFamily].join(' ');
           const desc=ctx.measureText('Hg').fontBoundingBoxDescent||fsz*0.22;
@@ -4229,9 +4231,9 @@
         if(v!=='flip'){ flipTouch=null; pdec('flip-refused-'+v,e); return; }   // slow slide or diagonal = a hand, not a swipe
         if(!flipTouch.canFlip){ flipTouch=null; return; }       // horizontal, but flipping is off (or palm/pen-refused) — release it
         if(imeOpen()){ flipTouch=null; pdec('flip-refused-ime',e); return; }   // an IME word opened after finger-down: the flip would replace the page under it (GPT review r1)
-        if(flipTouch.select&&clearSelection()) redrawPage();
         const dir=flipTouch.dir || (dx<0?1:-1);                 // gutter fixed dir; else swipe-left→next(+1), swipe-right→prev(-1)
-        if(spreadView&&spreadView.on()){ e.preventDefault(); pdec('spread-swipe',e);   // two pages: a swipe turns the whole spread (by two)
+        if(spreadView&&spreadView.on()){ e.preventDefault(); pdec('spread-swipe',e);
+          if(flipTouch.select&&clearSelection()) redrawPage();   // two pages: a swipe turns the whole spread (by two)
           const h=spreadView.drag(dir,flipTouch.x0,flipTouch.y0);                     // live: the leaf follows the finger (Curl)
           // No live leaf (Slide, reduced motion, or no note past this one's edge): nothing turns yet. The button turn runs at
           // RELEASE, under the same FLIP_THRESH / flick rule as the live drag (fingerFlipEnd); a short swipe turns nothing.
@@ -4244,6 +4246,8 @@
         // followed the finger, so it read as "no animation". It is now the same live drag as an in-note flip.
         const target=cur+dir, edge=target<0||target>=NB.pages.length;
         if(edge&&!edgeCan(dir)){ flipTouch=null; return; }
+        // Only a swipe that can turn takes the selection: with no page that way it used to be wiped for nothing (nightly 2026-12-26).
+        if(flipTouch.select&&clearSelection()) redrawPage();
         // Commit and return the phone editor to its sheet before taking the curl snapshot.
         if(phoneType?.isOpen()) phoneType.close();
         flipTouch.dir=dir; flipTouch.started=true; flipTouch.edge=edge;

@@ -58,3 +58,23 @@ test('revoking a source still drops descendants of an evicted answer · 撤销�
   elfMemory(ws,{op:'hide',id:source,text:'x',version:elfMemory(ws,{op:'list'}).version});
   assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')).turns,[]);
 });
+
+test('the origin cap counts what the save keeps, after its own eviction · 来源上限按本次淘汰后的数量计算',t=>{
+  const ws=fs.mkdtempSync(path.join(os.tmpdir(),'pa-memory-'));
+  t.after(()=>rmTemp(ws));
+  const file=path.join(ws,'elf-memory.json');
+  let state=elfMemory(ws,{op:'list'});
+  state=elfMemory(ws,{op:'history',on:true,version:state.version});
+  const ask={mode:'ask',message:'q',memory:{version:state.version,ids:[],automatic:true,remember:true}};
+  const group=id=>createHash('sha256').update(JSON.stringify(['@elf',id])).digest('hex');
+  const keys=n=>Array.from({length:n},(_,i)=>'source-'+i);
+  for (let i=0;i<100;i++) assert.equal(memoryAnswer(ws,ask,'a'+i).remembered,true);
+  const turns=()=>JSON.parse(fs.readFileSync(file,'utf8')).turns;
+  const oldest=group(turns().at(-1).id), kept=group(turns()[0].id);
+  // This save evicts the oldest turn, so its id is dropped and ORIGIN_CAP ids remain.
+  assert.equal(memoryAnswer(ws,ask,'evicts',[...keys(ORIGIN_CAP),oldest]).remembered,true);
+  assert.equal(turns()[0].origins.length,ORIGIN_CAP);
+  assert.ok(!turns()[0].origins.includes(oldest));
+  // Control: an id that stays listed still counts, so the same size is refused.
+  assert.equal(memoryAnswer(ws,ask,'over',[...keys(ORIGIN_CAP),kept]).remembered,false);
+});
