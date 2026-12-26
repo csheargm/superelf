@@ -84,3 +84,21 @@ test('[webkit-ci] dismiss, late response and changed page cannot write into anot
     assert.doesNotMatch(JSON.stringify(readNoteJson(notesDir()+'/entry-one.json')),/tomorrow/);
   }finally{await ctx.close();}
 });
+test('[webkit-ci] 取消后再续写仍在原光标处 · Continue after Dismiss keeps the cursor on a phone',{skip,timeout:60000},async()=>{
+  const {ctx,f,card}=await open(390);
+  try{
+    const field=card.locator('textarea');
+    assert.equal(await field.inputValue(),'I found my sketchbook.','control: the first preview ends at the cursor');
+    await card.locator('button').last().tap();
+    await card.waitFor({state:'hidden'});
+    await f.locator('.pj-continue:visible').tap();
+    assert.equal(await field.inputValue(),'I found my sketchbook.','the retry still ends at the cursor, not at the page end');
+    // On another page the saved cursor is stale: Continue falls back to that page's end, as before.
+    await card.locator('button').last().tap();
+    await card.waitFor({state:'hidden'});
+    await f.evaluate(()=>pad.goPage(1));
+    await f.waitForFunction(()=>pad.scroll.info().cur===1&&!pad.turning());
+    await f.locator('.pj-continue:visible').tap();
+    assert.equal(await field.inputValue(),'Another page');
+  }finally{await ctx.close();}
+});

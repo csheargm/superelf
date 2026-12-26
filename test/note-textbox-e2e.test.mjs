@@ -82,7 +82,7 @@ test('[webkit-ci] 页面图片里不透明文本框盖住下面的字 · an opaq
     const layer=f.locator('.pan-textlayer.pan-txted');
     // Red words in the flowing text and in an earlier box; a later solid box lies over the left part of both.
     const red='<span style="color:#ff0000"><b>'+'MMMM '.repeat(12)+'</b></span>';
-    await write(layer,'<div>'+red+'</div>'.repeat(4)+
+    await write(layer,('<div>'+red+'</div>').repeat(4)+
       '<div data-pan-box="1,300" data-pan-width="90">'+red+'</div>'+
       '<div data-pan-box="1,0" data-pan-width="40" style="background-color:#a3c9fb">Top<br><br><br><br><br><br><br><br><br><br><br><br><br><br>End</div>');
     await drawMode(f);
@@ -108,5 +108,35 @@ test('[webkit-ci] 页面图片里不透明文本框盖住下面的字 · an opaq
     assert.ok(seen.box[2]>seen.box[0]&&seen.box[3]-seen.box[1]>350,'the solid box is in the picture and reaches past both red blocks: '+seen.box);
     assert.ok(seen.upper>200&&seen.lower>200,'control: the red words beside the box (flowing text and the earlier box) are drawn: '+JSON.stringify(seen));
     assert.equal(seen.inside,0,'no red word shows through the solid box');
+  }finally{await ctx.close();}
+});
+
+test('[webkit-ci] 文本框再多，页面图片也只遍历一次文字 · the page picture walks the writing once, however many text boxes',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'}); t.after(teardown);
+  const ctx=await newContext({viewport:{width:820,height:1180}});
+  try{
+    const page=await ctx.newPage();
+    const f=await openJournal(page);
+    page.setDefaultTimeout(10000);
+    const walks=async boxes=>{
+      await textMode(f);
+      await write(f.locator('.pan-textlayer.pan-txted'),'<div>Flow</div>'+Array.from({length:boxes},(_,i)=>'<div data-pan-box="'+(1+i%4*24)+','+(60+i*40)+'" data-pan-width="20">Box '+i+'</div>').join(''));
+      await drawMode(f);
+      await f.evaluate(()=>flushAll());
+      return f.evaluate(()=>{
+        const make=document.createTreeWalker; let made=0;
+        document.createTreeWalker=function(...a){ made++; return make.apply(this,a); };
+        try{
+          const cv=document.createElement('canvas'); cv.width=1100; cv.height=1600;
+          const c=cv.getContext('2d'); let words=0; const fill=c.fillText; c.fillText=function(...a){ words++; return fill.apply(this,a); };
+          pad.printPage(0,c,1,cv.height,null,null);
+          return {made,words};
+        }finally{ document.createTreeWalker=make; }
+      });
+    };
+    const few=await walks(2), many=await walks(16);
+    assert.ok(few.words>=5&&many.words>=33,'control: every box is drawn: '+JSON.stringify([few,many]));
+    assert.ok(few.made>0,'control: the picture reads the writing with a tree walk');
+    assert.equal(many.made,few.made,'the number of walks does not grow with the number of boxes');
   }finally{await ctx.close();}
 });
