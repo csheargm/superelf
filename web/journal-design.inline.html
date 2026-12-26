@@ -274,7 +274,7 @@ window.PAJournalDesign=(()=>{
     strip.onpointerdown=e=>{
       if(!e.isPrimary||e.button!==0) return;
       const step=strip.firstChild.offsetWidth+parseFloat(getComputedStyle(strip).columnGap);
-      drag={id:e.pointerId,x:e.clientX,start:range.valueAsNumber,step};
+      drag={id:e.pointerId,x:e.clientX,y:e.clientY,start:range.valueAsNumber,step};
     };
     strip.onpointermove=e=>{
       if(e.pointerId!==drag?.id) return;
@@ -290,8 +290,15 @@ window.PAJournalDesign=(()=>{
         range.dispatchEvent(new Event('change'));   // one preview step per thumbnail
       }
     };
+    // Suppress the compatibility click on the paper underneath the dismissed sheet.
+    strip.addEventListener('touchend',e=>e.preventDefault(),{passive:false});
     strip.onpointerup=strip.onpointercancel=e=>{
-      if(e.pointerId===drag?.id) drag=null;
+      if(e.pointerId!==drag?.id) return;
+      const tap=e.type==='pointerup'&&!drag.moved&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<8;
+      drag=null;
+      // Chromium can omit the first touch click after a swipe. Activate on lift,
+      // keeping the normal button click for a mouse, keyboard or screen reader.
+      if(tap&&e.pointerType==='touch') e.target.closest('button')?.click();
     };
   }
 
@@ -350,7 +357,7 @@ window.PAJournalDesign=(()=>{
         const tile=document.createElement('button'), cv=document.createElement('canvas');
         tile.type='button';tile.dataset.position=n;
         if(n===pos) tile.setAttribute('aria-current','page');
-        tile.onclick=()=>go(n);
+        tile.onclick=()=>{if(visible()) go(n);};
         cv.width=128;cv.height=Math.round(128*info.sheet/info.W);
         tile.append(cv,String(n));strip.append(tile);
         const {id,page}=PANoteBook.locate(book.list,n);

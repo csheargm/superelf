@@ -280,7 +280,12 @@ test('[webkit-ci] cold strip shows older Journal entries when idle fill has not 
     await f.waitForFunction(()=>document.querySelector('.pj-strip [aria-current]')?.dataset.position==='19',null,{timeout:3000});
     assert.equal(await f.locator('.pnb-range').inputValue(),'19');
     assert.equal(await f.evaluate(()=>curId),'day127','browsing does not open a page');
+    await f.evaluate(()=>{
+      window.tileClicks=[];
+      document.addEventListener('click',e=>window.tileClicks.push(e.target.closest('[data-position]')?.dataset.position),true);
+    });
     await f.locator(tile).tap();
     await f.waitForFunction(()=>curId==='day17'&&document.querySelector('.pan-textlayer').textContent.includes('Entry day17'));
+    assert.deepEqual(await f.evaluate(()=>window.tileClicks),['17'],'one activation and no click through to the paper');
   }finally{await ctx.close();}
 });
