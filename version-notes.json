@@ -1,4 +1,13 @@
 {
+  "v6.4.0": {
+    "date": "2026-12-25",
+    "time": "2026-12-26T07:58:22.652Z",
+    "features": [
+      "fix: 手机和平板文字模式跨日卷页 · Curl across dates in Text mode on phones and tablets"
+    ],
+    "fixes": [],
+    "through": "4b5bd3480161bf172b70777d31d943f962a3325c"
+  },
   "v6.3.4": {
     "date": "2026-12-25",
     "time": "2026-12-26T07:11:04.668Z",
