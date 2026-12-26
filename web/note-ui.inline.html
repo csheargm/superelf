@@ -393,6 +393,8 @@
    place the caret and type — even though the pad suppresses selection everywhere else. The
    placeholder shows only in this state, so it never floats over the canvas in a drawing tool. */
 .pan-textlayer.pan-txted{pointer-events:auto;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+/* Keep horizontal page turns in PANote while the browser handles vertical scrolling and pinch. */
+.pan-textlayer.pan-txted.pan-turnable{touch-action:pan-y pinch-zoom}
 .pan-textlayer.pan-txted:empty:before{content:attr(data-ph);color:var(--muted,#888);pointer-events:none}
 /* Outgoing rich-text overlay during a page-flip: a static clone that slides out with the
    flip canvas snapshot (the canvas can't hold HTML text). Removed when the flip ends.
@@ -2909,6 +2911,7 @@
     // flips it editable (.pan-txted): put the cursor and type;
     // text flows down and wraps at the page width. The page's HTML persists as page.pageHtml.
     const tapPads=new Set();                                   // pad lines THIS feature added and nobody has typed into yet (tap-to-line, below)
+    textLayer.classList.toggle('pan-turnable',PAGES);
     let phoneType=null;                                        // the phone typing view's handle (web/note-phonetype.inline.html), set below
     let txtEdit=null;                                          // {el:region} while the T tool is active (region editable); null otherwise
     const PH='点按输入 · Tap to type';    // placeholder for the empty page (shown only in the T tool)
@@ -4186,7 +4189,7 @@
     // disarming the vertical one. penNear()/flipping still gate both: a palm must not scroll the
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
-      if(phoneType&&phoneType.isOpen()) return false;            // the phone editor is open: a swipe in it never turns the page under it (GPT review r2)
+      if(phoneType?.isOpen()&&(!PAGES||scrollView||!window.getSelection()?.isCollapsed)) return false;
       if(flipping||(spreadView&&spreadView.turning())||imeOpen()||penNear()) return false;      // mid-flip (or a spread leaf still settling: one turn per release) / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
       const canFlip=!scrollView&&PAGES&&e.isPrimary!==false&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
@@ -4219,6 +4222,7 @@
         const v=swipeVerdict(dx,dy,flipTouch.t1-flipTouch.t0,evMs(e)-flipTouch.t1);
         if(v==='arming'){ pdec('arming',e); return; }
         if(v==='rested'){ flipTouch=null; pdec('palm-rested',e); return; }
+        if(v==='scroll'&&phoneType?.isOpen()){ flipTouch=null; return; }
         if(v==='scroll'&&flipTouch.big){ flipTouch=null; pdec('palm-no-scroll',e); return; }   // a palm-sized contact scrolls nothing either
         if(v==='scroll'&&stage.classList.contains(NATIVE_CLS)){ flipTouch=null; pdec('native-scroll',e); return; }   // scroll view: the browser scrolls it, with momentum
         if(v==='scroll'){ scrollTouch={id:flipTouch.id,y:e.clientY}; flipTouch=null; pdec('to-scroll',e); return; }   // vertical → scroll the page, not a flip
@@ -4240,6 +4244,8 @@
         // followed the finger, so it read as "no animation". It is now the same live drag as an in-note flip.
         const target=cur+dir, edge=target<0||target>=NB.pages.length;
         if(edge&&!edgeCan(dir)){ flipTouch=null; return; }
+        // Commit and return the phone editor to its sheet before taking the curl snapshot.
+        if(phoneType?.isOpen()) phoneType.close();
         flipTouch.dir=dir; flipTouch.started=true; flipTouch.edge=edge;
         try{ const s=getSelection&&getSelection(); if(s&&s.removeAllRanges) s.removeAllRanges(); }catch(_){ /* drop any partial text selection when a flip begins over the editable page */ }
         try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(_){ /* best-effort; moves still fire while the finger is over the surface */ }
@@ -6018,6 +6024,7 @@
       navChanged:()=>updatePageLabel(),
       // The scroll view's hooks (PANoteScroll). set(v): v={layout(),top(),goTo(i)} or null for the flip view.
       scroll:{ set:(v)=>{ settleFlipNow(); dropFlip('flip-scroll-mode'); scrollView=v||null; viewI=-1; if(v) dropPeeks();   // a swipe armed in the other mode does not carry over; the scroll view has no day previews
+        textLayer.classList.toggle('pan-turnable',PAGES&&!scrollView);
         setupCanvases(); syncToolsTop(); syncPan(); relabel(); },   // the counter and ‹ › name the live page again in flip view
         showView:()=>scrollView?.showView?.()??true,
         position:()=>scrollView&&scrollView.position&&scrollView.position(),
