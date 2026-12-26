@@ -50,7 +50,7 @@ body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
 .paw-win .pac-title,.pac-fs .pac-title{font:600 17px Georgia,"Songti SC","PingFang SC",serif}
 .pac .pac-m.me{color:var(--pj-ink);background:var(--pj-soft);border:0}
 .pac .pac-m.ai{background:none;color:var(--pj-ink);border:0}
-body .pa-notice.info{background:var(--accent-fill)}
+body .pa-notice.info{background:var(--pj-paper);color:var(--pj-ink);border:1px solid var(--pj-rule);font-weight:500;box-shadow:0 1px 5px #0002}
 .pac .pac-go{background:var(--pj-cover);color:#fff}
 .pac .pac-row{box-shadow:0 4px 18px #12352e16;border-color:var(--pj-rule)}
 .pj-helper{display:flex;align-items:center;gap:6px;padding:6px 10px;overflow:auto;flex-shrink:0;border-bottom:1px solid var(--pj-rule)}
@@ -225,6 +225,7 @@ window.PAJournalDesign=(()=>{
     // WebKit may deliver touchend without a click when dismissing the drawer search keyboard.
     const dismiss=document.createElement('button');
     dismiss.type='button';dismiss.className='pj-dismiss';dismiss.setAttribute('aria-label','收起列表 · Close journal list');
+    dismiss.addEventListener('pointerdown',e=>e.preventDefault()); // keep the typing caret on dismissal
     dismiss.addEventListener('touchend',e=>{e.preventDefault();dismiss.click();},{passive:false});
     c.pad.el.append(dismiss);
     const sheet=c.pad.el.querySelector('.pnb-sheet');

@@ -30,22 +30,26 @@ const fingerDrag = (frame) => frame.evaluate(() => {
   ink.dispatchEvent(ev('pointerdown', ys[0])); for (const y of ys.slice(1)) ink.dispatchEvent(ev('pointermove', y)); ink.dispatchEvent(ev('pointerup', ys[4]));
 });
 const tool = (frame, t) => frame.evaluate((x) => document.querySelector(`.pan-tool[data-tool="${x}"]`).click(), t);
-const sync = (p) => p.evaluate(() => PALocalSave.syncNow());   // eslint-disable-line no-undef -- the shell's own store
+const sync = async (p,frame,expected) => {
+  assert.equal(await frame.evaluate(()=>pad.inkBoxes().strokes.length),expected,'stroke count before saving');
+  await frame.evaluate(()=>flushAll()); // send the debounced edit before asking the shell to sync
+  await p.evaluate(()=>PALocalSave.syncNow());
+};   // eslint-disable-line no-undef -- the shell's own store
 const saved = (id) => readNoteJson(file(id)).pages[0].strokes;
 
 async function open() {
   const ctx = await newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true }); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '0'); localStorage.setItem('pa_fingerdraw', '1'); } catch { /* app frame */ } });
   const frame = await openJournal(p); await drawMode(frame);
-  await waitFor(() => frame.evaluate(() => document.querySelector('.pan-fingerbtn.on, .pan-fingercb:checked') !== null), 5000);
+  await waitFor(() => frame.evaluate(() => document.querySelector('.pan-fingerbtn.on, .pan-fingercb:checked') !== null), 'finger drawing enabled', {timeoutMs:5000});
   return { ctx, p, frame };
 }
 
 test('finger drawing on, eraser selected: a finger drag over a stroke erases it and draws nothing', { skip, timeout: 120000 }, async () => {
   seed('fe'); const { ctx, p, frame } = await open();
   try {
-    await tool(frame, 'erase'); await fingerDrag(frame); await sync(p);
-    await waitFor(() => saved('fe').length === 0, 10000);
+    await tool(frame, 'erase'); await fingerDrag(frame); await sync(p,frame,0);
+    await waitFor(() => saved('fe').length === 0, 'the updated ink on disk', {timeoutMs:10000});
     assert.deepEqual(saved('fe').map((s) => s.id), [], 'the crossed stroke is erased and no finger stroke was added');
     assert.ok(readNoteJson(file('fe')).pages[0].del && 'seed0.3' in readNoteJson(file('fe')).pages[0].del, 'the erase is a tombstone, so it merges');
   } finally { await ctx.close(); }
@@ -54,8 +58,8 @@ test('finger drawing on, eraser selected: a finger drag over a stroke erases it 
 test('control: the same finger drag with the pen selected adds a stroke (the touch reaches the ink)', { skip, timeout: 120000 }, async () => {
   seed('fp'); const { ctx, p, frame } = await open();
   try {
-    await tool(frame, 'pen'); await fingerDrag(frame); await sync(p);
-    await waitFor(() => saved('fp').length === 2, 10000);
+    await tool(frame, 'pen'); await fingerDrag(frame); await sync(p,frame,2);
+    await waitFor(() => saved('fp').length === 2, 'the updated ink on disk', {timeoutMs:10000});
     assert.equal(saved('fp').length, 2, 'the seed stroke plus the finger stroke');
   } finally { await ctx.close(); }
 });

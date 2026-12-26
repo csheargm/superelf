@@ -192,7 +192,8 @@ test('a pasted raw URL: select it with its brackets, Link opens filled, ONE Appl
   const errors = []; page.on('pageerror', (e) => errors.push(String(e)));
   const frame = await openJournal(page);
   await textMode(frame);
-  await page.waitForTimeout(200);                                            // T mode's own caret-to-end lands first
+  // The first outside click only dismisses the drawer. Place the caret before pasting.
+  await frame.locator('.pan-textlayer.pan-txted').click();
   await page.keyboard.press('Enter');
   await page.keyboard.insertText(`Here's the summary (${URL_}):`);          // a paste, as the owner did
   // Drag from just before "(" to just after ":" — the brackets and the colon come along, as they do by hand.

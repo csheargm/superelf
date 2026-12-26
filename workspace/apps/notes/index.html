@@ -1324,6 +1324,7 @@ async function boot(){
   // After the note is on screen: a design it names that is one of MY templates paints once these
   // arrive (PAStationery redraws the page). A failure is NAMED, keyed to the index it is about.
   if(STN_STORE) STN_STORE.loadMine().catch(e=>({ok:false,error:(e&&e.message)||String(e)})).then(m=>{ if(m.ok) paNoticeOk(STN_STORE.INDEX);
+    else if(m.code==='timeout') PANet.report(m,()=>paNotice('模板暂不可用 · Templates temporarily unavailable','info',STN_STORE.INDEX));
     else PANet.report(m,()=>paNotice(STN_NOT_LOADED+' — '+m.error,'',STN_STORE.INDEX)); });
 }
 // A throw here must not white-screen the app — but it must not look healthy either: writes stay
