@@ -524,10 +524,12 @@ function renderJobDraft(d){
 const schedText=(s)=> !s||!s.time ? '—' : (s.day===undefined ? '每日 '+s.time+' · daily '+s.time
   : '周'+'日一二三四五六'[s.day]+' '+s.time+' · '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][s.day]+' '+s.time);   // "中文 · English", each side whole (web/lang.js)
 function renderMsgs(msgs){ $('#log').innerHTML=''; let lastU=''; for(const m of (msgs||[])){ if(m.role==='md'){ const el=add('','',renderMd(m.text)); addActions(el,'response',m.text,lastU); addTook(el,m.ms,m.by); /* the stored duration — reopening a chat keeps it */ if(m.selfpub) PASelfPub.attach(el,m.selfpub); /* 发布 · Publish again on reopen (docs/adr/0044) */ } else { const el=add(m.role,m.text); if(m.role==='me'){ lastU=m.text; addActions(el,'prompt',m.text); renderAtts(el,m.attachments); } } } }
-let allConvos=[];
+let allConvos=[],convoListGeneration=0;
 async function loadConvos(){
+  const generation=++convoListGeneration;
   let list=[]; try{ list=await (await api('/api/convos')).json(); }catch{}
-  allConvos=list;
+  if(generation!==convoListGeneration) return;   // opening the drawer may have requested a newer list
+  allConvos=Array.isArray(list)?list:[];
   renderConvos();
 }
 // Chats by day, 5 recent + 更多 · More (web/home-look.js); the expansion lasts until the drawer is reopened.
@@ -1271,12 +1273,13 @@ function requestAppList(){
   return latestAppList;
 }
 // Both sections need the same list. Wait for saved order only on the first draw.
-function refreshAppSections(profileReady=Promise.resolve()){
+function refreshAppSections(profileReady=Promise.resolve(),{homeFirst=false}={}){
   const appList=requestAppList();
   // A refresh may already have drawn before the profile supplied the order.
   // Redraw the latest list once with that order, without fetching again.
   const grid=profileReady.finally(()=>drawLatestApps(latestAppList));
-  return Promise.allSettled([grid,loadFamilyApps(appList)]);
+  const both=Promise.allSettled([grid,loadFamilyApps(appList)]);
+  return homeFirst?grid:both;
 }
 async function loadApps(){ return drawLatestApps(requestAppList()); }
 async function drawLatestApps(appList){
@@ -3012,8 +3015,9 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
     PAUsage.start();   // owner only: the usage counter (web/usage.js, docs/adr/0052)
     if(window.PADemoAdmin) PADemoAdmin.refresh();   // owner only: ⋯ → 演示管理 · Demo admin on the private node (lib/demo-admin-ui.mjs)
   },0);
+  if(!convoId) loadConvos();   // drawer history can arrive after Home. openConvo loads it for an active chat.
   await Promise.allSettled([
-    modelsReady, refreshAppSections(profileReady), loadConvos(),
+    modelsReady, refreshAppSections(profileReady,{homeFirst:true}),
     convoId?openConvo(convoId):Promise.resolve()
   ]);
   if(!convoId) showEmptyState();

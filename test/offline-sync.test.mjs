@@ -21,7 +21,7 @@ const nb = (updated, pages) => JSON.stringify({ v: 3, id: 'n1', created: 1, upda
 
 // PAOffline (the queue) and PASync over one in-memory store; the node is a map of files plus
 // switches: `reachable`, `postFail` (a reply for the next POST), `readNet` (GET fails as the network).
-function harness({ uid = 'u1', db = 'yes' } = {}) {
+function harness({ uid = 'u1', db = 'yes', retry } = {}) {
   const f = fakeIndexedDB(), line = lineStub();
   const node = { files: new Map(), reachable: true, postFail: null, readNet: false, posts: [], reads: [] };
   let now = 1000;
@@ -29,7 +29,7 @@ function harness({ uid = 'u1', db = 'yes' } = {}) {
   const o = makeOffline({ db: store, uid: () => uid, now: () => ++now, onLine: () => true, line: () => line,
     fetchJson: async () => ({ warm_files: 50 }), remember: () => {}, recall: () => null, onNet: null });
   const key = (slug, path) => `${slug}/${path}`;
-  const s = makeSync({ db: store, uid: () => uid, now: () => ++now,
+  const s = makeSync({ db: store, uid: () => uid, now: () => ++now, retry,
     reachable: async () => node.reachable,
     read: async (slug, path) => { node.reads.push(path); if (node.readNet) return NET; const t = node.files.get(key(slug, path)); return t == null ? { ok: false, code: 'not-found', status: 404 } : { ok: true, text: t }; },
     post: async (slug, path, text) => { if (node.postFail) { const r = node.postFail; node.postFail = null; return r; } node.posts.push([path, text]); node.files.set(key(slug, path), text); return { ok: true, bytes: text.length }; },
@@ -37,6 +37,34 @@ function harness({ uid = 'u1', db = 'yes' } = {}) {
   return { o, s, f, line, node, store, writes: () => f.rows(OFF_DB, 'writes'), files: () => f.rows(OFF_DB, 'files') };
 }
 const queue = (h, path, text) => h.o.write('notes', path, text, async () => NET);
+
+test('reconnect retries are bounded, cancelled by a fresh trigger and never repeat refusals', async () => {
+  let alarm;
+  const h = harness({ retry: (fn, ms) => {
+    assert.equal(alarm, undefined, 'one outstanding retry');
+    alarm = { fn, ms };
+    return () => { alarm = undefined; };
+  } });
+  assert.equal(await h.s.drain(), 'empty');
+  assert.equal(alarm, undefined);
+  await queue(h, 'entry-a.json', nb(10, [page('a', 10)]));
+  h.node.reachable = false;
+  assert.equal(await h.s.drain(), 'unreachable');
+  for (const ms of [1000, 3000, 10000, 30000]) {
+    assert.equal(alarm.ms, ms);
+    assert.equal(await alarm.fn(), 'unreachable');
+  }
+  assert.equal(alarm, undefined);
+  assert.equal(h.writes().length, 1);
+  assert.equal(await h.s.drain(), 'unreachable');
+  assert.ok(alarm);
+  h.node.reachable = true;
+  h.node.postFail = { ok: false, status: 403, code: 'forbidden', error: 'Refused' };
+  assert.equal(await h.s.drain(), 'failed');
+  assert.equal(alarm, undefined);
+  assert.equal(h.writes().length, 1);
+  assert.equal(h.o.status().fail, 'Refused');
+});
 
 test('syncOrder: the last row per path, entry-*.json before the rest, seq order within', () => {
   const r = (seq, path) => ({ seq, uid: 'u', slug: 'notes', path });

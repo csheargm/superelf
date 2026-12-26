@@ -176,12 +176,10 @@ test('[webkit-ci] a two-page spread turn draws each new page once, and both are 
     let after = await shown(frame); await full(frame);
     assert.equal(after, await shown(frame), 'both pages after the turn back are complete');
     await zero(frame);
-    await swipe(frame, 1);
-    const fwd = await counts(frame);
+    const fwd = await swipe(frame, 1);
     assert.equal(await frame.evaluate(() => document.querySelector('.pan-lbl').textContent), '3–4 / 4', 'a swipe forward turns the spread');
-    // Forward: the leaf is the facing picture (copied); the page it uncovers, the new live page and the new facing picture
-    // are drawn (the uncovered page is not reused at landing: a photo decoded during the turn would stay a placeholder).
-    assert.equal(draws(fwd), 3, `a turn forward draws three pages, the leaf is copied, got ${JSON.stringify(fwd)}`);
+    // The finished incoming sheet is reused at landing. Count at landing before idle work starts.
+    assert.ok(draws(fwd) <= 2, `forward turn draws at most one live page and one facing page, got ${JSON.stringify(fwd)}`);
     after = await shown(frame); await full(frame);
     assert.equal(after, await shown(frame), 'both pages after the turn forward are complete');
   } finally { await ctx.close(); }
