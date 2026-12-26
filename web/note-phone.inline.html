@@ -41,7 +41,7 @@
 .pan-toolmore{display:none}
 .pan-phone .pan-tools:not(.collapsed) .pan-toolmore{display:flex}
 .pan-phone .pan-tools>.pan-tbtn,.pan-phone .pan-tools>.pan-grip{min-width:44px;min-height:44px}
-.pan-phone .pan-tools>.pan-tool:not([data-tool=pen]):not([data-tool=erase]),.pan-phone .pan-tools>.pan-inkbtn,.pan-phone .pan-tools>.pan-paperbtn,
+.pan-phone .pan-tools>.pan-tool:not([data-tool=pen]):not([data-tool=erase]),.pan-phone .pan-tools>.pan-inkbtn,.pan-phone .pan-tools>.pan-helpink,.pan-phone .pan-tools>.pan-paperbtn,
 .pan-phone .pan-tools>.pan-photo,.pan-phone .pan-tools>.pan-readbtn,.pan-phone .pan-tools>.pan-sep{display:none}
 /* No empty grey strip on a phone (step 3): the page stays put when the bar hides (owner 2026-11-23: text never
    moves), so the room above it wears the note's own paper instead of the grey desk. */
@@ -203,7 +203,7 @@
     return {open,close,isOpen:()=>!el.hidden,size:()=>size,setSize:px=>{ size=readSize(px); applySize(); }};
   }
   // ── The tool strip's ⋯ sheet（工具面板）── labels 中文 first; `more` is the ⋯ itself, `tip` its first-use tip.
-  const SHEET_TXT={more:'更多工具 · More tools',marker:'马克笔 · Marker',highlighter:'荧光笔 · Highlighter',select:'选择 · Select',
+  const SHEET_TXT={handhelp:'手写辅助 · Handwriting help',more:'更多工具 · More tools',marker:'马克笔 · Marker',highlighter:'荧光笔 · Highlighter',select:'选择 · Select',
     text:'文字 · Text',ink:'颜色与粗细 · Colour & size',paper:'纸张与背景 · Paper & background',photo:'插入图片 · Insert photo',read:'阅读视图 · Read view',
     tip:'更多工具：马克笔、荧光笔、选择、颜色与粗细 · More tools: marker, highlighter, select, colour & size'};
   function toolSheet(c){

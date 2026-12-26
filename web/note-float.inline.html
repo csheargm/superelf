@@ -57,6 +57,43 @@
 .panf[data-mode=draw]>.pan-tools>.pan-inkbtn,.panf[data-mode=draw]>.pan-tools>[data-tool=pen],.panf[data-mode=draw]>.pan-tools>[data-tool=highlighter],
 .panf[data-mode=draw]>.pan-tools>[data-tool=erase],.panf[data-mode=draw]>.pan-tools>[data-tool=select],
 .panf[data-mode=draw]>.pan-tools>.pan-undo,.panf[data-mode=draw]>.pan-tools>.pan-redo{display:inline-flex!important}
+/* Keep the same ink picker on narrow pads. Tablets get one-tap presets. */
+.pan-tools>.pan-quick,.pan-tools>.pan-width{display:none}
+.panf .pan-fmt select{height:44px!important;min-width:48px;appearance:none;padding:0 6px;text-align:center}
+@media(pointer:coarse) and (min-width:800px),(min-width:980px){
+ .panf .pan-inkbtn{position:relative}
+ .panf .pan-inkbtn::before{content:"";width:21px;height:21px;border-radius:50%;background:conic-gradient(#ed6161,#ffce48,#5eca75,#32b6d6,#6663d6,#ed6161)}
+ .panf .pan-inkbtn .pan-inkdot{position:absolute;width:12px;height:12px}
+ .panf .pan-inkbtn:has(.pan-dot-erase)::before{display:none}
+}
+@media(pointer:coarse) and (min-width:1140px),(min-width:1380px){
+ .panf[data-mode=text]>.pan-fmt>:is(.pan-fmtsize,.pan-ftc,.pan-fhl){display:inline-flex!important}
+}
+@media(pointer:coarse) and (min-width:1260px),(min-width:1500px){
+ .panf[data-mode=text]>.pan-fmt>.pan-font{display:inline-flex!important}
+}
+.panf .pan-quick{order:7}.panf .pan-width{order:8}.panf .pan-helpink{order:9}
+.pan-quick span{width:17px;height:17px;border-radius:50%;box-shadow:0 0 0 1px #8885}
+.pan-quick[aria-pressed=true] span{outline:2px solid var(--accent,#0f6355);outline-offset:3px}
+@media(min-width:601px){
+ .panf[data-mode=draw]>.pan-tools>.pan-helpink{display:inline-flex!important}
+}
+@media(pointer:coarse) and (min-width:740px),(min-width:900px){
+ .panf[data-mode=text]>.pan-fmt>:is([data-cmd=outdent],[data-cmd=indent]){display:inline-flex!important}
+}
+@media(pointer:coarse) and (min-width:800px),(min-width:980px){
+ .panf[data-mode=draw]>.pan-tools>:is(.pan-quick,.pan-width),
+ .panf[data-mode=text]>.pan-fmt>.pan-falign{display:inline-flex!important}
+}
+@media(pointer:coarse) and (min-width:1024px),(min-width:1150px){
+ .panf[data-mode=text]>.pan-fmt>:is([data-cmd=insertOrderedList],[data-cmd=insertUnorderedList],.pan-fcheck){display:inline-flex!important}
+}
+.panf .pan-fmt>[data-cmd=outdent]{order:10}.panf .pan-fmt>[data-cmd=indent]{order:11}
+@media(pointer:fine) and (min-width:800px) and (max-width:899px){
+ .panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
+ .panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough]{display:none!important}
+ .panf[data-mode=text]>.pan-fmt>:is([data-cmd=outdent],[data-cmd=indent]){display:inline-flex!important}
+}
 /* Paste sits right after Select, only while something is copied (.pan-has, set by PANote's syncPastePill). */
 .panf[data-mode=draw]>.pan-tools>.pan-pastebtn.pan-has{display:inline-flex!important}.panf .pan-pastebtn{order:5}
 .panf [data-tool=pen]{order:2}.panf [data-tool=highlighter]{order:3}.panf [data-tool=erase]{order:4}.panf [data-tool=select]{order:5}.panf .pan-inkbtn{order:6}
@@ -250,6 +287,7 @@
     const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
     return {
       draw:[
+        {k:'handhelp',txt:label('.pan-helpink'),icon:()=>ico('handhelp'),run:press('.pan-helpink'),when:narrow},
         {k:'finger',txt:label('.pan-fingerbtn'),icon:()=>ico('hand'),run:press('.pan-fingerbtn'),when:()=>!!q('.pan-fingerbtn')?.closest('.pan-phone')},
         {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
         {k:'paste',txt:label('.pan-pastebtn'),icon:()=>ico('paste'),run:press('.pan-pastebtn'),when:()=>narrow()&&!!q('.pan-pastebtn.pan-has')},   // a phone: no room in the bar (one row)
@@ -359,12 +397,12 @@
     const mode=()=>host.classList.contains('pan-editing')?'text':'draw';
     const save=()=>{ try{ parent.postMessage({pa:'req',id:'floatbarpref',kind:'pref',[PREF_KEY]:formatPos(pl.get(),st.min,st.all)},'*'); }
       catch(_){ /* no shell (page opened on its own): the spot lasts this session only */ } };
-    function sync(){ const m=mode(); el.dataset.mode=m; el.classList.toggle('panf-min',st.min); el.classList.toggle('panf-all',st.all&&m==='text');
+    function sync(){ const m=mode(), changed=m!==el.dataset.mode; el.dataset.mode=m; el.classList.toggle('panf-min',st.min); el.classList.toggle('panf-all',st.all&&m==='text');
       modeBtn.innerHTML=modeIcon(m); modeBtn.dataset.on=m;
       const lbl=m==='text'?TXT.toDraw:TXT.toText; modeBtn.title=lbl; modeBtn.setAttribute('aria-label',lbl);   // names the mode a tap switches TO
       const gl=st.min?TXT.open:TXT.grip; gripBtn.title=gl; gripBtn.setAttribute('aria-label',gl);
       scrollBtn.hidden=!scroll.can(); const on=scroll.on(); if(scrollBtn.dataset.on!==String(on)){ scrollBtn.innerHTML=scrollIcon(on); scrollBtn.dataset.on=String(on); }
-      const sl=scroll.label(); scrollBtn.title=sl; scrollBtn.setAttribute('aria-label',sl); scrollBtn.setAttribute('aria-pressed',String(on)); }
+      const sl=scroll.label(); scrollBtn.title=sl; scrollBtn.setAttribute('aria-label',sl); scrollBtn.setAttribute('aria-pressed',String(on)); if(changed) pl.place(); }
     // Open / tuck with NO motion (owner 2026-12-08): every transition inside is off for the frame the size changes.
     // At the dot's spot the full bar has no room and wraps to two rows, then the placer moves it over the next frames
     // (WebKit: 3 different frames). Measured from the left edge it has its true size; two places settle it in ONE frame.

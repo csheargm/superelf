@@ -129,13 +129,22 @@ test('no emoji or fallback-box glyph is left in the pad chrome', () => {
 });
 
 test('letters stayed letters', () => {
-  // B / I / U / 1. / T are typographic controls. Drawing a picture of a letter is worse than
+  // B / I / U / T are typographic controls. Drawing a picture of a letter is worse than
   // setting the letter, so these must NOT have been swept into the icon table.
   for (const cmd of ['bold', 'italic', 'underline']) {
     assert.match(E, new RegExp(`data-cmd="${cmd}"[^>]*>[BIU]<`), `${cmd} is still a letter`);
   }
-  assert.match(E, /data-cmd="insertOrderedList"[^>]*>1\.</, 'the numbered list is still "1."');
   assert.match(E, /<span class="pan-mico">T<\/span>/, 'the Text tab is still a T');
+});
+
+test('paragraph and pen controls use distinct icons, including both indentation directions', () => {
+  for (const keys of [['indent', 'outdent'], ['bullets', 'numbers', 'checklist'],
+                     ['align', 'center', 'right'], ['pen', 'highlighter', 'erase', 'select', 'width', 'handhelp']]) {
+    for (const k of keys) assert.ok(ICON[k], `missing toolbar icon ${k}`);
+    assert.equal(new Set(keys.map(k => paths(ICON[k]).join(' '))).size, keys.length);
+  }
+  assert.match(E, /data-cmd="insertUnorderedList"[^>]*>'\+ico\('bullets'\)/, 'bullets should read as a list');
+  assert.match(E, /data-cmd="insertOrderedList"[^>]*>'\+ico\('numbers'\)/, 'numbered rows should read as a list');
 });
 
 // ── the box model the icons changed ──────────────────────────────────────────────────────────

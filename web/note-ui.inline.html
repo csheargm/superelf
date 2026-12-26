@@ -379,7 +379,7 @@
 .pan-textlayer h3{font-size:1.18em;font-weight:600;line-height:1.35;margin:.4em 0 .15em}
 .pan-textlayer pre{font-family:ui-monospace,SFMono-Regular,Menlo,"PingFang SC","Hiragino Sans GB",monospace;font-size:.95em;
   white-space:pre-wrap;word-break:break-word;margin:.4em 0}
-.pan-textlayer blockquote{margin:.4em 0;padding-left:.9em;border-left:3px solid var(--accent,#0f6355);
+.pan-textlayer blockquote:not([style*="margin:"]){margin:.4em 0;padding-left:.9em;border-left:3px solid var(--accent,#0f6355);
   color:var(--muted,#6b7370)}
 /* table-layout:fixed so columns keep their share as you type — an auto table reflows every
    column on each keystroke, which on a page of handwriting is a page that will not sit still. */
@@ -600,22 +600,24 @@
   // (⌫ ⬚ ▤ ⠿) fall back to a box on a device without the glyph.
   // These are single-path-set line icons on a 24×24 grid, stroked in currentColor at a uniform
   // weight with round caps — so they inherit the button's colour and state for free.
-  // Letters stay LETTERS: B / I / U / 1. / T are typographic controls, and drawing a picture of a
+  // Letters stay LETTERS: B / I / U / T are typographic controls, and drawing a picture of a
   // letter is worse than setting the letter.
   const ICON=Object.assign(Object.create(null),{
     menu:'M4 7h16M4 12h16M4 17h16',
     ask:['M12 3.2l1.5 4.1 4.1 1.5-4.1 1.5L12 14.4l-1.5-4.1L6.4 8.8l4.1-1.5z','M18 14.6l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8z'],
     print:'M7 9V4h10v5M7 17H5.5A1.5 1.5 0 014 15.5V12a2 2 0 012-2h12a2 2 0 012 2v3.5a1.5 1.5 0 01-1.5 1.5H17M7 14h10v6H7z',
     close:'M6.5 6.5l11 11M17.5 6.5l-11 11',
-    pen:'M4.5 19.5l.9-3.6L15.9 5.4a1.9 1.9 0 012.7 2.7L8.1 18.6z M14.4 6.9l2.7 2.7',
-    marker:'M4.5 19.5h3.2l10-10a2.2 2.2 0 00-3.2-3.2l-10 10zM13.6 7.4l3.2 3.2M4.5 19.5l1-3',
-    highlighter:'M8.5 15.5l6.6-6.6 3 3-6.6 6.6H8.5zM15.1 8.9l1.9-1.9a1.6 1.6 0 012.2 2.2l-1.9 1.9M5 21h14',
-    erase:'M9 18.5h10M13.4 5.1l5.5 5.5a1.4 1.4 0 010 2l-5.9 5.9H9.2l-3.6-3.6a1.4 1.4 0 010-2l7.8-7.8a1.4 1.4 0 012 0zM9.6 8.9l5.5 5.5',
-    select:'M4.5 9V6.5a2 2 0 012-2H9M15 4.5h2.5a2 2 0 012 2V9M19.5 15v2.5a2 2 0 01-2 2H15M9 19.5H6.5a2 2 0 01-2-2V15',
-    paper:'M5 4h14v16H5zM8 9h8M8 12.5h8M8 16h5',
+    pen:'M3 21l1.8-6.3L15.7 3.8a2.1 2.1 0 0 1 3 0l1.5 1.5a2.1 2.1 0 0 1 0 3L9.3 19.2zM13.5 6l4.5 4.5M5 14.5L9.5 19',
+    marker:'M3 20.5l3.5-5V13L16 3l5 5-9.5 10H9l-2 2.5zM7 13l4.5 4.5',
+    highlighter:'M3 17.5l3.5-3.5v-2L16 2.5l5.5 5.5-9.5 9.5h-2L8.5 19H4.5zM6.5 12l5.5 5.5M3 22h17',
+    erase:'M7.5 20l-4-4a2 2 0 0 1 0-2.8l9.4-9.4a2 2 0 0 1 2.8 0l4.5 4.5a2 2 0 0 1 0 2.8L11.3 20H21M7.5 20h4M8 8.7l7.3 7.3',
+    select:'M7 16C1 13 2 6 9 4.5S22 7 21 12c-.8 4-6.5 6.3-11 5.3M10 17.3c0 2.8-4 2.8-4 0s4-2.8 4 0C10 20 8 21 5 21',
+    paper:'M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM8.5 8h7M8.5 12h7M8.5 16h4',
     read:'M4 5.5c2.7-1 5.3-1 8 .8 2.7-1.8 5.3-1.8 8-.8v13c-2.7-1-5.3-1-8 .8-2.7-1.8-5.3-1.8-8-.8zM12 6.3v13.3',
-    undo:'M9.5 14.5L5 10l4.5-4.5M5 10h8.5a5 5 0 010 10H10',
-    redo:'M14.5 14.5L19 10l-4.5-4.5M19 10h-8.5a5 5 0 000 10H14',
+    undo:'M8 4L3 9l5 5M3 9h12.5a5 5 0 0 1 0 10H11',
+    redo:'M16 4l5 5-5 5M21 9H8.5a5 5 0 0 0 0 10H13',
+    handhelp:'M3 20h18M12 9c-3-3-9 2-8 6 1 3 6 1 8-6-2 6-1 10 4 5M18 3c0 3 1 4 4 4-3 0-4 1-4 4 0-3-1-4-4-4 3 0 4-1 4-4z',
+    width:'M4 5h16M4 11h16v1H4zM4 17h16v2.5H4zM4 18.25h16',
     hand:'M8 12.5V6.5a1.5 1.5 0 013 0V11M11 10.5V5a1.5 1.5 0 013 0v5.5M14 10.5V6.5a1.5 1.5 0 013 0V14a6 6 0 01-6 6h-.5a6 6 0 01-4.9-2.6L3.8 14a1.5 1.5 0 012.4-1.8L8 14',
     photo:'M4.5 5h15v14h-15zM4.5 15.8l4.4-4.4 3 3 3.6-3.6 4 4M9.4 9.3a1.2 1.2 0 11-2.4 0 1.2 1.2 0 012.4 0z',
     prev:'M14.5 5.5l-6.5 6.5 6.5 6.5',
@@ -629,9 +631,14 @@
     copy:'M9 9h10.5v10.5H9zM5.5 15H4.5V4.5H15v1',
     cut:'M6.5 5l11 12M17.5 5l-11 12M8 19a2 2 0 11-4 0 2 2 0 014 0zM20 19a2 2 0 11-4 0 2 2 0 014 0z',
     grip:'M9 6.5a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM17.2 6.5a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM9 12a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM17.2 12a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM9 17.5a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM17.2 17.5a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0z',
-    // A list, not a lone dot: the control inserts a bulleted LIST, and a bare dot in a 24px grid
-    // reads as a speck beside its neighbours. The bullets are small stroked circles rather than
-    // filled ones so the whole icon can share one stroke treatment with the rest of the set.
+    indent:'M3 4h18M12 9h9M12 15h9M3 20h18M3 12h5M5 9l3 3-3 3',
+    outdent:'M3 4h18M12 9h9M12 15h9M3 20h18M3 12h5M6 9l-3 3 3 3',
+    align:'M3 5h18M3 10h11M3 15h18M3 20h11',
+    center:'M3 5h18M6.5 10h11M3 15h18M6.5 20h11',
+    right:'M3 5h18M10 10h11M3 15h18M10 20h11',
+    bullets:'M10 5h11M10 12h11M10 19h11M4 5h1M4 12h1M4 19h1',
+    numbers:'M11 7h10M11 17h10M3.5 5.5l2-1.5v6M4 10h3M3 15.5c.5-2.8 5-2.3 3.5 1L3 20h4',
+    checklist:'M3 6l2 2 4-5M3 14h5v5H3zM12 6h9M12 16.5h9',
     sheet:'M6.5 3h11v18h-11z',
     seamless:'M6.5 2.5h11v8h-11zM6.5 13.5h11v8h-11zM3.5 12h17',
     table:'M4 5h16v14H4zM4 9.5h16M4 14.5h16M9.5 5v14M14.5 5v14',
@@ -837,7 +844,7 @@
   // (hiliteColor|backColor); validated as colour-only (hex/rgb(a)/named/transparent) so no url()/
   // gradient/image shorthand can slip through — a highlight survives save+reload, nothing else does.
   const STYLE_OK=Object.assign(Object.create(null),{ 'color':SAFE_COLOR, 'background-color':SAFE_COLOR, 'background':SAFE_COLOR,
-    'font-size':SAFE_FSIZE, 'font-family':v=>!!fontName(v),
+    'text-align':/^(left|center|right|justify)$/, 'font-size':SAFE_FSIZE, 'font-family':v=>!!fontName(v),
     // A dashed list is a <ul> with a different MARKER. Classes are stripped by design (fresh
     // elements, no attributes), so the marker has to be a style — and this allow-list is
     // deliberately tiny: `list-style-type` accepts an arbitrary quoted string in modern CSS,
@@ -915,6 +922,10 @@
       const el=doc.createElement(tag);                          // fresh element ⇒ no attributes carry over
       if(href){ el.setAttribute('href',href); el.setAttribute('target','_blank'); el.setAttribute('rel','noopener noreferrer'); }
       if(tag!=='br'){ cleanStyle(el,node); cleanInto(node,el,doc); }   // allow-listed styles on ANY kept tag
+      // Both engines indent with a fixed 40px blockquote. Rebuild only that exact offset, never pasted CSS.
+      if(tag==='blockquote'&&node.style.marginLeft==='40px') el.style.margin='0 0 0 40px';
+      if(tag==='ul'&&node.hasAttribute?.('data-pan-check')) el.setAttribute('data-pan-check','');
+      if(tag==='li'&&node.hasAttribute?.('data-pan-done')) el.setAttribute('data-pan-done','');
       if(tag==='div'&&node.hasAttribute?.('data-pan-box')) window.PANoteWriting?.position(el,node.getAttribute('data-pan-box'),node.getAttribute('data-pan-width'));
       dst.appendChild(el);
     }
@@ -1692,6 +1703,10 @@
         '<button class="pan-tbtn pan-pastebtn" title="'+PASTE_LBL+'" aria-label="'+PASTE_LBL+'">'+ico('paste')+'</button>'+
         '<span class="pan-sep"></span>'+
         '<button class="pan-tbtn pan-inkbtn" title="Color &amp; size"><span class="pan-inkdot"></span></button>'+
+        [[COLORS[13],'红色 · Red'],[COLORS[32],'蓝色 · Blue'],[COLORS[0],'黑色 · Black']].map(([c,label])=>
+          '<button type="button" class="pan-tbtn pan-quick" data-ink="'+c+'" title="'+label+'" aria-label="'+label+'"><span style="background:'+c+'"></span></button>').join('')+
+        '<button type="button" class="pan-tbtn pan-width" title="笔宽 · Stroke width" aria-label="笔宽 · Stroke width">'+ico('width')+'</button>'+
+        '<button type="button" class="pan-tbtn pan-helpink" title="手写辅助 · Handwriting help" aria-label="手写辅助 · Handwriting help">'+ico('handhelp')+'</button>'+
         (hasTop?'':'<button class="pan-tbtn pan-paperbtn" title="纸张与背景 · Paper &amp; background" aria-label="Paper and background">'+ico('paper')+'</button>')+
         '<span class="pan-sep"></span>'+
         '<button class="pan-tbtn pan-undo" title="Undo" aria-label="Undo">'+ico('undo')+'</button>'+
@@ -1812,10 +1827,14 @@
         '<button class="pan-fmtbtn pan-ftc" title="文字颜色 · Text colour" aria-label="Text colour">A<span class="pan-ftcbar"></span></button>'+
         '<button class="pan-fmtbtn pan-fhl" title="高亮 · Highlight" aria-label="Highlight">'+ico('highlighter')+'</button>'+
         '<span class="pan-sep"></span>'+
-        '<button class="pan-fmtbtn" data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">'+ico('list')+'</button>'+
+        '<button class="pan-fmtbtn" data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">'+ico('bullets')+'</button>'+
         '<button class="pan-fmtbtn pan-ftable" title="表格 · Table" aria-label="Table">'+ico('table')+'</button>'+
         '<button class="pan-fmtbtn pan-fdash" title="短横线列表 · Dashed list" aria-label="Dashed list">\u2013</button>'+
-        '<button class="pan-fmtbtn" data-cmd="insertOrderedList" title="Numbered list">1.</button>'+
+        '<button class="pan-fmtbtn" data-cmd="insertOrderedList" title="编号列表 · Numbered list" aria-label="Numbered list">'+ico('numbers')+'</button>'+
+        '<button class="pan-fmtbtn pan-fcheck" title="待办清单 · Checklist" aria-label="Checklist">'+ico('checklist')+'</button>'+
+        '<button class="pan-fmtbtn pan-falign" title="对齐 · Align left, center or right" aria-label="Text alignment">'+ico('align')+'</button>'+
+        '<button class="pan-fmtbtn" data-cmd="outdent" title="减少缩进 · Decrease indent" aria-label="Decrease indent">'+ico('outdent')+'</button>'+
+        '<button class="pan-fmtbtn" data-cmd="indent" title="增加缩进 · Increase indent" aria-label="Increase indent">'+ico('indent')+'</button>'+
         '<span class="pan-sep"></span>'+
         '<button class="pan-fmtbtn pan-fmtundo" title="撤销 · Undo" aria-label="Undo">'+ico('undo')+'</button>'+
         '<button class="pan-fmtbtn pan-fmtredo" title="重做 · Redo" aria-label="Redo">'+ico('redo')+'</button>'+
@@ -1907,7 +1926,7 @@
     const toolMore=q('.pan-toolmore'), toolSheet=toolMore?window.PANotePhone.toolSheet({doc:document,onPick:b=>{ closePops(); b.click(); },
       rows:[...toolBtns.filter(b=>b.dataset.tool!=='pen'&&b.dataset.tool!=='erase').map(b=>({key:b.dataset.tool,btn:b,icon:b.innerHTML})),
         {key:'ink',btn:inkBtn,icon:inkBtn.innerHTML},{key:'paper',btn:q('.pan-paperbtn'),icon:ico('paper')},{key:'photo',btn:q('.pan-photo'),icon:ico('photo')},
-        {key:'read',btn:q('.pan-tools .pan-readbtn'),icon:ico('read')}]}):null;   // the phone strip's ⋯ (web/note-phone.inline.html)
+        {key:'handhelp',btn:q('.pan-helpink'),icon:ico('handhelp')},{key:'read',btn:q('.pan-tools .pan-readbtn'),icon:ico('read')}]}):null;   // the phone strip's ⋯ (web/note-phone.inline.html)
     const fingerCb=q('.pan-fingercb');
     let fingerDraw=false;
     // The toggle persists at DEVICE level via the shell (like the font scale): a change is
@@ -2577,7 +2596,7 @@
           ctx.font=[cs.fontStyle,cs.fontWeight,cs.fontSize,cs.fontFamily].join(' ');
           const desc=ctx.measureText('Hg').fontBoundingBoxDescent||fsz*0.22;
           const ordered=li.parentElement&&li.parentElement.tagName==='OL';
-          const label=ordered?([...li.parentElement.children].indexOf(li)+1)+'.':'\u2022';
+          const label=li.parentElement.hasAttribute('data-pan-check')?(li.hasAttribute('data-pan-done')?'☑':'☐'):ordered?([...li.parentElement.children].indexOf(li)+1)+'.':'\u2022';
           // The marker sits on the item's FIRST LINE baseline, transcribed from that line's own
           // text exactly as every word above is. Computing it instead (box bottom less the descent)
           // ignores the line box's half-leading and drew every bullet ~4px below its words.
@@ -3058,7 +3077,7 @@
     function fmtExec(cmd,val){ const el=txtEdit&&txtEdit.el; if(!el) return; el.focus(); restoreSel();
       // Colour commands need CSS mode to emit span[style=color]; bold/italic/underline stay OFF
       // so they emit semantic <b>/<i>/<u> tags (kept by the allow-list) rather than CSS spans.
-      const css=/color/i.test(cmd);
+      const css=/color|^justify/i.test(cmd);
       try{ document.execCommand('styleWithCSS',false,css); document.execCommand(cmd,false,val==null?null:val); }
       catch(_){ /* command no-op on throw; region stays editable (execCommand unsupported edge) */ }
       endFmt(); }
@@ -3147,7 +3166,9 @@
         return Math.round(parseFloat(getComputedStyle(n).fontSize))||0;
       }catch(_){ return 0; }                                   // selection unavailable: leave the picker alone
     }
-    function syncFmtState(){ for(const b of fmtBar.querySelectorAll('[data-cmd]')){ let on=false;
+    const syncParagraph=window.PANoteParagraph?.({bar:fmtBar,layer:textLayer,ico,range:()=>savedRange,
+      exec:fmtExec,changed:onTextInput,finish:endFmt,editable:()=>!!txtEdit&&!guard.state().locked});
+    function syncFmtState(){ syncParagraph?.(); for(const b of fmtBar.querySelectorAll('[data-cmd]')){ let on=false;
       try{ on=document.queryCommandState(b.dataset.cmd); }catch(_){ /* state query unsupported: leave button unhighlighted */ }
       b.classList.toggle('on',!!on); }
       // …and the size picker, which reported nothing at all: it kept whatever was chosen last, so
@@ -3643,6 +3664,7 @@
       return {x:(e.clientX-r.left)/k,y:(e.clientY-r.top)/k,p:pressureOf(e)}; };
     function startStroke(e){
       drawing=true; curTool=tool; curPts=[pointAt(e)]; drawnUpto=0;
+      if(curTool==='pen') window.PANoteToolbar?.start(host,ink,curPts[0],W,H,page());
       if(curTool==='highlighter') redrawPage();                 // live highlighter renders behind ink via redrawPage
       else drawStroke(inkCtx,curPts,colorFor(curTool),baseFor(curTool),curTool);   // immediate dot so a tap is visible before any move
     }
@@ -3693,6 +3715,7 @@
       if(!drawing) return;
       drawing=false;
       if(rafId){ cancelAnimationFrame(rafId); rafId=0; renderLive(); }   // flush any pending samples
+      const adjusted=curTool==='pen'&&window.PANoteToolbar?.finish(host,curPts);
       if(curPts.length){
         pushUndo();
         const s=strokeOf(curPts,curTool);
@@ -3700,7 +3723,7 @@
         if(previewing){ if(pvHeld) pvHeld.list.push([page().id,s]);   // held: joins the fresh copy by its id (replayInk)
           if(opts.onHeldInk) try{ opts.onHeldInk([[page().id,cur,s]]); }catch(_){ /* the in-memory hold still joins it at this open; the host reports its own store failure */ } }   // the host keeps it on this device at once (survives a switch, a reload, offline)
         if(curTool==='highlighter'){ rebuildCommitted(); redrawPage(); }   // HL goes behind pen: rebuild+blit
-        else { if(committedCtx) drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t); drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t); }  // pen: incremental on both canvases
+        else { if(committedCtx) drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t); if(adjusted) redrawPage(); else drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t); }  // pen: incremental on both canvases
         touchPage(); scheduleSave();   // MUST run unconditionally — skipping it leaves dirty=false and flush() bails without writing
       }
       curPts=[];
@@ -4247,7 +4270,7 @@
     // on an iPad or a desktop every handler returns false and the routing below runs exactly as before.
     // A second finger drops whatever the first one started (a stroke is discarded, never saved).
     // TODO(R4): grows this over-budget file; the split seam is the routing block (see PA_PENCIL_LOG).
-    function cancelStroke(){ if(!drawing) return; drawing=false; strokePtr=null; curPts=[];
+    function cancelStroke(){ if(!drawing) return; window.PANoteToolbar?.cancel(host); drawing=false; strokePtr=null; curPts=[];
       if(rafId){ cancelAnimationFrame(rafId); rafId=0; } redrawPage(); }
     function applyZoomLive(z,cx,cy){                           // CSS zoom only; setupCanvases re-renders at the end
       const r=stage.getBoundingClientRect(), k0=pageK()||1, k1=kFitOf(r.width)*z;
@@ -5374,7 +5397,7 @@
       const open=[...host.querySelectorAll(POPS_OPEN)];
       if(!open.length) return;
       if(open.some(p=>p.contains(e.target))) return;             // interacting inside the panel
-      if(e.target.closest&&e.target.closest('.pan-inkbtn,.pan-paperbtn,.pan-hmore,.pan-hphoto,.pan-fhl,.pan-fstyle,.pan-ftable,.pan-toolmore,[data-pan-toggler],.pan-photo,.pac-lb')) return;   // togglers ([data-pan-toggler]: a host's own, PANoteFloat's ⋯) manage themselves; .pac-lb = PAChat's lightbox over a popover (信纸 draft zoom): closing it keeps the popover
+      if(e.target.closest&&e.target.closest('.pan-inkbtn,.pan-width,.pan-paperbtn,.pan-hmore,.pan-hphoto,.pan-fhl,.pan-fstyle,.pan-ftable,.pan-toolmore,[data-pan-toggler],.pan-photo,.pac-lb')) return;   // togglers ([data-pan-toggler]: a host's own, PANoteFloat's ⋯) manage themselves; .pac-lb = PAChat's lightbox over a popover (信纸 draft zoom): closing it keeps the popover
       open.forEach(p=>p.classList.remove('on')); syncPopBtns();
       e.preventDefault(); e.stopPropagation(); };
     document.addEventListener('pointerdown',onPopOutside,true);
@@ -5456,6 +5479,7 @@
     function syncInkUi(){ const k=inkKey(), c=k==='erase'?null:colorFor(k==='pen'?'pen':k);
       const v=k==='pen'?penSize:toolInk[k].size, lo=k==='pen'?SIZE_MIN:k==='erase'?ERASE_MIN:HL_MIN, hi=k==='pen'?SIZE_MAX:k==='erase'?ERASE_MAX:HL_MAX;
       inkPop.dataset.tool=k;
+      host.querySelectorAll('.pan-quick').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ink===c)));
       host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.classList.toggle('on',b.dataset.color===c));   // ink swatches only (not the bg swatches)
       const rng=q('.pan-sizerange'), val=q('.pan-sizeval'), lbl=q('.pan-sizelbl');
       if(rng){ rng.min=lo; rng.max=hi; rng.step=k==='pen'?0.5:1; if(+rng.value!==v) rng.value=v; }
@@ -5483,6 +5507,9 @@
     // note still opening does not put its starting tool back over it (v5.49.0 follow-up a). Not inside setColor/setSize:
     // the pad seeds both at mount, and that is not a choice.
     host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.addEventListener('click',()=>{ userPicked=true; setColor(b.dataset.color); }));
+    host.querySelectorAll('.pan-quick').forEach(b=>b.onclick=()=>{userPicked=true;setColor(b.dataset.ink);});
+    q('.pan-width').onclick=()=>{inkBtn.click(); if(inkPop.classList.contains('on')) q('.pan-sizerange').focus({preventScroll:true});};
+    q('.pan-helpink').onclick=e=>window.PANoteToolbar?.help(host,e.currentTarget);
     q('.pan-more').addEventListener('input',e=>{ userPicked=true; setColor(e.target.value); });   // full color picker — updates live
     q('.pan-sizerange')?.addEventListener('input',e=>{ userPicked=true; setSize(+e.target.value); });
     // Paper: template + background colour are notebook properties (NEW 1). Changing the template
