@@ -22,6 +22,20 @@ test('[webkit-ci] Journal title, lazy thumbnails and reordering survive reopen',
     await showTopBar(f);
     await p.setViewportSize({width:1180,height:820});
     await f.locator('.pnsp-pic').waitFor();
+    for(const [selector,input] of [['.pnsp-pic',p.touchscreen],['.pan-ink',p.mouse]]){
+      await showTopBar(f);
+      await f.locator('.pan-hist').tap();
+      const list=f.locator('.pac-drawerhost.on .pac-list');
+      await list.waitFor();
+      await list.locator('.pac-q').tap();
+      assert.ok(await list.isVisible());
+      const box=await f.locator(selector).boundingBox();
+      const point=[box.x+box.width*.45,box.y+box.height*.52];
+      if(input===p.mouse) await input.click(...point);else await input.tap(...point);
+      await list.waitFor({state:'hidden'});
+      assert.equal(await f.evaluate(()=>pad.inkBoxes().strokes.length),1);
+      assert.equal(await f.evaluate(()=>pad.scroll.info().cur),0);
+    }
     assert.equal(await f.locator('.pj-card,.pj-near').count(),0);
     await f.locator('.pnb-count').tap();
     assert.equal(await f.locator('.pj-near canvas').count(),3);

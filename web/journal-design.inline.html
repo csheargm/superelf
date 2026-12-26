@@ -1,5 +1,9 @@
 <!-- Journal presentation. The paper, ink, floating tools, bookmark, navigation and chat keep their native owners. -->
 <style id="pj-design">
+/* Let the drawer's outside click reach the document before pen or turn gestures claim it. */
+.pj-dismiss{display:none}
+@media(min-width:640px){html.pac-docked .pj-dismiss{display:block;position:absolute;inset:0;z-index:11;touch-action:manipulation;background:transparent;border:0}
+ html.pac-docked .pan-fs .pan-hist{pointer-events:none}}
 :root{--pj-cover:#22544a;--pj-ink:#183f38;--pj-quiet:#536d62;--pj-soft:#e4efe9;--pj-paper:#fffdf7;--pj-table:#e9ede7;--pj-rule:#d9e1d8}
 @media(prefers-color-scheme:dark){
  :root{--pj-fill:#376d5d;--pj-cover:#46776a;--pj-ink:#d9f1e5;--pj-quiet:#b0cbbd;--pj-soft:#24453b;--pj-paper:#192822;--pj-table:#11211c;--pj-rule:#384d43}
@@ -218,6 +222,11 @@ window.PAJournalDesign=(()=>{
   function attach(c){
     if(!c.draft||!c.renameEntry) return;
     PAJournalInline.bind(c.pad);
+    // WebKit may deliver touchend without a click when dismissing the drawer search keyboard.
+    const dismiss=document.createElement('button');
+    dismiss.type='button';dismiss.className='pj-dismiss';dismiss.setAttribute('aria-label','收起列表 · Close journal list');
+    dismiss.addEventListener('touchend',e=>{e.preventDefault();dismiss.click();},{passive:false});
+    c.pad.el.append(dismiss);
     const sheet=c.pad.el.querySelector('.pnb-sheet');
     if(sheet){
       sheet.addEventListener('pan-book-open',e=>{e.detail.preview=browse(c,sheet,e.detail);});
