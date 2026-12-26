@@ -1,4 +1,13 @@
 {
+  "v6.5.0": {
+    "date": "2026-12-26",
+    "time": "2026-12-26T20:11:56.931Z",
+    "features": [
+      "feat: 圣经阅读书签 · Save Bible pages by verse and reopen them across devices"
+    ],
+    "fixes": [],
+    "through": "0bbfc5451417ff2ac8494be0a5c9099fe51e735d"
+  },
   "v6.4.2": {
     "date": "2026-12-26",
     "time": "2026-12-26T18:09:56.164Z",
