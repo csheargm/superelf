@@ -1,4 +1,13 @@
 {
+  "v6.2.0": {
+    "date": "2026-12-25",
+    "time": "2026-12-26T00:02:09.901Z",
+    "features": [
+      "feat: 日记封面、照片样式与智能续写 · Personal Journal covers, photo styles, contextual PANote tools and inline Ask Elf"
+    ],
+    "fixes": [],
+    "through": "2d83dfd32ae4ef59c325b9aa8a5e777e74ee352e"
+  },
   "v6.1.2": {
     "date": "2026-12-25",
     "time": "2026-12-25T21:18:49.835Z",
