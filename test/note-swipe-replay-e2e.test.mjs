@@ -10,9 +10,10 @@
 // Throwaway root (helpers-note-link), generated data, never the live node. PA_E2E_ENGINE=webkit runs iPad Safari's engine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { DRAG } from './helpers-select-drag.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, routeJournal } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, notesDir, textMode, routeJournal } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
 const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
@@ -164,5 +165,32 @@ test('[webkit-ci] a swipe to another day while the day just turned to is still r
     await frame.evaluate(() => __letRead());
     await quiet(frame);
     assert.deepEqual(await where(frame).then((w) => [w.id, w.lbl]), ['d3', '1 / 4'], 'once the read landed, the swipe turned to the next day');
+  } finally { await ctx.close(); }
+});
+
+for (const mode of ['select', 'text']) test(`[webkit-ci] ${mode} stays active when swiping within and across Journal entries`, { skip: skip || tooEarly, timeout: 90000 }, async () => {
+  const { ctx, frame } = await open();
+  try {
+    if (mode === 'text') await textMode(frame);
+    else await frame.locator('.pan-tool[data-tool=select]:visible').first().click();
+    for (const [id, label] of [['d3', '3 / 4'], ['d3', '2 / 4'], ['d3', '1 / 4'], ['d2', '4 / 4']]) {
+      await frame.evaluate(o => __swipe({ ...o, dir: -1 }), QUICK);
+      await quiet(frame);
+      const page = await where(frame);
+      assert.deepEqual([page.id, page.lbl], [id, label]);
+      const active = mode === 'text' ? '.pan-textlayer.pan-txted' : '.pan-tool[data-tool=select].on';
+      assert.ok(await frame.locator(active).count(), `${mode} on ${id} ${label}`);
+    }
+    if (mode === 'select') {
+      await frame.evaluate(DRAG);
+      const moved = await frame.evaluate(async () => {
+        await __drag.run([__drag.at(.2, .24), __drag.at(.45, .45)]);
+        const before = pad.inkBoxes().sel;
+        await __drag.run([__drag.at(.32, .34), __drag.at(.62, .34)]);
+        return pad.inkBoxes().sel.x - before.x;
+      });
+      assert.ok(Math.abs(moved - .30) < .005, 'horizontal drag inside a selection moves the ink');
+      assert.equal((await where(frame)).lbl, '4 / 4');
+    }
   } finally { await ctx.close(); }
 });

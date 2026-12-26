@@ -131,6 +131,7 @@
       // A LONG-PRESS on empty paper with something to paste offers Paste at that point.
       clearTimeout(_lpT); if(clipKind()) _lpT=setTimeout(()=>{ if(!marquee) return; const r=normRect(marquee);
         if(r.w*N.W<SEL_TAP_PX&&r.h*N.W<SEL_TAP_PX){ marquee=null; redrawPage(); showPastePill({x:nx,y:ny}); } },LONG_PRESS_MS);
+      return true;   // New selection box. Moving, resizing and menu presses own their drag.
     }
     function selMove(e){
       const nx=nX(e), ny=nY(e);
