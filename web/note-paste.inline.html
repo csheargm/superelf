@@ -43,7 +43,7 @@
         strokes:S.sel.filter(it=>it.kind==='stroke').map(it=>{ const s=cloneStroke(pg.strokes[it.i]);
           for(const pt of s.p){ pt[0]=round4(pt[0]-b.x); pt[1]=round4(pt[1]-b.y); } return s; }),
         images:S.sel.filter(it=>it.kind==='image').map(it=>{ const im=pg.images[it.i];
-          return {path:im.path,x:round4(im.x-b.x),y:round4(im.y-b.y),w:im.w,h:im.h}; }) };
+          return {path:im.path,...(im.photoStyle?{photoStyle:im.photoStyle}:{}),x:round4(im.x-b.x),y:round4(im.y-b.y),w:im.w,h:im.h}; }) };
       N._imgClip=null; syncPasteRows(); saveClip();       // one clipboard live at a time
       // A Cut followed by a Paste with no tap in between puts the writing back where it was (Notability/
       // GoodNotes). Kept OUTSIDE _selClip: the clipboard itself names no page, so it pastes anywhere.
@@ -142,7 +142,7 @@
         for(const pt of s.p){ pt[0]=round4(pt[0]+ox); pt[1]=round4(pt[1]+oy); }
         pg.strokes.push(s); added.push({kind:'stroke',i:pg.strokes.length-1}); }
       for(const im0 of _selClip.images){
-        pg.images.push(mint({path:im0.path,x:round4(im0.x+ox),y:round4(im0.y+oy),w:im0.w,h:im0.h}));
+        pg.images.push(mint({path:im0.path,...(im0.photoStyle?{photoStyle:im0.photoStyle}:{}),x:round4(im0.x+ox),y:round4(im0.y+oy),w:im0.w,h:im0.h}));
         added.push({kind:'image',i:pg.images.length-1}); }
       S.sel=added;                                        // the paste is selected, so it can be dragged into place at once
       rebuildCommitted(); redrawPage(); touchPage(); scheduleSave();

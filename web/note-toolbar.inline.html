@@ -1,0 +1,68 @@
+<!-- Temporary PANote toolbar positions never change the user's dragged or minimised preference. -->
+<style>
+.panf.panf-inking{visibility:hidden;pointer-events:none}
+.panf.panf-range[data-mode=text]>.pan-fmt>.pan-font{display:inline-flex!important;order:2;max-width:108px;min-height:44px}
+</style>
+<script>
+window.PANoteToolbar=(()=>{
+  const NIB_PAUSE=230; // Keep the bar out of the way between short strokes.
+  const AIR=20;        // Leave room for the system's selection handles.
+  function attach(host,bar,listen,place){
+    const stage=host.querySelector('.pan-stage'), layer=host.querySelector('.pan-textlayer');
+    let nib=null, timer=0, frame=0, selected=false, moved=false;
+    function show(){ clearTimeout(timer); nib=null; bar.classList.remove('panf-inking'); }
+    function lift(e){
+      if(e.pointerId!==nib) return;
+      nib=null;
+      timer=setTimeout(show,NIB_PAUSE);
+    }
+    listen(stage,'pointerdown',e=>{
+      if(e.pointerType!=='pen'||bar.dataset.mode!=='draw'||host.querySelector('[data-tool=select].on')) return;
+      clearTimeout(timer);
+      nib=e.pointerId;
+      bar.classList.add('panf-inking');
+    },true);
+    for(const type of ['pointerup','pointercancel','lostpointercapture']) listen(window,type,lift,true);
+    listen(window,'blur',show);
+    listen(document,'visibilitychange',show);
+    // A pen may resume hovering after the OS lost its lift.
+    listen(window,'pointermove',e=>{ if(nib===e.pointerId&&!e.buttons) lift(e); },true);
+
+    function range(){
+      const s=document.getSelection();
+      return s&&!s.isCollapsed&&s.rangeCount&&layer.contains(s.anchorNode)&&layer.contains(s.focusNode)
+        ?s.getRangeAt(0):null;
+    }
+    function refresh(){
+      if(frame||(!selected&&(!host.classList.contains('pan-editing')||document.getSelection()?.isCollapsed))) return;
+      frame=requestAnimationFrame(()=>{
+        frame=0;
+        const active=host.classList.contains('pan-editing')&&!!range();
+        if(!active) moved=false;
+        if(!active&&!selected) return;
+        selected=active;
+        bar.classList.toggle('panf-range',active);
+        place();
+      });
+    }
+    listen(document,'selectionchange',refresh);
+    listen(stage,'scroll',()=>{ if(selected&&!moved) refresh(); });
+    function position(room){
+      if(!selected||moved||bar.classList.contains('panf-min')||bar.dataset.mode!=='text') return;
+      const rect=range()?.getBoundingClientRect();
+      if(!rect?.height) return;
+      const h=host.getBoundingClientRect(), top=host.querySelector('.pan-top').getBoundingClientRect();
+      const min=Math.max(room.y0,top.bottom-h.top+8), max=room.y0+room.h;
+      const above=rect.top-h.top-AIR-bar.offsetHeight, below=rect.bottom-h.top+AIR;
+      if(rect.bottom<h.top+min||rect.top>h.top+max+bar.offsetHeight) return;
+      // A selection taller than the viewport keeps the regular toolbar at its remembered spot.
+      const y=above>=min?Math.min(max,above):below<=max?Math.max(min,below):null;
+      if(y===null||min>max) return;
+      const x=rect.left-h.left+(rect.width-bar.offsetWidth)/2;
+      return {x:Math.max(room.x0,Math.min(room.x0+room.w,x)),y};
+    }
+    return {position,drag:()=>{ moved=selected; },stop:()=>{ show(); cancelAnimationFrame(frame); }};
+  }
+  return {attach};
+})();
+</script>

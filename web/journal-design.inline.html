@@ -7,22 +7,6 @@
 body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
  --accent:var(--pj-ink);--accent-fill:var(--pj-fill,var(--pj-ink));--text:var(--pj-ink);--muted:var(--pj-quiet);--line:var(--pj-rule);--card:var(--pj-paper);--bg:var(--pj-table);--pan-bg:var(--pj-table)
 }
-/* The binding is an inert edge, outside the draw and flip layers. No padding or change to the ink origin. */
-.pan-fs .pan::before,.pan-fs .pan::after{content:"";position:absolute;inset:0;z-index:4;pointer-events:none;border-radius:17px}
-.pan-fs .pan::before{
- --pj-tack:#ffedbc .6px,#bc9352 1.6px,#533915 2.4px,transparent 3px;
- z-index:5;background:radial-gradient(circle at 7px 7px,var(--pj-tack)),radial-gradient(circle at calc(100% - 7px) 7px,var(--pj-tack)),
- radial-gradient(circle at 7px calc(100% - 7px),var(--pj-tack)),radial-gradient(circle at calc(100% - 7px) calc(100% - 7px),var(--pj-tack))
-}
-.pan-fs .pan::after{
- --pj-shade:linear-gradient(90deg,#73491636,transparent 3%,transparent 98%,#73491620);
- box-shadow:inset 0 0 0 2px #10332b,inset 0 0 0 6px #225345,inset 0 0 0 7px #bd9b5e,inset 0 -10px 0 #e3d9c4,inset 0 0 21px #68471b40;
- background:radial-gradient(ellipse 1.7px .65px at 2px 4px,#805f2417,transparent) 0 0/13px 15px,
- radial-gradient(ellipse .9px 1.4px at 4px 7px,#9b733312,transparent) 0 0/9px 11px,var(--pj-shade),#ffcc620e
-}
-.pan-fs .pan:has(>.pan-stage>.pan-pageInner[data-dside])::after{
- --pj-shade:linear-gradient(90deg,#8d724226,transparent 2.5%,transparent 46%,#7353231c 49%,#37251240 50%,#73532321 51%,transparent 54%,transparent 98%,#8d724226)
-}
 .pan-fs .pan-top{container-type:inline-size;border-bottom-color:#b59a6033;background:var(--pj-paper)}
 .pan-fs .pan-top .pan-hbtn,.pan-fs .pan-top .pan-hask{color:var(--pj-ink);background:var(--pj-soft);border-radius:14px}
 .pan-fs .pan-top .pan-hask{border-radius:24px;min-height:44px;min-width:44px}
@@ -30,6 +14,11 @@ body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
 .pan-fs .pan-htitle::before{content:attr(data-day);display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:500 11px/1.55 system-ui;color:var(--pj-quiet);letter-spacing:.1em;text-transform:uppercase}
 .pan-fs .pan-htitle:focus-visible{outline:2px solid var(--pj-cover);outline-offset:-2px}
 .pan-fs .pj-grid{min-height:44px;min-width:44px;justify-content:center}
+.pnb-sheet{max-height:85%;overflow:auto}
+.pj-near{display:flex;gap:8px;align-items:center;overflow:auto;padding:4px 2px}
+.pj-near button,.pj-near input{flex:none;min-height:44px;min-width:48px;padding:4px;border:1px solid var(--pj-rule);border-radius:8px;background:var(--pj-paper);color:var(--pj-ink);font:16px system-ui}
+.pj-near input{width:74px}.pj-near canvas{display:block;width:60px;height:72px;object-fit:contain}
+.pj-near [aria-current]{outline:2px solid var(--pj-cover);background:var(--pj-soft)}
 .pj-shortcuts{display:flex;gap:6px}
 .pj-shortcuts button{flex:1;min-height:44px;background:var(--pj-soft);color:var(--pj-ink);border:0;border-radius:14px;font:500 14px system-ui;cursor:pointer}
 @container(min-width:710px){
@@ -228,8 +217,10 @@ window.PAJournalDesign=(()=>{
   }
   function attach(c){
     if(!c.draft||!c.renameEntry) return;
+    PAJournalInline.bind(c.pad);
     const sheet=c.pad.el.querySelector('.pnb-sheet');
     if(sheet){
+      sheet.addEventListener('pan-book-open',e=>browse(c,sheet,e.detail));
       const row=document.createElement('div');
       row.className='pj-shortcuts';
       for(const [label,open] of [['编辑标题 · Edit title',editTitle],['页面 · Pages',pages]]){
@@ -251,50 +242,43 @@ window.PAJournalDesign=(()=>{
     grid.innerHTML='<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M2 2h6v6H2zM12 2h6v6h-6zM2 12h6v6H2zM12 12h6v6h-6z"/></svg>';
     grid.onclick=()=>pages(c);title.after(grid);
   }
-  function release(chat){ chat?.releaseDraft(); }
-  function quotePage(chat,pad,input){
-    if(!PANote.memoryPage(pad)){
-      chat.note('请先打开要引用的页面 · Open the page to quote first');
-      return '';
+  // Only use the open page and the existing read-ahead cache. Never fetch a book to preview it.
+  function browse(c,sheet,{book,go}){
+    sheet.querySelector('.pj-near')?.remove();
+    const row=document.createElement('div');
+    row.className='pj-near';
+    const num=document.createElement('input');
+    num.type='number';num.inputMode='numeric';num.min=1;num.max=book.total;num.required=true;
+    num.value=book.pos;num.setAttribute('aria-label','页码 · Page number');
+    const jump=document.createElement('button');
+    jump.type='button';jump.className='pj-jump';jump.textContent='前往 · Go';
+    const visit=()=>{if(num.reportValidity()) go(num.valueAsNumber);};
+    jump.onclick=visit;
+    num.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();visit();}};
+    const liveId=book.list.find(item=>item.live)?.id;
+    const info=c.pad.scroll.info();
+    for(let n=Math.max(1,book.pos-2);n<=Math.min(book.total,book.pos+2);n++){
+      const {id,page}=PANoteBook.locate(book.list,n);
+      const tile=document.createElement('button'), cv=document.createElement('canvas');
+      tile.type='button';tile.dataset.position=n;
+      if(n===book.pos) tile.setAttribute('aria-current','page');
+      tile.onclick=()=>go(n);
+      tile.append(cv,String(n));row.append(tile);
+      cv.width=128;cv.height=Math.round(128*info.sheet/info.W);
+      const ctx=cv.getContext('2d'), scale=cv.width/info.W;
+      if(id===liveId) c.pad.printPage(page,ctx,scale,info.sheet);
+      else{
+        const raw=c.peek?.(id);
+        const view=raw?.pages?.[page]&&c.pad.printFor({...raw,pages:[raw.pages[page]]});
+        if(view) view.printPage(0,ctx,scale,info.sheet);
+        else cv.replaceWith('…');
+      }
     }
-    const text=pad.el.querySelector('.pan-textlayer:not([aria-hidden="true"])')?.innerText.trim();
-    if(!text){
-      chat.note('本页没有可引用的输入文字 · No typed text to quote on this page');
-      return '';
-    }
-    chat.scopeDraft();
-    const quote='“'+text+'”';
-    return input.value.includes(quote)?'':quote;
+    row.append(num,jump);
+    sheet.querySelector('.pnb-row').after(row);
+    row.querySelector('[aria-current]')?.scrollIntoView({block:'nearest',inline:'center'});
   }
-  // Quoting is deliberate. No background reads, auto-sends or changes to the original journal.
-  function decorate(chat,pad,scope){
-    if(!chat?.el) return;
-    const existing=chat.el.querySelector('.pj-helper');
-    const summary=window.PADrawerSummary?.isScope(scope);
-    if(existing){ existing.style.display=summary?'none':''; return; }
-    if(summary) return;
-    const input=chat.el.querySelector('.pac-inp'),bar=document.createElement('div');
-    chat.el.classList.add('pj-chat');
-    if(chat.el.classList.contains('pac-fs')) chat.el.addEventListener('click',e=>{
-      if(e.target===chat.el) chat.el.querySelector('.pac-close').click();
-    });
-    bar.className='pj-helper';
-    function add(label,fill){
-      const button=document.createElement('button');
-      button.type='button';button.textContent=label;
-      button.onclick=()=>{
-        const line=fill();
-        if(line) chat.prefill([input.value,line].filter(Boolean).join('\n\n'));
-      };
-      bar.append(button);
-    }
-    const zh=()=>window.PALang?.choice()==='zh';
-    add('引用文字 · Quote text',()=>quotePage(chat,pad,input));
-    add('反思 · Reflect',()=>zh()?'能提出一个问题帮我反思吗？':'What is one question that might help me reflect on this?');
-    add('下一步 · Next step',()=>zh()?'明天可以尝试哪一个小行动？':'Suggest one small step I could try tomorrow.');
-    chat.el.querySelector('.pac-top').after(bar);
-    chat.remeasure();
-  }
-  return {attach,sync,decorate,release};
+  return {attach,sync,decorate:(...a)=>PAJournalInline.decorate(...a),release:chat=>PAJournalInline.release(chat)};
 })();
 </script>
+<!--PA_JOURNAL_INLINE_UI-->

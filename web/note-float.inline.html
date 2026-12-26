@@ -20,6 +20,7 @@
        PANoteFloat.attach({pad, onPrint?}) → {el, mode(), topShown(), showTop(on), minimise(on), place()}
        PANoteFloat.parsePos(s) / PANoteFloat.POS_RE: the stored spot, pure, for tests.
      Driven by test/note-float.test.mjs (pure) and test/note-float-e2e.test.mjs (real shell, both engines). -->
+<!--PA_NOTE_TOOLBAR_UI-->
 <style id="panf-style">
 .panf{position:absolute;width:max-content;z-index:9;display:flex;flex-wrap:wrap;align-items:center;gap:0;padding:4px;box-sizing:border-box;
   background:var(--card,#fff);border:1px solid var(--line,#e6e6e6);border-radius:23px;box-shadow:0 6px 18px #261c1021,0 1px 3px #261c101a;
@@ -179,18 +180,20 @@
       const ph=Math.max(pg&&pg.offsetParent?pg.offsetHeight+EDGE_PX:0, yc&&yc.offsetParent?yc.offsetHeight+2*EDGE_PX:0);
       return {x:POS_MAX/2,y:r.h?Math.max(0,Math.round(POS_MAX*(r.h-ph)/r.h)):POS_MAX}; }
     let pos=null;
+    const context=window.PANoteToolbar?.attach(host,el,listen,place);
     function place(){ el.style.maxWidth=Math.max(0,host.clientWidth-2*EDGE_PX)+'px';
-      const p=pos||defaultPos(), r=room();
-      el.style.left=Math.round(r.x0+r.w*p.x/POS_MAX)+'px'; el.style.top=Math.round(r.y0+r.h*p.y/POS_MAX)+'px'; }
+      const r=room(), near=context?.position(r), p=pos||defaultPos();
+      el.style.left=Math.round(near?.x??(r.x0+r.w*p.x/POS_MAX))+'px';
+      el.style.top=Math.round(near?.y??(r.y0+r.h*p.y/POS_MAX))+'px'; }
     // The bar's top-left at client (cx, cy): the spot, as fractions of the room.
-    function moveTo(cx,cy){ const hr=host.getBoundingClientRect(), r=room();
+    function moveTo(cx,cy){ context?.drag(); const hr=host.getBoundingClientRect(), r=room();
       pos={x:r.w?Math.max(0,Math.min(POS_MAX,POS_MAX*(cx-hr.left-r.x0)/r.w)):POS_MAX/2,
         y:r.h?Math.max(0,Math.min(POS_MAX,POS_MAX*(cy-hr.top-r.y0)/r.h)):POS_MAX}; place(); }
     let ro=null; if(window.ResizeObserver){ ro=new ResizeObserver(()=>place()); ro.observe(el); ro.observe(host); }
     listen(window,'resize',place);
     if(window.visualViewport) listen(window.visualViewport,'resize',place);
     listen(window,'pa-keyboard',place);
-    const stop=()=>{ if(ro) ro.disconnect(); if(probe) probe.remove(); probe=null; };
+    const stop=()=>{ context?.stop(); if(ro) ro.disconnect(); if(probe) probe.remove(); probe=null; };
     return {place,moveTo,stop,get:()=>pos||defaultPos(),set:(p)=>{ pos=p; place(); }};
   }
 
@@ -345,7 +348,7 @@
     const menu=document.createElement('div'); menu.className='pan-pop pan-ovf pa-sheet panf-menu'; menu.setAttribute('role','menu'); host.appendChild(menu);
     // FLOAT_DETACH: every window/visualViewport listener is recorded so detach() takes it away; a host that rebuilds
     // its pad (the Bible's rail <-> full screen) otherwise piles up listeners bound to dead bars (GPT review v5574).
-    const offs=[]; const listen=(t,type,fn)=>{ t.addEventListener(type,fn); offs.push(()=>t.removeEventListener(type,fn)); };
+    const offs=[]; const listen=(t,type,fn,useCapture=false)=>{ t.addEventListener(type,fn,useCapture); offs.push(()=>t.removeEventListener(type,fn,useCapture)); };
     // TODO(R4 seam): this file is over 300 lines; the Scroll / Flip switch (scrollIcon, this host, its tip) moves out with menuRows.
     // The Scroll / Flip switch drives the SAME checkbox as ⚙ Settings (PANoteScroll's .pans-cb, via deviceHosts), so its
     // one handler stores the pref and the Settings row reads the new value (R3). The view's class on the pad root

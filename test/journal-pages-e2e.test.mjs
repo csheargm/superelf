@@ -20,7 +20,17 @@ test('[webkit-ci] Journal title, lazy thumbnails and reordering survive reopen',
     const f=await openJournal(p);
     await f.evaluate(async()=>{await openEntry('walk');pad.goPage(0);});
     await showTopBar(f);
-    assert.equal(await f.locator('.pj-card').count(),0);
+    assert.equal(await f.locator('.pj-card,.pj-near').count(),0);
+    await f.locator('.pnb-count').tap();
+    assert.equal(await f.locator('.pj-near canvas').count(),3);
+    assert.equal(await f.locator('.pj-near [aria-current]').getAttribute('data-position'),'1');
+    await f.locator('.pj-near [data-position="3"]').tap();
+    await f.waitForFunction(()=>pad.scroll.info().cur===2&&!pad.turning());
+    await f.locator('.pnb-count').tap();
+    await f.locator('.pj-near input').fill('1');
+    await f.locator('.pj-near .pj-jump').tap();
+    await f.waitForFunction(()=>pad.scroll.info().cur===0&&!pad.turning());
+    await showTopBar(f);
     await f.locator('.pan-htitle').tap();
     await f.locator('.pj-edit input').fill('A winter walk');
     await f.locator('.pj-edit .pj-done').tap();

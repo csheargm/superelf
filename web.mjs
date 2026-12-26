@@ -916,6 +916,14 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_NOTE_WRITING_UI-->', file: 'note-writing.inline.html' },
   // Smart Notebook course starter pages only.
   { marker: '<!--PA_STUDY_GUIDES_UI-->', file: 'study-guides.inline.html' },
+  // Shared non-destructive PANote photo decorations.
+  { marker: '<!--PA_NOTE_PHOTO_STYLE_UI-->', file: 'note-photo-style.inline.html' },
+  // Shared floating toolbar interactions.
+  { marker: '<!--PA_NOTE_TOOLBAR_UI-->', file: 'note-toolbar.inline.html' },
+  // Journal-only cover choices.
+  { marker: '<!--PA_JOURNAL_COVERS_UI-->', file: 'journal-covers.inline.html' },
+  // Journal-only sentence suggestions.
+  { marker: '<!--PA_JOURNAL_INLINE_UI-->', file: 'journal-inline.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,
