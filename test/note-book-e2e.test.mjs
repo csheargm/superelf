@@ -122,6 +122,8 @@ test('WebKit: the year count, the ribbon, the curl turn, the scrubber and the �
       assert.equal(await frame.evaluate(() => document.querySelectorAll('.pnb-tick').length), 1, 'the bookmark is a tick');
       if (SHOT) await page.screenshot({ path: path.join(SHOT, `book-${name}-scrub.png`) });
       await frame.evaluate(() => { const r = document.querySelector('.pnb-range'); r.value = '2'; r.dispatchEvent(new Event('change')); });
+      assert.equal(await frame.locator('.pnb-sheet.on .pj-near input').inputValue(),'2');
+      await frame.locator('.pj-jump').click();
       await frame.waitForFunction(() => curId === 'a'); await settle(page);
       assert.equal(await count(frame), `2 / 5 · ${YEAR}`, 'the scrubber opened note a at its page 2');
 
@@ -257,6 +259,8 @@ test('WebKit: notes saved before the book (index rows with no pc) count every pa
     await frame.locator('.pnb-count').click();
     assert.equal(await frame.evaluate(() => document.querySelector('.pnb-range').max), '6', 'the scrubber spans all six pages');
     await frame.evaluate(() => { const r = document.querySelector('.pnb-range'); r.value = '3'; r.dispatchEvent(new Event('change')); });
+    assert.equal(await frame.locator('.pnb-sheet.on .pj-near input').inputValue(),'3');
+    await frame.locator('.pj-jump').click();
     await frame.waitForFunction(() => curId === 'd'); await settle(page);
     assert.equal(await count(frame), `3 / 6 · ${Y}`, 'the scrubber opened note d at its page 3');
     assert.match(await frame.evaluate(() => document.querySelector('.pan-lbl').textContent), /^3 \/ 4/, 'the pad is on page 3 of d\'s 4');

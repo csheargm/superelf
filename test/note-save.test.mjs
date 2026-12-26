@@ -478,7 +478,7 @@ test('every surface transition awaits the flush', () => {
     // The outgoing page is saved before the page list changes, and an open stroke is not cut: in scroll view the wait for
     // the pen's lift may come first (ed02e8b), then flushSave, and only then NB.pages grows. Nothing else sits before the push
     // but the loading guard and the launch copy's refusal (roRefuse: a read-only copy grows no page, nothing is saved or changed).
-    [/async function addPage\(\)\{\s*\n\s*if\(guard\.state\(\)\.locked\) return false;[^\n]*\n(?:\s*if\(roRefuse\(\)\) return false;[^\n]*\n)?(?:\s*if\(scrollView\) await strokeDone\(\);[^\n]*\n)?\s*await flushSave\(\);[^\n]*\n\s*const np=freshPage\(\); NB\.pages\.push\(np\);/,
+    [/async function addPage\(\)\{\s*\n\s*if\(guard\.state\(\)\.locked\) return false;[^\n]*\n(?:\s*if\(roRefuse\(\)\) return false;[^\n]*\n)?(?:\s*if\(scrollView\) await strokeDone\(\);[^\n]*\n)?\s*await flushSave\(\);[^\n]*\n\s*const np=nextBlank\(\); NB\.pages\.push\(np\);/,
       'addPage: (scroll view) the open stroke ends, then the outgoing page lands, and only then the notebook grows'],
     // The tool switches at once and the write is awaited before setTool resolves (2026-12-12: awaiting it FIRST gave a
     // stroke drawn right after tapping Pen to the old tool; test/note-tool-switch-e2e.test.mjs).

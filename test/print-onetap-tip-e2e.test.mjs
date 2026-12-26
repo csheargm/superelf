@@ -57,12 +57,13 @@ test('a guest with the Print sheet tip up: ONE tap on This note prints, and no t
     await f.evaluate(() => { const c = document.querySelector('.pan-ink'), r = c.getBoundingClientRect();
       const ev = (t, x, y) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: 5, isPrimary: true, pressure: 0.5, clientX: x, clientY: y });
       const x = r.left + 100, y = r.top + 200; c.dispatchEvent(ev('pointerdown', x, y)); for (let i = 1; i < 10; i++) c.dispatchEvent(ev('pointermove', x + i * 10, y + i * 3)); c.dispatchEvent(ev('pointerup', x + 100, y + 30)); });
-    await page.waitForTimeout(600);
+    // The toolbar now stays hidden between strokes. Tap only once it returns.
+    await f.locator('.panf-more').waitFor({state:'visible'});
     const fb = await page.locator('#fr').boundingBox();
     const tap = async (sel) => { const r = await f.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }, sel);
       await page.touchscreen.tap(fb.x + r.x, fb.y + r.y); };
     await page.evaluate(() => { window.__printed = 0; window.print = () => { window.__printed++; }; });
-    await tap('.panf-more'); await page.waitForTimeout(300); await tap('.panf-menu [data-panf=print]');
+    await tap('.panf-more'); await f.locator('.panf-menu [data-panf=print]').waitFor(); await tap('.panf-menu [data-panf=print]');
     await f.waitForFunction(() => document.querySelector('dialog.paprr') && document.querySelector('dialog.paprr').open);
     await f.waitForFunction(() => PATips.current() === 'print-range-sheet', null, { timeout: 10000 }).catch(async (e) => { throw new Error(e.message + ' cur=' + await f.evaluate(() => PATips.current() + ' seen=' + JSON.stringify(PATips.seen && PATips.seen()))); });
     // Record, in the frame, whether a tip left the page between this tap's pointerdown and its click.

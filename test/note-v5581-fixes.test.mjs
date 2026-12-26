@@ -39,9 +39,9 @@ test('B: 这篇笔记 prints the open pad (blank pages too) and never says the d
   for (const w of ['workspace', 'workspace.example']) assert.match(read(w, 'apps', 'notes', 'index.html'), /openNote:\(\)=>\(\{printInfo:pad\.printInfo,printPrime:pad\.printPrime,printPage:pad\.printPage\}\)/);
 });
 test('C: every paper change re-renders the whole note on screen (no bare drawPaper() in a paper setter)', () => {
-  assert.match(UI, /function paperChanged\(\)\{ drawPaper\(\); if\(spreadView\) spreadView\.repaint\(\); if\(scrollView\) scrollView\.layout\(\); \}/);
+  assert.match(UI, /function paperChanged\(\)\{ dropPeeks\(\); drawPaper\(\); if\(spreadView\) spreadView\.repaint\(\); if\(scrollView\) scrollView\.layout\(\); \}/);
   for (const re of [/function setTemplate\([^)]*\)\{[^\n]*\}/, /function setStationery\([^)]*\)\{[^\n]*\}/, /function setBg\([^)]*\)\{[^\n]*\}/]) {
-    const line = UI.match(re)[0]; assert.match(line, /paperChanged\(\)/, line); assert.doesNotMatch(line, /drawPaper\(\)/, line); }
+    const line = UI.match(re)[0]; assert.match(line, /changePaper\(/, line); assert.doesNotMatch(line, /drawPaper\(\)/, line); }
   assert.doesNotMatch(UI, /NB\.template=validTemplate\(src\);[\s\S]{0,200}drawPaper\(\); applyTextMetrics/, 'the neighbour paper too');
 });
 test('D: a window opens floating on the device classes its floatOn names; the Bible Note names the tablet (the flow: e2e)', () => {

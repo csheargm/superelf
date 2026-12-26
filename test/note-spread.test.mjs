@@ -40,7 +40,7 @@ test('wired like the other note parts: marker, registration, and the note-ui hoo
   assert.match(UI, /return spreadView\.turn\(target\)/, 'flipTo hands a spread turn over');
   assert.match(UI, /if\(commit&&spreadView\) spreadTurn\(t\.dir\)/, 'a swipe moves by the spread, at release');
   assert.match(UI, /function spreadTurn\(dir\)\{[^\n]*\n[^\n]*return addPage\(\);\n\s*return flipTo\(to\); \}/, 'past the last spread with no next day the swipe adds the next sheet, else the usual turn');
-  assert.match(UI, /nextSheet=\(\)=>\(\{extent:0,print:\(ctx,dpr,h\)=>printPg\(freshPage\(\)/, 'the next sheet is the one page printer on an empty page (the note\'s own paper)');
+  assert.match(UI, /nextSheet=\(\)=>\(\{extent:0,print:\(ctx,dpr,h\)=>printPg\(nextBlank\(\)/, 'the next sheet is the one page printer on an empty page (the note\'s own paper)');
 });
 test('one turn at a time: a turn while one runs is refused; the picture ignores presses mid-turn; a photo double-tap is never a zoom', () => {
   assert.match(SRC, /async function turn\(target\)\{\n\s*if\(turning\) return false;/, 'a second turn during the curl is refused');
@@ -118,10 +118,10 @@ test('a press on the facing picture: one path (take); the sheet becomes a page, 
   assert.match(UI, /const nf=rule\?applyOpenTool\(\):kept;/, 'and puts no caret on the opened day');
   assert.match(UI, /edgeBusy=false; keepTool=null;/, 'an open that never ran keeps nothing for a later one');
   // The sheet: a page in memory only; a save leaves it out while it is blank (review S6: a plain click left a stray page).
-  assert.match(UI, /takeSheet:\(\)=>\{ if\(roRefuse\(\)\) return false; if\(drawing\) endStroke\(\); NB\.pages\.push\(sheetPg=freshPage\(\)\); return true; \}/);
+  assert.match(UI, /takeSheet:\(\)=>\{ if\(roRefuse\(\)\) return false; if\(drawing\) endStroke\(\); NB\.pages\.push\(sheetPg=nextBlank\(\)\); return true; \}/);
   assert.match(UI, /serialize:\(\)=>\{ commitPageHtml\(\); if\(sheetPg&&!sheetEmpty\(sheetPg\)\) sheetPg=null; return sheetPg&&NB\.pages\.length>1&&NB\.pages\.includes\(sheetPg\)\?Object\.assign\(\{\},NB,\{pages:NB\.pages\.filter\(p=>p!==sheetPg\)\}\):NB; \}/);
   // Blank for the sheet means NO stroke at all: a dot, a period or a short tick under STRAY_INK_SPAN is kept (review blocker).
-  assert.match(UI, /const sheetEmpty=p=>!\(\(\(p&&p\.strokes\)\|\|\[\]\)\.length\|\|\(\(p&&p\.images\)\|\|\[\]\)\.length\|\|pageHasText\(p\)\|\|\(p&&\(p\.bm\|\|p\.hv\|\|\(p\.del&&Object\.keys\(p\.del\)\.length\)\)\)\);/);
+  assert.match(UI, /const sheetEmpty=p=>!\(\(\(p&&p\.strokes\)\|\|\[\]\)\.length\|\|\(\(p&&p\.images\)\|\|\[\]\)\.length\|\|pageHasText\(p\)\|\|\(p&&\(p\.bm\|\|p\.paperAt\|\|p\.hv\|\|\(p\.del&&Object\.keys\(p\.del\)\.length\)\)\)\);/);
   for (const f of ['note-spread', 'note-spread-press']) assert.ok(read(`web/${f}.inline.html`).split('\n').length <= 300, `${f} within the 300-line budget`);
 });
 test('the Bible note host is unchanged: it passes no book, so no spread and no facing-page press attach there', () => {

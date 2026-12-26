@@ -379,7 +379,7 @@
 .pan-textlayer h3{font-size:1.18em;font-weight:600;line-height:1.35;margin:.4em 0 .15em}
 .pan-textlayer pre{font-family:ui-monospace,SFMono-Regular,Menlo,"PingFang SC","Hiragino Sans GB",monospace;font-size:.95em;
   white-space:pre-wrap;word-break:break-word;margin:.4em 0}
-.pan-textlayer blockquote{margin:.4em 0;padding-left:.9em;border-left:3px solid var(--accent,#0f6355);
+.pan-textlayer blockquote:not([style*="margin:"]){margin:.4em 0;padding-left:.9em;border-left:3px solid var(--accent,#0f6355);
   color:var(--muted,#6b7370)}
 /* table-layout:fixed so columns keep their share as you type — an auto table reflows every
    column on each keystroke, which on a page of handwriting is a page that will not sit still. */
@@ -600,22 +600,24 @@
   // (⌫ ⬚ ▤ ⠿) fall back to a box on a device without the glyph.
   // These are single-path-set line icons on a 24×24 grid, stroked in currentColor at a uniform
   // weight with round caps — so they inherit the button's colour and state for free.
-  // Letters stay LETTERS: B / I / U / 1. / T are typographic controls, and drawing a picture of a
+  // Letters stay LETTERS: B / I / U / T are typographic controls, and drawing a picture of a
   // letter is worse than setting the letter.
   const ICON=Object.assign(Object.create(null),{
     menu:'M4 7h16M4 12h16M4 17h16',
     ask:['M12 3.2l1.5 4.1 4.1 1.5-4.1 1.5L12 14.4l-1.5-4.1L6.4 8.8l4.1-1.5z','M18 14.6l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8z'],
     print:'M7 9V4h10v5M7 17H5.5A1.5 1.5 0 014 15.5V12a2 2 0 012-2h12a2 2 0 012 2v3.5a1.5 1.5 0 01-1.5 1.5H17M7 14h10v6H7z',
     close:'M6.5 6.5l11 11M17.5 6.5l-11 11',
-    pen:'M4.5 19.5l.9-3.6L15.9 5.4a1.9 1.9 0 012.7 2.7L8.1 18.6z M14.4 6.9l2.7 2.7',
-    marker:'M4.5 19.5h3.2l10-10a2.2 2.2 0 00-3.2-3.2l-10 10zM13.6 7.4l3.2 3.2M4.5 19.5l1-3',
-    highlighter:'M8.5 15.5l6.6-6.6 3 3-6.6 6.6H8.5zM15.1 8.9l1.9-1.9a1.6 1.6 0 012.2 2.2l-1.9 1.9M5 21h14',
-    erase:'M9 18.5h10M13.4 5.1l5.5 5.5a1.4 1.4 0 010 2l-5.9 5.9H9.2l-3.6-3.6a1.4 1.4 0 010-2l7.8-7.8a1.4 1.4 0 012 0zM9.6 8.9l5.5 5.5',
-    select:'M4.5 9V6.5a2 2 0 012-2H9M15 4.5h2.5a2 2 0 012 2V9M19.5 15v2.5a2 2 0 01-2 2H15M9 19.5H6.5a2 2 0 01-2-2V15',
-    paper:'M5 4h14v16H5zM8 9h8M8 12.5h8M8 16h5',
+    pen:'M3 21l1.8-6.3L15.7 3.8a2.1 2.1 0 0 1 3 0l1.5 1.5a2.1 2.1 0 0 1 0 3L9.3 19.2zM13.5 6l4.5 4.5M5 14.5L9.5 19',
+    marker:'M3 20.5l3.5-5V13L16 3l5 5-9.5 10H9l-2 2.5zM7 13l4.5 4.5',
+    highlighter:'M3 17.5l3.5-3.5v-2L16 2.5l5.5 5.5-9.5 9.5h-2L8.5 19H4.5zM6.5 12l5.5 5.5M3 22h17',
+    erase:'M7.5 20l-4-4a2 2 0 0 1 0-2.8l9.4-9.4a2 2 0 0 1 2.8 0l4.5 4.5a2 2 0 0 1 0 2.8L11.3 20H21M7.5 20h4M8 8.7l7.3 7.3',
+    select:'M7 16C1 13 2 6 9 4.5S22 7 21 12c-.8 4-6.5 6.3-11 5.3M10 17.3c0 2.8-4 2.8-4 0s4-2.8 4 0C10 20 8 21 5 21',
+    paper:'M5 5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zM8.5 8h7M8.5 12h7M8.5 16h4',
     read:'M4 5.5c2.7-1 5.3-1 8 .8 2.7-1.8 5.3-1.8 8-.8v13c-2.7-1-5.3-1-8 .8-2.7-1.8-5.3-1.8-8-.8zM12 6.3v13.3',
-    undo:'M9.5 14.5L5 10l4.5-4.5M5 10h8.5a5 5 0 010 10H10',
-    redo:'M14.5 14.5L19 10l-4.5-4.5M19 10h-8.5a5 5 0 000 10H14',
+    undo:'M8 4L3 9l5 5M3 9h12.5a5 5 0 0 1 0 10H11',
+    redo:'M16 4l5 5-5 5M21 9H8.5a5 5 0 0 0 0 10H13',
+    handhelp:'M3 20h18M12 9c-3-3-9 2-8 6 1 3 6 1 8-6-2 6-1 10 4 5M18 3c0 3 1 4 4 4-3 0-4 1-4 4 0-3-1-4-4-4 3 0 4-1 4-4z',
+    width:'M4 5h16M4 11h16v1H4zM4 17h16v2.5H4zM4 18.25h16',
     hand:'M8 12.5V6.5a1.5 1.5 0 013 0V11M11 10.5V5a1.5 1.5 0 013 0v5.5M14 10.5V6.5a1.5 1.5 0 013 0V14a6 6 0 01-6 6h-.5a6 6 0 01-4.9-2.6L3.8 14a1.5 1.5 0 012.4-1.8L8 14',
     photo:'M4.5 5h15v14h-15zM4.5 15.8l4.4-4.4 3 3 3.6-3.6 4 4M9.4 9.3a1.2 1.2 0 11-2.4 0 1.2 1.2 0 012.4 0z',
     prev:'M14.5 5.5l-6.5 6.5 6.5 6.5',
@@ -629,9 +631,14 @@
     copy:'M9 9h10.5v10.5H9zM5.5 15H4.5V4.5H15v1',
     cut:'M6.5 5l11 12M17.5 5l-11 12M8 19a2 2 0 11-4 0 2 2 0 014 0zM20 19a2 2 0 11-4 0 2 2 0 014 0z',
     grip:'M9 6.5a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM17.2 6.5a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM9 12a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM17.2 12a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM9 17.5a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0zM17.2 17.5a1.1 1.1 0 11-2.2 0 1.1 1.1 0 012.2 0z',
-    // A list, not a lone dot: the control inserts a bulleted LIST, and a bare dot in a 24px grid
-    // reads as a speck beside its neighbours. The bullets are small stroked circles rather than
-    // filled ones so the whole icon can share one stroke treatment with the rest of the set.
+    indent:'M3 4h18M12 9h9M12 15h9M3 20h18M3 12h5M5 9l3 3-3 3',
+    outdent:'M3 4h18M12 9h9M12 15h9M3 20h18M3 12h5M6 9l-3 3 3 3',
+    align:'M3 5h18M3 10h11M3 15h18M3 20h11',
+    center:'M3 5h18M6.5 10h11M3 15h18M6.5 20h11',
+    right:'M3 5h18M10 10h11M3 15h18M10 20h11',
+    bullets:'M10 5h11M10 12h11M10 19h11M4 5h1M4 12h1M4 19h1',
+    numbers:'M11 7h10M11 17h10M3.5 5.5l2-1.5v6M4 10h3M3 15.5c.5-2.8 5-2.3 3.5 1L3 20h4',
+    checklist:'M3 6l2 2 4-5M3 14h5v5H3zM12 6h9M12 16.5h9',
     sheet:'M6.5 3h11v18h-11z',
     seamless:'M6.5 2.5h11v8h-11zM6.5 13.5h11v8h-11zM3.5 12h17',
     table:'M4 5h16v14H4zM4 9.5h16M4 14.5h16M9.5 5v14M14.5 5v14',
@@ -796,6 +803,14 @@
   const validStationery=o=>{ const r=o.stationery;
     if(!r||typeof r!=='object'||typeof r.id!=='string'||!/^[A-Za-z0-9_./-]{1,200}$/.test(r.id)||typeof r.source!=='string'||!STATIONERY_SRC[r.source]) return null;
     return (typeof r.fade==='number'&&r.fade>=0&&r.fade<=0.9)?{id:r.id,source:r.source,fade:r.fade}:{id:r.id,source:r.source}; };
+  // An absent override inherits the book. Its stamp survives a reset so a stale device cannot undo it.
+  function cleanPagePaper(p){
+    const src=p.paper, at=imPaperAt(p), meta=at?{paperAt:at}:{};
+    if(src==null) return meta;
+    if(typeof src.template!=='string'||!VALID_TPL[src.template]||typeof src.bgColor!=='string'||!SAFE_COLOR.test(src.bgColor.trim())) return {};
+    const stationery=validStationery(src);
+    return {...meta,paper:{template:src.template,bgColor:validBg(src),...(stationery?{stationery}:{})}};
+  }
 
   // ── Rich-text HTML sanitizer ──
   // Committed text boxes hold rich HTML (bold/italic/underline/colour/size + lists). The app
@@ -837,7 +852,7 @@
   // (hiliteColor|backColor); validated as colour-only (hex/rgb(a)/named/transparent) so no url()/
   // gradient/image shorthand can slip through — a highlight survives save+reload, nothing else does.
   const STYLE_OK=Object.assign(Object.create(null),{ 'color':SAFE_COLOR, 'background-color':SAFE_COLOR, 'background':SAFE_COLOR,
-    'font-size':SAFE_FSIZE, 'font-family':v=>!!fontName(v),
+    'text-align':/^(left|center|right|justify)$/, 'font-size':SAFE_FSIZE, 'font-family':v=>!!fontName(v),
     // A dashed list is a <ul> with a different MARKER. Classes are stripped by design (fresh
     // elements, no attributes), so the marker has to be a style — and this allow-list is
     // deliberately tiny: `list-style-type` accepts an arbitrary quoted string in modern CSS,
@@ -915,6 +930,10 @@
       const el=doc.createElement(tag);                          // fresh element ⇒ no attributes carry over
       if(href){ el.setAttribute('href',href); el.setAttribute('target','_blank'); el.setAttribute('rel','noopener noreferrer'); }
       if(tag!=='br'){ cleanStyle(el,node); cleanInto(node,el,doc); }   // allow-listed styles on ANY kept tag
+      // Both engines indent with a fixed 40px blockquote. Rebuild only that exact offset, never pasted CSS.
+      if(tag==='blockquote'&&node.style.marginLeft==='40px') el.style.margin='0 0 0 40px';
+      if(tag==='ul'&&node.hasAttribute?.('data-pan-check')) el.setAttribute('data-pan-check','');
+      if(tag==='li'&&node.hasAttribute?.('data-pan-done')) el.setAttribute('data-pan-done','');
       if(tag==='div'&&node.hasAttribute?.('data-pan-box')) window.PANoteWriting?.position(el,node.getAttribute('data-pan-box'),node.getAttribute('data-pan-width'));
       dst.appendChild(el);
     }
@@ -1076,7 +1095,7 @@
       pageHtml:pageTextHtml(p),
       images:Array.isArray(p.images)?p.images.filter(im=>im&&typeof im==='object'&&typeof im.path==='string'):[],
       ...(bookMark(p.bm)?{bm:bookMark(p.bm)}:{}),   // a bookmark (web/note-book) rides with its page
-      ...inkMeta(p) }));
+      ...cleanPagePaper(p), ...inkMeta(p) }));
     for(const pg of pages) imAssignIds(pg);   // an old note's items get content ids: the same on every device (docs/adr/0057)
     if(!pages.length) return null;
     const out={v:o.v||SCHEMA,id:o.id||genId(),created:o.created||Date.now(),updated:o.updated||Date.now(),template:validTemplate(o),bgColor:validBg(o),pages};
@@ -1380,6 +1399,8 @@
       // A bookmark (web/note-book) is a user CHANGE too: left out, a ribbon tap on an already-saved
       // note fingerprinted as "nothing to send" and the bookmark was dropped (GPT review 2026-12-09).
       // Only a set bookmark adds to the hash, so a note without one keeps its old fingerprint.
+      if(p.paper) h=(h*31+hashStr(JSON.stringify(p.paper)))|0;
+      if(p.paperAt) h=(h*31+hashStr(String(p.paperAt)))|0;
       if(p.bm) h=(h*31+7+(Number(p.bm.at)||0)%1000003)|0;
     }
     // Stationery is a user CHANGE like the template: left out, choosing a design would fingerprint
@@ -1692,6 +1713,10 @@
         '<button class="pan-tbtn pan-pastebtn" title="'+PASTE_LBL+'" aria-label="'+PASTE_LBL+'">'+ico('paste')+'</button>'+
         '<span class="pan-sep"></span>'+
         '<button class="pan-tbtn pan-inkbtn" title="Color &amp; size"><span class="pan-inkdot"></span></button>'+
+        [[COLORS[13],'红色 · Red'],[COLORS[32],'蓝色 · Blue'],[COLORS[0],'黑色 · Black']].map(([c,label])=>
+          '<button type="button" class="pan-tbtn pan-quick" data-ink="'+c+'" title="'+label+'" aria-label="'+label+'"><span style="background:'+c+'"></span></button>').join('')+
+        '<button type="button" class="pan-tbtn pan-width" title="笔宽 · Stroke width" aria-label="笔宽 · Stroke width">'+ico('width')+'</button>'+
+        '<button type="button" class="pan-tbtn pan-helpink" title="手写辅助 · Handwriting help" aria-label="手写辅助 · Handwriting help">'+ico('handhelp')+'</button>'+
         (hasTop?'':'<button class="pan-tbtn pan-paperbtn" title="纸张与背景 · Paper &amp; background" aria-label="Paper and background">'+ico('paper')+'</button>')+
         '<span class="pan-sep"></span>'+
         '<button class="pan-tbtn pan-undo" title="Undo" aria-label="Undo">'+ico('undo')+'</button>'+
@@ -1812,10 +1837,14 @@
         '<button class="pan-fmtbtn pan-ftc" title="文字颜色 · Text colour" aria-label="Text colour">A<span class="pan-ftcbar"></span></button>'+
         '<button class="pan-fmtbtn pan-fhl" title="高亮 · Highlight" aria-label="Highlight">'+ico('highlighter')+'</button>'+
         '<span class="pan-sep"></span>'+
-        '<button class="pan-fmtbtn" data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">'+ico('list')+'</button>'+
+        '<button class="pan-fmtbtn" data-cmd="insertUnorderedList" title="Bulleted list" aria-label="Bulleted list">'+ico('bullets')+'</button>'+
         '<button class="pan-fmtbtn pan-ftable" title="表格 · Table" aria-label="Table">'+ico('table')+'</button>'+
         '<button class="pan-fmtbtn pan-fdash" title="短横线列表 · Dashed list" aria-label="Dashed list">\u2013</button>'+
-        '<button class="pan-fmtbtn" data-cmd="insertOrderedList" title="Numbered list">1.</button>'+
+        '<button class="pan-fmtbtn" data-cmd="insertOrderedList" title="编号列表 · Numbered list" aria-label="Numbered list">'+ico('numbers')+'</button>'+
+        '<button class="pan-fmtbtn pan-fcheck" title="待办清单 · Checklist" aria-label="Checklist">'+ico('checklist')+'</button>'+
+        '<button class="pan-fmtbtn pan-falign" title="对齐 · Align left, center or right" aria-label="Text alignment">'+ico('align')+'</button>'+
+        '<button class="pan-fmtbtn" data-cmd="outdent" title="减少缩进 · Decrease indent" aria-label="Decrease indent">'+ico('outdent')+'</button>'+
+        '<button class="pan-fmtbtn" data-cmd="indent" title="增加缩进 · Increase indent" aria-label="Increase indent">'+ico('indent')+'</button>'+
         '<span class="pan-sep"></span>'+
         '<button class="pan-fmtbtn pan-fmtundo" title="撤销 · Undo" aria-label="Undo">'+ico('undo')+'</button>'+
         '<button class="pan-fmtbtn pan-fmtredo" title="重做 · Redo" aria-label="Redo">'+ico('redo')+'</button>'+
@@ -1907,7 +1936,7 @@
     const toolMore=q('.pan-toolmore'), toolSheet=toolMore?window.PANotePhone.toolSheet({doc:document,onPick:b=>{ closePops(); b.click(); },
       rows:[...toolBtns.filter(b=>b.dataset.tool!=='pen'&&b.dataset.tool!=='erase').map(b=>({key:b.dataset.tool,btn:b,icon:b.innerHTML})),
         {key:'ink',btn:inkBtn,icon:inkBtn.innerHTML},{key:'paper',btn:q('.pan-paperbtn'),icon:ico('paper')},{key:'photo',btn:q('.pan-photo'),icon:ico('photo')},
-        {key:'read',btn:q('.pan-tools .pan-readbtn'),icon:ico('read')}]}):null;   // the phone strip's ⋯ (web/note-phone.inline.html)
+        {key:'handhelp',btn:q('.pan-helpink'),icon:ico('handhelp')},{key:'read',btn:q('.pan-tools .pan-readbtn'),icon:ico('read')}]}):null;   // the phone strip's ⋯ (web/note-phone.inline.html)
     const fingerCb=q('.pan-fingercb');
     let fingerDraw=false;
     // The toggle persists at DEVICE level via the shell (like the font scale): a change is
@@ -2023,6 +2052,13 @@
     let NB=freshNotebook(opts&&opts.template), cur=0, tool='pen', color=COLORS[0], penSize=SIZE_DEF;   // color/size seeded from the single sources
     const toolInk=Object.assign(Object.create(null),{highlighter:{color:HL_COLOR,size:HILITE_W},erase:{size:ERASE_DEF}});   // no prototype (ADR 0015); the pen's own pair stays in color/penSize (marker shares it)
     const page=()=>NB.pages[cur];
+    // Older pages inherit the notebook paper until explicitly changed.
+    const paperOf=(pg=page(),nb=NB)=>pg?.paper||nb;
+    function nextBlank(){
+      const pg=freshPage(), last=NB.pages.at(-1);
+      if(last?.paper) pg.paper={...last.paper};
+      return pg;
+    }
     let book=null;   // PANoteBook, attached with the other components below (null = plain pad)
 
     // ── Canvas setup (crisp on retina; y is normalised by WIDTH so nothing stretches
@@ -2060,7 +2096,7 @@
     // drawnKey names what the ink canvas holds: the note, the page, its ink and photo counts, its paper and the backing.
     // setupCanvases(true) skips the redraw only when that is still exactly what it would draw; anything else redraws.
     // inkKeyOf names a page's drawn content; paintKeyFor(i) adds the backing it is drawn at (the neighbour shots, pageShots).
-    function inkKeyOf(pg){ return [NB,pg,(pg.strokes||[]).length,(pg.images||[]).length,pg.updated,NB.template,NB.stationery,NB.bgColor,seamless]; }
+    function inkKeyOf(pg){ return [NB,pg,(pg.strokes||[]).length,(pg.images||[]).length,pg.updated,paperOf(pg).template,paperOf(pg).stationery,paperOf(pg).bgColor,seamless]; }
     function paintKeyFor(i){ const pg=NB&&NB.pages&&NB.pages[i]; return pg?inkKeyOf(pg).concat([bg.width,bg.height,dpr,W,H]):null; }
     function paintKey(){ return paintKeyFor(cur); }
     function sameKey(a,b){ return !!a&&!!b&&a.length===b.length&&a.every((v,i)=>v===b[i]); }
@@ -2162,7 +2198,7 @@
     // ── Paper + stroke rendering ──
     // Rule/grid spacing in CSS px for the CURRENT template — the SINGLE source shared by the
     // drawn lines AND the text region's line-height so typed text lands on the lines (NEW 2).
-    const ruleGap=()=>Math.round(W/(NB.template==='notebook'?RULE_DIV_WIDE:NB.template==='college'?RULE_DIV_NARROW:RULE_DIV));
+    const ruleGap=(paper=paperOf())=>Math.round(W/(paper.template==='notebook'?RULE_DIV_WIDE:paper.template==='college'?RULE_DIV_NARROW:RULE_DIV));
     // y of the first ruled line (both lines and text align to it). BALANCED（上下留白相等）: the lines are centred on
     // the page, so the gap above the first line equals the gap below the last one at ANY page height (owner photo,
     // page 77 on a 13-inch iPad: the top margin was 1.4 gaps, the bottom whatever was left over). The header keeps
@@ -2177,22 +2213,22 @@
     // `pw` is the paper width in the context's units: print draws the WHOLE sheet under its one
     // content transform, so a shrunk note still gets paper and rules out to the sheet's edge.
     // Stationery keeps the pad width W so its art stays registered with the ink (GPT review).
-    function drawPaper(ctx,h,bg,fit,pw){
+    function drawPaper(ctx,h,bg,fit,pw,paper=paperOf()){
       const live=!ctx||ctx===bgCtx; ctx=ctx||bgCtx; h=h||H; pw=pw||W;
       ctx.clearRect(0,0,pw,h);
       // `bg` is how PRINT asks for white without changing the note. On screen the tint separates
       // the page from the app; on paper it is a full-bleed colour wash that costs a great deal of
       // toner and buys nothing. The rule lines stay — they are what the handwriting sits on.
-      ctx.fillStyle=bg||paperColor(); ctx.fillRect(0,0,pw,h);   // background colour fills behind the lines
+      ctx.fillStyle=bg||paperColor(paper); ctx.fillRect(0,0,pw,h);   // background colour fills behind the lines
       // Stationery FIRST, over the ground and under every line — and on paper too, even on white:
       // it is part of the page, not a tint. `fit` is print's content transform, so the design
       // shrinks WITH the ink and stays aligned. Unknown or still decoding: nothing (plain paper).
-      if(STN&&NB.stationery) STN.paint(ctx,NB.stationery,{w:W,h,sheets:live&&seamless?0:1,fit,zoom:pitchK(live),
+      if(STN&&paper.stationery) STN.paint(ctx,paper.stationery,{w:W,h,sheets:live&&seamless?0:1,fit,zoom:pitchK(live),
         onReady:live?()=>{ if(bgCtx) drawPaper(); }:()=>{ if(spreadView) spreadView.repaint(); if(scrollView&&scrollView.repaint) scrollView.repaint(); }});   // the facing page's / the scroll view's pictures too, or they stay plain paper (print primes first)
       if(live) syncPaperPickers();                              // picker chrome is screen-only; a print render must not touch the DOM
-      const t=NB.template||DEFAULT_TPL;
+      const t=paper.template||DEFAULT_TPL;
       if(t==='plain') return;
-      const gap=livePitch(live);
+      const gap=livePitch(live,paper);
       if(t==='dot'){ drawDots(gap,ctx,h,pw); return; }
       ctx.strokeStyle=RULE_INK; ctx.lineWidth=1;
       for(let y0=firstRuleY(h,gap),y=y0;y<=h-y0;y+=gap){ ctx.beginPath(); ctx.moveTo(0,y+0.5); ctx.lineTo(pw,y+0.5); ctx.stroke(); }   // ruled + grid share horizontals; the last one sits as far above the bottom as the first sits below the top
@@ -2210,13 +2246,13 @@
         ctx.restore();
       }
     }
-    function paperColor(){ return NB.bgColor||PAPER_WHITE; }   // the page's ground: drawPaper fills it, the swatches tick it, a 信纸 draft zoom sits on it. TODO(R4) seam: the paper/stationery hooks (STN, above)
+    function paperColor(paper=paperOf()){ return paper.bgColor||PAPER_WHITE; }   // the page's ground: drawPaper fills it, the swatches tick it, a 信纸 draft zoom sits on it. TODO(R4) seam: the paper/stationery hooks (STN, above)
     function drawDots(gap,ctx,h,pw){ ctx=ctx||bgCtx; h=h||H; pw=pw||W; ctx.fillStyle=RULE_INK;   // dot grid = a dot at each ruled/grid intersection
       for(let y0=firstRuleY(h,gap),y=y0;y<=h-y0;y+=gap) for(let x=gap;x<pw;x+=gap){ ctx.beginPath(); ctx.arc(x,y,1.1,0,TAU); ctx.fill(); } }
     function drawMargin(gap,ctx,h){ ctx=ctx||bgCtx; h=h||H; const mx=Math.round(gap*1.6);   // vertical red margin line (Notebook / College)
       ctx.save(); ctx.strokeStyle=MARGIN_INK; ctx.lineWidth=1.5;
       ctx.beginPath(); ctx.moveTo(mx+0.5,0); ctx.lineTo(mx+0.5,h); ctx.stroke(); ctx.restore(); }
-    const marginPx=()=>MARGIN_TPL[NB.template]?Math.round(ruleGap()*1.6)+10:16;   // text indent past the margin line
+    const marginPx=paper=>MARGIN_TPL[paper.template]?Math.round(ruleGap(paper)*1.6)+10:16;   // text indent past the margin line
     // NEW 2: on a ruled template, snap the text region's metrics to the rule spacing so typed
     // lines sit on the lines; non-ruled templates keep the CSS defaults (line-height 1.6 / 18px).
     // How much of the page's top is hidden behind the pad's own chrome, in SCREEN px — which is
@@ -2284,13 +2320,13 @@
     // TODO(R4 seam): the rule-metrics block (ruleMetrics, livePitch, pitchK, applyMetricsTo) moves to its own part when note-ui is split.
     let screenPic=false;
     const pitchK=(live)=>(live||screenPic)?pageK():1;
-    function ruleMetrics(live){
+    function ruleMetrics(live,paper){
       const z=pitchK(live);
-      const sl=STN&&NB.stationery&&STN.lines?STN.lines(NB.stationery,W,z):null; if(sl) return sl;
-      if(!RULED_TPL[NB.template]) return null;
-      const gap=livePitch(live); return {gap,first:firstRuleY(H,gap)+0.5};   // +0.5: drawPaper strokes a rule at y+0.5
+      const sl=STN&&paper.stationery&&STN.lines?STN.lines(paper.stationery,W,z):null; if(sl) return sl;
+      if(!RULED_TPL[paper.template]) return null;
+      const gap=livePitch(live,paper); return {gap,first:firstRuleY(H,gap)+0.5};   // +0.5: drawPaper strokes a rule at y+0.5
     }
-    function livePitch(live){ const g=ruleGap(); return STN&&STN.snapPitch?STN.snapPitch(g,pitchK(live)):g; }
+    function livePitch(live,paper){ const g=ruleGap(paper); return STN&&STN.snapPitch?STN.snapPitch(g,pitchK(live)):g; }
     // The font's box at size F px in el's family: ascent a and descent d (the line box's content area), and the INK of a CJK
     // glyph, ga above and gd below the baseline (canvas metrics; without them the ink is taken as the content area: a guess).
     let fontCtx=null;
@@ -2304,8 +2340,8 @@
     }
     // The text metrics of the note in NB, on any text element: the live layer, or print's measuring element, so a
     // note printed from the date-range sheet is laid out on ITS OWN rule gap, not the open note's.
-    function applyMetricsTo(el,live){
-      const rm=ruleMetrics(live);
+    function applyMetricsTo(el,live,paper=paperOf()){
+      const rm=ruleMetrics(live,paper);
       if(rm){ const gap=rm.gap;
         const F=Math.max(12,Math.round(gap*0.6)), fb=fontBox(el,F);
         el.style.lineHeight=gap+'px'; el.style.fontSize=F+'px';
@@ -2313,13 +2349,14 @@
         // through the foot of every Chinese character. A line box of `gap` puts the baseline (gap-(a+d))/2+a below its top;
         // the ink's centre is (ga-gd)/2 above the baseline. The top padding puts that centre at rm.first+gap/2, half way
         // between rule 1 and rule 2, and every next row is one `gap` down, as are the rules. Measured from the font.
-        el.style.paddingTop=Math.max(0,rm.first+(fb.ga-fb.gd+fb.d-fb.a)/2)+'px'; el.style.paddingLeft=marginPx()+'px';
+        el.style.paddingTop=Math.max(0,rm.first+(fb.ga-fb.gd+fb.d-fb.a)/2)+'px'; el.style.paddingLeft=marginPx(paper)+'px';
       } else { el.style.lineHeight=''; el.style.fontSize=''; el.style.paddingTop=''; el.style.paddingLeft=''; }
-      if(STN) STN.inset(el,NB.stationery,W);            // TODO(R4) seam: typed text inside the design's safe area (PAStationery owns the numbers)
+      if(STN) STN.inset(el,paper.stationery,W);            // TODO(R4) seam: typed text inside the design's safe area (PAStationery owns the numbers)
     }
-    function syncPaperPickers(){                              // reflect the notebook's template + bg on the pickers
+    function syncPaperPickers(){                              // reflect the page's template + bg on the pickers
+      const paper=paperOf();
       host.querySelectorAll('.pan-view').forEach(b=>b.classList.toggle('on',(b.dataset.view==='seamless')===seamless));
-      host.querySelectorAll('.pan-tpl').forEach(b=>b.classList.toggle('on',!NB.stationery&&b.dataset.tpl===(NB.template||DEFAULT_TPL)));
+      host.querySelectorAll('.pan-tpl').forEach(b=>b.classList.toggle('on',!paper.stationery&&b.dataset.tpl===(paper.template||DEFAULT_TPL)));
       if(stPick) stPick.sync();
       host.querySelectorAll('.pan-bgsw').forEach(b=>b.classList.toggle('on',b.dataset.bg===paperColor()));
     }
@@ -2396,7 +2433,7 @@
       pages:(NB.pages||[]).map(p=>({
         // A page on stationery is a WHOLE sheet of content: the design reaches the bottom edge,
         // so print fits the full page rather than cropping the design under short writing.
-        extent:Math.max(pageExtent(p),STN&&STN.has(NB.stationery)?PAGE_H/W:0), inkExtent:pageExtent(p),   // print pads INK only; the stationery floor is exactly one sheet
+        extent:Math.max(pageExtent(p),STN&&STN.has(paperOf(p).stationery)?PAGE_H/W:0), inkExtent:pageExtent(p),   // print pads INK only; the stationery floor is exactly one sheet
         // Typed text lives in an HTML overlay, not on the canvas, so this render cannot carry
         // it. Reported so the caller can SAY so rather than quietly printing a page that is
         // missing the words on it.
@@ -2412,7 +2449,11 @@
     async function printPrime(ms){
       const paths=[...new Set((NB.pages||[]).flatMap(p=>(p.images||[]).map(im=>im.path)))];
       const t0=Date.now(), cap=ms||PRINT_PRIME_MS;
-      if(STN&&NB.stationery) await STN.prime(NB.stationery,cap);   // a design still decoding would print as plain paper
+      if(STN){
+        const designs=new Map();
+        for(const pg of NB.pages){ const st=paperOf(pg).stationery; if(st) designs.set(st.source+'/'+st.id,st); }
+        await Promise.all([...designs.values()].map(st=>STN.prime(st,cap)));
+      }   // a design still decoding would print as plain paper
       await Promise.all(paths.map(path=>new Promise(res=>{
         const rec=ensureImage(path);
         (function tick(){ if(rec.ready||Date.now()-t0>cap) return res(); setTimeout(tick,60); })(); }))); }
@@ -2436,12 +2477,12 @@
       const k=(fit&&fit.k)||1;
       if(k!==1) ctx.scale(k,k);
       screenPic=!paper&&!fit;
-      try{ drawPaper(ctx,hCss/k,paper,null,W/k);
+      try{ drawPaper(ctx,hCss/k,paper,null,W/k,paperOf(pg));
       // A picture for the SCREEN (no paper: the scroll view, the spread) wraps typed text where the live page does:
       // fitTextToView narrows a bare page to the view on a phone, and the page is CSS-zoomed to fit (WebKit lays text
       // out at the zoomed size, so an unzoomed copy can fit one more character per line). Print keeps the full page.
       const screen=!paper&&!fit, bare=!(hasRealInk(pg)||(pg.images||[]).length);
-      drawText(ctx,pg.pageHtml,{w:screen&&bare&&viewW>0&&viewW<W?viewW:W, zoom:screen?(pageInner.style.zoom||''):''});                         // first: on screen the text layer sits BENEATH the ink canvas (ADR 0021); inside fit, so it slices with the rest
+      drawText(ctx,pg.pageHtml,{paper:paperOf(pg),w:screen&&bare&&viewW>0&&viewW<W?viewW:W, zoom:screen?(pageInner.style.zoom||''):''});                         // first: on screen the text layer sits BENEATH the ink canvas (ADR 0021); inside fit, so it slices with the rest
       drawImages(pg,ctx);
       // Same back-to-front order as rebuildCommitted: highlighter sits BEHIND pen and marker.
       // filter(Boolean): a malformed point must not stop a picture (the scroll view paints pages that are not open).
@@ -2476,7 +2517,7 @@
         'visibility:hidden;pointer-events:none;overflow:visible;z-index:-1';
       // The metrics applyTextMetrics puts on the live layer for a ruled template — same rule gap,
       // same first-line offset — or ruled pages would print with different line spacing.
-      applyMetricsTo(measureEl);                  // from NB (the note being printed), not copied from the open note's layer
+      applyMetricsTo(measureEl,false,lay?.paper);                  // from NB (the note being printed), not copied from the open note's layer
       return measureEl;
     }
     // A "word" here is a run with no spaces, and Chinese has none: a whole CJK paragraph is ONE
@@ -2577,7 +2618,7 @@
           ctx.font=[cs.fontStyle,cs.fontWeight,cs.fontSize,cs.fontFamily].join(' ');
           const desc=ctx.measureText('Hg').fontBoundingBoxDescent||fsz*0.22;
           const ordered=li.parentElement&&li.parentElement.tagName==='OL';
-          const label=ordered?([...li.parentElement.children].indexOf(li)+1)+'.':'\u2022';
+          const label=li.parentElement.hasAttribute('data-pan-check')?(li.hasAttribute('data-pan-done')?'☑':'☐'):ordered?([...li.parentElement.children].indexOf(li)+1)+'.':'\u2022';
           // The marker sits on the item's FIRST LINE baseline, transcribed from that line's own
           // text exactly as every word above is. Computing it instead (box bottom less the descent)
           // ignores the line box's half-leading and drew every bullet ~4px below its words.
@@ -2856,7 +2897,7 @@
     // Load the current page's HTML into the region. Called only when the page changes (flip,
     // undo/redo, load) — NOT on the live-drawing hot path, and NOT on every keystroke (that
     // would move the caret); live typing edits the DOM directly, committed via onTextInput.
-    function renderTextLayer(){ boxes?.cancel(); textLayer.innerHTML=page().pageHtml||''; }
+    function renderTextLayer(){ boxes?.cancel(); if(W) applyTextMetrics(); textLayer.innerHTML=page().pageHtml||''; }
     // Store the region's live HTML (sanitized) as the page's text. A no-op unless the T tool is
     // active and the content changed, so flip/undo/save always read fresh text without churn.
     function commitPageHtml(){
@@ -3058,7 +3099,7 @@
     function fmtExec(cmd,val){ const el=txtEdit&&txtEdit.el; if(!el) return; el.focus(); restoreSel();
       // Colour commands need CSS mode to emit span[style=color]; bold/italic/underline stay OFF
       // so they emit semantic <b>/<i>/<u> tags (kept by the allow-list) rather than CSS spans.
-      const css=/color/i.test(cmd);
+      const css=/color|^justify/i.test(cmd);
       try{ document.execCommand('styleWithCSS',false,css); document.execCommand(cmd,false,val==null?null:val); }
       catch(_){ /* command no-op on throw; region stays editable (execCommand unsupported edge) */ }
       endFmt(); }
@@ -3147,7 +3188,9 @@
         return Math.round(parseFloat(getComputedStyle(n).fontSize))||0;
       }catch(_){ return 0; }                                   // selection unavailable: leave the picker alone
     }
-    function syncFmtState(){ for(const b of fmtBar.querySelectorAll('[data-cmd]')){ let on=false;
+    const syncParagraph=window.PANoteParagraph?.({bar:fmtBar,layer:textLayer,ico,range:()=>savedRange,
+      exec:fmtExec,changed:onTextInput,finish:endFmt,editable:()=>!!txtEdit&&!guard.state().locked});
+    function syncFmtState(){ syncParagraph?.(); for(const b of fmtBar.querySelectorAll('[data-cmd]')){ let on=false;
       try{ on=document.queryCommandState(b.dataset.cmd); }catch(_){ /* state query unsupported: leave button unhighlighted */ }
       b.classList.toggle('on',!!on); }
       // …and the size picker, which reported nothing at all: it kept whatever was chosen last, so
@@ -3643,6 +3686,7 @@
       return {x:(e.clientX-r.left)/k,y:(e.clientY-r.top)/k,p:pressureOf(e)}; };
     function startStroke(e){
       drawing=true; curTool=tool; curPts=[pointAt(e)]; drawnUpto=0;
+      if(curTool==='pen') globalThis.PANoteToolbar?.start(host,ink,curPts[0],W,H,page());
       if(curTool==='highlighter') redrawPage();                 // live highlighter renders behind ink via redrawPage
       else drawStroke(inkCtx,curPts,colorFor(curTool),baseFor(curTool),curTool);   // immediate dot so a tap is visible before any move
     }
@@ -3693,6 +3737,7 @@
       if(!drawing) return;
       drawing=false;
       if(rafId){ cancelAnimationFrame(rafId); rafId=0; renderLive(); }   // flush any pending samples
+      const adjusted=curTool==='pen'&&globalThis.PANoteToolbar?.finish(host,curPts);
       if(curPts.length){
         pushUndo();
         const s=strokeOf(curPts,curTool);
@@ -3700,7 +3745,7 @@
         if(previewing){ if(pvHeld) pvHeld.list.push([page().id,s]);   // held: joins the fresh copy by its id (replayInk)
           if(opts.onHeldInk) try{ opts.onHeldInk([[page().id,cur,s]]); }catch(_){ /* the in-memory hold still joins it at this open; the host reports its own store failure */ } }   // the host keeps it on this device at once (survives a switch, a reload, offline)
         if(curTool==='highlighter'){ rebuildCommitted(); redrawPage(); }   // HL goes behind pen: rebuild+blit
-        else { if(committedCtx) drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t); drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t); }  // pen: incremental on both canvases
+        else { if(committedCtx) drawStroke(committedCtx,s.p.map(denorm),s.c,s.w*W,s.t); if(adjusted) redrawPage(); else drawStroke(inkCtx,s.p.map(denorm),s.c,s.w*W,s.t); }  // pen: incremental on both canvases
         touchPage(); scheduleSave();   // MUST run unconditionally — skipping it leaves dirty=false and flush() bails without writing
       }
       curPts=[];
@@ -3863,7 +3908,7 @@
     // THE NEXT SHEET（最后一页旁是同样纸张的新页, owner iPad 2026-12-16）: past the note's last page, with no next day's copy to
     // show, the spread paints an EMPTY page on this note's own paper (the one page printer). A press makes it the note's next
     // page (takeSheet), still not stored while blank (sheetPg: serialize leaves it out, review S6).
-    const nextSheet=()=>({extent:0,print:(ctx,dpr,h)=>printPg(freshPage(),ctx,dpr,h,null,null)});
+    const nextSheet=()=>({extent:0,print:(ctx,dpr,h)=>printPg(nextBlank(),ctx,dpr,h,null,null)});
     // A left swipe past the last spread with no day after it adds that sheet and turns to it (addPage), as a paper leaf; only
     // while the sheet shows or the last page holds something (no pile of empty pages). Else (a next day, ‹, inner) the usual turn.
     // TODO(R4 seam): grows this over-budget file; the seam is the spread glue (nextDay, nextSheet, spreadTurn) → its own part.
@@ -3873,7 +3918,7 @@
     // Nor with a bookmark on it (the ribbon tap was lost), nor once it has held anything: its tombstones (del) or a text
     // version (hv) mean it was written on and may be stored, and leaving it out dropped those deletions, so a merge
     // brought the deleted items back (nightly review 2026-12-18).
-    const sheetEmpty=p=>!(((p&&p.strokes)||[]).length||((p&&p.images)||[]).length||pageHasText(p)||(p&&(p.bm||p.hv||(p.del&&Object.keys(p.del).length))));
+    const sheetEmpty=p=>!(((p&&p.strokes)||[]).length||((p&&p.images)||[]).length||pageHasText(p)||(p&&(p.bm||p.paperAt||p.hv||(p.del&&Object.keys(p.del).length))));
     // Page i of this note becomes live in place; the selection is the caller's (goPage clears it, a cross-page move keeps it).
     function goLive(i){ if(drawing) endStroke(); commitPageHtml(); cur=i; pruneOtherPageHistory(); rebuildCommitted(); redrawPage(); renderTextLayer(); updateUndo(); updatePageLabel(); }
     // A press on a neighbour day's page (web/note-spread-press), or a move into the next day (web/note-xmove): that day opens IN
@@ -3909,7 +3954,7 @@
       info:()=>({W,H,cur,n:NB.pages.length,k:pageK()||1,top:parseFloat(pageInner.style.top)||0,id:NB.id,flipping,scroll:!!scrollView,typing:!!txtEdit,clear:barClearance()}),flash:m=>flash(m),
       extent:(i)=>pageExtent((NB.pages||[])[i]),goPage:(i)=>{ if(i===cur) return; clearSelection(); goLive(i); },
       tail:PAGE_TAIL_PX,sheet:PAGE_H,curl:()=>!!(book&&book.curl()),
-      pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!NB.stationery&&imagesReady(pg); },isCopy:(i)=>!!window.PANoteCopyPage&&PANoteCopyPage.isCopy(NB.pages[i]),   // the spread's pages drawn ahead (its warm)
+      pageKey:(i)=>{ const pg=NB.pages[i]; return pg?inkKeyOf(pg).concat([pg.pageHtml]):null; },pageReady:(i)=>{ const pg=NB.pages[i]; return !!pg&&!paperOf(pg).stationery&&imagesReady(pg); },isCopy:(i)=>!!window.PANoteCopyPage&&PANoteCopyPage.isCopy(NB.pages[i]),   // the spread's pages drawn ahead (its warm)
       photoAt:(e)=>imageAt(nX(e),nY(e))>=0,tapText:(x,y)=>tapTextAt(x,y),nextDay,nextSheet,openNext,openDay,prevDay:()=>dayPic(-1),beyond:dayPic,
       place:()=>opts.edge&&opts.edge.place?opts.edge.place():null,target:(d)=>opts.edge&&opts.edge.entry?opts.edge.entry(d):null,   // web/note-spread-side
       dateOf:(d)=>{ try{ return opts.edge&&opts.edge.date?String(opts.edge.date(d)||''):''; }catch(_){ return ''; /* a broken host hook: no label on that page, as before */ } },   // each page's date (web/note-spread-side dates). TODO(R4 seam): spread glue → its own part
@@ -3920,7 +3965,7 @@
       // scroll guards), so a palm on the live page (this day, or that day once open) draws nothing; its lift anywhere lets it
       // go (onPenGone). Review r2 B3. TODO(R4 seam): spread glue, as above.
       penDown:(id)=>{ if(penId!==null) return; penId=id; penContactAt=performance.now(); penHoverRun=0; syncPan(); },
-      takeSheet:()=>{ if(roRefuse()) return false; if(drawing) endStroke(); NB.pages.push(sheetPg=freshPage()); return true; }}):null;   // web/note-spread-press
+      takeSheet:()=>{ if(roRefuse()) return false; if(drawing) endStroke(); NB.pages.push(sheetPg=nextBlank()); return true; }}):null;   // web/note-spread-press
     // The Transcript panel（转写）: the page settings' row opens it; it reads the node's index for the
     // note opts.doc() names (web/note-text.inline.html, carried by the PA_NOTE_TEXT_UI marker below).
     const NO_TEXT_PANEL='此页面没有转写 · Transcript is not on this page';   // the component was not inlined (a page without the marker)
@@ -4247,7 +4292,7 @@
     // on an iPad or a desktop every handler returns false and the routing below runs exactly as before.
     // A second finger drops whatever the first one started (a stroke is discarded, never saved).
     // TODO(R4): grows this over-budget file; the split seam is the routing block (see PA_PENCIL_LOG).
-    function cancelStroke(){ if(!drawing) return; drawing=false; strokePtr=null; curPts=[];
+    function cancelStroke(){ if(!drawing) return; globalThis.PANoteToolbar?.cancel(host); drawing=false; strokePtr=null; curPts=[];
       if(rafId){ cancelAnimationFrame(rafId); rafId=0; } redrawPage(); }
     function applyZoomLive(z,cx,cy){                           // CSS zoom only; setupCanvases re-renders at the end
       const r=stage.getBoundingClientRect(), k0=pageK()||1, k1=kFitOf(r.width)*z;
@@ -4910,11 +4955,10 @@
       const pg=nb.pages[dir<0?nb.pages.length-1:0], img=document.createElement('canvas'); img.width=bg.width; img.height=bg.height;
       const c=img.getContext('2d'), k=bg.width/W; if(!c) return null;   // no canvas memory (CANVAS BACKSTOP): the paper fallback
       c.setTransform(k,0,0,k,0,0); c.lineCap='round'; c.lineJoin='round';
-      let ready=true; const was=NB;
-      try{ NB=nb; drawPaper(c,H); }                            // the neighbour's own paper, template and stationery (sync: NB is back before any other code runs)
-      finally{ NB=was; }
+      let ready=true;
+      drawPaper(c,H,null,null,W,paperOf(pg,nb));
       for(const im of pg.images) if(!ensureImage(im.path).ready) ready=false;
-      if(nb.stationery) ready=false;                              // stationery may still be decoding (drawn as plain paper): never cache it as final (GPT r2)
+      if(paperOf(pg,nb).stationery) ready=false;                              // stationery may still be decoding (drawn as plain paper): never cache it as final (GPT r2)
       drawImages(pg,c);
       for(const s of pg.strokes) if(s.t==='highlighter') drawStroke(c,s.p.map(denorm),s.c,s.w*W,s.t,s.a);
       drawPens(c,pg.strokes,s=>s.p.map(denorm),s=>s.w*W);
@@ -5052,7 +5096,7 @@
       if(roRefuse()) return false;                              // a launch copy grows no page (roRefuse)
       if(scrollView) await strokeDone();                        // scroll view: a stroke under the nib ends with its lift, never cut by the save (flipping ends it on the outgoing page)
       await flushSave();                                        // land the OUTGOING page before the notebook grows
-      const np=freshPage(); NB.pages.push(np); NB.updated=Date.now();
+      const np=nextBlank(); NB.pages.push(np); NB.updated=Date.now();
       guard.touch();                                            // the notebook CHANGED — without this the flushes below short-circuit as "clean"
       const target=NB.pages.length-1;
       // flipTo early-returns while a previous flip is still animating. It used to be the ONLY
@@ -5240,6 +5284,7 @@
       catch(_){ src=null; }                                   // the neighbour is unreadable: keep the default paper; the blank note itself loaded fine (R5 c)
       if(seq!==pullSeq) return false;
       if(!src||typeof src!=='object'||guard.state().unsaved) return true;
+      src=src.pages?.at(-1)?.paper||src;
       NB.template=validTemplate(src); NB.bgColor=validBg(src);
       const st=validStationery(src); if(st) NB.stationery=st; else delete NB.stationery;
       if(bgCtx){ paperChanged(); applyTextMetrics(); }
@@ -5374,7 +5419,7 @@
       const open=[...host.querySelectorAll(POPS_OPEN)];
       if(!open.length) return;
       if(open.some(p=>p.contains(e.target))) return;             // interacting inside the panel
-      if(e.target.closest&&e.target.closest('.pan-inkbtn,.pan-paperbtn,.pan-hmore,.pan-hphoto,.pan-fhl,.pan-fstyle,.pan-ftable,.pan-toolmore,[data-pan-toggler],.pan-photo,.pac-lb')) return;   // togglers ([data-pan-toggler]: a host's own, PANoteFloat's ⋯) manage themselves; .pac-lb = PAChat's lightbox over a popover (信纸 draft zoom): closing it keeps the popover
+      if(e.target.closest&&e.target.closest('.pan-inkbtn,.pan-width,.pan-paperbtn,.pan-hmore,.pan-hphoto,.pan-fhl,.pan-fstyle,.pan-ftable,.pan-toolmore,[data-pan-toggler],.pan-photo,.pac-lb')) return;   // togglers ([data-pan-toggler]: a host's own, PANoteFloat's ⋯) manage themselves; .pac-lb = PAChat's lightbox over a popover (信纸 draft zoom): closing it keeps the popover
       open.forEach(p=>p.classList.remove('on')); syncPopBtns();
       e.preventDefault(); e.stopPropagation(); };
     document.addEventListener('pointerdown',onPopOutside,true);
@@ -5456,6 +5501,7 @@
     function syncInkUi(){ const k=inkKey(), c=k==='erase'?null:colorFor(k==='pen'?'pen':k);
       const v=k==='pen'?penSize:toolInk[k].size, lo=k==='pen'?SIZE_MIN:k==='erase'?ERASE_MIN:HL_MIN, hi=k==='pen'?SIZE_MAX:k==='erase'?ERASE_MAX:HL_MAX;
       inkPop.dataset.tool=k;
+      host.querySelectorAll('.pan-quick').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.ink===c)));
       host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.classList.toggle('on',b.dataset.color===c));   // ink swatches only (not the bg swatches)
       const rng=q('.pan-sizerange'), val=q('.pan-sizeval'), lbl=q('.pan-sizelbl');
       if(rng){ rng.min=lo; rng.max=hi; rng.step=k==='pen'?0.5:1; if(+rng.value!==v) rng.value=v; }
@@ -5482,23 +5528,52 @@
     // A colour or size picked by the user is a PEN CHOICE (it moves Select / Eraser / Text to the pen): userPicked, so a
     // note still opening does not put its starting tool back over it (v5.49.0 follow-up a). Not inside setColor/setSize:
     // the pad seeds both at mount, and that is not a choice.
-    host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.addEventListener('click',()=>{ userPicked=true; setColor(b.dataset.color); }));
+    host.querySelectorAll('.pan-sw[data-color]').forEach(b=>b.addEventListener('click',()=>{ userPicked=true; setColor(b.dataset.color); saveInk('Color',b.dataset.color); }));
+    host.querySelectorAll('.pan-quick').forEach(b=>b.onclick=()=>{userPicked=true;setColor(b.dataset.ink);saveInk('Color',b.dataset.ink);});
+    q('.pan-width').onclick=()=>{inkBtn.click(); if(inkPop.classList.contains('on')) q('.pan-sizerange').focus({preventScroll:true});};
+    q('.pan-helpink').onclick=e=>globalThis.PANoteToolbar?.help(host,flash);
     q('.pan-more').addEventListener('input',e=>{ userPicked=true; setColor(e.target.value); });   // full color picker — updates live
     q('.pan-sizerange')?.addEventListener('input',e=>{ userPicked=true; setSize(+e.target.value); });
-    // Paper: template + background colour are notebook properties (NEW 1). Changing the template
-    // re-lays the rule spacing, so the text metrics are recomputed (NEW 2).
-    // Notebook-level metadata: it lives in the index, not in any page, so it dirties the index
-    // and nothing else — changing the paper colour must not rewrite a single page file.
-    // PAPER_WHOLE_NOTE: paper is the NOTE's, so every page on screen re-renders, not only the live one: the spread's facing
-    // page and the scroll view's pictures kept the old paper (lined applied to the left page only, iPad check 2026-12-10).
-    function paperChanged(){ drawPaper(); if(spreadView) spreadView.repaint(); if(scrollView) scrollView.layout(); }
-    function setTemplate(t){ if(roRefuse()) return; delete NB.stationery; NB.template=t; NB.updated=Date.now(); paperChanged(); applyTextMetrics(); scheduleSave(); }
-    // Stationery is a choice of PAPER, so it replaces the ruling: 'plain' is the template with no
-    // lines, and a design brings its own optional writing guide (PAStationery draws it).
-    function setStationery(ref){ if(roRefuse()) return; NB.stationery=ref; NB.template='plain'; NB.updated=Date.now(); paperChanged(); applyTextMetrics(); scheduleSave(); }
+    // Commit a picker choice on change, never on each slider input or during setup.
+    function saveInk(field,value){
+      if(FLOAT) window.PANoteToolbar?.saveChoice({[inkKey()+field]:value},flash);
+    }
+    function restoreInk(p){
+      const size=(v,lo,hi,old)=>Number.isFinite(v)&&v>=lo&&v<=hi?v:old;
+      const tint=(v,old)=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:old;
+      color=tint(p.penColor,color);
+      toolInk.highlighter.color=tint(p.highlighterColor,toolInk.highlighter.color);
+      penSize=size(p.penSize,SIZE_MIN,SIZE_MAX,penSize);
+      toolInk.highlighter.size=size(p.highlighterSize,HL_MIN,HL_MAX,toolInk.highlighter.size);
+      toolInk.erase.size=size(p.eraseSize,ERASE_MIN,ERASE_MAX,toolInk.erase.size);
+      syncInkUi();
+    }
+    q('.pan-sizerange')?.addEventListener('change',e=>saveInk('Size',+e.target.value));
+    q('.pan-more').addEventListener('change',e=>saveInk('Color',e.target.value));
+    // Invalidate cached views, each of which draws the paper of its own page.
+    function paperChanged(){ dropPeeks(); drawPaper(); if(spreadView) spreadView.repaint(); if(scrollView) scrollView.layout(); }
+    function changePaper(changes){
+      if(roRefuse()) return;
+      const pg=page(), {template,bgColor,stationery}=paperOf(pg);
+      const next={template,bgColor,stationery,...changes};
+      if(!next.stationery) delete next.stationery;
+      if(PAGES||pg.paper||NB.pages.length>1){
+        pg.paper=next;
+        pg.paperAt=Math.max(Date.now(),(pg.paperAt||0)+1);
+        touchPage();
+      }else{
+        delete NB.stationery;
+        Object.assign(NB,next);
+      }
+      NB.updated=Date.now();
+      applyTextMetrics(); paperChanged();
+      host.style.setProperty('--pan-paperc',paperColor()); scheduleSave();
+    }
+    function setTemplate(t){ changePaper({template:t,stationery:null}); }
+    function setStationery(ref){ changePaper({template:'plain',stationery:ref}); }
+    function setBg(c){ changePaper({bgColor:c}); }
     // studio: the host's {store, ai, upload} when it offers AI design and pictures (Journal); else thumbnails only.
-    if(STN) stPick=STN.picker(q('.pst-list'),{current:()=>NB.stationery||null,choose:setStationery,changed:()=>{ if(bgCtx){ paperChanged(); applyTextMetrics(); } },paper:paperColor,studio:opts.stationery});
-    function setBg(c){ if(roRefuse()) return; NB.bgColor=c; NB.updated=Date.now(); paperChanged(); host.style.setProperty('--pan-paperc',paperColor()); scheduleSave(); }
+    if(STN) stPick=STN.picker(q('.pst-list'),{current:()=>paperOf().stationery||null,choose:setStationery,changed:()=>{ if(bgCtx){ paperChanged(); applyTextMetrics(); } },paper:paperColor,studio:opts.stationery});
     host.querySelectorAll('.pan-tpl').forEach(b=>b.addEventListener('click',()=>setTemplate(b.dataset.tpl)));
     host.querySelectorAll('.pan-bgsw').forEach(b=>b.addEventListener('click',()=>setBg(b.dataset.bg)));
     // Shared helper (R3): drag a bar by its grip to reposition it (overriding its default
@@ -5613,7 +5688,7 @@
     const stepOf=d=>(spreadView&&spreadView.on())?spreadView.stepTarget(d):(scrollView&&viewI>=0&&viewNb===NB?viewI:cur)+d;   // two pages: ‹ › move by the spread
     prevBtn.addEventListener('click',async()=>{ await flipTo(stepOf(-1)); });
     nextBtn.addEventListener('click',async()=>{ await flipTo(stepOf(1)); });
-    const pageTools=window.PANoteWriting?.pages({freshPage,mint,flash,
+    const pageTools=window.PANoteWriting?.pages({freshPage,mint,flash,paperOf,
       current:()=>({nb:NB,index:cur,pg:page()}),
       busy:()=>!PAGES||guard.state().locked||previewing||flipping||edgeBusy||spreadView?.turning()||sx?.xmove?.busy(),
       flushSave, apply:index=>{
@@ -5923,6 +5998,7 @@
       transcript:()=>textPanel?textPanel.open():(flash(NO_TEXT_PANEL),Promise.resolve(false)),   // the Transcript panel, as the page-settings row opens it
       printInfo, printPrime, printPage,          // ── Print · 打印 — defined with the renderers above
       printFor,                                  // print ANOTHER note: see printFor above
+      restoreInk,
       printInkOnly:()=>printInk,                 // the ⚙ "print ink only, white paper" switch, for a host's own print
       flush:flushSave,
       // For an app whose load() returned something that is NOT what is on disk. Without this the
@@ -6121,7 +6197,7 @@
       if(src.stationery) copy.stationery=src.stationery;
       // Preserve page contents, never carry over sync history or deleted item ids.
       const fresh=item=>({...item,id:imNewId()});
-      copy.pages=src.pages.map(p=>({...freshPage(),pageHtml:p.pageHtml,
+      copy.pages=src.pages.map(p=>({...freshPage(),pageHtml:p.pageHtml,...(p.paper?{paper:p.paper}:{}),
         strokes:p.strokes.map(fresh),images:p.images.map(fresh),...(p.bm?{bm:p.bm}:{})}));
       return copy;
     },

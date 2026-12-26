@@ -90,7 +90,19 @@ test('(c) at 390 px the Text toolbar is one row of 44 px targets; S and link are
       await frame.locator('.panf-more').click(); await frame.locator('.panf-menu [data-panf=fmt]').click();
       assert.ok(await frame.evaluate(() => { const s = document.querySelector('.panf [data-cmd=strikeThrough]'), l = document.querySelector('.panf .pan-flink');
         return !!(s.getClientRects().length && l.getClientRects().length); }), '⋯ → 更多格式 shows S and link');
-    } else assert.deepEqual(row.cmds, ['bold', 'italic', 'underline', 'strikeThrough', 'link'], `${vp.width}: the full row`);
+    } else if(vp.width===820){
+      assert.deepEqual(row.cmds,['bold','italic','underline','outdent','indent']);
+      await frame.locator('.panf-more').click(); await frame.locator('.panf-menu [data-panf=fmt]').click();
+      assert.ok(await frame.locator('.panf [data-cmd=strikeThrough]').isVisible());
+      assert.ok(await frame.locator('.panf .pan-flink').isVisible());
+    } else assert.deepEqual(row.cmds, ['bold','italic','underline','strikeThrough','link','insertUnorderedList','insertOrderedList','outdent','indent'], `${vp.width}: the full row`);
+    // These viewports share one account. Put the toolbar back before testing the next default layout.
+    if(vp.width<=820){
+      await frame.locator('.panf-more').click();
+      await frame.locator('.panf-menu [data-panf=fmt]').click();
+      await frame.evaluate(()=>PAAppPrefs.whenIdle());
+      assert.equal(await frame.locator('.panf-all').count(),0);
+    }
     await ctx.close();
   }
 });

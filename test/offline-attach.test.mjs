@@ -91,3 +91,28 @@ test('wiring: attach-url is answered through the copy, and it is no longer refus
   assert.equal(OFF_NODE_KINDS.has('attach-url'), false);
   assert.match(OFFLINE_CORE, /if\(Number\.isInteger\(cfg\.attach_files\)&&cfg\.attach_files>0\) d\.remember\(OFF_ATTACH_KEY,cfg\.attach_files\);/, 'the cap is remembered from the node\'s config');
 });
+
+test('online uploaded photos reuse the account copy, while edited paths get their own bytes',async()=>{
+  const {a,st}=make();
+  const path='uploads/1798244783592_scene.png';
+  const other='uploads/1798244783593_scene.png';
+  await a.read(path,net('data:original'));
+  const unexpected=()=>assert.fail('repeated photo download');
+  assert.deepEqual(await a.read(path,unexpected),{ok:true,local:true,dataUrl:'data:original'});
+  assert.equal((await a.read(other,net('data:edit'))).dataUrl,'data:edit');
+  st.uid='u2';
+  assert.equal((await a.read(path,net('data:second'))).dataUrl,'data:second');
+  st.uid='u1';
+  assert.equal((await a.read(path,unexpected)).dataUrl,'data:original');
+});
+
+test('account changes during a device read or download never deliver or store another account’s photo',async()=>{
+  const {a,st}=make();
+  const path='uploads/1798244783592_scene.png';
+  await a.put(path,'data:first');
+  const pending=a.read(path,down);
+  st.uid='u2';
+  assert.equal((await pending).ok,false);
+  assert.equal((await a.read(path,async()=>{st.uid='u3';return {ok:true,dataUrl:'data:second'};})).ok,false);
+  assert.equal(await a.get(path),null);
+});

@@ -2,10 +2,15 @@
 <style>
 .panf.panf-inking{visibility:hidden;pointer-events:none}
 .panf.panf-range[data-mode=text]>.pan-fmt>.pan-font{display:inline-flex!important;order:2;max-width:108px;min-height:44px}
+.pan-guide{position:absolute;left:1%;right:1%;border-top:1px dashed #2673aa;opacity:.8;z-index:3;pointer-events:none}
+.pan-help input[type=checkbox]{width:23px;height:23px;accent-color:var(--accent,#175c50)}
+.pan-help label,.pan-help button{min-height:44px}
+.pan-help button{margin-top:6px}
+.pan-helpink[aria-pressed=true]{color:var(--accent,#175c50);background:var(--soft,#dcece6)}
 </style>
 <script>
 window.PANoteToolbar=(()=>{
-  const NIB_PAUSE=230; // Keep the bar out of the way between short strokes.
+  const NIB_PAUSE=2000; // Restart on every lift so the toolbar stays hidden between words.
   const AIR=20;        // Leave room for the system's selection handles.
   function attach(host,bar,listen,place){
     const stage=host.querySelector('.pan-stage'), layer=host.querySelector('.pan-textlayer');
@@ -17,6 +22,7 @@ window.PANoteToolbar=(()=>{
       timer=setTimeout(show,NIB_PAUSE);
     }
     listen(stage,'pointerdown',e=>{
+      if(bar.hasAttribute('data-pinned')||bar.classList.contains('panf-min')) return;
       if(e.pointerType!=='pen'||bar.dataset.mode!=='draw'||host.querySelector('[data-tool=select].on')) return;
       clearTimeout(timer);
       nib=e.pointerId;
@@ -61,8 +67,172 @@ window.PANoteToolbar=(()=>{
       const x=rect.left-h.left+(rect.width-bar.offsetWidth)/2;
       return {x:Math.max(room.x0,Math.min(room.x0+room.w,x)),y};
     }
-    return {position,drag:()=>{ moved=selected; },stop:()=>{ show(); cancelAnimationFrame(frame); }};
+    return {position,drag:()=>{ moved=selected; },stop:()=>{ cancel(host); show(); cancelAnimationFrame(frame); }};
   }
-  return {attach};
+  // Opt-in per account and app. A guide is a temporary sibling of the canvas,
+  // never printed or saved. Only the new pen stroke can change, before its normal commit.
+  const aids=new WeakMap();
+  function saveChoice(values,flash){
+    const store=window.PAAppPrefs;
+    if(!store) return;
+    const warn=()=>flash?.('工具栏设置未同步 · Toolbar settings didn’t sync');
+    store.patch(values).then(r=>{ if(!r?.ok) warn(); },warn);
+  }
+  function restoreHelp(host,settings){
+    if(!settings||aids.has(host)) return;
+    const a={guide:settings.guide===true,align:settings.align===true,smooth:settings.smooth===true};
+    if(!a.guide&&!a.align&&!a.smooth) return;
+    aids.set(host,a);
+    host.querySelector('.pan-helpink')?.setAttribute('aria-pressed','true');
+  }
+  function help(host,flash){
+    const a=aids.get(host)||{};
+    cancel(host);
+    const d=document.createElement('dialog');
+    d.className='pan-page-dialog pan-help';
+    d.setAttribute('aria-labelledby','pan-help-title');
+    d.innerHTML=`<div>
+      <strong id="pan-help-title">手写辅助 · Handwriting help</strong>
+      <small>仅应用于新笔迹 · Applies to new pen strokes only</small>
+      <label><span>智能辅助线 · Smart guideline</span><input type="checkbox" name="guide"></label>
+      <label><span>对齐相邻字母 · Align nearby letters</span><input type="checkbox" name="align"></label>
+      <label><span>平滑笔迹 · Smooth strokes</span><input type="checkbox" name="smooth"></label>
+      <button type="button">完成 · Done</button></div>`;
+    let changed=false;
+    for(const input of d.querySelectorAll('input')){
+      input.checked=!!a[input.name];
+      input.onchange=()=>{
+        changed=true; a[input.name]=input.checked;
+        if(a.guide||a.align||a.smooth) aids.set(host,a); else aids.delete(host);
+        host.querySelector('.pan-helpink')?.setAttribute('aria-pressed',String(aids.has(host)));
+      };
+    }
+    d.onkeydown=e=>e.stopPropagation();
+    d.querySelector('button').onclick=()=>d.close();
+    d.onclose=()=>{
+      d.remove();
+      if(changed) saveChoice({handwritingHelp:{guide:!!a.guide,align:!!a.align,smooth:!!a.smooth}},flash);
+    };
+    document.body.append(d); d.showModal();
+  }
+  function cancel(host){
+    const a=aids.get(host);
+    if(!a) return;
+    clearTimeout(a.timer);
+    a.line?.remove();
+    a.line=a.row=a.active=null;
+  }
+  function start(host,ink,point,w,h,page){
+    const a=aids.get(host);
+    if(!a) return;
+    clearTimeout(a.timer);
+    // Reuse a recent baseline only on the same page near the last letter.
+    const r=a.row;
+    if(r&&(r.page!==page||r.w!==w||Math.abs(point.x-r.x)>.14*w||
+      point.y<r.y-1.7*r.height||point.y>r.y+.5*r.height)) a.row=null;
+    a.active={page,w,h};
+    if(a.guide){
+      if(!a.line){ a.line=document.createElement('div'); a.line.className='pan-guide'; }
+      a.line.style.top=100*(a.row?.y??Math.min(h,point.y+.022*w))/h+'%';
+      ink.parentElement.append(a.line);
+    }
+  }
+  function finish(host,pts){
+    const a=aids.get(host);
+    if(!a?.active) return false;
+    const {w,h,page}=a.active;
+    a.active=null;
+    a.timer=setTimeout(()=>cancel(host),1800);
+    if(pts.length<2) return false;
+    let changed=false;
+    if(a.smooth){
+      // Small local filter. Preserve endpoints, pressure, sharp corners and sparse samples.
+      let prev=pts[0];
+      for(let i=1;i<pts.length-1;i++){
+        const p=pts[i], next=pts[i+1];
+        const dx=prev.x+next.x-2*p.x, dy=prev.y+next.y-2*p.y;
+        const error=dx*dx+dy*dy;
+        if(error>0&&error<(.006*w)**2){
+          pts[i]={...p,x:p.x+dx*.2,y:p.y+dy*.2};
+          changed=true;
+        }
+        prev=p;
+      }
+    }
+    if(a.align||a.guide){
+      let top=h,bottom=0,left=w,right=0;
+      for(const p of pts){
+        top=Math.min(top,p.y); bottom=Math.max(bottom,p.y);
+        left=Math.min(left,p.x); right=Math.max(right,p.x);
+      }
+      const height=bottom-top, r=a.row;
+      // Ignore dots, crossbars and large sketches. Never pull a descender up to the line.
+      if(height>=.008*w&&height<=.065*w&&right-left<=.12*w){
+        if(!r) a.row={page,w,x:right,y:bottom,height};
+        else if(Math.abs(r.y-bottom)<=Math.min(.006*w,r.height*.24)&&height>=r.height*.55&&height<=r.height*1.6){
+          const dy=r.y-bottom;
+          if(a.align&&dy&&top+dy>=0){
+            for(const p of pts) p.y+=dy;
+            changed=true;
+          }
+          r.x=right;
+        }
+        if(a.line) a.line.style.top=100*a.row.y/h+'%';
+      }
+    }
+    return changed;
+  }
+  return {attach,help,start,finish,cancel,restoreHelp,saveChoice};
 })();
+</script>
+
+<!-- Paragraph tools run in PANote's existing editor and keep its frozen range. -->
+<style>
+.pan-textlayer ul[data-pan-check]>li{position:relative;list-style:none}
+.pan-textlayer ul[data-pan-check]>li::before{content:'☐';position:absolute;right:100%;width:1.65em;text-align:center;cursor:pointer}
+.pan-textlayer ul[data-pan-check]>li[data-pan-done]::before{content:'☑'}
+</style>
+<script>
+window.PANoteParagraph=({bar,layer,ico,range,exec,changed,finish,editable})=>{
+  const align=bar.querySelector('.pan-falign'),check=bar.querySelector('.pan-fcheck');
+  const names=['align','center','right'], commands=['justifyLeft','justifyCenter','justifyRight'];
+  function anchor(){
+    const n=range()?.startContainer;
+    return n&&layer.contains(n)?(n.nodeType===3?n.parentElement:n):null;
+  }
+  function current(){
+    const n=anchor();
+    return n?Math.max(0,names.indexOf(getComputedStyle(n).textAlign)):0;
+  }
+  function sync(){
+    const i=current();
+    if(align.dataset.side!==names[i]){
+      align.dataset.side=names[i];
+      align.innerHTML=ico(names[i]);
+    }
+    check.classList.toggle('on',!!anchor()?.closest('ul[data-pan-check]'));
+  }
+  for(const btn of [align,check]) btn.addEventListener('pointerdown',e=>e.preventDefault());
+  align.onclick=()=>exec(commands[(current()+1)%commands.length]);
+  check.onclick=()=>{
+    if(!editable()) return;
+    let list=anchor()?.closest('ul');
+    if(!list){ exec('insertUnorderedList'); list=anchor()?.closest('ul'); }
+    if(list){
+      list.toggleAttribute('data-pan-check');
+      list.querySelectorAll(':scope > li[data-pan-done]').forEach(item=>item.removeAttribute('data-pan-done'));
+      changed();
+    }
+    finish();
+  };
+  // The marker is outside the text rectangle. A tap on the words still places the caret.
+  layer.addEventListener('click',e=>{
+    if(!editable()) return;
+    const item=e.target.closest('ul[data-pan-check]>li');
+    if(!item||e.clientX>=item.getBoundingClientRect().left) return;
+    item.toggleAttribute('data-pan-done');
+    changed();
+  });
+  return sync;
+};
 </script>

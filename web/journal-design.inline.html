@@ -1,5 +1,9 @@
 <!-- Journal presentation. The paper, ink, floating tools, bookmark, navigation and chat keep their native owners. -->
 <style id="pj-design">
+/* Let the drawer's outside click reach the document before pen or turn gestures claim it. */
+.pj-dismiss{display:none}
+@media(min-width:640px){html.pac-docked .pj-dismiss{display:block;position:absolute;inset:0;z-index:8;touch-action:manipulation;background:transparent;border:0}
+ html.pac-docked .pan-fs .pan-hist{pointer-events:none}}
 :root{--pj-cover:#22544a;--pj-ink:#183f38;--pj-quiet:#536d62;--pj-soft:#e4efe9;--pj-paper:#fffdf7;--pj-table:#e9ede7;--pj-rule:#d9e1d8}
 @media(prefers-color-scheme:dark){
  :root{--pj-fill:#376d5d;--pj-cover:#46776a;--pj-ink:#d9f1e5;--pj-quiet:#b0cbbd;--pj-soft:#24453b;--pj-paper:#192822;--pj-table:#11211c;--pj-rule:#384d43}
@@ -46,7 +50,7 @@ body,.pan-fs .pan,.paw-win,.pac-fs,.pj-library{
 .paw-win .pac-title,.pac-fs .pac-title{font:600 17px Georgia,"Songti SC","PingFang SC",serif}
 .pac .pac-m.me{color:var(--pj-ink);background:var(--pj-soft);border:0}
 .pac .pac-m.ai{background:none;color:var(--pj-ink);border:0}
-body .pa-notice.info{background:var(--accent-fill)}
+body .pa-notice.info{background:var(--pj-paper);color:var(--pj-ink);border:1px solid var(--pj-rule);font-weight:500;box-shadow:0 1px 5px #0002}
 .pac .pac-go{background:var(--pj-cover);color:#fff}
 .pac .pac-row{box-shadow:0 4px 18px #12352e16;border-color:var(--pj-rule)}
 .pj-helper{display:flex;align-items:center;gap:6px;padding:6px 10px;overflow:auto;flex-shrink:0;border-bottom:1px solid var(--pj-rule)}
@@ -218,9 +222,15 @@ window.PAJournalDesign=(()=>{
   function attach(c){
     if(!c.draft||!c.renameEntry) return;
     PAJournalInline.bind(c.pad);
+    // WebKit may deliver touchend without a click when dismissing the drawer search keyboard.
+    const dismiss=document.createElement('button');
+    dismiss.type='button';dismiss.className='pj-dismiss';dismiss.setAttribute('aria-label','收起列表 · Close journal list');
+    dismiss.addEventListener('pointerdown',e=>e.preventDefault()); // keep the typing caret on dismissal
+    dismiss.addEventListener('touchend',e=>{e.preventDefault();dismiss.click();},{passive:false});
+    c.pad.el.append(dismiss);
     const sheet=c.pad.el.querySelector('.pnb-sheet');
     if(sheet){
-      sheet.addEventListener('pan-book-open',e=>browse(c,sheet,e.detail));
+      sheet.addEventListener('pan-book-open',e=>{e.detail.preview=browse(c,sheet,e.detail);});
       const row=document.createElement('div');
       row.className='pj-shortcuts';
       for(const [label,open] of [['编辑标题 · Edit title',editTitle],['页面 · Pages',pages]]){
@@ -257,26 +267,39 @@ window.PAJournalDesign=(()=>{
     num.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();visit();}};
     const liveId=book.list.find(item=>item.live)?.id;
     const info=c.pad.scroll.info();
-    for(let n=Math.max(1,book.pos-2);n<=Math.min(book.total,book.pos+2);n++){
-      const {id,page}=PANoteBook.locate(book.list,n);
-      const tile=document.createElement('button'), cv=document.createElement('canvas');
-      tile.type='button';tile.dataset.position=n;
-      if(n===book.pos) tile.setAttribute('aria-current','page');
-      tile.onclick=()=>go(n);
-      tile.append(cv,String(n));row.append(tile);
-      cv.width=128;cv.height=Math.round(128*info.sheet/info.W);
-      const ctx=cv.getContext('2d'), scale=cv.width/info.W;
-      if(id===liveId) c.pad.printPage(page,ctx,scale,info.sheet);
-      else{
-        const raw=c.peek?.(id);
-        const view=raw?.pages?.[page]&&c.pad.printFor({...raw,pages:[raw.pages[page]]});
-        if(view) view.printPage(0,ctx,scale,info.sheet);
-        else cv.replaceWith('…');
-      }
-    }
     row.append(num,jump);
     sheet.querySelector('.pnb-row').after(row);
-    row.querySelector('[aria-current]')?.scrollIntoView({block:'nearest',inline:'center'});
+    let timer;
+    function paint(pos){
+      if(!row.isConnected||!sheet.classList.contains('on')) return;
+      row.querySelectorAll('[data-position]').forEach(tile=>tile.remove());
+      for(let n=Math.max(1,pos-2);n<=Math.min(book.total,pos+2);n++){
+        const {id,page}=PANoteBook.locate(book.list,n);
+        const tile=document.createElement('button'), cv=document.createElement('canvas');
+        tile.type='button';tile.dataset.position=n;
+        if(n===pos) tile.setAttribute('aria-current','page');
+        tile.onclick=()=>go(n);
+        tile.append(cv,String(n));row.insertBefore(tile,num);
+        cv.width=128;cv.height=Math.round(128*info.sheet/info.W);
+        const ctx=cv.getContext('2d'), scale=cv.width/info.W;
+        if(id===liveId) c.pad.printPage(page,ctx,scale,info.sheet);
+        else{
+          const raw=c.peek?.(id);
+          const view=raw?.pages?.[page]&&c.pad.printFor({...raw,pages:[raw.pages[page]]});
+          if(view) view.printPage(0,ctx,scale,info.sheet);
+          else cv.replaceWith('…');
+        }
+      }
+      row.querySelector('[aria-current]')?.scrollIntoView({block:'nearest',inline:'center'});
+    }
+    paint(book.pos);
+    return (pos,released)=>{
+      num.value=pos;
+      clearTimeout(timer);
+      // Keep the slider under the finger. Only rasterize after a pause or release.
+      if(released) paint(pos);
+      else timer=setTimeout(()=>paint(pos),90);
+    };
   }
   return {attach,sync,decorate:(...a)=>PAJournalInline.decorate(...a),release:chat=>PAJournalInline.release(chat)};
 })();

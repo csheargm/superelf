@@ -86,6 +86,8 @@ test('Journal photo style preserves the original and survives reopening, printin
     for(const k of ['path','w','h','x','y']) assert.equal(styled[k],im[k]);
     await f.evaluate(async()=>{await flushAll();await PAAppPrefs.whenIdle();});
     await page.setViewportSize({width:390,height:844});
+    let downloads=0;
+    page.on('request',r=>{if(new URL(r.url()).pathname==='/api/data/'+im.path) downloads++;});
     f=await openJournal(page);
     await f.waitForFunction(()=>pad.printInfo().pages[0]?.images===1);
     await f.evaluate(()=>pad.printPrime(4000));
@@ -113,6 +115,14 @@ test('Journal photo style preserves the original and survives reopening, printin
     await waitFor(()=>saved()?.[0]?.id!==styled.id&&saved()?.[0]?.path===im.path,'restored original placement');
     assert.equal(saved()[0].photoStyle,undefined);
     for(const [r,g,b] of await pixels(f,im)) assert.ok(r>g+60&&r>b+60,'original color restored');
+    await f.evaluate(()=>pad.addPage());
+    await f.waitForFunction(()=>pad.scroll.info().cur===1&&!pad.turning());
+    for(const i of [0,1,0]){
+      await f.evaluate(n=>pad.goPage(n),i);
+      await f.waitForFunction(n=>pad.scroll.info().cur===n&&!pad.turning(),i);
+      if(!i)for(const [r,g,b] of await pixels(f,im)) assert.ok(r>g+60&&r>b+60,'cached photo painted on return');
+    }
+    assert.equal(downloads,0,'reopening and returning to the page use the device copy');
     assert.deepEqual(errors,[]);
   }finally{await ctx.close();}
 });

@@ -17,23 +17,40 @@ function makeAttachCopy(d){
   const why=(err)=>String((err&&err.message)||err||'unknown');
   async function get(path){
     if(!d.caches) return null;
-    try{ const c=await d.caches.open(ATT_CACHE), r=await c.match(key(path)); return r?await r.text():null; }
+    try{ const id=key(path), c=await d.caches.open(ATT_CACHE), r=await c.match(id); return r?await r.text():null; }
     catch(err){ d.fault('picture copy: '+why(err)); return null; }   // R5: the reason in PAOffline's status; the read answers as a miss
   }
   async function put(path,dataUrl){
     if(!d.caches||typeof dataUrl!=='string') return;
-    try{ const c=await d.caches.open(ATT_CACHE);
-      await c.put(key(path),new Response(dataUrl,{headers:{'content-type':'text/plain'}}));   // a re-put moves the entry to the end (newest)
+    try{ const id=key(path), c=await d.caches.open(ATT_CACHE);
+      await c.put(id,new Response(dataUrl,{headers:{'content-type':'text/plain'}}));   // a re-put moves the entry to the end (newest)
       const cap=Number(d.recall(OFF_ATTACH_KEY)); if(!(Number.isInteger(cap)&&cap>0)) return;
       const ks=await c.keys(); for(const k of ks.slice(0,Math.max(0,ks.length-cap))) await c.delete(k); }
     catch(err){ d.fault('picture copy: '+why(err)); }   // a full device keeps no copy; the online answer is unaffected (R5: in status)
   }
   // fetchFn() → the shell's own attach-url answer {ok,dataUrl} or a coded failure.
   async function read(path,fetchFn){
-    if(d.offline()){ const u=await get(path); return u?{ok:true,dataUrl:u,local:true}:{ok:false,code:'offline',error:OFF_NEEDS_NODE}; }
+    // /api/upload gives each photo a timestamped path. Edits create a new upload.
+    // Other attachments can change in place, so keep their online reads authoritative.
+    const uid=d.uid(), offline=d.offline();
+    const photo=uid&&/^uploads\/\d{13}_[\w.-]+\.(?:png|jpe?g|webp|gif|heic|avif)$/i.test(path);
+    const changed=()=>d.uid()!==uid;
+    const refused={ok:false,code:'unauthorized',error:'Account changed'};
+    if(offline||photo){
+      const u=await get(path);
+      if(changed()) return refused;
+      if(u) return {ok:true,dataUrl:u,local:true};
+      if(offline) return {ok:false,code:'offline',error:OFF_NEEDS_NODE};
+    }
     const r=await fetchFn();
-    if(r&&r.ok){ await put(path,r.dataUrl); return r; }
-    if(r&&(r.code==='network'||r.code==='timeout')){ const u=await get(path); if(u) return {ok:true,dataUrl:u,local:true}; }
+    if(changed()) return refused;
+    if(r&&r.ok) await put(path,r.dataUrl);
+    else if(r&&(r.code==='network'||r.code==='timeout')){
+      const u=await get(path);
+      if(changed()) return refused;
+      if(u) return {ok:true,dataUrl:u,local:true};
+    }
+    if(changed()) return refused;
     return r;
   }
   return { read, get, put };

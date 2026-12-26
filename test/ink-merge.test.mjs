@@ -29,6 +29,37 @@ function device(file) {
 const node = (file) => JSON.parse(assembledText(file) || fs.readFileSync(file, 'utf8'));
 function start(strokes = [st(0.1, 'a')]) { const f = path.join(tmp(), 'entry-n.json'); fs.writeFileSync(f, JSON.stringify({ v: 2, pages: [pg(strokes)] })); return f; }
 
+test('a stale ink save preserves newer page paper and never revives a reset', () => {
+  const f = start(), A = device(f).read(), B = device(f).read();
+  const paper = { template: 'grid', bgColor: '#eaf2fb' };
+  Object.assign(A.page(), { paper, paperAt: 20, updated: 20 });
+  A.save();
+  B.page().updated = 30;
+  B.page().strokes.push(st(0.2, 'b'));
+  B.save();
+  const C = device(f).read(), D = device(f).read();
+  assert.deepEqual(C.page().paper, paper);
+  assert.deepEqual(ids(C.page()), ['a', 'b']);
+  delete C.page().paper;
+  C.page().paperAt = 40;
+  C.save();
+  D.page().strokes.push(st(0.3, 'c'));
+  D.save();
+  const page = node(f).pages[0];
+  assert.equal('paper' in page, false);
+  assert.equal(page.paperAt, 40);
+  assert.deepEqual(ids(page), ['a', 'b', 'c']);
+});
+
+test('concurrent paper changes converge by paper time, then value, independently of save order', () => {
+  const a = pg([], { paperAt: 20, paper: { template: 'dot', bgColor: '#eaf2fb' } });
+  const b = pg([], { paperAt: 21, paper: { template: 'plain', bgColor: '#fdfdfb' } });
+  for (const [x, y] of [[a, b], [b, a]]) assert.deepEqual(imMergePage(x, y).paper, b.paper);
+  a.paperAt = 21;
+  assert.deepEqual(imMergePage(a, b).paper, imMergePage(b, a).paper);
+  assert.equal('paperAt' in imMergePage(pg([]), pg([])), false);
+});
+
 test('union: two devices each add a stroke to one page; both are kept', () => {
   const f = start(), A = device(f).read(), B = device(f).read();
   A.page().strokes.push(st(0.2, 'b')); B.page().strokes.push(st(0.3, 'c'));

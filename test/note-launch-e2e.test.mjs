@@ -160,7 +160,12 @@ test('photos: the copy asks the node for none while the note is read; after the 
     body: JSON.stringify({ name: 'launch-photo.png', data: PNG1 }) })).json();
   assert.ok(up.ok && up.path, `CONTROL: the photo is on the node (${JSON.stringify(up)})`);
   const nb = JSON.parse(JSON.stringify(NOTE)); nb.pages[0].images = [{ id: 'im1', path: up.path, x: 0.6, y: 0.05, w: 0.3, h: 0.2 }];
-  N.on.reset(nb); const ctx = await ctxOf(); await warm(N.on, ctx);
+  N.on.reset(nb); const ctx = await ctxOf();
+  // Warm the note but leave this photo uncached. A cached upload no longer needs a network request.
+  const photoRoute='**/api/data/'+up.path;
+  await ctx.route(photoRoute,r=>r.fulfill({status:404,body:''}));
+  await warm(N.on, ctx);
+  await ctx.unroute(photoRoute);
   const at = {}; const name = up.path.split('/').pop();
   const { p } = await launch(N.on, ctx, (u) => { if (isData(u)) { const k = u.includes(name) ? 'photo' : /entry-n0/.test(u) ? 'note' : null; if (k && at[k] == null) at[k] = Date.now(); } return isData(u) ? SLOW_MS : 0; });
   await until(p, (s) => s.text.includes(MARK), 15000, 'the copy');
