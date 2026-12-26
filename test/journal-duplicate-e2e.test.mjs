@@ -38,6 +38,7 @@ test('[webkit-ci] Journal row Duplicate opens an independent copy with every pag
     assert.equal(await f.locator('.pan-textlayer b').innerText(),'Reflection 1');
     await f.evaluate(()=>pad.goPage(1));
     await textMode(f);
+    await f.locator('.pac-drawerhost.on').waitFor({state:'hidden'});
     await f.locator('.pan-textlayer.pan-txted').fill('Changed copy');
     await f.evaluate(()=>flushAll());
     await page.evaluate(()=>PALocalSave.syncNow());
