@@ -116,3 +116,18 @@ test('account changes during a device read or download never deliver or store an
   assert.equal((await a.read(path,async()=>{st.uid='u3';return {ok:true,dataUrl:'data:second'};})).ok,false);
   assert.equal(await a.get(path),null);
 });
+
+test('a page, thumbnail and curl preview share one photo request, never a different account or a failed attempt',async()=>{
+  const {a,st}=make();
+  const path='uploads/1798244783592_scene.png';
+  let calls=0;
+  const fetchPhoto=async()=>{ calls++; return down(); };
+  const misses=await Promise.all([1,2,3].map(()=>a.read(path,fetchPhoto)));
+  assert.equal(calls,1);
+  assert.ok(misses.every(r=>!r.ok));
+  const first=a.read(path,net('data:first'));
+  st.uid='u2';
+  assert.equal((await a.read(path,net('data:second'))).dataUrl,'data:second');
+  assert.equal((await first).ok,false);
+  assert.equal(await a.get(path),'data:second');
+});

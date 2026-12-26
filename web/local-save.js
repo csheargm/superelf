@@ -330,7 +330,8 @@ function makeLocalSave(d){
   // Before a kind that reads the note on the node (search, summary, ask): this app's notebooks land first.
   const flushSlug=(slug)=>d.db?withDeadline(syncNow((r)=>slug===r.slug,false,offKey(d.uid(),slug,''))):Promise.resolve('no-db');
   if(d.onTrigger) d.onTrigger((reason)=>{
-    if(reason==='visible'){ refreshConfig(); syncNow(); }
+    if(reason==='online') syncNow();
+    else if(reason==='visible'){ refreshConfig(); syncNow(); }
     else syncNow(()=>true,true);   // pagehide / hidden: keepalive where the body fits
   });
   return { save, saveNode, read, peek, addInk, flushSlug, syncNow, refreshConfig, config:()=>({...cfg}), last:()=>lastSync,
@@ -361,6 +362,7 @@ const PALocalSave=(()=>{
     lock:locks?(fn)=>locks.request('pa-local-save-sync',fn):null,
     liveTabs:locks?async()=>{ const q=await locks.query(); return new Set((q.held||[]).map((l)=>String(l.name)).filter((n)=>n.startsWith(LS_TAB_LOCK)).map((n)=>n.slice(LS_TAB_LOCK.length))); }:null,
     onTrigger:(fn)=>{
+      window.addEventListener('online',()=>{ if(UID) fn('online'); });
       window.addEventListener('pagehide',()=>fn('hide'));
       document.addEventListener('visibilitychange',()=>fn(document.visibilityState==='visible'?'visible':'hide'));
     },

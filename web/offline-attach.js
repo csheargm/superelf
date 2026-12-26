@@ -29,11 +29,20 @@ function makeAttachCopy(d){
     catch(err){ d.fault('picture copy: '+why(err)); }   // a full device keeps no copy; the online answer is unaffected (R5: in status)
   }
   // fetchFn() → the shell's own attach-url answer {ok,dataUrl} or a coded failure.
-  async function read(path,fetchFn){
+  // A thumbnail, page and curl preview can request the same upload before
+  // Cache Storage has it. Share only the in-flight immutable photo read.
+  const pending=new Map();
+  function read(path,fetchFn){
     // /api/upload gives each photo a timestamped path. Edits create a new upload.
     // Other attachments can change in place, so keep their online reads authoritative.
     const uid=d.uid(), offline=d.offline();
     const photo=uid&&/^uploads\/\d{13}_[\w.-]+\.(?:png|jpe?g|webp|gif|heic|avif)$/i.test(path);
+    if(!photo||offline) return load(path,fetchFn,uid,offline,photo);
+    const id=key(path);
+    if(!pending.has(id)) pending.set(id,load(path,fetchFn,uid,offline,photo).finally(()=>pending.delete(id)));
+    return pending.get(id);
+  }
+  async function load(path,fetchFn,uid,offline,photo){
     const changed=()=>d.uid()!==uid;
     const refused={ok:false,code:'unauthorized',error:'Account changed'};
     if(offline||photo){

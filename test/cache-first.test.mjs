@@ -191,3 +191,20 @@ test('the cache mark the worker writes is the one the shell looks for (one pair,
 test('the shell\'s remember removes the key for null (the switch off stores nothing in localStorage)', () => {
   assert.match(SHELL, /remember:\(k,v\)=>\{ try\{ if\(v==null\) localStorage\.removeItem\(k\); else localStorage\.setItem\(k,JSON\.stringify\(v\)\); \}/);
 });
+
+test('startup read is single use and discarded on account change, write or sign-out', async () => {
+  for (const mode of ['reuse','account','write','clear']) {
+    const {cf,fetchFn,calls}=unit();
+    const path='/api/profile', headers={authorization:'Bearer one'};
+    cf.prime(path,headers.authorization,signal=>cf.read(fetchFn,path,{headers,signal}));
+    calls[0].resolve('first');
+    if(mode==='clear') cf.clearBoot();
+    const opt=mode==='account'?{headers:{authorization:'Bearer two'}}:mode==='write'?{method:'PUT',headers}:{headers};
+    const answer=cf.read(fetchFn,path,opt);
+    if(mode!=='reuse') calls[1].resolve('new');
+    assert.equal(await answer,mode==='reuse'?'first':'new');
+    const later=cf.read(fetchFn,path,{headers});
+    calls.at(-1).resolve('later');
+    assert.equal(await later,'later');
+  }
+});

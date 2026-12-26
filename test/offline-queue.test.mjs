@@ -127,6 +127,7 @@ test('no config yet and nothing remembered: no cap, nothing trimmed; a remembere
   const h2 = harness({ onLine: false, warm: 1 });
   assert.equal(await h2.o.boot(), 'offline', 'navigator.onLine false at boot');
   assert.equal(h2.line.textContent, OFF_TXT_OFFLINE);
+  h2.d.onLine = () => true; // connection restored before the first successful read
   await h2.o.read('notes', 'a', ok('a')); await h2.o.read('notes', 'b', ok('b'));
   assert.equal(h2.files().length, 1, 'the remembered cap of 1 applied');
 });
@@ -342,4 +343,33 @@ test('Journal in airplane mode: open a cached entry immediately and keep uncache
   const unreachable = async () => assert.fail('no request in airplane mode');
   assert.equal((await h.o.read('notes', 'entry-a.json', unreachable)).text, text);
   assert.equal((await h.o.read('notes', 'entry-missing.json', unreachable)).code, 'offline');
+});
+
+for (const slug of ['bible','smart-notebook','todo']) {
+  test(slug + ' uses cached files and queues edits in airplane mode without contacting the server', async () => {
+    const h = harness();
+    const path = 'sample.json', text = '{"title":"today"}';
+    const never = async () => assert.fail('network request while disconnected');
+    await h.o.read(slug, path, async () => ({ok:true, text}));
+    h.d.onLine = () => false;
+    assert.equal((await h.o.read(slug, path, never)).text, text);
+    assert.equal((await h.o.read(slug, 'unknown.json', never)).code, 'offline');
+    assert.equal((await h.o.write(slug, path, '{}', never, true)).ok, false);
+    assert.equal(h.writes().length, 0);
+    assert.equal((await h.o.write(slug, path, '{}', never)).offline, true);
+    assert.equal(h.writes().length, 1);
+    assert.equal((await h.o.read(slug, path, never)).text, '{}');
+    h.d.uid = () => 'other';
+    assert.equal((await h.o.read(slug, path, never)).code, 'offline');
+  });
+}
+test('a disconnect during a Bible read can use the copy, a refusal or slow online server cannot', async () => {
+  const h = harness(), read = fn => h.o.read('bible','reading.json',fn);
+  await read(async () => ({ok:true, text:'{}'}));
+  const timeout = {ok:false,code:'timeout'};
+  assert.equal(await read(async () => timeout), timeout);
+  assert.equal((await read(async () => { h.d.onLine=()=>false; return timeout; })).text,'{}');
+  h.d.onLine=()=>true;
+  const refused={ok:false,code:'unauthorized'};
+  assert.equal(await read(async () => refused), refused);
 });
