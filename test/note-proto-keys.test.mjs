@@ -36,6 +36,7 @@ const PAD = [
   cut('    const page=()=>NB.pages[cur];', '\n'),
   cut('    const clearSelection=', '\n', SELECT_SRC),   // PANoteSelect's (web/note-select.inline.html), as note-ui gets it
   cut('    const denorm=', '\n'),
+  cut('    function pageHasPhoto(', '\n'),
   cut('    const imgCache=', '\n    // A photo is stored outside'),
   cut('    function startStroke(e){', '\n    // ── Eraser'),
   cut('    let undoStacks', '\n\n    // ── Pointer routing'),
@@ -45,7 +46,9 @@ const PAD = [
   cut('    let loadOut=LOAD.absent()', '\n    // Retry the SAME load'),
 ].join('\n');
 const STUBS = `
-  const setTimeout=()=>0, clearTimeout=()=>{};                // inert: every write is an explicit flushSave()
+  // Run the photo batch after decoding. Keep delayed autosaves inert for explicit flushSave().
+  const setTimeout=(fn,ms)=>ms===undefined?queueMicrotask(fn):0, clearTimeout=()=>{};
+  const destroyed=false, host={dispatchEvent(){}};
   let txtEdit=false, sel=[], marquee=null, moveDrag=null, resizeDrag=null, _sizeWarned='';
   const sx={ get sel(){ return sel; } };                     // note-ui reads the selection through PANoteSelect (snapPage, retireSel)
   let drawing=false, curTool='pen', curPts=[], drawnUpto=0, rafId=0, tool='pen', color='#111111';
