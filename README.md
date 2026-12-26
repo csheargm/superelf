@@ -442,9 +442,16 @@ OpenRouter are also on the roadmap — Claude and ChatGPT stay primary.
 ## Tests
 
 ```bash
+node tools/local-tests.mjs         # default development checks against origin/main
+node tools/local-tests.mjs --list  # inspect the selected files
 npm test          # the full unit + integration suite
 node smoke.mjs    # end-to-end API checks against a running server (localhost only)
 ```
+
+The local selector includes committed, staged, unstaged and untracked changes. It runs the
+pre-push guards, changed tests, direct references and affected app workflows. Unknown
+changes trigger a full run. Use `--base <ref>` to compare against another branch or
+`--full` to run everything. Browser tests require Playwright. Release CI stays independent.
 
 A few tests need a POSIX tool (`bash`) or POSIX file permissions to force a failure. On Windows
 those are reported as **skipped**, never as passes — `node --test` counts them separately, so a

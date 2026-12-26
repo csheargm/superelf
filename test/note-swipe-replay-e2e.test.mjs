@@ -10,6 +10,7 @@
 // Throwaway root (helpers-note-link), generated data, never the live node. PA_E2E_ENGINE=webkit runs iPad Safari's engine.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readNoteJson } from '../lib/page-store.mjs';
 import { DRAG } from './helpers-select-drag.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,8 +39,11 @@ after(teardown);
 // it was given, so the function itself waits.
 const instrument = (html) => html.replace('function rebuildCommitted(){', 'window.__nb=()=>NB; function rebuildCommitted(){')
   .replace('function paLoad(path,fresh){', 'function paLoad(path,fresh){ const h=window.__hold&&window.__hold(path); return h?h.then(()=>paLoad0(path,fresh)):paLoad0(path,fresh); }\nfunction paLoad0(path,fresh){');
-async function open() {
-  const ctx = await newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, hasTouch: true });
+async function open(device = 'iPad') {
+  const phone = device.startsWith('iPhone');
+  const viewport = phone ? { width: 390, height: 844 } :
+    device === 'iPad landscape' ? { width: 1180, height: 820 } : { width: 820, height: 1180 };
+  const ctx = await newContext({ isMobile: phone, viewport, deviceScaleFactor: 2, hasTouch: device !== 'desktop' });
   await routeJournal(ctx, instrument);
   const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* the app's sandboxed frame has no storage */ } });   // the Continuous book
@@ -191,6 +195,48 @@ for (const mode of ['select', 'text']) test(`[webkit-ci] ${mode} stays active wh
       });
       assert.ok(Math.abs(moved - .30) < .005, 'horizontal drag inside a selection moves the ink');
       assert.equal((await where(frame)).lbl, '4 / 4');
+    }
+  } finally { await ctx.close(); }
+});
+
+for (const device of ['iPhone', 'iPhone typing', 'iPad', 'iPad landscape', 'desktop']) test(`[webkit-ci] ${device} Text curl crosses dates`, { skip: skip || tooEarly, timeout: 60000 }, async () => {
+  const { ctx, frame } = await open(device);
+  try {
+    await frame.evaluate(() => pad.goPage(0));
+    await quiet(frame);
+    await textMode(frame);
+    if (device === 'iPad landscape') assert.ok(await frame.locator('.pnsp-pic').first().isVisible(), 'a facing page');
+    const layer = frame.locator('.pan-textlayer.pan-txted').first();
+    if (device === 'iPhone typing') {
+      await layer.tap({ position: { x: 90, y: 145 } });
+      await frame.waitForSelector('.pnt-edit:not([hidden])', { timeout: 3000 });
+      await layer.fill('Keep my draft');
+    }
+    await frame.evaluate(() => {
+      window.foldSeen = false;
+      new MutationObserver((_, observer) => {
+        if (document.querySelector('.pnc-back,.pnsp-leaf')) { window.foldSeen = true; observer.disconnect(); }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    if (device === 'desktop') await frame.locator('.pan-prev:visible').first().click({ timeout: 3000 });
+    else if (ctx.browser().browserType().name() === 'chromium') {
+      const cdp = await ctx.newCDPSession(frame.page());
+      const send = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x ? [{ x, y: 340 }] : [] });
+      await send('touchStart', 70);
+      for (let i = 1; i <= 14; i++) await send('touchMove', 70 + i * 16);
+      await send('touchEnd');
+    } else await frame.evaluate(() => __swipe({ dir: -1, dwell: 20, len: 220, dur: 210 }));
+    await quiet(frame);
+    assert.equal((await where(frame)).id, 'd2');
+    assert.ok(await frame.evaluate(() => window.foldSeen), 'the paper curled');
+    assert.ok(await layer.isVisible());
+    if (device === 'iPhone typing') {
+      assert.match(readNoteJson(path.join(notesDir(), 'entry-d3.json')).pages[0].pageHtml, /Keep my draft/);
+      assert.doesNotMatch(await layer.textContent(), /Keep my draft/);
+      await frame.evaluate(() => __swipe({ dir: 1, dwell: 20, len: 220, dur: 210 }));
+      await quiet(frame);
+      assert.equal((await where(frame)).id, 'd3');
+      assert.match(await layer.textContent(), /Keep my draft/);
     }
   } finally { await ctx.close(); }
 });
