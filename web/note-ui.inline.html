@@ -4210,10 +4210,14 @@
       if(!flipTouch.t1&&Math.abs(dx)+Math.abs(dy)>=FLIP_STILL_PX) flipTouch.t1=evMs(e);   // the real first move (jitter is still "resting"), in event time (evMs)
       if(!flipTouch.t1){ pdec('arming',e); return; }
       if(!flipTouch.started){
+        // Wide boxes around one line are almost horizontal. Give the box room
+        // to gain height before handing a straight finger swipe to the curl.
+        if(flipTouch.select){
+          if(Math.abs(dy)>10){ flipTouch=null; return; }
+          if(Math.abs(dx)<90) return;
+        }
         const v=swipeVerdict(dx,dy,flipTouch.t1-flipTouch.t0,evMs(e)-flipTouch.t1);
         if(v==='arming'){ pdec('arming',e); return; }
-        // In Select, only a clearly horizontal finger swipe takes over a new box.
-        if(flipTouch.select&&(v!=='flip'||Math.abs(dx)<3*Math.abs(dy))){ flipTouch=null; return; }
         if(v==='rested'){ flipTouch=null; pdec('palm-rested',e); return; }
         if(v==='scroll'&&flipTouch.big){ flipTouch=null; pdec('palm-no-scroll',e); return; }   // a palm-sized contact scrolls nothing either
         if(v==='scroll'&&stage.classList.contains(NATIVE_CLS)){ flipTouch=null; pdec('native-scroll',e); return; }   // scroll view: the browser scrolls it, with momentum
