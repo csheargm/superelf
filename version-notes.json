@@ -1,4 +1,13 @@
 {
+  "v6.5.2": {
+    "date": "2026-12-27",
+    "time": "2026-12-27T12:19:05.309Z",
+    "features": [],
+    "fixes": [
+      "fix: 修复 12-27 夜间评审的两个问题 · Fix the two findings of the 2026-12-27 nightly review"
+    ],
+    "through": "a6a2f5ea4207f00ca30c000c484d97bce63e7cef"
+  },
   "v6.5.1": {
     "date": "2026-12-26",
     "time": "2026-12-27T00:55:57.848Z",
