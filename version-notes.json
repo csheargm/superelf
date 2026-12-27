@@ -1,4 +1,13 @@
 {
+  "v6.6.0": {
+    "date": "2026-12-27",
+    "time": "2026-12-27T20:05:47.822Z",
+    "features": [
+      "feat: 后台设计信纸和快捷插图 · Generate templates in the background and add a photo shortcut, move photos in Text mode and hide stale Paste buttons"
+    ],
+    "fixes": [],
+    "through": "3bd8d04fa334876a8e1cb800b76e8e72518488c6"
+  },
   "v6.5.2": {
     "date": "2026-12-27",
     "time": "2026-12-27T12:19:05.309Z",
