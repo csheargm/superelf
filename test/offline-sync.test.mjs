@@ -206,6 +206,34 @@ test('reading ribbons on the way up: a ribbon saved offline and one saved on ano
   assert.equal(h.writes().length, 0);
 });
 
+// Review of the fix: a removal must survive a second local edit and a save made after a merged drain.
+test('reading ribbons: a ribbon removed after an earlier queued add, or after a merged drain, stays removed', async () => {
+  const P = 'verse-bookmarks.json', K = 'bible/' + P;
+  const mark = (verse, at) => ({ book: 42, chapter: 3, verse, at });
+  const text = (...m) => JSON.stringify(m);
+  // Two edits while away: add verse 1, then remove verse 16.
+  let h = harness();
+  await h.o.read('bible', P, async () => ({ ok: true, text: text(mark(16, 10)) }));
+  await h.o.write('bible', P, text(mark(1, 30), mark(16, 10)), async () => NET);
+  assert.equal((await h.o.read('bible', P, async () => NET)).text, text(mark(1, 30), mark(16, 10)), 'the ribbon tap reads the queued list');
+  await h.o.write('bible', P, text(mark(1, 30)), async () => NET);
+  h.node.files.set(K, text(mark(16, 10)));
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(K)), [mark(1, 30)]);
+  // A merged drain, then a removal with the node reachable.
+  h = harness();
+  const get = async () => ({ ok: true, text: h.node.files.get(K) });
+  h.node.files.set(K, text(mark(16, 10)));
+  await h.o.read('bible', P, get);
+  await h.o.write('bible', P, text(mark(1, 30), mark(16, 10)), async () => NET);
+  h.node.files.set(K, text(mark(5, 20), mark(16, 10)));
+  assert.equal(await h.s.drain(), 'drained');
+  const next = JSON.stringify(JSON.parse((await h.o.read('bible', P, get)).text).filter((m) => m.verse !== 16));
+  await h.o.write('bible', P, next, async () => { h.node.files.set(K, next); return { ok: true }; });
+  await h.s.drain();
+  assert.deepEqual(JSON.parse(h.node.files.get(K)), [mark(1, 30), mark(5, 20)]);
+});
+
 test('broker flow: read online, save with the node gone, node back → one drain posts entry then index with rule A applied; the line clears', async () => {
   const base = nb(10, [page('p', 10, 'base')]);
   const node = standInNode(new Map([['data/notes/entry-e1.json', base]]));

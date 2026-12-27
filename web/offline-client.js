@@ -87,8 +87,14 @@ async function offWarmCapRefresh(d,status){
 const offWarmCap=(d,status)=>{ if(!status.warm){ const w=Number(d.recall(OFF_WARM_KEY)); status.warm=Number.isInteger(w)&&w>0?w:0; } return status.warm; };
 // Keep each editor's actual notebook or index snapshot. A shared mirror can
 // tell us another editor saved, but not which pages this editor could delete.
+// A list of reading ribbons is kept too: without the list this editor read, a removal looks like the
+// other side's add and the merge puts the ribbon back (web/offline-merge.js mergeMarks, nightly 2026-12-27).
+function offIsMarksText(text){
+  if(text[0]!=='[') return false;
+  try{ return mergeIsMarks(JSON.parse(text)); }catch(_){ return false; }   // not JSON: not a ribbon list, so nothing to remember
+}
 function offRemember(seen,key,text){
-  if(typeof text==='string'&&/"(?:entries|pages)"\s*:\s*\[/.test(text)) seen.set(key,text);
+  if(typeof text==='string'&&(/"(?:entries|pages)"\s*:\s*\[/.test(text)||offIsMarksText(text))) seen.set(key,text);
   else seen.delete(key);
 }
 function offNeedsMerge(prev,seen){
