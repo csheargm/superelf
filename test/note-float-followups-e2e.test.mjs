@@ -2,7 +2,7 @@
 // (workspace/apps/notes) on a throwaway root (helpers-note-link: never the live node), synthetic notes only.
 // Pins: (a) a pen colour picked while a note is still opening is not replaced by the note's starting tool;
 // (b) a pen stroke that starts ON the one-time toolbar tip draws, and the tip goes (its ✕ still works: note-float-e2e);
-// (c) at 390 px the Text toolbar is ONE row, 44 px targets, S and link one tap away in ⋯ → 更多格式;
+// (c) at 390 px the Text toolbar is ONE row, 44 px targets, U, S and link one tap away in ⋯ → 更多格式;
 // (d) the old Continuous-book tip in Page settings is gone; (e) a device with auto-hide ticked is told once what it
 // means now, 中文 first. PA_E2E_ENGINE=webkit runs it in iPad Safari's engine. [webkit-ci] PA_SHOTS=<dir> saves the Text toolbar.
 import { test, before, after } from 'node:test';
@@ -71,7 +71,7 @@ test('(b) a pen stroke that starts on the toolbar tip draws, and the tip is dism
   await ctx.close();
 });
 
-test('(c) at 390 px the Text toolbar is one row of 44 px targets; S and link are in ⋯ → 更多格式', { skip, timeout: 120000 }, async () => {
+test('(c) at 390 px the Text toolbar is one row of 44 px targets; U, S and link are in ⋯ → 更多格式', { skip, timeout: 120000 }, async () => {
   for (const vp of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1280, height: 850 }, { width: 1920, height: 1080 }]) {
     const ctx = await newContext({ viewport: vp, ...(vp.width < 600 ? { hasTouch: true } : {}) }); const p = await ctx.newPage();
     const frame = await openJournal(p); await seenAllBut(frame);
@@ -86,10 +86,12 @@ test('(c) at 390 px the Text toolbar is one row of 44 px targets; S and link are
     assert.equal(row.rows, 1, `${vp.width}: the Text toolbar is one row (${JSON.stringify(row)})`);
     assert.equal(row.small, 0, `${vp.width}: 44 px targets`); assert.equal(row.out, 0, `${vp.width}: inside the screen`);
     if (vp.width < 600) {
-      assert.deepEqual(row.cmds, ['bold', 'italic', 'underline'], '390: B I U on the row; S and link wait in ⋯');
+      assert.deepEqual(row.cmds, ['bold', 'italic'], '390: B and I beside the photo shortcut');
+      assert.ok(await frame.locator('.panf-photo').isVisible());
       await frame.locator('.panf-more').click(); await frame.locator('.panf-menu [data-panf=fmt]').click();
+      assert.ok(await frame.locator('.panf [data-cmd=underline]').isVisible());
       assert.ok(await frame.evaluate(() => { const s = document.querySelector('.panf [data-cmd=strikeThrough]'), l = document.querySelector('.panf .pan-flink');
-        return !!(s.getClientRects().length && l.getClientRects().length); }), '⋯ → 更多格式 shows S and link');
+        return !!(s.getClientRects().length && l.getClientRects().length); }), '⋯ → 更多格式 shows U, S and link');
     } else if(vp.width===820){
       assert.deepEqual(row.cmds,['bold','italic','underline','outdent','indent']);
       await frame.locator('.panf-more').click(); await frame.locator('.panf-menu [data-panf=fmt]').click();

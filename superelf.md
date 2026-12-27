@@ -361,22 +361,19 @@ await PA.req('save-data', {path: 'starred.json', data, what: 'data'});
 await PA.req('chat', {message, convoId}, (ev) => show(ev)); // a streaming kind: events, then done
 ```
 
-Never write your own `postMessage({pa:'req',…})`, id counter or `'message'` listener: twenty-one
-apps did, and one read the reply off the event instead of `e.data` and showed a blank page for
-ever. `test/broker-helper.test.mjs` fails on any new app that posts to the broker itself.
+Use `PA.req`. Never implement your own broker messages, id counter or listener.
 On the wire, for reading the shell's code: `{pa:'req', id, kind, …}` → `{pa:'res', id, ok, …}`
 
 Kinds: `data` `save-data` (auto-namespaced to your app), `ink-add` (PANote held ink, ADR 0057), `save-node` (a notebook
 write only the node may confirm: no local copy, no offline queue; the Journal's next-day move, ADR 0064), `upload`, `attach-url`,
-`chat` `chat-cancel` `elf-memory` `ask` `convo` `app-convos` `convo-rename` `convo-delete` `set-model`, `render-md`,
+`chat` `chat-cancel` `template-jobs` `template-finish` `elf-memory` `ask` `convo` `app-convos` `convo-rename` `convo-delete` `set-model`, `render-md`,
 `notify` `notify-at` `notify-cancel` `notify-preview`, `speech-start` `speech-stop`,
 `notes-list` `note-search` `note-text` `note-page-image` `summary-followup`, `health`, `meals` `meal-photo`, `reminders` `reminder-remove`,
 `actions` `action-decide`, `briefing` `briefings`, `pref`, `print` `cancel-export`, `open-url`,
 `bible` `bible-search` `bible-place` (the Bible's own reading place on this device, Bible only), `websearch`, `app-settings` `set-app-settings`,
 `get-new-features` `seen-feature`.
 
-This list is not maintained by hand — `test/broker-kinds.test.mjs` asserts it names every
-`m.kind===` branch the shell actually implements, so a new kind cannot ship without it.
+`test/broker-kinds.test.mjs` checks this list against the shell.
 `notes-list` → `{ok:true, notes:[{bookIdx, chapter, book, title, verseKey, preview, hasDraws, hasText,
 marks, updated, created, pin}]}`: one row per annotated scope of the Bible's chapter files; `hasText`
 is whether the scope has a typed note, `marks` is the count of verse marks
@@ -445,6 +442,8 @@ Contracts that have bitten before:
   large"). PAStore sends it.
 - `chat-cancel` names the chat to stop as **`chatId`** (that chat's broker id) — `id` is the
   cancel's own. `PAChat.complete(message, {signal})` sends it for you when the signal aborts.
+- PANote checks `template-jobs` when Templates opens, validates each design and saves it before
+  calling `template-finish`. Only the user applies a template.
 - `PAChat.lane()` → `{id, label}` of the lane the NEXT turn will use (the chooser's pick), for a
   component that must say so before sending. Period summaries（按时期总结）: a drawer host passes
   `summary:{run({scope,label,message}), monthSummary?(period, title), saveNote({id?,title,html,period,scope,convoId,quiet?})}`

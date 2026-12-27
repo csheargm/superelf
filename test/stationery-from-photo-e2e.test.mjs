@@ -47,8 +47,7 @@ async function viaHeader(frame, ovf, direct) {
   if (await frame.evaluate(() => !!document.querySelector('.pan-ovf.on'))) await frame.locator(`.pan-ovf [data-ovf="${ovf}"]`).click();
 }
 async function addPhoto(page, frame) {
-  await viaHeader(frame, 'photo', '.pan-hphoto, .pan-photo');
-  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), frame.locator('[data-photo="library"]').click()])
+  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 10000 }), viaHeader(frame, 'photo', '.pan-hphoto, .pan-photo')])
     .catch(async (e) => { if (process.env.E2E_DEBUG) await page.screenshot({ path: process.env.E2E_DEBUG }); throw e; });
   await fc.setFiles([{ name: 'photo.png', mimeType: 'image/png', buffer: await photoPng(page) }]);
   await frame.getByText('原图', { exact: true }).click({ timeout: 15000 });   // one photo opens the scanner: keep it as is

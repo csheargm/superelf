@@ -32,8 +32,18 @@
     function clipKind(){ return _selClip?'sel':(N._imgClip?'img':null); }
     function pasteAny(at){ const k=clipKind();
       if(k==='sel') pasteSel(at); else if(k==='img') pasteImage(at); else flash(SEL_TXT.empty); }
-    function syncPasteRows(){ const has=!!clipKind();
-      showRow(q('.pan-pgpaste'), has); showRow(q('.pan-selpasteopt'), has); showRow(q('.pan-pasteopt'), !!N._imgClip); }
+    // Retire quick actions after an hour. Keep even undated cuts recoverable by long press.
+    const QUICK_MS=60*60*1000;
+    let copiedAt=0, quickTimer;
+    function recent(){ return copiedAt>0&&Date.now()-copiedAt<QUICK_MS; }
+    function refreshClip(time){
+      copiedAt=fin(time)&&time<=Date.now()?time:0;
+      clearTimeout(quickTimer);
+      syncPasteRows(); syncPastePill();
+      if(recent()) quickTimer=setTimeout(()=>{ syncPasteRows(); syncPastePill(); },copiedAt+QUICK_MS-Date.now());
+    }
+    function syncPasteRows(){ const has=!!clipKind()&&recent();
+      showRow(q('.pan-pgpaste'), has); showRow(q('.pan-selpasteopt'), has); showRow(q('.pan-pasteopt'), has&&!!N._imgClip); }
     function copySel(cut){
       landLayer(); const b=selBBox(); if(!b||!S.sel.length) return;   // mid-drag: the items take the move so far first
       const pg=page();
@@ -44,7 +54,7 @@
           for(const pt of s.p){ pt[0]=round4(pt[0]-b.x); pt[1]=round4(pt[1]-b.y); } return s; }),
         images:S.sel.filter(it=>it.kind==='image').map(it=>{ const im=pg.images[it.i];
           return {path:im.path,...(im.photoStyle?{photoStyle:im.photoStyle}:{}),x:round4(im.x-b.x),y:round4(im.y-b.y),w:im.w,h:im.h}; }) };
-      N._imgClip=null; syncPasteRows(); saveClip();       // one clipboard live at a time
+      N._imgClip=null; saveClip();       // one clipboard live at a time
       // A Cut followed by a Paste with no tap in between puts the writing back where it was (Notability/
       // GoodNotes). Kept OUTSIDE _selClip: the clipboard itself names no page, so it pastes anywhere.
       _cutHome= cut?{id:pg.id,x:b.x,y:b.y}:null;
@@ -160,9 +170,9 @@
     let _pillAt=null;          // the long-press point the pill offers Paste at
     function showPastePill(at){ _pillAt=at||null; syncPastePill(); }
     function syncPastePill(){
-      const has=!!clipKind();
+      const has=!!clipKind()&&recent();
       if(pasteBtn){ const was=pasteBtn.classList.contains('pan-has'); pasteBtn.classList.toggle('pan-has',has); if(has&&!was&&window.PATips) window.PATips.check(); }
-      const on=has&&!N.txtEdit&&!!_pillAt;
+      const on=!!clipKind()&&!N.txtEdit&&!!_pillAt;
       pastePill.style.display=on?'':'none'; if(!on) return;
       const r=ink.getBoundingClientRect(), hr=host.getBoundingClientRect(), k=pageK(r);
       const pw=pastePill.offsetWidth||120, ph=pastePill.offsetHeight||44;
@@ -181,6 +191,8 @@
     // device pref (kind:'pref', inkClip; the shell keeps it in localStorage, capped) and comes back in
     // its {pa:'prefs'} push. A new Cut/Copy replaces it. Read back fail-closed: a malformed copy is ignored.
     function saveClip(){ const v=_selClip?{sel:_selClip}:(N._imgClip?{img:N._imgClip}:null);
+      refreshClip(Date.now());
+      if(v) v.copiedAt=copiedAt;
       try{ parent.postMessage({pa:'req',id:'panclippref',kind:'pref',inkClip:v?JSON.stringify(v):''},'*'); }
       catch(_){ /* no shell (standalone/harness): the clipboard still works for this session */ } }
     const fin=v=>typeof v==='number'&&Number.isFinite(v);
@@ -192,7 +204,7 @@
       if(c&&fin(c.w)&&fin(c.h)&&Array.isArray(c.strokes)&&c.strokes.every(okStroke)&&Array.isArray(c.images)&&c.images.every(okImg)){ _selClip=c; N._imgClip=null; }
       else if(o&&okImg(o.img)){ N._imgClip=o.img; _selClip=null; }
       else return;
-      syncPasteRows(); syncPastePill();
+      refreshClip(o.copiedAt);
     }
     // Render just the selection onto white, at print-ish resolution, so the model is reading ink
     // rather than a screenshot of a page. Images in the selection are drawn through the pad's own
@@ -249,7 +261,7 @@
       if(a==='ask') askSelection(); else if(a==='copy') copySel(false);
       else if(a==='cut') copySel(true); else if(a==='paste') pasteAny();   // the row shows for EITHER clipboard (syncPasteRows): pasteSel alone said "nothing to paste" over a copied picture
       else if(a==='delete') deleteSel(); }));
-    return {clipKind,pasteAny,syncPasteRows,copySel,pasteOrigin,newPageSpot,pasteOnNewPage,pushDropPage,dropPastedPage,restorePastedPage,
+    return {dispose:()=>clearTimeout(quickTimer),clipKind,pasteAny,syncPasteRows,copySel,pasteOrigin,newPageSpot,pasteOnNewPage,pushDropPage,dropPastedPage,restorePastedPage,
       pasteSel,showPastePill,syncPastePill,saveClip,loadClip,openSelMenu,
       get _selClip(){ return _selClip; }, set _selClip(v){ _selClip=v; }, get _cutHome(){ return _cutHome; }, set _cutHome(v){ _cutHome=v; },
       get _tapAt(){ return _tapAt; }, set _tapAt(v){ _tapAt=v; }, get _pillAt(){ return _pillAt; }, set _pillAt(v){ _pillAt=v; }};

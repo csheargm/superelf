@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, showTopBar, notesDir, drawMode } from './helpers-note-link.mjs';
+import { skip, setup, teardown, newContext, openJournal, notesDir, drawMode } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
@@ -27,9 +27,9 @@ async function upload(page,f){
     x.fillStyle='#35728a';x.fillRect(0,0,400,72);
     return c.toDataURL().split(',')[1];
   });
-  await showTopBar(f);
-  await f.locator('.pan-hphoto').click();
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),f.locator('[data-photo=library]').click()]);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),f.locator('.panf-photo').tap()]);
+  assert.ok(chooser.isMultiple());
+  assert.equal(await f.locator('.pan-photopop').isVisible(),false);
   await chooser.setFiles({name:'scene.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
   await f.getByText('原图',{exact:true}).click();
   await waitFor(()=>saved()?.[0],'uploaded photo saved',{timeoutMs:15000});
@@ -124,5 +124,43 @@ test('Journal photo style preserves the original and survives reopening, printin
     }
     assert.equal(downloads,0,'reopening and returning to the page use the device copy');
     assert.deepEqual(errors,[]);
+  }finally{await ctx.close();}
+});
+
+test('phone: one photo tap in either mode, Scan in More, old photos leave the toolbar',{skip,timeout:60000},async()=>{
+  const ctx=await newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
+  try{
+    const page=await ctx.newPage();
+    page.setDefaultTimeout(7000);
+    await page.addInitScript(()=>localStorage.setItem('pa_inkclip',JSON.stringify({img:{path:'old.png',w:.2,h:.2}})));
+    const f=await openJournal(page);
+    await f.evaluate(()=>PAAppPrefs.patch({tipsSeen:PATips.registered().map(t=>t.id)}));
+    await drawMode(f);
+    assert.equal(await f.locator('.panf .pan-pastebtn').isVisible(),false);
+    const pick=async(selector,multiple)=>{
+      const [chooser]=await Promise.all([page.waitForEvent('filechooser'),f.locator(selector).tap()]);
+      assert.equal(chooser.isMultiple(),multiple);
+      assert.equal(await f.locator('.pan-photopop').isVisible(),false);
+      await chooser.setFiles([]);
+    };
+    await f.locator('.panf-more').tap();
+    await f.locator('.panf-menu [data-panf=highlighter]').tap();
+    await f.locator('.pan-tool[data-tool=highlighter].on').waitFor({state:'attached'});
+    for(const mode of ['draw','text']){
+      if(mode==='text') await f.locator('.panf-mode').tap();
+      await f.locator('.panf[data-mode='+mode+']').waitFor();
+      assert.ok((await f.locator('.panf').boundingBox()).height<=56,'one row');
+      await pick('.panf-photo',true);
+    }
+    await page.setViewportSize({width:820,height:1180});
+    await f.waitForFunction(()=>innerWidth===820);
+    for(const mode of ['text','draw']){
+      if(mode==='draw') await drawMode(f);
+      assert.ok((await f.locator('.panf').boundingBox()).height<=56,'one tablet row in '+mode);
+    }
+    for(const source of ['camera','scan']){
+      await f.locator('.panf-more').tap();
+      await pick('.panf-menu [data-panf='+source+']',false);
+    }
   }finally{await ctx.close();}
 });

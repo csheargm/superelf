@@ -138,12 +138,13 @@ test('chat-ui wiring: send(text,{attachments,model}) posts the host\'s files and
   await tick(2);
   const req = posted.find((m) => m && m.kind === 'chat');
   assert.ok(req, 'a chat request was posted');
+  assert.equal(req.templateJob, undefined, "a summary is never a background template");
   assert.deepEqual(req.attachments, [{ name: 'notes_h_p1.png', path: 'uploads/pages/notes_h_p1.png' }], 'the host\'s files, not the composer\'s chip');
   assert.equal(req.model, 'claude', 'the per-turn lane, not the chooser\'s');
   assert.match(req.message, /^summarise\n\n\[Attached file: notes_h_p1\.png — saved to workspace\/uploads\/pages\/notes_h_p1\.png\. Use the Read tool to view it\.\]$/, 'named for the agent lane as any attachment is');
   reply({ pa: 'res', id: req.id, done: true, ok: true, text: 'ok' });   // the shell's answer: the turn ends and its elapsed-time timer stops
   assert.equal(await p, true);
-  assert.match(CHAT_SRC, /const reqChat=\(message,convoId,onEvent,attachments,label,system,assess,oneShot,onId,model\)=>/, 'reqChat\'s tenth parameter');
+  assert.match(CHAT_SRC, /const reqChat=\(message,convoId,onEvent,attachments,label,system,assess,oneShot,onId,model,templateJob\)=>/, 'reqChat\'s tenth parameter');
   assert.match(CHAT_SRC, /model:model\|\|PAC_CURMODEL\|\|undefined/, 'falls back to the chooser');
 });
 

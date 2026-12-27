@@ -1,24 +1,26 @@
 // Text mode: a double tap on a photo selects it for moving · 文字模式：双击照片即可选中移动
 // Owner iPad 2026-12-08: in Text mode a double tap on a photo did nothing, because the editable page covers the
 // ink layer where the double-tap check lived. Now one path (selectImageAt) serves ink, touch and the Text page.
-// Also pinned: a single tap still places the caret (tap-to-line), a double click on a word still selects the word.
+// Also pinned: a single tap still places the caret (tap-to-line), a double click on a word over a photo still selects the word.
 // Real shell + Journal on a throwaway root. [webkit-ci] runs it in WebKit too.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execSync } from 'node:child_process';
-import { skip, setup, teardown, newContext, openJournal, port, textMode, wordAt, putListAway } from './helpers-note-link.mjs';
+import { skip, teardown, newContext, openJournal, notesDir, textMode, wordAt, putListAway } from './helpers-note-link.mjs';
+import { DRAG } from './helpers-select-drag.mjs';
+import { setupXmove, disk } from './helpers-xmove.mjs';
+import { waitFor } from './helpers-web.mjs';
 
-const serverRoot = () => { const pid = execSync(`lsof -nP -iTCP:${port} -sTCP:LISTEN -Fp | head -1`).toString().trim().slice(1);
-  return execSync(`lsof -a -p ${pid} -d cwd -Fn | tail -1`).toString().trim().slice(1); };
-const IMG = { path: 'missing.jpg', x: 0.2, y: 0.5, w: 0.4, h: 0.3 };   // well below the text: empty paper around it
-const IDS = ['pmouse', 'ptouch', 'psingle', 'pword'];
+const IMG = { path: 'uploads/selphoto0.png', x: 0.2, y: 0.5, w: 0.4, h: 0.3 };
+const lines = '<div>Hi</div>'.repeat(28);
+const IDS = ['pmouse', 'ptouch', 'psingle', 'pword', 'pmove', 'ptap'];
 before(async () => {
-  await setup({ slugs: ['notes'] }); if (skip) return;
-  const d = path.join(serverRoot(), 'workspace', 'data', 'notes'); fs.mkdirSync(d, { recursive: true }); const t = Date.now();
+  if (skip) return;
+  await setupXmove();
+  const d = notesDir(); const t = Date.now();
   for (const id of IDS) fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ v: 2, id, created: t, updated: t, template: 'plain',
-    pages: [{ id: 'p' + id, created: t, updated: t, strokes: [], pageHtml: '<div>Line 1</div>', images: [IMG] }] }));
+    pages: [{ id: 'p' + id, created: t, updated: t, strokes: [], pageHtml: ['pmove', 'ptap'].includes(id) ? lines : '<div>Line 1</div>', images: [id === 'pword' ? { ...IMG, x: 0, y: 0 } : IMG] }] }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: IDS.map((id, i) => ({ id, title: id, created: t - i, updated: t - i, preview: '' })) }));
 });
 after(teardown);
@@ -70,10 +72,46 @@ test('a single tap on the photo still places the caret (Text mode stays)', { ski
   await ctx.close();
 });
 
-test('a double click on a word still selects the word', { skip }, async () => {
+test('a double click on a word over a photo still selects the word', { skip }, async () => {
   const { ctx, page, frame } = await open('pword');
   const w = await wordAt(page, frame, 'Line'); await page.mouse.dblclick(w.x, w.y);
   const s = await settled(frame, () => String(getSelection()).trim() === 'Line');
   assert.equal(s.editing, true); assert.equal(s.sel.trim(), 'Line', 'the word is selected');
   await ctx.close();
 });
+
+for (const touch of [false, true]) {
+  test(`Text mode: ${touch ? 'double tap' : 'double click'} the photo beside a typed line and move it`, { skip }, async () => {
+    const id = touch ? 'ptap' : 'pmove';
+    const { ctx, page, frame, at } = await open(id, { hasTouch: touch });
+    try {
+      const ink = await frame.locator('.pan-ink').boundingBox();
+      if (touch) {
+        await page.touchscreen.tap(at.x, at.y);
+        await page.touchscreen.tap(at.x, at.y);
+      } else await page.mouse.dblclick(at.x, at.y);
+      assert.equal((await settled(frame, SELECTED)).tool, 'select');
+      if (touch) {
+        await frame.evaluate(DRAG);
+        await frame.evaluate(() => __drag.run([0.4, 0.45, 0.5].map(x => __drag.at(x, 0.65))));
+      } else {
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await page.mouse.move(at.x + ink.width * 0.1, at.y, { steps: 8 });
+        await page.mouse.up();
+      }
+      await frame.evaluate(() => flushAll());
+      await waitFor(() => Math.abs(disk(id)?.pages[0].images[0].x - 0.3) < 0.01, 'drag saved at new location');
+      assert.equal(disk(id).pages[0].pageHtml, lines);
+      const reopened = await openJournal(page);
+      await reopened.evaluate(i => openEntry(i), id);
+      await reopened.evaluate(() => pad.printPrime(4000));
+      const [oldSpot, newSpot] = await reopened.evaluate(() => {
+        const c = document.querySelector('.pan-ink');
+        const sample = x => c.getContext('2d').getImageData(c.width*x, c.width*0.65, 1, 1).data[3];
+        return [sample(0.25), sample(0.65)];
+      });
+      assert.deepEqual([oldSpot, newSpot], [0, 255], 'photo visible only at the moved position');
+    } finally { await ctx.close(); }
+  });
+}

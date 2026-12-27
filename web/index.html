@@ -2208,7 +2208,7 @@ window.addEventListener('message',async(e)=>{
       // oneShot: ONE answer for a component (PAChat.complete), not a conversation turn — the server
       // then answers without extended thinking and kills the job when this request closes. Only the
       // literal true is forwarded, so no other value an app sends can switch either behaviour on.
-      const body=JSON.stringify({message:String(m.message||''),publicQuestion:m.publicQuestion===true||undefined,convoId:m.convoId||null,attachments:m.attachments,app:fr.edit?undefined:appSlug,edit:fr.edit?appSlug:undefined,label:m.label,model:m.model||undefined,system:m.system||undefined,assess:m.assess||undefined,oneShot:m.oneShot===true||undefined,designPick:m.oneShot===true&&m.designPick===true||undefined,lang:frameLang()});
+      const body=JSON.stringify({message:String(m.message||''),publicQuestion:m.publicQuestion===true||undefined,convoId:m.convoId||null,attachments:m.attachments,app:fr.edit?undefined:appSlug,edit:fr.edit?appSlug:undefined,label:m.label,model:m.model||undefined,system:m.system||undefined,assess:m.assess||undefined,oneShot:m.oneShot===true||undefined,designPick:m.oneShot===true&&m.designPick===true||undefined,templateJob:!fr.edit&&m.oneShot===true?m.templateJob:undefined,lang:frameLang()});
       // A failed chat must SAY so inside the app's chat UI. PAChat renders only
       // convo/status/delta/done/assess events (web/chat-ui.inline.html:575-588), and a
       // delta APPENDS to what has streamed so far — so the failure is delivered as a delta
@@ -2252,6 +2252,11 @@ window.addEventListener('message',async(e)=>{
       reply({ok:true,chatId:m.chatId,cancelled:!!ac});
     } else if(m.kind==='convo'){
       reply(await relayCall('/api/convos/'+encodeURIComponent(m.convoId||''),undefined,'json','data'));
+    } else if(m.kind==='template-jobs'){
+      reply(await relayCall('/api/app-convos?templates=1&app='+encodeURIComponent(appSlug),undefined,'raw'));
+    } else if(m.kind==='template-finish'){
+      const body=JSON.stringify({app:appSlug,id:m.jobId,convoId:m.convoId,cancel:m.cancel===true});
+      reply(await relayCall('/api/template-jobs',{method:'POST',headers:{'content-type':'application/json'},body},'raw'));
     } else if(m.kind==='app-convos'){
       reply(await relayCall('/api/app-convos?app='+encodeURIComponent(fr.edit&&!window.PADemoAuth?'app-edit:'+appSlug:appSlug),undefined,'raw'));   // == EDIT_TAG_PREFIX in lib/agent-origin.mjs; the demo files the panel's turns under the app's own chat (lib/demo-routes.mjs)
     } else if(m.kind==='health'){

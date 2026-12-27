@@ -2822,7 +2822,7 @@
     // a system image back is not available to this page at all (it would have to come via the
     // shell — deliberately out of scope here).
     let _imgClip=null;                                        // {path,w,h} of the last copied/cut image
-    function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h,...(im.photoStyle?{photoStyle:im.photoStyle}:{})}; sx.paste._selClip=null; sx.paste._cutHome=null; syncPasteRows(); saveClip(); flash(IMG_TXT.copied); }
+    function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h,...(im.photoStyle?{photoStyle:im.photoStyle}:{})}; sx.paste._selClip=null; sx.paste._cutHome=null; saveClip(); flash(IMG_TXT.copied); }
     function pasteImage(at,onNew){
       if(!_imgClip||roRefuse()) return;                       // a launch copy takes no paste (roRefuse)
       // Same placement rule as handwriting (pasteOrigin): never on top of existing ink; no room → a new page.
@@ -4663,6 +4663,8 @@
     // ONE path for "double tap / double click a photo → Select with that photo selected" (ink, touch, and Text mode).
     function selectImageAt(e){
       const hit=imageAt(nX(e),nY(e)); if(hit<0) return false;
+      // A paragraph spans the sheet. Only its actual words and text boxes take priority over a photo.
+      if(txtEdit&&(e.target.closest('[data-pan-box]')||PANoteWriting.hitsText(textLayer,e))) return false;
       e.preventDefault(); lastTap={t:0,x:0,y:0};
       if(tool==='text') exitTextMode();
       tool='select'; syncMode(); syncPan(); toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool==='select')); closePops();
@@ -4687,7 +4689,6 @@
     window.PANoteWriting?.doubleTap(ink,()=>!fingerDraw&&!penNear()&&INKS[tool]?page():null,editWords,DBL_TAP_MS);
     // Text mode: the editable page covers the ink, so it watches for the same double tap (owner iPad 2026-12-08).
     // Only where no text is under the tap: a double tap on a word still selects the word.
-    const noTextAt=e=>e.target===textLayer||!((e.target&&e.target.textContent)||'').trim();
     // A first contact counts only once it has LIFTED as a tap (no move past DBL_TAP_PX, not cancelled) with no other
     // finger down: two fingers starting a pinch, or a scroll then a touch, are not a double tap (GPT review v5.52).
     // The ink path's detector (drawing tools): a second pointerdown close in time and place.
@@ -4700,7 +4701,7 @@
     textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse') return;
       if(inSystemBand(e.clientY)) return;   // a tap on the keyboard band is the keyboard's, never half of a photo double-tap (GPT review r1)
       if(e.pointerType==='touch'&&penNear()){ pdec('palm-pen-near',e); return; }   // a palm while the Pencil is near, as on the ink path   // a mouse sends dblclick below
-      const alone=txDown.size===0; txDown.set(e.pointerId,{t:Date.now(),x:nX(e),y:nY(e),moved:!noTextAt(e)});
+      const alone=txDown.size===0; txDown.set(e.pointerId,{t:Date.now(),x:nX(e),y:nY(e),moved:false});
       if(!alone){ txTap=null; for(const d of txDown.values()) d.moved=true; } });
     textLayer.addEventListener('pointermove',e=>{ const d=txDown.get(e.pointerId); if(d&&!near(d,{x:nX(e),y:nY(e)})) d.moved=true; });
     textLayer.addEventListener('pointerup',e=>{ const d=txDown.get(e.pointerId); if(!d) return; txDown.delete(e.pointerId);
@@ -4708,7 +4709,7 @@
       if(tap&&txTap&&d.t-txTap.t<DBL_TAP_MS&&near(d,txTap)){ txTap=null; if(selectImageAt(e)) pdec('dbltap-image-text',e); return; }
       txTap=tap?{t:d.t,x:d.x,y:d.y}:null; });
     textLayer.addEventListener('pointercancel',e=>{ txDown.delete(e.pointerId); txTap=null; });
-    textLayer.addEventListener('dblclick',e=>{ if(txtEdit&&noTextAt(e)) selectImageAt(e); });
+    textLayer.addEventListener('dblclick',e=>{ if(txtEdit) selectImageAt(e); });
     // Edge gutters (pointer-events:auto only while the T tool is active): a FINGER edge-swipe
     // flips the page even though the full-page contenteditable would otherwise swallow the touch.
     // Finger only — a non-touch pointer is ignored (the Pencil draw path is never routed here).
@@ -5629,7 +5630,7 @@
     function setStationery(ref){ changePaper({template:'plain',stationery:ref}); }
     function setBg(c){ changePaper({bgColor:c}); }
     // studio: the host's {store, ai, upload} when it offers AI design and pictures (Journal); else thumbnails only.
-    if(STN) stPick=STN.picker(q('.pst-list'),{current:()=>paperOf().stationery||null,choose:setStationery,changed:()=>{ if(bgCtx){ paperChanged(); applyTextMetrics(); } },paper:paperColor,studio:opts.stationery});
+    if(STN) stPick=STN.picker(q('.pst-list'),{current:()=>paperOf().stationery||null,choose:setStationery,changed:()=>{ if(bgCtx){ paperChanged(); applyTextMetrics(); } },autoSave:true,paper:paperColor,studio:opts.stationery});
     host.querySelectorAll('.pan-tpl').forEach(b=>b.addEventListener('click',()=>setTemplate(b.dataset.tpl)));
     host.querySelectorAll('.pan-bgsw').forEach(b=>b.addEventListener('click',()=>setBg(b.dataset.bg)));
     // Shared helper (R3): drag a bar by its grip to reposition it (overriding its default
@@ -5711,7 +5712,7 @@
       positionFmt(); });
     makeMovable(fmtBar, fmtBar.querySelector('.pan-grip'), vpOrigin, ()=>{ fmtMoved=true; }, fmtDock);   // dragging the fmt bar undocks + suspends its keyboard dock
     const togglePop=(pop,btn)=>{ const willOpen=!pop.classList.contains('on'); closePops(); pop.classList.toggle('on',willOpen);
-      if(willOpen) positionPop(pop,btn); syncPopBtns(); };
+      if(willOpen){ positionPop(pop,btn); if(pop===paperPop) stPick?.refresh?.(); } syncPopBtns(); };
     inkBtn.addEventListener('click',()=>togglePop(inkPop,inkBtn));
     paperBtn.addEventListener('click',()=>togglePop(paperPop,paperBtn));
     // TODO(R4 seam): the phone ⋯ menu → the header part, with the header CSS.
@@ -5794,7 +5795,8 @@
       // iOS does not expose its native document scanner in web app file pickers, so we offer
       // camera access (capture:true) as the scan path — the user frames the document and shoots.
       photoBtn.addEventListener('click',()=>{
-        if(!window.PAPhoto){ flash(PHOTO_TXT.noComponent); return; }
+        // On floating pads the system picker is the only menu. Camera and Scan also live in ⋯.
+        if(FLOAT){ photoPop.querySelector('[data-photo=library]').click(); return; }
         togglePop(photoPop,photoBtn);
       });
       photoPop.addEventListener('click',async(e)=>{
@@ -5807,6 +5809,7 @@
         // Several are placed as they are: the straighten editor is one photo at a time, and each
         // can still be cropped later from its own 🖼 menu.
         // TODO(R4): the photo menu (pick → straighten → place) is the seam to split out of this file.
+        if(!window.PAPhoto){ flash(PHOTO_TXT.noComponent); return; }
         const camera=mode==='camera'||mode==='scan';
         const picked=await window.PAPhoto.pick({accept:'image/*', camera, multiple:!camera});
         if(!picked.ok) return;
@@ -6096,7 +6099,7 @@
       },
       setTitle:(t)=>{ if(htitle) htitle.textContent=t||''; },
       // Returns the flush promise so a caller can await durability BEFORE the pad is gone.
-      destroy:()=>{ commitPageHtml(); const done=flushDurable(); destroyed=true; clearTimeout(lockShowT); clearTimeout(lockStallT); clearTimeout(calmT); clearTimeout(textTimer); clearTimeout(warmT); warmT=-1; dropPageShots();   // warmT -1: no warm after destroy
+      destroy:()=>{ commitPageHtml(); const done=flushDurable(); destroyed=true; sx.paste.dispose(); clearTimeout(lockShowT); clearTimeout(lockStallT); clearTimeout(calmT); clearTimeout(textTimer); clearTimeout(warmT); warmT=-1; dropPageShots();   // warmT -1: no warm after destroy
         document.removeEventListener('pointerdown',onPopOutside,true); document.removeEventListener('keydown',onPopEsc,true); document.removeEventListener('paste',onDocPaste,true);
         try{ roStage&&roStage.disconnect(); }catch(_){ /* already gone */ }
         window.removeEventListener('message',onPrefs); window.removeEventListener('resize',onResize);

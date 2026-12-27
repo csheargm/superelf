@@ -251,13 +251,13 @@
   // later chat-cancel can name, since the waiter is keyed by it.
   const PAC_CANCELLED='已取消 · Cancelled';   // == RELAY_CANCELLED in web/index.html (test/chat-cancel.test.mjs)
   const PAC_RESEARCH_HINT='联网研究仅搜索手动输入的问题，私人内容请选其他模型 · Research searches only typed questions. Choose another model for private content';
-  const reqChat=(message,convoId,onEvent,attachments,label,system,assess,oneShot,onId,model)=> new Promise(res=>{ const id='pac'+(++_cid);   // model: ONE turn's lane (a summary's preferred agent lane, web/summary-images.inline.html), else the chooser's
+  const reqChat=(message,convoId,onEvent,attachments,label,system,assess,oneShot,onId,model,templateJob)=> new Promise(res=>{ const id='pac'+(++_cid);   // model: ONE turn's lane (a summary's preferred agent lane, web/summary-images.inline.html), else the chooser's
     _wait[id]=(m)=>{ if(m.ev) onEvent(m.ev); if(m.done) res(m); }; if(onId) onId(id);
     // A composer turn (oneShot=false) already waited before preflight. Never wait twice;
     // with the list in hand the post stays synchronous, as before.
     // Composer research goes through the trusted shell's review panel before reqChat.
     const go=()=>{
-      parent.postMessage({pa:'req',id,kind:'chat',message,convoId,attachments:attachments||undefined,label:label||undefined,model:model||PAC_CURMODEL||undefined,system:system||undefined,assess:assess||undefined,oneShot:oneShot===true||undefined,designPick:oneShot===true&&!!model||undefined},'*');
+      parent.postMessage({pa:'req',id,kind:'chat',message,convoId,attachments:attachments||undefined,label:label||undefined,model:model||PAC_CURMODEL||undefined,system:system||undefined,assess:assess||undefined,oneShot:oneShot===true||undefined,designPick:oneShot===true&&!!model||undefined,templateJob},'*');
     };
     if(model||oneShot!==undefined||PAC_MODELS.length) go(); else pacModelsReady().then(go); });
 
@@ -1510,6 +1510,9 @@
     // this same broker kind. Exposed so a host unbinding a note's chat does not hand-roll a
     // second postMessage that could drift from it (R3). The caller still has to release its own
     // pointer afterwards — the server owns the thread, the host owns the reference to it.
+    templateJobs:()=>req({kind:'template-jobs'}),
+    templateAnswer:(convoId)=>req({kind:'convo',convoId}),
+    finishTemplate:(job,cancel=false)=>req({kind:'template-finish',jobId:job.id,convoId:job.convoId,cancel}),
     deleteConvo:(convoId)=>req({kind:'convo-delete',convoId}),
     // The lane the NEXT turn will use, for a component that must say so before sending (the summary sheet's confirm line).
     // TODO(R4 seam): the broker client (reqChat, complete, this) becomes its own inlined part, see complete below.
@@ -1537,11 +1540,12 @@
         if(ev.type==='delta') acc+=ev.text||'';
         if(ev.type==='done'){ if(ev.ok===false) failure=ev.text||ev.error||'失败 · failed'; else fin=ev.text||''; }
         if(ev.type==='error'||(ev.ok===false&&ev.type!=='done')) failure=ev.text||ev.error||'失败 · failed'; },
-        c.attachments,c.label,c.system,undefined,true,(id)=>{ chatId=id; },c.designModel).then(r=>{
+        c.attachments,c.label,c.system,undefined,true,(id)=>{ chatId=id; },c.designModel,c.templateJob).then(r=>{
         const f=failure||(r&&r.ok===false?(r.text||r.error||'失败 · failed'):''), text=f?'':(fin||acc);
         return {ok:!f&&!!text.trim(),text,error:f||(text.trim()?'':'无回答 · No response'),convoId}; });
       if(!sig) return answer;
-      const stopped=new Promise(res=>{ onAbort=()=>{ req({kind:'chat-cancel',chatId}); res(cancelled()); }; sig.addEventListener('abort',onAbort,{once:true}); });
+      const stopped=new Promise(res=>{ onAbort=()=>{ if(c.templateJob) req({kind:'template-finish',jobId:c.templateJob.id,convoId,cancel:true});
+        req({kind:'chat-cancel',chatId}); res(cancelled()); }; sig.addEventListener('abort',onAbort,{once:true}); });
       return Promise.race([answer,stopped]).then(r=>{ sig.removeEventListener('abort',onAbort); return r; }); },
     /* ── The shared failure surface, for every OTHER component on this page ───────────────
        PANote and an app's own code are inlined into the SAME sandboxed page as this
