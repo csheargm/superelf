@@ -443,6 +443,10 @@ const api=(p,opt={})=>PACacheFirst.read(fetch,API_BASE+p,{...opt,headers:{...(op
 // Overlap the existing session read with downloading the rest of the shell.
 // Apply it only in ensureToken, after the normal boot and account gates are ready.
 let bootPing=T&&!window.PADemoAuth?{token:T,read:api('/api/ping').catch(()=>null)}:null;
+if(bootPing&&navigator.onLine!==false){
+  for(const url of ['/api/apps','/api/profile','/api/models']) PACacheFirst.prime(url,'Bearer '+T,signal=>api(url,{signal}));
+  bootPing.read.then(r=>{ if(!r?.ok) PACacheFirst.clearBoot(); });
+}
 </script>
 <script>
 /* PA_LANG_JS */

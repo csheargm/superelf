@@ -48,9 +48,31 @@ function makeCacheFirst(d){
   let cfg=cfClean(d.recall(CF_REMEMBER_KEY)), persistAsked=false;
   const takers=[];   // onTake(fn): told after each config answer (web/update.js re-arms its poll when the interval changed)
   const status={persist:'',error:'',timeouts:0};
+  // Start only the Home reads alongside the existing sign-in check.
+  // No data is installed here. The normal loaders claim each response once.
+  const pending=new Map();
+  function prime(url,authorization,request){
+    const controller=new AbortController();
+    const response=request(controller.signal);
+    response.catch(()=>{});   // may reject before the loader awaits it, or be discarded on sign-out
+    pending.set(url,{authorization,controller,response});
+  }
+  function clearBoot(){
+    for(const p of pending.values()) p.controller.abort();
+    pending.clear();
+  }
   // One read under the limit. fetchFn(url,init) is the browser's fetch; the init object is passed through
   // untouched when no limit applies (switch off, a write, a long read): exactly today's call.
   async function read(fetchFn,url,opt){
+    const first=pending.get(url);
+    if(first){
+      pending.delete(url);
+      if(!opt?.method&&first.authorization===opt?.headers?.authorization){
+        if(opt.signal?.aborted) first.controller.abort();
+        else opt.signal?.addEventListener('abort',()=>first.controller.abort(),{once:true});
+        return first.response;
+      }else first.controller.abort();
+    }
     const ms=cfg.read_timeout_ms;
     if(!ms||!cfIsRead(opt)||(opt&&opt[CF_LONG_READ])) return fetchFn(url,opt);
     const ac=new AbortController(), outer=opt&&opt.signal;
@@ -114,7 +136,7 @@ function makeCacheFirst(d){
   // P3: the app-side switches by app (the key names stay in this file, R3), answered from this shell's memory, never the node,
   // so an app asks at each use. bible: offline.bible_verses_first; loadingMs: offline.bible_loading_ms (web/bible-first.inline.html).
   const flags=()=>({ok:true,bible:cfg.bible_verses_first,loadingMs:cfg.bible_loading_ms});
-  return { read, take, beforeReload, prepare, markFresh, afterReload, peek, flags, FLAGS_KIND:CF_FLAGS_KIND, raceOn:()=>cfg.shell_timeout_ms>0, bootFirst:()=>cfg.boot_last_app_first, dataTag:()=>cfg.data_etag, autoUpdate:()=>cfg.auto_update, pollMs:()=>cfg.update_poll_ms, readyMs:()=>cfg.update_ready_ms, commitMs:()=>cfg.update_commit_ms, onTake:(fn)=>{ takers.push(fn); }, settings:()=>({...cfg}), status:()=>({...status}) };
+  return { read, prime, clearBoot, take, beforeReload, prepare, markFresh, afterReload, peek, flags, FLAGS_KIND:CF_FLAGS_KIND, raceOn:()=>cfg.shell_timeout_ms>0, bootFirst:()=>cfg.boot_last_app_first, dataTag:()=>cfg.data_etag, autoUpdate:()=>cfg.auto_update, pollMs:()=>cfg.update_poll_ms, readyMs:()=>cfg.update_ready_ms, commitMs:()=>cfg.update_commit_ms, onTake:(fn)=>{ takers.push(fn); }, settings:()=>({...cfg}), status:()=>({...status}) };
 }
 const PACacheFirst=makeCacheFirst({
   recall:(k)=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(_){ return null; /* blocked or unreadable: the OFF values */ } },

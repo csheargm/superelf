@@ -120,7 +120,14 @@ for (const [name, n, on] of [['switch on', 'on', true], ['CONTROL, switch off', 
       assert.ok(ping && data, 'both reached the node (R14)');
       assert.ok(data[0] >= ping[0] + LOADER_MS - 100, `the app's read reached the node ${data[0] - ping[0]} ms after the ping was asked: after its answer`);
       assert.ok(Date.now() - t < 15000 && got && 'ok' in got, 'and it was answered');
-    } else assert.ok(r.appMs != null && r.appMs > 2 * LOADER_MS, `today: after the ping and the model list at least (${r.appMs} ms)`);
+    } else {
+      // These reads now run in parallel. Check each gate against its own start.
+      for (const path of ['/api/ping', '/api/models']) {
+        const request = seen.find(([, u]) => u.startsWith(path));
+        assert.ok(request && r.appMs != null && r.t0 + r.appMs >= request[0] + LOADER_MS,
+          `app must wait for ${path} (opened at ${r.appMs} ms)`);
+      }
+    }
     N[n].proxy.rule = () => 0; await w.close(); await ctx.close();
   });
 }

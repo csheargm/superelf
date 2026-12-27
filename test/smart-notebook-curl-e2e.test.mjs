@@ -22,7 +22,7 @@ import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
-const SLUG = 'smart-notebook', PAGES = 3, BOOKS = ['nb1', 'nb2', 'nb3', 'nb4', 'nb5', 'nb6', 'nb7'];   // one notebook per test: no test reads another's ink
+const SLUG = 'smart-notebook', PAGES = 3, BOOKS = ['nb1', 'nb2', 'nb3', 'nb4', 'nb5', 'nb6', 'nb7', 'nb8'];   // one notebook per test: no test reads another's ink
 const SHOT = process.env.CURL_SHOT || '';
 const SHOW_MS = 15000;   // the first open under a loaded machine (as test/note-curl-e2e.test.mjs)
 const PEN_GUARD_MS = 1100;   // the pad refuses a swipe for 1 s after a pen stroke (FLIP_PEN_RECENT_MS, 1000) plus 100 ms margin: a user's pause (guessed)
@@ -262,3 +262,23 @@ for (const [name, dev] of [['iPhone 390x844', PHONE], ['iPad 820x1180', IPAD]]) 
     } finally { await ctx.close(); }
   });
 }
+
+test('[webkit-ci] Smart Notebook keeps airplane mode handwriting, syncs on reconnect and reopens with ink', { skip, timeout: 60000 }, async () => {
+  const ctx = await newContext(IPAD), page = await ctx.newPage();
+  try {
+    const frame = await openSN(page, 'nb8');
+    await ctx.setOffline(true);
+    await page.waitForFunction(() => PAOffline.offline());
+    const stroke = await penAt(frame, 0.4, 0.4, 88);
+    await frame.evaluate(() => pad.flush());
+    await waitFor(() => page.evaluate(() => PALocalSave.pending()), 'offline edit stored on this device');
+    assert.ok(await inkAt(frame, stroke));
+    assert.deepEqual(strokesOnDisk('nb8'), [0, 0, 0]);
+    const start = Date.now();
+    await ctx.setOffline(false);
+    await disk('nb8', [1, 0, 0], 'offline stroke on server');
+    console.log('Smart Notebook reconnect to disk (ms)', Date.now() - start);
+    const again = await openSN(page, 'nb8');
+    assert.ok(await inkAt(again, stroke));
+  } finally { await ctx.close(); }
+});

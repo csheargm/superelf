@@ -6,11 +6,14 @@ import {skip,setup,teardown,newContext,port} from './helpers-note-link.mjs';
 test('[webkit-ci] Home opens Journal before drawer replies and a late chat list cannot replace a newer one',{skip,timeout:45000},async t=>{
   await setup({from:'workspace/apps/notes'});t.after(teardown);
   const ctx=await newContext({viewport:{width:1180,height:820},hasTouch:true,serviceWorkers:'block'});
-  const release=Promise.withResolvers();
+  const release=Promise.withResolvers(), login=Promise.withResolvers();
   try{
     const page=await ctx.newPage();
     page.setDefaultTimeout(10000);
-    const waiting=new Set();
+    const waiting=new Set(), reads=[];
+    await page.route('**/api/ping',async route=>{ await login.promise; await route.continue(); });
+    const homeReads=['apps','models','profile'].map(name=>page.waitForResponse(r=>r.url().endsWith('/api/'+name)));
+    page.on('request',r=>{ if(r.method()==='GET'&&/\/api\/(apps|models|profile)$/.test(r.url())) reads.push(r.url()); });
     await page.route(/\/api\/(family-apps|convos)$/,async route=>{
       const family=route.request().url().endsWith('/family-apps');
       const first=!waiting.has(family);
@@ -21,7 +24,13 @@ test('[webkit-ci] Home opens Journal before drawer replies and a late chat list 
       await route.fulfill({json});
     });
     await page.goto('http://127.0.0.1:'+port+'/');
-    await page.locator('#emptyState .ecard[data-es="notes"]').tap();
+    await Promise.all(homeReads);
+    assert.equal(await page.locator('#emptyState .ecard[data-es]').count(),0,'no account tiles before sign-in');
+    login.resolve();
+    const journal=page.locator('#emptyState .ecard[data-es="notes"]');
+    await journal.waitFor();
+    assert.equal(reads.length,3,'one request per Home resource');
+    await journal.tap();
     await page.frameLocator('#fr').locator('.pan-stage').waitFor();
     assert.equal(waiting.size,2,'both drawer reads are still pending');
     await page.evaluate(()=>loadConvos());
@@ -32,5 +41,5 @@ test('[webkit-ci] Home opens Journal before drawer replies and a late chat list 
     await page.locator('#dFamily [data-fopen][data-fslug="art"]').waitFor({state:'attached'});
     assert.equal(await page.locator('#convos .convo').getAttribute('data-id'),'new');
     assert.ok(await page.frameLocator('#fr').locator('.pan-stage').isVisible());
-  }finally{release.resolve();await ctx.close();}
+  }finally{login.resolve();release.resolve();await ctx.close();}
 });
