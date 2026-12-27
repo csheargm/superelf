@@ -1,4 +1,13 @@
 {
+  "v6.5.1": {
+    "date": "2026-12-26",
+    "time": "2026-12-27T00:55:57.848Z",
+    "features": [],
+    "fixes": [
+      "fix: 加速应用启动和离线同步 · Faster Home loading and offline sync on reconnect"
+    ],
+    "through": "70b80d9e32e0104a91dde7ec94364367f8c35f2b"
+  },
   "v6.5.0": {
     "date": "2026-12-26",
     "time": "2026-12-26T20:11:56.931Z",
