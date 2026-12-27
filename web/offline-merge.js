@@ -17,7 +17,11 @@
 //     base: a deletion is cheap to redo, an edit is not (review finding 2). With no base the edit
 //     wins: whether the other side moved is unknown, and a kept note costs less than a lost one.
 // An index (`entries[]`, journal.json) merges per entry id the same way, without copies: a row is
-// metadata, the note itself carries the content. Any other JSON: the local text wins (LWW by file).
+// metadata, the note itself carries the content. A list of reading ribbons (verse-bookmarks.json:
+// `[{book,chapter,verse,at}]`) merges per verse the same way: a ribbon added on either side stays, a
+// ribbon removed on one side goes only when the other side left it as the base had it, and the later
+// `at` wins a verse saved on both (nightly 2026-12-27: a whole-file overwrite lost the other device's
+// ribbon). Any other JSON: the local text wins (LWW by file).
 // With no base (a path never read online on this device) every same-id difference counts as changed
 // on both sides — a copy rather than a silent loss.
 const OFF_CONFLICT_TITLE='冲突副本 · Conflict copy';
@@ -83,6 +87,14 @@ function mergeIndex(local,remote,base){
   }
   return {...local,entries};
 }
+// Reading ribbons: one row per verse, newest first (the order web/bible-pages.inline.html writes).
+const mergeIsMark=(m)=>!!m&&typeof m==='object'&&[m.book,m.chapter,m.verse].every(Number.isInteger)&&Number.isFinite(m.at);
+const mergeIsMarks=(o)=>Array.isArray(o)&&o.every(mergeIsMark);
+function mergeMarks(local,remote,base){
+  const row=(m)=>({...m,id:m.book+'.'+m.chapter+'.'+m.verse});
+  const rows=mergeById(local.map(row),remote.map(row),mergeIsMarks(base)?base.map(row):[],(l,r)=>(l.at>=r.at?l:r));
+  return rows.map(({id:_id,...m})=>m).sort((a,b)=>b.at-a.at);
+}
 // The sync's entry: texts in, text out. `remote` is the node's file now; `base` the text this device
 // read before it went away (null when unknown). → {text, merged:false} when the node did not move
 // (the same bytes as the base: the local text goes up as it is), else {text, merged:true, copies, kind}.
@@ -97,6 +109,8 @@ function mergeOffline(localText,remoteText,baseText,opts){
     const r=mergeNotebook(local,remote,base,opts); return {text:JSON.stringify(r.nb),merged:true,copies:r.copies,kind:'notebook'};
   }
   if(mergeIsIndex(local)&&mergeIsIndex(remote)) return {text:JSON.stringify(mergeIndex(local,remote,base)),merged:true,copies:0,kind:'index'};
+  // Two empty lists carry no shape: they fall through to the local text, which is the same answer.
+  if(mergeIsMarks(local)&&mergeIsMarks(remote)&&local.length+remote.length) return {text:JSON.stringify(mergeMarks(local,remote,base)),merged:true,copies:0,kind:'marks'};
   return {text:localText,merged:true,copies:0,kind:'file'};   // neither shape: the local write stands (LWW by file; the node keeps its .bak)
 }
 /* ══ PA_MERGE_END ══ */

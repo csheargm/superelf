@@ -1910,3 +1910,10 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
   hold every later cover save until the page reloads. Not verified whether the store has its own deadline.
 - test/journal-covers-save-queue only reads the source text; a behaviour test (two overlapping saves on a slow fake
   store, both ids in the last write) would pin the invariant.
+
+## Nightly 2026-12-27 fixes, the rest · 12-27 夜间修复的余项 (fix/nightly-1227)
+- Reading ribbons, both devices online: the ribbon tap reads verse-bookmarks.json fresh and then writes the whole
+  list, so a save from another device between that read and that write (well under a second) is still replaced.
+  The per-verse merge covers a save queued while away from the node (web/offline-merge.js mergeMarks). Closing
+  the online gap needs a conditional write on POST /api/save-data (the tag of lib/data-etag.mjs as If-Match).
+  Read in the code, not tried.

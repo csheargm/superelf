@@ -193,6 +193,19 @@ test('a path saved online since (mirror row no longer queued) is dropped without
 });
 
 // ── The broker as shipped (R6): away, then back, then the merge — through PAOffline, the merge and PASync's own wiring.
+// Nightly 2026-12-27: the user flow behind "a bookmark saved on one device wipes another device's".
+test('reading ribbons on the way up: a ribbon saved offline and one saved on another device meanwhile both reach the node', async () => {
+  const h = harness();
+  const mark = (verse, at) => ({ book: 42, chapter: 3, verse, at });
+  const base = JSON.stringify([mark(16, 10)]);
+  await h.o.read('bible', 'verse-bookmarks.json', async () => ({ ok: true, text: base }));   // read online: the base
+  await h.o.write('bible', 'verse-bookmarks.json', JSON.stringify([mark(1, 30), mark(16, 10)]), async () => NET);   // saved with the node away
+  h.node.files.set('bible/verse-bookmarks.json', JSON.stringify([mark(5, 20)]));   // another device: added verse 5, removed verse 16
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get('bible/verse-bookmarks.json')), [mark(1, 30), mark(5, 20)]);
+  assert.equal(h.writes().length, 0);
+});
+
 test('broker flow: read online, save with the node gone, node back → one drain posts entry then index with rule A applied; the line clears', async () => {
   const base = nb(10, [page('p', 10, 'base')]);
   const node = standInNode(new Map([['data/notes/entry-e1.json', base]]));
