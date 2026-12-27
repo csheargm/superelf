@@ -4663,6 +4663,8 @@
     // ONE path for "double tap / double click a photo → Select with that photo selected" (ink, touch, and Text mode).
     function selectImageAt(e){
       const hit=imageAt(nX(e),nY(e)); if(hit<0) return false;
+      // A paragraph spans the sheet. Only its actual words and text boxes take priority over a photo.
+      if(txtEdit&&(e.target.closest('[data-pan-box]')||PANoteWriting.hitsText(textLayer,e))) return false;
       e.preventDefault(); lastTap={t:0,x:0,y:0};
       if(tool==='text') exitTextMode();
       tool='select'; syncMode(); syncPan(); toolBtns.forEach(b=>b.classList.toggle('on',b.dataset.tool==='select')); closePops();
@@ -4687,7 +4689,6 @@
     window.PANoteWriting?.doubleTap(ink,()=>!fingerDraw&&!penNear()&&INKS[tool]?page():null,editWords,DBL_TAP_MS);
     // Text mode: the editable page covers the ink, so it watches for the same double tap (owner iPad 2026-12-08).
     // Only where no text is under the tap: a double tap on a word still selects the word.
-    const noTextAt=e=>e.target===textLayer||!((e.target&&e.target.textContent)||'').trim();
     // A first contact counts only once it has LIFTED as a tap (no move past DBL_TAP_PX, not cancelled) with no other
     // finger down: two fingers starting a pinch, or a scroll then a touch, are not a double tap (GPT review v5.52).
     // The ink path's detector (drawing tools): a second pointerdown close in time and place.
@@ -4700,7 +4701,7 @@
     textLayer.addEventListener('pointerdown',e=>{ if(!txtEdit||e.pointerType==='mouse') return;
       if(inSystemBand(e.clientY)) return;   // a tap on the keyboard band is the keyboard's, never half of a photo double-tap (GPT review r1)
       if(e.pointerType==='touch'&&penNear()){ pdec('palm-pen-near',e); return; }   // a palm while the Pencil is near, as on the ink path   // a mouse sends dblclick below
-      const alone=txDown.size===0; txDown.set(e.pointerId,{t:Date.now(),x:nX(e),y:nY(e),moved:!noTextAt(e)});
+      const alone=txDown.size===0; txDown.set(e.pointerId,{t:Date.now(),x:nX(e),y:nY(e),moved:false});
       if(!alone){ txTap=null; for(const d of txDown.values()) d.moved=true; } });
     textLayer.addEventListener('pointermove',e=>{ const d=txDown.get(e.pointerId); if(d&&!near(d,{x:nX(e),y:nY(e)})) d.moved=true; });
     textLayer.addEventListener('pointerup',e=>{ const d=txDown.get(e.pointerId); if(!d) return; txDown.delete(e.pointerId);
@@ -4708,7 +4709,7 @@
       if(tap&&txTap&&d.t-txTap.t<DBL_TAP_MS&&near(d,txTap)){ txTap=null; if(selectImageAt(e)) pdec('dbltap-image-text',e); return; }
       txTap=tap?{t:d.t,x:d.x,y:d.y}:null; });
     textLayer.addEventListener('pointercancel',e=>{ txDown.delete(e.pointerId); txTap=null; });
-    textLayer.addEventListener('dblclick',e=>{ if(txtEdit&&noTextAt(e)) selectImageAt(e); });
+    textLayer.addEventListener('dblclick',e=>{ if(txtEdit) selectImageAt(e); });
     // Edge gutters (pointer-events:auto only while the T tool is active): a FINGER edge-swipe
     // flips the page even though the full-page contenteditable would otherwise swallow the touch.
     // Finger only — a non-touch pointer is ignored (the Pencil draw path is never routed here).
