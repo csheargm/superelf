@@ -34,7 +34,14 @@ after(teardown);
 const noTips = (f) => f.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.registered().map((t) => t.id) }));
 async function openSheet(frame) {
   await frame.locator('.panf-more').click();
-  await frame.locator('.panf-menu [data-panf=print]').click();
+  // PANote positions this menu again on the next frame in WebKit. Wait for
+  // that layout before aiming the click, including after a font has loaded.
+  const print = frame.locator('.panf-menu.on [data-panf=print]');
+  await print.evaluate(async el => {
+    await el.ownerDocument.fonts.ready;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await print.click();
   await frame.waitForFunction(() => document.querySelector('dialog.paprr') && document.querySelector('dialog.paprr').open);
 }
 const state = (frame) => frame.evaluate(() => ({ from: document.querySelector('.paprr-from').value, to: document.querySelector('.paprr-to').value,

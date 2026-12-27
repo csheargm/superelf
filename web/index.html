@@ -2255,7 +2255,8 @@ window.addEventListener('message',async(e)=>{
     } else if(m.kind==='template-jobs'){
       reply(await relayCall('/api/app-convos?templates=1&app='+encodeURIComponent(appSlug),undefined,'raw'));
     } else if(m.kind==='template-finish'){
-      reply(await relayCall('/api/template-jobs',appAgentInit(JSON.stringify({app:appSlug,id:m.jobId,convoId:m.convoId,cancel:m.cancel===true})),'raw'));
+      const body=JSON.stringify({app:appSlug,id:m.jobId,convoId:m.convoId,cancel:m.cancel===true});
+      reply(await relayCall('/api/template-jobs',{method:'POST',headers:{'content-type':'application/json'},body},'raw'));
     } else if(m.kind==='app-convos'){
       reply(await relayCall('/api/app-convos?app='+encodeURIComponent(fr.edit&&!window.PADemoAuth?'app-edit:'+appSlug:appSlug),undefined,'raw'));   // == EDIT_TAG_PREFIX in lib/agent-origin.mjs; the demo files the panel's turns under the app's own chat (lib/demo-routes.mjs)
     } else if(m.kind==='health'){

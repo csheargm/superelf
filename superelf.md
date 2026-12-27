@@ -368,7 +368,7 @@ On the wire, for reading the shell's code: `{pa:'req', id, kind, …}` → `{pa:
 
 Kinds: `data` `save-data` (auto-namespaced to your app), `ink-add` (PANote held ink, ADR 0057), `save-node` (a notebook
 write only the node may confirm: no local copy, no offline queue; the Journal's next-day move, ADR 0064), `upload`, `attach-url`,
-`chat` `chat-cancel` `elf-memory` `ask` `convo` `app-convos` `convo-rename` `convo-delete` `set-model`, `render-md`,
+`chat` `chat-cancel` `template-jobs` `template-finish` `elf-memory` `ask` `convo` `app-convos` `convo-rename` `convo-delete` `set-model`, `render-md`,
 `notify` `notify-at` `notify-cancel` `notify-preview`, `speech-start` `speech-stop`,
 `notes-list` `note-search` `note-text` `note-page-image` `summary-followup`, `health`, `meals` `meal-photo`, `reminders` `reminder-remove`,
 `actions` `action-decide`, `briefing` `briefings`, `pref`, `print` `cancel-export`, `open-url`,
@@ -445,6 +445,10 @@ Contracts that have bitten before:
   large"). PAStore sends it.
 - `chat-cancel` names the chat to stop as **`chatId`** (that chat's broker id) — `id` is the
   cancel's own. `PAChat.complete(message, {signal})` sends it for you when the signal aborts.
+- PANote handles background stationery designs. After the server accepts a design, leaving the app
+  lets it finish. Opening Templates checks `template-jobs` for this account and app. The picker
+  validates the result, saves it to My templates and acknowledges it with `template-finish`.
+  Only a user action applies a design to a page. Cancel explicitly stops a running job.
 - `PAChat.lane()` → `{id, label}` of the lane the NEXT turn will use (the chooser's pick), for a
   component that must say so before sending. Period summaries（按时期总结）: a drawer host passes
   `summary:{run({scope,label,message}), monthSummary?(period, title), saveNote({id?,title,html,period,scope,convoId,quiet?})}`
