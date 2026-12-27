@@ -155,3 +155,26 @@ test('a journal created offline survives an index merge even before its first en
   assert.deepEqual(merged.journals,['Ideas','Travel','Reflection']);
   assert.deepEqual(merged.entries.map(e=>e.id).sort(),['a','b']);
 });
+
+// Nightly 2026-12-27: verse-bookmarks.json fell under "LWW by file", so a ribbon saved on one device was wiped by
+// another device's upload of its older list.
+test('reading ribbons merge per verse: both devices keep their adds, a removal is honoured against the base, the later save wins', () => {
+  const mark = (verse, at) => ({ book: 0, chapter: 1, verse, at });
+  const text = (...m) => JSON.stringify(m);
+  const out = (l, r, b) => { const m = mergeOffline(l, r, b); return { kind: m.kind, marks: JSON.parse(m.text) }; };
+  const base = text(mark(1, 10), mark(2, 9));
+  // This device added verse 5 while away; another device added verse 7 and removed verse 2 meanwhile.
+  assert.deepEqual(out(text(mark(5, 30), mark(1, 10), mark(2, 9)), text(mark(7, 20), mark(1, 10)), base),
+    { kind: 'marks', marks: [mark(5, 30), mark(7, 20), mark(1, 10)] });
+  // This device removed verse 1; the node still has it as the base did, plus a new one: the removal stands.
+  assert.deepEqual(out(text(mark(2, 9)), text(mark(3, 20), mark(1, 10), mark(2, 9)), base).marks, [mark(3, 20), mark(2, 9)]);
+  // Removed here, saved again there since the base: the newer save is kept (a ribbon is cheap to remove again).
+  assert.deepEqual(out(text(mark(2, 9)), text(mark(1, 40), mark(2, 9)), base).marks, [mark(1, 40), mark(2, 9)]);
+  // The last ribbon removed here while the node gained one: an empty local list still merges.
+  assert.deepEqual(out('[]', text(mark(8, 50), mark(1, 10), mark(2, 9)), base).marks, [mark(8, 50)]);
+  // No base (never read online on this device): the union, the later `at` per verse.
+  assert.deepEqual(out(text(mark(1, 60)), text(mark(4, 55), mark(1, 10)), null).marks, [mark(1, 60), mark(4, 55)]);
+  // Another list shape is not a ribbon list: the local text stands, as before.
+  assert.equal(mergeOffline('[{"book":0}]', text(mark(1, 10)), null).kind, 'file');
+  assert.equal(mergeOffline('[]', '[]', '[1]').kind, 'file');
+});

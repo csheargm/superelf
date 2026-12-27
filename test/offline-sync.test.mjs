@@ -193,6 +193,47 @@ test('a path saved online since (mirror row no longer queued) is dropped without
 });
 
 // ── The broker as shipped (R6): away, then back, then the merge — through PAOffline, the merge and PASync's own wiring.
+// Nightly 2026-12-27: the user flow behind "a bookmark saved on one device wipes another device's".
+test('reading ribbons on the way up: a ribbon saved offline and one saved on another device meanwhile both reach the node', async () => {
+  const h = harness();
+  const mark = (verse, at) => ({ book: 42, chapter: 3, verse, at });
+  const base = JSON.stringify([mark(16, 10)]);
+  await h.o.read('bible', 'verse-bookmarks.json', async () => ({ ok: true, text: base }));   // read online: the base
+  await h.o.write('bible', 'verse-bookmarks.json', JSON.stringify([mark(1, 30), mark(16, 10)]), async () => NET);   // saved with the node away
+  h.node.files.set('bible/verse-bookmarks.json', JSON.stringify([mark(5, 20)]));   // another device: added verse 5, removed verse 16
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get('bible/verse-bookmarks.json')), [mark(1, 30), mark(5, 20)]);
+  assert.equal(h.writes().length, 0);
+});
+
+// Review of the fix: a removal must survive a second local edit and a save made after a merged drain.
+test('reading ribbons: a ribbon removed after an earlier queued add, or after a merged drain, stays removed', async () => {
+  const P = 'verse-bookmarks.json', K = 'bible/' + P;
+  const mark = (verse, at) => ({ book: 42, chapter: 3, verse, at });
+  const text = (...m) => JSON.stringify(m);
+  // Two edits while away: add verse 1, then remove verse 16.
+  let h = harness();
+  await h.o.read('bible', P, async () => ({ ok: true, text: text(mark(16, 10)) }));
+  await h.o.write('bible', P, text(mark(1, 30), mark(16, 10)), async () => NET);
+  assert.equal((await h.o.read('bible', P, async () => NET)).text, text(mark(1, 30), mark(16, 10)), 'the ribbon tap reads the queued list');
+  await h.o.write('bible', P, text(mark(1, 30)), async () => NET);
+  h.node.files.set(K, text(mark(16, 10)));
+  assert.equal(await h.s.drain(), 'drained');
+  assert.deepEqual(JSON.parse(h.node.files.get(K)), [mark(1, 30)]);
+  // A merged drain, then a removal with the node reachable.
+  h = harness();
+  const get = async () => ({ ok: true, text: h.node.files.get(K) });
+  h.node.files.set(K, text(mark(16, 10)));
+  await h.o.read('bible', P, get);
+  await h.o.write('bible', P, text(mark(1, 30), mark(16, 10)), async () => NET);
+  h.node.files.set(K, text(mark(5, 20), mark(16, 10)));
+  assert.equal(await h.s.drain(), 'drained');
+  const next = JSON.stringify(JSON.parse((await h.o.read('bible', P, get)).text).filter((m) => m.verse !== 16));
+  await h.o.write('bible', P, next, async () => { h.node.files.set(K, next); return { ok: true }; });
+  await h.s.drain();
+  assert.deepEqual(JSON.parse(h.node.files.get(K)), [mark(1, 30), mark(5, 20)]);
+});
+
 test('broker flow: read online, save with the node gone, node back → one drain posts entry then index with rule A applied; the line clears', async () => {
   const base = nb(10, [page('p', 10, 'base')]);
   const node = standInNode(new Map([['data/notes/entry-e1.json', base]]));
