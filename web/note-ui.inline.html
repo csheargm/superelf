@@ -2822,7 +2822,7 @@
     // a system image back is not available to this page at all (it would have to come via the
     // shell — deliberately out of scope here).
     let _imgClip=null;                                        // {path,w,h} of the last copied/cut image
-    function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h,...(im.photoStyle?{photoStyle:im.photoStyle}:{})}; sx.paste._selClip=null; sx.paste._cutHome=null; syncPasteRows(); saveClip(); flash(IMG_TXT.copied); }
+    function copyImage(im){ if(!im) return; _imgClip={path:im.path,w:im.w,h:im.h,...(im.photoStyle?{photoStyle:im.photoStyle}:{})}; sx.paste._selClip=null; sx.paste._cutHome=null; saveClip(); flash(IMG_TXT.copied); }
     function pasteImage(at,onNew){
       if(!_imgClip||roRefuse()) return;                       // a launch copy takes no paste (roRefuse)
       // Same placement rule as handwriting (pasteOrigin): never on top of existing ink; no room → a new page.
@@ -5795,7 +5795,8 @@
       // iOS does not expose its native document scanner in web app file pickers, so we offer
       // camera access (capture:true) as the scan path — the user frames the document and shoots.
       photoBtn.addEventListener('click',()=>{
-        if(!window.PAPhoto){ flash(PHOTO_TXT.noComponent); return; }
+        // On floating pads the system picker is the only menu. Camera and Scan also live in ⋯.
+        if(FLOAT){ photoPop.querySelector('[data-photo=library]').click(); return; }
         togglePop(photoPop,photoBtn);
       });
       photoPop.addEventListener('click',async(e)=>{
@@ -5808,6 +5809,7 @@
         // Several are placed as they are: the straighten editor is one photo at a time, and each
         // can still be cropped later from its own 🖼 menu.
         // TODO(R4): the photo menu (pick → straighten → place) is the seam to split out of this file.
+        if(!window.PAPhoto){ flash(PHOTO_TXT.noComponent); return; }
         const camera=mode==='camera'||mode==='scan';
         const picked=await window.PAPhoto.pick({accept:'image/*', camera, multiple:!camera});
         if(!picked.ok) return;
@@ -6097,7 +6099,7 @@
       },
       setTitle:(t)=>{ if(htitle) htitle.textContent=t||''; },
       // Returns the flush promise so a caller can await durability BEFORE the pad is gone.
-      destroy:()=>{ commitPageHtml(); const done=flushDurable(); destroyed=true; clearTimeout(lockShowT); clearTimeout(lockStallT); clearTimeout(calmT); clearTimeout(textTimer); clearTimeout(warmT); warmT=-1; dropPageShots();   // warmT -1: no warm after destroy
+      destroy:()=>{ commitPageHtml(); const done=flushDurable(); destroyed=true; sx.paste.dispose(); clearTimeout(lockShowT); clearTimeout(lockStallT); clearTimeout(calmT); clearTimeout(textTimer); clearTimeout(warmT); warmT=-1; dropPageShots();   // warmT -1: no warm after destroy
         document.removeEventListener('pointerdown',onPopOutside,true); document.removeEventListener('keydown',onPopEsc,true); document.removeEventListener('paste',onDocPaste,true);
         try{ roStage&&roStage.disconnect(); }catch(_){ /* already gone */ }
         window.removeEventListener('message',onPrefs); window.removeEventListener('resize',onResize);

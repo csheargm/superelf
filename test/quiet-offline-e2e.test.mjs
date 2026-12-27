@@ -467,7 +467,7 @@ async function addPhotoOffline(p, f, slug) {
     const files = [new File([b], 'a.png', { type: 'image/png' }), new File([b], 'b.png', { type: 'image/png' })];
     window.PAPhoto.pick = async () => ({ ok: true, files });   // the OS picker only; upload and the app's hook are real
     const btn = document.querySelector('.pan-hphoto') || document.querySelector('.pan-photo'); btn.click();
-    document.querySelector('.pan-photopop [data-photo="library"]').click();
+    if(document.querySelector('.pan-photopop.on')) document.querySelector('.pan-photopop [data-photo="library"]').click();
     return !!btn;
   });
   assert.equal(r, true, `${slug}: the pad's photo menu was used`);

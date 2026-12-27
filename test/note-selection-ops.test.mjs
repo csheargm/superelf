@@ -100,7 +100,7 @@ test('Ask AI is offered only where the host can service it', () => {
   // ONE Paste control, two clipboards. Copying an image clears a copied selection and vice
   // versa, so "paste" always means the last thing copied rather than whichever the code checked
   // first — and every Paste row in the pad is shown from that one reading.
-  assert.match(E, /function syncPasteRows\(\)\{ const has=!!clipKind\(\);/, 'one function shows every Paste row');
+  assert.match(E, /function syncPasteRows\(\)\{ const has=!!clipKind\(\)&&recent\(\);/, 'one function shows every Paste row');
   assert.match(E, /showRow\(q\('\.pan-pgpaste'\), has\); showRow\(q\('\.pan-selpasteopt'\), has\);/,
     'the page menu and the selection menu agree');
   assert.match(E, /function clipKind\(\)\{ return _selClip\?'sel':\(N\._imgClip\?'img':null\); \}/,
@@ -283,7 +283,7 @@ test('Paste is findable: ONE toolbar button beside Select while something is cop
   assert.match(E, /'<button class="pan-tbtn pan-pastebtn" title="'\+PASTE_LBL/, 'a toolbar button, right after the tools');
   const sync = /function syncPastePill\(\)\{[\s\S]*?\n    \}/.exec(E)[0];
   assert.match(sync, /pasteBtn\.classList\.toggle\('pan-has',has\)/, 'shown only while the clipboard holds something');
-  assert.match(sync, /const on=has&&!N\.txtEdit&&!!_pillAt;/, 'the pill only at a long-press / right-click point, never after a Cut');
+  assert.match(sync, /const on=!!clipKind\(\)&&!N\.txtEdit&&!!_pillAt;/, 'the pill only at a long-press / right-click point, never after a Cut');
   assert.doesNotMatch(E, /hidePastePill|PILL_IDLE_MS/, 'a paste or idle time never takes the clipboard away');
   assert.match(E, /pasteAny\(tapHere\(\)\)/, 'the button pastes at the last tap on this page');
   assert.match(E, /if\(tap\)\{ P\._tapAt=\{id:page\(\)\.id,x:r\.x,y:r\.y\}; P\._cutHome=null; \}/, 'a tap is remembered, and ends "paste puts the cut back"');
@@ -294,7 +294,7 @@ test('Paste is findable: ONE toolbar button beside Select while something is cop
   assert.match(E, /\.pan-pastepill\{[^}]*min-height:44px/, 'a 44 px pill');
   assert.match(E, /LONG_PRESS_MS\);/, 'a long-press on empty paper offers it');
   // Per device, through the shell (the frame has no storage): saved on every Cut/Copy, read back fail-closed.
-  assert.match(E, /syncPasteRows\(\); saveClip\(\);/, 'a Cut/Copy stores the clipboard');
+  assert.match(E, /N\._imgClip=null; saveClip\(\);/, 'a Cut/Copy stores the clipboard');
   assert.match(E, /kind:'pref',inkClip:/, 'as a device pref');
   assert.match(E, /m\.pa==='prefs'&&typeof m\.inkClip==='string'&&m\.inkClip\) loadClip\(m\.inkClip\)/, 'and loads it back from the prefs push');
   assert.match(E, /c\.strokes\.every\(okStroke\)/, 'validated before use');

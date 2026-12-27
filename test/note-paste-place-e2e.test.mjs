@@ -133,6 +133,13 @@ test('Paste goes to the last tap; a Copy pasted after a scroll lands at the visi
 test('a long-press on empty paper offers Paste at that point', { skip }, async () => {
   const { ctx, page, frame } = await open('plong');
   await cutMid(page, frame);
+  // Age the stored cut, then check the button retires without losing the cut.
+  await page.evaluate(()=>{
+    const clip=JSON.parse(localStorage.getItem('pa_inkclip'));
+    clip.copiedAt=Date.now()-3600000+500;
+    document.querySelector('iframe').contentWindow.postMessage({pa:'prefs',inkClip:JSON.stringify(clip)},'*');
+  });
+  await pasteBtn(frame).waitFor({state:'hidden',timeout:3000});
   const at = await toPx(page, frame, 0.5, 0.4);
   await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();   // past LONG_PRESS_MS (500)
   const pill = frame.locator('.pan-pastepill'); await pill.waitFor({ state: 'visible', timeout: 2000 });

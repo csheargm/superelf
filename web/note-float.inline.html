@@ -98,7 +98,7 @@
 .panf[data-mode=draw]>.pan-tools>.pan-pastebtn.pan-has{display:inline-flex!important}.panf .pan-pastebtn{order:5}
 .panf [data-tool=pen]{order:2}.panf [data-tool=highlighter]{order:3}.panf [data-tool=erase]{order:4}.panf [data-tool=select]{order:5}.panf .pan-inkbtn{order:6}
 .panf .pan-undo{order:20}.panf .pan-redo{order:21}
-.panf-mode{order:1}.panf-more{order:30}.panf-app{order:29;font-size:20px}
+.panf-photo{order:19}.panf-mode{order:1}.panf-more{order:30}.panf-app{order:29;font-size:20px}
 /* The colour dot shows the active tool's colour (or the eraser's size); the lit tool button says which tool is on. */
 /* Text: box B I U S link Aa, undo, redo; ⋯ → 更多格式 shows the rest of the format row in place. */
 .panf>.pan-fmt>*{display:none!important}
@@ -114,7 +114,11 @@
 .panf .pan-fmt>.pan-fmtundo{order:20}.panf .pan-fmt>.pan-fmtredo{order:21}
 /* A phone: ten 44 px buttons cannot fit 390 px, so S and link wait in ⋯ → 更多格式 and the Text row stays ONE row. */
 @media(max-width:860px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fstyle{display:none!important}}
-@media(max-width:600px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
+/* Keep the phone bar to eight 44px targets. Highlighter and Underline remain in More. */
+@media(max-width:600px){
+ .panf:has(.panf-photo)[data-mode=draw]>.pan-tools>[data-tool=highlighter],
+ .panf:has(.panf-photo)[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=underline]{display:none!important}
+ .panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
   .panf[data-mode=draw]>.pan-tools>[data-tool=select],.panf[data-mode=draw]>.pan-tools>.pan-pastebtn.pan-has,.panf[data-mode=draw]>.pan-tools>.pan-redo,.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fmtredo,.panf>.pan-pages>*,.panf>.panf-scroll,.panf>.panf-app{display:none!important}}   /* the Scroll / Flip switch: a ninth 44 px button does not fit 390 px, so a phone has it in ⋯ */
 /* Minimised: one dot (the grip). */
 .panf.panf-min{padding:2px;border-radius:50%}
@@ -287,6 +291,7 @@
     const pgLbl=()=>{ const l=q('.pan-pages .pan-lbl'); return l?l.textContent.trim():''; };
     return {
       draw:[
+        {k:'highlighter',txt:label('[data-tool=highlighter]'),icon:()=>ico('highlighter'),run:press('[data-tool=highlighter]'),when:()=>narrow()&&!!q('.panf-photo')},
         {k:'handhelp',txt:label('.pan-helpink'),icon:()=>ico('handhelp'),run:press('.pan-helpink'),when:narrow},
         {k:'finger',txt:label('.pan-fingerbtn'),icon:()=>ico('hand'),run:press('.pan-fingerbtn'),when:()=>!!q('.pan-fingerbtn')?.closest('.pan-phone')},
         {k:'select',txt:()=>TXT.select,icon:()=>ico('select'),run:press('.pan-tool[data-tool=select]'),when:()=>narrow()&&!!q('.pan-tool[data-tool=select]')},
@@ -305,7 +310,9 @@
         {k:'bookmarks',txt:()=>window.PANoteBook.TXT.marks,icon:()=>ico('list'),run:()=>{ press('.pnb-bmopen')(); x.near(q('.pnb-bmpop')); },when:()=>!!q('.pnb-bmopen')},   // web/note-book's list
         {k:'print',txt:x.onPrint?()=>'打印 / PDF · Print / PDF':label('.pan-hprint'),icon:()=>ico('print'),run:x.onPrint||press('.pan-hprint'),when:()=>!!q('.pan-hprint')},   // onPrint: the host's own (the Journal's date range)
         {k:'settings',txt:()=>TXT.settings,icon:()=>'<span aria-hidden="true">⚙</span>',run:()=>{ const g=gear(); if(g) g.click(); },when:()=>!!gear()},   // SETTINGS_ANY_GEAR
-        {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:()=>{ press('.pan-hphoto')(); x.near(q('.pan-photopop')); },when:()=>!!q('.pan-hphoto')},
+        {k:'photo',txt:label('.pan-hphoto'),icon:()=>ico('photo'),run:press('.panf-photo'),when:()=>!!q('.panf-photo')},
+        {k:'camera',txt:label('[data-photo=camera]'),icon:()=>ico('camera'),run:press('[data-photo=camera]'),when:()=>!!q('.panf-photo')},
+        {k:'scan',txt:label('[data-photo=scan]'),icon:()=>ico('scan'),run:press('[data-photo=scan]'),when:()=>!!q('.panf-photo')},
         // The page controls (owner 2026-12-10), labelled with where you are (n / m); a PC has ‹ › in the bar instead (2026-12-17).
         {k:'prev',txt:()=>TXT.prev,note:pgLbl,icon:()=>ico('prev'),run:press('.pan-prev'),when:pagesRows,off:off('.pan-prev')},
         {k:'next',txt:()=>TXT.next,note:pgLbl,icon:()=>ico('next'),run:press('.pan-next'),when:pagesRows,off:off('.pan-next')},
@@ -382,6 +389,13 @@
     for(const [s,k] of [['.pan-prev','prev'],['.pan-next','next']]){ const b=pages&&pages.querySelector(s); if(b){ b.title=TXT[k]; b.setAttribute('aria-label',TXT[k]); } }   // shown on a PC: bilingual, as its ⋯ row
     // A host's own title-row tools (opts.tools → .pan-happ, the Bible's 📖) are MOVED in beside ⋯, same button, same handler (R3).
     for(const b of topBar.querySelectorAll('.pan-happ')){ b.classList.add('panf-btn','panf-app'); el.append(b); }
+    const photo=q('.pan-hphoto');
+    if(photo){
+      const insert=btn('panf-photo',photo.title,ico('photo'));
+      insert.addEventListener('pointerdown',e=>e.preventDefault());
+      insert.addEventListener('click',()=>photo.click());
+      el.append(insert);
+    }
     el.append(scrollBtn,moreBtn); host.appendChild(el);
     const menu=document.createElement('div'); menu.className='pan-pop pan-ovf pa-sheet panf-menu'; menu.setAttribute('role','menu'); host.appendChild(menu);
     // FLOAT_DETACH: every window/visualViewport listener is recorded so detach() takes it away; a host that rebuilds
