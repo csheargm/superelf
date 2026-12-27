@@ -152,6 +152,12 @@ test('phone: one photo tap in either mode, Scan in More, old photos leave the to
       assert.ok((await f.locator('.panf').boundingBox()).height<=56,'one row');
       await pick('.panf-photo',true);
     }
+    await page.setViewportSize({width:820,height:1180});
+    await f.waitForFunction(()=>innerWidth===820);
+    for(const mode of ['text','draw']){
+      if(mode==='draw') await drawMode(f);
+      assert.ok((await f.locator('.panf').boundingBox()).height<=56,'one tablet row in '+mode);
+    }
     for(const source of ['camera','scan']){
       await f.locator('.panf-more').tap();
       await pick('.panf-menu [data-panf='+source+']',false);

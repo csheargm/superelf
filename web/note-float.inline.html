@@ -89,7 +89,11 @@
  .panf[data-mode=text]>.pan-fmt>:is([data-cmd=insertOrderedList],[data-cmd=insertUnorderedList],.pan-fcheck){display:inline-flex!important}
 }
 .panf .pan-fmt>[data-cmd=outdent]{order:10}.panf .pan-fmt>[data-cmd=indent]{order:11}
+@media(pointer:coarse) and (max-width:899px){
+ .panf:has(.panf-photo)[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough]{display:none!important}
+}
 @media(pointer:fine) and (min-width:800px) and (max-width:899px){
+ .panf:has(.panf-photo)[data-mode=text]>.pan-pages>.pan-lbl{display:none!important}
  .panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
  .panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough]{display:none!important}
  .panf[data-mode=text]>.pan-fmt>:is([data-cmd=outdent],[data-cmd=indent]){display:inline-flex!important}
