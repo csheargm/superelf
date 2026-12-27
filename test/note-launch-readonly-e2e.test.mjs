@@ -17,7 +17,7 @@ after(async () => { if (browser) await browser.close(); if (N) { await N.proxy.c
 const isIdx = (u) => /\/journal\.json/.test(u);
 const writes = () => writesOf(N);
 // One copied pen line, in the clipboard's own shape (web/note-paste.inline.html copySel: box-relative points).
-const CLIP = JSON.stringify({ sel: { w: 0.2, h: 0.01, strokes: [{ t: 'pen', c: '#000000', w: 0.006, p: [[0, 0, 0.5], [0.1, 0.01, 0.5], [0.2, 0, 0.5]] }], images: [] } });
+const CLIP = JSON.stringify({ copiedAt: Date.now(), sel: { w: 0.2, h: 0.01, strokes: [{ t: 'pen', c: '#000000', w: 0.006, p: [[0, 0, 0.5], [0.1, 0.01, 0.5], [0.2, 0, 0.5]] }], images: [] } });
 // The device's clipboard, kept by the shell as the pad itself asks (saveClip's {pa:'req', kind:'pref', inkClip}).
 async function warmWithClip(n, ctx) {
   await warm(n, ctx);
