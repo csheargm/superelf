@@ -75,7 +75,10 @@ window.PAStationeryStudio=(function(){
       return {ok:false,convoId:null,reason:why===CANCELLED?why:'AI 请求失败 · AI request failed — '+why}; }
     const convoId=(r&&r.convoId)||(o&&o.convoId)||null;
     if(!r||!r.ok) return {ok:false,convoId,reason:(r&&(r.error||r.text))||'AI 未回答 · The AI gave no answer'};
-    const raw=extractSvg(r.text);
+    return checked(r.text,convoId);
+  }
+  function checked(text,convoId){
+    const raw=extractSvg(text);
     if(!raw) return {ok:false,convoId,reason:'回答中没有 SVG · The answer had no <svg>'};
     // sanitize(); a design refused only for a SIZE (an element over its own limit, or the render-cost budget) comes back
     // simplified, with a note (ADR 0003 amendment 5)
@@ -109,10 +112,11 @@ window.PAStationeryStudio=(function(){
   // draft = {svg, name, base?} -> {ok, id, base, ref} | {ok:false, reason}. The store re-checks the SVG.
   async function keep(store,draft){
     const name=String(draft.name||'').trim().slice(0,NAME_MAX)||'我的信纸 · My stationery';
-    const base=draft.base||slug(name), id=nextId(base);
-    const tpl={id,name:name+' · '+id.slice(base.length+1),group:'stationery',audience:'any',svg:draft.svg,
+    const base=draft.base||slug(name), id=draft.job?'ai-'+draft.job.id:nextId(base);
+    if(draft.job&&S.has({source:'mine',id})) return {ok:true,id,base,ref:{id,source:'mine'}};
+    const tpl={id,name:draft.job?name:name+' · '+id.slice(base.length+1),group:'stationery',audience:'any',svg:draft.svg,
       lines:null,safe:Object.assign({},SAFE),dark:false};
-    const r=await store.saveMine(tpl);
+    const r=await store.saveMine(tpl,!!draft.job);
     return r.ok?{ok:true,id,base,ref:{id,source:'mine'}}:{ok:false,reason:r.error||'未保存 · Not saved'};
   }
 
@@ -170,7 +174,67 @@ window.PAStationeryStudio=(function(){
     if(!up.ok) return {ok:false,convoId:null,reason:up.reason};
     return run(ai,recreatePrompt(desc),Object.assign({},o,{attachments:[{name:'picture.jpg',path:up.path}]}));
   }
-  return { LABEL, SAFE, DEFAULT_FADE, MAX_FADE, NAME_MAX, PIC_MAX_W, PIC_MAX_H, CANCELLED,
+  // Only the Templates screen polls, and only while there is an unfinished job.
+  // The server retains the answer until a checked template is safely in My templates.
+  function background(store,visible,notice){
+    const chat=window.PAChat;
+    let current=null, timer=0, loading=false;
+    function start(name){
+      const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
+      current={id,name}; return current;
+    }
+    async function refresh(){
+      if(loading||!visible()||!chat?.templateJobs) return;
+      clearTimeout(timer); loading=true;
+      try{
+        const list=await chat.templateJobs();
+        if(!list.ok) return;
+        let pending=false;
+        for(const job of list.convos){
+          if(job.id===current?.id) continue;
+          if(job.state==='running'){ pending=true; continue; }
+          if(job.state==='failed'){
+            notice('设计未完成 · Design failed. Please try again.',true);
+            await chat.finishTemplate(job); continue;
+          }
+          const reply=await chat.templateAnswer(job.convoId);
+          if(!reply.ok) continue;
+          const msg=reply.data?.messages?.[job.answer];
+          if(msg?.role!=='md') continue;
+          const draft=checked(msg.text,job.convoId);
+          if(!draft.ok){ notice(draft.reason,true); await chat.finishTemplate(job); continue; }
+          const result=await keep(store,{svg:draft.svg,name:job.name,job});
+          if(!result.ok){ notice(result.reason,true); continue; }
+          await chat.finishTemplate(job);
+          notice('已保存到我的模板 · Saved to My templates');
+        }
+        if(pending){
+          if(!current) notice('设计中，可离开 · Designing in the background…');
+          timer=setTimeout(refresh,4000);
+        }
+      }catch(e){ notice(e.message,true); }
+      finally{ loading=false; }
+    }
+    document.addEventListener('visibilitychange',refresh);
+    window.addEventListener('online',refresh);
+    return {start,refresh,done(){ current=null; }};
+  }
+  function refreshModels({model,check,reviewLabel,caption},mk,available){
+    const previous=model.value;
+    const lanes=available.filter(m=>['ollama','claude'].includes(m.provider));
+    const vision=lanes.find(m=>m.vision&&m.provider==='ollama');
+    reviewLabel.hidden=!vision;
+    if(check.value!==vision?.id) check.checked=false;
+    check.value=vision?.id||'';
+    caption.textContent=vision?'发送信纸预览以自动校对 · Send template preview for auto-refinement ('+vision.label+')':'';
+    model.textContent='';
+    const option=(value,label)=>{ const opt=mk('option','',label); opt.value=value; model.append(opt); };
+    option('','默认模型 · Default model');
+    for(const m of lanes) option(m.id,m.label);
+    model.value=lanes.some(m=>m.id===previous)?previous:'';
+    model.hidden=!lanes.length;
+  }
+  return { background, refreshModels, LABEL, SAFE, DEFAULT_FADE, MAX_FADE, NAME_MAX, PIC_MAX_W, PIC_MAX_H, CANCELLED,
     contract, designPrompt, tweakPrompt, recreatePrompt, extractSvg, design, tweak, refine, recreate,
     slug, nextId, keep, fitRect, hasAlpha, pageImage, importPicture };
 })();

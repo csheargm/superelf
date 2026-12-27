@@ -94,16 +94,28 @@ window.PAStationery=(function(){
     // code: the failures' code when every one had the same network cause, so the host keeps it quiet (web/net-quiet.js).
     const mineOut=(errors,codes)=>({ok:!errors.length,n:REG.mine.size,error:errors.join('; '),code:codes.length&&codes.every(c=>c&&c===codes[0])&&errors.length===codes.length?codes[0]:''});
     // The index is the source of truth: never written over one we could not read, adopted only once written.
-    const setIndex=(next)=>serial(()=>setIndexNow(next));
+    // A background design can finish after another device has added templates.
+    // Merge with the latest library index, without downloading the templates again.
+    const setIndex=(next,refresh=false)=>serial(async()=>{
+      if(refresh){
+        const r=await io.read(INDEX);
+        if(r.status==='failed') return {ok:false,error:r.error};
+        if(r.status==='loaded'){
+          if(!Array.isArray(r.data?.ids)) return {ok:false,error:'无法读取模板 · Cannot read template list'};
+          ids=r.data.ids.filter(id=>typeof id==='string');
+        }
+      }
+      return setIndexNow(next);
+    });
     async function setIndexNow(next){
       if(ids===null){ const l=await loadMine(); if(!l.ok&&ids===null) return l; }
       const w=await io.write(INDEX,JSON.stringify({v:1,ids:next(ids)})); if(w.ok){ ids=next(ids); wroteI++; } return w;
     }
-    async function saveMine(t){
+    async function saveMine(t,refresh=false){
       const v=validTemplate(t); if(!v.ok) return {ok:false,error:v.reason};
       if(ids===null){ const l=await loadMine(); if(!l.ok&&ids===null) return l; }
       const w=await io.write(DIR+v.tpl.id+'.json',JSON.stringify(v.tpl)); if(!w.ok) return w;
-      const wi=await setIndex(x=>x.includes(v.tpl.id)?x:x.concat(v.tpl.id)); if(!wi.ok) return wi;
+      const wi=await setIndex(x=>x.includes(v.tpl.id)?x:x.concat(v.tpl.id),refresh); if(!wi.ok) return wi;
       REG.mine.set(v.tpl.id,v.tpl); changed(); return {ok:true};
     }
     // No broker kind deletes a file: leaving the index is what deletes (the file stays, unlisted).

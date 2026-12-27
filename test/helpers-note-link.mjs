@@ -51,9 +51,9 @@ export let port;                                         // live binding: set by
 let root, web, browser;
 
 // The Journal, as shipped, under each slug in `slugs` (a slug off the link list is a control).
-export async function setup({ slugs = ['notes'], from = path.join('shared-apps', 'notes') } = {}) {   // from: the Journal copy to install (the template carries ownBar)
+export async function setup({ slugs = ['notes'], extraConfig, from = path.join('shared-apps', 'notes') } = {}) {   // from: the Journal copy to install (the template carries ownBar)
   if (skip) return;
-  port = await freePort(); root = mkWebRoot({ port });
+  port = await freePort(); root = mkWebRoot({ port, extraConfig });
   for (const slug of slugs) {
     const app = path.join(root, 'workspace', 'apps', slug);
     fs.mkdirSync(app, { recursive: true });

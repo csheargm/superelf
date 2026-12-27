@@ -31,6 +31,7 @@ import { AsyncResource } from 'node:async_hooks';
 import { runClaude as runClaudeRaw, APPEND_SYSTEM_PROMPT_MAX } from './lib/runner.mjs';
 import { createAiCallLog, withAiFeature, markAiFeature, currentAiFeature, featureForPath, featureForJob, summarizeAiCalls, AI_CALL_LOG_FILENAME } from './lib/ai-call-log.mjs';
 import { agentAllowed, lanesFor, memberLane, NO_PLAIN_LANE_TEXT, AGENT_OFF_TEXT, PLAIN_LANE_STATUS } from './lib/member-lanes.mjs';
+import { TEMPLATE_JOBS, startTemplate, finishTemplate, templateInfo } from './lib/template-jobs.mjs';
 import { cancelOnClose, createTurnCancel, createTurnStops, CANCELLED_TEXT } from './lib/turn-stop.mjs';
 import { watchConfig } from './lib/config-watch.mjs';
 import { oneShotBaseArgs, oneShotModel, yieldSettings, NO_TOOLS_ARGS } from './lib/one-shot.mjs';
@@ -1454,14 +1455,17 @@ async function chat(req, res, user, body) {
   // lock frees, and a listener added after it would never hear it (the queued turn then ran anyway).
   // A conversation turn gets a handle too, fired only by an explicit Stop (POST /api/chat/stop).
   let unstop = null;
-  const cancel = b.oneShot === true ? cancelOnClose(res)
+  // The explicit Templates opt-in runs to completion if the phone drops its socket.
+  // All other one-shot requests keep their existing disconnect cancellation.
+  const design = startTemplate(b, user, turnStops);
+  const cancel = design ? design.cancel : b.oneShot === true ? cancelOnClose(res)
     : { ...createTurnCancel(), nameConvo: (id) => { unstop = turnStops.register(user.id, id, cancel); } };
   try {
     return await withConvoTurn(convoLocks, { userId: user.id, convoId, onQueued: () => {
     res.writeHead(200, CHAT_HEAD); res.flushHeaders?.();
     res.write(JSON.stringify({ type: 'status', text: QUEUED_TURN_TEXT }) + '\n');
-  } }, (hold) => chatTurn(req, res, user, b, hold, cancel));
-  } finally { if (unstop) unstop(); }
+  } }, (hold) => chatTurn(req, res, user, b, hold, cancel, design));
+  } finally { design?.end(); if (unstop) unstop(); }
 }
 
 // The facts an app turn is given about its app (lib/app-history.mjs): the edit panel gets the saved
@@ -1512,7 +1516,7 @@ async function scopedEditTurn(user, edit, message, convo, lane, origin, cancel) 
   catch (e) { if (cancel && cancel.signal.aborted) return CHAT_CANCELLED; throw e; }   // a Stop is not an error: stored as Cancelled (F4-3)
 }
 
-async function chatTurn(req, res, user, body, hold, cancel = null) {
+async function chatTurn(req, res, user, body, hold, cancel = null, design = null) {
   const { message, convoId, attachments, app, label, model, assess } = body;
   const oneShot = body.oneShot === true;   // the literal true only (docs/adr/0008)
   if (typeof message !== 'string' || !message.trim()) return send(res, 400, 'application/json', '{"error":"empty message"}');
@@ -1567,6 +1571,7 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
   // app chats are tagged so listConvos can keep them OUT of the main chat drawer;
   // they are still persisted and reloadable by the app via /api/convos/:id.
   if (!convo) { convo = { id: newId(), title: (tag ? appTitle(message) : message.trim().slice(0, 48)), sessionId: null, messages: [], updated: Date.now(), app: tag, label: label || undefined }; }
+  if (design) convo.templateJob = design.info;
   if (convo.id !== convoId) hold(convo.id);   // a new conversation: a follow-up naming it queues behind this turn
   if (edit) edit.shotsLine = earlierShotsLine(convo.messages);   // before this turn's own message (self-test F9)
   convo.messages.push({ role: 'me', text: message, attachments: Array.isArray(attachments) ? attachments.slice(0, 10) : undefined });
@@ -1846,6 +1851,11 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
     const by = ml.blocked && !(edit && edit.scoped) ? '' : chosen ? (chosen.label || 'Claude') : 'Claude';   // the scoped lane's Claude has no label (self-test F8)
     // ms only on an answer: a refusal (a cap, a failure) shows no "took" (self-test F11).
     const mdMsg = { role: 'md', text: r.text || '', ...(r.ok === false ? {} : { ms: turnMs }), by, ...(blank || unreadable ? { failed: true } : {}), ...(r.offer ? { offer: { type: 'app-change', label: r.offer.label } } : {}), ...(r.selfpub ? { selfpub: r.selfpub } : {}) };   // the button again on reopen (no request: the panel opens empty)
+    if (design) {
+      if (cancel.signal.aborted) delete convo.templateJob;
+      else if (!r.ok || blank || unreadable) design.info.failed = true;
+      else design.info.answer = convo.messages.length;
+    }
     convo.messages.push(mdMsg);
     // Over the cap the oldest turns are ARCHIVED beside the conversation, never
     // erased (lib/convo-archive.mjs). What this replaces — `convo.messages =
@@ -1868,6 +1878,10 @@ async function chatTurn(req, res, user, body, hold, cancel = null) {
     }
     line({ type: 'done', ok: r.ok, text: blank ? '' : (r.text || ''), by });
   } catch (e) {
+    if (design && design.info.answer == null) {
+      design.info.failed = true;
+      saveConvo(user, convo);
+    }
     console.log(chatTurnLogLine({ app: tag, lane: chosen, ok: false, textLen: 0, ms: Date.now() - startedAt, code: e.code || e.status || e.name, fellBack }));
     line({ type: 'error', text: turnErrorText(chosen, e) });
     if (edit && cancel && cancel.signal.aborted) edit.stopped = true;   // the crash path too: a Stop never keeps a half-done change
@@ -2482,6 +2496,11 @@ async function handleRequest(req, res) {
     }
     // Per-app conversation list (id, cleaned title, last-reply preview, optional context label).
     // Powers the in-panel chat list every app shows via PAChat. app chats are found by their tag.
+    if (req.method === 'POST' && p === TEMPLATE_JOBS) {
+      const locked = (convoId, fn) => withConvoTurn(convoLocks, { userId: user.id, convoId, onQueued: () => {} }, fn);
+      const result = await finishTemplate(await readBody(req, BODY_LIMITS.control) || {}, user, turnStops, locked, loadConvo, saveConvo);
+      return send(res, 200, 'application/json', JSON.stringify(result));
+    }
     if (req.method === 'GET' && p === '/api/app-convos') {
       const app = url.searchParams.get('app') || '';
       const dir = convosDir(user); const out = [];
@@ -2490,6 +2509,11 @@ async function handleRequest(req, res) {
           if (!f.endsWith('.json')) continue;
           let c; try { c = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')); } catch { continue; }
           if (c.app !== app) continue;
+          if (url.searchParams.get('templates') === '1') {
+            const job = templateInfo(c);
+            if (job) out.push(job);
+            continue;
+          }
           let prev = '';
           for (let i = (c.messages || []).length - 1; i >= 0; i--) { if (c.messages[i].role === 'md') { prev = String(c.messages[i].text || '').replace(/[#*`>_~\n]+/g, ' ').trim().slice(0, 90); break; } }
           out.push({ id: c.id, title: c.title || 'Chat', updated: c.updated || 0, label: c.label || null, preview: prev });

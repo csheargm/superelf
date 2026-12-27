@@ -6,6 +6,8 @@
 <style>
 .pst-list{display:flex;flex-wrap:wrap;gap:6px;width:100%}
 .pst-cell{position:relative;display:inline-flex}
+.pst-cell:has(.pst-edit){flex-direction:column;align-items:center}
+.pst-edit{font:inherit;font-size:12px;color:var(--accent,#0a7a5a);background:none;border:0;cursor:pointer}
 .pst-list .pan-tbtn.pst-th{width:auto;height:auto;padding:3px;border-radius:8px}
 .pst-th canvas{display:block;width:44px;height:57px;border-radius:4px;box-shadow:0 0 0 1px var(--line,#d9dbda)}
 .pst-th.pst-bad canvas{opacity:.35}
@@ -68,9 +70,6 @@ window.PAStationeryPicker=(function(){
   // up), in chat-ui's one lightbox. It starts no AI turn and touches no busy or run-token state. No PAChat on the
   // page = no zoom. A raster that fails here failed for the preview too (same SVG, same path): nothing opens.
   const lb=()=>window.PAChat&&window.PAChat.lightbox, zoomW=()=>Math.round(Math.min((window.innerWidth||S.PAGE_W)*dpr(),ZOOM_PAGES*S.PAGE_W));
-  // The raster goes onto the page's own ground (the host's paper(): PANote's paper colour) as the page will show it,
-  // so a design with no full-page background is not light decorations on the lightbox's black. 'destination-over'
-  // paints only where the draft left the page transparent: an opaque draft is unchanged.
   const onPaper=(c,paper)=>{ const g=paper&&paper(), x=g&&c.getContext('2d'); if(!x) return;
     x.globalCompositeOperation='destination-over'; x.fillStyle=g; x.fillRect(0,0,c.width,c.height); };
   function zoomable(cv,svgNow,paper){
@@ -82,12 +81,16 @@ window.PAStationeryPicker=(function(){
   }
 
   // ── Thumbnails, with a two-tap ✕ on My templates (window.PATwoTap, on every app page) ───
-  function cell(t,o,h,msg){
+  function cell(t,o,h,msg,studio){
     const c=mk('span','pst-cell'), b=mk('button','pan-tbtn pst-th'), cv=mk('canvas');
     b.type='button'; b.dataset.id=t.id; b.dataset.src=t.source; b.title=t.name; b.setAttribute('aria-label',t.name);
     b.appendChild(cv); c.appendChild(b);
     if(t.missing) b.classList.add('pst-bad'); else paintInto(cv,t,THUMB_W,THUMB_H).then(ok=>{ if(!ok) b.classList.add('pst-bad'); });
     b.addEventListener('click',()=>o.choose({id:t.id,source:t.source}));
+    if(t.source==='mine'&&studio){
+      const edit=mk('button','pst-edit',T.tweak); edit.type='button';
+      edit.addEventListener('click',()=>studio.edit(t)); c.appendChild(edit);
+    }
     const del=h&&h.store&&(t.source==='mine'?h.store.deleteMine:t.source==='picture'?h.store.deletePicture:null);
     if(del){
       const x=mk('button','pst-del','✕'); x.type='button'; x.title=window.PATwoTap.LABEL;
@@ -113,20 +116,25 @@ window.PAStationeryPicker=(function(){
     const how=mk('input'); how.type='text'; how.placeholder=T.how;
     let cur=null, last=null, tok=0;                          // cur: the checked draft; last: the request to retry; tok: the live run
     let ac=null, clock=0;                                    // the live AI run's AbortController and its elapsed-time ticker
-    // While a run is in flight EVERY studio control is off (guard() adds the panels and their toggles):
-    // a second Design tap would start a second AI turn, and whichever answered last would win.
-    // The one exception is Cancel, shown only while an AI run is in flight.
     const guarded=[box];
-    const busy=(on)=>{ h.model.disabled=h.check.disabled=on; guarded.forEach(el=>el.querySelectorAll('button').forEach(b=>{ b.disabled=on&&b!==stopB; })); };
-    const keepB=btn('',T.keep,keep), tweakB=btn('',T.tweak,()=>{ const t=how.value.trim(); if(t&&cur) run((signal)=>ST().tweak(h.ai,cur.svg,t,{convoId:cur.convoId,signal})); });
+    const busy=(on)=>{ name.disabled=how.disabled=h.model.disabled=h.check.disabled=on; guarded.forEach(el=>el.querySelectorAll('button').forEach(b=>{ b.disabled=on&&b!==stopB; })); };
+    const keepB=btn('',T.keep,()=>save(true)), tweakB=btn('',T.tweak,()=>{ const t=how.value.trim(); if(t&&cur) run((signal,templateJob)=>ST().tweak(h.ai,cur.svg,t,{convoId:templateJob?null:cur.convoId,signal,templateJob})); });
     const againB=btn('',T.again,()=>{ if(last) run(last); });
     const stopB=btn('',T.cancel,()=>{ if(!ac) return; tok++; halt(true); failed(ST().CANCELLED); });
     const r1=mk('div','pst-row'), r2=mk('div','pst-row');
     r1.append(name,keepB); r2.append(how,tweakB);
     let original=null;
+
+    const useLabel='使用 · Use';
+    const reusable=()=>cur?.ref&&cur.keptName===name.value&&cur.keptSvg===cur.svg&&S.has(cur.ref);
+    function remember(ref){
+      cur.ref=ref; cur.keptSvg=cur.svg; cur.keptName=name.value;
+      keepB.textContent=useLabel;
+    }
+    name.addEventListener('input',()=>{ keepB.textContent=reusable()?useLabel:T.keep; });
     const undo=btn('pst-original','恢复原稿 · Restore original',()=>{
       if(!original) return;
-      cur.svg=original.svg; drawPreview(cv,original.preview,PREV_W,PREV_H);
+      cur.svg=original.svg; keepB.textContent=T.keep; drawPreview(cv,original.preview,PREV_W,PREV_H);
       original=null; undo.style.display='none'; say(msg,'');
     });
     undo.style.display='none';
@@ -136,21 +144,22 @@ window.PAStationeryPicker=(function(){
     const failed=(why)=>{ say(msg,why,true); show(!!cur); againB.style.display=''; };
     // Ends the live run's ticker and Cancel; with abort, its signal too, so the job behind it stops
     // (the server kills the model). Whatever ends a run — its answer, reset, a newer run, Cancel — comes here.
-    const halt=(abort)=>{ if(abort&&ac) ac.abort(); ac=null; clearInterval(clock); stopB.style.display='none'; busy(false); };
+    const halt=(abort)=>{ h.jobs?.done(); if(abort&&ac) ac.abort(); ac=null; clearInterval(clock); stopB.style.display='none'; busy(false); };
     // fn(signal) -> a studio result. ONLY r.svg — sanitize()'s output — is ever drawn.
     async function run(fn,nameHint){
       halt(true); const my=++tok, signal=(ac=new AbortController()).signal, t0=Date.now(); last=fn;
+      const job=h.jobs?.start(nameHint||name.value||'我的信纸 · My stationery');
       box.classList.add('on'); busy(true); if(!cur) show(false); againB.style.display='none'; stopB.style.display='';
       let checking=false;
-      const tick=()=>say(msg,checking?'检查排版中 · Checking layout…':working(Math.floor((Date.now()-t0)/1000))); tick(); clock=setInterval(tick,TICK_MS);
-      const r=await fn(signal); if(my!==tok) return r;        // reset, superseded or cancelled meanwhile: a late answer writes nothing
-      if(!r.ok){ halt(false); failed(r.reason); return r; }
+      const tick=()=>say(msg,checking?'检查排版中 · Checking layout…':working(Math.floor((Date.now()-t0)/1000))+(o.autoSave?' · 可离开，完成后自动保存 · You can leave this screen. Saves automatically.':'')); tick(); clock=setInterval(tick,TICK_MS);
+      const r=await fn(signal,job); if(my!==tok) return r;        // reset, superseded or cancelled meanwhile: a late answer writes nothing
+      if(!r.ok){ halt(false); failed(r.reason); h.jobs?.refresh(); return r; }
       const first=await S.thumb({id:'draft',svg:r.svg},Math.round(PREV_W*dpr()));
       if(my!==tok) return r;
       if(!first){ halt(false); failed('无法预览 · Could not preview'); return r; }
       drawPreview(cv,first,PREV_W,PREV_H);
       original=null; undo.style.display='none';
-      cur={svg:r.svg,convoId:r.convoId,base:cur&&cur.base};
+      cur={svg:r.svg,convoId:r.convoId,base:cur&&cur.base}; keepB.textContent=T.keep;
       if(nameHint&&!name.value) name.value=nameHint;
       show(true); say(msg,r.note||'');
       if(h.shouldReview()){
@@ -175,24 +184,42 @@ window.PAStationeryPicker=(function(){
           if(my===tok) say(msg,'未能完成检查，已保留原稿 · Check unavailable. Original kept.');
         }
       }
+      if(my===tok&&o.autoSave){ clearInterval(clock); stopB.style.display='none'; await save(false,job); }
       if(my===tok) halt(false);
       return r;
     }
-    async function keep(){
-      if(!cur) return; busy(true);
-      const r=await ST().keep(h.store,{svg:cur.svg,name:name.value,base:cur.base}); busy(false);
-      if(!r.ok) return say(msg,r.reason,true);
-      cur.base=r.base; o.choose(r.ref); say(msg,T.kept);
+    async function save(apply,job){
+      if(!cur) return;
+      if(apply&&reusable()) return o.choose(cur.ref);
+      busy(true);
+      try{
+        const r=await ST().keep(h.store,{svg:cur.svg,name:name.value,base:cur.base,job});
+        if(!r.ok) return say(msg,r.reason,true);
+        cur.base=r.base; remember(r.ref);
+        if(apply) o.choose(r.ref);
+        if(job&&cur.convoId) await window.PAChat.finishTemplate({...job,convoId:cur.convoId});
+        say(msg,apply?T.kept:[T.kept,msg.textContent].filter(Boolean).join(' '));
+      }catch(err){ say(msg,err.message,true); }
+      finally{ busy(false); }
     }
     return {box,run,guard:(...els)=>guarded.push(...els),
-      reset(){ tok++; halt(true); cur=null; original=null; undo.style.display='none'; last=null; name.value=''; how.value=''; box.classList.remove('on'); }};
+      async edit(t){
+        if(ac) return;
+        this.reset(); const my=tok;
+        const preview=await S.thumb(t,Math.round(PREV_W*dpr()));
+        if(my!==tok||!preview) return;
+        cur={svg:t.svg,base:t.id.replace(/-v[0-9]+$/,'')}; name.value=t.name.replace(/ · v[0-9]+$/,'');
+        remember({source:'mine',id:t.id}); drawPreview(cv,preview,PREV_W,PREV_H);
+        box.classList.add('on'); show(true); say(msg,''); box.scrollIntoView?.({block:'nearest'});
+      },
+      reset(){ keepB.textContent=T.keep; tok++; halt(true); cur=null; original=null; undo.style.display='none'; last=null; name.value=''; how.value=''; box.classList.remove('on'); }};
   }
 
   // ── ✨ Design with AI ────────────────────────────────────────────────────────────────────
   function aiPanel(h,d){
     const P=mk('div','pst-panel pst-ai'), ta=mk('textarea'); ta.rows=2; ta.cols=1; ta.placeholder=T.describe;
     const go=btn('',T.go,()=>{ const desc=ta.value.trim(); if(!desc) return ta.focus();
-      d.reset(); d.run((signal)=>ST().design(h.ai,desc,{signal}),desc.slice(0,40)); });
+      d.reset(); d.run((signal,templateJob)=>ST().design(h.ai,desc,{signal,templateJob}),desc.slice(0,40)); });
     P.append(ta,h.model,h.reviewLabel,go); return P;
   }
   // ── 🖼 From a picture ────────────────────────────────────────────────────────────────────
@@ -221,7 +248,7 @@ window.PAStationeryPicker=(function(){
         try{ k=await h.store.savePicture({id:r.path,name:T.picname+' '+new Date().toLocaleDateString()}); }
         catch(e){ k={ok:false,error:(e&&e.message)||String(e)}; } }   // R5: shown below, not swallowed
       say(msg,k.ok?T.saved:(T.notListed+(k.error?' — '+k.error:'')),!k.ok); });
-    const redo=btn('',T.redo,()=>{ if(!file) return; d.reset(); d.run((signal)=>ST().recreate(h.ai,h.upload,file,'',{signal})); });
+    const redo=btn('',T.redo,()=>{ if(!file) return; d.reset(); d.run((signal,templateJob)=>ST().recreate(h.ai,h.upload,file,'',{signal,templateJob})); });
     row.append(bg,redo); row.style.display='none';
     P.append(pick,cv,row,mk('div','pst-msg',T.stays),mk('div','pst-msg',T.pdf),msg); P.use=setFile; return P;
   }
@@ -232,21 +259,7 @@ window.PAStationeryPicker=(function(){
     model.setAttribute('aria-label','设计模型 · Design model');
     const check=mk('input','pst-review'), reviewLabel=mk('label','pst-msg'), caption=mk('span');
     check.type='checkbox'; reviewLabel.append(check,caption);
-    function refreshModels(){
-      const previous=model.value;
-      const lanes=(window.PAChat?.lanes?.()||[]).filter(m=>['ollama','claude'].includes(m.provider));
-      const vision=lanes.find(m=>m.vision&&m.provider==='ollama');
-      reviewLabel.hidden=!vision;
-      if(check.value!==vision?.id) check.checked=false;
-      check.value=vision?.id||'';
-      caption.textContent=vision?'发送信纸预览以自动校对 · Send template preview for auto-refinement ('+vision.label+')':'';
-      model.textContent='';
-      const option=(value,label)=>{ const opt=mk('option','',label); opt.value=value; model.append(opt); };
-      option('','默认模型 · Default model');
-      for(const m of lanes) option(m.id,m.label);
-      model.value=lanes.some(m=>m.id===previous)?previous:'';
-      model.hidden=!lanes.length;
-    }
+    const refreshModels=()=>ST().refreshModels({model,check,reviewLabel,caption},mk,window.PAChat?.lanes?.()||[]);
     const io={...h,model,send,check,reviewLabel,
       shouldReview:()=>check.checked&&check.value&&ai.classList.contains('on'),
       ai:(msg,opts)=>send(msg,{...opts,designModel:ai.classList.contains('on')?model.value:''})};
@@ -258,7 +271,11 @@ window.PAStationeryPicker=(function(){
     aiB.addEventListener('click',toggle(ai,aiB,pic,picB)); picB.addEventListener('click',toggle(pic,picB,ai,aiB));
     tools.append(aiB,picB); wrap.append(tools,ai,pic,d.box); d.guard(tools,ai,pic);
     // A photo that is already in a note: open the picture panel with it loaded, ready for "background" or "recreate".
-    return {use(f){ d.reset(); ai.classList.remove('on'); aiB.classList.remove('on'); pic.classList.add('on'); picB.classList.add('on');
+    return {edit(t){
+      if(aiB.disabled) return;
+      if(!ai.classList.contains('on')) aiB.click();
+      return d.edit(t);
+    },use(f){ if(picB.disabled) return false; d.reset(); ai.classList.remove('on'); aiB.classList.remove('on'); pic.classList.add('on'); picB.classList.add('on');
       pic.scrollIntoView&&pic.scrollIntoView({block:'nearest'}); return pic.use(f); }};
   }
   // mount(listEl, {current, choose, changed, studio, paper}) -> {sync}. note-ui calls sync on every paper redraw;
@@ -269,11 +286,12 @@ window.PAStationeryPicker=(function(){
     const sync=()=>{ const cur=o.current();
       el.querySelectorAll('.pst-th').forEach(b=>b.classList.toggle('on',!!cur&&cur.id===b.dataset.id&&cur.source===b.dataset.src));
       fade.sync(); };
-    function build(){ el.textContent=''; for(const t of S.list()) el.appendChild(cell(t,o,h,msg)); sync(); }
+    function build(){ el.textContent=''; for(const t of S.list()) el.appendChild(cell(t,o,h,msg,st)); sync(); }
     el.after(fade.row,msg);
-    const st=(h&&ST())?studio(msg.parentNode,h,o):null;
+    const jobs=h&&o.autoSave&&ST()?.background(h.store,()=>el.getClientRects().length&&!window.PALeave?.away(),(text,err)=>say(msg,text,err));
+    const st=(h&&ST())?studio(msg.parentNode,{...h,jobs},o):null;
     S.onChange(()=>{ build(); if(o.changed) o.changed(); });
-    build(); return {sync,usePicture:(f)=>st?st.use(f):false,hasStudio:()=>!!st};
+    build(); return {sync,refresh:jobs?.refresh,usePicture:(f)=>st?st.use(f):false,hasStudio:()=>!!st};
   }
   return {mount};
 })();

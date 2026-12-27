@@ -5630,7 +5630,7 @@
     function setStationery(ref){ changePaper({template:'plain',stationery:ref}); }
     function setBg(c){ changePaper({bgColor:c}); }
     // studio: the host's {store, ai, upload} when it offers AI design and pictures (Journal); else thumbnails only.
-    if(STN) stPick=STN.picker(q('.pst-list'),{current:()=>paperOf().stationery||null,choose:setStationery,changed:()=>{ if(bgCtx){ paperChanged(); applyTextMetrics(); } },paper:paperColor,studio:opts.stationery});
+    if(STN) stPick=STN.picker(q('.pst-list'),{current:()=>paperOf().stationery||null,choose:setStationery,changed:()=>{ if(bgCtx){ paperChanged(); applyTextMetrics(); } },autoSave:true,paper:paperColor,studio:opts.stationery});
     host.querySelectorAll('.pan-tpl').forEach(b=>b.addEventListener('click',()=>setTemplate(b.dataset.tpl)));
     host.querySelectorAll('.pan-bgsw').forEach(b=>b.addEventListener('click',()=>setBg(b.dataset.bg)));
     // Shared helper (R3): drag a bar by its grip to reposition it (overriding its default
@@ -5712,7 +5712,7 @@
       positionFmt(); });
     makeMovable(fmtBar, fmtBar.querySelector('.pan-grip'), vpOrigin, ()=>{ fmtMoved=true; }, fmtDock);   // dragging the fmt bar undocks + suspends its keyboard dock
     const togglePop=(pop,btn)=>{ const willOpen=!pop.classList.contains('on'); closePops(); pop.classList.toggle('on',willOpen);
-      if(willOpen) positionPop(pop,btn); syncPopBtns(); };
+      if(willOpen){ positionPop(pop,btn); if(pop===paperPop) stPick?.refresh?.(); } syncPopBtns(); };
     inkBtn.addEventListener('click',()=>togglePop(inkPop,inkBtn));
     paperBtn.addEventListener('click',()=>togglePop(paperPop,paperBtn));
     // TODO(R4 seam): the phone ⋯ menu → the header part, with the header CSS.
