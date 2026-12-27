@@ -122,7 +122,8 @@
 @media(max-width:600px){
  .panf:has(.panf-photo)[data-mode=draw]>.pan-tools>[data-tool=highlighter],
  .panf:has(.panf-photo)[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=underline]{display:none!important}
- .panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
+}
+@media(max-width:600px){.panf[data-mode=text]:not(.panf-all)>.pan-fmt>[data-cmd=strikeThrough],.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-flink,
   .panf[data-mode=draw]>.pan-tools>[data-tool=select],.panf[data-mode=draw]>.pan-tools>.pan-pastebtn.pan-has,.panf[data-mode=draw]>.pan-tools>.pan-redo,.panf[data-mode=text]:not(.panf-all)>.pan-fmt>.pan-fmtredo,.panf>.pan-pages>*,.panf>.panf-scroll,.panf>.panf-app{display:none!important}}   /* the Scroll / Flip switch: a ninth 44 px button does not fit 390 px, so a phone has it in ⋯ */
 /* Minimised: one dot (the grip). */
 .panf.panf-min{padding:2px;border-radius:50%}
