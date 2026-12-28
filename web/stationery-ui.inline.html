@@ -96,16 +96,25 @@ window.PAStationery=(function(){
     // The index is the source of truth: never written over one we could not read, adopted only once written.
     // A background design can finish after another device has added templates.
     // Merge with the latest library index, without downloading the templates again.
+    // There is no conditional write: after a background write, read the index back; if another device's write
+    // replaced ours (our change is missing), merge again, up to 3 times. 无条件写入：写后回读，被覆盖则重新合并。
     const setIndex=(next,refresh=false)=>serial(async()=>{
-      if(refresh){
-        const r=await io.read(INDEX);
-        if(r.status==='failed') return {ok:false,error:r.error};
-        if(r.status==='loaded'){
-          if(!Array.isArray(r.data?.ids)) return {ok:false,error:'无法读取模板 · Cannot read template list'};
-          ids=r.data.ids.filter(id=>typeof id==='string');
+      for(let i=0;;i++){
+        if(refresh){
+          const r=await io.read(INDEX);
+          if(r.status==='failed') return {ok:false,error:r.error};
+          if(r.status==='loaded'){
+            if(!Array.isArray(r.data?.ids)) return {ok:false,error:'无法读取模板 · Cannot read template list'};
+            ids=r.data.ids.filter(id=>typeof id==='string');
+          }
         }
+        const w=await setIndexNow(next);
+        if(!refresh||!w.ok||i>=2) return w;
+        const c=await io.read(INDEX);
+        if(c.status!=='loaded'||!Array.isArray(c.data?.ids)) return w;
+        const got=c.data.ids.filter(id=>typeof id==='string');
+        if(next(got).length===got.length) return w;
       }
-      return setIndexNow(next);
     });
     async function setIndexNow(next){
       if(ids===null){ const l=await loadMine(); if(!l.ok&&ids===null) return l; }

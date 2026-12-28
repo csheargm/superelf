@@ -144,7 +144,9 @@ window.PAStationeryPicker=(function(){
     const failed=(why)=>{ say(msg,why,true); show(!!cur); againB.style.display=''; };
     // Ends the live run's ticker and Cancel; with abort, its signal too, so the job behind it stops
     // (the server kills the model). Whatever ends a run — its answer, reset, a newer run, Cancel — comes here.
-    const halt=(abort)=>{ h.jobs?.done(); if(abort&&ac) ac.abort(); ac=null; clearInterval(clock); stopB.style.display='none'; busy(false); };
+    // reviewJob: set only while the layout review runs, when complete()'s own abort listener is already gone, so aborting must end the server job here
+    let reviewJob=null;
+    const halt=(abort)=>{ h.jobs?.done(); if(abort&&ac&&reviewJob){ window.PAChat.finishTemplate(reviewJob,true); } reviewJob=null; if(abort&&ac) ac.abort(); ac=null; clearInterval(clock); stopB.style.display='none'; busy(false); };
     // fn(signal) -> a studio result. ONLY r.svg — sanitize()'s output — is ever drawn.
     async function run(fn,nameHint){
       halt(true); const my=++tok, signal=(ac=new AbortController()).signal, t0=Date.now(); last=fn;
@@ -163,7 +165,7 @@ window.PAStationeryPicker=(function(){
       if(nameHint&&!name.value) name.value=nameHint;
       show(true); say(msg,r.note||'');
       if(h.shouldReview()){
-        checking=true; tick();
+        checking=true; tick(); reviewJob=job&&r.convoId?{...job,convoId:r.convoId}:null;
         try{
           const c=await S.thumb({id:'draft',svg:r.svg},S.PAGE_W);
           if(my!==tok) return r;
@@ -184,6 +186,7 @@ window.PAStationeryPicker=(function(){
           if(my===tok) say(msg,'未能完成检查，已保留原稿 · Check unavailable. Original kept.');
         }
       }
+      if(my===tok) reviewJob=null;
       if(my===tok&&o.autoSave){ clearInterval(clock); stopB.style.display='none'; await save(false,job); }
       if(my===tok) halt(false);
       return r;
