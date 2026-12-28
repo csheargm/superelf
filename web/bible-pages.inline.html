@@ -183,6 +183,7 @@ window.PABiblePages=(()=>{
       if(e.pointerType!=='pen') return;
       lastPen=performance.now();
       if(start) cancel();
+      if(e.type==='pointerdown'&&list.contains(e.target)) PABibleFirst.finishTurn();
     }
     for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])
       window.addEventListener(type,pen,{capture:true,passive:true});

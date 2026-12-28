@@ -84,6 +84,8 @@
   function cancelDrag(){
     if(preview) preview.finish();
   }
+  // Once released, the new verses are already in place. Uncover them on the first pen contact.
+  function finishTurn(){ endTurn?.(); }
   function drag(wrap,dir,marks,start,t){
     if(!preview||preview.dir!==dir) preview=snapshot(wrap,dir,marks,start);
     preview?.move(t);
@@ -94,7 +96,7 @@
     page?.release();
   }
   function snapshot(wrap,dir,marks,start){
-    if(endTurn) endTurn();
+    finishTurn();
     if(!dir||!window.PANoteCurl||window.PANoteBook?.turnMode()!=='curl') return;
     const r=wrap.getBoundingClientRect(), W=r.width, H=r.height;
     if(!W||!H||!wrap.querySelector('.verse')) return;
@@ -140,6 +142,6 @@
     for(const t of TOUCHED) win.addEventListener(t,off,{capture:true,passive:true});
     return ()=>calm;
   }
-  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,TOUCHED,on,run,watchPen,loadingLater,turn,drag,cancelDrag,untouched,place:()=>at,loadingMs:()=>loadMs};
+  window.PABibleFirst={KIND,ASK_MS,TXT,WAIT_KEY,TOUCHED,on,run,watchPen,loadingLater,turn,drag,cancelDrag,finishTurn,untouched,place:()=>at,loadingMs:()=>loadMs};
 })();
 </script>

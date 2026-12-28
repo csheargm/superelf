@@ -482,7 +482,15 @@ test('[webkit-ci] resting fingers and Pencil takeover never leave a Bible curl o
     assert.deepEqual(result,{rested:false,large:false,early:true,afterPen:false,writing:false,ink:1,stayed:true});
     await frame.waitForTimeout(450);
     await frame.evaluate(()=>Promise.all([...inkSaves.values()].map(v=>v.run)));
-    const next=await swipe(frame,1);
-    assert.ok(next.y>0&&next.curl,'a deliberate finger turn still curls after writing');
+    const landing=await frame.evaluate(async()=>{
+      const list=document.querySelector('#verses'),before=INK.groups().length;
+      PABiblePages.turn(list,1,INK);
+      const top=list.scrollTop, curling=!!document.querySelector('.pbf-turn');
+      const stroke=__pen.stroke({id:77,pts:[[330,320],[360,322],[390,320]],dt:12},(a,b)=>[a,b]);
+      const covered=!!document.querySelector('.pbf-turn');
+      await stroke;
+      return {turned:top>0,curling,covered,stayed:list.scrollTop===top,ink:INK.groups().length-before};
+    });
+    assert.deepEqual(landing,{turned:true,curling:true,covered:false,stayed:true,ink:1});
   }finally{await reader.stop();}
 });
