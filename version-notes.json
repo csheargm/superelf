@@ -1,4 +1,13 @@
 {
+  "v6.6.1": {
+    "date": "2026-12-27",
+    "time": "2026-12-28T03:50:26.683Z",
+    "features": [],
+    "fixes": [
+      "fix: 圣经手写防误翻 · Ignore resting hands and clear the Bible page curl when the Pencil touches down"
+    ],
+    "through": "c802357a2d6009a5a95f149c2e67b4be3470f7b5"
+  },
   "v6.6.0": {
     "date": "2026-12-27",
     "time": "2026-12-27T20:05:47.822Z",
