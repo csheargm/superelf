@@ -439,3 +439,58 @@ test('[webkit-ci] verse handwriting stays on the same line across reading modes,
     await check('reopened in daylight');
   }finally{await ctx.close();await reader.stop();}
 });
+
+test('[webkit-ci] resting fingers and Pencil takeover never leave a Bible curl over the writing',{skip,timeout:60000},async()=>{
+  // The settings tests above save Slide. Use a fresh reader with Curl enabled.
+  const reader=await startBible();
+  const ctx=await reader.browser.newContext({viewport:{width:1180,height:820},hasTouch:true,reducedMotion:'no-preference'});
+  try{
+    const {frame}=await openBible(reader,ctx);
+    await frame.evaluate(()=>PAAppBar.hold(true));
+    await frame.locator('#bm-pages').click();
+    const result=await frame.evaluate(async()=>{
+      const list=document.querySelector('#verses'), before=chapter,top=list.scrollTop;
+      const fold=()=>!!document.querySelector('.pbf-turn');
+      function send(type,x,ms,radiusX=8){
+        const t={clientX:x,clientY:330,touchType:'direct',target:list,identifier:1,radiusX};
+        const e=new Event(type,{bubbles:true,cancelable:true});
+        Object.defineProperty(e,'timeStamp',{value:ms});
+        Object.assign(e,{touches:type==='touchend'?[]:[t],changedTouches:[t]});
+        list.dispatchEvent(e);
+        return fold();
+      }
+      send('touchstart',960,100);
+      send('touchmove',958,200);
+      const rested=send('touchmove',947,600);
+      send('touchcancel',947,620);
+      send('touchstart',960,700);
+      const large=send('touchmove',940,720,65);
+      send('touchcancel',940,725);
+      send('touchstart',960,800);
+      const early=send('touchmove',948,820);
+      const r=document.querySelector('.verse .ven').getBoundingClientRect(), y=r.top+12;
+      const n=INK.groups().length;
+      await __pen.stroke({id:76,pts:[[r.left+12,y],[r.left+60,y+1],[r.left+90,y]],dt:12},(a,b)=>[a,b]);
+      const afterPen=fold();
+      send('touchend',800,930);
+      await new Promise(resolve=>setTimeout(resolve,700));
+      send('touchstart',960,1700);
+      const writing=send('touchmove',950,1720);
+      send('touchcancel',950,1730);
+      return {rested,large,early,afterPen,writing,ink:INK.groups().length-n,stayed:chapter===before&&list.scrollTop===top};
+    });
+    assert.deepEqual(result,{rested:false,large:false,early:true,afterPen:false,writing:false,ink:1,stayed:true});
+    await frame.waitForTimeout(450);
+    await frame.evaluate(()=>Promise.all([...inkSaves.values()].map(v=>v.run)));
+    const landing=await frame.evaluate(async()=>{
+      const list=document.querySelector('#verses'),before=INK.groups().length;
+      PABiblePages.turn(list,1,INK);
+      const top=list.scrollTop, curling=!!document.querySelector('.pbf-turn');
+      const stroke=__pen.stroke({id:77,pts:[[330,320],[360,322],[390,320]],dt:12},(a,b)=>[a,b]);
+      const covered=!!document.querySelector('.pbf-turn');
+      await stroke;
+      return {turned:top>0,curling,covered,stayed:list.scrollTop===top,ink:INK.groups().length-before};
+    });
+    assert.deepEqual(landing,{turned:true,curling:true,covered:false,stayed:true,ink:1});
+  }finally{await reader.stop();}
+});

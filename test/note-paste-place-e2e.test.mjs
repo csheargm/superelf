@@ -133,6 +133,8 @@ test('Paste goes to the last tap; a Copy pasted after a scroll lands at the visi
 test('a long-press on empty paper offers Paste at that point', { skip }, async () => {
   const { ctx, page, frame } = await open('plong');
   await cutMid(page, frame);
+  // The shell receives the clip asynchronously, after the pad shows its Paste button.
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('pa_inkclip'))?.sel,null,{timeout:5000});
   // Age the stored cut, then check the button retires without losing the cut.
   await page.evaluate(()=>{
     const clip=JSON.parse(localStorage.getItem('pa_inkclip'));

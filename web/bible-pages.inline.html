@@ -174,18 +174,36 @@ window.PABiblePages=(()=>{
   // Pose on the first horizontal movement. Only a completed swipe changes the reading position.
   function gestures(threshold,palm){
     // Use the notebook's direction thresholds. No speed gate for reading.
-    const {arm,ratio,still}=PANote.swipe;
-    let start=null;
+    const {arm,ratio,still,holdMs,penRecentMs,palmPx}=PANote.swipe;
+    let start=null, lastPen=-Infinity;
     const cancel=()=>{ start=null; PABibleFirst.cancelDrag(); };
-    const blocked=()=>palm()||String(window.getSelection());
+    // A stationary hand sends no touchmove when the Pencil lands. Drop its fold immediately,
+    // including when the Pencil writes in the adjoining notes pane. Leave taps to the reader.
+    function pen(e){
+      if(e.pointerType!=='pen') return;
+      lastPen=performance.now();
+      if(start) cancel();
+      if(e.type==='pointerdown'&&list.contains(e.target)) PABibleFirst.finishTurn();
+    }
+    for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])
+      window.addEventListener(type,pen,{capture:true,passive:true});
+    const blocked=t=>palm()||performance.now()-lastPen<penRecentMs||t.touchType==='stylus'||
+      2*Math.max(t.radiusX||0,t.radiusY||0)>palmPx||String(window.getSelection());
+    function resting(e,t){
+      if(blocked(t)||t.identifier!==start.id) return true;
+      if(start.moving) return false;
+      if(e.timeStamp-start.time>holdMs) return true;
+      start.moving=Math.abs(t.clientX-start.x)+Math.abs(t.clientY-start.y)>=still;
+      return false;
+    }
     list.addEventListener('touchstart',e=>{
       cancel();
       const t=e.touches[0];
-      if(e.touches.length===1&&t.touchType!=='stylus'&&!blocked()) start={x:t.clientX,y:t.clientY};
+      if(e.touches.length===1&&!blocked(t)) start={x:t.clientX,y:t.clientY,id:t.identifier,time:e.timeStamp};
     },{passive:true});
     list.addEventListener('touchmove',e=>{
       if(!start) return;
-      if(e.touches.length!==1||blocked()) return cancel();
+      if(e.touches.length!==1||resting(e,e.touches[0])) return cancel();
       const t=e.touches[0],dx=t.clientX-start.x,dy=t.clientY-start.y;
       // Show an early horizontal fold, but don't reject a turn on initial finger jitter.
       const ax=Math.abs(dx),ay=Math.abs(dy);
@@ -195,7 +213,7 @@ window.PABiblePages=(()=>{
     },{passive:true});
     list.addEventListener('touchend',e=>{
       const t=e.changedTouches?.[0];
-      if(!start||!t||blocked()) return cancel();
+      if(!start||!t||resting(e,t)) return cancel();
       const dx=t.clientX-start.x,dy=t.clientY-start.y;
       if(Math.abs(dx)<threshold||Math.abs(dx)<ratio*Math.abs(dy)) return cancel();
       const d=dx<0?1:-1;
