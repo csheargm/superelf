@@ -193,22 +193,25 @@ window.PABiblePages=(()=>{
       if(blocked(t)||t.identifier!==start.id) return true;
       if(start.moving) return false;
       if(e.timeStamp-start.time>holdMs) return true;
-      start.moving=Math.abs(t.clientX-start.x)+Math.abs(t.clientY-start.y)>=still;
+      // A pinky can shift a few pixels before settling. On tablets that must neither
+      // start a curl nor defeat the hold guard. Keep the phone's early thumb response.
+      const dx=Math.abs(t.clientX-start.x),dy=Math.abs(t.clientY-start.y);
+      start.moving=start.phone?dx+dy>=still:dx>=arm&&dx>=ratio*dy;
       return false;
     }
     list.addEventListener('touchstart',e=>{
       cancel();
       const t=e.touches[0];
-      if(e.touches.length===1&&!blocked(t)) start={x:t.clientX,y:t.clientY,id:t.identifier,time:e.timeStamp};
+      if(e.touches.length===1&&!blocked(t)) start={x:t.clientX,y:t.clientY,id:t.identifier,time:e.timeStamp,phone:window.PANotePhone?.isPhone()};
     },{passive:true});
     list.addEventListener('touchmove',e=>{
       if(!start) return;
       if(e.touches.length!==1||resting(e,e.touches[0])) return cancel();
       const t=e.touches[0],dx=t.clientX-start.x,dy=t.clientY-start.y;
-      // Show an early horizontal fold, but don't reject a turn on initial finger jitter.
+      // Ignore initial jitter without rejecting the rest of the swipe.
       const ax=Math.abs(dx),ay=Math.abs(dy);
       if(ax+ay>=arm&&ay>ax) return cancel();
-      if(ax<=still||ax<ratio*ay) return PABibleFirst.cancelDrag();
+      if(!start.moving||ax<=still||ax<ratio*ay) return PABibleFirst.cancelDrag();
       PABibleFirst.drag(list,dx<0?1:-1,INK,start,t);
     },{passive:true});
     list.addEventListener('touchend',e=>{
