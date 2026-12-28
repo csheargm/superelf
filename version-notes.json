@@ -1,4 +1,13 @@
 {
+  "v6.6.3": {
+    "date": "2026-12-28",
+    "time": "2026-12-28T22:43:09.538Z",
+    "features": [],
+    "fixes": [
+      "fix: 圣经手写防误翻 · Keep tablet Bible pages still when a resting finger shifts before writing"
+    ],
+    "through": "efa8ee986f70b02614422077da32816a92fcd060"
+  },
   "v6.6.2": {
     "date": "2026-12-28",
     "time": "2026-12-28T12:17:58.057Z",
