@@ -1,4 +1,13 @@
 {
+  "v6.6.2": {
+    "date": "2026-12-28",
+    "time": "2026-12-28T12:17:58.057Z",
+    "features": [],
+    "fixes": [
+      "fix: 排版检查时取消不再保存设计，多设备同时保存模板不丢失 · Cancel during the layout check no longer saves the design later; templates saved on two devices at once are both kept"
+    ],
+    "through": "ba4054e8d3417daa769d734e6cd11f39cd344b7f"
+  },
   "v6.6.1": {
     "date": "2026-12-27",
     "time": "2026-12-28T03:50:26.683Z",
