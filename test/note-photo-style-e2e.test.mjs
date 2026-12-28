@@ -63,9 +63,14 @@ async function pixels(f,im){
 test('Journal photo style preserves the original and survives reopening, printing and reset',{skip,timeout:90000},async()=>{
   const ctx=await newContext({viewport:{width:820,height:1180},hasTouch:true,isMobile:true});
   try{
-    const page=await ctx.newPage(), errors=[];
-    page.setDefaultTimeout(9000);
-    page.on('pageerror',e=>errors.push(e.message));
+    const errors=[];
+    const newPage=async()=>{
+      const tab=await ctx.newPage();
+      tab.setDefaultTimeout(9000);
+      tab.on('pageerror',e=>errors.push(e.message));
+      return tab;
+    };
+    let page=await newPage();
     let f=await openJournal(page);
     await upload(page,f);
     const im=saved()[0];
@@ -85,6 +90,9 @@ test('Journal photo style preserves the original and survives reopening, printin
     assert.deepEqual(styled.photoStyle,{frame:'instant',edge:'tape',filter:'mono',angle:-7,shadow:true,caption:'Sunset'});
     for(const k of ['path','w','h','x','y']) assert.equal(styled[k],im[k]);
     await f.evaluate(async()=>{await flushAll();await PAAppPrefs.whenIdle();});
+    // Reopen on the same device without navigating over WebKit's in-flight offline prefetch.
+    await page.close();
+    page=await newPage();
     await page.setViewportSize({width:390,height:844});
     let downloads=0;
     page.on('request',r=>{if(new URL(r.url()).pathname==='/api/data/'+im.path) downloads++;});
