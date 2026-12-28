@@ -120,10 +120,10 @@ window.PAStationeryPicker=(function(){
     const busy=(on)=>{ name.disabled=how.disabled=h.model.disabled=h.check.disabled=on; guarded.forEach(el=>el.querySelectorAll('button').forEach(b=>{ b.disabled=on&&b!==stopB; })); };
     const keepB=btn('',T.keep,()=>save(true)), tweakB=btn('',T.tweak,()=>{ const t=how.value.trim(); if(t&&cur) run((signal,templateJob)=>ST().tweak(h.ai,cur.svg,t,{convoId:templateJob?null:cur.convoId,signal,templateJob})); });
     const againB=btn('',T.again,()=>{ if(last) run(last); });
-    const stopB=btn('',T.cancel,()=>{ if(!ac) return; tok++; halt(true); failed(ST().CANCELLED); });
+    const stopB=btn('',T.cancel,()=>{ if(!ac) return; tok++; if(doneJob) window.PAChat.finishTemplate(doneJob); halt(true); failed(ST().CANCELLED); });
     const r1=mk('div','pst-row'), r2=mk('div','pst-row');
     r1.append(name,keepB); r2.append(how,tweakB);
-    let original=null;
+    let original=null, doneJob=null;                         // doneJob: the run's server job once its design has ARRIVED
 
     const useLabel='使用 · Use';
     const reusable=()=>cur?.ref&&cur.keptName===name.value&&cur.keptSvg===cur.svg&&S.has(cur.ref);
@@ -144,7 +144,8 @@ window.PAStationeryPicker=(function(){
     const failed=(why)=>{ say(msg,why,true); show(!!cur); againB.style.display=''; };
     // Ends the live run's ticker and Cancel; with abort, its signal too, so the job behind it stops
     // (the server kills the model). Whatever ends a run — its answer, reset, a newer run, Cancel — comes here.
-    const halt=(abort)=>{ h.jobs?.done(); if(abort&&ac) ac.abort(); ac=null; clearInterval(clock); stopB.style.display='none'; busy(false); };
+    // Cancel after the design arrived (layout check): aborting stops nothing the server holds, so Cancel acknowledges doneJob; else Templates saves it next visit.
+    const halt=(abort)=>{ h.jobs?.done(); doneJob=null; if(abort&&ac) ac.abort(); ac=null; clearInterval(clock); stopB.style.display='none'; busy(false); };
     // fn(signal) -> a studio result. ONLY r.svg — sanitize()'s output — is ever drawn.
     async function run(fn,nameHint){
       halt(true); const my=++tok, signal=(ac=new AbortController()).signal, t0=Date.now(); last=fn;
@@ -154,7 +155,7 @@ window.PAStationeryPicker=(function(){
       const tick=()=>say(msg,checking?'检查排版中 · Checking layout…':working(Math.floor((Date.now()-t0)/1000))+(o.autoSave?' · 可离开，完成后自动保存 · You can leave this screen. Saves automatically.':'')); tick(); clock=setInterval(tick,TICK_MS);
       const r=await fn(signal,job); if(my!==tok) return r;        // reset, superseded or cancelled meanwhile: a late answer writes nothing
       if(!r.ok){ halt(false); failed(r.reason); h.jobs?.refresh(); return r; }
-      const first=await S.thumb({id:'draft',svg:r.svg},Math.round(PREV_W*dpr()));
+      doneJob=job&&r.convoId?{...job,convoId:r.convoId}:null; const first=await S.thumb({id:'draft',svg:r.svg},Math.round(PREV_W*dpr()));
       if(my!==tok) return r;
       if(!first){ halt(false); failed('无法预览 · Could not preview'); return r; }
       drawPreview(cv,first,PREV_W,PREV_H);

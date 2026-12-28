@@ -11,6 +11,7 @@ window.PAStationery=(function(){
   const SAN=window.PAStationerySanitize, sanitize=SAN.sanitize, PAGE_W=SAN.PAGE_W, PAGE_H=SAN.PAGE_H;
   const MAX_RASTERS=4;                          // bitmaps kept per page; each screen one is ~3-7M px
   const PRIME_MS=4000;                          // how long print waits for a design to decode
+  const INDEX_TRIES=3;   // merges per background save when another device keeps overwriting the index; guessed, a 2nd collision is already rare
   const DIR='templates/', INDEX=DIR+'index.json', PIC_INDEX=DIR+'pictures.json';   // "My templates" in the HOST's data namespace
   // A table looked up by a template file's or a notebook's own value has NO prototype, so a value
   // such as 'constructor', 'toString' or '__proto__' is not an entry. The value must also be a string:
@@ -96,16 +97,24 @@ window.PAStationery=(function(){
     // The index is the source of truth: never written over one we could not read, adopted only once written.
     // A background design can finish after another device has added templates.
     // Merge with the latest library index, without downloading the templates again.
+    // The host has no conditional write, so a background save reads the index back: when another device's write
+    // replaced ours (our change is missing), it merges again. INDEX_TRIES bounds it. 写后回读，被覆盖则重新合并。
     const setIndex=(next,refresh=false)=>serial(async()=>{
-      if(refresh){
+      if(!refresh) return setIndexNow(next);
+      for(let i=1;;i++){
         const r=await io.read(INDEX);
         if(r.status==='failed') return {ok:false,error:r.error};
         if(r.status==='loaded'){
           if(!Array.isArray(r.data?.ids)) return {ok:false,error:'无法读取模板 · Cannot read template list'};
           ids=r.data.ids.filter(id=>typeof id==='string');
         }
+        const w=await setIndexNow(next); if(!w.ok) return w;
+        const c=await io.read(INDEX);                       // unreadable now: our write succeeded, the next save merges
+        if(c.status!=='loaded'||!Array.isArray(c.data?.ids)) return w;
+        const got=c.data.ids.filter(id=>typeof id==='string'), want=next(got);
+        if(want.length===got.length&&want.every((id,k)=>id===got[k])) return w;
+        if(i>=INDEX_TRIES) return {ok:false,error:'模板库正被另一台设备修改，请重试 · Another device is changing the templates. Try again.'};
       }
-      return setIndexNow(next);
     });
     async function setIndexNow(next){
       if(ids===null){ const l=await loadMine(); if(!l.ok&&ids===null) return l; }

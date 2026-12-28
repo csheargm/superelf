@@ -721,6 +721,13 @@ Follow-ups:
   through toggle() (it does today); no browser check yet. (feat/bible-panes session 2)
 
 ## Journal stationery · 信纸
+- Cancel during the layout check, narrow race: when a background() refresh already has templateJobs() in flight
+  at the Cancel click, its list still shows the job as ready and done() has cleared `current`, so that one loop
+  saves the cancelled design (web/stationery-studio.inline.html refresh). Fix: remember acknowledged job ids in
+  background() and skip them. Read in the code by the reviewer, not tried. (nightly 2026-12-28)
+- The template index merge (web/stationery-ui.inline.html setIndex) reads back after writing because the host has
+  no conditional write; a write by another device between the read-back and the next read is still possible. The
+  root fix is the If-Match conditional write noted under reading ribbons. (nightly 2026-12-28)
 - A `sanitize()` re-check cannot be stopped while it runs; the deadline is checked between checks
   (about 35 ms at 300 KB on a Mac). Bounded, not interruptible. (simplify, R13 round 5)
 - Work units are not time (a unit costs 0.01-0.6 µs by walk); the 150 ms deadline is the real

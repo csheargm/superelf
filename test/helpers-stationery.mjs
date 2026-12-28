@@ -182,10 +182,11 @@ export function fakePhoto({ cap = 0, maxEdge = 1600 } = {}) {
     fits: (bytes) => !cap || bytes <= cap };
 }
 // Load the shipped studio against a loaded PAStationery. `mutate` must match (mutation testing).
-export function loadStudio(S, { photo = fakePhoto(), document = fakeCanvasDoc(), mutate } = {}) {
+// `win` adds to the studio's window (e.g. addEventListener, for background()).
+export function loadStudio(S, { photo = fakePhoto(), document = fakeCanvasDoc(), mutate, win } = {}) {
   let src = scriptBody(STUDIO_HTML);
   if (mutate) { const before = src; src = mutate(src); assert.notEqual(src, before, 'the mutation matched nothing — it would prove nothing'); }
-  const window = { PAStationery: S, PAPhoto: photo };
+  const window = { PAStationery: S, PAPhoto: photo, ...win };
   // eslint-disable-next-line no-new-func
   new Function('window', 'document', src)(window, document);
   assert.ok(window.PAStationeryStudio, 'the studio defines window.PAStationeryStudio');
@@ -244,8 +245,9 @@ export function loadPicker(S, ST, { mutate, win } = {}) {
 // the host's mount options (e.g. its paper()). end() presses Cancel and answers every turn still out, so a live
 // run's elapsed-time ticker (a REAL setInterval) and the studio's wait timer stop even when an assertion threw
 // first: register it with t.after, or a failing test leaves node --test running with no summary.
-export function mountStudio(mutate, studioMutate, channel, win, opts, globals) {
-  const S = loadStationery({ globals }), ST = loadStudio(S, { mutate: studioMutate });
+// `studioOpts` adds to loadStudio's options (its document and window).
+export function mountStudio(mutate, studioMutate, channel, win, opts, globals, studioOpts) {
+  const S = loadStationery({ globals }), ST = loadStudio(S, { mutate: studioMutate, ...studioOpts });
   const pending = []; const ai = channel || ((message, o) => new Promise((res) => pending.push({ message, o, res })));
   const host = new FakeEl('div'), list = new FakeEl('div'); host.append(list);
   const { picker } = loadPicker(S, ST, { mutate, win });
