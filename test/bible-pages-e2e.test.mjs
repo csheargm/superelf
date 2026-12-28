@@ -259,7 +259,7 @@ test('[webkit-ci] Bible curl tracks the finger before release and cancels withou
         return document.querySelector('.pbf-turn .pbf-paper')?.dataset.fold;
       }
       send('touchstart',960);
-      const early=send('touchmove',952),later=send('touchmove',860);
+      const drift=send('touchmove',952),early=send('touchmove',926),later=send('touchmove',860);
       const live=list.querySelector('.ven').getBoundingClientRect();
       const clone=document.querySelector('.pbf-turn .pbf-paper .ven').getBoundingClientRect();
       const aligned=Math.abs(live.width-clone.width)<1&&Math.abs(live.height-clone.height)<1;
@@ -275,9 +275,10 @@ test('[webkit-ci] Bible curl tracks the finger before release and cancels withou
       send('touchmove',810);
       const layer=document.querySelector('.pbf-turn');
       send('touchend',800);
-      return {early,later,aligned,cancelled,vertical,short,stayed,same:!!layer&&layer.isConnected,before};
+      return {drift,early,later,aligned,cancelled,vertical,short,stayed,same:!!layer&&layer.isConnected,before};
     });
     assert.ok(state.aligned,'line wrapping stays aligned with ink during the curl');
+    assert.ok(!state.drift,'an 8px shift of a resting finger must not show a curl');
     assert.ok(state.early);
     assert.notEqual(state.early,state.later);
     assert.ok(!state.cancelled&&!state.vertical&&!state.short&&state.stayed&&state.same,JSON.stringify(state));
@@ -287,6 +288,26 @@ test('[webkit-ci] Bible curl tracks the finger before release and cancels withou
     await chapterReady(frame,state.before);
     await settled(frame);
   }finally{await ctx.close();}
+});
+
+test('[webkit-ci] Bible 8px drift waits on portrait tablets and follows a phone thumb',{skip,timeout:30000},async()=>{
+  for(const width of [820,390]){
+    const ctx=await bible.browser.newContext({viewport:{width,height:1180},hasTouch:true,reducedMotion:'no-preference'});
+    try{
+      const {frame}=await openBible(bible,ctx);
+      const preview=await frame.evaluate(()=>{
+        const list=document.querySelector('#verses');
+        for(const [type,clientX] of [['touchstart',310],['touchmove',302]]){
+          const t={clientX,clientY:330,touchType:'direct',target:list,identifier:1};
+          const e=new Event(type,{bubbles:true,cancelable:true});
+          Object.assign(e,{touches:[t],changedTouches:[t]});
+          list.dispatchEvent(e);
+        }
+        return !!document.querySelector('.pbf-turn');
+      });
+      assert.equal(preview,width===390,'curl preview at width '+width);
+    }finally{await ctx.close();}
+  }
 });
 
 test('[webkit-ci] Bible verse Curl follows the saved Settings choice over Reduce Motion',{skip,timeout:90000},async()=>{
@@ -460,14 +481,14 @@ test('[webkit-ci] resting fingers and Pencil takeover never leave a Bible curl o
         return fold();
       }
       send('touchstart',960,100);
-      send('touchmove',958,200);
-      const rested=send('touchmove',947,600);
-      send('touchcancel',947,620);
+      const drift=send('touchmove',948,200);
+      const rested=send('touchmove',869,600);
+      send('touchend',869,620);
       send('touchstart',960,700);
-      const large=send('touchmove',940,720,65);
+      const large=send('touchmove',910,720,65);
       send('touchcancel',940,725);
       send('touchstart',960,800);
-      const early=send('touchmove',948,820);
+      const early=send('touchmove',920,820);
       const r=document.querySelector('.verse .ven').getBoundingClientRect(), y=r.top+12;
       const n=INK.groups().length;
       await __pen.stroke({id:76,pts:[[r.left+12,y],[r.left+60,y+1],[r.left+90,y]],dt:12},(a,b)=>[a,b]);
@@ -475,11 +496,11 @@ test('[webkit-ci] resting fingers and Pencil takeover never leave a Bible curl o
       send('touchend',800,930);
       await new Promise(resolve=>setTimeout(resolve,700));
       send('touchstart',960,1700);
-      const writing=send('touchmove',950,1720);
+      const writing=send('touchmove',920,1720);
       send('touchcancel',950,1730);
-      return {rested,large,early,afterPen,writing,ink:INK.groups().length-n,stayed:chapter===before&&list.scrollTop===top};
+      return {drift,rested,large,early,afterPen,writing,ink:INK.groups().length-n,stayed:chapter===before&&list.scrollTop===top};
     });
-    assert.deepEqual(result,{rested:false,large:false,early:true,afterPen:false,writing:false,ink:1,stayed:true});
+    assert.deepEqual(result,{drift:false,rested:false,large:false,early:true,afterPen:false,writing:false,ink:1,stayed:true});
     await frame.waitForTimeout(450);
     await frame.evaluate(()=>Promise.all([...inkSaves.values()].map(v=>v.run)));
     const landing=await frame.evaluate(async()=>{
