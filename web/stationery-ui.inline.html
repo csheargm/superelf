@@ -108,6 +108,11 @@ window.PAStationery=(function(){
           if(!Array.isArray(r.data?.ids)) return {ok:false,error:'无法读取模板 · Cannot read template list'};
           ids=r.data.ids.filter(id=>typeof id==='string');
         }
+        const r2=await io.read(INDEX);                      // changed since the first read: our merge is stale, merge again
+        if(r2.status==='loaded'&&JSON.stringify(r2.data?.ids)!==JSON.stringify(r.data?.ids)){
+          if(i>=INDEX_TRIES) return {ok:false,error:'模板库正被另一台设备修改，请重试 · Another device is changing the templates. Try again.'};
+          continue;
+        }
         const w=await setIndexNow(next); if(!w.ok) return w;
         const c=await io.read(INDEX);                       // unreadable now: our write succeeded, the next save merges
         if(c.status!=='loaded'||!Array.isArray(c.data?.ids)) return w;

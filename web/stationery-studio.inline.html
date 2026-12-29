@@ -179,6 +179,7 @@ window.PAStationeryStudio=(function(){
   function background(store,visible,notice){
     const chat=window.PAChat;
     let current=null, timer=0, loading=false;
+    const cancelled=new Set();                                 // jobs the user cancelled: an in-flight refresh must not save them
     function start(name){
       const id=Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n.toString(16).padStart(2,'0')).join('');
       current={id,name}; return current;
@@ -191,7 +192,7 @@ window.PAStationeryStudio=(function(){
         if(!list.ok) return;
         let pending=false;
         for(const job of list.convos){
-          if(job.id===current?.id) continue;
+          if(job.id===current?.id||cancelled.has(job.id)) continue;
           if(job.state==='running'){ pending=true; continue; }
           if(job.state==='failed'){
             notice('设计未完成 · Design failed. Please try again.',true);
@@ -201,6 +202,7 @@ window.PAStationeryStudio=(function(){
           if(!reply.ok) continue;
           const msg=reply.data?.messages?.[job.answer];
           if(msg?.role!=='md') continue;
+          if(cancelled.has(job.id)) continue;
           const draft=checked(msg.text,job.convoId);
           if(!draft.ok){ notice(draft.reason,true); await chat.finishTemplate(job); continue; }
           const result=await keep(store,{svg:draft.svg,name:job.name,job});
@@ -217,7 +219,7 @@ window.PAStationeryStudio=(function(){
     }
     document.addEventListener('visibilitychange',refresh);
     window.addEventListener('online',refresh);
-    return {start,refresh,done(){ current=null; }};
+    return {start,refresh,done(){ current=null; }, cancel(id){ cancelled.add(id); }};
   }
   function refreshModels({model,check,reviewLabel,caption},mk,available){
     const previous=model.value;
