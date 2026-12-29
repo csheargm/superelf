@@ -70,7 +70,7 @@ import { jobsView, readAuditTail, humanSchedule } from './lib/jobstatus.mjs';
 import { adminConfigView, applyConfigWrite } from './lib/adminconfig.mjs';
 import { runCodex as runCodexRaw } from './lib/codex.mjs';
 import { laneRunner } from './lib/model-review-agent.mjs';
-import { appOriginated, agentConfined, convoTag, convoReachable, laneArgs, appJailArgs, appReadArgs, ownerCodeDenies } from './lib/agent-origin.mjs';
+import { appOriginated, agentConfined, convoTag, convoReachable, laneArgs, appJailArgs, appReadArgs, ownerCodeDenies, withAskWeb, ASK_WEB_NOTE } from './lib/agent-origin.mjs';
 import { makeJailWatch } from './lib/app-edit-jail.mjs';
 import { cleanReply, scrubPaths, pathScrubStream, REPLY_EMPTY_TEXT } from './lib/reply-clean.mjs';
 import { appOrderChange, nextAppOrder, shelfShown, APP_ORDER_NO_OWN_APP } from './lib/app-order.mjs';
@@ -3271,7 +3271,7 @@ async function handleRequest(req, res) {
       res.flushHeaders?.();
       const beat = setInterval(() => { if (!res.writableEnded) res.write(' '); }, 20000); // whitespace heartbeat; JSON.parse ignores leading spaces
       try {
-        const r = await enqueue(() => runAgent(message, agentArgs(user, fastBaseArgs(user, origin), origin), wsDir(user), 5 * 60000, agentCapabilities(laneRole(user, origin), APP_CONTRACT, userLangRule(user, lang))));
+        const r = await enqueue(() => runAgent(message, withAskWeb(agentArgs(user, fastBaseArgs(user, origin), origin)), wsDir(user), 5 * 60000, `${agentCapabilities(laneRole(user, origin), APP_CONTRACT, userLangRule(user, lang))}\n\n${ASK_WEB_NOTE}`));   // Ask AI reads the web (stocks…): read-only tools on the confined lane
         clearInterval(beat);
         res.end(JSON.stringify({ ok: r.ok, text: r.text }));
       } catch (e) { clearInterval(beat); if (!res.writableEnded) res.end(JSON.stringify({ ok: false, text: turnErrorText(null, e) })); }
