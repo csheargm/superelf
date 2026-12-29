@@ -1,4 +1,13 @@
 {
+  "v6.6.4": {
+    "date": "2026-12-29",
+    "time": "2026-12-29T12:17:30.053Z",
+    "features": [],
+    "fixes": [
+      "fix: 取消的设计不再被后台刷新保存，两台设备同时保存模板更不易丢失 · A cancelled design is no longer saved by a background refresh; templates saved on two devices at once are kept more reliably"
+    ],
+    "through": "5f4f51e0e5a69fe2cf65628758bf11dc778229fd"
+  },
   "v6.6.3": {
     "date": "2026-12-28",
     "time": "2026-12-28T22:43:09.538Z",
