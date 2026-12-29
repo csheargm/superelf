@@ -120,7 +120,7 @@ window.PAStationeryPicker=(function(){
     const busy=(on)=>{ name.disabled=how.disabled=h.model.disabled=h.check.disabled=on; guarded.forEach(el=>el.querySelectorAll('button').forEach(b=>{ b.disabled=on&&b!==stopB; })); };
     const keepB=btn('',T.keep,()=>save(true)), tweakB=btn('',T.tweak,()=>{ const t=how.value.trim(); if(t&&cur) run((signal,templateJob)=>ST().tweak(h.ai,cur.svg,t,{convoId:templateJob?null:cur.convoId,signal,templateJob})); });
     const againB=btn('',T.again,()=>{ if(last) run(last); });
-    const stopB=btn('',T.cancel,()=>{ if(!ac) return; tok++; if(doneJob) window.PAChat.finishTemplate(doneJob); halt(true); failed(ST().CANCELLED); });
+    const stopB=btn('',T.cancel,()=>{ if(!ac) return; tok++; h.jobs?.cancel(doneJob); if(doneJob) window.PAChat.finishTemplate(doneJob); halt(true); failed(ST().CANCELLED); });
     const r1=mk('div','pst-row'), r2=mk('div','pst-row');
     r1.append(name,keepB); r2.append(how,tweakB);
     let original=null, doneJob=null;                         // doneJob: the run's server job once its design has ARRIVED
