@@ -11,6 +11,10 @@ window.PAStationery=(function(){
   const SAN=window.PAStationerySanitize, sanitize=SAN.sanitize, PAGE_W=SAN.PAGE_W, PAGE_H=SAN.PAGE_H;
   const MAX_RASTERS=4;                          // bitmaps kept per page; each screen one is ~3-7M px
   const PRIME_MS=4000;                          // how long print waits for a design to decode
+  // Wait between a background index write and its read-back. A device that read the index before our write replaces it
+  // within about one request; a read-back taken at once misses that and the save says ok. Guessed (one slow mobile round
+  // trip), not measured: it narrows the gap, only a conditional write on the host closes it (docs/TODO.md).
+  const INDEX_SETTLE_MS=2000;
   const INDEX_TRIES=3;   // merges per background save when another device keeps overwriting the index; guessed, a 2nd collision is already rare
   const DIR='templates/', INDEX=DIR+'index.json', PIC_INDEX=DIR+'pictures.json';   // "My templates" in the HOST's data namespace
   // A table looked up by a template file's or a notebook's own value has NO prototype, so a value
@@ -109,9 +113,11 @@ window.PAStationery=(function(){
           ids=r.data.ids.filter(id=>typeof id==='string');
         }
         const w=await setIndexNow(next); if(!w.ok) return w;
+        await new Promise(res=>setTimeout(res,io.settleMs??INDEX_SETTLE_MS));
         const c=await io.read(INDEX);                       // unreadable now: our write succeeded, the next save merges
         if(c.status!=='loaded'||!Array.isArray(c.data?.ids)) return w;
         const got=c.data.ids.filter(id=>typeof id==='string'), want=next(got);
+        ids=got; wroteI++;   // adopt what is on the host: it may list another device's templates, and a later save builds on them
         if(want.length===got.length&&want.every((id,k)=>id===got[k])) return w;
         if(i>=INDEX_TRIES) return {ok:false,error:'模板库正被另一台设备修改，请重试 · Another device is changing the templates. Try again.'};
       }

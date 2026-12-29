@@ -5,7 +5,7 @@
 // 排版检查时取消：设计已在服务器上完成，必须确认该任务，否则下次打开模板页会把已取消的设计保存下来。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mountStudio, fakeCanvasDoc, svg, replaceOnce } from './helpers-stationery.mjs';
+import { mountStudio, fakeCanvasDoc, svg, replaceOnce, FakeEl } from './helpers-stationery.mjs';
 import { settle, deferred } from './helpers-timing.mjs';
 
 const GOOD = svg('<rect width="816" height="1056" fill="#fffaf2"/><circle cx="60" cy="60" r="30" fill="#f2b8c6"/>');
@@ -13,23 +13,24 @@ const ACK = "if(doneJob) window.PAChat.finishTemplate(doneJob); ";
 
 // The Journal's Templates screen with background jobs on (autoSave) and a vision lane, so the layout check runs.
 // The check's upload is held open: that is the moment the person presses Cancel.
-function reviewing(t, mutate) {
-  const turns = [], acks = [], saved = [], upload = deferred(); let uploads = 0;
+function reviewing(t, mutate, studioMutate) {
+  const turns = [], acks = [], saved = [], upload = deferred(), listed = deferred(), on = {}; let uploads = 0;
   const ai = (message, o) => new Promise((res) => turns.push({ o, res }));
   const PAChat = { lanes: () => [{ id: 'eye', label: 'Eye', provider: 'ollama', vision: true }],
-    finishTemplate: (job, cancel = false) => { acks.push({ ...job, cancel }); return Promise.resolve({ ok: true }); } };
+    finishTemplate: (job, cancel = false) => { acks.push({ ...job, cancel }); return Promise.resolve({ ok: true }); },
+    templateJobs: () => listed.promise, templateAnswer: async () => ({ ok: true, data: { messages: [{ role: 'md', text: GOOD }] } }) };
   const studio = { ai, store: { saveMine: async (tpl) => { saved.push(tpl); return { ok: true }; } },
     upload: () => { uploads++; return upload.promise; } };
-  const doc = { ...fakeCanvasDoc(), addEventListener() {} };
-  const m = mountStudio(mutate, undefined, ai, { PAChat }, { autoSave: true, studio }, undefined,
-    { document: doc, win: { addEventListener() {} } });
+  const doc = { ...fakeCanvasDoc(), addEventListener(type, fn) { on[type] = fn; } };
+  const m = mountStudio(mutate, studioMutate, ai, { PAChat }, { autoSave: true, studio }, undefined,
+    { document: doc, win: { addEventListener() {}, PAChat } });
   t.after(async () => { upload.resolve({ ok: false }); for (const x of turns) x.res({ ok: false, error: 'test over' }); await m.end(); });
   m.btn('✨').click();
   const check = m.host.querySelectorAll('.pst-review')[0];
   assert.equal(check.value, 'eye', 'the vision lane offers the layout check');
   check.checked = true;
   m.btn('Design ·').click();
-  return { ...m, turns, acks, saved, upload, uploads: () => uploads };
+  return { ...m, turns, acks, saved, upload, listed, refresh: () => on.visibilitychange(), uploads: () => uploads };
 }
 const answer = async (f) => { f.turns[0].res({ ok: true, text: GOOD, convoId: 'convo1', error: '' }); await settle(); };
 
@@ -63,4 +64,28 @@ test('a check that ends by itself saves once and acknowledges once (the main flo
   assert.deepEqual(f.saved, [], 'nothing is saved while the check runs');
   f.upload.resolve({ ok: false }); await settle();   // the check is unavailable: the original is kept and auto-saved
   assert.equal(f.saved.length, 1); assert.equal(f.acks.length, 1); assert.equal(f.acks[0].cancel, false);
+});
+
+// Nightly review 2026-12-29. The Templates screen's job refresh (web/stationery-studio.inline.html background) skips
+// the job the page is running. A refresh already waiting for the job list when Cancel was pressed then met a job that
+// was no longer "the running one", read its finished answer and saved it. A cancelled job is now never saved.
+// 取消时任务列表刷新正在进行：刷新回来后不得保存已取消的设计。
+FakeEl.prototype.getClientRects = () => [{}];   // the Templates screen is on screen, so its refresh runs
+const cancelDuringRefresh = async (t, studioMutate) => {
+  const f = reviewing(t, undefined, studioMutate); const job = f.turns[0].o.templateJob;
+  await answer(f);
+  f.refresh(); await settle();                      // the refresh now waits for the job list
+  f.btn('Cancel ·').click(); await settle();
+  f.listed.resolve({ ok: true, convos: [{ id: job.id, name: 'pink dots', state: 'done', convoId: 'convo1', answer: 0 }] });
+  await settle(40);
+  return f;
+};
+test('Cancel while the job list is being refreshed: the cancelled design is not saved when the list arrives', async (t) => {
+  const f = await cancelDuringRefresh(t);
+  assert.deepEqual(f.saved, [], 'nothing is saved');
+  assert.match(f.say(), /Cancelled/, 'and the screen still says Cancelled, not Saved');
+});
+test('MUTATION: a refresh that forgets the cancel saves the cancelled design (the reported bug)', async (t) => {
+  const f = await cancelDuringRefresh(t, replaceOnce('&&!cancelled.has(job.id);', ';'));
+  assert.equal(f.saved.length, 1, 'the control: the test above can fail');
 });

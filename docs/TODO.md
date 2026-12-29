@@ -1924,3 +1924,11 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
   The per-verse merge covers a save queued while away from the node (web/offline-merge.js mergeMarks). Closing
   the online gap needs a conditional write on POST /api/save-data (the tag of lib/data-etag.mjs as If-Match).
   Read in the code, not tried.
+
+## Nightly 2026-12-29 fixes, the rest · 12-29 夜间修复的余项 (fix/nightly-1229-stationery)
+- My templates index, two devices saving at once: a background save now waits INDEX_SETTLE_MS (2 s, guessed) before
+  its read-back, so it sees and repairs a replacement by a device whose request took less than that. A slower request,
+  or a foreground save on the other device (no read-back), can still replace the list. Closing the gap needs the same
+  conditional write on POST /api/save-data as the reading ribbons item above. Run in node on two stores, not on devices.
+- Cancel during the layout check: a job cancelled BEFORE its answer reached the page (the server finished, the page
+  had not yet read it) is not in the cancelled set. Read in the code, not tried.
