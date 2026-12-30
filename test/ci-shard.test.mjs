@@ -293,3 +293,13 @@ test('local diff includes commits, both rename paths, staged, unstaged and untra
   assert.deepEqual(changes('base', dir), ['edited', 'new', 'old', 'staged', 'untracked file']);
   assert.throws(() => changes('missing-ref', dir));
 });
+
+test('isolated record and Studio edits cover their consumers and keep shared server guards', () => {
+  for (const path of ['lib/personal-records.mjs','lib/connections.mjs','lib/week-totals.mjs','web/studio.js']) {
+    const { files } = select([path,'test/qr.test.mjs']);
+    for (const name of ['personal-mcp','personal-records-e2e','connections','studio-e2e','schedule','qr'])
+      assert.ok(files.includes('test/'+name+'.test.mjs'),name);
+    assert.ok(files.length < testFiles().length);
+  }
+  assert.deepEqual(select(['lib/personal-mcp.mjs','lib/webutil.mjs']).files, testFiles());
+});

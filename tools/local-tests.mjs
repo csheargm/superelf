@@ -26,7 +26,13 @@ export function changes(base, root = ROOT) {
 const JOURNAL = /^(journal-|note-(book|yearbook|visits|readahead|image|photo|page|launch)|offline-|app-(idle|load|scripts))/;
 const PANOTE = /^(note-|journal-|bible-|smart-notebook-|study-|ink-|print-|stationery-|offline-|phone-chat-notes|app-(idle|load|scripts))/;
 
+// Studio can create a standalone tracker. Personal records also feed Ask Elf,
+// demo memory and Tasks. Keep shared routing and access controls on the full path.
+const RECORD_MODULES = /^(lib\/(connections|personal-(records|mcp|routes)|week-totals|studio(-walking|-page|-plan)?)\.mjs|web\/(personal-records|studio|studio-checks)\.js)$/;
+const RECORD_CONSUMERS = /^(personal-|connections[.-]|studio[.-]|elf-|demo-|schedule\.|task[s.-]|app-edit|app-history)/;
+
 function consumers(file) {
+  if (RECORD_MODULES.test(file)) return RECORD_CONSUMERS;
   const app = file.match(/^(?:workspace(?:\.example)?\/apps|shared-apps)\/([^/]+)\//)?.[1];
   if (file.startsWith('web/journal-')) return JOURNAL;
   if (file.startsWith('web/note-') || app === 'notes') return PANOTE;

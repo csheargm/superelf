@@ -39,6 +39,13 @@ after(teardown);
 // it was given, so the function itself waits.
 const instrument = (html) => html.replace('function rebuildCommitted(){', 'window.__nb=()=>NB; function rebuildCommitted(){')
   .replace('function paLoad(path,fresh){', 'function paLoad(path,fresh){ const h=window.__hold&&window.__hold(path); return h?h.then(()=>paLoad0(path,fresh)):paLoad0(path,fresh); }\nfunction paLoad0(path,fresh){');
+// A late Journal refresh can still be inside route.fetch after the last swipe.
+// Stop intercepting new requests and let the current handler finish before closing.
+async function closeJournal(ctx) {
+  try { await ctx.unrouteAll({ behavior: 'wait' }); }
+  finally { await ctx.close(); }
+}
+
 async function open(device = 'iPad') {
   const phone = device.startsWith('iPhone');
   const viewport = phone ? { width: 390, height: 844 } :
@@ -121,7 +128,7 @@ test('[webkit-ci] every deliberate swipe turns the page: fast and short, back to
     await quiet(frame);
     await expect('fast short swipe back while a 400 ms task holds its moves back', { id: 'd2', lbl: '3 / 4' });
     assert.deepEqual(lost, [], 'no deliberate swipe is lost');
-  } finally { await ctx.close(); }
+  } finally { await closeJournal(ctx); }
 });
 
 // The day before's read is held in the page (its read-ahead copy shows at once), then let go.
@@ -151,7 +158,7 @@ test('[webkit-ci] pages turned on a day\'s shown copy stay turned when its read 
     await frame.evaluate(() => __pen()); await frame.waitForTimeout(300);
     const afterPen = await frame.evaluate(() => __nb().pages.map((p) => p.strokes.length));
     assert.deepEqual(afterPen, before.map((n, i) => (i === 1 ? n + 1 : n)), `the stroke went onto page 2, the page shown (${before} -> ${afterPen})`);
-  } finally { await ctx.close(); }
+  } finally { await closeJournal(ctx); }
 });
 
 test('[webkit-ci] a swipe to another day while the day just turned to is still read waits, then turns', { skip: skip || tooEarly, timeout: 180000 }, async () => {
@@ -169,7 +176,7 @@ test('[webkit-ci] a swipe to another day while the day just turned to is still r
     await frame.evaluate(() => __letRead());
     await quiet(frame);
     assert.deepEqual(await where(frame).then((w) => [w.id, w.lbl]), ['d3', '1 / 4'], 'once the read landed, the swipe turned to the next day');
-  } finally { await ctx.close(); }
+  } finally { await closeJournal(ctx); }
 });
 
 test('[webkit-ci] 无页可翻时横扫不清除选择 · a sideways selection with no page to turn to keeps its selection', { skip: skip || tooEarly, timeout: 90000 }, async () => {
@@ -188,7 +195,7 @@ test('[webkit-ci] 无页可翻时横扫不清除选择 · a sideways selection w
       return pad.inkBoxes().sel; });   // eslint-disable-line no-undef
     assert.ok(sel && sel.w > 0.3, 'the row inside the box is selected: ' + JSON.stringify(sel));
     assert.deepEqual(await where(frame).then((w) => [w.id, w.lbl]), ['d1', '1 / 4'], 'and no page turned');
-  } finally { await ctx.close(); }
+  } finally { await closeJournal(ctx); }
 });
 for (const mode of ['select', 'text']) test(`[webkit-ci] ${mode} stays active when swiping within and across Journal entries`, { skip: skip || tooEarly, timeout: 90000 }, async () => {
   const { ctx, frame } = await open();
@@ -214,7 +221,7 @@ for (const mode of ['select', 'text']) test(`[webkit-ci] ${mode} stays active wh
       assert.ok(Math.abs(moved - .30) < .005, 'horizontal drag inside a selection moves the ink');
       assert.equal((await where(frame)).lbl, '4 / 4');
     }
-  } finally { await ctx.close(); }
+  } finally { await closeJournal(ctx); }
 });
 
 for (const device of ['iPhone', 'iPhone typing', 'iPad', 'iPad landscape', 'desktop']) test(`[webkit-ci] ${device} Text curl crosses dates`, { skip: skip || tooEarly, timeout: 60000 }, async () => {
@@ -256,7 +263,7 @@ for (const device of ['iPhone', 'iPhone typing', 'iPad', 'iPad landscape', 'desk
       assert.equal((await where(frame)).id, 'd3');
       assert.match(await layer.textContent(), /Keep my draft/);
     }
-  } finally { await ctx.close(); }
+  } finally { await closeJournal(ctx); }
 });
 
 test('[webkit-ci] iPhone Text keeps short drags on the page and accepts deliberate thumb turns across dates', { skip: skip || tooEarly, timeout: 60000 }, async () => {
@@ -275,5 +282,5 @@ test('[webkit-ci] iPhone Text keeps short drags on the page and accepts delibera
       const { id, lbl } = await where(frame);
       assert.deepEqual([id, lbl], expected, len + 'px in ' + dur + 'ms');
     }
-  } finally { await ctx.close(); }
+  } finally { await closeJournal(ctx); }
 });
