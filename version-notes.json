@@ -1,4 +1,13 @@
 {
+  "v6.8.0": {
+    "date": "2026-12-30",
+    "time": "2026-12-30T08:13:16.861Z",
+    "features": [
+      "feat: 应用工坊验证与笔记续页 · Verify and repair apps before installing, add pages by scrolling and move selections across pages"
+    ],
+    "fixes": [],
+    "through": "0198689d7b946022d9669a5b5ebad00254e8fa5d"
+  },
   "v6.7.0": {
     "date": "2026-12-29",
     "time": "2026-12-30T06:08:29.874Z",
