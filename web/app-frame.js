@@ -61,6 +61,7 @@ function appFrameLeave(){
   const el=$('#fr');
   const slug=frameSlug();
   if(!slug) return;
+  const uid=typeof frameUid==='function'?frameUid():'';  // retain the author for late saves after #fr changes
   const nu=el.cloneNode(false);
   // src REMOVED, not set to about:blank, BEFORE it is inserted: the clone carries the app's URL and would
   // load it again. A frame that never navigated replaces its first load in the joint session history; one
@@ -73,7 +74,7 @@ function appFrameLeave(){
   el.before(nu);
   const r=appFrameRec(el);
   if(!r.spoke){ el.remove(); return; }
-  r.slug=slug; r.held=true; appFramesHeld.add(r);
+  r.slug=slug; r.uid=uid; r.held=true; appFramesHeld.add(r);
   r.ackT=setTimeout(()=>appFrameLeft(r),APP_LEAVE_ACK_MS);
   r.maxT=setTimeout(()=>appFrameDrop(r),APP_LEAVE_MAX_MS);
   el.contentWindow.postMessage({pa:'leaving'},'*');

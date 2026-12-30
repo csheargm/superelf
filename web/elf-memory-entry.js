@@ -2,13 +2,14 @@
 let elfOpen=0;
 function closeElfTools(){
   elfOpen++;
-  document.getElementById('elf-recall')?.close();
+  for (const id of ['elf-recall','elfStudioPanel','elfConnections']) document.getElementById(id)?.close();
 }
 async function showElfMemory(draft,activity,anchor,mode,sourceApp){
   const ticket=++elfOpen;
   try {
     const panel=await import('/elf-memory.js');
     if(ticket!==elfOpen) return;
+    if(mode==='studio') return window.PAStudio.open({request:draft});
     panel.openMemory(api,String(draft||'').slice(0,2000),String(activity||'').slice(0,1600),anchor,mode==='research'?mode:'ask',sourceApp);
   } catch { alert('记忆暂不可用 · Memory unavailable'); }
 }

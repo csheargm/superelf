@@ -1,6 +1,20 @@
 // Imported by the trusted shell on demand. No results, permissions or answers are posted back to an app.
 import { tools } from '/elf-tools.js';
 
+// Keep app code and automation controls out of startup, including for ordinary Ask turns.
+function lazyPanel(name,path) {
+  window[name] ||= {async open(options) {
+    try {
+      const ticket=elfOpen;
+      await import(path);
+      if (ticket!==elfOpen) return;
+      window[name].open(options);
+    } catch { alert('无法打开，请检查网络 · Unable to open. Check your connection.'); }
+  }};
+}
+lazyPanel('PAStudio','/studio.js');
+lazyPanel('PAConnections','/connections.js');
+
 export function openMemory(api, draft, activity, anchor, mode, sourceApp) {
   const dlg=buildDialog();
   if (dlg) bindMemory(dlg,api,draft,activity,anchor,mode,sourceApp);
@@ -51,6 +65,10 @@ function buildDialog() {
   </div>
   <details class="private"><summary>当前上下文 · Current activity</summary><textarea id="emActivity" rows="3" maxlength="1600" aria-label="Activity"></textarea></details>
   <textarea id="emQuestion" rows="2" maxlength="2000" placeholder="想问什么？ · Ask about your notes or goals" aria-label="Question"></textarea>
+  <div id="emBuild" class="private line" hidden>
+    <button id="elfStudio">创建或修改 · Build or edit app</button>
+    <button id="elfConnect">连接 · Connect apps</button>
+  </div>
   <details id="emManage"><summary>来源与已存记忆 · Sources &amp; saved memories</summary>
     <small>仅供查找，默认关闭 · Choose sources for recall. My messages includes recent prompts in main chat and enabled apps, including quoted text.</small>
     <label><input type="checkbox" id="emAuto">自动上下文 · Automatic Context</label>
@@ -68,6 +86,7 @@ function buildDialog() {
     <div id="emCards"></div><div id="emHidden"></div>
   </details>
   <div class="private">
+  <select id="emLane" aria-label="文字模型 · Text model" hidden></select>
   <div id="emReason" hidden><label><input type="checkbox" id="emDeep"><span id="emModel"></span></label></div>
   <div id="emMode" hidden><label><input type="checkbox" id="emPause">本次暂停自动上下文 · Pause Automatic Context here</label></div>
   <div class="line"><button id="emAsk" class="primary" disabled>提问 · Ask Elf</button></div>
@@ -98,6 +117,14 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
   el('Close').onclick=()=>dlg.close();
   el('Activity').value=activity;
   el('Question').value=draft;
+  function launch(panel) {
+    const request=el('Question').value.trim();
+    dlg.close();
+    panel.open({slug:sourceApp,request});
+  }
+  dlg.querySelector('#elfStudio').onclick=()=>launch(window.PAStudio);
+  dlg.querySelector('#elfConnect').onclick=()=>launch(window.PAConnections);
+  el('Lane').onchange=()=>{ el('Deep').checked=false; update(); };
   let mode=()=>undefined;
   let state, query, editing, attachment, busy=false;
   let previousQuestion='', reviewed=false;
@@ -114,7 +141,8 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
       '跨应用记忆已开启 · Shared history on. This exchange will be saved to your account.':
       '自动上下文已开启 · Automatic Context on. Ask directly or use Recall to review first. No web search or saved chat.';
     const canFind=automatic()&&(!query||!el('Results').childElementCount);
-    el('Deep').disabled=busy||!!attachment;
+    el('Lane').disabled=busy||!!attachment;
+    el('Deep').disabled=busy||!!attachment||!!el('Lane').value;
     el('Search').disabled=busy||!el('Public').value.trim();
     el('Ask').disabled=busy || !state || (!!query&&!checked&&!canFind) || checked>6 || !el('Question').value.trim();
   }
@@ -172,6 +200,15 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
   }
   function manage() {
     el('Deep').checked=false;
+    el('Build').hidden=!state.elfModels;
+    const choice=el('Lane');
+    choice.hidden=!state.elfModels?.length;
+    if (!choice.hidden) {
+      const selected=choice.value;
+      choice.replaceChildren(new Option('自动 · Auto',''));
+      for (const m of state.elfModels) choice.add(new Option(m.label,m.id));
+      if (state.elfModels.some(m=>m.id===selected)) choice.value=selected;
+    }
     el('Reason').hidden=!state.deep;
     el('Search').textContent=state.researchModel?'确认使用深度模型 · Search with Deep · '+state.researchModel.label:'确认并搜索 · Confirm & search';
     if(state.deep){
@@ -330,7 +367,8 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
     status('思考中 · Thinking…');
     const answer=el('Answer'); answer.replaceChildren();
     const deep=!attachment&&el('Deep').checked?state.deep?.id:undefined;
-    const data=await request({mode:mode(),deep,message:el('Question').value,memory},'/api/elf-memory/ask');
+    const elfModel=(!attachment&&el('Lane').value)||undefined;
+    const data=await request({mode:mode(),deep,elfModel,message:el('Question').value,memory},'/api/elf-memory/ask');
     const parts=data.text.split(/(\[\d+\])/);
     for (const part of parts) {
       const target=/^\[\d+\]$/.test(part)&&picks[Number(part.slice(1,-1))-1];

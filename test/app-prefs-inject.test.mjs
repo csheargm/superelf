@@ -60,7 +60,7 @@ test('a PANote app is excluded from zoom, and the decision is made before inlini
   // than magnifying it — and that path carries an ink-offset scar.
   assert.match(WEB, /const hasNote = html\.includes\(PA_NOTE_MARKER\)/, 'detected from the marker');
   const decide = WEB.indexOf('const hasNote');
-  const inline = WEB.indexOf('html = html.split(c.marker)');
+  const inline = WEB.indexOf('html = expandComponents(html)');
   assert.ok(decide > 0 && inline > decide, 'must be decided BEFORE inlining replaces the marker');
   assert.match(WEB, /PA_PREFS_SNIPPET\(!hasNote\)/, 'and drives the choice');
 });

@@ -98,7 +98,7 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
   assert.ok(API, "the shell's api() with its API_BASE is findable");
   const BUILD_OF = /^const swBuildOf=[^\n]*$/m.exec(SHELL);   // the footer's build id (web/sw-client.js), read by PAOrigin's wiring
   assert.ok(BUILD_OF, "the shell's swBuildOf is findable");
-  const FRAME_SLUG = /^const frameRef=\(\)=>[^\n]*\nconst frameSlug=\(\)=>[^\n]*$/m.exec(SHELL);   // the broker names its app by it (frameRef: src, or data-app on the srcdoc route)
+  const FRAME_SLUG = /^const frameRef=\(\)=>[^\n]*\nconst frameSlug=\(\)=>[^\n]*\nconst frameUid=\(\)=>[^\n]*$/m.exec(SHELL);   // the broker names its app by it (frameRef: src, or data-app on the srcdoc route)
   assert.ok(FRAME_SLUG, "the shell's frameSlug() is findable");
   const NO_APP = /^const NO_APP_TEXT=[^\n]*$/m.exec(SHELL);           // the broker's refusal with no slug
   assert.ok(NO_APP, "the shell's NO_APP_TEXT is findable");
@@ -134,7 +134,7 @@ export function loadShellBroker(base, { token = 'test-token', app = 'journal', t
     el.win = win;   // the page's window, kept after removal: what its last messages carry as e.source in WebKit
     return el;
   };
-  frames.push(frameEl(`${base}/app/u1/${app}/`));
+  frames.push(frameEl(`${base}/app/${offline.uid || 'u1'}/${app}/`));
   const live = () => frames.find((f) => f.id === 'fr');
   const triggers = { online: [], visible: [], poll: [], click: [] };   // what the sync wired itself to (PASync onTrigger)
   const window = { addEventListener: (t, fn) => { if (t === 'message') listeners.push(fn); if (t === 'online') triggers.online.push(fn); } };
