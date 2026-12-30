@@ -2,7 +2,7 @@
 let elfOpen=0;
 function closeElfTools(){
   elfOpen++;
-  for (const id of ['elf-recall','elfStudioPanel','elfConnections']) document.getElementById(id)?.close();
+  for (const id of ['elf-recall','elfStudioPanel','elfConnections','elfPersonal']) document.getElementById(id)?.close();
 }
 // Only a request to build a new app opens Studio. One that mentions an app ("make a list of app ideas", "make a note in
 // the Notes app", "做一份关于应用的清单") is an ordinary chat request and stays in chat (nightly review 2026-12-30).

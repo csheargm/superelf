@@ -46,6 +46,12 @@ for(const width of [1180,390]) test('[webkit-ci] inline Ask Elf keeps text priva
     await dlg.waitFor();
     assert.equal(await dlg.evaluate(el=>el.matches(':modal')),false);
     assert.equal(await page.locator('#emQuestion').inputValue(),text);
+    await page.click('#emSuggest');
+    const reflection=await page.inputValue('#emQuestion');
+    assert.match(reflection,/reflect on this entry/i);
+    assert.ok(reflection.endsWith(text));
+    assert.equal(await page.evaluate(()=>window.calls),undefined);
+    await page.fill('#emQuestion',text);
     // Simulate the top-level viewport shrinking without changing iframe layout.
     const fits=await dlg.evaluate(el=>{
       const vv=window.visualViewport;

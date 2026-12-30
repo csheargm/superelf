@@ -29,6 +29,9 @@ test('[webkit-ci] recall loads only on request, keeps the app draft and private 
     await frame.locator('.pac-memory:visible').first().click();
     const dlg=page.locator('#elf-recall');
     await dlg.waitFor();
+    await dlg.locator('#emSuggest').click();
+    assert.match(await page.inputValue('#emQuestion'),/passage in context|结合上下文/);
+    await page.fill('#emQuestion','When did I mention walks?');
     await dlg.locator('#emManage summary').click();
     await dlg.locator('#emSources label').filter({hasText:'Journal'}).click();
     await dlg.locator('#emFind').click();

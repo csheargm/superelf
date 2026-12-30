@@ -12,6 +12,7 @@ function lazyPanel(name,path) {
     } catch { alert('无法打开，请检查网络 · Unable to open. Check your connection.'); }
   }};
 }
+lazyPanel('PAPersonal','/personal-records.js');
 lazyPanel('PAStudio','/studio.js');
 lazyPanel('PAConnections','/connections.js');
 
@@ -65,7 +66,9 @@ function buildDialog() {
   </div>
   <details class="private"><summary>当前上下文 · Current activity</summary><textarea id="emActivity" rows="3" maxlength="1600" aria-label="Activity"></textarea></details>
   <textarea id="emQuestion" rows="2" maxlength="2000" placeholder="想问什么？ · Ask about your notes or goals" aria-label="Question"></textarea>
+  <button id="emSuggest" class="private" hidden></button>
   <div id="emBuild" class="private line" hidden>
+    <button id="elfPersonalOpen">个人记录 · My records</button>
     <button id="elfStudio">创建或修改 · Build or edit app</button>
     <button id="elfConnect">连接 · Connect apps</button>
   </div>
@@ -99,6 +102,7 @@ function buildDialog() {
   return dlg;
 }
 function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
+  const fromRecords=sourceApp==='@records';
   const el=id=>dlg.querySelector('#em'+id);
   const controller=new AbortController();
   dlg.onclose=()=>{controller.abort();dlg.remove();};
@@ -117,11 +121,40 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
   el('Close').onclick=()=>dlg.close();
   el('Activity').value=activity;
   el('Question').value=draft;
+  // One optional prompt for the activity. Leave the text editable and wait for Ask.
+  const suggestion=new Map([
+    ['notes',['反思 · Reflect','请用一句观察和一个开放式问题帮我反思。 · Help me reflect on this entry. Offer one observation and one open question.']],
+    ['smart-notebook',['练习 · Quiz me','根据笔记出一道练习题，等我回答后再解释。 · Ask one practice question based on these notes. Wait for my answer before explaining.']],
+    ['bible',['研读 · Study passage','结合上下文解读经文，区分原文和解释。 · Explain the passage in context. Separate the verse reference from interpretation.']],
+  ]).get(sourceApp);
+  if (sourceApp && !fromRecords) {
+    const build=el('Build'), more=document.createElement('details');
+    more.className='private';
+    node(more,'summary','更多 · More');
+    build.before(more);
+    more.append(build);
+    more.hidden=true;
+  }
+  if (suggestion) {
+    const button=el('Suggest');
+    button.textContent=suggestion[0];
+    button.hidden=false;
+    button.onclick=()=>{
+      const input=el('Question');
+      const prompt=[PALang.t(suggestion[1]),input.value].filter(Boolean).join('\n');
+      if (prompt.length>input.maxLength) return status('请缩短选段 · Shorten the selection first.');
+      input.value=prompt;
+      input.oninput();
+      button.hidden=true;
+      input.focus();
+    };
+  }
   function launch(panel) {
     const request=el('Question').value.trim();
     dlg.close();
     panel.open({slug:sourceApp,request});
   }
+  dlg.querySelector('#elfPersonalOpen').onclick=()=>launch(window.PAPersonal);
   dlg.querySelector('#elfStudio').onclick=()=>launch(window.PAStudio);
   dlg.querySelector('#elfConnect').onclick=()=>launch(window.PAConnections);
   el('Lane').onchange=()=>{ el('Deep').checked=false; update(); };
@@ -130,7 +163,7 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
   let previousQuestion='', reviewed=false;
   // Keep exclusions even when a new question matches another excerpt from the same page.
   const excluded=new Set();
-  const automatic=()=>state?.automatic && !el('Pause').checked && !el('Visual').checked;
+  const automatic=()=>!fromRecords && state?.automatic && !el('Pause').checked && !el('Visual').checked;
   const status=text=>{el('Status').textContent=text;};
   const selected=()=>[...el('Results').querySelectorAll('input:checked:not(.include)')];
   function update() {
@@ -200,7 +233,9 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
   }
   function manage() {
     el('Deep').checked=false;
-    el('Build').hidden=!state.elfModels;
+    el('Build').hidden=fromRecords||!state.elfModels;
+    const more=el('Build').closest('details');
+    if (more) more.hidden=el('Build').hidden;
     const choice=el('Lane');
     choice.hidden=!state.elfModels?.length;
     if (!choice.hidden) {
@@ -216,7 +251,7 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
     }
     el('Auto').checked=state.automatic;
     el('History').checked=state.history;
-    el('Mode').hidden=!state.automatic;
+    el('Mode').hidden=fromRecords||!state.automatic;
     el('Context').hidden=!anchor||!state.enabled.includes(anchor.app);
     for (const id of ['Sources','Cards','Hidden']) el(id).replaceChildren();
     for (const {id,text} of state.sources) check(el('Sources'),text,state.enabled.includes(id),e=>change({op:'source',id,on:e.target.checked}));
@@ -384,6 +419,11 @@ function bindMemory(dlg,api,draft,activity,anchor,initial,sourceApp) {
     answer.scrollIntoView({block:'nearest'});
   });
   mode=tools(dlg,initial,{researchModel:()=>state?.researchModel?.id,el,clear,run,request,status,resetFollow});
+  if (fromRecords) {
+    el('Activity').closest('details').open=true;
+    el('Manage').hidden=el('Tools').hidden=true;
+    el('Manual').textContent='仅发送上述内容和问题，可能使用云端。不存入问答记录。 · Ask sends the text above and your question to the model, possibly in the cloud. This exchange stays out of shared history.';
+  }
   dlg.show();
   run(async()=>{
     state=await request({op:'list'});

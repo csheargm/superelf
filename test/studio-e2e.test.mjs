@@ -201,16 +201,17 @@ test('sample checks distinguish correct totals from stale, hidden or numerically
   await page.addScriptTag({type:'module',content:fs.readFileSync(new URL('../web/studio-checks.js',import.meta.url),'utf8')+'\nwindow.mountChecks=mountChecks;'});
   await page.waitForFunction(()=>!!window.mountChecks);
   await page.evaluate(()=>{
-    const html='<input id="amount" type="number"><button id="add">Add tax</button><output id="price">Total 0</output><p>Rate 20%</p><span hidden>Secret</span>'+
-      '<script>document.querySelector("button").onclick=()=>document.querySelector("output").textContent="Total "+Number(document.querySelector("input").value)*1.2;</script>';
+    const html='<input id="amount" type="number"><button id="add">Add tax</button><progress id="chart" max="100" value="0"></progress><output id="price">Total 0</output><p>Rate 20%</p><span hidden>Secret</span>'+
+      '<script>document.querySelector("button").onclick=()=>{document.querySelector("progress").value=Number(document.querySelector("input").value);document.querySelector("output").textContent="Total "+Number(document.querySelector("input").value)*1.2};</script>';
     const checks=['Total 120','Total 12','Rate 20%','Secret'].map(expect=>({name:expect,steps:[
       {fill:'#amount',value:'100'},{click:'#add'},{expect}]}));
     checks.push({name:'Zero recomputed',steps:[{fill:'#amount',value:'0'},{click:'#add'},{expect:'Total 0',target:'#price'}]});
+    checks.push({name:'Chart',steps:[{fill:'#amount',value:'23'},{click:'#add'},{expect:'23',target:'#chart'}]});
     window.mountChecks(document.querySelector('main'),{html,checks});
   });
   await page.click('#studioRun');
   await page.locator('#studioReport strong').waitFor();
-  assert.match(await page.innerText('#studioReport'),/2 passed · 3 failed/);
+  assert.match(await page.innerText('#studioReport'),/3 passed · 3 failed/);
   assert.match(await page.innerText('#studioReport'),/Total 120 — Passed/);
   assert.equal(await page.locator('iframe').count(),0);
 });

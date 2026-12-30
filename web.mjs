@@ -39,7 +39,7 @@ import { applyNowPrompt } from './lib/app-edit-confirm.mjs';
 import { offerApply } from './lib/app-edit-offer.mjs';
 import { runScopedEdit, scopedLane, flattenForClaude } from './lib/app-edit-lane.mjs';
 import { tipsSeenOf } from './lib/tips-seen.mjs';
-import { safeJoin, slugOk, drawerOpenOf, tokenOk, dataContentType, readBody, writeFileAtomic, renameWithRetry, decodeBase64Strict, bodyErrorResponse, BODY_LIMITS } from './lib/webutil.mjs';
+import { safeJoin, shellRecordPath, slugOk, drawerOpenOf, tokenOk, dataContentType, readBody, writeFileAtomic, renameWithRetry, decodeBase64Strict, bodyErrorResponse, BODY_LIMITS } from './lib/webutil.mjs';
 import { createConvoLocks, withConvoTurn, QUEUED_TURN_TEXT } from './lib/convo-lock.mjs';
 import { readJsonState, readJsonForUpdate, FILE_OK, FILE_ABSENT, FILE_UNREADABLE, FILE_UNREADABLE_CODE } from './lib/readjson.mjs';
 // Every readBody call below states its cap explicitly from BODY_LIMITS (R3,
@@ -108,7 +108,7 @@ import { AgentMail } from './lib/agentmail.mjs';
 import { execSync, execFileSync } from 'node:child_process';
 import { appNotesJson, classifySubjects } from './lib/vernotes.mjs';
 import { htmlToText } from './lib/note-index.mjs';
-import { elfTools, handleStudio } from './lib/elf-studio-routes.mjs';
+import { elfTools, handleStudio, privateElf } from './lib/elf-studio-routes.mjs';
 import { onIndexedNote } from './lib/connections.mjs';
 import { EDIT_PAGE_MAX_BYTES as previewLimit } from './lib/app-edit.mjs';
 import { MEMORY_PATH, MEMORY_ASK, handleMemory } from './lib/elf-memory-routes.mjs';
@@ -1345,6 +1345,11 @@ function resolveSystemPrompts(user, app, optsSystem, o = {}) {
   return { global, app: appOver || appDefault || appSent || null };
 }
 
+// Shell-only data stays out of both app reads and model attachment paths.
+function privateWorkspaceFile(base,file) {
+  return usageDataPath(base,file) || shellRecordPath(base,file);
+}
+
 // The uploaded attachments that are really on disk — ONE resolver for every lane (R3). It was
 // spelled out three times (ollama base64 read, codex -i, and nowhere at all for Claude), each
 // with its own `path.join(wsDir(user), a.path)`; a client-supplied `path` reaching path.join
@@ -1354,7 +1359,7 @@ function attachmentFiles(user, attachments) {
   const asked = (Array.isArray(attachments) ? attachments : []).filter((a) => a && typeof a.path === 'string');
   const found = asked
     .map((a) => ({ rel: a.path, abs: safeJoin(base, a.path) }))
-    .filter((f) => { try { return f.abs && fs.existsSync(f.abs); } catch { return false; /* unreadable = not attached: counted in `lost` and said (R14) */ } });
+    .filter((f) => { try { return f.abs && fs.existsSync(f.abs) && !privateWorkspaceFile(base,f.abs); } catch { return false; /* unreadable = not attached: counted in `lost` and said (R14) */ } });
   found.lost = asked.length - found.length;   // attachments named but not on disk: attachmentPrompt says so, never a picture the model did not get (R14)
   return found;
 }
@@ -1976,7 +1981,7 @@ async function handleRequest(req, res) {
   try {
     if (demoOn(cfg) && await demoRoutes(req, res, p)) return;   // demo mode: allow-list first, fail closed (lib/demo.mjs)
     if (req.method==='GET' && p==='/public-query.js') return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'lib','public-query.mjs'),'utf8'),{'cache-control':'no-cache'});
-    if (req.method==='GET' && (p==='/elf-memory.js'||p==='/elf-tools.js'||p==='/studio.js'||p==='/studio-checks.js'||p==='/connections.js')) return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'web',p.slice(1)),'utf8'),{'cache-control':'no-cache'});
+    if (req.method==='GET' && (p==='/elf-memory.js'||p==='/elf-tools.js'||p==='/studio.js'||p==='/studio-checks.js'||p==='/connections.js'||p==='/personal-records.js')) return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'web',p.slice(1)),'utf8'),{'cache-control':'no-cache'});
     if (!demoOn(cfg) && await remoteAdmin(req, res, p)) return;   // owner only, 404 to anyone else (ADR 0045 amendment)
     if (req.method === 'GET' && serveVersionRoute(res, p)) return;
 
@@ -2119,14 +2124,26 @@ async function handleRequest(req, res) {
 
     if (handleTryPage(req, res, p, { send, demo: demoOn(cfg), alive: (sess) => userForToken(sess, req) })) return;   // 试用 · Try it: the owner-issued preview token is the key, never the session (docs/adr/0049). TODO(R4 seam): with the selfpub routes into lib/publish-routes-table.mjs
     if (p === SW_PROBE_PATH) { res.writeHead(204); return res.end(); }   // only the worker answers it; the node's empty 204 is the silence the probe waits out — no 401/404 noise per load (F4-4)
+    if (p==='/mcp' && !demoOn(cfg)) {
+      const {handleMcp}=await import('./lib/personal-mcp.mjs');
+      return await handleMcp(req,res,{cfg,readBody,send});
+    }
     const user = userFor(req);
     if (!user) return send(res, 401, 'application/json', cfg.sessions.wasRemoved(bearerOf(req), Date.now()) ? ACCOUNT_REMOVED_BODY : '{"error":"bad token"}');
 
     const memoryRequest = req.method === 'POST' && (p === MEMORY_PATH || p === MEMORY_ASK);
-    if (memoryRequest || (req.method==='GET' && p==='/api/elf-models') ||
+    const personalRequest = req.method==='POST' && (p==='/api/personal-records'||p==='/api/personal-assistant');
+    if (personalRequest || memoryRequest || (req.method==='GET' && p==='/api/elf-models') ||
         (req.method==='POST' && (p==='/api/studio' || p==='/api/elf-connections'))) {
       if (apiKeyBlocked(req,user) || appOriginated(req.headers,{})) return send(res,403,'application/json',API_KEY_REFUSED);
       const body=req.method==='POST'?await readBody(req,BODY_LIMITS.chat):null;
+      if (personalRequest) {
+        const {handlePersonal}=await import('./lib/personal-routes.mjs');
+        // A session can end while the request body is arriving.
+        if (userFor(req)!==user || apiKeyBlocked(req,user) || !privateElf(user,cfg))
+          return send(res,403,'application/json',API_KEY_REFUSED);
+        return handlePersonal(res,user,p,body,{send,audit});
+      }
       const deps={send,cfg,audit,aiLog,modelHealth,laneServed,streamOllama,enqueue,runClaude,agentArgs,
         consume:account=>consumeMemberAiCall({cfg,store:memberQuota,userId:account.id})};
       if (memoryRequest) return await handleMemory(res,user,p,body,{...deps,noteOcrCmd,noteOcrAudit,pickChatLane,...elfTools(res,user,deps)});
@@ -2345,7 +2362,7 @@ async function handleRequest(req, res) {
     if (req.method === 'GET' && p.startsWith('/api/data/')) {
       const f = safeJoin(wsDir(user), p.slice('/api/data/'.length));
       if (!f) return send(res, 400, 'text/plain', 'bad path');
-      if (usageDataPath(wsDir(user), f)) return send(res, 403, 'text/plain', 'not app data');   // the owner's usage counter: read only through /api/admin/usage
+      if (privateWorkspaceFile(wsDir(user), f)) return send(res, 403, 'text/plain', 'not app data');   // the owner's usage counter: read only through /api/admin/usage
       if (url.search === `?${DATA_ABSENT_QUERY}` && !fs.existsSync(f)) return send(res, 204, 'text/plain', '');   // an expected-maybe-absent read (lib/appdata.mjs)
       // A note saved by pages (lib/page-store.mjs) is served assembled, exactly as the app wrote it.
       if (/\.json$/.test(f)) heldImport(f, p);   // v5.63.7 held ink joins its notes first, once (docs/adr/0057)
