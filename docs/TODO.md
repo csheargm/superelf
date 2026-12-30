@@ -1932,3 +1932,12 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
   conditional write on POST /api/save-data as the reading ribbons item above. Run in node on two stores, not on devices.
 - Cancel during the layout check: a job cancelled BEFORE its answer reached the page (the server finished, the page
   had not yet read it) is not in the cancelled set. Read in the code, not tried.
+
+## Nightly 2026-12-30 fixes, the rest · 12-30 夜间修复的余项 (reviewer, fix/nightly-1230)
+- Studio storage check (lib/studio-page.mjs storagePaths): the comma branch also reads a middle default parameter
+  (`function g(a, F='x.json', b)`) as a constant, and the last match wins, so such a parameter holding the old file
+  name could hide a real rename of `const F`. Contrived; closing it needs the comma branch tied to a const statement.
+- Studio preview now runs PALang like an installed app: a draft showing "中文 · English" text is switched to one
+  language before the checks read it, so a check that expects the two-language string fails in preview. Read in the code.
+- Home box to Studio (web/elf-memory-entry.js asksToBuildApp): strict wording check. Known misses go to chat, for
+  example "build the habit app" and "做一个记录喝水的应用"; known wrong take: "开发一个应用要多少钱".

@@ -108,8 +108,8 @@ test('member drafts, revises, installs, runs, edits and restores a private app o
   await page.getByText('What should each tap record?').waitFor();
   assert.equal(await page.inputValue('#studioRequest'), 'Make a practice log');
   await page.fill('#studioAnswer','Count one session and save it');
+  const drafted = page.waitForResponse(async r => r.url().endsWith('/api/studio') && r.request().method() === 'POST' && !!(await r.json()).html);
   await page.click('#studioDraft');
-  const drafted = page.waitForResponse(r => r.url().endsWith('/api/studio') && r.request().method() === 'POST');
   await preview.getByText('Practice log').waitFor();
   // The preview carries the parts an installed app page gets (nightly review 2026-12-30: it had only two of them).
   const served = (await (await drafted).json()).html;

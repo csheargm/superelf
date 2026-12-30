@@ -32,6 +32,9 @@ test('a chat request that only mentions an app stays in chat', () => {
   const asks = rule();
   for (const q of ['make a list of app ideas', 'Create names for my app', 'make a summary about the Notes app',
     'build a plan for my app launch', 'make app ideas', 'Make a note. The app was slow today', 'make a list of apps',
+    'make a reminder in the Notes app', 'create a task in the Tasks app', 'Make a note that the app crashed', 'make sure the app works',
+    'make my app faster', 'make the Bible app open faster', 'make a to-do list using the Notes app', 'create a poem with the word app',
+    '做饭的应用有哪些', '做什么应用好', '做完作业后打开应用', '创建一个提醒在笔记应用里', '做一下应用的总结', '做一个应用的logo', '做应用难吗',
     '做一份关于应用的清单', '创建一份应用想法清单', '做一个应用名字列表', '做个总结，应用今天很慢', 'What app should I make?']) {
     assert.equal(asks(q), false, q);
   }
