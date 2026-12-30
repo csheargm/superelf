@@ -169,6 +169,30 @@ test('GPT review 2026-11-24: one edit per app at a time; undo waits; a data-only
   } finally { rmTemp(w); }
 });
 
+test('equal-size app edits with the same timestamp still require approval and support undo', () => {
+  const wsDir = ws();
+  try {
+    const page = path.join(wsDir, 'apps', 'todo', 'index.html');
+    const time = 1700000000;
+    fs.utimesSync(page, time, time);
+    for (const confirmed of [false, true]) {
+      const e = ed(wsDir, { edit: 'todo', message: 'Change Hi to OK' });
+      e.confirmed = confirmed;
+      const ctx = beginAppEdit(e, { wsDir });
+      fs.writeFileSync(page, PAGE.replace('Hi', 'OK'));
+      fs.utimesSync(page, time, time);
+      const { line } = finishAppEdit(e, ctx, { wsDir });
+      assert.equal(line.applied, confirmed);
+      if (confirmed) {
+        assert.equal(fs.readFileSync(page, 'utf8'), PAGE.replace('Hi', 'OK'));
+        assert.equal(undoAppEdit(e, { wsDir }).line.undone, true);
+      }
+      assert.equal(fs.readFileSync(page, 'utf8'), PAGE);
+      fs.utimesSync(page, time, time);
+    }
+  } finally { rmTemp(wsDir); }
+});
+
 test('GPT review 2026-11-24: VERSIONS_KEPT edits give VERSIONS_KEPT undos; an unchanged turn costs no undo point', () => {
   const w = ws();
   try {
