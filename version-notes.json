@@ -1,4 +1,13 @@
 {
+  "v6.8.1": {
+    "date": "2026-12-30",
+    "time": "2026-12-30T12:23:33.657Z",
+    "features": [],
+    "fixes": [
+      "fix: 预览与已安装应用一致，普通聊天不再被送进工坊，换标记后任务不丢，滚到底不再多出空白页 · Studio previews match installed apps, ordinary chat requests stay in chat, tasks survive a marker change, and scrolling to the bottom adds no blank page"
+    ],
+    "through": "23992d57cb6f54b7007adafa6522796f2db0cfa4"
+  },
   "v6.8.0": {
     "date": "2026-12-30",
     "time": "2026-12-30T08:13:16.861Z",
