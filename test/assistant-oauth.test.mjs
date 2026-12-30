@@ -1,0 +1,169 @@
+// Exercise the gateway over HTTP on loopback. Public origins and account grants are synthetic.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash,randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { handleOAuth,oauthPreview,oauthDeny,oauthApprove,oauthRevoke,oauthGrant,oauthActive } from '../lib/assistant-oauth.mjs';
+
+const issuer='https://gateway.example', shell='https://shell.example', resource=issuer+'/mcp';
+const claude={client_id:'superelf-claude',redirect_uri:'https://claude.ai/api/mcp/auth_callback'};
+const chat={client_id:'superelf-chatgpt',redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
+const state='opaque=% &state', scope='mcp offline_access', code_verifier=randomBytes(42).toString('base64url');
+const base={...claude,resource,state,scope,response_type:'code',code_challenge_method:'S256',
+  code_challenge:createHash('sha256').update(code_verifier).digest('base64url')};
+const authorize=p=>'/oauth/authorize?'+new URLSearchParams({...base,...p});
+const form=data=>({method:'POST',body:new URLSearchParams(data)});
+const register=(uri,fields={})=>({method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({redirect_uris:[uri],token_endpoint_auth_method:'none',...fields})});
+const grant=(assistant='Claude')=>({assistant,expiresAt:Date.now()+10000000});
+async function node(t) {
+  const previous={...process.env};
+  process.env.SUPERELF_MCP_ISSUER=issuer;
+  process.env.SUPERELF_MCP_SHELL=shell;
+  const send=(res,code,type,body,headers)=>{res.writeHead(code,{'content-type':type,...headers});res.end(body);};
+  const server=createServer((req,res)=>handleOAuth(req,res,{send}));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{
+    await new Promise(resolve=>server.close(resolve));
+    for(const key of ['SUPERELF_MCP_ISSUER','SUPERELF_MCP_SHELL']){
+      if (previous[key]===undefined) delete process.env[key];
+      else process.env[key]=previous[key];
+    }
+  });
+  const request=(path,options)=>fetch('http://127.0.0.1:'+server.address().port+path,{redirect:'manual',...options});
+  const begin=async p=>{
+    const r=await request(authorize(p));
+    assert.equal(r.status,302);
+    const target=new URL(r.headers.get('location'));
+    assert.equal(target.origin,shell);
+    assert.deepEqual([...target.searchParams.keys()],['assistant']);
+    return target.searchParams.get('assistant');
+  };
+  const allow=async (client,g,opts={})=>{
+    const nonce=await begin({...client,...opts});
+    assert.deepEqual(oauthPreview(nonce),{ok:true,assistant:g.assistant});
+    const target=new URL(oauthApprove(nonce,g).redirect);
+    assert.equal(target.origin+target.pathname,client.redirect_uri);
+    assert.equal(target.searchParams.get('state'),state);
+    assert.equal(target.searchParams.get('iss'),issuer);
+    assert.equal(oauthApprove(nonce,g).ok,false);
+    return {...client,code_verifier,resource,grant_type:'authorization_code',code:target.searchParams.get('code')};
+  };
+  const token=async(p,status=200)=>{
+    const r=await request('/oauth/token',form(p));
+    assert.equal(r.status,status);
+    return r.json();
+  };
+  return {request,begin,allow,token};
+}
+
+test('MCP discovery and registration allow only pinned public clients and configured origins',async t=>{
+  const {request}=await node(t);
+  for(const path of ['/.well-known/oauth-protected-resource/mcp','/.well-known/oauth-protected-resource']) {
+    const data=await (await request(path)).json();
+    assert.equal(data.resource,resource);
+    assert.deepEqual(data.authorization_servers,[issuer]);
+  }
+  const meta=await (await request('/.well-known/oauth-authorization-server')).json();
+  assert.equal(meta.issuer,issuer);
+  assert.equal(meta.authorization_response_iss_parameter_supported,true);
+  assert.deepEqual(meta.code_challenge_methods_supported,['S256']);
+  assert.deepEqual(meta.token_endpoint_auth_methods_supported,['none']);
+  for (const client of [claude,chat]) {
+    const r=await request('/oauth/register',register(client.redirect_uri,{client_name:'Untrusted name'}));
+    assert.equal(r.status,201);
+    const data=await r.json();
+    assert.equal(data.client_id,client.client_id);
+    assert.deepEqual(data.redirect_uris,[client.redirect_uri]);
+    assert.equal(data.client_secret,undefined);
+    assert.notEqual(data.client_name,'Untrusted name');
+  }
+  for(const body of [register('https://elsewhere.example/'),register(claude.redirect_uri,{redirect_uris:[claude.redirect_uri,chat.redirect_uri]}),
+    register(chat.redirect_uri,{token_endpoint_auth_method:'client_secret_post'})])
+    assert.equal((await request('/oauth/register',body)).status,400);
+  for(const origin of ['','http://public.example','https://evil@public.example','https://public.example/path',shell]) {
+    process.env.SUPERELF_MCP_ISSUER=origin;
+    assert.equal((await request(authorize())).status,404);
+  }
+});
+
+test('deny, expiration, invalid audience, missing PKCE and ambiguous authorization never disclose a code',async t=>{
+  const {request,begin,allow,token}=await node(t);
+  for(const p of [{redirect_uri:chat.redirect_uri},{redirect_uri:claude.redirect_uri+'#fragment'},{state:''},
+    {code_challenge_method:'plain'},{code_challenge:''},{resource:issuer},{scope:'mcp admin'},{client_id:'unknown'}]) {
+    const r=await request(authorize(p));
+    assert.equal(r.status,400);
+    assert.equal(r.headers.get('location'),null);
+  }
+  assert.equal((await request(authorize()+'&state=other')).status,400);
+  const nonce=await begin();
+  const denial=new URL(oauthDeny(nonce).redirect);
+  assert.equal(denial.searchParams.get('error'),'access_denied');
+  assert.equal(denial.searchParams.get('code'),null);
+  assert.equal(denial.searchParams.get('iss'),issuer);
+  assert.equal(oauthApprove(nonce,grant()).ok,false);
+  assert.equal(oauthApprove(await begin(chat),grant()).ok,false);
+  const pending=await begin(),g=grant(),code=await allow(claude,g);
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now+300001);
+  assert.equal(oauthPreview(pending).ok,false);
+  assert.equal(oauthActive(g),false);
+  assert.equal((await token(code,400)).error,'invalid_grant');
+});
+
+test('PKCE binds authorization code to one client, callback and resource. Replay closes just that grant',async t=>{
+  const {allow,token,request}=await node(t);
+  const a=grant(),b=grant('ChatGPT'),other=grant();
+  const code=await allow(claude,a);
+  assert.equal(oauthGrant(code.code),null);
+  for(const change of [chat,{code_verifier:'X'.repeat(43)},{code_verifier:''},{client_secret:'hidden'},
+    {redirect_uri:chat.redirect_uri},{resource:issuer+'/other'}]) await token({...code,...change},400);
+  const repeated=form(code);
+  repeated.body.append('code_verifier',code_verifier);
+  assert.equal((await request('/oauth/token',repeated)).status,400);
+  assert.equal((await request('/oauth/token',form({...code,x:'x'.repeat(10000)}))).status,413);
+  assert.equal((await request('/oauth/token',{method:'POST',body:JSON.stringify(code)})).status,415);
+  const x=await token(code),y=await token(await allow(chat,b)),z=await token(await allow(claude,other));
+  assert.equal(oauthGrant(x.access_token),a);
+  assert.equal(oauthGrant(y.access_token),b);
+  assert.equal(oauthGrant(z.access_token),other);
+  assert.equal(oauthGrant(x.refresh_token),null);
+  assert.equal((await token(code,400)).error,'invalid_grant');
+  assert.equal(oauthGrant(x.access_token),null);
+  assert.equal(oauthGrant(y.access_token),b);
+  assert.equal(oauthGrant(z.access_token),other);
+  oauthRevoke(b);
+  assert.equal(oauthGrant(y.access_token),null);
+  oauthRevoke(other);
+});
+
+test('access expiry, rotating refresh, replay revocation, scope checks, revocation and account expiry',async t=>{
+  const {request,allow,token}=await node(t);
+  const g=grant(), a=await token(await allow(claude,g));
+  const refresh={client_id:claude.client_id,grant_type:'refresh_token',refresh_token:a.refresh_token,resource};
+  assert.equal(a.expires_in,900);
+  assert.equal(a.scope,scope);
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now+901000);
+  assert.equal(oauthGrant(a.access_token),null);
+  assert.equal(oauthActive(g),true);
+  for(const change of [{client_id:chat.client_id},{resource:shell},{scope:'mcp admin'}]) await token({...refresh,...change},400);
+  const b=await token(refresh);
+  assert.notEqual(a.refresh_token,b.refresh_token);
+  assert.equal(oauthGrant(b.access_token),g);
+  await token(refresh,400);
+  assert.equal(oauthGrant(b.access_token),null);
+  assert.equal(oauthActive(g),false);
+  const other=grant(), c=await token(await allow(claude,other,{scope:'mcp'}));
+  assert.equal(c.refresh_token,undefined);
+  const revoke=id=>request('/oauth/revoke',form({token:c.access_token,client_id:id}));
+  await revoke(chat.client_id);
+  assert.equal(oauthGrant(c.access_token),other);
+  assert.equal((await revoke(claude.client_id)).status,200);
+  assert.equal(oauthGrant(c.access_token),null);
+  const last=grant('ChatGPT'),d=await token(await allow(chat,last));
+  last.expiresAt=Date.now()-1;
+  assert.equal(oauthGrant(d.access_token),null);
+});

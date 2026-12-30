@@ -1,0 +1,137 @@
+// Private shell only. Never place source text, credentials or proposals into HTML.
+export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,localDay,back,call}) {
+  function line(parent,text,tag='p') {
+    const el=document.createElement(tag);
+    el.dataset.paLangSkip='';
+    el.textContent=text;
+    parent.append(el);
+    return el;
+  }
+  const title='管理助手 · Manage assistants';
+  const url=location.origin+'/mcp';
+
+  function manage() {
+    view(title,'<div class="row" id="apActions"></div><div id="apInbox"></div><section class="block" id="apList"></section>');
+    button($('#apActions'),'返回 · Back',back);
+    call({op:'connections'},data=>{
+      button($('#apActions'),'创建密钥 · Create key',()=>choose()).id='apNew';
+      const list=$('#apList');
+      line(list,t('已连接 · Connected')+' · '+data.connections.length,'strong');
+      for (const c of data.connections) {
+        const card=line(list,'','section');
+        card.className='block';
+        line(card,c.assistant,'strong');
+        line(card,(c.write?t('可提交待审笔记 · Can propose notes'):t('只读 · Read only'))+' · '+
+          t('有效期至 · Until')+' '+new Date(c.expiresAt).toLocaleString(),'small');
+        button(card,'断开连接 · Disconnect',()=>call({op:'disconnect',id:c.id},manage));
+      }
+      line(list,t('服务器 · MCP server'),'small').className='block';
+      line(list,data.url||url);
+      call({op:'inbox'},({items})=>{
+        const box=$('#apInbox');
+        if (!items.length) return;
+        box.className='block';
+        line(box,t('待审核 · For your review')+' · '+items.length,'strong');
+        for (const item of items) {
+          const card=line(box,'','section');
+          card.className='block';
+          line(card,item.assistant,'strong');
+          line(card,item.text);
+          button(card,'存入我的记录 · Save to My records',()=>call({op:'approve',id:item.id,today:localDay()},manage));
+          button(card,'拒绝 · Reject',()=>call({op:'reject',id:item.id},manage));
+        }
+      });
+    });
+  }
+
+  // The server provides the verified OAuth client name and its registered redirect.
+  function redirect({redirect}) {
+    if (new URL(redirect).protocol==='https:') location.replace(redirect);
+  }
+  function choose(client={}) {
+    const picked=new Map();
+    const cancel=()=>nonce?call({op:'deny',nonce},redirect):manage();
+    const format=item=>item.title+'\n'+item.text;
+    view('连接助手 · Connect an assistant',`
+      <label>助手名称 · Assistant name<input id="apName" maxlength="80" autocomplete="off"></label>
+      <div>
+        <label>分享来源 · Share from<select id="apSource"></select></label>
+        <input aria-label="关键词 · Keyword" id="apQuery" type="search" maxlength="160" placeholder="关键词（可选） · Keyword (optional)">
+        <button id="apFind">查看摘录 · Find excerpts</button>
+      </div>
+      <div id="apItems" class="prChoices"></div>
+      <div class="prChoices block"><label><input type="checkbox" id="apWrite">允许提交笔记，由我审核 · Allow note suggestions for my review</label></div>
+      <div class="row" id="apButtons"></div>`);
+    const name=$('#apName'), source=$('#apSource'), query=$('#apQuery'), items=$('#apItems'), write=$('#apWrite');
+    if (nonce) {
+      name.value=client.assistant;
+      name.readOnly=true;
+    }
+    const reviewButton=button($('#apButtons'),'',review);
+    reviewButton.id='apReview';
+    reviewButton.className='primary';
+    button($('#apButtons'),'取消 · Cancel',cancel);
+    function update() {
+      reviewButton.textContent=t('核对 · Review')+' ('+picked.size+'/8)';
+      reviewButton.disabled=!name.value.trim() || (!picked.size&&!write.checked);
+      for (const check of items.querySelectorAll('input')) check.disabled=!check.checked && picked.size>=8;
+    }
+    for (const [id,label] of Object.entries({visit:'就诊摘要 · Visit summary',notes:'手写 · Journal',bible:'圣经 · Bible',
+      'smart-notebook':'智能笔记本 · Smart Notebook',tasks:'任务 · Tasks'})) source.add(new Option(t(label),id));
+    source.onchange=()=>{
+      query.hidden=source.value==='visit';
+      query.value='';
+      items.replaceChildren();
+    };
+    source.onchange();
+    name.oninput=write.onchange=update;
+    update();
+    $('#apFind').onclick=()=>call({op:'sources',source:source.value,query:query.value.trim()},data=>{
+      items.replaceChildren();
+      if (!data.items.length) line(items,t('没有相关记录 · No matching entries.'));
+      for (const item of data.items) {
+        const check=document.createElement('input');
+        check.type='checkbox';
+        const key=source.value+'|'+item.id;
+        check.checked=picked.has(key);
+        check.onchange=()=>{
+          if (check.checked) picked.set(key,item);
+          else picked.delete(key);
+          update();
+        };
+        line(items,format(item),'label').prepend(check);
+      }
+      update();
+    });
+    function review() {
+      const request={op:'connect',assistant:name.value.trim(),items:[...picked.values()],write:write.checked,nonce};
+      const previous=[...content.childNodes];
+      view('确认权限 · Review access','');
+      line(content,request.assistant+' · '+t('账户 · Account')+' '+uid,'strong');
+      line(content,t(nonce?'仅在您发起连接时允许，最长 30 天。 · Allow only if you started this connection. Access lasts up to 30 days.'
+        :'持密钥者可使用以下权限，最长 24 小时。 · Anyone with the key can use these permissions for up to 24 hours.'));
+      line(content,t(request.write?'可提交笔记，您确认后才保存。 · Can propose notes. Only you can save them.'
+        :'只读 · Read only'));
+      line(content,t(request.items.length?'仅可读取以下摘录 · Can read only these excerpts':'不可读取任何记录 · No read access'),'strong');
+      for (const item of request.items) line(content,format(item)).className='block';
+      line(content,t('记录变化或服务重启可能使连接失效。断开连接无法收回副本。 · Changes or a restart may end access. Disconnecting cannot recall shared copies.'),'small');
+      const actions=line(content,'','div');
+      actions.className='row';
+      button(actions,'修改 · Edit',()=>{
+        view('连接助手 · Connect an assistant','');
+        content.append(...previous);
+      });
+      button(actions,'取消 · Cancel',cancel);
+      const allow=button(actions,'允许连接 · Allow access',()=>call(request,data=>{
+        if (nonce) return redirect(data);
+        view('密钥已创建 · Key created','');
+        showCredentials(content,data);
+        button(content,'完成 · Done',manage);
+      }));
+      allow.id='apAllow';
+      allow.className='primary';
+    }
+  }
+  if (nonce) call({op:'preview',nonce},choose);
+  else manage();
+}

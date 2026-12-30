@@ -3020,6 +3020,11 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   PAOwnerAlerts.refresh();   // owner only: the ☰ attention dot (web/owner-alerts.js)
   PAOffline.boot();   // the queued count on the state line, the warm cap from the node's config (web/offline-client.js)
   PASync.drain();     // what was queued while away goes to the node now (web/offline-sync.js); then on online/visible/poll/tap
+  const assistant=new URLSearchParams(location.search).get('assistant');
+  if (assistant && UID && window===top) {
+    history.replaceState(null,'',location.pathname);
+    showElfMemory(assistant,'',null,'assistant');
+  }
   // Notebooks a closed or crashed tab left on this device (web/local-save.js): after the first paint, when idle,
   // so no local-store or sync work stands in front of the first note (owner 2026-12-11, test/boot-time-e2e).
   (window.requestIdleCallback||((fn)=>setTimeout(fn,LS_BOOT_IDLE_MS)))(()=>{ PALocalSave.refreshConfig(); PALocalSave.syncNow(); },{timeout:LS_BOOT_IDLE_MS});

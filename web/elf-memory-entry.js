@@ -15,6 +15,7 @@ async function showElfMemory(draft,activity,anchor,mode,sourceApp){
   try {
     const panel=await import('/elf-memory.js');
     if(ticket!==elfOpen) return;
+    if(mode==='assistant') return window.PAPersonal.open({assistant:draft});
     if(mode==='studio') return window.PAStudio.open({request:draft});
     panel.openMemory(api,String(draft||'').slice(0,2000),String(activity||'').slice(0,1600),anchor,mode==='research'?mode:'ask',sourceApp);
   } catch { alert('记忆暂不可用 · Memory unavailable'); }

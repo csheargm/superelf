@@ -1,6 +1,26 @@
-# Connect an assistant to a Super Elf visit summary
+# Connect an assistant to Super Elf
 
-Use a trusted client that can reach your private node over HTTPS and supports [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with a bearer token. The public demo has no external connection. Browser-origin requests and clients that require OAuth are unsupported.
+Open **Ask Elf → My records → Manage assistants** on the private node. Connections are personal. Each account can have up to ten, including the original visit-summary shortcut. No access is granted by default. The public demo has no connector.
+
+## Claude and ChatGPT
+
+Use your own provider account with a browser that can reach your private Super Elf sign-in page. The assistant only needs access to the separate HTTPS gateway.
+
+1. Add a remote MCP connector in [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) or a custom MCP server in a supported [ChatGPT workspace](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). Use the gateway URL ending in `/mcp`.
+2. Choose OAuth and automatic registration (DCR). For manual public client configuration use `superelf-claude` or `superelf-chatgpt` with PKCE and no secret. Only the pinned provider callbacks are accepted.
+3. Check the account, provider and excerpts on the private page. Authorize only a connection you started. Choose up to eight excerpts from Visit summary, Journal, Bible notes, Smart Notebook or Tasks. A connection with only proposal permission cannot read any records.
+4. With **proposals** enabled, ask the assistant to propose a short note. Open Manage assistants and review it. Save adds a personal note to My records. Reject discards it. No assistant can approve, edit an original, install an app or send a message.
+5. Disconnect one assistant. Its next request should fail while your other connections keep working. Shared copies already received by a provider stay outside Super Elf's control.
+
+OAuth access tokens last 15 minutes. Clients requesting `offline_access` get rotating refresh tokens for up to 30 days. Manual keys last up to 24 hours. A server restart clears all connections. Changes to an approved selection, a PIN change or an account replacement can also require reconnecting. Super Elf never imports a provider's chat history automatically.
+
+## Gateway deployment
+
+Set `SUPERELF_MCP_ISSUER` to the public HTTPS origin and `SUPERELF_MCP_SHELL` to a different, private HTTPS origin. Set `SUPERELF_MCP_PORT` to an unused internal port. The tunnel must route only to this dedicated listener. Never forward the private shell port. Leave these variables unset on demo. Check that the gateway returns 404 for the shell and account APIs, 401 for anonymous MCP, and 200 for resource metadata at `/.well-known/oauth-protected-resource/mcp`.
+
+## Manual client test
+
+Use a trusted client supporting [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) with a bearer token. The Visit summary shortcut shares individual lines with one manual client. Replacing this shortcut leaves other connections intact.
 
 ## Try it with sample data
 
@@ -19,13 +39,6 @@ For a [Codex client supporting Streamable HTTP](https://developers.openai.com/co
 url = "https://your-private-host.example/mcp"
 bearer_token_env_var = "SUPERELF_VISIT_TOKEN"
 ```
-
-## Scope and lifetime
-
-- One active connection per account. It lasts up to 24 hours, even if you close the app or sign out. Disconnect to end it sooner. Another grant, an updated summary, a password change or a server restart requires a fresh connection.
-- The client can use `search_summaries` with an optional literal query. It receives a short excerpt and a temporary reference. It calls `open_summary` with that reference for the approved lines. The source numbers correspond to **Source** in the original visit summary. Other accounts cannot use the reference.
-- Neither operation exposes the full underlying documents, other notes, saved chats or write tools. This connection does not import the assistant's existing conversation history.
-- To check the transport locally, run `node --test test/personal-mcp.test.mjs`. The tests create a temporary server with two synthetic accounts.
 
 ## Optional private account walkthrough
 

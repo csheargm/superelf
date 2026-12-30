@@ -28,8 +28,8 @@ const PANOTE = /^(note-|journal-|bible-|smart-notebook-|study-|ink-|print-|stati
 
 // Studio can create a standalone tracker. Personal records also feed Ask Elf,
 // demo memory and Tasks. Keep shared routing and access controls on the full path.
-const RECORD_MODULES = /^(lib\/(connections|personal-(records|mcp|routes)|week-totals|studio(-walking|-page|-plan)?)\.mjs|web\/(personal-records|studio|studio-checks)\.js)$/;
-const RECORD_CONSUMERS = /^(personal-|connections[.-]|studio[.-]|elf-|demo-|schedule\.|task[s.-]|app-edit|app-history)/;
+const RECORD_MODULES = /^(lib\/(connections|assistant-(grants|sources|gateway|oauth)|personal-(records|mcp|routes)|week-totals|studio(-walking|-page|-plan)?)\.mjs|web\/(assistant-panel|personal-records|studio|studio-checks)\.js)$/;
+const RECORD_CONSUMERS = /^(assistant-|personal-|connections[.-]|studio[.-]|elf-|demo-|schedule\.|task[s.-]|app-edit|app-history)/;
 
 function consumers(file) {
   if (RECORD_MODULES.test(file)) return RECORD_CONSUMERS;

@@ -20,7 +20,18 @@ function button(parent,label,action) {
   parent.append(b);
   return b;
 }
-function open({request=''}={}) {
+function showCredentials(parent,data) {
+  const instructions=document.createElement('div');
+  instructions.innerHTML=`<small>只显示一次。请在可信客户端的授权设置中使用，勿粘贴到对话或网址。 · Shown once. Use only in your trusted client’s authorization settings. Keep this key out of chats and URLs.</small>
+    <label>服务器 · MCP server<input readonly></label>
+    <label>访问密钥 · Bearer token<input readonly id="prToken" type="password" autocomplete="off"></label>`;
+  parent.append(instructions);
+  instructions.querySelector('input').value=data.url || location.origin+'/mcp';
+  const key=instructions.querySelector('#prToken');
+  key.value=data.token;
+  button(instructions,'显示或隐藏 · Show or hide',()=>{key.type=key.type==='password'?'text':'password';key.select();});
+}
+function open({request='',assistant=''}={}) {
   if (document.querySelector('#elfPersonal')) return;
   const uid=UID, token=T, ctrl=new AbortController(), dlg=document.createElement('dialog');
   dlg.id='elfPersonal';
@@ -33,8 +44,8 @@ function open({request=''}={}) {
     #elfPersonal fieldset{margin:0;min-width:0;padding:16px 18px;border:0}
     #elfPersonal :is(button,input,textarea,select){font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:var(--r-ctl);min-height:44px;padding:8px 11px;box-sizing:border-box}
     #elfPersonal :is(input,textarea,select){display:block;width:100%;min-width:0;margin:4px 0 12px}
-    #elfPersonal #prLines label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;color:inherit}
-    #elfPersonal #prLines input{width:20px;height:20px;min-height:0;margin:0;flex:none}
+    #elfPersonal :is(#prLines,.prChoices) label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;color:inherit}
+    #elfPersonal :is(#prLines,.prChoices) input{width:20px;height:20px;min-height:0;margin:0;flex:none}
     #elfPersonal textarea{resize:vertical}
     #elfPersonal select{height:44px}
     #elfPersonal button{font-size:14px;color:var(--accent);cursor:pointer}
@@ -58,6 +69,7 @@ function open({request=''}={}) {
   <div class="row top"><h2 id="prTitle"></h2><button id="prClose" aria-label="关闭 · Close">×</button></div>
   <fieldset></fieldset><div role="status" id="prStatus"></div>`;
   const $=sel=>dlg.querySelector(sel), content=$('fieldset'), status=$('#prStatus');
+  const secure=!window.PADemoAuth && (location.protocol==='https:' || ['localhost','127.0.0.1','[::1]'].includes(location.hostname));
   const active=()=>dlg.open && uid===UID && token===T;
   $('#prClose').onclick=()=>dlg.close();
   dlg.onclose=()=>{ctrl.abort();dlg.remove();};
@@ -72,11 +84,12 @@ function open({request=''}={}) {
   }
   async function run(body,done,route='/api/personal-records') {
     if (!active() || content.disabled) return;
+    let data;
     content.disabled=true;
     status.textContent=t('请稍候 · Working…');
     try {
       const res=await api(route,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:ctrl.signal});
-      const data=await res.json();
+      data=await res.json();
       if (!active()) return;
       if (!res.ok || !data.ok) {
         status.textContent=data.error || t('请重新打开 · Reopen to refresh your records.');
@@ -84,10 +97,10 @@ function open({request=''}={}) {
         return;
       }
       status.textContent='';
-      done(data);
     } catch {
       if (active()) status.textContent=t('请重新打开确认状态 · Reopen to check the saved result.');
     } finally {content.disabled=false;}
+    if (active() && data?.ok) done(data);
   }
   function records(op,fields={},done=home) {
     run({op,today:localDay(),version:state?.version,...fields},data=>{
@@ -131,6 +144,7 @@ function open({request=''}={}) {
     const {week:w,records:list}=state;
     $('#prAdd').onclick=()=>edit();
     $('#prVisit').onclick=visit;
+    if (secure) button($('#prVisit').parentNode,'管理助手 · Manage assistants',()=>assistants()).id='prAssistants';
     $('#prGoal').textContent=w.goal?t('目标 · Goal')+' '+w.goal:t('设置目标 · Set goal');
     $('#prGoal').onclick=()=>edit(list.find(r=>r.type==='goal')||{type:'goal'});
     const total=w.days.some(d=>d.minutes!=null)?w.total+' '+t('分钟 · min'):'—';
@@ -275,7 +289,7 @@ function open({request=''}={}) {
       link.click();
       setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     });
-    if (window.PADemoAuth || !(location.protocol==='https:' || ['localhost','127.0.0.1','[::1]'].includes(location.hostname))) return;
+    if (!secure) return;
     const box=document.createElement('div');
     box.className='block';
     content.append(box);
@@ -290,15 +304,7 @@ function open({request=''}={}) {
         box.append(info);
         button(box,'断开连接 · Disconnect',()=>connection({op:'disconnect'})).id='prDisconnect';
         if (data.token) {
-          const instructions=document.createElement('div');
-          instructions.innerHTML=`<small>只显示一次。请在可信客户端的授权设置中使用，勿粘贴到对话或网址。 · Shown once. Use only in your trusted client’s authorization settings. Keep this key out of chats and URLs.</small>
-            <label>服务器 · MCP server<input readonly></label>
-            <label>访问密钥 · Bearer token<input readonly id="prToken" type="password" autocomplete="off"></label>`;
-          box.append(instructions);
-          instructions.querySelector('input').value=location.origin+'/mcp';
-          const key=$('#prToken');
-          key.value=data.token;
-          button(instructions,'显示或隐藏 · Show or hide',()=>{key.type=key.type==='password'?'text':'password';key.select();});
+          showCredentials(box,data);
         }
         return;
       }
@@ -331,6 +337,17 @@ function open({request=''}={}) {
     }
     connection({op:'status'});
   }
+  async function assistants(nonce) {
+    view('管理助手 · Manage assistants','');
+    try {
+      const {openPanel}=await import('./assistant-panel.js');
+      if (active()) openPanel({nonce,uid,$,content,view,button,t,showCredentials,localDay,
+        back:()=>records('list'),call:(body,done)=>run(body,done,'/api/personal-assistant')});
+    } catch {
+      if (active()) status.textContent=t('无法连接，请重试 · Unable to connect. Please try again.');
+    }
+  }
+  if (assistant && secure) return assistants(assistant);
   records('list',{},()=>request?edit({type:'note',text:request}):home());
 }
 window.PAPersonal={open};
