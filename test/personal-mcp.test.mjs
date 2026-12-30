@@ -73,6 +73,9 @@ test('private assistant: connect, search, open only selected lines, isolate acco
   assert.equal((await rpc(call('write',{}))).error.code,-32602);
   assert.equal((await rpc(call('search_summaries',{user:'member'}))).error.code,-32602);
   assert.equal(output(await rpc(search('Unshared'))),'[]');
+  for (const query of ['Super Elf','visit summary','marker results Super Elf']) {
+    assert.equal(JSON.parse(output(await rpc(search(query)))).length,1);
+  }
   const [{id,excerpt}] = JSON.parse(output(await rpc(search('marker'))));
   assert.equal(excerpt,selection);
   const open = call('open_summary',{id});
