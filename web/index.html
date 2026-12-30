@@ -3017,6 +3017,11 @@ PAShellCam.bind({atts:()=>attachments,render:renderChips,say:(t)=>PAShellCam.say
   let refreshing=false; try{ refreshing=sessionStorage.getItem('pa_refreshing')==='1'; }catch{}
   if(refreshing) $('#reload').classList.add('spin');
   await ensureToken();
+  const assistant=new URLSearchParams(location.search).get('assistant');
+  if (assistant && UID && window===top) {
+    history.replaceState(null,'',location.pathname);
+    showElfMemory(assistant,'',null,'assistant');
+  }
   PAOwnerAlerts.refresh();   // owner only: the ☰ attention dot (web/owner-alerts.js)
   PAOffline.boot();   // the queued count on the state line, the warm cap from the node's config (web/offline-client.js)
   PASync.drain();     // what was queued while away goes to the node now (web/offline-sync.js); then on online/visible/poll/tap

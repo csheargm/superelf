@@ -1981,7 +1981,7 @@ async function handleRequest(req, res) {
   try {
     if (demoOn(cfg) && await demoRoutes(req, res, p)) return;   // demo mode: allow-list first, fail closed (lib/demo.mjs)
     if (req.method==='GET' && p==='/public-query.js') return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'lib','public-query.mjs'),'utf8'),{'cache-control':'no-cache'});
-    if (req.method==='GET' && (p==='/elf-memory.js'||p==='/elf-tools.js'||p==='/studio.js'||p==='/studio-checks.js'||p==='/connections.js'||p==='/personal-records.js')) return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'web',p.slice(1)),'utf8'),{'cache-control':'no-cache'});
+    if (req.method==='GET' && (p==='/elf-memory.js'||p==='/elf-tools.js'||p==='/studio.js'||p==='/studio-checks.js'||p==='/connections.js'||p==='/personal-records.js'||p==='/assistant-panel.js')) return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'web',p.slice(1)),'utf8'),{'cache-control':'no-cache'});
     if (!demoOn(cfg) && await remoteAdmin(req, res, p)) return;   // owner only, 404 to anyone else (ADR 0045 amendment)
     if (req.method === 'GET' && serveVersionRoute(res, p)) return;
 
@@ -2124,9 +2124,9 @@ async function handleRequest(req, res) {
 
     if (handleTryPage(req, res, p, { send, demo: demoOn(cfg), alive: (sess) => userForToken(sess, req) })) return;   // 试用 · Try it: the owner-issued preview token is the key, never the session (docs/adr/0049). TODO(R4 seam): with the selfpub routes into lib/publish-routes-table.mjs
     if (p === SW_PROBE_PATH) { res.writeHead(204); return res.end(); }   // only the worker answers it; the node's empty 204 is the silence the probe waits out — no 401/404 noise per load (F4-4)
-    if (p==='/mcp' && !demoOn(cfg)) {
-      const {handleMcp}=await import('./lib/personal-mcp.mjs');
-      return await handleMcp(req,res,{cfg,readBody,send});
+    if (!demoOn(cfg) && (p==='/mcp'||p.startsWith('/oauth/')||p.startsWith('/.well-known/oauth-'))) {
+      const {assistantRequest}=await import('./lib/assistant-gateway.mjs');
+      return await assistantRequest(req,res,{cfg,readBody,send});
     }
     const user = userFor(req);
     if (!user) return send(res, 401, 'application/json', cfg.sessions.wasRemoved(bearerOf(req), Date.now()) ? ACCOUNT_REMOVED_BODY : '{"error":"bad token"}');
@@ -3449,6 +3449,11 @@ server.once('listening', () => {
   else consumeSetupCode(ROOT);   // set up already (e.g. by setup.mjs): no code may linger
 });
 server.listen(PORT, BIND_HOST);
+// Optional internal port, reachable only by the dedicated tunnel container.
+if (!demoOn(cfg) && process.env.SUPERELF_MCP_PORT) {
+  const {gateway}=await import('./lib/assistant-gateway.mjs');
+  gateway({cfg,readBody,send}).listen(Number(process.env.SUPERELF_MCP_PORT),BIND_HOST);
+}
 // The demo's peer socket for the owner's private node (lib/demo-admin-peer.mjs): set only by ops/demo/docker-compose.yml.
 if (demoOn(cfg) && process.env[PEER_SOCKET_ENV]) servePeer({ sock: process.env[PEER_SOCKET_ENV], peer: demoRoutes.peer, send, audit });
 

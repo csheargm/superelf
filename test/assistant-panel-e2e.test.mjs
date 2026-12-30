@@ -1,0 +1,164 @@
+// [webkit-ci] Disposable private account. Only the final third-party redirect is intercepted.
+import {test,before,after} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {setup,teardown,port,newContext,notesDir,skip} from './helpers-note-link.mjs';
+
+const issuer='https://gateway.example';
+before(async()=>{
+  if (skip) return;
+  process.env.SUPERELF_MCP_ISSUER=issuer;
+  process.env.SUPERELF_MCP_SHELL='https://shell.example';
+  await setup({from:'workspace/apps/notes'});
+  const dir=notesDir();
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'entry-walk.json'),JSON.stringify({pages:[
+    {id:'sunrise',pageHtml:'<p>Morning walk for 20 minutes.</p>'},
+    {id:'sunset',pageHtml:'<p>Evening walk for 15 minutes.</p>'},
+  ]}));
+  fs.mkdirSync(path.resolve(dir,'../tasks'),{recursive:true});
+  fs.writeFileSync(path.resolve(dir,'../tasks/tasks.md'),'- [ ] Stretch after walking\n- [ ] Unshared reminder\n');
+});
+after(teardown);
+
+async function phone(t) {
+  const ctx=await newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,locale:'en-US',serviceWorkers:'block'});
+  t.after(async()=>{await ctx.unrouteAll({behavior:'wait'});await ctx.close();});
+  const p=await ctx.newPage();
+  p.setDefaultTimeout(10000);
+  return p;
+}
+const base=()=>'http://127.0.0.1:'+port;
+async function manage(p) {
+  await p.goto(base());
+  await p.waitForSelector('#dot.ok');
+  await p.click('#hmore');
+  await p.click('#elfMemory');
+  await p.click('#elfPersonalOpen');
+  await p.waitForSelector('#prAssistants:enabled');
+  assert.equal(await p.evaluate(()=>performance.getEntriesByType('resource').some(r=>r.name.includes('assistant-panel'))),false);
+  await p.click('#prAssistants');
+  await p.waitForSelector('#apNew:enabled');
+}
+function tool(key,name,args={}) {
+  return fetch(base()+'/mcp',{
+    method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+key,accept:'application/json, text/event-stream'},
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}}),
+  });
+}
+test('phone shares only reviewed excerpts and saves only approved suggestions', {skip,timeout:90000},async t=>{
+  const p=await phone(t);
+  await manage(p);
+  await p.click('#apNew');
+  await p.fill('#apName','Sample reader');
+  assert.ok(await p.isDisabled('#apReview'));
+  assert.ok(!await p.isChecked('#apWrite'));
+  await p.selectOption('#apSource','notes');
+  await p.click('#apFind');
+  await p.locator('#apItems label').filter({hasText:'Morning walk'}).locator('input').check();
+  await p.selectOption('#apSource','tasks');
+  await p.fill('#apQuery','Stretch');
+  await p.click('#apFind');
+  await p.locator('#apItems label').filter({hasText:'Stretch'}).locator('input').check();
+  assert.doesNotMatch(await p.innerText('#apItems'),/Unshared/);
+  await p.check('#apWrite');
+  await p.click('#apReview');
+  const review=await p.innerText('#elfPersonal');
+  assert.match(review,/Morning walk for 20 minutes/);
+  assert.match(review,/Stretch after walking/);
+  assert.doesNotMatch(review,/Evening|Unshared/);
+  await p.getByRole('button',{name:'Edit',exact:true}).click();
+  assert.ok(await p.isChecked('#apWrite'));
+  await p.click('#apReview');
+  await p.click('#apAllow');
+  await p.waitForSelector('#prToken');
+  assert.ok(await p.locator('#elfPersonal').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+  const token=await p.inputValue('#prToken');
+  const search=async query=>JSON.parse((await (await tool(token,'search_summaries',{query})).json()).result.content[0].text);
+  assert.deepEqual(await search('Evening'),[]);
+  assert.deepEqual(await search('Unshared'),[]);
+  const hits=await search('Morning');
+  const excerpt=(await (await tool(token,'open_summary',{id:hits[0].id})).json()).result.content[0].text;
+  assert.match(excerpt,/Morning walk for 20 minutes/);
+  assert.doesNotMatch(excerpt,/Evening|Unshared/);
+  const note='Plan a 20-minute walk. <img src=x onerror=alert(1)>';
+  for (const text of [note,'Do not save this']) {
+    const res=await tool(token,'propose_note',{text});
+    assert.ok((await res.json()).result);
+  }
+  await manage(p);
+  assert.equal(await p.locator('#prToken').count(),0);
+  assert.equal(await p.locator('#apInbox img').count(),0);
+  const inbox=p.locator('#apInbox section');
+  await inbox.filter({hasText:'Do not save this'}).getByRole('button',{name:'Reject'}).click();
+  await inbox.filter({hasText:note}).getByRole('button',{name:'Save to My records'}).click();
+  await p.waitForSelector('#apNew:enabled');
+  assert.equal(await inbox.count(),0);
+  await p.locator('#apList').getByRole('button',{name:'Disconnect'}).click();
+  await p.waitForSelector('#apNew:enabled');
+  assert.equal((await tool(token,'search_summaries')).status,401);
+  await p.getByRole('button',{name:'Back',exact:true}).click();
+  await p.waitForSelector('#prAdd:enabled');
+  assert.equal(await p.locator('#prEntries button').count(),1);
+  assert.ok((await p.innerText('#prEntries')).includes(note));
+  await manage(p);
+  assert.equal(await inbox.count(),0);
+  assert.doesNotMatch(await p.innerText('#apList'),/Sample reader/);
+});
+
+test('decline and then approve separate Claude and ChatGPT connections to just one task via PKCE', {skip,timeout:90000},async t=>{
+  const p=await phone(t);
+  await p.context().route(/^https:/,r=>r.fulfill({contentType:'text/html',body:'<p>Test callback</p>'}));
+  const verifier='A'.repeat(43);
+  const connected=new Map();
+  const claude='https://claude.ai/api/mcp/auth_callback';
+  for (const [name,redirect_uri,deny] of [['Claude',claude,true],['Claude',claude],['ChatGPT','https://chatgpt.com/connector_platform_oauth_redirect']]) {
+    const client_id='superelf-'+name.toLowerCase(), resource=issuer+'/mcp';
+    const params=new URLSearchParams({client_id,redirect_uri,resource,scope:'mcp offline_access',state:'abcdef',response_type:'code',
+      code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')});
+    const start=await fetch(base()+'/oauth/authorize?'+params,{redirect:'manual'});
+    assert.equal(start.status,302);
+    const link=new URL(start.headers.get('location'));
+    assert.equal(link.origin,'https://shell.example');
+    await p.goto(base()+'/'+link.search);
+    await p.waitForSelector('#apName');
+    assert.equal(await p.inputValue('#apName'),name);
+    assert.ok(await p.locator('#apName').evaluate(el=>el.readOnly));
+    assert.equal(new URL(p.url()).search,'');
+    assert.equal(await p.isChecked('#apWrite'),false);
+    if (deny) {
+      await p.locator('#apButtons').getByRole('button',{name:'Cancel'}).click();
+      await p.waitForURL(url=>url.origin+url.pathname===redirect_uri);
+      assert.equal(new URL(p.url()).searchParams.get('error'),'access_denied');
+      continue;
+    }
+    await p.selectOption('#apSource','tasks');
+    await p.click('#apFind');
+    await p.locator('#apItems label').filter({hasText:'Stretch'}).locator('input').check();
+    await p.click('#apReview');
+    assert.doesNotMatch(await p.innerText('#elfPersonal'),/Unshared/);
+    await p.click('#apAllow');
+    await p.waitForURL(url=>url.origin+url.pathname===redirect_uri);
+    const callback=new URL(p.url()).searchParams;
+    assert.equal(callback.get('state'),'abcdef');
+    const grant=await fetch(base()+'/oauth/token',{method:'POST',body:new URLSearchParams({
+      grant_type:'authorization_code',client_id,redirect_uri,resource,code:callback.get('code'),code_verifier:verifier})});
+    assert.equal(grant.status,200);
+    const {access_token}=await grant.json();
+    const records=await tool(access_token,'search_summaries');
+    const text=(await records.json()).result.content[0].text;
+    assert.match(text,/Stretch after walking/);
+    assert.doesNotMatch(text,/Unshared|Morning walk/);
+    connected.set(name,access_token);
+  }
+  await manage(p);
+  assert.equal(await p.locator('#apList section').count(),2);
+  for(const [name,access_token] of connected) {
+    assert.equal((await tool(access_token,'search_summaries')).status,200);
+    await p.locator('#apList section').filter({hasText:name}).getByRole('button',{name:'Disconnect'}).click();
+    await p.waitForSelector('#apNew:enabled');
+    assert.equal((await tool(access_token,'search_summaries')).status,401);
+  }
+});
