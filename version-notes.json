@@ -1,4 +1,13 @@
 {
+  "v6.10.1": {
+    "date": "2026-12-30",
+    "time": "2026-12-30T22:22:39.765Z",
+    "features": [],
+    "fixes": [
+      "fix: 应用更改与撤销 · Detect same-size edits for approval and undo"
+    ],
+    "through": "36fabebb703aaf3213fd38eecfbf0ee0d5f4e0b0"
+  },
   "v6.10.0": {
     "date": "2026-12-30",
     "time": "2026-12-30T20:34:29.051Z",
