@@ -9,7 +9,7 @@ function lazyPanel(name,path) {
       await import(path);
       if (ticket!==elfOpen) return;
       window[name].open(options);
-    } catch { alert('Unable to open. Check your connection. · 无法打开，请检查网络'); }
+    } catch { alert('无法打开，请检查网络 · Unable to open. Check your connection.'); }
   }};
 }
 lazyPanel('PAStudio','/studio.js');
@@ -86,7 +86,7 @@ function buildDialog() {
     <div id="emCards"></div><div id="emHidden"></div>
   </details>
   <div class="private">
-  <select id="emLane" aria-label="Text model · 文字模型" hidden></select>
+  <select id="emLane" aria-label="文字模型 · Text model" hidden></select>
   <div id="emReason" hidden><label><input type="checkbox" id="emDeep"><span id="emModel"></span></label></div>
   <div id="emMode" hidden><label><input type="checkbox" id="emPause">本次暂停自动上下文 · Pause Automatic Context here</label></div>
   <div class="line"><button id="emAsk" class="primary" disabled>提问 · Ask Elf</button></div>

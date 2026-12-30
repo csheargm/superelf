@@ -20,7 +20,7 @@ const END = SHELL.indexOf("$('#f').onsubmit");
 const SRC = SHELL.slice(START, END);
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
-function load() {
+function load(role='member') {
   assert.ok(START > 0 && END > START && SRC.includes('async function submitSend()'), 'found the real submitSend');
   const box = { value: '' };
   const node = () => ({ className: '', innerHTML: '', textContent: '', remove() {}, querySelector: () => null });
@@ -42,6 +42,7 @@ function load() {
     } }) } };
   };
   const env = {
+    ROLE: role, PAHome: { guest: () => false },
     $: (s) => (s === '#box' ? box : { scrollTop: 0, scrollHeight: 0 }), add: node, addActions() {}, renderAtts() {},
     buildMessage: (m) => { box.value = ''; return m; }, api, setConvo: (id) => { H.convo = id; }, loadConvos() {}, loadApps() {},
     relayBodyBytes: (b) => b.length, took: () => '', renderMd: (t) => t, addTook() {}, restoreComposer() {},
@@ -59,7 +60,7 @@ function load() {
 }
 
 test('a second send before the convo line arrives waits, then goes to the SAME conversation', async () => {
-  const H = load();
+  const H = load('owner');  // Members open Studio for this request (studio-e2e).
   H.box.value = 'create a counter app';
   const s1 = H.submitSend();
   await flush();
