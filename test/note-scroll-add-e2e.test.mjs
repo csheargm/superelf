@@ -30,8 +30,8 @@ const PHONE = { viewport: { width: 390, height: 844 } };   // phone-first (R18):
 before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
-async function open(scroll) {
-  const ctx = await newContext(PHONE), p = await ctx.newPage();
+async function open(scroll, device = PHONE) {
+  const ctx = await newContext(device), p = await ctx.newPage();
   await p.addInitScript((v) => { try { localStorage.setItem('pa_notescroll', v); } catch { /* app frame: no storage */ } }, scroll ? '1' : '0');
   const frame = await openJournal(p);
   if (scroll) await frame.waitForFunction(() => document.querySelector('.pans-col') && document.querySelector('.pan').classList.contains('pans-on'));
@@ -189,7 +189,7 @@ test('scroll view: Add page and ‹ › pressed under a writing pen never cut th
 });
 
 test('pull beyond the final sheet adds exactly one writable page, never from momentum or a stylus', {skip:skip||tooEarly,timeout:90000},async()=>{
-  const {ctx,frame}=await open(true);
+  const {ctx,frame}=await open(true, { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
   const count=()=>onDiskNote('add2').pages.length;
   const n=count();
   const pull=kind=>frame.evaluate(kind=>{
