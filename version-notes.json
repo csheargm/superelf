@@ -1,4 +1,13 @@
 {
+  "v6.7.0": {
+    "date": "2026-12-29",
+    "time": "2026-12-30T06:08:29.874Z",
+    "features": [
+      "feat: 小精灵应用工作室 · Build, check and customize private apps with Ask Elf"
+    ],
+    "fixes": [],
+    "through": "92500b21d821eb4788f929a708a3bc8ddd737019"
+  },
   "v6.6.4": {
     "date": "2026-12-29",
     "time": "2026-12-29T12:17:30.053Z",
