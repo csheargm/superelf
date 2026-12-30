@@ -23,7 +23,7 @@ function saveProposal(title, request) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 
-function open({slug = '', request = ''} = {}) {
+function open({slug = '', request = '', example} = {}) {
   if (document.querySelector('#elfStudioPanel')) return;
   const uid = UID, token = T;
   const dialog = document.createElement('dialog');
@@ -54,12 +54,13 @@ function open({slug = '', request = ''} = {}) {
       <select id="studioModel" aria-label="模型 · Model"><option value="">自动选择模型 · Auto model</option></select>
     </div>
     <label id="studioCopy" hidden><input id="studioFork" type="checkbox"> <span>制作个人副本 · Make a personal copy</span></label>
+    ${example==='walking'?'<small>Independent starter · Uses sample checks and separate storage. Keep the request for a ready-made draft or change it to build with AI. 独立示例，修改需求可用 AI 定制。</small>':''}
     <textarea id="studioRequest" maxlength="4000" rows="3" aria-label="需求 · Request" placeholder="想创建或修改什么？ · What should we build or change?"></textarea>
     <div id="studioClarify" hidden>
       <label for="studioAnswer" id="studioQuestion"></label>
       <textarea id="studioAnswer" maxlength="2000" rows="2"></textarea>
     </div>
-    <small>先设计检查，再编写代码。模型会收到需求和应用代码。 · Two model calls plan checks and write code using your request and the app source.</small>
+    <small>先设计检查，再编写代码。模型会收到需求和应用代码。 · The model receives your request and app code. Review the sample checks before installing.</small>
     <div class="studioRow">
       <button id="studioDraft" class="primary">生成草稿 · Draft app</button>
       <button id="studioDiscard" hidden>丢弃草稿 · Discard draft</button>
@@ -273,6 +274,7 @@ function open({slug = '', request = ''} = {}) {
       api('/api/elf-models',{signal:controller.signal}).then(r=>r.json()).catch(()=>({})),
     ]);
     apps = list.apps;
+    if (example==='walking' && !input.value) input.value=list.walkingExample;
     for (const a of apps) source.add(new Option(a.title, a.slug));
     for (const m of models.models || []) $('#studioModel').add(new Option(m.label,m.id));
     select(apps.some(a=>a.slug===slug) ? slug : '');

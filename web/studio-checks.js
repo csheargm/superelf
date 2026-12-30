@@ -25,6 +25,8 @@ function exercise(steps,start,stale) {
     // Do not count entered values or hidden instructions as results.
     const root=target?document.querySelector(target):document.body;
     if (!visible(root)) return '';
+    // A native progress bar renders its value graphically, outside the text tree.
+    if (target && root.matches('progress[value],meter[value]')) return String(root.value);
     const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
     const text=[];
     while (walker.nextNode()) {
