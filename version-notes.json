@@ -1,4 +1,13 @@
 {
+  "v6.9.0": {
+    "date": "2026-12-30",
+    "time": "2026-12-30T17:26:36.553Z",
+    "features": [
+      "feat: 个人记录与助手连接 · Personal records, approved summaries, weekly review and Studio starter"
+    ],
+    "fixes": [],
+    "through": "cb8029398e8e8c5dc9df9724572fd05d740db198"
+  },
   "v6.8.1": {
     "date": "2026-12-30",
     "time": "2026-12-30T12:23:33.657Z",
