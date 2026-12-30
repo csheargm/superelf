@@ -4,6 +4,12 @@ function closeElfTools(){
   elfOpen++;
   for (const id of ['elf-recall','elfStudioPanel','elfConnections']) document.getElementById(id)?.close();
 }
+// Only a request whose object IS an app opens Studio. One that merely mentions an app ("make a list of app ideas",
+// "做一份关于应用的清单") is an ordinary chat request and stays in chat (nightly review 2026-12-30). A wording check with
+// known limits: a request it misses goes to chat, which still answers; it must never take a chat request away.
+const BUILD_APP_EN=/^(?:please )?(?:create|build|make)\b(?:(?![.,;:\n]|\b(?:of|about|for|ideas?|names?)\b).){0,100}?\bapp\b(?!\s+(?:ideas?|names?|icons?|logos?|stores?|reviews?|lists?)\b)/i;
+const BUILD_APP_ZH=/^请?(?:创建|做|开发)(?:(?![，。；：,.;:\n]|关于|想法|点子|名字).){0,36}?(?:应用|app)(?!的?(?:想法|点子|名字|清单|列表|图标|商店))/i;
+function asksToBuildApp(q){ return BUILD_APP_EN.test(q)||BUILD_APP_ZH.test(q); }
 async function showElfMemory(draft,activity,anchor,mode,sourceApp){
   const ticket=++elfOpen;
   try {

@@ -2836,8 +2836,7 @@ async function submitSend(){
   if(!q&&!attachments.length) return;
   if(SHELL_CURMODEL==='research'&&attachments.length){ add('err','联网研究仅搜索手动输入的问题，请移除附件 · Remove attachments to search the web'); return; }
   if(SHELL_CURMODEL==='research'){ showElfMemory(q,'',null,'research'); return; }
-  if(ROLE==='member' && !attachments.length && !PAHome.guest() &&
-      /^(?:(?:please )?(?:create|build|make)\b.{0,100}\bapp\b|(?:请)?(?:创建|做|开发).{0,36}(?:应用|app))/i.test(q)){
+  if(ROLE==='member' && !attachments.length && !PAHome.guest() && asksToBuildApp(q)){
     await showElfMemory(q,'',null,'studio');
     return;
   }

@@ -244,3 +244,22 @@ test('vertical scroll: wheel beyond the last page adds once per burst', { skip: 
     assert.ok(await liveInView(frame));
   } finally { await ctx.close(); }
 });
+
+// Nightly review 2026-12-30: a quick trackpad scroll to the bottom keeps sending wheel events there (momentum), and
+// those added a page. A burst that began above the end adds none; a new burst that starts at the end still adds.
+test('vertical scroll: the momentum of a scroll to the bottom adds no page', { skip: skip || tooEarly, timeout: 60000 }, async () => {
+  const { ctx, p, frame } = await open(true);
+  try {
+    const n = onDiskNote('add2').pages.length;
+    const stage = frame.locator('.pan-stage');
+    await stage.evaluate(s => { s.scrollTop = s.scrollHeight - 2*s.clientHeight - 150; });   // 150 px above the end of the paper
+    const r = await stage.boundingBox();
+    await p.mouse.move(r.x+r.width/2, r.y+r.height/2);
+    for(let i=0; i<8; i++) await p.mouse.wheel(0, 100);   // one burst: it reaches the end and runs 650 px on
+    await frame.waitForTimeout(1200);
+    assert.equal(onDiskNote('add2').pages.length, n, 'no page from the momentum');
+    await stage.evaluate(s => { s.scrollTop = s.scrollHeight - 2*s.clientHeight + 3; });
+    for(let i=0; i<3; i++) await p.mouse.wheel(0, 100);
+    await waitFor(() => onDiskNote('add2')?.pages.length === n+1, 'a pull that starts at the end still adds');
+  } finally { await ctx.close(); }
+});

@@ -18,6 +18,8 @@ const SHELL = readShell(ROOT);
 const START = SHELL.indexOf('/* ── Send ── */');
 const END = SHELL.indexOf("$('#f').onsubmit");
 const SRC = SHELL.slice(START, END);
+// The real Studio wording rule (web/elf-memory-entry.js, a shell part), which submitSend asks.
+const asksToBuildApp = new Function(SHELL.slice(SHELL.indexOf('const BUILD_APP_EN='), SHELL.indexOf('async function showElfMemory(')) + ';return asksToBuildApp;')();
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
 function load(role='member') {
@@ -42,7 +44,7 @@ function load(role='member') {
     } }) } };
   };
   const env = {
-    ROLE: role, PAHome: { guest: () => false },
+    ROLE: role, PAHome: { guest: () => false }, asksToBuildApp,
     $: (s) => (s === '#box' ? box : { scrollTop: 0, scrollHeight: 0 }), add: node, addActions() {}, renderAtts() {},
     buildMessage: (m) => { box.value = ''; return m; }, api, setConvo: (id) => { H.convo = id; }, loadConvos() {}, loadApps() {},
     relayBodyBytes: (b) => b.length, took: () => '', renderMd: (t) => t, addTook() {}, restoreComposer() {},

@@ -460,7 +460,7 @@
     // The extra screen below the column protects the scroll anchor on relayout.
     // Treat a deliberate pull into it as Add page, never a scroll event or a fling.
     const PULL_PX=60; // CSS px beyond paper, enough to distinguish a pull from resting-finger drift
-    let pull=null, adding=false, wheelAt=-Infinity, wheelDone=false;
+    let pull=null, adding=false, wheelAt=-Infinity, wheelDone=false, wheelFromEnd=false;
     function endPage(touch){
       if(!on||!L||adding||crossing||penDown||stale()||!S.canExtend(touch)) return null;
       const last=L.blocks[L.blocks.length-1];
@@ -487,9 +487,12 @@
     }
     function wheel(e){
       const now=performance.now();
-      if(now-wheelAt>DAY_IDLE_MS) wheelDone=false;
+      // A burst that began above the end is an ordinary scroll to the bottom: its trackpad momentum keeps sending wheel
+      // events there and added a page nobody asked for (nightly review 2026-12-30). Only a burst that STARTS at the end
+      // is a pull, as a finger pull must start there (pullEnd).
+      if(now-wheelAt>DAY_IDLE_MS){ wheelDone=false; wheelFromEnd=!!L&&pastEnd()>=-SAME_PX; }
       wheelAt=now;
-      if(wheelDone||e.ctrlKey||e.deltaY<=Math.abs(e.deltaX)||!L||pastEnd()<-SAME_PX||!endPage()) return;
+      if(wheelDone||!wheelFromEnd||e.ctrlKey||e.deltaY<=Math.abs(e.deltaX)||!L||pastEnd()<-SAME_PX||!endPage()) return;
       const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?stage.clientHeight:1);
       if(pastEnd()+delta>=PULL_PX){
         wheelDone=true;

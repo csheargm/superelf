@@ -109,7 +109,11 @@ test('member drafts, revises, installs, runs, edits and restores a private app o
   assert.equal(await page.inputValue('#studioRequest'), 'Make a practice log');
   await page.fill('#studioAnswer','Count one session and save it');
   await page.click('#studioDraft');
+  const drafted = page.waitForResponse(r => r.url().endsWith('/api/studio') && r.request().method() === 'POST');
   await preview.getByText('Practice log').waitFor();
+  // The preview carries the parts an installed app page gets (nightly review 2026-12-30: it had only two of them).
+  const served = (await (await drafted).json()).html;
+  for (const part of ['<style id="pa-theme">', '<script id="pa-lang-script">', '<script id="pa-net-script">']) assert.ok(served.includes(part), part);
   assert.match(calls[1].request,/Make a practice log.*Count one session/s);
   assert.ok(await page.isDisabled('#studioInstall'));
   assert.ok(await preview.locator('#begin').isDisabled(),'no script runs in the static preview');
