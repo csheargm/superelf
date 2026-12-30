@@ -38,7 +38,7 @@ test('a page is cached only after it has been built', () => {
   const i = WEB.indexOf('const entry = stamp ?');
   const j = WEB.indexOf('APP_CACHE.set(file, entry)');
   assert.ok(i > 0 && j > i, 'the entry is constructed, then stored');
-  assert.ok(WEB.indexOf("html = html.split(c.marker).join(snippet)") < i, 'after the inlining loop');
+  assert.ok(WEB.indexOf("html = expandComponents(html)") < i, 'after the inlining loop');
 });
 
 test('the cached entry carries what the request would otherwise recompute', () => {

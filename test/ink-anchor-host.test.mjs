@@ -54,7 +54,8 @@ function inlineLikeTheShell(html) {
   const markers = (WEB.match(/^const PA_\w+_MARKER\s*=\s*'[^']*';$/gm) || []).join('\n');   // the named markers the list refers to
   const components = new Function(markers + '\n' + list.replace('const PA_COMPONENTS =', 'return'))();
   assert.ok(components.length > 5 && components.every((c) => c.marker && c.file), 'the real list, evaluated');
-  assert.match(WEB.slice(WEB.indexOf('function sendAppHtml(')), /for \(const c of PA_COMPONENTS\) \{\n\s+if \(!html\.includes\(c\.marker\)\) continue;[\s\S]*?html = html\.split\(c\.marker\)\.join\(snippet\);/, 'the loop this test mirrors');
+  assert.match(WEB.slice(WEB.indexOf('function sendAppHtml(')), /html = expandComponents\(html\)/);
+  assert.match(WEB.slice(WEB.indexOf('function expandComponents(')), /for \(const c of PA_COMPONENTS\) \{\n\s+if \(!html\.includes\(c\.marker\)\) continue;[\s\S]*?html = html\.split\(c\.marker\)\.join\(snippet\);/, 'the loop this test mirrors');
   for (const c of components) {
     if (!html.includes(c.marker)) continue;
     html = html.split(c.marker).join(fs.readFileSync(path.join(ROOT, 'web', c.file), 'utf8'));

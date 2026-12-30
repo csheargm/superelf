@@ -2159,6 +2159,10 @@ window.addEventListener('message',async(e)=>{
       // An app opened before the sign-in was decided (web/boot-first.js) waits here for it; refused: nothing. Below the
       // open-url branch, so a tap's activation is never spent (that branch refuses while the app list is not loaded).
       return;
+    } else if(!fr.edit && /^(?:notes|bible|smart-notebook|tasks)$/i.test(appSlug) && ![UID,'shared'].includes(fr.held?fr.uid:frameUid())){
+      // A different account's app cannot borrow a private notebook or Tasks by choosing
+      // its slug. The node's curated library (shared) still serves its built-in apps.
+      return reply({ok:false,code:'bad-request',error:'请使用自己的应用 · Open your own copy of this app'});
     } else if(m.kind==='data'){
       // THE read path. Its outcome decides whether an app treats a notebook as empty, so
       // it answers a code, never a bare "not found" (see RELAY-CORE above).
@@ -2832,6 +2836,11 @@ async function submitSend(){
   if(!q&&!attachments.length) return;
   if(SHELL_CURMODEL==='research'&&attachments.length){ add('err','联网研究仅搜索手动输入的问题，请移除附件 · Remove attachments to search the web'); return; }
   if(SHELL_CURMODEL==='research'){ showElfMemory(q,'',null,'research'); return; }
+  if(ROLE==='member' && !attachments.length && !PAHome.guest() &&
+      /^(?:(?:please )?(?:create|build|make)\b.{0,100}\bapp\b|(?:请)?(?:创建|做|开发).{0,36}(?:应用|app))/i.test(q)){
+    await showElfMemory(q,'',null,'studio');
+    return;
+  }
   turnsRunning++; paintSendBtn();
   try{ await sendTurn(q,SHELL_CURMODEL); }finally{ turnsRunning--; paintSendBtn(); }
 }

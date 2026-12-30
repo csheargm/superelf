@@ -108,6 +108,9 @@ import { AgentMail } from './lib/agentmail.mjs';
 import { execSync, execFileSync } from 'node:child_process';
 import { appNotesJson, classifySubjects } from './lib/vernotes.mjs';
 import { htmlToText } from './lib/note-index.mjs';
+import { elfTools, handleStudio } from './lib/elf-studio-routes.mjs';
+import { onIndexedNote } from './lib/connections.mjs';
+import { EDIT_PAGE_MAX_BYTES as previewLimit } from './lib/app-edit.mjs';
 import { MEMORY_PATH, MEMORY_ASK, handleMemory } from './lib/elf-memory-routes.mjs';
 import { searchIndexed, ensureIndexed, scheduleReindex, NOTE_INDEX_FAILED, INDEX_FAILED } from './lib/note-search.mjs';
 import { noteTextRecords, parseFields } from './lib/note-text.mjs';
@@ -968,6 +971,19 @@ function appStamp(file) {
   }
   return k;
 }
+function expandComponents(html, limit = Infinity) {
+  for (const c of PA_COMPONENTS) {
+    if (!html.includes(c.marker)) continue;
+    const snippet = fs.readFileSync(path.join(ROOT, 'web', c.file), 'utf8');
+    if (Number.isFinite(limit)) {
+      const count = html.split(c.marker).length - 1;
+      if (html.length + count * (snippet.length - c.marker.length) > limit) throw new Error('Preview too large');
+    }
+    html = html.split(c.marker).join(snippet);
+  }
+  return html;
+}
+
 function sendAppHtml(res, file, type, extra, bilingual = false) {
   const s0 = appStamp(file), stamp = s0 && s0 + (bilingual ? '|both' : '') + '|pdf:' + JSON.stringify(pdfLimits(cfg));   // a bilingual flip or a PDF-limit edit rebuilds the page
   const hit = stamp && APP_CACHE.get(file);
@@ -991,13 +1007,8 @@ function sendAppHtml(res, file, type, extra, bilingual = false) {
     if (headEnd >= 0) html = html.slice(0, headEnd) + themeTag + html.slice(headEnd);
     else if (bodyAt >= 0) html = html.slice(0, bodyAt) + themeTag + html.slice(bodyAt);
     else html = doctype ? doctype[0] + themeTag + html.slice(doctype[0].length) : themeTag + html;   // never before the doctype (quirks mode)
-    for (const c of PA_COMPONENTS) {
-      if (!html.includes(c.marker)) continue;
-      let snippet = '';
-      try { snippet = fs.readFileSync(path.join(ROOT, 'web', c.file), 'utf8'); }
-      catch (e) { return send(res, 500, 'text/plain', 'component unavailable'); } // fail loud, don't ship a broken marker (R5)
-      html = html.split(c.marker).join(snippet);
-    }
+    try { html = expandComponents(html); }
+    catch { return send(res, 500, 'text/plain', 'component unavailable'); }
     try { html = expandPdfVendor(html, ROOT, cfg); } catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // PAPdf's library, checked against its MANIFEST (R5)
     html = html.split(PA_COPY_TITLE_MARKER).join(JSON.stringify(OFF_CONFLICT_TITLE));   // the copy page's title, ONE source (R3; TODO(R4 seam) with PA_COMPONENTS)
     // web/reply-clean.js, what a bubble may show of a reply (lib/reply-clean.mjs runs the same file): inside chat-ui's
@@ -1957,7 +1968,7 @@ async function handleRequest(req, res) {
   try {
     if (demoOn(cfg) && await demoRoutes(req, res, p)) return;   // demo mode: allow-list first, fail closed (lib/demo.mjs)
     if (req.method==='GET' && p==='/public-query.js') return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'lib','public-query.mjs'),'utf8'),{'cache-control':'no-cache'});
-    if (req.method==='GET' && (p==='/elf-memory.js'||p==='/elf-tools.js')) return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'web',p.slice(1)),'utf8'),{'cache-control':'no-cache'});
+    if (req.method==='GET' && (p==='/elf-memory.js'||p==='/elf-tools.js'||p==='/studio.js'||p==='/studio-checks.js'||p==='/connections.js')) return send(res,200,'text/javascript',fs.readFileSync(path.join(ROOT,'web',p.slice(1)),'utf8'),{'cache-control':'no-cache'});
     if (!demoOn(cfg) && await remoteAdmin(req, res, p)) return;   // owner only, 404 to anyone else (ADR 0045 amendment)
     if (req.method === 'GET' && serveVersionRoute(res, p)) return;
 
@@ -2103,10 +2114,15 @@ async function handleRequest(req, res) {
     const user = userFor(req);
     if (!user) return send(res, 401, 'application/json', cfg.sessions.wasRemoved(bearerOf(req), Date.now()) ? ACCOUNT_REMOVED_BODY : '{"error":"bad token"}');
 
-    if (req.method === 'POST' && (p === MEMORY_PATH || p === MEMORY_ASK)) {
+    const memoryRequest = req.method === 'POST' && (p === MEMORY_PATH || p === MEMORY_ASK);
+    if (memoryRequest || (req.method==='GET' && p==='/api/elf-models') ||
+        (req.method==='POST' && (p==='/api/studio' || p==='/api/elf-connections'))) {
       if (apiKeyBlocked(req,user) || appOriginated(req.headers,{})) return send(res,403,'application/json',API_KEY_REFUSED);
-      return await handleMemory(res,user,p,await readBody(req,BODY_LIMITS.chat),{ send, cfg, audit, noteOcrCmd, noteOcrAudit,
-        pickChatLane, modelHealth, laneServed, streamOllama, enqueue, runClaude, agentArgs });
+      const body=req.method==='POST'?await readBody(req,BODY_LIMITS.chat):null;
+      const deps={send,cfg,audit,aiLog,modelHealth,laneServed,streamOllama,enqueue,runClaude,agentArgs,
+        consume:account=>consumeMemberAiCall({cfg,store:memberQuota,userId:account.id})};
+      if (memoryRequest) return await handleMemory(res,user,p,body,{...deps,noteOcrCmd,noteOcrAudit,pickChatLane,...elfTools(res,user,deps)});
+      return await handleStudio(res,user,p,body,{...deps,contract:APP_CONTRACT,preview:html=>expandComponents(html,previewLimit)});
     }
     // ── Web search for apps · 应用联网搜索 ────────────────────────────────────────────────
     // THE SERVER performs the search; the app and the agent never do. A non-owner's agent runs
@@ -3187,7 +3203,10 @@ async function handleRequest(req, res) {
     // Note search（笔记搜索）keeps its index warm after either save route: debounced per file (lib/note-search.mjs),
     // audited on failure, never awaited; then the OCR queue transcribes what the save changed.
     const reindexAfterSave = (rel) => { if (demoOn(cfg)) return; scheduleReindex(wsDir(user), rel, { onError: (e) => audit(NOTE_INDEX_FAILED, { who: user.id, path: rel, code: e.code || INDEX_FAILED, error: String(e.message || e).slice(0, 200) }),
-      after: (slug) => startOcrWorker(wsDir(user), slug, { cmd: noteOcrCmd(), onError: noteOcrAudit(user) }) }); };
+      after: (slug,index) => {
+        startOcrWorker(wsDir(user), slug, { cmd: noteOcrCmd(), onError: noteOcrAudit(user) });
+        onIndexedNote(user,slug,rel,index);
+      } }); };
     if (req.method === 'POST' && p === '/api/save-data') {
       const b = (await readBody(req, BODY_LIMITS.appData)) || {};
       const rel = String(b.path || '');

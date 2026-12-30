@@ -127,7 +127,7 @@ test('wiring in the composed shell: start before ensureToken, settled inside it 
   const head = SHELL.indexOf("window.addEventListener('message',async(e)=>{");
   const gate = SHELL.indexOf('} else if(PABootFirst.gate(fr)&&!(await PABootFirst.gate(fr))){', head);
   assert.ok(head > 0 && gate > SHELL.indexOf("m.kind==='open-url'", head), 'the broker waits on the gate, below the open-url branch');
-  assert.match(SHELL.slice(gate, gate + 400), /\)\)\{[^]*?\n\s*return;\n\s*\} else if\(m\.kind==='data'\)\{/, 'a refused or undecided page gets nothing past the gate');
+  assert.match(SHELL.slice(gate, gate + 900), /\)\)\{[^]*?\n\s*return;\n\s*\} else if\(!fr\.edit [^]*?return reply\(\{ok:false,[^]*?\n\s*\} else if\(m\.kind==='data'\)\{/, 'a refused or undecided page gets nothing past the gate');
   // One exception (owner iPad 2026-12-20): the PUBLIC Bible text, which the worker answers from this device; a miss meets the
   // node's own sign-in check on /api/bible (test/bible-open-device.test.mjs pins the kinds on each side of the gate).
   const above = SHELL.slice(head, gate).replace(/^\s*\/\/.*$/gm, '');

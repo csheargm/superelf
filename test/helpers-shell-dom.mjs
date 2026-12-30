@@ -121,7 +121,7 @@ export function runShellNav(src = SHELL, clock = fakeClock()) {
   const open = /function openApp\(uid,slug,title\)\{.*\}\n/.exec(js);
   const at = js.indexOf('function goHome(){');
   // frameRef (src, or data-app on the srcdoc route) and the two parses over it, as one unit.
-  const frameSlug = /^const frameRef=\(\)=>[^\n]*\nconst frameSlug=\(\)=>[^\n]*$/m.exec(src);
+  const frameSlug = /^const frameRef=\(\)=>[^\n]*\nconst frameSlug=\(\)=>[^\n]*\nconst frameUid=\(\)=>[^\n]*$/m.exec(src);
   const block = between(src, '/* ══ APP_FRAME_BEGIN', '/* ══ APP_FRAME_END ══ */');
   assert.ok(open && at >= 0 && frameSlug && block, 'openApp, goHome, frameSlug and the app-frame block are extractable');
   const home = js.slice(at, js.indexOf('\n}', at) + 2);

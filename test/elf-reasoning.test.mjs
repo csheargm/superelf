@@ -54,7 +54,13 @@ test('Ask, Challenge and Improve keep private context out of chat and use one ap
     assert.deepEqual(prompt.references,[]);
     if (rule) assert.match(prompt.approach,rule); else assert.equal(prompt.approach,undefined);
   }
+  const manual=await post(MEMORY_ASK,{mode:'ask',message:'Outline a pilot',memory,elfModel:'reason'});
+  assert.equal(manual.model,'Reason');
+  assert.equal(calls.at(-1).model,'reason-local');
   const before=calls.length;
+  for(const opt of [{elfModel:'codex'},{elfModel:'quick',deep:'reason'}]) {
+    assert.equal((await post(MEMORY_ASK,{mode:'ask',message:'Outline a pilot',memory,...opt})).ok,false);
+  }
   for (const fields of [{},{mode:'unknown'},{mode:'ask',deep:'eyes'},{mode:'challenge',deep:true},{mode:'ask',deep:'gone'}]){
     const result=await post(MEMORY_ASK,{message:'Consider this',memory,...fields});
     assert.equal(result.ok,false);
