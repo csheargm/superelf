@@ -971,6 +971,12 @@ function appStamp(file) {
   }
   return k;
 }
+function withAppRuntime(html) {
+  // Before the first script, or at the end of <head>: whichever comes first. A page with neither
+  // has no script element, so it gets none of PATwoTap, PAStore, PALeave and PA (ADR 0018 known gaps).
+  return html.replace(/<\/head>|<script\b/i, (m) => PA_TWO_TAP_MARKER + PA_STORE_MARKER + PA_LEAVE_MARKER + PA_BROKER_MARKER + PA_BUSY_MARKER + PA_SNAP_MARKER + m);
+}
+
 function expandComponents(html, limit = Infinity) {
   for (const c of PA_COMPONENTS) {
     if (!html.includes(c.marker)) continue;
@@ -991,9 +997,7 @@ function sendAppHtml(res, file, type, extra, bilingual = false) {
   fs.readFile(file, 'utf8', (err, html) => {
     if (err) { const code = err.code === 'ENOENT' || err.code === 'EISDIR' ? 404 : 500; return send(res, code, 'text/plain', code === 404 ? 'not found' : 'error'); }
       const hasNote = html.includes(PA_NOTE_MARKER);   // decided BEFORE inlining replaces the marker
-    // Before the first script, or at the end of <head>: whichever comes first. A page with neither
-    // has no script element, so it gets none of PATwoTap, PAStore, PALeave and PA (ADR 0018 known gaps).
-    html = html.replace(/<\/head>|<script\b/i, (m) => PA_TWO_TAP_MARKER + PA_STORE_MARKER + PA_LEAVE_MARKER + PA_BROKER_MARKER + PA_BUSY_MARKER + PA_SNAP_MARKER + m);
+    html = withAppRuntime(html);
     html = html.replace(/<\/head>|<script\b/i, (m) => PA_LANG_MARKER + PA_NET_MARKER + m);   // PALang: after those, still ahead of the app's own first script
     let theme = '';
     try { theme = [PA_THEME_FILE, PA_TOUCH_FILE].map((f) => fs.readFileSync(path.join(ROOT, 'web', f), 'utf8')).join('\n'); }
@@ -2122,7 +2126,7 @@ async function handleRequest(req, res) {
       const deps={send,cfg,audit,aiLog,modelHealth,laneServed,streamOllama,enqueue,runClaude,agentArgs,
         consume:account=>consumeMemberAiCall({cfg,store:memberQuota,userId:account.id})};
       if (memoryRequest) return await handleMemory(res,user,p,body,{...deps,noteOcrCmd,noteOcrAudit,pickChatLane,...elfTools(res,user,deps)});
-      return await handleStudio(res,user,p,body,{...deps,contract:APP_CONTRACT,preview:html=>expandComponents(html,previewLimit)});
+      return await handleStudio(res,user,p,body,{...deps,contract:APP_CONTRACT,preview:html=>expandComponents(withAppRuntime(html),previewLimit)});
     }
     // ── Web search for apps · 应用联网搜索 ────────────────────────────────────────────────
     // THE SERVER performs the search; the app and the agent never do. A non-owner's agent runs

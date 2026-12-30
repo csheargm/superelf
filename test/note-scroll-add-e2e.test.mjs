@@ -30,8 +30,8 @@ const PHONE = { viewport: { width: 390, height: 844 } };   // phone-first (R18):
 before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
-async function open(scroll) {
-  const ctx = await newContext(PHONE), p = await ctx.newPage();
+async function open(scroll, device = PHONE) {
+  const ctx = await newContext(device), p = await ctx.newPage();
   await p.addInitScript((v) => { try { localStorage.setItem('pa_notescroll', v); } catch { /* app frame: no storage */ } }, scroll ? '1' : '0');
   const frame = await openJournal(p);
   if (scroll) await frame.waitForFunction(() => document.querySelector('.pans-col') && document.querySelector('.pan').classList.contains('pans-on'));
@@ -185,5 +185,62 @@ test('scroll view: Add page and ‹ › pressed under a writing pen never cut th
     await frame.waitForTimeout(MOVE_WAIT_MS); const e2 = await penMoves(frame, 3, true);
     await wholeStroke(n - 1, c2, e2, '‹ › mid-stroke');
     assert.equal(strokesOn(n - 2).length, c1 + 1, 'the page before holds only stroke 1');
+  } finally { await ctx.close(); }
+});
+
+test('pull beyond the final sheet adds exactly one writable page, never from momentum or a stylus', {skip:skip||tooEarly,timeout:90000},async()=>{
+  const {ctx,frame}=await open(true, { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
+  const count=()=>onDiskNote('add2').pages.length;
+  const n=count();
+  const pull=kind=>frame.evaluate(kind=>{
+    const stage=document.querySelector('.pan-stage');
+    const bottom=stage.scrollHeight-2*stage.clientHeight;
+    stage.scrollTop=bottom;
+    const touch=(type,y)=>{
+      const point={clientX:150,clientY:y,identifier:1,touchType:kind==='pen'?'stylus':'direct'};
+      const ev=new Event(type,{bubbles:true});
+      const points=kind==='multi'?[point,{...point,identifier:2}]:[point];
+      Object.assign(ev,{touches:type==='touchstart'?points:[],changedTouches:points});
+      stage.dispatchEvent(ev);
+    };
+    if(kind!=='momentum') touch('touchstart',400);
+    stage.scrollTop=bottom+180;
+    if(kind!=='momentum') touch(kind==='cancel'?'touchcancel':'touchend',kind==='rest'?395:220);
+  },kind);
+  try {
+    for(const kind of ['momentum','pen','multi','rest','cancel']) await pull(kind);
+    await frame.waitForTimeout(400);
+    assert.equal(count(),n);
+    await pull('finger');
+    await waitFor(()=>count()===n+1,'finger pull added a page',{timeoutMs:4500});
+    await frame.waitForTimeout(400);
+    assert.equal((await lbl(frame)).live,(n+1)+' / '+(n+1));
+    assert.ok(await liveInView(frame));
+    await drawMode(frame);
+    await frame.evaluate(()=>document.querySelector('.pan-tool[data-tool="pen"]').click());
+    await penStroke(frame,190);
+    await waitFor(()=>onDiskNote('add2').pages[n]?.strokes.length===1,'the new page took ink',{timeoutMs:8000});
+    assert.equal(count(),n+1);
+  } finally {await ctx.close();}
+  const reopened=await open(true);
+  try {
+    assert.equal((await lbl(reopened.frame)).live,(n+1)+' / '+(n+1));
+    assert.equal(count(),n+1);
+  } finally {await reopened.ctx.close();}
+});
+
+test('vertical scroll: wheel beyond the last page adds once per burst', { skip: skip || tooEarly, timeout: 60000 }, async () => {
+  const { ctx, p, frame } = await open(true);
+  try {
+    const n = onDiskNote('add2').pages.length;
+    const stage = frame.locator('.pan-stage');
+    await stage.evaluate(s => { s.scrollTop = s.scrollHeight - 2*s.clientHeight + 3; });
+    const r = await stage.boundingBox();
+    await p.mouse.move(r.x+r.width/2, r.y+r.height/2);
+    for(let i=0; i<3; i++) await p.mouse.wheel(0, 100);
+    await waitFor(() => onDiskNote('add2')?.pages.length === n+1, 'wheel added a page');
+    await frame.waitForTimeout(500);
+    assert.equal(onDiskNote('add2').pages.length, n+1);
+    assert.ok(await liveInView(frame));
   } finally { await ctx.close(); }
 });

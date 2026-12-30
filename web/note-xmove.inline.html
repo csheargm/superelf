@@ -1,8 +1,7 @@
 <!-- PANoteXMove — 跨页移动 · Move a selection to the other page of the landscape spread (owner iPad 2026-12-16: selected
      writing or a picture can be dragged freely between the left and the right page; approved "move across").
      Carried by note-ui (its PA_NOTE_XMOVE_UI marker), registered in web.mjs PA_COMPONENTS, attached by PANoteSelect.
-     Only the Journal's two-page spread uses it (N.spread, web/note-spread): the Bible note has no spread, so every hook
-     below returns at once there and its select is unchanged.
+     The spread and scrolling column supply slotAt in live-page widths. A single page keeps its normal drag.
        PANoteXMove.attach(N,S) → {lift(), lifted(), frame(L)→bool, drop(e)→bool, swap(entry,toStack), tip(), busy()→bool}
          N = the pad's interface (note-ui), S = the selection's (PANoteSelect: sel, dragLayer, takeLayer, moveItems, clampDrop).
      THE GHOST: in the spread a lifted selection is its drag layer's canvas laid over the stage (.pnxm-ghost, above the
@@ -60,14 +59,14 @@
     :r.code==='note_deleted'?TXT.gone:TXT.fail+(r.error||'');
   const within=(p,ms)=>{ let t; return Promise.race([p,new Promise(r=>{ t=setTimeout(()=>r({ok:false,late:true}),ms); })]).finally(()=>clearTimeout(t)); };
   function attach(N,S){
-    const spread=()=>{ const sp=N.spread; return sp&&sp.on()&&!sp.turning()?sp:null; };
+    const surface=()=>{ if(N.scrollView) return N.scrollView; const sp=N.spread; return sp&&sp.on()&&!sp.turning()?sp:null; };
     const snapOf=pg=>({s:pg.strokes.map(N.cloneStroke),t:pg.pageHtml||'',i:pg.images.map(im=>({...im}))});
     // The ink layer's place on the stage (stage px) and its scale (screen px per page px): the ghost and the tip anchor sit there.
     const inkAt=()=>{ const st=N.stage, ir=N.ink.getBoundingClientRect(), sr=st.getBoundingClientRect();
       return {x:ir.left-sr.left+st.scrollLeft,y:ir.top-sr.top+st.scrollTop,kz:ir.width/N.W}; };
     let pre=null;   // the live page before the lift (its arrays, tombstones and redo): a refused drop puts exactly this back
     // The first move of a drag, before pushUndo and retireSel. O(items) once per drag, as pushUndo's own snapshot.
-    function lift(){ pend=null; clearTimeout(pickT); justMoved=false; const pg=N.page(); pre=spread()?{id:pg.id,s:pg.strokes.slice(),i:pg.images.slice(),
+    function lift(){ pend=null; clearTimeout(pickT); justMoved=false; const pg=N.page(); pre=surface()?{id:pg.id,s:pg.strokes.slice(),i:pg.images.slice(),
       del:pg[IM_DEL]?{...pg[IM_DEL]}:null,redo:N.curRedo().slice()}:null; }
     // After liftLayer: in the spread the layer's canvas goes onto the stage as the ghost (no layer: no ghost, no cross move).
     function lifted(){ const L=S.dragLayer; if(!L||!pre) return; const a=inkAt();
@@ -77,10 +76,16 @@
     function frame(L){ const g=L.ghost; if(!g) return false;
       if(g.fresh){ g.fresh=false; N.inkCtx.clearRect(0,0,N.W,N.H); N.inkCtx.drawImage(N.committed,0,0,N.W,N.H); }
       L.cv.style.transform='translate('+(L.dx*N.W*g.kz)+'px,'+(L.dy*N.W*g.kz)+'px)'; return true; }
+    // Both layouts express offsets and height in page widths, including sheets taller than normal.
+    function place(L,t,items){
+      const dx=L.dx-t.shift, dy=L.dy-(t.shiftY||0);
+      const c=S.clampDrop({...L.b,x:L.b.x+dx,y:L.b.y+dy},t.ph);
+      S.moveItems(items,dx+c.dx,dy+c.dy);
+    }
     // At release (PANoteSelect selUp, moved). → true when this took the drop; false: the usual same-page drop.
-    function drop(e){ const L=S.dragLayer, was=pre, sp=spread(); pre=null;
+    function drop(e){ const L=S.dragLayer, was=pre, sp=surface(); pre=null;
       if(!L||!L.ghost||!was||!sp||!e||e.type!=='pointerup'||N.flipping||N.edgeBusy||N.previewing) return false;
-      const t=sp.slotAt(e.clientX), src=N.page(), NB=N.NB;
+      const t=sp.slotAt(e.clientX,e.clientY), src=N.page(), NB=N.NB;
       if(!t||t.kind==='live'||was.id!==src.id) return false;
       if(t.kind==='day') return dayDrop(L,was,t,src);
       if(t.kind==='sheet'&&t.i!==NB.pages.length) return false;   // the sheet is always the slot just past the note
@@ -89,13 +94,13 @@
       const tgt=NB.pages[t.i], lift=N.curUndo().pop();            // the lift's snapshot of the source goes into the ONE entry
       S.takeLayer();
       // t.shift: the target page's origin in live-page widths, so a point there is (live x - shift) in the target's own units.
-      const c=S.clampDrop({...L.b,x:L.b.x+L.dx-t.shift,y:L.b.y+L.dy},t.ph), tgtSnap=snapOf(tgt);
+      const tgtSnap=snapOf(tgt);
       // The old ids were tombstoned on the source at the lift (retireSel); the items, re-minted then, move as they are.
       // The ids the lift gave them are tombstoned on the source too: a save between the lift and the drop stored them
       // there, and without it a merge kept that copy beside the moved one (nightly review 2026-12-18). Tombstones are
       // per page, so the target keeps the items under the same ids.
       for(const it of L.items){ const a=it.p?src.strokes:src.images, k=a.indexOf(it); if(k>=0) a.splice(k,1); N.imTombstone(src,it.id); }
-      S.moveItems(L.items,L.dx-t.shift+c.dx,L.dy+c.dy);
+      place(L,t,L.items);
       for(const it of L.items) (it.p?tgt.strokes:tgt.images).push(it);
       N.guard.allowShrink(); src.updated=tgt.updated=Date.now();   // the source lost items on purpose; both pages changed (merge)
       S.sel=L.items.map(it=>it.p?{kind:'stroke',i:tgt.strokes.indexOf(it)}:{kind:'image',i:tgt.images.indexOf(it)});
@@ -116,8 +121,8 @@
       const dir=t.i<0?-1:1, d=N.dayIds(dir);   // t.day: the notebook id painted there; d.entry: that day's id in the host's list (edit)
       if(!N.edgeEdit||!t.day||!d||t.day!==d.nb) return refuse(was,src,TXT.fail+TXT.stale);
       N.curUndo().pop(); N.updateUndo();
-      const c=S.clampDrop({...L.b,x:L.b.x+L.dx-t.shift,y:L.b.y+L.dy},t.ph), M=L.items.map(it=>it.p?N.cloneStroke(it):{...it});
-      S.moveItems(M,L.dx-t.shift+c.dx,L.dy+c.dy);
+      const M=L.items.map(it=>it.p?N.cloneStroke(it):{...it});
+      place(L,t,M);
       S.sel=[]; moving=true; N.holdEdge(true); N.flash(TXT.busy);   // no selection: no key acts on the items while they are in flight
       dayRun({L,src,nb0:N.NB,redo:was.redo,day:d.entry,nb:d.nb,dir,pageId:t.pg,ids:M.map(it=>it.id)},M); return true; }
     const settle=()=>within(Promise.resolve().then(()=>N.flushSave()),CFG.idleMs);   // this day's writes settled (none in flight)
@@ -175,10 +180,10 @@
       N.applySnap(x.tgtSnap,tgt); if(src&&x.srcSnap) N.applySnap(x.srcSnap,src);
       N.guard.allowShrink(); const now=Date.now(); tgt.updated=now; if(src) src.updated=now;
       to.push(mirror);
-      N.rebuildCommitted(); N.redrawPage(); N.renderTextLayer(); if(N.spread) N.spread.repaint(); N.scheduleSave(); N.updateUndo(); }
+      N.rebuildCommitted(); N.redrawPage(); N.renderTextLayer(); if(N.scrollView) N.scrollView.repaint(); else if(N.spread) N.spread.repaint(); N.scheduleSave(); N.updateUndo(); }
     // ONE-TIME TIP beside a selection in the spread (PATips): an invisible box over the selection is its anchor.
     const at=document.createElement('div'); at.className='pnxm-at';
-    function anchor(){ const b=!S.dragLayer&&S.sel.length&&spread()?S.selBBox():null; if(!b){ at.remove(); return null; }
+    function anchor(){ const b=!S.dragLayer&&S.sel.length&&surface()?S.selBBox():null; if(!b){ at.remove(); return null; }
       const a=inkAt(), w=N.W*a.kz;
       Object.assign(at.style,{left:(a.x+b.x*w)+'px',top:(a.y+b.y*w)+'px',width:Math.max(1,b.w*w)+'px',height:Math.max(1,b.h*w)+'px'});
       if(!at.parentNode) N.stage.appendChild(at); return at; }
@@ -186,8 +191,8 @@
     const menuOpen=()=>!!N.stage.ownerDocument.querySelector('.pan-imgpop.on');
     // Right after a move into the other day, first: Undo cannot move it back (its tip, once).
     if(window.PATips) window.PATips.register({id:'note-xday',anchor,when:()=>justMoved&&!menuOpen(),text:TXT.xday});
-    if(window.PATips) window.PATips.register({id:'note-xmove',anchor,when:()=>N.tool==='select'&&!menuOpen(),text:TXT.tip});
-    function tip(){ if(window.PATips&&spread()) window.PATips.check(); }
+    if(window.PATips) window.PATips.register({id:'note-xmove',anchor,when:()=>N.tool==='select'&&!N.scrollView&&!menuOpen(),text:TXT.tip});
+    function tip(){ if(window.PATips&&surface()) window.PATips.check(); }
     return {lift,lifted,frame,drop,swap,tip,busy:()=>moving};
   }
   window.PANoteXMove={attach,TXT,CFG,intoDay};

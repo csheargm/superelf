@@ -54,8 +54,12 @@ function open({slug = '', request = ''} = {}) {
       <select id="studioModel" aria-label="模型 · Model"><option value="">自动选择模型 · Auto model</option></select>
     </div>
     <label id="studioCopy" hidden><input id="studioFork" type="checkbox"> <span>制作个人副本 · Make a personal copy</span></label>
-    <textarea id="studioRequest" rows="3" aria-label="需求 · Request" placeholder="想创建或修改什么？ · What should we build or change?"></textarea>
-    <small>模型会收到你的要求和所选应用的代码。 · The model receives your request and the selected app’s code.</small>
+    <textarea id="studioRequest" maxlength="4000" rows="3" aria-label="需求 · Request" placeholder="想创建或修改什么？ · What should we build or change?"></textarea>
+    <div id="studioClarify" hidden>
+      <label for="studioAnswer" id="studioQuestion"></label>
+      <textarea id="studioAnswer" maxlength="2000" rows="2"></textarea>
+    </div>
+    <small>先设计检查，再编写代码。模型会收到需求和应用代码。 · Two model calls plan checks and write code using your request and the app source.</small>
     <div class="studioRow">
       <button id="studioDraft" class="primary">生成草稿 · Draft app</button>
       <button id="studioDiscard" hidden>丢弃草稿 · Discard draft</button>
@@ -65,9 +69,11 @@ function open({slug = '', request = ''} = {}) {
     <div id="studioStatus" role="status"></div>
     <section id="studioPreview" hidden>
       <strong data-pa-lang-skip></strong>
-      <small>静态预览。动态内容可能为空，安装后可测试交互。 · Static preview. Dynamic content may be blank. Install to test interactions.</small>
+      <small>静态预览。请核对下方预期结果。 · Static preview. Review the expected results below before running the draft.</small>
       <iframe id="studioStatic" sandbox="" referrerpolicy="no-referrer" title="静态预览 · Static preview"></iframe>
       <div id="studioChecks"></div>
+      <div id="studioOutcome" role="status"></div>
+      <button id="studioRepair" hidden>修复并重新检查 · Fix and retest</button>
       <details><summary>检查代码 · Inspect code</summary><pre data-pa-lang-skip></pre></details>
       <div class="studioRow"><button class="primary" id="studioInstall">为我安装 · Install for me</button></div>
     </section>
@@ -79,28 +85,35 @@ function open({slug = '', request = ''} = {}) {
   const source = $('#studioSource'), fork = $('#studioFork'), input = $('#studioRequest');
   const status = $('#studioStatus'), preview = $('#studioPreview');
   const controller = new AbortController();
-  let apps = [], draft = null, busy = false;
+  let apps = [], draft = null, busy = false, checking = false, failures = null;
+  const clarify = $('#studioClarify'), answer = $('#studioAnswer'), question = $('#studioQuestion');
+  const outcome = $('#studioOutcome'), repair = $('#studioRepair');
   const current = () => apps.find(app => app.slug === source.value);
   const active = () => dialog.open && token === T && uid === UID;
   function update() {
+    const locked = busy || checking;
     const app = current();
     for (const el of dialog.querySelectorAll('button:not(#studioClose),select,textarea,input')) {
-      if (!el.closest('#studioChecks')) el.disabled = busy;
+      if (!el.closest('#studioChecks')) el.disabled = locked;
     }
     $('#studioChecks').inert = busy;
-    source.disabled = busy || !!draft;
-    fork.disabled = busy || !!draft || !!app?.builtin;
+    source.disabled = locked || !!draft;
+    fork.disabled = locked || !!draft || !!app?.builtin;
     $('#studioCopy').hidden = !app;
-    $('#studioDraft').disabled = busy || !input.value.trim();
+    $('#studioDraft').disabled = locked || !input.value.trim() || (!clarify.hidden && !answer.value.trim());
     $('#studioDraft').textContent = draft ? '修改草稿 · Revise draft' : '生成草稿 · Draft app';
-    $('#studioProposal').disabled = busy || !input.value.trim();
+    $('#studioProposal').disabled = locked || !input.value.trim();
     $('#studioUndo').hidden = !!draft || !app?.canUndo;
     $('#studioOpen').hidden = !!draft || !app;
     $('#studioExtras').hidden = !!draft;
     $('#studioDiscard').hidden = preview.hidden = !draft;
-    $('#studioInstall').disabled = busy || !!input.value.trim();
+    repair.hidden = !failures?.length || draft?.repaired;
+    repair.disabled = locked || !!input.value.trim();
+    $('#studioInstall').disabled = locked || failures?.length !== 0 || !!input.value.trim();
   }
   function select(value) {
+    clarify.hidden = true;
+    answer.value = '';
     source.value = value;
     fork.checked = !!current()?.builtin;
     status.textContent = '';
@@ -131,6 +144,10 @@ function open({slug = '', request = ''} = {}) {
     }
   }
   function resetChecks() {
+    failures = null;
+    outcome.textContent = '';
+    clarify.hidden = true;
+    answer.value = '';
     // Retire the host as well, so a late sample result cannot mark a new draft failed.
     const host = document.createElement('div');
     host.id = 'studioChecks';
@@ -160,15 +177,24 @@ function open({slug = '', request = ''} = {}) {
   };
   input.value = request;
   source.onchange = () => select(source.value);
-  input.oninput = update;
-  $('#studioDraft').onclick = () => run('正在生成… · Drafting…', async () => {
-    const data = await send('draft', {message:input.value.trim(),model:$('#studioModel').value,
+  input.oninput = answer.oninput = update;
+  $('#studioDraft').onclick = () => run('正在设计检查和编写代码… · Planning checks and writing code…', async () => {
+    const message = input.value.trim() + (clarify.hidden ? '' : '\n' + question.textContent + '\n' + answer.value.trim());
+    if (message.length > input.maxLength) throw new Error('请缩短需求或回答 · Shorten your request or answer.');
+    const data = await send('draft', {message,model:$('#studioModel').value,
       ...(draft ? {draft:draft.draft} : {slug:source.value,fork:fork.checked})});
     if (!active()) return;
     if (data.question) {
-      status.textContent = data.question;
+      input.value = message;
+      question.textContent = data.question;
+      clarify.hidden = false;
+      answer.value = status.textContent = '';
+      answer.scrollIntoView({block:'nearest'});
       return;
     }
+    showDraft(data);
+  });
+  function showDraft(data) {
     draft = data;
     $('#studioPreview strong').textContent = data.title;
     $('#studioStatic').srcdoc = staticPreview(data.html);
@@ -177,19 +203,46 @@ function open({slug = '', request = ''} = {}) {
     $('#studioInstall').textContent = data.editing ? '更新我的应用 · Update my app' : '为我安装 · Install for me';
     input.value = status.textContent = '';
     resetChecks();
-    if (data.checks?.length) mountChecks($('#studioChecks'), data);
-    else $('#studioChecks').textContent = '没有自动检查，请安装后手动验证。 · No automated checks available. Verify manually after installing.';
+    const host = $('#studioChecks');
+    mountChecks(host, data, {
+      onStart() {
+        checking = true;
+        failures = null;
+        outcome.textContent = '正在检查… · Checking…';
+        update();
+      },
+      onFinish(results) {
+        if (!active() || draft !== data) return;
+        checking = false;
+        failures = results;
+        if (!failures.length) outcome.textContent = '示例通过，请核对结果。 · Examples passed. Confirm the results match your goal.';
+        else outcome.textContent = draft.repaired
+          ? '请调整需求后再试。 · Still failing. Revise your request before installing.'
+          : '用原检查复测。 · One model call uses the failed sample results to fix the draft and rerun these checks.';
+        update();
+        outcome.scrollIntoView({block:'nearest'});
+      }
+    });
     preview.hidden = false;
     preview.scrollIntoView({block:'nearest'});
-  });
+  }
+  repair.onclick = async () => {
+    const previous = draft;
+    await run('正在修复… · Repairing…', async () => {
+      previous.repaired = true;
+      try {
+        const data = await send('repair',{draft:previous.draft,model:$('#studioModel').value,failures});
+        if (active()) showDraft(data);
+      } catch (error) {
+        if (active() && draft === previous) outcome.textContent = '修复未完成，请调整需求。 · Repair incomplete. Revise your request.';
+        throw error;
+      }
+    });
+    if (active() && draft && draft !== previous) $('#studioRun').click();
+  };
   $('#studioInstall').onclick = () => {
-    if ($('#studioRun')?.disabled) {
-      status.textContent = '请等待检查完成。 · Wait for the checks to finish.';
-      return;
-    }
-    if ($('#studioChecks').dataset.failed === 'true' &&
-        !confirm('示例检查未通过，仍然安装？ · Sample checks failed. Install anyway?')) return;
-    run('正在安装… · Installing…', async () => installed(await send('install',{draft:draft.draft})));
+    if (checking || failures?.length !== 0) return;
+    run('正在安装… · Installing…', async () => installed(await send('install',{draft:draft.draft,passed:draft.checks.length})));
   };
   $('#studioUndo').onclick = () => run('正在还原… · Restoring…', async () => installed(await send('undo',{slug:source.value})));
   $('#studioDiscard').onclick = () => run('', async () => {

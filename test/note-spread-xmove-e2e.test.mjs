@@ -135,3 +135,92 @@ test(`[webkit-ci] ${ENGINE} 1180x820: a real mouse drag crosses the spine (point
       'the mouse moved the writing to page 2', { timeoutMs: 20000 });
   } finally { await ctx.close(); }
 });
+
+test(`[webkit-ci] ${ENGINE} vertical column: move handwriting and photo down and back, undo, redo, reopen`, { skip, timeout: 120000 }, async () => {
+  const id = 'verticalMove', A = pageA(), B = pageB();
+  for (const s of A.strokes) for (const pt of s.p) pt[1] += 0.8;
+  A.images[0].y += 0.8;
+  seed([{ id, created: Date.now(), pages: [A, B] }]);
+  const { ctx, p, frame: f } = await openXmove({ viewport: { width: 1180, height: 820 }, hasTouch: true }, id);
+  try {
+    await f.evaluate(() => document.querySelector('.pans-cb').click());
+    await f.waitForSelector('.pans-col');
+    await f.evaluate(() => {
+      const s = document.querySelector('.pan-stage');
+      s.scrollTop += document.querySelector('.pans-pg[data-i="1"]').getBoundingClientRect().top - s.getBoundingClientRect().top - s.clientHeight / 2;
+    });
+    await p.waitForTimeout(500);
+    const b = bboxOf(A.strokes, A.images), start = mid(b), end = [0.5, 0.14];
+    const moved = (i, at) => {
+      const pages = disk(id)?.pages, pg = pages?.[i];
+      return pg && !pages[1-i].images.length && pages[1-i].strokes.length === (i ? 0 : B.strokes.length)
+        && movedOnce([...A.strokes, ...A.images], [...pg.strokes, ...pg.images], at[0]-start[0], at[1]-start[1], 0.004);
+    };
+    async function drag(i, box, to) {
+      const shift = await f.evaluate(k => {
+        const ink = document.querySelector('.pan-ink').getBoundingClientRect();
+        return (document.querySelector('.pans-pg[data-i="'+k+'"]').getBoundingClientRect().top - ink.top) / ink.width;
+      }, i);
+      await f.evaluate(r => __xd.box('pen', r), pad3(box));
+      assert.ok((await st(f)).sel);
+      await f.evaluate(([a,z]) => __xd.hold('pen', a, z), [mid(box), [to[0], to[1]+shift]]);
+      assert.ok(await f.locator('.pnxm-ghost').isVisible(), 'selection visible over adjacent page');
+      await f.evaluate(() => __xd.release());
+      await waitFor(() => moved(i, to), 'saved once at the drop point');
+      assert.equal((await st(f)).cur, i);
+    }
+    await drag(1, b, end);
+    await undo(f); await waitFor(() => moved(0, start), 'undo');
+    await redo(f); await waitFor(() => moved(1, end), 'redo');
+    await drag(0, { ...b, x:end[0]-b.w/2, y:end[1]-b.h/2 }, start);
+    const reopened = await openJournal(p, { touch: true });
+    await reopened.evaluate(() => pad.goPage(0));
+    assert.equal(await reopened.evaluate(() => pad.inkBoxes().strokes.length), A.strokes.length);
+    assert.ok(moved(0, start));
+  } finally { await ctx.close(); }
+});
+
+test(`[webkit-ci] ${ENGINE} vertical column: move a selection onto the previous date`, { skip, timeout: 90000 }, async () => {
+  const id = 'verticalToday', A = pageA(), B = pageB(), now = Date.now();
+  seed([{id:'verticalEarlier', created: now-Math.min(86400000,now-new Date(new Date().getFullYear(),0,1).getTime()), pages:[B]}, {id, created: now, pages:[A]}]);
+  const { ctx, frame:f } = await openXmove({ viewport:{width:1180,height:820},hasTouch:true }, id, {book:true,openId:id});
+  try {
+    await f.evaluate(() => document.querySelector('.pans-cb').click());
+    const other = f.locator('.pans-pg[data-d="-1"][data-ready="1"]');
+    await other.waitFor({state:'attached',timeout:10000});
+    await f.evaluate(() => {
+      const s = document.querySelector('.pan-stage');
+      s.scrollTop += document.querySelector('.pan-ink').getBoundingClientRect().top - s.getBoundingClientRect().top - s.clientHeight*0.4;
+    });
+    const b = bboxOf(A.strokes,A.images);
+    await f.evaluate(r => __xd.box('pen', r), pad3(b));
+    await f.evaluate(a => __xd.drag('pen', a, [0.5,-0.15]), mid(b));
+    await f.waitForFunction(() => curId==='verticalEarlier' && !!pad.inkBoxes().sel, null, {timeout:12000});
+    await waitFor(() => disk(id)?.pages[0].images.length===0, "source removal persisted");
+    assert.equal(disk(id).pages[0].images.length,0);
+    assert.equal(disk(id).pages[0].strokes.length,0);
+    assert.equal(disk('verticalEarlier').pages[0].images.length,1);
+    assert.equal(disk('verticalEarlier').pages[0].strokes.length,A.strokes.length+B.strokes.length);
+  } finally { await ctx.close(); }
+});
+
+test(`[webkit-ci] ${ENGINE} landscape: the first drag after Paste moves the pasted selection`, { skip, timeout: 90000 }, async () => {
+  const id = 'pasteDrag', A = pageA();
+  seed([{id,created:Date.now(),pages:[A]}]);
+  const {ctx,frame:f} = await openXmove({viewport:{width:1180,height:820},hasTouch:true},id);
+  try {
+    await f.evaluate(r => __xd.box('pen', r), pad3(bboxOf(A.strokes,A.images)));
+    await f.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown',{key:'c',ctrlKey:true,bubbles:true})));
+    await f.evaluate(() => pad.addPage());
+    await f.evaluate(() => document.querySelector('.pan-tool[data-tool=pen]').click());
+    await f.locator('.panf .pan-pastebtn').click({timeout:4000});
+    const b = (await st(f)).sel;
+    assert.ok(b);
+    const from = mid(b), to = [from[0],from[1]-0.17];
+    await f.evaluate(([a,z]) => __xd.drag('pen',a,z),[from,to]);
+    const after = (await st(f)).sel;
+    assert.ok(after && Math.abs(after.y-b.y+0.17)<0.005, 'first drag moves the selection');
+    await waitFor(() => Math.abs((disk(id)?.pages[1]?.images[0]?.y ?? -1)-after.y)<0.005,'drag saved');
+    assert.equal(disk(id).pages[1].strokes.length,A.strokes.length);
+  } finally { await ctx.close(); }
+});

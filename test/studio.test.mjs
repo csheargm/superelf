@@ -6,6 +6,9 @@ import os from 'node:os';
 import { rmTemp } from './helpers-tmp.mjs';
 import { studio } from '../lib/studio.mjs';
 import { CONFIRM_TTL_MS } from '../lib/app-edit-confirm.mjs';
+import { appContract } from '../lib/config.mjs';
+import { APPEND_SYSTEM_PROMPT_MAX } from '../lib/runner.mjs';
+import { fileURLToPath } from 'node:url';
 import { hasAskAi } from '../lib/demo-askai.mjs';
 
 const account = (t, id = 'sam', role = 'member') => {
@@ -18,9 +21,13 @@ const read = (u, slug) => fs.readFileSync(file(u, slug), 'utf8');
 const page = '<!doctype html><html><body><main id="app">Test counter</main><script>let n=0;</script></body></html>';
 const build = (html = page, meta = {}) => '```json\n' + JSON.stringify({ title: 'Counter', slug: 'counter', ...meta }) + '\n```\n```html\n' + html + '\n```';
 const patch = (find, replace) => JSON.stringify({ changes: [{ find, replace }] });
+const count = { name: 'Count', steps: [{ click: '#add' }, { expect: '1', target: '#total' }] };
+const plan = JSON.stringify({ checks: [count] });
+const model = (...replies) => ({ generate: async () => replies.shift() });
+const deps = { contract: 'APP RULES', preview: html => html.replace('<!--PA_CHAT_UI-->', 'EXPANDED') };
 const draft = (u, reply = build(), opts = {}, d = {}) => studio(u, { action: 'draft', message: 'Make a counter', ...opts },
-  { contract: 'APP RULES', generate: async () => reply, preview: html => html.replace('<!--PA_CHAT_UI-->', 'EXPANDED'), ...d });
-const install = (u, pending) => studio(u, { action: 'install', draft: pending.draft });
+  { ...deps, ...model(plan, reply), ...d });
+const install = (u, pending) => studio(u, { action: 'install', draft: pending.draft, passed: pending.checks?.length });
 const undo = (u, slug) => studio(u, { action: 'undo', slug });
 
 test('create → refine → install once → edit → undo preserves own data and never sends data to model', async t => {
@@ -40,14 +47,17 @@ test('create → refine → install once → edit → undo preserves own data an
   const data = path.join(u.workspace, 'data/counter');
   fs.mkdirSync(data, { recursive: true });
   fs.writeFileSync(path.join(data, 'data.json'), '{"token":"private text"}');
-  let args;
+  const calls = [];
   const c = await draft(u, null, { slug: 'counter', message: 'undo', model: 'sample' }, {
-    generate: async (user, input) => { args = input; return patch('My counter', 'Our counter'); },
+    generate: async (user, input) => calls.push(input) === 1 ? plan : patch('My counter', 'Our counter'),
   });
   assert.equal(c.editing, true);
-  assert.equal(args.model, 'sample');
-  assert.equal(JSON.parse(args.prompt).page, original);
-  assert.doesNotMatch(args.prompt, /private text/);
+  assert.equal(calls.length, 2);
+  for (const args of calls) {
+    assert.equal(args.model, 'sample');
+    assert.equal(JSON.parse(args.prompt).page, original);
+    assert.doesNotMatch(args.prompt, /private text/);
+  }
   assert.equal(read(u, 'counter'), original);
   assert.equal((await install(u, c)).canUndo, true);
   assert.match(read(u, 'counter'), /Our counter/);
@@ -116,15 +126,102 @@ test('reject broken scripts, ambiguous patches, external links on disk and occup
   assert.equal((await draft(linked)).ok, false);
 });
 
-test('ask before generating, restrict browser steps and keep host errors private', async t => {
-  const u = account(t);
-  const question = 'Which units?';
-  assert.deepEqual(await draft(u, JSON.stringify({ question })), { ok: true, question });
-  const valid = { name: 'Add task', steps: [{ fill: '#task', value: 'Read' }, { click: '#add' }, { expect: 'Read' }] };
-  const unsafe = { name: 'Not an action', steps: [{ evaluate: 'unsafe' }, { expect: 'result' }] };
-  const p = await draft(u, build(page, { checks: [valid, unsafe] }));
-  assert.deepEqual(p.checks, [valid]);
+test('clarification, invalid JSON and unsupported checks stop before writing code', async t => {
+  const u = account(t), question = 'Which units?';
+  let calls = 0;
+  const respond = reply => draft(u, null, {}, { generate: async () => { calls++; return reply; } });
+  assert.deepEqual(await respond(JSON.stringify({ question })), { ok: true, question });
+  assert.equal(calls, 1);
+  const invalid = [
+    'wrong JSON', '{}', '{"checks":[]}', JSON.stringify({ checks: Array(9).fill(count) }),
+    ...[
+      [{ evaluate: 'script' }, { expect: 'result' }],
+      [{ click: '#add' }, { expect: '1', target: 'body *' }],
+      [{ reload: true }, { expect: '1' }],
+      [{ fill: '#number', value: 1 }, { expect: '1' }],
+      [{ click: '#x' }, { expect: '1', click: '#x' }],
+      [{ click: '#x' }, { reload: true }],
+    ].map(steps => JSON.stringify({ checks: [count, { name: 'Invalid', steps }] })),
+  ];
+  for (const raw of invalid) assert.equal((await respond(raw)).code, 'invalid_checks');
+  assert.equal(calls, 1 + invalid.length);
+  assert.equal(fs.existsSync(file(u, 'counter')), false);
   const err = await draft(u, null, {}, { generate: () => { throw new Error('private'); } });
   assert.equal(err.ok, false);
   assert.doesNotMatch(err.error, /private/);
+});
+
+test('planner defines outcomes first, writer cannot lower them, revision retains user goal and sample checks', async t => {
+  const u = account(t), calls = [];
+  const contract = appContract(fileURLToPath(new URL('..', import.meta.url)));
+  const checks = [{ name: 'Save', steps: [{ fill: '#task', value: 'Read' }, { click: '#save' }, { reload: true }, { expect: 'Read', target: '#item' }] }];
+  const json = '```json\n' + JSON.stringify({ checks }) + '\n```';
+  const replies = [json, build(page, { checks: [count] }), json, patch('Test counter', 'Weekly list')];
+  const d = { contract, generate: async (user, input) => { calls.push(input); return replies.shift(); } };
+  const message = 'Save my tasks';
+  const a = await draft(u, null, { message }, d);
+  assert.deepEqual(a.checks, checks);
+  const b = await draft(u, null, { draft: a.draft, message: 'Rename my list' }, d);
+  assert.deepEqual(b.checks, checks);
+  assert.equal(calls.length, 4);
+  for (const call of calls) assert.ok(call.system.length < APPEND_SYSTEM_PROMPT_MAX);
+  const [first, write, revise, edit] = calls.map(c => JSON.parse(c.prompt));
+  assert.equal(first.request, message);
+  assert.equal(first.page, null);
+  assert.deepEqual(write.checks, checks);
+  assert.deepEqual(revise.previousChecks, checks);
+  assert.equal(revise.originalRequest, message);
+  assert.equal(edit.originalRequest, message);
+  assert.equal(edit.request, 'Rename my list');
+  assert.deepEqual(edit.checks, checks);
+});
+
+test('a draft needs all checks and one scoped repair uses the same examples without planning again', async t => {
+  const u = account(t), other = account(t, 'other');
+  const a = await draft(u);
+  for (const passed of [undefined, 0, 2, '1', true]) {
+    assert.equal((await studio(u, { action: 'install', draft: a.draft, passed })).code, 'unchecked');
+  }
+  assert.equal(fs.existsSync(file(u, a.slug)), false);
+  const calls = [];
+  const repair = (who, id, failures) => studio(who, { action: 'repair', draft: id, failures }, {
+    ...deps, generate: async (user, input) => {
+      calls.push(JSON.parse(input.prompt));
+      return JSON.stringify({ changes: [{ find: 'let n=0', replace: 'let n=1' }], checks: [] });
+    },
+  });
+  const failures = [{ check: 0, step: 1, actual: '0' }];
+  assert.equal((await repair(other, a.draft, failures)).code, 'stale');
+  for (const invalid of [[], [{ check: 1, step: 0 }], [{ check: -1, step: 0 }], [{ check: 0, step: 2 }], [...failures, ...failures]]) {
+    assert.equal((await repair(u, a.draft, invalid)).code, 'invalid');
+  }
+  assert.equal(calls.length, 0);
+  const b = await repair(u, a.draft, failures);
+  assert.equal(b.repaired, true);
+  assert.deepEqual(b.checks, a.checks);
+  assert.deepEqual(calls[0].checks, a.checks);
+  assert.deepEqual(calls[0].failures, failures);
+  assert.equal((await install(u, a)).code, 'stale');
+  assert.equal((await repair(u, b.draft, failures)).code, 'repair_used');
+  assert.equal(calls.length, 1);
+  assert.equal((await install(u, b)).ok, true);
+  assert.match(read(u, b.slug), /let n=1/);
+});
+
+test('an edit cannot silently rename the installed PAStore file or discard the prior valid draft', async t => {
+  const u = account(t);
+  const source = page.replace('let n=0;', "const IDX_FILE='sessions.json'; const f=PAStore.file(IDX_FILE), g=PAStore.file('notes.md',{});");
+  assert.equal((await install(u, await draft(u, build(source)))).ok, true);
+  const original = read(u, 'counter');
+  const edit = await draft(u, patch('Test counter', 'Sessions'), { slug: 'counter' });
+  assert.equal(edit.editing, true);
+  for (const path of ['sessions.json', 'notes.md']) {
+    const change = await draft(u, patch(path, 'other.json'), { draft: edit.draft });
+    assert.equal(change.code, 'storage_changed');
+    assert.equal(read(u, 'counter'), original);
+  }
+  assert.equal((await install(u, edit)).ok, true);
+  assert.match(read(u, 'counter'), /Sessions/);
+  assert.equal((await undo(u, 'counter')).ok, true);
+  assert.equal(read(u, 'counter'), original);
 });

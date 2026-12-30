@@ -145,6 +145,7 @@
       if(!_selClip){ flash(SEL_TXT.empty); return; }
       const o=onNew?newPageSpot(_selClip.w):pasteOrigin(_selClip.w,_selClip.h,at);
       if(!o){ pasteOnNewPage(()=>pasteSel(undefined,true)); return; }
+      N.selectForPaste();
       if(onNew) pushDropPage(); else pushUndo();
       const pg=page(), ox=round4(o.x), oy=round4(o.y);
       const added=[];
