@@ -208,6 +208,20 @@ test('a draft needs all checks and one scoped repair uses the same examples with
   assert.match(read(u, b.slug), /let n=1/);
 });
 
+// Nightly review 2026-12-30: a name after a comma in one declaration was not read as a constant.
+test('an edit cannot rename a PAStore file named by a later constant of one declaration', async t => {
+  for (const decl of ["const A='a', IDX_FILE='sessions.json';", "const n=1,\n  IDX_FILE = 'sessions.json';"]) {
+    const u = account(t);
+    const source = page.replace('let n=0;', decl + ' const f=PAStore.file(IDX_FILE);');
+    assert.equal((await install(u, await draft(u, build(source)))).ok, true);
+    const original = read(u, 'counter');
+    const change = await draft(u, patch('sessions.json', 'other.json'), { slug: 'counter' });
+    assert.equal(change.code, 'storage_changed');
+    assert.equal(read(u, 'counter'), original);
+    assert.equal((await draft(u, patch('Test counter', 'Sessions'), { slug: 'counter' })).ok, true, 'an edit that keeps the file passes');
+  }
+});
+
 test('an edit cannot silently rename the installed PAStore file or discard the prior valid draft', async t => {
   const u = account(t);
   const source = page.replace('let n=0;', "const IDX_FILE='sessions.json'; const f=PAStore.file(IDX_FILE), g=PAStore.file('notes.md',{});");

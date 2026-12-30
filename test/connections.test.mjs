@@ -127,3 +127,23 @@ test('unreadable Tasks or damaged settings cannot be replaced by a save', async 
   await assert.rejects(call('disable'));
   assert.equal(fs.readFileSync(prefs,'utf8'),'{');
 });
+
+// Nightly review 2026-12-30: `seen` holds text hashes only, so hashes kept from the earlier marker hid a new task.
+test('a changed marker takes a new task whose wording appeared under the earlier marker', async t => {
+  const {user,call,file,save,read} = fixture(t);
+  assert.equal((await call('enable')).ok,true);
+  await save('#task[Buy milk]');
+  assert.equal(read(),'- [ ] Buy milk\n');
+  fs.writeFileSync(file,'');   // done and removed from Tasks
+  await call('disable');
+  assert.equal((await connections(user,{action:'enable',source:'notes',tag:'todo'})).ok,true);
+  await save('#task[Buy milk]');
+  assert.equal(read(),'', 'the earlier marker no longer makes tasks');
+  await save('#todo[Buy milk] #todo[Call home]','data/notes/entry-def.json');
+  assert.equal(read(),'- [ ] Buy milk\n- [ ] Call home\n');
+  fs.writeFileSync(file,'');
+  await call('disable');
+  assert.equal((await connections(user,{action:'enable',source:'notes',tag:'todo'})).ok,true);
+  await save('#todo[Buy milk] #todo[Call home] ','data/notes/entry-def.json');
+  assert.equal(read(),'', 'the same marker enabled again still never replays a removed task');
+});

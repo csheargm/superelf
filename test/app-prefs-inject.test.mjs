@@ -21,7 +21,7 @@ test('the prefs snippet exists and is injected unconditionally', () => {
   assert.match(WEB, /fontScale/, 'and reads the broadcast scale');
   assert.match(WEB, /setProperty\("--fs",m\.fontScale\)/, 'setting the variable the app CSS consumes');
   assert.match(WEB, /r\.style\.zoom=m\.fontScale/, 'and zoom for apps whose CSS is absolute px');
-  const fn = WEB.slice(WEB.indexOf('function sendAppHtml('));
+  const fn = WEB.slice(WEB.indexOf('function buildAppHtml('));
   const body = fn.slice(0, fn.indexOf('\n}'));
   assert.match(body, /PA_PREFS_SNIPPET/, 'every app page gets it');
   // NOT gated on a marker: that is exactly how PAChat-less apps were missed.
@@ -60,7 +60,7 @@ test('a PANote app is excluded from zoom, and the decision is made before inlini
   // than magnifying it — and that path carries an ink-offset scar.
   assert.match(WEB, /const hasNote = html\.includes\(PA_NOTE_MARKER\)/, 'detected from the marker');
   const decide = WEB.indexOf('const hasNote');
-  const inline = WEB.indexOf('html = expandComponents(html)');
+  const inline = WEB.indexOf('html = expandComponents(html, limit)');
   assert.ok(decide > 0 && inline > decide, 'must be decided BEFORE inlining replaces the marker');
   assert.match(WEB, /PA_PREFS_SNIPPET\(!hasNote\)/, 'and drives the choice');
 });

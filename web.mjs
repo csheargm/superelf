@@ -990,64 +990,68 @@ function expandComponents(html, limit = Infinity) {
   return html;
 }
 
+// The ONE assembly of an app page. An installed app (sendAppHtml) and a Studio preview both run it, so a preview never
+// lacks a part the installed app gets: a preview built from two of these steps failed checks on apps that worked once
+// installed (nightly review 2026-12-30). It throws when a component file cannot be read or the page would pass `limit`;
+// the caller answers the user (R5). TODO(R4 seam): with PA_COMPONENTS and the markers into lib/app-page.mjs.
+function buildAppHtml(html, { bilingual = false, csp, limit = Infinity } = {}) {
+  const webFile = (f) => fs.readFileSync(path.join(ROOT, 'web', f), 'utf8');
+  const hasNote = html.includes(PA_NOTE_MARKER);   // decided BEFORE inlining replaces the marker
+  html = withAppRuntime(html);
+  html = html.replace(/<\/head>|<script\b/i, (m) => PA_LANG_MARKER + PA_NET_MARKER + m);   // PALang: after those, still ahead of the app's own first script
+  const theme = [PA_THEME_FILE, PA_TOUCH_FILE].map(webFile).join('\n');   // a missing file throws, like a missing component (R5)
+  // After the app's own styles; a page with no </head> (legal HTML) gets it before <body>, else first.
+  const themeTag = '<style id="pa-theme">' + theme + '</style>';
+  // The last </head> BEFORE <body>: one quoted inside a head script, or a body script, must not take the CSS.
+  const bodyAt = html.search(/<body\b/i);
+  const headEnd = html.toLowerCase().lastIndexOf('</head>', bodyAt >= 0 ? bodyAt : Infinity);
+  const doctype = html.match(/^\s*<!doctype[^>]*>/i);
+  if (headEnd >= 0) html = html.slice(0, headEnd) + themeTag + html.slice(headEnd);
+  else if (bodyAt >= 0) html = html.slice(0, bodyAt) + themeTag + html.slice(bodyAt);
+  else html = doctype ? doctype[0] + themeTag + html.slice(doctype[0].length) : themeTag + html;   // never before the doctype (quirks mode)
+  html = expandComponents(html, limit);
+  html = expandPdfVendor(html, ROOT, cfg);   // PAPdf's library, checked against its MANIFEST (R5)
+  html = html.split(PA_COPY_TITLE_MARKER).join(JSON.stringify(OFF_CONFLICT_TITLE));   // the copy page's title, ONE source (R3; TODO(R4 seam) with PA_COMPONENTS)
+  // web/reply-clean.js, what a bubble may show of a reply (lib/reply-clean.mjs runs the same file): inside chat-ui's
+  // script, so after the components; never a PA_COMPONENTS entry (those pin their order, append-only).
+  // web/lang.js (PALang), the same way: the shell inlines the same file (R3).
+  // Not a PA_COMPONENTS entry (those pin their order): its own marker, placed above, gets the file in a script tag.
+  if (html.includes(PA_LANG_MARKER)) {
+    const lj = webFile(PA_LANG_JS_FILE);
+    html = html.split(PA_LANG_MARKER).join('<script id="pa-lang-script">' + lj + '</script>');
+  }
+  if (html.includes(PA_NET_MARKER)) {   // PANet, the same way as PALang
+    const nj = webFile(PA_NET_JS_FILE);
+    html = html.split(PA_NET_MARKER).join('<script id="pa-net-script">' + nj + '</script>');
+  }
+  // web/ink-merge.js, the stroke-by-stroke page merge (docs/adr/0057): note-ui carries its marker inside a script tag
+  // above its own; the shell (web/shell-parts.json) and lib/page-store.mjs run the same file (R3). Not a PA_COMPONENTS entry.
+  if (html.includes(PA_INK_MERGE_MARKER)) {
+    const im = webFile(PA_INK_MERGE_FILE);
+    html = html.split(PA_INK_MERGE_MARKER).join(im);
+  }
+  if (html.includes(PA_REPLY_CLEAN_MARKER)) {
+    const rc = webFile(PA_REPLY_CLEAN_FILE);
+    html = html.split(PA_REPLY_CLEAN_MARKER).join(rc);
+  }
+  html = html.split(PA_LANG_BOTH).join(bilingual ? 'true' : 'false');   // a bilingual app (lib/ui-lang.mjs) keeps both languages
+  html = html.split(BUILD_MARKER).join(buildId());   // the Pencil recorder's log header names this build
+  // The same CSP inside the page, for the shell's srcdoc route (lib/offline.mjs; no header reaches a srcdoc document).
+  html = withCspMeta(html, csp);
+  // Before </body> so the listener exists by the time the shell posts prefs on iframe load.
+  const snip = PA_PREFS_SNIPPET(!hasNote);
+  html = html.includes('</body>') ? html.replace('</body>', snip + '</body>') : html + snip;
+  return html;
+}
+
 function sendAppHtml(res, file, type, extra, bilingual = false) {
   const s0 = appStamp(file), stamp = s0 && s0 + (bilingual ? '|both' : '') + '|pdf:' + JSON.stringify(pdfLimits(cfg));   // a bilingual flip or a PDF-limit edit rebuilds the page
   const hit = stamp && APP_CACHE.get(file);
   if (hit && hit.stamp === stamp) return sendHtml(res, hit.html, extra, hit);
   fs.readFile(file, 'utf8', (err, html) => {
     if (err) { const code = err.code === 'ENOENT' || err.code === 'EISDIR' ? 404 : 500; return send(res, code, 'text/plain', code === 404 ? 'not found' : 'error'); }
-      const hasNote = html.includes(PA_NOTE_MARKER);   // decided BEFORE inlining replaces the marker
-    html = withAppRuntime(html);
-    html = html.replace(/<\/head>|<script\b/i, (m) => PA_LANG_MARKER + PA_NET_MARKER + m);   // PALang: after those, still ahead of the app's own first script
-    let theme = '';
-    try { theme = [PA_THEME_FILE, PA_TOUCH_FILE].map((f) => fs.readFileSync(path.join(ROOT, 'web', f), 'utf8')).join('\n'); }
-    catch (e) { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud, like a missing component (R5)
-    // After the app's own styles; a page with no </head> (legal HTML) gets it before <body>, else first.
-    const themeTag = '<style id="pa-theme">' + theme + '</style>';
-    // The last </head> BEFORE <body>: one quoted inside a head script, or a body script, must not take the CSS.
-    const bodyAt = html.search(/<body\b/i);
-    const headEnd = html.toLowerCase().lastIndexOf('</head>', bodyAt >= 0 ? bodyAt : Infinity);
-    const doctype = html.match(/^\s*<!doctype[^>]*>/i);
-    if (headEnd >= 0) html = html.slice(0, headEnd) + themeTag + html.slice(headEnd);
-    else if (bodyAt >= 0) html = html.slice(0, bodyAt) + themeTag + html.slice(bodyAt);
-    else html = doctype ? doctype[0] + themeTag + html.slice(doctype[0].length) : themeTag + html;   // never before the doctype (quirks mode)
-    try { html = expandComponents(html); }
-    catch { return send(res, 500, 'text/plain', 'component unavailable'); }
-    try { html = expandPdfVendor(html, ROOT, cfg); } catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // PAPdf's library, checked against its MANIFEST (R5)
-    html = html.split(PA_COPY_TITLE_MARKER).join(JSON.stringify(OFF_CONFLICT_TITLE));   // the copy page's title, ONE source (R3; TODO(R4 seam) with PA_COMPONENTS)
-    // web/reply-clean.js, what a bubble may show of a reply (lib/reply-clean.mjs runs the same file): inside chat-ui's
-    // script, so after the components; never a PA_COMPONENTS entry (those pin their order, append-only).
-    // web/lang.js (PALang), the same way: the shell inlines the same file (R3).
-    // Not a PA_COMPONENTS entry (those pin their order): its own marker, placed above, gets the file in a script tag.
-    if (html.includes(PA_LANG_MARKER)) {
-      let lj; try { lj = fs.readFileSync(path.join(ROOT, 'web', PA_LANG_JS_FILE), 'utf8'); }
-      catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5)
-      html = html.split(PA_LANG_MARKER).join('<script id="pa-lang-script">' + lj + '</script>');
-    }
-    if (html.includes(PA_NET_MARKER)) {   // PANet, the same way as PALang
-      let nj; try { nj = fs.readFileSync(path.join(ROOT, 'web', PA_NET_JS_FILE), 'utf8'); }
-      catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5)
-      html = html.split(PA_NET_MARKER).join('<script id="pa-net-script">' + nj + '</script>');
-    }
-    // web/ink-merge.js, the stroke-by-stroke page merge (docs/adr/0057): note-ui carries its marker inside a script tag
-    // above its own; the shell (web/shell-parts.json) and lib/page-store.mjs run the same file (R3). Not a PA_COMPONENTS entry.
-    if (html.includes(PA_INK_MERGE_MARKER)) {
-      let im; try { im = fs.readFileSync(path.join(ROOT, 'web', PA_INK_MERGE_FILE), 'utf8'); }
-      catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5)
-      html = html.split(PA_INK_MERGE_MARKER).join(im);
-    }
-    if (html.includes(PA_REPLY_CLEAN_MARKER)) {
-      let rc; try { rc = fs.readFileSync(path.join(ROOT, 'web', PA_REPLY_CLEAN_FILE), 'utf8'); }
-      catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud, as for any component (R5)
-      html = html.split(PA_REPLY_CLEAN_MARKER).join(rc);
-    }
-    html = html.split(PA_LANG_BOTH).join(bilingual ? 'true' : 'false');   // a bilingual app (lib/ui-lang.mjs) keeps both languages
-    html = html.split(BUILD_MARKER).join(buildId());   // the Pencil recorder's log header names this build
-    // The same CSP inside the page, for the shell's srcdoc route (lib/offline.mjs; no header reaches a srcdoc document).
-    html = withCspMeta(html, extra && extra['content-security-policy']);
-    // Before </body> so the listener exists by the time the shell posts prefs on iframe load.
-    const snip = PA_PREFS_SNIPPET(!hasNote);
-    html = html.includes('</body>') ? html.replace('</body>', snip + '</body>') : html + snip;
+    try { html = buildAppHtml(html, { bilingual, csp: extra && extra['content-security-policy'] }); }
+    catch { return send(res, 500, 'text/plain', 'component unavailable'); }   // fail loud (R5): a missing component is never a half-built page
     // App pages are the heaviest thing this server hands out (Bible is 347KB with PANote inlined),
     // and they change only when the app or a component file does — exactly what an ETag is for.
     // Cached AFTER the build, so a page that failed to build is never remembered as one that did.
@@ -2126,7 +2130,7 @@ async function handleRequest(req, res) {
       const deps={send,cfg,audit,aiLog,modelHealth,laneServed,streamOllama,enqueue,runClaude,agentArgs,
         consume:account=>consumeMemberAiCall({cfg,store:memberQuota,userId:account.id})};
       if (memoryRequest) return await handleMemory(res,user,p,body,{...deps,noteOcrCmd,noteOcrAudit,pickChatLane,...elfTools(res,user,deps)});
-      return await handleStudio(res,user,p,body,{...deps,contract:APP_CONTRACT,preview:html=>expandComponents(withAppRuntime(html),previewLimit)});
+      return await handleStudio(res,user,p,body,{...deps,contract:APP_CONTRACT,preview:html=>buildAppHtml(html,{limit:previewLimit})});
     }
     // ── Web search for apps · 应用联网搜索 ────────────────────────────────────────────────
     // THE SERVER performs the search; the app and the agent never do. A non-owner's agent runs
