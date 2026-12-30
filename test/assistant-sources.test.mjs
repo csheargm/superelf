@@ -1,3 +1,4 @@
+import { skipIf } from './helpers-skip.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -142,7 +143,7 @@ test('an assistant may only propose. Approve once, reopen the exact note, reject
   assert.equal(fs.readFileSync(file,'utf8'),'{');
 });
 
-test('a linked inbox cannot read proposals in another account', {skip:process.platform==='win32'},t=>{
+test('a linked inbox cannot read proposals in another account', {skip:skipIf(process.platform==='win32','posix-only','file symlinks require special privileges on Windows')},t=>{
   const a=fixture(t),b=fixture(t,'owner');
   inbox(a.user,{op:'propose',assistant:'Test',text:'Private message'});
   const f='elf-records.json.inbox';
