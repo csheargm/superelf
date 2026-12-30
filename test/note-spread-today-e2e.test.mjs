@@ -41,9 +41,11 @@ test(`${ENGINE} › from the year's last day opens today's blank page in place: 
   try {
     const { A, L, R } = await atYearEnd(ctx);
     for (const how of ['button', 'swipe']) {
+      // curId changes before reload replaces the preview. newEntry sets blankAt after reload.
+      const beforeOpen = await A.frame.evaluate(() => blankAt);
       await A.watch();
       if (how === 'button') await A.btn(1); else await A.swipe(1);
-      await A.frame.waitForFunction(() => curId === null, null, { timeout: WAIT_MS }); await A.quiet();
+      await A.frame.waitForFunction((old) => curId === null && blankAt !== old, beforeOpen, { timeout: WAIT_MS }); await A.quiet();
       const s = await A.shows(D3, -1, 'null 1 / 1', `${how}: today open, the same spread`);
       assert.equal(await A.moved(), 0, `${how}: nothing slid`);
       assert.equal(s[1].what, 'ink', `${how}: today's page is live, on the RIGHT`);
