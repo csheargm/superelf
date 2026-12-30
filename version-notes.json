@@ -1,4 +1,13 @@
 {
+  "v6.10.0": {
+    "date": "2026-12-30",
+    "time": "2026-12-30T20:34:29.051Z",
+    "features": [
+      "feat: 助手连接与笔记审核 · Separate assistant permissions, OAuth and reviewed notes"
+    ],
+    "fixes": [],
+    "through": "047af5f67fa935614f13c99d22e5d6025a5bbc41"
+  },
   "v6.9.1": {
     "date": "2026-12-30",
     "time": "2026-12-30T17:54:41.437Z",
