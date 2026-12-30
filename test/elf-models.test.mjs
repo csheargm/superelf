@@ -88,6 +88,7 @@ test('Ollama selects healthy Deep when no Claude, no paid quota or history', asy
   assert.equal(await generate(member, ask, d), 'ok');
   assert.equal(sent.model, 'smart');
   assert.equal(sent.url, d.cfg.ollama_url);
+  assert.equal(sent.requireDone, true);
   assert.deepEqual(sent.messages, [{ role: 'system', content: 'System' }, { role: 'user', content: 'Prompt' }]);
 });
 
