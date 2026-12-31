@@ -30,7 +30,7 @@ test('direct Journal saves private, editable PANote text, with literal markup an
   assert.equal(fs.readFileSync(index,'utf8'),first);
   const [row]=rows();
   assert.equal(row.derived,'晨读');
-  assert.equal(new Date(row.created).toISOString().slice(0,10),date);
+  assert.equal(localDateStr(new Date(row.created)),date);
   const note=readNoteJson(entry(row.id));
   assert.ok(isNotebook(note));
   assert.ok(!note.pages[0].pageHtml.includes('<img'));
@@ -84,4 +84,19 @@ test('a failed list publication leaves no unlisted private entry behind',t=>{
   });
   assert.equal(saveJournal(user,{text:'Do not leave an orphan'}).ok,false);
   assert.deepEqual(fs.readdirSync(dir),[]);
+});
+// Nightly review 2026-12-31: noon UTC is already the next calendar day east of UTC+11.
+test('a dated entry stays on its own calendar day in every time zone the node can run in',t=>{
+  const {user,rows}=fixture(t);
+  const zone=process.env.TZ;
+  t.after(()=>{ if (zone===undefined) delete process.env.TZ; else process.env.TZ=zone; });
+  const zones=['Pacific/Auckland','Pacific/Kiritimati','Pacific/Tongatapu','Etc/GMT+12','Pacific/Pago_Pago','UTC','America/Los_Angeles'];
+  zones.forEach((name,i)=>{
+    process.env.TZ=name;
+    // Summer and winter, so both sides of a daylight-saving change are covered.
+    for (const date of ['2027-01-15','2027-07-15']) {
+      assert.deepEqual(saveJournal(user,{text:'Entry '+i+' '+date,date}),{ok:true,date});
+      assert.equal(localDateStr(new Date(rows()[0].created)),date,name+' '+date);
+    }
+  });
 });

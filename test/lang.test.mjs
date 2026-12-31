@@ -117,7 +117,7 @@ test('server: profile values, bilingual apps, the reply rule', () => {
 test('the shell and every app page carry the SAME lang file', () => {
   assert.ok(SHELL_PARTS.some(([m, f]) => m === '/* PA_LANG_JS */' && f === 'lang.js'));
   const web = fs.readFileSync(path.join(REPO, 'web.mjs'), 'utf8');
-  assert.match(web, /html\.split\(PA_LANG_MARKER\)\.join\('<script id="pa-lang-script">' \+ lj/, 'app pages get web/lang.js itself');
+  assert.match(web, /put\(PA_LANG_MARKER, \(\) => '<script id="pa-lang-script">' \+ webFile\(PA_LANG_JS_FILE\)/, 'app pages get web/lang.js itself');
   assert.match(web, /\(m\) => PA_LANG_MARKER \+ PA_NET_MARKER \+ m\)/, 'on every app page, ahead of its own first script (PANet follows it, web/net-quiet.js)');
 });
 

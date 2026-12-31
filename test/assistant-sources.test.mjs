@@ -166,7 +166,8 @@ test('review exact My records without sharing source names, stale edits or anoth
   assert.equal(picked.length,1);
   assert.equal(picked[0].title,'2026-12-03 · Note');
   assert.equal(picked[0].text,note.text);
-  assert.doesNotMatch(JSON.stringify(picked),/Private source|Test|150/);
+  // Without the id: a random id can contain "150" and failed this check about once in 70 runs.
+  assert.doesNotMatch(JSON.stringify(picked.map(({id,...shown})=>shown)),/Private source|Test|150/);
   assert.deepEqual(a.preview('records').map(x=>x.text),['Test: 12 U (range 10–20)','150 min','Garden plan']);
   assert.ok(!currentItems(b.user,picked));
   assert.ok(!currentItems(a.user,[{...picked[0],text:'different'}]));
