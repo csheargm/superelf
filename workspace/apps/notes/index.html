@@ -353,7 +353,7 @@ const blankTitle=()=>PANote.defaultTitle(blankAt);
 // .pages) is returned unchanged. No text or stroke is ever dropped. ──
 function migrateEntry(data){
   if(!data||typeof data!=='object') return null;
-  if(Array.isArray(data.pages)) return !data.template&&entryById(data.id)?.assistantKey
+  if(Array.isArray(data.pages)) return !data.template&&(entryById(data.id)?.assistantKey||S.launchImport===data.id&&!!data.id)
     ?PANote.importText(data):data;
   const nb=(data.draw&&Array.isArray(data.draw.pages))?data.draw:{pages:[{strokes:[],pageHtml:'',images:[]}]};
   if(!nb.pages.length) nb.pages.push({strokes:[],pageHtml:'',images:[]});
@@ -1220,8 +1220,10 @@ function paPeek(path){ return new Promise(res=>{ const id=++_id; _wait[id]=res; 
 const LAUNCH_HOOKS={ peek:paPeek, listPath:IDX_PATH, entryPath, decode:decodeEntry, host:()=>pad.el,
   // The same note boot() opens, picked from the copy's list without touching S.entries: the book's end, else the last edited.
   pick:async(entries)=>{ if(book) await book.ready();
-    if(book&&book.on()&&window.PAYearBook){ const at=PAYearBook.end(entries.filter(e=>!e.journal),Date.now()); return at.blank?null:{id:at.id,page:-1}; }
-    const e=entries.slice().sort((a,b)=>(b.updated||0)-(a.updated||0))[0]; return e?{id:e.id,page:0}:null; },
+    // The body can arrive before the live index. Remember only the picked import's id.
+    const pick=(e,page)=>{ S.launchImport=e?.assistantKey?e.id:null; return e?{id:e.id,page}:null; };
+    if(book&&book.on()&&window.PAYearBook){ const at=PAYearBook.end(entries.filter(e=>!e.journal),Date.now()); return at.blank?null:pick(entries.find(e=>e.id===at.id),-1); }
+    const e=entries.slice().sort((a,b)=>(b.updated||0)-(a.updated||0))[0]; return pick(e,0); },
   // On screen now: the copy's list (S.copyIdx: never written) and its note, read-only (strict); the pad's own read of the
   // note from the node starts here, beside the list's read.
   // The node's read of the picked note starts at once (load() takes it): drawing the copy no longer delays it.
@@ -1309,6 +1311,7 @@ async function boot(){
     const w=await DATA.write(IDX_PATH, JSON.stringify(idx));
     if(!w.ok) PANet.report(w,()=>paNotice(IDX_NOT_SAVED+' — '+w.error,'',IDX_PATH)); else paNoticeOk(IDX_PATH);
   }
+  S.launchImport=null;
   S.entries=Array.isArray(idx.entries)?idx.entries:[]; S.journals=Array.isArray(idx.journals)?idx.journals:undefined;
   // Open the MOST RECENTLY EDITED note, not a blank page. Landing blank every time meant opening
   // the journal created another empty note to abandon, and the list filled with them — the app's
