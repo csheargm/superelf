@@ -53,6 +53,7 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--
      fails; see the PA_NOTICE CSS block for why it is fixed and why its z-index is what it is. -->
 <div id="pa-notice" class="pa-notice"></div>
 <!--PA_NOTE_UI-->
+<!--PA_NOTE_FORMAT-->
 <!--PA_BOOKSHELF_UI-->
 <!--PA_JOURNAL_BOOKS_UI-->
 <!--PA_JOURNAL_DESIGN_UI-->
@@ -285,24 +286,8 @@ function paNoticeHas(path){ return PA_NOTICES.has(path); }
 // A 1.5s deadline on a notebook the design permits to reach 8MB expired on HEALTHY loads over
 // Tailscale, and null then meant "new empty note".)
 const DATA=makeReader({load:paLoad,save:paSave});
-// Stationery · 信纸: the bundled designs plus "My templates" (templates/ in this app's own data,
-// through the SAME checked DATA read/write as a note). No component inlined = no stationery.
-const STN_STORE=window.PAStationery?window.PAStationery.store({read:(p)=>DATA.read(p),write:(p,t)=>DATA.write(p,t)}):null;
-const STN_NOT_LOADED='我的模板无法读取 · My templates could not be read';
-const STN_PIC_NOT_LOADED='信纸图片无法加载 · Stationery picture could not be loaded';
-// An uploaded picture comes back as a data: URL through attach-url — the photo's own path (R3).
 const imageUrlOf=async(path)=>{ const r=await paAttachUrl(path); return (r&&r.ok)?r.dataUrl:null; };
-// A picture used AS stationery is fetched the same way; a failure is NAMED, keyed to that picture, unless its cause is
-// the network (the shell answers this device's copy when it has one; with none the page shows plain paper and the
-// Offline pill is the sign: web/net-quiet.js).
-if(STN_STORE) window.PAStationery.pictures(async(p)=>{ const r=await paAttachUrl(p);
-  if(r&&r.ok){ paNoticeOk('stationery:'+p); return r.dataUrl; }
-  PANet.report(r,()=>paNotice(STN_PIC_NOT_LOADED,'','stationery:'+p)); return null; });
-// The 信纸 studio's IO: My templates, the journal's AI channel (PAChat.complete = the 'chat' broker
-// kind, confined app lane — the AI only answers) and the photo upload (PAPhoto, maxEdge chosen by the studio).
-const STN_HOST=STN_STORE&&{store:STN_STORE,
-  ai:(message,o)=>window.PAChat&&PAChat.complete?PAChat.complete(message,o):Promise.resolve({ok:false,error:'此页面没有 AI · Ask AI is not on this page'}),
-  upload:(file,o)=>window.PAPhoto?PAPhoto.upload(file,o):Promise.resolve({ok:false,text:PANote.PHOTO_TXT.noComponent})};
+const STN_HOST=window.PANoteFormatArt?.studio({DATA,paAttachUrl,paNotice,paNoticeOk});
 // Deleted here (V6, round 3): `noticeClear()`, which cleared the WHOLE surface whenever the two
 // paths it happened to check were unblocked. It erased reports about every OTHER path — the
 // draft, the previous note, the legacy notebook — on an unrelated success. Every clear below is
@@ -1338,9 +1323,7 @@ async function boot(){
   // The journal opens on the page, full screen; the list stays behind ☰ (owner 2026-12-08).
   // After the note is on screen: a design it names that is one of MY templates paints once these
   // arrive (PAStationery redraws the page). A failure is NAMED, keyed to the index it is about.
-  if(STN_STORE) STN_STORE.loadMine().catch(e=>({ok:false,error:(e&&e.message)||String(e)})).then(m=>{ if(m.ok) paNoticeOk(STN_STORE.INDEX);
-    else if(m.code==='timeout') PANet.report(m,()=>paNotice('模板暂不可用 · Templates temporarily unavailable','info',STN_STORE.INDEX));
-    else PANet.report(m,()=>paNotice(STN_NOT_LOADED+' — '+m.error,'',STN_STORE.INDEX)); });
+  STN_HOST?.load();
 }
 // A throw here must not white-screen the app — but it must not look healthy either: writes stay
 // blocked until a read succeeds, and the reason is on the notice (R5: never a bare catch).

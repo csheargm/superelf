@@ -266,8 +266,8 @@ test('PAChat.complete: the final text wins over working-out; a relay failure is 
 
 // ── Wiring and budgets ─────────────────────────────────────────────────────────────────────
 test('wiring: the Journal hands over its IO; note-ui passes it through; delivery order; R4 budgets', () => {
-  const J = APP_SRC['notes (live)'];
-  assert.match(J, /stationery:STN_HOST\|\|false,/, 'the Journal opts in with its studio IO');
+  const J = fs.readFileSync(path.join(ROOT,'web/note-format-art.inline.html'),'utf8');
+  assert.match(APP_SRC['notes (live)'], /stationery:STN_HOST\|\|false,/, 'the Journal opts in with its studio IO');
   assert.match(J, /ai:\(message,o\)=>window\.PAChat&&PAChat\.complete\?PAChat\.complete\(message,o\)/, 'the AI is the chat kind via PAChat');
   assert.match(J, /upload:\(file,o\)=>window\.PAPhoto\?PAPhoto\.upload\(file,o\)/, 'the upload passes the studio’s maxEdge through untouched');
   assert.match(J, /window\.PAStationery\.pictures\(/, 'pictures are fetched through the host');

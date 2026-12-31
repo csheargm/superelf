@@ -1,0 +1,113 @@
+<!-- Format uses the existing account/app-scoped Templates jobs, sanitizer and library.
+     The only input to the model is the editable art brief, never the entry or its canvas. -->
+<style>
+.pnfa{display:grid;gap:10px;min-width:0}
+.pnfa-brief{font:inherit;line-height:1.45;box-sizing:border-box;width:100%;min-width:0;padding:10px;border:1px solid var(--line,#d9dbda);border-radius:10px;background:#fff;color:#183b33;resize:vertical}
+.pnfa-generate{min-height:44px}
+.pnfa-status:not(.err){color:#4d655e}
+.pnfa-library{display:flex;overflow-x:auto;gap:8px;padding:2px}
+.pnfa-library:empty,.pnfa-status:empty{display:none}
+.pnfa-library button{flex:none;border:1px solid var(--line,#d9dbda);border-radius:7px;padding:3px;background:#fffdf6;cursor:pointer}
+.pnf .pnfa-library canvas{display:block;width:62px;height:auto;max-height:none;background:#fcf8ee;border-radius:5px;filter:none}
+.pnfa-library button[aria-pressed=true]{outline:2px solid var(--accent,#007660)}
+</style>
+<script>
+window.PANoteFormatArt=(()=>{
+  'use strict';
+  // One observer per stationery store, even if the Format sheet opens many times.
+  const sessions=new WeakMap();
+  function session(studio){
+    if(sessions.has(studio.store)) return sessions.get(studio.store);
+    const state={view:null,busy:false};
+    const notify=(msg,err)=>state.view?.say(msg,err);
+    state.jobs=window.PAStationeryStudio.background(studio.store,
+      ()=>state.view?.visible()&&!window.PALeave?.away(),notify);
+    window.PAStationery.onChange(()=>state.view?.render());
+    sessions.set(studio.store,state);
+    return state;
+  }
+  function mount(host,{studio,theme,preview}){
+    const S=window.PAStationery, ST=window.PAStationeryStudio;
+    if(!studio?.store||!studio.ai||!ST||!S||!window.PAChat?.templateJobs){
+      host.textContent='此页面没有 AI 设计 · AI artwork is unavailable here.';
+      return null;
+    }
+    const state=session(studio);
+    host.innerHTML=`<div class="pnfa">
+      <label>描述背景 · Describe the artwork
+        <textarea class="pnfa-brief" rows="3" maxlength="600"></textarea>
+      </label>
+      <small class="pst-msg">只发送上面的描述 · Only this description is sent to AI.</small>
+      <button type="button" class="pst-btn pnfa-generate">✧ 生成背景 · Generate artwork</button>
+      <div class="pst-msg pnfa-status" role="status"></div>
+      <div class="pnfa-library" aria-label="我的模板 · My templates"></div>
+    </div>`;
+    const brief=host.querySelector('.pnfa-brief'), go=host.querySelector('.pnfa-generate');
+    const status=host.querySelector('.pnfa-status'), list=host.querySelector('.pnfa-library');
+    brief.defaultValue=theme();
+    function say(msg,err){
+      status.textContent=msg;
+      status.classList.toggle('err',!!err);
+    }
+    function render(){
+      list.replaceChildren();
+      for(const t of S.list().filter(t=>t.source==='mine').reverse()){
+        const b=document.createElement('button');
+        b.type='button'; b.title=t.name; b.setAttribute('aria-label',t.name); b.dataset.artId=t.id;
+        b.onclick=()=>{
+          for(const el of list.children) el.setAttribute('aria-pressed',String(el===b));
+          if(!state.busy) say('');
+          preview({source:'mine',id:t.id});
+        };
+        list.append(b);
+        S.thumb(t,124).then(c=>{ if(c) b.append(c); else b.textContent=t.name; });
+      }
+    }
+    const pending='设计中，可离开 · Designing in the background. You can leave.';
+    const view={render,say,visible:()=>host.getClientRects().length>0,busy(on){ go.disabled=on; if(on) say(pending); }};
+    state.view=view;
+    go.onclick=async()=>{
+      const desc=brief.value.trim();
+      if(!desc) return brief.focus();
+      if(state.busy) return;
+      state.busy=true; view.busy(true);
+      const job=state.jobs.start(desc.slice(0,ST.NAME_MAX));
+      try{
+        const result=await ST.design(studio.ai,desc+'\nArtwork only, no words. Keep the middle clear for editable text. Use a pale illustration along the top and bottom edges.',{templateJob:job});
+        if(!result.ok){ state.view?.say(result.reason,true); queueMicrotask(state.jobs.refresh); return; }
+        const saved=await ST.keep(studio.store,{name:job.name,svg:result.svg,job});
+        if(!saved.ok){ state.view?.say(saved.reason,true); return; }
+        if(result.convoId) await window.PAChat.finishTemplate({...job,convoId:result.convoId});
+        state.view?.say('已保存，点按预览 · Saved. Tap the artwork to preview.');
+      }catch(e){ state.view?.say(e.message,true); }
+      finally{ state.jobs.done(); state.busy=false; state.view?.busy(false); }
+    };
+    render(); view.busy(state.busy); queueMicrotask(state.jobs.refresh);
+    const close=()=>{ if(state.view===view) state.view=null; };
+    close.refresh=()=>{ brief.defaultValue=theme(); state.jobs.refresh(); };
+    return close;
+  }
+  function studio({DATA,paAttachUrl,paNotice,paNoticeOk}){
+    // Stationery · 信纸: the bundled designs plus "My templates" (templates/ in this app's own data,
+    // through the SAME checked DATA read/write as a note). No component inlined = no stationery.
+    const STN_STORE=window.PAStationery?window.PAStationery.store({read:(p)=>DATA.read(p),write:(p,t)=>DATA.write(p,t)}):null;
+    const STN_NOT_LOADED='我的模板无法读取 · My templates could not be read';
+    const STN_PIC_NOT_LOADED='信纸图片无法加载 · Stationery picture could not be loaded';
+    // A picture used AS stationery is fetched the same way; a failure is NAMED, keyed to that picture, unless its cause is
+    // the network (the shell answers this device's copy when it has one; with none the page shows plain paper and the
+    // Offline pill is the sign: web/net-quiet.js).
+    if(STN_STORE) window.PAStationery.pictures(async(p)=>{ const r=await paAttachUrl(p);
+      if(r&&r.ok){ paNoticeOk('stationery:'+p); return r.dataUrl; }
+      PANet.report(r,()=>paNotice(STN_PIC_NOT_LOADED,'','stationery:'+p)); return null; });
+    // The 信纸 studio's IO: My templates, the journal's AI channel (PAChat.complete = the 'chat' broker
+    // kind, confined app lane — the AI only answers) and the photo upload (PAPhoto, maxEdge chosen by the studio).
+    const load=()=>STN_STORE.loadMine().catch(e=>({ok:false,error:(e&&e.message)||String(e)})).then(m=>{ if(m.ok) paNoticeOk(STN_STORE.INDEX);
+        else if(m.code==='timeout') PANet.report(m,()=>paNotice('模板暂不可用 · Templates temporarily unavailable','info',STN_STORE.INDEX));
+        else PANet.report(m,()=>paNotice(STN_NOT_LOADED+' — '+m.error,'',STN_STORE.INDEX)); });
+    return STN_STORE&&{store:STN_STORE,styles:DATA,load,
+      ai:(message,o)=>window.PAChat&&PAChat.complete?PAChat.complete(message,o):Promise.resolve({ok:false,error:'此页面没有 AI · Ask AI is not on this page'}),
+      upload:(file,o)=>window.PAPhoto?PAPhoto.upload(file,o):Promise.resolve({ok:false,text:PANote.PHOTO_TXT.noComponent})};
+  }
+  return {mount,studio};
+})();
+</script>

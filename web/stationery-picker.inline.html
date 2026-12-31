@@ -79,7 +79,6 @@ window.PAStationeryPicker=(function(){
     cv.classList.add('pst-zoom'); cv.title=T.zoom; cv.setAttribute('aria-label',T.zoom); cv.setAttribute('role','button'); cv.tabIndex=0;
     cv.addEventListener('click',zoom); cv.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); zoom(); } });
   }
-
   // ── Thumbnails, with a two-tap ✕ on My templates (window.PATwoTap, on every app page) ───
   function cell(t,o,h,msg,studio){
     const c=mk('span','pst-cell'), b=mk('button','pan-tbtn pst-th'), cv=mk('canvas');
@@ -108,7 +107,6 @@ window.PAStationeryPicker=(function(){
       const ref={id:cur.id,source:cur.source}; if(f>0) ref.fade=f; o.choose(ref); });
     return {row,sync(){ const cur=o.current(); row.style.display=cur?'':'none'; if(cur) r.value=String(Math.round((cur.fade||0)*100)); }};
   }
-
   // ── The draft: preview, name, tweak, keep, try again — shared by "words" and "picture" ───
   function draftBox(h,o){
     const box=mk('div','pst-panel pst-draft'), msg=mk('div','pst-msg'), cv=mk('canvas','pst-prev');
@@ -124,7 +122,6 @@ window.PAStationeryPicker=(function(){
     const r1=mk('div','pst-row'), r2=mk('div','pst-row');
     r1.append(name,keepB); r2.append(how,tweakB);
     let original=null, doneJob=null;                         // doneJob: the run's server job once its design has ARRIVED
-
     const useLabel='使用 · Use';
     const reusable=()=>cur?.ref&&cur.keptName===name.value&&cur.keptSvg===cur.svg&&S.has(cur.ref);
     function remember(ref){
@@ -215,7 +212,6 @@ window.PAStationeryPicker=(function(){
       },
       reset(){ keepB.textContent=T.keep; tok++; halt(true); cur=null; original=null; undo.style.display='none'; last=null; name.value=''; how.value=''; box.classList.remove('on'); }};
   }
-
   // ── ✨ Design with AI ────────────────────────────────────────────────────────────────────
   function aiPanel(h,d){
     const P=mk('div','pst-panel pst-ai'), ta=mk('textarea'); ta.rows=2; ta.cols=1; ta.placeholder=T.describe;
@@ -279,20 +275,24 @@ window.PAStationeryPicker=(function(){
     },use(f){ if(picB.disabled) return false; d.reset(); ai.classList.remove('on'); aiB.classList.remove('on'); pic.classList.add('on'); picB.classList.add('on');
       pic.scrollIntoView&&pic.scrollIntoView({block:'nearest'}); return pic.use(f); }};
   }
-  // mount(listEl, {current, choose, changed, studio, paper}) -> {sync}. note-ui calls sync on every paper redraw;
-  // paper() is the page's ground colour, which an enlarged draft sits on.
+  // note-ui calls sync on every redraw and refresh on opening the paper panel.
   function mount(el,o){
     if(!el) return {sync(){},usePicture(){ return false; },hasStudio:()=>false};
     const h=o.studio&&typeof o.studio==='object'?o.studio:null, msg=mk('div','pst-msg'), fade=fadeRow(o);
     const sync=()=>{ const cur=o.current();
       el.querySelectorAll('.pst-th').forEach(b=>b.classList.toggle('on',!!cur&&cur.id===b.dataset.id&&cur.source===b.dataset.src));
       fade.sync(); };
-    function build(){ el.textContent=''; for(const t of S.list()) el.appendChild(cell(t,o,h,msg,st)); sync(); }
+    // Decode the library only when Templates is shown, including after a background save.
+    let dirty=true;
+    function build(){ if(!dirty) return; dirty=false; el.textContent='';
+      for(const t of S.list()) el.appendChild(cell(t,o,h,msg,st)); sync(); }
+    function refresh(){ build(); jobs?.refresh(); }
     el.after(fade.row,msg);
     const jobs=h&&o.autoSave&&ST()?.background(h.store,()=>el.getClientRects().length&&!window.PALeave?.away(),(text,err)=>say(msg,text,err));
     const st=(h&&ST())?studio(msg.parentNode,{...h,jobs},o):null;
-    S.onChange(()=>{ build(); if(o.changed) o.changed(); });
-    build(); return {sync,refresh:jobs?.refresh,usePicture:(f)=>st?st.use(f):false,hasStudio:()=>!!st};
+    const changed=()=>{ dirty=true; if(!el.getClientRects||el.getClientRects().length) build(); };
+    S.onChange(()=>{ changed(); o.changed?.(); });
+    changed(); return {sync,refresh,usePicture(f){ build(); return st?st.use(f):false; },hasStudio:()=>!!st};
   }
   return {mount};
 })();

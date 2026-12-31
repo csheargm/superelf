@@ -13,7 +13,7 @@ import { rmTemp } from './helpers-tmp.mjs';
 import { ROOT } from './helpers-panote-routing.mjs';
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-const YEAR = new Date().getUTCFullYear();
+const YEAR = 2026;
 const TIME = `${YEAR}-03-04T06:32:09Z`;   // 14:32 in Shanghai (UTC+8, no DST), 22:32 the day before in Los Angeles
 let browser;
 const roots = [], webs = [];
@@ -23,8 +23,9 @@ async function node(entry) {
   roots.push(root); webs.push(startWeb(root)); await waitReady(port);
   return port;
 }
-async function footer(port, timezoneId) {
+async function footer(port, timezoneId, now = TIME) {
   const ctx = await browser.newContext({ timezoneId }); const page = await ctx.newPage();
+  await page.clock.setFixedTime(new Date(now));
   await page.goto(`http://127.0.0.1:${port}/`);
   const r = await page.evaluate(() => { const el = document.querySelector('#ver-lbl'); return { text: el.textContent.trim(), after: getComputedStyle(el, '::after').content, title: el.title, vdate: el.dataset.vdate }; });
   await ctx.close();
@@ -43,6 +44,10 @@ test('footer: release time in the viewer zone + full tooltip; text unchanged', {
   assert.match(sh.title, new RegExp(`^${YEAR}-03-04 14:32:09 UTC\\+08:00 \\(Asia/Shanghai\\)$`), sh.title);
   const la = await footer(port, 'America/Los_Angeles');
   assert.equal(la.after, '" · 03-03 22:32"', `Los Angeles: ${la.after}`);
+  // At the same instant only Shanghai has crossed into the next year.
+  const rollover = '2026-12-31T17:00:00Z';
+  assert.equal((await footer(port, 'Asia/Shanghai', rollover)).after, '" · 2026-03-04 14:32"');
+  assert.equal((await footer(port, 'America/Los_Angeles', rollover)).after, '" · 03-03 22:32"');
   const { version } = await (await api(port, '/api/build')).json();
   assert.equal(sh.text, `管家 · ${version}`, 'the footer text is exactly what PAUpdate compares against');
   assert.doesNotMatch(sh.text, /\d\d:\d\d/, 'the time lives outside the text');

@@ -53,6 +53,8 @@ html,body{height:100%;overflow:hidden;overscroll-behavior:none;background:var(--
      fails; see the PA_NOTICE CSS block for why it is fixed and why its z-index is what it is. -->
 <div id="pa-notice" class="pa-notice"></div>
 <!--PA_NOTE_UI-->
+<!--PA_STATIONERY_UI-->
+<!--PA_NOTE_FORMAT-->
 <!--PA_BOOKSHELF_UI-->
 <!--PA_JOURNAL_BOOKS_UI-->
 <!--PA_JOURNAL_DESIGN_UI-->
@@ -268,6 +270,7 @@ function paNoticeHas(path){ return PA_NOTICES.has(path); }
 // A 1.5s deadline on a notebook the design permits to reach 8MB expired on HEALTHY loads over
 // Tailscale, and null then meant "new empty note".)
 const DATA=makeReader({load:paLoad,save:paSave});
+const STN_HOST=window.PANoteFormatArt?.studio({DATA,paAttachUrl,paNotice,paNoticeOk});
 // Deleted here (V6, round 3): `noticeClear()`, which cleared the WHOLE surface whenever the two
 // paths it happened to check were unblocked. It erased reports about every OTHER path — the
 // draft, the previous note, the legacy notebook — on an unrelated success. Every clear below is
@@ -440,6 +443,7 @@ async function writeNote(id,nb){
   return r;
 }
 pad=PANote.fullscreen({
+  stationery:STN_HOST||false,
   pages:true,
   float:true,                            // a bare page: the floating toolbar (PANoteFloat) and an overlay title bar
   toolByContent:false,                   // …which opens in Draw (owner 2026-12-07: "Default mode Draw"), whatever the page holds
@@ -998,6 +1002,7 @@ async function boot(){
   if(at&&last) pad.goPage(-1);
   if(last) pad.setTitle(displayTitle(last));
   else { blankAt=Date.now(); pad.setTitle(blankTitle()); }
+  STN_HOST?.load();
   syncDrawer(); syncAsk();   // the rail opens with the note's conversation only when PANote.prefs().openAi says so
   // Land with the list OPEN and that note marked, so the journal opens on "here is everything
   // you have written, and here is where you were" rather than on a single page with no context.

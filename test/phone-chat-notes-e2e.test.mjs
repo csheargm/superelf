@@ -124,7 +124,7 @@ for (const [dev, viewport] of Object.entries(DEVICES)) {
       await fr.click('.pan-hmore').catch(async (e) => { throw new Error(`${e.message}\nlayout: ${JSON.stringify(await whereIs(page, fr, '.pan-hmore'))}`); }); await page.waitForTimeout(400);
       if (phone) {
         const rows = await fr.$$eval('.pan-ovf.on [data-ovf]', (bs) => bs.map((b) => b.dataset.ovf));
-        assert.deepEqual(rows, ['read', 'paper', 'photo', 'print'], 'the phone ⋯ menu holds Read view, then what the header folded away');
+        assert.deepEqual(rows, ['read', 'format', 'paper', 'photo', 'print'], 'the phone ⋯ menu holds Read view, then what the header folded away');
         // A phone's menus open as the bottom sheet (journal-iphone step 3): it covers the page bar by design, and a tap
         // outside it closes it, so the page bar under an open sheet is not what a finger reaches (as the page is not).
         judge(`${dev} notes ⋯ menu`, await checkSurface(fr, { skip: '.pan-pages,.panf,.pnb-count' }), bad);   // the open sheet sits over the floating toolbar (ADR 0053) and the book's year count (web/note-book), like the page bar

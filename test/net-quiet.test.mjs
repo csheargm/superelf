@@ -206,7 +206,7 @@ test('all three Bible copies: a chapter not read for a network cause keeps its c
 });
 
 test('every app copy that shows the stationery picture failure keeps it quiet for a network cause', () => {
-  const live = read('workspace/apps/notes/index.html');
+  const live = read('web/note-format-art.inline.html');
   assert.match(live, /PANet\.report\(r,\(\)=>paNotice\(STN_PIC_NOT_LOADED,'','stationery:'\+p\)\)/, 'owner case (a)');
   assert.match(live, /PANet\.report\(m,\(\)=>paNotice\(STN_NOT_LOADED\+' — '\+m\.error,'',STN_STORE\.INDEX\)\)/, 'the "+1 more" templates line');
 });

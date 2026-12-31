@@ -18,8 +18,14 @@ import { SHELL_PARTS } from '../lib/shellhtml.mjs';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(REPO, f), 'utf8');
 const VERSION = JSON.parse(read('package.json')).version;
-const TIME = `${new Date().getUTCFullYear()}-03-04T06:32:09Z`;
-const LINE_RE = new RegExp(`^Version ${VERSION.replace(/\./g, '\\.')}\\S* · Updated (Mar \\d{1,2}, \\d{2}:\\d{2})$`);
+const YEAR = new Date().getUTCFullYear();
+const TIME = `${YEAR}-03-04T06:32:09Z`;
+// The viewer can already be in a different year from UTC during New Year.
+async function expectedTime(page, day, time) {
+  const year = await page.evaluate(() => new Date().getFullYear());
+  return `Mar ${day}, ${year === YEAR ? '' : YEAR + ', '}${time}`;
+}
+const LINE_RE = new RegExp(`^Version ${VERSION.replace(/\./g, '\\.')}\\S* · Updated (Mar \\d{1,2}, (?:\\d{4}, )?\\d{2}:\\d{2})$`);
 const SHOTS = process.env.PA_SHOT_DIR || '';
 
 // vtime is THIS year: a fixed past year's stamp shows its year ("Nov 26, 2026, …") and the pinned line fails (nightly review 2026-11-26).
@@ -141,7 +147,7 @@ for (const [name, viewport] of [['iPhone 390x844', { width: 390, height: 844 }],
         if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `footer-${tag}-top.png`) });
         const r = await footer(page);
         const m = r.text.match(LINE_RE); assert.ok(m, r.text);
-        assert.equal(m[1], 'Mar 4, 14:32', 'the release time in the viewer zone (UTC+8)');
+        assert.equal(m[1], await expectedTime(page, 4, '14:32'), 'the release time in the viewer zone (UTC+8)');
         assert.ok(r.title.startsWith(r.text) && /UTC\+08:00/.test(r.title), r.title);
         assertFooter(r, 'top');
         if (viewport.width === 390) assert.ok(r.scrolls, 'the seeded list is longer than the phone screen');
@@ -170,7 +176,7 @@ test('USER FLOW demo guest on an iPhone: the footer shows without scrolling, no 
     await page.waitForSelector('#hVer', { state: 'visible' });
     const r = await footer(page);
     const m = r.text.match(LINE_RE); assert.ok(m, r.text);
-    assert.equal(m[1], 'Mar 3, 22:32', 'Los Angeles: the day before');
+    assert.equal(m[1], await expectedTime(page, 3, '22:32'), 'Los Angeles: the day before');
     assertFooter(r, 'demo');
     assert.deepEqual(errs, []);
   } finally { await c.close(); }
