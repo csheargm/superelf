@@ -163,7 +163,11 @@ test('d. NEW the Bible: a verse mark the node fails to save keeps the page busy 
 
 test('e. a derived write that fails (Tasks\' home-tile value) holds nothing: a quiet return reloads', { skip, timeout: 150000 }, async () => {
   const ctx = await context(), p = await shell(N, ctx);
+  // Tasks enables Add before its startup tile save finishes. Keep that save
+  // in flight long enough to expose a second write queued behind the first.
+  N.proxy.rule = (u,m) => m==='POST' && u.startsWith('/api/save-data') ? 450 : 0;
   const f = await openIn(p, 'tasks', TASKS_READY);
+  await f.waitForFunction(() => !Object.keys(_waiting).length); // eslint-disable-line no-undef
   N.proxy.rule = FAIL_SAVES;
   const r = await f.evaluate(() => paSaveData('face.json', { value: '1', ts: Date.now() }));   // eslint-disable-line no-undef -- writeFace()'s own write, awaited here
   assert.equal(r.ok, false, 'the node failed it (R14)');
