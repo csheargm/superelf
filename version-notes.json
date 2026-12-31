@@ -1,4 +1,13 @@
 {
+  "v6.13.1": {
+    "date": "2026-12-30",
+    "time": "2026-12-31T07:25:22.349Z",
+    "features": [],
+    "fixes": [
+      "fix: 日记长文自动分页 · Show and print every page of long assistant Journal entries"
+    ],
+    "through": "72c7d94fcfd104cbfb3045dfd28fbff4a6d2cfcf"
+  },
   "v6.13.0": {
     "date": "2026-12-30",
     "time": "2026-12-31T05:23:34.056Z",
