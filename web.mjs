@@ -3235,10 +3235,14 @@ async function handleRequest(req, res) {
     if (req.method === 'POST' && p === '/api/save-data') {
       const b = (await readBody(req, BODY_LIMITS.appData)) || {};
       const rel = String(b.path || '');
+      const journal = rel==='data/notes/journal.json' ? await import('./lib/assistant-journal.mjs') : null;
       const f = appDataPath(rel);
       if (!f) return send(res, 400, 'application/json', '{"ok":false,"error":"bad path","code":"bad_path"}');
       let r;
-      try { r = saveAppData(f, b.data, { ifRevision: b.ifRevision }); }
+      try {
+        const data = journal ? journal.journalSnapshot(f,b.data) : b.data;
+        r = saveAppData(f, data, { ifRevision: b.ifRevision });
+      }
       catch (e) {
         if (e.code === 'bad_data') return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'bad_data' }));
         // A write that failed must be LOUD: audited here and answered 500 with

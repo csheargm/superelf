@@ -13,7 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const COPIES = ['workspace/apps/notes/index.html', 'shared-apps/notes/index.html', 'workspace.example/apps/notes/index.html'];
 const src = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const between = (s, a, b) => { const i = s.indexOf(a); assert.ok(i >= 0, 'start marker ' + a); const j = s.indexOf(b, i); assert.ok(j > i, 'end marker ' + b); return s.slice(i, j + b.length); };
-const indexBlock = (s) => between(s, 'async function writeIndexNow()', 'writeIndexNow() : {ok:true}; }');
+const indexBlock = (s) => between(s, 'async function writeIndexNow(removeAssistant)', 'writeIndexNow() : {ok:true}; }');
 const refreshBody = (s) => between(s, '  onRefresh:async()=>{', '\n  },');
 const saveBody = (s) => between(s, '  save:async(nb)=>{', '\n  },');
 // The part of save() this fix touches: the re-lookup (the row stamp after it differs by design: the owner Journal stamps

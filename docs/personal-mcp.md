@@ -8,13 +8,19 @@ Use your own provider account with a browser that can reach your private Super E
 
 1. Add a remote MCP connector in [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) or a custom MCP server in a supported [ChatGPT workspace](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). Use the gateway URL ending in `/mcp`.
 2. Choose OAuth and automatic registration (DCR). For manual public client configuration use `superelf-claude` or `superelf-chatgpt` with PKCE and no secret. Only the pinned provider callbacks are accepted.
-3. Review the account and permissions on the private page. Authorize only a connection you started. Set up Claude and ChatGPT separately. Reconnect to change permissions. A proposal-only connection cannot read your records.
+3. Review the account and permissions on the private page. Authorize only a connection you started. Set up Claude and ChatGPT separately. Review Journal access in Manage assistants. Reconnect to change other permissions. A proposal-only connection cannot read your records.
 
 ### What each assistant can see
 
 - **Selected excerpts** share up to eight reviewed items from My records, Visit summary, Journal, Bible notes, Smart Notebook or Tasks. New entries stay private.
 - **Shared notes** lets a connection search notes you explicitly mark as shared, including future ones. This applies only within your own account. No other record is included automatically.
 - **Note suggestions** lets the assistant send drafts to Manage assistants. Turn on proactive suggestions to ask it to propose important decisions, insights and actions during chats where Super Elf is available. The provider controls tool use and may ask first or skip a suggestion. Super Elf cannot monitor other chats or import conversation history in the background.
+
+### Dictate a Journal entry
+
+Choose **Save directly to Journal** during OAuth, or **Allow Journal saves → Confirm access** for an existing connection. Only enable it for a trusted assistant. Refresh tools in the client if needed. Try “Save this to my Super Elf Journal. We walked by the lake today.” Open or reopen Journal to check the new entry.
+
+This grants the connection permission to create private entries without another Super Elf approval. It grants no read, edit, delete or sharing rights. The assistant decides when to call the tool and may have its own confirmation step. Voice availability depends on the client. Identical submissions for the same day within five minutes create one entry. **Revoke Journal saves** stops new writes immediately and keeps existing entries and other permissions. Manual keys cannot enable this permission.
 
 ### Try a handoff
 

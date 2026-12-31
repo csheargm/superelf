@@ -1,0 +1,87 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { rmTemp } from './helpers-tmp.mjs';
+import { skipIf } from './helpers-skip.mjs';
+import { saveJournal } from '../lib/assistant-journal.mjs';
+import { readNoteJson } from '../lib/page-store.mjs';
+import { htmlToText, isNotebook } from '../lib/note-index.mjs';
+import { localDateStr } from '../lib/schedule.mjs';
+
+function fixture(t) {
+  const workspace=fs.mkdtempSync(path.join(os.tmpdir(),'elf-journal-'));
+  t.after(()=>rmTemp(workspace));
+  const user={status:'active',role:'member',workspace};
+  const dir=path.join(workspace,'data','notes');
+  const index=path.join(dir,'journal.json');
+  const entry=id=>path.join(dir,'entry-'+id+'.json');
+  return {user,dir,index,entry,rows:()=>readNoteJson(index).entries};
+}
+test('direct Journal saves private, editable PANote text, with literal markup and one entry on retry',t=>{
+  const {user,index,rows,entry}=fixture(t);
+  const text='晨读\n<img src="x"> & a short reflection', date='2028-02-29';
+  const args={text,date};
+  const before=Date.now();
+  assert.deepEqual(saveJournal(user,args),{ok:true,date});
+  const first=fs.readFileSync(index,'utf8');
+  assert.deepEqual(saveJournal(user,{...args,text:text.replace('\n','\r\n')}),{ok:true,date});
+  assert.equal(fs.readFileSync(index,'utf8'),first);
+  const [row]=rows();
+  assert.equal(row.derived,'晨读');
+  assert.equal(new Date(row.created).toISOString().slice(0,10),date);
+  const note=readNoteJson(entry(row.id));
+  assert.ok(isNotebook(note));
+  assert.ok(!note.pages[0].pageHtml.includes('<img'));
+  assert.equal(htmlToText(note.pages[0].pageHtml),text);
+  assert.equal(saveJournal(user,{text:'Today'}).date,localDateStr(new Date()));
+  const [today,old]=rows();
+  assert.ok(today.created>=before && today.created<=Date.now());
+  assert.deepEqual(old,row);
+  assert.deepEqual(readNoteJson(entry(row.id)),note);
+  fs.unlinkSync(entry(row.id));
+  assert.equal(saveJournal(user,args).ok,false);
+});
+test('invalid input, account overrides and non-private accounts leave Journal untouched',t=>{
+  const {user,dir}=fixture(t);
+  const text='test';
+  for (const args of [null,{}, {text:' '},{text:'x'.repeat(8001)},{text:'a\0b'},{text,date:'2027-02-29'},
+    {text,date:5},{text,id:'existing'},{text,workspace:'other'},{text,share:true}])
+    assert.equal(saveJournal(user,args).ok,false);
+  for (const deny of [{demo:true},{status:'disabled'},{role:'guest'}])
+    assert.equal(saveJournal({...user,...deny},{text}).ok,false);
+  assert.equal(fs.existsSync(dir),false);
+});
+test('never replace an unreadable index or strand an unimported legacy notebook',t=>{
+  const {user,dir,index}=fixture(t);
+  fs.mkdirSync(dir,{recursive:true});
+  for (const data of ['{','{}','null','{"entries":"bad"}']) {
+    fs.writeFileSync(index,data);
+    assert.equal(saveJournal(user,{text:'test'}).ok,false);
+    assert.equal(fs.readFileSync(index,'utf8'),data);
+    assert.deepEqual(fs.readdirSync(dir),['journal.json']);
+  }
+  fs.unlinkSync(index);
+  fs.writeFileSync(path.join(dir,'notebook.json'),'{}');
+  assert.equal(saveJournal(user,{text:'test'}).ok,false);
+  assert.deepEqual(fs.readdirSync(dir),['notebook.json']);
+});
+test('a linked Journal cannot write to another account',{skip:skipIf(process.platform==='win32','posix-only','symlink privileges')},t=>{
+  const a=fixture(t), b=fixture(t);
+  fs.mkdirSync(path.dirname(a.dir));
+  fs.mkdirSync(b.dir,{recursive:true});
+  fs.symlinkSync(b.dir,a.dir);
+  assert.equal(saveJournal(a.user,{text:'test'}).ok,false);
+  assert.deepEqual(fs.readdirSync(b.dir),[]);
+});
+test('a failed list publication leaves no unlisted private entry behind',t=>{
+  const {user,index,dir}=fixture(t);
+  const rename=fs.renameSync;
+  t.mock.method(fs,'renameSync',(from,to)=>{
+    if(to===index) throw new Error('disk full');
+    return rename(from,to);
+  });
+  assert.equal(saveJournal(user,{text:'Do not leave an orphan'}).ok,false);
+  assert.deepEqual(fs.readdirSync(dir),[]);
+});

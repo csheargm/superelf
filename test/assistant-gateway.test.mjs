@@ -127,3 +127,16 @@ test('a specific older memory outranks the latest partial matches in a bounded s
   assert.equal(rows.length,20);
   assert.equal(rows[0].excerpt,first);
 });
+
+test('a named key cannot impersonate a provider or upgrade to direct Journal access',async t=>{
+  const {users:[user,other],request,rpc}=await fixture(t);
+  const body={op:'connect',assistant:'ChatGPT',items:[],write:true};
+  assert.equal(assistantAccess(user,{...body,journal:true}).ok,false);
+  const key=assistantAccess(user,body);
+  for (const account of [user,other])
+    assert.equal(assistantAccess(account,{op:'journal',id:key.id,journal:true}).ok,false);
+  assert.deepEqual((await request(key,'tools/list')).tools.map(t=>t.name),['propose_note']);
+  assert.equal(await rpc(key,'save_journal_entry',{text:'No access'}),-32602);
+  assert.match(await rpc(key,'propose_note',{text:'Save this to Journal'}),/Pending/);
+  assert.equal(fs.existsSync(path.join(user.workspace,'data','notes','journal.json')),false);
+});

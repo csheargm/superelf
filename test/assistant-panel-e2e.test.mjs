@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import {setup,teardown,port,newContext,notesDir,skip} from './helpers-note-link.mjs';
+import {setup,teardown,port,newContext,notesDir,openJournal,textMode,skip} from './helpers-note-link.mjs';
 
 const issuer='https://gateway.example';
 before(async()=>{
@@ -53,6 +53,7 @@ test('phone shares only reviewed excerpts and saves only approved suggestions', 
   await manage(p);
   await p.click('#apNew');
   await p.fill('#apName','Sample reader');
+  assert.equal(await p.locator('#apJournal').count(),0);
   assert.ok(await p.isDisabled('#apReview'));
   assert.ok(!await p.isChecked('#apWrite'));
   await p.selectOption('#apSource','notes');
@@ -90,6 +91,7 @@ test('phone shares only reviewed excerpts and saves only approved suggestions', 
   }
   await manage(p);
   assert.equal(await p.locator('#prToken').count(),0);
+  assert.doesNotMatch(await p.innerText('#apList'),/Journal saves/);
   assert.equal(await p.locator('#apInbox img').count(),0);
   const inbox=p.locator('#apInbox section');
   await inbox.filter({hasText:'Do not save this'}).getByRole('button',{name:'Reject'}).click();
@@ -124,6 +126,7 @@ async function authorize(p,name,choose) {
   assert.ok(await p.locator('#apName').evaluate(el=>el.readOnly));
   assert.equal(new URL(p.url()).search,'');
   assert.equal(await p.isChecked('#apWrite'),false);
+  assert.equal(await p.isChecked('#apJournal'),false);
   if (!choose) {
     await p.locator('#apButtons').getByRole('button',{name:'Cancel'}).click();
     await p.waitForURL(url=>url.origin+url.pathname===redirect_uri);
@@ -266,4 +269,69 @@ test('Claude drafts stay private until shared with ChatGPT, shared notes can be 
   await p.click('#prUnshare');
   await p.waitForSelector('#prAdd:enabled');
   assert.deepEqual(await excerpts(),[source]);
+});
+
+test('direct Journal saves require separate consent and survive reopening after revocation', {skip,timeout:90000},async t=>{
+  const p=await phone(t);
+  await p.context().route(/^https:/,r=>r.fulfill({contentType:'text/html',body:'<p>Test callback</p>'}));
+  const chat=await authorize(p,'ChatGPT',async()=>{
+    await p.check('#apJournal');
+    await p.click('#apReview');
+    assert.match(await p.innerText('#elfPersonal'),/private Journal entries without Super Elf review/);
+  });
+  const claude=await authorize(p,'Claude',async()=>{
+    await p.check('#apWrite');
+    await p.click('#apReview');
+  });
+  const save=async(key,text)=>(await tool(key,'save_journal_entry',{text})).json();
+  const first='Morning walk & tea.\n天晴 <b>outside</b>';
+  const second='Saw a kestrel on the way home.';
+  const checkJournal=async text=>{
+    const f=await openJournal(p,{touch:true});
+    const layer=f.locator('.pan-textlayer:not([aria-hidden="true"])');
+    assert.equal((await layer.innerText()).trim(),text);
+    return f;
+  };
+  assert.ok((await save(chat,first)).result);
+  assert.ok((await (await tool(chat,'search_summaries')).json()).error);
+  await checkJournal(first);
+  await manage(p);
+  const claudeCard=p.locator('#apList section').filter({hasText:'Claude'}).filter({hasText:'Can propose notes'});
+  const enable=claudeCard.getByRole('button',{name:'Allow Journal saves'});
+  await enable.click();
+  await p.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.ok((await save(claude,second)).error);
+  await enable.click();
+  await p.getByRole('button',{name:'Confirm access'}).click();
+  const revoke=claudeCard.getByRole('button',{name:'Revoke Journal saves'});
+  await revoke.waitFor();
+  assert.ok((await save(claude,second)).result);
+  await checkJournal(second);
+  await manage(p);
+  await revoke.click();
+  await enable.waitFor();
+  assert.ok((await save(claude,'Must not be saved')).error);
+  const open=await checkJournal(second);
+  const rows=()=>JSON.parse(fs.readFileSync(path.join(notesDir(),'journal.json'))).entries;
+  assert.equal(rows().length,2);
+  // A device editing an older copy of the list must not drop a new assistant entry.
+  const third='An evening walk.';
+  assert.ok((await save(chat,third)).result);
+  const id=rows().find(e=>e.preview===third).id;
+  await textMode(open);
+  await open.locator('.pan-textlayer.pan-txted').fill('An edited reflection.');
+  await open.evaluate(()=>flushAll());
+  await p.evaluate(()=>PALocalSave.syncNow());
+  assert.equal(rows().length,3);
+  const reopened=await openJournal(p,{touch:true});
+  await reopened.evaluate(id=>openEntry(id),id);
+  assert.equal((await reopened.locator('.pan-textlayer:not([aria-hidden="true"])').innerText()).trim(),third);
+  await reopened.evaluate(()=>drawer.open());
+  const menu=reopened.locator('.pac-lmenu[data-menu="'+id+'"]');
+  await menu.tap();
+  await reopened.locator('.pac-mopt.del').tap();
+  await reopened.locator('.pac-mok.pac-del').tap();
+  await menu.waitFor({state:'detached'});
+  assert.equal(rows().length,2);
+  assert.ok(!rows().some(e=>e.id===id));
 });
