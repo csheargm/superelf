@@ -1,4 +1,13 @@
 {
+  "v6.15.0": {
+    "date": "2026-12-31",
+    "time": "2026-12-31T21:42:46.451Z",
+    "features": [
+      "feat: 日记为我设计 · Preview three AI designs inspired by your Journal entry"
+    ],
+    "fixes": [],
+    "through": "4ba82da5a2989089d58ee529f7ee5728ef0697e0"
+  },
   "v6.14.0": {
     "date": "2026-12-31",
     "time": "2026-12-31T18:42:43.343Z",
