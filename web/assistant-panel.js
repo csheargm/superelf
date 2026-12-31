@@ -43,7 +43,7 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
         if (c.write) permissions.push(t(c.capture?'主动建议 · Proactive suggestions':'可提交待审笔记 · Can propose notes'));
         if (c.journal) permissions.push(t(journalAccess));
         line(card,permissions.join(' · '),'small');
-        line(card,t('有效期至 · Until')+' '+new Date(c.expiresAt).toLocaleString(),'small');
+        line(card,c.expiresAt===null?t('直到撤销 · Until revoked'):t('有效期至 · Until')+' '+new Date(c.expiresAt).toLocaleString(),'small');
         const actions=line(card,'','div');
         actions.className='row';
         if (c.journal) {
@@ -149,8 +149,10 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
       const previous=[...content.childNodes];
       view('确认权限 · Review access','');
       line(content,request.assistant+' · '+t('账户 · Account')+' '+uid,'strong');
-      line(content,t(nonce?'仅在您发起连接时允许，最长 30 天。 · Allow only if you started this connection. Access lasts up to 30 days.'
-        :'持密钥者可使用以下权限，最长 24 小时。 · Anyone with the key can use these permissions for up to 24 hours.'));
+      line(content,t(nonce?(client.renewable
+        ?'仅在您发起连接时允许。重启和更新后仍有效，直到撤销。 · Allow only if you started this connection. Access survives restarts and updates until revoked.'
+        :'仅在您发起连接时允许，有效期为 15 分钟。 · Allow only if you started this connection. Temporary access lasts up to 15 minutes.')
+        :'持密钥者可使用以下权限，最长 24 小时，重启即失效。 · Anyone with the key can use these permissions for up to 24 hours or until restart.'));
       if (request.write) line(content,t(request.capture?captureHint:'可提交笔记，您确认后才保存。 · Proposed notes require your approval.'));
       if (request.journal) {
         line(content,t(journalHint),'strong');
@@ -160,7 +162,7 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
       if (request.items.length) line(content,t('可读取以下摘录 · Can read these excerpts'),'strong');
       else if (!request.sharedNotes) line(content,t('不可读取任何记录 · No read access'),'strong');
       for (const item of request.items) line(content,format(item)).className='block';
-      line(content,t('记录变化或服务重启可能使连接失效。断开连接无法收回副本。 · Changes or a restart may end access. Disconnecting cannot recall shared copies.'),'small');
+      line(content,t('更改密码或所选内容可能使连接失效。断开连接无法收回副本。 · Changing your PIN or selected excerpts can end access. Disconnecting cannot recall shared copies.'),'small');
       const actions=line(content,'','div');
       actions.className='row';
       button(actions,'修改 · Edit',()=>{

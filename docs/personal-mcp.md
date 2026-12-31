@@ -32,7 +32,9 @@ Enable suggestions for Claude and shared notes for ChatGPT. In a Claude chat wit
 
 Ask ChatGPT with Super Elf enabled, “How did I decide to travel to the workshop?” Check that the answer matches the shared note. Open a saved note in **My records** to start or stop sharing. Editing a shared note removes its shared status when the content changes. Disconnecting one assistant blocks its next request without affecting the others. Neither action can recall copies already received by the provider.
 
-OAuth access tokens last 15 minutes. Clients requesting `offline_access` get rotating refresh tokens for up to 30 days. Manual keys last up to 24 hours. A server restart clears all connections. Changes to an approved selection, a PIN change or an account replacement can also require reconnecting. Super Elf never imports a provider's chat history automatically.
+OAuth access tokens last 15 minutes. Clients requesting `offline_access` get rotating refresh tokens until revoked. Manage assistants shows “Until revoked” for these connections. Use Disconnect to end one connection or Revoke Journal saves to remove only that permission. Manual keys last up to 24 hours or until restart.
+
+Completed OAuth grants survive restarts and deployments on the same private node. Keep `assistant-sessions/` beside `sessions.json` on the private volume. It contains token digests, permissions and selection metadata. Restoring an older snapshot could restore revoked access, so discard that directory on rollback of account data. Connections created before this feature require one new authorization. Changes to an approved selection, a PIN change or an account replacement can also require reconnecting. Super Elf never imports a provider's chat history automatically.
 
 ## Gateway deployment
 

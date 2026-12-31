@@ -167,3 +167,16 @@ test('access expiry, rotating refresh, replay revocation, scope checks, revocati
   last.expiresAt=Date.now()-1;
   assert.equal(oauthGrant(d.access_token),null);
 });
+
+test('renewable access survives a long absence while bearer tokens expire',async t=>{
+  const {allow,token}=await node(t);
+  const g={...grant(),expiresAt:Number.MAX_SAFE_INTEGER};
+  const first=await token(await allow(claude,g));
+  assert.equal(first.expires_in,900);
+  const later=Date.now()+365*86400000;
+  t.mock.method(Date,'now',()=>later);
+  assert.equal(oauthGrant(first.access_token),null);
+  const next=await token({client_id:claude.client_id,grant_type:'refresh_token',refresh_token:first.refresh_token});
+  assert.equal(oauthGrant(next.access_token),g);
+  oauthRevoke(g);
+});

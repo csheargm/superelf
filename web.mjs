@@ -2142,7 +2142,7 @@ async function handleRequest(req, res) {
         // A session can end while the request body is arriving.
         if (userFor(req)!==user || apiKeyBlocked(req,user) || !privateElf(user,cfg))
           return send(res,403,'application/json',API_KEY_REFUSED);
-        return handlePersonal(res,user,p,body,{send,audit});
+        return handlePersonal(res,user,p,body,{send,audit,cfg});
       }
       const deps={send,cfg,audit,aiLog,modelHealth,laneServed,streamOllama,enqueue,runClaude,agentArgs,
         consume:account=>consumeMemberAiCall({cfg,store:memberQuota,userId:account.id})};

@@ -3,6 +3,7 @@ config.json
 config.json.tmp
 sessions.json
 sessions.json.tmp
+assistant-sessions/
 # LEGACY: state.json was the removed Telegram bot's state (docs/adr/0006). Drop it once no node has one.
 state.json
 state-web.json
