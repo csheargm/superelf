@@ -9,6 +9,7 @@ import { elfMemory } from '../lib/elf-memory.mjs';
 import { personalRecords } from '../lib/personal-records.mjs';
 import { shellRecordPath } from '../lib/webutil.mjs';
 import { sources, currentItems, inbox } from '../lib/assistant-sources.mjs';
+import { assistantAccess, grantsFor, readGrant } from '../lib/assistant-grants.mjs';
 
 function fixture(t,role='member') {
   const workspace=fs.mkdtempSync(path.join(os.tmpdir(),'elf-assistant-'));
@@ -151,4 +152,91 @@ test('a linked inbox cannot read proposals in another account', {skip:skipIf(pro
   assert.ok(!inbox(b.user,{op:'inbox'}).ok);
   assert.ok(!inbox(b.user,{op:'propose',assistant:'Test',text:'Other message'}).ok);
   assert.equal(a.list().length,1);
+});
+
+test('review exact My records without sharing source names, stale edits or another account',t=>{
+  const a=fixture(t), b=fixture(t,'owner');
+  const base={date:'2026-12-03',source:'Private source'};
+  const note={...base,type:'note',text:'Garden plan'};
+  const [saved]=a.save(note).records;
+  b.save(note);
+  a.save({...base,type:'goal',minutes:150});
+  a.save({...base,type:'report',name:'Test',unit:'U',value:'12',range:'10–20'});
+  const picked=a.preview('records','GARDEN');
+  assert.equal(picked.length,1);
+  assert.equal(picked[0].title,'2026-12-03 · Note');
+  assert.equal(picked[0].text,note.text);
+  assert.doesNotMatch(JSON.stringify(picked),/Private source|Test|150/);
+  assert.deepEqual(a.preview('records').map(x=>x.text),['Test: 12 U (range 10–20)','150 min','Garden plan']);
+  assert.ok(!currentItems(b.user,picked));
+  assert.ok(!currentItems(a.user,[{...picked[0],text:'different'}]));
+  a.save({...base,type:'walk',minutes:30});
+  assert.ok(currentItems(a.user,picked));
+  a.save({...saved,text:'Revised plan'});
+  assert.ok(!currentItems(a.user,picked));
+  a.save(saved);
+  assert.ok(!currentItems(a.user,picked),'restoring original text does not restore an old grant');
+});
+
+test('live shared notes require both grant and individual approval, with no workspace crossover',t=>{
+  const a=fixture(t), b=fixture(t,'owner');
+  const grant=(account,options={})=>{
+    const {id}=assistantAccess(account.user,{op:'connect',assistant:'Reader',items:[],sharedNotes:true,...options});
+    return grantsFor(account.user).find(g=>g.id===id);
+  };
+  const one=grant(a), two=grant(a), other=grant(b), writer=grant(a,{sharedNotes:false,write:true});
+  const read=g=>readGrant(a.user,g);
+  assert.deepEqual(read(one),[]);
+  const today='2026-12-04';
+  a.save({type:'note',source:'AI · Claude',date:today,text:'Private',shared:true});
+  const propose=text=>inbox(a.user,{op:'propose',assistant:'Claude',text}).id;
+  const approve=(id,share)=>assert.ok(inbox(a.user,{op:'approve',id,today,share,text:'replacement'}).ok);
+  approve(propose('Save only'),false);
+  const id=propose('Walk after lunch');
+  assert.deepEqual(read(one),[]);
+  approve(id,true);
+  const [record]=a.records().records;
+  assert.equal(record.shared,true);
+  assert.equal(a.records().records.filter(r=>r.shared).length,1);
+  assert.deepEqual(read(one).map(i=>i.text),['Walk after lunch']);
+  assert.notEqual(read(one)[0].id,read(two)[0].id);
+  assert.deepEqual(readGrant(b.user,other),[]);
+  assert.deepEqual(read(writer),[]);
+  const both=grant(a,{items:a.preview('records','lunch')});
+  assert.equal(read(both).length,1);
+  const remove=op=>personalRecords(a.workspace,{op,id:record.id,version:a.records().version});
+  assert.ok(remove('unshare').ok);
+  assert.deepEqual(read(one),[]);
+  assert.equal(read(both),null);
+  approve(propose('Walk after lunch'),true);
+  assert.equal(read(one).length,1);
+  a.save({...record,text:'Private edit'});
+  assert.deepEqual(read(one),[]);
+  approve(propose('Private edit'),true);
+  assert.equal(read(one).length,1);
+  assert.ok(remove('delete').ok);
+  assert.deepEqual(read(one),[]);
+  a.user.role='guest';
+  assert.equal(read(one),null);
+  assert.ok(!assistantAccess(a.user,{op:'connect',assistant:'Reader',items:[],sharedNotes:true}).ok);
+});
+
+test('existing notes can be shared by version and id, duplicate approval shares only an exact match',t=>{
+  const a=fixture(t), b=fixture(t,'owner');
+  const text='Train at 10', today='2026-12-15';
+  const save=source=>a.save({type:'note',source,text,date:today}).records[0];
+  const manual=save('Me'), fromAI=save('AI · Claude');
+  const share=(account,id,version=account.records().version)=>personalRecords(account.workspace,{op:'share',version,id});
+  assert.ok(!share(b,manual.id).ok);
+  assert.ok(!share(a,manual.id,b.records().version).ok);
+  assert.ok(share(a,manual.id).ok);
+  assert.equal(a.records().records.find(r=>r.id===manual.id).shared,true);
+  assert.ok(personalRecords(a.workspace,{op:'unshare',id:manual.id,version:a.records().version}).ok);
+  const {id}=inbox(a.user,{op:'propose',assistant:'Claude',text});
+  assert.ok(inbox(a.user,{op:'approve',share:true,today,id}).ok);
+  const {records}=a.records();
+  assert.equal(records.length,2);
+  assert.deepEqual(records.filter(r=>r.shared).map(r=>r.id),[fromAI.id]);
+  const [walk]=a.save({type:'walk',source:'Me',minutes:10,date:today}).records;
+  assert.ok(!share(a,walk.id).ok);
 });

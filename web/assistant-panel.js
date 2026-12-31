@@ -1,5 +1,5 @@
 // Private shell only. Never place source text, credentials or proposals into HTML.
-export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,localDay,back,call}) {
+export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,localDay,back,call,reviewSharing}) {
   function line(parent,text,tag='p') {
     const el=document.createElement(tag);
     el.dataset.paLangSkip='';
@@ -9,6 +9,8 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
   }
   const title='管理助手 · Manage assistants';
   const url=location.origin+'/mcp';
+  const sharedAccess='可读取过去和今后标为共享的所有笔记 · Read all past and future notes marked as shared';
+  const captureHint='使用此连接时，助手可能主动建议记录决定、想法或待办事项。建议可能含敏感信息，请核对后再保存。 · While using this connection, the assistant may suggest decisions, insights or tasks. Drafts may contain sensitive details. Review before saving.';
 
   function manage() {
     view(title,'<div class="row" id="apActions"></div><div id="apInbox"></div><section class="block" id="apList"></section>');
@@ -21,8 +23,12 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
         const card=line(list,'','section');
         card.className='block';
         line(card,c.assistant,'strong');
-        line(card,(c.write?t('可提交待审笔记 · Can propose notes'):t('只读 · Read only'))+' · '+
-          t('有效期至 · Until')+' '+new Date(c.expiresAt).toLocaleString(),'small');
+        const permissions=[];
+        if (c.read) permissions.push(t('已选摘录 · Selected excerpts'));
+        if (c.sharedNotes) permissions.push(t('共享笔记 · Shared notes'));
+        if (c.write) permissions.push(t(c.capture?'主动建议 · Proactive suggestions':'可提交待审笔记 · Can propose notes'));
+        line(card,permissions.join(' · '),'small');
+        line(card,t('有效期至 · Until')+' '+new Date(c.expiresAt).toLocaleString(),'small');
         button(card,'断开连接 · Disconnect',()=>call({op:'disconnect',id:c.id},manage));
       }
       line(list,t('服务器 · MCP server'),'small').className='block';
@@ -37,8 +43,12 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
           card.className='block';
           line(card,item.assistant,'strong');
           line(card,item.text);
-          button(card,'存入我的记录 · Save to My records',()=>call({op:'approve',id:item.id,today:localDay()},manage));
-          button(card,'拒绝 · Reject',()=>call({op:'reject',id:item.id},manage));
+          const actions=line(card,'','div');
+          actions.className='row';
+          const save=share=>call({op:'approve',id:item.id,today:localDay(),share},manage);
+          button(actions,'存入我的记录 · Save to My records',()=>save(false));
+          button(actions,'保存并分享 · Save & share',()=>reviewSharing(item.text,()=>save(true),manage));
+          button(actions,'拒绝 · Reject',()=>call({op:'reject',id:item.id},manage));
         }
       });
     });
@@ -60,9 +70,14 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
         <button id="apFind">查看摘录 · Find excerpts</button>
       </div>
       <div id="apItems" class="prChoices"></div>
-      <div class="prChoices block"><label><input type="checkbox" id="apWrite">允许提交笔记，由我审核 · Allow note suggestions for my review</label></div>
+      <div class="prChoices block">
+        <label><input type="checkbox" id="apShared">${t(sharedAccess)}</label>
+        <label><input type="checkbox" id="apWrite">允许提交笔记，由我审核 · Allow note suggestions for my review</label>
+        <label hidden><input type="checkbox" id="apCapture">无需我开口即可建议记录 · Suggest notes without waiting for me to ask</label>
+      </div>
       <div class="row" id="apButtons"></div>`);
     const name=$('#apName'), source=$('#apSource'), query=$('#apQuery'), items=$('#apItems'), write=$('#apWrite');
+    const shared=$('#apShared'), capture=$('#apCapture');
     if (nonce) {
       name.value=client.assistant;
       name.readOnly=true;
@@ -72,11 +87,13 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
     reviewButton.className='primary';
     button($('#apButtons'),'取消 · Cancel',cancel);
     function update() {
-      reviewButton.textContent=t('核对 · Review')+' ('+picked.size+'/8)';
-      reviewButton.disabled=!name.value.trim() || (!picked.size&&!write.checked);
+      capture.parentElement.hidden=!write.checked;
+      if (!write.checked) capture.checked=false;
+      reviewButton.textContent=t('核对 · Review')+(picked.size?' ('+picked.size+'/8)':'');
+      reviewButton.disabled=!name.value.trim() || (!picked.size&&!write.checked&&!shared.checked);
       for (const check of items.querySelectorAll('input')) check.disabled=!check.checked && picked.size>=8;
     }
-    for (const [id,label] of Object.entries({visit:'就诊摘要 · Visit summary',notes:'手写 · Journal',bible:'圣经 · Bible',
+    for (const [id,label] of Object.entries({records:'我的记录 · My records',visit:'就诊摘要 · Visit summary',notes:'手写 · Journal',bible:'圣经 · Bible',
       'smart-notebook':'智能笔记本 · Smart Notebook',tasks:'任务 · Tasks'})) source.add(new Option(t(label),id));
     source.onchange=()=>{
       query.hidden=source.value==='visit';
@@ -84,7 +101,7 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
       items.replaceChildren();
     };
     source.onchange();
-    name.oninput=write.onchange=update;
+    name.oninput=write.onchange=shared.onchange=update;
     update();
     $('#apFind').onclick=()=>call({op:'sources',source:source.value,query:query.value.trim()},data=>{
       items.replaceChildren();
@@ -104,15 +121,18 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
       update();
     });
     function review() {
-      const request={op:'connect',assistant:name.value.trim(),items:[...picked.values()],write:write.checked,nonce};
+      const request={op:'connect',assistant:name.value.trim(),items:[...picked.values()],write:write.checked,
+        capture:capture.checked,sharedNotes:shared.checked,nonce};
       const previous=[...content.childNodes];
       view('确认权限 · Review access','');
       line(content,request.assistant+' · '+t('账户 · Account')+' '+uid,'strong');
       line(content,t(nonce?'仅在您发起连接时允许，最长 30 天。 · Allow only if you started this connection. Access lasts up to 30 days.'
         :'持密钥者可使用以下权限，最长 24 小时。 · Anyone with the key can use these permissions for up to 24 hours.'));
-      line(content,t(request.write?'可提交笔记，您确认后才保存。 · Can propose notes. Only you can save them.'
+      line(content,t(request.capture?captureHint:request.write?'可提交笔记，您确认后才保存。 · Can propose notes. Only you can save them.'
         :'只读 · Read only'));
-      line(content,t(request.items.length?'仅可读取以下摘录 · Can read only these excerpts':'不可读取任何记录 · No read access'),'strong');
+      if (request.sharedNotes) line(content,t(sharedAccess),'strong');
+      if (request.items.length) line(content,t('可读取以下摘录 · Can read these excerpts'),'strong');
+      else if (!request.sharedNotes) line(content,t('不可读取任何记录 · No read access'),'strong');
       for (const item of request.items) line(content,format(item)).className='block';
       line(content,t('记录变化或服务重启可能使连接失效。断开连接无法收回副本。 · Changes or a restart may end access. Disconnecting cannot recall shared copies.'),'small');
       const actions=line(content,'','div');

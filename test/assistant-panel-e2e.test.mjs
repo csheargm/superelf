@@ -108,45 +108,53 @@ test('phone shares only reviewed excerpts and saves only approved suggestions', 
   assert.doesNotMatch(await p.innerText('#apList'),/Sample reader/);
 });
 
+async function authorize(p,name,choose) {
+  const redirect_uri=name==='Claude'?'https://claude.ai/api/mcp/auth_callback':'https://chatgpt.com/connector_platform_oauth_redirect';
+  const verifier='A'.repeat(43);
+  const client_id='superelf-'+name.toLowerCase(), resource=issuer+'/mcp';
+  const params=new URLSearchParams({client_id,redirect_uri,resource,scope:'mcp offline_access',state:'abcdef',response_type:'code',
+    code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')});
+  const start=await fetch(base()+'/oauth/authorize?'+params,{redirect:'manual'});
+  assert.equal(start.status,302);
+  const link=new URL(start.headers.get('location'));
+  assert.equal(link.origin,'https://shell.example');
+  await p.goto(base()+'/'+link.search);
+  await p.waitForSelector('#apName');
+  assert.equal(await p.inputValue('#apName'),name);
+  assert.ok(await p.locator('#apName').evaluate(el=>el.readOnly));
+  assert.equal(new URL(p.url()).search,'');
+  assert.equal(await p.isChecked('#apWrite'),false);
+  if (!choose) {
+    await p.locator('#apButtons').getByRole('button',{name:'Cancel'}).click();
+    await p.waitForURL(url=>url.origin+url.pathname===redirect_uri);
+    assert.equal(new URL(p.url()).searchParams.get('error'),'access_denied');
+    return;
+  }
+  await choose();
+  await p.click('#apAllow');
+  await p.waitForURL(url=>url.origin+url.pathname===redirect_uri);
+  const callback=new URL(p.url()).searchParams;
+  assert.equal(callback.get('state'),'abcdef');
+  const grant=await fetch(base()+'/oauth/token',{method:'POST',body:new URLSearchParams({
+    grant_type:'authorization_code',client_id,redirect_uri,resource,code:callback.get('code'),code_verifier:verifier})});
+  assert.equal(grant.status,200);
+  const {access_token}=await grant.json();
+  return access_token;
+}
+
 test('decline and then approve separate Claude and ChatGPT connections to just one task via PKCE', {skip,timeout:90000},async t=>{
   const p=await phone(t);
   await p.context().route(/^https:/,r=>r.fulfill({contentType:'text/html',body:'<p>Test callback</p>'}));
-  const verifier='A'.repeat(43);
   const connected=new Map();
-  const claude='https://claude.ai/api/mcp/auth_callback';
-  for (const [name,redirect_uri,deny] of [['Claude',claude,true],['Claude',claude],['ChatGPT','https://chatgpt.com/connector_platform_oauth_redirect']]) {
-    const client_id='superelf-'+name.toLowerCase(), resource=issuer+'/mcp';
-    const params=new URLSearchParams({client_id,redirect_uri,resource,scope:'mcp offline_access',state:'abcdef',response_type:'code',
-      code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')});
-    const start=await fetch(base()+'/oauth/authorize?'+params,{redirect:'manual'});
-    assert.equal(start.status,302);
-    const link=new URL(start.headers.get('location'));
-    assert.equal(link.origin,'https://shell.example');
-    await p.goto(base()+'/'+link.search);
-    await p.waitForSelector('#apName');
-    assert.equal(await p.inputValue('#apName'),name);
-    assert.ok(await p.locator('#apName').evaluate(el=>el.readOnly));
-    assert.equal(new URL(p.url()).search,'');
-    assert.equal(await p.isChecked('#apWrite'),false);
-    if (deny) {
-      await p.locator('#apButtons').getByRole('button',{name:'Cancel'}).click();
-      await p.waitForURL(url=>url.origin+url.pathname===redirect_uri);
-      assert.equal(new URL(p.url()).searchParams.get('error'),'access_denied');
-      continue;
-    }
-    await p.selectOption('#apSource','tasks');
-    await p.click('#apFind');
-    await p.locator('#apItems label').filter({hasText:'Stretch'}).locator('input').check();
-    await p.click('#apReview');
-    assert.doesNotMatch(await p.innerText('#elfPersonal'),/Unshared/);
-    await p.click('#apAllow');
-    await p.waitForURL(url=>url.origin+url.pathname===redirect_uri);
-    const callback=new URL(p.url()).searchParams;
-    assert.equal(callback.get('state'),'abcdef');
-    const grant=await fetch(base()+'/oauth/token',{method:'POST',body:new URLSearchParams({
-      grant_type:'authorization_code',client_id,redirect_uri,resource,code:callback.get('code'),code_verifier:verifier})});
-    assert.equal(grant.status,200);
-    const {access_token}=await grant.json();
+  await authorize(p,'Claude');
+  for (const name of ['Claude','ChatGPT']) {
+    const access_token=await authorize(p,name,async()=>{
+      await p.selectOption('#apSource','tasks');
+      await p.click('#apFind');
+      await p.locator('#apItems label').filter({hasText:'Stretch'}).locator('input').check();
+      await p.click('#apReview');
+      assert.doesNotMatch(await p.innerText('#elfPersonal'),/Unshared/);
+    });
     const records=await tool(access_token,'search_summaries');
     const text=(await records.json()).result.content[0].text;
     assert.match(text,/Stretch after walking/);
@@ -161,4 +169,101 @@ test('decline and then approve separate Claude and ChatGPT connections to just o
     await p.waitForSelector('#apNew:enabled');
     assert.equal((await tool(access_token,'search_summaries')).status,401);
   }
+});
+
+test('Claude drafts stay private until shared with ChatGPT, shared notes can be withdrawn', {skip,timeout:90000},async t=>{
+  const p=await phone(t);
+  await p.context().route(/^https:/,r=>r.fulfill({contentType:'text/html',body:'<p>Test callback</p>'}));
+  const source='Prefer window seats.', draft='Take the train on Friday.', other='Leave the key at home.';
+  await manage(p);
+  const back=()=>p.getByRole('button',{name:'Back',exact:true}).click();
+  await back();
+  await p.click('#prAdd');
+  await p.selectOption('#prType','note');
+  await p.fill('#prText',source);
+  await p.click('#prReview');
+  await p.click('#prSave');
+  await p.waitForSelector('#prAdd:enabled');
+  const writer=await authorize(p,'Claude',async()=>{
+    assert.ok(await p.isHidden('#apCapture'));
+    await p.check('#apWrite');
+    assert.ok(!await p.isChecked('#apCapture'));
+    await p.check('#apCapture');
+    await p.uncheck('#apWrite');
+    assert.ok(!await p.isChecked('#apCapture'));
+    await p.check('#apWrite');
+    await p.check('#apCapture');
+    assert.ok(await p.locator('#elfPersonal').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+    await p.click('#apReview');
+    assert.match(await p.innerText('#elfPersonal'),/may suggest.*sensitive details.*No read access/s);
+  });
+  const reader=await authorize(p,'ChatGPT',async()=>{
+    assert.ok(!await p.isChecked('#apShared'));
+    await p.check('#apShared');
+    assert.ok(await p.isEnabled('#apReview'));
+    await p.selectOption('#apSource','records');
+    await p.fill('#apQuery','window');
+    await p.click('#apFind');
+    await p.locator('#apItems label').filter({hasText:source}).locator('input').check();
+    await p.click('#apReview');
+    assert.match(await p.innerText('#elfPersonal'),/Read all past and future.*Prefer window seats/s);
+    assert.ok(await p.locator('#elfPersonal').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+  });
+  const search=async()=>JSON.parse((await (await tool(reader,'search_summaries')).json()).result.content[0].text);
+  const excerpts=async()=>(await search()).map(h=>h.excerpt).sort();
+  for (const text of [draft,other]) assert.match((await (await tool(writer,'propose_note',{text})).json()).result.content[0].text,/Pending/);
+  assert.deepEqual(await excerpts(),[source]);
+  await manage(p);
+  const inbox=p.locator('#apInbox section');
+  assert.match(await p.innerText('#apList'),/Claude.*Proactive suggestions.*ChatGPT.*Shared notes/s);
+  await inbox.filter({hasText:other}).getByRole('button',{name:'Save to My records'}).click();
+  await inbox.filter({hasText:draft}).getByRole('button',{name:'Save & share'}).click();
+  const confirmShare=p.getByRole('button',{name:'Confirm sharing'});
+  await confirmShare.waitFor();
+  assert.match(await p.innerText('#elfPersonal'),/Take the train.*ChatGPT/s);
+  assert.doesNotMatch(await p.innerText('#elfPersonal'),/Claude/);
+  assert.deepEqual(await excerpts(),[source]);
+  await confirmShare.click();
+  await p.waitForSelector('#apNew:enabled');
+  assert.deepEqual(await excerpts(),[source,draft].sort());
+  const id=(await search()).find(h=>h.excerpt===draft).id;
+  const read=async()=>(await tool(reader,'open_summary',{id})).json();
+  assert.equal((await read()).result.content[0].text,draft);
+  await manage(p);
+  await back();
+  const entry=p.locator('#prEntries button').filter({hasText:draft});
+  assert.match(await entry.innerText(),/Shared note/);
+  await entry.click();
+  await p.click('#prUnshare');
+  await p.waitForSelector('#prAdd:enabled');
+  assert.doesNotMatch(await entry.innerText(),/Shared note/);
+  assert.deepEqual(await excerpts(),[source]);
+  assert.ok((await read()).error);
+  // A previously saved private note needs its own review. Never share a saved
+  // note when the displayed text belongs to an unsaved edit.
+  const previous=p.locator('#prEntries button').filter({hasText:other});
+  await previous.click();
+  await p.fill('#prText','Unsaved update');
+  assert.ok(await p.isDisabled('#prShare'));
+  await p.click('#prReview');
+  await p.getByRole('button',{name:'Edit',exact:true}).click();
+  assert.ok(await p.isHidden('#prShare'));
+  await p.getByRole('button',{name:'Cancel',exact:true}).click();
+  await previous.click();
+  await p.click('#prShare');
+  await confirmShare.waitFor();
+  assert.match(await p.innerText('#elfPersonal'),/Leave the key.*ChatGPT/s);
+  await p.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.deepEqual(await excerpts(),[source]);
+  await p.click('#prShare');
+  await confirmShare.click();
+  await p.waitForSelector('#prAdd:enabled');
+  assert.deepEqual(await excerpts(),[source,other].sort());
+  await manage(p);
+  await back();
+  assert.match(await previous.innerText(),/Shared note/);
+  await previous.click();
+  await p.click('#prUnshare');
+  await p.waitForSelector('#prAdd:enabled');
+  assert.deepEqual(await excerpts(),[source]);
 });
