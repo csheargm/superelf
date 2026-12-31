@@ -1,0 +1,231 @@
+<!--PA_NOTE_FORMAT_ART-->
+<style>
+.pan-top .pan-format{display:flex;gap:6px;align-items:center;border:0;border-radius:14px;padding:8px 11px;background:var(--pj-soft,#e1ede8);color:var(--pj-ink,#183e34);font:600 19px Georgia,serif;cursor:pointer}
+.pan-format span{font:500 14px system-ui}
+@media(max-width:900px){.pan-top .pan-format span{display:none}}
+@media(max-width:580px){.pan-top .pan-format{display:none}}
+.pan-textlayer[data-pnf] strong{font-size:1.85em;line-height:1.35;color:var(--pnf-accent)}
+.pan-textlayer[data-pnf] b{font-size:1.3em;line-height:1.7;color:var(--pnf-accent)}
+.pnf{box-sizing:border-box;margin:auto;width:min(1100px,98vw);height:min(920px,96dvh);padding:0;border:0;border-radius:20px;background:#fcfbf6;color:#183b33;box-shadow:0 15px 65px #081f2440;font:15px/1.45 system-ui;accent-color:#155748;color-scheme:light}
+.pnf::backdrop{background:#0e211e77}
+.pnf[open]{display:grid;grid-template-columns:1fr minmax(320px,37%)}
+.pnf figure,.pnf main{min-height:0;min-width:0;margin:0;display:flex;flex-direction:column;gap:14px;padding:20px}
+.pnf figure{background:#e8e4d9;align-items:center;justify-content:center}
+.pnf canvas{min-height:0;max-width:100%;max-height:calc(100% - 58px);object-fit:contain;filter:drop-shadow(0 3px 7px #513a212f)}
+.pnf main{overflow:auto;overscroll-behavior:contain}
+.pnf header,.pnf nav,.pnf footer,.pnf main>label{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pnf header strong{font:600 26px Georgia,serif}
+.pnf button,.pnf select{font:inherit;background:#fff;color:#183b33;border:1px solid #cedbd4;border-radius:11px;min-height:42px;padding:5px 12px;cursor:pointer}
+.pnf select{max-width:62%;min-width:112px}
+.pnf button:disabled{opacity:.5;cursor:default}
+.pnf button[aria-pressed=true],.pnf [data-format-apply]{color:white;background:#155748;border-color:#155748}
+.pnf main>nav button,.pnf footer button{flex:1}
+.pnf [data-styles]:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.pnf [data-styles] button{padding:5px;font-size:13px}
+.pnf [data-styles] canvas{display:block;width:100%;height:66px;background:#faf6ec;object-fit:cover;object-position:top;border-radius:6px;margin-bottom:4px;filter:none}
+.pnf footer{margin-top:auto;position:sticky;bottom:-20px;padding:10px 0 20px;background:#fcfbf6}
+.pnf small{color:#4d655e}
+.pnf [role=status]:empty{display:none}
+.pnf [hidden]{display:none}
+@media(max-width:680px) and (orientation:portrait){
+ .pnf[open]{grid-template-columns:1fr;grid-template-rows:34% 66%}
+ .pnf figure{padding:6px;gap:4px}
+ .pnf main{padding:12px;gap:9px}
+ .pnf footer{bottom:-12px;padding-bottom:12px}
+}
+</style>
+<script>
+window.PANoteFormat=(()=>{
+  'use strict';
+  const presets=[
+    ['sunrise','年度回顾 · Annual Review','#264c39','warm sunrise over layered misty green mountains',/年度|回顾|annual|year in review/i],
+    ['ink','水墨 · Ink wash','#233e64','traditional indigo ink mountains, cranes and a gold sun',/水墨|国画|ink wash/i],
+    ['garden','花园 · Garden','#704253','soft watercolor garden and spring blossoms',/健康|康复|family|health|recovery|garden|家庭/i],
+    ['light','静思 · Reflection','#664e2a','gentle sunlight through trees',/祈祷|信仰|感恩|faith|prayer|gratitude/i],
+    ['travel','旅途 · Travel','#195564','sketched travel landscape',/旅行|旅游|travel|journey/i],
+    ['winter','冬日 · Winter','#743532','winter greenery and snow',/圣诞|冬天|christmas|winter/i]
+  ];
+  const fonts={book:'Georgia, "Songti SC", "Noto Serif CJK SC", serif',modern:'system-ui, sans-serif',kai:'KaiTi, "Kaiti SC", STKaiti, serif'};
+  const spacing={compact:1.38,normal:1.58,airy:1.85};
+  const valid=v=>typeof v==='string'&&/^(sunrise|ink|garden|light|travel|winter):(book|modern|kai):(compact|normal|airy)$/.test(v);
+  function metrics(el,format){
+    if(!valid(format)){
+      if(el.hasAttribute('data-pnf')){
+        el.removeAttribute('data-pnf'); el.style.fontFamily=''; el.style.color=''; el.style.removeProperty('--pnf-accent');
+      }
+      return;
+    }
+    const [key,font,space]=format.split(':');
+    el.dataset.pnf=key;
+    el.style.setProperty('--pnf-accent',presets.find(p=>p[0]===key)[2]);
+    el.style.fontFamily=fonts[font]; el.style.color='#262723';
+    el.style.fontSize='21px'; el.style.lineHeight=spacing[space];
+  }
+  const t=s=>window.PALang?PALang.t(s):s;
+  const refFor=key=>({source:'bundled',id:'review-'+key});
+  const locked=p=>p.strokes.length||p.images.length||p.pageHtml.includes('data-pan-box');
+  // Use the print layout for both the preview and each page break. Respect existing page
+  // boundaries and IDs. Only split plain lines; never strip rich text or move ink to make it fit.
+  function layout(c,pg,first,format,ref){
+    const paper={template:'plain',bgColor:'#fcf8ee',stationery:ref};
+    if(locked(pg)&&pg.pageHtml) throw Error(t('保留图文位置，请选择纯文字页 · Choose a text-only page to keep annotations aligned.'));
+    if(!locked(pg)) paper.format=format;
+    const el=c.measure(paper);
+    const safe=PAStationery.list().find(x=>x.id===ref.id&&x.source===ref.source)?.safe;
+    const limit=Math.min(1020,safe?safe.y+safe.h:1020);
+    const fits=html=>{ el.innerHTML=html; return el.offsetHeight<=limit; };
+    const html=pg.pageHtml;
+    const simple=pg.paper?.format?html.replace(/<\/?(?:strong|b)>/g,''):html;
+    let parts=[html];
+    if(simple&&!/<(?!br>)/.test(simple)){
+      const text=simple.replaceAll('<br>','\n').replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
+      const title=first&&text.split('\n',1)[0].length<=58;
+      const render=(part,start)=>part.split('\n').map((line,i)=>{
+        const s=c.escapeHtml(line);
+        if(title&&!start&&!i) return '<strong>'+s+'</strong>';
+        return /^(【.{1,36}】|#{1,3} .{1,48}|.{1,22}[：:])$/.test(line.trim())?'<b>'+s+'</b>':s;
+      }).join('<br>');
+      parts=PANoteWriting.paginate(text,50,(s,i)=>fits(render(s,i)),render);
+    }
+    if(!parts||parts.some(s=>!fits(s))) throw Error(t('文字超出页面，请缩小间距 · Text does not fit. Try tighter spacing or another style.'));
+    return parts.map((pageHtml,i)=>({...(i?c.freshPage():pg),pageHtml,paper,fitSheet:true}));
+  }
+  const markup=`
+    <figure><canvas width="816" height="1056"></canvas><nav>
+      <button data-prev aria-label="上一页 · Previous">‹</button><span data-page></span><button data-next aria-label="下一页 · Next">›</button>
+    </nav></figure>
+    <main>
+      <header><strong>排版 · Format</strong><button data-close aria-label="关闭 · Close">×</button></header>
+      <nav><button data-format-styles aria-pressed="true">风格 · Styles</button><button data-format-ai>✧ AI 设计 · Design with AI</button></nav>
+      <div data-styles></div><div data-ai hidden></div>
+      <label>字体 · Typography<select data-font><option value="book">宋体 · Book serif</option><option value="modern">现代 · Modern</option><option value="kai">楷体 · Kai</option></select></label>
+      <label>间距 · Spacing<select data-space><option value="normal">标准 · Standard</option><option value="compact">紧凑 · Compact</option><option value="airy">宽松 · Relaxed</option></select></label>
+      <label>应用到 · Apply to<select data-scope><option value="all">整篇日记 · This entry</option><option value="one">本页 · This page</option></select></label>
+      <label>淡化 · Fade<input type="range" min="0" max="85" value="0" data-fade></label>
+      <small>保留原文 · Original wording preserved</small>
+      <button data-save disabled>保存为我的风格 · Save as my style</button>
+      <button data-reuse hidden>我的风格 · My style</button>
+      <button data-undo hidden>撤销排版 · Undo formatting</button>
+      <div role="status"></div>
+      <footer><button data-format-apply>应用风格 · Apply style</button></footer>
+    </main>`;
+  function create(c){
+    let undo=null;
+    function open(){
+      if(c.busy()){ c.flash(t('请稍后重试 · Try again in a moment')); return; }
+      const {nb,index,pg}=c.current(), before=nb.pages.slice(), stamp=c.contentPrint(nb);
+      const d=document.createElement('dialog'); d.className='pnf'; d.innerHTML=markup;
+      for(const o of d.querySelectorAll('option')) o.textContent=t(o.textContent);
+      document.body.append(d);
+      const q=s=>d.querySelector(s), by=k=>q('[data-'+k+']');
+      const status=q('main > [role=status]'), apply=by('format-apply'), panel=by('ai'), styles=by('styles');
+      const subject=before.slice(0,4).map(p=>p.pageHtml.slice(0,500)).join(' ');
+      let preset=presets.find(p=>p[4].test(subject))||presets[0], ref=refFor(preset[0]);
+      let clean, pages, at=0, generation=0;
+      if(before.some(locked)) by('scope').value='one';
+      const one=()=>by('scope').value==='one';
+      const format=()=>[preset[0],by('font').value,by('space').value].join(':');
+      const art=()=>({...ref,fade:+by('fade').value/100});
+      const draw=()=>{
+        by('prev').disabled=!at; by('next').disabled=at>=pages.length-1;
+        by('page').textContent=(at+1)+' / '+pages.length;
+        c.paint(pages[at],q('figure canvas'));
+      };
+      async function update(){
+        const seq=++generation;
+        status.textContent=''; apply.disabled=true;
+        for(const b of styles.children) b.setAttribute('aria-pressed',String(b.dataset.preset===ref.id));
+        try{
+          if(!await PAStationery.prime(ref)) throw Error(t('背景不可用 · Artwork unavailable'));
+          if(!d.open||seq!==generation) return;
+          const source=one()?[pg]:before;
+          const next=source.flatMap(p=>layout(c,p,p===before[0],format(),art()));
+          at=Math.max(0,next.findIndex(p=>p.id===pg.id)); pages=next;
+          draw(); apply.disabled=false;
+        }catch(e){
+          if(seq!==generation) return;
+          pages=[]; at=0; by('prev').disabled=by('next').disabled=true;
+          by('page').textContent='—'; status.textContent=e.message;
+          const canvas=q('figure canvas'); canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
+        }
+      }
+      for(const p of presets){
+        const b=document.createElement('button'), cv=document.createElement('canvas'), r=refFor(p[0]);
+        cv.width=204; cv.height=264; b.dataset.preset=r.id;
+        b.append(cv,t(p[1])); styles.append(b);
+        PAStationery.paint(cv.getContext('2d'),r,{w:204,h:264,onReady:()=>PAStationery.paint(cv.getContext('2d'),r,{w:204,h:264})});
+        b.onclick=()=>{ preset=p; ref=r; update(); };
+      }
+      function tab(ai){
+        panel.hidden=!ai; styles.hidden=ai;
+        by('format-ai').setAttribute('aria-pressed',String(ai));
+        by('format-styles').setAttribute('aria-pressed',String(!ai));
+        if(ai&&clean) clean.refresh?.();
+        if(ai&&!clean) clean=PANoteFormatArt.mount(panel,{studio:c.studio,theme:()=>preset[3],preview:r=>{ ref=r;update(); }});
+      }
+      by('format-ai').onclick=()=>tab(true);
+      by('format-styles').onclick=()=>tab(false);
+      by('next').onclick=()=>{ at++;draw(); }; by('prev').onclick=()=>{ at--;draw(); };
+      for(const k of ['font','space','scope','fade']) by(k).oninput=update;
+      const store=c.studio.styles,path='journal-style.json';
+      function restore(v){
+        if(!valid(v?.format)||!v.ref||!['mine','bundled'].includes(v.ref.source)) return;
+        const [key,font,space]=v.format.split(':');
+        preset=presets.find(p=>p[0]===key); by('font').value=font; by('space').value=space;
+        ref={source:v.ref.source,id:v.ref.id}; by('fade').value=(v.ref.fade||0)*100;
+      }
+      function reusable(v){
+        by('reuse').hidden=false;
+        by('reuse').onclick=()=>{ restore(v); update(); };
+      }
+      if(store) store.read(path).then(r=>{
+        if(r.status==='loaded'&&valid(r.data?.format)) reusable(r.data);
+        else if(r.status!=='absent'){ status.textContent=t('无法读取风格 · Could not load saved style'); return; }
+        by('save').disabled=false;
+      });
+      by('save').onclick=async()=>{
+        const v={format:format(),ref:art()}; by('save').disabled=true;
+        const result=await store.write(path,JSON.stringify(v));
+        by('save').disabled=false;
+        if(result.ok) reusable(v);
+        status.textContent=result.ok?t('风格已保存 · Style saved'):result.error;
+      };
+      const canUndo=()=>undo?.nb===nb&&undo.stamp===c.contentPrint(nb);
+      by('undo').hidden=!canUndo();
+      async function commit(revert){
+        if(d.inert) return;
+        d.inert=true;
+        try{
+          if(!(await c.flushSave())?.ok||!d.open||c.busy()||c.current().nb!==nb||c.current().pg!==pg||c.contentPrint(nb)!==stamp||
+            nb.pages.length!==before.length||before.some((p,i)=>p!==nb.pages[i])||(revert&&!canUndo())){
+            throw Error(t('页面已更改或未保存，请重试 · Page changed or unsaved. Try again.'));
+          }
+          const next=revert?undo.before:one()?before.slice(0,index).concat(pages,before.slice(index+1)):pages;
+          const target=revert?undo.index:one()?index:next.findIndex(p=>p.id===pg.id);
+          const now=Date.now();
+          const words=list=>list.map(p=>p.pageHtml.replace(/<\/?(?:strong|b)>/g,'')).join('');
+          if(words(before)!==words(next)) throw Error(t('无法保留原文 · Could not preserve original wording'));
+          nb.pages=next.map(p=>before.includes(p)?p:{...p,updated:now,paperAt:Math.max(now,(p.paperAt||0)+1)});
+          // A shorter first page is intentional only if every word moved to another
+          // sheet. Verify the entire entry before allowing a split or its inverse.
+          c.clearHistory();
+          c.allowShrink();
+          const saved=c.apply(target);
+          undo=revert?null:{nb,index,before,stamp:c.contentPrint(nb)};
+          d.close();
+          if(!(await saved)?.ok) c.flash(t('排版尚未保存 · Formatting not saved'));
+        }catch(e){ if(d.open) status.textContent=e.message; else c.flash(e.message); }
+        finally{ d.inert=false; }
+      }
+      by('undo').onclick=()=>commit(true);
+      apply.onclick=()=>commit(false);
+      by('close').onclick=()=>d.close();
+      d.onclose=()=>{ clean?.(); d.remove(); };
+      restore({format:pg.paper?.format,ref:pg.paper?.stationery});
+      d.showModal();update();
+    }
+    return {open};
+  }
+  return {create,valid,metrics};
+})();
+</script>

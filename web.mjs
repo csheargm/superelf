@@ -929,6 +929,9 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_JOURNAL_COVERS_UI-->', file: 'journal-covers.inline.html' },
   // Journal-only sentence suggestions.
   { marker: '<!--PA_JOURNAL_INLINE_UI-->', file: 'journal-inline.inline.html' },
+  // Optional PANote formatting, only in hosts that request it.
+  { marker: '<!--PA_NOTE_FORMAT-->', file: 'note-format.inline.html' },
+  { marker: '<!--PA_NOTE_FORMAT_ART-->', file: 'note-format-art.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
 // scale to each app (sendAppPrefs -> pa:'prefs'), but only chat-ui.inline.html ever applied it,

@@ -303,7 +303,7 @@ test('the picker group exists only when the host opts in AND the component is in
   assert.match(E, /if\(STN\) stPick=STN\.picker\(q\('\.pst-list'\)/);
   const journal = APP_SRC['notes (live)'];
   assert.match(journal, /stationery:STN_HOST\|\|false,/, 'the Journal opts in');
-  for (const [k, src] of Object.entries(APP_SRC)) if (!k.startsWith('notes (live)')) assert.doesNotMatch(src, /PA_STATIONERY_UI|stationery:/, `${k} does not`);
+  for (const [k, src] of Object.entries(APP_SRC)) if (k.startsWith('notes ')) assert.match(src,/stationery:STN_HOST\|\|false,/); else assert.doesNotMatch(src, /PA_STATIONERY_UI|stationery:/, `${k} does not`);
 });
 test('print primes the design and treats a stationery page as a full sheet', () => {
   assert.match(E, /await Promise\.all\(\[\.\.\.designs\.values\(\)\]\.map\(st=>STN\.prime\(st,cap\)\)\);/);

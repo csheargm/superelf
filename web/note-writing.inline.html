@@ -228,10 +228,10 @@ window.PANoteWriting=(()=>{
         const clone=value=>JSON.parse(JSON.stringify(value));
         // Freeze the visible sheet, including paper inherited from an older notebook.
         const paper=p=>{
-          const {template,bgColor,stationery}=paperOf(p,nb);
-          return {template,bgColor,stationery};
+          const {template,bgColor,stationery,format}=paperOf(p,nb);
+          return {template,bgColor,stationery,...(format?{format}:{})};
         };
-        const snapshot=()=>clone({pageHtml:pg.pageHtml,images:pg.images,strokes:pg.strokes,paper:paper(pg)});
+        const snapshot=()=>clone({pageHtml:pg.pageHtml,images:pg.images,strokes:pg.strokes,paper:paper(pg),...(pg.fitSheet?{fitSheet:true}:{})});
         // A duplicate fills only an empty clipboard. A pending copy or cut stays as it was.
         const dup=action==='duplicate'&&snapshot();
         if(action==='copy'||(dup&&!clip)) clip={nb,data:snapshot()};
@@ -251,7 +251,7 @@ window.PANoteWriting=(()=>{
             item.paper=clone(paper(nb.pages[Math.max(0,dest-1)]));
           }else{
             const data=dup||clone(clip.data);
-            item.paper=data.paper;
+            item.paper=data.paper; if(data.fitSheet) item.fitSheet=true;
             item.pageHtml=data.pageHtml||'';
             item.images=(data.images||[]).map(mint); item.strokes=(data.strokes||[]).map(mint);
           }
@@ -313,40 +313,49 @@ window.PANoteWriting=(()=>{
     el.style.cssText='position:fixed;visibility:hidden;inset:auto;left:-10000px;padding:0;white-space:pre-line;'+
       'line-height:'+gap+'px;font-size:'+font+'px';
     document.body.append(el);
-    const chunks=[];
+    let chunks;
     try{
       // Keep normal phone reflow when the entire note fits even on a small phone.
       el.style.width='272px'; // 320 minus the same margins
       el.textContent=text;
       if(el.offsetHeight<=height-4*gap) return nb;
       el.style.width=(width-48)+'px';
-      const tokens=typeof Intl.Segmenter==='function'
-        ?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(text),s=>s.segment)
-        :Array.from(text);
-      for(let start=0;start<tokens.length;){
-        let lo=start,hi=tokens.length;
-        // Bound the probe even when the import contains thousands of blank lines.
-        for(let i=start,lines=0;i<hi;i++) if(tokens[i]==='\n'&&++lines>=height/gap){ hi=i; break; }
-        while(lo<hi){
-          const mid=Math.ceil((lo+hi)/2);
-          el.textContent=tokens.slice(start,mid).join('');
-          if(el.offsetHeight<=height-4*gap) lo=mid; else hi=mid-1;
-        }
-        if(lo===start) return nb;
-        let end=lo;
-        if(end<tokens.length){
-          // Prefer a paragraph boundary, then a word, then a long unbroken run.
-          const block=tokens.slice(start,end);
-          const line=block.lastIndexOf('\n')+1,word=block.lastIndexOf(' ')+1;
-          if(line>=block.length/2) end=start+line;
-          else if(word>=block.length/2) end=start+word;
-        }
-        chunks.push(render(tokens.slice(start,end).join('')));
-        start=end;
-      }
+      chunks=paginate(text,height/gap,part=>{
+        el.textContent=part;
+        return el.offsetHeight<=height-4*gap;
+      },render);
+      if(!chunks) return nb;
     }finally{ el.remove(); }
     return {...nb,pages:chunks.map((pageHtml,i)=>({...pg,id:i?pg.id+'-'+i:pg.id,pageHtml,fitSheet:true}))};
   }
-  return {position,boxes,hitsText,pages,doubleTap,styleRuns,importText};
+  // The original import and a restyled page use the same grapheme-safe break points.
+  function paginate(text,maxLines,fits,render){
+    const chunks=[];
+    const tokens=typeof Intl.Segmenter==='function'
+      ?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(text),s=>s.segment)
+      :Array.from(text);
+    for(let start=0;start<tokens.length;){
+      let lo=start,hi=tokens.length;
+      // Bound the probe even when the import contains thousands of blank lines.
+      for(let i=start,lines=0;i<hi;i++) if(tokens[i]==='\n'&&++lines>=maxLines){ hi=i; break; }
+      while(lo<hi){
+        const mid=Math.ceil((lo+hi)/2);
+        if(fits(tokens.slice(start,mid).join(''),start)) lo=mid; else hi=mid-1;
+      }
+      if(lo===start) return null;
+      let end=lo;
+      if(end<tokens.length){
+        // Prefer a paragraph boundary, then a word, then a long unbroken run.
+        const block=tokens.slice(start,end);
+        const line=block.lastIndexOf('\n')+1,word=block.lastIndexOf(' ')+1;
+        if(line>=block.length/2) end=start+line;
+        else if(word>=block.length/2) end=start+word;
+      }
+      chunks.push(render(tokens.slice(start,end).join(''),start));
+      start=end;
+    }
+    return chunks;
+  }
+  return {position,boxes,hitsText,pages,doubleTap,styleRuns,importText,paginate};
 })();
 </script>

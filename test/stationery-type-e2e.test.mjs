@@ -103,3 +103,26 @@ test('[webkit-ci] opt-in visual check sends only a template raster, keeps titles
     assert.equal(result.changedTitle,false);
   } finally {await ctx.close();}
 });
+
+test('[webkit-ci] review art paints both margins and keeps the whole writing area clear',{skip},async t=>{
+  const ctx=await newContext();
+  t.after(()=>ctx.close());
+  const frame=await openJournal(await ctx.newPage());
+  const styles=await frame.evaluate(async()=>{
+    const S=PAStationery,canvas=document.createElement('canvas');
+    canvas.width=816; canvas.height=1056;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true}),results={};
+    for(const tpl of S.list().filter(d=>d.source==='bundled'&&d.id.startsWith('review-'))){
+      if(!await S.prime(tpl)||!S.paint(ctx,tpl,{w:816,h:1056})) throw Error(tpl.id);
+      const {x,y,w,h}=tpl.safe;
+      const paper=ctx.getImageData(408,528,1,1).data;
+      const hasArt=(left,top,width,height)=>ctx.getImageData(left,top,width,height).data.some((v,i)=>v!==paper[i%4]);
+      results[tpl.id]=[hasArt(0,0,816,y),hasArt(x,y,w,h),hasArt(0,y+h,816,1056-y-h)];
+      ctx.clearRect(0,0,816,1056);
+    }
+    return results;
+  });
+  for(const style of ['sunrise','ink','garden','light','travel','winter']){
+    assert.deepEqual(styles['review-'+style],[true,false,true],style);
+  }
+});
