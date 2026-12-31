@@ -548,7 +548,7 @@ test('both apps return save outcomes and check them', () => {
     assert.ok(!/saveDraft|draftPath|noteDraftRead|draftSlots/.test(src), `${rel}: no draft path is wired any more`);
     assert.match(src, /pad\.reload\(\(\)=>\{ curId=id; \}[,)]/, `${rel}: curId is repointed INSIDE reload's callback, after the outgoing entry is flushed`);
     assert.ok(!/curId=id;[\s\S]{0,120}await pad\.reload\(\)/.test(src), `${rel}: the switch-then-reload order that writes the old note under the new id is gone`);
-    assert.match(src, /const idx=await writeIndexNow\(\);\s*\n\s*if\(!idx\.ok\)/, `${rel}: delete dereferences first and verifies`);
+    assert.match(src, /const idx=await writeIndexNow\(e\.assistantKey\?id:undefined\);\s*\n\s*if\(!idx\.ok\)/, `${rel}: delete dereferences first and verifies`);
     assert.ok(!/try\{ await paSave\(entryPath\(e\.id\), JSON\.stringify\(nb\)\); \}catch\(_\)/.test(src), `${rel}: the dead try/catch around paSave is gone`);
   }
   const bible = fs.readFileSync(path.join(ROOT, 'workspace.example/apps/bible/index.html'), 'utf8');

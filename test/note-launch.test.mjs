@@ -158,7 +158,7 @@ test('the copy is read with peek only: no DATA call in the launch hooks, so no p
   assert.match(hooksSrc, /strict:true/, 'the copy opens STRICT: read-only for ink and typed text');
 });
 test('the copy\'s list is never written: writeIndexNow refuses while S.copyIdx, with a visible notice (R5)', () => {
-  const w = between(J, 'async function writeIndexNow(){', 'function scheduleIndex(');
+  const w = between(J, 'async function writeIndexNow(removeAssistant){', 'function scheduleIndex(');
   assert.match(w, /if\(S\.copyIdx\)\{[^}]*paNotice\([^}]*return \{ok:false/);
   assert.ok(w.indexOf('if(S.copyIdx)') < w.indexOf('DATA.write('), 'before any write');
   const boot = between(J, 'async function boot(){', '// Open the MOST RECENTLY EDITED note');
