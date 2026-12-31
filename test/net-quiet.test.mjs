@@ -82,7 +82,7 @@ test('the calm line is Chinese first, then English, and says the note opens by i
 test('web.mjs puts PANet on every app page ahead of the app\'s first script', () => {
   const web = read('web.mjs');
   assert.match(web, /PA_LANG_MARKER \+ PA_NET_MARKER \+ m\)/, 'placed with PALang, before the first script');
-  assert.match(web, /html\.split\(PA_NET_MARKER\)\.join\('<script id="pa-net-script">' \+ nj \+ '<\/script>'\)/, 'the file itself');
+  assert.match(web, /put\(PA_NET_MARKER, \(\) => '<script id="pa-net-script">' \+ webFile\(PA_NET_JS_FILE\) \+ '<\/script>'\)/, 'the file itself');
   assert.match(web, /\{ file: PA_NET_JS_FILE \}, \.\.\.PDF_STAMP_FILES\]\) \{/, 'and its edits rebuild the cached page (the vendored PDF.js follows it, ADR 0067)');
 });
 

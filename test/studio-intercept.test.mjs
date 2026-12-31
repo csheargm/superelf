@@ -23,7 +23,11 @@ function rule() {
 test('a request to build an app opens Studio', () => {
   const asks = rule();
   for (const q of ['Create a practice timer app', 'please build me a habit tracker app', 'Make a shopping list app',
-    'build an app for tracking chores', 'make an app that lists my ideas', '创建一个记账应用', '请做一个待办清单应用', '开发一个喝水提醒app']) {
+    'build an app for tracking chores', 'make an app that lists my ideas', '创建一个记账应用', '请做一个待办清单应用', '开发一个喝水提醒app',
+    'Create a practice timer app.', 'make a habit app called Streak', 'build a chores app with reminders', '做一个记账应用，用来记录开销', '做一个应用程序',
+    'Build an app without ads', 'Build a timer app please', 'make a chores app but keep it simple', '做一个记账应用支持导出', '做一个打卡应用并提醒我',
+    'make an app please', 'create an app like Notion', 'make a quiz app about the Bible', 'build a budgeting app in dark mode',
+    'create an app I can use to log meals', '做一个打卡app吧', '做一个番茄钟应用好吗', '做一个应用记录体重']) {
     assert.equal(asks(q), true, q);
   }
 });
@@ -35,7 +39,11 @@ test('a chat request that only mentions an app stays in chat', () => {
     'make a reminder in the Notes app', 'create a task in the Tasks app', 'Make a note that the app crashed', 'make sure the app works',
     'make my app faster', 'make the Bible app open faster', 'make a to-do list using the Notes app', 'create a poem with the word app',
     '做饭的应用有哪些', '做什么应用好', '做完作业后打开应用', '创建一个提醒在笔记应用里', '做一下应用的总结', '做一个应用的logo', '做应用难吗',
-    '做一份关于应用的清单', '创建一份应用想法清单', '做一个应用名字列表', '做个总结，应用今天很慢', 'What app should I make?']) {
+    '做一份关于应用的清单', '创建一份应用想法清单', '做一个应用名字列表', '做个总结，应用今天很慢', 'What app should I make?',
+    // Nightly review 2026-12-31: something ABOUT an app is not a request to build one.
+    'make an app tutorial', 'create app documentation', 'build an app guide for my mum', 'Make a walking app tutorial',
+    'create an app review checklist', 'make an app comparison', 'create an app store description', 'build an app launch plan',
+    '做一个应用教程', '创建一个应用文档', '做一个记账应用教程', '做一个app使用说明', '开发一个应用介绍页面']) {
     assert.equal(asks(q), false, q);
   }
 });

@@ -88,7 +88,8 @@ import { nightlyJobs } from './lib/nightly-review/wire.mjs';
 import { hashPassword, verifyPassword, makeAudit, readAudit, ACCOUNT_REMOVED_BODY } from './lib/auth.mjs';
 import { notifyBriefingEmail } from './lib/notify.mjs';
 import { makeBuildId, BUILD_MARKER, readRevision, readRevisionDate } from './lib/buildid.mjs';
-import { PDF_STAMP_FILES, pdfLimits, expandPdfVendor } from './lib/pdf-vendor.mjs';   // TODO(R4 seam): with PA_COMPONENTS → lib/components.mjs
+import { PDF_STAMP_FILES, pdfLimits, expandPdfVendor } from './lib/pdf-vendor.mjs';   // TODO(R4 seam): with PA_COMPONENTS → lib/app-page.mjs
+import { expandMarker, PAGE_TOO_LARGE } from './lib/app-page.mjs';
 import { SW_PROBE_PATH, OFFLINE_CONFIG_PATH, BUILD_HEADER, offlineAppsFor, bibleIndex, withCspMeta, APP_CSP } from './lib/offline.mjs';
 import { corsHeaders } from './lib/local-origin.mjs';
 import { loadJobs as loadJobFiles, saveJob, deleteJob, validateJob } from './lib/jobs/store.mjs';
@@ -983,7 +984,7 @@ function expandComponents(html, limit = Infinity) {
     const snippet = fs.readFileSync(path.join(ROOT, 'web', c.file), 'utf8');
     if (Number.isFinite(limit)) {
       const count = html.split(c.marker).length - 1;
-      if (html.length + count * (snippet.length - c.marker.length) > limit) throw new Error('Preview too large');
+      if (html.length + count * (snippet.length - c.marker.length) > limit) throw new Error(PAGE_TOO_LARGE);
     }
     html = html.split(c.marker).join(snippet);
   }
@@ -1010,32 +1011,22 @@ function buildAppHtml(html, { bilingual = false, csp, limit = Infinity } = {}) {
   else if (bodyAt >= 0) html = html.slice(0, bodyAt) + themeTag + html.slice(bodyAt);
   else html = doctype ? doctype[0] + themeTag + html.slice(doctype[0].length) : themeTag + html;   // never before the doctype (quirks mode)
   html = expandComponents(html, limit);
-  html = expandPdfVendor(html, ROOT, cfg);   // PAPdf's library, checked against its MANIFEST (R5)
-  html = html.split(PA_COPY_TITLE_MARKER).join(JSON.stringify(OFF_CONFLICT_TITLE));   // the copy page's title, ONE source (R3; TODO(R4 seam) with PA_COMPONENTS)
+  html = expandPdfVendor(html, ROOT, cfg, limit);   // PAPdf's library, checked against its MANIFEST (R5)
+  // From here on every marker goes through expandMarker, which refuses before a page passes `limit` (lib/app-page.mjs).
+  const put = (marker, text) => { html = expandMarker(html, marker, text, limit); };
+  put(PA_COPY_TITLE_MARKER, JSON.stringify(OFF_CONFLICT_TITLE));   // the copy page's title, ONE source (R3; TODO(R4 seam) with PA_COMPONENTS)
   // web/reply-clean.js, what a bubble may show of a reply (lib/reply-clean.mjs runs the same file): inside chat-ui's
   // script, so after the components; never a PA_COMPONENTS entry (those pin their order, append-only).
   // web/lang.js (PALang), the same way: the shell inlines the same file (R3).
   // Not a PA_COMPONENTS entry (those pin their order): its own marker, placed above, gets the file in a script tag.
-  if (html.includes(PA_LANG_MARKER)) {
-    const lj = webFile(PA_LANG_JS_FILE);
-    html = html.split(PA_LANG_MARKER).join('<script id="pa-lang-script">' + lj + '</script>');
-  }
-  if (html.includes(PA_NET_MARKER)) {   // PANet, the same way as PALang
-    const nj = webFile(PA_NET_JS_FILE);
-    html = html.split(PA_NET_MARKER).join('<script id="pa-net-script">' + nj + '</script>');
-  }
+  put(PA_LANG_MARKER, () => '<script id="pa-lang-script">' + webFile(PA_LANG_JS_FILE) + '</script>');
+  put(PA_NET_MARKER, () => '<script id="pa-net-script">' + webFile(PA_NET_JS_FILE) + '</script>');   // PANet, the same way as PALang
   // web/ink-merge.js, the stroke-by-stroke page merge (docs/adr/0057): note-ui carries its marker inside a script tag
   // above its own; the shell (web/shell-parts.json) and lib/page-store.mjs run the same file (R3). Not a PA_COMPONENTS entry.
-  if (html.includes(PA_INK_MERGE_MARKER)) {
-    const im = webFile(PA_INK_MERGE_FILE);
-    html = html.split(PA_INK_MERGE_MARKER).join(im);
-  }
-  if (html.includes(PA_REPLY_CLEAN_MARKER)) {
-    const rc = webFile(PA_REPLY_CLEAN_FILE);
-    html = html.split(PA_REPLY_CLEAN_MARKER).join(rc);
-  }
-  html = html.split(PA_LANG_BOTH).join(bilingual ? 'true' : 'false');   // a bilingual app (lib/ui-lang.mjs) keeps both languages
-  html = html.split(BUILD_MARKER).join(buildId());   // the Pencil recorder's log header names this build
+  put(PA_INK_MERGE_MARKER, () => webFile(PA_INK_MERGE_FILE));
+  put(PA_REPLY_CLEAN_MARKER, () => webFile(PA_REPLY_CLEAN_FILE));
+  put(PA_LANG_BOTH, bilingual ? 'true' : 'false');   // a bilingual app (lib/ui-lang.mjs) keeps both languages
+  put(BUILD_MARKER, () => buildId());   // the Pencil recorder's log header names this build
   // The same CSP inside the page, for the shell's srcdoc route (lib/offline.mjs; no header reaches a srcdoc document).
   html = withCspMeta(html, csp);
   // Before </body> so the listener exists by the time the shell posts prefs on iframe load.

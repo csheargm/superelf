@@ -1,7 +1,12 @@
 // Exercise the gateway over HTTP on loopback. Public origins and account grants are synthetic.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash,randomBytes } from 'node:crypto';
+import { createHash,randomBytes,randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { rmTemp } from './helpers-tmp.mjs';
+import { grantStore,storedGrants } from '../lib/assistant-store.mjs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { handleOAuth,oauthPreview,oauthDeny,oauthApprove,oauthRevoke,oauthGrant,oauthActive } from '../lib/assistant-oauth.mjs';
@@ -179,4 +184,96 @@ test('renewable access survives a long absence while bearer tokens expire',async
   const next=await token({client_id:claude.client_id,grant_type:'refresh_token',refresh_token:first.refresh_token});
   assert.equal(oauthGrant(next.access_token),g);
   oauthRevoke(g);
+});
+
+// Nightly review 2026-12-31, three faults in this module.
+test('a grant that ended for good loses its saved file, so a restart cannot bring it back',async t=>{
+  const {allow,token}=await node(t);
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'elf-oauth-'));
+  t.after(()=>rmTemp(root));
+  const user={id:'member',status:'active',role:'member',token:'k',passHash:'h',workspace:path.join(root,'ws')};
+  const cfg={userById:new Map([[user.id,user]])};
+  const connect=async()=>{
+    const g={id:randomUUID(),assistant:'Claude',write:false,capture:false,sharedNotes:false,journal:true,items:[],refs:[]};
+    g.oauth={assistant:g.assistant,expiresAt:Number.MAX_SAFE_INTEGER,...grantStore(root,cfg,user,g)};
+    const key=await token(await allow(claude,g.oauth));
+    assert.equal(storedGrants(root,cfg.userById).length,1,'a completed grant is saved for the next start');
+    return {g,key};
+  };
+  // The account is deactivated, one request notices, then the account is active again before the restart.
+  const a=await connect();
+  user.status='disabled';
+  assert.equal(oauthActive(a.g.oauth),false);
+  user.status='active';
+  assert.deepEqual(storedGrants(root,cfg.userById),[],'nothing is left to restore');
+  // An account record replaced by an equal one (a rename, a config reload) is not an ended account: the grant
+  // restored for the new record lives in the same file, so sweeping the old grant object must leave the file.
+  const c=await connect();
+  const renamed={...user,name:'Renamed'};
+  cfg.userById.set(user.id,renamed);
+  assert.equal(oauthActive(c.g.oauth),false,'the out-of-date grant object stops working');
+  assert.equal(oauthGrant(c.key.access_token),null);
+  assert.equal(storedGrants(root,cfg.userById).length,1,'its file stays for the new record');
+  cfg.userById.set(user.id,user);
+  fs.rmSync(path.join(root,'assistant-sessions'),{recursive:true});
+  // The same through the bearer-token path, which sweeps every session.
+  const b=await connect();
+  user.status='disabled';
+  assert.equal(oauthGrant(b.key.access_token),null);
+  user.status='active';
+  assert.deepEqual(storedGrants(root,cfg.userById),[]);
+});
+
+test('a failed file removal still cuts access and is tried again by the next sweep',async t=>{
+  const {allow,token}=await node(t);
+  const saved=[]; let live=true, broken=true;
+  const g={...grant(),current:()=>live,persist:s=>{ if(!s && broken) throw new Error('disk'); saved.push(s); }};
+  const key=await token(await allow(claude,g));
+  live=false;
+  assert.equal(oauthGrant(key.access_token),null);
+  assert.equal(oauthActive(g),false);
+  assert.notEqual(saved.at(-1),null);
+  broken=false;
+  assert.equal(oauthGrant(key.access_token),null);
+  assert.equal(saved.at(-1),null,'the removal happened on the next sweep');
+});
+
+test('anonymous authorize requests cannot use up consent links for everyone else',async t=>{
+  const {request,begin,allow,token}=await node(t);
+  // More than any pool the server could hold per caller: nothing is stored before a member decides.
+  for(let i=0;i<40;i++) {
+    const answers=await Promise.all(Array.from({length:25},()=>request(authorize({state:'flood'+i}))));
+    assert.ok(answers.every(r=>r.status===302));
+  }
+  const g=grant(), key=await token(await allow(claude,g));
+  assert.equal(oauthGrant(key.access_token),g);
+  oauthRevoke(g);
+  // A link is still one-use under another spelling, and an edited or invented link is no link.
+  const nonce=await begin();
+  const last='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const same=n=>n!==nonce && Buffer.from(n,'base64url').equals(Buffer.from(nonce,'base64url'));
+  const twin=[...last].map(c=>nonce.slice(0,-1)+c).find(same) ?? nonce+'=';
+  assert.equal(oauthDeny(nonce).ok,true);
+  // A state that would make a link too long to read back is refused, never answered with a dead link.
+  assert.equal((await request(authorize({state:'\u0001'.repeat(2048)}))).status,400);
+  for(const link of [nonce,twin,nonce.slice(0,-4)+'AAAA','A'.repeat(43),'',null,{},'x'.repeat(100000)]) {
+    assert.equal(oauthPreview(link).ok,false);
+    assert.equal(oauthApprove(link,grant()).ok,false);
+    assert.equal(oauthDeny(link).ok,false);
+  }
+});
+
+test('checking one grant costs the same however many assistants are connected',async t=>{
+  const {allow,token}=await node(t);
+  let checks=0;
+  const grants=[];
+  for(let i=0;i<24;i++) {
+    const g={...grant(i%2?'ChatGPT':'Claude'),current:()=>{checks++;return true;}};
+    await token(await allow(i%2?chat:claude,g));
+    grants.push(g);
+  }
+  checks=0;
+  for(const g of grants) assert.equal(oauthActive(g),true);
+  assert.ok(checks<=2*grants.length,'account checks grow with the grants, not with grants x sessions: '+checks);
+  for(const g of grants) oauthRevoke(g);
 });
