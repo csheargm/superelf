@@ -1,6 +1,8 @@
 <!--PA_NOTE_FORMAT_ART-->
 <style>
 .pan-top .pan-format{display:flex;gap:6px;align-items:center;border:0;border-radius:14px;padding:8px 11px;background:var(--pj-soft,#e1ede8);color:var(--pj-ink,#183e34);font:600 19px Georgia,"PingFang SC",serif;cursor:pointer}
+/* A docked text toolbar needs the header width. Format remains in Templates. */
+.pan-top:has(.pan-fmt.pan-docked.on) .pan-format{display:none}
 .pan-format span{font:500 14px system-ui}
 @media(max-width:900px){.pan-top .pan-format span{display:none}}
 @media(max-width:760px){.pan-top .pan-format{display:none}}
