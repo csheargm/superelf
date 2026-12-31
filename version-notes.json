@@ -1,4 +1,13 @@
 {
+  "v6.12.0": {
+    "date": "2026-12-30",
+    "time": "2026-12-31T03:17:32.607Z",
+    "features": [
+      "feat: 日记直存 · Let ChatGPT and Claude create private Journal entries with revocable permission"
+    ],
+    "fixes": [],
+    "through": "4d98e1d0b4432c4fc97f94837c01cb1c9022250c"
+  },
   "v6.11.0": {
     "date": "2026-12-30",
     "time": "2026-12-31T00:35:36.465Z",
