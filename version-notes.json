@@ -1,4 +1,13 @@
 {
+  "v6.11.0": {
+    "date": "2026-12-30",
+    "time": "2026-12-31T00:35:36.465Z",
+    "features": [
+      "feat: 助手共享记忆 · Share approved notes between Claude and ChatGPT and review proactive suggestions"
+    ],
+    "fixes": [],
+    "through": "211d1a706890747d1054718e82e409eeb4b20997"
+  },
   "v6.10.1": {
     "date": "2026-12-30",
     "time": "2026-12-30T22:22:39.765Z",
