@@ -23,7 +23,9 @@
 .pnf button[aria-pressed=true],.pnf [data-format-apply]{color:white;background:#155748;border-color:#155748}
 .pnf main>nav button,.pnf footer button{flex:1}
 .pnf [data-styles]:not([hidden]){display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
-.pnf [data-styles] button{padding:5px;font-size:13px}
+.pnf [data-styles] button{padding:5px;font-size:13px;min-width:0;overflow-wrap:anywhere}
+.pnf [data-suggest]{background:#e1ede8;font-weight:600}
+.pnf [data-hint]{text-align:center}
 .pnf [data-styles] canvas{display:block;width:100%;height:66px;background:#faf6ec;object-fit:cover;object-position:top;border-radius:6px;margin-bottom:4px;filter:none}
 .pnf footer{margin-top:auto;position:sticky;bottom:-20px;padding:10px 0 20px;background:#fcfbf6}
 .pnf small{color:#4d655e}
@@ -98,6 +100,8 @@ window.PANoteFormat=(()=>{
     </nav></figure>
     <main>
       <header><strong>排版 · Format</strong><button data-close aria-label="关闭 · Close">×</button></header>
+      <button data-suggest>✧ 为我设计 · Design for me</button>
+      <small data-hint aria-live="polite"></small>
       <nav><button data-format-styles aria-pressed="true">风格 · Styles</button><button data-format-ai>✧ AI 设计 · Design with AI</button></nav>
       <div data-styles></div><div data-ai hidden></div>
       <label>字体 · Typography<select data-font><option value="book">宋体 · Book serif</option><option value="modern">现代 · Modern</option><option value="kai">楷体 · Kai</option></select></label>
@@ -120,10 +124,10 @@ window.PANoteFormat=(()=>{
       for(const o of d.querySelectorAll('option')) o.textContent=t(o.textContent);
       document.body.append(d);
       const q=s=>d.querySelector(s), by=k=>q('[data-'+k+']');
-      const status=q('main > [role=status]'), apply=by('format-apply'), panel=by('ai'), styles=by('styles');
+      const status=q('main > div[role=status]'), apply=by('format-apply'), panel=by('ai'), styles=by('styles');
       const subject=before.slice(0,4).map(p=>p.pageHtml.slice(0,500)).join(' ');
       let preset=presets.find(p=>p[4].test(subject))||presets[0], ref=refFor(preset[0]);
-      let clean, pages, at=0, generation=0;
+      let clean, motif, pages, at=0, generation=0;
       if(before.some(locked)) by('scope').value='one';
       const one=()=>by('scope').value==='one';
       const format=()=>[preset[0],by('font').value,by('space').value].join(':');
@@ -151,29 +155,76 @@ window.PANoteFormat=(()=>{
           const canvas=q('figure canvas'); canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
         }
       }
-      for(const p of presets){
+      function tile(p,choice){
         const b=document.createElement('button'), cv=document.createElement('canvas'), r=refFor(p[0]);
         cv.width=204; cv.height=264; b.dataset.preset=r.id;
-        b.append(cv,t(p[1])); styles.append(b);
+        b.append(cv,choice?choice.title:t(p[1])); styles.append(b);
+        if(choice) b.dataset.choice=p[0];
         PAStationery.paint(cv.getContext('2d'),r,{w:204,h:264,onReady:()=>PAStationery.paint(cv.getContext('2d'),r,{w:204,h:264})});
-        b.onclick=()=>{ preset=p; ref=r; update(); };
+        b.onclick=()=>{
+          if(choice){ by('font').value=choice.font; by('space').value=choice.space; by('fade').value=0; }
+          motif=choice?.motif; preset=p; ref=r; update();
+        };
       }
       function tab(ai){
-        panel.hidden=!ai; styles.hidden=ai;
+        panel.hidden=!ai; styles.hidden=ai; hint.hidden=ai;
+        if(ai) suggest.setAttribute('aria-pressed','false');
         by('format-ai').setAttribute('aria-pressed',String(ai));
         by('format-styles').setAttribute('aria-pressed',String(!ai));
         if(ai&&clean) clean.refresh?.();
-        if(ai&&!clean) clean=PANoteFormatArt.mount(panel,{studio:c.studio,theme:()=>preset[3],preview:r=>{ ref=r;update(); }});
+        if(ai&&!clean) clean=PANoteFormatArt.mount(panel,{studio:c.studio,theme:()=>motif?preset[3]+', with '+motif:preset[3],preview:r=>{ ref=r;update(); }});
       }
-      by('format-ai').onclick=()=>tab(true);
-      by('format-styles').onclick=()=>tab(false);
+      by('format-ai').onclick=()=>{ if(request) reset(); tab(true); };
+      const suggest=by('suggest'),hint=by('hint');
+      let request, suggestions;
+      function showChoices(choices,revisit=false){
+        styles.replaceChildren();
+        for(const choice of choices) tile(presets.find(p=>p[0]===choice.id),choice);
+        hint.textContent=t('点按预览，应用后才保存 · Tap to preview. Apply to save.');
+        suggest.setAttribute('aria-pressed','true');
+        by('format-styles').setAttribute('aria-pressed','false');
+        const selected=revisit&&Array.from(styles.children).find(b=>b.dataset.preset===ref.id);
+        if(selected) selected.setAttribute('aria-pressed','true');
+        else styles.firstElementChild.click();
+      }
+      function reset(){
+        request?.abort(); request=null;
+        suggest.disabled=false;
+        suggest.setAttribute('aria-pressed','false');
+        hint.textContent=suggestions?t('查看三个建议 · Revisit your three suggestions.'):t('发送所选范围的部分文字给 AI · Sends a typed excerpt from the selected scope to AI.');
+        styles.replaceChildren(); presets.forEach(p=>tile(p));
+        for(const b of styles.children) b.setAttribute('aria-pressed',String(b.dataset.preset===ref.id));
+      }
+      reset();
+      by('scope').onchange=()=>{ suggestions=null; reset(); };
+      by('format-styles').onclick=()=>{ tab(false); reset(); };
+      suggest.onclick=async()=>{
+        tab(false);
+        if(suggestions) return showChoices(suggestions,true);
+        suggest.disabled=true;
+        hint.textContent=t('正在为你设计… · Choosing three designs…');
+        const ctrl=request=new AbortController();
+        const timer=setTimeout(()=>ctrl.abort(),45000);
+        try{
+          const choices=await PANoteFormatArt.suggest(c.studio.ai,one()?[pg]:before,presets,valid,ctrl.signal);
+          if(request!==ctrl||!d.open) return;
+          if(!choices.length){ hint.textContent=t('请先输入文字 · Add typed text to get suggestions.'); return; }
+          suggestions=choices;
+          showChoices(choices);
+        }catch{
+          if(request===ctrl) hint.textContent=t('建议暂不可用，请重试或选择风格 · Suggestions unavailable. Retry or choose a style.');
+        }finally{
+          clearTimeout(timer);
+          if(request===ctrl){ request=null; suggest.disabled=false; }
+        }
+      };
       by('next').onclick=()=>{ at++;draw(); }; by('prev').onclick=()=>{ at--;draw(); };
       for(const k of ['font','space','scope','fade']) by(k).oninput=update;
       const store=c.studio.styles,path='journal-style.json';
       function restore(v){
         if(!valid(v?.format)||!v.ref||!['mine','bundled'].includes(v.ref.source)) return;
         const [key,font,space]=v.format.split(':');
-        preset=presets.find(p=>p[0]===key); by('font').value=font; by('space').value=space;
+        motif=null; preset=presets.find(p=>p[0]===key); by('font').value=font; by('space').value=space;
         ref={source:v.ref.source,id:v.ref.id}; by('fade').value=(v.ref.fade||0)*100;
       }
       function reusable(v){
@@ -222,7 +273,7 @@ window.PANoteFormat=(()=>{
       by('undo').onclick=()=>commit(true);
       apply.onclick=()=>commit(false);
       by('close').onclick=()=>d.close();
-      d.onclose=()=>{ clean?.(); d.remove(); };
+      d.onclose=()=>{ request?.abort(); clean?.(); d.remove(); };
       restore({format:pg.paper?.format,ref:pg.paper?.stationery});
       d.showModal();update();
     }
