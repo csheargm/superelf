@@ -28,7 +28,22 @@ test('a long assistant Journal entry opens, turns and prints through its final l
     }});
   });
   const p=await ctx.newPage();
-  const fr=await openJournal(p,{touch:true});
+  async function openEntry(){
+    const frame=await openJournal(p,{touch:true});
+    await frame.waitForFunction(()=>document.querySelector('.pan-textlayer:not([aria-hidden="true"])')?.textContent.length>0);
+    return frame;
+  }
+  const fr=await openEntry();
+  // On a warm launch the copy can pick a note and fetch its body before the live index arrives.
+  const early=await fr.evaluate(async html=>{
+    const entries=S.entries;
+    try{
+      S.entries=[];
+      const at=await LAUNCH_HOOKS.pick(entries);
+      return migrateEntry({id:at.id,pages:[{id:'early',pageHtml:html}]}).pages.length;
+    }finally{ S.entries=entries; S.launchImport=null; }
+  },text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>'));
+  assert.ok(early>1,'the early read also paginates before the server index arrives');
   const checks=await fr.evaluate(()=>{
     const pageHtml='山🌲河流'.repeat(900);
     const raw={pages:[{id:'original',pageHtml}]};
@@ -66,14 +81,14 @@ test('a long assistant Journal entry opens, turns and prints through its final l
   assert.equal(info.map(x=>x.html).join(''),text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>'));
   assert.equal(sheets,info.length);
   assert.ok(tail);
-  const reopened=await openJournal(p,{touch:true});
+  const reopened=await openEntry();
   assert.equal(await reopened.evaluate(()=>pad.goPage(-1)),info.length-1);
   assert.match(await reopened.locator('.pan-textlayer:not([aria-hidden="true"])').innerText(),/FINAL Mountain 831/);
   await textMode(reopened);
   await reopened.locator('.pan-textlayer.pan-txted').fill('Edited final page');
   await reopened.evaluate(()=>flushAll());
   await p.evaluate(()=>PALocalSave.syncNow());
-  const saved=await openJournal(p,{touch:true});
+  const saved=await openEntry();
   assert.equal(await saved.evaluate(()=>pad.printInfo().pages.length),info.length);
   const layer=saved.locator('.pan-textlayer:not([aria-hidden="true"])');
   await saved.evaluate(()=>pad.goPage(0));
