@@ -297,6 +297,7 @@ test('direct Journal saves require separate consent and survive reopening after 
   await checkJournal(first);
   await manage(p);
   const claudeCard=p.locator('#apList section').filter({hasText:'Claude'}).filter({hasText:'Can propose notes'});
+  await claudeCard.getByText('Until revoked').waitFor();
   const enable=claudeCard.getByRole('button',{name:'Allow Journal saves'});
   await enable.click();
   await p.getByRole('button',{name:'Cancel',exact:true}).click();
