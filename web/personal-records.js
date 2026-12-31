@@ -109,6 +109,22 @@ function open({request='',assistant=''}={}) {
       if (data.duplicates) {status.textContent=t('已略过重复记录 · Skipped duplicates')+' · '+data.duplicates;status.scrollIntoView({block:'nearest'});}
     });
   }
+  function call(body,done) {run(body,done,'/api/personal-assistant');}
+  function reviewSharing(text,approve,cancel) {
+    call({op:'connections'},({connections})=>{
+      const readers=connections.filter(c=>c.sharedNotes).map(c=>c.assistant);
+      view('分享笔记 · Share note',`
+        <p data-pa-lang-skip></p>
+        <p>以下助手及今后获准访问共享笔记的助手都可读取这条笔记和日期。 · These assistants and any you later authorize for shared notes can read this note and its date.</p>
+        <strong data-pa-lang-skip></strong>
+        <small>停止分享无法撤回已读副本。 · Stopping sharing cannot recall copies already read.</small>
+        <div class="row"></div>`);
+      $('p').textContent=text;
+      $('strong').textContent=readers.join(', ')||t('暂无已授权助手 · No assistants authorized yet.');
+      button(content.lastElementChild,'取消 · Cancel',cancel);
+      button(content.lastElementChild,'确认分享 · Confirm sharing',approve).className='primary';
+    });
+  }
   function ask(question,text) {
     if (!active()) return;
     dlg.close();
@@ -119,7 +135,7 @@ function open({request='',assistant=''}={}) {
       const b=button(parent,'',()=>edit(r));
       b.className='entry';
       b.innerHTML='<small></small><span data-pa-lang-skip></span>';
-      b.firstChild.textContent=r.date+' · '+t(kinds[r.type]);
+      b.firstChild.textContent=r.date+' · '+t(kinds[r.type])+(r.shared?' · '+t('共享笔记 · Shared note'):'');
       b.lastChild.textContent=describe(r);
     }
   }
@@ -228,6 +244,20 @@ function open({request='',assistant=''}={}) {
     fields();
     if (r.id) for (const option of type.options) option.disabled=option.value!==r.type;
     button($('.row:not(.top)'),'取消 · Cancel',home);
+    // Offer sharing only for the saved version, never an unsaved draft from Review → Edit.
+    if (secure && r.type==='note' && state.records.includes(r)) {
+      const share=r.shared?()=>records('unshare',{id:r.id}):
+        ()=>reviewSharing(r.date+'\n'+r.text,()=>records('share',{id:r.id}),()=>edit(r));
+      const action=button(form,r.shared?'停止分享 · Stop sharing':'分享笔记 · Share note',share);
+      action.id=r.shared?'prUnshare':'prShare';
+      const hint=document.createElement('small');
+      if (r.shared) hint.textContent=t('修改笔记后会停止分享。 · Changing the note stops sharing.');
+      form.append(hint);
+      form.oninput=()=>{
+        action.disabled=true;
+        hint.textContent=t('请先保存修改。修改笔记后会停止分享。 · Save your changes first. Changing the note stops sharing.');
+      };
+    }
     if (r.id) button($('.row:not(.top)'),'删除 · Delete',()=>{
       if (confirm(t('删除这条记录？ · Delete this entry?'))) records('delete',{id:r.id});
     }).className='remove';
@@ -341,8 +371,8 @@ function open({request='',assistant=''}={}) {
     view('管理助手 · Manage assistants','');
     try {
       const {openPanel}=await import('./assistant-panel.js');
-      if (active()) openPanel({nonce,uid,$,content,view,button,t,showCredentials,localDay,
-        back:()=>records('list'),call:(body,done)=>run(body,done,'/api/personal-assistant')});
+      if (active()) openPanel({nonce,uid,$,content,view,button,t,showCredentials,localDay,reviewSharing,
+        back:()=>records('list'),call});
     } catch {
       if (active()) status.textContent=t('无法连接，请重试 · Unable to connect. Please try again.');
     }

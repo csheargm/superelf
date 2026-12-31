@@ -1,6 +1,6 @@
 # Connect an assistant to Super Elf
 
-Open **Ask Elf → My records → Manage assistants** on the private node. Connections are personal. Each account can have up to ten, including the original visit-summary shortcut. No access is granted by default. The public demo has no connector.
+Open **Home → ⋯ → Ask Elf with memory → My records → Manage assistants** on the private node. Connections are personal. Each account can have up to ten, including the original visit-summary shortcut. No access is granted by default. The public demo has no connector.
 
 ## Claude and ChatGPT
 
@@ -8,9 +8,23 @@ Use your own provider account with a browser that can reach your private Super E
 
 1. Add a remote MCP connector in [Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp) or a custom MCP server in a supported [ChatGPT workspace](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). Use the gateway URL ending in `/mcp`.
 2. Choose OAuth and automatic registration (DCR). For manual public client configuration use `superelf-claude` or `superelf-chatgpt` with PKCE and no secret. Only the pinned provider callbacks are accepted.
-3. Check the account, provider and excerpts on the private page. Authorize only a connection you started. Choose up to eight excerpts from Visit summary, Journal, Bible notes, Smart Notebook or Tasks. A connection with only proposal permission cannot read any records.
-4. With **proposals** enabled, ask the assistant to propose a short note. Open Manage assistants and review it. Save adds a personal note to My records. Reject discards it. No assistant can approve, edit an original, install an app or send a message.
-5. Disconnect one assistant. Its next request should fail while your other connections keep working. Shared copies already received by a provider stay outside Super Elf's control.
+3. Review the account and permissions on the private page. Authorize only a connection you started. Set up Claude and ChatGPT separately. Reconnect to change permissions. A proposal-only connection cannot read your records.
+
+### What each assistant can see
+
+- **Selected excerpts** share up to eight reviewed items from My records, Visit summary, Journal, Bible notes, Smart Notebook or Tasks. New entries stay private.
+- **Shared notes** lets a connection search notes you explicitly mark as shared, including future ones. This applies only within your own account. No other record is included automatically.
+- **Note suggestions** lets the assistant send drafts to Manage assistants. Turn on proactive suggestions to ask it to propose important decisions, insights and actions during chats where Super Elf is available. The provider controls tool use and may ask first or skip a suggestion. Super Elf cannot monitor other chats or import conversation history in the background.
+
+### Try a handoff
+
+Enable suggestions for Claude and shared notes for ChatGPT. In a Claude chat with Super Elf enabled, try “I’ve decided to take the train to the workshop on Friday.” If there’s no draft, ask Claude to propose the decision. In **Manage assistants**, check the text and choose an action.
+
+- **Save to My records** adds a private note. Saving a duplicate leaves its existing sharing settings unchanged.
+- **Save & share** shows the recipients before confirmation. Any connection you later authorize for shared notes can also read it.
+- **Reject** discards the draft.
+
+Ask ChatGPT with Super Elf enabled, “How did I decide to travel to the workshop?” Check that the answer matches the shared note. Open a saved note in **My records** to start or stop sharing. Editing a shared note removes its shared status when the content changes. Disconnecting one assistant blocks its next request without affecting the others. Neither action can recall copies already received by the provider.
 
 OAuth access tokens last 15 minutes. Clients requesting `offline_access` get rotating refresh tokens for up to 30 days. Manual keys last up to 24 hours. A server restart clears all connections. Changes to an approved selection, a PIN change or an account replacement can also require reconnecting. Super Elf never imports a provider's chat history automatically.
 
