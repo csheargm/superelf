@@ -318,7 +318,8 @@ const blankTitle=()=>PANote.defaultTitle(blankAt);
 // .pages) is returned unchanged. No text or stroke is ever dropped. ──
 function migrateEntry(data){
   if(!data||typeof data!=='object') return null;
-  if(Array.isArray(data.pages)) return data;                       // already a notebook (new format)
+  if(Array.isArray(data.pages)) return !data.template&&entryById(data.id)?.assistantKey
+    ?PANote.importText(data):data;
   const nb=(data.draw&&Array.isArray(data.draw.pages))?data.draw:{pages:[{strokes:[],pageHtml:'',images:[]}]};
   if(!nb.pages.length) nb.pages.push({strokes:[],pageHtml:'',images:[]});
   const txt=(data.text||'').trim();

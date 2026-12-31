@@ -1094,7 +1094,7 @@
     const pages=o.pages.filter(p=>p&&typeof p==='object').map(p=>({
       id:p.id||genId(), created:p.created||Date.now(), updated:p.updated||Date.now(),
       strokes:Array.isArray(p.strokes)?p.strokes.filter(s=>s&&Array.isArray(s.p)):[],
-      pageHtml:pageTextHtml(p),
+      pageHtml:pageTextHtml(p), ...(p.fitSheet===true?{fitSheet:true}:{}),
       images:Array.isArray(p.images)?p.images.filter(im=>im&&typeof im==='object'&&typeof im.path==='string'):[],
       ...(bookMark(p.bm)?{bm:bookMark(p.bm)}:{}),   // a bookmark (web/note-book) rides with its page
       ...cleanPagePaper(p), ...inkMeta(p) }));
@@ -2021,17 +2021,19 @@
     // page to the screen (no MIN_PAGE_W floor), so an iPad note shows every stroke. Decided once per
     // opened page, so the first stroke on a blank page never re-scales it mid-writing. Off a phone this
     // is the old expression exactly. TODO(R4 seam): belongs with fitTextToView in a note-open part.
+    // A paginated import, like ink, must keep the sheet width on a phone.
+    const fixedSheet=pg=>!!(pg&&(pg.fitSheet||hasRealInk(pg)||(pg.images||[]).length));
     let fitKey='', fitWide=false, fitNB=null;   // fitNB: a load REPLACES NB, so a reopened page is decided afresh
     function kFitOf(rw){
       if(!phoneOn()||!window.PANotePhone) return Math.max(MIN_PAGE_W/PAGE_W, rw/PAGE_W);
       const pg=page(), key=(NB&&NB.id)+'\n'+(pg&&pg.id)+'\n'+cur;
-      if(key!==fitKey||fitNB!==NB){ fitKey=key; fitNB=NB; fitWide=!!(pg&&(hasRealInk(pg)||(pg.images||[]).length)); }
+      if(key!==fitKey||fitNB!==NB){ fitKey=key; fitNB=NB; fitWide=fixedSheet(pg); }
       // Scroll view: ONE zoom for the whole column, whatever page is live. A per-page fit re-zoomed every page in view
       // each time a settle opened a day whose page had no ink (owner iPhone v5.66.3: the settle flicker).
       return window.PANotePhone.fitK(rw,PAGE_W,MIN_PAGE_W,fitWide||!!scrollView);
     }
     function fitTextToView(){
-      const pg=page(), bare=!(pg&&(hasRealInk(pg)||(pg.images||[]).length));
+      const pg=page(), bare=!fixedSheet(pg);
       const narrow=bare&&viewW>0&&viewW<W;
       textLayer.style.right=narrow?Math.round(W-viewW)+'px':'';
       if(narrow&&stage.scrollLeft&&zoomNow()===1) stage.scrollLeft=0;   // zoomed in (phone): the user panned there
@@ -2484,7 +2486,7 @@
       // A picture for the SCREEN (no paper: the scroll view, the spread) wraps typed text where the live page does:
       // fitTextToView narrows a bare page to the view on a phone, and the page is CSS-zoomed to fit (WebKit lays text
       // out at the zoomed size, so an unzoomed copy can fit one more character per line). Print keeps the full page.
-      const screen=!paper&&!fit, bare=!(hasRealInk(pg)||(pg.images||[]).length);
+      const screen=!paper&&!fit, bare=!fixedSheet(pg);
       drawText(ctx,pg.pageHtml,{paper:paperOf(pg),w:screen&&bare&&viewW>0&&viewW<W?viewW:W, zoom:screen?(pageInner.style.zoom||''):''});                         // first: on screen the text layer sits BENEATH the ink canvas (ADR 0021); inside fit, so it slices with the rest
       drawImages(pg,ctx);
       // Same back-to-front order as rebuildCommitted: highlighter sits BEHIND pen and marker.
@@ -6253,6 +6255,10 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
+    importText(nb){
+      const gap=Math.round(PAGE_W/RULE_DIV);
+      return window.PANoteWriting.importText(nb,PAGE_W,PAGE_H,gap,Math.round(gap*0.6),escapeHtml);
+    },
     swipe:Object.freeze({arm:FLIP_ARM_PX,ratio:FLIP_MIN_RATIO,still:FLIP_STILL_PX,
       holdMs:FLIP_HOLD_MS,penRecentMs:FLIP_PEN_RECENT_MS,palmPx:PALM_CONTACT_PX}),
     duplicateNotebook(raw){
