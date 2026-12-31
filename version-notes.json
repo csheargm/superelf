@@ -1,4 +1,13 @@
 {
+  "v6.13.3": {
+    "date": "2026-12-31",
+    "time": "2026-12-31T12:34:24.662Z",
+    "features": [],
+    "fixes": [
+      "fix: 停用账号后助手连接不再恢复，连接请求不会被占满，日记日期、步行记录编辑、工坊预览与聊天分流更可靠 · A deactivated account's assistant connection stays cut off, connection requests cannot be used up, and Journal dates, walk edits, Studio previews and chat routing are more reliable"
+    ],
+    "through": "125d08b4431d42af6d02e0b3b5a08580c62c559d"
+  },
   "v6.13.2": {
     "date": "2026-12-31",
     "time": "2026-12-31T08:05:13.063Z",
