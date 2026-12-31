@@ -1,4 +1,13 @@
 {
+  "v6.13.2": {
+    "date": "2026-12-31",
+    "time": "2026-12-31T08:05:13.063Z",
+    "features": [],
+    "fixes": [
+      "fix: 日记长文自动分页 · Keep all pages of imported Journal entries when reopening"
+    ],
+    "through": "1eaa027fa0345c007d7dc50bf71584e524c3fb13"
+  },
   "v6.13.1": {
     "date": "2026-12-30",
     "time": "2026-12-31T07:25:22.349Z",
