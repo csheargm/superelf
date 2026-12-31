@@ -1,4 +1,13 @@
 {
+  "v6.14.0": {
+    "date": "2026-12-31",
+    "time": "2026-12-31T18:42:43.343Z",
+    "features": [
+      "feat: 日记即时排版与可选 AI 背景 · Format Journal entries instantly and create optional artwork in the background"
+    ],
+    "fixes": [],
+    "through": "d21a4341f920d835b2ba236b7c26921918d7eeda"
+  },
   "v6.13.3": {
     "date": "2026-12-31",
     "time": "2026-12-31T12:34:24.662Z",
