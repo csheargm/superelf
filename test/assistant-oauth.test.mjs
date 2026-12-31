@@ -206,6 +206,16 @@ test('a grant that ended for good loses its saved file, so a restart cannot brin
   assert.equal(oauthActive(a.g.oauth),false);
   user.status='active';
   assert.deepEqual(storedGrants(root,cfg.userById),[],'nothing is left to restore');
+  // An account record replaced by an equal one (a rename, a config reload) is not an ended account: the grant
+  // restored for the new record lives in the same file, so sweeping the old grant object must leave the file.
+  const c=await connect();
+  const renamed={...user,name:'Renamed'};
+  cfg.userById.set(user.id,renamed);
+  assert.equal(oauthActive(c.g.oauth),false,'the out-of-date grant object stops working');
+  assert.equal(oauthGrant(c.key.access_token),null);
+  assert.equal(storedGrants(root,cfg.userById).length,1,'its file stays for the new record');
+  cfg.userById.set(user.id,user);
+  fs.rmSync(path.join(root,'assistant-sessions'),{recursive:true});
   // The same through the bearer-token path, which sweeps every session.
   const b=await connect();
   user.status='disabled';
@@ -244,6 +254,8 @@ test('anonymous authorize requests cannot use up consent links for everyone else
   const same=n=>n!==nonce && Buffer.from(n,'base64url').equals(Buffer.from(nonce,'base64url'));
   const twin=[...last].map(c=>nonce.slice(0,-1)+c).find(same) ?? nonce+'=';
   assert.equal(oauthDeny(nonce).ok,true);
+  // A state that would make a link too long to read back is refused, never answered with a dead link.
+  assert.equal((await request(authorize({state:'\u0001'.repeat(2048)}))).status,400);
   for(const link of [nonce,twin,nonce.slice(0,-4)+'AAAA','A'.repeat(43),'',null,{},'x'.repeat(100000)]) {
     assert.equal(oauthPreview(link).ok,false);
     assert.equal(oauthApprove(link,grant()).ok,false);

@@ -239,3 +239,15 @@ test('an edit cannot silently rename the installed PAStore file or discard the p
   assert.equal((await undo(u, 'counter')).ok, true);
   assert.equal(read(u, 'counter'), original);
 });
+
+// Nightly review 2026-12-31: a preview refused while it is being built gets the same answer as one measured after.
+test('a preview that would grow past its limit is answered as too large, and other build faults stay faults', async t => {
+  const u = account(t);
+  const { PAGE_TOO_LARGE } = await import('../lib/app-page.mjs');
+  const large = await draft(u, build(), {}, { preview: () => { throw new Error(PAGE_TOO_LARGE); } });
+  assert.equal(large.ok, false);
+  assert.equal(large.code, 'oversize');
+  const broken = await draft(u, build(), {}, { preview: () => { throw new Error('component unavailable'); } });
+  assert.equal(broken.code, 'studio_failed');
+  assert.equal((await draft(u)).ok, true, 'a later draft of the same account still works');
+});

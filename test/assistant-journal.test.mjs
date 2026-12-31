@@ -91,6 +91,8 @@ test('a dated entry stays on its own calendar day in every time zone the node ca
   const zone=process.env.TZ;
   t.after(()=>{ if (zone===undefined) delete process.env.TZ; else process.env.TZ=zone; });
   const zones=['Pacific/Auckland','Pacific/Kiritimati','Pacific/Tongatapu','Etc/GMT+12','Pacific/Pago_Pago','UTC','America/Los_Angeles'];
+  process.env.TZ='Pacific/Apia';
+  assert.equal(saveJournal(user,{text:'A day Samoa skipped',date:'2011-12-30'}).ok,false,'never saved under another day');
   zones.forEach((name,i)=>{
     process.env.TZ=name;
     // Summer and winter, so both sides of a daylight-saving change are covered.
