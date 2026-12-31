@@ -297,6 +297,56 @@ window.PANoteWriting=(()=>{
       last=down; down=null;
     });
   }
-  return {position,boxes,hitsText,pages,doubleTap,styleRuns};
+  // An assistant supplied one plain-text page. Only paginate that original, never
+  // reflow an edited notebook under its ink. Keep breaks, entities and graphemes whole.
+  function importText(nb,width,height,gap,font,escapeHtml){
+    const pg=nb.pages[0], html=pg?.pageHtml;
+    if(nb.pages.length!==1||nb.template||pg?.strokes?.length||pg?.images?.length||pg?.paper||
+       typeof html!=='string'||!html||/<(?!br>)/i.test(html)) return nb;
+    const text=html.replaceAll('<br>','\n').replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
+    const render=s=>escapeHtml(s).replaceAll('\n','<br>');
+    if(render(text)!==html) return nb;
+    // Use the same font and wrapping as PANote. Leave room for the ruled page's
+    // top inset, footer and rounding when WebKit zooms the sheet.
+    const el=document.createElement('div');
+    el.className='pan-textlayer';
+    el.style.cssText='position:fixed;visibility:hidden;inset:auto;left:-10000px;padding:0;white-space:pre-line;'+
+      'line-height:'+gap+'px;font-size:'+font+'px';
+    document.body.append(el);
+    const chunks=[];
+    try{
+      // Keep normal phone reflow when the entire note fits even on a small phone.
+      el.style.width='272px'; // 320 minus the same margins
+      el.textContent=text;
+      if(el.offsetHeight<=height-4*gap) return nb;
+      el.style.width=(width-48)+'px';
+      const tokens=typeof Intl.Segmenter==='function'
+        ?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(text),s=>s.segment)
+        :Array.from(text);
+      for(let start=0;start<tokens.length;){
+        let lo=start,hi=tokens.length;
+        // Bound the probe even when the import contains thousands of blank lines.
+        for(let i=start,lines=0;i<hi;i++) if(tokens[i]==='\n'&&++lines>=height/gap){ hi=i; break; }
+        while(lo<hi){
+          const mid=Math.ceil((lo+hi)/2);
+          el.textContent=tokens.slice(start,mid).join('');
+          if(el.offsetHeight<=height-4*gap) lo=mid; else hi=mid-1;
+        }
+        if(lo===start) return nb;
+        let end=lo;
+        if(end<tokens.length){
+          // Prefer a paragraph boundary, then a word, then a long unbroken run.
+          const block=tokens.slice(start,end);
+          const line=block.lastIndexOf('\n')+1,word=block.lastIndexOf(' ')+1;
+          if(line>=block.length/2) end=start+line;
+          else if(word>=block.length/2) end=start+word;
+        }
+        chunks.push(render(tokens.slice(start,end).join('')));
+        start=end;
+      }
+    }finally{ el.remove(); }
+    return {...nb,pages:chunks.map((pageHtml,i)=>({...pg,id:i?pg.id+'-'+i:pg.id,pageHtml,fitSheet:true}))};
+  }
+  return {position,boxes,hitsText,pages,doubleTap,styleRuns,importText};
 })();
 </script>
