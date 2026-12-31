@@ -71,6 +71,13 @@ test('Format keeps the whole entry in print and on screen, without contacting AI
   await reopened.locator('[data-reuse]').click();
   assert.equal(await reopened.locator('[data-space]').inputValue(),'airy');
   await reopened.locator('[data-close]').click();
+  await p.setViewportSize({width:700,height:850});
+  const narrow=await open();
+  await showTopBar(narrow);
+  await narrow.locator('.pan-hmore').click();
+  await narrow.locator('.pan-format-row').click();
+  await narrow.locator('[data-format-apply]:enabled').waitFor();
+  await narrow.locator('.pnf [data-close]').click();
   await p.setViewportSize({width:390,height:844});
   const phone=await open();
   const phoneFormat=async()=>{
