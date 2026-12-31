@@ -389,12 +389,12 @@ const visibleEntries=()=>(S.scoped?journalRows():S.entries).slice().sort((a,b)=>
 // ── Index persistence (debounced; flushed on hide) ──
 // The index is metadata only — losing it costs ordering/titles, never handwriting — but a failed
 // index write is still surfaced on the pad's save pill rather than swallowed (R5).
-async function writeIndexNow(){ clearTimeout(S.iTimer); S.iTimer=0;
+async function writeIndexNow(removeAssistant){ clearTimeout(S.iTimer); S.iTimer=0;
   // The list on screen is this device's launch copy (ADR 0060 P4): it is never written back; the change is reported (R5).
   if(S.copyIdx){ const why=PANoteLaunch.TXT.wait; paNotice(IDX_NOT_SAVED+' — '+why,'',IDX_PATH); return {ok:false,error:why}; }
   S.iGen=(S.iGen||0)+1; const gen=S.iGen; S.iBusy=(S.iBusy||0)+1;
   // Keep index snapshots in order. Two simultaneous writes otherwise send the second to the offline queue.
-  const text=JSON.stringify({v:1,entries:S.entries,journals:S.journals});
+  const text=JSON.stringify({v:1,entries:S.entries,journals:S.journals,removeAssistant});
   const write=()=>DATA.write(IDX_PATH,text);
   // A refused write can roll back an optimistic delete. Discard snapshots taken before that rollback.
   const pending=S.iWrite=S.iWrite?S.iWrite.then(r=>r.ok?write():r):write();
@@ -1173,7 +1173,7 @@ async function deleteById(id,then){
   // fails, the entry is restored and nothing on disk has been touched.
   const at=S.entries.indexOf(e);
   S.entries=S.entries.filter(x=>x.id!==id);
-  const idx=await writeIndexNow();
+  const idx=await writeIndexNow(e.assistantKey?id:undefined);
   if(!idx.ok){ if(!S.entries.some(x=>x.id===id)) S.entries.splice(Math.min(at,S.entries.length),0,e);   // only THIS row comes back: a delete done meanwhile stays done (GPT review r1)
     syncDrawer(); PANet.report(idx,()=>paNotice('删除失败 · Delete failed — '+idx.error,'',IDX_PATH)); return idx; }
   // THE TOMBSTONE GOES ON THE NOTE'S OWN FILE — the only file it has (F3). It is derived from the
