@@ -1,6 +1,6 @@
 <!--PA_NOTE_FORMAT_ART-->
 <style>
-.pan-top .pan-format{display:flex;gap:6px;align-items:center;border:0;border-radius:14px;padding:8px 11px;background:var(--pj-soft,#e1ede8);color:var(--pj-ink,#183e34);font:600 19px Georgia,serif;cursor:pointer}
+.pan-top .pan-format{display:flex;gap:6px;align-items:center;border:0;border-radius:14px;padding:8px 11px;background:var(--pj-soft,#e1ede8);color:var(--pj-ink,#183e34);font:600 19px Georgia,"PingFang SC",serif;cursor:pointer}
 .pan-format span{font:500 14px system-ui}
 @media(max-width:900px){.pan-top .pan-format span{display:none}}
 @media(max-width:580px){.pan-top .pan-format{display:none}}
@@ -14,7 +14,7 @@
 .pnf canvas{min-height:0;max-width:100%;max-height:calc(100% - 58px);object-fit:contain;filter:drop-shadow(0 3px 7px #513a212f)}
 .pnf main{overflow:auto;overscroll-behavior:contain}
 .pnf header,.pnf nav,.pnf footer,.pnf main>label{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.pnf header strong{font:600 26px Georgia,serif}
+.pnf header strong{font:600 26px Georgia,"PingFang SC",serif}
 .pnf button,.pnf select{font:inherit;background:#fff;color:#183b33;border:1px solid #cedbd4;border-radius:11px;min-height:42px;padding:5px 12px;cursor:pointer}
 .pnf select{max-width:62%;min-width:112px}
 .pnf button:disabled{opacity:.5;cursor:default}
@@ -45,7 +45,7 @@ window.PANoteFormat=(()=>{
     ['travel','旅途 · Travel','#195564','sketched travel landscape',/旅行|旅游|travel|journey/i],
     ['winter','冬日 · Winter','#743532','winter greenery and snow',/圣诞|冬天|christmas|winter/i]
   ];
-  const fonts={book:'Georgia, "Songti SC", "Noto Serif CJK SC", serif',modern:'system-ui, sans-serif',kai:'KaiTi, "Kaiti SC", STKaiti, serif'};
+  const fonts={book:'Georgia, "Songti SC", "Noto Serif CJK SC", "PingFang SC", serif',modern:'system-ui, "PingFang SC", sans-serif',kai:'KaiTi, "Kaiti SC", STKaiti, "PingFang SC", serif'};
   const spacing={compact:1.38,normal:1.58,airy:1.85};
   const valid=v=>typeof v==='string'&&/^(sunrise|ink|garden|light|travel|winter):(book|modern|kai):(compact|normal|airy)$/.test(v);
   function metrics(el,format){

@@ -931,6 +931,7 @@ const PA_COMPONENTS = [
   { marker: '<!--PA_JOURNAL_INLINE_UI-->', file: 'journal-inline.inline.html' },
   // Optional PANote formatting, only in hosts that request it.
   { marker: '<!--PA_NOTE_FORMAT-->', file: 'note-format.inline.html' },
+  // Optional server-backed artwork in the formatting preview.
   { marker: '<!--PA_NOTE_FORMAT_ART-->', file: 'note-format-art.inline.html' },
 ];
 // Injected into EVERY served app page, unconditionally. The shell broadcasts the user's A-/A+
