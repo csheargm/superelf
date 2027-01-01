@@ -1880,7 +1880,7 @@ function longPressVerse(n,el){
 })();
 
 loadGen(); load().then(ok=>{ _booted=true;
-  PANote.linkedNote(async target=>{
+  PANote.linkedNote?.(async target=>{
     const [passage,id]=target.split('~');
     linkedFrom={passage,id};
     const m=/^b(\d+)c(\d+):(general|v[\d.]+)$/.exec(passage);

@@ -1328,7 +1328,7 @@ async function boot(){
 // A throw here must not white-screen the app — but it must not look healthy either: writes stay
 // blocked until a read succeeds, and the reason is on the notice (R5: never a bare catch).
 (async()=>{ try{ await boot();
-    PANote.linkedNote(async target=>{
+    PANote.linkedNote?.(async target=>{
       const [id,passage]=target.split('~');
       if(!entryById(id)){ paNotice('日记不存在 · Journal entry unavailable','info',IDX_PATH); return; }
       if(curId!==id&&await openEntry(id)===false) return;
