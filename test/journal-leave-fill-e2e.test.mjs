@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalNow, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const Y = new Date().getFullYear(), DAY_MS = 86400000;
@@ -33,7 +33,7 @@ after(teardown);
 async function open() {
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
-  const net = []; p.on('request', (r) => { if (isNoteRead(r.url())) net.push(Date.now()); });
+  const net = []; p.on('request', (r) => { if (isNoteRead(r.url())) net.push(journalNow()); });
   await p.addInitScript(() => { window.__noteReads = [];
     window.addEventListener('message', (e) => { const m = e.data; if (m && m.pa === 'req' && m.kind === 'data' && /entry-lf\d+/.test(String(m.path))) window.__noteReads.push(Date.now()); }, true); });
   const f = await openJournal(p);

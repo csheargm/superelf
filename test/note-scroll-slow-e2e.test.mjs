@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalNow, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 const DAYS = 30, NET_DELAY_MS = 2000, FRAME_MAX_MS = 33, FLING_FRAMES = 240, FLING_PX = 200;   // 240 frames x 200 px (12000 px/s, a hard flick): ~4 s, over 20 pages
@@ -34,7 +34,7 @@ async function openSlow() {
   // Every note read (not the journal's list) answers NET_DELAY_MS late.
   await p.route((u) => /entry-day\d+/.test(decodeURIComponent(u.href)), async (route) => { await new Promise((r) => setTimeout(r, NET_DELAY_MS)); await route.continue(); });
   const landed = [];   // when each note read finished (wall clock, the page's Date.now is the same clock)
-  p.on('requestfinished', (q) => { if (/entry-day\d+/.test(decodeURIComponent(q.url()))) landed.push(Date.now()); });
+  p.on('requestfinished', (q) => { if (/entry-day\d+/.test(decodeURIComponent(q.url()))) landed.push(journalNow()); });
   const f = await openJournal(p);
   await f.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on') && document.querySelector('.pans-col'), null, { timeout: 60000 });
   return { ctx, f, landed };

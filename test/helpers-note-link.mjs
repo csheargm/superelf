@@ -88,9 +88,18 @@ export const indexed = () => waitFor(() => { try { return readNoteJson(path.join
 // Use a running midyear clock for multi-day Journal fixtures. January seeds must
 // precede today in the same annual book, even when CI runs on New Year's Day.
 export const journalToday = new Date(new Date().getFullYear(), 5, 15, 12).getTime();
+const journalOffset = journalToday - Date.now();
+export const journalNow = () => Date.now() + journalOffset;
 export async function journalContext(opts = {}) {
   const ctx = await newContext({ timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone, ...opts });
-  await ctx.clock.install({ time: journalToday });
+  // Shift only calendar time. Preserve native animation, gesture and network timing.
+  await ctx.addInitScript(offset => {
+    const RealDate = Date;
+    window.Date = class extends RealDate {
+      static now() { return RealDate.now() + offset; }
+      constructor(...a) { super(...(a.length ? a : [RealDate.now() + offset])); }
+    };
+  }, journalOffset);
   return ctx;
 }
 
