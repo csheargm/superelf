@@ -1,4 +1,13 @@
 {
+  "v6.17.0": {
+    "date": "2027-01-01",
+    "time": "2027-01-01T20:39:16.465Z",
+    "features": [
+      "feat: 连接 Meta Muse · Connect Meta Muse to private Journal and Bible notes"
+    ],
+    "fixes": [],
+    "through": "05c4df0cc74400c4bec1fa8c0e41ba897bbe9b6b"
+  },
   "v6.16.1": {
     "date": "2027-01-01",
     "time": "2027-01-01T12:22:06.524Z",
