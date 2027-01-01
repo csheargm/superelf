@@ -1,4 +1,13 @@
 {
+  "v6.16.1": {
+    "date": "2027-01-01",
+    "time": "2027-01-01T12:22:06.524Z",
+    "features": [],
+    "fixes": [
+      "fix: 只能添加的助手连接看不到笔记状态，圣经与日记互联更稳，排版保留加粗和圣经链接 · Append-only assistant connections learn nothing about a note, Bible and Journal links are safer, and Format keeps your bold text and Bible links"
+    ],
+    "through": "9bded4457e0bcae3641884ffb0f9b4c413690031"
+  },
   "v6.16.0": {
     "date": "2026-12-31",
     "time": "2027-01-01T06:23:24.902Z",
