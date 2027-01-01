@@ -132,3 +132,35 @@ test('late evening Journal search and read agree on the configured local day',as
   assert.equal(searchJournal(user,{date},true)[0].id,id);
   assert.equal(readJournal(user,{id},true).date,date);
 });
+
+test('scheduled Vision bridge sends only listed owner ink and resumes after an interruption',async t=>{
+  const {spawnSync}=await import('node:child_process');
+  const {mkWebRoot,freePort,OWNER_TOKEN}=await import('./helpers-web.mjs');
+  const root=mkWebRoot({port:await freePort(),extraConfig:{users:[
+    {id:'owner',role:'owner',name:'Owner',workspace:'workspace',token:OWNER_TOKEN},
+    {id:'member',role:'member',name:'Member',workspace:'family',token:'test-family-owner-scope-87654321'}
+  ]}});
+  t.after(()=>rmTemp(root));
+  function seed(role,folder,n){
+    const user={role,status:'active',workspace:path.join(root,folder)};
+    fs.mkdirSync(user.workspace,{recursive:true});
+    const {id}=saveJournal(user,{text:'Private typed text'},{includeId:true});
+    const file=path.join(user.workspace,'data','notes','entry-'+id+'.json');
+    const book=readNoteJson(file);
+    const strokes=[{p:[[1,2],[3,n]]}];
+    book.pages[0].strokes=strokes;
+    fs.writeFileSync(file,JSON.stringify(book));
+    fs.writeFileSync(path.join(path.dirname(file),'entry-orphan.json'),JSON.stringify(book));
+    return {user,id,strokes};
+  }
+  const a=seed('owner','workspace',4), b=seed('member','family',6);
+  const run=input=>spawnSync(process.execPath,['tools/journal-ink.mjs','--serve',root,'America/Los_Angeles'],
+    {input,encoding:'utf8',timeout:15000});
+  assert.equal(run('').status,1);
+  const result=run(JSON.stringify({ok:true,text:'Word sample',lines:[]})+'\n');
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout),a.strokes);
+  assert.match(readJournal(a.user,a,true).text,/Word sample/);
+  assert.doesNotMatch(readJournal(b.user,b,true).text,/Word sample/);
+  assert.equal(run('').stdout,'');
+});

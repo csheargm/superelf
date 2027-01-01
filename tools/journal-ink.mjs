@@ -42,9 +42,10 @@ async function serve(root,zone){
   }
 }
 
-async function recognize(command,args){
-  if(!command) throw Error('Missing command');
-  const child=spawn(command,args,{stdio:['pipe','pipe','inherit']});
+async function recognize(args){
+  const child=spawn('ssh',args,{stdio:['pipe','pipe','inherit'],env:{
+    HOME:process.env.HOME,PATH:process.env.PATH,SSH_AUTH_SOCK:process.env.SSH_AUTH_SOCK
+  }});
   const done=new Promise(resolve=>{
     child.once('error',()=>resolve(1));
     child.once('close',code=>resolve(code));
@@ -65,7 +66,7 @@ async function recognize(command,args){
 const [command,...args]=process.argv.slice(2);
 try{
   if(command==='--serve') await serve(...args);
-  else if(command) await recognize(command,args);
+  else if(command==='ssh' && args.length) await recognize(args);
   else throw Error('Missing worker command');
 }catch{
   // Never echo a failed message or subprocess arguments.
