@@ -1,14 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash,randomBytes } from 'node:crypto';
+import { issuer,noteClients } from './helpers-note-oauth.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { api,freePort,mkWebRoot,OWNER_TOKEN,startWeb,stopWeb,waitReady } from './helpers-web.mjs';
 import { hashPassword } from '../lib/auth.mjs';
 import { rmTemp } from './helpers-tmp.mjs';
-
-const issuer='https://gateway.example', resource=issuer+'/mcp';
-const redirect={claude:'https://claude.ai/api/mcp/auth_callback',chatgpt:'https://chatgpt.com/connector_platform_oauth_redirect'};
 
 test('both OAuth clients survive fresh server processes, rotating tokens and independent revocation',async t=>{
   const port=await freePort(),root=mkWebRoot({port,extraConfig:{users:[
@@ -20,7 +17,6 @@ test('both OAuth clients survive fresh server processes, rotating tokens and ind
   const tasks=path.join(root,'workspace','data','tasks');
   fs.mkdirSync(tasks,{recursive:true});
   fs.writeFileSync(path.join(tasks,'tasks.md'),'- [ ] Review walking log');
-  const base='http://127.0.0.1:'+port;
   const boot=()=>{
     const env={...process.env};
     process.env.SUPERELF_MCP_ISSUER=issuer;
@@ -37,29 +33,7 @@ test('both OAuth clients survive fresh server processes, rotating tokens and ind
   const login=await (await api(port,'/api/login',{method:'POST',body:JSON.stringify({token:OWNER_TOKEN})})).json();
   const manage=async body=>(await api(port,'/api/personal-assistant',{method:'POST',
     headers:{authorization:'Bearer '+login.token},body:JSON.stringify(body)})).json();
-  const exchange=async (params,status=200)=>{
-    const r=await fetch(base+'/oauth/token',{method:'POST',body:new URLSearchParams(params)});
-    assert.equal(r.status,status);
-    return r.json();
-  };
-  async function connect(name,permissions) {
-    const code_verifier=randomBytes(36).toString('base64url');
-    const client={client_id:'superelf-'+name,redirect_uri:redirect[name],resource};
-    const q=new URLSearchParams({...client,scope:'mcp offline_access',state:'opaque',response_type:'code',
-      code_challenge_method:'S256',code_challenge:createHash('sha256').update(code_verifier).digest('base64url')});
-    const r=await fetch(base+'/oauth/authorize?'+q,{redirect:'manual'});
-    const nonce=new URL(r.headers.get('location')).searchParams.get('assistant');
-    const consent=await manage({op:'connect',nonce,items:[],...permissions});
-    assert.ok(consent.ok);
-    const code=new URL(consent.redirect).searchParams.get('code');
-    return exchange({...client,code,code_verifier,grant_type:'authorization_code'});
-  }
-  const rpc=async (key,method='tools/list',params={},status=200)=>{
-    const r=await api(port,'/mcp',{method:'POST',headers:{authorization:'Bearer '+key.access_token},
-      body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
-    assert.equal(r.status,status);
-    return (await r.json()).result;
-  };
+  const {exchange,connect,rpc}=noteClients(port,manage);
   const tools=async key=>(await rpc(key)).tools.map(x=>x.name);
   const claude=await connect('claude',{journal:true,write:true,capture:true});
   const {items}=await manage({op:'sources',source:'tasks'});
@@ -74,6 +48,11 @@ test('both OAuth clients survive fresh server processes, rotating tokens and ind
   assert.equal(before.length,2);
   assert.ok(before.every(g=>g.expiresAt===null));
   const id=before.find(x=>x.assistant==='Claude').id;
+  // Existing installations lack these fields. Upgrade in place without extra privileges.
+  const fileForClaude=path.join(folder,id+'.json');
+  const old=JSON.parse(fs.readFileSync(fileForClaude));
+  for(const key of ['journalRead','journalAppend','bibleRead','bibleAppend']) delete old.grant[key];
+  fs.writeFileSync(fileForClaude,JSON.stringify(old));
   await restart();
   assert.deepEqual(await tools(claude),['save_journal_entry','propose_note']);
   fs.renameSync(folder,folder+'.bak');
@@ -81,6 +60,7 @@ test('both OAuth clients survive fresh server processes, rotating tokens and ind
   try {
     await exchange(refresh,500);
     assert.equal((await manage({op:'journal',id,journal:false})).ok,false);
+    assert.equal((await manage({op:'noteAccess',id,bibleRead:true,journalAppend:true})).ok,false);
   } finally {
     fs.unlinkSync(folder);
     fs.renameSync(folder+'.bak',folder);
@@ -90,6 +70,10 @@ test('both OAuth clients survive fresh server processes, rotating tokens and ind
   const other=await api(port,'/api/personal-assistant',{method:'POST',headers:{authorization:'Bearer '+member.token},
     body:JSON.stringify({op:'connections'})});
   assert.deepEqual((await other.json()).connections,[]);
+  const cross=await api(port,'/api/personal-assistant',{method:'POST',headers:{authorization:'Bearer '+member.token},
+    body:JSON.stringify({op:'noteAccess',id,journalRead:true})});
+  assert.equal(cross.status,400);
+  assert.equal((await manage({op:'noteAccess',id,journalRead:true,bibleAppend:'false'})).ok,false);
   const result=await rpc(rotated,'tools/call',{name:'search_summaries',arguments:{query:'walking'}});
   assert.match(result.content[0].text,/Review walking log/);
   assert.deepEqual(await tools(claude),['save_journal_entry','propose_note']);
@@ -104,10 +88,26 @@ test('both OAuth clients survive fresh server processes, rotating tokens and ind
   assert.deepEqual(await tools(claude),['propose_note']);
   assert.equal(await rpc(claude,'tools/call',save),undefined);
   assert.deepEqual(await tools(rotated),['search_summaries','open_summary']);
+  const access=changes=>manage({op:'noteAccess',id,...changes});
+  assert.ok((await access({journalRead:true,bibleRead:true})).ok);
+  assert.ok((await access({bibleRead:false})).ok);
+  assert.ok((await access({journalAppend:true})).ok);
+  await restart();
+  // The same refresh token must remain usable after a permission change and a restart.
+  const renewed=await exchange({grant_type:'refresh_token',client_id:'superelf-claude',refresh_token:claude.refresh_token});
+  const names=await tools(renewed);
+  assert.ok(names.includes('read_journal_entry') && names.includes('append_journal_entry'));
+  assert.ok(!names.includes('read_bible_note') && !names.includes('save_journal_entry'));
+  assert.deepEqual(await tools(rotated),['search_summaries','open_summary']);
+  assert.ok((await access({journalRead:false,journalAppend:false})).ok);
+  await restart();
+  assert.deepEqual(await tools(renewed),['propose_note']);
+  const afterRevoke=await exchange({grant_type:'refresh_token',client_id:'superelf-claude',refresh_token:renewed.refresh_token});
+  assert.deepEqual(await tools(afterRevoke),['propose_note']);
   await exchange(refresh,400); // replay before restart must still revoke the rotated token
   assert.ok((await manage({op:'disconnect',id})).ok);
   await restart();
-  for (const key of [claude,rotated]) await rpc(key,'tools/list',{},401);
+  for (const key of [afterRevoke,rotated]) await rpc(key,'tools/list',{},401);
   assert.deepEqual(await list(),[]);
   assert.deepEqual(fs.readdirSync(folder),[]);
   const replacement=await connect('claude',{journal:true});

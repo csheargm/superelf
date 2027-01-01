@@ -1,0 +1,65 @@
+// [webkit-ci] MCP's Journal adapter and PANote on a touch phone. Verify actual
+// rendered text, its printable bounds, editing and a retry after pagination.
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {saveJournal} from '../lib/assistant-journal.mjs';
+import {appendJournal,readJournal} from '../lib/assistant-entries.mjs';
+import {readNoteJson} from '../lib/page-store.mjs';
+import {setup,teardown,notesDir,newContext,openJournal,textMode,skip} from './helpers-note-link.mjs';
+
+test('Journal reopens and prints an appended long reflection, preserving the original, link and last line',{skip,timeout:60000},async t=>{
+  await setup({from:'workspace/apps/notes'});
+  t.after(teardown);
+  const user={workspace:path.resolve(notesDir(),'../..'),status:'active',role:'owner'};
+  const first='First thought';
+  const {id}=saveJournal(user,{text:first},{includeId:true});
+  const text=Array.from({length:60},(_,i)=>(i+1)+'. 感恩 & joy after a long journey.').join('\n')+'\nFinal line 923';
+  const args={id,text,requestId:'reflection_987',revision:readJournal(user,{id}).revision};
+  appendJournal(user,args);
+  const link='Bible · Romans 7:15-16';
+  appendJournal(user,{id,text:link,requestId:'link_page_87'},{bible:'b44c7:v15.16'});
+  const ctx=await newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'en-US'});
+  t.after(()=>ctx.close());
+  const p=await ctx.newPage();
+  async function inspect(){
+    const frame=await openJournal(p,{touch:true});
+    await frame.waitForFunction(()=>document.querySelector('.pan-textlayer:not([aria-hidden="true"])')?.textContent.length);
+    const pages=await frame.evaluate(async()=>{
+      const cv=document.createElement('canvas'); cv.width=816;cv.height=1056;
+      const ctx=cv.getContext('2d'),draw=ctx.fillText.bind(ctx);
+      let printed='';
+      ctx.fillText=(s,x,y,...args)=>{
+        const m=ctx.getTransform(),at=m.b*x+m.d*y+m.f;
+        if(at>0&&at<cv.height) printed+=s;
+        draw(s,x,y,...args);
+      };
+      await pad.printPrime();
+      return pad.printInfo().pages.map((_,i)=>{
+        pad.goPage(i); printed='';
+        const layer=document.querySelector('.pan-textlayer:not([aria-hidden="true"])');
+        pad.printPage(i,ctx,1,1056,'#fff');
+        return {html:layer.innerHTML,overflow:layer.scrollHeight-layer.clientHeight,printed};
+      });
+    });
+    assert.ok(pages.length>3);
+    assert.equal(pages[0].html,first);
+    assert.equal(pages.slice(1,-1).map(pg=>pg.html).join(''),text.replaceAll('&','&amp;').replaceAll('\n','<br>'));
+    assert.ok(pages.every(pg=>pg.overflow<=1));
+    assert.match(pages.at(-2).printed,/923/);
+    assert.match(pages.at(-1).printed,/Romans/);
+    return {frame,pages};
+  }
+  const {frame,pages}=await inspect();
+  await textMode(frame);
+  await frame.locator('.pan-textlayer.pan-txted').fill(link+' notes');
+  await frame.evaluate(()=>flushAll());
+  await p.evaluate(()=>PALocalSave.syncNow());
+  const saved=readNoteJson(path.join(notesDir(),'entry-'+id+'.json'));
+  assert.equal(saved.assistantVersion,saved.pages.at(-1).id);
+  assert.equal(saved.pages.at(-1).bibleLink,'b44c7:v15.16');
+  appendJournal(user,args);
+  const reopened=await inspect();
+  assert.equal(reopened.pages.length,pages.length);
+  assert.match(reopened.pages.at(-1).html,/notes/);
+});
