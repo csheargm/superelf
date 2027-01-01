@@ -1,4 +1,13 @@
 {
+  "v6.16.0": {
+    "date": "2026-12-31",
+    "time": "2027-01-01T06:23:24.902Z",
+    "features": [
+      "feat: 日记和圣经笔记互联 · Find, extend and link Journal and Bible notes from Claude and ChatGPT"
+    ],
+    "fixes": [],
+    "through": "c7e83affa25cd4b880b4f5be4abaeba45eb009b6"
+  },
   "v6.15.0": {
     "date": "2026-12-31",
     "time": "2026-12-31T21:42:46.451Z",
