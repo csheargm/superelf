@@ -89,7 +89,7 @@ export const indexed = () => waitFor(() => { try { return readNoteJson(path.join
 // precede today in the same annual book, even when CI runs on New Year's Day.
 export const journalToday = new Date(new Date().getFullYear(), 5, 15, 12).getTime();
 export async function journalContext(opts = {}) {
-  const ctx = await newContext(opts);
+  const ctx = await newContext({ timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone, ...opts });
   await ctx.clock.install({ time: journalToday });
   return ctx;
 }
