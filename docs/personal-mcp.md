@@ -2,6 +2,10 @@
 
 Open **Home → ⋯ → Ask Elf with memory → My records → Manage assistants** on the private node. Connections are personal. Each account can have up to ten, including the original visit-summary shortcut. No access is granted by default. The public demo has no connector.
 
+## Meta Muse
+
+Ask Muse to add a custom MCP connector using the server URL from Manage assistants. Choose OAuth with PKCE, client ID `superelf-muse`, scopes `mcp offline_access` and no secret. Only the exact callback `https://agent.meta.ai/api/hatch/oauth/callback` is allowed. Review each permission on your private Super Elf page. Never paste a token into Muse chat.
+
 ## Claude and ChatGPT
 
 Use your own provider account with a browser that can reach your private Super Elf sign-in page. The assistant only needs access to the separate HTTPS gateway.

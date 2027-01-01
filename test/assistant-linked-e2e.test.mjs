@@ -58,6 +58,11 @@ test('Claude Journal → ChatGPT Bible reflection → both apps, retry, reopen a
   assert.equal(after.text.split('Romans 7').length,2);
   await call(a,'append_journal_entry',{id,revision:after.revision,text:'After the link',requestId:'later-page'});
   await call(a,'save_journal_entry',{text:'Another unrelated journal'});
+  const muse=await connect('muse',{...grants,journal:true});
+  assert.equal((await call(muse,'read_bible_note',{reference})).text,args.text);
+  assert.match((await call(muse,'read_journal_entry',{id})).text,/After the link/);
+  const saved=await call(muse,'save_journal_entry',{text:'Morning study'});
+  assert.equal((await call(b,'read_journal_entry',{id:saved.id})).text,'Morning study');
   const browser=await chromium.launch();
   t.after(()=>browser.close());
   const ctx=await browser.newContext({viewport:{width:1180,height:820},hasTouch:true});
