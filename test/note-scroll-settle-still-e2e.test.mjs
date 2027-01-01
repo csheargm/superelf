@@ -7,10 +7,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d) => new Date(Y, m - 1, d, 8).getTime();
-const tooEarly = Date.now() < at(1, 5) ? 'needs four earlier days in this year (runs from Jan 5)' : false;
 const ink = (y) => [{ t: 'pen', c: '#b00', w: 0.006, p: [[0.1, y, 0.6], [0.5, y + 0.05, 0.6], [0.9, y, 0.6]] }];
 const NOTES = [1, 2, 3, 4].map((n) => ({ id: 'still' + n, created: at(1, n), updated: at(1, n) + 1,
   pages: [{ id: 'ss' + n, strokes: ink(0.1 + n * 0.1), images: [], pageHtml: `<div>DAY${n}-TEXT</div>` }] }));
@@ -18,7 +17,7 @@ const SETTLE_MS = 2500;          // > DAY_IDLE_MS (400) + IDLE_MS (120) + one da
 const PIXEL_DIFF = 64;           // a channel difference a person sees; live-vs-picture anti-aliasing measured <= 56
 const MAX_CHANGED = 0.002;       // a page moving 48 px changes several % of the view
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ template: 'plain', stationery: { id: 'cream-letter', source: 'bundled' }, pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
@@ -34,7 +33,7 @@ const changedShare = (f, a, b) => f.evaluate(async ([a, b, lim]) => {
 const boxes = (f) => f.evaluate(() => { const o = {}; for (const c of document.querySelectorAll('canvas.pans-pg')) { const r = c.getBoundingClientRect(); o[c.dataset.key] = `${r.top.toFixed(1)}/${r.height.toFixed(1)}`; }
   return { o, text: document.querySelector('.pan-textlayer').textContent, top: document.querySelector('.pan-stage').scrollTop }; });
 
-test('iPad, stationery days: a settle that opens another day moves no page and changes no pixel', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('iPad, stationery days: a settle that opens another day moves no page and changes no pixel', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true, deviceScaleFactor: 2 }); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
   const f = await openJournal(p);

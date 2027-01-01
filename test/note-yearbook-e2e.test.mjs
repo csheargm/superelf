@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext as ctx0, openJournal as open0, drawMode, showTopBar, notesDir, port, pageCmd } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalToday, journalContext as ctx0, openJournal as open0, drawMode, showTopBar, notesDir, port, pageCmd } from './helpers-note-link.mjs';
 // These tests pin the single-page Slide turn: portrait (no two-page spread) and the Slide style picked, as a user can.
 const newContext = (o = {}) => ctx0({ viewport: { width: 850, height: 1100 }, ...o });
 const openJournal = async (p) => { const f = await open0(p); await f.evaluate(() => { const b = document.querySelector('.pnb-curlcb'); if (b && b.checked) { b.checked = false; b.dispatchEvent(new Event('change')); } }); return f; };
@@ -14,13 +14,11 @@ import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-// The seeded days must be BEFORE today in this year: on Jan 1-2 there is no such day, so the suite says so.
-const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
 const page = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>` });
 const NOTES = [
   { id: 'jan1note', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [page('p1', 'JAN-ONE-A'), page('p2', 'JAN-ONE-B')] },
   { id: 'jan2note', created: at(Y, 1, 2, 8), updated: at(Y, 1, 2, 9), pages: [page('p3', 'JAN-TWO')] },
-  { id: 'oldnote', created: at(Y - 1, 12, 30, 8), updated: Date.now() - 60000, pages: [page('p4', 'LAST-YEAR')] },
+  { id: 'oldnote', created: at(Y - 1, 12, 30, 8), updated: journalToday - 60000, pages: [page('p4', 'LAST-YEAR')] },
 ];
 function seed() {
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
@@ -29,7 +27,7 @@ function seed() {
 }
 const index = () => readNoteJson(path.join(notesDir(), 'journal.json')).entries;
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const pageText = (f) => f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
@@ -39,7 +37,7 @@ const shellPref = (p, k) => p.evaluate((key) => localStorage.getItem(key), k);
 async function next(frame, want) { await pageCmd(frame, 'next'); await frame.waitForFunction((w) => document.querySelector('.pan-textlayer').textContent.includes(w), want, { timeout: 10000 }); await frame.page().waitForTimeout(450); }   // the flip animation settles (FLIP_MS + 40): a press mid-flip is ignored, as for a user
 async function prev(frame, want) { await pageCmd(frame, 'prev'); await frame.waitForFunction((w) => document.querySelector('.pan-textlayer').textContent.includes(w), want, { timeout: 10000 }); await frame.page().waitForTimeout(450); }   // the flip animation settles (FLIP_MS + 40): a press mid-flip is ignored, as for a user
 
-test('book OFF by default: the Journal opens as before, and a note\'s last page is the end', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('book OFF by default: the Journal opens as before, and a note\'s last page is the end', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage(); const frame = await openJournal(p);
   await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.trim(), null, { timeout: 10000 }).catch(() => {});   // the note may still be reading ("Opening…")
   assert.match(await pageText(frame), /LAST-YEAR/, 'OFF: opens the most recently edited note');
@@ -51,7 +49,7 @@ test('book OFF by default: the Journal opens as before, and a note\'s last page 
 
 // The switch lives in ⚙ Settings now (ADR 0053): its row and the Continuous-book tip there are pinned by note-float-e2e;
 // here the switch is driven through the same host the ⚙ row uses (PANoteDevice.yearBook).
-test('toggle ON (this device), opens at the end, flips across a day boundary, blank today page saved only after ink', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('toggle ON (this device), opens at the end, flips across a day boundary, blank today page saved only after ink', { skip, timeout: 180000 }, async () => {
   let ctx = await newContext(); let p = await ctx.newPage(); let frame = await openJournal(p);
   await frame.evaluate(() => PANoteDevice.yearBook.set(true));
   await waitFor(async () => (await shellPref(p, 'pa_yearbook')) === '1', 'the shell stored the device pref');
@@ -86,7 +84,7 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
     const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 31, isPrimary: true, clientX: x, clientY: y });
     c.dispatchEvent(ev('pointerdown', r.left + r.width * 0.8)); for (const f of [0.7, 0.55, 0.4]) c.dispatchEvent(ev('pointermove', r.left + r.width * f)); c.dispatchEvent(ev('pointerup', r.left + r.width * 0.3)); });
   await frame.waitForFunction(() => !document.querySelector('.pan-textlayer').textContent.trim(), null, { timeout: 10000 });
-  const today = new Date(); const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const today = new Date(journalToday); const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   assert.match(await dateLine(frame), new RegExp(`^周. ${ymd}$`), 'the blank page is dated today');
   assert.equal(await frame.evaluate(() => document.querySelector('.pan-next').disabled), true, 'nothing past the blank page');
   await p.waitForTimeout(1500);
@@ -119,7 +117,7 @@ test('toggle ON (this device), opens at the end, flips across a day boundary, bl
   await ctx.close();
 });
 
-test('自动隐藏顶栏 · Auto-hide top bar: off by default (the bar stays), ticked in ⚙ Settings it hides', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('自动隐藏顶栏 · Auto-hide top bar: off by default (the bar stays), ticked in ⚙ Settings it hides', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage(); const frame = await openJournal(p);
   await frame.waitForFunction(() => !!(window.PAAppBar && PAAppBar.state().mounted));
   await frame.evaluate(() => PAAppBar.hold(false));

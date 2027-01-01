@@ -14,10 +14,9 @@ import { readNoteJson } from '../lib/page-store.mjs';
 import { DRAG } from './helpers-select-drag.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, textMode, routeJournal } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, textMode, routeJournal } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const DAYS = ['d1', 'd2', 'd3'], PAGES = 4;
 const strokes = (tag) => Array.from({ length: 80 }, (_, i) => { const x = 0.06 + (i % 10) * 0.085, y = 0.08 + Math.floor(i / 10) * 0.12;
   return { id: `${tag}s${i}`, t: 'pen', c: '#222222', w: 0.004, p: [[x, y, 0.5], [x + 0.04, y + 0.02, 0.5]] }; });
@@ -31,7 +30,7 @@ function seed() {
   });
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 // Test-only hook in the served page (the product file is not changed): the open note, to count strokes per page.
@@ -98,7 +97,7 @@ const quiet = (f) => f.waitForFunction(() => __quiet(), null, { timeout: 30000 }
 // The swipes (px and ms at 820 px wide). FAST_SHORT: 27% of the width, under the 35% a slow drag needs.
 const FAST_SHORT = { dwell: 100, len: 220, dur: 160 }, QUICK = { dwell: 20, len: 330, dur: 140 }, LONG = { dwell: 30, len: 420, dur: 500 };
 
-test('[webkit-ci] every deliberate swipe turns the page: fast and short, back to back, slow and long', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('[webkit-ci] every deliberate swipe turns the page: fast and short, back to back, slow and long', { skip, timeout: 180000 }, async () => {
   const { ctx, frame } = await open();
   try {
     const lost = [];
@@ -137,7 +136,7 @@ const holdRead = (f, id) => f.evaluate((id) => { let open; const gate = new Prom
 // Control: the day's shown copy is on screen and its read has not landed (the pad marks the copy read-only).
 const reading = (f) => f.evaluate(() => !!document.querySelector('.pan.pans-ro'));
 
-test('[webkit-ci] pages turned on a day\'s shown copy stay turned when its read lands, and a stroke lands on the page shown', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('[webkit-ci] pages turned on a day\'s shown copy stay turned when its read lands, and a stroke lands on the page shown', { skip, timeout: 180000 }, async () => {
   const { ctx, frame } = await open();
   try {
     for (let i = 0; i < 3; i++) { await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK); await quiet(frame); }
@@ -161,7 +160,7 @@ test('[webkit-ci] pages turned on a day\'s shown copy stay turned when its read 
   } finally { await closeJournal(ctx); }
 });
 
-test('[webkit-ci] a swipe to another day while the day just turned to is still read waits, then turns', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('[webkit-ci] a swipe to another day while the day just turned to is still read waits, then turns', { skip, timeout: 180000 }, async () => {
   const { ctx, frame } = await open();
   try {
     for (let i = 0; i < 3; i++) { await frame.evaluate((o) => __swipe({ ...o, dir: -1 }), QUICK); await quiet(frame); }
@@ -179,7 +178,7 @@ test('[webkit-ci] a swipe to another day while the day just turned to is still r
   } finally { await closeJournal(ctx); }
 });
 
-test('[webkit-ci] 无页可翻时横扫不清除选择 · a sideways selection with no page to turn to keeps its selection', { skip: skip || tooEarly, timeout: 90000 }, async () => {
+test('[webkit-ci] 无页可翻时横扫不清除选择 · a sideways selection with no page to turn to keeps its selection', { skip, timeout: 90000 }, async () => {
   const { ctx, frame } = await open();
   try {
     await frame.evaluate(() => openEntry('d1'));   // eslint-disable-line no-undef
@@ -197,7 +196,7 @@ test('[webkit-ci] 无页可翻时横扫不清除选择 · a sideways selection w
     assert.deepEqual(await where(frame).then((w) => [w.id, w.lbl]), ['d1', '1 / 4'], 'and no page turned');
   } finally { await closeJournal(ctx); }
 });
-for (const mode of ['select', 'text']) test(`[webkit-ci] ${mode} stays active when swiping within and across Journal entries`, { skip: skip || tooEarly, timeout: 90000 }, async () => {
+for (const mode of ['select', 'text']) test(`[webkit-ci] ${mode} stays active when swiping within and across Journal entries`, { skip, timeout: 90000 }, async () => {
   const { ctx, frame } = await open();
   try {
     if (mode === 'text') await textMode(frame);
@@ -224,7 +223,7 @@ for (const mode of ['select', 'text']) test(`[webkit-ci] ${mode} stays active wh
   } finally { await closeJournal(ctx); }
 });
 
-for (const device of ['iPhone', 'iPhone typing', 'iPad', 'iPad landscape', 'desktop']) test(`[webkit-ci] ${device} Text curl crosses dates`, { skip: skip || tooEarly, timeout: 60000 }, async () => {
+for (const device of ['iPhone', 'iPhone typing', 'iPad', 'iPad landscape', 'desktop']) test(`[webkit-ci] ${device} Text curl crosses dates`, { skip, timeout: 60000 }, async () => {
   const { ctx, frame } = await open(device);
   try {
     await frame.evaluate(() => pad.goPage(0));
@@ -266,7 +265,7 @@ for (const device of ['iPhone', 'iPhone typing', 'iPad', 'iPad landscape', 'desk
   } finally { await closeJournal(ctx); }
 });
 
-test('[webkit-ci] iPhone Text keeps short drags on the page and accepts deliberate thumb turns across dates', { skip: skip || tooEarly, timeout: 60000 }, async () => {
+test('[webkit-ci] iPhone Text keeps short drags on the page and accepts deliberate thumb turns across dates', { skip, timeout: 60000 }, async () => {
   const { ctx, frame } = await open('iPhone');
   try {
     await frame.evaluate(() => pad.goPage(0));

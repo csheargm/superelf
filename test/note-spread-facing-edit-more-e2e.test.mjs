@@ -14,15 +14,14 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, textMode, drawMode } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalToday, journalContext as newContext, openJournal, notesDir, textMode, drawMode } from './helpers-note-link.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
 const PCS = [1, 1, 2, 1];                        // pages per day, oldest first; the last day ends last year's book
 const ids = PCS.map((_, i) => `d${i}`);
-const today = new Date(); today.setHours(9, 0, 0, 0); today.setFullYear(today.getFullYear() - 1);   // this date, last year
+const today = new Date(journalToday); today.setHours(9, 0, 0, 0); today.setFullYear(today.getFullYear() - 1);   // this date, last year
 const createdOf = (i) => today.getTime() - (PCS.length - 1 - i) * 864e5;
-const tooEarly = new Date(createdOf(0)).getFullYear() !== today.getFullYear() ? 'needs four days of this year (runs from Jan 4)' : false;
 const WAIT_MS = 15000;   // a day's open, a save, under load: as the other spread suites (guessed margin)
 const VP = { width: 1280, height: 800 };
 function seed() {
@@ -46,7 +45,7 @@ async function diskIs(page, want, what) { let got = null;
   for (const t0 = Date.now(); Date.now() - t0 < WAIT_MS;) { got = disk(); if (JSON.stringify(got) === JSON.stringify(want)) return; await page.waitForTimeout(200); }
   assert.deepEqual(got, want, what); }
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 async function open(ctx) {
@@ -84,7 +83,7 @@ async function open(ctx) {
   return { page, frame, errs, day, tool, stroke, fingerTap, typeWord, flush, quiet, at };
 }
 
-test(`${ENGINE} spread, mouse: a press on the facing page with unsaved ink on the live page keeps both, on disk and after a reload`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} spread, mouse: a press on the facing page with unsaved ink on the live page keeps both, on disk and after a reload`, { skip, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: VP });
   try {
     let A = await open(ctx); const want = SEEDED();
@@ -122,7 +121,7 @@ test(`${ENGINE} spread, mouse: a press on the facing page with unsaved ink on th
 // slide and was refused (CI 2026-12-18: 'refused-flipping'; a mouse press now ends a slide as a nib does,
 // test/note-flip-settle-mouse). With continuous pages (docs/adr/0066) that press opens the day IN PLACE, with no slide: the
 // press's own stroke and a stroke made at once after it are both on that day, once each, and no slide ever shows.
-test(`${ENGINE} spread, mouse: a stroke made at once after the press that opened the next day is drawn on that day, once; no slide`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} spread, mouse: a stroke made at once after the press that opened the next day is drawn on that day, once; no slide`, { skip, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: VP });
   try {
     const A = await open(ctx); const want = SEEDED();
@@ -139,7 +138,7 @@ test(`${ENGINE} spread, mouse: a stroke made at once after the press that opened
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} spread, finger: in T a tap on this note's page or the sheet places the caret there, on the next day only opens it; in Draw too`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} spread, finger: in T a tap on this note's page or the sheet places the caret there, on the next day only opens it; in Draw too`, { skip, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: VP, hasTouch: true });
   try {
     const A = await open(ctx); const want = SEEDED();
@@ -166,7 +165,7 @@ test(`${ENGINE} spread, finger: in T a tap on this note's page or the sheet plac
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} spread, mouse, offline: the empty sheet takes the stroke; the next day opens or says why; nothing lost or misplaced`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} spread, mouse, offline: the empty sheet takes the stroke; the next day opens or says why; nothing lost or misplaced`, { skip, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: VP });
   try {
     const A = await open(ctx); const want = SEEDED();
@@ -200,7 +199,7 @@ test(`${ENGINE} spread, mouse, offline: the empty sheet takes the stroke; the ne
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} spread, mouse: the empty sheet is stored only once it holds something; a Select click, an empty box or a caret leave no page`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} spread, mouse: the empty sheet is stored only once it holds something; a Select click, an empty box or a caret leave no page`, { skip, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: VP });
   try {
     const A = await open(ctx); const want = SEEDED();
@@ -230,7 +229,7 @@ test(`${ENGINE} spread, mouse: the empty sheet is stored only once it holds some
 
 // Review blocker: marks under STRAY_INK_SPAN (1% of the page width) on the sheet were dropped at save. Three 3 px marks, the
 // first one the press that takes the sheet, the next two on the sheet now live (side 0 = the live page, wherever it sits).
-test(`${ENGINE} spread, mouse: tiny marks on the empty sheet (a dot, a period, a tick) are stored, on disk and after a reload`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} spread, mouse: tiny marks on the empty sheet (a dot, a period, a tick) are stored, on disk and after a reload`, { skip, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: VP });
   try {
     let A = await open(ctx); const want = SEEDED();

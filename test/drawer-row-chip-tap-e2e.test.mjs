@@ -16,7 +16,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalToday, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
@@ -27,7 +27,7 @@ const allTipsSeen = (f) => f.evaluate(() => PAAppPrefs.patch({ tipsSeen: PATips.
 // Three typed notes, each with #tags in its text (the node's index reads them; the rows show them as chips).
 const FIVE = '#prayer #family #grace #hope #love';
 function seed(tag, texts = [FIVE, FIVE, FIVE]) {
-  const d = notesDir(); fs.mkdirSync(d, { recursive: true }); const now = Date.now();
+  const d = notesDir(); fs.mkdirSync(d, { recursive: true }); const now = journalToday;
   const list = texts.map((t, i) => ({ id: `${tag}n${i + 1}`, created: now - (i + 1) * 3600000, text: t,
     pages: [{ id: `${tag}p${i + 1}`, strokes: [], images: [], pageHtml: `<div>${t}</div><div>Note ${i + 1} body</div>` }] }));
   for (const n of list) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));

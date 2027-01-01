@@ -12,13 +12,13 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, textMode } from './helpers-note-link.mjs';
-import { ENGINE, tooEarly, ids, seed, disk, diskText, diskWait, open, near, WAIT_MS } from './helpers-spread-days.mjs';
+import { skip, setup, teardown, journalContext as newContext, textMode } from './helpers-note-link.mjs';
+import { ENGINE, ids, seed, disk, diskText, diskWait, open, near, WAIT_MS } from './helpers-spread-days.mjs';
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
-test(`${ENGINE} the next day's page on the right stays there when a stroke opens it; the stroke is kept there; the day before's page opens in place too`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} the next day's page on the right stays there when a stroke opens it; the stroke is kept there; the day before's page opens in place too`, { skip, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const A = await open(ctx);
@@ -58,7 +58,7 @@ test(`${ENGINE} the next day's page on the right stays there when a stroke opens
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} turning across three days of 1, 2 and 3 pages shows each spread once, in order (‹ › and swipes); a same-day right page edits on the first press`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} turning across three days of 1, 2 and 3 pages shows each spread once, in order (‹ › and swipes); a same-day right page edits on the first press`, { skip, timeout: 300000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const A = await open(ctx);
@@ -83,7 +83,7 @@ test(`${ENGINE} turning across three days of 1, 2 and 3 pages shows each spread 
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} a spread shared by two days curls during the drag in either direction`, { skip: skip || tooEarly, timeout: 90000 }, async () => {
+test(`[webkit-ci] ${ENGINE} a spread shared by two days curls during the drag in either direction`, { skip, timeout: 90000 }, async () => {
   seed([1, 1, 1, 1]);
   const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true, reducedMotion: 'no-preference' });
   try {
@@ -106,7 +106,7 @@ test(`[webkit-ci] ${ENGINE} a spread shared by two days curls during the drag in
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} two-page entries expose the outer page of the adjacent date before lift`, { skip: skip || tooEarly, timeout: 90000 }, async () => {
+test(`[webkit-ci] ${ENGINE} two-page entries expose the outer page of the adjacent date before lift`, { skip, timeout: 90000 }, async () => {
   seed([2, 2]);
   const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true, reducedMotion: 'no-preference' });
   try {

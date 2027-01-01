@@ -5,10 +5,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
 const ink = [{ t: 'pen', c: '#000', w: 0.004, p: [[0.1, 0.1, 0.5], [0.5, 0.2, 0.5], [0.9, 0.3, 0.5]] }];
 const NOTES = [
   { id: 'p1note', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [{ id: 'x1', strokes: [], images: [], pageHtml: '<div>ONE-A</div>' }] },
@@ -17,7 +16,7 @@ const NOTES = [
     { id: 'y2', strokes: ink, images: [], pageHtml: '<div>TWO-INK</div>' },
     { id: 'y3', strokes: [], images: [], pageHtml: '<div>TWO-LAST</div>' }] },
 ];
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
@@ -29,7 +28,7 @@ async function toMiddle(f, sel) {
     const r = el.getBoundingClientRect(), sr = st.getBoundingClientRect(); st.scrollTop += (r.top + r.height / 2) - (sr.top + sr.height / 2); }, sel);
 }
 
-test('phone: a page with ink and a text page change the zoom; the view stays on the page scrolled to', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('phone: a page with ink and a text page change the zoom; the view stays on the page scrolled to', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
   const f = await openJournal(p);

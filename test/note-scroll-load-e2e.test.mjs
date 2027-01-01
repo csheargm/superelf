@@ -10,17 +10,16 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const HOLD_MS = 4000;          // every node read waits this long: longer than the whole scripted scroll's day openings
 const PAGE_COST_MS = 40;   // guessed: the extra main-thread time one heavy page costs on an iPad over this Mac (Mac: ~7 ms measured)
 const heavy = (k) => Array.from({ length: 1200 }, (_, s) => ({ t: 'pen', c: '#123a80', w: 0.003,
   p: Array.from({ length: 30 }, (_, i) => [0.05 + (i / 30) * 0.9, 0.05 + ((s * 7 + k) % 120) / 100 + Math.sin(i / 3) * 0.004, 0.5]) }));
 const NOTES = [1, 2, 3].map((d) => ({ id: `ld${d}`, created: at(1, d, 8), updated: at(1, d, 9),
   pages: [{ id: `ld${d}a`, strokes: heavy(d), images: [], pageHtml: `<div>LOAD-${d}</div>` }, { id: `ld${d}b`, strokes: heavy(d + 5), images: [], pageHtml: `<div>LOAD-${d}-B</div>` }] }));
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
@@ -38,7 +37,7 @@ const SCROLL = async ({ px, n }) => { const st = document.querySelector('.pan-st
       const k = cv.dataset.key; const c = vis && !k.startsWith('blank:') && !cv._inked ? (run.get(k) || 0) + 1 : 0; run.set(k, c); if (c > worst) { worst = c; window.__worstWho = [k, cv.dataset.d, cv.dataset.i, cv.width, !!cv._painted, cv._sig ? 1 : 0, Math.round(r.top - sr.top), Math.round(r.height)]; } } }
   return worst; };
 
-test('scroll view under iPad-like load: a visited page is never blank in view, and never waits on the node', { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test('scroll view under iPad-like load: a visited page is never blank in view, and never waits on the node', { skip, timeout: 240000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 } }); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame */ } });
   // The hold, in every frame (WebKit reads through the page's own fetch): set once the visits are done.

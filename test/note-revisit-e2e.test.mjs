@@ -9,10 +9,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, pageCmd } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, pageCmd } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 // TIME, RELATIVE, PRINTED ONLY (the gate is the held-read test below; CI 2026-12-12: a fixed 50 or 150 ms bar failed on shared runners at 155-296 ms). The bound is set by a
 // baseline measured in the same run on the same machine: one full redraw of the open note (canvases sized, page drawn).
 // A backstop for a gross return (several redraws, or a parse on the turn), not a fine timer: measured here (dev Mac,
@@ -29,7 +28,7 @@ function seed() {
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const IPAD13 = { viewport: { width: 1032, height: 1376 } };
@@ -59,7 +58,7 @@ async function turn(p, frame, k, want, reads) {
 }
 
 for (const scroll of [false, true]) {
-  test(`a revisited note shows from memory at once (${scroll ? 'scroll' : 'flip'} view): no network wait, no blank frame, no long task`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+  test(`a revisited note shows from memory at once (${scroll ? 'scroll' : 'flip'} view): no network wait, no blank frame, no long task`, { skip, timeout: 240000 }, async () => {
     const ctx = await newContext(IPAD13); const p = await ctx.newPage();
     await p.addInitScript((s) => { try { localStorage.setItem('pa_yearbook', '1'); localStorage.setItem('pa_notescroll', s ? '1' : '0'); } catch { /* app frame */ } }, scroll);
     const reads = [];

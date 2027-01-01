@@ -6,14 +6,14 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalToday, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const CREAM = [0xfb, 0xf5, 0xe6];   // PAPER_BGS 'Cream' in web/note-ui.inline.html
 before(async () => {
   if (skip) return;
   await setup({ from: path.join('workspace.example', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
-  const t = Date.now() - 86400000, pg = { id: 'p0', created: t, updated: t, strokes: [], pageHtml: '<div>yesterday</div>', images: [] };
+  const t = journalToday - 86400000, pg = { id: 'p0', created: t, updated: t, strokes: [], pageHtml: '<div>yesterday</div>', images: [] };
   fs.writeFileSync(path.join(d, 'entry-old.json'), JSON.stringify({ v: 2, id: 'old', created: t, updated: t, template: 'ruled', bgColor: '#fbf5e6', pages: [pg] }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: [{ id: 'old', title: 'old', created: t, updated: t, preview: '' }] }));
 });

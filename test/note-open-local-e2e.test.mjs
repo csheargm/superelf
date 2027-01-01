@@ -9,17 +9,16 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, pageCmd, drawMode } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, pageCmd, drawMode } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const HOLD_MS = 4000;   // longer than any instant picture may take; a page that waited on the node would show the pill
 const ink = (k) => Array.from({ length: 30 }, (_, s) => ({ c: '#123a80', w: 0.004, p: [[0.1, 0.1 + s * 0.02 + k * 0.001, 0.5], [0.8, 0.1 + s * 0.02, 0.5]] }));
 const NOTES = [1, 2, 3].map((d) => ({ id: `ol${d}`, created: at(1, d, 8), updated: at(1, d, 9), pages: [{ id: `ol${d}p`, strokes: ink(d), images: [], pageHtml: `<div>LOCAL-${d}</div>` }] }));
 const file = (id) => path.join(notesDir(), `entry-${id}.json`);
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(file(n.id), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
@@ -42,7 +41,7 @@ const ARM = () => { const w = window.__ol = { pill: 0, firstInk: null, run: true
     if (w.firstInk === null && document.querySelector('.pan-textlayer').textContent.includes('LOCAL-2')) w.firstInk = inked(); requestAnimationFrame(tick); };
   requestAnimationFrame(tick); };
 
-for (const [scroll, away] of [[false, false], [true, false], [false, true]]) test(`a day this device holds opens with its ink at once; a stroke written before the fresh copy lands is kept (${scroll ? 'scroll' : 'flip'} view${away ? ', then another note and a reload inside the read' : ''})`, { skip: skip || tooEarly, timeout: 120000 }, async () => {
+for (const [scroll, away] of [[false, false], [true, false], [false, true]]) test(`a day this device holds opens with its ink at once; a stroke written before the fresh copy lands is kept (${scroll ? 'scroll' : 'flip'} view${away ? ', then another note and a reload inside the read' : ''})`, { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 820, height: 1180 } }); const p = await ctx.newPage();
   await p.addInitScript((s) => { try { localStorage.setItem('pa_yearbook', '1'); localStorage.setItem('pa_notescroll', s ? '1' : '0'); } catch { /* app frame */ } }, scroll);
   let hold = false, held = 0;

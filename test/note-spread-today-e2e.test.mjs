@@ -16,15 +16,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, notesDir, textMode, drawMode } from './helpers-note-link.mjs';
-import { ENGINE, tooEarly, seed, disk, diskWait, open, near, WAIT_MS } from './helpers-spread-days.mjs';
+import { skip, setup, teardown, journalToday, journalContext as newContext, notesDir, textMode, drawMode } from './helpers-note-link.mjs';
+import { ENGINE, seed, disk, diskWait, open, near, WAIT_MS } from './helpers-spread-days.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const LAST = [1, 2, 3, 1];     // seven pages before today: d3 starts on the left, today's blank page on its right
 const D3 = 6;                  // d3's page colour (COLS index: the seventh notebook page)
 const counts = (all) => all.map((d) => d.map((p) => p.length));
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 // d3 open (the year's last day, on the left), the pen picked: [d3#1 | today's blank page].
@@ -36,7 +36,7 @@ async function atYearEnd(ctx) {
   return { A, L: s[0].r, R: s[1].r };
 }
 
-test(`${ENGINE} › from the year's last day opens today's blank page in place: no slide, the last day's page shown once`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} › from the year's last day opens today's blank page in place: no slide, the last day's page shown once`, { skip, timeout: 240000 }, async () => {
   seed(LAST); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, L, R } = await atYearEnd(ctx);
@@ -66,7 +66,7 @@ const words = (A) => A.frame.evaluate(() => { const w = window.__said = [];
     .observe(document.body, { childList: true, characterData: true, subtree: true }); });
 const NOT_KEPT = /这一笔没有记下，请再写一次/;
 
-test(`${ENGINE} a stroke on today's blank page beside the last day opens it in place; the stroke is not kept, and the reader is told`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a stroke on today's blank page beside the last day opens it in place; the stroke is not kept, and the reader is told`, { skip, timeout: 240000 }, async () => {
   seed(LAST); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, R } = await atYearEnd(ctx); await words(A);
@@ -87,9 +87,9 @@ test(`${ENGINE} a stroke on today's blank page beside the last day opens it in p
 
 // REVIEW ROUND 4 (a regression vs main): when the year's last day IS today, the slot past it is that note's next sheet, not
 // a second blank page for today, so the pen stroke there is kept as today's new page (main kept it; round 3 dropped it).
-test(`${ENGINE} the last day dated today: a stroke on the facing slot is kept as its new page, no new entry, no "not kept" word`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} the last day dated today: a stroke on the facing slot is kept as its new page, no new entry, no "not kept" word`, { skip, timeout: 240000 }, async () => {
   seed(LAST);
-  const today = new Date(); today.setHours(0, 0, 1, 0); const t = today.getTime();   // today, earlier than now
+  const today = new Date(journalToday); today.setHours(0, 0, 1, 0); const t = today.getTime();   // today, earlier than now
   const f = path.join(notesDir(), 'entry-d3.json'), idx = path.join(notesDir(), 'journal.json');
   fs.writeFileSync(f, JSON.stringify(Object.assign(readNoteJson(f), { created: t, updated: t })));
   const j = readNoteJson(idx); j.entries.find((e) => e.id === 'd3').created = t; fs.writeFileSync(idx, JSON.stringify(j));
@@ -107,7 +107,7 @@ test(`${ENGINE} the last day dated today: a stroke on the facing slot is kept as
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} Text and Select on today's blank page beside the last day: the press only opens it in place, the tool kept; the next press edits there`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} Text and Select on today's blank page beside the last day: the press only opens it in place, the tool kept; the next press edits there`, { skip, timeout: 240000 }, async () => {
   seed(LAST); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, R } = await atYearEnd(ctx);
@@ -138,7 +138,7 @@ test(`${ENGINE} Text and Select on today's blank page beside the last day: the p
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} a next day saved before notebook ids (text only): the first stroke is not kept, said; the day opens unchanged`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a next day saved before notebook ids (text only): the first stroke is not kept, said; the day opens unchanged`, { skip, timeout: 240000 }, async () => {
   seed([1, 1]);
   const f = path.join(notesDir(), 'entry-d1.json'), old = readNoteJson(f);
   fs.writeFileSync(f, JSON.stringify({ v: 1, id: 'd1', created: old.created, updated: old.updated, text: '<p>An old day.</p>', draw: null }));
@@ -175,7 +175,7 @@ const palm = async (A, r, id) => { await ptr(A, '.pan-ink', 'pointerdown', 'touc
   for (let i = 1; i <= 6; i++) await ptr(A, '.pan-ink', 'pointermove', 'touch', id, r, 0.4 + i * 0.04, 0.52);
   await ptr(A, '.pan-ink', 'pointerup', 'touch', id, r, 0.64, 0.52); };
 
-test(`${ENGINE} a palm on the live page while a pen stroke from the next day's picture is down draws nothing, before or after that day opens`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a palm on the live page while a pen stroke from the next day's picture is down draws nothing, before or after that day opens`, { skip, timeout: 240000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   await ctx.addInitScript(() => { try { localStorage.setItem('pa_fingerdraw', '1'); } catch { /* the app's sandboxed frame has no storage */ } });
   try {

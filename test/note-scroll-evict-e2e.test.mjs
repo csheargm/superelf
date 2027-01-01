@@ -11,11 +11,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d) => new Date(Y, m - 1, d, 8).getTime();
 const DAYS = 10, PAGES = 3, CACHE_NOTES = 6;   // the open day + its four neighbours + one more fit; four notes do not
-const tooEarly = Date.now() < at(1, DAYS + 1) ? `needs ${DAYS} earlier days in this year` : false;
 const ink = (k) => [0.15, 0.5, 0.8].map((y) => ({ t: 'pen', c: '#000', w: 0.004, p: [[0.1, y, 0.5], [0.5, y + 0.03 * (k % 3), 0.5], [0.9, y, 0.5]] }));
 const NOTES = Array.from({ length: DAYS }, (_, i) => ({ id: 'ev' + (i + 1), created: at(1, i + 1), updated: at(1, i + 1) + 1,
   pages: Array.from({ length: PAGES }, (_, j) => ({ id: `ev${i + 1}p${j}`, strokes: ink(i + j), images: [], pageHtml: `<div>D${i + 1}P${j + 1}</div>` })) }));
@@ -23,7 +22,7 @@ const KEY = (day, i) => at(1, day) + ':' + i;
 const MOVE_MAX_PX = 1;          // a page may sit one px off after a relayout (scrollTop is whole px, page tops are not)
 const REST_MS = 1500;           // > IDLE_MS (120) + DAY_IDLE_MS (400) + one relayout; the fill waits 1000 ms after a scroll
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '', pc: n.pages.length })) })); });   // pc: the page count a real saved row carries
@@ -53,7 +52,7 @@ function same(a, b, what) {
   assert.equal(b.label, a.label, `${what}: the page number stayed`);
 }
 
-test('a day whose copy leaves memory keeps its pages: the view and the page number do not move', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a day whose copy leaves memory keeps its pages: the view and the page number do not move', { skip, timeout: 120000 }, async () => {
   const { ctx, p, f } = await open();
   await f.waitForFunction((n) => document.querySelectorAll('canvas.pans-pg[data-d="-1"][data-ready="1"]').length === n, PAGES, { timeout: 15000 });
   // The top of the view is 60% into the LAST page of the day before; the middle of the view is in the open day, so no day opens.
@@ -71,7 +70,7 @@ test('a day whose copy leaves memory keeps its pages: the view and the page numb
   await ctx.close();
 });
 
-test('a full memory is left alone: the idle fill reads nothing more, and the days next to the reader keep their copies', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a full memory is left alone: the idle fill reads nothing more, and the days next to the reader keep their copies', { skip, timeout: 120000 }, async () => {
   const { ctx, p, f } = await open({ cacheNotes: CACHE_NOTES });
   const held = () => f.evaluate(() => VISITS.ids().slice().sort().join(','));
   const near = (day) => [1, 2, 3, 4].map((d) => 'ev' + (day - d)).filter((id) => Number(id.slice(2)) >= 1);
@@ -92,7 +91,7 @@ test('a full memory is left alone: the idle fill reads nothing more, and the day
   await ctx.close();
 });
 
-test('a memory full by BYTES is left alone too, and the fill reads again once room is free', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a memory full by BYTES is left alone too, and the fill reads again once room is free', { skip, timeout: 120000 }, async () => {
   const { ctx, p, f } = await open({ cacheBytesOf: CACHE_NOTES });
   await f.waitForFunction((n) => VISITS.ids().length === n, CACHE_NOTES, { timeout: 20000 });   // CONTROL: the byte cap is what filled (10 notes, far under the note cap)
   let reads = 0; p.on('request', (r) => { if (/entry-ev\d+/.test(decodeURIComponent(r.url()))) reads++; });
@@ -108,7 +107,7 @@ test('a memory full by BYTES is left alone too, and the fill reads again once ro
   await ctx.close();
 });
 
-test('with memory full, flicks across days settle with every page where it was', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('with memory full, flicks across days settle with every page where it was', { skip, timeout: 180000 }, async () => {
   const { ctx, p, f } = await open({ cacheNotes: CACHE_NOTES });
   await f.waitForFunction((n) => VISITS.ids().length === n, CACHE_NOTES, { timeout: 20000 });
   // Flicks of several lengths, mostly back in time, one of them resumed 600 ms after it stopped (a day is opening then).
@@ -127,7 +126,7 @@ test('with memory full, flicks across days settle with every page where it was',
 // lands (the idle fill) after the reader's scroll moved the view but before its scroll event. Without the column's
 // unseen() check that relayout ran at once and took the new place as its own write, so the scroll event counted as
 // no scroll, and the settle never opened the day under the middle. Forced here in one task: scroll, then a copy lands.
-test('a copy that lands between a scroll and its scroll event does not swallow the scroll: the day in the middle opens', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a copy that lands between a scroll and its scroll event does not swallow the scroll: the day in the middle opens', { skip, timeout: 120000 }, async () => {
   const { ctx, p, f } = await open();
   await f.waitForFunction((n) => document.querySelectorAll('canvas.pans-pg[data-d="-1"][data-ready="1"]').length === n, PAGES, { timeout: 15000 });
   const far = DAYS - 5;   // a day far above the view: its copy going moves no page in view (its heights are remembered)
@@ -143,7 +142,7 @@ test('a copy that lands between a scroll and its scroll event does not swallow t
   await ctx.close();
 });
 
-test('a day that finishes opening while the reader scrolls on keeps the place (the relayout that waited is not a jump)', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a day that finishes opening while the reader scrolls on keeps the place (the relayout that waited is not a jump)', { skip, timeout: 120000 }, async () => {
   const { ctx, p, f } = await open();
   await f.waitForFunction((n) => document.querySelectorAll('canvas.pans-pg[data-d="-1"][data-ready="1"]').length === n, PAGES, { timeout: 15000 });
   // A finger lands at the very moment the day starts to open (the column counts fingers by the touch list of

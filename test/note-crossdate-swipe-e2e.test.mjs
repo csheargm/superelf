@@ -8,14 +8,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext as ctx0, openJournal as open0, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as ctx0, openJournal as open0, notesDir } from './helpers-note-link.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 // These tests pin the single-page Slide turn: portrait (no two-page spread) and the Slide style picked, as a user can.
 const newContext = (o = {}) => ctx0({ viewport: { width: 850, height: 1100 }, ...o });
 const openJournal = async (p) => { const f = await open0(p); await f.evaluate(() => { const b = document.querySelector('.pnb-curlcb'); if (b && b.checked) { b.checked = false; b.dispatchEvent(new Event('change')); } }); return f; };
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
 const page = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>` });
 // A thick black bar across the middle of Jan 1's LAST page: the pixel the peek test looks for.
 const INK = { t: 'pen', c: '#000000', w: 0.03, p: [[0.2, 0.5, 0.5], [0.5, 0.5, 0.5], [0.8, 0.5, 0.5]] };
@@ -28,7 +27,7 @@ function seed() {
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const has = (f, w) => f.waitForFunction((x) => document.querySelector('.pan-textlayer').textContent.includes(x), w, { timeout: 10000 });
@@ -58,7 +57,7 @@ const SLIDE_FRAMES = 2;
 const between = (ms) => ms.filter((m) => { const x = /^matrix\(([^)]+)\)$/.exec(m); if (!x) return false;
   const tx = Math.abs(parseFloat(x[1].split(',')[4])); return tx > 1; });
 
-test('a cross-date swipe follows the finger and slides like an in-note flip, both ways', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('a cross-date swipe follows the finger and slides like an in-note flip, both ways', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
@@ -117,7 +116,7 @@ test('a cross-date swipe follows the finger and slides like an in-note flip, bot
 // The held-back read is released by the test (a gate), not by a 1.5 s timer: on a loaded CI runner the evaluate round
 // trips between the renewed claim and the control outlasted the timer, so the day was already read (run 48442558205).
 const HOLD_MS = 1500;   // the slide-watch budget after release (guessed; the 3 s slack below covers a slow runner)
-test('a cross-date swipe to a day that was NOT read ahead still follows the finger, slides and lands', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a cross-date swipe to a day that was NOT read ahead still follows the finger, slides and lands', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   let held = false, open = () => {}; const gate = new Promise((x) => { open = x; });
   await ctx.route(/entry-jan1note/, async (r) => { if (held) await gate; await r.continue().catch(() => { /* the context closed first */ }); });
@@ -154,7 +153,7 @@ test('a cross-date swipe to a day that was NOT read ahead still follows the fing
 // see-through, and must say it is opening. Measured with the neighbour NOT read ahead (the worst case).
 const lum = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); if (!m) return -1; const [r, g, b, a = 1] = m[1].split(',').map(Number);
   return a < 1 ? -1 : 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-test('[webkit-ci] a cross-day drag in dark mode shows a paper page, never a dark or empty one', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a cross-day drag in dark mode shows a paper page, never a dark or empty one', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ colorScheme: 'dark' }); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
@@ -176,7 +175,7 @@ test('[webkit-ci] a cross-day drag in dark mode shows a paper page, never a dark
 // 跨日真页预览 · Owner iPad 2026-12-08: the incoming page of a cross-day drag is the REAL neighbour page, as an
 // in-note drag shows, not a blank. With Jan 1 read ahead, a backward drag from Jan 2 must show Jan 1's LAST page
 // under the finger: its text in the DOM and its ink in the drawn pixels, before release.
-test('[webkit-ci] a cross-day drag shows the read-ahead neighbour page (text and ink) under the finger', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a cross-day drag shows the read-ahead neighbour page (text and ink) under the finger', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
@@ -202,7 +201,7 @@ test('[webkit-ci] a cross-day drag shows the read-ahead neighbour page (text and
 
 // Owner Simulator check 2026-12-08: the book turned on AFTER the day opened read nothing ahead, so the first
 // cross-day drag had no neighbour to show. Turning the book on must read both neighbours at once.
-test('turning the book on after a day is open reads its neighbour ahead at once', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('turning the book on after a day is open reads its neighbour ahead at once', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
@@ -216,7 +215,7 @@ test('turning the book on after a day is open reads its neighbour ahead at once'
 
 // GPT r2 (2026-12-08): a read-ahead copy whose page cannot be drawn (a stroke with a null point) threw inside the
 // drag before the drag was recorded, so release never ended it and the Journal stayed stuck mid-flip.
-test('[webkit-ci] a neighbour copy that cannot be drawn falls back to paper, and the drag still ends', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a neighbour copy that cannot be drawn falls back to paper, and the drag still ends', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
@@ -237,7 +236,7 @@ test('[webkit-ci] a neighbour copy that cannot be drawn falls back to paper, and
 
 // GPT r2: a cross-day drag that falls short snaps back; the neighbour page must stay on the exposed strip until
 // the slide is over, not switch to the current day mid-slide.
-test('[webkit-ci] a short cross-day drag snaps back with the neighbour page still showing until it settles', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a short cross-day drag snaps back with the neighbour page still showing until it settles', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
@@ -253,7 +252,7 @@ test('[webkit-ci] a short cross-day drag snaps back with the neighbour page stil
 });
 
 // GPT r2: the book's preference listens to the shell only; a message from anyone else changes nothing.
-test('a prefs message from a sender that is not the shell cannot turn the book on', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a prefs message from a sender that is not the shell cannot turn the book on', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);
@@ -268,7 +267,7 @@ test('a prefs message from a sender that is not the shell cannot turn the book o
 
 // GPT r3: the same undrawable copy on a COMMITTED turn reached reload() as its preview and threw before the
 // real read. The turn must still land on the neighbour day, read from disk.
-test('[webkit-ci] a committed cross-day turn with an undrawable copy still opens the real neighbour day', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a committed cross-day turn with an undrawable copy still opens the real neighbour day', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);

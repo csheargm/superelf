@@ -8,12 +8,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, drawMode } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, drawMode } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const ink = [{ t: 'pen', c: '#000', w: 0.006, p: [[0.1, 0.12, 0.6], [0.5, 0.2, 0.6], [0.9, 0.3, 0.6]] }];
 const day = (n) => ({ id: `day${n}`, created: at(Y, 1, n, 8), updated: at(Y, 1, n, 9),
   pages: [{ id: `p${n}a`, strokes: ink, images: [], pageHtml: `<div>DAY${n}-TEXT</div>` }, { id: `p${n}b`, strokes: [], images: [], pageHtml: `<div>DAY${n}-B</div>` }] });
@@ -24,7 +23,7 @@ function seed() {
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
 const onDiskNote = (id) => { try { return readNoteJson(path.join(notesDir(), `entry-${id}.json`)); } catch { return null; /* mid-write: the next poll reads it */ } };
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const IPAD13 = { viewport: { width: 1032, height: 1376 } };   // iPad Air 13-inch portrait in CSS px: the largest page a user sees
@@ -40,7 +39,7 @@ const drawn = (f, sel) => f.evaluate(async (s) => { const st = document.querySel
   return { text: band(8, 88), ink: band(90, 250) }; }, sel);   // text band: line 1 is centred between rules 1 and 2 (owner 2026-12-12), lower than the old baseline-on-rule row
 const liveTop = (f) => f.evaluate(() => document.querySelector('.pan-pageInner').getBoundingClientRect().top);
 
-test('scroll view runs straight across three notes: text and ink on each, far pages released, pen lands on page 2, no jump', { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test('scroll view runs straight across three notes: text and ink on each, far pages released, pen lands on page 2, no jump', { skip, timeout: 240000 }, async () => {
   const ctx = await newContext(IPAD13); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
   const frame = await openJournal(p);

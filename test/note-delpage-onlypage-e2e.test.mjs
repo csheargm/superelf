@@ -12,12 +12,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalToday, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const ink = [{ id: 'k1', t: 'pen', c: '#000', w: 0.006, p: [[0.1, 0.12, 0.6], [0.5, 0.2, 0.6], [0.9, 0.3, 0.6]] }];
 const pg = (id, text) => ({ id, strokes: ink.map((s) => ({ ...s, id: id + s.id })), images: [], pageHtml: `<div>${text}</div>` });
 // Today's note was made a minute ago, but never before today began: in the first minute after local midnight
@@ -27,7 +26,7 @@ const todayStamp = (now) => Math.max(now - 60000, new Date(now).setHours(0, 0, 0
 function notes(tag) {
   const n = (k, created, pages) => ({ id: `${tag}${k}`, created, pages });
   return [n('d1', at(Y, 1, 1, 8), [pg(`${tag}p1`, 'D1')]), n('d2', at(Y, 1, 2, 8), [pg(`${tag}p2a`, 'D2A'), pg(`${tag}p2b`, 'D2B')]),
-    n('d3', at(Y, 1, 3, 8), [pg(`${tag}p3`, 'D3')]), n('t', todayStamp(Date.now()), [pg(`${tag}pt`, 'TODAY')])];
+    n('d3', at(Y, 1, 3, 8), [pg(`${tag}p3`, 'D3')]), n('t', todayStamp(journalToday), [pg(`${tag}pt`, 'TODAY')])];
 }
 // Each test has its own ids: the index names only its notes, so nothing a test before cached can stand in for them.
 function seed(list) {
@@ -37,7 +36,7 @@ function seed(list) {
 }
 const disk = (id) => { try { return readNoteJson(path.join(notesDir(), `entry-${id}.json`)); } catch { return null; /* mid-write: the next poll reads it */ } };
 const indexIds = () => { try { return readNoteJson(path.join(notesDir(), 'journal.json')).entries.map((e) => e.id); } catch { return null; /* mid-write */ } };
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true };
@@ -111,12 +110,12 @@ async function run(size, tag) {
   await ctx.close();
 }
 
-test('iPad 820 touch, Scroll view: the page in view is the one deleted; an only page deletes its note, today\'s is cleared', { skip: skip || tooEarly, timeout: 240000 }, () => run(IPAD, 'ipad'));
-test('phone 390 touch, Scroll view: the same through the ⋯ row', { skip: skip || tooEarly, timeout: 240000 }, () => run(PHONE, 'phone'));
+test('iPad 820 touch, Scroll view: the page in view is the one deleted; an only page deletes its note, today\'s is cleared', { skip, timeout: 240000 }, () => run(IPAD, 'ipad'));
+test('phone 390 touch, Scroll view: the same through the ⋯ row', { skip, timeout: 240000 }, () => run(PHONE, 'phone'));
 
 // GPT review r1: a scroll between the two taps, a page added on another device, and the blank room below the last page
 // each delete NOTHING, and say so.
-test('iPad 820 touch: a scroll between the taps, a page added elsewhere, or no page in the middle deletes nothing', { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test('iPad 820 touch: a scroll between the taps, a page added elsewhere, or no page in the middle deletes nothing', { skip, timeout: 240000 }, async () => {
   const list = notes('guard'), [, , d3, t] = list; seed(list);
   const ctx = await newContext(IPAD); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });

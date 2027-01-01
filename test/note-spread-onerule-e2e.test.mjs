@@ -12,15 +12,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, notesDir } from './helpers-note-link.mjs';
-import { ENGINE, tooEarly, ids, seed, disk, diskWait, open, WAIT_MS } from './helpers-spread-days.mjs';
+import { skip, setup, teardown, journalContext as newContext, notesDir } from './helpers-note-link.mjs';
+import { ENGINE, ids, seed, disk, diskWait, open, WAIT_MS } from './helpers-spread-days.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const counts = (all) => all.map((d) => d.map((p) => p.length));
 const BASE = [[3], [3, 3], [3, 3, 3]];   // the seeded strokes per page
 const SYNC_MS = 7000;                    // the shell's sync (sync_ms 5 s) has surely run once (as the first-stroke suite)
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 // d0 open with tool t, d1's first page painted on the right → {A, R}.
@@ -46,7 +46,7 @@ async function sweep(A, R, held) {
 }
 const liveStrokes = (A) => A.frame.evaluate(() => pad.inkBoxes().strokes.length);
 
-test(`${ENGINE} an eraser drag that began on the next day's picture erases nothing on that day once it opens under it; begun there it erases`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} an eraser drag that began on the next day's picture erases nothing on that day once it opens under it; begun there it erases`, { skip, timeout: 240000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, R } = await start(ctx, 'erase');
@@ -60,7 +60,7 @@ test(`${ENGINE} an eraser drag that began on the next day's picture erases nothi
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} a lasso drag that began on the next day's picture selects nothing on that day once it opens under it`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a lasso drag that began on the next day's picture selects nothing on that day once it opens under it`, { skip, timeout: 240000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, R } = await start(ctx, 'select');
@@ -83,7 +83,7 @@ const FAIL_CTX = { viewport: { width: 1280, height: 800 }, hasTouch: true, servi
 // The errors a blocked worker itself raises (the app frame asks for it); any other page error still fails.
 const realErrs = (A) => A.errs.filter((e) => !/service ?worker is disabled|'serviceWorker' property/i.test(e));
 
-test(`${ENGINE} a day saved before page ids whose read fails: the stroke is not kept, the reader is told, neither day changes`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a day saved before page ids whose read fails: the stroke is not kept, the reader is told, neither day changes`, { skip, timeout: 240000 }, async () => {
   seed(); const f = path.join(notesDir(), 'entry-d1.json'), old = readNoteJson(f);
   for (const pg of old.pages) delete pg.id;
   fs.writeFileSync(f, JSON.stringify(old));
@@ -104,7 +104,7 @@ test(`${ENGINE} a day saved before page ids whose read fails: the stroke is not 
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} a day with page ids whose read fails: the stroke stays on this device, the reader is told, and it reaches that day once`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a day with page ids whose read fails: the stroke stays on this device, the reader is told, and it reaches that day once`, { skip, timeout: 240000 }, async () => {
   seed(); const ctx = await newContext(FAIL_CTX);
   try {
     const { A, R } = await start(ctx, 'pen'); await words(A);

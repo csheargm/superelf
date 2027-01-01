@@ -14,15 +14,14 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, textMode } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalToday, journalContext as newContext, openJournal, notesDir, textMode } from './helpers-note-link.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
 let PCS = [1, 2, 1];                             // pages per day, oldest first; the last day is today
 const ids = [0, 1, 2].map((i) => `d${i}`);
-const today = new Date(); today.setHours(9, 0, 0, 0);
+const today = new Date(journalToday); today.setHours(9, 0, 0, 0);
 const createdOf = (i) => today.getTime() - (PCS.length - 1 - i) * 864e5;
-const tooEarly = new Date(createdOf(0)).getFullYear() !== today.getFullYear() ? 'needs three days of this year (runs from Jan 3)' : false;
 const WAIT_MS = 15000;   // a day's open, a save, under load: as the other spread suites (guessed margin)
 const HOLD_MS = 3000;    // d1's fresh read held back: longer than a press and a typed word take (the reviewer's 2.5 s, plus margin)
 const KEY_MS = 60;       // a fast typist's key gap (the reviewer's 60 ms)
@@ -51,7 +50,7 @@ async function diskIs(page, want, what) { let got = null;
 // Nothing may change: the disk is read again after the saves had time to land, and must still equal want.
 async function diskStays(page, want, what) { await page.waitForTimeout(1500); assert.deepEqual(disk(), want, what); }
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 async function open(ctx, { hint = false } = {}) {
@@ -96,7 +95,7 @@ async function open(ctx, { hint = false } = {}) {
   return { page, frame, errs, day, tool, toolNow, at, stroke, hold, holdState, opened, charAt, blurText, flush: () => frame.evaluate(() => pad.flush()) };
 }
 
-test(`${ENGINE} Draw: a stroke on the next day's page opens it and is kept there, once (the pen kept, no hint); the next stroke draws there`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} Draw: a stroke on the next day's page opens it and is kept there, once (the pen kept, no hint); the next stroke draws there`, { skip, timeout: 300000 }, async () => {
   PCS = [1, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
   try {
     const A = await open(ctx, { hint: true }); const want = SEEDED();
@@ -119,7 +118,7 @@ test(`${ENGINE} Draw: a stroke on the next day's page opens it and is kept there
 });
 
 for (const [W, H] of [[1280, 800], [1920, 1080]]) {
-  test(`${ENGINE} ${W}x${H} T: words typed right after the press land nowhere; the next click inside the text types at the click`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+  test(`${ENGINE} ${W}x${H} T: words typed right after the press land nowhere; the next click inside the text types at the click`, { skip, timeout: 300000 }, async () => {
     PCS = [1, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: W, height: H } });
     try {
       const A = await open(ctx); const want = SEEDED();
@@ -146,7 +145,7 @@ for (const [W, H] of [[1280, 800], [1920, 1080]]) {
   });
 }
 
-test(`${ENGINE} T: unsaved text on the day left is saved before the next day opens, and only there; the Text hint shows`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} T: unsaved text on the day left is saved before the next day opens, and only there; the Text hint shows`, { skip, timeout: 300000 }, async () => {
   PCS = [1, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });
   try {
     const A = await open(ctx, { hint: true }); const want = SEEDED();
@@ -167,7 +166,7 @@ test(`${ENGINE} T: unsaved text on the day left is saved before the next day ope
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} with no 2D context for the picture, a press on the note's own page goes there, never to the next day`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`${ENGINE} with no 2D context for the picture, a press on the note's own page goes there, never to the next day`, { skip, timeout: 300000 }, async () => {
   // The SAME picture first shows the next day ('day'), then, painted with no 2D context, this note's own page: a press
   // there must follow what the slot holds now (picKind is set before the context check), not the stale next day.
   PCS = [1, 2, 1]; seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 } });

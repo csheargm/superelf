@@ -11,7 +11,6 @@ import { readNoteJson } from '../lib/page-store.mjs';
 
 export const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
 const Y = new Date().getFullYear();
-export const tooEarly = Date.now() < new Date(Y, 0, 5).getTime() ? 'needs three earlier days in this year (runs from Jan 5)' : false;
 export const PCS = [1, 2, 3], ids = PCS.map((_, i) => `d${i}`);
 export const COLS = [[208, 16, 16], [16, 160, 16], [16, 48, 208], [208, 160, 0], [160, 16, 160], [0, 160, 160], [96, 96, 96]];   // one per notebook page, in order
 const hex = (c) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');

@@ -7,11 +7,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, routeJournal } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, routeJournal } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
 const DAYS = 40;   // enough days that the fill is still at work when the drag starts (each is read and decoded in turn)
-const tooEarly = Date.now() < at(2, 12, 0) ? `needs ${DAYS} earlier days in this year (runs from Feb 12)` : false;
 const strokes = (tag) => Array.from({ length: 200 }, (_, i) => ({ id: `${tag}s${i}`, t: 'pen', c: '#222222', w: 0.004,
   p: Array.from({ length: 12 }, (_, k) => [0.05 + (i % 20) * 0.045 + k * 0.002, 0.08 + Math.floor(i / 20) * 0.09 + k * 0.001, 0.5]) }));
 function seed() {
@@ -25,7 +24,7 @@ function seed() {
   }
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const COUNTED = ['decodeEntry', 'warmPeek'];
@@ -37,7 +36,7 @@ function instrument(html) {
   return html;
 }
 
-test('[webkit-ci] the idle fill and the day previews wait while a finger drags a page, then go on', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('[webkit-ci] the idle fill and the day previews wait while a finger drags a page, then go on', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext({ viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, hasTouch: true });
   await routeJournal(ctx, instrument);
   try {

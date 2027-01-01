@@ -8,10 +8,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, pageCmd } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalToday, journalContext as newContext, openJournal, notesDir, pageCmd } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
 // ~3 MB of ink spread over many pages: the owner's note size, so the read takes real time in both engines.
 const BIG_PAGES = 24, PTS = 5000;
 const stroke = (k) => ({ color: '#222', size: 2, tool: 'pen', points: Array.from({ length: PTS }, (_, i) => [100 + (i % 500), 100 + k * 3 + (i % 7), 0.5]) });
@@ -19,7 +18,7 @@ const page = (id, txt, ink) => ({ id, strokes: ink ? [stroke(1), stroke(2)] : []
 const bigPages = (last) => [page('p1', 'JAN-ONE-A', true), ...Array.from({ length: BIG_PAGES - 2 }, (_, i) => page(`m${i}`, `MID-${i}`, true)), page('p2', last, true)];
 const NOTES = [
   { id: 'jan1note', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: bigPages('JAN-ONE-B') },
-  { id: 'jan2note', created: at(Y, 1, 2, 8), updated: Date.now() - 60000, pages: [page('p3', 'JAN-TWO')] },
+  { id: 'jan2note', created: at(Y, 1, 2, 8), updated: journalToday - 60000, pages: [page('p3', 'JAN-TWO')] },
 ];
 const entryFile = (id) => path.join(notesDir(), `entry-${id}.json`);
 function seed() {
@@ -27,7 +26,7 @@ function seed() {
   for (const n of NOTES) fs.writeFileSync(entryFile(n.id), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const SLOW_MS = 2500;   // the delayed read: long past PENDING_SHOW_MS (600), short of PENDING_STALL_MS (8000)
@@ -36,7 +35,7 @@ const pageText = (f) => f.evaluate(() => document.querySelector('.pan-textlayer'
 const watchCurtain = (f) => f.evaluate(() => { window.__lock = []; const el = document.querySelector('.pan-lock');
   new MutationObserver(() => { if (el.classList.contains('on')) window.__lock.push(el.querySelector('.pan-lockmsg').textContent); }).observe(el, { attributes: true, childList: true, subtree: true }); });
 
-test('a slow cross-date load says Opening…, never Not loaded; a read-ahead shows at once and its stale copy is replaced, never saved', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('a slow cross-date load says Opening…, never Not loaded; a read-ahead shows at once and its stale copy is replaced, never saved', { skip, timeout: 180000 }, async () => {
   assert.ok(fs.statSync(entryFile('jan1note')).size > 2.5e6, 'precondition: the big note is ~3 MB');
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });

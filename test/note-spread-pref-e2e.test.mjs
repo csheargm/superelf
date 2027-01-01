@@ -9,10 +9,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, showTopBar } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, showTopBar } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const IPAD = { viewport: { width: 1180, height: 820 }, hasTouch: true, deviceScaleFactor: 2 };   // iPad Air landscape
 const pg = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>`, created: 1, updated: 1 });
 const NOTES = [
@@ -25,7 +24,7 @@ function seed() {
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ v: 2, id: n.id, created: n.created, updated: 1, template: 'plain', pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.created + 1, preview: '', pc: n.pages.length })) }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const SHOW_MS = 15000;   // the first spread after an open, as note-spread-e2e
@@ -73,7 +72,7 @@ async function settle(f, p, was) {
 }
 const twoShown = (f) => f.waitForFunction(() => { const x = document.querySelector('.pnsp-pic'); return x && x.style.display !== 'none'; }, null, { timeout: SHOW_MS });
 
-test('two pages ticked in ⚙ Settings, then Save: 30 mixed swipes and a reload keep two pages and the setting', { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test('two pages ticked in ⚙ Settings, then Save: 30 mixed swipes and a reload keep two pages and the setting', { skip, timeout: 300000 }, async () => {
   const ctx = await newContext(IPAD); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });   // Continuous book: swipes cross days
   try {
@@ -106,7 +105,7 @@ test('two pages ticked in ⚙ Settings, then Save: 30 mixed swipes and a reload 
   } finally { await ctx.close(); }
 });
 
-test('the ⚙ Settings switch with Save turns two pages off and on again, and each survives a swipe and a reload', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('the ⚙ Settings switch with Save turns two pages off and on again, and each survives a swipe and a reload', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext(IPAD); const p = await ctx.newPage();
   try {
     let f = await reopen(p);
@@ -129,7 +128,7 @@ test('the ⚙ Settings switch with Save turns two pages off and on again, and ea
 });
 
 // Curl / Slide is stored in the same app prefs and was undone by Save the same way.
-test('the Curl page-turn switch with Save stores what it shows, both ways', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('the Curl page-turn switch with Save stores what it shows, both ways', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(IPAD); const p = await ctx.newPage();
   try {
     let f = await reopen(p);

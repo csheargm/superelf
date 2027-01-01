@@ -5,21 +5,20 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d) => new Date(Y, m - 1, d, 8).getTime();
-const tooEarly = Date.now() < at(1, 7) ? 'needs six earlier days in this year (runs from Jan 7)' : false;
 const NOTES = [1, 2, 3, 4, 5, 6].map((d) => ({ id: 'cnt' + d, created: at(1, d), updated: at(1, d) + 1,
   pages: [{ id: 'cp' + d, strokes: [], images: [], pageHtml: `<div>DAY${d}-TEXT</div>` }] }));
 const STEP_PX = 12;   // per frame: a slow scroll, well under a page per second at 60 Hz
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
 after(teardown);
 
-test('phone: scrolling slowly through six pages, the count shows every page number in order, live', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('phone: scrolling slowly through six pages, the count shows every page number in order, live', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
   const f = await openJournal(p);

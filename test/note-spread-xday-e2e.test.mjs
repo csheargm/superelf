@@ -24,7 +24,6 @@ before(async () => { if (skip) return; await setupXmove(); });
 after(teardown);
 
 const Y = new Date().getFullYear();
-const tooEarly = skipIf(Date.now() < new Date(Y, 0, 4).getTime(), 'env-moot', 'needs two earlier days in this year (runs from Jan 4)');
 const T0 = new Date(Y, 0, 1, 9).getTime(), T1 = new Date(Y, 0, 2, 9).getTime();
 const dev = { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true };
 const pad3 = (b) => ({ x: b.x - 0.03, y: b.y - 0.03, w: b.w + 0.06, h: b.h + 0.06 });
@@ -99,7 +98,7 @@ async function assertMoved(items, green, { dx, dy }, tag) {
 }
 
 for (const type of ['touch', 'pen']) {
-  test(`[webkit-ci] ${ENGINE} 1180x820 ${type}: writing and a photo dropped on the next day's page move into that day; it opens with them selected; a reload shows the same`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+  test(`[webkit-ci] ${ENGINE} 1180x820 ${type}: writing and a photo dropped on the next day's page move into that day; it opens with them selected; a reload shows the same`, { skip, timeout: 240000 }, async () => {
     const { A, green } = seedDays(), items = all(A);
     const { ctx, p, frame: f } = await openD0();   // every tip marked seen at the open, so none spent this open's one tip slot
     try {
@@ -131,7 +130,7 @@ for (const type of ['touch', 'pen']) {
   });
 }
 
-test(`[webkit-ci] ${ENGINE} 1180x820 mouse: a real mouse drag onto the next day's page moves the items there`, { skip: skip || tooEarly || skipIf(ENGINE !== 'chromium', 'other-engine', 'a desktop mouse drag runs in Chromium only'), timeout: 180000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820 mouse: a real mouse drag onto the next day's page moves the items there`, { skip: skip || skipIf(ENGINE !== 'chromium', 'other-engine', 'a desktop mouse drag runs in Chromium only'), timeout: 180000 }, async () => {
   const { A, green } = seedDays(), items = all(A);
   const { ctx, p, frame: f } = await openD0({ device: { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2 } });
   try {
@@ -159,7 +158,7 @@ async function assertBack(f, p, items, d1Bytes, flashRe, tag) {
   assert.ok((await st(f)).sel, `${tag}: the pad takes a new selection (not held)`);
 }
 
-test(`[webkit-ci] ${ENGINE} 1180x820: d1's read answers 500 (the shell's fetch) → the items stay on d0, d1 unchanged, a bilingual flash`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: d1's read answers 500 (the shell's fetch) → the items stay on d0, d1 unchanged, a bilingual flash`, { skip, timeout: 180000 }, async () => {
   const { A } = seedDays(), items = all(A), d1b = bytes('d1');
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -170,7 +169,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d1's read answers 500 (the shell's fetch) 
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: d1's read never answers → the move's backstop says it was not confirmed; the items stay on d0; d1 stays unchanged after the read's own deadline`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: d1's read never answers → the move's backstop says it was not confirmed; the items stay on d0; d1 stays unchanged after the read's own deadline`, { skip, timeout: 180000 }, async () => {
   const { A } = seedDays(), items = all(A), d1b = bytes('d1');
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -185,7 +184,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d1's read never answers → the move's bac
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: a 500 answers d1's write (it may have committed) → the hint names the possible copy; the items stay on d0, d1 unchanged`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: a 500 answers d1's write (it may have committed) → the hint names the possible copy; the items stay on d0, d1 unchanged`, { skip, timeout: 180000 }, async () => {
   const { A } = seedDays(), items = all(A), d1b = bytes('d1');
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -198,7 +197,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: a 500 answers d1's write (it may have comm
 
 // The node COMMITS d1's write, THEN its answer is lost (a network error) or replaced by a tunnel's 502: the move may be
 // on d1, so the hint must name the possible copy, never a plain "the items stay here" (a silent duplicate).
-for (const how of ['drop', '502']) test(`[webkit-ci] ${ENGINE} 1180x820: d1's write commits on the node, then ${how === 'drop' ? 'its answer is lost' : 'a 502 replaces its answer'} → the hint names the copy on d1; every item still on d0; nothing lost`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+for (const how of ['drop', '502']) test(`[webkit-ci] ${ENGINE} 1180x820: d1's write commits on the node, then ${how === 'drop' ? 'its answer is lost' : 'a 502 replaces its answer'} → the hint names the copy on d1; every item still on d0; nothing lost`, { skip, timeout: 180000 }, async () => {
   const { A, green } = seedDays(), items = all(A), d1b = bytes('d1');
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -224,7 +223,7 @@ for (const how of ['drop', '502']) test(`[webkit-ci] ${ENGINE} 1180x820: d1's wr
 // Review B4: d1 is written only when the NODE confirms it. (This run's locale is zh-CN: the flash shows the Chinese half;
 // both halves are pinned by test/note-xmove-day.test.mjs.) A copy kept only on this device could be deleted by another
 // device's delete of d1 after the items left d0: on neither day. So offline, or d1 deleted elsewhere, refuses the drop.
-test(`[webkit-ci] ${ENGINE} 1180x820: offline → the drop is refused with the offline hint; d0 and d1 unchanged on disk`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: offline → the drop is refused with the offline hint; d0 and d1 unchanged on disk`, { skip, timeout: 180000 }, async () => {
   const { A } = seedDays(), items = all(A), d1b = bytes('d1'), d0b = bytes('d0');
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -238,7 +237,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: offline → the drop is refused with the o
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: the node answers that d1 was deleted → refused, d0 intact, a bilingual hint`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: the node answers that d1 was deleted → refused, d0 intact, a bilingual hint`, { skip, timeout: 180000 }, async () => {
   const { A } = seedDays(), items = all(A), d1b = bytes('d1');
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -259,7 +258,7 @@ async function withHistory(f, A, items) {
   assert.equal((await st(f)).undo, true, 'CONTROL: d0 has undo history before the move');
 }
 
-test(`[webkit-ci] ${ENGINE} 1180x820: d0's save fails after d1 was written → a copy on both days (never none), d1 not opened, d0's history gone (Undo brings nothing back); d0's retry then removes them`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: d0's save fails after d1 was written → a copy on both days (never none), d1 not opened, d0's history gone (Undo brings nothing back); d0's retry then removes them`, { skip, timeout: 240000 }, async () => {
   const { A, green } = seedDays(), items = all(A);
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -284,7 +283,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: d0's save fails after d1 was written → a
   } finally { await ctx.close(); }
 });
 
-test(`[webkit-ci] ${ENGINE} 1180x820: Undo during the move does nothing (it was on); d1 opens with no history`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: Undo during the move does nothing (it was on); d1 opens with no history`, { skip, timeout: 240000 }, async () => {
   const { A, green } = seedDays(), items = all(A);
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -311,7 +310,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: Undo during the move does nothing (it was 
 // Review B3: a save of d0 in flight when d1's write lands. The removal's allowance was used up by that earlier write, the
 // removal's own write was then refused (a blocked save) and the items stayed on both days for good. Now the move waits
 // for d0's writes to settle first, and the removal's OWN write must be confirmed.
-test(`[webkit-ci] ${ENGINE} 1180x820: a d0 save held 5 s in flight at the drop → the move waits; d0 ends with none, d1 with each once`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: a d0 save held 5 s in flight at the drop → the move waits; d0 ends with none, d1 with each once`, { skip, timeout: 240000 }, async () => {
   const { A, green } = seedDays(), items = all(A);
   const { ctx, p, frame: f } = await openD0();
   try {
@@ -333,7 +332,7 @@ test(`[webkit-ci] ${ENGINE} 1180x820: a d0 save held 5 s in flight at the drop �
   } finally { await ctx.close(); }
 });
 
-test('[webkit-ci] selected photo moves right to left onto the preceding entry’s last page', { skip: skip || tooEarly, timeout: 75000 }, async () => {
+test('[webkit-ci] selected photo moves right to left onto the preceding entry’s last page', { skip, timeout: 75000 }, async () => {
   const src = pageA('right', T1);
   seed([{ id: 'd0', created: T0, pages: [0,1,2].map(i => pageB('left' + i, T0)) },
     { id: 'd1', created: T1, pages: [src] }]);
