@@ -41,7 +41,8 @@ test('Claude Journal → ChatGPT Bible reflection → both apps, retry, reopen a
   await call(b,'append_journal_entry',{id,revision,text:'Evening walk',requestId:'afternoon1'});
   const reference='Romans 7:15-20';
   const note=await call(b,'read_bible_note',{reference});
-  const args={reference,journalId:id,revision:note.revision,requestId:'chapter1',text:'Choosing patience on the trail.'};
+  const entry=await call(b,'read_journal_entry',{id});
+  const args={reference,journalId:id,journalRevision:entry.revision,revision:note.revision,requestId:'chapter1',text:'Choosing patience on the trail.'};
   const partial=await rpc(b,'tools/call',{name:'append_bible_note',arguments:{...args,journalId:'missing'}});
   assert.ok(partial.isError);
   assert.match(partial.content[0].text,/Bible saved.*Journal link not saved/);

@@ -31,7 +31,7 @@ With any of these permissions, ask “What can I do with my Super Elf notes?” 
 
 Try “Find my gratitude entry from last Sunday. Add a paragraph about our walk.” To connect the two apps, try “Save my reflection on Romans 7:15–20 in Bible and link it to that Journal entry.” This requires both append permissions. The reflection stays in Bible. A link grants no extra permissions. Use the returned link in your signed-in private account to check the result.
 
-When building a client, use a unique `requestId` per addition and reuse it for retries. With read access, pass the revision returned by the latest read. Reread after conflicts. To link both ways, include the existing `journalId` in `append_bible_note`. If only Bible saved, retry the same request so the reflection appears once.
+When building a client, use a unique `requestId` per addition and reuse it for retries. With read access, pass the revision returned by the latest read. Reread after conflicts. Without read access there is no revision to pass or to receive. To link both ways, include the existing `journalId` in `append_bible_note`, and with Journal read access also `journalRevision` from the latest read of that entry. If only Bible saved, retry the same request (with the entry's latest revision) so the reflection appears once. A passage keeps at most 10 Journal links. A further link is refused and nothing is saved.
 
 ### Dictate a Journal entry
 
