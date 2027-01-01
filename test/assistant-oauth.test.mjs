@@ -13,6 +13,7 @@ import { handleOAuth,oauthPreview,oauthDeny,oauthApprove,oauthRevoke,oauthGrant,
 
 const issuer='https://gateway.example', shell='https://shell.example', resource=issuer+'/mcp';
 const claude={client_id:'superelf-claude',redirect_uri:'https://claude.ai/api/mcp/auth_callback'};
+const muse={client_id:'superelf-muse',redirect_uri:'https://agent.meta.ai/api/hatch/oauth/callback'};
 const chat={client_id:'superelf-chatgpt',redirect_uri:'https://chatgpt.com/connector_platform_oauth_redirect'};
 const state='opaque=% &state', scope='mcp offline_access', code_verifier=randomBytes(42).toString('base64url');
 const base={...claude,resource,state,scope,response_type:'code',code_challenge_method:'S256',
@@ -76,7 +77,7 @@ test('MCP discovery and registration allow only pinned public clients and config
   assert.equal(meta.authorization_response_iss_parameter_supported,true);
   assert.deepEqual(meta.code_challenge_methods_supported,['S256']);
   assert.deepEqual(meta.token_endpoint_auth_methods_supported,['none']);
-  for (const client of [claude,chat]) {
+  for (const client of [claude,chat,muse]) {
     const r=await request('/oauth/register',register(client.redirect_uri,{client_name:'Untrusted name'}));
     assert.equal(r.status,201);
     const data=await r.json();
@@ -291,4 +292,24 @@ test('checking one grant costs the same however many assistants are connected',a
   for(const g of grants) assert.equal(oauthActive(g),true);
   assert.ok(checks<=2*grants.length,'account checks grow with the grants, not with grants x sessions: '+checks);
   for(const g of grants) oauthRevoke(g);
+});
+
+test('Muse can omit the single MCP resource but cannot substitute another target or callback',async t=>{
+  const {request,token}=await node(t);
+  const url=authorize(muse).replace('&resource='+encodeURIComponent(resource),'');
+  assert.ok(!url.includes('resource='));
+  for(const p of [{...muse,resource:shell},{...muse,redirect_uri:muse.redirect_uri+'/'},{...muse,code_challenge_method:'plain'}])
+    assert.equal((await request(authorize(p))).status,400);
+  const res=await request(url);
+  assert.equal(res.status,302);
+  const nonce=new URL(res.headers.get('location')).searchParams.get('assistant');
+  const g=grant('Meta Muse');
+  const target=new URL(oauthApprove(nonce,g).redirect);
+  assert.equal(target.origin+target.pathname,muse.redirect_uri);
+  const params={...muse,grant_type:'authorization_code',code:target.searchParams.get('code'),code_verifier};
+  await token({...params,resource:shell},400);
+  const result=await token(params);
+  assert.equal(oauthGrant(result.access_token),g);
+  oauthRevoke(g);
+  assert.equal(oauthGrant(result.access_token),null);
 });

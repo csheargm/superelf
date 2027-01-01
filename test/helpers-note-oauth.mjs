@@ -3,7 +3,7 @@ import { createHash,randomBytes } from 'node:crypto';
 import { api } from './helpers-web.mjs';
 
 export const issuer='https://gateway.example', resource=issuer+'/mcp';
-const redirect={claude:'https://claude.ai/api/mcp/auth_callback',chatgpt:'https://chatgpt.com/connector_platform_oauth_redirect'};
+const redirect={muse:'https://agent.meta.ai/api/hatch/oauth/callback',claude:'https://claude.ai/api/mcp/auth_callback',chatgpt:'https://chatgpt.com/connector_platform_oauth_redirect'};
 
 export function noteClients(port,manage){
   const base='http://127.0.0.1:'+port;
