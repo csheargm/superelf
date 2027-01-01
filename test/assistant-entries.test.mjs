@@ -78,3 +78,89 @@ test('legacy Journal text is readable before its first app migration and retaine
   appendJournal(user,{id,text:'Next',requestId:'append_123'});
   assert.match(readJournal(user,{id}).text,/First\s+Next$/);
 });
+
+test('Journal handwriting is opt-in, per account, current, and never includes photo OCR',async t=>{
+  const {ensureIndexed}=await import('../lib/note-search.mjs');
+  const {startOcrWorker,workerIdle}=await import('../lib/note-ocr-queue.mjs');
+  const {callNoteTool,noteTools}=await import('../lib/assistant-note-tools.mjs');
+  const {user,id,file}=create(t), other=create(t);
+  const book=readNoteJson(file);
+  const save=n=>{
+    book.pages[0].strokes=[{p:[[1,2],[3,n]]}];
+    book.pages[0].images=[{path:'uploads/example.jpg'}];
+    fs.writeFileSync(file,JSON.stringify(book));
+    ensureIndexed(user.workspace,'notes');
+  };
+  const run=async text=>{
+    const errors=[];
+    startOcrWorker(user.workspace,'notes',{inkPaths:new Set([path.basename(file)]),ocr:{
+      ocrInk:async()=>({ok:true,text,lines:[]}),ocrImage:async()=>{throw Error('unexpected photo')}
+    },onError:e=>errors.push(e)});
+    await workerIdle();
+    assert.deepEqual(errors,[]);
+  };
+  const call=(name,args,journalInk=true)=>{
+    const grant={oauth:true,journalRead:true,journalInk};
+    return JSON.parse(callNoteTool(user,grant,noteTools(grant),name,args).result.content[0].text);
+  };
+  save(4);
+  await run('Morning 晨光');
+  assert.equal(call('search_journal',{query:'晨光'},false).length,0);
+  assert.doesNotMatch(call('read_journal_entry',{id},false).text,/晨光/);
+  assert.equal(call('search_journal',{query:'晨光'})[0]?.id,id);
+  assert.match(call('read_journal_entry',{id}).text,/gratitude[\s\S]*Morning 晨光/);
+  assert.deepEqual(searchJournal(other.user,{query:'晨光'},true),[]);
+  save(12345);
+  assert.doesNotMatch(call('read_journal_entry',{id}).text,/晨光/);
+  await run('Evening 夜晚');
+  assert.match(call('read_journal_entry',{id}).text,/夜晚/);
+  assert.deepEqual(call('search_journal',{query:'晨光'}),[]);
+  assert.deepEqual(readNoteJson(file),book);
+});
+
+test('late evening Journal search and read agree on the configured local day',async t=>{
+  const {ensureIndexed,saveIndex}=await import('../lib/note-search.mjs');
+  const {user,id,file}=create(t);
+  const shelf=path.join(path.dirname(file),'journal.json');
+  const data=JSON.parse(fs.readFileSync(shelf));
+  data.entries[0].created=Date.parse('2027-01-01T06:00:00Z');
+  fs.writeFileSync(shelf,JSON.stringify(data));
+  const {index}=ensureIndexed(user.workspace,'notes');
+  index.journalZone='America/Los_Angeles';
+  saveIndex(user.workspace,'notes',index);
+  const date='2026-12-31';
+  assert.equal(searchJournal(user,{date},true)[0].id,id);
+  assert.equal(readJournal(user,{id},true).date,date);
+});
+
+test('scheduled Vision bridge sends only listed owner ink and resumes after an interruption',async t=>{
+  const {spawnSync}=await import('node:child_process');
+  const {mkWebRoot,freePort,OWNER_TOKEN}=await import('./helpers-web.mjs');
+  const root=mkWebRoot({port:await freePort(),extraConfig:{users:[
+    {id:'owner',role:'owner',name:'Owner',workspace:'workspace',token:OWNER_TOKEN},
+    {id:'member',role:'member',name:'Member',workspace:'family',token:'test-family-owner-scope-87654321'}
+  ]}});
+  t.after(()=>rmTemp(root));
+  function seed(role,folder,n){
+    const user={role,status:'active',workspace:path.join(root,folder)};
+    fs.mkdirSync(user.workspace,{recursive:true});
+    const {id}=saveJournal(user,{text:'Private typed text'},{includeId:true});
+    const file=path.join(user.workspace,'data','notes','entry-'+id+'.json');
+    const book=readNoteJson(file);
+    const strokes=[{p:[[1,2],[3,n]]}];
+    book.pages[0].strokes=strokes;
+    fs.writeFileSync(file,JSON.stringify(book));
+    fs.writeFileSync(path.join(path.dirname(file),'entry-orphan.json'),JSON.stringify(book));
+    return {user,id,strokes};
+  }
+  const a=seed('owner','workspace',4), b=seed('member','family',6);
+  const run=input=>spawnSync(process.execPath,['tools/journal-ink.mjs','--serve',root,'America/Los_Angeles'],
+    {input,encoding:'utf8',timeout:15000});
+  assert.equal(run('').status,1);
+  const result=run(JSON.stringify({ok:true,text:'Word sample',lines:[]})+'\n');
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout),a.strokes);
+  assert.match(readJournal(a.user,a,true).text,/Word sample/);
+  assert.doesNotMatch(readJournal(b.user,b,true).text,/Word sample/);
+  assert.equal(run('').stdout,'');
+});

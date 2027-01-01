@@ -51,7 +51,7 @@ test('both OAuth clients survive fresh server processes, rotating tokens and ind
   // Existing installations lack these fields. Upgrade in place without extra privileges.
   const fileForClaude=path.join(folder,id+'.json');
   const old=JSON.parse(fs.readFileSync(fileForClaude));
-  for(const key of ['journalRead','journalAppend','bibleRead','bibleAppend']) delete old.grant[key];
+  for(const key of ['journalRead','journalInk','journalAppend','bibleRead','bibleAppend']) delete old.grant[key];
   fs.writeFileSync(fileForClaude,JSON.stringify(old));
   await restart();
   assert.deepEqual(await tools(claude),['save_journal_entry','propose_note']);
@@ -89,12 +89,15 @@ test('both OAuth clients survive fresh server processes, rotating tokens and ind
   assert.equal(await rpc(claude,'tools/call',save),undefined);
   assert.deepEqual(await tools(rotated),['search_summaries','open_summary']);
   const access=changes=>manage({op:'noteAccess',id,...changes});
-  assert.ok((await access({journalRead:true,bibleRead:true})).ok);
+  assert.ok((await access({journalRead:true,journalInk:true,bibleRead:true})).ok);
   assert.ok((await access({bibleRead:false})).ok);
   assert.ok((await access({journalAppend:true})).ok);
   await restart();
   // The same refresh token must remain usable after a permission change and a restart.
   const renewed=await exchange({grant_type:'refresh_token',client_id:'superelf-claude',refresh_token:claude.refresh_token});
+  assert.ok((await manage({op:'connections'})).connections.find(c=>c.id===id).journalInk);
+  assert.ok((await access({journalInk:false})).ok);
+  assert.equal((await manage({op:'connections'})).connections.find(c=>c.id===id).journalInk,false);
   const names=await tools(renewed);
   assert.ok(names.includes('read_journal_entry') && names.includes('append_journal_entry'));
   assert.ok(!names.includes('read_bible_note') && !names.includes('save_journal_entry'));

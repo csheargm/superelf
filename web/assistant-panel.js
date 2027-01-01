@@ -18,6 +18,7 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
   const notesTitle='日记和圣经权限 · Journal & Bible access';
   const noteLabels={
     journalRead:'读取所有日记文字 · Read all typed Journal entries',
+    journalInk:'包含日记手写识别文字（需读取权限） · Include recognized Journal handwriting (requires Journal read access)',
     journalAppend:'在现有日记末尾添加文字 · Append to existing Journal entries',
     bibleRead:'读取所有圣经笔记文字 · Read all typed Bible notes',
     bibleAppend:'添加圣经笔记文字 · Add to Bible notes'
@@ -37,6 +38,12 @@ export function openPanel({nonce,uid,$,content,view,button,t,showCredentials,loc
       line(box,t(label),'label').prepend(check);
       inputs[k]=check;
     }
+    const syncInk=()=>{
+      inputs.journalInk.disabled=!inputs.journalRead.checked;
+      if(inputs.journalInk.disabled) inputs.journalInk.checked=false;
+    };
+    inputs.journalRead.onchange=()=>{syncInk();update();};
+    syncInk();
     return ()=>Object.fromEntries(Object.entries(inputs).filter(([k,el])=>el.checked!==!!c[k]).map(([k,el])=>[k,el.checked]));
   }
 
