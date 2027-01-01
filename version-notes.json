@@ -1,4 +1,13 @@
 {
+  "v6.18.0": {
+    "date": "2027-01-01",
+    "time": "2027-01-01T23:55:04.555Z",
+    "features": [
+      "feat: 日记手写识别 · Search and read Journal handwriting with permission"
+    ],
+    "fixes": [],
+    "through": "5b4d036d90059c3e3e07dfdb2605171ef073605b"
+  },
   "v6.17.0": {
     "date": "2027-01-01",
     "time": "2027-01-01T20:39:16.465Z",
