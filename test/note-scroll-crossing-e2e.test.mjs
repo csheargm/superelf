@@ -10,15 +10,14 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
 const DAYS = 8;
-const tooEarly = Date.now() < at(1, DAYS + 1, 0) ? `needs ${DAYS} earlier days in this year` : false;
 const ink = (n) => [{ t: 'pen', c: '#000', w: 0.004, p: [[0.1, 0.1 + n / 100, 0.5], [0.5, 0.2, 0.5], [0.9, 0.3, 0.5]] }];
 const NOTES = Array.from({ length: DAYS }, (_, k) => ({ id: `cx${k + 1}`, created: at(1, k + 1, 8), updated: at(1, k + 1, 9),
   pages: [{ id: `cx${k + 1}a`, strokes: ink(k), images: [], pageHtml: `<div>CROSS-${k + 1}</div>` }] }));
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
@@ -34,7 +33,7 @@ async function open() {
 }
 const liveText = (f) => f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
 
-test('phone 390: a two-finger scroll past the last page opens no page and adds none; the view does not snap back', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('phone 390: a two-finger scroll past the last page opens no page and adds none; the view does not snap back', { skip, timeout: 120000 }, async () => {
   const { ctx, p, f } = await open();
   try {
     // Two touch pointers on the live page move up together (the content scrolls down), well past the end, several times.
@@ -65,7 +64,7 @@ test('phone 390: a two-finger scroll past the last page opens no page and adds n
   } finally { await ctx.close(); }
 });
 
-test('phone 390: scrolling up, then down, across day crossings moves the view one step per frame: no reversal, no jump', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('phone 390: scrolling up, then down, across day crossings moves the view one step per frame: no reversal, no jump', { skip, timeout: 180000 }, async () => {
   const { ctx, p, f } = await open();
   try {
     const PX = 40, FRAMES = 160;
@@ -92,7 +91,7 @@ test('phone 390: scrolling up, then down, across day crossings moves the view on
 
 // drawPens (one path per width and colour run) paints what one drawStroke per stroke paints: the batching of a heavy
 // page's stroke() calls (owner log 2026-12-11) changes no ink. Counted on the same canvas size in this engine.
-test('batched pen strokes paint the same pixels as one stroke at a time', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('batched pen strokes paint the same pixels as one stroke at a time', { skip, timeout: 120000 }, async () => {
   const { ctx, f } = await open();
   try {
     const r = await f.evaluate(() => { const ink = PANote.ink, cols = ['#000000', '#123a80', '#000000'];   // eslint-disable-line no-undef -- the page's PANote

@@ -9,10 +9,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, TARGET, routeJournal } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, TARGET, routeJournal } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const stroke = (id, y) => ({ id, t: 'pen', c: '#1a1a1a', w: 0.004, p: [[0.1, y, 0.5], [0.3, y + 0.01, 0.5], [0.5, y, 0.5]] });
 const LINK = `<div><a href="${TARGET}" target="_blank" rel="noopener noreferrer">LINKWORD LINKWORD LINKWORD</a></div>`;
 // Three days; the last (the one the book opens on, at its last page) has three pages and a link on the last.
@@ -28,7 +27,7 @@ function seed() {
   });
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const HOOKS = [
@@ -68,7 +67,7 @@ const finger = (f, loop) => f.evaluate((loop) => {
 const inkOn = (f) => f.evaluate(() => window.__nb().pages[2].strokes.length);
 const opened = (f) => f.evaluate(() => (window.__opened || []).slice());
 
-test('[webkit-ci] finger drawing: a quick loop that starts and ends on a link is a stroke, and the link stays shut', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] finger drawing: a quick loop that starts and ends on a link is a stroke, and the link stays shut', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await open(PORTRAIT, { pa_fingerdraw: '1' });
   try {
     await frame.waitForFunction(() => document.querySelector('.pan-fingerbtn.on, .pan-fingercb:checked') !== null, null, { timeout: 5000 });
@@ -96,7 +95,7 @@ const twoPhotos = (f) => f.evaluate(() => {
 // The live page's ink canvas at a point given in page widths.
 const pixel = (f, x, y) => f.evaluate(({ x, y }) => { const c = document.querySelector('.pan-ink'); return [...c.getContext('2d').getImageData(Math.round(c.width * x), Math.round(c.width * y), 1, 1).data].slice(0, 3); }, { x, y });
 
-test('[webkit-ci] a page drawn ahead shows a photo decoded since, though another photo of the page never loads', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a page drawn ahead shows a photo decoded since, though another photo of the page never loads', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await open(PORTRAIT);
   try {
     await idle(frame);
@@ -112,7 +111,7 @@ test('[webkit-ci] a page drawn ahead shows a photo decoded since, though another
   } finally { await ctx.close(); }
 });
 
-test('[webkit-ci] turning the iPad to the two-page view keeps no single-page day preview', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] turning the iPad to the two-page view keeps no single-page day preview', { skip, timeout: 120000 }, async () => {
   const { ctx, p, frame } = await open(PORTRAIT);
   try {
     await turnBack(frame, '2 / 3'); await turnBack(frame, '1 / 3');

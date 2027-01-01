@@ -18,11 +18,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
 const Y = new Date().getFullYear();
-const tooEarly = Date.now() < new Date(Y, 0, 4).getTime() ? 'needs two earlier days in this year (runs from Jan 4)' : false;
 const CREAM = '#fbf5e6';   // a ground of the app's paper picker (PAPER_BGS in web/note-ui): plain white would not tell
 const TEMPLATES = ['plain', 'ruled', 'grid', 'dot', 'notebook', 'college'];   // VALID_TPL in web/note-ui, every one offered
 const SHOW_MS = 15000;     // a picture painted, a turn landed: 15 s, as the other spread suites' waits under two suites at once (guessed margin)
@@ -46,7 +45,7 @@ function snapshot() {
     const p = path.join(dir, e.name); if (e.isDirectory()) walk(p); else out[path.relative(notesDir(), p)] = fs.readFileSync(p, 'utf8'); } };
   walk(notesDir()); return out;
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 // In the page: the right-hand picture's pixels (when the live page is on the left) and the live page.
@@ -96,7 +95,7 @@ const helpers = (page, frame) => {
 };
 
 for (const [W, H] of [[1180, 820], [1366, 1024]]) {
-  test(`[webkit-ci] ${ENGINE} spread ${W}x${H}: beside the last page an empty page on the same paper, and a left swipe turns to it`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+  test(`[webkit-ci] ${ENGINE} spread ${W}x${H}: beside the last page an empty page on the same paper, and a left swipe turns to it`, { skip, timeout: 300000 }, async () => {
     for (const tpl of TEMPLATES) {
       seed(tpl);
       const ctx = await newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true });
@@ -130,7 +129,7 @@ for (const [W, H] of [[1180, 820], [1366, 1024]]) {
     }
   });
 
-  test(`[webkit-ci] ${ENGINE} spread ${W}x${H}: Continuous book, past the year's last day today's blank page on the same paper, nothing stored`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  test(`[webkit-ci] ${ENGINE} spread ${W}x${H}: Continuous book, past the year's last day today's blank page on the same paper, nothing stored`, { skip, timeout: 180000 }, async () => {
     seed('ruled');   // continuous pages (docs/adr/0066): d0 left, d1 right; today's blank page then starts on the left
     const ctx = await newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true });
     try {

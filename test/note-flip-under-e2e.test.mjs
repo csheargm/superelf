@@ -9,10 +9,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, routeJournal } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, routeJournal } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const STROKES = 220;   // dense enough that a page without its ink is plainly another picture (checked: INK_MIN), quick to draw
 // Each page its own pattern, so the outgoing and the incoming page differ as pictures too.
 function strokes(tag, seed) {
@@ -31,7 +30,7 @@ function seed() {
   });
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 // Test-only hook in the served page (the product file is not changed): drop the pages drawn ahead, so a turn finds none.
@@ -113,7 +112,7 @@ function assertUnder(r, what) {
   assert.match(r.labels, /^I+$/, `${what}: every frame shows the incoming page under the leaf (I), never paper, white or another page: ${r.labels}`);
 }
 
-test('[webkit-ci] a backward turn shows the incoming page under the leaf from the first frame (portrait)', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a backward turn shows the incoming page under the leaf from the first frame (portrait)', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await open({ width: 820, height: 1180 });
   try {
     await idle(frame);
@@ -135,7 +134,7 @@ test('[webkit-ci] a backward turn shows the incoming page under the leaf from th
   } finally { await ctx.close(); }
 });
 
-test('[webkit-ci] a backward spread turn shows the incoming page under the leaf from the first frame (landscape)', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a backward spread turn shows the incoming page under the leaf from the first frame (landscape)', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await open({ width: 1180, height: 820 });
   try {
     await frame.waitForFunction(() => !!document.querySelector('.pnsp-pic') && document.querySelector('.pnsp-pic').style.display === 'block', null, { timeout: 15000 });

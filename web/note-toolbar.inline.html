@@ -6,7 +6,7 @@
 .pan-help input[type=checkbox]{width:23px;height:23px;accent-color:var(--accent,#175c50)}
 .pan-help label,.pan-help button{min-height:44px}
 .pan-help button{margin-top:6px}
-.pan-helpink[aria-pressed=true]{color:var(--accent,#175c50);background:var(--soft,#dcece6)}
+.pan-helpink[aria-pressed=true]{color:var(--accent,#175c50);background:color-mix(in srgb,currentColor 16%,transparent)}
 </style>
 <script>
 window.PANoteToolbar=(()=>{
@@ -109,11 +109,20 @@ window.PANoteToolbar=(()=>{
     }
     d.onkeydown=e=>e.stopPropagation();
     d.querySelector('button').onclick=()=>d.close();
+    const place=()=>{
+      const button=host.querySelector('.pan-helpink');
+      const anchor=button?.getClientRects().length?button:host.querySelector('.panf-more');
+      if(!anchor?.getClientRects().length||!window.PANoteFloat) return;
+      d.style.margin='0'; d.style.right='auto';
+      PANoteFloat.nearBar(host,anchor,d);
+    };
     d.onclose=()=>{
+      window.removeEventListener('resize',place);
       d.remove();
       if(changed) saveChoice({handwritingHelp:{guide:!!a.guide,align:!!a.align,smooth:!!a.smooth}},flash);
     };
-    document.body.append(d); d.showModal();
+    document.body.append(d); d.showModal(); place();
+    window.addEventListener('resize',place);
   }
   function cancel(host){
     const a=aids.get(host);

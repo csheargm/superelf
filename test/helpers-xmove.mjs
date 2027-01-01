@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { setup, newContext, openJournal, notesDir, drawMode } from './helpers-note-link.mjs';
+import { setup, newContext, journalContext, openJournal, notesDir, drawMode } from './helpers-note-link.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 import { PROBE, densePage, solidPng } from './helpers-select-drag.mjs';
 
@@ -95,7 +95,7 @@ export const XD = () => {
 // The note's own writes, counted from the browser's requests (the Journal's index is another file).
 // init: more init scripts (each frame, before the app): a fault injected on a path the app really uses (the next-day move's e2e).
 export async function openXmove(device, id, { openId = null, book = false, tips = false, init = [] } = {}) {
-  const ctx = await newContext(device); await ctx.addInitScript(PROBE); for (const s of init) await ctx.addInitScript(s);
+  const ctx = await (book ? journalContext : newContext)(device); await ctx.addInitScript(PROBE); for (const s of init) await ctx.addInitScript(s);
   if (book) await ctx.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* the app's sandboxed frame has no storage */ } });
   const p = await ctx.newPage();
   const saves = []; p.on('request', (r) => { const body = r.method() === 'POST' && /\/api\/save-(data|pages)$/.test(r.url()) ? (r.postDataBuffer() || Buffer.alloc(0)).toString('latin1') : '';

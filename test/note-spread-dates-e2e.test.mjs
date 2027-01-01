@@ -12,10 +12,10 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, textMode, drawMode } from './helpers-note-link.mjs';
-import { ENGINE, tooEarly, seed, open, diskWait, WAIT_MS } from './helpers-spread-days.mjs';
+import { skip, setup, teardown, journalContext as newContext, textMode, drawMode } from './helpers-note-link.mjs';
+import { ENGINE, seed, open, diskWait, WAIT_MS } from './helpers-spread-days.mjs';
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 const Y = new Date().getFullYear(), CREATED = [0, 1, 2].map((i) => new Date(Y, 0, 1 + i, 9).getTime());   // as seed() writes them
@@ -63,7 +63,7 @@ const dtap = (A, x, y) => A.frame.evaluate(async ([x, y]) => { const tgt = docum
   for (const id of [71, 72]) { tgt.dispatchEvent(ev('pointerdown', id)); await new Promise((r) => setTimeout(r, 40)); tgt.dispatchEvent(ev('pointerup', id)); await new Promise((r) => setTimeout(r, 80)); } }, [x, y]);
 
 for (const vp of [{ width: 1180, height: 820, touch: true }, { width: 1280, height: 800, touch: false }]) {
-  test(`${ENGINE} ${vp.width}x${vp.height}: every page of the spread shows its own day's date, left page top-left, right page top-right, through turns, opens, zoom and resize`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+  test(`${ENGINE} ${vp.width}x${vp.height}: every page of the spread shows its own day's date, left page top-left, right page top-right, through turns, opens, zoom and resize`, { skip, timeout: 300000 }, async () => {
     seed(); const ctx = await newContext({ viewport: { width: vp.width, height: vp.height }, hasTouch: vp.touch });
     try {
       const A = await open(ctx);

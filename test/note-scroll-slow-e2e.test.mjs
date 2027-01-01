@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalNow, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
 const DAYS = 30, NET_DELAY_MS = 2000, FRAME_MAX_MS = 33, FLING_FRAMES = 240, FLING_PX = 200;   // 240 frames x 200 px (12000 px/s, a hard flick): ~4 s, over 20 pages
@@ -17,11 +17,10 @@ const DAYS = 30, NET_DELAY_MS = 2000, FRAME_MAX_MS = 33, FLING_FRAMES = 240, FLI
 // every CI run), so the test makes it certain: the move's scroll event is held from the page (STALL_MS, longer than the
 // page's own pause rules IDLE_MS + DAY_IDLE_MS + a day opening) while the fling waits, at a frame by which reads are back.
 const STALL_MS = 2500, STALL_FRAME = 60;
-const tooEarly = Date.now() < at(Y, 1, DAYS + 1, 0) ? `needs ${DAYS} earlier days in this year` : false;
 const wave = (k) => Array.from({ length: 8 }, (_, j) => ({ c: '#000', w: 3, t: 'pen', p: Array.from({ length: 30 }, (_, q) => [0.05 + q * 0.03, 0.06 + j * 0.12 + 0.02 * Math.sin(q / 2 + k), 0.5]) }));
 const NOTES = Array.from({ length: DAYS }, (_, i) => ({ id: `day${i + 1}`, created: at(Y, 1, i + 1, 8), updated: at(Y, 1, i + 1, 9),
   pages: [0, 1].map((j) => ({ id: `p${i}${j}`, strokes: wave(i + j), images: [], pageHtml: '' })) }));
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   // No page counts in the index (an index from before they were kept): each day stands as one sheet until its copy lands,
@@ -35,7 +34,7 @@ async function openSlow() {
   // Every note read (not the journal's list) answers NET_DELAY_MS late.
   await p.route((u) => /entry-day\d+/.test(decodeURIComponent(u.href)), async (route) => { await new Promise((r) => setTimeout(r, NET_DELAY_MS)); await route.continue(); });
   const landed = [];   // when each note read finished (wall clock, the page's Date.now is the same clock)
-  p.on('requestfinished', (q) => { if (/entry-day\d+/.test(decodeURIComponent(q.url()))) landed.push(Date.now()); });
+  p.on('requestfinished', (q) => { if (/entry-day\d+/.test(decodeURIComponent(q.url()))) landed.push(journalNow()); });
   const f = await openJournal(p);
   await f.waitForFunction(() => document.querySelector('.pan').classList.contains('pans-on') && document.querySelector('.pans-col'), null, { timeout: 60000 });
   return { ctx, f, landed };
@@ -73,7 +72,7 @@ const fling = (f, stall, stallMs = 0) => f.evaluate(async ({ n, px, stall, stall
   const bad = writes.filter((w) => Math.abs(w.jump) > 1 || w.since < IDLE);
   return { writes, bad, work, max: Math.max(...gaps.slice(2)), stalled, held, pages: Math.floor((start - st.scrollTop) / pageH), frames: gaps.length }; }, { n: FLING_FRAMES, px: FLING_PX, stall, stallMs });
 
-test('scroll view, slow network: a fast fling over 20+ pages never waits and no frame is long', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('scroll view, slow network: a fast fling over 20+ pages never waits and no frame is long', { skip, timeout: 180000 }, async () => {
   const { ctx, f } = await openSlow();
   const r = await fling(f, -1);
   assert.ok(r.pages >= 20, `CONTROL (R14): the fling crossed 20+ pages (${r.pages} in ${r.frames} frames)`);
@@ -82,7 +81,7 @@ test('scroll view, slow network: a fast fling over 20+ pages never waits and no 
   await ctx.close();
 });
 
-test('scroll view, slow network: a scroll event that comes late in a fling does not throw the view back (a day opening is not a pause)', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('scroll view, slow network: a scroll event that comes late in a fling does not throw the view back (a day opening is not a pause)', { skip, timeout: 180000 }, async () => {
   const { ctx, f, landed } = await openSlow();
   for (const t0 = Date.now(); !landed.length && Date.now() - t0 < 30000;) await new Promise((res) => setTimeout(res, 100));   // a day in memory first (a read is NET_DELAY_MS late)
   const r = await fling(f, STALL_FRAME, STALL_MS);

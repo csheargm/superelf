@@ -59,6 +59,7 @@ function appFrameDrop(r){
 // With no app in #fr there is nothing to hold, and #fr is left as it is.
 function appFrameLeave(){
   const el=$('#fr');
+  el.removeAttribute('data-note-target');
   const slug=frameSlug();
   if(!slug) return;
   const uid=typeof frameUid==='function'?frameUid():'';  // retain the author for late saves after #fr changes
@@ -164,4 +165,28 @@ window.addEventListener('popstate',(e)=>{
   const a=e.state&&e.state[APP_HIST_KEY];
   if(a) openApp(a.uid,a.slug,a.title);          // Forward: the app again (the entry is already its own: replaced, not pushed)
   else if(frameOpen()) goHome();                // Back: Home, fully drawn, with every menu and panel closed
+});
+
+// Keep the target on this particular frame (including a srcdoc clone), never
+// in shared storage. Dispatch once, after the destination finishes opening.
+function openNoteTarget(slug,target){
+  if(typeof target!=='string'||target.length>1000) return false;
+  const [to,from,...rest]=target.split('~');
+  if(rest.length||!['notes','bible'].includes(slug)) return false;
+  const [entry,passage]=slug==='notes'?[to,from]:[from,to];
+  if(entry!==undefined&&!/^[\w-]{1,80}$/.test(entry)) return false;
+  if(passage!==undefined&&!/^b\d{1,2}c\d{1,3}:(general|v\d{1,3}(?:\.\d{1,3})*)$/.test(passage)) return false;
+  openApp(UID,slug,slug==='notes'?'Journal':'Bible');
+  $('#fr').setAttribute('data-note-target',target);
+  return true;
+}
+window.addEventListener('message',e=>{
+  const m=e.data;
+  if(m?.pa!=='note-link'||e.origin!=='null'||!frameOpen()||e.source!==$('#fr').contentWindow||frameUid()!==UID) return;
+  const slug=frameSlug();
+  if(slug!=='notes'&&slug!=='bible') return;
+  if(m.ready){
+    const target=$('#fr').getAttribute('data-note-target');
+    if(target){ $('#fr').removeAttribute('data-note-target'); e.source.postMessage({pa:'note-target',target},'*'); }
+  }else if(navigator.userActivation?.isActive) openNoteTarget(slug==='notes'?'bible':'notes',m.target);
 });

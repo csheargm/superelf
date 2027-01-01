@@ -11,12 +11,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, drawMode, flashText } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, drawMode, flashText } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 // Three written lines inside a drawn box, in the lower half of the page (as in the owner's video).
 const line = (y) => ({ t: 'pen', c: '#2a7a3a', w: 0.004, p: [[0.25, y, 0.6], [0.4, y - 0.01, 0.6], [0.55, y + 0.01, 0.6], [0.7, y, 0.6]] });
 const box = { t: 'pen', c: '#2a7a3a', w: 0.003, p: [[0.2, 0.74, 0.5], [0.8, 0.74, 0.5], [0.8, 0.98, 0.5], [0.2, 0.98, 0.5], [0.2, 0.74, 0.5]] };
@@ -30,7 +29,7 @@ function seed() {
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
 const onDiskNote = (id) => { try { return readNoteJson(path.join(notesDir(), `entry-${id}.json`)); } catch { return null; /* mid-write: the next poll reads it */ } };
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const IPAD13 = { viewport: { width: 1032, height: 1376 }, deviceScaleFactor: 2, hasTouch: true };   // iPad Air 13" portrait: the largest page a user sees
@@ -68,7 +67,7 @@ async function openScroll(ctx) {
   return { p, frame };
 }
 
-test('scroll view, Select: a finger boxes the handwriting and drags it; the ink moves, stays on screen and on disk, no crash', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('scroll view, Select: a finger boxes the handwriting and drags it; the ink moves, stays on screen and on disk, no crash', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext(IPAD13); await ctx.addInitScript(PROBE);
   let { p, frame } = await openScroll(ctx);
   await frame.evaluate(() => document.querySelector('.pan-tool[data-tool="select"]').click());
@@ -100,7 +99,7 @@ test('scroll view, Select: a finger boxes the handwriting and drags it; the ink 
   await ctx.close();
 });
 
-test('canvas memory refused (as iOS does past its limit): a message, a live page, and the ink still saves', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('canvas memory refused (as iOS does past its limit): a message, a live page, and the ink still saves', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext(IPAD13); await ctx.addInitScript(PROBE);
   const { p, frame } = await openScroll(ctx);
   await frame.evaluate(() => { window.__refuse = true; });
@@ -122,7 +121,7 @@ test('canvas memory refused (as iOS does past its limit): a message, a live page
 // Reviewer finding (fix branch, iPad 13" landscape): the live page's own canvases left about 10.6M px of the budget, a
 // full-resolution picture needs about 19.6M (it and its scratch), so the day above stayed an empty card in view and a
 // false "Low memory" message showed. Short of room a picture is drawn at a lower resolution instead (never refused).
-test('iPad 13" landscape: the neighbour page in view is drawn, inside the budget, with no low-memory message', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('iPad 13" landscape: the neighbour page in view is drawn, inside the budget, with no low-memory message', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext({ ...IPAD13, viewport: { width: 1376, height: 1032 } }); await ctx.addInitScript(PROBE);
   const { frame } = await openScroll(ctx);
   await frame.evaluate(() => { window.__flashes = [];   // every message shown, however short (the flash element is made on first use)

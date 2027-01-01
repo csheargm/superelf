@@ -6,12 +6,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, drawMode, textMode, notesDir, showTopBar, pageCmd } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, drawMode, textMode, notesDir, showTopBar, pageCmd } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
 const page = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>` });
 const NOTES = [
   { id: 'd1note', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [page('a1', 'DAY-ONE-A'), page('a2', 'DAY-ONE-B')] },
@@ -26,7 +25,7 @@ const onDiskNote = (id) => { try { return readNoteJson(path.join(notesDir(), `en
 const two = (n) => String(n).padStart(2, '0');
 const label = (ms) => { const d = new Date(ms); return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ' · ' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()); };
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const liveText = (f) => f.evaluate(() => document.querySelector('.pan-textlayer').textContent);
@@ -43,7 +42,7 @@ const penStroke = (f, pid) => f.evaluate((id) => { const c = document.querySelec
   const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: id, isPrimary: true, clientX: x, clientY: y, pressure: 0.6 });
   c.dispatchEvent(ev('pointerdown', r.left + 60)); for (const dx of [90, 130, 170]) c.dispatchEvent(ev('pointermove', r.left + dx)); c.dispatchEvent(ev('pointerup', r.left + 170)); }, pid);
 
-test('scroll view: on in ⚙, pages and days in one column, ink and text land on the page in view, back to flipping', { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test('scroll view: on in ⚙, pages and days in one column, ink and text land on the page in view, back to flipping', { skip, timeout: 240000 }, async () => {
   let ctx = await newContext(); let p = await ctx.newPage(); let frame = await openJournal(p);
   assert.equal(await frame.evaluate(() => document.querySelector('.pans-cb').checked), false, 'OFF by default (flip view)');
   assert.ok(await frame.evaluate(() => !!(window.PASettingsRows && PASettingsRows.DEVICE_ROWS.some((r) => r.id === 'noteScroll'))), 'the ⚙ row exists');

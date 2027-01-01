@@ -7,10 +7,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const IPAD13 = { viewport: { width: 1366, height: 1024 }, hasTouch: true, deviceScaleFactor: 2 };
 const page = (id, txt, images = []) => ({ id, strokes: [], images, pageHtml: `<div>${txt}</div>`, created: 1, updated: 1 });
 const PHOTO = { path: 'missing.jpg', x: 0.1, y: 0.1, w: 0.5, h: 0.7 };
@@ -26,7 +25,7 @@ function seed() {
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ v: 2, id: n.id, created: n.created, updated: 1, template: 'plain', pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.created + 1, preview: '', pc: n.pages.length })) }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 const SHOW_MS = 15000;   // the first spread after an open, as note-spread-e2e (two suites at once took over 5 s)
@@ -55,7 +54,7 @@ async function settle(f, p, was) {
 }
 
 for (const how of ['swipe', 'button']) {
-  test(`the two-page spread stays on after every ${how} turn: within a note, across notes and days, both ways`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+  test(`the two-page spread stays on after every ${how} turn: within a note, across notes and days, both ways`, { skip, timeout: 240000 }, async () => {
     const ctx = await newContext(IPAD13); const p = await ctx.newPage();
     await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
     try {
@@ -104,7 +103,7 @@ async function zoomIn(p, f) {
 }
 
 // A double-tap zooms one page to full width for writing; turning to another spread or day brings the two pages back.
-test('a zoom to one page ends when the page turns to another spread or another day', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a zoom to one page ends when the page turns to another spread or another day', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(IPAD13); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   try {
@@ -126,7 +125,7 @@ test('a zoom to one page ends when the page turns to another spread or another d
 // (the draw waits two frames, and a loaded runner gave none in time) left ONE page. The page change reached the spread
 // only from inside the settle's relayout, which then laid the spread out again as one page. Frames are held here so the
 // settle always comes first; the swipe out of the zoomed spread must still bring two pages back.
-test('a swipe out of a zoom brings two pages back even when the turn settles before the next frame', { skip: skip || tooEarly, timeout: 60000 }, async () => {
+test('a swipe out of a zoom brings two pages back even when the turn settles before the next frame', { skip, timeout: 60000 }, async () => {
   const ctx = await newContext(IPAD13); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '1'); } catch { /* app frame: no storage */ } });
   try {

@@ -3230,11 +3230,13 @@ async function handleRequest(req, res) {
     if (req.method === 'POST' && p === '/api/save-data') {
       const b = (await readBody(req, BODY_LIMITS.appData)) || {};
       const rel = String(b.path || '');
+      const guard = /^data\/(bible\/notes\/\d+-\d+|notes\/entry-[\w-]+)\.json$/.test(rel) ? await import('./lib/assistant-append.mjs') : null;
       const journal = rel==='data/notes/journal.json' ? await import('./lib/assistant-journal.mjs') : null;
       const f = appDataPath(rel);
       if (!f) return send(res, 400, 'application/json', '{"ok":false,"error":"bad path","code":"bad_path"}');
       let r;
       try {
+        guard?.checkAssistantSnapshot(f,b.data);
         const data = journal ? journal.journalSnapshot(f,b.data) : b.data;
         r = saveAppData(f, data, { ifRevision: b.ifRevision });
       }
@@ -3266,8 +3268,11 @@ async function handleRequest(req, res) {
       if (!f || !rel.endsWith('.json')) return send(res, 400, 'application/json', '{"ok":false,"error":"bad path","code":"bad_path"}');
       let r;
       const keep = { keepDays: cfg.offline.tombstone_days };   // read at use time (lib/offline.mjs)
+      const guard = b.skel!=null && /^data\/bible\/notes\/\d+-\d+\.json$/.test(rel) ? await import('./lib/assistant-append.mjs') : null;
       heldImport(f, rel);
-      try { r = b.adds != null ? applyAdds(f, b.adds, keep) : b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b, { ...keep, copyText: cfg.offline.text_copy }); }
+      try {
+        guard?.checkAssistantSnapshot(f,b.skel);
+        r = b.adds != null ? applyAdds(f, b.adds, keep) : b.skel == null ? { ok: true, stored: storePages(f, b.pages) } : commitPages(f, b, { ...keep, copyText: cfg.offline.text_copy }); }
       catch (e) {
         if (e.code === 'bad_data') return send(res, 400, 'application/json', JSON.stringify({ ok: false, error: e.message, code: 'bad_data' }));
         if (e.code === 'note_deleted' || e.code === 'bad_path' || e.code === 'no_note') return send(res, e.code === 'bad_path' ? 400 : 409, 'application/json', JSON.stringify({ ok: false, error: e.message, code: e.code }));

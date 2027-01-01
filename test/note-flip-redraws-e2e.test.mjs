@@ -8,10 +8,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, routeJournal } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, routeJournal } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const STROKES = 60;   // enough ink that a page's draw is real work, few enough to keep the suite quick
 function strokes(tag) {
   const out = [];
@@ -33,7 +32,7 @@ function seed() {
   });
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 // The counted painters: each is wrapped where it is declared in the served page, so every call is seen. noteArrived is the
@@ -105,7 +104,7 @@ const drawsOver = (f) => f.waitForFunction(() => { const n = (window.__T || {}).
 
 // Since v5.69.9 the page a turn uncovers is drawn ahead at idle (owner iPad 2026-12-14, the flicker): the turn itself draws
 // it only when no such copy is ready, so at most once.
-test('[webkit-ci] a page turn draws the incoming page at most once, and it is complete', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a page turn draws the incoming page at most once, and it is complete', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await openCounted({ viewport: { width: 820, height: 1180 } });
   try {
     const a = await where(frame);
@@ -130,7 +129,7 @@ test('[webkit-ci] a page turn draws the incoming page at most once, and it is co
   } finally { await ctx.close(); }
 });
 
-test('[webkit-ci] a turn to another day draws that day\'s page once, and it is complete', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a turn to another day draws that day\'s page once, and it is complete', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await openCounted({ viewport: { width: 820, height: 1180 } });
   try {
     // The idle fill holds every other day first, so the read-ahead finds the next days already held (owner's case:
@@ -162,7 +161,7 @@ test('[webkit-ci] a turn to another day draws that day\'s page once, and it is c
   } finally { await ctx.close(); }
 });
 
-test('[webkit-ci] a two-page spread turn draws each new page once, and both are complete', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a two-page spread turn draws each new page once, and both are complete', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await openCounted({ viewport: { width: 1180, height: 820 } });
   try {
     await frame.waitForFunction(() => !!document.querySelector('.pnsp-pic') && document.querySelector('.pnsp-pic').style.display === 'block', null, { timeout: 15000 });
@@ -187,7 +186,7 @@ test('[webkit-ci] a two-page spread turn draws each new page once, and both are 
 
 // The page moves in the frame the swipe is decided, and nothing is drawn in the turn: the incoming page was drawn ahead.
 // (v5.69.3 drew it two frames later instead, and those frames showed bare paper under the leaf: test/note-flip-under-e2e.)
-test('[webkit-ci] the page moves in the frame the swipe is decided, over the incoming page drawn ahead', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] the page moves in the frame the swipe is decided, over the incoming page drawn ahead', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await openCounted({ viewport: { width: 820, height: 1180 } });
   try {
     // The opening draws and the pages drawn ahead are over (none for 20 frames): on a loaded runner one landed after zero()
@@ -233,7 +232,7 @@ const openSpread = async () => { const o = await openCounted({ viewport: { width
 // Review 2026-12-14: a forward spread turn copied the page it uncovered into the facing picture at landing; a photo that
 // decoded during the turn stayed a grey placeholder there until some later relayout.
 for (const [how, ms] of [['a swipe held half a second', 120], ['the next-page button', 60]]) {
-  test(`[webkit-ci] a spread turn by ${how} onto a photo that decodes during the turn shows the photo`, { skip: skip || tooEarly, timeout: 120000 }, async () => {
+  test(`[webkit-ci] a spread turn by ${how} onto a photo that decodes during the turn shows the photo`, { skip, timeout: 120000 }, async () => {
     const { ctx, frame } = await openSpread();
     try {
       await swipe(frame, -1);
@@ -262,7 +261,7 @@ for (const [how, ms] of [['a swipe held half a second', 120], ['the next-page bu
 
 // Review 2026-12-14: the spread's day turn never shows a day preview, yet each landscape day turn painted two and kept them
 // (page-sized canvases). In the spread no preview is painted.
-test('[webkit-ci] a spread turn to another day paints no day previews', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('[webkit-ci] a spread turn to another day paints no day previews', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await openSpread();
   try {
     await frame.waitForFunction(() => VISITS && VISITS.ids().length >= 2, null, { timeout: 30000 });

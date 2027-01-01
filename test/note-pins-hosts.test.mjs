@@ -47,7 +47,7 @@ test('the Bible rows pass pin and onPin, pinChapterNote keeps pins beside titles
     assert.match(src, /ANN=\{notes:\{\},draws:\{\},chat:\{\},titles:\{\},pins:\{\}\}/, `${app}: ANN carries pins, or the next stroke deletes them`);
     assert.match(src, /ANN\.pins=migrateKeys\(o\.pins\|\|\{\}\);/, `${app}: read back on load`);
     assert.match(src, /if\(r\.ok&&n\.bookIdx===bookIdx&&n\.chapter===chapter\) ANN\.pins=obj\.pins;/, `${app}: the open chapter's in-memory copy follows the file`);
-    assert.match(src, /delete \(obj\.titles\|\|\{\}\)\[n\.verseKey\]; delete \(obj\.pins\|\|\{\}\)\[n\.verseKey\]; \}/, `${app}: delete drops the pin with the note`);
+    assert.match(src, /delete \(obj\.titles\|\|\{\}\)\[n\.verseKey\]; delete \(obj\.pins\|\|\{\}\)\[n\.verseKey\]; delete \(obj\.assistantLinks\|\|\{\}\)\[n\.verseKey\]; \}/, `${app}: delete drops the pin with the note`);
   }
 });
 

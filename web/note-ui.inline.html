@@ -1092,16 +1092,23 @@
     ...(Array.isArray(p.hh)?{hh:p.hh.filter(x=>typeof x==='string')}:{}) });
   function sanitize(o){
     if(!o||!Array.isArray(o.pages)) return null;
+    // Assistant appends are fresh sheets. Only those sheets need import
+    // layout. Dropping the marker on save freezes their measured page breaks.
+    if(o.pages.some(p=>p?.assistantImport===true)){
+      o={...o,pages:o.pages.flatMap(p=>p?.assistantImport===true?window.PANote.importText({pages:[p]}).pages:[p])};
+    }
     const pages=o.pages.filter(p=>p&&typeof p==='object').map(p=>({
       id:p.id||genId(), created:p.created||Date.now(), updated:p.updated||Date.now(),
       strokes:Array.isArray(p.strokes)?p.strokes.filter(s=>s&&Array.isArray(s.p)):[],
       pageHtml:pageTextHtml(p), ...(p.fitSheet===true?{fitSheet:true}:{}),
+      ...(typeof p.bibleLink==='string'&&/^b\d{1,2}c\d{1,3}:(?:general|v\d{1,3}(?:\.\d{1,3})*)$/.test(p.bibleLink)?{bibleLink:p.bibleLink}:{}),
       images:Array.isArray(p.images)?p.images.filter(im=>im&&typeof im==='object'&&typeof im.path==='string'):[],
       ...(bookMark(p.bm)?{bm:bookMark(p.bm)}:{}),   // a bookmark (web/note-book) rides with its page
       ...cleanPagePaper(p), ...inkMeta(p) }));
     for(const pg of pages) imAssignIds(pg);   // an old note's items get content ids: the same on every device (docs/adr/0057)
     if(!pages.length) return null;
     const out={v:o.v||SCHEMA,id:o.id||genId(),created:o.created||Date.now(),updated:o.updated||Date.now(),template:validTemplate(o),bgColor:validBg(o),pages};
+    if(typeof o.assistantVersion==='string'&&/^ap-[a-f0-9]{24}-[a-f0-9]{24}$/.test(o.assistantVersion)) out.assistantVersion=o.assistantVersion;
     const st=validStationery(o); if(st) out.stationery=st;      // REQUIRED here, or a reload drops the choice
     return out;
   }
@@ -2932,7 +2939,19 @@
     // Load the current page's HTML into the region. Called only when the page changes (flip,
     // undo/redo, load) — NOT on the live-drawing hot path, and NOT on every keystroke (that
     // would move the caret); live typing edits the DOM directly, committed via onTextInput.
-    function renderTextLayer(){ boxes?.cancel(); if(W) applyTextMetrics(); textLayer.innerHTML=page().pageHtml||''; }
+    function renderTextLayer(){
+      if(htitle){
+        const target=opts.journalLink?opts.journalLink():page().bibleLink;
+        let b=topBar.querySelector('.pan-related');
+        if(!target) b?.remove();
+        else{
+          if(!b){ b=document.createElement('button'); b.className='pan-hbtn pan-related'; htitle.after(b); }
+          b.textContent=opts.journalLink?'↗ Journal':'↗ Bible';
+          b.onclick=()=>parent.postMessage({pa:'note-link',
+            target:opts.journalLink?target:target+'~'+opts.noteKey()},'*');
+        }
+      }
+      boxes?.cancel(); if(W) applyTextMetrics(); textLayer.innerHTML=page().pageHtml||''; }
     // Store the region's live HTML (sanitized) as the page's text. A no-op unless the T tool is
     // active and the content changed, so flip/undo/save always read fresh text without churn.
     function commitPageHtml(){
@@ -5986,6 +6005,7 @@
       popsOpen,   // "a popover from this pad is open" — the ONE POPS_OPEN check, for a host's own guards (PAAppBar keepOpen, R3)
       // Read-only geometry for the e2e (normalised page coords): every stroke's box and the selection's box.
       movePage:pageTools?.move,
+      linkedPage:key=>NB.pages.findIndex(p=>p.bibleLink===key),
       pageId:i=>NB.pages[i]?.id,   // Stable identity while a host keeps a page selected across edits.
       inkBoxes:()=>({strokes:page().strokes.map(strokeBBoxN),sel:selBBox(),pageH:H/W,pages:NB.pages.length,cur}),
       // Open one of the pad's own popovers from a host's control (PANoteFloat's ⋯): the SAME toggle and placement as its own button.
@@ -6275,6 +6295,16 @@
     ctx.stroke(); ctx.restore();
   }
   window.PANote={
+    linkedNote(open){
+      if(parent===window) return;
+      const receive=e=>{
+        if(e.source!==parent||e.data?.pa!=='note-target') return;
+        window.removeEventListener('message',receive);
+        open(e.data.target);
+      };
+      window.addEventListener('message',receive);
+      parent.postMessage({pa:'note-link',ready:true},'*');
+    },
     importText(nb){
       const gap=Math.round(PAGE_W/RULE_DIV);
       return window.PANoteWriting.importText(nb,PAGE_W,PAGE_H,gap,Math.round(gap*0.6),escapeHtml);

@@ -10,14 +10,12 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { skip, teardown, openJournal } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
-import { skipIf } from './helpers-skip.mjs';
 import { ENGINE, disk, seed, setupXmove, pageA, pageB, bboxOf, movedOnce, openXmove, XD } from './helpers-xmove.mjs';
 
 before(async () => { if (skip) return; await setupXmove(); });
 after(teardown);
 
 const Y = new Date().getFullYear();
-const tooEarly = skipIf(Date.now() < new Date(Y, 0, 4).getTime(), 'env-moot', 'needs two earlier days in this year (runs from Jan 4)');
 const T0 = new Date(Y, 0, 1, 9).getTime(), T1 = new Date(Y, 0, 2, 9).getTime();
 const dev = { viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true };
 const pad3 = (b) => ({ x: b.x - 0.03, y: b.y - 0.03, w: b.w + 0.06, h: b.h + 0.06 });
@@ -32,7 +30,7 @@ async function penStroke(d, id, y, n, what) {
   await waitFor(() => { const x = disk(id); return x && x.pages[0].strokes.length === n; }, what, { timeoutMs: WAIT });
 }
 
-test(`[webkit-ci] ${ENGINE} 1180x820: another device's edits on both days survive a move into the next day; no item twice anywhere`, { skip: skip || tooEarly, timeout: 300000 }, async () => {
+test(`[webkit-ci] ${ENGINE} 1180x820: another device's edits on both days survive a move into the next day; no item twice anywhere`, { skip, timeout: 300000 }, async () => {
   const green = { ...pageB('d1p0', T1), strokes: [0.3, 0.45, 0.6].map((y, s) => ({ id: `g${s}`, t: 'pen', c: '#10a010', w: 0.02, p: [[0.1, y, 0.5], [0.5, y + 0.01, 0.5], [0.9, y, 0.5]] })) };
   const A0 = pageA('d0p0', T0), items = all(A0);
   seed([{ id: 'd0', created: T0, pages: [A0] }, { id: 'd1', created: T1, pages: [green] }]);

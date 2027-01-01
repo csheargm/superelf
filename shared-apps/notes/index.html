@@ -924,7 +924,13 @@ async function boot(){
 // window.PANotesBoot settles when boot has finished, the list included: a test that taps the page waits on it, or the list
 // opens after the test looked and covers the tool strip (CI webkit 3/3, run 49324148314: the pen toggle's tap was blocked).
 // TODO(R4): this file is over budget; boot() is the seam to split into a notes-boot part.
-window.PANotesBoot=(async()=>{ try{ await boot(); }
+window.PANotesBoot=(async()=>{ try{ await boot();
+    PANote.linkedNote?.(async target=>{
+      const [id,passage]=target.split('~');
+      if(!entryById(id)){ paNotice('日记不存在 · Journal entry unavailable','info',IDX_PATH); return; }
+      if(curId!==id&&await openEntry(id)===false) return;
+      if(curId===id) pad.goPage(passage?pad.linkedPage(passage):-1);
+    }); }
   catch(err){ DATA.blockAll('boot failed · 启动失败');
     paNotice('Could not start · 无法启动 — '+((err&&err.message)||err)+WRITES_BLOCKED,'','boot');
     try{ await pad.open(); }catch(_){ /* the pad itself is gone; the notice above is the only surface left */ } } })();

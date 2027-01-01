@@ -7,11 +7,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 
 const Y = new Date().getFullYear(), at = (h) => new Date(Y, 0, 1, h).getTime();
-const tooEarly = Date.now() < at(12) ? 'needs three notes earlier on Jan 1 this year' : false;
 const PAPER = '#f3e7c4', PAPER_RGB = [243, 231, 196];   // a cream paper: plain white is the bug
 const HOLD_MS = 2500;                                     // the held read: longer than the scroll view's idle follow (120 ms)
 const ink = [0.15, 0.25, 0.35].map((y) => ({ t: 'pen', c: '#1030c0', w: 0.012, p: [[0.1, y, 0.5], [0.5, y, 0.5], [0.9, y, 0.5]] }));
@@ -26,7 +25,7 @@ function seed() {
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), entryText(n));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 // The picture's pixels: how many are the paper's colour, and how many are the ink's blue.
@@ -39,7 +38,7 @@ const pixels = (f, sel) => f.evaluate((a) => { const cv = document.querySelector
   return { paper: paper / n, ink: inkN / n, red: red / n, n }; }, { sel, rgb: PAPER_RGB });
 
 const inFrames = (p, fn) => Promise.all(p.frames().map((f) => f.evaluate(fn).catch(() => 0)));   // a frame mid-navigation answers nothing
-test('scroll view: the note just left keeps its paper and ink while its copy is read, and shows the copy once read', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('scroll view: the note just left keeps its paper and ink while its copy is read, and shows the copy once read', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
   // The slow read of note 3, held two ways, because the engines read by different roads: the context's route (it sees

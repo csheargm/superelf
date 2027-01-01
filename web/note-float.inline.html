@@ -266,8 +266,10 @@
 
   // A popover opened from the bar opens BESIDE the bar, wherever it was dragged (a phone shows it as the bottom sheet).
   // With `at` (the button that opened it) it is right-aligned to that button instead of centred on the bar (owner 2026-12-08: ⋯).
-  function nearBar(host,el,pop,at){ if(!pop||!pop.classList.contains('on')) return;
-    const hr=host.getBoundingClientRect(), br=el.getBoundingClientRect(), w=pop.offsetWidth;
+  function nearBar(host,el,pop,at){ if(!pop||(!pop.open&&!pop.classList.contains('on'))) return;
+    // Modal dialogs live in the viewport's top layer, even inside a split notebook.
+    const hr=pop.open?new DOMRect(0,0,innerWidth,innerHeight):host.getBoundingClientRect();
+    const br=el.getBoundingClientRect(), w=pop.offsetWidth;
     // The room ends at the keyboard's top, not the host's bottom (PAKeyboard): a bar lifted onto the keyboard must not open DOWN under it.
     const kb=window.PAKeyboard?PAKeyboard.cover():0, vb=Math.min(hr.bottom,window.innerHeight-kb);
     const ar=at&&at.getBoundingClientRect(), want=ar?ar.right-hr.left-w:br.left-hr.left+br.width/2-w/2;
@@ -490,6 +492,6 @@
     const detach=()=>{ while(offs.length) offs.pop()(); pl.stop(); mo.disconnect(); if(menu._armMo) menu._armMo.disconnect(); };
     return {el,mode,topShown:top.shown,showTop:top.showTop,minimise,place:pl.place,detach};
   }
-  window.PANoteFloat={attach,pageSettings,parsePos,formatPos,POS_RE,POS_MAX,TXT,PREF_KEY};
+  window.PANoteFloat={attach,nearBar,pageSettings,parsePos,formatPos,POS_RE,POS_MAX,TXT,PREF_KEY};
 })();
 </script>

@@ -85,6 +85,24 @@ export const onDisk = (pred, what) => waitFor(() => pred(savedPages()), what, { 
 export const indexed = () => waitFor(() => { try { return readNoteJson(path.join(root, 'workspace', 'data', 'notes', 'journal.json')).entries.length > 0; }
   catch { return false; /* not written yet */ } }, 'the Journal index lists the note', { timeoutMs: 10000 });
 
+// Use a running midyear clock for multi-day Journal fixtures. January seeds must
+// precede today in the same annual book, even when CI runs on New Year's Day.
+export const journalToday = new Date(new Date().getFullYear(), 5, 15, 12).getTime();
+const journalOffset = journalToday - Date.now();
+export const journalNow = () => Date.now() + journalOffset;
+export async function journalContext(opts = {}) {
+  const ctx = await newContext({ timezoneId: Intl.DateTimeFormat().resolvedOptions().timeZone, ...opts });
+  // Shift only calendar time. Preserve native animation, gesture and network timing.
+  await ctx.addInitScript(offset => {
+    const RealDate = Date;
+    window.Date = class extends RealDate {
+      static now() { return RealDate.now() + offset; }
+      constructor(...a) { super(...(a.length ? a : [RealDate.now() + offset])); }
+    };
+  }, journalOffset);
+  return ctx;
+}
+
 export async function newContext(opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1100, height: 850 }, ...opts });
   // The shell's session, as a sign-in would leave it. Throws in the sandboxed app frame (opaque origin).

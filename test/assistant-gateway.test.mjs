@@ -133,6 +133,10 @@ test('a named key cannot impersonate a provider or upgrade to direct Journal acc
   const body={op:'connect',assistant:'ChatGPT',items:[],write:true};
   assert.equal(assistantAccess(user,{...body,journal:true}).ok,false);
   const key=assistantAccess(user,body);
+  for (const scope of ['journalRead','journalAppend','bibleRead','bibleAppend']) {
+    assert.equal(assistantAccess(user,{...body,[scope]:true}).ok,false);
+    assert.equal(assistantAccess(user,{op:'noteAccess',id:key.id,[scope]:true}).ok,false);
+  }
   for (const account of [user,other])
     assert.equal(assistantAccess(account,{op:'journal',id:key.id,journal:true}).ok,false);
   assert.deepEqual((await request(key,'tools/list')).tools.map(t=>t.name),['propose_note']);

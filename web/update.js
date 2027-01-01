@@ -158,9 +158,11 @@ function reopenAfterUpdate(){
 // read once and cleared, so a reload or Home does not reopen it.
 const OPEN_LINK_RE=/^#open=([\w.-]{1,80})\/([a-z0-9][a-z0-9-]{0,39})$/;   // a user id, then an app slug (lib/webutil.mjs slugOk)
 function openFromLink(){
-  const m=OPEN_LINK_RE.exec(location.hash||''); if(!m) return false;
+  const note=/^#open=([\w.-]{1,80})\/(notes|bible)\/([\w.:-]{1,1000})$/.exec(location.hash||'');
+  const m=note||OPEN_LINK_RE.exec(location.hash||''); if(!m) return false;
   try{ history.replaceState(null,'',location.pathname+location.search); }catch(_){ /* no history API: the hash stays, and reopens the same app once more */ }
   appHistReplaceNext=true;   // a link's app: Back leaves for the page before (web/app-frame.js)
+  if(note) return m[1]===UID&&openNoteTarget(m[2],m[3]);
   openApp(m[1],m[2],m[2]); return true;
 }
 // The launch or return moment (ADR 0068): from the load, and from each return to the page, until it is hidden again.

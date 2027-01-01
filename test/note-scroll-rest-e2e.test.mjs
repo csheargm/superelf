@@ -7,16 +7,15 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, drawMode } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, drawMode } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 // A wave of ink across each page, from its top to its bottom, so a page shown blank or half-drawn for a frame is seen in pixels.
 const wave = (k) => Array.from({ length: 8 }, (_, j) => ({ c: '#000', w: 3, t: 'pen', p: Array.from({ length: 30 }, (_, q) => [0.05 + q * 0.03, 0.06 + j * 0.12 + 0.02 * Math.sin(q / 2 + k), 0.5]) }));
 const day = (n) => ({ id: `day${n}`, created: at(Y, 1, n, 8), updated: at(Y, 1, n, 9),
   pages: [{ id: `p${n}a`, strokes: wave(n), images: [], pageHtml: `<div>DAY${n}-A</div>` }, { id: `p${n}b`, strokes: wave(n + 1), images: [], pageHtml: `<div>DAY${n}-B</div>` }] });
 const NOTES = [day(1), day(2), day(3)];
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
@@ -62,7 +61,7 @@ const BORDER_AT = 0.3;
 const borderAboveMiddle = (f) => f.evaluate((at) => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();
   st.scrollTop += li.bottom - (sr.top + sr.height * at); return st.scrollTop; }, BORDER_AT);
 
-test('scroll view, iPad: a pinky resting on the page border while the Pencil writes: no page switch, no jump', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('scroll view, iPad: a pinky resting on the page border while the Pencil writes: no page switch, no jump', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
   const f = await open(p);
   await drawMode(f); await f.evaluate(() => document.querySelector('.pan-tool[data-tool="pen"]').click());
@@ -88,7 +87,7 @@ test('scroll view, iPad: a pinky resting on the page border while the Pencil wri
   await ctx.close();
 });
 
-test('scroll view, phone: one finger scrolls up and down across a page border with pauses: no switch, no jump while held', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('scroll view, phone: one finger scrolls up and down across a page border with pauses: no switch, no jump while held', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }); const p = await ctx.newPage();
   const f = await open(p);
   await borderAboveMiddle(f);
@@ -131,7 +130,7 @@ const ARM = ({ ms, px, lift, pt, FINGER }) => { const st = document.querySelecto
       want -= px; d.set.call(st, want); await new Promise((res) => requestAnimationFrame(res)); if (Math.abs(d.get.call(st) - want) > 1) { bad++; want = d.get.call(st); } }
     fl = false; mo.disconnect(); done({ writes: w, bad, t0, busy }); });
     mo.observe(pan, { attributes: true, attributeFilter: ['class'] }); }); };
-test('scroll view: a fling started while a day opens is never written over (no stall, no jump)', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('scroll view: a fling started while a day opens is never written over (no stall, no jump)', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
   const f = await open(p);
   const pic = `canvas.pans-pg[data-key="${NOTES[1].created}:1"]`;   // day 2's last page
@@ -154,7 +153,7 @@ test('scroll view: a fling started while a day opens is never written over (no s
 // numbers changes"). Since the per-page router (owner plan 2026-12-12) the number is a label and no layer swaps. Every frame from the lift
 // until the switch settles must match, in pixels, the frame before it (the toolbar and its label are left out).
 const FRAMES = 12, MAX_FRAMES = 80;   // 12 frames after the switch: past its paint; 80 bounds the wait for the switch itself
-test('scroll view: when the page number changes, the pages in view do not redraw (no flicker)', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('scroll view: when the page number changes, the pages in view do not redraw (no flicker)', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
   const f = await open(p);
   await borderAboveMiddle(f);
@@ -188,7 +187,7 @@ test('scroll view: when the page number changes, the pages in view do not redraw
 
 // 两页各半 · The view resting half on each page (owner iPad video 2026-12-12): the live page holds, nothing redraws for 2 s.
 const HOLD_SHOTS = 20, HOLD_GAP_MS = 100;   // 20 frames 100 ms apart: the owner's 2 s
-test('scroll view: resting 50/50 between two pages, the page number holds and nothing redraws for 2 s', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('scroll view: resting 50/50 between two pages, the page number holds and nothing redraws for 2 s', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1032, height: 1376 }, hasTouch: true }); const p = await ctx.newPage();
   const f = await open(p);
   await f.evaluate(() => { const st = document.querySelector('.pan-stage'), sr = st.getBoundingClientRect(), li = document.querySelector('.pan-pageInner').getBoundingClientRect();

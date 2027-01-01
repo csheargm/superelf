@@ -78,3 +78,42 @@ test('[webkit-ci] handwriting help guides only new pen strokes and respects undo
     await reopened.locator('.pan-help').waitFor({state:'detached'});
   }finally{await ctx.close();}
 });
+
+// A centered dialog and a pale active tile both passed functional checks in light mode.
+test('[webkit-ci] Journal dark tablet keeps Handwriting help readable beside a moved bar',{skip,timeout:45000},async t=>{
+  await setup({from:'workspace/apps/notes'});t.after(teardown);
+  const ctx=await newContext({viewport:{width:834,height:1112},hasTouch:true,isMobile:true,colorScheme:'dark'});
+  try{
+    const page=await ctx.newPage();
+    const f=await openJournal(page,{touch:true});
+    await f.evaluate(()=>window.PATips?.dismiss());
+    const button=f.locator('.panf .pan-helpink'), menu=f.locator('.pan-help');
+    const gaps=[];
+    for(const top of [false,true]){
+      if(top){
+        const b=await f.locator('.panf-mode').boundingBox();
+        await page.mouse.move(b.x+22,b.y+22); await page.mouse.down();
+        await page.mouse.move(b.x+22,b.y+6); await page.mouse.move(b.x+22,4,{steps:10}); await page.mouse.up();
+      }
+      await button.tap();
+      const r=await button.boundingBox(), m=await menu.boundingBox();
+      gaps.push(top?m.y-r.y-r.height:r.y-m.y-m.height);
+      assert.ok(m.x>=0 && m.x+m.width<=834 && m.y>=0 && m.y+m.height<=1112);
+      if(!top) await menu.locator('[name=guide]').tap();
+      await menu.locator('button').tap();
+      await menu.waitFor({state:'detached'});
+    }
+    const colors=await button.evaluate(b=>{
+      const style=getComputedStyle(b), c=document.createElement('canvas').getContext('2d');
+      return [style.color,style.backgroundColor].map(v=>{
+        c.clearRect(0,0,1,1); c.fillStyle=v; c.fillRect(0,0,1,1);
+        return [...c.getImageData(0,0,1,1).data];
+      });
+    });
+    t.diagnostic(JSON.stringify({gaps,colors}));
+    assert.ok(gaps.every(g=>g>=0&&g<=14),'next to the toolbar on either side');
+    const [icon,tile]=colors;
+    assert.ok(tile[3]<90||Math.max(...tile.slice(0,3))<150,'no bright active tile');
+    assert.ok(Math.max(...icon.slice(0,3))>160,'visible icon');
+  }finally{await ctx.close();}
+});

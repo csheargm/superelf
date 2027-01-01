@@ -54,6 +54,7 @@ test('phone shares only reviewed excerpts and saves only approved suggestions', 
   await p.click('#apNew');
   await p.fill('#apName','Sample reader');
   assert.equal(await p.locator('#apJournal').count(),0);
+  assert.equal(await p.locator('#apNotes').count(),0);
   assert.ok(await p.isDisabled('#apReview'));
   assert.ok(!await p.isChecked('#apWrite'));
   await p.selectOption('#apSource','notes');
@@ -335,4 +336,55 @@ test('direct Journal saves require separate consent and survive reopening after 
   await menu.waitFor({state:'detached'});
   assert.equal(rows().length,2);
   assert.ok(!rows().some(e=>e.id===id));
+});
+
+test('phone grants and revokes typed notes per app on an existing OAuth connection', {skip,timeout:90000},async t=>{
+  const p=await phone(t);
+  await p.context().route(/^https:/,r=>r.fulfill({contentType:'text/html',body:'<p>Test callback</p>'}));
+  const token=await authorize(p,'ChatGPT',async()=>{
+    await p.getByText('Journal & Bible access',{exact:true}).click();
+    assert.equal(await p.locator('#apNotes input:checked').count(),0);
+    await p.check('#ap-bibleRead');
+    await p.click('#apReview');
+    const review=await p.innerText('#elfPersonal');
+    assert.match(review,/Read all typed Bible notes/);
+    assert.doesNotMatch(review,/No read access|Read all typed Journal entries/);
+  });
+  const tools=async()=>{
+    const r=await fetch(base()+'/mcp',{method:'POST',headers:{'content-type':'application/json',authorization:'Bearer '+token},
+      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list'})});
+    return (await r.json()).result.tools.map(t=>t.name).sort();
+  };
+  const bible=['list_note_apps','read_bible_note','search_bible_notes'];
+  assert.deepEqual(await tools(),bible);
+  const card=p.locator('#apList section').filter({hasText:'ChatGPT'}).filter({hasText:'Read all typed Bible notes'});
+  const edit=()=>card.getByRole('button',{name:'Journal & Bible access'}).click();
+  await manage(p);
+  await edit();
+  const save=p.getByRole('button',{name:'Save permissions'});
+  assert.ok(await save.isDisabled());
+  await p.check('#ap-journalRead');
+  await p.getByRole('button',{name:'Cancel',exact:true}).click();
+  assert.deepEqual(await tools(),bible);
+  await edit();
+  for(const scope of ['journalRead','journalAppend','bibleAppend']) await p.check('#ap-'+scope);
+  await save.click();
+  await p.waitForSelector('#apNew:enabled');
+  assert.deepEqual(await tools(),[...bible,'append_bible_note','search_journal','read_journal_entry','append_journal_entry'].sort());
+  await manage(p);
+  assert.ok(await p.locator('#elfPersonal').evaluate(d=>d.scrollWidth<=d.clientWidth+1));
+  await edit();
+  for(const scope of ['journalRead','journalAppend','bibleRead','bibleAppend']) assert.ok(await p.isChecked('#ap-'+scope));
+  await p.uncheck('#ap-journalRead');
+  await p.uncheck('#ap-bibleRead');
+  await save.click();
+  await p.waitForSelector('#apNew:enabled');
+  assert.deepEqual(await tools(),['append_bible_note','append_journal_entry','list_note_apps']);
+  await p.locator('#apList section').filter({hasText:'ChatGPT'}).filter({hasText:'Add to Bible notes'})
+    .getByRole('button',{name:'Journal & Bible access'}).click();
+  await p.uncheck('#ap-journalAppend');
+  await p.uncheck('#ap-bibleAppend');
+  await save.click();
+  await p.waitForSelector('#apNew:enabled');
+  assert.deepEqual(await tools(),[]);
 });

@@ -8,12 +8,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, drawMode, notesDir, pageCmd } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, drawMode, notesDir, pageCmd } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';   // a note saved by pages reads as written (ADR 0056)
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
 const page = (id, txt) => ({ id, strokes: [], images: [], pageHtml: `<div>${txt}</div>` });
 const NOTES = [
   { id: 'add1', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), pages: [page('a1', 'ADD-ONE-A')] },
@@ -27,7 +26,7 @@ function seed() {
 const onDiskNote = (id) => { try { return readNoteJson(path.join(notesDir(), `entry-${id}.json`)); } catch { return null; /* mid-write: the next poll reads it */ } };
 const PHONE = { viewport: { width: 390, height: 844 } };   // phone-first (R18): the narrowest width the app serves
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); seed(); });
 after(teardown);
 
 async function open(scroll, device = PHONE) {
@@ -47,7 +46,7 @@ const penStroke = (f, pid) => f.evaluate((id) => { const c = document.querySelec
   const ev = (t, x) => new PointerEvent(t, { bubbles: true, cancelable: true, pointerType: 'pen', pointerId: id, isPrimary: true, clientX: x, clientY: y, pressure: 0.6 });
   c.dispatchEvent(ev('pointerdown', r.left + 60)); for (const dx of [90, 130, 170]) c.dispatchEvent(ev('pointermove', r.left + dx)); c.dispatchEvent(ev('pointerup', r.left + 170)); }, pid);
 
-test('scroll view: Add page while the column still moves shows the new page; ink on it persists; flipping still adds', { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test('scroll view: Add page while the column still moves shows the new page; ink on it persists; flipping still adds', { skip, timeout: 240000 }, async () => {
   let { ctx, frame } = await open(true);
   assert.equal((await lbl(frame)).live, '2 / 2', 'opens on day two, its last page');
   // The same control as flipping: ⋯ lists 加一页 in scroll view too, and it is enabled.
@@ -92,7 +91,7 @@ test('scroll view: Add page while the column still moves shows the new page; ink
 // frame drew a page there (pad.goPage), and the first frame after ‹ › came 58-140 ms late (baseline 28-76 ms). Pins: ‹ ›
 // draws no page (no goPage) and keeps the live page; Add page on a settled column (not only mid-scroll) still makes the new
 // page live and in view. Runs after the test above: day two has 3 or more pages.
-test('scroll view: ‹ › on a settled column draws no page; Add page there still makes the new page live', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('scroll view: ‹ › on a settled column draws no page; Add page there still makes the new page live', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await open(true);
   try {
     await frame.waitForFunction(() => /^(\d+) \/ \1$/.test(document.querySelector('.pan-lbl').dataset.page || ''), null, { timeout: 10000 });   // day two, its last page
@@ -117,7 +116,7 @@ test('scroll view: ‹ › on a settled column draws no page; Add page there sti
 // one page ABOVE the new page in WebKit ("5 / 6", new page live but out of view), on the build and on the baseline: WebKit
 // keeps a running smooth scroll going after goTo's scrollTop write. goTo now stops it first. Five presses, each must show
 // the new page in view and live. Runs after the tests above: day two has 4 or more pages.
-test('scroll view: Add page during a smooth scroll shows the new page in view, every time', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('scroll view: Add page during a smooth scroll shows the new page in view, every time', { skip, timeout: 180000 }, async () => {
   const { ctx, frame } = await open(true);
   try {
     await frame.waitForFunction(() => /^(\d+) \/ \1$/.test(document.querySelector('.pan-lbl').dataset.page || ''), null, { timeout: 10000 });
@@ -151,7 +150,7 @@ const penMoves = (f, k, up = false) => f.evaluate(({ id, k, step, up }) => { con
   return { lastX: (P.x - P.left) / P.width, moves: P.moves }; }, { id: PEN_ID, k, step: STEP, up });
 const MOVE_WAIT_MS = 700;   // guessed: past the save flipTo awaits and the goTo after it (the cut showed within this before the fix)
 
-test('scroll view: Add page and ‹ › pressed under a writing pen never cut the stroke', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('scroll view: Add page and ‹ › pressed under a writing pen never cut the stroke', { skip, timeout: 180000 }, async () => {
   const { ctx, frame } = await open(true);
   try {
     await frame.waitForFunction(() => /^(\d+) \/ \1$/.test(document.querySelector('.pan-lbl').dataset.page || ''), null, { timeout: 10000 });
@@ -188,7 +187,7 @@ test('scroll view: Add page and ‹ › pressed under a writing pen never cut th
   } finally { await ctx.close(); }
 });
 
-test('pull beyond the final sheet adds exactly one writable page, never from momentum or a stylus', {skip:skip||tooEarly,timeout:90000},async()=>{
+test('pull beyond the final sheet adds exactly one writable page, never from momentum or a stylus', {skip,timeout:90000},async()=>{
   const {ctx,frame}=await open(true, { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
   const count=()=>onDiskNote('add2').pages.length;
   const n=count();
@@ -229,7 +228,7 @@ test('pull beyond the final sheet adds exactly one writable page, never from mom
   } finally {await reopened.ctx.close();}
 });
 
-test('vertical scroll: wheel beyond the last page adds once per burst', { skip: skip || tooEarly, timeout: 60000 }, async () => {
+test('vertical scroll: wheel beyond the last page adds once per burst', { skip, timeout: 60000 }, async () => {
   const { ctx, p, frame } = await open(true);
   try {
     const n = onDiskNote('add2').pages.length;
@@ -247,7 +246,7 @@ test('vertical scroll: wheel beyond the last page adds once per burst', { skip: 
 
 // Nightly review 2026-12-30: a quick trackpad scroll to the bottom keeps sending wheel events there (momentum), and
 // those added a page. A burst that began above the end adds none; a new burst that starts at the end still adds.
-test('vertical scroll: the momentum of a scroll to the bottom adds no page', { skip: skip || tooEarly, timeout: 60000 }, async () => {
+test('vertical scroll: the momentum of a scroll to the bottom adds no page', { skip, timeout: 60000 }, async () => {
   const { ctx, p, frame } = await open(true);
   try {
     const n = onDiskNote('add2').pages.length;

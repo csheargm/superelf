@@ -428,6 +428,8 @@ async function loadAnnNow(){ const s=++_annSeq; ANN_LOADING=true; ANN={notes:{},
     ANN.titles=migrateKeys(o.titles||{});
     ANN.pins=migrateKeys(o.pins||{});                // bookmarks (plan D): carried for the same reason as titles
     ANN.marks=migrateKeys(o.marks||{});              // verse marks (PAVerseMarks): carried for the same reason as titles
+    if(o.assistantLinks) ANN.assistantLinks=migrateKeys(o.assistantLinks);
+    if(o.assistantVersion) ANN.assistantVersion=o.assistantVersion;
     ANN.ink=migrateKeys(o.ink||{});                  // anchored ink (PAInkAnchor): carried for the same reason as titles
     paNoticeOk(p);                                   // a confirmed read clears the report FOR THIS CHAPTER — and nothing else
   }catch(e){ r=DATA.LOAD.failed(e,'unreadable'); } }   // reported just below, as a read that failed
@@ -1037,7 +1039,7 @@ function renderDots(){
 // The draw editor is the shared PANote engine (web/note-ui.inline.html) in single-canvas
 // mode, shown as a full-screen overlay. Vector strokes are stored in ANN.draws[scopeKey]
 // as a PANote notebook (vector JSON, not PNG). drawPad is defined below, with aiChat.
-let _drawScope='general';
+let _drawScope='general', linkedFrom;
 // _drawPath: the chapter file the open note was opened in. The pad's save writes only while ANN is
 // that chapter's and fully read — a late save or retry after the location moved is refused, never
 // re-aimed at the chapter now showing.
@@ -1403,7 +1405,7 @@ async function pinChapterNote(n,flag){
 async function deleteChapterNote(n){
   const obj=await readChapterOrRefuse(n.bookIdx,n.chapter); if(!obj) return {ok:false,error:'无法读取 · unreadable'};
   // Marks survive the note's delete unless the row IS only marks (the drawer row said `Mark` and nothing else).
-  if(n.verseKey){ delete (obj.notes||{})[n.verseKey]; delete (obj.draws||{})[n.verseKey]; if(!n.hasDraws&&!n.hasText) delete (obj.marks||{})[n.verseKey]; delete (obj.titles||{})[n.verseKey]; delete (obj.pins||{})[n.verseKey]; }
+  if(n.verseKey){ delete (obj.notes||{})[n.verseKey]; delete (obj.draws||{})[n.verseKey]; if(!n.hasDraws&&!n.hasText) delete (obj.marks||{})[n.verseKey]; delete (obj.titles||{})[n.verseKey]; delete (obj.pins||{})[n.verseKey]; delete (obj.assistantLinks||{})[n.verseKey]; }
   const r=await DATA.write(chapterFile(n.bookIdx,n.chapter), JSON.stringify(obj));
   if(!r.ok){ PANet.report(r,()=>annNotice('删除未保存 · Delete not saved — '+r.error,'',chapterFile(n.bookIdx,n.chapter))); return r; }
   paNoticeOk(chapterFile(n.bookIdx,n.chapter));
@@ -1527,6 +1529,13 @@ const NOTE_OPTS={
   // Which note the two closures above are pointed at, for PANote's per-note failure state (F2):
   // the chapter AND the scope, because both can change under the pad. A save failure filed under
   // this key can never be re-aimed at the next verse's notebook.
+  journalLink:()=>{
+    const ids=ANN.assistantLinks?.[_drawScope];
+    if(!Array.isArray(ids)||!ids.length) return;
+    const passage='b'+bookIdx+'c'+chapter+':'+_drawScope;
+    const id=linkedFrom?.passage===passage&&ids.includes(linkedFrom.id)?linkedFrom.id:ids[0];
+    return id+'~'+passage;
+  },
   noteKey:()=>`${bookIdx+1}-${chapter}/${_drawScope}`,
   doc:()=>({path:chapterFile(bookIdx,chapter),scope:_drawScope}),   // which file + draws key the open note is (PANote's Transcript row)
   // Returns the OUTCOME of the real write. `k` is captured synchronously, and openDrawFull
@@ -1543,7 +1552,7 @@ const NOTE_OPTS={
     // An empty note is never written: tapping "new note" and leaving discards it (Apple Notes
     // behaviour). Nothing is created until there is content, so there is NO delete path that
     // could race a still-pending save — the failure class that cost handwriting on 2026-09-04.
-    if(empty){ if(k in ANN.draws){ delete ANN.draws[k]; const r=await saveAnn(); renderDots(); return r; } return {ok:true}; }
+    if(empty){ if(k in ANN.draws){ delete ANN.draws[k]; delete (ANN.assistantLinks||{})[k]; const r=await saveAnn(); renderDots(); return r; } return {ok:true}; }
     // ONE write: the notebook goes into the chapter object and the whole chapter file is written.
     // Completes the one-way merge in the SAME chapter write: once the text lives in the notebook
     // the old ANN.notes key must go, or the next load re-injects it over the user's edit.
@@ -2026,7 +2035,17 @@ function clearSel(){
   },true);
 })();
 
-loadGen(); load().then(ok=>{ _booted=true; if(ok!==false&&_openDrawOnLoad){ openPanel('draw'); } });
+loadGen(); load().then(ok=>{ _booted=true; if(ok!==false&&_openDrawOnLoad){ openPanel('draw'); }
+  PANote.linkedNote?.(async target=>{
+    const [passage,id]=target.split('~');
+    linkedFrom={passage,id};
+    const m=/^b(\d+)c(\d+):(general|v[\d.]+)$/.exec(passage);
+    if(!m||!BOOKS[+m[1]]||+m[2]<1||+m[2]>BOOKS[+m[1]][2]) return;
+    if((bookIdx!==+m[1]||chapter!==+m[2])&&await goChapter(+m[1],+m[2])===false) return;
+    selV=new Set(m[3]==='general'?[]:m[3].slice(1).split('.').map(Number));
+    updateFab(); renderDots(); await openPanel('draw'); drawPad.goPage(-1);
+  });
+});
 // TODO(R4 seam): this PAAppBar wiring + the #nav/search chrome → bible/host-chrome.js when this file is split.
 // The app's own bar (PAAppBar, ADR 0032): ← Home and A-/A+ in #nav; it slides away as the reading
 // pane scrolls down and returns on scroll up or at the top. Never while search or a sheet is open.

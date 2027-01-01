@@ -7,10 +7,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const Y = new Date().getFullYear(), at = (m, d) => new Date(Y, m - 1, d, 8).getTime();
-const tooEarly = Date.now() < at(1, 7) ? 'needs six earlier days in this year (runs from Jan 7)' : false;
 const ink = [{ t: 'pen', c: '#000', w: 0.004, p: [[0.1, 0.1, 0.5], [0.5, 0.2, 0.5], [0.9, 0.3, 0.5]] }];
 // Even days carry ink (the phone's wide fit), odd days are text only (its narrow fit): every crossing meets both.
 const NOTES = [1, 2, 3, 4, 5, 6].map((d) => ({ id: 'ps' + d, created: at(1, d), updated: at(1, d) + 1,
@@ -19,7 +18,7 @@ const SETTLE_MS = 2500;          // > DAY_IDLE_MS (400) + IDLE_MS (120) + one da
 const PIXEL_DIFF = 48;           // a channel difference that a person sees; anti-aliasing stays under it
 const MAX_CHANGED = 0.003;       // measured 0.18% after the fix (WebKit, 390 px, DPR 3): sub-pixel line and ink edges; a re-zoom changes most of the page
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const n of NOTES) fs.writeFileSync(path.join(d, `entry-${n.id}.json`), JSON.stringify({ pages: n.pages }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) })); });
@@ -43,7 +42,7 @@ const state = (f) => f.evaluate(() => { const st = document.querySelector('.pan-
       .concat(live.bottom > sr.top && live.top < sr.bottom ? [Math.round(live.top)] : [])).size,
     boxes: inView.map((c) => [Math.round(c.getBoundingClientRect().top), c.style.visibility, c.width, c.dataset.d, c.dataset.i].join('/')).concat(['live/' + Math.round(live.top)]), unpainted: inView.filter((c) => c.style.visibility !== 'hidden' && !c.width).length }; });
 
-test('phone: a settle that opens another day changes no pixel and no layout, with three pages in view', { skip: skip || tooEarly, timeout: 180000 }, async () => {
+test('phone: a settle that opens another day changes no pixel and no layout, with three pages in view', { skip, timeout: 180000 }, async () => {
   const ctx = await newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }); const p = await ctx.newPage();
   await p.addInitScript(() => { try { localStorage.setItem('pa_notescroll', '1'); } catch { /* app frame: no storage */ } });
   const f = await openJournal(p);

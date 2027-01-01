@@ -15,7 +15,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, textMode, drawMode } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalToday, journalContext as newContext, openJournal, notesDir, textMode, drawMode } from './helpers-note-link.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
@@ -24,9 +24,8 @@ const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
 const PCS = [1, 2, 3, 2, 2];                     // pages per day, oldest first; the last day is today
 const ids = PCS.map((_, i) => `d${i}`);
 const DAY_MS = 864e5;
-const today = new Date(); today.setHours(9, 0, 0, 0);
+const today = new Date(journalToday); today.setHours(9, 0, 0, 0);
 const createdOf = (i) => today.getTime() - (PCS.length - 1 - i) * DAY_MS;
-const tooEarly = new Date(createdOf(0)).getFullYear() !== today.getFullYear() ? 'needs five days of this year (runs from Jan 5)' : false;
 const WAIT_MS = 15000;   // a turn, a read-ahead copy, a save: 15 s, as the other spread suites under load (guessed margin)
 function seed() {
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
@@ -48,11 +47,11 @@ const gained = (a, b, pred) => { const hits = [];
   for (const id of Object.keys(b)) (b[id] || []).forEach((pg, j) => { const was = (a[id] || [])[j]; if (pred(was, pg)) hits.push(`${id}#${j + 1}`); });
   return hits.join(',') || 'none'; };
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 for (const [W, H] of [[1280, 800], [1920, 1080]]) {
-  test(`${ENGINE} spread ${W}x${H}, mouse: both slots take a pen stroke, typing and a select, on every day`, { skip: skip || tooEarly, timeout: 420000 }, async () => {
+  test(`${ENGINE} spread ${W}x${H}, mouse: both slots take a pen stroke, typing and a select, on every day`, { skip, timeout: 420000 }, async () => {
     seed();
     const ctx = await newContext({ viewport: { width: W, height: H } });
     const rows = [];

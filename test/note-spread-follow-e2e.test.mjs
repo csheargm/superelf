@@ -15,12 +15,11 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 import { installPen, journalStored, journalSettled } from './helpers-pen-replay.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
 const Y = new Date().getFullYear(), at = (m, d, h) => new Date(Y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(1, 4, 0) ? 'needs three earlier days in this year (runs from Jan 4)' : false;
 const FLIP_ARM_PX = 30;    // note-ui's FLIP_ARM_PX: the travel at which a swipe is decided
 const FOLLOW_PX = 30;      // the leaf's edge may trail the fingertip by one input sample at most (about 34 ms at 0.45 px/ms is 15 px; chosen with room)
 const MIN_CHECKS = 15;     // a drag checked fewer times than this proves nothing (R14): ~1.2 s of travel gives ~70 frames
@@ -46,7 +45,7 @@ function seed(jpg) {
   });
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 // In the page: the follow check. Every pointermove (capture) records the finger; check() compares it with the leaf.
@@ -81,7 +80,7 @@ const CHECKER = ([ARM, FOLLOW]) => {
     requestAnimationFrame(tick); });
 };
 
-test(`[webkit-ci] ${ENGINE} spread 1180x820: the leaf follows a slow finger on every move, in a day and across days, on photo pages`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`[webkit-ci] ${ENGINE} spread 1180x820: the leaf follows a slow finger on every move, in a day and across days, on photo pages`, { skip, timeout: 240000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true });
   try {
     const page = await ctx.newPage();
@@ -169,7 +168,7 @@ test(`[webkit-ci] ${ENGINE} spread 1180x820: the leaf follows a slow finger on e
 // drop the swipe bare: the leaf went, but the spread's `turning` stayed true, so every later pen stroke and swipe was
 // refused until a reload. Now a cross-day swipe (most Journal swipes) holds a live leaf, so this got common. pad.scroll.set
 // is the hook web/note-scroll calls; here it is called mid-drag with null (flip view stays), as a pref that arrives does.
-test(`[webkit-ci] ${ENGINE} spread: the scroll-view switch mid-swipe ends the leaf; the pen writes and the next swipe turns`, { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test(`[webkit-ci] ${ENGINE} spread: the scroll-view switch mid-swipe ends the leaf; the pen writes and the next swipe turns`, { skip, timeout: 120000 }, async () => {
   const ctx = await newContext({ viewport: { width: 1180, height: 820 }, deviceScaleFactor: 2, hasTouch: true });
   try {
     const page = await ctx.newPage();

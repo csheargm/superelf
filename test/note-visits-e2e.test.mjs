@@ -8,18 +8,17 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, pageCmd } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalToday, journalContext as newContext, openJournal, notesDir, pageCmd } from './helpers-note-link.mjs';
 import { noteSynced } from './helpers-timing.mjs';
 
 const Y = new Date().getFullYear(), at = (y, m, d, h) => new Date(y, m - 1, d, h).getTime();
-const tooEarly = Date.now() < at(Y, 1, 3, 0) ? 'needs two earlier days in this year (runs from Jan 3)' : false;
 const SLOW_MS = 3000;   // the delayed read of note A: far longer than "at once" (INSTANT_MS) below
 const INSTANT_MS = 1200;   // "at once" with room for a busy CI box; a real read here takes SLOW_MS or more
 const ink = (k) => ({ c: '#222', w: 2, p: [[0.2, 0.2 + k / 20, 0.5], [0.5, 0.25 + k / 20, 0.5], [0.7, 0.3 + k / 20, 0.5]] });
 const note = (txt, n) => ({ pages: [{ id: 'p-' + txt, strokes: Array.from({ length: n }, (_, k) => ink(k)), images: [], pageHtml: `<div>${txt}</div>` }] });
 const NOTES = [
   { id: 'visA', created: at(Y, 1, 1, 8), updated: at(Y, 1, 1, 9), nb: note('NOTE-A', 3) },
-  { id: 'visB', created: at(Y, 1, 2, 8), updated: Date.now() - 60000, nb: note('NOTE-B', 1) },
+  { id: 'visB', created: at(Y, 1, 2, 8), updated: journalToday - 60000, nb: note('NOTE-B', 1) },
 ];
 const entryFile = (id) => path.join(notesDir(), `entry-${id}.json`);
 function seed() {
@@ -27,7 +26,7 @@ function seed() {
   for (const n of NOTES) fs.writeFileSync(entryFile(n.id), JSON.stringify(n.nb));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: NOTES.map((n) => ({ id: n.id, title: '', created: n.created, updated: n.updated, preview: '' })) }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 const shows = (f, txt) => f.evaluate((t) => document.querySelector('.pan-textlayer').textContent.includes(t), txt);
@@ -67,11 +66,11 @@ async function run(book, go, viewport) {
   await ctx.close();
 }
 
-test('book OFF: A → B → A on a slow read shows A at once; the real read replaces it; an edit saves on the server copy', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('book OFF: A → B → A on a slow read shows A at once; the real read replaces it; an edit saves on the server copy', { skip, timeout: 120000 }, async () => {
   await run(false, (f, k) => f.evaluate((id) => { openEntry(id); }, 'vis' + k));   // eslint-disable-line no-undef -- the drawer's own open
 });
 
-test('book ON, one page: prev / next across the day boundary, then back on a slow read, the same', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('book ON, one page: prev / next across the day boundary, then back on a slow read, the same', { skip, timeout: 120000 }, async () => {
   let first = true;   // the first open goes through the drawer's open (the book opens on today's blank page); then the book's own turns
   await run(true, async (f, k) => { if (first) { first = false; return f.evaluate(() => { openEntry('visA'); }); }   // eslint-disable-line no-undef
     await new Promise((x) => setTimeout(x, 700));   // past the page turn's slide: a press mid-slide is ignored
@@ -81,7 +80,7 @@ test('book ON, one page: prev / next across the day boundary, then back on a slo
 // The landscape spread with continuous pages (docs/adr/0066): A (one page) on the left, B beside it on the right. › there
 // would show a new spread past B, so the way between the two days is a tap on the other day's page, which opens it in place.
 // The tap on A's page from B is the way BACK, and it must show A at once from the visited copy too.
-test('book ON, two-page spread: a tap on the other day\'s page opens it in place, and back on a slow read, the same', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('book ON, two-page spread: a tap on the other day\'s page opens it in place, and back on a slow read, the same', { skip, timeout: 120000 }, async () => {
   let first = true;
   await run(true, async (f) => { if (first) { first = false; return f.evaluate(() => { openEntry('visA'); }); }   // eslint-disable-line no-undef
     // The facing picture painted with the other day's ink (its copy read), then a finger tap on it: a tap only opens.
@@ -104,7 +103,7 @@ async function journal() {
   await p.addInitScript(() => { try { localStorage.setItem('pa_yearbook', '0'); } catch { /* app frame: no storage */ } });
   return { ctx, p, frame: await openJournal(p) };
 }
-test('a note another device deleted: the read that proves it gone drops the kept copy, so it is never previewed again', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a note another device deleted: the read that proves it gone drops the kept copy, so it is never previewed again', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await journal();
   try {
     await openBy(frame, 'visA'); await frame.waitForFunction(() => document.querySelector('.pan-textlayer').textContent.includes('NOTE-A'), null, { timeout: 15000 }); await unlocked(frame);
@@ -123,7 +122,7 @@ test('a note another device deleted: the read that proves it gone drops the kept
   } finally { await ctx.close(); }
 });
 
-test('a NEW note: its first save keeps a copy for the way back', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('a NEW note: its first save keeps a copy for the way back', { skip, timeout: 120000 }, async () => {
   const { ctx, frame } = await journal();
   try {
     await frame.evaluate(() => newEntry()); await unlocked(frame);   // eslint-disable-line no-undef -- the Journal's own ＋

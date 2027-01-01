@@ -13,11 +13,10 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 
 const ENGINE = process.env.PA_E2E_ENGINE || 'chromium';
 const Y = new Date().getFullYear();
-const tooEarly = Date.now() < new Date(Y, 0, 8).getTime() ? 'needs six earlier days in this year (runs from Jan 8)' : false;
 // Day i: PCS[i] pages, every page inked in COLS[i] (three thick lines), plus a typed line.
 const PCS = [1, 1, 2, 1, 3, 1];
 const COLS = [[208, 16, 16], [16, 160, 16], [16, 48, 208], [208, 160, 0], [160, 16, 160], [0, 160, 160]];
@@ -36,7 +35,7 @@ function seed() {
   });
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: rows }));
 }
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 // In the page: window.__right(cols) → the right-hand page now: whether it is the picture, and how many of its pixels carry
@@ -51,7 +50,7 @@ const INSTALL = () => { window.__right = (cols) => {
 }; };
 
 for (const [W, H] of [[1180, 820], [1366, 1024]]) {
-  test(`[webkit-ci] ${ENGINE} spread ${W}x${H}: beside a day's last page the next day's first page shows, after every turn`, { skip: skip || tooEarly, timeout: 180000 }, async () => {
+  test(`[webkit-ci] ${ENGINE} spread ${W}x${H}: beside a day's last page the next day's first page shows, after every turn`, { skip, timeout: 180000 }, async () => {
     seed();
     const ctx = await newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: true });
     try {

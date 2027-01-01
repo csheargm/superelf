@@ -7,22 +7,21 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir } from './helpers-note-link.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir } from './helpers-note-link.mjs';
 import { waitFor } from './helpers-web.mjs';
 
 const Y = new Date().getFullYear(), at = (d) => new Date(Y, 0, d, 8).getTime();
-const tooEarly = Date.now() < at(13) ? 'needs twelve earlier days in this year (runs from Jan 13)' : false;
 const IDS = Array.from({ length: 12 }, (_, i) => 'g' + (i + 1)), BIG = ['g2', 'g5'], OPEN = 'g12';   // the newest note opens
 const GOOD = IDS.filter((id) => !BIG.includes(id) && id !== OPEN);
 const CAP = 40000, BIG_CHARS = 30000;   // sizeOf counts two bytes a character: 60 kB of text, over the 40 kB cache; a small note is under 1 kB
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') });
   const d = notesDir(); fs.mkdirSync(d, { recursive: true });
   for (const id of IDS) fs.writeFileSync(path.join(d, `entry-${id}.json`), JSON.stringify({ pages: [{ id: id + 'p', strokes: [], images: [], pageHtml: `<div>${BIG.includes(id) ? 'x'.repeat(BIG_CHARS) : id}</div>` }] }));
   fs.writeFileSync(path.join(d, 'journal.json'), JSON.stringify({ v: 1, entries: IDS.map((id, i) => ({ id, title: '', created: at(i + 1), updated: at(i + 1), preview: '' })) })); });
 after(teardown);
 
-test('the idle fill reads every note that fits although two notes between them are larger than the whole cache', { skip: skip || tooEarly, timeout: 120000 }, async () => {
+test('the idle fill reads every note that fits although two notes between them are larger than the whole cache', { skip, timeout: 120000 }, async () => {
   const ctx = await newContext(); const p = await ctx.newPage();
   // Runs in every frame before its scripts: the scroll view on (the fill runs with it), and the Journal's cache made small.
   await p.addInitScript((cap) => {

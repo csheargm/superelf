@@ -15,8 +15,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { skip, setup, teardown, newContext, openJournal, notesDir, flashText } from './helpers-note-link.mjs';
-import { ENGINE, tooEarly, ids, seed, disk, diskWait, open, WAIT_MS } from './helpers-spread-days.mjs';
+import { skip, setup, teardown, journalContext as newContext, openJournal, notesDir, flashText } from './helpers-note-link.mjs';
+import { ENGINE, ids, seed, disk, diskWait, open, WAIT_MS } from './helpers-spread-days.mjs';
 import { readNoteJson } from '../lib/page-store.mjs';
 
 const TOL = 0.01;       // page widths (~8 px on an 816 px page): a stored point vs the point pressed (rounding, the scale)
@@ -24,7 +24,7 @@ const HOLD_MS = 2500;   // the held open: longer than two strokes take here (eac
 const counts = (all) => all.map((d) => d.map((p) => p.length));
 const BASE = [[3], [3, 3], [3, 3, 3]];   // the seeded strokes per page
 
-before(async () => { if (skip || tooEarly) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
+before(async () => { if (skip) return; await setup({ from: path.join('workspace', 'apps', 'notes') }); });
 after(teardown);
 
 // d0 open, the pen picked, d1's first page painted on the right: → the helpers and the right / left rects.
@@ -50,7 +50,7 @@ function newOn(got, R, from, to, what) {
   return s;
 }
 
-test(`${ENGINE} the first stroke on the next day's page is on that day's file once, where pressed; the day left is unchanged`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} the first stroke on the next day's page is on that day's file once, where pressed; the day left is unchanged`, { skip, timeout: 240000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, R } = await start(ctx); await holdOpen(A);
@@ -67,7 +67,7 @@ test(`${ENGINE} the first stroke on the next day's page is on that day's file on
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} two fast strokes before the day is live are both kept, in order`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} two fast strokes before the day is live are both kept, in order`, { skip, timeout: 240000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, R } = await start(ctx); await holdOpen(A);
@@ -83,7 +83,7 @@ test(`${ENGINE} two fast strokes before the day is live are both kept, in order`
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} a next day saved before page ids: the stroke is not kept (never placed by position), said; no new page, nothing held`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a next day saved before page ids: the stroke is not kept (never placed by position), said; no new page, nothing held`, { skip, timeout: 240000 }, async () => {
   // An older entry: its pages carry no id. The picture's copy and the open each give such a page a fresh random id, so an
   // id taken from the picture matched no page and the node made a NEW page for the held stroke (review 2026-12-18).
   seed(); const f = path.join(notesDir(), 'entry-d1.json'), old = readNoteJson(f);
@@ -107,7 +107,7 @@ test(`${ENGINE} a next day saved before page ids: the stroke is not kept (never 
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} a reload right after the lift (the day not yet live) loses nothing; it is on that day's file once`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a reload right after the lift (the day not yet live) loses nothing; it is on that day's file once`, { skip, timeout: 240000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, R } = await start(ctx); await holdOpen(A);
@@ -121,7 +121,7 @@ test(`${ENGINE} a reload right after the lift (the day not yet live) loses nothi
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} offline: a stroke whose tab closes before the day opened reaches that day once back online`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} offline: a stroke whose tab closes before the day opened reaches that day once back online`, { skip, timeout: 240000 }, async () => {
   // No service worker here: in Playwright's WebKit, after setOffline(false) the worker still answered the reopened tab's
   // app page with 503 and the Journal never loaded (test machine, 2026-12-18; docs/TODO.md). This case is about the
   // device's pending adds and their sync, which do not go through the worker.
@@ -141,7 +141,7 @@ test(`${ENGINE} offline: a stroke whose tab closes before the day opened reaches
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} a stroke from the picture onto the live page stays one stroke on the next day; nothing is drawn on the day left`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} a stroke from the picture onto the live page stays one stroke on the next day; nothing is drawn on the day left`, { skip, timeout: 240000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, R, L } = await start(ctx); await holdOpen(A);
@@ -156,7 +156,7 @@ test(`${ENGINE} a stroke from the picture onto the live page stays one stroke on
   } finally { await ctx.close(); }
 });
 
-test(`${ENGINE} the next day deleted elsewhere: nothing comes back to it, the day left is unchanged, the reader is told`, { skip: skip || tooEarly, timeout: 240000 }, async () => {
+test(`${ENGINE} the next day deleted elsewhere: nothing comes back to it, the day left is unchanged, the reader is told`, { skip, timeout: 240000 }, async () => {
   seed(); const ctx = await newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
   try {
     const { A, R } = await start(ctx);
