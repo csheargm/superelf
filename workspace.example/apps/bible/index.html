@@ -1879,7 +1879,7 @@ function longPressVerse(n,el){
   },true);
 })();
 
-loadGen(); load().then(ok=>{ _booted=true;
+loadGen(); load().then(ok=>{ _booted=true; if(ok!==false&&_openDrawOnLoad){ openPanel('draw'); }
   PANote.linkedNote?.(async target=>{
     const [passage,id]=target.split('~');
     linkedFrom={passage,id};
@@ -1889,7 +1889,7 @@ loadGen(); load().then(ok=>{ _booted=true;
     selV=new Set(m[3]==='general'?[]:m[3].slice(1).split('.').map(Number));
     updateFab(); renderDots(); await openPanel('draw'); drawPad.goPage(-1);
   });
-  if(ok!==false&&_openDrawOnLoad){ openPanel('draw'); } });
+});
 // TODO(R4 seam): this PAAppBar wiring + the #nav/search chrome → bible/host-chrome.js when this file is split.
 // The app's own bar (PAAppBar, ADR 0032): ← Home and A-/A+ in #nav; it slides away as the reading
 // pane scrolls down and returns on scroll up or at the top. Never while search or a sheet is open.
