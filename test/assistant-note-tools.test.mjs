@@ -75,7 +75,7 @@ test('a full list of Journal links refuses the next link and saves nothing',t=>{
   const links=Array.from({length:10},(_,i)=>'entry-'+i), full={assistantLinks:{v15:links}};
   fs.writeFileSync(chapter,JSON.stringify(full));
   const args={reference,journalId:id,text:'Patience',requestId:'request-one'};
-  assert.match(refused(c.call('append_bible_note',args)),/Nothing saved/);
+  assert.match(refused(c.call('append_bible_note',args)),/No Journal link added.*same requestId without journalId/);
   assert.deepEqual(readNoteJson(chapter),full);
   assert.doesNotMatch(readJournal(user,{id}).text,/Romans/);
   // An entry that is already linked can still add to the passage, and every other link stays.
