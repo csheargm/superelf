@@ -67,6 +67,8 @@ window.PANoteFormat=(()=>{
   }
   const t=s=>window.PALang?PALang.t(s):s;
   const refFor=key=>({source:'bundled',id:'review-'+key});
+  const decode=s=>s.replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
+  const heading=/^(【.{1,36}】|#{1,3} .{1,48}|.{1,22}[：:])$/;
   const locked=p=>p.strokes.length||p.images.length||p.pageHtml.includes('data-pan-box');
   // Use the print layout for both the preview and each page break. Respect existing page
   // boundaries and IDs. Only split plain lines; never strip rich text or move ink to make it fit.
@@ -79,20 +81,27 @@ window.PANoteFormat=(()=>{
     const limit=Math.min(1020,safe?safe.y+safe.h:1020);
     const fits=html=>{ el.innerHTML=html; return el.offsetHeight<=limit; };
     const html=pg.pageHtml;
-    const simple=pg.paper?.format?html.replace(/<\/?(?:strong|b)>/g,''):html;
+    // Remove only the emphasis this formatter adds itself (a short first-line title, a heading line). Bold the
+    // user added stays: such a page keeps its markup and is not reflowed.
+    const simple=pg.paper?.format?html.split('<br>').map((line,i)=>{
+      const m=/^<(strong|b)>([^<]*)<\/\1>$/.exec(line), s=m&&decode(m[2]);
+      return m&&(m[1]==='b'?heading.test(s.trim()):first&&!i&&s.length<=58)?m[2]:line;
+    }).join('<br>'):html;
     let parts=[html];
     if(simple&&!/<(?!br>)/.test(simple)){
-      const text=simple.replaceAll('<br>','\n').replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
+      const text=decode(simple.replaceAll('<br>','\n'));
       const title=first&&text.split('\n',1)[0].length<=58;
       const render=(part,start)=>part.split('\n').map((line,i)=>{
         const s=c.escapeHtml(line);
         if(title&&!start&&!i) return '<strong>'+s+'</strong>';
-        return /^(【.{1,36}】|#{1,3} .{1,48}|.{1,22}[：:])$/.test(line.trim())?'<b>'+s+'</b>':s;
+        return heading.test(line.trim())?'<b>'+s+'</b>':s;
       }).join('<br>');
       parts=PANoteWriting.paginate(text,50,(s,i)=>fits(render(s,i)),render);
     }
     if(!parts||parts.some(s=>!fits(s))) throw Error(t('文字超出页面，请缩小间距 · Text does not fit. Try tighter spacing or another style.'));
-    return parts.map((pageHtml,i)=>({...(i?c.freshPage():pg),pageHtml,paper,fitSheet:true}));
+    // Every sheet a linked page runs onto carries its Bible link, not only the first.
+    const link=pg.bibleLink?{bibleLink:pg.bibleLink}:{};
+    return parts.map((pageHtml,i)=>({...(i?{...c.freshPage(),...link}:pg),pageHtml,paper,fitSheet:true}));
   }
   const markup=`
     <figure><canvas width="816" height="1056"></canvas><nav>
@@ -167,8 +176,9 @@ window.PANoteFormat=(()=>{
         };
       }
       function tab(ai){
-        panel.hidden=!ai; styles.hidden=ai; hint.hidden=ai;
-        if(ai) suggest.setAttribute('aria-pressed','false');
+        panel.hidden=!ai; styles.hidden=ai;
+        // Design for me stays on this tab, so what it sends to AI stays in view beside it.
+        if(ai){ suggest.setAttribute('aria-pressed','false'); hint.textContent=idle(); }
         by('format-ai').setAttribute('aria-pressed',String(ai));
         by('format-styles').setAttribute('aria-pressed',String(!ai));
         if(ai&&clean) clean.refresh?.();
@@ -177,6 +187,7 @@ window.PANoteFormat=(()=>{
       by('format-ai').onclick=()=>{ if(request) reset(); tab(true); };
       const suggest=by('suggest'),hint=by('hint');
       let request, suggestions;
+      const idle=()=>suggestions?t('查看三个建议 · Revisit your three suggestions.'):t('发送所选范围的部分文字给 AI · Sends a typed excerpt from the selected scope to AI.');
       function showChoices(choices,revisit=false){
         styles.replaceChildren();
         for(const choice of choices) tile(presets.find(p=>p[0]===choice.id),choice);
@@ -191,7 +202,7 @@ window.PANoteFormat=(()=>{
         request?.abort(); request=null;
         suggest.disabled=false;
         suggest.setAttribute('aria-pressed','false');
-        hint.textContent=suggestions?t('查看三个建议 · Revisit your three suggestions.'):t('发送所选范围的部分文字给 AI · Sends a typed excerpt from the selected scope to AI.');
+        hint.textContent=idle();
         styles.replaceChildren(); presets.forEach(p=>tile(p));
         for(const b of styles.children) b.setAttribute('aria-pressed',String(b.dataset.preset===ref.id));
       }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import {rmTemp} from './helpers-tmp.mjs';
 import {readNoteJson} from '../lib/page-store.mjs';
 import {checkAssistantSnapshot} from '../lib/assistant-append.mjs';
-import {appendBible,readBible,searchBible,parseReference} from '../lib/assistant-bible.mjs';
+import {appendBible,readBible,searchBible,parseReference,LINKS_FULL} from '../lib/assistant-bible.mjs';
 
 function fixture(t){
   const workspace=fs.mkdtempSync(path.join(os.tmpdir(),'pa-verse-'));
@@ -75,4 +75,26 @@ test('Append safely over legacy chapter text, keep markup literal, and refuse un
     assert.throws(()=>appendBible(denied,args));
     assert.throws(()=>searchBible(denied));
   }
+});
+
+test('a deleted chapter is skipped by a search across all Bible notes',t=>{
+  const {user,file}=fixture(t);
+  fs.writeFileSync(file,JSON.stringify({notes:{general:'Patience in Romans'}}));
+  fs.writeFileSync(path.join(path.dirname(file),'45-8.json'),'{"deleted":true}');
+  assert.deepEqual(searchBible(user,{query:'patience'}).map(n=>n.reference),['Romans 7']);
+  assert.deepEqual(searchBible(user,{reference:'Romans 8'}),[]);
+  assert.throws(()=>readBible(user,{reference:'Romans 8'}),'reading the deleted chapter itself is still refused');
+  // A damaged chapter is not a deleted one: the search still fails closed on it.
+  fs.writeFileSync(path.join(path.dirname(file),'45-9.json'),'{"draws":"bad"}');
+  assert.throws(()=>searchBible(user,{query:'patience'}));
+});
+
+test('an eleventh Journal link is refused, never traded for an older one',t=>{
+  const {user,file}=fixture(t);
+  const links=Array.from({length:10},(_,i)=>'entry-'+i);
+  fs.writeFileSync(file,JSON.stringify({assistantLinks:{[scope]:links}}));
+  for(const opts of [{reserve:'entry-new'},{journalId:'entry-new'}]) assert.throws(()=>appendBible(user,args,opts),{code:LINKS_FULL});
+  assert.deepEqual(readNoteJson(file),{assistantLinks:{[scope]:links}});
+  appendBible(user,args,{journalId:'entry-3'});
+  assert.deepEqual(readNoteJson(file).assistantLinks[scope],links);
 });

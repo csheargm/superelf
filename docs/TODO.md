@@ -1942,3 +1942,12 @@ None loses data or leaves a client stuck past its next shell boot; each needs a 
 - Home box to Studio (web/elf-memory-entry.js asksToBuildApp): strict wording check. Known misses go to chat, for
   example "build the habit app" and "做一个记录喝水的应用"; known wrong take: "开发一个应用要多少钱".
 - Assistant OAuth, left from the 2026-12-31 nightly fixes (rare edge cases, GPT review): (1) when removing a grant file fails (disk fault) the retry list lives in memory only, so "account deactivated, removal fails, account reactivated, node restarted before a later sweep succeeds" restores the grant; a durable revocation record checked by oauthRestore would close it. (2) consent-link expiry and the used-link list read the wall clock; a backwards clock correction inside the 5-minute link life lets a denied link be shown again. (3) a signed-in member who denies 4096 fresh links inside 5 minutes fills the used-link list and blocks approvals for everyone until they expire; a per-account cap would close it. Seam: lib/assistant-oauth.mjs forget(), unseal() and finish().
+- Left from the 2027-01-01 nightly fixes (reviewer notes, read in the code, not fixed): (1) when both removing and
+  emptying a grant file fail (read-only disk), the retry list is still memory only and nothing is shown; an emptied
+  grant file is never cleaned up after a restart. (2) Format: after "Suggestions unavailable" or "Add typed text"
+  the hint no longer shows the AI notice although the next tap on Design for me sends again (both tabs).
+  (3) web/note-format.inline.html `decode` repeats the entity chain in web/note-writing.inline.html (R3 seam: one
+  shared helper); the file is at 295 lines, so the next feature there earns a split first. (4) A formatted page whose
+  title line was later edited past 58 characters keeps its <strong> and is no longer reflowed (no text lost).
+  (5) Sheets split by Format before v6.16.1 keep no Bible link; no migration. (6) The link-limit refusal tells an
+  append-only connection that a passage holds 10 Journal links.

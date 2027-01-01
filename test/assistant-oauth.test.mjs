@@ -238,6 +238,21 @@ test('a failed file removal still cuts access and is tried again by the next swe
   assert.equal(saved.at(-1),null,'the removal happened on the next sweep');
 });
 
+test('a revoke whose file removal fails still ends access at once, and a new token keeps its file',async t=>{
+  const {allow,token}=await node(t);
+  const saved=[]; let broken=true;
+  const g={...grant(),persist:s=>{ if(!s && broken) throw new Error('disk'); saved.push(s); }};
+  const key=await token(await allow(claude,g));
+  oauthRevoke(g);
+  assert.equal(oauthGrant(key.access_token),null);
+  // The same grant connects again before the removal could be retried: the retry must not delete the new file.
+  const next=await token(await allow(claude,g));
+  broken=false;
+  assert.equal(oauthGrant(next.access_token),g);
+  assert.notEqual(saved.at(-1),null);
+  oauthRevoke(g);
+});
+
 test('anonymous authorize requests cannot use up consent links for everyone else',async t=>{
   const {request,begin,allow,token}=await node(t);
   // More than any pool the server could hold per caller: nothing is stored before a member decides.
