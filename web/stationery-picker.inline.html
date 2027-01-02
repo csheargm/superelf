@@ -1,8 +1,5 @@
-<!-- PAStationeryPicker · 信纸选择 — the Stationery group in PANote's page settings: thumbnails (with
-     delete for My templates), the Fade · 淡化 slider, and — for a host that hands over its IO
-     (opts.stationery = {store, ai, upload}) — ✨ Design with AI and 🖼 From a picture. Carried by
-     stationery-ui at PA_STATIONERY_PICKER; mounted through PAStationery.picker (note-ui's one hook).
-     Everything it DRAWS comes from PAStationery (thumbnails) or PAStationeryStudio (checked drafts). -->
+<!-- PAStationeryPicker · 信纸选择 — PANote mounts this through PAStationery.picker.
+     Hosts providing opts.stationery = {store, ai, upload} also get the design studio and picture import. -->
 <style>
 .pst-list{display:flex;flex-wrap:wrap;gap:6px;width:100%}
 .pst-cell{position:relative;display:inline-flex}
