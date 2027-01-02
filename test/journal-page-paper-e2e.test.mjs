@@ -88,8 +88,33 @@ test('[webkit-ci] Journal changes just the chosen pages across save, rotation an
     assert.deepEqual(colors[0],[253,253,251,255]);
     assert.deepEqual(colors[1],[234,242,251,255]);
     assert.ok(colors[2][0]-colors[2][2]>10,'printed Cream Letter retains its warm paper');
+    for(const id of ['guided-morning','guided-evening','guided-night']){
+      await templates(again);
+      const button=again.locator('.pst-th[data-id="'+id+'"]');
+      await button.tap();
+      await page.keyboard.press('Escape');
+      await again.waitForFunction(key=>{
+        const c=document.querySelector('.pan-bg'),g=c.getContext('2d');
+        const d=g.getImageData(0,0,c.width,c.height*.17).data;
+        let count=0;
+        for(let i=0;i<d.length;i+=4) if(d[i+3]>128&&d[i]<155)count++;
+        return count>100&&document.querySelector('.pst-th.on[data-id="'+key+'"]');
+      },id);
+      if(process.env.COVER_SHOTS) await again.locator('.pan-bg').first().screenshot({path:process.env.COVER_SHOTS+'/'+id+'-'+process.env.PA_E2E_ENGINE+'.png'});
+    }
+    await again.evaluate(()=>flushAll());
+    await page.evaluate(()=>PALocalSave.syncNow());
+    const changed=readNoteJson(file);
+    assert.equal(changed.pages[0].paper.stationery.id,'guided-night');
+    assert.deepEqual(changed.pages[0].strokes[0].p,pages[0].strokes[0].p);
+    assert.equal(changed.pages[2].paper.stationery.id,'cream-letter');
+    const back=await open();
+    await templates(back);
+    await back.locator('.pst-th.on[data-id="guided-night"]').waitFor();
+    await page.keyboard.press('Escape');
+    assert.ok((await surface(back)).mark[3]>128);
     await page.setViewportSize({width:1194,height:834});
-    await again.waitForFunction(()=>{
+    await back.waitForFunction(()=>{
       const c=document.querySelector('.pnsp-pic');
       if(!c?.width||!c.getBoundingClientRect().width) return false;
       const [r,g,b]=c.getContext('2d').getImageData(5,5,1,1).data;

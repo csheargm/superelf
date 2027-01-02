@@ -342,3 +342,14 @@ test('delivery: only the Journal carries the component; designs ride with it; R4
   assert.ok(SIMP_HTML.split('\n').length <= 300, 'the steps stay inside the 300-line budget');
   assert.ok(withDesigns(loadStationery()).list().length >= 1, 'designs are bundled');
 });
+
+test('Guided Journal headings stay clear of the middle band stretched on tall tablets', () => {
+  const designs = withDesigns(loadStationery()).list();
+  for (const [id, prompt] of [['morning', 'PRIORITIES'], ['evening', 'LEARNED ABOUT OTHERS'], ['night', 'DREAMS']]) {
+    const { svg } = designs.find(t => t.id === 'guided-' + id);
+    assert.ok(svg.toUpperCase().includes(prompt));
+    for (const [, y, size] of svg.matchAll(/<text [^>]*y="(\d+)"[^>]*font-size="(\d+)"/g)) {
+      assert.ok(+y + 6 < 1056 * .45 || y - size > 1056 * .55, id + ' heading at ' + y);
+    }
+  }
+});
