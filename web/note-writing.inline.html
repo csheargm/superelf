@@ -315,6 +315,10 @@ window.PANoteWriting=(()=>{
     document.body.append(el);
     let chunks;
     try{
+      if(nb.journalDesign===1&&window.PANoteFormat&&window.PAStationery){
+        const pages=PANoteFormat.importPages(pg,el,width,escapeHtml);
+        if(pages) return {...nb,pages};
+      }
       // Keep normal phone reflow when the entire note fits even on a small phone.
       el.style.width='272px'; // 320 minus the same margins
       el.textContent=text;

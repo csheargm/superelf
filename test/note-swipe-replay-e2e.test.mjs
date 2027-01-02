@@ -283,3 +283,31 @@ test('[webkit-ci] iPhone Text keeps short drags on the page and accepts delibera
     }
   } finally { await closeJournal(ctx); }
 });
+
+test('[webkit-ci] iPhone heading selection leaves room for the handle and can include opening punctuation', { skip, timeout: 60000 }, async () => {
+  const { ctx, frame } = await open('iPhone');
+  try {
+    await textMode(frame);
+    await frame.evaluate(() => {
+      const layer = document.querySelector('.pan-textlayer.pan-txted');
+      layer.focus();
+      layer.innerHTML = '<div>Before</div><b>【Morning 晨间】</b><br>After';
+      const n = layer.querySelector('b').firstChild;
+      getSelection().setBaseAndExtent(n, n.length, n, 1);
+    });
+    const bar = frame.locator('.panf-range');
+    await bar.waitFor({ timeout: 3000 });
+    const gap = await bar.evaluate(el => {
+      const b = el.getBoundingClientRect(), s = getSelection().getRangeAt(0).getBoundingClientRect();
+      return Math.max(s.top - b.bottom, b.top - s.bottom);
+    });
+    assert.ok(gap >= 44, 'handle clearance ' + gap);
+    await bar.locator('.panf-start').tap({timeout:2000});
+    assert.equal(await frame.evaluate(() => String(getSelection())), '【Morning 晨间】');
+    const before = await where(frame);
+    await frame.evaluate(o => __swipe({ ...o, dir: -1 }), QUICK);
+    await quiet(frame);
+    assert.deepEqual(await where(frame), before);
+    assert.equal(await frame.evaluate(() => String(getSelection())), '【Morning 晨间】');
+  } finally { await closeJournal(ctx); }
+});
