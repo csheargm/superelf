@@ -1,4 +1,13 @@
 {
+  "v6.19.0": {
+    "date": "2027-01-01",
+    "time": "2027-01-02T01:07:14.880Z",
+    "features": [
+      "feat: 日记封面、自动排版与手机选字 · Journal covers, guided pages, automatic formatting and phone selections"
+    ],
+    "fixes": [],
+    "through": "e01444074e682eac2daeab40d72f326db07c6187"
+  },
   "v6.18.0": {
     "date": "2027-01-01",
     "time": "2027-01-01T23:55:04.555Z",
