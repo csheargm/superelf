@@ -92,6 +92,70 @@ test('Claude Journal → ChatGPT Bible reflection → both apps, retry, reopen a
   await p.frameLocator('#fr').getByText('Bible · Romans 7',{exact:false}).first().waitFor();
   await p.goto('about:blank');await visit(linked.bible.url);
   await go(args.text,'Journal');
+  // A synthetic camera image bigger than the old 8 KiB MCP limit. Verify actual pixels,
+  // the clickable destination and print after closing and reopening the app.
+  const photoBase64=await p.evaluate(()=>{
+    const c=document.createElement('canvas'),g=c.getContext('2d');
+    c.width=800;c.height=500;
+    g.fillStyle='#208942';g.fillRect(0,0,800,500);
+    g.fillStyle='#f7cc86';
+    for(let i=0;i<800;i+=4) g.fillRect(i,0,2,150);
+    return c.toDataURL('image/jpeg',.92).split(',')[1];
+  });
+  assert.ok(photoBase64.length>8192);
+  const links='https://example.org/walk?day=1&view=lake';
+  const media={text:'Lake trail',photoBase64,links};
+  const album=await call(muse,'save_journal_entry',media);
+  assert.equal((await call(muse,'save_journal_entry',media)).id,album.id);
+  const checkPhoto=async(url,caption)=>{
+    await p.goto('about:blank');await visit(url);
+    const layer=p.frameLocator('#fr').locator('.pan-textlayer:visible').filter({hasText:caption}).first();
+    await layer.waitFor();
+    assert.equal(await layer.locator('a').getAttribute('href'),links);
+    const frame=await (await layer.elementHandle()).ownerFrame();
+    await frame.waitForFunction(()=>{
+      const c=document.querySelector('.pan-ink');
+      const [r,g]=c.getContext('2d').getImageData(c.width*.5,c.width*.91,1,1).data;
+      return g>110&&r<60;
+    },null,{timeout:5000});
+    assert.equal(await frame.evaluate(async()=>{
+      await pad.printPrime();
+      const c=document.createElement('canvas'); c.width=816;c.height=1056;
+      const g=c.getContext('2d');
+      pad.printPage(pad.printInfo().pages.length-1,g,1,1056,'#fff');
+      const [r,green]=g.getImageData(408,742,1,1).data;
+      return green>110&&r<60;
+    }),true);
+  };
+  await checkPhoto(album.url,media.text);
+  await checkPhoto(album.url,media.text);
+  const append={...media,id:saved.id,requestId:'lake-trail-1',revision:(await call(muse,'read_journal_entry',{id:saved.id})).revision};
+  await call(muse,'append_journal_entry',append);
+  await call(muse,'append_journal_entry',append);
+  const result=await call(b,'read_journal_entry',{id:saved.id});
+  assert.equal(result.text.split('Lake trail').length,2);
+  assert.ok(!JSON.stringify(result).includes('uploads/'));
+  await checkPhoto(saved.url,media.text);
+  const lines=['Winter trail',...Array.from({length:52},(_,i)=>'散步 '+i+' by the lake')];
+  const diary=await call(muse,'save_journal_entry',{...media,text:lines.join('\n')});
+  await p.goto('about:blank');await visit(diary.url);
+  const content=p.frameLocator('#fr').locator('.pan-textlayer:visible').first();
+  await content.waitFor();
+  const book=await (await content.elementHandle()).ownerFrame();
+  const rendered=await book.evaluate(()=>{
+    const pages=pad.printInfo().pages;
+    return pages.map((_,i)=>{
+      pad.goPage(i);
+      const el=document.querySelector('.pan-textlayer:not([aria-hidden="true"])');
+      return {html:el.innerHTML,overflow:el.scrollHeight-el.clientHeight,style:el.dataset.pnf};
+    });
+  });
+  assert.ok(rendered.length>=3);
+  assert.equal(rendered[0].style,'winter');
+  assert.ok(rendered.every(x=>x.overflow<=1));
+  assert.equal(rendered.slice(0,-1).map(x=>x.html).join('').replace(/<\/?strong>/g,'').replaceAll('<br>','\n'),lines.join('\n'));
+  assert.match(rendered.at(-1).html,/example.org/);
+  await checkPhoto(diary.url,'example.org');
   const grant=(await manage({op:'connections'})).connections.find(g=>g.assistant==='ChatGPT');
   assert.ok((await manage({op:'noteAccess',id:grant.id,bibleRead:false})).ok);
   assert.equal(await rpc(b,'tools/call',{name:'read_bible_note',arguments:{reference}}),undefined);

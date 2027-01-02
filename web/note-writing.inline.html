@@ -316,7 +316,7 @@ window.PANoteWriting=(()=>{
     let chunks;
     try{
       if(nb.journalDesign===1&&window.PANoteFormat&&window.PAStationery){
-        const pages=PANoteFormat.importPages(pg,el,width,escapeHtml);
+        const pages=PANoteFormat.importPages(pg,el,width,escapeHtml,nb);
         if(pages) return {...nb,pages};
       }
       // Keep normal phone reflow when the entire note fits even on a small phone.

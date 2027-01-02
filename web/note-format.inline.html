@@ -102,7 +102,9 @@ window.PANoteFormat=(()=>{
     if(!parts||parts.some(s=>!fits(s))) throw Error(t('文字超出页面，请缩小间距 · Text does not fit. Try tighter spacing or another style.'));
     // Every sheet a linked page runs onto carries its Bible link, not only the first.
     const link=pg.bibleLink?{bibleLink:pg.bibleLink}:{};
-    return parts.map((pageHtml,i)=>({...(i?{...c.freshPage(),...link}:pg),pageHtml,paper,fitSheet:true}));
+    const dateline=first&&ref.source==='bundled'&&ref.id.startsWith('review-')&&(c.dateline||pg.paper?.dateline);
+    return parts.map((pageHtml,i)=>({...(i?{...c.freshPage(),...link}:pg),pageHtml,
+      paper:!i&&dateline?{...paper,dateline}:paper,fitSheet:true}));
   }
   const markup=`
     <figure><canvas width="816" height="1056"></canvas><nav>
@@ -297,18 +299,20 @@ window.PANoteFormat=(()=>{
     return {open};
   }
   // The server stores text only. Measure with the same paper, type and page limits as Preview.
-  function importPages(pg,el,width,escapeHtml){
-    const key=themeFor(pg.pageHtml.slice(0,500),presets[3])[0];
+  function importPages(pg,el,width,escapeHtml,nb){
+    const key=themeFor(nb.subject||pg.pageHtml.slice(0,500),presets[3])[0];
     const ref=refFor(key);
     if(!PAStationery.has(ref)) return null;
     let n=0;
-    const c={escapeHtml,freshPage:()=>({...pg,id:pg.id+'-'+(++n)}),measure(paper){
+    const date=new Date(nb.created||pg.created);
+    const local=[date.getFullYear(),date.getMonth()+1,date.getDate()].map(v=>String(v).padStart(2,'0')).join('-');
+    const c={escapeHtml,dateline:nb.journalDate||local,freshPage:()=>({...pg,id:pg.id+'-'+(++n)}),measure(paper){
       el.style.cssText='position:fixed;visibility:hidden;inset:auto;left:-10000px;width:'+width+'px;height:auto';
       metrics(el,paper.format);
       PAStationery.inset(el,ref,width);
       return el;
     }};
-    try{ return layout(c,pg,true,key+':book:compact',ref); }
+    try{ return layout(c,pg,!nb.continuation,key+':book:compact',ref); }
     catch{ return null; } // Retain the original import path if a sheet cannot be measured.
   }
   return {create,valid,metrics,importPages};

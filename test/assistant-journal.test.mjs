@@ -102,3 +102,30 @@ test('a dated entry stays on its own calendar day in every time zone the node ca
     }
   });
 });
+
+test('Journal media is private, bounded and validated before creating an entry',async t=>{
+  const a=fixture(t), b=fixture(t);
+  const {appendJournal,readJournal}=await import('../lib/assistant-entries.mjs');
+  const text='On the path', photoBase64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+  for(const extra of [{links:'javascript:alert(1)'},{links:'https://name:secret@example.org/'},
+    {links:'https://example.org/" onclick="bad'},{photoBase64:'not a file'},{photoBase64:'data:image/png;base64,'+photoBase64},
+    {photoBase64:photoBase64.slice(0,36)},{photoBase64:'a'.repeat(6000000)},{path:'uploads/another.jpg'}]){
+    assert.equal(saveJournal(a.user,{text,...extra}).ok,false);
+  }
+  assert.equal(fs.existsSync(a.index),false);
+  const args={text,photoBase64};
+  const {id}=saveJournal(a.user,args,{includeId:true});
+  assert.ok(id);
+  const pg=readNoteJson(a.entry(id)).pages[0];
+  const file=path.join(a.user.workspace,pg.images[0].path);
+  assert.equal(fs.readFileSync(file).toString('base64'),photoBase64);
+  const append={...args,id,requestId:'same-photo'};
+  assert.throws(()=>appendJournal(b.user,append));
+  assert.equal(fs.existsSync(path.join(b.user.workspace,'uploads')),false);
+  assert.throws(()=>appendJournal(a.user,{...append,revision:'stale'}));
+  assert.equal(fs.readdirSync(path.dirname(file)).length,1);
+  appendJournal(a.user,append);
+  assert.throws(()=>appendJournal(a.user,{...append,links:'https://example.org/'}));
+  assert.equal(fs.readdirSync(path.dirname(file)).length,2);
+  assert.equal(readJournal(a.user,{id}).text,text+'\n'+text);
+});

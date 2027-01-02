@@ -137,6 +137,25 @@ window.PANoteFormatArt=(()=>{
       return {id,title:title.trim(),font,space,motif:motifs.includes(motif)?motif:null};
     });
   }
-  return {mount,studio,suggest};
+  // Paint in the header already reserved by the built-in review styles.
+  // This adds no editable characters, line breaks or extra pages.
+  function drawDate(ctx,paper,width,fit){
+    if(!paper.format||paper.stationery?.source!=='bundled'||!paper.stationery.id.startsWith('review-')) return;
+    const date=new Date(paper.dateline+'T12:00:00');
+    if(!Number.isFinite(+date)) return;
+    const label=date.toLocaleDateString(document.documentElement.lang||undefined,
+      {weekday:'long',month:'long',day:'numeric',year:'numeric'});
+    ctx.save();
+    if(fit){ctx.translate(fit.dx||0,fit.dy||0);ctx.scale(fit.k||1,fit.k||1);}
+    ctx.scale(width/816,width/816);
+    ctx.font='bold 32px Georgia, "Songti SC", "PingFang SC", serif';
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    const w=Math.min(720,ctx.measureText(label).width+52);
+    ctx.fillStyle='rgba(255,252,242,.91)';
+    ctx.beginPath();ctx.roundRect(408-w/2,64,w,62,12);ctx.fill();
+    ctx.fillStyle='#354437';ctx.fillText(label,408,96,w-36);
+    ctx.restore();
+  }
+  return {mount,studio,suggest,drawDate};
 })();
 </script>
