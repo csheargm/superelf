@@ -1,4 +1,13 @@
 {
+  "v6.21.1": {
+    "date": "2027-01-01",
+    "time": "2027-01-02T07:21:38.470Z",
+    "features": [],
+    "fixes": [
+      "fix: 日记续篇沿用已保存的排版 · Keep saved Journal styling and headings on later appends"
+    ],
+    "through": "96dcaf3c4421c9702d93d624da8617e8fc32387c"
+  },
   "v6.21.0": {
     "date": "2027-01-01",
     "time": "2027-01-02T05:26:10.914Z",
