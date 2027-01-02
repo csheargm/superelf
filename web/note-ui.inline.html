@@ -812,7 +812,8 @@
     if(typeof src.template!=='string'||!VALID_TPL[src.template]||typeof src.bgColor!=='string'||!SAFE_COLOR.test(src.bgColor.trim())) return {};
     const stationery=validStationery(src);
     const format=globalThis.PANoteFormat?.valid(src.format)?{format:src.format}:{};
-    return {...meta,paper:{template:src.template,bgColor:validBg(src),...format,...(stationery?{stationery}:{})}};
+    const dateline=typeof src.dateline==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(src.dateline)?{dateline:src.dateline}:{};
+    return {...meta,paper:{template:src.template,bgColor:validBg(src),...format,...dateline,...(stationery?{stationery}:{})}};
   }
 
   // ── Rich-text HTML sanitizer ──
@@ -1095,7 +1096,14 @@
     // Assistant appends are fresh sheets. Only those sheets need import
     // layout. Dropping the marker on save freezes their measured page breaks.
     if(o.pages.some(p=>p?.assistantImport===true)){
-      o={...o,pages:o.pages.flatMap(p=>p?.assistantImport===true?window.PANote.importText({pages:[p]}).pages:[p])};
+      // An append before first open must retain the original Journal design and date.
+      const design=o.journalDesign, subject=design&&o.pages[0]?.pageHtml?.slice(0,500);
+      const pages=o.pages.flatMap((p,i)=>{
+        if(p?.assistantImport!==true) return [p];
+        return window.PANote.importText({pages:[p],journalDesign:p.bibleLink?0:design||p.journalDesign,
+          journalDate:o.journalDate,created:o.created,continuation:i>0,subject}).pages;
+      });
+      o={...o,pages};
     }
     const pages=o.pages.filter(p=>p&&typeof p==='object').map(p=>({
       id:p.id||genId(), created:p.created||Date.now(), updated:p.updated||Date.now(),
@@ -2239,6 +2247,7 @@
       // shrinks WITH the ink and stays aligned. Unknown or still decoding: nothing (plain paper).
       if(STN&&paper.stationery) STN.paint(ctx,paper.stationery,{w:W,h,sheets:live&&seamless?0:1,fit,zoom:pitchK(live),
         onReady:live?()=>{ if(bgCtx) drawPaper(); }:()=>{ if(spreadView) spreadView.repaint(); if(scrollView&&scrollView.repaint) scrollView.repaint(); }});   // the facing page's / the scroll view's pictures too, or they stay plain paper (print primes first)
+      if(STN&&paper.dateline) window.PANoteFormatArt?.drawDate(ctx,paper,W,fit);
       if(live) syncPaperPickers();                              // picker chrome is screen-only; a print render must not touch the DOM
       const t=paper.template||DEFAULT_TPL;
       if(t==='plain') return;

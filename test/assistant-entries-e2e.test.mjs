@@ -39,11 +39,13 @@ test('Journal reopens and prints an appended long reflection, preserving the ori
         pad.goPage(i); printed='';
         const layer=document.querySelector('.pan-textlayer:not([aria-hidden="true"])');
         pad.printPage(i,ctx,1,1056,'#fff');
-        return {html:layer.innerHTML,overflow:layer.scrollHeight-layer.clientHeight,printed};
+        return {style:layer.dataset.pnf,html:layer.innerHTML,overflow:layer.scrollHeight-layer.clientHeight,printed};
       });
     });
     assert.ok(pages.length>3);
-    assert.equal(pages[0].html,first);
+    assert.equal(pages[0].html,'<strong>'+first+'</strong>');
+    assert.match(pages[0].printed,/\d{4}/,'the first sheet prints the journal date even after appending');
+    assert.ok(pages.slice(0,-1).every(pg=>pg.style==='light'),'appends keep the first design');
     assert.equal(pages.slice(1,-1).map(pg=>pg.html).join(''),text.replaceAll('&','&amp;').replaceAll('\n','<br>'));
     assert.ok(pages.every(pg=>pg.overflow<=1));
     assert.match(pages.at(-2).printed,/923/);
