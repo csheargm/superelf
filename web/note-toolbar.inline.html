@@ -2,6 +2,8 @@
 <style>
 .panf.panf-inking{visibility:hidden;pointer-events:none}
 .panf.panf-range[data-mode=text]>.pan-fmt>.pan-font{display:inline-flex!important;order:2;max-width:108px;min-height:44px}
+.panf .panf-start{display:none}
+@media(max-width:600px){.panf.panf-range[data-mode=text]:not(.panf-min) .panf-start{display:inline-flex;order:2;font-size:14px;color:var(--accent);padding:0 7px}}
 .pan-guide{position:absolute;left:1%;right:1%;border-top:1px dashed #2673aa;opacity:.8;z-index:3;pointer-events:none}
 .pan-help input[type=checkbox]{width:23px;height:23px;accent-color:var(--accent,#175c50)}
 .pan-help label,.pan-help button{min-height:44px}
@@ -11,7 +13,6 @@
 <script>
 window.PANoteToolbar=(()=>{
   const NIB_PAUSE=2000; // Restart on every lift so the toolbar stays hidden between words.
-  const AIR=20;        // Leave room for the system's selection handles.
   function attach(host,bar,listen,place){
     const stage=host.querySelector('.pan-stage'), layer=host.querySelector('.pan-textlayer');
     let nib=null, timer=0, frame=0, selected=false, moved=false;
@@ -39,6 +40,27 @@ window.PANoteToolbar=(()=>{
       return s&&!s.isCollapsed&&s.rangeCount&&layer.contains(s.anchorNode)&&layer.contains(s.focusNode)
         ?s.getRangeAt(0):null;
     }
+    // An iPhone handle can snap to the first word, leaving opening punctuation behind.
+    // Extend only the start of the range, stopping at a hard break or the current block.
+    const start=document.createElement('button');
+    start.type='button'; start.className='panf-btn panf-start';
+    start.textContent='到行首 · To start';
+    start.title='选至段首 · Select to paragraph start';
+    bar.append(start);
+    listen(start,'pointerdown',e=>e.preventDefault());
+    listen(start,'mousedown',e=>e.preventDefault());
+    listen(start,'click',()=>{
+      const r=range(); if(!r) return;
+      const node=r.startContainer;
+      const block=(node.nodeType===1?node:node.parentElement).closest('p,div,h1,h2,h3,h4,h5,h6,li,pre,blockquote,td,th');
+      const root=block&&layer.contains(block)?block:layer;
+      const breaks=[...root.querySelectorAll('br,div,p,h1,h2,h3,h4,h5,h6,li,pre,blockquote')]
+        .filter(br=>!br.contains(node)&&r.comparePoint(br,0)<0);
+      if(breaks.length) r.setStartAfter(breaks.at(-1));
+      else r.setStart(root,0);
+      const s=document.getSelection();
+      s.setBaseAndExtent(r.endContainer,r.endOffset,r.startContainer,r.startOffset);
+    });
     function refresh(){
       if(frame||(!selected&&(!host.classList.contains('pan-editing')||document.getSelection()?.isCollapsed))) return;
       frame=requestAnimationFrame(()=>{
@@ -59,6 +81,7 @@ window.PANoteToolbar=(()=>{
       if(!rect?.height) return;
       const h=host.getBoundingClientRect(), top=host.querySelector('.pan-top').getBoundingClientRect();
       const min=Math.max(room.y0,top.bottom-h.top+8), max=room.y0+room.h;
+      const AIR=window.innerWidth<=600?48:20; // Make room for the phone selection handles.
       const above=rect.top-h.top-AIR-bar.offsetHeight, below=rect.bottom-h.top+AIR;
       if(rect.bottom<h.top+min||rect.top>h.top+max+bar.offsetHeight) return;
       // A selection taller than the viewport keeps the regular toolbar at its remembered spot.

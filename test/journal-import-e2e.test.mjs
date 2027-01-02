@@ -78,7 +78,9 @@ test('a long assistant Journal entry opens, turns and prints through its final l
   t.diagnostic(JSON.stringify({overflow:info.map(x=>x.overflow),sheets,tail}));
   assert.ok(info.length>1);
   assert.ok(info.every(x=>x.overflow<=1));
-  assert.equal(info.map(x=>x.html).join(''),text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>'));
+  assert.match(info[0].html,/^<strong>年度回顾 &amp; &lt;test&gt;<\/strong>/);
+  assert.equal(await fr.locator('.pan-textlayer:not([aria-hidden="true"])').getAttribute('data-pnf'),'sunrise');
+  assert.equal(info.map(x=>x.html).join('').replace(/<\/?strong>/g,''),text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('\n','<br>'));
   assert.equal(sheets,info.length);
   assert.ok(tail);
   const reopened=await openEntry();

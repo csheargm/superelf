@@ -1,14 +1,12 @@
-<!-- PAStationeryPicker · 信纸选择 — the Stationery group in PANote's page settings: thumbnails (with
-     delete for My templates), the Fade · 淡化 slider, and — for a host that hands over its IO
-     (opts.stationery = {store, ai, upload}) — ✨ Design with AI and 🖼 From a picture. Carried by
-     stationery-ui at PA_STATIONERY_PICKER; mounted through PAStationery.picker (note-ui's one hook).
-     Everything it DRAWS comes from PAStationery (thumbnails) or PAStationeryStudio (checked drafts). -->
+<!-- PAStationeryPicker · 信纸选择 — PANote mounts this through PAStationery.picker.
+     Hosts providing opts.stationery = {store, ai, upload} also get the design studio and picture import. -->
 <style>
 .pst-list{display:flex;flex-wrap:wrap;gap:6px;width:100%}
 .pst-cell{position:relative;display:inline-flex}
 .pst-cell:has(.pst-edit){flex-direction:column;align-items:center}
 .pst-edit{font:inherit;font-size:12px;color:var(--accent,#0a7a5a);background:none;border:0;cursor:pointer}
 .pst-list .pan-tbtn.pst-th{width:auto;height:auto;padding:3px;border-radius:8px}
+.pst-list .pan-tbtn.pst-th:has(.pst-guide){display:flex;flex-direction:column;gap:3px;width:82px;white-space:normal;font-size:12px;line-height:1.2}
 .pst-th canvas{display:block;width:44px;height:57px;border-radius:4px;box-shadow:0 0 0 1px var(--line,#d9dbda)}
 .pst-th.pst-bad canvas{opacity:.35}
 .pst-del{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;border-radius:10px;border:1px solid var(--line,#d9dbda);
@@ -84,6 +82,7 @@ window.PAStationeryPicker=(function(){
     const c=mk('span','pst-cell'), b=mk('button','pan-tbtn pst-th'), cv=mk('canvas');
     b.type='button'; b.dataset.id=t.id; b.dataset.src=t.source; b.title=t.name; b.setAttribute('aria-label',t.name);
     b.appendChild(cv); c.appendChild(b);
+    if(t.source==="bundled"&&t.id.startsWith("guided-")) b.appendChild(mk("span","pst-guide",t.name.split(" · ").pop()));
     if(t.missing) b.classList.add('pst-bad'); else paintInto(cv,t,THUMB_W,THUMB_H).then(ok=>{ if(!ok) b.classList.add('pst-bad'); });
     b.addEventListener('click',()=>o.choose({id:t.id,source:t.source}));
     if(t.source==='mine'&&studio){

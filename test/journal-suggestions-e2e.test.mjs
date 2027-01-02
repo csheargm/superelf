@@ -10,7 +10,7 @@ test('Design for me previews three distinct layouts, saves only the chosen one a
   t.after(teardown);
   const user={workspace:path.resolve(notesDir(),'../..'),status:'active',role:'owner'};
   assert.ok(saveJournal(user,{text:'Unrelated secret 8731'}).ok);
-  assert.ok(saveJournal(user,{text:'Winter journey\n雪中的列车 & paper snowflakes 6215'}).ok);
+  assert.ok(saveJournal(user,{text:'Winter diary\n雪中的列车 & paper snowflakes 6215'}).ok);
   const ctx=await newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'en-US'});
   t.after(()=>ctx.close());
   const page=await ctx.newPage();
@@ -56,7 +56,7 @@ test('Design for me previews three distinct layouts, saves only the chosen one a
     previews.add(await f.locator('.pnf figure canvas').evaluate(c=>c.toDataURL()));
   }
   assert.equal(previews.size,3);
-  assert.equal(await f.locator('.pan-textlayer').first().getAttribute('data-pnf'),null);
+  assert.equal(await f.locator('.pan-textlayer').first().getAttribute('data-pnf'),'winter','preview leaves the automatic design unchanged');
   await f.locator('[data-format-ai]').click();
   const brief=await f.locator('.pnfa-brief').inputValue();
   assert.match(brief,/travel.*a distant train/);
@@ -73,4 +73,37 @@ test('Design for me previews three distinct layouts, saves only the chosen one a
   assert.equal(await back.locator('[data-font]').inputValue(),'kai');
   assert.equal(await back.locator('[data-space]').inputValue(),'normal');
   assert.match(await back.locator('.pan-textlayer').first().innerText(),/雪中的列车 & paper snowflakes 6215/);
+});
+
+test('[webkit-ci] Design for me avoids a third sheet when tighter spacing fits two', {skip,timeout:60000}, async t=>{
+  await setup({from:'workspace/apps/notes'});
+  t.after(teardown);
+  const user={workspace:path.resolve(notesDir(),'../..'),status:'active',role:'owner'};
+  const text=['Winter journal',...Array.from({length:43},(_,i)=>'Walk '+i+'  晨间散步')].join('\n');
+  assert.ok(saveJournal(user,{text}).ok);
+  const ctx=await newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'en-US'});
+  t.after(()=>ctx.close());
+  const page=await ctx.newPage(), f=await openJournal(page,{touch:true});
+  await f.evaluate(()=>{
+    PATips.dismiss();
+    PAChat.complete=async()=>({ok:true,text:JSON.stringify(['winter','ink','travel'].map(id=>({id,title:id,font:'book',space:'airy'})))});
+  });
+  await showTopBar(f);
+  await f.locator('.pan-hmore').click();
+  await f.locator('[data-ovf="format"]').click();
+  await f.locator('[data-suggest]').click();
+  await f.locator('[data-choice]').first().waitFor({timeout:5000});
+  await f.locator('[data-format-apply]:enabled').waitFor();
+  assert.equal(await f.locator('.pnf [data-page]').textContent(),'1 / 2');
+  await f.locator('[data-format-apply]').click();
+  await f.locator('.pnf').waitFor({state:'detached'});
+  await f.evaluate(()=>flushAll());
+  await page.evaluate(()=>PALocalSave.syncNow());
+  const back=await openJournal(page,{touch:true});
+  const html=await back.evaluate(()=>pad.printInfo().pages.map((_,i)=>{
+    pad.goPage(i);
+    return document.querySelector('.pan-textlayer:not([aria-hidden="true"])').innerHTML;
+  }));
+  assert.equal(html.length,2);
+  assert.equal(html.join('').replaceAll('<br>','\n').replace(/<\/?strong>/g,''),text);
 });

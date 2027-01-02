@@ -4219,7 +4219,9 @@
     // disarming the vertical one. penNear()/flipping still gate both: a palm must not scroll the
     // page out from under the nib either.
     function fingerFlipStart(e,dir){
-      if(phoneType?.isOpen()&&(!PAGES||scrollView||!window.getSelection()?.isCollapsed)) return false;
+      if(phoneType?.isOpen()&&(!PAGES||scrollView)) return false;
+      const selection=txtEdit&&window.getSelection();
+      if(selection&&!selection.isCollapsed&&textLayer.contains(selection.anchorNode)) return false;
       if(flipping||(spreadView&&spreadView.turning())||imeOpen()||penNear()) return false;      // mid-flip (or a spread leaf still settling: one turn per release) / an IME word is open / / pen owns the surface (down, or lifted within PEN_GRACE_MS → this is the palm)
       const canFlip=!scrollView&&PAGES&&e.isPrimary!==false&&touchesDown.size<=1&&!bigContact(e)&&!(penSeenAt>0&&Date.now()-penSeenAt<FLIP_PEN_RECENT_MS);
       if(!canFlip&&PAGES) pdec('flip-refused-palm',e);
