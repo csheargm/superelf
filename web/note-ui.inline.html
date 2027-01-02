@@ -1098,9 +1098,16 @@
     if(o.pages.some(p=>p?.assistantImport===true)){
       // An append before first open must retain the original Journal design and date.
       const design=o.journalDesign, subject=design&&o.pages[0]?.pageHtml?.slice(0,500);
+      // After an edit only the measured pages carry the design. Keep the
+      // last styled sheet across plain attachments, without reflowing it.
+      let priorFormat;
       const pages=o.pages.flatMap((p,i)=>{
-        if(p?.assistantImport!==true) return [p];
-        return window.PANote.importText({pages:[p],journalDesign:p.bibleLink?0:design||p.journalDesign,
+        if(p?.assistantImport!==true){
+          if(!p?.bibleLink&&window.PANoteFormat?.valid(p?.paper?.format)) priorFormat=p.paper.format;
+          return [p];
+        }
+        return window.PANote.importText({pages:[p],journalDesign:p.bibleLink?0:priorFormat?1:design||p.journalDesign,
+          priorFormat,
           journalDate:o.journalDate,created:o.created,continuation:i>0,subject}).pages;
       });
       o={...o,pages};

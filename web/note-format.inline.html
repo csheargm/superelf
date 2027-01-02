@@ -69,6 +69,7 @@ window.PANoteFormat=(()=>{
   const refFor=key=>({source:'bundled',id:'review-'+key});
   const decode=s=>s.replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
   const themeFor=(html,fallback)=>presets.find(p=>p[4].test(html))||fallback;
+  const partTitle=/^【(?:part\s*\d+|第[一二三四五六七八九十百\d]+(?:部分|部|篇|章|集))】/i;
   const heading=/^(【.{1,36}】|#{1,3} .{1,48}|.{1,22}[：:])$/;
   const locked=p=>p.strokes.length||p.images.length||p.pageHtml.includes('data-pan-box');
   // Use the print layout for both the preview and each page break. Respect existing page
@@ -86,12 +87,12 @@ window.PANoteFormat=(()=>{
     // user added stays: such a page keeps its markup and is not reflowed.
     const simple=pg.paper?.format?html.split('<br>').map((line,i)=>{
       const m=/^<(strong|b)>([^<]*)<\/\1>$/.exec(line), s=m&&decode(m[2]);
-      return m&&(m[1]==='b'?heading.test(s.trim()):first&&!i&&s.length<=58)?m[2]:line;
+      return m&&(m[1]==='b'?heading.test(s.trim()):!i&&(first||partTitle.test(s))&&s.length<=58)?m[2]:line;
     }).join('<br>'):html;
     let parts=[html];
     if(simple&&!/<(?!br>)/.test(simple)){
       const text=decode(simple.replaceAll('<br>','\n'));
-      const title=first&&text.split('\n',1)[0].length<=58;
+      const title=(first||partTitle.test(text))&&text.split('\n',1)[0].length<=58;
       const render=(part,start)=>part.split('\n').map((line,i)=>{
         const s=c.escapeHtml(line);
         if(title&&!start&&!i) return '<strong>'+s+'</strong>';
@@ -300,7 +301,8 @@ window.PANoteFormat=(()=>{
   }
   // The server stores text only. Measure with the same paper, type and page limits as Preview.
   function importPages(pg,el,width,escapeHtml,nb){
-    const key=themeFor(nb.subject||pg.pageHtml.slice(0,500),presets[3])[0];
+    const format=valid(nb.priorFormat)?nb.priorFormat:themeFor(nb.subject||pg.pageHtml.slice(0,500),presets[3])[0]+':book:compact';
+    const key=format.split(':')[0];
     const ref=refFor(key);
     if(!PAStationery.has(ref)) return null;
     let n=0;
@@ -312,7 +314,7 @@ window.PANoteFormat=(()=>{
       PAStationery.inset(el,ref,width);
       return el;
     }};
-    try{ return layout(c,pg,!nb.continuation,key+':book:compact',ref); }
+    try{ return layout(c,pg,!nb.continuation,format,ref); }
     catch{ return null; } // Retain the original import path if a sheet cannot be measured.
   }
   return {create,valid,metrics,importPages};

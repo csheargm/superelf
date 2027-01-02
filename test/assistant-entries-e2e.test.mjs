@@ -64,4 +64,40 @@ test('Journal reopens and prints an appended long reflection, preserving the ori
   const reopened=await inspect();
   assert.equal(reopened.pages.length,pages.length);
   assert.match(reopened.pages.at(-1).html,/notes/);
+
+  // After an edit, the saved sheets own their format. A later append must
+  // skip the unstyled linked sheet and keep the existing design on reopen.
+  const title='【Part 2】Winter garden';
+  const part=[title,'【Evening】',...Array.from({length:48},(_,i)=>'Family story '+i),'Good night'].join('\n');
+  const next={id,text:part,requestId:'second_part_87',revision:readJournal(user,{id}).revision};
+  appendJournal(user,next);
+  const check=async(expected)=>{
+    const fresh=await newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    t.after(()=>fresh.close());
+    const tab=await fresh.newPage();
+    const f=await openJournal(tab,{touch:true});
+    await f.waitForFunction(n=>pad.printInfo().pages.length>n,pages.length);
+    const sheets=await f.evaluate(n=>pad.printInfo().pages.map((_,i)=>{
+      pad.goPage(i);
+      const el=document.querySelector('.pan-textlayer:not([aria-hidden="true"])');
+      return {theme:el.dataset.pnf,html:el.innerHTML,overflow:el.scrollHeight-el.clientHeight};
+    }).slice(n),pages.length);
+    assert.ok(sheets.length>1&&sheets.every(s=>s.theme==='light'&&s.overflow<=1),'inherit saved design on every sheet');
+    assert.ok(sheets[0].html.startsWith('<strong>'+title+'</strong><br><b>【Evening】</b>'));
+    assert.equal(sheets.map(s=>s.html).join('').replace(/<\/?(strong|b)>/g,'').replaceAll('<br>','\n'),expected);
+    return {f,tab};
+  };
+  const {f,tab}=await check(part);
+  await textMode(f);
+  await f.locator('.pan-textlayer.pan-txted').evaluate(el=>{
+    el.focus();
+    getSelection().collapse(el,el.childNodes.length);
+  });
+  await tab.keyboard.type('!');
+  await f.evaluate(()=>flushAll());
+  await tab.evaluate(()=>PALocalSave.syncNow());
+  const edited=readNoteJson(path.join(notesDir(),'entry-'+id+'.json'));
+  assert.ok(edited.pages.at(-1).pageHtml.endsWith('Good night!'));
+  assert.ok(edited.pages.slice(pages.length).every(pg=>pg.paper?.format==='light:book:compact'&&!pg.assistantImport));
+  await check(part+'!');
 });
