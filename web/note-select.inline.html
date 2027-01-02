@@ -117,15 +117,33 @@
     document.addEventListener('keydown',onShortcut);
 
     let _lpT=0; const LONG_PRESS_MS=500;   // the iOS long-press threshold (UILongPressGestureRecognizer default 0.5 s)
+    // Keep the full dot visible on a photo flush with the paper edge.
+    function photoCorner(im,sx,sy,k){
+      const radius=Math.min(11/k,Math.min(im.w,im.h)*N.W*.22);
+      const inset=radius+1/k;
+      const x=Math.max(inset,Math.min(N.W-inset,(im.x+(sx>0?im.w:0))*N.W));
+      const y=Math.max(inset,Math.min(N.H-inset,(im.y+(sy>0?im.h:0))*N.W));
+      return {x,y,radius};
+    }
     function selDown(e){
       P._pillAt=null;   // any press on the page takes the long-press pill away
       const nx=nX(e), ny=nY(e), im=singleImage();
-      if(im && Math.abs(nx-(im.x+im.w))<HANDLE/N.W && Math.abs(ny-im.y)<HANDLE/N.W){ openImgMenu(im); return; }     // ⋯ menu (top-right)
+      if(im){
+        // Use screen pixels even when a phone fits the whole sheet to its width.
+        const k=N.pageK(), scale=N.W*k, sx=nx<im.x+im.w/2?-1:1, sy=ny<im.y+im.h/2?-1:1;
+        const {x,y}=photoCorner(im,sx,sy,k);
+        const dx=Math.abs(nx*N.W-x), dy=Math.abs(ny*N.W-y);
+        const center=Math.abs(nx-im.x-im.w/2)<im.w*.1 && Math.abs(ny-im.y-im.h/2)<im.h*.1;
+        if(!center && Math.max(dx,dy)*k<=24){
+          resizeDrag={im,sx,sy,nx,ny,scale,w:im.w,ratio:im.h/im.w,
+            ax:im.x+(sx<0?im.w:0),ay:im.y+(sy<0?im.h:0),started:false};
+          return;
+        }
+      }
       // …and the same handle on a handwriting selection, opening the selection's own menu. One
       // picture keeps the image menu, which has crop and the rest; anything else gets this.
       if(!im && sel.length){ const b=selBBox();
         if(b && Math.abs(nx-(b.x+b.w))<HANDLE/N.W && Math.abs(ny-b.y)<HANDLE/N.W){ openSelMenu(); return; } }
-      if(im && Math.abs(nx-(im.x+im.w))<HANDLE/N.W && Math.abs(ny-(im.y+im.h))<HANDLE/N.W){ resizeDrag={im,ratio:(im.h/im.w)||0.75,started:false}; return; }
       if(sel.length && inSelBBox(nx,ny)){ moveDrag={lx:nx,ly:ny,moved:false}; return; }
       sel=[]; marquee={x0:nx,y0:ny,x1:nx,y1:ny}; redrawPage();
       // A LONG-PRESS on empty paper with something to paste offers Paste at that point.
@@ -135,8 +153,20 @@
     }
     function selMove(e){
       const nx=nX(e), ny=nY(e);
-      if(resizeDrag){ if(!resizeDrag.started){ resizeDrag.started=true; pushUndo(); const pg=page(), i=pg.images.indexOf(resizeDrag.im); if(i>=0) resizeDrag.im=retire(pg,'images',i); } const w=Math.max(0.05,nx-resizeDrag.im.x);
-        resizeDrag.im.w=round4(w); resizeDrag.im.h=round4(w*resizeDrag.ratio); rebuildCommitted(); redrawPage(); return; }
+      if(resizeDrag){
+        const d=resizeDrag, dx=nx-d.nx, dy=ny-d.ny;
+        if(!d.started){
+          if(Math.hypot(dx,dy)*d.scale<5) return; // allow a slightly shaky menu tap
+          d.started=true; pushUndo();
+          const pg=page(), i=pg.images.indexOf(d.im);
+          if(i>=0) d.im=retire(pg,'images',i);
+        }
+        // Project movement along the diagonal, keeping the opposite corner fixed.
+        const r=d.ratio, limit=Math.min(d.sx>0?1-d.ax:d.ax,(d.sy>0?N.H/N.W-d.ay:d.ay)/r);
+        const w=Math.max(.05,Math.min(Math.max(limit,d.w),d.w+(d.sx*dx+d.sy*dy*r)/(1+r*r)));
+        Object.assign(d.im,{x:round4(d.ax+(d.sx<0?-w:0)),y:round4(d.ay+(d.sy<0?-w*r:0)),w:round4(w),h:round4(w*r)});
+        rebuildCommitted(); redrawPage(); return;
+      }
       if(moveDrag){ if(!moveDrag.moved){ moveDrag.moved=true; X.lift(); pushUndo(); retireSel(); liftLayer(); X.lifted(); if(!dragLayer) moveDrag.flat=selItems(); }
         const dx=nx-moveDrag.lx, dy=ny-moveDrag.ly, L=dragLayer; moveDrag.lx=nx; moveDrag.ly=ny;
         if(L){ L.dx+=dx; L.dy+=dy; } else translateSel(dx,dy);   // with a layer the items move once, at the drop
@@ -145,7 +175,12 @@
     }
     function selUp(e){
       clearTimeout(_lpT);
-      if(resizeDrag){ const chg=resizeDrag.started; resizeDrag=null; if(chg){ touchPage(); scheduleSave(); } return; }
+      if(resizeDrag){
+        const d=resizeDrag; resizeDrag=null;
+        if(d.started){ touchPage(); scheduleSave(); }
+        else if(d.sx>0&&d.sy<0&&e.type==='pointerup') openImgMenu(d.im);
+        return;
+      }
       if(moveDrag){ const {moved,lx,ly}=moveDrag; moveDrag=null; if(moved){ if(X.drop(e)) return; dropSel(); touchPage(); scheduleSave(); return; }   // X.drop: the other page
         // A tap inside the selection box that did not move: if a picture lies on top under the finger,
         // the selection switches to it — so a picture over an already-selected one can still be picked.
@@ -214,13 +249,17 @@
           ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 12px system-ui';
           ctx.fillText('⋯',(b.x+b.w)*N.W,b.y*N.W-1); }
         const im=singleImage()&&b; if(im){                       // the box: in flight the picture itself moves only at the drop
-          ctx.fillStyle='#2f6fed'; ctx.beginPath(); ctx.arc((im.x+im.w)*N.W,(im.y+im.h)*N.W,7,0,TAU); ctx.fill();     // resize (bottom-right)
-          // ⋯ opens the image menu. It replaced a bare delete ✕: once a picture could also be
-          // cropped, copied and cut, four handles on a thumbnail was four things to mis-tap, and
-          // the destructive one was the easiest to hit by accident.
-          ctx.fillStyle='#2f6fed'; ctx.beginPath(); ctx.arc((im.x+im.w)*N.W,im.y*N.W,7,0,TAU); ctx.fill();
-          ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='bold 12px system-ui';
-          ctx.fillText('⋯',(im.x+im.w)*N.W,im.y*N.W-1); }
+          const k=N.pageK();
+          ctx.lineWidth=1.5/k; ctx.strokeStyle='#fff';
+          for(const right of [false,true]) for(const bottom of [false,true]){
+            const {x,y,radius}=photoCorner(im,right?1:-1,bottom?1:-1,k);
+            ctx.fillStyle='#2f6fed'; ctx.beginPath(); ctx.arc(x,y,radius,0,TAU); ctx.fill(); ctx.stroke();
+            if(right&&!bottom){
+              ctx.fillStyle='#fff';
+              for(const j of [-1,0,1]){ ctx.beginPath(); ctx.arc(x+j*radius*.48,y,radius*.14,0,TAU); ctx.fill(); }
+            }
+          }
+        }
         ctx.restore(); } }
     return {get sel(){ return sel; }, set sel(v){ sel=v; }, get dragLayer(){ return dragLayer; },
       clearSelection,singleImage,imageAt,strokeBBoxN,selBBox,deleteSel,landLayer,drawLayer,drawOverlay,backFlip,selDown,selMove,selUp,onShortcut,paste:P,xmove:X};

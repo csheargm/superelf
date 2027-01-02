@@ -131,6 +131,34 @@ test('Journal photo style preserves the original and survives reopening, printin
       if(!i)for(const [r,g,b] of await pixels(f,im)) assert.ok(r>g+60&&r>b+60,'cached photo painted on return');
     }
     assert.equal(downloads,0,'reopening and returning to the page use the device copy');
+    // Phone at fit width. A tap on ⋯ still opens the menu, a drag resizes.
+    await drawMode(f);
+    await f.evaluate(()=>{PATips.dismiss();document.querySelector('.pan-tool[data-tool=select]').click();});
+    const box=await f.locator('.pan-ink').boundingBox();
+    await page.touchscreen.tap(box.x+(im.x+im.w/2)*box.width,box.y+(im.y+im.h/2)*box.width);
+    for(const [sx,sy] of [[-1,-1],[1,-1],[-1,1],[1,1]]){
+      const old=saved()[0];
+      await f.evaluate(({old,sx,sy})=>{
+        const ink=document.querySelector('.pan-ink'),r=ink.getBoundingClientRect();
+        // Check actual blue pixels well outside the old 7 page-pixel radius.
+        const px=(old.x+(sx>0?old.w:0))*r.width-sx*7;
+        const py=(old.y+(sy>0?old.h:0))*r.width-sy*4;
+        const [red,green,blue]=ink.getContext('2d').getImageData(px*ink.width/r.width,py*ink.height/r.height,1,1).data;
+        if(!(blue>190&&red<100&&green<165)) throw Error('missing enlarged blue handle');
+        const x=r.left+(old.x+(sx>0?old.w:0))*r.width-sx*14;
+        const y=r.top+(old.y+(sy>0?old.h:0))*r.width-sy*8;
+        for(const [type,k] of [['pointerdown',0],['pointermove',1],['pointerup',1]]){
+          ink.dispatchEvent(new PointerEvent(type,{pointerId:31,pointerType:'touch',isPrimary:true,bubbles:true,cancelable:true,
+            buttons:type==='pointerup'?0:1,clientX:x-k*sx*12,clientY:y-k*sy*12*old.h/old.w}));
+        }
+      },{old,sx,sy});
+      await waitFor(()=>saved()?.[0]?.w<old.w-.01,'corner shrank photo '+sx+','+sy);
+      const next=saved()[0];
+      assert.ok(Math.abs(next.h/next.w-old.h/old.w)<.003);
+      for(const [sign,a,b] of [[sx,'x','w'],[sy,'y','h']])
+        assert.ok(Math.abs(next[a]-old[a]+(sign<0?next[b]-old[b]:0))<.001,'opposite corner fixed');
+      assert.equal(await f.locator('.pan-imgpop.on').count(),0);
+    }
     assert.deepEqual(errors,[]);
   }finally{await ctx.close();}
 });

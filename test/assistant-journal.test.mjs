@@ -117,14 +117,17 @@ test('Journal media is private, bounded and validated before creating an entry',
   const {id}=saveJournal(a.user,args,{includeId:true});
   assert.ok(id);
   const pg=readNoteJson(a.entry(id)).pages[0];
+  assert.deepEqual(pg.images[0].photoStyle,{frame:'instant',edge:'tape',caption:text});
   const file=path.join(a.user.workspace,pg.images[0].path);
   assert.equal(fs.readFileSync(file).toString('base64'),photoBase64);
-  const append={...args,id,requestId:'same-photo'};
+  const append={...args,id,requestId:'same-photo',photoCaption:'A pine cone'};
   assert.throws(()=>appendJournal(b.user,append));
   assert.equal(fs.existsSync(path.join(b.user.workspace,'uploads')),false);
   assert.throws(()=>appendJournal(a.user,{...append,revision:'stale'}));
   assert.equal(fs.readdirSync(path.dirname(file)).length,1);
   appendJournal(a.user,append);
+  assert.deepEqual(readNoteJson(a.entry(id)).pages.at(-1).images[0].photoStyle,{frame:'instant',edge:'tape',caption:'A pine cone'});
+  assert.throws(()=>appendJournal(a.user,{...append,photoCaption:'Different'}));
   assert.throws(()=>appendJournal(a.user,{...append,links:'https://example.org/'}));
   assert.equal(fs.readdirSync(path.dirname(file)).length,2);
   assert.equal(readJournal(a.user,{id}).text,text+'\n'+text);
