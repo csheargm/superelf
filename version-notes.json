@@ -1,4 +1,13 @@
 {
+  "v6.20.0": {
+    "date": "2027-01-01",
+    "time": "2027-01-02T02:40:31.904Z",
+    "features": [
+      "feat: 外部助手日记照片、链接和日期排版 · Journal photos, links and dated layouts from assistants"
+    ],
+    "fixes": [],
+    "through": "5edae0e4689b3ada64f386b41e61baddfa80c0b6"
+  },
   "v6.19.0": {
     "date": "2027-01-01",
     "time": "2027-01-02T01:07:14.880Z",
