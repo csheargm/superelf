@@ -1,4 +1,13 @@
 {
+  "v6.21.0": {
+    "date": "2027-01-01",
+    "time": "2027-01-02T05:26:10.914Z",
+    "features": [
+      "feat: 日记照片自动加框和图注，四角缩放 · Taped Journal photos with captions and four-corner resizing"
+    ],
+    "fixes": [],
+    "through": "168b13259b5ff1e6051f75314deecaf21c84749b"
+  },
   "v6.20.0": {
     "date": "2027-01-01",
     "time": "2027-01-02T02:40:31.904Z",
